@@ -6553,6 +6553,47 @@ ul.cmsc-list--none {
 .cmsc-pb-carousel-image__caption-text {
   display: block;
 }
+/*
+ * Feature 198 (FR-011–FR-014): the Carousel's "Align captions", per breakpoint
+ * (`cmsc-pb-carousel--captions-sm|md|lg`). Every image slide's caption reserves
+ * two of its own lines (`2lh`, in the font that draws the text: the sized span
+ * when there is one, else the caption) and starts at their top, so the first
+ * lines of a row line up; longer text ends in an ellipsis and stays whole in
+ * the DOM for assistive technology. CSS alone: no shift after hydration.
+ */
+@media (max-width: 767.98px) {
+  .cmsc-pb-carousel--captions-sm .cmsc-pb-carousel-image__caption-text,
+  .cmsc-pb-carousel--captions-sm .cmsc-pb-carousel-image__caption:not(:has(> .cmsc-pb-carousel-image__caption-text)) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    min-height: 2lh;
+  }
+}
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .cmsc-pb-carousel--captions-md .cmsc-pb-carousel-image__caption-text,
+  .cmsc-pb-carousel--captions-md .cmsc-pb-carousel-image__caption:not(:has(> .cmsc-pb-carousel-image__caption-text)) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    min-height: 2lh;
+  }
+}
+@media (min-width: 1024px) {
+  .cmsc-pb-carousel--captions-lg .cmsc-pb-carousel-image__caption-text,
+  .cmsc-pb-carousel--captions-lg .cmsc-pb-carousel-image__caption:not(:has(> .cmsc-pb-carousel-image__caption-text)) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    min-height: 2lh;
+  }
+}
 
 /* cms.CarouselSplit: stacked below the tablet tier, media first; side by side from it up. */
 .cmsc-pb-carousel-split {
@@ -7234,6 +7275,107 @@ ul.cmsc-list--none {
 }
 .cmsc-pb-product-card__more:hover {
   text-decoration: underline;
+}
+/*
+ * Feature 198: the product listing card's look — the post card's (T189) —
+ * written by `catalog.ProductGrid` and `catalog.ProductSlider` on their root
+ * only when chosen (`productListingLook`). Values per breakpoint are read from
+ * 768 / 1024 px up; a breakpoint with none keeps the card style's own.
+ */
+.cmsc-pb-product-listing--radius .cmsc-pb-product-card:not(.cmsc-pb-product-card--showcase),
+.cmsc-pb-product-listing--radius .cmsc-pb-product-card--showcase .cmsc-pb-product-card__media {
+  border-radius: var(--cmsc-product-card-radius);
+}
+/* The frame's ratio; the image stays inset in it (`max-width/max-height: 70%`). */
+.cmsc-pb-product-listing--ratio .cmsc-pb-product-card__media {
+  aspect-ratio: var(--cmsc-product-ratio);
+  min-height: 0;
+}
+@media (min-width: 768px) {
+  .cmsc-pb-product-listing--ratio .cmsc-pb-product-card__media {
+    aspect-ratio: var(--cmsc-product-ratio-md, var(--cmsc-product-ratio));
+  }
+}
+@media (min-width: 1024px) {
+  .cmsc-pb-product-listing--ratio .cmsc-pb-product-card__media {
+    aspect-ratio: var(--cmsc-product-ratio-lg, var(--cmsc-product-ratio-md, var(--cmsc-product-ratio)));
+  }
+}
+/* Longhands, so each side reads its variable on its own. Unset breakpoints: no padding (today's). */
+.cmsc-pb-product-listing--card-pad .cmsc-pb-product-card {
+  padding-top: var(--cmsc-product-card-pad, 0px);
+  padding-right: var(--cmsc-product-card-pad, 0px);
+  padding-bottom: var(--cmsc-product-card-pad, 0px);
+  padding-left: var(--cmsc-product-card-pad, 0px);
+}
+/* The text padding above and beside the body; an unset breakpoint keeps each card style's own. */
+.cmsc-pb-product-listing--text-pad .cmsc-pb-product-card__body {
+  --cmsc-product-text-today-top: 12px;
+  --cmsc-product-text-today-side: 12px;
+  padding-top: var(--cmsc-product-text-pad, var(--cmsc-product-text-today-top));
+  padding-right: var(--cmsc-product-text-pad, var(--cmsc-product-text-today-side));
+  padding-left: var(--cmsc-product-text-pad, var(--cmsc-product-text-today-side));
+}
+.cmsc-pb-product-listing--text-pad .cmsc-pb-product-card--compact .cmsc-pb-product-card__body {
+  --cmsc-product-text-today-top: 8px;
+  --cmsc-product-text-today-side: 8px;
+}
+.cmsc-pb-product-listing--text-pad .cmsc-pb-product-card--showcase .cmsc-pb-product-card__body {
+  --cmsc-product-text-today-top: 16px;
+  --cmsc-product-text-today-side: 0px;
+}
+@media (min-width: 768px) {
+  .cmsc-pb-product-listing--card-pad .cmsc-pb-product-card {
+    padding-top: var(--cmsc-product-card-pad-md, var(--cmsc-product-card-pad, 0px));
+    padding-right: var(--cmsc-product-card-pad-md, var(--cmsc-product-card-pad, 0px));
+    padding-bottom: var(--cmsc-product-card-pad-md, var(--cmsc-product-card-pad, 0px));
+    padding-left: var(--cmsc-product-card-pad-md, var(--cmsc-product-card-pad, 0px));
+  }
+  .cmsc-pb-product-listing--text-pad .cmsc-pb-product-card__body {
+    padding-top: var(--cmsc-product-text-pad-md, var(--cmsc-product-text-pad, var(--cmsc-product-text-today-top)));
+    padding-right: var(--cmsc-product-text-pad-md, var(--cmsc-product-text-pad, var(--cmsc-product-text-today-side)));
+    padding-left: var(--cmsc-product-text-pad-md, var(--cmsc-product-text-pad, var(--cmsc-product-text-today-side)));
+  }
+}
+@media (min-width: 1024px) {
+  .cmsc-pb-product-listing--card-pad .cmsc-pb-product-card {
+    padding-top: var(--cmsc-product-card-pad-lg, var(--cmsc-product-card-pad-md, var(--cmsc-product-card-pad, 0px)));
+    padding-right: var(--cmsc-product-card-pad-lg, var(--cmsc-product-card-pad-md, var(--cmsc-product-card-pad, 0px)));
+    padding-bottom: var(--cmsc-product-card-pad-lg, var(--cmsc-product-card-pad-md, var(--cmsc-product-card-pad, 0px)));
+    padding-left: var(--cmsc-product-card-pad-lg, var(--cmsc-product-card-pad-md, var(--cmsc-product-card-pad, 0px)));
+  }
+  .cmsc-pb-product-listing--text-pad .cmsc-pb-product-card__body {
+    padding-top: var(--cmsc-product-text-pad-lg, var(--cmsc-product-text-pad-md, var(--cmsc-product-text-pad, var(--cmsc-product-text-today-top))));
+    padding-right: var(--cmsc-product-text-pad-lg, var(--cmsc-product-text-pad-md, var(--cmsc-product-text-pad, var(--cmsc-product-text-today-side))));
+    padding-left: var(--cmsc-product-text-pad-lg, var(--cmsc-product-text-pad-md, var(--cmsc-product-text-pad, var(--cmsc-product-text-today-side))));
+  }
+}
+/* The showcase link at the card's end, and an icon after its label. */
+.cmsc-pb-product-listing--more-end .cmsc-pb-product-card__more {
+  align-self: flex-end;
+}
+.cmsc-pb-product-card__more--icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cmsc-pb-product-card__more-icon {
+  flex: none;
+  width: 0.875em;
+  height: 0.875em;
+}
+/* The description in the card's text colour — the colour its name inherits. */
+.cmsc-pb-product-listing--summary-text .cmsc-pb-product-card__summary {
+  color: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cmsc-pb-product-listing--zoom .cmsc-pb-product-card__media img {
+    transition: transform 400ms ease;
+  }
+  .cmsc-pb-product-listing--zoom .cmsc-pb-product-card:hover .cmsc-pb-product-card__media img,
+  .cmsc-pb-product-listing--zoom .cmsc-pb-product-card:focus-within .cmsc-pb-product-card__media img {
+    transform: scale(1.05);
+  }
 }
 /*
  * T168: a line under each card of a listing (`cardDivider: 'line'`), in the

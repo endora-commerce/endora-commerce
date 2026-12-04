@@ -1482,6 +1482,7 @@
   "blocks.contentSlider.fields.autoplay.label": "Autoodtwarzanie",
   "blocks.contentSlider.fields.intervalMs.label": "Interwał autoodtwarzania (ms)",
   "blocks.contentSlider.fields.equalHeight.label": "Równa wysokość slajdów",
+  "blocks.contentSlider.fields.alignCaptions.label": "Wyrównaj podpisy",
   "blocks.contentSlider.fields.filter.label": "Filtr",
   "blocks.contentSlider.fields.filter.fields.show.label": "Pokaż pasek filtrów",
   "blocks.contentSlider.fields.filter.fields.allLabel.label": "Etykieta „Wszystkie” (puste: słowo w języku strony)",
