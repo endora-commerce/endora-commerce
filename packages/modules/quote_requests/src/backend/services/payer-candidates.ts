@@ -38,8 +38,8 @@ export interface PayerCandidates {
  * got. Organizations between the branch and the root are never candidates
  * (PQ-1 = A): the caller passes only the root.
  *
- * Preset: one link → that payer; several → `null`; none → the root, else the
- * branch.
+ * Preset: one linked payer → that payer; several → `null`; none → the root,
+ * else the branch. Payers are counted, not links: two links to one payer are one.
  */
 export function payerCandidates(input: PayerCandidatesInput): PayerCandidates {
   const candidates: PayerCandidate[] = [];
@@ -60,11 +60,8 @@ export function payerCandidates(input: PayerCandidatesInput): PayerCandidates {
   if (input.rootId !== input.branchId) add({ organizationId: input.rootId, kind: 'root' });
   add({ organizationId: input.branchId, kind: 'self' });
 
-  const preset =
-    input.linked.length === 1
-      ? input.linked[0]!.payerOrganizationId
-      : input.linked.length > 1
-        ? null
-        : input.rootId;
+  // Counted once deduplicated: two links to one payer are one payer (follow-up to #2291).
+  const linkedPayers = [...new Set(input.linked.map((link) => link.payerOrganizationId))];
+  const preset = linkedPayers.length === 1 ? linkedPayers[0]! : linkedPayers.length > 1 ? null : input.rootId;
   return { candidates, preset };
 }

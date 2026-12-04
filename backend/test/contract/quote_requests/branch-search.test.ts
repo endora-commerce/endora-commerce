@@ -12,6 +12,8 @@ import { withModuleOff } from '../../helpers/off-state.js';
 const ADMIN = { b2b_session: 'stub-admin-session' };
 const URL = '/api/v1/admin/quote-requests/branch-search';
 const stamp = Date.now().toString().slice(-7);
+/** `BRANCH_SEARCH_MAX_NODES` of `branch-search.ts`, which the package does not export. */
+const BRANCH_SEARCH_MAX_NODES = 500;
 
 /**
  * `specs/199-quote-request-parties/` T021 (contracts/admin-api.md §2a, FR-003, PQ-3 = A) — the
@@ -21,7 +23,9 @@ const stamp = Date.now().toString().slice(-7);
  */
 describe('GET /api/v1/admin/quote-requests/branch-search', () => {
   let h: BackendServerHandle;
-  const ids = { head: '', branchA: '', branchB: '', bigHead: '', big25: '' };
+  const ids = { head: '', branchA: '', branchB: '', bigHead: '', big25: '', capHead: '', capTarget: '' };
+  const CAP_TARGET_TAX_ID = `PL199BSCAP${stamp}`;
+  const CAP_TARGET_NAME = `199 BS Cap Target ${stamp}`;
   const HEAD_TAX_ID = `PL199BSH${stamp}`;
   const REP_SESSION = `stub-199-bs-rep-${stamp}`;
   const BIG_REP_SESSION = `stub-199-bs-big-rep-${stamp}`;
@@ -106,6 +110,21 @@ describe('GET /api/v1/admin/quote-requests/branch-search', () => {
         ])
         .flush();
       ADMIN_COOKIES[BIG_REP_SESSION] = { adminUserId: bigRep.id };
+
+      // PR B item 1: a head office whose tree is larger than the 500-node cap, the matched branch
+      // last in the listing's path order, so a capped tree read never reaches it.
+      const capHead = org(`199 BS Cap Head ${stamp}`, `PL199BSCAPH${stamp}`);
+      const cap = Array.from({ length: BRANCH_SEARCH_MAX_NODES + 10 }, (_, i) => org(`199 BS Cap ${i} ${stamp}`, `PL199BSC${i}X${stamp}`));
+      await em.persist([capHead, ...cap]).flush();
+      for (const branch of cap) {
+        branch.parentId = capHead.id;
+        branch.path = `/${capHead.id}/${branch.id}/`;
+      }
+      const target = [...cap].sort((a, b) => (a.path < b.path ? -1 : 1)).at(-1)!;
+      target.name = CAP_TARGET_NAME;
+      target.taxId = CAP_TARGET_TAX_ID;
+      await em.flush();
+      Object.assign(ids, { capHead: capHead.id, capTarget: target.id });
     });
   }, 120_000);
 
@@ -184,6 +203,23 @@ describe('GET /api/v1/admin/quote-requests/branch-search', () => {
     expect(res.statusCode, res.body).toBe(200);
     const { items } = adminQuoteRequestBranchSearchResponseSchema.parse((res.json() as { data: unknown }).data);
     expect(items.map((i) => [i.organizationId, i.isRoot, i.root.organizationId])).toEqual([[ids.big25, false, ids.bigHead]]);
+  });
+
+  it('a tax ID or name match past the 500-node cap is listed first, with its root (PR B item 1)', async () => {
+    for (const q of [CAP_TARGET_TAX_ID, CAP_TARGET_NAME]) {
+      const res = await search(`q=${encodeURIComponent(q)}`);
+      expect(res.statusCode, res.body).toBe(200);
+      const { items } = adminQuoteRequestBranchSearchResponseSchema.parse((res.json() as { data: unknown }).data);
+      expect(items[0]).toEqual({
+        organizationId: ids.capTarget,
+        name: CAP_TARGET_NAME,
+        taxId: CAP_TARGET_TAX_ID,
+        depth: 1,
+        isRoot: false,
+        root: { organizationId: ids.capHead, name: `199 BS Cap Head ${stamp}`, taxId: `PL199BSCAPH${stamp}` },
+      });
+      expect(items).toHaveLength(20);
+    }
   });
 
   it('400 on a query under two characters; 401 without a session; 403 without rfqs:handle', async () => {
