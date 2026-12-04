@@ -689,7 +689,7 @@ Gate: T003 is done.
     module authors) before *Quote conversion and the order currency*. Polish for each, the
     generated module reference's CLI table included; pinned. `check:docs-translations` 0
     findings, `check:module-docs` 0 findings.
-- [ ] T043 [PA] Re-run the drift command (R-14) and rebase. Then run:
+- [x] T043 [PA] Re-run the drift command (R-14) and rebase. Then run:
   - `pnpm -r run typecheck` and `pnpm -r run lint`;
   - `pnpm run check:naming && pnpm run check:language`;
   - `check:module-boundary`, `check:custom-field-writes`, the error-code routing tests;
@@ -715,6 +715,11 @@ Gate: T003 is done.
   - **Left unticked at acceptance (2026-12-03).** What remains: the drift re-run and the rebase
     onto `origin/master` (see *Product-owner acceptance*, condition 2), then the repository-wide
     typecheck and lint and the contract and integration files on the rebased tip.
+  - **Done (2026-12-04).** Rebased onto upstream master `72f980da9b` and renumbered to 199. The
+    fork CI gate (PR bfluks/endora-commerce#28) on `6a1bffb022` is green, except two fork
+    artefacts: `dco`, which cannot resolve origin/master on the fork, and `release:changeset`,
+    which reports `violations=0` but refuses a verdict because the fork's master is stale at
+    v0.106.0. The `ci-pg` run 47336381100 is green.
 
 **Verification**: T041's file and T043's list, all green.
 
@@ -989,14 +994,12 @@ renumber the spec to the next free number (196 is now taken upstream), then the 
   - Push to `fork` and open a fork-internal draft PR as the CI gate. Run the `ci-pg` run for the
     named contract and integration files.
   - The upstream PR opens after the owner's manual test. No merge without the owner.
-  - **State at acceptance (2026-12-03), left unticked.** Done: the changesets for
-    `mod-quote-requests` (admin screens included), `mod-related-payers`, `mod-organizations`,
-    `mod-orders`, `contracts`, `mod-i18n` and `admin-kit`; the storefront is a private package and
-    takes none; the fork draft PR and the Postgres-backed run, both green on `a8a251fc9f`.
-    Remains: the owner's answer to A-1; the rebase of T043 and green fork CI and a green
-    Postgres-backed run on the **rebased tip** (the commits after `a8a251fc9f` are documents
-    only, but the rebase changes code); the spec-number call; the owner's manual test; the
-    upstream PR, where `dco` must pass against the real base.
+  - **State (2026-12-04), left unticked.** Done: the changesets for `mod-quote-requests` (admin
+    screens included), `mod-related-payers`, `mod-organizations`, `mod-orders`, `contracts`,
+    `mod-i18n` and `admin-kit`; the storefront is a private package and takes none; the rebase
+    (T043), the spec renumbered to 199, the fork draft PR with green CI on `6a1bffb022` (except
+    the fork artefacts `dco` and `release:changeset`, see T043) and a green `ci-pg` run
+    47336381100. Remains: the upstream PR, where `dco` must pass against the real base.
 
 **Verification**: green fork CI on the exact tip, and a green `ci-pg` run.
 
