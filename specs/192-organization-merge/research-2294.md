@@ -47,7 +47,7 @@ the loser's children itself (`organization-merge-structure.ts`, `childrenOf`). S
 D2, which reads declared references only, does **not** hold an `organization.move` of a child of the
 frozen loser to another parent, and the host route checks the child's id, not its old parent's. That
 row stays open after this change; closing it is a separate decision (declare `parentId`, or refuse in
-the host's re-parent Command), not taken here. The other six rows are held.
+the host's re-parent Command), not taken here; it is tracked in #2314. The other six rows are held.
 
 R-6's finalize sweep does not catch these. It asks each participant for the rows **still naming
 the loser**, and a row that was moved out no longer names it. It was moved without the
