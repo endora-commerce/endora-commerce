@@ -13,6 +13,11 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { insertOrganizationPair } from '../../helpers/organization-merge-conformance.js';
 import { CustomerAccountMergeParticipant } from '../../../../packages/modules/customer_accounts/src/backend/merge/organization-merge-participant.js';
+// The process's frozen set, at the platform's build output as the server loads
+// it (the precedent is `helpers/channel-bridges.ts`): not on the tenancy
+// barrel, and the defence-in-depth case below needs a process that has not
+// learnt the freeze yet.
+import { mergeFreezeState } from '../../../../packages/platform/dist/tenancy/merge-freeze.js';
 
 /**
  * Issue #2239 — can an Organization merge demote the surviving Organization's
@@ -128,17 +133,78 @@ describe('Organization merge — the survivor keeps an active Administrator (#22
    * The window between the participant's batch read and its per-account
    * Command. The participant reads a batch of the loser's accounts unlocked,
    * then runs one Command per account; meanwhile an operator moves one of them
-   * (a loser *Member*) into the survivor, promotes it there to Administrator,
-   * and demotes the survivor's previous Administrator — each write names the
-   * survivor, never the frozen loser, and the last one passes its guard because
-   * another Administrator exists. The mode `merge` accepts an account already
-   * in the survivor (`fromOrganizationId === input.organizationId`) and writes
-   * the role the batch read mapped — the survivor's Member — with no
-   * last-administrator refusal. Since the fix (membership-merge-mode §2 point
-   * 3) an account already in the survivor is done: the merge leaves it as the
-   * operator left it, and records and announces nothing for it.
+   * (a loser *Member*) into the survivor. Since issue #2294 the freeze holds a
+   * write that moves a row **off** the frozen loser, not only one that names
+   * it (`specs/192-organization-merge/research-2294.md` D2): the operator's
+   * move is refused `409 RECORD_MERGE_IN_PROGRESS`, so the account is still
+   * the loser's when the batch's Command runs, and the merge moves it with the
+   * mapped role. The survivor's Administrator is never written.
    */
-  it('an account moved into the survivor and promoted while its merge batch is in flight is not demoted below the last Administrator', async () => {
+  it('an operator moving an account off the frozen loser while its merge batch is in flight is refused, and the merge moves it (#2294)', async () => {
+    const ids = await insertOrganizationPair(h);
+    const survivorRoles = await roles(ids.survivorId);
+    const loserRoles = await roles(ids.loserId);
+    const survivorAdmin = await account(ids.survivorId, survivorRoles.administrator);
+    const raced = await account(ids.loserId, loserRoles.member);
+
+    const merge = await beginRunning(ids);
+
+    const announced: Array<{ customerAccountId: string; mode: string }> = [];
+    const off = h.eventBus.on(CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT, (payload) => {
+      announced.push(payload as never);
+    });
+    let operatorRefusal: unknown;
+    const participant = racingParticipant(raced, async () => {
+      try {
+        await withSystemScope('integration: concurrent operator', () =>
+          cradle().membershipPort.changeOrganization({
+            customerAccountId: raced,
+            organizationId: ids.survivorId,
+            organizationRoleId: survivorRoles.member,
+            source: 'integration',
+          }),
+        );
+      } catch (error) {
+        operatorRefusal = error;
+      }
+    });
+
+    let outcome: unknown;
+    try {
+      outcome = await applyBatch(participant, merge.id, ids, loserRoles, survivorRoles);
+    } finally {
+      off();
+    }
+
+    expect(operatorRefusal).toMatchObject({ statusCode: 409, code: 'RECORD_MERGE_IN_PROGRESS', details: { mergeId: merge.id } });
+    expect(outcome).toEqual({ moved: 1 });
+    expect(await row(raced)).toEqual({ organization_id: ids.survivorId, organization_role_id: survivorRoles.member });
+    expect(await row(survivorAdmin)).toEqual({ organization_id: ids.survivorId, organization_role_id: survivorRoles.administrator });
+    expect(await activeAdministrators(ids.survivorId)).toEqual([survivorAdmin]);
+    // The refused move recorded and announced nothing; the merge's own move did, with its id.
+    const moveEntries = await sql<Array<{ object_id: string }>>(
+      `select "object_id" from "audit_log_entries" where "action" = 'customer_account.organization.change' and "object_id" = ? and "state_after" ->> 'mode' = 'move'`,
+      [raced],
+    );
+    expect(moveEntries).toEqual([]);
+    expect(announced.filter((event) => event.customerAccountId === raced && event.mode === 'move')).toEqual([]);
+    expect(announced.filter((event) => event.customerAccountId === raced && event.mode === 'merge')).toHaveLength(1);
+  }, 120_000);
+
+  /**
+   * #2239's local fix, as defence in depth: the same race, with the
+   * operator's writes made from a process that has not yet learnt the freeze
+   * (the pub/sub window, research-2294 open question 3, accepted). The
+   * operator moves the account into the survivor, promotes it there to
+   * Administrator and demotes the survivor's previous Administrator — the last
+   * write passes its guard because another Administrator exists. The mode
+   * `merge` accepts an account already in the survivor
+   * (`fromOrganizationId === input.organizationId`); since the fix
+   * (membership-merge-mode §2 point 3) such an account is done: the merge
+   * leaves it as the operator left it, and records and announces nothing for
+   * it, so it never writes the role the batch read mapped.
+   */
+  it('an account moved into the survivor and promoted by a process that has not learnt the freeze is not demoted below the last Administrator', async () => {
     const ids = await insertOrganizationPair(h);
     const survivorRoles = await roles(ids.survivorId);
     const loserRoles = await roles(ids.loserId);
@@ -153,55 +219,43 @@ describe('Organization merge — the survivor keeps an active Administrator (#22
     });
     const operatorWrites: string[] = [];
     const run = <T>(command: unknown) => cradle().commandBus.run(command as Command<T>);
-    const participant = new CustomerAccountMergeParticipant({
-      emFactory: () => h.em(),
-      roles: cradle().organizationRoleReadPort,
-      changeOrganization: async (input) => {
-        if (input.customerAccountId === raced && operatorWrites.length === 0) {
-          // The concurrent operator, outside the merge's scope.
-          await withSystemScope('integration: concurrent operator', async () => {
-            await cradle().membershipPort.changeOrganization({
-              customerAccountId: raced,
-              organizationId: ids.survivorId,
-              organizationRoleId: survivorRoles.member,
-              source: 'integration',
-            });
-            operatorWrites.push('moved');
-            await run(
-              cradle().customerAccountRoleCommandPort.changeRole({
-                organizationId: ids.survivorId,
-                customerAccountId: raced,
-                roleId: survivorRoles.administrator,
-              }),
-            );
-            operatorWrites.push('promoted');
-            await run(
-              cradle().customerAccountRoleCommandPort.changeRole({
-                organizationId: ids.survivorId,
-                customerAccountId: survivorAdmin,
-                roleId: survivorRoles.member,
-              }),
-            );
-            operatorWrites.push('demoted');
+    const participant = racingParticipant(raced, async () => {
+      // This process has not received `b2b:record-merge:changed` yet.
+      mergeFreezeState.unfreeze('organization', ids.loserId);
+      try {
+        await withSystemScope('integration: concurrent operator', async () => {
+          await cradle().membershipPort.changeOrganization({
+            customerAccountId: raced,
+            organizationId: ids.survivorId,
+            organizationRoleId: survivorRoles.member,
+            source: 'integration',
           });
-        }
-        const result = await run<{ changed: boolean }>(cradle().membershipPort.changeCommand(input));
-        return { changed: result.changed };
-      },
+          operatorWrites.push('moved');
+          await run(
+            cradle().customerAccountRoleCommandPort.changeRole({
+              organizationId: ids.survivorId,
+              customerAccountId: raced,
+              roleId: survivorRoles.administrator,
+            }),
+          );
+          operatorWrites.push('promoted');
+          await run(
+            cradle().customerAccountRoleCommandPort.changeRole({
+              organizationId: ids.survivorId,
+              customerAccountId: survivorAdmin,
+              roleId: survivorRoles.member,
+            }),
+          );
+          operatorWrites.push('demoted');
+        });
+      } finally {
+        mergeFreezeState.freeze('organization', ids.loserId, merge.id);
+      }
     });
 
     let outcome: unknown;
     try {
-      outcome = await withSystemScope(recordMergeScopeReason(merge.id), () =>
-        participant.applyBatch({
-          mergeId: merge.id,
-          hostType: 'organization',
-          survivorId: ids.survivorId,
-          loserId: ids.loserId,
-          hostContext: { roleMap: { [loserRoles.administrator]: survivorRoles.administrator, [loserRoles.member]: survivorRoles.member } },
-          batchSize: 50,
-        }),
-      );
+      outcome = await applyBatch(participant, merge.id, ids, loserRoles, survivorRoles);
     } catch (error) {
       outcome = error;
     } finally {
@@ -223,6 +277,42 @@ describe('Organization merge — the survivor keeps an active Administrator (#22
     expect(announced.filter((event) => event.customerAccountId === raced && event.mode === 'merge')).toEqual([]);
     expect(announced.filter((event) => event.customerAccountId === raced && event.mode === 'move')).toHaveLength(1);
   }, 120_000);
+
+  /** A participant whose per-account Command for `raced` is preceded, once, by `operator`. */
+  function racingParticipant(raced: string, operator: () => Promise<void>): CustomerAccountMergeParticipant {
+    let raceRun = false;
+    return new CustomerAccountMergeParticipant({
+      emFactory: () => h.em(),
+      roles: cradle().organizationRoleReadPort,
+      changeOrganization: async (input) => {
+        if (input.customerAccountId === raced && !raceRun) {
+          raceRun = true;
+          await operator();
+        }
+        const result = await cradle().commandBus.run(cradle().membershipPort.changeCommand(input) as unknown as Command<{ changed: boolean }>);
+        return { changed: result.changed };
+      },
+    });
+  }
+
+  function applyBatch(
+    participant: CustomerAccountMergeParticipant,
+    mergeId: string,
+    ids: { survivorId: string; loserId: string },
+    loserRoles: { administrator: string; member: string },
+    survivorRoles: { administrator: string; member: string },
+  ) {
+    return withSystemScope(recordMergeScopeReason(mergeId), () =>
+      participant.applyBatch({
+        mergeId,
+        hostType: 'organization',
+        survivorId: ids.survivorId,
+        loserId: ids.loserId,
+        hostContext: { roleMap: { [loserRoles.administrator]: survivorRoles.administrator, [loserRoles.member]: survivorRoles.member } },
+        batchSize: 50,
+      }),
+    );
+  }
 
   /**
    * The re-run the survivor branch of the mode `merge` exists for: the merge's
