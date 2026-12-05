@@ -16,9 +16,10 @@ import { getTenantContext, type TenantContext } from './tenant-context.js';
  * every five minutes:
  *
  *  - **frozen** — the loser of a `running` or `needs_attention` merge, with the
- *    merge's id. A write naming it is refused `409 RECORD_MERGE_IN_PROGRESS`,
- *    except inside that merge's own system scope (`record-merge:<mergeId>`),
- *    which is where its steps run;
+ *    merge's id. A write naming it — as the value it sets or, on an ORM update
+ *    of a declared reference, as the value it replaces (#2294) — is refused
+ *    `409 RECORD_MERGE_IN_PROGRESS`, except inside that merge's own system
+ *    scope (`record-merge:<mergeId>`), which is where its steps run;
  *  - **archived** — the loser of a completed merge, with its survivor. A write
  *    naming it is refused with the host's merged code carrying `survivorId`
  *    (OQ-6: refused, never redirected).
@@ -108,6 +109,11 @@ class MergeFreezeState {
     return this.#frozen.has(this.#key(hostType, id));
   }
 
+  /** Is any record frozen at all? The reference guard's fast path when no merge runs (#2294). */
+  hasFrozen(): boolean {
+    return this.#frozen.size !== 0;
+  }
+
   archivedInto(hostType: RecordMergeHostType, id: string): string | null {
     return this.#archived.get(this.#key(hostType, id))?.survivorId ?? null;
   }
@@ -168,6 +174,31 @@ export function mergeWriteRefusal(
     409,
     ERROR_CODES.RECORD_MERGE_IN_PROGRESS,
     `This ${hostType} is being merged; it cannot be changed until the merge completes.`,
+    { mergeId: refusal.mergeId },
+  );
+}
+
+/**
+ * The HTTP error a write moving a reference **off** `id` gets, or `null`
+ * (issue #2294, `specs/192-organization-merge/research-2294.md` D2). Only a
+ * **frozen** record answers, outside its own merge's scope: a row that leaves
+ * the loser mid-merge escapes its participant's disposition and the finalize
+ * sweep. An **archived** record answers `null` — what is left on it after
+ * completion may be repaired by hand onto the survivor (R-4). Not exported
+ * from the barrel: the reference guard is its one caller.
+ */
+export function mergeMoveOffRefusal(
+  hostType: RecordMergeHostType,
+  id: string,
+  ctx: TenantContext | undefined = getTenantContext(),
+): HttpError | null {
+  const refusal = mergeFreezeState.refusalFor(hostType, id);
+  if (refusal === null || refusal.kind !== 'frozen') return null;
+  if (isMergeScopeOf(ctx, refusal.mergeId)) return null;
+  return new HttpError(
+    409,
+    ERROR_CODES.RECORD_MERGE_IN_PROGRESS,
+    `This ${hostType} is being merged; a record cannot be moved out of it until the merge completes.`,
     { mergeId: refusal.mergeId },
   );
 }
