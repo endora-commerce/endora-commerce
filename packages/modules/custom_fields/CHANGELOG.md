@@ -1,5 +1,161 @@
 # @endora-commerce/mod-custom-fields
 
+## 0.114.0
+
+### Minor Changes
+
+- b616b85: **The operator form layout screen** (`specs/193-admin-form-extensions/` WP-L2; FR-090 – FR-100, US8; D-300.17, D-300.43).
+
+  - New admin routes `/custom-fields/forms` (the declared forms) and `/custom-fields/forms/:formId` (one form), both under `custom_fields:read`; a sidebar entry _Form layout_ under _Platform_, after _Custom fields_ (weight 310); and the palette action `open-form-layout` (`actions.openFormLayout`), under `custom_fields:read`.
+  - The editor shows each field's layers — core, each deployment module or package that overrides it, the operator — and the locks with their reasons. Label, help and placeholder take a text in every admin language, and a Save with a language missing is refused before any request. Position moves through the kit's reorder controls or a position choice, and _Hidden_ and _Read-only_ are offered only where the field accepts them (no _Hidden_ on a core-required field). Each kind resets to the deployment's value, or to core.
+  - One Save session: the changed fields go in one `PUT …/forms/:formId`, and a refusal is put on the field and kind it names. After a Save or a reset the screen offers _Undo_ for that operation, and lists the fields a partial undo left alone with their reasons.
+  - A slot row is listed as _Orphaned_ when no present module the reader may see contributes that slot to the form (D-300.17). Rows the form no longer applies are removed at once through `reset`, which can be undone.
+  - A live preview lays the form out over the unsaved layout with the kit's pure `declaredFormLayout`, as plain read-only inputs; it mounts no declared form, so it is not a host render.
+  - The read-only view without `custom_fields:forms` offers no write.
+  - New bundle keys under `formLayout.*`, `nav.formLayout.label` and `actions.openFormLayout.*` (English and Polish). The module page documents the screen.
+
+- 57e97cc: Organization custom fields can be opened (issue #2067) to buyer edits on their account. The `organization` entity type offers the new input surface `organization.account`, and the definition editor's _Buyer input_ fieldset shows a second checkbox, "Buyer can edit on their account", with the same rules as registration: only a field visible to customers, never a Page Builder field. The definitions table marks such a field with a _Buyer account_ badge; the _Registration_ badge now marks only the fields open at registration, where it used to mark a field open on any surface. `customFieldValueService` implements `validateAndMergeForCustomerInput` and `describeForCustomer`. The registration validator's behaviour is unchanged.
+- 9c76c7a: **A new order field cannot be keyed `extensions`** (`specs/193-admin-form-extensions/` D-300.56, T137 (a), issue #2201). The key a _Customer_ field has been refused since 0.113.0 is now reserved on _Order_ fields too, so that it stays free for the fields modules will add to orders beside the flat order custom-field body.
+
+  - Creating an **Order** definition keyed `extensions` through `POST /api/v1/admin/custom-fields/definitions` is refused with `422 CUSTOM_FIELD_KEY_RESERVED` (`details.key`, `details.entityType`), before anything is read or written, as a customer one is. The definition form says so before it sends anything. The error code is unchanged; its sentence (`errors.CUSTOM_FIELD_KEY_RESERVED`) and the form's (`customFields.validation.keyReserved`) now name customer and order fields, in `en` and `pl`.
+  - Only the create: other record types, the `apply*` seam (`applyCreateDefinition`, `applyRenameDefinitionKey`), the shared key grammar and `PATCH /api/v1/admin/orders/:id/custom-fields` are unchanged. A stored order field keyed `extensions` is not refused or migrated, and keeps working.
+  - `@endora-commerce/contracts`: the doc comments of `ENTITY_EXTENSIONS_INPUT_KEY` and `ERROR_CODES.CUSTOM_FIELD_KEY_RESERVED` name order fields too. No value or type changed.
+
+  **Breaking change** for a deployment that creates an order field keyed `extensions`: the create is now refused. Choose another key. See _Upgrading to 0.114.0 → Admin form extensions, continued → For operators_.
+
+### Patch Changes
+
+- e8f7a3c: Documentation: the module page (English and Polish) now says that the reserved customer key
+  `extensions` is refused only by `POST /api/v1/admin/custom-fields/definitions`
+  (`CUSTOM_FIELD_KEY_RESERVED`). A module writing definitions through the
+  `customFieldDefinitionService` apply seam is not refused it: `applyCreateDefinition` creates a
+  customer field keyed `extensions`, and `applyRenameDefinitionKey` renames a customer field to it,
+  so such a module keeps clear of the key itself. No code changed.
+- e4ba192: The module page's _Form layout_ heading carries an explicit `{#form-layout}` anchor (en and pl), so the admin form extensions guide links to it in both languages (`specs/193-admin-form-extensions/` WP-DOC).
+- 034e150: **The form layout detail judges family-member rows** (`specs/193-admin-form-extensions/` WP-P7a, D-300.86). `GET /api/v1/admin/custom-fields/forms/:formId` asks the form registry for the live members of the families its rows name, and passes them to the detail: a row on a member that no longer exists is `orphaned`, and a row placed next to one carries `position-fallback`. A form with no member row reads as before.
+- c984a29: The definition editor's option rows no longer lose an operator action that lands between a row being rendered and React running its first effects (a fast click or key press right after the editor appears, or a busy page):
+
+  - Pressing _Remove_ on an option always moves focus to _Keep_. Before, that early press left focus on the page body.
+  - Text typed into an option's label input is kept and saved. Before, the row put the stored label back over it, so the edit was lost without a save.
+
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [a73c1bc]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [2ba9886]
+- Updated dependencies [8fa4c6c]
+- Updated dependencies [e78df9b]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [dfe5374]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [1283e79]
+- Updated dependencies [7f311d8]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [b616b85]
+- Updated dependencies [67944e2]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [438e82a]
+- Updated dependencies [034e150]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ea46501]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [ea46501]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [0e3f0cd]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [d12ef9a]
+- Updated dependencies [f2715a9]
+- Updated dependencies [57e97cc]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [49e68e9]
+- Updated dependencies [06fe853]
+- Updated dependencies [74de9d9]
+- Updated dependencies [9be0de8]
+- Updated dependencies [f85c47b]
+- Updated dependencies [f85c47b]
+- Updated dependencies [438fdff]
+- Updated dependencies [18549a1]
+- Updated dependencies [08c7034]
+- Updated dependencies [f61881c]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [38c65c7]
+- Updated dependencies [abbb71e]
+- Updated dependencies [a03438d]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [3180880]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [1762e6f]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [c5e298e]
+- Updated dependencies [56c9c78]
+- Updated dependencies [ffb5695]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [8dbb5ac]
+- Updated dependencies [202a350]
+- Updated dependencies [67727e7]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [061df61]
+- Updated dependencies [fd6382c]
+- Updated dependencies [3df8495]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [8b82f19]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+  - @endora-commerce/platform@0.114.0
+  - @endora-commerce/admin-kit@0.114.0
+
 ## 0.113.0
 
 ### Minor Changes
