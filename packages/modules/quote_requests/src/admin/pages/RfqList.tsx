@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { Link, useSearchParams } from 'react-router-dom';
 import { Columns3, EyeOff, FileText, Plus } from 'lucide-react';
 import { apiClient, ApiError, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, Badge, Button, EmptyState, Label, MultiSelect, Select, type MultiSelectOption } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Badge, Button, EmptyState, Input, Label, MultiSelect, Select, type MultiSelectOption } from '@endora-commerce/admin-kit/ui';
 import {
   CustomFieldListFilters,
   customFieldDisplayName,
@@ -12,6 +12,7 @@ import {
   ListPage,
   ListToolbar,
   ListToolbarSearch,
+  CustomerPicker,
   OrganizationPicker,
   pruneRemovedOptions,
   readCustomFieldFilterParams,
@@ -70,6 +71,10 @@ interface AdminRfqRow {
   organizationName?: string;
   customerAccountId: string;
   customerDisplayName?: string | null;
+  /** `specs/199-quote-request-parties/` (FR-005) — the stored payer (`null` = not set) and the contact's name. */
+  payerOrganizationId?: string | null;
+  payerName?: string | null;
+  contactDisplayName?: string | null;
   status: RfqStatus;
   awaitingCustomerRevisionAcceptance: boolean;
   /** `specs/192-quote-request-draft-share/` — `false` while the customer cannot see it yet. */
@@ -112,9 +117,24 @@ const STATUS_VARIANT: Record<
 
 // Pickable columns in display order. The actions column is structural and is
 // always rendered, so it is not part of the picker.
-const COLUMN_IDS = ['rfq', 'updated', 'org', 'customer', 'status', 'lines', 'total'] as const;
+// `specs/199-quote-request-parties/` (R3-R8) — payer and currency join the branch (`org`) and the
+// contact (`customer`); each row's total stays in its own currency, and nothing adds them up.
+const COLUMN_IDS = ['rfq', 'updated', 'org', 'payer', 'customer', 'status', 'lines', 'currency', 'total'] as const;
 type ColumnId = (typeof COLUMN_IDS)[number];
-const DEFAULT_VISIBLE: ColumnId[] = ['rfq', 'org', 'customer', 'status', 'lines', 'total'];
+const DEFAULT_VISIBLE: ColumnId[] = ['rfq', 'org', 'payer', 'customer', 'status', 'lines', 'currency', 'total'];
+/**
+ * The columns this module names itself; the rest keep their `core` labels. The quote's
+ * Organization is its buyer and the account its contact (`specs/199-quote-request-parties/`,
+ * owner decision on the terminology, checkpoint B item 20): named here, not in the shared keys.
+ */
+const OWN_COLUMN_LABEL: Partial<Record<ColumnId, string>> = {
+  org: 'list.column.buyer',
+  payer: 'list.column.payer',
+  customer: 'list.column.contact',
+  currency: 'list.column.currency',
+};
+/** A document currency as the list filter takes it (ISO 4217, contracts §5). */
+const CURRENCY_CODE = /^[A-Z]{3}$/;
 
 // The sort select's options, and the one allowlist a saved view's sort is
 // checked against: a sort outside them loads as the first.
@@ -198,6 +218,24 @@ export function RfqList(): ReactNode {
     return isPlatformAdmin ? 'all' : 'mine';
   });
   const [organizationId, setOrganizationId] = useState<string>('');
+  // `specs/199-quote-request-parties/` (R3-R8) — payer, contact and currency filters.
+  const [payerOrganizationId, setPayerOrganizationId] = useState<string>('');
+  const [contactId, setContactId] = useState<string>('');
+  /**
+   * Checkpoint B D-4 — the name each filter value was picked under, by id: a chip names its filter
+   * so even when no loaded row carries it (a saved view, no results). Never an id fragment.
+   */
+  const [pickedLabels, setPickedLabels] = useState<Readonly<Record<string, string>>>({});
+  const rememberLabel = (option: { value: string; label: string } | null): void => {
+    if (option === null) return;
+    setPickedLabels((current) => (current[option.value] === option.label ? current : { ...current, [option.value]: option.label }));
+  };
+  const filterName = (id: string, fromRows: string | null | undefined): string =>
+    pickedLabels[id] ?? fromRows ?? own('list.filter.nameUnavailable');
+  /** What the currency box shows; only a well-formed code is sent. */
+  const [currencyInput, setCurrencyInput] = useState<string>('');
+  const currency = CURRENCY_CODE.test(currencyInput) ? currencyInput : '';
+  const currencyInvalid = currencyInput !== '' && currency === '';
   // Feature 157 — custom-field filters, applied by the server and deep-linkable
   // as `cf.<key>.<op>`.
   const customFieldFields = useCustomFieldListFilterFields(CUSTOM_FIELD_FILTERS_ENDPOINT);
@@ -256,6 +294,18 @@ export function RfqList(): ReactNode {
     setOrganizationId(next);
     resetPage();
   };
+  const changePayer = (next: string): void => {
+    setPayerOrganizationId(next);
+    resetPage();
+  };
+  const changeContact = (next: string): void => {
+    setContactId(next);
+    resetPage();
+  };
+  const changeCurrency = (next: string): void => {
+    setCurrencyInput(next.trim().toUpperCase().slice(0, 3));
+    resetPage();
+  };
   const changeStatusCodes = (next: string[]): void => {
     setStatusCodes(next);
     resetPage();
@@ -284,6 +334,9 @@ export function RfqList(): ReactNode {
     const params = new URLSearchParams();
     if (scope) params.set('assignmentScope', scope);
     if (organizationId) params.set('organizationId', organizationId);
+    if (payerOrganizationId) params.set('payerOrganizationId', payerOrganizationId);
+    if (contactId) params.set('customerAccountId', contactId);
+    if (currency) params.set('currency', currency);
     if (statusCodes.length > 0) params.set('status', statusCodes.join(','));
     if (sharing) params.set('sharing', sharing);
     if (searchedQ) params.set('q', searchedQ);
@@ -292,7 +345,7 @@ export function RfqList(): ReactNode {
     params.set('page', String(pager.query.page));
     params.set('pageSize', String(pager.query.pageSize));
     return `/api/v1/admin/quote-requests?${params.toString()}`;
-  }, [scope, organizationId, statusCodes, sharing, searchedQ, customFieldParam, sort, pager.query.page, pager.query.pageSize]);
+  }, [scope, organizationId, payerOrganizationId, contactId, currency, statusCodes, sharing, searchedQ, customFieldParam, sort, pager.query.page, pager.query.pageSize]);
 
   const refresh = useCallback(async (): Promise<void> => {
     const path = listPath;
@@ -362,13 +415,19 @@ export function RfqList(): ReactNode {
   }, [loading]);
 
   const statusOptions: MultiSelectOption[] = rfqStatusLabels.options(t);
-  const columnOptions: MultiSelectOption[] = COLUMN_IDS.map((id) => ({
-    value: id,
-    label: t(`rfq.list.column.${id}`),
-  }));
+  const columnLabel = (id: ColumnId): string => {
+    const ownKey = OWN_COLUMN_LABEL[id];
+    return ownKey !== undefined ? own(ownKey) : t(`rfq.list.column.${id}`);
+  };
+  const columnOptions: MultiSelectOption[] = COLUMN_IDS.map((id) => ({ value: id, label: columnLabel(id) }));
 
   const advancedActiveCount =
-    (scope !== 'mine' ? 1 : 0) + (organizationId ? 1 : 0) + Object.keys(customFieldFilters).length;
+    (scope !== 'mine' ? 1 : 0) +
+    (organizationId ? 1 : 0) +
+    (payerOrganizationId ? 1 : 0) +
+    (contactId ? 1 : 0) +
+    (currency ? 1 : 0) +
+    Object.keys(customFieldFilters).length;
 
   const filterChips: AppliedFilter[] = [
     ...statusCodes.map((code) => ({
@@ -389,13 +448,40 @@ export function RfqList(): ReactNode {
       ? [
           {
             key: 'org',
-            label: `${t('rfq.list.field.organizationId')}: ${
-              rows.find((r) => r.organizationId === organizationId)?.organizationName ??
-              organizationId.slice(0, 8)
-            }`,
+            label: `${own('list.filter.buyer')}: ${filterName(
+              organizationId,
+              rows.find((r) => r.organizationId === organizationId)?.organizationName,
+            )}`,
             onRemove: (): void => changeOrganization(''),
           },
         ]
+      : []),
+    ...(payerOrganizationId
+      ? [
+          {
+            key: 'payer',
+            label: `${own('list.filter.payer')}: ${filterName(
+              payerOrganizationId,
+              rows.find((r) => r.payerOrganizationId === payerOrganizationId)?.payerName,
+            )}`,
+            onRemove: (): void => changePayer(''),
+          },
+        ]
+      : []),
+    ...(contactId
+      ? [
+          {
+            key: 'contact',
+            label: `${own('list.filter.contact')}: ${filterName(
+              contactId,
+              rows.find((r) => r.customerAccountId === contactId)?.contactDisplayName,
+            )}`,
+            onRemove: (): void => changeContact(''),
+          },
+        ]
+      : []),
+    ...(currency
+      ? [{ key: 'currency', label: `${own('list.filter.currency')}: ${currency}`, onRemove: (): void => changeCurrency('') }]
       : []),
     ...(scope !== 'mine'
       ? [
@@ -424,6 +510,9 @@ export function RfqList(): ReactNode {
       filters: {
         scope,
         ...(organizationId ? { organizationId } : {}),
+        ...(payerOrganizationId ? { payerOrganizationId } : {}),
+        ...(contactId ? { customerAccountId: contactId } : {}),
+        ...(currency ? { currency } : {}),
         ...(statusCodes.length > 0 ? { status: statusCodes } : {}),
         ...(sharing ? { sharing } : {}),
         ...(trimmed ? { q: trimmed } : {}),
@@ -450,6 +539,9 @@ export function RfqList(): ReactNode {
           : 'mine',
     );
     setOrganizationId(typeof f['organizationId'] === 'string' ? f['organizationId'] : '');
+    setPayerOrganizationId(typeof f['payerOrganizationId'] === 'string' ? f['payerOrganizationId'] : '');
+    setContactId(typeof f['customerAccountId'] === 'string' ? f['customerAccountId'] : '');
+    setCurrencyInput(typeof f['currency'] === 'string' && CURRENCY_CODE.test(f['currency']) ? f['currency'] : '');
     setStatusCodes(
       Array.isArray(f['status'])
         ? f['status'].filter((s): s is RfqStatus => RFQ_STATUSES.includes(s as RfqStatus))
@@ -490,6 +582,9 @@ export function RfqList(): ReactNode {
     setStatusCodes([]);
     setSharing('');
     setOrganizationId('');
+    setPayerOrganizationId('');
+    setContactId('');
+    setCurrencyInput('');
     setScope('mine');
     setQ('');
     setSearchedQ('');
@@ -525,13 +620,24 @@ export function RfqList(): ReactNode {
     },
     org: {
       id: 'org',
-      header: t('rfq.list.column.organization'),
-      render: (r) => r.organizationName ?? r.organizationId.slice(0, 8),
+      header: columnLabel('org'),
+      render: (r) => r.organizationName ?? '—',
+    },
+    // PQ-3: the payer is named, never linked — a scoped representative may not reach its card.
+    payer: {
+      id: 'payer',
+      header: columnLabel('payer'),
+      render: (r) =>
+        r.payerOrganizationId === null ? (
+          <Badge variant="outline">{own('parties.payer.notSet')}</Badge>
+        ) : (
+          (r.payerName ?? '—')
+        ),
     },
     customer: {
       id: 'customer',
-      header: t('rfq.list.column.customer'),
-      render: (r) => r.customerDisplayName ?? '—',
+      header: columnLabel('customer'),
+      render: (r) => r.contactDisplayName ?? r.customerDisplayName ?? '—',
     },
     status: {
       id: 'status',
@@ -559,6 +665,12 @@ export function RfqList(): ReactNode {
       header: t('rfq.list.column.lines'),
       hideOnMobile: true,
       render: (r) => r.lineCount,
+    },
+    currency: {
+      id: 'currency',
+      header: columnLabel('currency'),
+      hideOnMobile: true,
+      render: (r) => <span className="font-mono text-xs">{r.currency}</span>,
     },
     total: {
       id: 'total',
@@ -693,12 +805,60 @@ export function RfqList(): ReactNode {
                 </Select>
               </div>
               <div className="space-y-1">
-                <Label htmlFor={`${filterId}-org`}>{t('rfq.list.field.organizationId')}</Label>
+                <Label htmlFor={`${filterId}-org`}>{own('list.filter.buyer')}</Label>
                 <OrganizationPicker
                   id={`${filterId}-org`}
+                  ariaLabel={own('list.filter.buyer')}
                   value={organizationId || null}
+                  // The label above names what is searched; the kit's longer placeholder was clipped.
+                  placeholder={own('list.filter.searchPlaceholder')}
+                  {...(pickedLabels[organizationId] ? { selectedLabel: pickedLabels[organizationId] } : {})}
                   onChange={(v): void => changeOrganization(v ?? '')}
+                  onSelectOption={rememberLabel}
                 />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor={`${filterId}-payer`}>{own('list.filter.payer')}</Label>
+                <OrganizationPicker
+                  id={`${filterId}-payer`}
+                  ariaLabel={own('list.filter.payer')}
+                  // The label above names what is searched; the kit's longer placeholder was clipped.
+                  placeholder={own('list.filter.searchPlaceholder')}
+                  value={payerOrganizationId || null}
+                  {...(pickedLabels[payerOrganizationId] ? { selectedLabel: pickedLabels[payerOrganizationId] } : {})}
+                  onChange={(v): void => changePayer(v ?? '')}
+                  onSelectOption={rememberLabel}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor={`${filterId}-contact`}>{own('list.filter.contact')}</Label>
+                <CustomerPicker
+                  id={`${filterId}-contact`}
+                  ariaLabel={own('list.filter.contact')}
+                  // The label above names what is searched; the kit's longer placeholder was clipped.
+                  placeholder={own('list.filter.searchPlaceholder')}
+                  value={contactId || null}
+                  onChange={(v): void => changeContact(v ?? '')}
+                  onSelectOption={rememberLabel}
+                  clearable
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor={`${filterId}-currency`}>{own('list.filter.currency')}</Label>
+                <Input
+                  id={`${filterId}-currency`}
+                  value={currencyInput}
+                  onChange={(e): void => changeCurrency(e.target.value)}
+                  maxLength={3}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="font-mono uppercase"
+                  aria-invalid={currencyInvalid || undefined}
+                  aria-describedby={`${filterId}-currency-hint`}
+                />
+                <p id={`${filterId}-currency-hint`} className={currencyInvalid ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+                  {currencyInvalid ? own('list.filter.currencyInvalid') : own('list.filter.currencyHint')}
+                </p>
               </div>
               <CustomFieldListFilters
                 idPrefix="rfq"

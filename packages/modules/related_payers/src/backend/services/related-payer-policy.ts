@@ -11,6 +11,7 @@ import {
   type RelatedPayerPolicyPort,
   type UsablePayer,
   type AddressRecord,
+  type LinkedPayer,
   organizationCompanyTaxId,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -131,6 +132,32 @@ export class RelatedPayerPolicyService implements RelatedPayerPolicyPort {
     return { organizationId: payerOrganizationId, customerGroupId: record?.customerGroupId ?? null };
   }
 
+  /**
+   * `specs/199-quote-request-parties/` T017 — every usable link of the buyer at `at`, as
+   * {@link evaluateLinkUsability} judges it for an order, with **no person's permission and no
+   * channel setting asked**: the caller (`relatedPayerLinkReadPort`) judges the channel, and the
+   * reader is an operator or a system actor, not the buyer. Oldest link first. The links may come
+   * from the cache; the payer and its billing addresses are read live.
+   */
+  async usableLinks(buyerOrganizationId: string, at: Date): Promise<readonly LinkedPayer[]> {
+    const links = await this.deps.cache.get(buyerOrganizationId, () =>
+      this.#readLinks(this.deps.emFactory(), buyerOrganizationId),
+    );
+    const out: LinkedPayer[] = [];
+    for (const link of links) {
+      const usable = await this.#evaluate(link, at);
+      if (usable.ok) {
+        out.push({
+          linkId: link.id,
+          payerOrganizationId: link.payerOrganizationId,
+          billingAddressIds: usable.payer.billingAddressIds,
+          addressScope: link.addressScope,
+        });
+      }
+    }
+    return out;
+  }
+
   async hasPayerTermsLinks(buyerOrganizationId: string, salesChannelId: string): Promise<boolean> {
     if (!(await this.deps.channelEnabled(salesChannelId))) return false;
     const links = await this.deps.cache.get(buyerOrganizationId, () =>
@@ -150,16 +177,24 @@ export class RelatedPayerPolicyService implements RelatedPayerPolicyPort {
     );
   }
 
-  /** The buyer's non-revoked links, read by the buyer id the caller established (R-5). */
+  /**
+   * The buyer's active links, read by the buyer id the caller established (R-5), oldest
+   * first (`specs/199-quote-request-parties/` contracts/payer-candidates.md §1).
+   */
   async #readLinks(em: EntityManager, buyerOrganizationId: string): Promise<CachedLink[]> {
     const rows = await withSystemScope("related_payers: a buyer's payer links", () =>
-      em.find(RelatedPayerLink, { organizationId: buyerOrganizationId, state: 'active' }),
+      em.find(
+        RelatedPayerLink,
+        { organizationId: buyerOrganizationId, state: 'active' },
+        { orderBy: { createdAt: 'asc', id: 'asc' } },
+      ),
     );
     return rows.map(cached);
   }
 
   async #evaluate(
     link: CachedLink,
+    now: Date = this.deps.now(),
   ): Promise<{ ok: true; payer: UsablePayer } | { ok: false; reason: LinkUnusableReason }> {
     const payer = await this.deps.organizations.findById(link.payerOrganizationId);
     const billing = payer
@@ -172,7 +207,7 @@ export class RelatedPayerPolicyService implements RelatedPayerPolicyPort {
       modulePresent: true,
       // Checked by the caller before any link is read.
       channelEnabled: true,
-      now: this.deps.now(),
+      now,
       link,
       payer: payer ? { status: payer.status, isPersonal: payer.isPersonal, deleted: payer.deletedAt !== null } : null,
       payerBillingAddressIds: billing.filter((a) => a.kind === 'billing' && !a.deletedAt).map((a) => a.id),

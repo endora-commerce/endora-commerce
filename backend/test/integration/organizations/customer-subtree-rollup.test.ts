@@ -132,7 +132,7 @@ describe('customer-side roll-up (T032)', () => {
 
     for (const key of ['head', 'branchA', 'unrelated'] as const) {
       orderIds[key] = await seedOrder(em, ids[key], headCustomer);
-      em.create(QuoteRequest, { organizationId: ids[key], customerAccountId: headCustomer });
+      em.create(QuoteRequest, { organizationId: ids[key], customerAccountId: headCustomer, currency: 'PLN' });
     }
     await em.flush();
 

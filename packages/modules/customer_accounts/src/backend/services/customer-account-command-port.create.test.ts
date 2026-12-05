@@ -158,3 +158,33 @@ describe('CustomerAccountCommandService.create — a personal Organization takes
     expect(asked).toEqual([[em, ORG, record.id]]);
   });
 });
+
+/**
+ * `specs/189-command-middleware/` D-296.15 — the claim left
+ * `CustomerAccountCreateInput` for `options.buyerSelfService`. A caller that
+ * still carries it in the input (built from a spread, so the type no longer
+ * catches it) is refused `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND` before
+ * anything is hashed, built, written or audited, whatever the value.
+ */
+describe('CustomerAccountCommandService.create — a claim in the input is refused (189 D-296.15)', () => {
+  it.each([true, false, 'yes'])('refuses an input carrying buyerSelfService: %s, with nothing written or audited', async (value) => {
+    const { em, rows } = fakeEm();
+    const viaBus = recorder();
+    const bus = new CommandBus({ em } as never, viaBus.audit as never, {
+      run: async <T>(fn: () => Promise<T>) => fn(),
+      emit: vi.fn(),
+    } as never);
+    const run = vi.spyOn(bus, 'run');
+    const service = memberCommands(em, bus);
+    const legacy = { buyerSelfService: value };
+    const input = { ...INPUT, ...legacy };
+
+    await expect(asSystem(() => service.create(input))).rejects.toMatchObject({
+      statusCode: 500,
+      code: ERROR_CODES.COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND,
+    });
+    expect(run).not.toHaveBeenCalled();
+    expect(rows).toEqual([]);
+    expect(viaBus.entries).toEqual([]);
+  });
+});

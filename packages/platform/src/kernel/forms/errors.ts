@@ -32,6 +32,10 @@ export const FORM_COMPOSITION_CODES = [
   'erasure-owner-mismatch',
   /** A declared erasure's objectType is not the one every writer of the set writes (field-rules.md §2, issue #2105). */
   'erasure-object-type-mismatch',
+  /** Two modules list one action in manifest `erasureActions` (`specs/189-command-middleware/` D-296.13). */
+  'duplicate-erasure-action',
+  /** A manifest `erasureActions` entry is also a field set's declared erasure (`specs/189-command-middleware/` D-296.13). */
+  'erasure-declared-twice',
   // Both sides.
   'unknown-field',
   'unknown-permission',

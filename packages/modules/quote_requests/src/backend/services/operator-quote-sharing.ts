@@ -1,10 +1,11 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, quoteValidityDaysSchema, type CustomerAccountRecord } from '@endora-commerce/contracts';
+import { ERROR_CODES, quoteValidityDaysSchema } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
 import type { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
 import type { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
 import type { QuoteRequestItemGroup } from '../entities/quote-request-item-group.entity.js';
+import { recipientEligibility, type RecipientAccount, type RecipientEligibility } from './recipient-eligibility.js';
 import type { RfqEventService } from './rfq-event-service.js';
 import type { RfqNotificationService } from './rfq-notification-service.js';
 import type { RfqRevisionService } from './rfq-revision-service.js';
@@ -93,22 +94,25 @@ export function unpricedLinesRefusal(arranged: {
 }
 
 /** Why a quote's customer account cannot receive it — the tokens of `RFQ_SHARE_CUSTOMER_UNAVAILABLE`. */
-export type CustomerUnavailability = 'not_member' | 'inactive' | 'blocked';
+export type CustomerUnavailability = Exclude<RecipientEligibility, 'eligible'>;
 
 /**
  * Research R-9, FR-027 — whether the quote's customer account can receive it:
- * gone or moved to another Organization (`not_member`), deleted or anonymised
- * (`inactive`), blocked from signing in (`blocked`); `null` = available. The
- * record is read without `activeOnly`, so a deleted account says so.
+ * gone or outside the branch and its root (`not_member`), deleted or
+ * anonymised (`inactive`), blocked from signing in (`blocked`), a head-office
+ * account without roll-up (`no_rollup`, `specs/199-quote-request-parties/`
+ * FR-004b); `null` = available. It is {@link recipientEligibility}, the one
+ * rule, read as a refusal. `rootId` is the root of the quote's tree (the
+ * quote's Organization itself when it is a root) — required, so a caller that
+ * forgets the head office fails to compile rather than refusing its contact.
  */
 export function customerUnavailability(
-  account: Pick<CustomerAccountRecord, 'organizationId' | 'deletedAt' | 'anonymizedAt' | 'blockedAt'> | null,
+  account: RecipientAccount | null,
   organizationId: string,
+  rootId: string,
 ): CustomerUnavailability | null {
-  if (account === null || account.organizationId !== organizationId) return 'not_member';
-  if (account.deletedAt != null || account.anonymizedAt != null) return 'inactive';
-  if (account.blockedAt != null) return 'blocked';
-  return null;
+  const eligibility = recipientEligibility(account, organizationId, rootId);
+  return eligibility === 'eligible' ? null : eligibility;
 }
 
 /** The refusal for {@link customerUnavailability}'s answer. */

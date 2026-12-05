@@ -629,8 +629,8 @@ the whole phrase: each line continues it rather than starting it again.
 ### Carousels: controls, grid and filter
 
 The options below are on the Carousel; the arrow placement, style,
-alignment, the loop and the transition apply to the product slider and the
-latest posts carousel as well.
+alignment, the loop, the transition and **Scroll by** apply to the product
+slider and the latest posts carousel as well.
 
 | Option | Where | What it does |
 | --- | --- | --- |
@@ -640,11 +640,14 @@ latest posts carousel as well.
 | **Next arrow style** | Controls (General tab) | **Same as the arrow style** (default), or a style of its own for the next arrow: for example an outline previous arrow beside a solid next one. Shape, size and colour stay shared. |
 | **Controls alignment** | Responsive tab | Where the arrows and dots below the slides sit, per breakpoint: **Center** (default), **At the start**, **At the end**, **Spread out**, or **Arrows at both ends** with the dots centred between them. Only the position changes: the keyboard order stays previous, dots, next. |
 | **Align the controls to** | General tab | **The content edge** (default) or **The first slide**: the arrows and dots below the slides line up with the first slide instead of the content. With **Bleed past the content edge**, the controls then end where the first slide ends rather than at the content's edge. Arrows in the header or over the slides do not move. |
+| **Bleed past the content edge** | General tab | **None** (default): the slides stay within the content. **At the end**: the slides run past the content's right edge to the window's edge. **On both sides**: the first slide starts at the content edge, as with the other two, and the slides scrolled past it show to the left up to the window's edge. The content edge is the page container of your theme, whatever its width and side margin. Moves by an arrow, a dot or autoplay end exactly on a slide, also with **Scroll by: One slide** and a **Transition duration**. |
 | **Loop at the ends** | General tab | **Yes** (default, as before): the previous arrow on the first slide goes to the last one, and the next arrow on the last slide back to the first. **No**: the carousel stops at its ends, and the arrow that cannot go further is disabled — a screen reader announces it as unavailable and the Tab key skips it; if it had the keyboard focus, the focus moves to the other arrow. Autoplay then stops on the last slide. |
 | **Transition duration (ms)** | General tab | How long a change of slide takes, 200–2000 ms. Left empty (default), the browser's own smooth scroll is used for the slide effect (about 300 ms) and 400 ms for the fade, as before. With a duration, the slide effect moves at that speed whatever the browser; a click on an arrow or a dot during the movement continues from where the slides are, and a swipe, a wheel or a touch on the slides stops it and leaves the slides to the visitor. With **Loop at the ends**, going from the last slide to the first one (or back) is an instant jump rather than a sweep across every slide. With **Autoplay**, the interval is at least the duration plus one second. For a visitor who prefers reduced motion the slides still change instantly, as before. |
 | **Transition easing** | General tab | The speed curve of the transition: **Ease** (default) starts quickly and settles gently, **Ease in and out** starts and ends gently, **Linear** moves at a constant speed. It applies to the fade, and to the slide effect once a **Transition duration** is set. |
+| **Scroll by** | Responsive tab | What a click on an arrow — and autoplay — moves the slides by, per breakpoint: **View** (default, as before) moves by as many whole slides as fit, **One slide** by a single slide. With **One slide**, the dots count the positions instead of the views: six slides at 3.33 per view reach the end after three clicks. For example, the view on a phone and one slide from desktop up. The speed is the **Transition duration** and **Transition easing** above. Not offered with the fade effect, which shows one slide at a time, nor in the grid layout. |
 | **Disabled arrow look (no loop)** | Controls (General tab) | How an arrow disabled at an end looks: **Dimmed** (default), **Light outline (dark backgrounds)** — a transparent arrow with a faint white outline — or **Color**, an outline in the **Disabled arrow color** (a brand colour or a hex value). |
 | **Layout** | General tab | **Carousel** (default) or **Grid**. A grid shows every item in **Columns** per breakpoint (1–6, set on the Responsive tab), with no arrows, dots or autoplay. Every item kind works in both. |
+| **Align captions** | Responsive tab | Per breakpoint, off by default. On, every **Carousel image** caption keeps room for two of its lines and starts at the top of it, so the captions of one row begin on the same line whether they take one line or two. A longer caption shows two lines ending in "…"; a screen reader still reads all of it. Turn it on only where your captions fit in two lines — for example from desktop up, leaving phones unshortened. Works in both layouts and every caption placement; the read-more label keeps its corner. |
 | **Filter** | General tab | **Show a filter bar**, the **“All” label** (left empty, the page language's word is shown) and the **tags to filter by**, each with the label visitors see. **Bar style**: **Pills** (default) or **Underlined tabs**, a line under the bar with the chosen tag underlined. **Bar alignment**: **Left** (default), **Center** or **Right**. **Buttons that do not fit**: **Wrap onto more lines** (default) or **Scroll in one line**. |
 
 To filter, give each item its **Tags** (comma-separated, for example
@@ -841,6 +844,16 @@ A panel accepts any block except a Column on its own (columns live in a Row),
 another Tabs or Accordion block, and a Section. Every panel, with its columns,
 is in the server-rendered HTML. The **Space below the tab bar** sets the gap
 between the bar and the panel.
+
+**Editing a tab that is not shown.** The canvas shows one panel at a time, and a
+click on a tab in the canvas selects the block rather than switching the tab. To
+work on another panel, select the Tabs block — or any block inside it — and use
+the arrows beside the block's name in its toolbar (**Previous tab**, **Next
+tab**); the toolbar shows the tab's number and name, for example "2 / 5:
+Service". Selecting a block of a hidden panel in the outline opens its tab as
+well. This only changes what the editor shows: **Tab shown at first**, which
+visitors see, stays as set. A Column in a Row inside a panel can be duplicated,
+moved and added beside like a Column anywhere else.
 
 On a phone, many tabs wrap onto two or more lines. Set **Tabs that do not fit**
 to **Scroll in one line** to keep a single line that the visitor swipes

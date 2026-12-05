@@ -1,5 +1,405 @@
 # @endora-commerce/mod-customer-accounts
 
+## 0.114.0
+
+### Minor Changes
+
+- b01d481: A customer can no longer be moved into another customer's personal organization (issue #1407). A personal
+  organization is permanently tied to the customer it was created for; any other customer is refused, even
+  after that customer is deleted or anonymized. The owner may always be moved back into their own. **Breaking
+  change: a request that used to succeed is now refused.** The status and code are new for these requests:
+
+  | Route or call                                                                                                                                 | Was                                      | Is                                                                                              | `details`                            |
+  | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------ |
+  | `POST /api/v1/admin/customers/:id/organization` with another customer's personal organization                                                 | `200`, the customer moved                | `422 ORGANIZATION_PERSONAL`, token `assign_member`, nothing written                             | `organizationId`, `organizationName` |
+  | `MembershipPort.changeOrganization` in the mode `move` (`customer_account.organization.change`) into another customer's personal organization | the account moved, audited and announced | `422 ORGANIZATION_PERSONAL`, token `assign_member`, refused inside the Command before any write | `organizationId`, `organizationName` |
+
+  The rule is `organizations`', published as `PersonalOrganizationPort.assertMembershipAllowed`. Its unused
+  in-module form refused a personal organization with any active member as `409 VERSION_CONFLICT`; nothing
+  called it. `ORGANIZATION_PERSONAL` gains the token `assign_member` in the `organizations` manifest, with
+  its sentence in English and Polish. The admin customer picker already hid personal organizations, so an
+  operator using the screen sees no change. The mode `merge` already refused a personal organization and is
+  unchanged. No setting, permission or migration changes.
+
+- 3efb1be: **The owner modules stop registering the narrow write ports deprecated in 0.113.0** (`specs/186-aggregate-ports/` US12), together with the implementations that delegated to the aggregate ports.
+
+  **Breaking change.** Resolving one of these container names now fails, as for any name nobody registers; resolve the replacement and rename the manifest dependency edge that named the old port:
+
+  - `organizations`: `organizationWritePort` → `organizationCommandPort` (`create`, `update`) and `organizationDetailsPort` (`findByTaxId`); `organizationCustomFieldWritePort` → `organizationCommandPort.setCustomFieldValues`.
+  - `customer_accounts`: `customerAccountLifecycleWritePort` keeps only `setOrganization` and `detachToPersonalOrganization`, and `customerAccountMemberWritePort` only `attachToOrganization`; every other method is `customerAccountCommandPort`'s, and `listDueForAnonymization` / `hasDueForAnonymization` are `customerAccountReadPort`'s.
+  - `orders`: `orderTransitionPort` → `orderCommandPort.applyStatus` and `orderReadPort.isTerminal`; `orderExternalReferencePort.set` → `orderCommandPort.setExternalReference` (the port keeps its reads).
+  - `catalog`: `catalogProductWritePort` → `catalogProductCommandPort`, `catalogAttributeCommandPort` and `catalogAttributeReadPort`; `catalogProductScopeWritePort.applyScopes` → `catalogProductCommandPort.applyScopedValues`; `catalogCategoryWritePort` → `catalogCategoryCommandPort` and `catalogCategoryReadPort.listAll({ liveOnly: true })`.
+  - `crm`: `opportunityTransitionPort` → `opportunityCommandPort.transition`.
+  - `tasks`: `taskWritePort` → `taskCommandPort.createMany` / `.deleteInContext`.
+
+  `organizations` itself now creates the account of an accepted invitation with `customerAccountCommandPort.create` and stamps a verified e-mail with `customerAccountCommandPort.markEmailVerified`, the Commands the removed methods delegated to; the entries are unchanged.
+
+- e78df9b: **Membership moves are one audited Command on every path** (`specs/191-membership-join-requests/`, WP-1, issue #1831).
+
+  `@endora-commerce/mod-customer-accounts`:
+
+  - `membershipPort.detachToPersonal({ customerAccountId, source })` moves an account to its own personal Organization as its Administrator. If that Organization does not exist yet, it is created in the same transaction. It runs `customer_account.organization.change` in the new mode `detach_to_personal`. That mode refuses to move the last active administrator out of a company (`409 ORG_OWNER_DEPLETION`). An account that is already in its own personal Organization is returned with `changed: false`, and nothing is written or recorded.
+  - `customerAccountLifecycleWritePort.setOrganization` and `.detachToPersonalOrganization` (deprecated) now run the same Command with `source: 'operator'`. They record **`customer_account.organization.change`** with `mode` and `source`, and no longer the hand-written `customer_account.organization_assigned` / `customer_account.organization_unassigned` entries. Entries written before keep their old action names. Both methods ignore `actorAdminUserId`: the actor is the one in the current context. `detachToPersonalOrganization` no longer reads its `personalOrganizationId` and `organizationRoleId` arguments, because the Command finds the account's own personal Organization and its Administrator role. A move now also announces `customer_account.organization_changed.v1`, and command hooks on that action now run for these moves.
+  - The customer-account audit allowlist now includes `mode` and `mergeId`.
+
+  `@endora-commerce/mod-customers`: the admin _Assign to organization_ and _Unassign_ actions run `membershipPort` (`source: 'operator'`). The routes and the screen are unchanged. **Behaviour change:** _Assign_ now also refuses to move a company's last active administrator into another Organization (`409 ORG_OWNER_DEPLETION`), as _Unassign_ already did. The duplicate depletion check in this module is removed.
+
+  `@endora-commerce/mod-organizations`: when `personalOrganizationPort.ensureForCustomerAccount` repairs an account whose Organization row is missing, it now uses `membershipPort.detachToPersonal` with `source: 'personal_organization_repair'`. That is one recorded Command instead of a provisioning write followed by the unaudited `attachToOrganization`. The manifest acknowledges the `membershipPort` edge to `customer_accounts`.
+
+  **Upgrade note:** audit-log readers, reports and hooks that filter on `customer_account.organization_assigned` or `customer_account.organization_unassigned` must also match `customer_account.organization.change`. Its `stateAfter.mode` is `move` or `detach_to_personal`.
+
+- 2282300: **The retention sweep's anonymisation is a declared erasure, and a deployment may put rules on the profile fields** (`specs/193-admin-form-extensions/` T128; D-300.54; constitution 4.7.0 XV).
+
+  - The `customer_account` field-set registration declares `erasures: [customer_account.anonymized]`. The scrub is still a Command Bus write with its audit entry, and its action, state and event are unchanged.
+  - **Behaviour change:** a deployment override on `customer_account.email`, `.firstName` or `.lastName` may now set `validation` or `writePermission`. Before, composition refused it (`override-not-accepted`). When one is set, the server enforces it on the admin member create, the profile edit and a registration a system caller starts. It is not enforced on a buyer's own storefront write (a self-registration, an invitation acceptance or a federated sign-in). No such rule refuses the anonymisation. With no override, nothing changes.
+
+- 2d472a3: The account Commands now read the Organization and its roles on their own transaction, through `organizations`' `PersonalOrganizationProvisionApi` (issue #1966). This covers the depletion guard of `customer_account.blocked` and `.deleted`, the last-administrator guard of `change_role` and `remove_member`, `promote_organization_admin`, and the membership move `customer_account.organization.change`. Each read used to take a second pooled connection while the Command's transaction held one. A Command run as a child of a parent that has just written the Organization now sees that write, so the child no longer answers 404 for an Organization or role the parent created.
+
+  Behaviour: blocking or deleting an Organization's administrator now share-locks the Organization's row (`for share`) before it decides whether the Organization is personal. A concurrent conversion to a company is waited for, and the sole administrator of what is now a company is refused `409 ORG_OWNER_DEPLETION`. A member's block reads nothing of the Organization and does not wait. A move or a detach share-locks its source Organization after the target's membership rule. A merge reads both Organizations without a lock.
+
+  None of the following is on a published subpath. They change for code that builds them by hand from the package's `dist` files:
+
+  - `CustomerAccountCommandService` takes `organizationFacts` in place of `roles` and `isPersonal`. Its `personalOrganizations` dependency narrows to `provisionFor` and `assertMembershipAllowedWithin`.
+  - `createCustomerAccountRoleCommandPort` takes `organizationFacts` in place of `roles`, and `createCustomerRolePort` takes `organizationFacts` beside `roles`, which now serves only the member list.
+  - The membership Command's deps take `organizationFacts` in place of `roles`, `organizations` and `personalOwnership`.
+  - `organizationFactsOver(() => personalOrganizationProvisionApi)` builds `organizationFacts`.
+
+- 1333c0f: `CustomerAccountMemberCommandPort` gains `markEmailVerifiedCommand(customerAccountId, { verifiedAt })`,
+  returning a new `CustomerAccountEmailVerifiedCommand` whose result is a new
+  `CustomerAccountEmailVerifiedResult` (`{ customerAccountId, emailVerifiedAt }`) (issue #2128). It is
+  `customer_account.email_verified` — the Command `customerAccountCommandPort.markEmailVerified` runs in a
+  transaction of its own — as a Command factory, for a caller to run as a child through `ctx.run`, so the
+  stamp and its entry commit or roll back with the caller's write. An account already verified keeps its
+  first stamp and records nothing; an unknown id is refused `404 NOT_FOUND` inside the run, which fails the
+  caller's Command. `customerAccountCommandPort.markEmailVerified` is unchanged.
+
+  An implementation of `CustomerAccountMemberCommandPort` outside this repository must add the method.
+
+- 2c4a3ea: The published customer-account write paths refuse putting an account into another customer's personal
+  organization (issue #2146), as the membership move already did (#1407). A personal organization is
+  permanently tied to the customer it was created for. The rule is `organizations`'. It now holds for every
+  caller of these paths, including an ERP connector, an overlay or a third-party module. **Breaking change:
+  a call that used to succeed is now refused.**
+
+  | Call                                                                                                                                                                        | Was                                                         | Is                                                                                                                               |
+  | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+  | `CustomerAccountCommandPort.create` with a personal `organizationId`                                                                                                        | the account was created in it                               | `422 ORGANIZATION_PERSONAL`, token `assign_member`, inside `customer_account.create`; nothing written                            |
+  | `CustomerAccountMemberCommandPort.prepareCreate(...).command(...)` into a personal organization that is not the prepared account's own, run top-level or as a child Command | the account was created in it                               | `422 ORGANIZATION_PERSONAL`, token `assign_member`, first in the Command's run; nothing written, and a parent Command rolls back |
+  | `CustomerAccountMemberWritePort.attachToOrganization` (deprecated) into a personal organization that is not the account's own                                               | the account was moved and audited                           | `422 ORGANIZATION_PERSONAL`, token `assign_member`, in the write's own transaction; nothing written or audited                   |
+  | `CustomerAccountLifecycleWritePort.setOrganization` (deprecated) into another customer's personal organization                                                              | already refused through `MembershipPort.changeOrganization` | unchanged; the refusal is now stated on the method                                                                               |
+
+  `details` carries `organizationId` and `organizationName`.
+
+  The rule is read on the writer's own transaction, so it sees an organization written earlier in that
+  transaction. A join request's personal organization, provisioned for the prepared account's id, takes that
+  account and no other.
+
+  A brand-new account is never a personal organization's owner. So `create` refuses every personal
+  organization except a legacy one that predates `personalAccountId` and has no active member. Inside a
+  transaction, such a legacy organization's row is locked (`select … for update`) before its members are
+  counted, so two writes into it at once cannot both find it empty.
+
+  Unaffected:
+  - company organizations;
+  - company registration, the join request and standalone registration;
+  - personal-organization provisioning and the repair (`ensureForCustomerAccount`).
+
+  **`@endora-commerce/mod-organizations`:** the co-transactional seam `PersonalOrganizationProvisionApi`
+  (the `./ports` subpath) gains `assertMembershipAllowedWithin(em, organizationId, customerAccountId)`.
+  It applies the rule of `PersonalOrganizationPort.assertMembershipAllowed`, read on the caller's
+  `EntityManager`. An implementation or a test fake of the seam outside this repository must add the
+  method.
+
+  The doc comments in `@endora-commerce/contracts` state the refusal on the four methods. No setting,
+  permission or migration changes.
+
+- 56c9c78: The membership Commands take their locks in one order, so they no longer deadlock one another (issue #2211). This covers the move and the detach (`customer_account.organization.change`), the block, the soft delete, `change_role` and `remove_member`. A move used to lock its account first and the source Organization's administrators last, while a block or a role change locked only the administrators. With two administrators of one company, moving one out while the other was blocked or demoted could abort one of the two with PostgreSQL's `40P01` deadlock error instead of a domain refusal.
+
+  The order is now:
+
+  1. Read the account, and a move's target, without a lock.
+  2. Lock the Organization rows in ascending id order. A move locks its source `for share`, plus its target when the membership rule locks a legacy personal one. A detach locks its source. A block or soft delete of an administrator locks the account's Organization `for share`.
+  3. Lock the account together with, when the last-administrator guard applies, the Organization's active administrators, in one `order by id for update` statement.
+  4. Reload the account.
+  5. Write.
+
+  The order is stated once, on `lockSubjectAndAdministrators` in `customer-account-role-rules.ts`. A move between two legacy personal Organizations no longer deadlocks against the move the other way.
+
+  Behaviour: these Commands answer `409 VERSION_CONFLICT` when another write committed a change to the account's Organization or role while they waited for the lock. The caller acted on a state that has since changed and should re-read it. A block that finds the account already blocked by then records nothing. A soft delete that finds it already deleted answers `409 CUSTOMER_ALREADY_DELETED`. The mode `merge` is unchanged.
+
+  None of the following is on a published subpath. They change for code that builds them by hand from the package's `dist` files:
+
+  - `CustomerAccountRoleStore.lockActiveHolders` is replaced by `lockAccounts(subjectId, administrators)` and `reload(row)`.
+  - `refuseLosingLastAdministrator` and `refuseDepletingCompanyOrganization` are replaced by `lockMember` and `lockForDepletionGuard`, which answer `{ lastAdministrator }` and leave the refusal to the Command.
+  - `lockOrganizations` and `lockSubjectAndAdministrators` are new.
+
+### Patch Changes
+
+- e78df9b: **Contracts for membership moves and join requests** (`specs/191-membership-join-requests/`, WP-0, issues #1831 and #1832).
+
+  `@endora-commerce/contracts`:
+
+  - **Registration reply:** `registerOrganizationResponseSchema` is now a discriminated union on `outcome`. `POST /api/v1/organizations/register` answers `201` with `{ outcome: 'organization_registered', organization, customerAccount, emailVerificationSent }`, which is the previous body plus `outcome`. A later release adds `202` with `{ outcome: 'join_request_sent', customerAccount, emailConfirmationSent }`. That reply has no `organization` key, and a store sees it only when it switches the conflict policy to `join_request`. Both members are exported: `registerOrganizationRegisteredResponseSchema` and `registerOrganizationJoinRequestResponseSchema`. Narrow on `outcome` before you read `organization`.
+  - **Registration request and options:** `registerOrganizationRequestSchema` takes an optional `joinRequestNote` (trimmed, at most 500 characters). `registrationOptionsResponseSchema` gains `joinRequestsOffered`, which defaults to `false` when the server leaves it out.
+  - **Join requests:** the new `organization-join-requests.ts` holds the states (`ORGANIZATION_JOIN_REQUEST_STATES`, `ORGANIZATION_JOIN_REQUEST_OPEN_STATES`), the codes for origin, routing, operator reason, decided-by kind and the `NOT_APPROVABLE` issue, and the views `organizationJoinRequestViewSchema`, `registrantJoinRequestViewSchema`, `companyJoinRequestViewSchema` and `adminJoinRequestViewSchema`. It also holds the placement list `joinRequestPlacementListSchema`, the approve, reject and withdraw bodies, the policy schemas `RegistrationConflictInputSchema` and `RegistrationConflictVerdictSchema`, the events `organization.join_request.created.v1` and `organization.join_request.decided.v1`, and the port interface `OrganizationJoinRequestPort` (container name `organizationJoinRequestPort`).
+  - **Hookable actions:** six new refs in `ORGANIZATION_HOOKABLE_ACTIONS`: `joinRequestCreate` and `joinRequestApprove` (`beforeCommit` and `afterCommit`), and `joinRequestSubmit`, `joinRequestReject`, `joinRequestWithdraw` and `joinRequestExpire` (`afterCommit` only). Their data types are `OrganizationJoinRequestHookData` and `OrganizationJoinRequestOutbox`.
+  - **Error codes:** `ORGANIZATION_JOIN_REQUEST_LIMIT`, `ORGANIZATION_JOIN_REQUEST_OPEN`, `ORGANIZATION_JOIN_REQUEST_DECIDED` and `ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE`. `REGISTRATION_CONFLICT_CHANGED` comes with the registration branch, which raises it.
+  - **Membership:** `membershipChangeSourceSchema` is now the same schema as `aggregateCommandSourceSchema` (same regex). `MEMBERSHIP_CHANGE_SOURCES` gains `personalOrganizationRepair`. The new `MembershipDetachInput` and `MembershipDetachCommandInput` types and `MembershipPort.detachToPersonal` are added, and `MembershipPort.changeCommand` also accepts a detach.
+  - **Account creation:** `PreparedCustomerAccountCreate.customerAccountId` is a new **required** field. It holds the id the prepared account will be written with. An implementation of `customerAccountMemberCommandPort` outside this repository must supply it.
+  - **Deprecated** (removal no earlier than the release after this one): `CustomerAccountLifecycleWritePort.setOrganization` is replaced by `MembershipPort.changeOrganization`. `CustomerAccountLifecycleWritePort.detachToPersonalOrganization` and `CustomerAccountMemberWritePort.attachToOrganization` are replaced by `MembershipPort.detachToPersonal`. `CustomerAccountOrganizationMoveInput.actorAdminUserId` is ignored: the move's actor is the ambient one.
+
+  `@endora-commerce/mod-organizations`: the registration reply carries `outcome: 'organization_registered'`, and `GET /api/v1/organizations/registration-options` answers `joinRequestsOffered: false`. The four new error codes are declared and translated (en, pl).
+
+  `@endora-commerce/mod-customer-accounts`: `customerAccountMemberCommandPort.prepareCreate` assigns the account id when the creation is prepared, and returns it as `customerAccountId`.
+
+- 1cd06ea: **Documentation for join requests and membership moves** (`specs/191-membership-join-requests/`, WP-7).
+
+  - `@endora-commerce/mod-organizations` ships a new page, `organization-join-requests.md`. It covers the settings, the registrant's and the deciders' sides, approving into a branch and who may choose it, the operator's queue, the notices, the policy point `organizations.registrationConflict`, the `organization.register` vs `organization.join_request.create` hook note, the `201` / `202` registration union, and both APIs. `organizations.md` gains a _Join requests_ section.
+  - `@endora-commerce/mod-customer-accounts`: `customer_accounts.md` gains _Moving an account to another organization_. It describes `membershipPort` (`changeOrganization`, `detachToPersonal`, `changeCommand`), the event `customer_account.organization_changed.v1`, and the methods deprecated in 0.114.0.
+
+- 2dc4a1d: The manifests list their rule-check-only actions in the new `ruleCheckActions` (issue #2030, `specs/193-admin-form-extensions/` `contracts/field-rules.md` §2). `organizations`: `organization.merge.finalize`, `organization.personal.provision` and `organization.update`. `customer_accounts`: `customer_account.register_standalone` and `customer_account.register_social`. `catalog`: `product.bulk_update.item`, `product.duplicate`, `product.scoped_values.copy_to_channels`, `product.scopes.update` and `product.url_keys.update`. No behaviour changes; the field-rule seal now finds each action's owner from the manifest instead of from its namespace.
+- bccf2db: **The module page says that a bound API key cannot change a profile field that has a write permission** (#2105). Once a deployment sets a `writePermission` on `customer_account.email`, `.firstName` or `.lastName`, a write that changes that field with an API key bound to an organization is refused with `403 FIELD_WRITE_FORBIDDEN`, `details[].reason` `api-key-scopes-unresolved`, as on the organization field set. The page says why, and what an operator can do instead: leave the field unguarded, or make the write from an administrator who holds the permission, or with an unbound key. Documentation only; the behaviour is unchanged.
+- af68941: The recorded owner returning to their own personal organization gets the role provisioning gave
+  them, **Administrator**, not **Member** (issue #2147). Nobody else gets it by default.
+
+  - `MembershipPort.changeOrganization` in the mode `move` (`customer_account.organization.change`)
+    with no `organizationRoleId` resolves the target's predefined _Administrator_ role only when the
+    moving account is the one the personal organization records as its owner. In every other case it
+    resolves the target's _Member_, as before: a company, another account already standing in a
+    personal organization (a same-organization re-assign skips the #1407 membership refusal), and
+    every member of a legacy personal organization that records no owner. A role the caller names is
+    kept.
+  - `PersonalOrganizationPort.isOwnPersonalOrganization(organizationId, customerAccountId)` is new.
+    It reads only and answers `true` only for a personal organization whose recorded owner is that
+    account. It answers `false` for a company, an unknown id, another account and a personal
+    organization with no recorded owner. **This is a minor change for implementers:** a class or
+    test fake that implements `PersonalOrganizationPort` no longer type-checks until it adds
+    `isOwnPersonalOrganization`. Callers are unaffected. `@endora-commerce/contracts` is a minor
+    change for the same reason: it declares `PersonalOrganizationPort`, which gained the method.
+  - The move path of `customer_account.organization.change` now asks the single-owner rule of a
+    personal organization (#1407) on the Command's own transaction, through
+    `PersonalOrganizationProvisionApi.assertMembershipAllowedWithin(em, organizationId,
+customerAccountId)` (#2188), instead of `PersonalOrganizationPort.assertMembershipAllowed` on a
+    transaction of its own. A legacy personal organization with no recorded owner is row-locked
+    before its members are counted, so of two concurrent moves of different accounts into an empty
+    one exactly one succeeds and the other is refused `422 ORGANIZATION_PERSONAL`.
+  - `POST /api/v1/admin/customers/:id/organization` with a personal organization names no role and
+    leaves the default to the Command. The owner returns as its _Administrator_, and assigning the
+    owner to the personal organization they already stand in no longer demotes them to _Member_.
+    Any other account keeps _Member_, so `customers:manage` alone grants no Administrator role.
+    Assigning to a company is unchanged.
+
+  `MembershipChangeInput.organizationRoleId`'s doc comment states the new default. No setting,
+  permission, migration or existing signature changes.
+
+- faf8f38: `customer_account.organization.change` in the mode `move` now refuses to demote an Organization's last active Administrator in place (issue #2226). This is the Command behind `MembershipPort.changeOrganization`. A move into the account's own Organization with a role other than _Administrator_ is a role change, but the last-administrator guard ran only when the source and target Organizations differed. Such a call could leave an Organization with no active Administrator. It is now refused with `409 ORG_OWNER_DEPLETION` and the same message as a move out.
+
+  - The check is the one `customer_account.change_role` applies. The Organization's active administrators are locked with the account and counted.
+  - Personal Organizations are not exempt, because the Organization is not left.
+  - No Organization row is locked.
+
+  A move in place that promotes, or that names the role the account already holds, is unchanged. The mode `merge` is unchanged.
+
+- fd8aede: Deleting an Organization role no longer deadlocks against a concurrent role change (issue #2234). `organization_role.delete` holds the Organization and its role rows `for update` and then moves each holder through a `change_role` child. A standalone write that moved one of those holders to the replacement role locked the account first and waited on the role row at flush, so PostgreSQL aborted one of the two with `40P01`. This affected `change_role`, `promote_organization_admin`, a move within an Organization (`customer_account.organization.change`) and `CustomerAccountMemberWritePort.attachToOrganization`.
+
+  Every write that changes an existing account's role now takes the Organization the new role belongs to `for share` before it locks the account, and then reads the role again on its own transaction:
+
+  - `change_role` and `promote_organization_admin` take the account's Organization.
+  - A move within an Organization takes that Organization. A move into another Organization takes the target inside its existing lock step, after the personal-membership rule.
+  - The mode `merge` takes the survivor before it locks the account. It runs as its own Command, so its merge holds no Organization row for it.
+  - The attach takes the target after the personal-membership rule and before the write.
+
+  Behaviour:
+
+  - A role change, promotion, move or attach that names a role deleted while it waited now answers `404 NOT_FOUND` ("Organization role not found."). It used to fail with a foreign-key violation (`23503`).
+  - When the role change commits first, the deletion that waited now succeeds; it no longer finds the moved account among the holders.
+  - `promote_organization_admin` now locks the account and reloads it, like `change_role`. It answers `409 VERSION_CONFLICT` when another write changed the account's Organization or role while it waited.
+  - Two identical concurrent writes no longer conflict. When the reloaded account already holds the Command's own target (the same Organization and the role it was about to write), the Command answers as its no-op and records and emits nothing. This covers `change_role`, `promote_organization_admin` and a move. A double-submitted promotion or role change now gives one change, one audit entry and one event, instead of a `409 VERSION_CONFLICT` for the second call. Any other change of Organization or role while the Command waited still answers `409 VERSION_CONFLICT`.
+
+  The order is stated once, on `lockSubjectAndAdministrators` in `customer-account-role-rules.ts`. Its closing statement used to say that no `organizations` Command holding a row `for update` locks an account row. That was wrong: `organization_role.delete` does, through its `change_role` children. The statement now names that case and says why it cannot close a cycle.
+
+  Not on a published subpath, for code that builds them by hand from the package's `dist` files: `lockRoleOrganization`, `rereadRole`, `roleNotFound` and `AccountTarget` are new in `customer-account-role-rules.ts`. `lockSubjectAndAdministrators` takes an optional `target` and now answers `{ others, satisfied }`, and `lockMember` answers `satisfied` beside `lastAdministrator`, and `CustomerAccountMemberWriteService` now needs `organizationWithin` and `findRoleWithin` beside `assertMembershipAllowedWithin` from `PersonalOrganizationProvisionApi`.
+
+- 5473501: An Organization merge can no longer demote the surviving Organization's last active Administrator (issue #2239). `customer_account.organization.change` in the mode `merge` skips the last-administrator refusal because its source is being archived, but it also accepted an account that was already in the survivor and wrote the role mapped from the merge batch's earlier, unlocked read. An account that an operator moved into the survivor and promoted while its batch was in flight was then written back to the stale mapped role, with no refusal, even when that left the survivor without an active Administrator.
+
+  In the mode `merge`, an account already in the survivor is now not written, whatever its role. The Command decides on the locked account row and answers its no-op: `changed: false`, no audit entry, no `customer_account.organization_changed.v1` event. The merge participant therefore counts such an account as not moved. An account still in the loser moves as before, and an account in neither Organization is still refused `409 RECORD_MERGE_IN_PROGRESS`.
+
+- 1337a7c: The audit entry of a buyer's own `customer_account.create` or `customer_account.register_standalone`
+  now names the module that claimed it (issue #2250). When `customerAccountCommandPort.create` or
+  `createStandalone` accepts a `buyerSelfService` call grant, the Command's after-state carries
+  `buyerSelfServiceCaller: '<moduleId>'`, the module id of the verified grant — `customers` for the
+  storefront registration, `organizations` for the invitation acceptance. A call without the option,
+  and a creation run as another Command's child, record no such key. No signature changes.
+- 67727e7: **Breaking change** for a module that calls `customerAccountCommandPort.createStandalone` or
+  `create` with `buyerSelfService`: the port checks the option against the caller grant the kernel
+  minted for `customer_account.register_standalone` or `customer_account.create` (issue #2207) and
+  refuses `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND` otherwise, before hashing a password or
+  building the Command. Pass `ctx.buyerSelfServiceCallGrant(action)` after listing the action in your
+  manifest's `buyerSelfServiceCalls`. `customerAccountMemberCommandPort.prepareCreate` no longer takes
+  a claim and holds no grant. A call without the option is unchanged.
+
+  Upgrade note: https://docs.commerce.endora.software/upgrading-an-instance/0.114.0/#after-0-114-0-buyer-self-service-call-grant
+
+- aa2ce81: The buyer's own writes carry the module's buyer-self-service grants (`ctx.buyerSelfServiceGrant`,
+  issue #2172) instead of `buyerSelfService: true`: `customer_account.register_standalone` and
+  `customer_account.create` when their caller claims buyer self-service, and
+  `customer_account.register_social` always. The storefront registration, the invitation acceptance
+  and the federated sign-in run as before. `makeRegisterSocialCommand` takes the grant in its deps,
+  `makeRegisterStandaloneCommand`'s `buyerSelfService` option is the grant,
+  `CustomerAccountCommandService` takes optional `buyerSelfServiceGrants`, and a buyer's own write
+  asked of a factory or port holding no grant refuses rather than run without the claim.
+- 01c8a0b: The retention sweep's scrub, `customer_account.anonymized`, carries the module's erasure grant
+  (`ctx.erasureGrant`, issue #2171), so it still passes a deployment's catch-all `admit` after the
+  Command Bus started refusing an erasure without its grant. `makeAnonymizeCustomerAccountCommand`
+  takes an optional `erasure`, and `CustomerAccountCommandService` an optional `anonymization` grant.
+- Updated dependencies [b01d481]
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [a73c1bc]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [2ba9886]
+- Updated dependencies [8fa4c6c]
+- Updated dependencies [e78df9b]
+- Updated dependencies [e78df9b]
+- Updated dependencies [5146a95]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [7f60d3a]
+- Updated dependencies [dfe5374]
+- Updated dependencies [15c6465]
+- Updated dependencies [1cd06ea]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [cc5256c]
+- Updated dependencies [1283e79]
+- Updated dependencies [7f311d8]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [b616b85]
+- Updated dependencies [67944e2]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [438e82a]
+- Updated dependencies [034e150]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ea46501]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [ea46501]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [20106cb]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [0e3f0cd]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [8dc924e]
+- Updated dependencies [d12ef9a]
+- Updated dependencies [f2715a9]
+- Updated dependencies [57e97cc]
+- Updated dependencies [57e97cc]
+- Updated dependencies [1e5d7f1]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [49e68e9]
+- Updated dependencies [49e68e9]
+- Updated dependencies [06fe853]
+- Updated dependencies [74de9d9]
+- Updated dependencies [9be0de8]
+- Updated dependencies [f85c47b]
+- Updated dependencies [f85c47b]
+- Updated dependencies [438fdff]
+- Updated dependencies [888d4ce]
+- Updated dependencies [18549a1]
+- Updated dependencies [b98364f]
+- Updated dependencies [08c7034]
+- Updated dependencies [f61881c]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [38c65c7]
+- Updated dependencies [abbb71e]
+- Updated dependencies [6696879]
+- Updated dependencies [a03438d]
+- Updated dependencies [1333c0f]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [3180880]
+- Updated dependencies [c81921d]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [1762e6f]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [c5e298e]
+- Updated dependencies [56c9c78]
+- Updated dependencies [56c9c78]
+- Updated dependencies [ffb5695]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [8dbb5ac]
+- Updated dependencies [202a350]
+- Updated dependencies [67727e7]
+- Updated dependencies [67727e7]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [061df61]
+- Updated dependencies [fd6382c]
+- Updated dependencies [3df8495]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [87c2b36]
+- Updated dependencies [8b82f19]
+- Updated dependencies [8b82f19]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+  - @endora-commerce/mod-organizations@0.114.0
+  - @endora-commerce/platform@0.114.0
+  - @endora-commerce/admin-kit@0.114.0
+
 ## 0.113.0
 
 ### Minor Changes

@@ -71,6 +71,18 @@ export interface CmsNewsletterSignupText {
   fields?: string;
   /** Feature 196 (FR-018): the consents changed since the page was rendered. */
   consentReload?: string;
+  /** Feature 200: what a screen reader hears after a required topics heading ("required"). */
+  required?: string;
+  /**
+   * Feature 200 (US3): the sign-up's own messages, read where the block keeps its English default
+   * or none — subscribed, confirmation sent, consent missing, invalid e-mail, no topic, unavailable.
+   */
+  pending?: string;
+  active?: string;
+  consent?: string;
+  email?: string;
+  topics?: string;
+  unavailable?: string;
 }
 
 /**

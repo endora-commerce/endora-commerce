@@ -21,6 +21,7 @@
  */
 import { AssertionError } from 'node:assert';
 import { describe, expect, it } from 'vitest';
+import { sealedErasureGrants } from '@endora-commerce/test-kit/command-middleware';
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import type {
   AdminOrganizationCreateBody,
@@ -63,6 +64,9 @@ import {
 import { OrganizationModerationService } from './organization-moderation-service.js';
 import { OrganizationRoleCatalogue } from './organization-role-catalogue.js';
 import type { NewOrganizationRole, OrganizationRoleRow, OrganizationRoleStore } from './organization-role-store.js';
+
+/** The grant `registerModule` receives for the join request's text erasure (189 D-296.13): the Command requires it. */
+const ERASURE_GRANTS = sealedErasureGrants([{ action: 'organization.join_request.erase_texts', moduleId: 'organizations' }]);
 
 // ---------------------------------------------------------------------------
 // The sentinel assertion. A local copy of `expectNoAuditValues` from
@@ -169,7 +173,7 @@ function recordingAudit(): { audits: Entry[]; audit: AuditPort } {
 function busOver(em: Record<string, unknown>, audit: AuditPort): CommandBus {
   em['transactional'] = async <T>(cb: (em: EntityManager) => Promise<T>): Promise<T> => cb(em as unknown as EntityManager);
   const orm = { em: { fork: () => em } } as unknown as MikroORM;
-  return new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>());
+  return new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), { erasureGrants: ERASURE_GRANTS.registry });
 }
 
 function sentinelOrganization(overrides: Partial<Organization> = {}): Organization {
@@ -546,6 +550,8 @@ describe('organization_invitation.create|revoke and organization.invite_accept �
     } as unknown as EntityManager;
     const service = new InvitationService({
       emFactory: () => em,
+      // 189 D-296.15 — the caller grant; the stand-in port below never checks it.
+      buyerSelfService: {} as never,
       accounts: {
         read: { findByEmail: async () => null },
         write: { create: async () => sentinelMember() },
@@ -848,7 +854,7 @@ describe('organization.join_request.* — audit state (191 T036, R-22, R-29)', (
 
   it('erase_texts: the names of what it erased, never the texts', async () => {
     const { audits, bus } = joinRequestBus(sentinelRequest({ state: 'rejected', rejectionReason: J.reason }));
-    await asSystem(() => bus.run(makeEraseJoinRequestTextsCommand({ requestId: REQUEST })));
+    await asSystem(() => bus.run(makeEraseJoinRequestTextsCommand({ requestId: REQUEST, erasure: ERASURE_GRANTS.grantOf('organization.join_request.erase_texts') })));
     expectJoinRequestEntries(audits);
     expect(audits[0]).toMatchObject({
       action: 'organization.join_request.erase_texts',

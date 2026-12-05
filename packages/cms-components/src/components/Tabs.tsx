@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { type ComponentConfig, type Fields, type PuckComponent } from '@puckeditor/core';
+import { useEditorTabsPreview } from '@endora-commerce/page-builder-core/editor/tabs-preview';
 import {
   createColorField,
   PB_RESPONSIVE_METADATA,
@@ -197,7 +198,16 @@ function tabsAlignClasses(value: unknown, tier: BreakpointTier | null): string[]
   return classes;
 }
 
-const TabsBody = ({ props, tier }: { props: Parameters<PuckComponent<TabsProps>>[0]; tier: BreakpointTier | null }) => {
+const TabsBody = ({
+  props,
+  tier,
+  editorTab,
+}: {
+  props: Parameters<PuckComponent<TabsProps>>[0];
+  tier: BreakpointTier | null;
+  /** The editor's previewed tab (feature 199, US2): the action bar's choice, never stored on the page. */
+  editorTab?: number | undefined;
+}) => {
   const {
     items = [],
     defaultTab = 0,
@@ -216,7 +226,7 @@ const TabsBody = ({ props, tier }: { props: Parameters<PuckComponent<TabsProps>>
   const animated = effect === 'fade' || effect === 'slide';
   const editing = puck?.isEditing === true;
   const baseId = useBlockDomId('pb-tabs', props.id);
-  const [active, setActive] = useState(() => clampTab(defaultTab, items.length));
+  const [active, setActive] = useState(() => clampTab(editorTab ?? defaultTab, items.length));
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const panelsRef = useRef<HTMLDivElement | null>(null);
   const panelRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -226,6 +236,11 @@ const TabsBody = ({ props, tier }: { props: Parameters<PuckComponent<TabsProps>>
   useEffect(() => {
     setActive(clampTab(defaultTab, items.length));
   }, [defaultTab, items.length]);
+
+  // Feature 199 (US2): the tab chosen in the editor's action bar, over the default one.
+  useEffect(() => {
+    if (editorTab !== undefined) setActive(clampTab(editorTab, items.length));
+  }, [editorTab, items.length]);
 
   const selected = clampTab(active, items.length);
   const leaving = change !== null && change.from !== selected && change.from < items.length ? change.from : null;
@@ -363,7 +378,9 @@ const TabsBody = ({ props, tier }: { props: Parameters<PuckComponent<TabsProps>>
   );
 };
 
-const TabsEditingRender: PuckComponent<TabsProps> = (props) => <TabsBody props={props} tier={usePreviewBreakpointTier()} />;
+const TabsEditingRender: PuckComponent<TabsProps> = (props) => (
+  <TabsBody props={props} tier={usePreviewBreakpointTier()} editorTab={useEditorTabsPreview(props.id)} />
+);
 
 const TabsPublishedRender: PuckComponent<TabsProps> = (props) => <TabsBody props={props} tier={null} />;
 

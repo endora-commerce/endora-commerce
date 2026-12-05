@@ -1,4 +1,4 @@
-import { storefrontQuoteRequestNegotiationSchema } from '@endora-commerce/contracts';
+import { storefrontQuoteRequestNegotiationSchema, type QuoteRequestParties } from '@endora-commerce/contracts';
 import { apiGetAuthed, apiMutate } from './mutations';
 import { backendBaseUrl } from '../env.mjs';
 import { activeChannelHeaders } from './channel-headers';
@@ -126,6 +126,18 @@ export interface RfqDetail {
   convertedOrderId: string | null;
   /** Flat VAT rate (fraction) applied to this quote's net prices. */
   taxRate?: number;
+  /** `specs/199-quote-request-parties/` (FR-023) — the document currency; absent on an older backend. */
+  currency?: string;
+  /**
+   * `specs/199-quote-request-parties/` (FR-024) — the name of the store the quote is ordered in, for
+   * the refused-conversion sentence; `null` = none or unnamed; absent on an older backend.
+   */
+  salesChannelName?: string | null;
+  /**
+   * `specs/199-quote-request-parties/` (FR-007) — branch, contact and, once fixed, payer; absent on
+   * an older backend.
+   */
+  parties?: Pick<QuoteRequestParties, 'branch' | 'payer' | 'contact'>;
   createdAt: string;
   updatedAt: string;
   version: number;

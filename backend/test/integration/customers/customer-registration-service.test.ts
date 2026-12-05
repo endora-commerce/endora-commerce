@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Organization } from '../../helpers/package-entities.js';
+import { TEST_BUYER_SELF_SERVICE_CALL_GRANTS } from '../../helpers/sales-channels-service.js';
 import { Redis } from 'ioredis';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
@@ -22,6 +23,9 @@ import type { HttpError } from '@endora-commerce/platform/http';
  * D-178 the account and its single-member personal organisation are one
  * transaction, and the atomicity is asserted below rather than assumed.
  */
+/** What `customers`' `ctx.buyerSelfServiceCallGrant('customer_account.register_standalone')` answers (189 D-296.15). */
+const REGISTRATION_GRANT = TEST_BUYER_SELF_SERVICE_CALL_GRANTS.grant('customers', 'customer_account.register_standalone');
+
 describe('CustomerRegistrationService.registerStandalone', () => {
   let db: TestDb;
   let em: EntityManager;
@@ -51,6 +55,8 @@ describe('CustomerRegistrationService.registerStandalone', () => {
   const makeService = (allow: boolean): CustomerRegistrationService => {
     const audit = new AuditLogService(() => em);
     return new CustomerRegistrationService({
+      // 189 D-296.15 — `customers`' caller grant, checked by the helper's port.
+      buyerSelfService: REGISTRATION_GRANT,
       // Feature 075, Phase C — the account row and its audit entry are
       // `customer_accounts`', so this service creates nothing itself. D-178 put
       // the personal organisation inside that same write, in one transaction,
@@ -146,6 +152,7 @@ describe('CustomerRegistrationService.registerStandalone', () => {
     const email = `atomic-${Date.now()}@example.test`;
     const audit = new AuditLogService(() => em);
     const svc = new CustomerRegistrationService({
+      buyerSelfService: REGISTRATION_GRANT,
       accounts: customerAccountCommandsFor(() => em, audit, {
         personalOrganizations: {
           provisionFor: async () => {
@@ -181,6 +188,7 @@ describe('CustomerRegistrationService.registerStandalone', () => {
     const before = await em.count(Organization, { isPersonal: true });
 
     const svc = new CustomerRegistrationService({
+      buyerSelfService: REGISTRATION_GRANT,
       accounts: customerAccountCommandsFor(() => em, audit, {
         personalOrganizations: {
           provisionFor: async (context, input) => {

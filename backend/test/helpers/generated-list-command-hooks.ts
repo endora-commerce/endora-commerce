@@ -1,6 +1,7 @@
 import {
   CommandHookRegistry,
   buyerSelfServiceActionsFrom,
+  buyerSelfServiceCallsFrom,
   hookableActionsFrom,
   moduleDependencyClosureFrom,
   type composeModules,
@@ -19,7 +20,8 @@ import { DISCOVERED_MANIFESTS } from '../../src/manifest-index.generated.js';
  *
  * `buyerSelfServiceActions` is the manifests' list as `composeApp` passes it: `composeModules` seals
  * the buyer-self-service grant registry from it before the first module registers
- * (`specs/189-command-middleware/` D-296.14), so a module asking for its grant composes here.
+ * (`specs/189-command-middleware/` D-296.14), so a module asking for its grant composes here;
+ * `buyerSelfServiceCalls` likewise seals the callers' grants (D-296.15).
  */
 export function generatedListCommandHooks(): {
   readonly registry: CommandHookRegistry;
@@ -33,6 +35,8 @@ export function generatedListCommandHooks(): {
       moduleDependencies: moduleDependencyClosureFrom(manifests),
       commandHookOrder: {},
       buyerSelfServiceActions: buyerSelfServiceActionsFrom(manifests),
+      // 189 D-296.15 — and the callers' calls, so a caller asking for its grant composes here.
+      buyerSelfServiceCalls: buyerSelfServiceCallsFrom(manifests),
     },
   };
 }

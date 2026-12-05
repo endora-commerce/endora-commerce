@@ -24,9 +24,9 @@ export interface QuoteAmountLine {
  * there is no amount at all.
  *
  * The quote desk list and `quoteRequestReadPort.amountOf` both answer with
- * this; nothing outside this module computes it.
+ * this, passing the quote's `currency`; nothing outside this module computes it.
  */
-export function quoteRequestAmount(lines: readonly QuoteAmountLine[]): QuoteRequestAmount {
+export function quoteRequestAmount(lines: readonly QuoteAmountLine[], currency?: string): QuoteRequestAmount {
   const values: string[] = [];
   let agreedLines = 0;
   for (const line of lines) {
@@ -40,7 +40,9 @@ export function quoteRequestAmount(lines: readonly QuoteAmountLine[]): QuoteRequ
   return {
     // No price on any line is no amount, not 0.00 (PO ruling of 2026-11-08).
     amount: values.length > 0 ? moneySum(values) : null,
-    currency: lines[0]?.lineCurrency ?? null,
+    // `specs/199-quote-request-parties/` FR-024: the quote's stored currency; the first line's
+    // only for a caller that has no quote at hand.
+    currency: lines.length === 0 ? null : (currency ?? lines[0]!.lineCurrency),
     agreement,
   };
 }

@@ -35,6 +35,10 @@ import {
   listingCardTextLine,
   listingCardTitleWeight,
   listingCardLook,
+  listingCardMore,
+  listingCardNameLook,
+  productListingLook,
+  productListingRootProps,
   withoutUnusedCardFields,
   listingCtaLabel,
 } from './catalog/product-listing-parts.js';
@@ -144,9 +148,13 @@ function ProductSliderBody({
   const headerTier = editing ? tier : null;
   const variant = listingCardVariant(props, 'default');
   const label = typeof props.header?.heading === 'string' ? props.header.heading : undefined;
+  // Feature 198: the cards' look on the root, and the name's own text style.
+  const lookProps = productListingRootProps(productListingLook(props, headerTier));
+  const nameLook = listingCardNameLook(props, headerTier);
+  const cardName = nameLook.nameLook ? nameLook : listingCardTitleWeight(props);
 
   return (
-    <BoxStyled {...box} {...(editing ? { previewTier: tier } : {})}>
+    <BoxStyled {...box} {...lookProps} {...(editing ? { previewTier: tier } : {})}>
       <CarouselShell
         {...carouselShellOptions(props, { slidesPerView: DEFAULT_SLIDES_PER_VIEW, intervalMs: 5000 })}
         // R21G (T338): the lead's own look, when one is chosen.
@@ -159,7 +167,7 @@ function ProductSliderBody({
         {...(carouselId ? { instanceId: carouselId } : {})}
       >
         {products.map((p) => (
-          <CmsProductCardView key={p.id} product={p} variant={variant} {...listingCardTextLine(props)} {...listingCardTitleWeight(props)} {...listingCardLook(props)} {...listingCtaLabel(props)} />
+          <CmsProductCardView key={p.id} product={p} variant={variant} {...listingCardTextLine(props)} {...cardName} {...listingCardLook(props)} {...listingCtaLabel(props)} {...listingCardMore(props)} />
         ))}
       </CarouselShell>
       <ProductListingFooter props={props} tier={headerTier} />

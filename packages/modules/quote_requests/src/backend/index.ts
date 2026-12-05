@@ -37,6 +37,8 @@ import type {
   EmailDefaultsRegistryPort,
   OrderReadPort,
   OrganizationDetailsPort,
+  AddressReadPort,
+  RelatedPayerLinkReadPort,
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
   PermissionReadPort,
@@ -474,6 +476,14 @@ export function registerModule(ctx: ModuleContext): void {
         };
 
         return quoteRequestsModule({
+          // `specs/199-quote-request-parties/` D1 — the channel setting alone: an empty env, so the
+          // `STOREFRONT_BASE_URL` rung never answers for a channel.
+          channelStorefrontUrl: (salesChannelId) =>
+            resolveCustomerStorefrontUrl(
+              (id) => ctx.cradle<QuoteRequestsCradle>().settingsReadPort.get('sales_channels.storefront_url', id, z.string()),
+              salesChannelId,
+              {},
+            ),
           emFactory,
           eventBus,
           log: ctx.log,
@@ -527,6 +537,15 @@ export function registerModule(ctx: ModuleContext): void {
           organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
           adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
           orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+          // `specs/199-quote-request-parties/` — the payer's address (`addresses` is a binding
+          // dependency) and the branch's payer links. `related_payers` is switchable and declared
+          // `degrades-without`: its port is asked only while it is present, else no linked payers
+          // (FR-014).
+          addresses: lazyPort<AddressReadPort>(ctx, 'addressReadPort'),
+          linkedPayers: async (buyerOrganizationId, opts) =>
+            effectiveState.isPresent('related_payers')
+              ? lazyPort<RelatedPayerLinkReadPort>(ctx, 'relatedPayerLinkReadPort').linkedPayers(buyerOrganizationId, opts)
+              : [],
           // `specs/170-organization-roles/` — the customer routes' permission
           // guards (FR-040) and the *Administrator*-only Organization-wide
           // visibility (R-30). `organizations` is a binding dependency; the
@@ -861,6 +880,8 @@ export function registerModule(ctx: ModuleContext): void {
                   salesChannelId,
                 ),
               taxRate: (organizationId) => ctx.cradle<QuoteRequestsCradle>().rfqTaxRateResolver(organizationId),
+              // `specs/199-quote-request-parties/` T035 — the payer, read as the admin detail reads it.
+              parties: (quote) => ctx.cradle<QuoteRequestsCradle>().quoteRequests.handle().partyCandidates.partiesOf(quote, 'admin'),
             }),
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             // A function announced late; `lazyPort` forwards method calls only,
