@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Briefcase, Building2, Receipt, ShoppingCart, Users } from 'lucide-react';
 import {
   ORGANIZATION_FIELD_SET,
@@ -57,7 +57,7 @@ import {
   useDeclaredForm,
   type FulfilmentStrategyValue,
 } from '@endora-commerce/admin-kit/components';
-import { AdminZone, useAdminZone } from '@endora-commerce/admin-kit/zones';
+import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import {
   Alert,
   AlertDescription,
@@ -73,26 +73,18 @@ import {
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { DEFAULT_ORGANIZATION_TAB, organizationTabOf, type OrganizationTab } from '../lib/organization-detail-tabs.js';
 
 /** The VAT validation panel's heading — where the moderation notice's link lands. */
 const VAT_VALIDATION_HEADING_ID = 'organization-vat-validation';
 
 /**
- * Issue #1515 (UX audit SALES-02) — the screen's tabs, kept in `?tab=` so a link can open one.
- * **Overview**: status, address, hierarchy, custom fields. **Members & roles**. **Commerce**:
- * channels, ordering rules, price lists and the `organization.detail.after` panels. **Tax**:
- * the tax identity, its corrections and the VAT validation. **Sales**: the sales
- * representatives, offered only to an operator who may assign them.
+ * Issue #1515 (UX audit SALES-02) — the screen's tabs, kept in `?tab=` so a link can open one;
+ * they are `../lib/organization-detail-tabs.ts`, re-exported here for the spelling this module's
+ * code has always used. Other modules add whole tabs after them through the
+ * `organization.detail.tabs` record-tab zone (`specs/197-universal-record-tabs/`).
  */
-export type OrganizationTab = 'overview' | 'members' | 'commerce' | 'tax' | 'sales';
-
-const TABS: readonly OrganizationTab[] = ['overview', 'members', 'commerce', 'tax', 'sales'];
-
-/** The tab `?tab=` names; Overview for anything else, and for Sales when it is not offered. */
-export function organizationTabOf(value: string | null, salesShown: boolean): OrganizationTab {
-  const tab = TABS.find((candidate) => candidate === value) ?? 'overview';
-  return tab === 'sales' && !salesShown ? 'overview' : tab;
-}
+export { organizationTabOf, type OrganizationTab };
 
 /** `GET /api/v1/admin/organizations/:id` (`adminOrganizationDetailSchema`, issue #599). */
 type OrgDetail = AdminOrganizationDetail;
@@ -247,21 +239,39 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
   const canSeeSalesReps = isVisible({ module: 'organizations', requiredPermission: 'organizations:assign-sales-rep' });
   const salesContributions = useAdminZone('organization.detail.sales', { organizationId: id });
   const salesTabShown = canSeeSalesReps || salesContributions.length > 0;
+  // `specs/197-universal-record-tabs/` WP-5 (RT10 – RT12): the tabs other modules add, after the
+  // screen's own. The kit has already applied both presence axes, the permission and `match`, and
+  // reserves the screen's own ids from the zone's declaration. Layer 1: a panel saves on its own,
+  // so the props carry no save session and the page's one Save never counts it (FR-012).
+  const tabZoneProps = useMemo(() => ({ organizationId: id }), [id]);
+  const contributed = useRecordTabZone('organization.detail.tabs', tabZoneProps, {
+    fallback: (
+      <p role="status" className="text-sm text-muted-foreground">
+        {t('common.state.loading')}
+      </p>
+    ),
+  });
+  const contributedIds = useMemo(() => contributed.tabs.map((item) => item.id), [contributed.tabs]);
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = organizationTabOf(searchParams.get('tab'), salesTabShown);
+  // One of the screen's own tabs or a contributed one the reader can see now; anything else — a
+  // hidden or unknown id — opens Overview and the address is left as it is (RT12, FR-014).
+  const tab = organizationTabOf(searchParams.get('tab'), salesTabShown, contributedIds);
+  const navigationState: unknown = useLocation().state;
+  // Selecting a tab replaces the history entry and keeps every other parameter and the
+  // navigation state; Overview is the bare address.
   const selectTab = useCallback(
-    (next: OrganizationTab): void => {
+    (next: string): void => {
       setSearchParams(
         (params) => {
           const updated = new URLSearchParams(params);
-          if (next === 'overview') updated.delete('tab');
+          if (next === DEFAULT_ORGANIZATION_TAB) updated.delete('tab');
           else updated.set('tab', next);
           return updated;
         },
-        { replace: true },
+        { replace: true, state: navigationState },
       );
     },
-    [setSearchParams],
+    [setSearchParams, navigationState],
   );
   // Feature 173 — the newest registration-time lookup's differing fields, as
   // the VAT validation panel loaded them, for the moderation notice.
@@ -688,6 +698,15 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
     { value: 'commerce' as const, label: own('detail.tabs.commerce'), icon: <ShoppingCart />, unsaved: commerceUnsaved ? unsavedLabel : undefined },
     { value: 'tax' as const, label: own('detail.tabs.tax'), icon: <Receipt /> },
     ...(salesTabShown ? [{ value: 'sales' as const, label: own('detail.tabs.sales'), icon: <Briefcase /> }] : []),
+    // The contributed run goes after the screen's last tab (RT11), each with its own label, count
+    // and module, which the kit draws as `data-module` (FR-006b).
+    ...contributed.tabs.map((item) => ({
+      value: item.id,
+      label: item.label,
+      module: item.module,
+      count: item.count ?? 0,
+      ...(item.countLabel === undefined ? {} : { countLabel: item.countLabel }),
+    })),
   ];
 
   return (
@@ -973,6 +992,11 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
               <AdminZone name="organization.detail.sales" props={{ organizationId: org.id }} chrome="section" />
             </div>
           ) : null}
+
+          {/* A contributed tab (spec 197 RT10 item 5): its panel, in the zone's error boundary,
+              mounted only while it is open; `renderPanel` answers nothing for one of the screen's
+              own tabs. It saves its own data, outside the page's one Save. */}
+          {contributed.renderPanel(tab)}
         </RecordTabs>
       </DeclaredFormProvider>
 

@@ -372,6 +372,28 @@ export const AdminZoneNameSchema = z.enum([
    */
   'organization.detail.sales',
   /**
+   * The tabs other modules add to the organization detail's tab strip — a
+   * **record-tab zone** ({@link RECORD_TAB_ZONE_NAMES};
+   * `specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT7 – RT14).
+   *
+   * Each contribution is a whole tab — a button with a label and an optional
+   * count, plus one panel — declared with `recordTabComponent` and carrying
+   * {@link RecordTabDeclarationSchema} data in `tab`. `organizations` draws the
+   * strip, splices the contributed run after its last tab (Sales, or Tax when
+   * Sales is not offered), and owns `?tab=`, where Overview is the bare
+   * address; the contributions order themselves by weight, then module id. The
+   * screen's five own tabs are reserved by the zone's {@link RECORD_TAB_HOSTS}
+   * declaration. Not to be confused with `organization.detail.sales`, which
+   * fills the body of the host's own Sales tab (OQ-5 = A).
+   *
+   * Mounted **once** per organization. Props:
+   * {@link OrganizationDetailSalesZoneProps} — the organization's id and **no**
+   * save session: a panel here is layer 1, saves its own data through its own
+   * module's route and Command, immediately, and the page's one Save does not
+   * count it. `organizations` names no contributor and gains no edge.
+   */
+  'organization.detail.tabs',
+  /**
    * The stack of panels a customer's detail screen ends with.
    *
    * Mounted **once** per customer, on `organization.detail.after`'s terms and
@@ -783,7 +805,10 @@ export type AdminZoneName = z.infer<typeof AdminZoneNameSchema>;
  * RT8, replacing 183's RT1 naming; Z13, Z14). Every member has a
  * {@link RECORD_TAB_HOSTS} declaration, added in the same merge request.
  */
-export const RECORD_TAB_ZONE_NAMES = ['opportunity.detail.tabs'] as const satisfies readonly AdminZoneName[];
+export const RECORD_TAB_ZONE_NAMES = [
+  'opportunity.detail.tabs',
+  'organization.detail.tabs',
+] as const satisfies readonly AdminZoneName[];
 
 /** A zone whose contributions are whole tabs of the host's record tab strip. */
 export type RecordTabZoneName = (typeof RECORD_TAB_ZONE_NAMES)[number];
@@ -827,6 +852,12 @@ export const RECORD_TAB_HOSTS = {
   'opportunity.detail.tabs': {
     hostModule: 'crm',
     reservedIds: ['overview', 'links', 'events', 'notes', 'messages', 'attachments', 'history'],
+    defaultTab: 'overview',
+  },
+  // `organizations`' `ORGANIZATION_TAB_IDS`; Overview is the bare address.
+  'organization.detail.tabs': {
+    hostModule: 'organizations',
+    reservedIds: ['overview', 'members', 'commerce', 'tax', 'sales'],
     defaultTab: 'overview',
   },
 } as const satisfies Record<RecordTabZoneName, RecordTabHostDeclaration>;
@@ -1020,6 +1051,10 @@ export interface OrganizationDetailZoneProps {
  * The organization's id and nothing else. Not {@link OrganizationDetailZoneProps}:
  * the Sales tab is outside the Commerce tab's one Save, so the mount carries no
  * save session and a contribution that reaches for one is a `tsc` error.
+ *
+ * Also the props of `organization.detail.tabs`, the tabs other modules add to
+ * that screen's strip (`specs/197-universal-record-tabs/` data-model §3): a
+ * layer-1 panel saves on its own, so it carries no save session either.
  */
 export interface OrganizationDetailSalesZoneProps {
   readonly organizationId: string;
@@ -1253,6 +1288,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'sales_channel.editor.after': SalesChannelEditorZoneProps;
   'organization.detail.after': OrganizationDetailZoneProps;
   'organization.detail.sales': OrganizationDetailSalesZoneProps;
+  'organization.detail.tabs': OrganizationDetailSalesZoneProps;
   'customer.detail.after': CustomerDetailZoneProps;
   'order.detail.payment': OrderDetailZoneProps;
   'order.detail.after': OrderDetailZoneProps;

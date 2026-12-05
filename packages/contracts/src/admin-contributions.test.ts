@@ -62,7 +62,7 @@ describe('record-tab zones', () => {
 
   it('declares opportunity.detail.tabs, and lists it as a record-tab zone', () => {
     expect(AdminZoneNameSchema.options).toContain('opportunity.detail.tabs');
-    expect(RECORD_TAB_ZONE_NAMES).toEqual(['opportunity.detail.tabs']);
+    expect(RECORD_TAB_ZONE_NAMES).toContain('opportunity.detail.tabs');
     for (const name of RECORD_TAB_ZONE_NAMES) expect(AdminZoneNameSchema.options).toContain(name);
     expect(isRecordTabZoneName('opportunity.detail.tabs')).toBe(true);
     expect(isRecordTabZoneName('opportunity.detail.sidebar')).toBe(false);
@@ -70,7 +70,7 @@ describe('record-tab zones', () => {
 
   it('carries the Opportunity’s id and nothing else', () => {
     expectTypeOf<AdminZoneProps<'opportunity.detail.tabs'>>().toEqualTypeOf<OpportunityDetailZoneProps>();
-    expectTypeOf<RecordTabZoneName>().toEqualTypeOf<'opportunity.detail.tabs'>();
+    expectTypeOf<'opportunity.detail.tabs'>().toExtend<RecordTabZoneName>();
   });
 
   it('requires tab data on a record-tab zone', () => {
