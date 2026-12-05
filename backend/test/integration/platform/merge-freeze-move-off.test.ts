@@ -301,6 +301,72 @@ describe('the merge freeze refuses a move off the frozen loser (#2294)', () => {
     }, 60_000);
   });
 
+  describe('Organization.parentId (the host structure step’s own reference, #2314)', () => {
+    /** A company Organization under `parentId`, written straight to the table with its tree path. */
+    async function childOf(parentId: string): Promise<string> {
+      const id = await insertCompanyOrganization(h, 'Child');
+      const [parent] = await sql<Array<{ path: string }>>(`select "path" from "organizations" where "id" = ?`, [parentId]);
+      await sql(`update "organizations" set "parent_id" = ?, "path" = ? where "id" = ?`, [parentId, `${parent!.path}${id}/`, id]);
+      return id;
+    }
+
+    const moveTo = (childId: string, parentId: string) =>
+      h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/organizations/${childId}/parent`,
+        cookies: { b2b_session: 'stub-admin-session' },
+        payload: { parentId },
+      });
+
+    it('refuses organization.move of the frozen loser’s child, and the completed merge re-points it under the survivor in one structure-step entry', async () => {
+      const ids = await insertOrganizationPair(h);
+      const third = await insertCompanyOrganization(h, 'Third');
+      const child = await childOf(ids.loserId);
+      const start = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/organizations/${ids.survivorId}/merges`,
+        cookies: { b2b_session: 'stub-admin-session' },
+        payload: { loserId: ids.loserId, acknowledgeIrreversible: true },
+      });
+      expect(start.statusCode, start.body).toBe(202);
+      const mergeId: string = start.json().data.id;
+      expect(mergeFreezeState.isFrozen('organization', ids.loserId)).toBe(true);
+
+      for (const to of [third, ids.survivorId]) {
+        const moved = await moveTo(child, to);
+        expect(moved.statusCode, moved.body).toBe(409);
+        expect(moved.json().error).toMatchObject({ code: 'RECORD_MERGE_IN_PROGRESS', details: { mergeId } });
+      }
+      expect(await column('organizations', 'parent_id', child)).toBe(ids.loserId);
+
+      await h.recordMergeRuntime.run(mergeId);
+      expect((await cradle().recordMergeService.get(mergeId))?.state).toBe('completed');
+      const [survivor] = await sql<Array<{ path: string }>>(`select "path" from "organizations" where "id" = ?`, [ids.survivorId]);
+      expect(await column('organizations', 'parent_id', child)).toBe(ids.survivorId);
+      expect(await column('organizations', 'path', child)).toBe(`${survivor!.path}${child}/`);
+
+      // The structure step is the one writer of the re-point: exactly one
+      // entry names the child, the step's own with the merge id; no tree
+      // Command (`organization.move`, `organization.set_parent`) recorded it.
+      const naming = await sql<Array<{ action: string; state_after: Record<string, unknown> }>>(
+        `select "action", "state_after" from "audit_log_entries"
+          where "object_id" = ? or jsonb_exists(coalesce("state_after" -> 'ids', '[]'::jsonb), ?)`,
+        [child, child],
+      );
+      expect(naming).toEqual([
+        { action: 'organization.merge.structure', state_after: expect.objectContaining({ mergeId, loserId: ids.loserId }) },
+      ]);
+    }, 120_000);
+
+    it('moves a child to another parent when no merge runs', async () => {
+      const [parent, other] = [await insertCompanyOrganization(h, 'Parent'), await insertCompanyOrganization(h, 'Other')];
+      const child = await childOf(parent);
+      const moved = await moveTo(child, other);
+      expect(moved.statusCode, moved.body).toBe(200);
+      expect(await column('organizations', 'parent_id', child)).toBe(other);
+    }, 60_000);
+  });
+
   describe('writes that leave no frozen record behind', () => {
     it('updates another field of a loser row and of a survivor row, and moves a row between two unrelated Organizations, while a merge runs', async () => {
       const ids = await insertOrganizationPair(h);
