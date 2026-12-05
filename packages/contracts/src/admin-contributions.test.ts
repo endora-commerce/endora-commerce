@@ -2,11 +2,13 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   AdminZoneContributionSchema,
   AdminZoneNameSchema,
+  RECORD_TAB_HOSTS,
   RECORD_TAB_ZONE_NAMES,
   RecordTabDeclarationSchema,
   isRecordTabZoneName,
   type AdminZoneProps,
   type OpportunityDetailZoneProps,
+  type RecordTabHostDeclaration,
   type RecordTabZoneName,
   type SettingsSettingAfterZoneProps,
 } from './admin-contributions.js';
@@ -96,5 +98,89 @@ describe('record-tab zones', () => {
     expect(
       RecordTabDeclarationSchema.safeParse({ id: 'tasks', labelKey: 'recordTab.label', countLabelKey: '{label}' }).success,
     ).toBe(false);
+  });
+});
+
+/**
+ * The tab-id pattern widened for the `<moduleId>.<localId>` convention
+ * (`specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT7a,
+ * OQ-6 = C): a dotted id is accepted beside 183's plain one, and every
+ * character stays RFC 3986 unreserved, so `?tab=` carries it unencoded.
+ */
+describe('contributed tab ids — the <moduleId>.<localId> convention', () => {
+  const parses = (id: string): boolean => RecordTabDeclarationSchema.safeParse({ id, labelKey: 'recordTab.label' }).success;
+
+  it('accepts a plain id and a module-prefixed one', () => {
+    for (const id of ['tasks', 'quote_requests.notes', 'crm.time-log', '_overlay.notes', 'a.b', 'x1.y2']) {
+      expect(parses(id), id).toBe(true);
+    }
+  });
+
+  it('refuses another separator, an upper-case id and a malformed prefix or local part', () => {
+    for (const id of [
+      'tasks:tasks',
+      'Tasks',
+      'Quote_requests.notes',
+      'quote_requests.Notes',
+      'quote-requests.notes',
+      '.notes',
+      'quote_requests.',
+      'quote_requests.notes.more',
+      '1crm.notes',
+      'crm._notes',
+      'crm/notes',
+      `crm.${'a'.repeat(33)}`,
+    ]) {
+      expect(parses(id), id).toBe(false);
+    }
+  });
+
+  it('holds a dotted id to at most 96 characters', () => {
+    const at = `${'m'.repeat(63)}.${'l'.repeat(32)}`;
+    expect(at).toHaveLength(96);
+    expect(parses(at)).toBe(true);
+    expect(parses(`m${at}`)).toBe(false);
+  });
+
+  it('keeps every accepted id unencoded in ?tab=', () => {
+    for (const id of ['tasks', 'quote_requests.notes', '_overlay.time-log']) {
+      expect(encodeURIComponent(id)).toBe(id);
+    }
+    expect(encodeURIComponent('tasks:tasks')).not.toBe('tasks:tasks');
+  });
+});
+
+/**
+ * The record-tab host declarations
+ * (`specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT7,
+ * data-model §1, FR-002): one per record-tab zone, saying which module draws
+ * the strip, which ids it keeps for itself and where an unknown `?tab=` lands.
+ */
+describe('record-tab host declarations', () => {
+  const hostTabIdRe = /^[a-z][a-z0-9-]{0,31}$/;
+
+  it('pairs every record-tab zone with exactly one declaration', () => {
+    expect(Object.keys(RECORD_TAB_HOSTS).sort()).toEqual([...RECORD_TAB_ZONE_NAMES].sort());
+    expectTypeOf<keyof typeof RECORD_TAB_HOSTS>().toEqualTypeOf<RecordTabZoneName>();
+    expectTypeOf<(typeof RECORD_TAB_HOSTS)[RecordTabZoneName]>().toExtend<RecordTabHostDeclaration>();
+  });
+
+  it('keeps each host’s ids plain, unique and its default tab among them', () => {
+    for (const zone of RECORD_TAB_ZONE_NAMES) {
+      const host: RecordTabHostDeclaration = RECORD_TAB_HOSTS[zone];
+      expect(host.hostModule, zone).toMatch(/^_?[a-z][a-z0-9_]*$/);
+      expect(host.reservedIds.length, zone).toBeGreaterThan(0);
+      for (const id of host.reservedIds) expect(id, `${zone}: ${id}`).toMatch(hostTabIdRe);
+      expect(new Set(host.reservedIds).size, zone).toBe(host.reservedIds.length);
+      expect(host.reservedIds, zone).toContain(host.defaultTab);
+    }
+  });
+
+  it('declares the Opportunity’s own tabs, unchanged (FR-021)', () => {
+    expect(RECORD_TAB_HOSTS['opportunity.detail.tabs']).toEqual({
+      hostModule: 'crm',
+      reservedIds: ['overview', 'links', 'events', 'notes', 'messages', 'attachments', 'history'],
+      defaultTab: 'overview',
+    });
   });
 });

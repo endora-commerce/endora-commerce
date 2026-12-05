@@ -1,8 +1,9 @@
-# Admin surfaces a module owns — permissions, the command palette, zone-panel saves and form extensions
+# Admin surfaces a module owns — permissions, the command palette, zone-panel saves, record-tab hosts and form extensions
 
 **Open this before adding or changing an admin permission code, a route gated by
 `requireAdmin(...)`, a command-palette action, an AppShell nav entry, a zone host or zone
-panel that writes, or a core admin form that adopts a declared form.** One of the bodies
+panel that writes, a tabbed record screen or a tab contributed to one, or a core admin form
+that adopts a declared form.** One of the bodies
 `AGENTS.md` routes to; it is the single home for these rules, so never restate them in
 `AGENTS.md` or in a tool-specific pointer file.
 
@@ -232,6 +233,75 @@ read-only lists) needs no session, and a zone of such a host carries no handle.
 7. **Tests.** An adopting host's test registers a test-only participant from a module of its own
    and proves it joins the count, the order and the partial-failure retry with no host change
    (spec 180 SC-006).
+
+## Record-tab hosts — a tabbed record screen takes contributed tabs
+
+**A tabbed record screen lets other modules add whole tabs to its strip through a record-tab
+zone, and a module adds a tab to another module's record screen only that way.** Provenance:
+`specs/197-universal-record-tabs/` (issue #2240, owner rulings OQ-1…OQ-7, FR-001 – FR-028), which
+generalises `specs/183-record-tab-contributions/`; the contract is
+`specs/197-universal-record-tabs/contracts/record-tab-hosts.md` (RT7 – RT15). A *record screen*
+shows one stored record reached by its id; a section strip between pages, a language switch or a
+list filter is not one. A tab-body zone (the host owns the button, a module fills the body:
+`order.detail.payment`, `product.editor.channels`, `product.editor.seo`,
+`organization.detail.sales`, `profile.security`) is a different contract and stays as it is.
+
+1. **Adopt in one merge request, changing no kit file and naming no contributor** (RT10):
+   - one member in `AdminZoneNameSchema` and in `RECORD_TAB_ZONE_NAMES`
+     (`packages/contracts/src/admin-contributions.ts`), with its doc comment, named
+     `<host>.<screen>.tabs` from the host's own word for the screen — `.detail.tabs` for a detail
+     screen, `product.editor.tabs` for the product editor; one member per host screen (RT8);
+   - one entry in `AdminZonePropsMap`, reusing a props interface where one fits; the props carry
+     the record's id and, as strings, any value a contribution narrows on with `match`;
+   - one entry in `RECORD_TAB_HOSTS`: `hostModule`, `reservedIds` (every tab id of the host's own
+     and every retired alias it still redirects) and `defaultTab`, a member of `reservedIds`
+     (RT7). A member without a declaration, or a declaration without a member, does not
+     type-check;
+   - one `useRecordTabZone('<member>', props)` call in the host screen, with memoised props. The
+     kit reads the reserved ids from the declaration; the `reservedIds` option only adds ids
+     beyond it (RT9);
+   - one splice of `contributed.tabs` into the host's `RecordTabs` items, spreading each item's
+     `module` into the `TabItem` so the button carries `data-module`, and
+     `contributed.renderPanel(activeTab)` in the body when the active tab is not one of the host's.
+     A create form takes no contributed tab.
+2. **Placement** (RT11, OQ-3 = A). The host splices the contributed run once; contributions
+   order themselves by weight, then module id. The default slot is after the host's content tabs
+   and before its audit-trail tab (*History*, *Activity*), which stays last; a host without one
+   puts them last. Each adopted host's slot is RT11's table; the Opportunity's predates the
+   default and stays after Events, before Notes (183 FR-010).
+3. **The address** (RT12). The host selects a tab from `?tab=<id>` — one of its own or one in
+   `contributed.tabs` — and any other id opens `defaultTab` with no error and the address left
+   alone. Selecting a tab replaces the history entry (never pushes) and keeps every other query
+   parameter and the navigation state. A selected contributed tab that leaves `contributed.tabs`
+   falls back to `defaultTab` on the next render. Whether the default tab is the bare address is
+   the host's existing choice.
+4. **Tab ids** (RT7a, OQ-6 = C). A new contributed tab id follows `<moduleId>.<localId>`:
+   `<moduleId>` is the contributing module's registry key and `<localId>` a plain id
+   (`^[a-z][a-z0-9-]{0,31}$`), for example `quote_requests.notes`. The schema also accepts a plain
+   id, and every id that predates the convention keeps its id — `tasks`' `tasks` on
+   `opportunity.detail.tabs` is not renamed, because saved links and bell entries hold it. A
+   dotted id with **another** module's prefix misstates the tab's origin and is not written.
+   Host-owned ids stay plain. `.`, `_` and `-` are RFC 3986 unreserved, so the id travels in
+   `?tab=` unencoded; do not introduce another separator. The origin of any tab, whatever its id,
+   is the item's `module` and the `data-module` attribute the kit puts on its button and panel.
+5. **Keep `reservedIds` true** (FR-024). A host that adds a tab of its own, or retires one into an
+   alias it still redirects, adds the id to its declaration in the same merge request. A host test
+   asserts that the screen's own tab constants (its tab list and its retired aliases) equal
+   `reservedIds` and that its default tab equals `defaultTab` — the Opportunity's is
+   `packages/modules/crm/src/admin/pages/opportunity-detail/tabs.host-declaration.test.ts`.
+6. **A new strip adopts** (FR-023). A tabbed record screen added later adopts in the merge
+   request that adds its strip, unless that merge request says why not.
+7. **A contributed tab's writes are its own** (RT13). A tab that does not join the host's save
+   session stages nothing: each write is immediate, through a route of its own module gated by its
+   own `requireAdmin` code and run through `CommandBus.run`, and its section shows `ImmediateBadge`
+   (item 4 of § *Zone-panel editors save once*). The contribution's `requiredPermission` covers
+   every read its panel needs, so a drawn tab is never empty.
+8. **The host test** (RT14, FR-027). Each adopting host ships a test with a test-only contributor
+   from a module of its own test tree, proving: the tab is drawn at the host's slot and ordered by
+   weight beside a second test-only tab; it is absent, with no chunk and no count request, when its
+   module is off on either axis and when the permission is missing; `?tab=<id>` selects it on first
+   paint and, while it is hidden, opens the default tab with the address unchanged; a reserved id
+   and a duplicate id are not drawn; and its button and panel carry `data-module`.
 
 ## Form extensions — adopting a declared form
 
