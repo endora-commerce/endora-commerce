@@ -1108,7 +1108,8 @@ function runProbe(
     ...(oldProgram === undefined ? {} : { oldProgram }),
   });
   const probeFile = probeProgram.getSourceFile(probePath);
-  if (probeFile === undefined) return { reason: 'the probe program could not be created' };  const failed = new Set<number>();
+  if (probeFile === undefined) return { reason: 'the probe program could not be created' };
+  const failed = new Set<number>();
   for (const diagnostic of probeProgram.getSemanticDiagnostics(probeFile)) {
     const line =
       diagnostic.start === undefined ? 0 : probeFile.getLineAndCharacterOfPosition(diagnostic.start).line + 1;
