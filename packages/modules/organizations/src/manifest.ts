@@ -1180,9 +1180,21 @@ export const manifest = defineModuleManifest({
   // registration origin creates the account and its personal Organization as
   // children, and sets the flag only there.
   buyerSelfServiceActions: ['organization.register', 'organization.join_request.create'],
+  // `specs/189-command-middleware/` D-296.15 (issue #2207) — the invitation
+  // acceptance creates the invitee's account through
+  // `customerAccountCommandPort.create`, a buyer's own write of
+  // `customer_accounts`. The claim is the caller grant
+  // `ctx.buyerSelfServiceCallGrant` returns for the action listed here; the
+  // owner is reached through the `acknowledgedDependencies` edge on that port.
+  buyerSelfServiceCalls: ['customer_account.create'],
   // `specs/193-admin-form-extensions/` field-rules.md §2 (issue #2030) — the
   // Commands that write the organization set and are never hookable (D-300.27).
   ruleCheckActions: ['organization.merge.finalize', 'organization.personal.provision', 'organization.update'],
+  // `specs/189-command-middleware/` D-296.13 (issue #2189) — the erasure no
+  // field set carries: a join request's free texts, erased with the person who
+  // typed them (`specs/191-membership-join-requests/` R-19), run as the root
+  // Command of the `customer_account.anonymized.v1` subscriber.
+  erasureActions: ['organization.join_request.erase_texts'],
   /**
    * The module's two policy points, both bound in `backend/index.ts` with
    * `ctx.policyPoint`:
@@ -1239,6 +1251,12 @@ export const manifest = defineModuleManifest({
           // company; a decided one stays the record of the loser it was
           // addressed to (the structure step moves the open ones only).
           { entity: 'OrganizationJoinRequest', property: 'organizationId', disposition: 're_point' },
+          // Issue #2314: the loser's children, each moved under the survivor by
+          // the structure step's tree move. Declared so the freeze holds a
+          // re-parent of a child off the frozen loser (`organization.move`,
+          // research-2294 §0); under this key the structure step stays its one
+          // writer — no participant step and no finalize sweep reads it.
+          { entity: 'Organization', property: 'parentId', disposition: 're_point' },
         ],
       },
       {

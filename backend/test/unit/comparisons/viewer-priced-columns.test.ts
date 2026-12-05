@@ -247,6 +247,7 @@ function organizationsPort(
     },
     resolveMerged: async (id: string) => id,
     getMerge: async () => null,
+    listTree: async () => [],
   };
 }
 

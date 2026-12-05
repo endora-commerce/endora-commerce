@@ -22,7 +22,11 @@ import type {
 import { newsletterConsentsDataRequest, type NewsletterConsentBlockData } from '../utils/block-data.js';
 import { createInlineRichTextField } from '../fields/inline-rich-text-field.js';
 import { createRichTextDocField } from '../fields/rich-text-doc-field.js';
-import { levelField } from '../fields/section-block-fields.js';
+import { levelField, sizeFieldWithDefault, sizePxField } from '../fields/section-block-fields.js';
+import { usePreviewBreakpointTier } from '@endora-commerce/page-builder-core/client';
+import type { BreakpointTier } from '@endora-commerce/page-builder-core';
+import { sizeUsesCustom, textStyleAttrs, type TextStyleToday } from './text-style.js';
+import { textWeightField } from './typography.js';
 import { useSectionAnchor } from './Section.js';
 import { InlineRich } from './InlineRich.js';
 import { useBlockDomId } from './block-dom-id.js';
@@ -30,6 +34,7 @@ import {
   useCmsRenderLocalizePath,
   useCmsRenderLocation,
   useCmsRenderNewsletterSignupText,
+  type CmsNewsletterSignupText,
   type CmsRenderLocation,
 } from './render-context.js';
 import { BlockHeading, plainTextToDoc, RichBody } from './section-parts.js';
@@ -223,9 +228,20 @@ const DEFAULT_MESSAGES: Required<Omit<NewsletterSignupMessages, PageLanguageMess
   unavailable: 'The sign-up is not available right now. Please try again later.',
 };
 
-function message(messages: NewsletterSignupMessages | undefined, key: Exclude<keyof NewsletterSignupMessages, PageLanguageMessage>): string {
+/**
+ * A message: the block's own text, else the page language's, else English. Feature 200 (US3): a
+ * stored text equal to the English default is the default a new block was given, not the
+ * editor's own — so a Polish page shows Polish where the editor kept or cleared the default.
+ */
+function message(
+  messages: NewsletterSignupMessages | undefined,
+  key: Exclude<keyof NewsletterSignupMessages, PageLanguageMessage>,
+  pageLanguage?: CmsNewsletterSignupText,
+): string {
   const value = messages?.[key];
-  return typeof value === 'string' && value.trim() !== '' ? value : DEFAULT_MESSAGES[key];
+  if (typeof value === 'string' && value.trim() !== '' && value !== DEFAULT_MESSAGES[key]) return value;
+  const translated = pageLanguage?.[key];
+  return typeof translated === 'string' && translated.trim() !== '' ? translated : DEFAULT_MESSAGES[key];
 }
 
 /** The plain text of a stored legacy consent label, to tell an empty one from a written one. */
@@ -248,7 +264,33 @@ function topicColumns(value: unknown): number | null {
   return Math.min(4, Math.max(1, Math.round(n)));
 }
 
-function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; editing: boolean }): ReactNode {
+/** Feature 199 (US4): each text's own look, today's size and weight where none is chosen (the stylesheet's). */
+const LABEL_TODAY: TextStyleToday = { size: '0.875rem', weight: '600', lineHeight: 'inherit' };
+const TOPIC_TODAY: TextStyleToday = { size: '0.875rem', lineHeight: 'inherit' };
+const CONSENT_TODAY: TextStyleToday = { size: '0.875rem', lineHeight: 'inherit' };
+const FOOTNOTE_TODAY: TextStyleToday = { size: '0.8125rem', lineHeight: 'inherit' };
+
+type TextLook = { classes: string[]; style: Record<string, string> };
+
+/** A text's class and style attributes with its own look, nothing added while none is chosen. */
+function lookAttrs(look: TextLook, className?: string): { className?: string; style?: CSSProperties } {
+  const classes = [...(className ? [className] : []), ...look.classes];
+  return {
+    ...(classes.length > 0 ? { className: classes.join(' ') } : {}),
+    ...(Object.keys(look.style).length > 0 ? { style: look.style as CSSProperties } : {}),
+  };
+}
+
+function SignupBody({
+  props,
+  editing,
+  tier = null,
+}: {
+  props: NewsletterSignupFormProps;
+  editing: boolean;
+  /** The editor's previewed breakpoint; `null` on the storefront. */
+  tier?: BreakpointTier | null;
+}): ReactNode {
   const location = useCmsRenderLocation();
   // Feature 167 — the form posts to, and comes back to, the page's own language.
   const localizePath = useCmsRenderLocalizePath();
@@ -306,11 +348,18 @@ function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; edit
   // (R21G) and the topic labels' size (R22I) were removed — the button and the labels keep today's look.
   const ButtonIcon = resolveCmsIcon(props.buttonIcon);
   const topicsStyle = { ...(columns ? { '--pb-topic-cols': String(columns) } : {}) };
+  // Feature 199 (US4): the texts' own size and weight, the notes in italics, the outlined field.
+  const labelLook = textStyleAttrs({ size: props.labelSize, sizePx: props.labelSizePx, weight: props.labelWeight }, tier, LABEL_TODAY);
+  const topicLook = textStyleAttrs({ size: props.topicSize, sizePx: props.topicSizePx, weight: props.topicWeight }, tier, TOPIC_TODAY);
+  const consentLook = textStyleAttrs({ size: props.noteSize, sizePx: props.noteSizePx }, tier, CONSENT_TODAY);
+  const footnoteLook = textStyleAttrs({ size: props.noteSize, sizePx: props.noteSizePx }, tier, FOOTNOTE_TODAY);
   const rootClass = [
     'cmsc-pb-signup',
     `cmsc-pb-signup--${layout}`,
     inside ? 'cmsc-pb-signup--button-inside' : '',
     pill ? 'cmsc-pb-signup--pill' : '',
+    props.noteItalic === true ? 'cmsc-pb-signup--notes-italic' : '',
+    props.fieldStyle === 'outline' ? 'cmsc-pb-signup--field-outline' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -378,7 +427,7 @@ function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; edit
     }
   }
 
-  const errorText = (key: Exclude<SignupError, 'fields'>) => message(props.messages, key);
+  const errorText = (key: Exclude<SignupError, 'fields'>) => message(props.messages, key, signupText);
   // The block's own message, else the page language's, else English.
   const pageLanguageText = (key: PageLanguageMessage, english: string): string => {
     const own = props.messages?.[key];
@@ -455,7 +504,7 @@ function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; edit
         <div className="cmsc-pb-signup__row">
           <div className="cmsc-pb-signup__field">
             <label
-              className={props.hideEmailLabel === true ? 'cmsc-pb-signup__label cmsc-sr-only' : 'cmsc-pb-signup__label'}
+              {...lookAttrs(labelLook, props.hideEmailLabel === true ? 'cmsc-pb-signup__label cmsc-sr-only' : 'cmsc-pb-signup__label')}
               htmlFor={ids.email}
             >
               {props.emailLabel?.trim() || 'E-mail address'}
@@ -475,7 +524,7 @@ function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; edit
               const id = `${baseId}-attr-${index}`;
               const invalid = attributeInvalid(attribute.key);
               const label = (
-                <label className={attribute.type === 'boolean' ? undefined : 'cmsc-pb-signup__label'} htmlFor={id}>
+                <label {...(attribute.type === 'boolean' ? {} : lookAttrs(labelLook, 'cmsc-pb-signup__label'))} htmlFor={id}>
                   {attribute.label}
                   {attribute.required ? (
                     <span className="cmsc-pb-signup__required" aria-hidden="true">
@@ -529,11 +578,24 @@ function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; edit
             {...(Object.keys(topicsStyle).length > 0 ? { style: topicsStyle as CSSProperties } : {})}
             {...(error === 'topics' ? { 'aria-describedby': ids.topicsError } : {})}
           >
-            <legend className="cmsc-pb-signup__legend">{props.topicsLegend?.trim() || 'Topics'}</legend>
+            <legend {...lookAttrs(labelLook, 'cmsc-pb-signup__legend')}>
+              {props.topicsLegend?.trim() || 'Topics'}
+              {/* Feature 200: a required choice carries the consents' asterisk; screen readers hear the word. */}
+              {props.topicsRequired === true ? (
+                <>
+                  <span className="cmsc-pb-signup__required" aria-hidden="true">
+                    {' *'}
+                  </span>
+                  <span className="cmsc-sr-only">{` (${signupText?.required?.trim() || 'required'})`}</span>
+                </>
+              ) : null}
+            </legend>
             {topics.map((topic, index) => (
               <div key={`${topic.tagCode}-${index}`} className="cmsc-pb-signup__check">
                 <input id={`${baseId}-topic-${index}`} type="checkbox" name="topics" value={topic.tagCode} />
-                <label htmlFor={`${baseId}-topic-${index}`}>{topic.label}</label>
+                <label htmlFor={`${baseId}-topic-${index}`} {...lookAttrs(topicLook)}>
+                  {topic.label}
+                </label>
               </div>
             ))}
             {error === 'topics' ? (
@@ -556,7 +618,7 @@ function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; edit
                 {...(consent.required ? { required: true, 'aria-required': true as const } : {})}
                 {...(invalid ? { 'aria-invalid': true as const, 'aria-describedby': `${id}-error` } : {})}
               />
-              <label htmlFor={id}>
+              <label htmlFor={id} {...lookAttrs(consentLook)}>
                 <InlineRich value={consent.text as InlineRichText} />
                 {consent.required ? (
                   <span className="cmsc-pb-signup__required" aria-hidden="true">
@@ -581,7 +643,11 @@ function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; edit
               </div>
             ))
           : null}
-        <RichBody value={props.footnote} className="cmsc-pb-signup__footnote cmsc-pb-rich" />
+        <RichBody
+          value={props.footnote}
+          className={['cmsc-pb-signup__footnote cmsc-pb-rich', ...footnoteLook.classes].join(' ')}
+          {...(Object.keys(footnoteLook.style).length > 0 ? { style: footnoteLook.style } : {})}
+        />
         {consentReload ? (
           <p className="cmsc-pb-signup__error cmsc-pb-signup__consent-reload" role="alert">
             {pageLanguageText('consentReload', DEFAULT_CONSENT_RELOAD_MESSAGE)}
@@ -592,7 +658,7 @@ function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; edit
           role="status"
           aria-live="polite"
         >
-          {done ? message(props.messages, done) : error === 'unavailable' ? errorText('unavailable') : null}
+          {done ? message(props.messages, done, signupText) : error === 'unavailable' ? errorText('unavailable') : null}
         </p>
       </form>
     </div>
@@ -600,7 +666,7 @@ function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; edit
 }
 
 const SignupEditingRender: PuckComponent<NewsletterSignupFormProps> = (props) => (
-  <SignupBody props={props as unknown as NewsletterSignupFormProps} editing />
+  <SignupBody props={props as unknown as NewsletterSignupFormProps} editing tier={usePreviewBreakpointTier()} />
 );
 
 const SignupPublishedRender: PuckComponent<NewsletterSignupFormProps> = (props) => (
@@ -780,6 +846,24 @@ const SIGNUP_FIELDS = {
     },
   },
   hideEmailLabel: createToggleField({ label: 'Hide the email label (screen readers still read it)' }),
+  // Feature 199 (US4): the texts' look, so the form fits the page it stands on (a dark footer, say).
+  labelSize: sizeFieldWithDefault('Label size'),
+  labelSizePx: sizePxField('Custom label size (px)', 10, 40),
+  labelWeight: textWeightField('Label weight'),
+  topicSize: sizeFieldWithDefault('Topic size'),
+  topicSizePx: sizePxField('Custom topic size (px)', 10, 40),
+  topicWeight: textWeightField('Topic weight'),
+  noteSize: sizeFieldWithDefault('Consent and footnote size'),
+  noteSizePx: sizePxField('Custom consent and footnote size (px)', 10, 40),
+  noteItalic: createToggleField({ label: 'Consent and footnote in italics' }),
+  fieldStyle: {
+    type: 'radio' as const,
+    label: 'Email field style',
+    options: [
+      { label: 'Filled', value: 'filled' },
+      { label: 'Outline', value: 'outline' },
+    ],
+  },
   messages: {
     type: 'object' as const,
     label: 'Messages',
@@ -872,6 +956,11 @@ const signupConfig: ComponentConfig<{ props: NewsletterSignupFormProps }> = {
       }
       if (key === 'fieldShape' && props.buttonPlacement !== 'inside') continue;
       if (key === 'topicsColumns' && (props.topics ?? []).length === 0) continue;
+      // Feature 199 (US4): the topics' look with topics only; a px size with Custom only.
+      if ((key === 'topicSize' || key === 'topicSizePx' || key === 'topicWeight') && (props.topics ?? []).length === 0) continue;
+      if (key === 'labelSizePx' && !sizeUsesCustom(props.labelSize)) continue;
+      if (key === 'topicSizePx' && !sizeUsesCustom(props.topicSize)) continue;
+      if (key === 'noteSizePx' && !sizeUsesCustom(props.noteSize)) continue;
       // Feature 169: the "required field missing" message only with attributes.
       if (key === 'messages' && !(Array.isArray(props.attributes) && props.attributes.length > 0)) {
         fields[key] = withoutFieldsMessage(field);

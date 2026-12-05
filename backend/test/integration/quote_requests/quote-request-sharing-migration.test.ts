@@ -35,14 +35,19 @@ describe('quote request sharing columns (migration)', () => {
     const id = randomUUID();
     await em.execute(
       `insert into "quote_requests"
-         ("id", "organization_id", "customer_account_id", "status", "created_at", "updated_at", "business_id")
-       values (?, ?, ?, ?, now(), now(), ?)`,
+         ("id", "organization_id", "customer_account_id", "status", "created_at", "updated_at", "business_id", "currency")
+       values (?, ?, ?, ?, now(), now(), ?, 'PLN')`,
       [id, randomUUID(), randomUUID(), status, `QR-${randomUUID()}`],
     );
     return id;
   }
 
   it('a row written before the migration reads shared, with no share facts', async () => {
+    // `specs/199-quote-request-parties/` — this `down()` restores the event-type check of
+    // before 192, which knows no `parties-*` type. Another file of the run may have written one
+    // (`change-parties.test.ts`); the later migration that allows them is not reverted here, so
+    // its rows go first, inside this rolled-back transaction.
+    await em.execute(`delete from "quote_request_events" where "event_type" in ('parties-changed', 'parties-filled')`);
     await run('down');
     const legacyOperatorQuote = await insertQuote('Created from admin');
     const customerQuote = await insertQuote('Pending');

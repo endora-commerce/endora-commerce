@@ -6,8 +6,11 @@
 answered the three open questions the same day (D-296.8 to D-296.10, and D-296.5/D-296.6 as
 amended). This document does not reopen those decisions, and no owner question is open.
 Amended by the owner ruling of 2026-12-03, **D-296.11** (declared erasures pass catch-all admission,
-issue #2161, FR-063), by **D-296.12** (an erasure carries its grant, issue #2171, FR-064), and by
-**D-296.14** (a buyer-self-service claim carries its grant, issue #2172, FR-065).
+issue #2161, FR-063), by **D-296.12** (an erasure carries its grant, issue #2171, FR-064), by
+**D-296.13** (erasures declared outside a field set, issue #2189, FR-066), by **D-296.14** (a
+buyer-self-service claim carries its grant, issue #2172, FR-065), and by the owner ruling of
+2026-12-04, **D-296.15** (a buyer-self-service port call carries the caller's grant, issue #2207,
+FR-067).
 **Input**: issues #1840 (declared command middleware: `admit` and `observe` phases on the Command
 Bus) and #1841 (narrow D-156.4: stop overlays decorating `commandBus`, `auditLogService`,
 `eventBus` and `emFactory`). #1842 (documentation) was absorbed by #1857, which
@@ -171,7 +174,8 @@ The owner answered this specification's three questions and one cross-specificat
     the sweep's `customers.anonymization.admission_refused` (`error`) per refused subject. No
     audit entry, no metric, no admin notice.
 
-  The erasure set is the sealed form registry's, never a hand-kept list, so the composer seals the
+  The erasure set is the sealed form registry's, from field-set `erasures` and manifest
+  `erasureActions` (D-296.13), never a hand-kept list, so the composer seals the
   form registry before this one (`contracts/command-middleware-api.md` §4 step 1a, FR-063). Ships in
   0.114.0 as the fix of a released defect.
 - **D-296.12: an erasure carries its grant** *(owner ruling of 2026-12-03, issue #2171; research R-23)*. D-296.11
@@ -201,6 +205,16 @@ The owner answered this specification's three questions and one cross-specificat
   `ctx.erasureGrant(action)`. The Command Bus refuses a declared erasure without its grant, or with
   any other grant, `500 COMMAND_ERASURE_UNBOUND`, before admission. Only a bound erasure, and the
   Commands it runs as children, pass a catch-all or prefix `admit` (D-296.11). Ships in 0.114.0."
+- **D-296.13: erasures declared outside a field set** *(architect ruling reviewed by the
+  coordinator, recorded 2026-12-03, issue #2189; research R-24)*. A module declares an erasure that
+  no field set of its own carries in its manifest's `erasureActions`; the form seal resolves each
+  listed action through the same ownership rules as a field-set erasure and adds it to the same
+  sealed erasure set, so D-296.11 admission and the D-296.12 grant apply to it unchanged. No new
+  accessor and no bus change. `newsletter_subscriber.erase_for_account`,
+  `forms.entries.erase_for_account`, `return_case.erase_personal_data`,
+  `return_case.guest_data.erase` and `organization.join_request.erase_texts` adopt it (T101, T102).
+  Ships in 0.114.0 by the owner's decision of 2026-12-03.
+
 - **D-296.14: a buyer-self-service claim carries its grant** *(owner ruling of 2026-12-03, issue #2172;
   research R-25)*. `Command.buyerSelfService` skips the field-rule check (`specs/193-admin-form-extensions/`
   D-300.10). The bus checked only that some composed manifest listed the action in
@@ -223,7 +237,7 @@ The owner answered this specification's three questions and one cross-specificat
   - **(d)** Cross-module port callers are out of scope. An owner's port option or input that says a
     write is a buyer's own (`createStandalone(…, { buyerSelfService: true })`,
     `CustomerAccountMemberWritePort.create`) keeps its boolean, and the owner's factory puts the
-    owner's own grant on the Command. Proof from the calling module is a separate issue.
+    owner's own grant on the Command. Proof from the calling module is a separate issue (#2207, now D-296.15).
   - **(e)** Children inherit a bound claim through the lineage; only a child that sets a claim on
     its own declared action needs its own grant.
   - **(f)** The refusal runs in `run()` and in `execute()`, with or without middleware, and
@@ -237,6 +251,54 @@ The owner answered this specification's three questions and one cross-specificat
   a copy, or a foreign grant is refused `500 COMMAND_BUYER_SELF_SERVICE_UNBOUND` in run(), execute()
   and checkFieldRules. No deprecation window: the hole stays open while `true` is accepted, and no
   known consumer sets it. Port options stay boolean (#2207). Ships in 0.114.0."
+- **D-296.15: a buyer-self-service port call carries the caller's grant** *(owner ruling of
+  2026-12-04, owner sanction 2026-12-04, sanctioned break under `specs/conventions/contract-surface.md`
+  D-293.7; issue #2207; research R-26)*. D-296.14 (d) left one path open: an owner's port that offers a
+  `buyerSelfService` option trusted the caller's boolean and put its own grant on the Command, so any
+  installed module that could resolve `customerAccountCommandPort` could have field rules skipped on
+  `customer_accounts`' writes. The caller now proves the claim:
+  - **(a)** A manifest field `buyerSelfServiceCalls?: readonly string[]` lists the **owner** actions
+    the module may claim through the owner's port: `customers` lists
+    `customer_account.register_standalone`, `organizations` lists `customer_account.create`.
+    `defineModuleManifest` refuses an action listed twice.
+  - **(b)** `buyerSelfServiceCallsFrom(manifests)` is a second declaration source. `composeModules`
+    seals the call grants in the same step as the owner grants, before the first module registers,
+    and throws `BuyerSelfServiceCallGrantCompositionError` with a reason: `undeclared` (no composed
+    manifest lists the action in `buyerSelfServiceActions`), `own` (the caller owns the action),
+    `no-edge` (the owner is not one of the caller's `dependencies`, `acknowledgedDependencies` or
+    `refuses-without` edges), `unlisted` (the caller asks for a grant it did not declare) and
+    `not-owner` (a module asks for the check of an action it does not own). A module that is not
+    composed contributes nothing.
+  - **(c)** The grant is a nominal, type-only `BuyerSelfServiceCallGrant { action; moduleId; [brand] }`
+    published from `@endora-commerce/contracts`, which cannot depend on the platform. The platform
+    mints it with `mintKernelGrant` on a `BuyerSelfServiceCallGrantRegistry` (the kernel-grant base,
+    which now binds several grants per action). The bus never accepts it as `Command.buyerSelfService`.
+  - **(d)** Two context accessors, delivered by closure and never through the container: the
+    caller's `ctx.buyerSelfServiceCallGrant(action)`, and the owner's
+    `ctx.buyerSelfServiceCallCheck(action)`, which returns `(claim: unknown) => void`. Asking for the
+    check is the owner's opt-in; there is no owner-side list.
+  - **(e)** The claim moves out of `CustomerAccountCreateInput` into the options:
+    `createStandalone(input, options?: AggregateCommandOptions & { readonly buyerSelfService?:
+    BuyerSelfServiceCallGrant })` and `create(input, options?: …the same…)`. A bare `true` is removed
+    from the type, not widened.
+  - **(f)** The refusal is `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND`, declared in contracts and
+    translated in pl and en. The port's check raises it before the Command is built — nothing is
+    hashed, written, audited or put on the outbox — for a bare `true`, a copy, the owner's own grant,
+    an erasure grant, a grant for another action and a grant from another composition. A claim that
+    passes is replaced by the owner's own `BuyerSelfServiceGrant`; the bus is unchanged.
+  - **(g)** Each caller asks for its grant once in `registerModule`, closes over it in the service
+    that calls the port, and passes it as `options.buyerSelfService`.
+  - **(h)** Recording the claiming module on the audit entry is a separate follow-up.
+
+  Ships in 0.114.0, labelled `breaking change`, with D-296.14.
+
+  The ruling as recorded: "D-296.15 (owner, 2026-12-04; sanctioned break under contract-surface.md
+  D-293.7): a module that claims an owner's action as a buyer's own write through the owner's port
+  lists it in its manifest's `buyerSelfServiceCalls` and passes the `BuyerSelfServiceCallGrant` the
+  kernel mints for it, from `ctx.buyerSelfServiceCallGrant(action)`. The owner checks it with
+  `ctx.buyerSelfServiceCallCheck(action)` before it builds the Command and refuses anything else,
+  `true` included, `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND`. The boolean is removed from
+  `createStandalone`'s options and from `CustomerAccountCreateInput`. Ships in 0.114.0."
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -618,6 +680,25 @@ roots pass the same registry wiring.
   without middleware composed, and `checkFieldRules` MUST bind its probe's claim the same way. Only
   a bound claim MAY start the lineage under which children are buyer self-service. The code MUST be
   declared and translated in pl and en.
+- **FR-067** *(0.114.0, D-296.15)*: The composer MUST seal, in the same step as the FR-065 grants and
+  before the first module registers, one frozen buyer-self-service call grant per entry of a composed
+  manifest's `buyerSelfServiceCalls`, for that calling module, and MUST refuse the composition
+  (`BuyerSelfServiceCallGrantCompositionError`) for a call on an action no composed manifest lists in
+  `buyerSelfServiceActions`, on the caller's own action, or whose owner is not one of the caller's
+  `dependencies`, `acknowledgedDependencies` or `refuses-without` edges. The grant MUST be delivered
+  only through `ctx.buyerSelfServiceCallGrant(action)`, refusing an action the caller's manifest does
+  not list, and the owner's check only through `ctx.buyerSelfServiceCallCheck(action)`, refusing an
+  action the module does not own. An owner port offering a `buyerSelfService` option MUST type it as
+  `BuyerSelfServiceCallGrant` and MUST call the check before it builds the Command, refusing anything
+  but a call grant this composition minted for the action — a bare `true` included —
+  `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND` with nothing written; the bus MUST never accept a call
+  grant as `Command.buyerSelfService`. The code MUST be declared and translated in pl and en.
+
+- **FR-066** *(0.114.0, D-296.13)*: A module MUST be able to declare an erasure Command without a
+  field set through manifest `erasureActions`. Each listed action MUST join the sealed erasure set
+  and receive the D-296.12 grant. The refusals of R-24 MUST hold at manifest definition or form seal.
+  Every module Command that discharges a personal-data erasure on the bus MUST be declared by one of
+  the two paths.
 
 ### Key Entities
 

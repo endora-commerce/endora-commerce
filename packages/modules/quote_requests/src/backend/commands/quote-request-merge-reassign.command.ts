@@ -14,9 +14,10 @@ import type { Command } from '@endora-commerce/platform/commands';
  *    survivor has none; otherwise it stays on the archived loser and is not
  *    counted (R-3), so a re-run is a no-op;
  *  - `records` (`records` phase): quote requests and their notification rows
- *    are re-pointed; the update is the loser-side consume. A quote request's
- *    `version` is bumped as it moves, as on every row mutation, so a write
- *    carrying the pre-merge `If-Match` is refused (issue #2111).
+ *    are re-pointed, and so is a quote request's payer
+ *    (`specs/199-quote-request-parties/` FR-015); the update is the loser-side
+ *    consume. A quote request's `version` is bumped as it moves, as on every row
+ *    mutation, so a write carrying the pre-merge `If-Match` is refused (issue #2111).
  *
  * Irreversible, no event (R-13). Audit: `objectType` = `organization`,
  * `objectId` = the survivor, `stateAfter = { mergeId, loserId, moved, ids }`.
@@ -25,8 +26,9 @@ export type QuoteRequestMergePart = 'policy' | 'records';
 
 /** `bump`: what else the re-point sets on a table whose rows carry optimistic concurrency. */
 const RECORD_TARGETS = [
-  { reference: 'QuoteRequest.organizationId', table: 'quote_requests', bump: `, "version" = "version" + 1, "updated_at" = now()` },
-  { reference: 'QuoteRequestNotification.organizationId', table: 'quote_request_notifications', bump: '' },
+  { reference: 'QuoteRequest.organizationId', table: 'quote_requests', column: 'organization_id', bump: `, "version" = "version" + 1, "updated_at" = now()` },
+  { reference: 'QuoteRequestNotification.organizationId', table: 'quote_request_notifications', column: 'organization_id', bump: '' },
+  { reference: 'QuoteRequest.payerOrganizationId', table: 'quote_requests', column: 'payer_organization_id', bump: `, "version" = "version" + 1, "updated_at" = now()` },
 ] as const;
 
 /** Remaining references of the loser this part will move, per `Entity.property`. */
@@ -47,7 +49,7 @@ export async function quoteRequestMergeCounts(
   const counts: Record<string, number> = {};
   for (const target of RECORD_TARGETS) {
     const rows = await em.execute<Array<{ count: number }>>(
-      `select count(*)::int as "count" from "${target.table}" where "organization_id" = ?`,
+      `select count(*)::int as "count" from "${target.table}" where "${target.column}" = ?`,
       [loserId],
     );
     counts[target.reference] = Number(rows[0]?.count ?? 0);
@@ -83,20 +85,23 @@ export function makeQuoteRequestMergeReassignCommand(
         for (const target of RECORD_TARGETS) {
           if (budget <= 0) break;
           const rows = await em.execute<Array<{ id: string }>>(
-            `update "${target.table}" set "organization_id" = ?${target.bump} where "id" = any(array(` +
-              `select "id" from "${target.table}" where "organization_id" = ? order by "id" limit ? for update)) returning "id"`,
+            `update "${target.table}" set "${target.column}" = ?${target.bump} where "id" = any(array(` +
+              `select "id" from "${target.table}" where "${target.column}" = ? order by "id" limit ? for update)) returning "id"`,
             [input.survivorId, input.loserId, budget],
           );
           for (const row of rows) ids.push(row.id);
           budget -= rows.length;
         }
       }
-      const result = { moved: ids.length, ids };
-      if (ids.length === 0) return { result, skipAudit: true };
+      // A quote whose branch and payer were both the loser is one quote, written by two
+      // targets: it is named and counted once (`specs/199-quote-request-parties/`).
+      const unique = [...new Set(ids)];
+      const result = { moved: unique.length, ids: unique };
+      if (unique.length === 0) return { result, skipAudit: true };
       return {
         result,
         before: null,
-        after: { mergeId: input.mergeId, loserId: input.loserId, moved: ids.length, ids },
+        after: { mergeId: input.mergeId, loserId: input.loserId, moved: unique.length, ids: unique },
       };
     },
   };

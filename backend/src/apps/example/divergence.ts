@@ -376,9 +376,10 @@ export const divergence: DeploymentDivergenceDeclaration = {
       'changes nothing for any other request.',
     'command-middleware:command_middleware_fixture:erasure-hold-marked':
       'Core admits every Command. For a request whose id carries this fixture’s erasure-hold marker, it ' +
-      'refuses the two declared erasures, which it names exactly — the shape a legal hold takes — so the ' +
-      'tests can show that only an exact listing refuses an erasure (D-296.11). It changes nothing for any ' +
-      'other request.',
+      'refuses the three declared erasures it names exactly — the shape a legal hold takes — so the ' +
+      'tests can show that only an exact listing refuses an erasure (D-296.11), and that the join ' +
+      'request erasure reconciliation catches up once the hold is lifted (#2242). It changes nothing ' +
+      'for any other request.',
     'command-middleware:command_middleware_fixture:record-marked':
       'After a marked request’s Organization write has committed or rolled back, this fixture keeps ' +
       'the run’s names-only summary and the tenant context it was observed in, which the ' +

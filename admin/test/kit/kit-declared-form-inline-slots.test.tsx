@@ -25,7 +25,7 @@ import { adminSession, modulePresence } from '../helpers/render-with-session';
  *   *Edit* and the control are described by it;
  * - no client rules: the server's refusal is the sentence — every
  *   `details[]` entry of the module, joined in order, on the field that was
- *   saved; `403 FIELD_WRITE_FORBIDDEN` with the platform's sentence;
+ *   saved; `403 FIELD_WRITE_FORBIDDEN` with the kit's permission-changed sentence;
  * - `COMMAND_EXTENSION_UNCLAIMED` (the module switched off) leaves the
  *   module-off notice in the field's place and in `DeclaredFormNotices`;
  * - a `409` keeps the draft (the host's draft handling).
@@ -216,14 +216,17 @@ describe('slotSave inline — a slot field edited like a fact (T135, §3.1)', ()
     expect(input).toHaveAccessibleDescription(/^From the ERP\. Use the ERP format\./u);
   });
 
-  it('says a 403 FIELD_WRITE_FORBIDDEN with the platform’s sentence, and keeps the editor open', async () => {
+  it('says a 403 FIELD_WRITE_FORBIDDEN with the permission-changed sentence, and keeps the editor open', async () => {
     save.mockRejectedValue(refused(403, 'FIELD_WRITE_FORBIDDEN', [{ path: 'extensions.acme_erp.code', permission: 'erp:write', reason: 'missing-permission' }]));
     mount();
     await userEvent.click(await pencil());
     fireEvent.change(await screen.findByRole('textbox', { name: 'ERP code' }), { target: { value: 'E-4' } });
     await userEvent.click(saveButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent(lifecycle['fieldRules.writeForbidden.missingPermission']!);
-    expect(screen.getByRole('textbox', { name: 'ERP code' })).toHaveValue('E-4');
+    expect(await screen.findByRole('alert')).toHaveTextContent(core['declaredForm.error.permissionChanged']!);
+    const input = screen.getByRole('textbox', { name: 'ERP code' });
+    expect(input).toHaveValue('E-4');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAccessibleDescription(expect.stringContaining(core['declaredForm.error.permissionChanged']!));
   });
 
   it('keeps the draft through a 409, with the host’s sentence', async () => {

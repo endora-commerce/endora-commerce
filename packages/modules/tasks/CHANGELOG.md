@@ -1,5 +1,166 @@
 # @endora-commerce/mod-tasks
 
+## 0.114.0
+
+### Minor Changes
+
+- 3efb1be: **The owner modules stop registering the narrow write ports deprecated in 0.113.0** (`specs/186-aggregate-ports/` US12), together with the implementations that delegated to the aggregate ports.
+
+  **Breaking change.** Resolving one of these container names now fails, as for any name nobody registers; resolve the replacement and rename the manifest dependency edge that named the old port:
+
+  - `organizations`: `organizationWritePort` → `organizationCommandPort` (`create`, `update`) and `organizationDetailsPort` (`findByTaxId`); `organizationCustomFieldWritePort` → `organizationCommandPort.setCustomFieldValues`.
+  - `customer_accounts`: `customerAccountLifecycleWritePort` keeps only `setOrganization` and `detachToPersonalOrganization`, and `customerAccountMemberWritePort` only `attachToOrganization`; every other method is `customerAccountCommandPort`'s, and `listDueForAnonymization` / `hasDueForAnonymization` are `customerAccountReadPort`'s.
+  - `orders`: `orderTransitionPort` → `orderCommandPort.applyStatus` and `orderReadPort.isTerminal`; `orderExternalReferencePort.set` → `orderCommandPort.setExternalReference` (the port keeps its reads).
+  - `catalog`: `catalogProductWritePort` → `catalogProductCommandPort`, `catalogAttributeCommandPort` and `catalogAttributeReadPort`; `catalogProductScopeWritePort.applyScopes` → `catalogProductCommandPort.applyScopedValues`; `catalogCategoryWritePort` → `catalogCategoryCommandPort` and `catalogCategoryReadPort.listAll({ liveOnly: true })`.
+  - `crm`: `opportunityTransitionPort` → `opportunityCommandPort.transition`.
+  - `tasks`: `taskWritePort` → `taskCommandPort.createMany` / `.deleteInContext`.
+
+  `organizations` itself now creates the account of an accepted invitation with `customerAccountCommandPort.create` and stamps a verified e-mail with `customerAccountCommandPort.markEmailVerified`, the Commands the removed methods delegated to; the entries are unchanged.
+
+- 9bd0490: **`TaskCommandPort` no longer changes another administrator's draft under the bare system scope** (issue #1995 item 3; `specs/186-aggregate-ports/` R-23.3).
+
+  **Breaking change: a call that used to succeed is now refused.** A draft is its Creator's until they publish it, and `publish` already refused the bare `withSystemScope`; the writes whose result that `publish` then announced are now refused the same way. Types and refusal codes are unchanged.
+
+  | Under bare `withSystemScope`, on another administrator's draft                                                             | Was                    | Is                               |
+  | -------------------------------------------------------------------------------------------------------------------------- | ---------------------- | -------------------------------- |
+  | `update`, `setParent`, `setPriority`, `setTags`, `setAssignees`, `setStatus`, `setCustomFieldValues`, `unrelate`, `unlink` | written into the draft | `403 FORBIDDEN`, nothing written |
+  | `setParent` of another Task naming the draft as its parent                                                                 | written                | `403 FORBIDDEN`, nothing written |
+
+  Unchanged: `delete` and `deleteInContext` (deleting a draft stays open), every admin route and screen, the module's own maintenance, and another administrator's private draft, which still answers `403 TASK_PRIVATE_READ_ONLY`.
+
+  To change a draft from a worker, run the call acting for its Creator: `withSystemScopeActingFor(creatorId, reason)`. Or leave drafts alone (`TaskRecord.draft`).
+
+  `@endora-commerce/contracts`: the `TaskCommandPort` JSDoc ("Whose Tasks") states the rule; no type changes.
+
+### Patch Changes
+
+- 611092c: **A private Task is never left assigned to anybody but its Creator, under concurrency too** (issue #1995).
+
+  `tasks.task.privacy_change` (to private) and `tasks.task.assignees_change` (on a private Task) now re-check "no assignee but the Creator" inside the Command, under the Task's row lock. Before, the rule was checked only before the Command, on an unlocked read, so `taskCommandPort.setPrivate(id, { private: true })` racing `taskCommandPort.setAssignees(id, { add: [X], remove: [] })` — or the same two changes through two admin `PATCH /api/v1/admin/tasks/:id` requests — could both commit and leave a private Task assigned to X.
+
+  Now whichever of the two commits second is refused with `422 TASK_PRIVATE_ASSIGNEE`, the refusal the sequential check already answered, and writes nothing. No input that succeeds on its own is refused; a caller that sees this refusal should re-read the Task and decide again. The `TaskCommandPort.setPrivate` and `setAssignees` JSDoc in `@endora-commerce/contracts` say so, and `setAssignees`' JSDoc now names the one-form rule it already enforced (`set` beside `add` or `remove`, or `add` without `remove`, is `422 VALIDATION_FAILED`).
+
+  Patch, not minor: no published refusal code, input shape or method is added or removed — a write that used to commit into a state FR-038 forbids is refused with the code the contract already documented for that state.
+
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [a73c1bc]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [2ba9886]
+- Updated dependencies [8fa4c6c]
+- Updated dependencies [e78df9b]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [dfe5374]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [1283e79]
+- Updated dependencies [7f311d8]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [b616b85]
+- Updated dependencies [67944e2]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [438e82a]
+- Updated dependencies [034e150]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ea46501]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [ea46501]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [0e3f0cd]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [d12ef9a]
+- Updated dependencies [f2715a9]
+- Updated dependencies [57e97cc]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [49e68e9]
+- Updated dependencies [06fe853]
+- Updated dependencies [74de9d9]
+- Updated dependencies [9be0de8]
+- Updated dependencies [f85c47b]
+- Updated dependencies [f85c47b]
+- Updated dependencies [438fdff]
+- Updated dependencies [18549a1]
+- Updated dependencies [08c7034]
+- Updated dependencies [f61881c]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [38c65c7]
+- Updated dependencies [abbb71e]
+- Updated dependencies [a03438d]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [3180880]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [1762e6f]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [c5e298e]
+- Updated dependencies [56c9c78]
+- Updated dependencies [ffb5695]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [8dbb5ac]
+- Updated dependencies [202a350]
+- Updated dependencies [67727e7]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [061df61]
+- Updated dependencies [fd6382c]
+- Updated dependencies [3df8495]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [8b82f19]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+  - @endora-commerce/platform@0.114.0
+  - @endora-commerce/admin-kit@0.114.0
+  - @endora-commerce/email-components@0.114.0
+
 ## 0.113.0
 
 ### Minor Changes

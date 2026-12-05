@@ -294,6 +294,23 @@ describe('defineModuleManifest — buyer self-service actions (193 D-300.10, #20
   });
 });
 
+describe('defineModuleManifest — buyer self-service calls (189 D-296.15, #2207)', () => {
+  it('accepts a list of owner actions and keeps it', () => {
+    const m = manifest({ id: 'gadgets', buyerSelfServiceCalls: ['widget.register'] });
+    expect(m.buyerSelfServiceCalls).toEqual(['widget.register']);
+  });
+
+  it('refuses a malformed action through the schema', () => {
+    expect(() => manifest({ id: 'gadgets', buyerSelfServiceCalls: ['register'] })).toThrow();
+  });
+
+  it('refuses one action listed twice, naming the module and the action', () => {
+    expect(() => manifest({ id: 'gadgets', buyerSelfServiceCalls: ['widget.register', 'widget.register'] })).toThrow(
+      /gadgets.*widget\.register/,
+    );
+  });
+});
+
 describe('defineModuleManifest — rule-check actions (193, #2030)', () => {
   it('accepts a list of actions and keeps it', () => {
     const m = manifest({ id: 'widgets', ruleCheckActions: ['widget.bulk_update.item'] });
@@ -316,6 +333,29 @@ describe('defineModuleManifest — rule-check actions (193, #2030)', () => {
         ruleCheckActions: ['widget.update'],
       }),
     ).toThrow(/widgets.*widget\.update.*hookable/);
+  });
+});
+
+describe('defineModuleManifest — erasure actions (189 D-296.13, FR-066, #2189)', () => {
+  it('accepts a list of actions and keeps it', () => {
+    const m = manifest({ id: 'widgets', erasureActions: ['widget.erase_for_account'] });
+    expect(m.erasureActions).toEqual(['widget.erase_for_account']);
+  });
+
+  it('refuses a malformed action through the schema', () => {
+    expect(() => manifest({ id: 'widgets', erasureActions: ['erase'] })).toThrow();
+  });
+
+  it('refuses one action listed twice, naming the module and the action', () => {
+    expect(() => manifest({ id: 'widgets', erasureActions: ['widget.erase', 'widget.erase'] })).toThrow(
+      /widgets.*widget\.erase.*twice/,
+    );
+  });
+
+  it('refuses an action the same manifest lists as a rule-check action', () => {
+    expect(() =>
+      manifest({ id: 'widgets', ruleCheckActions: ['widget.erase'], erasureActions: ['widget.erase'] }),
+    ).toThrow(/widgets.*widget\.erase.*ruleCheckActions/);
   });
 });
 

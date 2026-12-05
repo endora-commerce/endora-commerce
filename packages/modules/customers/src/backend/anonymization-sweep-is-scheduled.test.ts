@@ -83,6 +83,8 @@ async function composeAndMountRoutes(host: { processRunsWorkers: boolean; module
     },
     cradle: () => cradle,
     log: { info: noop, warn: noop, error: noop, debug: noop },
+    // `specs/189-command-middleware/` D-296.15 — the registration's caller grant; unused here.
+    buyerSelfServiceCallGrant: () => ({}),
   } as unknown as ModuleContext;
 
   registerModule(ctx);

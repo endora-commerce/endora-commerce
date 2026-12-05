@@ -67,7 +67,7 @@ describe('admin global search — visibility matrix (spec 150, SC-003)', () => {
         ['rfqA', orgA.id, custA.id],
         ['rfqB', orgB.id, custB.id],
       ] as const) {
-        const rfq = em.create(QuoteRequest, { organizationId, customerAccountId, businessId: `ACME${T}-${key}` } as never);
+        const rfq = em.create(QuoteRequest, { organizationId, customerAccountId, currency: 'PLN', businessId: `ACME${T}-${key}` } as never);
         await em.persist(rfq).flush();
         ids[key] = (rfq as { id: string }).id;
       }

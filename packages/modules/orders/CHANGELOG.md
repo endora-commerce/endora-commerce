@@ -1,5 +1,224 @@
 # @endora-commerce/mod-orders
 
+## 0.114.0
+
+### Minor Changes
+
+- 3efb1be: **The owner modules stop registering the narrow write ports deprecated in 0.113.0** (`specs/186-aggregate-ports/` US12), together with the implementations that delegated to the aggregate ports.
+
+  **Breaking change.** Resolving one of these container names now fails, as for any name nobody registers; resolve the replacement and rename the manifest dependency edge that named the old port:
+
+  - `organizations`: `organizationWritePort` → `organizationCommandPort` (`create`, `update`) and `organizationDetailsPort` (`findByTaxId`); `organizationCustomFieldWritePort` → `organizationCommandPort.setCustomFieldValues`.
+  - `customer_accounts`: `customerAccountLifecycleWritePort` keeps only `setOrganization` and `detachToPersonalOrganization`, and `customerAccountMemberWritePort` only `attachToOrganization`; every other method is `customerAccountCommandPort`'s, and `listDueForAnonymization` / `hasDueForAnonymization` are `customerAccountReadPort`'s.
+  - `orders`: `orderTransitionPort` → `orderCommandPort.applyStatus` and `orderReadPort.isTerminal`; `orderExternalReferencePort.set` → `orderCommandPort.setExternalReference` (the port keeps its reads).
+  - `catalog`: `catalogProductWritePort` → `catalogProductCommandPort`, `catalogAttributeCommandPort` and `catalogAttributeReadPort`; `catalogProductScopeWritePort.applyScopes` → `catalogProductCommandPort.applyScopedValues`; `catalogCategoryWritePort` → `catalogCategoryCommandPort` and `catalogCategoryReadPort.listAll({ liveOnly: true })`.
+  - `crm`: `opportunityTransitionPort` → `opportunityCommandPort.transition`.
+  - `tasks`: `taskWritePort` → `taskCommandPort.createMany` / `.deleteInContext`.
+
+  `organizations` itself now creates the account of an accepted invitation with `customerAccountCommandPort.create` and stamps a verified e-mail with `customerAccountCommandPort.markEmailVerified`, the Commands the removed methods delegated to; the entries are unchanged.
+
+- 5208d76: `orderCommandPort.place` (`specs/186-aggregate-ports/` US11) places an order for a customer through
+  the buyer checkout's own `order.place` Command. There is one placement path: the same stock, credit,
+  promotion, payment and proforma writes, the same command hooks, announcements and confirmation
+  e-mail, and the same related-payer check. The caller's `source` is recorded in the `order.place`
+  entry beside the ambient actor, and `extensions` reach the `order.place` hooks. A malformed `source`
+  or an unclaimed extension key is refused with `422` before anything is written.
+
+  - The entry and the hook origin follow who is acting, never the entry point or `source`:
+    `order.place_on_behalf` (`on_behalf`) when the customer context names an administrator in
+    `impersonatorAdminUserId`; else `order.place`, with origin `storefront` under a `customer` actor
+    and `integration` under any other (a worker's `system` actor, or `withSystemScopeActingFor`).
+  - A request refused with `422 VALIDATION_FAILED` before the placement (a malformed `source`, a body
+    outside the checkout's schema) removes the working basket `workingBasketId` named, as a refused
+    placement does. `OrderService.discardRefusedWorkingBasket` is that cleanup.
+  - **`orderPlacementPort.placeOrder` is deprecated and delegates to `place`.** Its request is now
+    parsed with the checkout's schema (`placeOrderRequestSchema`), so a request outside that schema,
+    such as a payer together with a billing override, is refused with `422 VALIDATION_FAILED` instead
+    of reaching the placement.
+  - `OrderService.placeOrder` takes a `caller` option (`source`, `extensions`) for the port.
+
+- 45e57a2: Placing an order is one Command, `order.place` (issue #1887). Every path — a buyer's checkout,
+  one-click and reorder, an administrator's create or impersonated checkout, and the API-key intake —
+  commits the order, its stock and credit, the promotion usage rows, the payment row, the proforma,
+  the cart's completion, its audit entry and its outbox rows in one transaction.
+
+  - **A buyer's own order now records an audit entry**, `order.place`. An administrator's order
+    records `order.place_on_behalf` and an API key's `order.place_via_api_key`, each written once, in
+    the placement's transaction, with the actor of the ambient context. `order.place_via_api_key` is no
+    longer a best-effort write after the commit. An order created on the admin screen no longer names
+    the customer in its entry's impersonated-customer column.
+  - **The manifest declares the hookable action `order.place`** (`ORDER_HOOKABLE_ACTIONS.place`). All
+    three audit actions run as it; the hook data's `origin` says which. A `beforeCommit` hook runs after
+    the usage rows are written, and its refusal rolls the whole placement back.
+  - **The origin is decided by who is acting**, never by the entry point: `api_key` when the order is
+    placed with an API key, else `on_behalf` when an administrator impersonates the buyer (or creates
+    the order), else `storefront` under a `customer` actor, else **`integration`** — a `system` actor,
+    or a job run under `withSystemScopeActingFor` with no impersonation. An `integration` placement
+    records `order.place`.
+  - `order.created.v1` and `promotion.used.v1` are still emitted after the commit.
+  - **`OrderService.placeOrder` requires the Command Bus** (the `commandBus` its composition passes) and
+    an ambient tenant context. Code that builds an `OrderService` by hand and places orders must pass
+    one; a test placing from a bare body wraps the bus in `withSystemScope`.
+  - `OrderApiIntakeDeps.auditLogService` is removed: the intake no longer writes the entry itself.
+
+- cf63b2d: **Quote request parties: conversion on the quote's channel and the order currency guard** (`specs/199-quote-request-parties/`, T037 – T038, FR-024).
+
+  `@endora-commerce/mod-quote-requests`: `POST /api/v1/quote-requests/:id/convert-to-order` seeds the buyer's basket of the quote's sales channel (a quote recorded on no channel keeps the request's channel). When that channel is not the request's, `checkoutUrl` is the absolute checkout on that channel's own `sales_channels.storefront_url`; `STOREFRONT_BASE_URL` is not used for it. A storefront that passes `checkoutUrl` to its own router must accept a full address. The URL must be an `https://` origin (`http://` outside production), with no user name, path, query or fragment; a channel with no such URL answers `409 RFQ_CHANNEL_MISMATCH` (`{ salesChannelId, salesChannelName }`, or token `unnamed` with `salesChannelName: null` for a channel with no name) and writes nothing. To keep cross-channel conversion working, set each channel's **Storefront URL**. On the request's own channel, `checkoutUrl` stays relative.
+
+  `@endora-commerce/mod-orders`: `POST /api/v1/orders` for a basket made from a quote answers `409 ORDER_CURRENCY_MISMATCH` (`{ orderCurrency, lineCurrencies }`) when a line's currency differs from the order currency (the delivery method's), before totals and before stock is reserved. A basket counts as made from a quote when it is marked so or any of its lines names the quote it was agreed on. Other baskets are unchanged ([endora-commerce#2151](https://github.com/endora-commerce/endora-commerce/issues/2151)).
+
+### Patch Changes
+
+- 681ee91: An admin-created order now logs a failed cleanup of the inline addresses it wrote to the
+  Organization's address book (issue #1949). When the order is refused, every inline address the
+  request saved is removed again; after a placed order, the one-time addresses are removed. A
+  removal that fails is still tolerated, and is now a structured warning on the module's logger:
+  `{ organizationId, addressId, reason, error }`, where `reason` is `order_refused` or
+  `one_time_address`. A switched-off `addresses` module still reaches the caller unchanged and is not
+  logged. `OrderCreationAdminService` gains an optional trailing constructor parameter,
+  `log?: PlatformLogger`; without it the failure is tolerated and not reported, as before. No route,
+  response, setting, permission or migration changes.
+- 5b23acb: **Quote request parties: the contract vocabulary** (`specs/199-quote-request-parties/`). A quote request is gaining a stored payer, an explicit branch and contact, and a stored document currency. This release publishes the shapes; the routes and rules that use them follow.
+
+  `@endora-commerce/contracts` (all additive; a reply written before it still parses):
+
+  - **Admin create:** `adminCreateQuoteRequestSchema` takes an optional `payerOrganizationId`. `QuoteRequestCommandPort.create` documents the same field and its one difference from the route: with several payer links and none named, the port creates the draft with an empty payer instead of refusing.
+  - **Change parties:** `adminChangeQuoteRequestPartiesSchema` (strict, at least one of `customerAccountId`, `organizationId`, `payerOrganizationId`) and the type `AdminChangeQuoteRequestParties`.
+  - **Party candidates:** `adminQuoteRequestPartyCandidatesQuerySchema`, `adminQuoteRequestPartyCandidatesResponseSchema` and `quoteRequestContactEligibilitySchema`.
+  - **Branch search:** `adminQuoteRequestBranchSearchQuerySchema` and `adminQuoteRequestBranchSearchResponseSchema`.
+  - **Detail replies:** `quoteRequestSchema` gains optional `currency` and `parties` (`quoteRequestPartiesSchema`, with `quoteRequestPayerKindSchema`, `quoteRequestContactRoleSchema`, `quoteRequestContactStatusSchema` and `quoteRequestPayerChangeableSchema`).
+  - **Admin list:** the query takes `payerOrganizationId`, `customerAccountId` and `currency`; the row gains `payerOrganizationId`, `payerName` and `contactDisplayName`.
+  - **History:** the event types `'parties-changed'` and `'parties-filled'`, and the entry kinds `parties_changed` and `parties_filled`.
+  - **Related payers:** the record type `LinkedPayer`.
+  - **Error codes:** `ERROR_CODES.RFQ_PAYER_REQUIRED`, `RFQ_PAYER_NOT_CANDIDATE`, `RFQ_PARTY_CHANGE_NOT_ALLOWED`, `RFQ_CHANNEL_MISMATCH` and `ORDER_CURRENCY_MISMATCH`. `RFQ_SHARE_CUSTOMER_UNAVAILABLE` documents the new token `no_rollup`.
+
+  `@endora-commerce/mod-quote-requests` and `@endora-commerce/mod-orders` declare the new codes with an English and a Polish sentence for each code and token. `@endora-commerce/mod-i18n` adds the Admin UI history labels for the two new entries.
+
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [a73c1bc]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [2ba9886]
+- Updated dependencies [8fa4c6c]
+- Updated dependencies [e78df9b]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [dfe5374]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [1283e79]
+- Updated dependencies [7f311d8]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [b616b85]
+- Updated dependencies [67944e2]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [438e82a]
+- Updated dependencies [034e150]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ea46501]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [ea46501]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [0e3f0cd]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [d12ef9a]
+- Updated dependencies [f2715a9]
+- Updated dependencies [57e97cc]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [49e68e9]
+- Updated dependencies [06fe853]
+- Updated dependencies [74de9d9]
+- Updated dependencies [9be0de8]
+- Updated dependencies [f85c47b]
+- Updated dependencies [f85c47b]
+- Updated dependencies [438fdff]
+- Updated dependencies [18549a1]
+- Updated dependencies [08c7034]
+- Updated dependencies [f61881c]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [38c65c7]
+- Updated dependencies [abbb71e]
+- Updated dependencies [a03438d]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [3180880]
+- Updated dependencies [3180880]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [1762e6f]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [c5e298e]
+- Updated dependencies [56c9c78]
+- Updated dependencies [ffb5695]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [8dbb5ac]
+- Updated dependencies [202a350]
+- Updated dependencies [67727e7]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [061df61]
+- Updated dependencies [fd6382c]
+- Updated dependencies [3df8495]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [8b82f19]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+  - @endora-commerce/platform@0.114.0
+  - @endora-commerce/mod-carts@0.114.0
+  - @endora-commerce/admin-kit@0.114.0
+  - @endora-commerce/mod-inventory@0.114.0
+  - @endora-commerce/mod-credit-limits@0.114.0
+  - @endora-commerce/mod-invoices@0.114.0
+  - @endora-commerce/mod-promotions@0.114.0
+  - @endora-commerce/email-components@0.114.0
+
 ## 0.113.0
 
 ### Minor Changes

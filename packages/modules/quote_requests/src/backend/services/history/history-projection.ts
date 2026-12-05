@@ -26,6 +26,7 @@ import {
   type QuoteRequestHistoryChange,
   type QuoteRequestHistoryEntry,
   type QuoteRequestHistoryEntryKind,
+  type QuoteRequestHistoryPartyChange,
   isUuidShape,
 } from '@endora-commerce/contracts';
 import type { QuoteRequestEventType } from '../../entities/quote-request-event.entity.js';
@@ -69,6 +70,11 @@ export interface HistoryDirectory {
   customers: ReadonlyMap<string, CustomerActorName>;
   /** Variant id → label; a variant missing here is labelled `null`. */
   variantLabels: ReadonlyMap<string, string>;
+  /**
+   * `specs/199-quote-request-parties/` T036 — id → name of the Organizations and contacts the
+   * party entries name; one missing here is named `null`.
+   */
+  parties?: ReadonlyMap<string, string>;
 }
 
 // ---------------------------------------------------------------------------
@@ -255,6 +261,12 @@ function singleKind(event: HistoryEventInput): QuoteRequestHistoryEntryKind {
       return 'custom_field_carry_skipped';
     case 'shared':
       return 'shared';
+    // `specs/199-quote-request-parties/` — the admin history's entries; what
+    // they show is T036's.
+    case 'parties-changed':
+      return 'parties_changed';
+    case 'parties-filled':
+      return 'parties_filled';
   }
 }
 
@@ -283,8 +295,58 @@ function toEntry(
     orderId: kind === 'completed' ? firstUuid(group, 'orderId') : null,
     delivery: kind === 'pdf_sent' ? deliveryOf(first) : null,
     customFieldCarry: kind === 'custom_field_carry_skipped' ? customFieldCarryOf(first) : null,
+    ...(kind === 'parties_changed' || kind === 'parties_filled' ? { parties: partyChangesOf(first, ctx.directory) } : {}),
     ...(deliveries.length > 0 ? { deliveries } : {}),
   };
+}
+
+const PARTIES = ['contact', 'branch', 'payer'] as const;
+
+/**
+ * `specs/199-quote-request-parties/` T036 — what a party write changed, from its payload
+ * (`{ contact|branch|payer: { before, after } }`, written by `change_parties`). Read field by
+ * field: a party that is not well formed is left out.
+ */
+function partyChangesOf(event: HistoryEventInput, directory: HistoryDirectory): QuoteRequestHistoryPartyChange[] {
+  const payload = event.payload as Record<string, unknown>;
+  const ref = (value: unknown): { id: string; name: string | null } | null | undefined => {
+    if (value === null) return null;
+    if (typeof value !== 'string' || !isUuidShape(value)) return undefined;
+    return { id: value, name: directory.parties?.get(value) ?? null };
+  };
+  const out: QuoteRequestHistoryPartyChange[] = [];
+  for (const party of PARTIES) {
+    const change = payload[party];
+    if (change === null || typeof change !== 'object') continue;
+    const before = ref((change as Record<string, unknown>)['before']);
+    const after = ref((change as Record<string, unknown>)['after']);
+    if (before === undefined || after === undefined) continue;
+    out.push({ party, before, after });
+  }
+  return out;
+}
+
+/**
+ * The ids the party entries of `events` name (T036), for the caller to read names of — split by
+ * party, because a payer is named under the system scope (PQ-3 = A) while a branch is named only
+ * to an operator who reaches it (checkpoint A, security warn 1).
+ */
+export function partyIdsOf(events: readonly HistoryEventInput[]): { payers: string[]; branches: string[]; contacts: string[] } {
+  const ids = { payer: new Set<string>(), branch: new Set<string>(), contact: new Set<string>() };
+  for (const event of events) {
+    if (event.eventType !== 'parties-changed' && event.eventType !== 'parties-filled') continue;
+    const payload = event.payload as Record<string, unknown>;
+    for (const party of PARTIES) {
+      const change = payload[party];
+      if (change === null || typeof change !== 'object') continue;
+      for (const side of ['before', 'after'] as const) {
+        const id = (change as Record<string, unknown>)[side];
+        if (typeof id !== 'string' || !isUuidShape(id)) continue;
+        ids[party].add(id);
+      }
+    }
+  }
+  return { payers: [...ids.payer], branches: [...ids.branch], contacts: [...ids.contact] };
 }
 
 /**

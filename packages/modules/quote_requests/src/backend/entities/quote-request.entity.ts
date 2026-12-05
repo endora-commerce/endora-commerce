@@ -62,6 +62,8 @@ export class QuoteRequest {
     | 'sharedAt'
     | 'sharedByAdminUserId'
     | 'shareValidityDays'
+    | 'payerOrganizationId'
+    | 'payerFixedAt'
     | 'version';
 
   @PrimaryKey({ type: 'uuid' })
@@ -207,6 +209,34 @@ export class QuoteRequest {
    */
   @Property({ type: 'integer', nullable: true })
   shareValidityDays?: number | null;
+
+  /**
+   * `specs/199-quote-request-parties/` (data-model §1) — the payer: the
+   * Organization that pays for and is invoiced for what the branch
+   * (`organizationId`) buys. `null` only while it is still to be picked
+   * (several payer links and nobody picked, or a quote from before the feature
+   * the `parties-fill` CLI has not reached). A plain uuid with no foreign key,
+   * as `organizationId`; an Organization merge re-points both.
+   */
+  @Property({ type: 'uuid', nullable: true })
+  @Index()
+  payerOrganizationId?: string | null;
+
+  /**
+   * When the payer was fixed — at the share, or at the first operator response
+   * to a customer request; `null` = still open. Never set on an unshared quote
+   * (data-model I-4). Once set, only an Organization merge rewrites the payer.
+   */
+  @Property({ type: 'datetime', nullable: true })
+  payerFixedAt?: Date | null;
+
+  /**
+   * The document currency (FR-020, FR-025): the raised-on channel's default
+   * currency, written once at creation and never changed. Every line carries it
+   * (data-model I-1). Required, so no creation path can leave it out.
+   */
+  @Property({ type: 'string', length: 3, columnType: 'char(3)' })
+  currency!: string;
 
   @Property({ type: 'integer' })
   version: number = 0;

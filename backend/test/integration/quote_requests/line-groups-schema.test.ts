@@ -30,8 +30,8 @@ afterEach(async () => {
 async function insertQuote(): Promise<string> {
   const id = randomUUID();
   await db.em().execute(
-    `insert into "quote_requests" ("id", "organization_id", "customer_account_id", "business_id", "status", "created_at", "updated_at")
-     values (?, ?, ?, ?, 'Pending', now(), now())`,
+    `insert into "quote_requests" ("id", "organization_id", "customer_account_id", "business_id", "status", "created_at", "updated_at", "currency")
+     values (?, ?, ?, ?, 'Pending', now(), now(), 'PLN')`,
     [id, randomUUID(), randomUUID(), `159-SCHEMA-${id}`],
   );
   return id;
