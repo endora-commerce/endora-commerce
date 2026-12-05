@@ -676,6 +676,112 @@ describe('contract-surface comparison — extensible closed sets (ruling D-302)'
   });
 });
 
+describe('contract-surface comparison — a nominal brand both trees declare', () => {
+  // Both trees are one program, so a `unique symbol` brand the base and HEAD each
+  // declare is two symbols, and a branded type was assignable to neither copy of
+  // itself. That reported `CustomerAccountCommandPort.create` and
+  // `createStandalone` changed against `v0.114.0` with an empty source diff: their
+  // `options.buyerSelfService` is the branded `BuyerSelfServiceCallGrant`.
+  const GRANTS = 'packages/contracts/src/grants.ts';
+  const INDEX = 'packages/contracts/src/index.ts';
+  const GADGETS = 'packages/modules/gadgets/src/ports/index.ts';
+  const grants = [
+    '/** Nominal brand: a grant is never written by hand. */',
+    'declare const CALL_GRANT: unique symbol;',
+    'export interface CallGrant {',
+    '  readonly action: string;',
+    '  readonly [CALL_GRANT]: true;',
+    '}',
+    'export declare const TOKEN_BRAND: unique symbol;',
+    'export type Token = string & { readonly [TOKEN_BRAND]: true };',
+    '',
+  ].join('\n');
+  const branded: Edit = {
+    [GRANTS]: grants,
+    [INDEX]: "export * from './grants.js';\n",
+    [WIDGETS]: (text) =>
+      `import type { CallGrant, Token } from './grants.js';\n${text.replace(
+        '  archive(id: string): Promise<void>;',
+        '  archive(id: string, options?: { readonly grant?: CallGrant }): Promise<Token>;',
+      )}`,
+    [GADGETS]: [
+      "import type { CallGrant } from '@endora-commerce/contracts';",
+      '/** Container name: `gadgetPort`. */',
+      'export interface GadgetPort {',
+      '  claim(grant: CallGrant): Promise<void>;',
+      '}',
+      '',
+    ].join('\n'),
+  };
+  const withGrants = (change: (text: string) => string): Edit => ({ ...branded, [GRANTS]: change(grants) });
+
+  it('reads identical branded signatures as unchanged, through a relative import and a package import', { timeout: TIMEOUT }, () => {
+    const result = verdict({ base: branded, head: branded });
+    expect(result.findings).toEqual([]);
+    expect(result.changed).toEqual([]);
+    expect(result.baseEntries).toBe(result.headEntries);
+    // The module port is in the population, so its assertion was made, not skipped.
+    expect(result.baseEntries).toBe(17);
+  });
+
+  it('still refuses a real narrowing of the branded type', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      base: branded,
+      head: withGrants(replace('  readonly action: string;', "  readonly action: 'widget.archive';")),
+    });
+    expect(kinds(result)).toEqual([
+      'contract-changed-without-deprecation port:gadgetPort#claim',
+      'contract-changed-without-deprecation port:widgetPort#archive',
+    ]);
+  });
+
+  it('still refuses a widened branded return', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      base: branded,
+      head: withGrants(replace('export type Token = string &', 'export type Token = (string | number) &')),
+    });
+    expect(kinds(result)).toEqual(['contract-changed-without-deprecation port:widgetPort#archive']);
+  });
+
+  it('holds a brand to its declaration: one HEAD renamed is another brand', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      base: branded,
+      head: withGrants((text) => text.split('CALL_GRANT').join('CALLER_GRANT')),
+    });
+    expect(kinds(result)).toEqual([
+      'contract-changed-without-deprecation port:gadgetPort#claim',
+      'contract-changed-without-deprecation port:widgetPort#archive',
+    ]);
+  });
+
+  it('holds a brand to its file: one HEAD moved to another file is another brand', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      base: branded,
+      head: {
+        ...withGrants(
+          replace(
+            'declare const CALL_GRANT: unique symbol;',
+            "import { CALL_GRANT } from './brands.js';",
+          ),
+        ),
+        'packages/contracts/src/brands.ts': 'export declare const CALL_GRANT: unique symbol;\n',
+      },
+    });
+    expect(kinds(result)).toEqual([
+      'contract-changed-without-deprecation port:gadgetPort#claim',
+      'contract-changed-without-deprecation port:widgetPort#archive',
+    ]);
+  });
+
+  it('keeps a brand when only the lines around it move', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      base: branded,
+      head: withGrants((text) => `/** A preamble that moves the declaration down. */\n\n${text}`),
+    });
+    expect(result.findings).toEqual([]);
+  });
+});
+
 describe('contract-surface comparison — a marker names the next release, not a later one', () => {
   it('refuses a postdated marker and accepts each release that can follow the base', { timeout: TIMEOUT }, () => {
     const marker = (version: string) =>
