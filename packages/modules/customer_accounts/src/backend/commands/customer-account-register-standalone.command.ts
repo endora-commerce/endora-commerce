@@ -13,7 +13,7 @@ import { currentSalesChannel } from '@endora-commerce/platform/kernel';
 // is on the interface (its signature carries an `EntityManager`).
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
-import { accountCreatedAuditState } from '../services/customer-account-audit-state.js';
+import { accountCreatedAuditState, withBuyerSelfServiceCaller } from '../services/customer-account-audit-state.js';
 import type { CustomerAccountRegistrationHookData } from './customer-account-registration.rule-check.js';
 
 export interface RegisterStandaloneDeps {
@@ -52,6 +52,11 @@ export function makeRegisterStandaloneCommand(
      * its caller passes the option.
      */
     readonly buyerSelfService?: BuyerSelfServiceGrant;
+    /**
+     * Issue #2250 — the module whose call grant the port checked, recorded in
+     * the entry's after-state as `buyerSelfServiceCaller`; absent, no key.
+     */
+    readonly buyerSelfServiceCaller?: string;
   } = {},
 ): Command<CustomerAccount> {
   const customerAccountId = randomUUID();
@@ -107,7 +112,9 @@ export function makeRegisterStandaloneCommand(
         if (err instanceof UniqueConstraintViolationException) throw emailTaken();
         throw err;
       }
-      return { result: account, before: null, after: accountCreatedAuditState(account) };
+      // Issue #2250 — a buyer's own registration names its calling module.
+      const after = withBuyerSelfServiceCaller(accountCreatedAuditState(account), options.buyerSelfServiceCaller);
+      return { result: account, before: null, after };
     },
   };
 }

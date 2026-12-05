@@ -162,7 +162,12 @@ never its values:
   whether its address was confirmed. `customer_account.create` is a Command:
   the first user of a business registration is created by it inside the
   registration's transaction, so its entry is written with the
-  `organization.register` entry and carries the same request id;
+  `organization.register` entry and carries the same request id. A buyer's own
+  `customer_account.create` or `.register_standalone`, claimed by another
+  module through its buyer-self-service call grant, also records that module's
+  id as `buyerSelfServiceCaller` — `customers` for a storefront registration,
+  `organizations` for an invitation acceptance. An operator's create, and a
+  creation run as another Command's child, carry no such key;
 - a move between Organizations (`customer_account.organization_assigned`,
   `.organization_unassigned`, `.attach_organization`) is recorded as
   `changedFields: ['organizationId', 'organizationRoleId']`, with the role ids
@@ -433,5 +438,7 @@ Every member of the duplicate, removed and blocked accounts included, moves to t
 that stays, one audited membership change per account (`customer_account.organization.change` in
 the mode `merge`). Roles are matched by name, and a custom role the organization that stays
 lacks is copied first. Members stay signed in and act for the organization that stays from their
-next request. Two accounts of one person stay two accounts. See *Merging duplicate
-organizations* in the Organizations documentation.
+next request. Two accounts of one person stay two accounts. A member who is already in the
+organization that stays keeps the role they hold there: the merge never changes it, so it cannot
+take away that organization's last administrator. See *Merging duplicate organizations* in the
+Organizations documentation.

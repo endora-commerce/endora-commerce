@@ -14,21 +14,32 @@ import { SalesChannel } from '@endora-commerce/platform/kernel';
  * never mixes currencies, even if the channel's default currency changes in
  * between or the request has no line ({@link assertLineCurrencies}).
  *
- * **`PLN` is the legacy answer, not a default.** It is what every line was
- * stored with before this rule, and it is left only for a request recorded on
- * no channel (`sales_channel_id` is nullable, see the module's *Data model*)
- * or on a channel that no longer exists. Existing rows are not backfilled.
+ * **A request on no channel, or on one that no longer exists**
+ * (`sales_channel_id` is nullable, see the module's *Data model*), takes the
+ * system-default channel's currency — the fallback the parties migration
+ * (`20261202T082402`) backfills `quote_requests.currency` with, so a create and
+ * the backfill can never answer the same request differently (follow-up to
+ * #2291). **`PLN` is the legacy answer, not a default**: what every line was
+ * stored with before this rule, left only for a platform with no system-default
+ * channel either.
  */
 export const LEGACY_LINE_CURRENCY = 'PLN';
 
-/** The default currency of `salesChannelId`; {@link LEGACY_LINE_CURRENCY} for none. */
+/**
+ * The default currency of `salesChannelId`; else the system-default channel's;
+ * else {@link LEGACY_LINE_CURRENCY} — the migration's chain, after the lines it
+ * reads first, which a create does not have yet.
+ */
 export async function channelCurrency(
   em: EntityManager,
   salesChannelId: string | null | undefined,
 ): Promise<string> {
-  if (!salesChannelId) return LEGACY_LINE_CURRENCY;
-  const channel = await em.findOne(SalesChannel, { id: salesChannelId }, { fields: ['id', 'defaultCurrency'] });
-  return channel?.defaultCurrency ?? LEGACY_LINE_CURRENCY;
+  if (salesChannelId) {
+    const channel = await em.findOne(SalesChannel, { id: salesChannelId }, { fields: ['id', 'defaultCurrency'] });
+    if (channel) return channel.defaultCurrency;
+  }
+  const systemDefault = await em.findOne(SalesChannel, { systemDefault: true }, { fields: ['id', 'defaultCurrency'] });
+  return systemDefault?.defaultCurrency ?? LEGACY_LINE_CURRENCY;
 }
 
 /**

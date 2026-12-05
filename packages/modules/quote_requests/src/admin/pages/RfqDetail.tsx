@@ -652,7 +652,14 @@ export function RfqDetail(): ReactNode {
       </Button>
     );
   }
-  if (rfq.status === 'Approved') {
+  // Follow-up to #2291 — a basket belongs to a member of the quote's branch
+  // (`specs/199-quote-request-parties/` FR-009b): for a head-office contact, or
+  // one who left the tree, the backend can only answer 409
+  // `head_office_contact_basket`. As on the storefront, the step is not offered;
+  // the parties card is where the contact is handed over to a branch account.
+  // An older reply without parties keeps the step.
+  const contactTakesBasket = rfq.parties === undefined || rfq.parties.contact.role === 'branch';
+  if (rfq.status === 'Approved' && contactTakesBasket) {
     primaryAction = (
       <Button
         onClick={(): void => void convert()}

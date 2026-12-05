@@ -50,6 +50,7 @@ import { contactChoosable } from '../parties.js';
 import { usePartyCandidates } from '../party-candidates.js';
 import { BranchPicker, ContactSelect, PayerSelect, PayerSummary, type ChosenBranch } from '../components/PartyFields.js';
 import {
+  ERROR_CODES,
   lineAmountHalfUp,
   QUOTE_VALIDITY_DAYS_MAX,
   unitPriceDisplayText,
@@ -812,6 +813,10 @@ export function RfqCreatePage(): ReactNode {
       // Only the create can land here: a refused share leaves for the quote.
       setCustomFieldErrors(customFieldErrorsOf(err) ?? {});
       setError(err instanceof ApiError ? err.envelope.error.message : t('rfqCreate.error'));
+      // Follow-up to #2291 — the payer list went stale between the read and the save (a link
+      // revoked meanwhile): read it again, so the operator picks from what is true now. A payer
+      // the new answer drops is reset and said to be, as on a channel change.
+      if (err instanceof ApiError && err.envelope.error.code === ERROR_CODES.RFQ_PAYER_NOT_CANDIDATE) candidates.retry();
     } finally {
       setBusy(null);
     }

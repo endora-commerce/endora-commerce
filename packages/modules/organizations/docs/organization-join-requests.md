@@ -126,8 +126,15 @@ The request stays, with its state and decision, and loses what the person typed:
 company name they entered and the rejection reason. A deployment rule that refuses every write for
 a while — a maintenance switch, a read-only weekend, written as a `'*'` or prefix `admit` command
 middleware — does not stop this. Only a rule that names `organization.join_request.erase_texts`
-exactly can hold it, for example under a legal hold; the texts then stay, and are not erased later
-on their own once the rule is lifted.
+exactly can hold it, for example under a legal hold; the texts then stay until the rule lets the
+erasure through.
+
+A daily pass catches up on what the erasure missed: a run such a hold refused, one that failed, or
+an account anonymised while `organizations` was switched off. It erases the texts of every request
+whose account is anonymised. An account a hold still refuses, or whose erasure fails, is skipped
+and retried the next day, and the pass goes on with the others; it ends with one warning that gives
+how many accounts were left and names the first five. It runs with the join-request expiry sweep, in
+the processes that consume queues.
 
 ## For developers {#for-developers}
 

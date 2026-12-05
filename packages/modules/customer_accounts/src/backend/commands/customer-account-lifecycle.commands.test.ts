@@ -574,6 +574,8 @@ describe('customer_account.register_standalone', () => {
       h.port.createStandalone({ email: 'buyer@example.test', password: 'pw', firstName: 'B', lastName: 'Y' }, { buyerSelfService: h.registration }),
     );
     expect(record.organizationId).toBe(ORG);
+    // Issue #2250 — the entry names the module whose call grant was checked.
+    expect(h.entries[0]?.stateAfter).toMatchObject({ buyerSelfServiceCaller: 'customers' });
     // Refused outright where no manifest lists the action: the claim did reach the Command.
     const undeclared = harness({ buyerSelfServiceActions: [] });
     await expect(
@@ -588,6 +590,7 @@ describe('customer_account.register_standalone', () => {
     const bare = harness({ buyerSelfServiceActions: [] });
     await asWorker(() => bare.port.createStandalone({ email: 'system@example.test', password: 'pw', firstName: 'S', lastName: 'Y' }));
     expect(bare.provisioned).toHaveLength(1);
+    expect(bare.entries[0]?.stateAfter).not.toHaveProperty('buyerSelfServiceCaller');
   });
 
   it('refuses an address already registered, provisioning nothing', async () => {
