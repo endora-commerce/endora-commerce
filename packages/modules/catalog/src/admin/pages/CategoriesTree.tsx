@@ -709,7 +709,7 @@ function CategoriesTreeScreen({
             id={panelId}
             role="region"
             aria-labelledby={`${panelId}-title`}
-            className="min-w-0 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto"
+            className="min-w-0 xl:sticky xl:top-4 xl:max-h-[calc(100dvh-5.5rem)] xl:overflow-y-auto"
           >
             <CardHeader>
               <div className="flex items-start justify-between gap-2">
