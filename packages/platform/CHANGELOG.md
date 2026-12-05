@@ -1,5 +1,453 @@
 # @endora-commerce/platform
 
+## 0.114.0
+
+### Minor Changes
+
+- a73c1bc: **An undeclared side table is refused** (`specs/187-side-table-extensions/` FR-031, OR-8, T060; issue #1837; announced in 0.113.0).
+
+  **Breaking change.** `ENTITY_EXTENSION_UNDECLARED_POLICY` (on `./db`) is now `'refuse'`; it was `'warn'` in 0.113.0. A table whose whole primary key is also a foreign key to a custom-field host (normally to its primary key `id`), with any on-delete action (`cascade`, `restrict`, `set null`…), mapped by an entity of a composed module whose manifest does not declare it, now fails `migrateUpVerified` (the run rolls back) and the boot (`composeApp` refuses to start) with `EntityExtensionDriftError`, rule `undeclared-entity-extension`. The finding names the module, the table and the entry to add. Declare it in the owning module's manifest before upgrading. A declared table must then have `on delete cascade` on that key, or it is refused as `foreign-key-not-cascade` (as in 0.113.0), so change a `restrict` or `set null` key in the same migration step:
+
+  ```ts
+  export const manifest = defineModuleManifest({
+    id: 'acme_erp',
+    // The host's module must be a dependency, directly or through another one (rule `host-not-a-dependency`).
+    dependencies: ['organizations'],
+    // New: one entry per side table, `<ownerModuleId>.<EntityClassName>` and the table name.
+    extends: [{ entity: 'organizations.Organization', table: 'acme_erp_organization_keys' }],
+    // …
+  });
+  ```
+
+  Under 0.113.0 every such table was logged as an `undeclared-entity-extension` warning and listed with status `undeclared` by `module:schema-extensions list` (`pnpm run module:schema-extensions list` in an instance root, `pnpm --filter backend run module:schema-extensions list` in this repository), so you can find all of them before you upgrade. A table no composed module maps (`unowned-entity-extension`) is still only a warning. The `warn` value remains in `EntityExtensionUndeclaredPolicy` and stays injectable through the `policy` option of `inspectEntityExtensions`, `verifyEntityExtensions` and `migrateUpVerified` (`EntityExtensionMigrateOptions`). There is no environment variable or boot option to restore `warn` at boot, so an instance that cannot declare its tables yet stays on 0.113.x until it has. Under `refuse` the finding's text no longer ends in "— it is refused from the next release".
+
+- 9ad3c39: Declared policy points (`specs/188-policy-points/` WP-A, #1839). `ModuleContext` gains
+  `ctx.policyPoint(ref, { default, validate? })`, which returns the evaluator an owner calls, and
+  `ctx.policyParticipants([{ id, point, decide }])`. Both are **required members** of the
+  `ModuleContext` interface: code that builds its own `ModuleContext` (a hand-rolled test double, a
+  custom composition root) must add them, or take the context from `composeModuleForTest`, which
+  provides both. `./kernel` publishes their types
+  (`PolicyPointOptions`, `PolicyParticipantEntry`, `PolicyParticipantContext`, `PolicyEvaluator`,
+  `PolicyEvaluation`, `PolicyTraceEntry`), `currentPolicyParticipant`, `PolicyEvaluationError`
+  (500 `POLICY_EVALUATION_FAILED`), `PolicyParticipantWriteError` and the composition errors, among
+  them `PackagePolicyParticipantNotGrantedError` and `InvalidPolicyParticipantGrantError`.
+
+  `composeModules` takes `policyRegistry` and `policies` and seals the registry after the form
+  registry, before the boot phase, with the origin map and installed package names it resolves; it
+  logs `kernel.policies` once. `CommandBus.run` and `EventBus.emit` now throw
+  `PolicyParticipantWriteError` when called inside a policy participant. `./composition` gains
+  `PolicyRegistry`, `policyPointsFrom` and `policyContributionsFrom`; `composeApp` takes
+  `policyOrder` and `policyParticipantGrants` from the deployment's declaration. `_lifecycle` serves
+  `GET /api/v1/admin/policy-points` behind `platform.modules.read`, adds the `open-policy-points`
+  palette action, and `module:status <id>` prints the module's policy blocks.
+
+- 2ba9886: `Command` (from `@endora-commerce/platform/commands`) gains an optional `hookAction` (issue #1887).
+  It lets several Commands with different audit actions run as **one** hookable action: each sets
+  `hookAction` to the action its owner declares hookable, and the hook data says which path it was.
+
+  A Command's hook key is `hookAction ?? action`. `beforeCommit` hooks, `afterCommit` handlers, the
+  `action` a hook and a handler are handed, the `command_outbox` row's `action`, the field-rule check,
+  the slot projection, `extensions` claims, the buyer-self-service declaration and the hook-cycle
+  bound all follow the hook key, and the `COMMAND_HOOK_DATA_MISSING`,
+  `COMMAND_EXTENSION_UNCLAIMED` and `COMMAND_HOOK_CYCLE` messages name it. The audit entry, the
+  domain event and command middleware — `admit`'s `meta.action` and `lineage.ancestors`, the
+  `actions` filters, `ADMISSION_EXEMPT_ACTIONS` and `observe`'s entries — keep the audit `action`.
+
+  The bus checks a `hookAction` before the Command is admitted or runs, and refuses it with
+  `InvalidHookActionError` (a 500 defect, nothing written) unless it is hookable-action syntax
+  (`hookableActionRe`), shares its audit action's namespace — the leading segment, `order` in
+  `order.place_on_behalf` — and, on a bus with a hook registry, is declared hookable by a composed
+  module, so a typo cannot silently run no hooks.
+
+  A Command without `hookAction` behaves exactly as before; nothing to change.
+
+- 8fa4c6c: **Overlay modules can no longer decorate the guard seams** (`specs/189-command-middleware/` FR-052, issue #1841; D-296, narrowing D-156.4; deprecated in 0.113.0).
+
+  **Breaking change.** An overlay's `ctx.di.decorate('commandBus' | 'auditLogService' | 'eventBus' | 'emFactory', …)` now fails composition with `GuardSeamDecorationError`, raised before anything is wrapped, so the container keeps the root's own registration. The error names the overlay module, the guard seam and its replacement. Move each wrap before upgrading:
+
+  - A wrap that measures or logs writes → an `observe` command middleware.
+  - A wrap that refuses writes (rate limit, freeze, maintenance) → an `admit` command middleware.
+  - A wrap that adds a write to one action → a `beforeCommit` command hook, if the owner declares the action hookable.
+  - A wrap of `eventBus` → `ctx.subscribe`, or an `afterCommit` hook.
+  - A wrap of `emFactory` → no replacement; ask the owning module for a port.
+
+  Decorating another overlay module's registration, a workspace module's in this repository, or any other root-supplied registration (`redis`, `orm`, …) is unchanged. The 0.113.0 divergence report lists every affected decoration as a `deprecated-decoration` warning.
+
+  - `@endora-commerce/platform`: the `kernel.decoration.deprecated` warning is gone with the path it described. `DecorationRecord.deprecated` and the `flags` parameter of the decoration `record()` are removed, so code that reads the field no longer compiles (TS2339): drop the read, since only the refused path ever set it. The `kernel.decorations` line no longer carries `deprecated: true`.
+  - `@endora-commerce/cli`: the `deprecated-decoration` finding of `endora generate` (and of `check:divergence`) has severity `error`, so `endora generate` now exits non-zero over a guard-seam decoration instead of printing it under `warnings:`.
+
+- 1283e79: **The slot projection** (`specs/193-admin-form-extensions/` issue #2080, FR-017, D-300.71 to D-300.78). In the replacement pattern the platform now sets a hidden core field from the slot value that replaces it, in the host's own Command. Additive: a composition with no projection behaves as before.
+
+  - `fieldSlotHook` takes an optional `projects: { fieldSet, mismatchCode, entries: [{ key, from, project, current }] }`. `key` is typed against the field set, `from` against the slot schema, and `project`'s result by `FieldValueOf`. `./kernel` exports `FieldSlotProjections` and `FieldSlotProjection`.
+  - `Command` gains an optional `fieldInput: { sent(), derive(values) }` (`CommandFieldInput` on `./commands`), and `FieldSetWriter` an optional `derivedInput: true`, the owner's per-writer consent.
+  - The Command Bus runs a projection step after the `extensions` check and before `capture`. It derives the core values into the owner's input, refuses a sent core value that disagrees with the module's `mismatchCode` at the core key, and refuses a slot value whose projection the action's writer does not write (`422 FIELD_SLOT_INPUT_INVALID`). After `run`, an agreement check runs first in `beforeCommit` and holds a write of the core field alone to the stored slot value. A field-rule refusal on a derived key is reported at the slot's path with `projectedOnto`.
+  - New composition refusals in `FORM_COMPOSITION_CODES`: `projection-unknown-field`, `projection-unknown-slot-key`, `projection-never-written`, `projection-scoped-writer`, `projection-writer-not-derivable`, `projection-conflict`, `derived-input-rule-check-only` and `projection-code-undeclared`.
+  - `CommandHookRegistry` gains `slotProjections()`, `useFieldProjections(source)` and `projectionSource(action)`. `FormRegistry` is the source, and `composeModules` attaches it beside the field-rule check. `formDeclarationsFrom` derives each module's `errorCodes`.
+  - `_lifecycle` declares and translates `FIELD_PROJECTION_INVALID`, and the `fieldSlots.notProjectedHere` sentence.
+
+- 7f311d8: **A slot projection lists the writers it does not hold** (`specs/193-admin-form-extensions/` issue #2080, owner ruling D-300.80). Additive.
+
+  - `fieldSlotHook`'s `projects` gains an optional `unprojected: [{ action, reason }]`: every other writer of a projected core key outside the hook's `on`, hookable or rule-check-only, with the deployment's reason. `fieldSlotHook` refuses an empty reason when the module registers.
+  - The form registry seal refuses a projection that leaves such a writer unlisted (`projection-unlisted-writer`), and an `unprojected` entry that is no writer of a projected key, is in `on`, or is listed twice (`projection-unprojected-unknown`).
+  - Nothing is refused at run time: those writers write the core field as before. A deployment that declares `projects` and has another writer of the core key must add `unprojected` before it boots on this release.
+
+- 32c1fb4: **`GET /api/v1/admin/form-extensions` and the _Form extensions_ palette action** (`specs/193-admin-form-extensions/` WP-F; FR-072, US7, D-300.68).
+
+  - `_lifecycle` serves `GET /api/v1/admin/form-extensions` behind `platform.modules.read`, in its own `ungatedRoutes` call beside the effective forms, wherever the root composes a form registry. It lists every sealed form and each module's code overrides on it, with every module's live presence: a switched-off owner, declaring module or overriding module is listed with `moduleEnabled: false`, never dropped. Overrides are placed per form by the rule `overriddenBy` uses. It sends no `ETag` and never reads the operator layer.
+  - New pure `computeFormExtensions(sealed, isPresent)` beside `computeEffectiveForms`, exposed as `FormRegistry.formExtensions()`; before the seal it answers `{ forms: [] }`.
+  - New `_lifecycle` palette action `open-form-extensions` on `/platform/form-extensions`, under `platform.modules.read`.
+  - New bundle keys `actions.openFormExtensions.*` and `platform.formExtensions.*` in `_lifecycle`'s English and Polish bundles.
+
+- 034e150: **Family-member overrides reach the forms** (`specs/193-admin-form-extensions/` WP-P7a, D-300.83 to D-300.86). Additive for every composition with no member override: its effective forms and their `ETag` are unchanged.
+
+  - **Seal.** A member override with no `forms` applies to every form that shows its family (`attributeValues.*`); before, it applied to no form. A member's `position` must be `before` or `after` another member of the same family: one naming a section is `unknown-section`, one naming a declared key, another family's member or the member itself is `unknown-field`. A declared key placed next to a member is still `unknown-field`. Two modules setting one presentation kind on one member of one form are now `override-conflict`, which they could not be before because the override applied to no form.
+  - **`FieldSetRegistration.familyMembers`** (optional): per family key the owner declares, a source of the live members, as full keys. A key that is not a family of the set is refused at the seal (`unknown-field`).
+  - **Effective forms.** A form serves `members` (`EffectiveMember`) beside `fields`: label, help and position, operator over code, and `overriddenBy` and `operatorKinds` as for a field. A stored operator position that is not a sibling anchor is dropped and the code override's applies. A member row holding `hidden` or `readOnly` is not in force. `fields` never carries a member key.
+  - **Form extensions.** A family's field entry lists `members` with their overrides, not filtered by presence.
+  - **Operator layer.** `validateOperatorLayout` applies the member position rules, and admits a slot row anchored on a member of a family the form shows; `honouredPosition` takes the sealed field set as its first argument. `FormLayoutRegistry.layoutForm` takes an optional third argument, the live members, and the detail then lists a member row whose member is not live as `orphaned` and one anchored on a member that is not live with `position-fallback`. The new optional `FormLayoutRegistry.liveFamilyMembers(formId, rows)` asks each owner's source once, only for a form with a member row whose owner is present, and logs and leaves out a source that throws.
+
+- 3c513e2: **Family-member rules** (`specs/193-admin-form-extensions/` WP-P7b, T113; D-300.88, D-300.89, D-300.92).
+
+  - **Effective forms.** A family member's entry in `forms[].members` carries `validation`: the merged conjunction of the member's present tightenings, as a declared field's `validation` is, on every form that shows the family. A member no tightening reaches carries none, and a response with no member tightening is unchanged.
+  - **Seal.** An override that sets `validation` on a family's own key (`attributeValues.*`) is refused with `override-not-accepted`, even when the family accepts `validation`, and the remedy names a member (`attributeValues.<code>`). The members' types are data, and the field-rule check reads a value only at the key a rule names, where no write has one for the family. A family's `label`, `help` and `position`, and a member's `validation`, are accepted as before.
+  - **Seal, no `required` on a member.** An override that targets a family member (`attributeValues.<code>`, in any family) and whose `validation` sets `required` is refused with `override-not-accepted`: whether a member applies to a record is data, and a create holds every rule in force, so it would refuse every create of a record the member does not apply to. The remedy points to the owner, which keeps that presence: for a catalog attribute, its Required setting on the attribute set. A member's `minLength`, `maxLength`, `pattern` and `format` are accepted as before.
+
+- 2282300: **A field set's owner may declare erasures** (`specs/193-admin-form-extensions/` T128; D-300.54; constitution 4.7.0 XV). Additive only.
+
+  - `FieldSetRegistration` (`ctx.fieldSets`) gains an optional `erasures: readonly { action, objectType }[]`: the owner's Commands that remove or overwrite personal data to meet a legal or retention obligation. An erasure is never a writer, so no deployment's narrowed `validation`, `requiredWhen` or `writePermission` refuses it. It still runs on the Command Bus and is audited.
+  - Only the set's owner can declare one, because only the owner may register the set (`foreign-field-set-registration`).
+  - New composition refusal `erasure-is-writer` (in `FORM_COMPOSITION_CODES`): an action listed both in `erasures` and as a writer of the same set. A registration without `erasures` seals exactly as before.
+  - An erasure does not count as a writer for `accepts-unenforceable`: a field that accepts a server-enforced kind still needs a registered writer.
+
+- 575864d: **Field rules: several formats and patterns per field, and a writer's owner** (issue #2030, `specs/193-admin-form-extensions/` `contracts/field-rules.md` §1 – §2).
+
+  - **Two formats on one field are no longer refused.** `FormRegistry.seal` dropped the `override-contradiction` it raised for more than one format, so `platform.email` from one module and a granted package's `<moduleId>.corp_domain` both hold, by conjunction. The field-rule check already tested each format.
+  - **`GET /api/v1/admin/effective-forms` serves `validation.patterns` and `validation.formats`**, every present module's, each to be tested on its own. It no longer joins several patterns into one expression, which re-bound a backreference across patterns and did not compile when two patterns named one group. `validation.pattern` and `validation.format` are deprecated and still served for one release when exactly one is in force.
+  - **New composition refusal, `writer-owner-not-a-dependency`.** In `ctx.fieldSets(...)`, a writer's action must belong to the field set's owner or to a module the owner depends on. A hookable action belongs to the module that declares it in `hookableActions`. A rule-check-only action belongs to the module that lists it in `ruleCheckActions`, else to the namespace's module: the one that declares hookable actions in the segment before its first dot. A composition whose owner lists another module's action as a writer now fails at boot, naming the owner, the field set and the action. Every core writer passes.
+
+- 2dc4a1d: **Who owns a rule-check-only writer's action** (issue #2030, owner ruling on #2086, `specs/193-admin-form-extensions/` `contracts/field-rules.md` §2).
+
+  - `writer-owner-not-a-dependency` reads the owner of a rule-check-only action from the manifests' new `ruleCheckActions` first. An action no manifest lists still belongs to the module that declares hookable actions in its namespace.
+  - `FormRegistry.seal` has three new refusals. `duplicate-rule-check-action`: two modules list one action in `ruleCheckActions`. `rule-check-action-hookable`: a listed action is a hookable action of any composed module. `shared-action-namespace`: two modules declare hookable actions in one namespace (the segment before the first dot). An overlay that names a hookable action in a core module's namespace now fails at boot; rename the action into the overlay's own namespace.
+  - `formDeclarationsFrom(manifests)` (`./composition`) carries `ruleCheckActions`, and `FormDeclarationsInput` gains it as an optional member.
+
+- c57bfcf: **Admin reads of extension data take an optional `readPermission`** (issue #2078). Additive only.
+
+  - `defineColumnExtension` and a loader registered with `ctx.entityExtensionLoaders` accept `readPermission`, a permission code, beside `adminReads: true`. The host's admin detail and list reads omit the module's `extensions.<moduleId>` key for an actor who lacks it, as for a module that is off. The request is not refused, the rest of the record still reads, and the loader is not called and the columns are not queried for that actor.
+  - The actor is the request's, asked as `fieldSlotHook` asks a `writePermission`: an administrator through `admin_roles`' checker, the system actor exempt, a bound API key refused, and no ambient context refused. `createSchemaExtensionReads` takes an optional `permissionChecker`, and the composition roots pass `containerPermissionChecker(container)`, newly exported from `@endora-commerce/platform/composition`, because a request's platform scope cannot resolve `permissionService`.
+  - New refusals: `read-permission-without-admin-reads` when a declaration or loader names `readPermission` without `adminReads: true`; `undeclared-read-permission` at seal when the code is declared neither by the module nor by a module in its dependency closure. `EntityExtensionLoaderRegistry` takes the vocabulary as `permissions`, derived with the new `entityExtensionPermissionsFrom(manifests)`. Without it, every `readPermission` is refused.
+  - `EntityExtensionLoaderRegistry` takes `columnReadPermissions`, the D2 column reader that `undeclared-read-permission` reads at seal, apart from `columnExtensions`, which stays the reader of `loader-and-columns-on-one-host`. `composeApp` passes `recordedSchemaExtensions` to both. `schemaExtensionContextRecorded` is newly exported from `@endora-commerce/platform/db` (D-300.69).
+
+- 49e68e9: **A field set's `writePermission` can be read ahead of a write** (issue #2094, `specs/193-admin-form-extensions/` T107). The form registry, resolved as `formRegistry`, implements the new `FieldWritePermissionReader` exported from `@endora-commerce/platform/kernel`: `forbiddenFields(fieldSetId, keys, actor)` answers each key the actor may not change under the `writePermission` in force (the owner's, or a present module's), as `ForbiddenField` entries `{ key, permission, reason }`. It asks the composition's permission checker, as the field-rule check does, and gives the same answers: an administrator through `admin_roles`, a system actor exempt, a bound API key refused. It answers nothing for an unknown set or before the seal. It is a read for screens; the field-rule check on the write remains the control.
+- 9be0de8: **The boot no longer refuses an unused form-override grant** (owner ruling of 2026-12-01, issue #2098). This relaxes a boot refusal. `FormRegistry.seal` used to throw `InvalidFormOverrideGrantError` with reason `unused` for a `formOverrideGrants` entry that no `formOverrides` entry of the package targets. A `fieldBehaviours` entry may use the grant, and the boot never sees behaviours, so the refusal is removed. `check:admin-forms` and `endora generate` refuse an unused grant instead (`unused-grant`). `FormOverrideGrantIssue` loses `'unused'`; code that matched on that reason can drop the branch. The other refusals (`unknown-field-set`, `unknown-module`, `not-a-package`, `package-name-mismatch`) are unchanged.
+
+  **The effective forms name the modules admitted to contribute behaviours.** Each served form carries `behaviourModules`: every `deployment` module and every package granted the form's field set, the owner excluded, sorted, with presence applied, so a switched-off module is absent. `SealedFieldSet` gains `behaviourModules` (before presence). `./lifecycle` also exports `moduleOriginOf`.
+
+- 438fdff: **The effective forms serve each slot's write permission as `slotPermissions`** (issue #2099, `specs/193-admin-form-extensions/` D-300.91). No published type changes; three new composition refusals.
+
+  - `fieldSlotHook({ writePermissions })` is now the one write permission of a slot field the admin sees as well as the one the server enforces. `ctx.commandHooks` forwards each `fieldSlotHook` entry's `writePermissions` to the form registry, and `GET /api/v1/admin/effective-forms` serves them on every form of the field set the hooked writers write, as `forms[].slotPermissions: [{ key: '<moduleId>.<localKey>', writePermission }]`, in wire-key order. An entry of a module that is off is left out, and the property is omitted when none is left. A hook entry built by hand, not by `fieldSlotHook`, forwards nothing.
+  - **New refusals at composition** (`FormCompositionError`): `slot-write-permission-conflict` when two `fieldSlotHook`s of one module give one key of one field set different codes; `undeclared-slot-write-permission` when a code is declared neither by the module nor by a module it depends on, as `undeclared-read-permission` judges an `adminReads` `readPermission`; `partial-slot-write-permission` when a key is guarded on some of the actions the module's `fieldSlotHook`s cover for a field set and not on others (a `fieldSlotHook` without `writePermissions` now forwards `{}` so the seal sees its actions) — the form would lock a field an unguarded writer accepts; give every hook of the key the same code, or none. A composition whose slot hooks name a code of an unrelated module no longer boots: declare the code in the module's manifest `permissions`, or depend on the module that declares it.
+  - `FormDeclarationsInput` gains optional `permissionsByModule`, which `formDeclarationsFrom` derives from the manifests. A root that builds the form declarations by hand and seals slot write permissions passes it; without it every slot write permission is refused.
+
+- a03438d: **`GET /api/v1/admin/effective-forms` serves each field set's server-enforced rules** (issue #2115, D-300.90, `specs/193-admin-form-extensions/` `contracts/field-overrides.md` §2). Beside `forms`, the body carries `fieldSets`: for each field set whose owner is effectively present — whether or not any form over it is served — every core key on which a merged validation, a `requiredWhen` or a `writePermission` is in force, with exactly the values a served form carries for that key. `overriddenBy` lists only the server kinds; the operator layer and presentation kinds never reach it, and slot keys are never listed. A set with no such key has no entry, and the key is absent when no set has one. It is computed in the same build as `forms`, so it shares the memo and the `ETag`.
+- b225868: **`GET /api/v1/admin/effective-forms` serves `requiredWhenConditions`** (issue #2129, D-300.94): on each field in `forms[].fields` and `fieldSets[].fields`, every present module's `requiredWhen`, one per contribution, in module order, as declared. The deprecated combined `requiredWhen` is served as before — one contribution as declared, several as `{ any: [...] }` — and is now left out when that combination would break the condition caps. Composition no longer refuses, with `override-conflict`, two modules' `requiredWhen` on one field that are each within the caps but not together; a deployment that failed to start for that reason now starts. The field-rule check is unchanged: it already held each contribution on its own changed fields.
+- 1762e6f: `CommandBus` gains `checkFieldRules(probe)`, and `@endora-commerce/platform/commands` exports it with
+  its `FieldRuleProbe` type (`specs/193-admin-form-extensions/` D-300.95, issue #2156). The method
+  runs the field-rule check `run` would run in `beforeCommit` for a Command's hook data, and writes
+  nothing. Before the check it does what `run` does first: it resolves the actor (failing closed
+  without a tenant), checks `hookAction`, refuses an undeclared `buyerSelfService`, and runs the
+  projection step's derive and agreement check. It runs no `admit` middleware, no module hook, no
+  audit entry, no outbox row and no event. A refusal is the `HttpError` the real run throws:
+  `422 FIELD_RULE_VIOLATION` or `403 FIELD_WRITE_FORBIDDEN`. The change is additive.
+- 67727e7: The kernel mints a caller grant per entry of a manifest's `buyerSelfServiceCalls`, and an owner
+  port checks it before it builds a buyer's own Command (owner ruling D-296.15, issue #2207).
+
+  **Breaking change.** An owner port that offers a `buyerSelfService` option and asks for the check
+  refuses `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND` anything but that grant — a bare `true`, a
+  copy, the owner's own grant, another action's, another composition's — and writes nothing. List
+  the owner's action in your manifest and pass `ctx.buyerSelfServiceCallGrant(action)`:
+
+  ```ts
+  // manifest
+  buyerSelfServiceCalls: ['customer_account.create'],
+  // registerModule
+  const grant = ctx.buyerSelfServiceCallGrant('customer_account.create');
+  ```
+
+  - Composition fails with `BuyerSelfServiceCallGrantCompositionError` (exported from
+    `@endora-commerce/platform/commands`) for an action no manifest lists in
+    `buyerSelfServiceActions`, the caller's own action, an owner that is not one of the caller's
+    `dependencies`, `acknowledgedDependencies` or `refuses-without` edges, or a grant the manifest
+    does not list.
+  - `ctx.buyerSelfServiceCallCheck(action)` hands an owner the check for one of its own actions; a
+    module asking for another module's is refused.
+  - `BuyerSelfServiceCallGrantRegistry` and `buyerSelfServiceCallsFrom(manifests)`
+    (`@endora-commerce/platform/composition`); `composeModules` seals the registry from
+    `commandHooks.buyerSelfServiceCalls` right after the owner grants. The bus never accepts a caller
+    grant as `Command.buyerSelfService`.
+
+  Upgrade note: https://docs.commerce.endora.software/upgrading-an-instance/0.114.0/#after-0-114-0-buyer-self-service-call-grant
+
+- aa2ce81: A buyer-self-service claim now runs only with the grant the kernel minted for its action (owner
+  ruling D-296.14, issue #2172). `Command.buyerSelfService` makes the field-rule check skip a buyer's
+  own storefront write, and the Command Bus checked only that some manifest listed the action in
+  `buyerSelfServiceActions`, so a Command any installed module built with another module's action
+  and `buyerSelfService: true` was exempted.
+
+  **Breaking change.** `Command.buyerSelfService` is typed `BuyerSelfServiceGrant` (exported from
+  `@endora-commerce/platform/commands`, with `BuyerSelfServiceGrantCompositionError`); `true` no
+  longer compiles, and a Command that still carries it is refused at run time. Replace the flag with
+  the module's own grant:
+
+  ```ts
+  // before
+  return { action: 'organization.register', /* … */ buyerSelfService: true, run };
+  // after — in registerModule:
+  const registration = ctx.buyerSelfServiceGrant('organization.register');
+  // …and in the factory:
+  return { action: 'organization.register', /* … */ buyerSelfService: registration, run };
+  ```
+
+  - `ctx.buyerSelfServiceGrant(action)` returns the frozen grant of an action the module's own
+    manifest lists in `buyerSelfServiceActions`, judged at the call: composition refuses an action no
+    manifest lists, or another module's, with `BuyerSelfServiceGrantCompositionError`.
+  - The Command Bus refuses `500 COMMAND_BUYER_SELF_SERVICE_UNBOUND` a claim that is not the grant
+    minted for the Command's hook key — a bare `true`, a copy, another module's grant, another
+    composition's — before root admission and before a child's admission, with or without middleware.
+    `checkFieldRules` binds its probe's claim the same way (`FieldRuleProbe.buyerSelfService` is the
+    grant too). A claim on an action no manifest lists is still `UndeclaredBuyerSelfServiceActionError`.
+    Children inherit a bound claim and need no grant.
+  - `BuyerSelfServiceGrantRegistry` (`@endora-commerce/platform/composition`): a root builds one and
+    hands it to `new CommandBus(…, { buyerSelfServiceGrants })` and
+    `composeModules({ buyerSelfServiceGrantRegistry })`, which seals it before the first module
+    registers from `commandHooks.buyerSelfServiceActions`.
+
+  Upgrade note: https://docs.commerce.endora.software/upgrading-an-instance/0.114.0/#after-0-114-0-buyer-self-service-grant
+
+- fd6382c: A declared erasure now passes a catch-all command-middleware `admit` (owner ruling D-296.11 of
+  2026-12-03, issue #2161). An `admit` whose `actions` is `'*'` or a prefix no longer matches a
+  Command an owner lists in its field set's `erasures` — today `customer_account.anonymized` and
+  `organization.anonymized` — nor any Command running under one; only an `admit` that lists the action
+  exactly can refuse it, which is how a deployment keeps a legal hold. `observe` still runs, and
+  `ADMISSION_EXEMPT_ACTIONS` is unchanged. In 0.113.0 such a rule (a maintenance switch, a rate limit)
+  made the retention sweep fail on every tick and anonymise nothing.
+
+  - `FormRegistry.erasureActions()` answers the erasures the form seal validated, and the composer
+    seals the form registry before the command-middleware registry and hands them over as
+    `CommandMiddlewareCompositionInput.erasureActions`.
+  - Each `kernel.command-middleware` plan entry carries `erasures`, the erasures it names exactly, and
+    each `admit` that names one logs `kernel.command-middleware.erasure-admission` (`warn`) at boot.
+  - `isCommandAdmissionRefusal(error)` on `@endora-commerce/platform/commands` tells a
+    `CommandRefusedError`, `COMMAND_ADMISSION_FAILED` or `COMMAND_ADMISSION_TIMEOUT` from any other
+    failure.
+
+  Upgrade note: https://docs.commerce.endora.software/upgrading-an-instance/0.114.0/#after-0-114-0-erasure-admission
+
+- 01c8a0b: A declared erasure now runs only with the erasure grant the kernel minted for it (owner ruling
+  D-296.12, issue #2171). Since D-296.11 a declared erasure, and every Command under it, passed a
+  catch-all or prefix `admit`, and the bus decided "this is an erasure" from `command.action` alone, so
+  a Command any installed module named `customer_account.anonymized` passed a deployment's `'*'` rule
+  with every child it ran.
+
+  - `ctx.erasureGrant(action)` returns the frozen `ErasureGrant` of one of the module's own declared
+    erasures, for its Command factories to close over. Composition refuses an action that is not a
+    declared erasure, or that another module declared, with `ErasureGrantCompositionError` (exported
+    from `@endora-commerce/platform/commands`, with the `ErasureGrant` type).
+  - `Command.erasure` carries the grant. The Command Bus refuses `500 COMMAND_ERASURE_UNBOUND` a
+    declared erasure without its grant, and a grant that is not the one minted for the Command's own
+    action, before root admission and before a child's admission, with or without middleware. Only a
+    bound erasure starts the lineage its children pass catch-all admission under; the children need no
+    grant of their own.
+  - `ErasureGrantRegistry` (`@endora-commerce/platform/composition`): a root builds one and hands it to
+    `new CommandBus(…, { erasureGrants })` and `composeModules({ erasureGrantRegistry })`, which seals
+    it after the form registry from `FormRegistry.erasureDeclarations()` and hands its `actions()` to
+    the command-middleware seal.
+
+  Upgrade note: https://docs.commerce.endora.software/upgrading-an-instance/0.114.0/#after-0-114-0-erasure-grant
+
+- 8b82f19: The form seal reads every composed manifest's `erasureActions` (ruling D-296.13,
+  issue #2189) and adds each to the sealed erasure set beside the field sets' `erasures`, so
+  `ctx.erasureGrant(action)` mints its grant and the command-middleware seal shields it from
+  catch-all and prefix `admit`s. `formDeclarationsFrom` carries the lists as
+  `FormDeclarationsInput.erasureActions`; `composeModules` keeps only the listings of modules it
+  composes. A listed action is the listing module's whatever its namespace. Composition refuses, with a `FormCompositionError`:
+
+  - `duplicate-erasure-action` (new): two modules list one action;
+  - `erasure-owner-mismatch`: the action is another module's hookable action, or lies in another
+    module's hookable namespace or in a namespace another module declares an erasure in;
+  - `erasure-is-writer`: the action is listed in a `ruleCheckActions`, or registered as a field-set
+    writer;
+  - `erasure-declared-twice` (new): a field set also declares the action an erasure.
+
+  Upgrade note: https://docs.commerce.endora.software/upgrading-an-instance/0.114.0/#after-0-114-0-erasure-admission
+
+### Patch Changes
+
+- ea46501: `module:status` builds the migration catalogue only for an output that shows it (issue #1939): one
+  module asked for by id, or `--json`. A plain `module:status`, with or without `--filter`, no longer
+  calls `OperatorRuntime.migrations` or reads the migrator's executed list.
+
+  When the catalogue or the executed list cannot be read, the module table is still printed and the
+  command still exits 0. The error goes to stderr as `[migrations] <message>`; one module by id shows
+  `MIGRATIONS  (could not be read: <message>)` under its row, and `--json` leaves `migrations` off
+  every row. Before, the whole output was replaced by a `[status]` error.
+
+- ea46501: `@endora-commerce/platform/lifecycle` exports `migrationCatalogueFor(configured, entries)` (issue
+  #1940). It takes the migration order a host built its ORM configuration from (`{ registered,
+ownership }`, for example the result of `discoverConfiguredMigrations`) and the instance-resolved
+  manifest entries, and returns the catalogue `module:status` lists from: the same order, with every
+  overlay module in `entries` covered. An overlay module that ships no migration owns `[]` instead of
+  `null`.
+
+  The instance entry point (`runInstanceOperatorCommand`) already built its catalogue this way and now
+  calls this function. A host that supplies `OperatorRuntime.migrations` itself should return
+  `migrationCatalogueFor(await yourConfiguredMigrations(), entries)`. Otherwise `module:status <id>`
+  prints "not known to this platform's migration order" for a migration-less overlay module instead of
+  "(no migrations)".
+
+- 18549a1: **An administrator who holds a field's `writePermission` may write it over HTTP** (issue #2103). Fix only; no published type changes.
+
+  - `FormRegistry` asked a `writePermission` through the request's platform scope by default. That scope is a child of the process root, which `composeApp` leaves empty, so it resolved no `permissionService` and every administrator was refused `403 FIELD_WRITE_FORBIDDEN`, holders included. `composeApp` now passes `permissionChecker: containerPermissionChecker(container)`, so the field-rule check asks the composed `admin_roles`.
+  - `fieldSlotHook` asks its `writePermissions` of the same checker. The Command Bus hands each `beforeCommit` hook the permission checker of the field-rule check source the hook registry carries, so the hook context is unchanged. Outside a bus, or on a bus with no source, the hook falls back to the platform scope as before.
+  - `FormRegistry` exposes the checker it uses as `permissionChecker`, and `CommandHookRegistry` answers it as `fieldPermissionChecker()`. Both are on `@endora-commerce/platform/composition` only.
+
+- 08c7034: **The form registry refuses a malformed erasure declaration at boot** (#2105; `specs/193-admin-form-extensions/` `contracts/field-rules.md` §2). Two new composition refusals on `FieldSetRegistration.erasures`, beside `erasure-is-writer`:
+
+  - `erasure-owner-mismatch` — the erasure's action is not an action of the field set's owner. Ownership is decided as for writers: the hookable declaration, then `ruleCheckActions`, then the action's namespace. A namespace typo (`customer_acount.anonymized`) and another module's action are now refused, and the message names the module that owns the action.
+  - `erasure-object-type-mismatch` — the erasure's `objectType` is not the one objectType every writer of the set writes. A set whose writers disagree, or that has no writer, admits no erasure.
+
+  An erasure grants no exemption by itself, so nothing changed at run time; a declaration that was silently wrong now fails composition instead. A typo in the verb of an action in the owner's own namespace (`customer_account.anonymised`) still resolves to the owner and is not caught at boot; the owner's derived writer test catches it. `customer_accounts`' declaration (`customer_account.anonymized`, `customer_account`) is admitted unchanged.
+
+- f61881c: **Behaviour change:** a customer actor (or any actor that is neither the system actor nor an administrator) no longer receives `adminReads` extension columns guarded by `readPermission`; a bound API key was already refused and still is.
+
+  A module's `readPermission`-guarded admin reads (`?extensions=<moduleId>`, served by `createSchemaExtensionReads` from
+  `@endora-commerce/platform/db` with its default actor check) are now served only to the system actor and to
+  administrators (issue #2112). An administrator, including the real administrator of an impersonation, is still asked
+  for the permission through `admin_roles`' checker; the system actor is still exempt, and an unbound API key, which
+  resolves to the system scope (feature 062), stays exempt with it. Every other actor is now refused and gets no key
+  for the guarded module: a customer acting for themselves, an `admin` actor carrying no admin user id, and any actor
+  kind the check does not know. Before, any actor that was neither an administrator nor a bound API key was let
+  through; a bound API key was already refused. A caller passing its own `mayRead` is unaffected, as are unguarded
+  modules, the request itself and the rest of the record. No setting, permission or migration changes.
+
+- de0e9c6: **The _Form extensions_ screen keeps its slot fields when module presence cannot be read** (issue #2113, `specs/193-admin-form-extensions/` FR-072).
+
+  - When the module-presence request fails, `/platform/form-extensions` keeps every form's slot-fields table instead of dropping them all, and shows a warning that presence could not be read, so the slot fields' _Switched off_ marks may be missing or out of date. The code overrides' marks are the server's and are unaffected. `_lifecycle` ships the note as `platform.formExtensions.presenceUnknown` in `en` and `pl`.
+  - The screen's sidebar entry, its `open-form-extensions` palette action and its empty state draw `Puzzle` instead of `ClipboardList`, which _Custom fields → Form layout_ draws.
+
+- 3180880: **Starting the API and the worker at the same moment on a database that has never booted no longer aborts one of them on the default sales channel or the settings manifests** (issue #2130). Both processes run `DefaultChannelReconciler` and `ManifestReconciler` at boot; each found the same rows missing and inserted them, and the slower one failed on a duplicate key (Postgres `23505`) on `sales_channels`, `setting_groups` or `settings`. The inserts are now idempotent (`on conflict do nothing`). A setting group or setting is written together with its declared channel scope in one statement, so the process that loses the race reads the row back complete and reconciles it as a later boot would. The process that loses the default-channel race reports `no_change` with the channel the other one inserted. What the reconcilers update, what they leave to operators, and the dry-run path are unchanged. A new `json` setting declared with `defaultValue: null` is now stored as the JSON literal `null`; the create path sent SQL NULL, which the `NOT NULL` column refused. A setting declared with no `defaultValue` at all is refused with `ManifestSchemaInvalid`, naming the code.
+- 202a350: `schemaExtensionReads` (`createSchemaExtensionReads`) now refuses a side-table loader value that
+  nests a class instance other than a `Date` — a `Map`, a `Set` or a class of your own — with
+  `EntityExtensionLoaderOutputError`, naming the module, the host, the record id and the path to the
+  value. It used to send such a value as `{}` on the host's admin read (`?extensions=<moduleId>`),
+  silently dropping its contents. A nested `Date` is still sent as its ISO string. If your
+  `adminReads: true` loader answers a `Map` or a `Set` inside its value, convert it to a plain object
+  or an array in `load` (issue #2035).
+- 061df61: Raises the floors of third-party runtime dependencies to the versions this release is built and
+  tested against, and adapts the code that had to follow them. Nothing exported is removed or changed incompatibly, and no peer range
+  moves.
+
+  - `@endora-commerce/platform`: `@fastify/cookie` ^11.1.5, `@fastify/cors` ^11.4.3,
+    `@fastify/helmet` ^13.2.0, `@fastify/type-provider-zod` ^1.0.3, `argon2` ^0.45.2,
+    `fastify-plugin` ^6.0.1, `pino` ^10.4.0, `pino-pretty` ^13.2.0. Stored password hashes are
+    unaffected: `argon2` 0.45 writes and verifies the same `$argon2id$v=19$m=…,t=…,p=…` strings.
+  - `@endora-commerce/contracts` and `@endora-commerce/llm-client`: `zod` ^4.6.7. Zod 4.4–4.6
+    tightened some validators — `z.iso.datetime()` now requires seconds, and string length bounds
+    count code points rather than UTF-16 units.
+  - `@endora-commerce/cms-components`: every `@tiptap/*` dependency moves together to ^3.35.1, so
+    the graph holds one `@tiptap/core`; `lucide-react` to ^1.82.0.
+  - `@endora-commerce/admin-kit`: `ReferenceField` keeps its `id`, ARIA attributes and classes on
+    `@tiptap/react` 3.35, whose `useEditor` re-applies its own options and dropped attributes set on
+    the live editor — the field lost the `id` its `<label>` points at.
+  - `@endora-commerce/test-kit`: `expectFieldSetMatchesSchemas` reads bounds and integer formats
+    from a schema's checks (Zod 4.6 no longer writes them into `_zod.bag`) and treats a key with a
+    `.default()` / `.prefault()` — `defaulted` from Zod 4.6 — as not required on create. It still
+    reads schemas built with Zod 4.3–4.5.
+  - `@endora-commerce/cms-components`, `@endora-commerce/page-builder-core` and
+    `@endora-commerce/mod-i18n`: `RichContentEditorField`'s text box is named by the new field text
+    `richText.editor` ("Text editor" / "Edytor tekstu") and marked `aria-multiline`. TipTap 3.35
+    keeps the editor's `role="textbox"` where 3.31 dropped it on an options update, and a text box
+    must have an accessible name.
+  - `@endora-commerce/platform` (error envelope): a request body that is a union of shapes again
+    names the failing field in `details[].path` (e.g. `lines` for one line past
+    `REQUEST_LINE_ITEMS_MAX` on `POST /api/v1/returns`) instead of `''`. Zod 4.6 aborts a union
+    branch on an oversized array, so every branch failed and the union reported itself; the envelope
+    now answers with the one branch whose shape the request has, when exactly one failed only on
+    values.
+
+- 3df8495: `erasure-owner-mismatch` names the manifest that trespassed (issue #2256). When a deployment overlay
+  or a package listed an `erasureActions` entry in a namespace a core module declares erasures in,
+  and its module id sorted first, the composition was refused naming the core module. A core module's
+  claim on its namespace now wins over a package's, and a package's over a deployment's, so the
+  refusal points at the overlay's manifest.
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [e78df9b]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [dfe5374]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [57e97cc]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [74de9d9]
+- Updated dependencies [f85c47b]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [abbb71e]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [56c9c78]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [061df61]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+
 ## 0.113.0
 
 ### Minor Changes

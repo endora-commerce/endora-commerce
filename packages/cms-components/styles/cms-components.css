@@ -1124,12 +1124,24 @@
   margin-right: calc(50% - 50vw);
   padding-right: calc(50vw - 50%);
 }
+/*
+ * Feature 200: on both sides, the first slide starts at the content edge and the slides scrolled past
+ * it show to the window's edge. The snap inset must be the start inset: a percentage in
+ * `scroll-padding` is one of the track, which spans the window, so both insets are measured from the
+ * carousel's own width (`cqw`, the carousel being the container) — the page container whatever the
+ * theme's container and gutter. Scripted moves (by one slide, say) then end on a snap position, with
+ * no jump. A browser without container units keeps the percentage start inset.
+ */
+.cmsc-pb-carousel--bleed-both {
+  container-type: inline-size;
+}
 .cmsc-pb-carousel--bleed-both .cmsc-pb-carousel__track {
   margin-left: calc(50% - 50vw);
   margin-right: calc(50% - 50vw);
   padding-left: calc(50vw - 50%);
+  padding-left: calc(50vw - 50cqw);
   padding-right: calc(50vw - 50%);
-  scroll-padding-left: calc(50vw - 50%);
+  scroll-padding-left: calc(50vw - 50cqw);
 }
 
 /* Fade: the slides share one cell; the inactive ones are hidden (and out of the tab order). */
