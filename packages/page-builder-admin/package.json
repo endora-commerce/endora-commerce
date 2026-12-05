@@ -61,7 +61,7 @@
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/email-components": "workspace:^",
     "@endora-commerce/page-builder-core": "workspace:^",
-    "@puckeditor/core": "^0.23.0",
+    "@puckeditor/core": "^0.24.2",
     "@types/node": "^22.9.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
