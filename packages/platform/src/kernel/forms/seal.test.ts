@@ -958,6 +958,18 @@ describe('sealForms — erasures a manifest lists in erasureActions (189 D-296.1
     }
   });
 
+  it("erasure-owner-mismatch names the overlay, not the core module, whichever sorts first (#2256)", () => {
+    // `acme` (a deployment overlay) sorts before `returns` (core): the core
+    // module's claim on its namespace wins, so the refusal points the operator
+    // at the overlay's manifest.
+    const error = refusal({
+      ...listed(['acme', 'return_case.erase_everything'], ['returns', 'return_case.erase_personal_data']),
+      origins: { ...ORIGINS, returns: 'core', acme: 'deployment' },
+    });
+    expect(error).toMatchObject({ code: 'erasure-owner-mismatch', moduleId: 'acme' });
+    expect(error.message).toMatch(/'returns' declares erasures in namespace 'return_case'/u);
+  });
+
   it('admits several erasures one module lists in its own namespace', () => {
     const sealed = sealForms(input(listed(['returns', 'return_case.erase_personal_data'], ['returns', 'return_case.guest_data.erase'])));
     expect(sealed.erasures.map((entry) => entry.moduleId)).toEqual(['returns', 'returns']);
