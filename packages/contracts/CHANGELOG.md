@@ -1,5 +1,674 @@
 # @endora-commerce/contracts
 
+## 0.114.0
+
+### Minor Changes
+
+- b01d481: `PersonalOrganizationPort` gains `assertMembershipAllowed(organizationId, customerAccountId): Promise<void>`
+  (issue #1407). It resolves for a company organization and refuses a personal organization that is not the
+  account's own with `422 ORGANIZATION_PERSONAL`, token `assign_member`, `details.organizationId` and
+  `organizationName`. A personal organization is permanently tied to the customer it was created for, so any
+  other customer is refused, even after that customer is deleted or anonymized; the owner may always be moved
+  back in. A personal organization with no `personalAccountId` (created before the account link existed) is
+  refused while another customer is an active member of it. Reads only; writes nothing.
+
+  An implementation or a test fake of the port outside this repository must add the method.
+
+- 3efb1be: **The narrow write ports deprecated in 0.113.0 are removed** (`specs/186-aggregate-ports/` US12, D-293.3: removed in the release after the one that shipped them `@deprecated`).
+
+  **Breaking change.** These port interfaces, methods and the types that served only them are no longer exported. Each was deprecated in 0.113.0 with its replacement named; move every call before upgrading:
+
+  - `OrganizationWritePort` (`organizationWritePort`, `ORGANIZATION_WRITE_PORT`): `findByTaxId(taxId)` → `OrganizationDetailsPort.findByTaxId(taxId)`; `create(input)` → `OrganizationCommandPort.create(input)`; `update(id, patch, { expectedVersion })` → `OrganizationCommandPort.update(id, patch, { expectedVersion })`. `OrganizationWriteUpdateOptions` is removed; `OrganizationWriteCreateInput` and `OrganizationWriteUpdatePatch` stay, as the aggregate port's inputs.
+  - `OrganizationCustomFieldWritePort` (`organizationCustomFieldWritePort`): `setCustomFieldValues(id, merge, { extensions })` → `OrganizationCommandPort.setCustomFieldValues(id, merge, { extensions })`. `OrganizationCustomFieldWriteOptions` is removed.
+  - `CustomerAccountLifecycleWritePort`: `createStandalone(input)` → `CustomerAccountCommandPort.createStandalone(input)`; `block(id, { reason })` → `CustomerAccountCommandPort.block(id, { reason })`; `unblock(id, …)` → `CustomerAccountCommandPort.unblock(id)`; `softDelete(id, …)` → `CustomerAccountCommandPort.softDelete(id)`; `restore(id, …)` → `CustomerAccountCommandPort.restore(id)`; `setCustomerGroup(id, groupId, …)` → `CustomerAccountCommandPort.setCustomerGroup(id, { customerGroupId: groupId })`; `setCustomFieldValues(id, merge)` → `CustomerAccountCommandPort.setCustomFieldValues(id, merge)`; `anonymize(id)` → `CustomerAccountCommandPort.anonymize(id)`; `listDueForAnonymization(cutoff)` / `hasDueForAnonymization(cutoff)` → `CustomerAccountReadPort.listDueForAnonymization(cutoff)` / `.hasDueForAnonymization(cutoff)`. `CustomerAccountWriteRequestMeta` is removed. The port keeps `setOrganization` and `detachToPersonalOrganization`, which `specs/191-membership-join-requests/` schedules.
+  - `CustomerAccountMemberWritePort`: `create(input)` → `CustomerAccountCommandPort.create(input)`; `updateProfile(id, patch)` → `CustomerAccountCommandPort.updateProfile(id, patch)`; `setSubtreeRollup(id, enabled)` → `CustomerAccountCommandPort.setSubtreeRollup(id, { enabled })`; `promoteToOrganizationAdmin(id)` → `CustomerAccountCommandPort.promoteToOrganizationAdmin(id)`; `markEmailVerified(id, verifiedAt)` → `CustomerAccountCommandPort.markEmailVerified(id, { verifiedAt })`. The port keeps `attachToOrganization`, which spec 191 schedules.
+  - `OrderTransitionPort` (`orderTransitionPort`): `applyStatus({ orderId, to, actor, reason })` → `OrderCommandPort.applyStatus(orderId, { to, reason }, { source })`; `isTerminal(orderId)` → `OrderReadPort.isTerminal(orderId)`.
+  - `OrderExternalReferencePort.set(orderId, system, value)` → `OrderCommandPort.setExternalReference(orderId, system, value)`. The port keeps `get`, `listForOrder` and `findOrderIds`.
+  - `CatalogProductWritePort` (`catalogProductWritePort`): `createProduct(req)` → `CatalogProductCommandPort.create(req)`; `updateProduct(id, { …patch, version })` → `CatalogProductCommandPort.update(id, patch, { expectedVersion: Number(version) })`; `createVariant` / `updateVariant` / `deleteVariant` → `CatalogProductCommandPort.createVariant` / `.updateVariant` / `.deleteVariant`; `listAttributes()` → `CatalogAttributeReadPort.listAll()`; `listAttributesByFlag(flag)` → `CatalogAttributeReadPort.listByFlag(flag)` (for `isRequired` and `isMassEditable`, filter `listAll()`); `createAttribute(req)` → `CatalogAttributeCommandPort.create(req)`; `updateAttributeByIdOrKey(idOrKey, req)` → `CatalogAttributeCommandPort.update(idOrKey, req)`; `addAttributeOption` / `patchAttributeOption` → `CatalogAttributeCommandPort.addOption` / `.updateOption`. `CatalogAdminAttributeFlag` is removed.
+  - `CatalogProductScopeWritePort` (`catalogProductScopeWritePort`): `applyScopes(id, input, { source })` → `CatalogProductCommandPort.applyScopedValues(id, input, { source })`, which takes any `source` code, not only a registered module id.
+  - `CatalogCategoryWritePort` (`catalogCategoryWritePort`): `listAll()` → `CatalogCategoryReadPort.listAll({ liveOnly: true })`; `create(input)` / `update(id, input)` / `setInventoryThresholds(id, patch)` → `CatalogCategoryCommandPort.create` / `.update` / `.setInventoryThresholds`, which check their input against the admin endpoint's schema.
+  - `OpportunityTransitionPort` (`opportunityTransitionPort`): `applyStatus({ opportunityId, to, actor, reason })` → `OpportunityCommandPort.transition(opportunityId, { to, reason }, { source })`.
+  - `TaskWritePort` (`taskWritePort`): `createMany({ context, tasks })` / `deleteInContext({ contextType, contextId })` → `TaskCommandPort.createMany` / `.deleteInContext`.
+
+- 5208d76: `OrderCommandPort.place(ctx, request, options?)` and `OrderPlaceOptions` (`specs/186-aggregate-ports/`
+  US11): place an order for a customer from their basket through the Order aggregate's write port. It
+  runs the same `order.place` Command as the buyer's checkout. `request` is `PlaceOrderRequest`, and
+  the payer is its `payerOrganizationId`, checked by `related_payers` inside the placement.
+  `OrderPlaceOptions` extends `AggregateCommandOptions` (`source`, `extensions`; `expectedVersion` is
+  ignored) with `language`, `languageTag` and `workingBasketId`. The answer is `PlacedOrderRecord`.
+
+  **Deprecated since 0.114.0: `OrderPlacementPort.placeOrder`**, the port's only method, so the whole
+  `orderPlacementPort` may be removed from 0.115.0. Move the call; the arguments are unchanged:
+
+  - old: `orderPlacementPort.placeOrder(ctx, request, options)`
+  - new: `orderCommandPort.place(ctx, request, options)`
+
+  A class that implements `OrderCommandPort` must now implement `place`. `orders` is the only
+  implementer.
+
+- d8edeea: The organization moderation policy (`specs/188-policy-points/` WP-B): `ORGANIZATION_POLICY_POINTS.moderation`,
+  the first `commutative` policy point, with its input, verdict and decision schemas (`approve` or `hold`,
+  never `reject`) and a `combine` in which any hold wins. Also the admin read shapes
+  `organizationModerationSummarySchema`, `moderationEvaluationRecordSchema` and
+  `moderationEvaluationListResponseSchema`, the optional `moderation` field on `adminOrganizationSchema`,
+  and the `OrganizationTaxIdValidationResolvedEvent` payload. All additive.
+- 9ad3c39: Declared policy points (`specs/188-policy-points/` WP-A, #1839). New exports from `policy-points.ts`:
+  `definePolicyPoint` and the `PolicyPointRef` / `ChainPolicyPoint` / `CommutativePolicyPoint` types an
+  owner publishes a decision with, `toPolicyPointDeclaration`, `PolicyPointDeclarationSchema`,
+  `PolicyContributionDeclarationSchema`, `policyReasonLabelKey`, the `POLICY_POINT_ID_RE`,
+  `POLICY_PARTICIPANT_ID_RE` and `POLICY_REASON_CODE_RE` grammars, the budget bounds, and
+  `PolicyPointPlanResponseSchema` for `GET /api/v1/admin/policy-points`.
+
+  `ModuleManifestSchema` gains two optional fields, `policyPoints` (on a point's owner) and
+  `policyContributions` (on a contributor); `defineModuleManifest` refuses a point not prefixed by the
+  manifest id, a point listed twice, a duplicate `(point, id)` contribution and a contribution to the
+  module's own point. `DeploymentDivergenceDeclarationSchema` gains two optional fields,
+  `policyOrder` and `policyParticipantGrants` (with `PolicyParticipantGrantSchema`: `moduleId`,
+  `packageName`, a 20–800 character `reason`); a typed `divergence.ts` needs no change. `DivergenceKind`
+  and `DivergenceDetail` gain `policy-participant` and `policy-participant-grant`, so an exhaustive
+  `switch` over them needs the two new cases. `ERROR_CODES` gains `POLICY_EVALUATION_FAILED`.
+
+- 45e57a2: New `ORDER_HOOKABLE_ACTIONS` (issue #1887): the order placement's hookable action,
+  `ORDER_HOOKABLE_ACTIONS.place` — action `order.place`, object type `order`, phases `beforeCommit`
+  and `afterCommit`. Register a command hook on it with `orders` among your module's dependencies.
+
+  - `OrderPlaceHookData` (the `beforeCommit` data): `origin`, `orderId`, `organizationId`,
+    `salesChannelId`, `currency` and `appliedPromotions` (`{ promotionId, couponId }[]`, in
+    application order).
+  - `OrderPlaceOutbox` (the `afterCommit` row): `origin`, `orderId`, `organizationId`,
+    `salesChannelId`, `promotionIds` and `couponIds` — ids only; the two arrays are index-aligned.
+  - `OrderPlaceOrigin`: `'storefront' | 'on_behalf' | 'api_key' | 'integration'` — `integration` is a
+    placement with no buyer, impersonating administrator or API key acting (a `system` actor, or an
+    administrator's queued job). More origins may be added: the type is marked
+    `@extensible unknown values: treat it as integration.` (D-302), so a hook keeps a default branch
+    and treats an origin it does not know as `integration`. An impersonated session is `on_behalf`
+    even where the caller's order context omits the impersonator (the one-click path), and an
+    `api_key` actor is `api_key` even where no key id was passed.
+  - `OrderPlaceAppliedPromotion`: `{ promotionId, couponId }`.
+
+  Additions only; nothing to change in existing code.
+
+- e78df9b: **Contracts for membership moves and join requests** (`specs/191-membership-join-requests/`, WP-0, issues #1831 and #1832).
+
+  `@endora-commerce/contracts`:
+
+  - **Registration reply:** `registerOrganizationResponseSchema` is now a discriminated union on `outcome`. `POST /api/v1/organizations/register` answers `201` with `{ outcome: 'organization_registered', organization, customerAccount, emailVerificationSent }`, which is the previous body plus `outcome`. A later release adds `202` with `{ outcome: 'join_request_sent', customerAccount, emailConfirmationSent }`. That reply has no `organization` key, and a store sees it only when it switches the conflict policy to `join_request`. Both members are exported: `registerOrganizationRegisteredResponseSchema` and `registerOrganizationJoinRequestResponseSchema`. Narrow on `outcome` before you read `organization`.
+  - **Registration request and options:** `registerOrganizationRequestSchema` takes an optional `joinRequestNote` (trimmed, at most 500 characters). `registrationOptionsResponseSchema` gains `joinRequestsOffered`, which defaults to `false` when the server leaves it out.
+  - **Join requests:** the new `organization-join-requests.ts` holds the states (`ORGANIZATION_JOIN_REQUEST_STATES`, `ORGANIZATION_JOIN_REQUEST_OPEN_STATES`), the codes for origin, routing, operator reason, decided-by kind and the `NOT_APPROVABLE` issue, and the views `organizationJoinRequestViewSchema`, `registrantJoinRequestViewSchema`, `companyJoinRequestViewSchema` and `adminJoinRequestViewSchema`. It also holds the placement list `joinRequestPlacementListSchema`, the approve, reject and withdraw bodies, the policy schemas `RegistrationConflictInputSchema` and `RegistrationConflictVerdictSchema`, the events `organization.join_request.created.v1` and `organization.join_request.decided.v1`, and the port interface `OrganizationJoinRequestPort` (container name `organizationJoinRequestPort`).
+  - **Hookable actions:** six new refs in `ORGANIZATION_HOOKABLE_ACTIONS`: `joinRequestCreate` and `joinRequestApprove` (`beforeCommit` and `afterCommit`), and `joinRequestSubmit`, `joinRequestReject`, `joinRequestWithdraw` and `joinRequestExpire` (`afterCommit` only). Their data types are `OrganizationJoinRequestHookData` and `OrganizationJoinRequestOutbox`.
+  - **Error codes:** `ORGANIZATION_JOIN_REQUEST_LIMIT`, `ORGANIZATION_JOIN_REQUEST_OPEN`, `ORGANIZATION_JOIN_REQUEST_DECIDED` and `ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE`. `REGISTRATION_CONFLICT_CHANGED` comes with the registration branch, which raises it.
+  - **Membership:** `membershipChangeSourceSchema` is now the same schema as `aggregateCommandSourceSchema` (same regex). `MEMBERSHIP_CHANGE_SOURCES` gains `personalOrganizationRepair`. The new `MembershipDetachInput` and `MembershipDetachCommandInput` types and `MembershipPort.detachToPersonal` are added, and `MembershipPort.changeCommand` also accepts a detach.
+  - **Account creation:** `PreparedCustomerAccountCreate.customerAccountId` is a new **required** field. It holds the id the prepared account will be written with. An implementation of `customerAccountMemberCommandPort` outside this repository must supply it.
+  - **Deprecated** (removal no earlier than the release after this one): `CustomerAccountLifecycleWritePort.setOrganization` is replaced by `MembershipPort.changeOrganization`. `CustomerAccountLifecycleWritePort.detachToPersonalOrganization` and `CustomerAccountMemberWritePort.attachToOrganization` are replaced by `MembershipPort.detachToPersonal`. `CustomerAccountOrganizationMoveInput.actorAdminUserId` is ignored: the move's actor is the ambient one.
+
+  `@endora-commerce/mod-organizations`: the registration reply carries `outcome: 'organization_registered'`, and `GET /api/v1/organizations/registration-options` answers `joinRequestsOffered: false`. The four new error codes are declared and translated (en, pl).
+
+  `@endora-commerce/mod-customer-accounts`: `customerAccountMemberCommandPort.prepareCreate` assigns the account id when the creation is prepared, and returns it as `customerAccountId`.
+
+- 1ca6cce: **Join requests: registration on an existing tax ID** (`specs/191-membership-join-requests/`, WP-3, issue #1832). With the default setting nothing changes: a registration with a tax ID that already exists is refused with `409 ORGANIZATION_TAX_ID_EXISTS`, as before.
+
+  - **Policy point** `organizations.registrationConflict` (`chain`, from `specs/188-policy-points/`), exported from `@endora-commerce/contracts` as `REGISTRATION_CONFLICT_POLICY_POINT`, with `RegistrationConflictInputSchema` and `RegistrationConflictVerdictSchema`. Its default is the new platform-wide setting `organizations.registration.conflict_policy` (`refuse` by default, or `join_request`). A deployment can refine the verdict with `ctx.policyParticipants`, for example per channel. A participant that throws, overruns its budget or answers outside the schema makes the verdict `refuse`. So does an ambiguous tax-ID match, whatever the chain answered.
+  - **Registration** `POST /api/v1/organizations/register`: under `join_request` it creates the registrant's account in their own personal Organization and a request to join the company that holds the tax ID. It then answers `202 { outcome: 'join_request_sent', customerAccount, emailConfirmationSent }`. The reply names no Organization. The company reply is still `201`, now with `outcome: 'organization_registered'`. New refusals on this path: `429 ORGANIZATION_JOIN_REQUEST_LIMIT`, and `409 REGISTRATION_CONFLICT_CHANGED` (new in `ERROR_CODES`) when the company changed between the check and the write. The optional `joinRequestNote` is stored only on this path. The account's custom-field values are kept, and the organization group's values are dropped.
+  - **One Command:** the join path is `organization.join_request.create` from the registration origin. It writes the personal Organization, the account (the child `customer_account.create`), the request and the confirmation token in one transaction. Hooks on `organization.register` do not run for it. A deployment that wants every registration hooks both actions. `organization.join_request.create` is now listed in `buyerSelfServiceActions`, and only its registration origin sets the flag.
+  - **Closed channels:** on a channel where `customers.allow_registration_without_organization` is not `true`, the registrant's personal Organization is created `pending_verification`, so it cannot transact until the person is approved into the company or an operator activates it.
+  - **Confirmation:** a new transactional e-mail `organization_join_request_email_confirmation` (en and pl defaults; it cannot be switched off). Confirming the address with `POST /api/v1/auth/email-verification/verify` submits the request and routes it.
+  - `GET /api/v1/organizations/registration-options` answers `joinRequestsOffered: true` when the setting is `join_request`. A change to the setting revalidates the storefront's cached options.
+
+- dfe5374: **Join requests on the storefront: the registrant and company administrators** (`specs/191-membership-join-requests/`, WP-5, issue #1832).
+
+  `@endora-commerce/contracts`:
+
+  - **Lists:** `registrantJoinRequestResponseSchema` (`{ data: RegistrantJoinRequestView | null }`), `companyJoinRequestListQuerySchema` (`state` `pending` | `decided`, `page`, `pageSize` ≤ 100) with `companyJoinRequestListResponseSchema`, and `adminJoinRequestListQuerySchema` (`state` one state, `decided` or `all`; `routing`; `organizationId`; `sort` `createdAt` | `-createdAt`) with `adminJoinRequestListResponseSchema`. Each page carries `meta: { page, pageSize, total }`.
+  - **Members list:** `organizationMemberListResponseSchema` gains an optional `pendingJoinRequestCount`.
+
+  `@endora-commerce/mod-organizations`:
+
+  - **Registrant routes:** `GET /api/v1/me/join-request` answers the caller's latest request, open or decided in the last 30 days, or `null`. `POST /api/v1/me/join-request/:id/withdraw` takes `{ expectedVersion }`. Another account's request answers `404`. Neither reply names the company asked to be joined.
+  - **Company administrator routes** (the _Administrator_ role, otherwise `403 FORBIDDEN`): `GET /api/v1/organizations/mine/join-requests`, `GET …/:id/placements`, `POST …/:id/approve` (`{ placementOrganizationId?, organizationRoleId?, expectedVersion }`) and `POST …/:id/reject` (`{ reason?, expectedVersion }`). They reach only requests addressed to the caller's own Organization and routed to its administrators. Roll-up widens where a person may be placed, never which requests an administrator decides.
+  - **Members list:** `GET /api/v1/organizations/mine/members` answers `pendingJoinRequestCount`.
+  - **Fix:** `organization_join_requests.decided_by_kind` is widened from `varchar(16)` to `varchar(32)` (migration `Migration20261201T154728OrganizationsJoinRequestDeciderKindLength`). Before the fix, a decision by a company administrator (`organization_administrator`) failed.
+
+- 3b3dd90: **A quote an operator creates for a customer stays unshared until it is shared** (`specs/192-quote-request-draft-share/`). `POST /api/v1/admin/quote-requests` now creates a `Created from admin` quote the customer cannot see: it is left out of every customer list and every customer read and action answers `404`, as for a quote that does not exist. No customer notification is recorded, and the quote never expires. Lines may be saved without a price. The operator shares it with `POST /api/v1/admin/quote-requests/:id/share`, the audited Command `quote_request.share`, which makes it visible, writes its validity date and sends the existing _quote prepared_ notification (`quote_request_customer_prepared`), which no longer goes out on create. A share is refused with `409` when a line has no price (`QUOTE_INCOMPLETE`, `details.code: 'share'`), when the customer account is `not_member`, `inactive` or `blocked` (`RFQ_SHARE_CUSTOMER_UNAVAILABLE`) and when the quote is already shared (`RFQ_ALREADY_SHARED`). While a quote is unshared, `POST …/:id/pdf/send` answers `409 RFQ_NOT_SHARED`. Quotes that exist when the migration runs are marked shared, so customers keep seeing them. Customer-submitted requests, _Clone to quote_ and the quick-order build are unchanged.
+
+  **Validity counts from the share.** The new setting `quote_requests.default_validity_days` (0–3650, default `0` = no deadline, read globally) prefills a new operator quote's days, and `GET /api/v1/admin/quote-requests/create-defaults` answers it. `0` and `null` now mean no deadline on every write; an absent `expiresInDays` keeps the current value on a patch and takes the default on a create. **Behaviour change:** a revision with `expiresInDays: 0` used to make the quote expire at once; it now removes the validity date. To close an offer, cancel it. `expiresInDays` above `3650` is now refused with `400 VALIDATION_FAILED`.
+
+  **Other changes:**
+
+  - The customer's quote list is ordered by the share moment, falling back to the creation moment.
+  - The customer's history of a shared quote starts at the share.
+  - The admin list takes `sharing=unshared|shared`.
+  - `quoteRequestCommandPort` follows the same rules: a quote its `create` makes starts unshared and sends no notification, and `update` and `cancel` of an unshared quote tell the customer nothing. The port has no `share`; an operator shares the quote in the Admin UI.
+
+  `@endora-commerce/contracts`:
+
+  - **Validity:** `QUOTE_VALIDITY_DAYS_MAX` (3650) and `quoteValidityDaysSchema`, which now types `expiresInDays` on the admin create and patch bodies.
+  - **Hookable action:** `QUOTE_REQUEST_HOOKABLE_ACTIONS.share` (`quote_request.share`, `beforeCommit` only) and its data type `QuoteRequestShareHookData` (`quoteRequestId`, `organizationId`, `customerAccountId`, `salesChannelId`, `currentRevisionNumber`, `expiresAt`). A hook may refuse a share. It runs while the quote is locked: budget one second, and the refusal text must be safe to show an administrator.
+  - **Schemas:** `adminShareQuoteRequestSchema`, and `adminQuoteRequestCreateDefaultsSchema` with the type `AdminQuoteRequestCreateDefaults`.
+  - **Error codes:** `ERROR_CODES.RFQ_ALREADY_SHARED`, `RFQ_SHARE_CUSTOMER_UNAVAILABLE` and `RFQ_NOT_SHARED`.
+  - **Admin replies:** `sharedWithCustomer`, `sharedAt`, `sharedByAdminUserId` and `shareValidityDays`. Customer replies never carry them.
+  - **Admin list:** the query field `sharing` and the row field `sharedWithCustomer`.
+  - **History:** the event type `'shared'` and the change kind `validity_days`.
+  - **Create lines:** `agreedUnitPrice` may now be absent or `null` on `adminCreateQuoteRequestLineSchema`.
+  - **Required field:** `QuoteRequestRecord.sharedWithCustomer` is a new **required** field. An implementation of `quoteRequestReadPort` outside this repository must supply it.
+
+  `@endora-commerce/mod-carts`: `POST /api/v1/cart/from-quote-request/:id` answers `404` for a quote that is not shared with its customer, before reading its lines.
+
+  `@endora-commerce/mod-i18n`: the Admin UI strings for the share history entry, the _Validity after sharing_ change and the create screen (_Save without sharing_, _Open quote_) are added; the history entry `rfq.detail.history.entry.created` now reads _Request created_. `rfqCreate.field.expiresInDays` and `rfq.detail.validity.help.previewImmediate` are removed; a deployment that overrides either drops it.
+
+  **Upgrade note** (for the release's page under `docs/docs/upgrading-an-instance/`): existing quotes are migrated as shared, so customers keep seeing them. An operator used to a quote reaching the customer when it is created now has to share it as well — tell your sales team. An integration that sent `expiresInDays: 0` to end a quote must call `POST /api/v1/admin/quote-requests/:id/cancel` instead.
+
+- 7f311d8: The `command-hook` member of `DivergenceDetail` gains an optional `unprojected: [{ action, reason }]`: a `fieldSlotHook` projection's writers that the projection does not hold, sorted by action (`specs/193-admin-form-extensions/` D-300.80). Additive; absent when there are none.
+- 1283e79: **`FieldValueOf` and the slot projection's details** (`specs/193-admin-form-extensions/` issue #2080, D-300.72 to D-300.74). Additive only.
+
+  - New type `FieldValueOf<F, K>`: the TypeScript value of key `K` of a field-set declaration `F`. `enum` is the union of its literal `options`; `string`, `reference`, `date` and `datetime` are `string`; `integer` and `decimal` are `number`; `boolean` is `boolean`; an array type is a read-only array of its element; `composite` is `unknown`. `FieldValueOf<typeof ORGANIZATION_FIELD_SET, 'fulfilmentStrategy'>` is `FulfilmentStrategy`.
+  - `FieldRuleViolationDetailSchema` and `FieldWriteForbiddenDetailSchema` accept an optional `projectedOnto: string`. It is present when a slot projection derived the refused value; `path` is then the slot's `extensions.<moduleId>.<key>`.
+  - `ERROR_CODES` gains `COMMAND_FIELD_INPUT_MISSING` and `FIELD_PROJECTION_INVALID`, two 500s that mark an owner or slot-module defect in a slot projection.
+
+- 32c1fb4: **The form-extensions read's response** (`specs/193-admin-form-extensions/` WP-F; FR-072, US7, D-300.68). Additive only.
+
+  - New schemas `FormExtensionsResponseSchema`, `FormExtensionsFormSchema`, `FormExtensionsFieldSchema`, `FormExtensionsOverrideSchema` and `FormExtensionsModuleSchema`, with their inferred types, for `GET /api/v1/admin/form-extensions`.
+  - Per form: `id`, `fieldSet`, `mode`, and `owner` and `declaredBy`, each `{ module, moduleEnabled }`. Per field: `key`, the declared `section`, `type`, `required`, `accepts` and `overrides`, one entry per module with `origin`, `kinds` (at least one) and `moduleEnabled`.
+  - The read is a report of what each module declares, switched-off modules included. No form renders from it; `EffectiveFormsResponseSchema` is unchanged.
+
+- c0e77bc: **`PRODUCT_FIELD_SET`'s Content fields accept server-enforced overrides** (`specs/193-admin-form-extensions/` WP-P2, T110; D-300.35). Additive only.
+
+  - `name`, `description` and `urlKey` now accept `validation` and `writePermission` beside the presentation kinds they already accepted. A deployment's form override may tighten them (a shorter `maxLength`, a `pattern`, `options`, a `format`) and guard them with a permission code. Every other product field stays presentation only until the editor section that shows it adopts the declared form.
+  - A tightened rule binds every write of the field, at every scope it is written at (Global, Channel, Channel × language): the admin create and `PATCH`, the editor's scoped save, the scoped import, the duplicate (its copied overrides and the URL key it derives included), the copy of a value to other channels, and the URL-key write. `required` binds the Global value only.
+  - `PRODUCT_FORMS.edit` (`product.edit`) is unchanged; `catalog` now lists it in its manifest (see the `mod-catalog` changeset).
+
+- 67944e2: **The admin product bodies carry slot values** (`specs/193-admin-form-extensions/` WP-P2, FR-013, FR-127). Additive only.
+
+  - `createProductRequestSchema` and `updateProductRequestSchema` accept `extensions: EntityExtensionsInputSchema.optional()` — the slot fields' values per module id, at most eight modules — which the admin routes hand to `product.create` / `product.update`.
+  - `CatalogProductUpdateInput` is now `Omit<UpdateProductRequest, 'version' | 'extensions'>`, and the new `CatalogProductCreateInput` is `Omit<CreateProductRequest, 'extensions'>`: `catalogProductCommandPort.create` / `.update` and the deprecated `catalogProductWritePort` take their input without the body's `extensions`, which a caller hands as `options.extensions`. A caller that never named `extensions` is unaffected.
+
+- 8479525: **`PRODUCT_FIELD_SET`'s `status` accepts server-enforced overrides** (`specs/193-admin-form-extensions/` WP-P3, T112; D-300.35, D-300.36). Additive only.
+
+  - `status` now accepts `validation` and `writePermission` beside the presentation kinds it already accepted. A deployment's form override may narrow its `options` (for example to `inactive` only) and guard it with a permission code.
+  - A tightened rule binds every write of the status, at every scope it is written at: the admin create and `PATCH`, the editor's scoped save, the scoped import, the bulk edit, the duplicate, and the per-channel scopes write (`PATCH …/products/:id/scopes`, the bulk channel-status edit) at Channel and Channel × language. A `writePermission` is asked of a write that changes the status only.
+  - `audience` and `window` are composites and stay presentation only. `PRODUCT_FORMS.edit` is unchanged.
+
+- 034e150: **Family members in the effective forms and the form-extensions report** (`specs/193-admin-form-extensions/` WP-P7a, D-300.83 to D-300.85). Additive only: a response with no member override parses, and serialises, exactly as before.
+
+  - New `EffectiveMemberSchema` and type `EffectiveMember`: one family member (`attributeValues.color`) that a present code override, or an operator row in force, sets a kind on. It carries `key`, `family`, `label`, `help`, `position`, `overriddenBy` and `operatorKinds`, and an optional `validation` that is not served yet. It has no `section` and no `order`. `position` is `{ module, before }` or `{ module, after }`, naming another member of the same family; a position with both, with neither, or with a `section` is refused.
+  - `EffectiveFormsResponseSchema`'s forms gain an optional `members` list, in key order, absent when no member has a kind set.
+  - `FormExtensionsFieldSchema` gains an optional `members` list on a family key: each overridden member with its overrides, grouped as `overrides` is.
+  - `FORM_LAYOUT_VECTORS` gains a family-member vector, and `FormLayoutVector` an optional `family`, which marks a vector whose one section holds a family's live members in the host's order. Such a vector is run through `applyFieldMoves` and the admin kit's `declaredFamilyMembers`, not through the effective forms.
+
+- 3c513e2: **The product attribute family accepts `validation`, and `product.update` hook data names the attributes a write changed** (`specs/193-admin-form-extensions/` WP-P7b, T113; D-300.35, D-300.88, D-300.89, D-300.92). Additive only.
+
+  - `ProductUpdateHookData.changedAttributeKeys`: the attribute codes whose stored value the write set, changed or removed, in code-point order, and `[]` when no attribute value changed. Values compare canonically, so a language map re-sent with its keys in another order is no change. `changedFields` still names `attributeValues` for any of them. A `beforeCommit` hook on `product.update` can now tell which attribute moved.
+  - `PRODUCT_FIELD_SET`'s `attributeValues.*` accepts `validation` beside `label`, `help` and `position`. A deployment's override names one attribute, `product.attributeValues.<code>`, and may cap its length, or narrow its characters with a `pattern` or its `options`. A member takes no `required`: whether an attribute applies to a product is its attribute set's, so make an attribute required with its Required setting on the attribute set. Every write of an attribute value is held to it: the admin create and `PATCH`, the bulk edit, the editor's scoped save and the scoped import at Global, Channel and Channel × language, the duplicate and the copy to other channels. A language-scoped attribute is held language by language, and a changed attribute is held in all its languages, because the attribute is one key. A length cap or a pattern binds text values only, so a number, yes/no or date attribute is never held to one.
+  - `validation` on the family's own key, `product.attributeValues.*`, is refused when the modules are composed: an attribute's type is data, so a rule on every attribute at once could not be held. The family still takes no `hidden`, `readOnly` or `writePermission`.
+  - `EffectiveMember.validation` is now served (see `@endora-commerce/platform`).
+
+- 62f4b98: `BulkImportRowError` gains an optional `details` (`specs/193-admin-form-extensions/` D-300.93): when
+  a field rule refused an import row, the rule's `422 FIELD_RULE_VIOLATION` entries, each a `path`, a
+  `code` and optional `params`, plus the CSV `column` where a cell of the row maps to the path. The
+  entry type is exported as `BulkImportRowErrorDetail`. A report without a rule refusal is unchanged,
+  and code that reads `index`, `reason` and `code` needs no change.
+- 2282300: **`CUSTOMER_ACCOUNT_FIELD_SET`'s profile fields invite `validation` and `writePermission`** (`specs/193-admin-form-extensions/` T128; D-300.54). Additive only: `accepts` widens.
+
+  - `email`, `firstName` and `lastName` accept `validation` and `writePermission` beside their presentation kinds, so a deployment may narrow them or guard them with a permission. `requiredWhen` is not invited, because core already requires all three. Keys, types, bounds and the form `customer_account.edit` are unchanged.
+
+- 24d46c6: **`PROJECT_FORMS.edit` is declared** (`specs/193-admin-form-extensions/` T143; FR-080; D-300.64, D-300.67). Additive only.
+
+  - `PROJECT_FORMS.edit` (`project.edit`, mode `edit`, over the `project` field set) has one section, `overview`, with `description`, `startOn` and `visibility`, in the order the Project page's _Overview_ shows them. A module may anchor a slot field on it, and a deployment may override what each field's `accepts` invites (presentation only, as for `project.create`).
+
+- ad40d0c: **Breaking.** `quickOrderBuildResponseSchema.rejected` is now `QuickOrderBuildReportLine[]` (new exports `quickOrderBuildReportLineSchema` and `QuickOrderBuildReportLine`), a union on `reason`: `'below_minimum'` (the old entry, plus `index`), `'product_not_found'` (only `index`, `productId`, `variantId`, `quantity`; `.strict()`), and `'refused'` (plus `code`, the API error code). Before, every entry was a below-minimum entry and carried `productName`, `kind` and `minimum`; now switch on `reason` before you read them, and match an entry to its request line by `index`, not by `productId`. The response also gains `addedCount`. `quickOrderPreviewNotAddedSchema` becomes a union on `reason` (`'below_minimum'` with the old fields, or `'refused'` with a `code` matching the new `QUICK_ORDER_PREVIEW_REFUSAL_CODE_PATTERN`); a verdict without `reason` still parses, as `below_minimum`, and `QuickOrderPreviewNotAdded` is the union type (`specs/194-quick-order-partial-add/`).
+- fe0c8a0: Every page-builder block wrapped by `withHideOn` gains a **Custom CSS** field (`customCss`), last, on a
+  new **Advanced** settings tab. The text applies to that block only: `withHideOn` renders it as
+  `<style>@scope ([data-pb-css="<hash>"]) { :scope { … } }</style>` inside the block's wrapper, keyed by
+  a hash of the text, so the same snippet pasted into another block works there. A block without custom
+  CSS renders the markup it rendered before.
+
+  - `@endora-commerce/page-builder-core` exports `scopeBlockCss`, `blockCssHash`, `BLOCK_CSS_ATTRIBUTE`
+    and `BLOCK_CSS_MAX_LENGTH` from the main entry (no dependency), and a new backend-only subpath
+    `@endora-commerce/page-builder-core/block-css` with `validateBlockCss` and
+    `findBlockCssRefusalInTrees`, which parse with `postcss` (a new dependency of this package). Do not
+    import the subpath into a browser bundle. `HideOnProps` gains `customCss`; `SettingsTab` gains
+    `'advanced'`; `componentHasAdvancedFields` and `CUSTOM_CSS_FIELD_KEY` are exported from
+    `editor/field-tabs`.
+  - `@endora-commerce/contracts` adds `ERROR_CODES.PAGE_BUILDER_BLOCK_CSS_INVALID` (422, declared by the
+    i18n module). The cms page, template and block content writes, the blog post and category writes,
+    and the catalog product and category content writes refuse custom CSS that does not parse, leaves
+    the block's rule, loads a resource or paints another element (`url()`, `image()`, `image-set()`,
+    `src()`, `element()`, `@import`, `@font-face`), sets `position: fixed`,
+    registers a page-wide name (`@keyframes`, `@layer`, `@property`, …), contains `<` or `\`, or exceeds
+    4,000 characters. A module of your own that stores page-builder content should call
+    `findBlockCssRefusalInTrees` before its write.
+  - `@endora-commerce/cms-components`: the hero reads `--cmsc-hero-media-max-h` (default `none`) to cap
+    the height of its media above the text, cropping around the focal point. The hide-on rules are now
+    `!important`, so a block's own `display` cannot reveal it where it is hidden.
+
+- fe0c8a0: The brand's buttons gain `hoverStyle: 'shade' | 'invert'` (optional; absent is `shade`, today's).
+  Under `invert`, `brandTokensToCss` writes one hover rule per breakpoint tier for primary and secondary
+  solid buttons: the scheme's background as fill, the button's hover colour for the label and border.
+  `assessBrandContrast` adds the matching pairs (`buttons.hoverStyle.invert/colors.primaryHover/…`), as
+  warnings. The brand screen offers the choice under **Buttons**.
+
+  Every `cmsc-btn` hover rule now applies only to an enabled, idle button
+  (`:not(:disabled):not([aria-busy='true'])`); a disabled button shows `cursor: not-allowed`, a busy
+  one `cursor: progress`.
+
+- fe0c8a0: The entrance reveal now plays on content that is on screen when the page opens. **A section, hero or
+  statement that already stores a reveal and stands above the fold starts animating on load after this
+  release** — before, it was skipped there.
+
+  - An element with a reveal renders `data-cmsc-reveal-el="<effect>"` (and `data-cmsc-reveal-desktop`
+    for desktop-only), and the stylesheet plays the entrance as a CSS animation from the first paint,
+    inside `prefers-reduced-motion: no-preference`. Content further down keeps the scroll-triggered
+    reveal. Without JavaScript the text still ends visible; nothing animates in the editor canvas.
+    `revealElementAttrs` is exported beside `useReveal`.
+  - `revealSettingSchema.effect` adds `'words-rise'`: each word fades in while rising 20 px into place,
+    800 ms, 30 ms apart. `cms.Hero` and `cms.Statement` offer it.
+  - `cms.Hero` adds `revealTargets` (`'statement-and-body'` by default, `'statement'`, `'body'`). Each
+    chosen text is observed on its own, and its word stagger starts at 0. The content stack no longer
+    carries the reveal state.
+
+- df70557: **Newsletter consent definitions** (`specs/196-newsletter-consents/`). New shapes in `newsletter.ts`, section (11) _Consents_: the consent vocabulary (`NEWSLETTER_CONSENT_TYPES` — the forms module's consent kinds — `newsletterConsentCodeSchema`, `NEWSLETTER_CONSENT_SOURCES`, `newsletterConsentTextsSchema`, `NEWSLETTER_DEFAULT_CONSENT_CODE`), the public read `GET /api/v1/newsletter/consents` (`publicNewsletterConsentSchema`, strict), the admin definition CRUD (`newsletterConsentDefinitionSchema`, `newsletterConsentDefinitionListResponseSchema`, the create, update and move request schemas — the update schema refuses `code`), the `422 NEWSLETTER_CONSENT_REQUIRED` details (`newsletterConsentRequiredDetailsSchema`), and the subscriber evidence and export shapes (`subscriberConsentRecordSchema`, `subscriberConsentCsvEntrySchema`, `NEWSLETTER_SUBSCRIBER_CSV_COLUMNS`, whose first eight columns are today's).
+
+  `subscriberDetailSchema` gains `consents` (the subscriber's consent records, newest first) and `consentWithoutRecords` (consent recorded before itemised records); both are required members of the read shape, so a hand-built `SubscriberDetail` needs them. `subscriberListQuerySchema` gains the optional `missingConsent` filter. `NEWSLETTER_CONSENT_SOURCES`, `newsletterConsentSourceSchema` and `newsletterConsentTextSchema` now sit beside the rest of the consent vocabulary at the top of `newsletter.ts` (same exports).
+
+  The public subscribe, self subscribe and admin subscriber-create requests gain optional `consents` (ticked codes, read leniently) and — for the first two — `language`. Existing payloads stay valid.
+
+  `ERROR_CODES` gains `NEWSLETTER_CONSENT_REQUIRED`, `NEWSLETTER_CONSENT_CODE_TAKEN`, `NEWSLETTER_CONSENT_GRANTED` and `NEWSLETTER_CONSENT_TEXT_MISSING`; `ChannelMemberEntityTypeSchema` gains `newsletter-consent-definition`; `NEWSLETTER_STOREFRONT_CACHE_TAGS` (`newsletter:consents`) names the storefront's cached consent read. A total map over `ChannelMemberEntityType` needs the new member.
+
+- 72fae14: **Quote request parties: payer candidates and branch search** (`specs/199-quote-request-parties/`).
+
+  `@endora-commerce/contracts`:
+
+  - `OrganizationDetailsPort.listTree(rootId, { limit? })` answers the tree rooted at an Organization, pre-order, root included, deleted Organizations left out, each node with its company tax ID (`organizationTreeListNodeSchema`, type `OrganizationTreeListNode`). It is a new required method: a hand-written implementation of the port must add it.
+  - `RelatedPayerLinkReadPort` (container name `relatedPayerLinkReadPort`) answers a buyer's payer links that are usable on a sales channel at an instant, with no person's permission asked.
+
+  `@endora-commerce/mod-organizations` implements `listTree`. `@endora-commerce/mod-related-payers` registers `relatedPayerLinkReadPort`, judged by the same rule as order placement. A quote with no recorded channel is judged on the default channel.
+
+  `@endora-commerce/mod-quote-requests` adds two admin routes, both gated on `rfqs:handle`:
+
+  - `GET /api/v1/admin/quote-requests/party-candidates`: the payer candidates of a branch (linked payers, the root of its tree, the branch itself), the preset payer and the contacts of the branch and its root, with their eligibility.
+  - `GET /api/v1/admin/quote-requests/branch-search`: Organizations found by name or tax ID, each tree expanded from its root and kept where the operator reaches.
+
+  The module now declares `addresses` as a dependency and `related_payers` as `degrades-without`. Without `related_payers` a quote has no linked payers.
+
+- 5b23acb: **Quote request parties: the contract vocabulary** (`specs/199-quote-request-parties/`). A quote request is gaining a stored payer, an explicit branch and contact, and a stored document currency. This release publishes the shapes; the routes and rules that use them follow.
+
+  `@endora-commerce/contracts` (all additive; a reply written before it still parses):
+
+  - **Admin create:** `adminCreateQuoteRequestSchema` takes an optional `payerOrganizationId`. `QuoteRequestCommandPort.create` documents the same field and its one difference from the route: with several payer links and none named, the port creates the draft with an empty payer instead of refusing.
+  - **Change parties:** `adminChangeQuoteRequestPartiesSchema` (strict, at least one of `customerAccountId`, `organizationId`, `payerOrganizationId`) and the type `AdminChangeQuoteRequestParties`.
+  - **Party candidates:** `adminQuoteRequestPartyCandidatesQuerySchema`, `adminQuoteRequestPartyCandidatesResponseSchema` and `quoteRequestContactEligibilitySchema`.
+  - **Branch search:** `adminQuoteRequestBranchSearchQuerySchema` and `adminQuoteRequestBranchSearchResponseSchema`.
+  - **Detail replies:** `quoteRequestSchema` gains optional `currency` and `parties` (`quoteRequestPartiesSchema`, with `quoteRequestPayerKindSchema`, `quoteRequestContactRoleSchema`, `quoteRequestContactStatusSchema` and `quoteRequestPayerChangeableSchema`).
+  - **Admin list:** the query takes `payerOrganizationId`, `customerAccountId` and `currency`; the row gains `payerOrganizationId`, `payerName` and `contactDisplayName`.
+  - **History:** the event types `'parties-changed'` and `'parties-filled'`, and the entry kinds `parties_changed` and `parties_filled`.
+  - **Related payers:** the record type `LinkedPayer`.
+  - **Error codes:** `ERROR_CODES.RFQ_PAYER_REQUIRED`, `RFQ_PAYER_NOT_CANDIDATE`, `RFQ_PARTY_CHANGE_NOT_ALLOWED`, `RFQ_CHANNEL_MISMATCH` and `ORDER_CURRENCY_MISMATCH`. `RFQ_SHARE_CUSTOMER_UNAVAILABLE` documents the new token `no_rollup`.
+
+  `@endora-commerce/mod-quote-requests` and `@endora-commerce/mod-orders` declare the new codes with an English and a Polish sentence for each code and token. `@endora-commerce/mod-i18n` adds the Admin UI history labels for the two new entries.
+
+- b8c7ee2: **Quote request parties: stored payer and currency, set at create, checked at the share and the first response** (`specs/199-quote-request-parties/`).
+
+  `@endora-commerce/contracts`: `QuoteRequestRecord` gains three fields: `payerOrganizationId` (`string | null`, `null` while the payer is still to be picked), `payerFixedAt` (`Date | null`, when the payer was fixed) and `currency` (the document currency).
+
+  `@endora-commerce/mod-quote-requests`:
+
+  - **Migration** `Migration20261202T082402QuoteRequestsQuoteRequestParties` adds `payer_organization_id`, `payer_fixed_at` and `currency` to `quote_requests`. `currency` is backfilled in one statement from the first line's currency (upper-cased), else the quote's channel's default, else the system-default channel's, else `PLN`. A shared quote an operator already answered gets `payer_fixed_at`. The history check accepts `parties-changed` and `parties-filled`.
+  - **Organization merge:** the merge reference `QuoteRequest.payerOrganizationId` follows the merged Organization like the branch does. A quote whose branch and payer were both the merged Organization is named and counted once.
+  - **Create:** every create path stores a payer.
+    - The operator's create (`POST /api/v1/admin/quote-requests`) stores the named payer or the preset. A payer that is not a candidate is refused `422 RFQ_PAYER_NOT_CANDIDATE`. A branch with several payer links and no payer named is refused `422 RFQ_PAYER_REQUIRED`.
+    - The contact may now be an account of the branch's head office, with or without roll-up. Any other account answers `404` "Customer does not belong to the organization or its head office".
+    - `quoteRequestCommandPort.create` validates a named payer the same way. With several links and none named, it creates the draft with an empty payer.
+    - The customer's submit, resubmit and both _Clone to quote_ routes store the preset, chosen anew on a resubmit, or no payer with several links.
+  - **Share:** refused `422 RFQ_PAYER_REQUIRED` while the payer is empty, and `422 RFQ_PAYER_NOT_CANDIDATE` (token `stale`) when the payer is no longer a candidate. The contact is judged against the branch and its head office (`no_rollup`). A share fixes the payer.
+  - **First response:** the operator's first `modify` or `approve` of a shared request whose payer is not fixed runs the same payer check and fixes the payer. Later responses do not check again.
+  - **Currency:** line writes, the customer list and the admin list read the stored `currency`, not one derived from the lines or the channel. A line in another currency is an internal error.
+  - **Messages:** the `RFQ_SHARE_CUSTOMER_UNAVAILABLE` sentences (en, pl) now name the contact and no longer say "cannot be shared", since a contact change raises the same code. `RFQ_PARTY_CHANGE_NOT_ALLOWED` token `status` speaks of the quote's parties.
+
+- 7c8fec3: **Quote request parties: detail replies, the quote PDF and the History** (`specs/199-quote-request-parties/`, T034 – T036).
+
+  `@endora-commerce/contracts` (additive):
+
+  - `quoteRequestPartyPayerKindSchema` (`linked`, `root`, `self`, `stored`) types `quoteRequestPartiesSchema.payer.kind`. `stored` is a payer kept on the quote that is no longer a candidate of its branch (a fixed payer whose link was revoked, or an open one the operator has to re-pick).
+  - `quoteRequestDocumentDataSchema` gains `payer` (`organizationName`, `taxId`, `address`, `sameAsBuyer`; `null` = nothing to print, the default).
+  - `quoteRequestHistoryEntrySchema` gains optional `parties` (`quoteRequestHistoryPartyChangeSchema`: `party`, `before`, `after`, each `{ id, name }` or `null`).
+
+  `@endora-commerce/mod-quote-requests`:
+
+  - The admin and customer detail replies carry `currency` and `parties`: branch, contact (role and status; a deleted account stays named, `inactive`), payer (kind and address) and `payerFixedAt`. The admin reply also carries `payerChangeable`. A customer reads the payer only once it is fixed.
+  - The quote PDF prints in the quote's stored currency and prints the payer first in the parties block (new `QuoteParties` fields `showPayer` and `payerHeading`), once when it is the branch, and not at all on a shared request whose payer is still open. An operator's draft preview prints it.
+  - The admin History names, for each party change, the party it replaced and the one it set. A previous branch the operator does not reach is given by id with `name: null`; payers and the quote's current branch are always named.
+
+- 575864d: **The effective forms serve every pattern and every format as a list** (issue #2030, `specs/193-admin-form-extensions/` `contracts/field-rules.md` §1, `field-overrides.md` §2). The new keys are additive; the deprecated `pattern` is a **behaviour change** (below).
+
+  - `EffectiveFieldSchema.validation` is now `EffectiveValidationSchema` (type `EffectiveValidation`): `FieldValidationTighteningSchema` plus `patterns: string[]` and `formats: string[]`. Each lists every present module's pattern or format on the field, and a value holds only when it matches each pattern, tested on its own, and passes each format. Both keys are absent when nothing is in force.
+  - **Deprecated:** `EffectiveValidation.pattern` and `EffectiveValidation.format`. They are served for one more release, filled from the list's only element when it has exactly one, and absent otherwise. Old: `field.validation?.pattern`. New: `field.validation?.patterns ?? []`, testing each source on its own. Old: `field.validation?.format`. New: `field.validation?.formats ?? []`. A declared override (`FieldValidationTighteningSchema`) is unchanged: it still states one `pattern` and one `format`.
+  - **Behaviour change in `validation.pattern`.** It used to carry every module's patterns joined into one expression. It is now **absent when more than one pattern is in force**, so an admin kit older than this release, which reads only `pattern`, skips its own pattern check in the browser on such a field. The server still enforces every pattern, so the write is refused with `422 FIELD_RULE_VIOLATION` instead of before the round trip. Read `patterns`. `validation.format` is likewise absent when more than one format is in force, a case the platform refused before this release.
+  - `@endora-commerce/contracts/admin-forms.vectors` gains `FIELD_PATTERN_VECTORS` (`FieldPatternVector`): values against several patterns, including a backreference in each of two patterns and a group name two patterns share, which the server and the admin kit both run.
+
+- 2dc4a1d: **`ModuleManifestSchema` gains the optional `ruleCheckActions`** (issue #2030, owner ruling on #2086, `specs/193-admin-form-extensions/` `contracts/field-rules.md` §2). Additive. It lists the module's rule-check-only actions: Commands it runs that are never hookable and that a field set may register as a `ruleCheckOnly` writer. A listed action belongs to the listing module. `defineModuleManifest` refuses an action listed twice, and an action the same manifest also declares in `hookableActions`.
+- 57e97cc: A second buyer input surface (issue #2067) for custom fields, `organization.account`: the buyer's company page, where an Organization's values are edited after registration. `customFieldInputSurfaceSchema` now names `organization.register` and `organization.account`.
+
+  `CustomFieldValuePort` gains two methods:
+
+  - `validateAndMergeForCustomerInput(entityType, currentBag, patch, surface, language?)` — a buyer's edit of an existing record. It refuses a patch key not open on `surface` with `not_open_for_input`, judges `required` only for the keys the patch names (an empty value clears an optional field and is `missing_required` for a required one), applies the buyer limits of `validateForCustomerInput`, and keeps every stored key the patch does not name.
+  - `describeForCustomer(entityType, bag, surface, language)` — a record's `customer`-audience fields as the buyer reads them, `page_builder` excluded: labels and options in `language`, the stored value (`null` when none) and whether the field is open on `surface`, as `CustomFieldCustomerDescription`.
+
+  New entity-agnostic schemas for the buyer's read and edit: `customerCustomFieldSchema`, `customerCustomFieldsResponseSchema` and `customerCustomFieldValuesRequestSchema` (`{ values }`, strict). A `buyer-input` `CustomFieldWriteDeclaration` may now be `PATCH` as well as `POST`.
+
+  Code that implements `CustomFieldValuePort` by hand, a test double included, has to add the two methods.
+
+- c57bfcf: **`AdminFieldContributionSchema` accepts `readPermission`** (issue #2078). Additive only.
+
+  - A slot contribution names the permission its module's admin reads are served under, the same code as the module's backend `readPermission`. The admin kit leaves the slot out for an operator who lacks it.
+  - `ExtensionAttributesSchema`'s documentation now lists a `readPermission` the actor lacks among the reasons a module's key is absent.
+
+- 49e68e9: **The organization merge preview carries, per offered field, whether the requesting administrator may change it** (issue #2094, `specs/193-admin-form-extensions/` T107, D-300.28). `organizationMergePreviewResponseSchema` now wraps the new `organizationMergePreviewSchema`, the record-merge preview whose `fields` entries are `organizationMergePreviewFieldSchema`: `{ code, survivor, loser, default, writable? }`. `writable` is `false` when taking the duplicate's value would change an organization field-set key whose effective `writePermission` the administrator lacks. It is absent where nothing was judged, so a reader that ignores it is unaffected, and a `RecordMergePreview` still satisfies `OrganizationMergePreview`. New exports: `organizationMergePreviewSchema`, `organizationMergePreviewFieldSchema` and `OrganizationMergePreviewField`.
+- 74de9d9: **`EffectiveFormsResponseSchema` gains `forms[].behaviourModules`** (issue #2098, `specs/193-admin-form-extensions/` R-13). The field is additive and optional. It lists the modules other than the field set's owner that the form admits to contribute `fieldBehaviours`: the deployment's modules and the packages the deployment grants the field set, while they are present. Absent means none. A client that ignores the field is unaffected.
+- f85c47b: **A slot field's permissions are the server's: `slotPermissions` is served, and the contribution's codes are deprecated** (issue #2099, `specs/193-admin-form-extensions/` D-300.91). A deprecation, with a behaviour change (below).
+
+  - `EffectiveFormsResponseSchema`'s `forms[]` gains an optional `slotPermissions: { key, writePermission }[]` (new `EffectiveSlotPermissionSchema`, type `EffectiveSlotPermission`): per slot wire key `<moduleId>.<localKey>`, the code the module's `fieldSlotHook({ writePermissions })` names, which the server enforces. Absent means no slot of the form has one. Additive.
+  - **Deprecated:** `AdminFieldContributionSchema.writePermission` and `AdminFieldContributionSchema.readPermission` (the latter added by #2078 in this release). Both still parse and nothing reads them. Old: `{ key: 'code', …, writePermission: 'acme_erp:write', readPermission: 'acme_erp:read' }` on the slot contribution. New: `fieldSlotHook({ …, writePermissions: { code: 'acme_erp:write' } })` on the backend, and `adminReads: true, readPermission: 'acme_erp:read'` on the module's `defineColumnExtension` or loader registration; neither on the contribution.
+  - **Behaviour change.** The admin kit no longer renders a slot read-only for a contribution `writePermission` the hook does not enforce, and on an edit form no longer renders a slot whose module the host read did not serve. See the admin kit's entry.
+
+- de0e9c6: **`@endora-commerce/contracts` and `@endora-commerce/admin-kit`.** `Puzzle` joins the admin icon allowlist: `KnownIconNameSchema` gains the name and `resolveIcon` maps it to the lucide component, the pair a declared icon needs in one change. A consumer holding its own exhaustive `Record<KnownIconName, …>` adds an entry for it.
+- abbb71e: **The effective forms carry each field set's server-enforced rules** (issue #2115, D-300.90, `specs/193-admin-form-extensions/` `contracts/field-overrides.md` §2). `EffectiveFormsResponseSchema` gains an optional `fieldSets: EffectiveFieldSetRules[]`, one `{ id, fields }` per field set whose owner is present, each field an `EffectiveFieldRule` — `{ key, validation?, requiredWhen?, writePermission?, overriddenBy }`, picked from `EffectiveFieldSchema`. The key is absent when no field set has a server-enforced rule, so a reader that ignores it is unaffected. New exports: `EffectiveFieldRuleSchema`, `EffectiveFieldSetRulesSchema` and their types.
+- 1333c0f: `CustomerAccountMemberCommandPort` gains `markEmailVerifiedCommand(customerAccountId, { verifiedAt })`,
+  returning a new `CustomerAccountEmailVerifiedCommand` whose result is a new
+  `CustomerAccountEmailVerifiedResult` (`{ customerAccountId, emailVerifiedAt }`) (issue #2128). It is
+  `customer_account.email_verified` — the Command `customerAccountCommandPort.markEmailVerified` runs in a
+  transaction of its own — as a Command factory, for a caller to run as a child through `ctx.run`, so the
+  stamp and its entry commit or roll back with the caller's write. An account already verified keeps its
+  first stamp and records nothing; an unknown id is refused `404 NOT_FOUND` inside the run, which fails the
+  caller's Command. `customerAccountCommandPort.markEmailVerified` is unchanged.
+
+  An implementation of `CustomerAccountMemberCommandPort` outside this repository must add the method.
+
+- b225868: **The effective forms serve each module's `requiredWhen` on its own** (issue #2129, D-300.94, `specs/193-admin-form-extensions/` `contracts/field-overrides.md` §2). `EffectiveFieldSchema` gains an optional `requiredWhenConditions: FieldCondition[]`: every present module's `requiredWhen` on the field, one per contribution, in module order, each exactly as declared and without de-duplication; absent when none is in force. `EffectiveFieldRuleSchema` picks it, so `fieldSets[].fields` carries it too.
+
+  `EffectiveField.requiredWhen` is deprecated since 0.114.0; use `EffectiveField.requiredWhenConditions` instead, and hold each condition on its own changed fields. It is still served for one release — a single contribution as declared, several as `{ any: [...] }` — and is absent when that combination would break the condition caps (depth 4, 16 leaves).
+
+  New shared test vectors: `REQUIRED_WHEN_CONTRIBUTION_VECTORS` and `RequiredWhenContributionsVector` in `@endora-commerce/contracts/admin-forms.vectors`.
+
+- af68941: The recorded owner returning to their own personal organization gets the role provisioning gave
+  them, **Administrator**, not **Member** (issue #2147). Nobody else gets it by default.
+
+  - `MembershipPort.changeOrganization` in the mode `move` (`customer_account.organization.change`)
+    with no `organizationRoleId` resolves the target's predefined _Administrator_ role only when the
+    moving account is the one the personal organization records as its owner. In every other case it
+    resolves the target's _Member_, as before: a company, another account already standing in a
+    personal organization (a same-organization re-assign skips the #1407 membership refusal), and
+    every member of a legacy personal organization that records no owner. A role the caller names is
+    kept.
+  - `PersonalOrganizationPort.isOwnPersonalOrganization(organizationId, customerAccountId)` is new.
+    It reads only and answers `true` only for a personal organization whose recorded owner is that
+    account. It answers `false` for a company, an unknown id, another account and a personal
+    organization with no recorded owner. **This is a minor change for implementers:** a class or
+    test fake that implements `PersonalOrganizationPort` no longer type-checks until it adds
+    `isOwnPersonalOrganization`. Callers are unaffected. `@endora-commerce/contracts` is a minor
+    change for the same reason: it declares `PersonalOrganizationPort`, which gained the method.
+  - The move path of `customer_account.organization.change` now asks the single-owner rule of a
+    personal organization (#1407) on the Command's own transaction, through
+    `PersonalOrganizationProvisionApi.assertMembershipAllowedWithin(em, organizationId,
+customerAccountId)` (#2188), instead of `PersonalOrganizationPort.assertMembershipAllowed` on a
+    transaction of its own. A legacy personal organization with no recorded owner is row-locked
+    before its members are counted, so of two concurrent moves of different accounts into an empty
+    one exactly one succeeds and the other is refused `422 ORGANIZATION_PERSONAL`.
+  - `POST /api/v1/admin/customers/:id/organization` with a personal organization names no role and
+    leaves the default to the Command. The owner returns as its _Administrator_, and assigning the
+    owner to the personal organization they already stand in no longer demotes them to _Member_.
+    Any other account keeps _Member_, so `customers:manage` alone grants no Administrator role.
+    Assigning to a company is unchanged.
+
+  `MembershipChangeInput.organizationRoleId`'s doc comment states the new default. No setting,
+  permission, migration or existing signature changes.
+
+- 378e716: **The organization merge preview can say whether the requesting administrator may change the combined order-confirmation e-mails** (issue #2169, a follow-up to #2094). `organizationMergePreviewSchema` gains an optional `orderConfirmationEmails: { writable: boolean; permission?: string }`, the new `organizationMergePreviewEmailUnionSchema` (type `OrganizationMergePreviewEmailUnion`). The e-mails are never an offered field, because the merge start always writes the union of both lists, so the answer sits beside `fields` rather than in it. Additive: a preview without it parses as before, and absent means not judged.
+- 67727e7: The `buyerSelfService` option of `CustomerAccountCommandPort` is the caller's grant (owner ruling
+  D-296.15, `specs/189-command-middleware/` FR-067, issue #2207). The boolean let any installed module
+  that resolves the port have the field rules skipped on a customer account it created.
+
+  **Breaking change.** `createStandalone(input, options)` and `create(input, options)` take
+  `options.buyerSelfService` typed `BuyerSelfServiceCallGrant` (new, nominal, type-only); `true` no
+  longer compiles. `CustomerAccountCreateInput` no longer has a `buyerSelfService` field: move the
+  claim from the input to the options.
+
+  ```ts
+  // before
+  await accounts.createStandalone(input, { buyerSelfService: true });
+  await accounts.create({ ...input, buyerSelfService: true });
+  // after — in registerModule:
+  const grant = ctx.buyerSelfServiceCallGrant('customer_account.register_standalone');
+  // …and where you call the port:
+  await accounts.createStandalone(input, { buyerSelfService: grant });
+  ```
+
+  - `ModuleManifest.buyerSelfServiceCalls`: the owner actions a module calls with a buyer-self-service
+    claim; listing one twice is refused.
+  - `ERROR_CODES.COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND`: the owner port's 500 for a claim that is
+    not a caller grant the composition minted for its action.
+
+  Upgrade note: https://docs.commerce.endora.software/upgrading-an-instance/0.114.0/#after-0-114-0-buyer-self-service-call-grant
+
+- aa2ce81: `ERROR_CODES.COMMAND_BUYER_SELF_SERVICE_UNBOUND`: the Command Bus's 500 for a Command claiming
+  buyer self-service with anything but the grant the composition minted for its own action — a bare
+  `true`, a copy, another module's grant (`specs/189-command-middleware/` FR-065, issue #2172). The
+  `buyerSelfService` option of `CustomerAccountCommandPort.createStandalone` and the input field of
+  `CustomerAccountCommandPort.create` stay booleans in this change; the same release replaces them
+  with the caller's grant (D-296.15, issue #2207), and the owner puts its own grant on the Command.
+- 01c8a0b: `ERROR_CODES.COMMAND_ERASURE_UNBOUND`: the Command Bus's 500 for a declared erasure run without the
+  erasure grant the composition minted for it, or a grant carried by any other Command
+  (`specs/189-command-middleware/` FR-064, issue #2171).
+- 8b82f19: `ModuleManifest.erasureActions`: a module's erasure Commands that no field set carries
+  (`specs/189-command-middleware/` D-296.13, FR-066, issue #2189). A listed action joins the declared
+  erasures beside a field set's `erasures`, so it receives the kernel's erasure grant and passes a
+  catch-all or prefix `admit`. `defineModuleManifest` refuses an action listed twice, or listed both
+  here and in the same manifest's `ruleCheckActions`.
+
+  Upgrade note: https://docs.commerce.endora.software/upgrading-an-instance/0.114.0/#after-0-114-0-erasure-admission
+
+### Patch Changes
+
+- e4daf0c: `CustomFieldInputSurface` is marked extensible: `@extensible unknown values: not a buyer surface.`
+  A release may add an input surface (0.114.0 added `organization.account`). A consumer that switches
+  over the surfaces keeps a default branch and treats a value it does not know as not a buyer surface.
+  Once a release has shipped the marker, adding a surface no longer counts as a breaking change of the
+  methods that return it (`specs/conventions/contract-surface.md` § _Closed sets a consumer reads_).
+- 0caee01: Two `@deprecated` tags are rewritten in the deprecation grammar the contract-surface check reads;
+  the deprecations themselves do not change:
+
+  - `CustomerAccountMemberWritePort.attachToOrganization` — `@deprecated since 0.114.0; use
+MembershipPort.detachToPersonal instead.` (the explanation moved into the doc text);
+  - `InvoicePdfPort.renderMinimal` — `@deprecated since 0.114.0; use InvoicePdfPort.renderInvoice
+instead.` It has had no route since issue #1341; call `renderInvoice` with an issued invoice id.
+
+- 2ba9886: Documentation only: `HookableActionRef.action` is the Command's hook action — its `hookAction` when
+  set, else its audit action (issue #1887) — so one ref may cover several audit actions. No type or
+  runtime change.
+- a983ff0: `CustomerAccountCommandPort`'s doc comment now states the rule its callers follow: never resolve it for a route under a customer session (`specs/186-aggregate-ports/` research R-17.5). It names the two anonymous storefront flows that do resolve it, each behind its own gate: the registration `POST /api/v1/customers/register`, which calls `createStandalone`, and the token-gated invitation acceptance, which calls `create`. It also says that the e-mail verification link no longer calls this port. Documentation only; no type or behaviour changes (issue #1966).
+- 9c0e686: **Quote request parties: the customer's quote detail names its sales channel** (`specs/199-quote-request-parties/`, FR-024).
+
+  `@endora-commerce/contracts`: `quoteRequestSchema` gains an optional, nullable `salesChannelName`.
+
+  `@endora-commerce/mod-quote-requests`: `GET /api/v1/quote-requests/:id` (customer) carries `salesChannelName`, the name of the sales channel the quote is ordered in, as `409 RFQ_CHANNEL_MISMATCH` gives it (`null` when no channel is recorded or the channel has no name). A storefront can name that sales channel when a conversion is refused without putting the name in a URL. The customer reply still carries no `salesChannelId`.
+
+- c6b2b9c: **Quote request parties: review fixes** (`specs/199-quote-request-parties/`, fix round after Phase 7).
+
+  - Every contact check (create, share, `change_parties`, preparing the customer's basket) reads the contact under the system scope through one rule, so a representative reaching only the branch is judged like any other operator. The basket is refused, writing nothing, for a contact who is not a member of the branch, whatever the reason.
+  - The branch search lists the matched Organizations first, each with its root, then the rest of their trees; `limit` applies after that order. A soft-deleted root no longer makes a child the head office. At most 10 trees and 500 nodes are read per search.
+  - The party candidates list every live branch account and only the eligible head-office accounts. With `quoteRequestId`, the quote's current contact is always listed while it is still a member, and named in the new `currentContact` field with its status (`AdminQuoteRequestPartyCandidatesResponse.currentContact`).
+  - `QuoteRequestParties.contact.role` is `null` for a contact who left the branch and the head office.
+  - A branch change is refused `422 RFQ_ASSIGNEE_NOT_ELIGIBLE` while the quote's assignee does not reach the new branch.
+  - A `change_parties` body that changes nothing writes no audit entry.
+  - Converting or preparing the basket of a quote that is not approved answers `409 RFQ_NOT_QUOTED` first, before any contact refusal; the basket sentence (en, pl) is neutral.
+  - A quote's amount (`quoteRequestReadPort.amountOf`, `amountsOf`, the quote desk list) carries the quote's stored currency.
+
+- 3194732: `opportunityCommandPort.setCustomFieldValues` now behaves like its sibling ports (issue #1990).
+
+  - **`expectedVersion` is honoured.** The method runs `crm.opportunity.update`, whose admin route
+    checks `If-Match`, so a stale `expectedVersion` is now refused with `409 VERSION_CONFLICT`, as on
+    `update`. The check runs under the Opportunity's row lock, before the caller's `merge` runs.
+    Before this release the option was ignored, so the write went through and the version moved on.
+    A caller that does not send `expectedVersion` sees no change. A malformed value (not a
+    non-negative integer) is refused with `422 VALIDATION_FAILED`, as on `update`.
+  - **A merge that changes nothing writes nothing.** When `merge` returns the bag it was given, the
+    method records no audit entry, does not bump the version and stores no value change. This is how
+    `projectCommandPort` and the catalog ports already behave. A worker that syncs often no longer
+    fills the Change history with empty `crm.opportunity.update` entries. The admin
+    `PATCH /opportunities/:id` is unchanged.
+
+  The `OpportunityCommandPort` JSDoc in `@endora-commerce/contracts` now says both.
+
+- 9bd0490: **`TaskCommandPort` no longer changes another administrator's draft under the bare system scope** (issue #1995 item 3; `specs/186-aggregate-ports/` R-23.3).
+
+  **Breaking change: a call that used to succeed is now refused.** A draft is its Creator's until they publish it, and `publish` already refused the bare `withSystemScope`; the writes whose result that `publish` then announced are now refused the same way. Types and refusal codes are unchanged.
+
+  | Under bare `withSystemScope`, on another administrator's draft                                                             | Was                    | Is                               |
+  | -------------------------------------------------------------------------------------------------------------------------- | ---------------------- | -------------------------------- |
+  | `update`, `setParent`, `setPriority`, `setTags`, `setAssignees`, `setStatus`, `setCustomFieldValues`, `unrelate`, `unlink` | written into the draft | `403 FORBIDDEN`, nothing written |
+  | `setParent` of another Task naming the draft as its parent                                                                 | written                | `403 FORBIDDEN`, nothing written |
+
+  Unchanged: `delete` and `deleteInContext` (deleting a draft stays open), every admin route and screen, the module's own maintenance, and another administrator's private draft, which still answers `403 TASK_PRIVATE_READ_ONLY`.
+
+  To change a draft from a worker, run the call acting for its Creator: `withSystemScopeActingFor(creatorId, reason)`. Or leave drafts alone (`TaskRecord.draft`).
+
+  `@endora-commerce/contracts`: the `TaskCommandPort` JSDoc ("Whose Tasks") states the rule; no type changes.
+
+- 611092c: **A private Task is never left assigned to anybody but its Creator, under concurrency too** (issue #1995).
+
+  `tasks.task.privacy_change` (to private) and `tasks.task.assignees_change` (on a private Task) now re-check "no assignee but the Creator" inside the Command, under the Task's row lock. Before, the rule was checked only before the Command, on an unlocked read, so `taskCommandPort.setPrivate(id, { private: true })` racing `taskCommandPort.setAssignees(id, { add: [X], remove: [] })` — or the same two changes through two admin `PATCH /api/v1/admin/tasks/:id` requests — could both commit and leave a private Task assigned to X.
+
+  Now whichever of the two commits second is refused with `422 TASK_PRIVATE_ASSIGNEE`, the refusal the sequential check already answered, and writes nothing. No input that succeeds on its own is refused; a caller that sees this refusal should re-read the Task and decide again. The `TaskCommandPort.setPrivate` and `setAssignees` JSDoc in `@endora-commerce/contracts` say so, and `setAssignees`' JSDoc now names the one-form rule it already enforced (`set` beside `add` or `remove`, or `add` without `remove`, is `422 VALIDATION_FAILED`).
+
+  Patch, not minor: no published refusal code, input shape or method is added or removed — a write that used to commit into a state FR-038 forbids is refused with the code the contract already documented for that state.
+
+- b0e02a5: `OrganizationSalesChannelOptionSchema` gains an optional `defaultCurrency: string` (issue #2001):
+  the channel's default currency, which a quote request raised on that channel is priced in.
+  `GET /api/v1/admin/organizations/:id/sales-channels` and
+  `GET /api/v1/admin/organizations/sales-channel-options` now send it on every option. The field
+  is optional only so a producer written before it (a test fixture, an overlay's mock) still
+  type-checks and parses; a consumer should treat its absence as "currency unknown". No route,
+  permission, request body or migration changes.
+- 2c4a3ea: The published customer-account write paths refuse putting an account into another customer's personal
+  organization (issue #2146), as the membership move already did (#1407). A personal organization is
+  permanently tied to the customer it was created for. The rule is `organizations`'. It now holds for every
+  caller of these paths, including an ERP connector, an overlay or a third-party module. **Breaking change:
+  a call that used to succeed is now refused.**
+
+  | Call                                                                                                                                                                        | Was                                                         | Is                                                                                                                               |
+  | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+  | `CustomerAccountCommandPort.create` with a personal `organizationId`                                                                                                        | the account was created in it                               | `422 ORGANIZATION_PERSONAL`, token `assign_member`, inside `customer_account.create`; nothing written                            |
+  | `CustomerAccountMemberCommandPort.prepareCreate(...).command(...)` into a personal organization that is not the prepared account's own, run top-level or as a child Command | the account was created in it                               | `422 ORGANIZATION_PERSONAL`, token `assign_member`, first in the Command's run; nothing written, and a parent Command rolls back |
+  | `CustomerAccountMemberWritePort.attachToOrganization` (deprecated) into a personal organization that is not the account's own                                               | the account was moved and audited                           | `422 ORGANIZATION_PERSONAL`, token `assign_member`, in the write's own transaction; nothing written or audited                   |
+  | `CustomerAccountLifecycleWritePort.setOrganization` (deprecated) into another customer's personal organization                                                              | already refused through `MembershipPort.changeOrganization` | unchanged; the refusal is now stated on the method                                                                               |
+
+  `details` carries `organizationId` and `organizationName`.
+
+  The rule is read on the writer's own transaction, so it sees an organization written earlier in that
+  transaction. A join request's personal organization, provisioned for the prepared account's id, takes that
+  account and no other.
+
+  A brand-new account is never a personal organization's owner. So `create` refuses every personal
+  organization except a legacy one that predates `personalAccountId` and has no active member. Inside a
+  transaction, such a legacy organization's row is locked (`select … for update`) before its members are
+  counted, so two writes into it at once cannot both find it empty.
+
+  Unaffected:
+  - company organizations;
+  - company registration, the join request and standalone registration;
+  - personal-organization provisioning and the repair (`ensureForCustomerAccount`).
+
+  **`@endora-commerce/mod-organizations`:** the co-transactional seam `PersonalOrganizationProvisionApi`
+  (the `./ports` subpath) gains `assertMembershipAllowedWithin(em, organizationId, customerAccountId)`.
+  It applies the rule of `PersonalOrganizationPort.assertMembershipAllowed`, read on the caller's
+  `EntityManager`. An implementation or a test fake of the seam outside this repository must add the
+  method.
+
+  The doc comments in `@endora-commerce/contracts` state the refusal on the four methods. No setting,
+  permission or migration changes.
+
+- 066ecba: `MembershipChangeMode` is marked extensible: `@extensible unknown values: treat it as a move.` A
+  release may add a mode. A consumer that switches over the mode — on the membership change result,
+  the command's state or the `customer_account.organization.changed` event — keeps a default branch
+  and treats a mode it does not know as a `move`. Once a release has shipped the marker, adding a
+  mode no longer counts as a breaking change of what returns it
+  (`specs/conventions/contract-surface.md` § _Closed sets a consumer reads_, ruling D-302).
+- 9c76c7a: **A new order field cannot be keyed `extensions`** (`specs/193-admin-form-extensions/` D-300.56, T137 (a), issue #2201). The key a _Customer_ field has been refused since 0.113.0 is now reserved on _Order_ fields too, so that it stays free for the fields modules will add to orders beside the flat order custom-field body.
+
+  - Creating an **Order** definition keyed `extensions` through `POST /api/v1/admin/custom-fields/definitions` is refused with `422 CUSTOM_FIELD_KEY_RESERVED` (`details.key`, `details.entityType`), before anything is read or written, as a customer one is. The definition form says so before it sends anything. The error code is unchanged; its sentence (`errors.CUSTOM_FIELD_KEY_RESERVED`) and the form's (`customFields.validation.keyReserved`) now name customer and order fields, in `en` and `pl`.
+  - Only the create: other record types, the `apply*` seam (`applyCreateDefinition`, `applyRenameDefinitionKey`), the shared key grammar and `PATCH /api/v1/admin/orders/:id/custom-fields` are unchanged. A stored order field keyed `extensions` is not refused or migrated, and keeps working.
+  - `@endora-commerce/contracts`: the doc comments of `ENTITY_EXTENSIONS_INPUT_KEY` and `ERROR_CODES.CUSTOM_FIELD_KEY_RESERVED` name order fields too. No value or type changed.
+
+  **Breaking change** for a deployment that creates an order field keyed `extensions`: the create is now refused. Choose another key. See _Upgrading to 0.114.0 → Admin form extensions, continued → For operators_.
+
+- 56c9c78: The refusal lists on these ports now include `409 VERSION_CONFLICT` (issue #2211):
+
+  - `MembershipPort`;
+  - the `block`, `softDelete`, `changeRole` and `removeMember` methods of `CustomerAccountCommandPort`;
+  - `CustomerAccountRoleCommandPort.changeRole`;
+  - `CustomerRolePort.removeMember`.
+
+  The refusal means another write changed the account's Organization or role while the Command waited for its lock. It is not the `expectedVersion` check. Only JSDoc changes; no signature or schema changes.
+
+- 95150b2: An edit of a CRM Opportunity that changes nothing now writes nothing (issue #2223, follow-up to
+  #1990).
+
+  - **`PATCH /api/v1/admin/crm/opportunities/:id` and `opportunityCommandPort.update`** skip an edit
+    whose every field equals the stored one, or that names no field: no `crm.opportunity.update`
+    audit entry, no version bump, no value-change row, so nothing new in the Change history. The
+    route answers `200` with the Opportunity as it is. A field counts as equal in the form it is
+    stored in: a title the schema trims, an amount such as `120.5` against a stored `120.50`, the same
+    tag set in another order, the same custom-field values.
+  - **The version no longer moves on such an edit.** Before this release a no-op `PATCH` bumped the
+    version. Now the `ETag` it answers is the one sent, so a client keeps the same `If-Match` for
+    its next edit. A client that expected the version to move after every save must read the
+    answered `ETag` instead of computing it.
+  - **`If-Match` and `expectedVersion` are still checked first**: a no-op edit with a stale version
+    is refused with `409 VERSION_CONFLICT`, as any edit is.
+  - A body whose `extensions` envelope carries at least one slot module's values is still an edit:
+    the version moves and the entry is recorded, as before. An empty envelope (`extensions: {}`)
+    counts as absent.
+  - `crm.opportunity.update`'s `beforeCommit` hooks still run on an edit that changes nothing, and
+    its `afterCommit` outbox rows are still written, with empty `changedFields` and
+    `changedCustomFields`, as they were before this release.
+
+  `setCustomFieldValues` already skipped a no-op merge (#1990). The admin route, `update` and
+  `setCustomFieldValues` now share that rule. The `OpportunityCommandPort` JSDoc in
+  `@endora-commerce/contracts` says so.
+
+- faf8f38: The `MembershipPort` JSDoc now says that `409 ORG_OWNER_DEPLETION` also refuses a move of the last active Administrator into its own Organization with a role other than _Administrator_ (issue #2226). Only JSDoc changes; no signature or schema changes.
+- fd8aede: JSDoc only, no signature or schema change (issue #2234). The refusal lists now say that a role deleted while the write waited is refused `404 NOT_FOUND` on `CustomerAccountCommandPort.changeRole`, `MembershipPort.changeOrganization` and `CustomerAccountMemberWritePort.attachToOrganization`. `CustomerAccountCommandPort.promoteToOrganizationAdmin` now lists `409 VERSION_CONFLICT`.
+- 5473501: JSDoc only, no signature or schema change (issue #2239). `MembershipChangeInput.merge` now says that, in the mode `merge`, an account already in the target Organization is not written whatever its role: `MembershipPort.changeOrganization` answers `changed: false`, with no audit entry and no event.
+- 061df61: Raises the floors of third-party runtime dependencies to the versions this release is built and
+  tested against, and adapts the code that had to follow them. Nothing exported is removed or changed incompatibly, and no peer range
+  moves.
+
+  - `@endora-commerce/platform`: `@fastify/cookie` ^11.1.5, `@fastify/cors` ^11.4.3,
+    `@fastify/helmet` ^13.2.0, `@fastify/type-provider-zod` ^1.0.3, `argon2` ^0.45.2,
+    `fastify-plugin` ^6.0.1, `pino` ^10.4.0, `pino-pretty` ^13.2.0. Stored password hashes are
+    unaffected: `argon2` 0.45 writes and verifies the same `$argon2id$v=19$m=…,t=…,p=…` strings.
+  - `@endora-commerce/contracts` and `@endora-commerce/llm-client`: `zod` ^4.6.7. Zod 4.4–4.6
+    tightened some validators — `z.iso.datetime()` now requires seconds, and string length bounds
+    count code points rather than UTF-16 units.
+  - `@endora-commerce/cms-components`: every `@tiptap/*` dependency moves together to ^3.35.1, so
+    the graph holds one `@tiptap/core`; `lucide-react` to ^1.82.0.
+  - `@endora-commerce/admin-kit`: `ReferenceField` keeps its `id`, ARIA attributes and classes on
+    `@tiptap/react` 3.35, whose `useEditor` re-applies its own options and dropped attributes set on
+    the live editor — the field lost the `id` its `<label>` points at.
+  - `@endora-commerce/test-kit`: `expectFieldSetMatchesSchemas` reads bounds and integer formats
+    from a schema's checks (Zod 4.6 no longer writes them into `_zod.bag`) and treats a key with a
+    `.default()` / `.prefault()` — `defaulted` from Zod 4.6 — as not required on create. It still
+    reads schemas built with Zod 4.3–4.5.
+  - `@endora-commerce/cms-components`, `@endora-commerce/page-builder-core` and
+    `@endora-commerce/mod-i18n`: `RichContentEditorField`'s text box is named by the new field text
+    `richText.editor` ("Text editor" / "Edytor tekstu") and marked `aria-multiline`. TipTap 3.35
+    keeps the editor's `role="textbox"` where 3.31 dropped it on an options update, and a text box
+    must have an accessible name.
+  - `@endora-commerce/platform` (error envelope): a request body that is a union of shapes again
+    names the failing field in `details[].path` (e.g. `lines` for one line past
+    `REQUEST_LINE_ITEMS_MAX` on `POST /api/v1/returns`) instead of `''`. Zod 4.6 aborts a union
+    branch on an oversized array, so every branch failed and the union reported itself; the envelope
+    now answers with the one branch whose shape the request has, when exactly one failed only on
+    values.
+
 ## 0.113.0
 
 ### Minor Changes
