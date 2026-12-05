@@ -322,7 +322,7 @@ export function PageBuilderEditorLayout({
               onKeyDown={onPanelKeyDown}
               className={cn(
                 'min-w-0',
-                'max-[1799px]:sticky max-[1799px]:top-2 max-[1799px]:z-20 max-[1799px]:col-span-2 max-[1799px]:col-start-1 max-[1799px]:row-start-2 max-[1799px]:w-80 max-[1799px]:max-w-full max-[1799px]:max-h-[calc(100dvh-5rem)] max-[1799px]:justify-self-end max-[1799px]:overflow-y-auto max-[1799px]:rounded-lg max-[1799px]:shadow-lg',
+                'max-[1799px]:sticky max-[1799px]:top-16 lg:max-[1799px]:top-2 max-[1799px]:z-20 max-[1799px]:col-span-2 max-[1799px]:col-start-1 max-[1799px]:row-start-2 max-[1799px]:w-80 max-[1799px]:max-w-full max-[1799px]:max-h-[calc(100dvh-5rem)] max-[1799px]:justify-self-end max-[1799px]:overflow-y-auto max-[1799px]:rounded-lg max-[1799px]:shadow-lg',
                 'min-[1800px]:col-start-3 min-[1800px]:row-span-2 min-[1800px]:row-start-1',
               )}
             >

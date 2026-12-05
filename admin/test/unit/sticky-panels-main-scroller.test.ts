@@ -5,11 +5,13 @@ import { describe, expect, it } from 'vitest';
 /**
  * Issue #2295 — a sticky panel in a page is sized against the shell's scroller, not the viewport.
  *
- * The page scrolls in `.b2b-main-scroller`, which starts under the 3.5 rem top bar and ends at
- * the viewport's bottom (`theme.css`). A sticky box sticks to that scroller, so:
+ * From 1024 px the page scrolls in `.b2b-main-scroller`, which starts under the 3.5 rem top bar
+ * and ends at the viewport's bottom (`theme.css`); below it the document scrolls, under the sticky
+ * top bar. A sticky box sticks to that scroller from `lg`, so:
  *
- * - its `top-*` is measured from the bottom of the top bar — no offset has to clear the top bar
- *   any more (the page-builder sheet's `top-16` did, and hung 4 rem below it);
+ * - its `lg` `top-*` is measured from the bottom of the top bar — no offset has to clear the top
+ *   bar there (the page-builder sheet's `top-16` did, and hung 4 rem below it); below `lg` it
+ *   still has to, which is why the sheet keeps `top-16` there;
  * - a panel that scrolls on its own (`max-h-[calc(…)]`) fits the scroller, which is the viewport
  *   less the top bar: `100dvh − 3.5rem − top − 0.5rem` at most. `calc(100vh − 2rem)` panels
  *   hung 2.5 rem below the screen, their last rows out of reach while they stuck.
@@ -59,7 +61,11 @@ function stickyPanels(): Panel[] {
       if (!tokens.some((t) => /^(?:[^:\s]+:)*sticky$/.test(t))) continue;
       const maxHeight = tokens.map((t) => /max-h-\[calc\((100d?vh)-([\d.]+)rem\)\]$/.exec(t)).find(Boolean);
       if (!maxHeight) continue;
-      const top = tokens.map((t) => /^(?:[^:\s]+:)*top-([\d.]+)$/.exec(t)).find(Boolean);
+      // The scroller scrolls from 1024 px (`lg`); below it the document does, under the sticky
+      // top bar. So the offset held here is the one in force from `lg` when a box gives one.
+      const top =
+        tokens.map((t) => /^(?:[^:\s]+:)*lg:(?:[^:\s]+:)*top-([\d.]+)$/.exec(t)).find(Boolean) ??
+        tokens.map((t) => /^(?:[^:\s]+:)*top-([\d.]+)$/.exec(t)).find(Boolean);
       panels.push({
         file: relative(repoRoot, file),
         classes: classes!,
@@ -122,5 +128,16 @@ describe('the page builder brings its header into view within the scroller (#229
     );
     expect(layout).not.toMatch(/\bscroll-mt-24\b/);
     expect(layout).toMatch(/\bscroll-mt-6\b/);
+  });
+});
+
+describe('below 1024 px the document scrolls, and sticky boxes stick to it (#2295 review)', () => {
+  it('keeps the page-builder sheet under the sticky top bar below 1024 px', () => {
+    const layout = readFileSync(
+      resolve(repoRoot, 'packages/page-builder-admin/src/chrome/PageBuilderEditorLayout.tsx'),
+      'utf8',
+    );
+    expect(layout).toMatch(/(^|\s|')max-\[1799px\]:top-16(\s|')/);
+    expect(layout).toMatch(/\blg:max-\[1799px\]:top-2\b/);
   });
 });

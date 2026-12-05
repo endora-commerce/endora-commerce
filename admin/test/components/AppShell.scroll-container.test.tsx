@@ -165,8 +165,6 @@ describe('AppShell — the scroll container the page sticks to (#2295)', () => {
   it('gives neither <main> nor the scroller an overflow or padding that would move the sticky edge', () => {
     expect(declarations(baseRules, '.b2b-main')).not.toMatch(/overflow/);
     const scroller = declarations(baseRules, '.b2b-main-scroller');
-    expect(scroller).toMatch(/overflow:\s*auto/);
-    expect(scroller).toMatch(/min-height:\s*0/);
     expect(scroller).not.toMatch(/padding/);
     // The containing block of the page's unpositioned absolute boxes (an `sr-only` live region):
     // without it they are laid out against the viewport and the document scrolls the whole shell.
@@ -178,6 +176,18 @@ describe('AppShell — the scroll container the page sticks to (#2295)', () => {
     expect(layout).toMatch(/height:\s*100dvh/);
     // A row that may shrink below its content: without it the row grows and the document scrolls again.
     expect(layout).toMatch(/grid-template-rows:\s*minmax\(0,\s*1fr\)/);
+  });
+
+  it('makes the scroller a scroll container only at >= 1024 px on screen', () => {
+    // Below 1024 px the document scrolls. A sticky box sticks to its nearest scroll container
+    // whether or not that one ever scrolls, so an `overflow` there would unstick every sticky box
+    // in the page: the page-builder sheet, a `sticky bottom-0` action row (#2295 review).
+    expect(declarations(baseRules, '.b2b-main-scroller')).not.toMatch(/overflow/);
+    const phone = mediaBlocks(themeCss, /max-width:\s*1023px/).flatMap(rulesIn);
+    expect(declarations(phone, '.b2b-main-scroller')).not.toMatch(/overflow/);
+    const desktop = declarations(desktopRules, '.b2b-main-scroller');
+    expect(desktop).toMatch(/overflow:\s*auto/);
+    expect(desktop).toMatch(/min-height:\s*0/);
   });
 
   it('leaves the phone layout and print on document scrolling', () => {
