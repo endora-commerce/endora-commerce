@@ -8,12 +8,16 @@
  * is that driver, shared with the inventory so the two cannot come to disagree
  * about what the check does.
  */
+import { RECORD_TAB_HOSTS } from '@endora-commerce/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
+  adminZonesExitStatus,
   checkAdminZones,
   foreignModuleIdKey,
   readZoneDeclarations,
+  recordTabHostCoverage,
+  recordTabListing,
   translationScopeSites,
   vacuousReason,
   visibilityGateSites,
@@ -27,6 +31,7 @@ import {
   declarationSource,
   runAdminZones,
   type AdminZoneFixture,
+  type AdminZoneFixtureFile,
 } from '../../helpers/admin-zones-fixture.js';
 
 const ZONE = 'product.editor.details.before';
@@ -681,6 +686,225 @@ describe('check-admin-zones — the shipped ledger', () => {
     for (const population of filed) {
       expect(FOREIGN_ID_POPULATIONS as readonly string[], population).toContain(population);
     }
+  });
+});
+
+/**
+ * Spec 197 RT15 (FR-006a, FR-006b, FR-025): the record-tab findings, judged
+ * against the **real** host declaration of `opportunity.detail.tabs` — the
+ * fixture driver defaults to the built contracts' `RECORD_TAB_HOSTS`, which is
+ * what `main()` reads, so `notes` below is reserved because `crm` says so.
+ */
+describe('check-admin-zones — record-tab zones (spec 197 RT15)', () => {
+  const TABS = 'opportunity.detail.tabs';
+  const HOST: AdminZoneFixtureFile = {
+    path: 'packages/modules/crm/src/admin/pages/OpportunityDetail.tsx',
+    source: `const contributed = useRecordTabZone('${TABS}', zoneProps);`,
+    roles: ['host'],
+    owner: 'crm',
+  };
+
+  /** One module's admin layer contributing one tab, `tab` spelled by the caller. */
+  const contributor = (owner: string, tab: string, path = `packages/modules/${owner}/src/admin/index.ts`): AdminZoneFixtureFile => ({
+    path,
+    source: [
+      'export const contributions = { zones: [',
+      `  recordTabComponent('${TABS}', () => import('./zones/Tab.js'), { tab: ${tab}, weight: 100 }),`,
+      '] };',
+    ].join('\n'),
+    roles: ['host'],
+    owner,
+  });
+
+  const tabFixture = (...files: AdminZoneFixtureFile[]): AdminZoneFixture =>
+    baseline({
+      declarations: declarationSource([ZONE, TABS]),
+      files: [...baseline().files, HOST, ...files],
+      registered: ['catalog', 'crm', 'tasks', 'projects'],
+    });
+
+  const kinds = (fixture: AdminZoneFixture): string[] =>
+    runAdminZones(fixture).findings.map((finding) => finding.kind);
+
+  it('a namespaced, unreserved, unique, literal tab id is clean', () => {
+    const result = runAdminZones(
+      tabFixture(contributor('tasks', "{ id: 'tasks.board', labelKey: 'recordTab.label' }")),
+    );
+    expect(result.findings).toEqual([]);
+    expect(adminZonesExitStatus(result.findings)).toBe(0);
+  });
+
+  it('record-tab-zone-wrong-renderer: a record-tab zone named in <AdminZone> or useAdminZone', () => {
+    const findings = adminZoneFindings(
+      tabFixture({
+        path: 'packages/modules/crm/src/admin/pages/OpportunitySidebar.tsx',
+        source: [
+          `const a = <AdminZone name="${TABS}" props={zoneProps} />;`,
+          `const b = useAdminZone('${TABS}', zoneProps);`,
+        ].join('\n'),
+        roles: ['host'],
+        owner: 'crm',
+      }),
+      'record-tab-zone-wrong-renderer',
+    );
+    expect(findings.map((finding) => finding.key)).toEqual([
+      'packages/modules/crm/src/admin/pages/OpportunitySidebar.tsx:1',
+      'packages/modules/crm/src/admin/pages/OpportunitySidebar.tsx:2',
+    ]);
+    expect(findings[0]?.severity).toBe('refusal');
+    expect(findings[0]?.message).toContain('useRecordTabZone');
+  });
+
+  it('record-tab-zone-wrong-renderer: a stack zone rendered with <AdminZone> is not one', () => {
+    // The discrimination: only a member of the record-tab set is held to the
+    // record-tab renderer; the baseline's stack zone is rendered with
+    // `<AdminZone>` and must stay clean.
+    expect(adminZoneFindings(tabFixture(), 'record-tab-zone-wrong-renderer')).toEqual([]);
+  });
+
+  it("record-tab-id-reserved: a contributed id that is one of the host's own tabs", () => {
+    const findings = adminZoneFindings(
+      tabFixture(contributor('tasks', "{ id: 'notes', labelKey: 'recordTab.label' }")),
+      'record-tab-id-reserved',
+    );
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain("'notes'");
+    expect(findings[0]?.message).toContain('crm');
+  });
+
+  it('record-tab-id-reserved: a namespaced id whose local part matches a host tab is not reserved', () => {
+    expect(
+      adminZoneFindings(
+        tabFixture(contributor('tasks', "{ id: 'tasks.notes', labelKey: 'recordTab.label' }")),
+        'record-tab-id-reserved',
+      ),
+    ).toEqual([]);
+  });
+
+  it('record-tab-id-duplicate: two contributions to one zone with one id, reported once', () => {
+    const findings = adminZoneFindings(
+      tabFixture(
+        contributor('tasks', "{ id: 'tasks.board', labelKey: 'a.b' }"),
+        contributor('tasks', "{ id: 'tasks.board', labelKey: 'a.c' }", 'packages/modules/tasks/src/admin/more.ts'),
+      ),
+      'record-tab-id-duplicate',
+    );
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.key).toBe(`${TABS}:tasks.board`);
+    expect(findings[0]?.message).toContain('packages/modules/tasks/src/admin/index.ts');
+    expect(findings[0]?.message).toContain('packages/modules/tasks/src/admin/more.ts');
+  });
+
+  it('computed-tab-id: an id, a tab or an options object that is not a literal', () => {
+    const findings = adminZoneFindings(
+      tabFixture(
+        contributor('tasks', "{ id: TAB_ID, labelKey: 'a.b' }"),
+        contributor('projects', 'TAB', 'packages/modules/projects/src/admin/index.ts'),
+        {
+          path: 'packages/modules/tasks/src/admin/options.ts',
+          source: `recordTabComponent('${TABS}', () => import('./T.js'), OPTIONS);`,
+          roles: ['host'],
+          owner: 'tasks',
+        },
+      ),
+      'computed-tab-id',
+    );
+    expect(findings).toHaveLength(3);
+    expect(findings.every((finding) => finding.severity === 'refusal')).toBe(true);
+  });
+
+  it('computed-tab-id: the hand-written spelling is read as well', () => {
+    const source = `const c = { zone: '${TABS}', tab: { id: tabId, labelKey: 'a.b' }, component: () => import('./T.js') };`;
+    expect(
+      adminZoneFindings(
+        tabFixture({ path: 'packages/modules/tasks/src/admin/raw.ts', source, roles: ['host'], owner: 'tasks' }),
+        'computed-tab-id',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("record-tab-id-foreign-prefix: a dotted id carrying another module's prefix", () => {
+    const findings = adminZoneFindings(
+      tabFixture(contributor('projects', "{ id: 'tasks.board', labelKey: 'a.b' }")),
+      'record-tab-id-foreign-prefix',
+    );
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.severity).toBe('refusal');
+    expect(findings[0]?.message).toContain('projects');
+    expect(findings[0]?.message).toContain("'tasks.'");
+  });
+
+  it('record-tab-id-not-namespaced: a warning, which leaves the exit status at 0', () => {
+    // The one known case in the tree: `tasks`' pre-convention `tasks` on the
+    // Opportunity (OQ-6 = C). Reported, never allow-listed, never failing.
+    const result = runAdminZones(
+      tabFixture(contributor('tasks', "{ id: 'tasks', labelKey: 'recordTab.label' }")),
+    );
+    expect(result.findings.map((finding) => [finding.kind, finding.severity])).toEqual([
+      ['record-tab-id-not-namespaced', 'warning'],
+    ]);
+    expect(result.findings[0]?.message).toContain("'tasks.'");
+    expect(adminZonesExitStatus(result.findings)).toBe(0);
+  });
+
+  it('a warning beside a refusal still fails the run', () => {
+    const result = runAdminZones(
+      tabFixture(contributor('tasks', "{ id: 'notes', labelKey: 'recordTab.label' }")),
+    );
+    expect(result.findings.map((finding) => finding.kind).sort()).toEqual([
+      'record-tab-id-not-namespaced',
+      'record-tab-id-reserved',
+    ]);
+    expect(adminZonesExitStatus(result.findings)).toBe(1);
+  });
+
+  it('a stack-zone contribution carries no tab and draws no record-tab finding', () => {
+    expect(
+      kinds(
+        tabFixture({
+          path: 'packages/modules/tasks/src/admin/stack.ts',
+          source: `zoneComponent('${ZONE}', () => import('./P.js'), { weight: 1 });`,
+          roles: ['host'],
+          owner: 'tasks',
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it('lists every record-tab contribution as zone, tab id and module (FR-006b)', () => {
+    const result = runAdminZones(
+      tabFixture(
+        contributor('tasks', "{ id: 'tasks', labelKey: 'recordTab.label' }"),
+        contributor('projects', "{ id: PROJECT_TAB, labelKey: 'a.b' }"),
+      ),
+    );
+    expect(result.recordTabs.map((tab) => [tab.zone, tab.tabId, tab.module])).toEqual([
+      [TABS, 'tasks', 'tasks'],
+      [TABS, null, 'projects'],
+    ]);
+    expect(recordTabListing(result.recordTabs)).toEqual([
+      `record-tab ${TABS} tasks (module=tasks) packages/modules/tasks/src/admin/index.ts:2`,
+      `record-tab ${TABS} <computed> (module=projects) packages/modules/projects/src/admin/index.ts:2`,
+    ]);
+  });
+
+  it('reads the tab declaration off recordTabComponent, label keys included', () => {
+    const source = `recordTabComponent('${TABS}', () => import('./T.js'), { tab: { id: 'tasks', labelKey: 'recordTab.label', countLabelKey: 'recordTab.countLabel' } });`;
+    expect(zoneContributionSites(source, 'f.ts', 'tasks').map((site) => site.tab)).toEqual([
+      { id: 'tasks', labelKey: 'recordTab.label', countLabelKey: 'recordTab.countLabel' },
+    ]);
+  });
+
+  it('the host-declaration coverage reconciles the built declarations against the enum read', () => {
+    expect(recordTabHostCoverage(RECORD_TAB_HOSTS, [ZONE, TABS])).toEqual({
+      source: 'record-tab-hosts',
+      expected: Object.keys(RECORD_TAB_HOSTS).length,
+      covered: Object.keys(RECORD_TAB_HOSTS).length,
+    });
+    // A declaration whose member the enum source no longer carries — a stale
+    // build of `@endora-commerce/contracts` — is short, which `read-size.ts`
+    // refuses as exit 2 rather than judging against a declaration nobody wrote.
+    expect(recordTabHostCoverage(RECORD_TAB_HOSTS, [ZONE]).covered).toBe(0);
   });
 });
 
