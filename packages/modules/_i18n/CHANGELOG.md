@@ -1,5 +1,283 @@
 # @endora-commerce/mod-i18n
 
+## 0.114.0
+
+### Minor Changes
+
+- 9ad3c39: Declares and translates `POLICY_EVALUATION_FAILED` (English and Polish), the platform's answer when a
+  policy point's evaluation is refused (`specs/188-policy-points/` FR-022), and translates the
+  `appShell.nav.platformPolicyPoints` navigation label.
+- 1283e79: **`COMMAND_FIELD_INPUT_MISSING`** (`specs/193-admin-form-extensions/` issue #2080). `_i18n` declares and translates the Command Bus's new 500, raised when a slot projection reaches a Command that implements no `fieldInput`. It sits beside `COMMAND_HOOK_DATA_MISSING`. Additive only.
+- ebd9a1c: **Quote request parties: fixes from the owner's manual test** (`specs/199-quote-request-parties/`).
+
+  - The contact selects of _Create quote request_ and _Change quote parties_ name their groups "Branch accounts" and "Head-office accounts" ("Buyer accounts" when the buyer is itself a head office or a standalone company, new key `parties.contact.group.buyer`), stand at the full width of the create screen, and mark each head-office account as one in its own option, so a closed select still says which kind was chosen. The detail card's badge reads the same `contactRoleLabels` vocabulary (new key `parties.contact.role.branch`, "Buyer account").
+  - The create screen's parties card is titled "Quote parties" (pl: "Strony oferty"), and _Change customer_ is now _Change quote parties_, its button, title, saved toast and re-read refusal alike (`parties.section`, `parties.change`, `parties.dialog.title`, `parties.dialog.saved`, `parties.dialog.closedAfterReread`). The create screen's two channel warnings say the buyer, from the module's new keys `parties.create.noChannelWarning` and `parties.create.channelsLoadError`; core's `rfqCreate.section.customer`, `rfqCreate.noChannelWarning` and `rfqCreate.channelsLoadError` had no other reader and are removed from `@endora-commerce/mod-i18n` (en, pl); a deployment that overrides them should move its override to the new keys.
+  - _Change quote parties_ opens with focus on Cancel when the buyer search is its first field, and shows the current buyer, with its head office, in the buyer field instead of an empty, open search. A buyer the quote's payer does not pay for is said only as that refusal. A contact the dialog cannot keep is named in a neutral note that says why it cannot stay (new keys `parties.dialog.currentContactNeutral.*`, replacing the removed `parties.dialog.currentContact.*`); once the operator leaves the select blank, the error says only that a contact is required (`parties.contact.required`), with `aria-invalid`.
+  - The empty buyer search says what to type: 2 characters of a name, or a full tax ID (`parties.branch.searchShort`).
+  - The list's _Currency_ filter has the width of the other filters.
+  - The confirmation of _Prepare the customer's basket_ is titled after its button (`rfq.detail.convert.title` in `@endora-commerce/mod-i18n`, en and pl).
+
+  A deployment that overrides these strings should review them.
+
+  **Breaking for translation overrides of `@endora-commerce/mod-i18n`, hence `minor`.** Three keys are removed (en, pl), so an instance override of one of them is no longer read. Move it to the `@endora-commerce/mod-quote-requests` key that replaces it:
+
+  - `rfqCreate.section.customer` → `parties.section`
+  - `rfqCreate.noChannelWarning` → `parties.create.noChannelWarning`
+  - `rfqCreate.channelsLoadError` → `parties.create.channelsLoadError`
+
+  `rfq.detail.convert.title` keeps its key; only its value changes, so an override of it keeps working. The upgrade note is `docs/docs/upgrading-an-instance/0.114.0.md` § _Quote request parties_.
+
+- f90657c: **Removed two core keys of the old quote-request customer search** (follow-up to #2291, `specs/199-quote-request-parties/`).
+
+  `rfqCreate.empty.customers` and `rfqCreate.placeholder.customer` are removed from `@endora-commerce/mod-i18n` (en, pl). The _Create quote request_ screen replaced its customer search with the branch search, which reads the `quote_requests` module's own `parties.branch.*` keys, so nothing has read these two since. Any deployment override of them is now inert and can be deleted.
+
+### Patch Changes
+
+- 45e57a2: Translates the audit log's labels for the two placement actions that had none (issue #1887):
+  `order.place` (_Order placed_ / _Złożono zamówienie_) and `order.place_via_api_key` (_Order placed
+  with an API key_ / _Złożono zamówienie kluczem API_), English and Polish.
+- 3b3dd90: **A quote an operator creates for a customer stays unshared until it is shared** (`specs/192-quote-request-draft-share/`). `POST /api/v1/admin/quote-requests` now creates a `Created from admin` quote the customer cannot see: it is left out of every customer list and every customer read and action answers `404`, as for a quote that does not exist. No customer notification is recorded, and the quote never expires. Lines may be saved without a price. The operator shares it with `POST /api/v1/admin/quote-requests/:id/share`, the audited Command `quote_request.share`, which makes it visible, writes its validity date and sends the existing _quote prepared_ notification (`quote_request_customer_prepared`), which no longer goes out on create. A share is refused with `409` when a line has no price (`QUOTE_INCOMPLETE`, `details.code: 'share'`), when the customer account is `not_member`, `inactive` or `blocked` (`RFQ_SHARE_CUSTOMER_UNAVAILABLE`) and when the quote is already shared (`RFQ_ALREADY_SHARED`). While a quote is unshared, `POST …/:id/pdf/send` answers `409 RFQ_NOT_SHARED`. Quotes that exist when the migration runs are marked shared, so customers keep seeing them. Customer-submitted requests, _Clone to quote_ and the quick-order build are unchanged.
+
+  **Validity counts from the share.** The new setting `quote_requests.default_validity_days` (0–3650, default `0` = no deadline, read globally) prefills a new operator quote's days, and `GET /api/v1/admin/quote-requests/create-defaults` answers it. `0` and `null` now mean no deadline on every write; an absent `expiresInDays` keeps the current value on a patch and takes the default on a create. **Behaviour change:** a revision with `expiresInDays: 0` used to make the quote expire at once; it now removes the validity date. To close an offer, cancel it. `expiresInDays` above `3650` is now refused with `400 VALIDATION_FAILED`.
+
+  **Other changes:**
+
+  - The customer's quote list is ordered by the share moment, falling back to the creation moment.
+  - The customer's history of a shared quote starts at the share.
+  - The admin list takes `sharing=unshared|shared`.
+  - `quoteRequestCommandPort` follows the same rules: a quote its `create` makes starts unshared and sends no notification, and `update` and `cancel` of an unshared quote tell the customer nothing. The port has no `share`; an operator shares the quote in the Admin UI.
+
+  `@endora-commerce/contracts`:
+
+  - **Validity:** `QUOTE_VALIDITY_DAYS_MAX` (3650) and `quoteValidityDaysSchema`, which now types `expiresInDays` on the admin create and patch bodies.
+  - **Hookable action:** `QUOTE_REQUEST_HOOKABLE_ACTIONS.share` (`quote_request.share`, `beforeCommit` only) and its data type `QuoteRequestShareHookData` (`quoteRequestId`, `organizationId`, `customerAccountId`, `salesChannelId`, `currentRevisionNumber`, `expiresAt`). A hook may refuse a share. It runs while the quote is locked: budget one second, and the refusal text must be safe to show an administrator.
+  - **Schemas:** `adminShareQuoteRequestSchema`, and `adminQuoteRequestCreateDefaultsSchema` with the type `AdminQuoteRequestCreateDefaults`.
+  - **Error codes:** `ERROR_CODES.RFQ_ALREADY_SHARED`, `RFQ_SHARE_CUSTOMER_UNAVAILABLE` and `RFQ_NOT_SHARED`.
+  - **Admin replies:** `sharedWithCustomer`, `sharedAt`, `sharedByAdminUserId` and `shareValidityDays`. Customer replies never carry them.
+  - **Admin list:** the query field `sharing` and the row field `sharedWithCustomer`.
+  - **History:** the event type `'shared'` and the change kind `validity_days`.
+  - **Create lines:** `agreedUnitPrice` may now be absent or `null` on `adminCreateQuoteRequestLineSchema`.
+  - **Required field:** `QuoteRequestRecord.sharedWithCustomer` is a new **required** field. An implementation of `quoteRequestReadPort` outside this repository must supply it.
+
+  `@endora-commerce/mod-carts`: `POST /api/v1/cart/from-quote-request/:id` answers `404` for a quote that is not shared with its customer, before reading its lines.
+
+  `@endora-commerce/mod-i18n`: the Admin UI strings for the share history entry, the _Validity after sharing_ change and the create screen (_Save without sharing_, _Open quote_) are added; the history entry `rfq.detail.history.entry.created` now reads _Request created_. `rfqCreate.field.expiresInDays` and `rfq.detail.validity.help.previewImmediate` are removed; a deployment that overrides either drops it.
+
+  **Upgrade note** (for the release's page under `docs/docs/upgrading-an-instance/`): existing quotes are migrated as shared, so customers keep seeing them. An operator used to a quote reaching the customer when it is created now has to share it as well — tell your sales team. An integration that sent `expiresInDays: 0` to end a quote must call `POST /api/v1/admin/quote-requests/:id/cancel` instead.
+
+- 6531e6b: New platform bundle key `appShell.nav.platformFormExtensions` (English and Polish), the sidebar label of the _Form extensions_ screen (`specs/193-admin-form-extensions/` WP-F).
+- fe0c8a0: Every page-builder block wrapped by `withHideOn` gains a **Custom CSS** field (`customCss`), last, on a
+  new **Advanced** settings tab. The text applies to that block only: `withHideOn` renders it as
+  `<style>@scope ([data-pb-css="<hash>"]) { :scope { … } }</style>` inside the block's wrapper, keyed by
+  a hash of the text, so the same snippet pasted into another block works there. A block without custom
+  CSS renders the markup it rendered before.
+
+  - `@endora-commerce/page-builder-core` exports `scopeBlockCss`, `blockCssHash`, `BLOCK_CSS_ATTRIBUTE`
+    and `BLOCK_CSS_MAX_LENGTH` from the main entry (no dependency), and a new backend-only subpath
+    `@endora-commerce/page-builder-core/block-css` with `validateBlockCss` and
+    `findBlockCssRefusalInTrees`, which parse with `postcss` (a new dependency of this package). Do not
+    import the subpath into a browser bundle. `HideOnProps` gains `customCss`; `SettingsTab` gains
+    `'advanced'`; `componentHasAdvancedFields` and `CUSTOM_CSS_FIELD_KEY` are exported from
+    `editor/field-tabs`.
+  - `@endora-commerce/contracts` adds `ERROR_CODES.PAGE_BUILDER_BLOCK_CSS_INVALID` (422, declared by the
+    i18n module). The cms page, template and block content writes, the blog post and category writes,
+    and the catalog product and category content writes refuse custom CSS that does not parse, leaves
+    the block's rule, loads a resource or paints another element (`url()`, `image()`, `image-set()`,
+    `src()`, `element()`, `@import`, `@font-face`), sets `position: fixed`,
+    registers a page-wide name (`@keyframes`, `@layer`, `@property`, …), contains `<` or `\`, or exceeds
+    4,000 characters. A module of your own that stores page-builder content should call
+    `findBlockCssRefusalInTrees` before its write.
+  - `@endora-commerce/cms-components`: the hero reads `--cmsc-hero-media-max-h` (default `none`) to cap
+    the height of its media above the text, cropping around the focal point. The hide-on rules are now
+    `!important`, so a block's own `display` cannot reveal it where it is hidden.
+
+- df70557: **Core strings for the newsletter consent pickers** (`specs/196-newsletter-consents/`): `pageBuilder.newsletterConsent.*` in English and Polish — the consent picker's choose and placeholder texts, its type, required and inactive markers, the required-consents notice and the former consent label's notice and action.
+- 7471f55: **Quote request parties: the sentences name the buyer** (`specs/199-quote-request-parties/`, checkpoint B item 20).
+
+  The role a quote is for is called the buyer (pl: nabywca) in every sentence said for any buyer: the create form's contact, payer and loading notes, the _Change customer_ dialog's payer and contact notes, and the `409 RFQ_PARTY_CHANGE_NOT_ALLOWED` and `409 RFQ_PAYER_NOT_CANDIDATE` messages (en, pl). The History entry of a parties change reads "Payer, buyer or contact changed" (`rfq.detail.history.entry.parties_changed` in `@endora-commerce/mod-i18n`). "Branch" (pl: oddział) stays only where the organization tree is meant: the hand-over of an accepted quote to a branch account, the branch group of contacts, the no-rollup hint and the branch search. A deployment that overrides these strings should review them.
+
+- d1db4dd: **Quote request parties: the create screen shows each channel's currency** (`specs/199-quote-request-parties/`, T044, FR-021).
+
+  `@endora-commerce/mod-quote-requests`: the admin quote request create screen shows the currency beside each sales channel, from the option's `defaultCurrency` (issue #2001), and under the field the currency the quote will be priced in. Without `defaultCurrency` it shows the channel code alone, as before.
+
+  `@endora-commerce/mod-i18n`: adds `rfqCreate.channelOption` and `rfqCreate.hint.salesChannelCurrency` (English and Polish).
+
+- 5b23acb: **Quote request parties: the contract vocabulary** (`specs/199-quote-request-parties/`). A quote request is gaining a stored payer, an explicit branch and contact, and a stored document currency. This release publishes the shapes; the routes and rules that use them follow.
+
+  `@endora-commerce/contracts` (all additive; a reply written before it still parses):
+
+  - **Admin create:** `adminCreateQuoteRequestSchema` takes an optional `payerOrganizationId`. `QuoteRequestCommandPort.create` documents the same field and its one difference from the route: with several payer links and none named, the port creates the draft with an empty payer instead of refusing.
+  - **Change parties:** `adminChangeQuoteRequestPartiesSchema` (strict, at least one of `customerAccountId`, `organizationId`, `payerOrganizationId`) and the type `AdminChangeQuoteRequestParties`.
+  - **Party candidates:** `adminQuoteRequestPartyCandidatesQuerySchema`, `adminQuoteRequestPartyCandidatesResponseSchema` and `quoteRequestContactEligibilitySchema`.
+  - **Branch search:** `adminQuoteRequestBranchSearchQuerySchema` and `adminQuoteRequestBranchSearchResponseSchema`.
+  - **Detail replies:** `quoteRequestSchema` gains optional `currency` and `parties` (`quoteRequestPartiesSchema`, with `quoteRequestPayerKindSchema`, `quoteRequestContactRoleSchema`, `quoteRequestContactStatusSchema` and `quoteRequestPayerChangeableSchema`).
+  - **Admin list:** the query takes `payerOrganizationId`, `customerAccountId` and `currency`; the row gains `payerOrganizationId`, `payerName` and `contactDisplayName`.
+  - **History:** the event types `'parties-changed'` and `'parties-filled'`, and the entry kinds `parties_changed` and `parties_filled`.
+  - **Related payers:** the record type `LinkedPayer`.
+  - **Error codes:** `ERROR_CODES.RFQ_PAYER_REQUIRED`, `RFQ_PAYER_NOT_CANDIDATE`, `RFQ_PARTY_CHANGE_NOT_ALLOWED`, `RFQ_CHANNEL_MISMATCH` and `ORDER_CURRENCY_MISMATCH`. `RFQ_SHARE_CUSTOMER_UNAVAILABLE` documents the new token `no_rollup`.
+
+  `@endora-commerce/mod-quote-requests` and `@endora-commerce/mod-orders` declare the new codes with an English and a Polish sentence for each code and token. `@endora-commerce/mod-i18n` adds the Admin UI history labels for the two new entries.
+
+- c5e298e: A `403 FIELD_WRITE_FORBIDDEN` on a save is shown on the field its `details[].path` names, like the
+  `422 FIELD_RULE_VIOLATION` (issue #2204). A field the administrator may not write already renders
+  read-only, so this refusal means the permissions changed while the form was open; the field now says
+  so and asks for a reload, instead of the server's "You do not have permission to change this field."
+
+  - `@endora-commerce/admin-kit`: `DeclaredForm`'s `applyError` puts the `core` sentence
+    `declaredForm.error.permissionChanged` on each field a `FIELD_WRITE_FORBIDDEN` entry names, marked
+    `aria-invalid` and described by it as before. It returns `false`, as before, when no entry names a
+    field of the form, so the host keeps the message above the form. An inline slot save still shows
+    the platform sentence (`field-slots.md` §3.1).
+  - `@endora-commerce/mod-catalog`: the product editor shows the refusal on the product field it names
+    (`name`, `attributeValues.<code>`), keeps the change, counts the field in the summary and focuses
+    it. A path the editor does not show keeps the server's message above the form.
+  - `@endora-commerce/mod-i18n`: the `core` bundle gains `declaredForm.error.permissionChanged` in
+    English and Polish.
+
+  No API, permission, setting or migration changes.
+
+- 67727e7: Declares and translates `COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND` (English and Polish), an owner
+  port's refusal of a buyer-self-service option that is not the caller's grant
+  (`specs/189-command-middleware/` FR-067, issue #2207).
+- aa2ce81: Declares and translates `COMMAND_BUYER_SELF_SERVICE_UNBOUND` (English and Polish), the Command Bus's
+  refusal of a buyer-self-service claim that is not its action's grant
+  (`specs/189-command-middleware/` FR-065, issue #2172).
+- 061df61: Raises the floors of third-party runtime dependencies to the versions this release is built and
+  tested against, and adapts the code that had to follow them. Nothing exported is removed or changed incompatibly, and no peer range
+  moves.
+
+  - `@endora-commerce/platform`: `@fastify/cookie` ^11.1.5, `@fastify/cors` ^11.4.3,
+    `@fastify/helmet` ^13.2.0, `@fastify/type-provider-zod` ^1.0.3, `argon2` ^0.45.2,
+    `fastify-plugin` ^6.0.1, `pino` ^10.4.0, `pino-pretty` ^13.2.0. Stored password hashes are
+    unaffected: `argon2` 0.45 writes and verifies the same `$argon2id$v=19$m=…,t=…,p=…` strings.
+  - `@endora-commerce/contracts` and `@endora-commerce/llm-client`: `zod` ^4.6.7. Zod 4.4–4.6
+    tightened some validators — `z.iso.datetime()` now requires seconds, and string length bounds
+    count code points rather than UTF-16 units.
+  - `@endora-commerce/cms-components`: every `@tiptap/*` dependency moves together to ^3.35.1, so
+    the graph holds one `@tiptap/core`; `lucide-react` to ^1.82.0.
+  - `@endora-commerce/admin-kit`: `ReferenceField` keeps its `id`, ARIA attributes and classes on
+    `@tiptap/react` 3.35, whose `useEditor` re-applies its own options and dropped attributes set on
+    the live editor — the field lost the `id` its `<label>` points at.
+  - `@endora-commerce/test-kit`: `expectFieldSetMatchesSchemas` reads bounds and integer formats
+    from a schema's checks (Zod 4.6 no longer writes them into `_zod.bag`) and treats a key with a
+    `.default()` / `.prefault()` — `defaulted` from Zod 4.6 — as not required on create. It still
+    reads schemas built with Zod 4.3–4.5.
+  - `@endora-commerce/cms-components`, `@endora-commerce/page-builder-core` and
+    `@endora-commerce/mod-i18n`: `RichContentEditorField`'s text box is named by the new field text
+    `richText.editor` ("Text editor" / "Edytor tekstu") and marked `aria-multiline`. TipTap 3.35
+    keeps the editor's `role="textbox"` where 3.31 dropped it on an options update, and a text box
+    must have an accessible name.
+  - `@endora-commerce/platform` (error envelope): a request body that is a union of shapes again
+    names the failing field in `details[].path` (e.g. `lines` for one line past
+    `REQUEST_LINE_ITEMS_MAX` on `POST /api/v1/returns`) instead of `''`. Zod 4.6 aborts a union
+    branch on an oversized array, so every branch failed and the union reported itself; the envelope
+    now answers with the one branch whose shape the request has, when exactly one failed only on
+    values.
+
+- 01c8a0b: Declares and translates `COMMAND_ERASURE_UNBOUND` (English and Polish), the Command Bus's refusal of
+  an erasure run without its grant (`specs/189-command-middleware/` FR-064, issue #2171).
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [a73c1bc]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [2ba9886]
+- Updated dependencies [8fa4c6c]
+- Updated dependencies [e78df9b]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [dfe5374]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [1283e79]
+- Updated dependencies [7f311d8]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [034e150]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ea46501]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [ea46501]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [57e97cc]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [49e68e9]
+- Updated dependencies [74de9d9]
+- Updated dependencies [9be0de8]
+- Updated dependencies [f85c47b]
+- Updated dependencies [438fdff]
+- Updated dependencies [18549a1]
+- Updated dependencies [08c7034]
+- Updated dependencies [f61881c]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [abbb71e]
+- Updated dependencies [a03438d]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [3180880]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [1762e6f]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [56c9c78]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [202a350]
+- Updated dependencies [67727e7]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [061df61]
+- Updated dependencies [fd6382c]
+- Updated dependencies [3df8495]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [8b82f19]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+  - @endora-commerce/platform@0.114.0
+
 ## 0.113.0
 
 ### Minor Changes

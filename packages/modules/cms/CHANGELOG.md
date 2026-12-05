@@ -1,5 +1,204 @@
 # @endora-commerce/mod-cms
 
+## 0.114.0
+
+### Patch Changes
+
+- fe0c8a0: Every page-builder block wrapped by `withHideOn` gains a **Custom CSS** field (`customCss`), last, on a
+  new **Advanced** settings tab. The text applies to that block only: `withHideOn` renders it as
+  `<style>@scope ([data-pb-css="<hash>"]) { :scope { … } }</style>` inside the block's wrapper, keyed by
+  a hash of the text, so the same snippet pasted into another block works there. A block without custom
+  CSS renders the markup it rendered before.
+
+  - `@endora-commerce/page-builder-core` exports `scopeBlockCss`, `blockCssHash`, `BLOCK_CSS_ATTRIBUTE`
+    and `BLOCK_CSS_MAX_LENGTH` from the main entry (no dependency), and a new backend-only subpath
+    `@endora-commerce/page-builder-core/block-css` with `validateBlockCss` and
+    `findBlockCssRefusalInTrees`, which parse with `postcss` (a new dependency of this package). Do not
+    import the subpath into a browser bundle. `HideOnProps` gains `customCss`; `SettingsTab` gains
+    `'advanced'`; `componentHasAdvancedFields` and `CUSTOM_CSS_FIELD_KEY` are exported from
+    `editor/field-tabs`.
+  - `@endora-commerce/contracts` adds `ERROR_CODES.PAGE_BUILDER_BLOCK_CSS_INVALID` (422, declared by the
+    i18n module). The cms page, template and block content writes, the blog post and category writes,
+    and the catalog product and category content writes refuse custom CSS that does not parse, leaves
+    the block's rule, loads a resource or paints another element (`url()`, `image()`, `image-set()`,
+    `src()`, `element()`, `@import`, `@font-face`), sets `position: fixed`,
+    registers a page-wide name (`@keyframes`, `@layer`, `@property`, …), contains `<` or `\`, or exceeds
+    4,000 characters. A module of your own that stores page-builder content should call
+    `findBlockCssRefusalInTrees` before its write.
+  - `@endora-commerce/cms-components`: the hero reads `--cmsc-hero-media-max-h` (default `none`) to cap
+    the height of its media above the text, cropping around the focal point. The hide-on rules are now
+    `!important`, so a block's own `display` cannot reveal it where it is hidden.
+
+- fe0c8a0: The brand's buttons gain `hoverStyle: 'shade' | 'invert'` (optional; absent is `shade`, today's).
+  Under `invert`, `brandTokensToCss` writes one hover rule per breakpoint tier for primary and secondary
+  solid buttons: the scheme's background as fill, the button's hover colour for the label and border.
+  `assessBrandContrast` adds the matching pairs (`buttons.hoverStyle.invert/colors.primaryHover/…`), as
+  warnings. The brand screen offers the choice under **Buttons**.
+
+  Every `cmsc-btn` hover rule now applies only to an enabled, idle button
+  (`:not(:disabled):not([aria-busy='true'])`); a disabled button shows `cursor: not-allowed`, a busy
+  one `cursor: progress`.
+
+- fe0c8a0: The entrance reveal now plays on content that is on screen when the page opens. **A section, hero or
+  statement that already stores a reveal and stands above the fold starts animating on load after this
+  release** — before, it was skipped there.
+
+  - An element with a reveal renders `data-cmsc-reveal-el="<effect>"` (and `data-cmsc-reveal-desktop`
+    for desktop-only), and the stylesheet plays the entrance as a CSS animation from the first paint,
+    inside `prefers-reduced-motion: no-preference`. Content further down keeps the scroll-triggered
+    reveal. Without JavaScript the text still ends visible; nothing animates in the editor canvas.
+    `revealElementAttrs` is exported beside `useReveal`.
+  - `revealSettingSchema.effect` adds `'words-rise'`: each word fades in while rising 20 px into place,
+    800 ms, 30 ms apart. `cms.Hero` and `cms.Statement` offer it.
+  - `cms.Hero` adds `revealTargets` (`'statement-and-body'` by default, `'statement'`, `'body'`). Each
+    chosen text is observed on its own, and its word stagger starts at 0. The content stack no longer
+    carries the reveal state.
+
+- fe0c8a0: - `cms.Social` adds the `circles` layout: icons only, each in a filled circle 2.2 times the icon size,
+  coloured by the new `circleColor`; hover and keyboard focus turn the circle to the brand's primary
+  colour and the icon to on-primary. In every layout the icon colour moved off the SVG: the link
+  carries it as `--cmsc-social-icon-base`, and `--cmsc-social-icon-c`, set by any rule, overrides it —
+  so a stylesheet can restyle the icon on hover without `!important`. The rendered colours are
+  unchanged.
+  - `cms.CarouselImage` adds `moreLabelColor`, an accent colour for the read-more label and its icon;
+    unset, the label keeps the caption's colour.
+- df70557: **The Page Builder's `newsletter.Signup` settings pick consents** (`specs/196-newsletter-consents/`): a consent's code is chosen from the newsletter's consent definitions, a notice after the consents names the required ones the block does not select, and a block's former consent label is shown read-only with **Create a consent from this text**, which opens the newsletter's Consents editor prefilled with it. The editor's canvas previews the consents through the newsletter's public consent read (`fetchAdminNewsletterConsents`). `cms` still reaches the newsletter only over HTTP and the admin's routes.
+- 5e2bc7a: Translates the carousel's new **Transition duration (ms)** and **Transition easing** fields (English and Polish) on `cms.ContentSlider`, `catalog.ProductSlider` and `blog.LatestPosts`, and documents both options in the CMS module's page-builder guide.
+- be2d2b9: Translates the product grid's and product slider's new card look fields, and the Carousel's **Align captions**, in English and Polish, and documents them in the catalog and CMS module guides (with their Polish pages).
+- e7df7d8: The page builder's action bar gains a tab switcher (`TabsActionBarExtras`) on a `cms.Tabs` block and on any block inside one of its panels. **Previous tab** and **Next tab**, with the tab's number and name translated in the cms bundle (`pageBuilder.tabs.*`), change only the editor's preview, and a switch made from a block inside a panel selects the tabs block. `PuckDispatchBridgeSlot` mounts `EditorTabsPreviewSync`, so selecting a block in a hidden panel opens its tab. The carousels' new **Scroll by** and `newsletter.Signup`'s new label, topic, consent and footnote text options and its **Email field style** are translated in English and Polish. All of this is documented in the CMS and newsletter module guides, with their Polish pages.
+- bd5bfb3: The CMS module guide describes the Carousel's **Bleed past the content edge**: the first slide starts at the page container on both sides. The newsletter guide notes the asterisk on a required topics heading. Both have their Polish pages.
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [a73c1bc]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [2ba9886]
+- Updated dependencies [8fa4c6c]
+- Updated dependencies [e78df9b]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [dfe5374]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [1283e79]
+- Updated dependencies [7f311d8]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [b616b85]
+- Updated dependencies [67944e2]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [438e82a]
+- Updated dependencies [034e150]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ea46501]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [ea46501]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [e6df63b]
+- Updated dependencies [df70557]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [0e3f0cd]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [d12ef9a]
+- Updated dependencies [f2715a9]
+- Updated dependencies [57e97cc]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [49e68e9]
+- Updated dependencies [06fe853]
+- Updated dependencies [74de9d9]
+- Updated dependencies [9be0de8]
+- Updated dependencies [f85c47b]
+- Updated dependencies [f85c47b]
+- Updated dependencies [438fdff]
+- Updated dependencies [18549a1]
+- Updated dependencies [08c7034]
+- Updated dependencies [f61881c]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [38c65c7]
+- Updated dependencies [abbb71e]
+- Updated dependencies [a03438d]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [3180880]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [5e2bc7a]
+- Updated dependencies [1762e6f]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [c5e298e]
+- Updated dependencies [56c9c78]
+- Updated dependencies [ffb5695]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [8dbb5ac]
+- Updated dependencies [be2d2b9]
+- Updated dependencies [588027d]
+- Updated dependencies [e7df7d8]
+- Updated dependencies [e7df7d8]
+- Updated dependencies [bd5bfb3]
+- Updated dependencies [202a350]
+- Updated dependencies [67727e7]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [061df61]
+- Updated dependencies [fd6382c]
+- Updated dependencies [3df8495]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [8b82f19]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+  - @endora-commerce/platform@0.114.0
+  - @endora-commerce/admin-kit@0.114.0
+  - @endora-commerce/page-builder-core@0.114.0
+  - @endora-commerce/cms-components@0.114.0
+  - @endora-commerce/page-builder-admin@0.114.0
+  - @endora-commerce/llm-client@0.114.0
+
 ## 0.113.0
 
 ### Minor Changes

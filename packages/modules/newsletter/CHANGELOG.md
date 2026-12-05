@@ -1,5 +1,181 @@
 # @endora-commerce/mod-newsletter
 
+## 0.114.0
+
+### Minor Changes
+
+- df70557: **Newsletter consents** (`specs/196-newsletter-consents/`). A new **Consents** screen (_Newsletter → Consents_, in the command palette as _Newsletter consents_) lets an operator define what newsletter signup forms ask people to agree to: a code, a type (marketing, privacy, terms), a rich one-paragraph text per storefront language with the default language required, required or optional, active or not, and optional sales channels (none means every channel). Consents are reordered in the list; a consent somebody has given cannot be deleted and is deactivated instead. Every change is one audit entry naming codes, flags, channels and changed fields, never the text.
+
+  The storefront reads the consents for its channel and page language from the new public `GET /api/v1/newsletter/consents` (a text with no version in the page language or the platform default language is shown in `en-US` when it has one); a change drops the storefront's cached copy (`STOREFRONT_BASE_URL` / `REVALIDATE_SECRET`), best effort. Every first-party signup — the `newsletter.Signup` block, registration, the account's Newsletter page, the reusable signup form and the contact form's newsletter opt-in — shows those consents and sends the ticked codes with the page language.
+
+  **The server checks and records consents.** `POST /api/v1/newsletter/subscribe` and `POST /api/v1/me/newsletter/subscribe` read the ticked codes from `consents` and the page language from `language`, resolve the consents that apply to the request's resolved sales channel — the one `GET /api/v1/newsletter/consents` answers for (the request's channel, else the system default); the public subscribe's `channelCode` only attributes the subscriber — and refuse a signup that leaves out a required one with `422 NEWSLETTER_CONSENT_REQUIRED`, `details.missingConsentCodes` naming every missing code in definition order — before anything is written. Unknown, inactive and other-channel codes and any client-sent consent text are ignored. An accepted signup records one consent record per given applicable code, in the same Command and audit entry as the subscriber: the definition's text as shown (snapshot), the language it was shown in, the signup time and the source (`cms-block`, `storefront`, `registration`, `account`, `admin`, `api`; a public signup with `source: 'cms-contact-form'`, the contact form's, is recorded as `cms-block`); the definition's first grant is stamped, after which it cannot be deleted. `POST /api/v1/admin/newsletter/subscribers` records the codes it is sent (source `admin` or `api`, platform default language) and is never held to the required set. Making a consent required applies to new signups only.
+
+  `consentAt` is now the time of the latest signup that recorded at least one consent: a signup recording none leaves it unchanged, and confirming a double opt-in no longer sets it.
+
+  **Evidence, withdrawal and erasure.** The admin subscriber detail (`/newsletter/subscribers/:id`, opened from the list) shows every consent record newest first with its text, language, time, source and withdrawal, and says when a subscriber's consent predates itemised records (`consentWithoutRecords`). The subscriber list and the CSV export take `missingConsent=<code>`; the export appends a `consents` column (JSON, no text) after its eight existing columns. Every unsubscribe withdraws the subscriber's open records (kept as history); deleting a subscriber deletes its records. When a customer account is anonymised (`customer_account.anonymized.v1`) its subscribers and their records are deleted and the addresses stay suppressed, in the new `newsletter_subscriber.erase_for_account` Command; a daily `newsletter.maintenance` job reconciles accounts anonymised while the newsletter was off, or that no longer resolve. Audit states gain `consentSource` / `consentCodes` (subscribe), `withdrawnConsentCount` (unsubscribe) and `consentRecordCount` (delete) — codes and counts, never text, language or address. Hook and outbox data are unchanged.
+
+  `newsletter.Signup`'s translatable paths: `footnote` (TipTap) and `messages.consentReload` are added; `consentLabel` is removed — the block no longer displays it (a stored value and its translations are kept).
+
+  **`cms` is no longer a dependency.** The registration consent is no longer the `newsletter_consent` CMS block, which is no longer seeded at boot (a block seeded earlier stays in the CMS, unused); with the CMS switched off the newsletter stays on. The module no longer resolves `cmsBlockSeedPort`.
+
+  The admin layer now reaches the `@endora-commerce/cms-components` rich-text editor, so that package is a new optional peer dependency.
+
+  **Upgrade notes**
+
+  - A migration creates `newsletter_consent_definitions`, `sales_channel_newsletter_consent_definitions` and `newsletter_subscriber_consents`, and adds one required, all-channel marketing consent, `newsletter_marketing`, with the platform's wording in English and Polish.
+  - **Third-party callers of `POST /api/v1/newsletter/subscribe`** (and of `POST /api/v1/me/newsletter/subscribe`) now get `422 NEWSLETTER_CONSENT_REQUIRED` unless they send the codes of every required consent in `consents` — at least `newsletter_marketing` after the upgrade. Read the applicable consents from `GET /api/v1/newsletter/consents`, show their text, and send the ticked codes and the page `language`.
+  - **Existing signup forms show the seeded `newsletter_marketing` wording**, marked _not yet reviewed_ on the Consents screen until an operator saves it — review it. A `newsletter.Signup` block's own former `consentLabel` is no longer shown; its settings show it read-only with _Create a consent from this text_, which turns it into a definition.
+  - **The first daily `newsletter.maintenance` run erases the newsletter subscribers of customer accounts anonymised before this release**, with their consent records (the addresses stay suppressed). This is irreversible and is the GDPR-correct outcome; export what you must keep before upgrading.
+  - `consentAt` stays `null` for a subscriber whose signup recorded no consent (before, it was the signup time). Values stored before the upgrade are kept, and no consent record is back-filled for them.
+
+### Patch Changes
+
+- fe0c8a0: `newsletter.Signup` adds `buttonLook` — `style`, `fill` and `size`, the same three controls as
+  `forms.Form` — in both button placements and with or without the button icon. Unset, the button renders
+  exactly as before. Set, it also carries `cmsc-btn cmsc-btn--<style>-<fill> cmsc-btn--<size>` and
+  `cmsc-pb-signup__button--look`, so its colours, hover (the brand's hover style included) and disabled
+  state are the button system's. `ButtonView` exports `buttonLookClasses(look)`, the class list for a
+  block that draws its own `<button>`.
+- e7df7d8: The page builder's action bar gains a tab switcher (`TabsActionBarExtras`) on a `cms.Tabs` block and on any block inside one of its panels. **Previous tab** and **Next tab**, with the tab's number and name translated in the cms bundle (`pageBuilder.tabs.*`), change only the editor's preview, and a switch made from a block inside a panel selects the tabs block. `PuckDispatchBridgeSlot` mounts `EditorTabsPreviewSync`, so selecting a block in a hidden panel opens its tab. The carousels' new **Scroll by** and `newsletter.Signup`'s new label, topic, consent and footnote text options and its **Email field style** are translated in English and Polish. All of this is documented in the CMS and newsletter module guides, with their Polish pages.
+- bd5bfb3: The CMS module guide describes the Carousel's **Bleed past the content edge**: the first slide starts at the page container on both sides. The newsletter guide notes the asterisk on a required topics heading. Both have their Polish pages.
+- 8b82f19: `newsletter_subscriber.erase_for_account` is a declared erasure (manifest `erasureActions`, issue
+  #2189) and carries the module's erasure grant, so deleting an anonymised account's subscribers —
+  from the event and from the daily reconciliation — passes a deployment's catch-all or prefix
+  `admit`. Only an `admit` that names the action exactly can hold it.
+  `makeEraseSubscribersForAccountCommand` takes a required `erasure`, and
+  `NewsletterErasureService` a required `erasure` grant.
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [a73c1bc]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [2ba9886]
+- Updated dependencies [8fa4c6c]
+- Updated dependencies [e78df9b]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [dfe5374]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [1283e79]
+- Updated dependencies [7f311d8]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [b616b85]
+- Updated dependencies [67944e2]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [438e82a]
+- Updated dependencies [034e150]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ea46501]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [ea46501]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [e6df63b]
+- Updated dependencies [df70557]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [0e3f0cd]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [d12ef9a]
+- Updated dependencies [f2715a9]
+- Updated dependencies [57e97cc]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [49e68e9]
+- Updated dependencies [06fe853]
+- Updated dependencies [74de9d9]
+- Updated dependencies [9be0de8]
+- Updated dependencies [f85c47b]
+- Updated dependencies [f85c47b]
+- Updated dependencies [438fdff]
+- Updated dependencies [18549a1]
+- Updated dependencies [08c7034]
+- Updated dependencies [f61881c]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [38c65c7]
+- Updated dependencies [abbb71e]
+- Updated dependencies [a03438d]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [3180880]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [5e2bc7a]
+- Updated dependencies [1762e6f]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [c5e298e]
+- Updated dependencies [56c9c78]
+- Updated dependencies [ffb5695]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [8dbb5ac]
+- Updated dependencies [be2d2b9]
+- Updated dependencies [588027d]
+- Updated dependencies [e7df7d8]
+- Updated dependencies [e7df7d8]
+- Updated dependencies [bd5bfb3]
+- Updated dependencies [202a350]
+- Updated dependencies [67727e7]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [061df61]
+- Updated dependencies [fd6382c]
+- Updated dependencies [3df8495]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [8b82f19]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+  - @endora-commerce/platform@0.114.0
+  - @endora-commerce/admin-kit@0.114.0
+  - @endora-commerce/page-builder-core@0.114.0
+  - @endora-commerce/cms-components@0.114.0
+  - @endora-commerce/page-builder-admin@0.114.0
+  - @endora-commerce/email-components@0.114.0
+
 ## 0.113.0
 
 ### Minor Changes

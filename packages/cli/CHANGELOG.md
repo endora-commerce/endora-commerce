@@ -1,5 +1,242 @@
 # @endora-commerce/cli
 
+## 0.114.0
+
+### Minor Changes
+
+- 0caee01: `port-shape` gains signal 5, every extensible host has its aggregate port: each
+  `CUSTOM_FIELD_HOST_BINDINGS` row's `aggregatePort` must be a published container name,
+  registered by the row's `ownerModuleId`, on a port declaring `setCustomFieldValues`
+  (`aggregate-port-unpublished`, `aggregate-port-not-registered-by-owner`,
+  `aggregate-port-without-set-custom-field-values`). A caller of `checkPortShape` opts in with the
+  new `aggregatePortHosts` input (and an optional two-way `aggregatePortLedger`); without it the signal
+  is off and the result's new `aggregatePortFindings` is empty.
+
+  The rule also exports `publishedPortDeclarations(file, text)`, the published ports one source text
+  declares, so a second reader asks the `Container name:` question the same way. The estate entry of
+  `check:release-intent` states that its contract-surface comparison is measured against this
+  repository's own `v*` tags.
+
+- 9ad3c39: The divergence report records an overlay module's `policyContributions` as `policy-participant`
+  entries and a deployment's `policyParticipantGrants` as `policy-participant-grant` entries, both at
+  rung 3 (`specs/188-policy-points/` FR-016). A grant carries its own reason; a `reasons` key for one
+  is `stale-reason`. Two new findings: `unowned-policy-point` (a contribution or grant naming a point
+  no manifest declares) and `policy-grant-not-a-package` (a grant naming a core or overlay module).
+  `DivergenceInput` gains optional `policyPoints` and `coreModules`; `SEAM_CLASSIFICATION` classifies
+  `policyParticipants` and `policyPoint`.
+- 8fa4c6c: **Overlay modules can no longer decorate the guard seams** (`specs/189-command-middleware/` FR-052, issue #1841; D-296, narrowing D-156.4; deprecated in 0.113.0).
+
+  **Breaking change.** An overlay's `ctx.di.decorate('commandBus' | 'auditLogService' | 'eventBus' | 'emFactory', …)` now fails composition with `GuardSeamDecorationError`, raised before anything is wrapped, so the container keeps the root's own registration. The error names the overlay module, the guard seam and its replacement. Move each wrap before upgrading:
+
+  - A wrap that measures or logs writes → an `observe` command middleware.
+  - A wrap that refuses writes (rate limit, freeze, maintenance) → an `admit` command middleware.
+  - A wrap that adds a write to one action → a `beforeCommit` command hook, if the owner declares the action hookable.
+  - A wrap of `eventBus` → `ctx.subscribe`, or an `afterCommit` hook.
+  - A wrap of `emFactory` → no replacement; ask the owning module for a port.
+
+  Decorating another overlay module's registration, a workspace module's in this repository, or any other root-supplied registration (`redis`, `orm`, …) is unchanged. The 0.113.0 divergence report lists every affected decoration as a `deprecated-decoration` warning.
+
+  - `@endora-commerce/platform`: the `kernel.decoration.deprecated` warning is gone with the path it described. `DecorationRecord.deprecated` and the `flags` parameter of the decoration `record()` are removed, so code that reads the field no longer compiles (TS2339): drop the read, since only the refused path ever set it. The `kernel.decorations` line no longer carries `deprecated: true`.
+  - `@endora-commerce/cli`: the `deprecated-decoration` finding of `endora generate` (and of `check:divergence`) has severity `error`, so `endora generate` now exits non-zero over a guard-seam decoration instead of printing it under `warnings:`.
+
+- b480aa2: **`endora generate` refuses a sibling overlay's port that the consumer does not declare** (issue #1952;
+  `specs/190-overlay-full-modules/contracts/overlay-ports.md` §5).
+
+  **Breaking change.** Suppose an overlay module resolves a name that a sibling overlay module of the
+  same deployment registers, and its manifest does not declare that sibling. It now gets a new
+  divergence finding, `undeclared-port-dependency`. The finding has severity `error`, so
+  `endora generate` and `check:divergence` exit non-zero, after writing their artefacts. It names the
+  consumer, the provider and the name, at the resolution's file and line.
+
+  The resolutions are read the way this repository's `check:port-dependencies` reads them, through
+  the shared `resolutionsIn` of `@endora-commerce/cli/lib/port-registrations.js`:
+
+  - `lazyPort(ctx, '<name>')` called by name, through an import alias (`import { lazyPort as lp }`),
+    through a local binding of it, or through a namespace (`kernel.lazyPort(…)`);
+  - every container cradle read: `ctx.cradle<C>().name`, a destructured cradle, and a factory's cradle
+    parameter.
+
+  The finding is raised whatever the consumer imports. That includes a consumer that uses a local copy
+  of the interface instead of `import type` from the sibling's `ports.ts`, which the overlay boundary
+  analysis never saw.
+
+  Before upgrading, declare the provider in the consumer's manifest:
+
+  ```ts
+  export const manifest = defineModuleManifest({
+    id: 'acme_reports',
+    // New requirement: the overlay module that provides `loyaltyReadPort`.
+    dependencies: ['acme_loyalty'],
+    // …
+  });
+  ```
+
+  Any of these also counts as declaring the provider, as in `check:port-dependencies`:
+
+  - a dependency reached through another overlay module;
+  - an `acknowledgedDependencies` entry on that name (`{ port }`);
+  - a `nonBindingDependencies` entry on that name (`{ name }`), whichever module it names.
+
+  Manifests are read as literals: a `dependencies` list or an entry that is not written as literals
+  declares nothing. Names consumed from core modules or installed packages are unchanged.
+
+  The divergence report now records a `port-consumed` entry for a core port resolved through an
+  aliased, rebound or namespaced `lazyPort`, which it used to miss. Such an entry needs a reason in
+  `divergence.ts`, as a bare `lazyPort` call always did.
+
+  API changes:
+
+  - `DivergenceFindingKind` and `DIVERGENCE_REMEDIES` (`@endora-commerce/cli/lib/divergence.js`) gain
+    `'undeclared-port-dependency'`.
+  - `@endora-commerce/cli/lib/overlay-boundary.js` exports `readManifestPortEdges` and
+    `ManifestPortEdge`.
+  - `@endora-commerce/cli/lib/port-registrations.js` exports `resolutionsIn`, `lazyPortCallees` and
+    `isLazyPortCall`.
+  - `resolvedNames` now also reads an aliased, rebound or nested-namespace `lazyPort` call.
+
+- 1e5d7f1: `check:merge-participation` now prints an advisory, never a finding and never a non-zero exit, for
+  an Organization or Project reference it cannot see: a persisted `<p>Type` or `<p>Kind` column beside
+  a string-typed `<p>Id`, `<p>Key` or `<p>Ref` column of the same entity that no `merge.participates`
+  reference of the module names. The pair is silenced by declaring it (with
+  `polymorphic: { discriminator, value }` where it applies) or by a
+  `// merge-participation: no-host-reference — <reason>` comment on either property. New exports from
+  `@endora-commerce/cli/rules/merge-participation.js`: `polymorphicCandidatesFromSource`,
+  `polymorphicReferenceAdvisories`, `describeAdvisory` and the `PolymorphicCandidate` and
+  `PolymorphicAdvisory` types. `endora check` prints the advisories on the rule's lines as
+  `advisory`; `RuleResult` gains an optional `advisories` field, which is never counted and never
+  changes the exit code.
+- b417685: **`endora generate` and the admin-forms analysis judge `fieldBehaviours`** (issue #2098, `specs/193-admin-form-extensions/` R-13, `contracts/field-rules.md` §4). Four new refusals:
+
+  - `foreign-behaviour`: a core module's behaviour on another module's field set;
+  - `behaviour-not-granted`: an installed package's behaviour on another module's field set, with no `formOverrideGrants` entry for that set in the deployment's `divergence.ts`;
+  - `behaviour-not-accepted`: a behaviour whose target does not accept `behaviour`, unless it is the module's own slot field;
+  - `unused-grant`: a grant that no override and no behaviour of its package uses. The boot refused this until now (owner ruling of 2026-12-01).
+
+  Each deployment is judged against its own grants. Only a behaviour that passes counts towards clearing `required-not-fillable`. In `lib/admin-forms.js`, `FormsField` gains `accepts`, `FormsModule` gains `origin`, `formsModuleFromManifest` takes an optional `origin` (default `core`), `AdminFormsInput` and `AdminFormsPopulation` gain `formOverrideGrants`, and `formsModuleOriginOf` is new. `lib/deployment-grants.js` reads a deployment's grants. A caller that builds `FormsField` or `FormsModule` values by hand must add `accepts` and `origin`.
+
+- 76a4f76: **`endora generate` warns `deprecated-slot-permission`** (issue #2099, `specs/193-admin-form-extensions/` D-300.91).
+
+  - A slot contribution that still sets `writePermission` or `readPermission`, which the admin kit no longer reads, is reported once per slot as the warning `deprecated-slot-permission`, naming each property. It fails nothing. The remedy moves a write code to the module's `fieldSlotHook({ writePermissions })` and a read code to its backend `adminReads` `readPermission`.
+  - `duplicate-slot-key` no longer compares `writePermission` between two contributions of one key on disjoint forms; it still compares `type`.
+  - `FormsSlot` (`@endora-commerce/cli/lib/admin-forms.js`) replaces `writePermission?: string` with `deprecatedPermissions?: readonly ('writePermission' | 'readPermission')[]`; `DEPRECATED_SLOT_PERMISSIONS` and `DeprecatedSlotPermission` are new exports. A deprecated property is detected whatever its value reads as, so a non-literal `writePermission` no longer makes the slot unreadable. This is a change without a deprecation release on purpose: `FormsSlot` is not on the contract surface. `specs/conventions/contract-surface.md` § Kinds derives every entry "from the marker that already publishes each kind, never listed", and none of its kinds (ports, hookable actions and their data, manifest extension fields, host tables, policy points, command middleware, the form-extension declarations) reaches the CLI's `./lib/*.js` helper types, which are the `check:admin-forms` and `endora generate` scanners' internals.
+
+### Patch Changes
+
+- 7f311d8: `check:divergence` and `generate` read a `fieldSlotHook`'s `projects.unprojected` as literals and carry it, sorted by action, on each of the hook's `command-hook` entries; the report shows each writer with its reason (`specs/193-admin-form-extensions/` D-300.80). A `projects` or `unprojected` the analysis cannot read is a `computed-subject` that names it.
+- c50daf2: Two overlay-scaffolding gaps left after `endora new module --entities` (#1852):
+
+  - `endora generate` no longer drops overlay entities from the test entity index
+    (`backend/test/entities.generated.ts`) without saying so. When no deployment is selected — several
+    directories under `apps/` and no `DEPLOYMENT` in `.env`, or a `DEPLOYMENT` naming no directory —
+    the index still names no overlay module, and the run now prints an `omitted` line. That line names
+    each skipped deployment and its overlay modules that own a table, and says to set
+    `DEPLOYMENT=<one of them>`. It is also in `GenerateResult.omitted`. The run is not refused, so
+    an instance that uses no overlay keeps its one-command flow.
+  - `endora new module --entities` in an instance stamps the module's first migration with the
+    next stamp none of the deployment's overlay migrations already uses, the same way
+    `endora new migration` stamps the next one. Ordering is per module, so this only keeps the
+    stamps tidy. `migrationStampFor(now, taken?)` takes the taken stamps as a new optional second
+    argument; without one it behaves as before.
+
+- 23bd7f6: The overlay boundary analysis (`@endora-commerce/cli/lib/overlay-boundary.js`) reads an overlay
+  manifest's `dependencies` array written `[…] as const`, with `satisfies`, or in parentheses — and a
+  `manifest` object written in parentheses — the same as a bare literal. `readManifestDependencies`
+  used to answer `null` for those spellings, so `endora generate` and `check:module-boundary` reported a
+  correct `import type` from a declared sibling's `ports.ts` as `declared-dependency`. A list that is
+  not a literal underneath — a name or a spread, with or without `as const` — still answers `null` and
+  still fails closed.
+- 67727e7: `SEAM_CLASSIFICATION` classifies the new `ctx.buyerSelfServiceCallGrant` and
+  `ctx.buyerSelfServiceCallCheck` accessors as not seams: each returns a grant or a check the module's
+  own manifest entitles it to, and any other is refused at composition (issue #2207).
+- aa2ce81: `SEAM_CLASSIFICATION` classifies the new `ctx.buyerSelfServiceGrant` accessor as not a seam: it
+  returns the grant of a buyer-self-service action the module's own manifest lists, and another
+  module's is refused at composition (issue #2172).
+- 596034e: `check:divergence` and `generate` now read `ctx.commandHooks(fieldSlotHook({ … }))`, the form
+  `fieldSlotHook`'s documentation gives, instead of reporting it as `computed-subject` (#2081). The
+  call yields the same `command-hook` entries as the literal entries the helper builds: one per
+  `on` ref, phase `beforeCommit`, with the spec's `id` for one ref and `<id>-<action slug>` for
+  several. The helper is read when it is imported from `@endora-commerce/platform`, its `id` is a
+  literal and its `on` is a literal array, passed directly or spread into a literal array. Any
+  other non-literal argument (a variable, or a spread of an array held elsewhere) is still refused.
+  The `computed-subject` finding for it now names the unreadable call and lists the forms the
+  analysis reads.
+- 01c8a0b: `SEAM_CLASSIFICATION` classifies the new `ctx.erasureGrant` accessor as not a seam: it returns the
+  grant of an erasure the module itself declares, and another module's is refused at composition
+  (issue #2171).
+- 0158c2f: `endora upgrade` (and `upgrade --finish`), reporting a wiring file it left alone because it was
+  edited by hand, now links the steps of the 0.113.0 upgrade notes —
+  https://docs.commerce.endora.software/upgrading-an-instance/0.113.0/#after-0-113-0-steps — instead
+  of naming "the 0.113.0 upgrade note". Each release's upgrade notes are now a page of their own on
+  the documentation site; _Upgrading an instance_ keeps the general guide, lists every release
+  newest first, and keeps the old `#after-0-1xx-0` and section anchors as links to the new pages.
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [e78df9b]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [dfe5374]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [57e97cc]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [74de9d9]
+- Updated dependencies [f85c47b]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [abbb71e]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [56c9c78]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [061df61]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+
 ## 0.113.0
 
 ### Minor Changes

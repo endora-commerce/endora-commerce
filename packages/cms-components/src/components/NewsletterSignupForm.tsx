@@ -34,6 +34,7 @@ import {
   useCmsRenderLocalizePath,
   useCmsRenderLocation,
   useCmsRenderNewsletterSignupText,
+  type CmsNewsletterSignupText,
   type CmsRenderLocation,
 } from './render-context.js';
 import { BlockHeading, plainTextToDoc, RichBody } from './section-parts.js';
@@ -227,9 +228,20 @@ const DEFAULT_MESSAGES: Required<Omit<NewsletterSignupMessages, PageLanguageMess
   unavailable: 'The sign-up is not available right now. Please try again later.',
 };
 
-function message(messages: NewsletterSignupMessages | undefined, key: Exclude<keyof NewsletterSignupMessages, PageLanguageMessage>): string {
+/**
+ * A message: the block's own text, else the page language's, else English. Feature 200 (US3): a
+ * stored text equal to the English default is the default a new block was given, not the
+ * editor's own — so a Polish page shows Polish where the editor kept or cleared the default.
+ */
+function message(
+  messages: NewsletterSignupMessages | undefined,
+  key: Exclude<keyof NewsletterSignupMessages, PageLanguageMessage>,
+  pageLanguage?: CmsNewsletterSignupText,
+): string {
   const value = messages?.[key];
-  return typeof value === 'string' && value.trim() !== '' ? value : DEFAULT_MESSAGES[key];
+  if (typeof value === 'string' && value.trim() !== '' && value !== DEFAULT_MESSAGES[key]) return value;
+  const translated = pageLanguage?.[key];
+  return typeof translated === 'string' && translated.trim() !== '' ? translated : DEFAULT_MESSAGES[key];
 }
 
 /** The plain text of a stored legacy consent label, to tell an empty one from a written one. */
@@ -415,7 +427,7 @@ function SignupBody({
     }
   }
 
-  const errorText = (key: Exclude<SignupError, 'fields'>) => message(props.messages, key);
+  const errorText = (key: Exclude<SignupError, 'fields'>) => message(props.messages, key, signupText);
   // The block's own message, else the page language's, else English.
   const pageLanguageText = (key: PageLanguageMessage, english: string): string => {
     const own = props.messages?.[key];
@@ -566,7 +578,18 @@ function SignupBody({
             {...(Object.keys(topicsStyle).length > 0 ? { style: topicsStyle as CSSProperties } : {})}
             {...(error === 'topics' ? { 'aria-describedby': ids.topicsError } : {})}
           >
-            <legend {...lookAttrs(labelLook, 'cmsc-pb-signup__legend')}>{props.topicsLegend?.trim() || 'Topics'}</legend>
+            <legend {...lookAttrs(labelLook, 'cmsc-pb-signup__legend')}>
+              {props.topicsLegend?.trim() || 'Topics'}
+              {/* Feature 200: a required choice carries the consents' asterisk; screen readers hear the word. */}
+              {props.topicsRequired === true ? (
+                <>
+                  <span className="cmsc-pb-signup__required" aria-hidden="true">
+                    {' *'}
+                  </span>
+                  <span className="cmsc-sr-only">{` (${signupText?.required?.trim() || 'required'})`}</span>
+                </>
+              ) : null}
+            </legend>
             {topics.map((topic, index) => (
               <div key={`${topic.tagCode}-${index}`} className="cmsc-pb-signup__check">
                 <input id={`${baseId}-topic-${index}`} type="checkbox" name="topics" value={topic.tagCode} />
@@ -635,7 +658,7 @@ function SignupBody({
           role="status"
           aria-live="polite"
         >
-          {done ? message(props.messages, done) : error === 'unavailable' ? errorText('unavailable') : null}
+          {done ? message(props.messages, done, signupText) : error === 'unavailable' ? errorText('unavailable') : null}
         </p>
       </form>
     </div>
