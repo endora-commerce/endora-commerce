@@ -9,7 +9,7 @@ import { StrictMode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import type { Bundle } from '@endora-commerce/admin-kit/i18n';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
-import { byId } from '../../helpers/developer-ids';
+import { branchSearchAnswer, chooseBranchAndContact, partyCandidatesAnswer, waitForContact } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { ORGANIZATION_CHANNEL_ID, organizationSalesChannelsAnswer } from '../../helpers/organization-sales-channels';
 
@@ -153,22 +153,22 @@ const ORG_1 = '00000000-0000-4000-8000-0000000000a1';
 const ORG_2 = '00000000-0000-4000-8000-0000000000a2';
 const ORG_3 = '00000000-0000-4000-8000-0000000000a3';
 const CUSTOMERS = [
-  { id: 'cust-1', email: 'jan@acme.test', firstName: 'Jan', lastName: 'Kowalski', organizationId: ORG_1, organizationName: 'Acme' },
-  { id: 'cust-2', email: 'anna@beta.test', firstName: 'Anna', lastName: 'Nowak', organizationId: ORG_2, organizationName: 'Beta' },
-  { id: 'cust-3', email: 'ewa@gamma.test', firstName: 'Ewa', lastName: 'Zielinska', organizationId: ORG_3, organizationName: 'Gamma' },
-  { id: 'cust-4', email: 'solo@home.test', firstName: 'Solo', lastName: 'Buyer', organizationId: null, organizationName: null },
+  { id: '00000000-0000-4000-8000-0000000c0001', email: 'jan@acme.test', firstName: 'Jan', lastName: 'Kowalski', organizationId: ORG_1, organizationName: 'Acme' },
+  { id: '00000000-0000-4000-8000-0000000c0002', email: 'anna@beta.test', firstName: 'Anna', lastName: 'Nowak', organizationId: ORG_2, organizationName: 'Beta' },
+  { id: '00000000-0000-4000-8000-0000000c0003', email: 'ewa@gamma.test', firstName: 'Ewa', lastName: 'Zielinska', organizationId: ORG_3, organizationName: 'Gamma' },
+  { id: '00000000-0000-4000-8000-0000000c0004', email: 'solo@home.test', firstName: 'Solo', lastName: 'Buyer', organizationId: null, organizationName: null },
 ];
 
 /** Products no price list prices. */
 const NO_PRICE = new Set(['a03', 'a07']);
 
 /**
- * cust-1 pays 10.00, cust-2 pays 20.00, and from quantity 5 one less; nothing
- * resolves for cust-3.
+ * 00000000-0000-4000-8000-0000000c0001 pays 10.00, 00000000-0000-4000-8000-0000000c0002 pays 20.00, and from quantity 5 one less; nothing
+ * resolves for 00000000-0000-4000-8000-0000000c0003.
  */
 function priceFor(productId: string, customerId: string, quantity: number): string | null {
-  if (NO_PRICE.has(productId) || customerId === 'cust-3') return null;
-  const base = customerId === 'cust-2' ? 20 : 10;
+  if (NO_PRICE.has(productId) || customerId === '00000000-0000-4000-8000-0000000c0003') return null;
+  const base = customerId === '00000000-0000-4000-8000-0000000c0002' ? 20 : 10;
   return (quantity >= 5 ? base - 1 : base).toFixed(2);
 }
 
@@ -229,6 +229,8 @@ beforeEach(() => {
   getSpy.mockImplementation((path: string) => {
     const channels = organizationSalesChannelsAnswer(path);
     if (channels) return channels;
+    const parties = partyCandidatesAnswer(path, CUSTOMERS) ?? branchSearchAnswer(path, CUSTOMERS);
+    if (parties) return parties;
     const one = CUSTOMERS.find((c) => path === `/api/v1/admin/customers/${c.id}`);
     if (one) return Promise.resolve({ data: one });
     if (path.startsWith('/api/v1/admin/customers')) return Promise.resolve({ data: CUSTOMERS });
@@ -252,8 +254,8 @@ beforeEach(() => {
   });
 });
 
-/** Opened with cust-1 chosen unless `customer` says otherwise (`null` = none). */
-function renderPage(customer: string | null = 'cust-1'): void {
+/** Opened with 00000000-0000-4000-8000-0000000c0001 chosen unless `customer` says otherwise (`null` = none). */
+function renderPage(customer: string | null = '00000000-0000-4000-8000-0000000c0001'): void {
   // <StrictMode>, as the admin renders (admin-shell's AdminRoot): its dev
   // double-mount is what an effect cleared only in cleanup does not survive.
   renderWithI18n(
@@ -271,17 +273,21 @@ function renderPage(customer: string | null = 'cust-1'): void {
 
 type User = ReturnType<typeof userEvent.setup>;
 
+const customerNamed = (name: string): (typeof CUSTOMERS)[number] => {
+  const row = CUSTOMERS.find((c) => `${c.firstName} ${c.lastName}` === name);
+  if (!row) throw new Error(`no fixture customer ${name}`);
+  return row;
+};
+
+/** Since spec 199 the customer is the branch's contact: waits for the contact select to hold it. */
 async function waitForCustomer(name: string): Promise<void> {
-  await waitFor(() => expect(byId('customerAccountId')).toHaveValue(name));
+  await waitForContact(customerNamed(name).id);
 }
 
+/** Chooses the customer's branch through the branch search, then the customer as its contact. */
 async function chooseCustomer(user: User, name: string): Promise<void> {
-  const input = byId('customerAccountId');
-  await user.click(input);
-  await user.clear(input);
-  await user.type(input, name.split(' ')[0]!);
-  await user.click(await screen.findByRole('option', { name: new RegExp(name) }));
-  await waitForCustomer(name);
+  const row = customerNamed(name);
+  await chooseBranchAndContact(row.organizationName ?? '', row.id, user);
 }
 
 async function openPicker(user: User): Promise<HTMLElement> {
@@ -415,7 +421,7 @@ describe('RfqCreatePage — Browse products and the quick search (US3)', () => {
     }
     const calls = resolveCalls();
     expect(calls).toHaveLength(10);
-    expect(calls[0]).toEqual({ productId: 'a01', organizationId: ORG_1, customerAccountId: 'cust-1', quantity: 1 });
+    expect(calls[0]).toEqual({ productId: 'a01', organizationId: ORG_1, customerAccountId: '00000000-0000-4000-8000-0000000c0001', quantity: 1 });
     // Eight priced lines of 10.00 at quantity 1.
     expect(screen.getByText(totalText('80.00'))).toBeInTheDocument();
   });
@@ -533,7 +539,8 @@ describe('RfqCreatePage — Browse products and the quick search (US3)', () => {
 
     expect(postSpy).toHaveBeenCalledWith('/api/v1/admin/quote-requests', {
       organizationId: ORG_1,
-      customerAccountId: 'cust-1',
+      customerAccountId: '00000000-0000-4000-8000-0000000c0001',
+      payerOrganizationId: ORG_1,
       salesChannelId: ORGANIZATION_CHANNEL_ID,
       items: [
         { productId: 'a01', quantity: 2, agreedUnitPrice: 10 },
@@ -610,32 +617,29 @@ describe('RfqCreatePage — Browse products and the quick search (US3)', () => {
     expect(priceInput('Widget 03')).toHaveValue(null);
     // Once per line not typed by hand, on the new customer's channel once it is
     // read — never first without a channel (feature 163, owner decision 2026-10-29 "A").
-    expect(resolveCalls().filter((c) => c.customerAccountId === 'cust-2').map((c) => c.productId).sort()).toEqual([
+    expect(resolveCalls().filter((c) => c.customerAccountId === '00000000-0000-4000-8000-0000000c0002').map((c) => c.productId).sort()).toEqual([
       'a01',
       'a03',
     ]);
 
     // A customer for whom nothing resolves: the previous customer's price does not survive.
     await chooseCustomer(user, 'Ewa Zielinska');
-    await waitFor(() => expect(resolveCalls().filter((c) => c.customerAccountId === 'cust-3')).toHaveLength(2));
+    await waitFor(() => expect(resolveCalls().filter((c) => c.customerAccountId === '00000000-0000-4000-8000-0000000c0003')).toHaveLength(2));
     await waitFor(() => expect(priceInput('Widget 01')).toHaveValue(null));
     expect(priceInput('Widget 02')).toHaveValue(15);
     expect(within(lineRow('Widget 01')).getByText(tr('rfqCreate.line.priceMissing'))).toBeInTheDocument();
   });
 
   it('keeps the customer-without-organization warning and blocks submit (FR-036)', async () => {
+    // Since spec 199 a customer is found through its branch, so only a link can name one without an
+    // Organization: the screen says so and nothing can be sent.
     const user = userEvent.setup();
-    renderPage();
-    await waitForCustomer('Jan Kowalski');
+    renderPage('00000000-0000-4000-8000-0000000c0004');
+    expect(await screen.findByText(tr('rfqCreate.noOrgWarning'))).toBeInTheDocument();
     await addThroughPicker(user, ['Widget 01']);
-    await waitFor(() => expect(submitButton()).toBeEnabled());
-
-    await chooseCustomer(user, 'Solo Buyer');
-    expect(screen.getByText(tr('rfqCreate.noOrgWarning'))).toBeInTheDocument();
-    // The price belonged to the previous customer.
     expect(priceInput('Widget 01')).toHaveValue(null);
     expect(submitButton()).toBeDisabled();
-    expect(resolveCalls().some((c) => c.customerAccountId === 'cust-4')).toBe(false);
+    expect(resolveCalls().some((c) => c.customerAccountId === '00000000-0000-4000-8000-0000000c0004')).toBe(false);
   });
 
   it('appends one line from the quick search under the same rules (FR-030)', async () => {

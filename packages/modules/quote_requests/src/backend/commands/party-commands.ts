@@ -1,0 +1,268 @@
+import { ERROR_CODES, isUuidShape, type AdminChangeQuoteRequestParties } from '@endora-commerce/contracts';
+import type { Command } from '@endora-commerce/platform/commands';
+import { HttpError } from '@endora-commerce/platform/http';
+import { QuoteRequest } from '../entities/quote-request.entity.js';
+import { adminCanSeeOrganization, isPlatformWideScope } from '../services/admin-org-visibility.js';
+import { partyChangeEvent, partyChangeRefusal, type PartyChangeFacts, type PartyRow } from '../services/party-rules.js';
+import { lockUnchangedRow } from '../services/transition-lock.js';
+import { assertAssigneeEligible } from '../services/assignee-eligibility.js';
+import type { PartyCandidatesService } from '../services/party-candidates-service.js';
+import type { QuoteRequestAdminCommandDeps, QuoteRequestWriteOptions } from './quote-request-admin-commands.js';
+
+/**
+ * `quote_request.change_parties` — the operator changes a quote's contact, branch or payer
+ * (`specs/199-quote-request-parties/` research R-06, contracts/admin-api.md §3; FR-009, FR-009a,
+ * FR-011, FR-013). A Command on the bus, so the change is audited by the bus (Principle XIII).
+ * It creates no revision: a party is not quote content.
+ *
+ * The rules are the pure `partyChangeRefusal` (`party-rules.ts`); this Command reads the facts it
+ * judges — the branch after the change, its payer candidates and channel, the contact after the
+ * change and the stored contact — and writes what the rules allow:
+ *
+ * - the row, its `version` moved;
+ * - `parties-changed`, or `parties-filled` for a write that only fills an empty payer
+ *   (data-model §2), naming each changed party as `{ before, after }` ids;
+ * - on a shared quote whose contact changed (a customer request before its first response
+ *   included, and the P7 = A hand-over of an `Approved` quote), the `prepared` notification
+ *   for the new contact alone (contracts/admin-api.md §3). The previous contact is told nothing.
+ *
+ * A body that names only what is stored writes nothing: no entry, no version, no audit row.
+ *
+ * Order: the operator's reach on the stored branch (404) → the version → the new branch, which
+ * must exist and be reachable (404) → the rules → the row lock.
+ */
+
+export type ChangePartiesDeps = Pick<
+  QuoteRequestAdminCommandDeps,
+  | 'salesRepAssignment'
+  | 'isPlatformAdmin'
+  | 'eventService'
+  | 'notificationService'
+  | 'revisionService'
+  | 'channelMembership'
+  | 'assigneeEligibility'
+> & { readonly partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'contactFacts'> };
+
+export interface ChangeQuoteRequestPartiesInput extends QuoteRequestWriteOptions {
+  readonly quoteRequestId: string;
+  readonly body: AdminChangeQuoteRequestParties;
+}
+
+const notFound = (): HttpError => new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request not found.');
+const branchNotFound = (): HttpError => new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
+
+function partyRow(quote: QuoteRequest): PartyRow {
+  return {
+    status: quote.status,
+    sharedWithCustomer: quote.sharedWithCustomer,
+    organizationId: quote.organizationId,
+    customerAccountId: quote.customerAccountId,
+    payerOrganizationId: quote.payerOrganizationId ?? null,
+    payerFixedAt: quote.payerFixedAt ?? null,
+  };
+}
+
+/** A live member of the branch (D2): an account of the branch itself that was not deleted. */
+export function isBranchMember(facts: { readonly relation: 'branch' | 'head_office' | 'none'; readonly eligibility: string }): boolean {
+  return facts.relation === 'branch' && facts.eligibility !== 'inactive';
+}
+
+/** The audit state: ids and the version — structure, never values (`specs/conventions/audit-state.md`). */
+function auditState(row: PartyRow, version: number): Record<string, unknown> {
+  return {
+    organizationId: row.organizationId,
+    customerAccountId: row.customerAccountId,
+    payerOrganizationId: row.payerOrganizationId,
+    version,
+  };
+}
+
+export function makeChangeQuoteRequestPartiesCommand(
+  deps: ChangePartiesDeps,
+  input: ChangeQuoteRequestPartiesInput,
+): Command<QuoteRequest> {
+  return {
+    action: 'quote_request.change_parties',
+    objectType: 'quote_request',
+    objectId: input.quoteRequestId,
+    ...(input.extensions ? { extensions: input.extensions } : {}),
+    run: async ({ em }) => {
+      const reaches = (organizationId: string) =>
+        adminCanSeeOrganization(
+          deps.salesRepAssignment,
+          input.operator.adminUserId,
+          organizationId,
+          deps.isPlatformAdmin ?? isPlatformWideScope,
+        );
+      if (!isUuidShape(input.quoteRequestId)) throw notFound();
+      const quote = await em.findOne(QuoteRequest, { id: input.quoteRequestId });
+      if (!quote || !(await reaches(quote.organizationId))) throw notFound();
+      if (input.expectedVersion !== null && quote.version !== input.expectedVersion) {
+        throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Quote Request was updated concurrently.');
+      }
+
+      const row = partyRow(quote);
+      const change = input.body;
+      // A body that names only what is stored writes nothing — no entry, no version, no audit
+      // row (fix round item 3) — and reads nothing more.
+      const eventType = partyChangeEvent(row, change);
+      if (eventType === null) return { result: quote, skipAudit: true };
+      const branchId = change.organizationId ?? row.organizationId;
+      const contactId = change.customerAccountId ?? row.customerAccountId;
+      const branchChanges = branchId !== row.organizationId;
+      if (branchChanges && !(await reaches(branchId))) throw branchNotFound();
+
+      const parties = await deps.partyCandidates.resolve(branchId, quote.salesChannelId ?? null);
+      if (parties === null && branchChanges) throw branchNotFound();
+      // Both accounts are read under the system scope (fix round, blocker 1).
+      const [contact, stored] = await Promise.all([
+        deps.partyCandidates.contactFacts(contactId, branchId),
+        deps.partyCandidates.contactFacts(row.customerAccountId, row.organizationId),
+      ]);
+      const channelId = quote.salesChannelId ?? null;
+      const facts: PartyChangeFacts = {
+        candidates: parties?.candidates.map((candidate) => candidate.organizationId) ?? [],
+        branchOnChannel:
+          !branchChanges ||
+          channelId === null ||
+          (await deps.channelMembership.listChannelsForEntity('organization', branchId)).some(
+            (channel) => channel.id === channelId && channel.active,
+          ),
+        contactEligibility: contact.eligibility,
+        // P7 = A, widened by decision D2 (checkpoint A): any stored contact that is not a live
+        // member of the branch — a head-office account, one who left the tree, a deleted one —
+        // opens the hand-over. A blocked branch member is still a member.
+        storedContactInBranch: isBranchMember(stored),
+        contactInBranch: contact.relation === 'branch',
+      };
+      const refusal = partyChangeRefusal(row, change, facts);
+      if (refusal) throw refusal;
+      // Fix round item 8 (coordinator decision): the assignee must still reach the quote after a
+      // branch change, as `quote_request.assign` asks; else the operator reassigns first.
+      if (branchChanges && quote.assignedAdminUserId) {
+        await assertAssigneeEligible(deps.assigneeEligibility, quote.assignedAdminUserId, branchId);
+      }
+
+      await lockUnchangedRow(em, quote);
+      const before = auditState(row, quote.version);
+      const payload: Record<string, unknown> = { type: eventType };
+      if (contactId !== row.customerAccountId) {
+        payload['contact'] = { before: row.customerAccountId, after: contactId };
+        quote.customerAccountId = contactId;
+      }
+      if (branchChanges) {
+        payload['branch'] = { before: row.organizationId, after: branchId };
+        quote.organizationId = branchId;
+      }
+      if (change.payerOrganizationId !== undefined && change.payerOrganizationId !== row.payerOrganizationId) {
+        payload['payer'] = { before: row.payerOrganizationId, after: change.payerOrganizationId };
+        quote.payerOrganizationId = change.payerOrganizationId;
+      }
+      quote.version += 1;
+
+      const revision = await deps.revisionService.byNumber(quote.id, quote.currentRevisionNumber);
+      const entry = await deps.eventService.append(
+        {
+          quoteRequestId: quote.id,
+          eventType,
+          actor: { adminUserId: input.operator.adminUserId, roleLabel: input.operator.roleLabel },
+          payload,
+          revisionId: revision?.id ?? null,
+        },
+        em,
+      );
+      if (quote.sharedWithCustomer && payload['contact'] !== undefined) {
+        await deps.notificationService.record(em, {
+          change: 'prepared',
+          sourceEvent: entry,
+          rfq: quote,
+          actor: null,
+          contactOnly: true,
+        });
+      }
+      await em.flush();
+
+      const after = auditState(partyRow(quote), quote.version);
+      return {
+        result: quote,
+        before,
+        after: input.source === undefined ? after : { ...after, source: input.source },
+      };
+    },
+  };
+}
+
+/** {@link makeFillQuoteRequestPartiesCommand}'s reads and writes. */
+export type FillPartiesDeps = Pick<QuoteRequestAdminCommandDeps, 'eventService' | 'revisionService'> & {
+  readonly partyCandidates: Pick<PartyCandidatesService, 'resolve'>;
+};
+
+/**
+ * Why a fill leaves a quote's payer as it is (checkpoint A review): a payer some other write set
+ * meanwhile, a branch that no longer exists, or several payer links (no preset; the operator picks).
+ */
+export type FillPartiesSkip = 'payer_set' | 'branch_not_found' | 'several_payer_links';
+
+/** What one fill did: the payer it set, or `null` and why it set none. */
+export interface FillPartiesResult {
+  readonly quoteRequestId: string;
+  readonly payerOrganizationId: string | null;
+  readonly skipped: FillPartiesSkip | null;
+}
+
+/**
+ * `quote_request.fill_parties` — the one-time fill of a quote that exists at the upgrade
+ * (`specs/199-quote-request-parties/` FR-013, research R-14, data-model I-3; T041). The branch and
+ * contact are the quote's own columns already; this sets the empty payer to the branch's preset
+ * (FR-001: one linked payer; else the root or the branch when no link exists), read from the tree
+ * and the payer links of the day of the fill.
+ *
+ * - A system actor: the `parties-filled` entry names no administrator.
+ * - No notification (R2-3): nobody is told about a fill.
+ * - Idempotent: a payer already set, or a branch with several links (no preset), writes nothing
+ *   — no entry, no version, no audit row.
+ * - It sets nothing but the payer (I-3); an open shared row keeps its later freeze.
+ */
+export function makeFillQuoteRequestPartiesCommand(
+  deps: FillPartiesDeps,
+  input: { readonly quoteRequestId: string },
+): Command<FillPartiesResult> {
+  const nothing = (skipped: FillPartiesSkip): FillPartiesResult => ({ quoteRequestId: input.quoteRequestId, payerOrganizationId: null, skipped });
+  return {
+    action: 'quote_request.fill_parties',
+    objectType: 'quote_request',
+    objectId: input.quoteRequestId,
+    run: async ({ em }) => {
+      if (!isUuidShape(input.quoteRequestId)) throw notFound();
+      const quote = await em.findOne(QuoteRequest, { id: input.quoteRequestId });
+      if (!quote) throw notFound();
+      if ((quote.payerOrganizationId ?? null) !== null) return { result: nothing('payer_set'), skipAudit: true };
+      const resolved = await deps.partyCandidates.resolve(quote.organizationId, quote.salesChannelId ?? null);
+      if (resolved === null) return { result: nothing('branch_not_found'), skipAudit: true };
+      const preset = resolved.preset;
+      if (preset === null) return { result: nothing('several_payer_links'), skipAudit: true };
+
+      await lockUnchangedRow(em, quote);
+      const before = auditState(partyRow(quote), quote.version);
+      quote.payerOrganizationId = preset;
+      quote.version += 1;
+      const revision = await deps.revisionService.byNumber(quote.id, quote.currentRevisionNumber);
+      await deps.eventService.append(
+        {
+          quoteRequestId: quote.id,
+          eventType: 'parties-filled',
+          actor: { roleLabel: 'System' },
+          payload: { type: 'parties-filled', payer: { before: null, after: preset } },
+          revisionId: revision?.id ?? null,
+        },
+        em,
+      );
+      await em.flush();
+      return {
+        result: { quoteRequestId: quote.id, payerOrganizationId: preset, skipped: null },
+        before,
+        after: auditState(partyRow(quote), quote.version),
+      };
+    },
+  };
+}

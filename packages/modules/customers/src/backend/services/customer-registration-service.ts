@@ -1,6 +1,7 @@
 import {
   ERROR_CODES,
   type AuthSessionPort,
+  type BuyerSelfServiceCallGrant,
   type CustomerAccountCommandPort,
   type CustomerAccountRecord,
 } from '@endora-commerce/contracts';
@@ -45,6 +46,13 @@ export interface CustomerRegistrationDeps {
    * B2C gate) for the request's resolved sales channel (issue #773).
    */
   resolveAllowRegistrationWithoutOrganization: () => Promise<boolean>;
+  /**
+   * `specs/189-command-middleware/` D-296.15 — this module's grant to claim
+   * `customer_account.register_standalone` as a buyer's own write, from
+   * `ctx.buyerSelfServiceCallGrant` in `registerModule`. Passed as
+   * `createStandalone`'s `buyerSelfService` option, which the owner checks.
+   */
+  buyerSelfService: BuyerSelfServiceCallGrant;
 }
 
 export interface RegisterStandaloneInput {
@@ -101,7 +109,8 @@ export class CustomerRegistrationService {
     // and nothing anywhere re-ran the provisioning.
     // `specs/193-admin-form-extensions/` D-300.10 as amended by D-300.31 — the
     // storefront's own registration is a buyer's write: a deployment's tightened
-    // field rule does not refuse the visitor (D-300.3). Only this caller says so.
+    // field rule does not refuse the visitor (D-300.3). Only this caller says so,
+    // with its own grant (`specs/189-command-middleware/` D-296.15).
     const customerAccount = await this.deps.accounts.createStandalone(
       {
         email: input.email,
@@ -110,7 +119,7 @@ export class CustomerRegistrationService {
         lastName: input.lastName,
         preferredLanguage: input.preferredLanguage ?? null,
       },
-      { buyerSelfService: true },
+      { buyerSelfService: this.deps.buyerSelfService },
     );
 
     const session = await this.deps.sessionService.createSession({

@@ -683,6 +683,9 @@ describe('T075 — a converted module costs no test-helper edit', () => {
       // D-300.10, #2027 — the declared buyer self-service actions, without
       // which the bus refuses every flagged Command.
       expect(code, `${root} seals the hook registry against the buyer self-service actions`).toMatch(/buyerSelfServiceActions: buyerSelfServiceActionsFrom\(/);
+      // 189 D-296.15 — the declared calls, without which every caller's ask
+      // for its grant refuses the composition.
+      expect(code, `${root} hands composeModules the buyer self-service calls`).toMatch(/buyerSelfServiceCalls: buyerSelfServiceCallsFrom\(/);
     }
   });
 

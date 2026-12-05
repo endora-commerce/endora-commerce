@@ -438,7 +438,8 @@ export const defaultPageBuilderConfig: Config = {
     'newsletter.Signup': definePageBuilderComponent({
       ...(NewsletterSignupBlock as unknown as ComponentConfig),
       contexts: ['cms'],
-      responsiveFields: [],
+      // Feature 199 (US4): the labels', the topics' and the notes' size per breakpoint.
+      responsiveFields: ['labelSize', 'labelSizePx', 'topicSize', 'topicSizePx', 'noteSize', 'noteSizePx'],
     }),
     // Feature 170 (`specs/170-forms-module/` contracts/blocks-and-storefront.md §1) — declared by the
     // `forms` manifest, rendered from here (research R-8).
@@ -476,12 +477,14 @@ export const defaultPageBuilderConfig: Config = {
     'catalog.ProductGrid': definePageBuilderComponent({
       ...(ProductGrid as unknown as ComponentConfig),
       contexts: ['cms'],
-      responsiveFields: ['headingSize', 'headingSizePx', 'headingMaxWidth', 'headingMaxWidthPx', 'columns', 'gap', 'view', 'margin', 'padding', 'border', 'equalItemHeight', 'gapPx', 'headingWeight', 'leadSize', 'leadSizePx', 'headingLineHeight'],
+      // Feature 198: the product card's look per breakpoint.
+      responsiveFields: ['headingSize', 'headingSizePx', 'headingMaxWidth', 'headingMaxWidthPx', 'columns', 'gap', 'view', 'margin', 'padding', 'border', 'equalItemHeight', 'gapPx', 'headingWeight', 'leadSize', 'leadSizePx', 'headingLineHeight', 'cardTitleSize', 'cardTitleSizePx', 'cardTitleLineHeight', 'imageRatio', 'cardPadding', 'cardPaddingPx', 'cardTextPadding', 'cardTextPaddingPx'],
     }),
     'catalog.ProductSlider': definePageBuilderComponent({
       ...(ProductSlider as unknown as ComponentConfig),
       contexts: ['cms'],
-      responsiveFields: ['headingSize', 'headingSizePx', 'headingMaxWidth', 'headingMaxWidthPx', 'slidesPerView', 'gap', 'gapPx', 'controlsPlacement', 'controlsAlign', 'margin', 'padding', 'border', 'headingWeight', 'leadSize', 'leadSizePx', 'headingLineHeight'],
+      // Feature 198: the product card's look per breakpoint.
+      responsiveFields: ['headingSize', 'headingSizePx', 'headingMaxWidth', 'headingMaxWidthPx', 'slidesPerView', 'scrollBy', 'gap', 'gapPx', 'controlsPlacement', 'controlsAlign', 'margin', 'padding', 'border', 'headingWeight', 'leadSize', 'leadSizePx', 'headingLineHeight', 'cardTitleSize', 'cardTitleSizePx', 'cardTitleLineHeight', 'imageRatio', 'cardPadding', 'cardPaddingPx', 'cardTextPadding', 'cardTextPaddingPx'],
     }),
     'catalog.CategoryList': definePageBuilderComponent({
       ...(CategoryList as unknown as ComponentConfig),
@@ -505,7 +508,7 @@ export const defaultPageBuilderConfig: Config = {
       ...(LatestPosts as unknown as ComponentConfig),
       contexts: ['cms'],
       responsiveFields: [
-        'headingSize', 'headingSizePx', 'headingMaxWidth', 'headingMaxWidthPx', 'columns', 'slidesPerView', 'gap', 'gapPx', 'controlsPlacement', 'controlsAlign',
+        'headingSize', 'headingSizePx', 'headingMaxWidth', 'headingMaxWidthPx', 'columns', 'slidesPerView', 'scrollBy', 'gap', 'gapPx', 'controlsPlacement', 'controlsAlign',
         // T189: the post card's look, the lead's size and the header button's place and width, per breakpoint.
         'cardPadding', 'cardPaddingPx', 'cardTextPadding', 'cardTextPaddingPx', 'imageRatio', 'cardTitleSize', 'cardTitleSizePx', 'cardTitleWeight',
         'leadSize', 'leadSizePx', 'headerButtonPlacement', 'headerButtonFullWidth',
@@ -537,6 +540,10 @@ export const defaultPageBuilderConfig: Config = {
         'headingWeight',
         // R22I.
         'headingLineHeight',
+        // Feature 198: the captions aligned per breakpoint.
+        'alignCaptions',
+        // Feature 199 (US3): what an arrow click moves the carousel by, per breakpoint.
+        'scrollBy',
       ],
     }),
     'cms.Slide': definePageBuilderComponent({

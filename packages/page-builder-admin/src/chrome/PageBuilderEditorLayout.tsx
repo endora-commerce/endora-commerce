@@ -223,8 +223,9 @@ export function PageBuilderEditorLayout({
   // brought into view is the top of the editor — the message, then the fields
   // it is about — and not the panel alone: above the canvas the panel can be
   // two screens tall, and scrolling to it pushed the message that explains why
-  // it opened off the top. `scroll-mt-24` keeps the header clear of the
-  // admin's sticky top bar; at the top of the page the call is a no-op.
+  // it opened off the top. The page scrolls in the shell's scroller, under
+  // the top bar rather than beneath it (#2295), so `scroll-mt-6` keeps only
+  // the page gutter above the header; at the top of the page it is a no-op.
   useEffect(() => {
     if (revealCount === 0) return;
     rootRef.current?.scrollIntoView({ block: 'start' });
@@ -275,7 +276,7 @@ export function PageBuilderEditorLayout({
   };
 
   return (
-    <div ref={rootRef} className="b2b-page b2b-page--wide scroll-mt-24 space-y-4">
+    <div ref={rootRef} className="b2b-page b2b-page--wide scroll-mt-6 space-y-4">
       {header}
       {/* Two columns at every width — the canvas bar with the control beside
           it, then the canvas across both; from the two-column width an open
@@ -307,7 +308,9 @@ export function PageBuilderEditorLayout({
             {/* Below the two-column width: a sheet in the canvas's row, laid
                 over its inline end (`z-20` — above the builder's own layers,
                 below the sticky form actions, the top bar and the fullscreen
-                builder), sticky under the top bar and scrolling on its own.
+                builder), sticky 0.5 rem under the top bar — offsets are
+                measured in the shell's scroller, which starts below it
+                (#2295) — and scrolling on its own, sized to that scroller.
                 From that width: the third column, spanning both rows.
 
                 `min-w-0`: without it a picker with long unbreakable rows
@@ -319,7 +322,7 @@ export function PageBuilderEditorLayout({
               onKeyDown={onPanelKeyDown}
               className={cn(
                 'min-w-0',
-                'max-[1799px]:sticky max-[1799px]:top-16 max-[1799px]:z-20 max-[1799px]:col-span-2 max-[1799px]:col-start-1 max-[1799px]:row-start-2 max-[1799px]:w-80 max-[1799px]:max-w-full max-[1799px]:max-h-[calc(100vh-5rem)] max-[1799px]:justify-self-end max-[1799px]:overflow-y-auto max-[1799px]:rounded-lg max-[1799px]:shadow-lg',
+                'max-[1799px]:sticky max-[1799px]:top-16 lg:max-[1799px]:top-2 max-[1799px]:z-20 max-[1799px]:col-span-2 max-[1799px]:col-start-1 max-[1799px]:row-start-2 max-[1799px]:w-80 max-[1799px]:max-w-full max-[1799px]:max-h-[calc(100dvh-5rem)] max-[1799px]:justify-self-end max-[1799px]:overflow-y-auto max-[1799px]:rounded-lg max-[1799px]:shadow-lg',
                 'min-[1800px]:col-start-3 min-[1800px]:row-span-2 min-[1800px]:row-start-1',
               )}
             >

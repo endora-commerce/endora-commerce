@@ -121,10 +121,13 @@ describe('POST /api/v1/admin/organizations', () => {
     });
     expect(res.statusCode).toBe(200);
     const options = (res.json() as {
-      data: Array<{ id: string; active: boolean; systemDefault: boolean }>;
+      data: Array<{ id: string; active: boolean; systemDefault: boolean; defaultCurrency?: string }>;
     }).data;
     expect(options.map((o) => o.id)).toEqual(expect.arrayContaining([channelA, channelB]));
     expect(options.filter((o) => o.systemDefault)).toHaveLength(1);
+    // 199 FR-021 — every option names the currency a quote raised on it is priced in.
+    expect(options.find((o) => o.id === channelA)?.defaultCurrency).toBe('PLN');
+    expect(options.every((o) => /^[A-Z]{3}$/.test(o.defaultCurrency ?? ''))).toBe(true);
     const refused = await h.app.inject({
       method: 'GET',
       url: '/api/v1/admin/organizations/sales-channel-options',

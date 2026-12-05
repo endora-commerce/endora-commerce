@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import { ERROR_CODES, type ModuleOrigin } from '@endora-commerce/contracts';
+import { BuyerSelfServiceCallGrantRegistry } from './buyer-self-service-call-grant.js';
 import { BuyerSelfServiceGrantRegistry, type BuyerSelfServiceGrant } from './buyer-self-service-grant.js';
 import { CommandBus, type FieldRuleProbe } from './command-bus.js';
 import type { Command } from './command.js';
@@ -181,6 +182,13 @@ describe('CommandBus — buyer self-service is bound to its grant (189 D-296.14,
         const other = new BuyerSelfServiceGrantRegistry();
         other.seal(DECLARED);
         return other.grant('widgets', 'widget.register');
+      }],
+      // `specs/189-command-middleware/` D-296.15 — a caller's grant proves a
+      // port call; the bus never takes it as the Command's claim.
+      ["a caller's call grant for the same action", () => {
+        const calls = new BuyerSelfServiceCallGrantRegistry();
+        calls.seal({ calls: [{ moduleId: 'gadgets', action: 'widget.register', edges: ['widgets'] }], owners: DECLARED });
+        return calls.grant('gadgets', 'widget.register') as unknown as BuyerSelfServiceGrant;
       }],
     ])('is refused %s before admission and before the transaction, writing nothing', async (_name, claim) => {
       const h = makeHarness({ middleware: withMiddleware });

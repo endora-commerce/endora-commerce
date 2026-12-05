@@ -39,8 +39,16 @@ export const COMMAND_MIDDLEWARE_FIXTURE_HOLD = 'cmdmw-hold-';
 export const COMMAND_MIDDLEWARE_FIXTURE_REFUSE_ALL = 'cmdmw-refuse-all-';
 /** …and one whose declared erasures `erasure-hold-marked` refuses — by naming them exactly — starts with this. */
 export const COMMAND_MIDDLEWARE_FIXTURE_ERASURE_HOLD = 'cmdmw-erasure-hold-';
-/** The erasures `erasure-hold-marked` names: the two the platform composes (#2161). */
-export const COMMAND_MIDDLEWARE_FIXTURE_HELD_ERASURES = ['customer_account.anonymized', 'organization.anonymized'] as const;
+/**
+ * The erasures `erasure-hold-marked` names: the two the platform composes
+ * (#2161), and the join request's text erasure, whose hold and release the
+ * reconciliation is tested under (#2242).
+ */
+export const COMMAND_MIDDLEWARE_FIXTURE_HELD_ERASURES = [
+  'customer_account.anonymized',
+  'organization.anonymized',
+  'organization.join_request.erase_texts',
+] as const;
 
 /** The fixture's own refusal code: declared below, translated in its own bundle. */
 export const commandMiddlewareFixtureErrorCodes = defineModuleErrorCodes(['COMMAND_MIDDLEWARE_FIXTURE_REFUSED']);
@@ -78,7 +86,11 @@ export const manifest = defineModuleManifest({
     { id: 'hold-marked', phase: 'admit', actions: ['organization.'] },
     { id: 'refuse-all-marked', phase: 'admit', actions: '*' },
     // Literals, as the divergence report reads them: COMMAND_MIDDLEWARE_FIXTURE_HELD_ERASURES.
-    { id: 'erasure-hold-marked', phase: 'admit', actions: ['customer_account.anonymized', 'organization.anonymized'] },
+    {
+      id: 'erasure-hold-marked',
+      phase: 'admit',
+      actions: ['customer_account.anonymized', 'organization.anonymized', 'organization.join_request.erase_texts'],
+    },
     { id: 'record-marked', phase: 'observe', actions: ['organization.'] },
   ],
 });

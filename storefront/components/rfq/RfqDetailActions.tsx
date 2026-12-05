@@ -40,6 +40,12 @@ export interface RfqDetailActionsProps {
   canConvert?: boolean;
   /** FR-040 — resubmitting raises a new quote request: `quote_requests.create`. Defaults to `true`. */
   canResubmit?: boolean;
+  /**
+   * `specs/199-quote-request-parties/` checkpoint B D-8 — why the server would refuse "place order"
+   * for this viewer: `head_office_contact` when the viewer belongs to another Organization than the
+   * quote's. The sentence then stands in place of the button.
+   */
+  convertRefusal?: 'head_office_contact' | null;
 }
 
 const NOTICE_ID = 'rfq-validity-notice';
@@ -57,6 +63,7 @@ export function RfqDetailActions({
   resubmitAction,
   canConvert = true,
   canResubmit = true,
+  convertRefusal = null,
 }: RfqDetailActionsProps): ReactNode {
   const t = tForLocale(locale);
   /**
@@ -115,7 +122,12 @@ export function RfqDetailActions({
           </>
         ) : null}
 
-        {status === 'Approved' && canConvert ? (
+        {status === 'Approved' && canConvert && convertRefusal !== null ? (
+          <p className="muted" style={{ fontSize: 13, margin: 0, alignSelf: 'center' }}>
+            {t(`account.quoteRequest.error.RFQ_PARTY_CHANGE_NOT_ALLOWED.${convertRefusal}`)}
+          </p>
+        ) : null}
+        {status === 'Approved' && canConvert && convertRefusal === null ? (
           <form action={convertAction}>
             <input type="hidden" name="rfqId" value={rfqId} />
             <button

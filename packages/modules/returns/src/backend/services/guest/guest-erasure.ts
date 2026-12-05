@@ -2,7 +2,7 @@ import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { z } from 'zod';
 import { ERROR_CODES, isUuidShape, type ObjectStoragePort } from '@endora-commerce/contracts';
-import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import type { Command, CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { RETURNS_SETTING_CODES } from '../../../manifest.js';
@@ -87,7 +87,16 @@ export interface GuestDataErasureDeps {
   /** The clamped retention ({@link createGuestRetentionReader}). */
   readonly retentionDays: () => Promise<number>;
   readonly now?: () => Date;
+  /**
+   * The erasure grant of `return_case.guest_data.erase` (`specs/189-command-middleware/`
+   * D-296.13), which this module's `registerModule` received from `ctx.erasureGrant`. The sweep's
+   * and the request's Command carry it; without it the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
+   */
+  readonly erasure: ErasureGrant;
 }
+
+/** The guest erasure's action, as the manifest's `erasureActions` lists it. */
+export const RETURNS_GUEST_DATA_ERASE_ACTION = 'return_case.guest_data.erase';
 
 export class GuestDataErasure {
   constructor(private readonly deps: GuestDataErasureDeps) {}
@@ -146,12 +155,18 @@ export class GuestDataErasure {
   /**
    * `return_case.guest_data.erase`. Answers the stamp — the new one, or the one the case
    * already carried (no entry then) — or `null` when the case is not there for the reader.
+   *
+   * **A declared erasure** (`specs/189-command-middleware/` D-296.13, FR-066): the manifest lists
+   * it in `erasureActions` and the Command carries the module's grant, so the retention sweep and
+   * an operator's request pass a deployment's catch-all or prefix `admit`; an `admit` naming it
+   * exactly may still refuse it (D-296.11).
    */
   private command(caseId: string, trigger: GuestErasureTrigger, at: Date): Command<Date | null> {
     return {
-      action: 'return_case.guest_data.erase',
+      action: RETURNS_GUEST_DATA_ERASE_ACTION,
       objectType: 'return_case',
       objectId: caseId,
+      erasure: this.deps.erasure,
       run: async ({ em }) => {
         const rc = await em.findOne(ReturnCase, { id: caseId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
         if (!rc) return { result: null, skipAudit: true };

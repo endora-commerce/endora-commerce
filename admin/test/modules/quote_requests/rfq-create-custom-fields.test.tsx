@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
-import { byId } from '../../helpers/developer-ids';
+import { branchSearchAnswer, chooseBranchAndContact, partyCandidatesAnswer } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { organizationSalesChannelsAnswer } from '../../helpers/organization-sales-channels';
 
@@ -50,7 +50,7 @@ const { ApiError } = await vi.importActual<typeof import('@endora-commerce/admin
 );
 
 const CUSTOMER = {
-  id: 'cust-1',
+  id: '00000000-0000-4000-8000-0000000c0001',
   email: 'jan@acme.test',
   firstName: 'Jan',
   lastName: 'Kowalski',
@@ -93,7 +93,9 @@ beforeEach(() => {
     if (path === DEFINITIONS_URL) return Promise.resolve({ data: [DEFINITION] });
     const channels = organizationSalesChannelsAnswer(path);
     if (channels) return channels;
-    if (path === '/api/v1/admin/customers/cust-1') return Promise.resolve({ data: CUSTOMER });
+    const parties = partyCandidatesAnswer(path, [CUSTOMER]) ?? branchSearchAnswer(path, [CUSTOMER]);
+    if (parties) return parties;
+    if (path === '/api/v1/admin/customers/00000000-0000-4000-8000-0000000c0001') return Promise.resolve({ data: CUSTOMER });
     if (path.startsWith('/api/v1/admin/customers')) return Promise.resolve({ data: [CUSTOMER] });
     if (path.startsWith('/api/v1/admin/catalog/products')) return Promise.resolve({ data: [PRODUCT] });
     return Promise.resolve({ data: [] });
@@ -123,9 +125,7 @@ function renderPage(permissions: readonly string[] = ['*']): void {
 }
 
 async function fillRequest(): Promise<HTMLElement> {
-  await userEvent.type(byId('customerAccountId'), 'Jan');
-  await userEvent.click(byId('customerAccountId'));
-  await userEvent.click(await screen.findByRole('option', { name: /Jan Kowalski/ }));
+  await chooseBranchAndContact('Acme', CUSTOMER.id);
   const quick = screen.getByRole('combobox', { name: 'rfqCreate.items.quickSearch' });
   await userEvent.type(quick, 'Wid');
   await userEvent.click(await screen.findByRole('option', { name: /Widget/ }));

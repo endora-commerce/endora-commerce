@@ -1,5 +1,185 @@
 # @endora-commerce/mod-crm
 
+## 0.114.0
+
+### Minor Changes
+
+- 3efb1be: **The owner modules stop registering the narrow write ports deprecated in 0.113.0** (`specs/186-aggregate-ports/` US12), together with the implementations that delegated to the aggregate ports.
+
+  **Breaking change.** Resolving one of these container names now fails, as for any name nobody registers; resolve the replacement and rename the manifest dependency edge that named the old port:
+
+  - `organizations`: `organizationWritePort` → `organizationCommandPort` (`create`, `update`) and `organizationDetailsPort` (`findByTaxId`); `organizationCustomFieldWritePort` → `organizationCommandPort.setCustomFieldValues`.
+  - `customer_accounts`: `customerAccountLifecycleWritePort` keeps only `setOrganization` and `detachToPersonalOrganization`, and `customerAccountMemberWritePort` only `attachToOrganization`; every other method is `customerAccountCommandPort`'s, and `listDueForAnonymization` / `hasDueForAnonymization` are `customerAccountReadPort`'s.
+  - `orders`: `orderTransitionPort` → `orderCommandPort.applyStatus` and `orderReadPort.isTerminal`; `orderExternalReferencePort.set` → `orderCommandPort.setExternalReference` (the port keeps its reads).
+  - `catalog`: `catalogProductWritePort` → `catalogProductCommandPort`, `catalogAttributeCommandPort` and `catalogAttributeReadPort`; `catalogProductScopeWritePort.applyScopes` → `catalogProductCommandPort.applyScopedValues`; `catalogCategoryWritePort` → `catalogCategoryCommandPort` and `catalogCategoryReadPort.listAll({ liveOnly: true })`.
+  - `crm`: `opportunityTransitionPort` → `opportunityCommandPort.transition`.
+  - `tasks`: `taskWritePort` → `taskCommandPort.createMany` / `.deleteInContext`.
+
+  `organizations` itself now creates the account of an accepted invitation with `customerAccountCommandPort.create` and stamps a verified e-mail with `customerAccountCommandPort.markEmailVerified`, the Commands the removed methods delegated to; the entries are unchanged.
+
+### Patch Changes
+
+- 3194732: `opportunityCommandPort.setCustomFieldValues` now behaves like its sibling ports (issue #1990).
+
+  - **`expectedVersion` is honoured.** The method runs `crm.opportunity.update`, whose admin route
+    checks `If-Match`, so a stale `expectedVersion` is now refused with `409 VERSION_CONFLICT`, as on
+    `update`. The check runs under the Opportunity's row lock, before the caller's `merge` runs.
+    Before this release the option was ignored, so the write went through and the version moved on.
+    A caller that does not send `expectedVersion` sees no change. A malformed value (not a
+    non-negative integer) is refused with `422 VALIDATION_FAILED`, as on `update`.
+  - **A merge that changes nothing writes nothing.** When `merge` returns the bag it was given, the
+    method records no audit entry, does not bump the version and stores no value change. This is how
+    `projectCommandPort` and the catalog ports already behave. A worker that syncs often no longer
+    fills the Change history with empty `crm.opportunity.update` entries. The admin
+    `PATCH /opportunities/:id` is unchanged.
+
+  The `OpportunityCommandPort` JSDoc in `@endora-commerce/contracts` now says both.
+
+- 95150b2: An edit of a CRM Opportunity that changes nothing now writes nothing (issue #2223, follow-up to
+  #1990).
+
+  - **`PATCH /api/v1/admin/crm/opportunities/:id` and `opportunityCommandPort.update`** skip an edit
+    whose every field equals the stored one, or that names no field: no `crm.opportunity.update`
+    audit entry, no version bump, no value-change row, so nothing new in the Change history. The
+    route answers `200` with the Opportunity as it is. A field counts as equal in the form it is
+    stored in: a title the schema trims, an amount such as `120.5` against a stored `120.50`, the same
+    tag set in another order, the same custom-field values.
+  - **The version no longer moves on such an edit.** Before this release a no-op `PATCH` bumped the
+    version. Now the `ETag` it answers is the one sent, so a client keeps the same `If-Match` for
+    its next edit. A client that expected the version to move after every save must read the
+    answered `ETag` instead of computing it.
+  - **`If-Match` and `expectedVersion` are still checked first**: a no-op edit with a stale version
+    is refused with `409 VERSION_CONFLICT`, as any edit is.
+  - A body whose `extensions` envelope carries at least one slot module's values is still an edit:
+    the version moves and the entry is recorded, as before. An empty envelope (`extensions: {}`)
+    counts as absent.
+  - `crm.opportunity.update`'s `beforeCommit` hooks still run on an edit that changes nothing, and
+    its `afterCommit` outbox rows are still written, with empty `changedFields` and
+    `changedCustomFields`, as they were before this release.
+
+  `setCustomFieldValues` already skipped a no-op merge (#1990). The admin route, `update` and
+  `setCustomFieldValues` now share that rule. The `OpportunityCommandPort` JSDoc in
+  `@endora-commerce/contracts` says so.
+
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [a73c1bc]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [2ba9886]
+- Updated dependencies [8fa4c6c]
+- Updated dependencies [e78df9b]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [dfe5374]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [1283e79]
+- Updated dependencies [7f311d8]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [b616b85]
+- Updated dependencies [67944e2]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [438e82a]
+- Updated dependencies [034e150]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ea46501]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [ea46501]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [0e3f0cd]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [d12ef9a]
+- Updated dependencies [f2715a9]
+- Updated dependencies [57e97cc]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [49e68e9]
+- Updated dependencies [06fe853]
+- Updated dependencies [74de9d9]
+- Updated dependencies [9be0de8]
+- Updated dependencies [f85c47b]
+- Updated dependencies [f85c47b]
+- Updated dependencies [438fdff]
+- Updated dependencies [18549a1]
+- Updated dependencies [08c7034]
+- Updated dependencies [f61881c]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [38c65c7]
+- Updated dependencies [abbb71e]
+- Updated dependencies [a03438d]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [3180880]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [1762e6f]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [c5e298e]
+- Updated dependencies [56c9c78]
+- Updated dependencies [ffb5695]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [8dbb5ac]
+- Updated dependencies [202a350]
+- Updated dependencies [67727e7]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [061df61]
+- Updated dependencies [fd6382c]
+- Updated dependencies [3df8495]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [8b82f19]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+  - @endora-commerce/platform@0.114.0
+  - @endora-commerce/admin-kit@0.114.0
+  - @endora-commerce/email-components@0.114.0
+
 ## 0.113.0
 
 ### Minor Changes

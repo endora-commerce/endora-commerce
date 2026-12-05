@@ -410,8 +410,8 @@ describe('organization roles — the upgrade replay (170 WP-13a, WP-13)', () => 
       await execute(
         `insert into "quote_requests"
            ("id", "business_id", "organization_id", "customer_account_id", "status", "submitted_at", "sales_channel_id",
-            "created_at", "updated_at")
-         values (?, ?, ?, ?, 'Pending', now(), ?, now(), now())`,
+            "currency", "created_at", "updated_at")
+         values (?, ?, ?, ?, 'Pending', now(), ?, 'PLN', now(), now())`,
         [rfq.id, `QR-ORACLE-170-${rfq.key}`, oracleOrganization(owner.organization).id, owner.id, channelIdOf.get('default')!],
       );
       await execute(

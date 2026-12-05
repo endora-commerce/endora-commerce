@@ -25,6 +25,7 @@ export interface QuoteDocumentTexts {
     readonly revision: string;
   };
   readonly parties: {
+    readonly payer: string;
     readonly buyer: string;
     readonly taxId: string;
     readonly customer: string;
@@ -98,7 +99,7 @@ export const QUOTE_DOCUMENT_TEXTS: Readonly<Record<QuoteDocumentLanguage, QuoteD
       validUntil: 'Valid until:',
       revision: 'Revision:',
     },
-    parties: { buyer: 'Buyer', taxId: 'Tax ID:', customer: 'Contact', salesRep: 'Your sales representative' },
+    parties: { payer: 'Payer', buyer: 'Buyer', taxId: 'Tax ID:', customer: 'Contact', salesRep: 'Your sales representative' },
     notes: 'Notes',
     details: 'Details',
     emptyLines: 'This quote has no lines.',
@@ -163,7 +164,7 @@ export const QUOTE_DOCUMENT_TEXTS: Readonly<Record<QuoteDocumentLanguage, QuoteD
       validUntil: 'Ważna do:',
       revision: 'Wersja:',
     },
-    parties: { buyer: 'Nabywca', taxId: 'NIP:', customer: 'Osoba kontaktowa', salesRep: 'Twój opiekun handlowy' },
+    parties: { payer: 'Płatnik', buyer: 'Nabywca', taxId: 'NIP:', customer: 'Osoba kontaktowa', salesRep: 'Twój opiekun handlowy' },
     notes: 'Uwagi',
     details: 'Szczegóły',
     emptyLines: 'Ta oferta nie ma pozycji.',

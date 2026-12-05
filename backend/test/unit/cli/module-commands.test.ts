@@ -133,6 +133,7 @@ describe('collectModuleCommands — the declaration is enumerable', () => {
       'carts abandonment-sweep',
       'cms block-names',
       'orders transition-effects-repair',
+      'quote_requests parties-fill',
       'search reindex',
       'settings cache-clear',
     ]);

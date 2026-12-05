@@ -53,6 +53,7 @@
   "errors.ORDER_BELOW_MINIMUM_VALUE": "The value of the order ({subtotal} {currency}) is below the minimum order value of this store ({minimum} {currency}).",
   "errors.ORDER_COMMENTS_CLOSED": "Comments are closed for completed or cancelled orders.",
   "errors.ORDER_CLONE_NO_LINES": "This order has no lines to copy into a quote request.",
+  "errors.ORDER_CURRENCY_MISMATCH": "This basket was made from a quote in another currency than the chosen delivery method ({orderCurrency}). Choose a delivery method in the quote's currency.",
   "errors.ORDER_STATUS_CODE_TAKEN": "A status with the code {statusCode} already exists. Choose a different code.",
   "errors.ORDER_STATUS_TERMINAL_HAS_TRANSITIONS": "The status {statusCode} is terminal, so it cannot have outgoing transitions.",
   "errors.ORDER_STATUS_TERMINAL_HAS_TRANSITIONS.mark_terminal": "Outgoing transitions of the status {statusCode}: {outgoingCount}. Remove them before you mark the status as terminal.",

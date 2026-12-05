@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { SupportedAdminLanguage } from '@endora-commerce/admin-kit/i18n';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
-import { byId } from '../../helpers/developer-ids';
+import { branchSearchAnswer, partyCandidatesAnswer, waitForContact } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { ORGANIZATION_CHANNEL_ID } from '../../helpers/organization-sales-channels';
 
@@ -64,7 +64,7 @@ const tr = (language: SupportedAdminLanguage, key: string): string => {
 
 const ORGANIZATION_ID = '00000000-0000-4000-8000-0000000000a1';
 const CUSTOMER = {
-  id: 'cust-1',
+  id: '00000000-0000-4000-8000-0000000c0001',
   email: 'jan@acme.test',
   firstName: 'Jan',
   lastName: 'Kowalski',
@@ -100,7 +100,9 @@ beforeEach(() => {
         },
       });
     }
-    if (path === '/api/v1/admin/customers/cust-1') return Promise.resolve({ data: CUSTOMER });
+    const parties = partyCandidatesAnswer(path, [CUSTOMER]) ?? branchSearchAnswer(path, [CUSTOMER]);
+    if (parties) return parties;
+    if (path === '/api/v1/admin/customers/00000000-0000-4000-8000-0000000c0001') return Promise.resolve({ data: CUSTOMER });
     if (path.startsWith('/api/v1/admin/customers')) return Promise.resolve({ data: [CUSTOMER] });
     if (path.startsWith('/api/v1/admin/catalog/products')) return Promise.resolve({ data: [PRODUCT] });
     return Promise.resolve({ data: [] });
@@ -118,7 +120,7 @@ function renderPage(language: SupportedAdminLanguage, customer: boolean = true):
   renderWithI18n(
     <StrictMode>
       {withSession(
-        <MemoryRouter initialEntries={[`/quote-requests/new${customer ? '?customerAccountId=cust-1' : ''}`]}>
+        <MemoryRouter initialEntries={[`/quote-requests/new${customer ? '?customerAccountId=00000000-0000-4000-8000-0000000c0001' : ''}`]}>
           <RfqCreatePage />
         </MemoryRouter>,
         {
@@ -144,7 +146,7 @@ const priceInput = (language: SupportedAdminLanguage): HTMLElement =>
 describe('RfqCreatePage — the running total is money (issue #2001)', () => {
   it('says the total in English conventions with the channel currency', async () => {
     renderPage('en');
-    await waitFor(() => expect(byId('customerAccountId')).toHaveValue('Jan Kowalski'));
+    await waitForContact(CUSTOMER.id);
     await addWidget('en');
     await waitFor(() => expect(priceInput('en')).toHaveValue(12345.6));
     await waitFor(() => expect(screen.getByText('Total: 12,345.60 EUR')).toBeInTheDocument());
@@ -152,7 +154,7 @@ describe('RfqCreatePage — the running total is money (issue #2001)', () => {
 
   it('says the total in Polish conventions with the channel currency', async () => {
     renderPage('pl');
-    await waitFor(() => expect(byId('customerAccountId')).toHaveValue('Jan Kowalski'));
+    await waitForContact(CUSTOMER.id);
     await addWidget('pl');
     await waitFor(() => expect(priceInput('pl')).toHaveValue(12345.6));
     // `12 345,60` — Polish groups with a no-break space, which the matcher reads as a space.
@@ -162,7 +164,7 @@ describe('RfqCreatePage — the running total is money (issue #2001)', () => {
   it('keeps two places for a sub-cent unit price, rounded once at the line', async () => {
     resolvedAmount = '11.4949';
     renderPage('pl');
-    await waitFor(() => expect(byId('customerAccountId')).toHaveValue('Jan Kowalski'));
+    await waitForContact(CUSTOMER.id);
     await addWidget('pl');
     await waitFor(() => expect(priceInput('pl')).toHaveValue(11.4949));
     await waitFor(() => expect(screen.getByText('Razem: 11,49 EUR')).toBeInTheDocument());

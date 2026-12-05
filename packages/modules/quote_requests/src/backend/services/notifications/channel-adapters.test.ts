@@ -48,6 +48,8 @@ const en = bundle('en');
 const pl = bundle('pl');
 
 const ORG = '10000000-0000-4000-8000-000000000001';
+/** The head office of ORG's tree (`specs/199-quote-request-parties/` T030). */
+const ROOT_ORG = '10000000-0000-4000-8000-000000000000';
 const RFQ_ID = '20000000-0000-4000-8000-0000000000aa';
 const EVENT_ID = '30000000-0000-4000-8000-000000000001';
 const ADMIN_ID = '40000000-0000-4000-8000-000000000001';
@@ -174,6 +176,7 @@ function deps(overrides: Partial<ChannelAdapterDeps> = {}) {
     },
     orgWideViewerRoleIds: vi.fn(async () => [ADMIN_ROLE]),
     organizations: { findById: vi.fn(async () => ({ id: ORG, name: 'Acme Sp. z o.o.' }) as never) },
+    rootOf: vi.fn(async () => ROOT_ORG),
     bell: {
       record: vi.fn(),
       recordWithin: vi.fn((em: unknown, input: RecordAdminNotificationInput) => {
@@ -462,6 +465,24 @@ describe('customer_email (FR-020 – FR-022, FR-024, T042)', () => {
     );
     expect(outcome).toEqual({ status: 'skipped_no_recipient' });
     expect(d.sent).toHaveLength(0);
+  });
+
+  it.each([
+    ['holding roll-up is written to', true, 'sent'],
+    ['without roll-up is not written to', false, 'skipped_no_recipient'],
+  ])('199 T030 — a head-office requester %s', async (_why, subtreeRollupEnabled, expected) => {
+    const d = deps({
+      customerAccounts: {
+        findById: vi.fn(async (id: string) =>
+          id === REQUESTER_ID ? account({ organizationId: ROOT_ORG, subtreeRollupEnabled }) : null,
+        ),
+      },
+    });
+    const outcome = await createChannelAdapters(d.value).customer_email.deliver(
+      context('approved', 'customer_email', { recipientId: REQUESTER_ID }),
+    );
+    expect(outcome).toEqual({ status: expected });
+    expect(d.sent).toHaveLength(expected === 'sent' ? 1 : 0);
   });
 
   it('a member whose role no longer opens the request is not written to', async () => {

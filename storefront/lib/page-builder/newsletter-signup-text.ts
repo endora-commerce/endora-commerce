@@ -11,5 +11,17 @@ import { tForLocale } from '../i18n/messages';
  */
 export function newsletterSignupText(language: string): CmsNewsletterSignupText {
   const t = tForLocale(language);
-  return { fields: t('newsletter.signup.fields'), consentReload: t('newsletter.signup.consentReload') };
+  return {
+    fields: t('newsletter.signup.fields'),
+    consentReload: t('newsletter.signup.consentReload'),
+    // Feature 200: read after a required topics heading, whose asterisk screen readers skip.
+    required: t('newsletter.signup.required'),
+    // Feature 200 (US3): the messages a block shows where it keeps its English default or none.
+    pending: t('newsletter.signup.pending'),
+    active: t('newsletter.signup.active'),
+    consent: t('newsletter.signup.consent'),
+    email: t('newsletter.signup.email'),
+    topics: t('newsletter.signup.topics'),
+    unavailable: t('newsletter.signup.unavailable'),
+  };
 }

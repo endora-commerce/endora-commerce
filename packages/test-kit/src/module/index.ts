@@ -31,6 +31,7 @@ import { EventBus } from '@endora-commerce/platform/events';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import type { TenantContext } from '@endora-commerce/platform/tenancy';
 import {
+  BuyerSelfServiceCallGrantRegistry,
   BuyerSelfServiceGrantRegistry,
   ErasureGrantRegistry,
   FormRegistry,
@@ -94,6 +95,17 @@ export interface ComposeModuleForTestOptions {
    * the call as in a composed root.
    */
   readonly buyerSelfServiceGrantRegistry?: BuyerSelfServiceGrantRegistry;
+  /**
+   * The buyer-self-service call grant registry the module's
+   * `ctx.buyerSelfServiceCallGrant` and `ctx.buyerSelfServiceCallCheck` ask
+   * (`specs/189-command-middleware/` D-296.15), already sealed — from
+   * `sealedBuyerSelfServiceCallGrants` on `@endora-commerce/test-kit/command-hooks`.
+   * A module that lists `buyerSelfServiceCalls` needs one: the owner of a call
+   * is another module, which this helper does not compose. Absent, a fresh one
+   * sealed from `module.buyerSelfServiceActions` and no calls, so an owner's
+   * check composes and a caller's ask refuses.
+   */
+  readonly buyerSelfServiceCallGrantRegistry?: BuyerSelfServiceCallGrantRegistry;
 }
 
 /**
@@ -128,6 +140,8 @@ export interface ComposedModule {
   readonly erasureGrantRegistry: ErasureGrantRegistry;
   /** The sealed buyer-self-service grant registry the module asked; hand it to a bus as `buyerSelfServiceGrants`. */
   readonly buyerSelfServiceGrantRegistry: BuyerSelfServiceGrantRegistry;
+  /** The sealed buyer-self-service call grant registry the module asked. */
+  readonly buyerSelfServiceCallGrantRegistry: BuyerSelfServiceCallGrantRegistry;
   /**
    * Release what the composition holds: the module's subscriptions are
    * unsubscribed and, when this handle seeded presence, nothing is left
@@ -155,6 +169,14 @@ export function composeModuleForTest(options: ComposeModuleForTestOptions): Comp
   if (!buyerSelfServiceGrantRegistry.isSealed) {
     buyerSelfServiceGrantRegistry.seal((module.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: module.id, action })));
   }
+  // And the call grants, in the same step (189 D-296.15).
+  const buyerSelfServiceCallGrantRegistry = options.buyerSelfServiceCallGrantRegistry ?? new BuyerSelfServiceCallGrantRegistry();
+  if (!buyerSelfServiceCallGrantRegistry.isSealed) {
+    buyerSelfServiceCallGrantRegistry.seal({
+      calls: [],
+      owners: (module.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: module.id, action })),
+    });
+  }
   const eventBus = new EventBus();
   const container = createRootContainer();
   registerValues(container, { eventBus, ...values });
@@ -168,6 +190,7 @@ export function composeModuleForTest(options: ComposeModuleForTestOptions): Comp
     formRegistry,
     erasureGrantRegistry,
     buyerSelfServiceGrantRegistry,
+    buyerSelfServiceCallGrantRegistry,
   });
   module.registerModule(context);
 
@@ -193,6 +216,7 @@ export function composeModuleForTest(options: ComposeModuleForTestOptions): Comp
     formRegistry,
     erasureGrantRegistry,
     buyerSelfServiceGrantRegistry,
+    buyerSelfServiceCallGrantRegistry,
     dispose() {
       for (const unsubscribe of registrations.unsubscribes.splice(0)) unsubscribe();
       if (seeded) presence.setEnabled([]);
