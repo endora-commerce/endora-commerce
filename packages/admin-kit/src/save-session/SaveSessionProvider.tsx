@@ -10,6 +10,9 @@
  *   draft through it. Its module is read from the `AdminZone` that rendered it, never declared.
  * - A **host-owned section** calls the same hook outside any zone; it takes part under the
  *   provider's `hostModule`, and a provider without one refuses it.
+ * - A participant inside a **contributed record tab** records the tab it lives on (spec 197,
+ *   layer 2a), which the host reads back through `tabOf` and `useRecordTabZone` turns into the
+ *   tab's unsaved marker.
  *
  * Presence (Principle XVII) needs no gating code here: a contribution of a module that is off is
  * never rendered by `useAdminZone`, so it never registers. What this file adds is the case the
@@ -143,6 +146,12 @@ export interface SaveSessionValue {
    * the operator to the part (its tab) from the summary's "Show" without naming the contributor.
    */
   zoneOf(id: string): AdminZoneName | null;
+  /**
+   * The contributed record tab a participant lives on, or `null` for a host-owned section and a
+   * stack zone's part (`specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+   * P2). A host's **Show** selects it, when it is not `null`, before its own zone-to-tab mapping.
+   */
+  tabOf(id: string): string | null;
   readonly saving: boolean;
   readonly notices: readonly string[];
   readonly lastOutcome: SaveOutcome | null;
@@ -166,6 +175,7 @@ export function useSaveSession(): SaveSessionValue {
       discardAll: () => store.discardAll(),
       clearOutcome: () => store.clearOutcome(),
       zoneOf: (id) => store.zoneOf(id),
+      tabOf: (id) => store.tabOf(id),
       saving: snapshot.saving,
       notices: snapshot.notices,
       lastOutcome: snapshot.lastOutcome,
@@ -178,6 +188,20 @@ export function useSaveSession(): SaveSessionValue {
     // `snapshot` is the store's version: every mutation replaces it.
     [store, snapshot, isVisible],
   );
+}
+
+const NO_TABS: ReadonlySet<string> = new Set();
+
+/**
+ * @internal — `useRecordTabZone`'s read of the session behind a zone's `saveSession` prop: the
+ * contributed record tabs holding a counted change (spec 197 P2, research R6). No handle, or a
+ * handle no live session stands behind (`INERT_SAVE_SESSION`), is no tab.
+ */
+export function useDirtyRecordTabs(handle: EditorSaveSessionHandle | null): ReadonlySet<string> {
+  const store = handle === null ? null : (storeByHandle.get(handle) ?? null);
+  const snapshot = useStoreSnapshot(store);
+  // `snapshot` is the store's version: every mutation replaces it.
+  return useMemo(() => (store === null || snapshot === null ? NO_TABS : store.dirtyTabs()), [store, snapshot]);
 }
 
 export interface SaveParticipantSpec<D> {
@@ -226,6 +250,7 @@ export function useSaveParticipant<D>(
   const id = `${module ?? ''}:${spec.key}`;
   const { label, writable, loaded } = spec;
   const zone = contribution?.zone ?? null;
+  const tab = contribution?.tabId ?? null;
   const weight = contribution?.weight ?? 0;
   const requiredPermission = contribution?.requiredPermission;
 
@@ -233,13 +258,14 @@ export function useSaveParticipant<D>(
     () => ({
       module: module ?? '',
       zone,
+      tab,
       weight,
       ...(requiredPermission === undefined ? {} : { requiredPermission }),
       label,
       writable,
       handlers: handlers as SaveParticipantHandlers<unknown>,
     }),
-    [module, zone, weight, requiredPermission, label, writable, handlers],
+    [module, zone, tab, weight, requiredPermission, label, writable, handlers],
   );
 
   useEffect(() => {

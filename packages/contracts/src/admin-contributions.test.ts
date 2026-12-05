@@ -7,6 +7,7 @@ import {
   RecordTabDeclarationSchema,
   isRecordTabZoneName,
   type AdminZoneProps,
+  type EditorSaveSessionHandle,
   type OpportunityDetailZoneProps,
   type ProductEditorTabZoneProps,
   type RecordTabHostDeclaration,
@@ -238,5 +239,56 @@ describe('the product.editor.tabs record-tab zone', () => {
       ],
       defaultTab: 'details',
     });
+  });
+});
+
+/**
+ * Layer 2a's host field (`specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+ * P1, data-model §1, FR-030): a declaration says `saveSession: true` exactly
+ * when its zone's props carry `saveSession: EditorSaveSessionHandle`, so a
+ * contributed panel can join the one Save only where the host offers one, and
+ * a host that offers one says so where the checks and the docs can read it.
+ */
+type DeclaresSession<D> = D extends { readonly saveSession: true } ? true : false;
+type CarriesSession<P> = P extends { readonly saveSession: EditorSaveSessionHandle } ? true : false;
+/** `true` when the declaration and the props agree; tuples keep `boolean` from distributing. */
+type SessionAgrees<D, P> = [DeclaresSession<D>] extends [CarriesSession<P>]
+  ? [CarriesSession<P>] extends [DeclaresSession<D>]
+    ? true
+    : false
+  : false;
+
+describe('record-tab host declarations — the save session (P1)', () => {
+  it('lets a declaration say whether its zone props carry a save session', () => {
+    expectTypeOf<RecordTabHostDeclaration['saveSession']>().toEqualTypeOf<boolean | undefined>();
+    const declared: RecordTabHostDeclaration = {
+      hostModule: 'catalog',
+      reservedIds: ['details'],
+      defaultTab: 'details',
+      saveSession: true,
+    };
+    expect(declared.saveSession).toBe(true);
+  });
+
+  it('holds every declaration’s saveSession equal to its zone props carrying the handle', () => {
+    expectTypeOf<{
+      [Z in RecordTabZoneName]: SessionAgrees<(typeof RECORD_TAB_HOSTS)[Z], AdminZoneProps<Z>>;
+    }>().toEqualTypeOf<{ [Z in RecordTabZoneName]: true }>();
+  });
+
+  it('tells a disagreement apart in both directions (the agreement’s red proof)', () => {
+    type WithHandle = { readonly id: string; readonly saveSession: EditorSaveSessionHandle };
+    type WithoutHandle = { readonly id: string };
+    expectTypeOf<SessionAgrees<{ readonly saveSession: true }, WithHandle>>().toEqualTypeOf<true>();
+    expectTypeOf<SessionAgrees<{ readonly hostModule: 'x' }, WithoutHandle>>().toEqualTypeOf<true>();
+    expectTypeOf<SessionAgrees<{ readonly saveSession: false }, WithoutHandle>>().toEqualTypeOf<true>();
+    expectTypeOf<SessionAgrees<{ readonly saveSession: true }, WithoutHandle>>().toEqualTypeOf<false>();
+    expectTypeOf<SessionAgrees<{ readonly hostModule: 'x' }, WithHandle>>().toEqualTypeOf<false>();
+    expectTypeOf<SessionAgrees<{ readonly saveSession: false }, WithHandle>>().toEqualTypeOf<false>();
+  });
+
+  it('keeps the Opportunity without a session: it edits inline (research R11)', () => {
+    const opportunity: RecordTabHostDeclaration = RECORD_TAB_HOSTS['opportunity.detail.tabs'];
+    expect(opportunity.saveSession ?? false).toBe(false);
   });
 });

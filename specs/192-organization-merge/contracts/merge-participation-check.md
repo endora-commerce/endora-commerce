@@ -14,7 +14,8 @@ installed or not, before a merge may start. From these:
 - **Organization references:** properties named `organizationId`, `organizationIds`, or ending in
   `OrganizationId` or `OrganizationIds` (for example `payerOrganizationId`,
   `buyingForOrganizationId`, `allowedOrganizationIds`, `counterpartyOrganizationId`,
-  `reservingOrganizationId`). The host's own `Organization.parentId` is declared by the host.
+  `reservingOrganizationId`). The name rule does not reach the host's own `Organization.parentId`;
+  the host declares it under `host-structure` (issue #2314).
 - **Project references:** properties named `projectId`, or ending in `ProjectId`, in modules other
   than `projects`, plus `projects`' own tables (declared by the host).
 - **Polymorphic references:** whatever a participation declares with `polymorphic`. A polymorphic
@@ -30,7 +31,7 @@ installed or not, before a merge may start. From these:
 | `foreign-declaration` | a module declares a reference on another module's entity |
 | `double-coverage` | two declarations cover one property |
 | `stale-pending` | a ledger entry whose property is now declared, or no longer exists |
-| `unguarded-reference-write` | FR-046: a non-test file of the module sets a declared, not `kept`, reference outside an ORM flush — `insert into "<table>" (…"<column>"…)`, `update "<table>" set …"<column>"…`, or a `native*` / `insert*` / `upsert*` call on the entity whose data sets the property (a non-literal data argument counts) — and the participation is not `freeze: 'guarded'` or the file asks neither `assertMergeWritable` nor `mergeWriteRefusal`. The merge's own code (`merge/` and `*merge*.ts`) and migrations are exempt |
+| `unguarded-reference-write` | FR-046: a non-test file of the module sets a declared, not `kept`, reference outside an ORM flush — `insert into "<table>" (…"<column>"…)`, `update "<table>" set …"<column>"…`, or a `native*` / `insert*` / `upsert*` call on the entity whose data sets the property (a non-literal data argument counts) — and the participation is not `freeze: 'guarded'` or the file asks neither `assertMergeWritable` nor `mergeWriteRefusal`. The merge's own code (`merge/` and `*merge*.ts`) and migrations are exempt. A site that **changes** a declared reference should also call `assertMergeWritable(host, currentIds)` on the value it replaces, read `for update` in the same transaction (#2294, `research-2294.md` D2.8); the check does not find a site that omits it, because it cannot tell which value a site passes and no such site exists (spec Clarifications, Session 2026-12-05) |
 | `unknown-host` / `bad-phase` | as composition (`merge-mechanism.md` §1) |
 
 Exit 2 means nothing was read (an empty population, or a missing root). It prints its read-size

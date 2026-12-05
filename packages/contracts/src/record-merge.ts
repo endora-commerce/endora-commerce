@@ -131,7 +131,7 @@ export const RECORD_MERGE_ERROR_CODES = {
    * `details.reason`.
    */
   BUSY: 'RECORD_MERGE_BUSY',
-  /** 409 — a write names a record a running merge has frozen. */
+  /** 409 — a write names, or moves a reference off, a record a running merge has frozen. */
   IN_PROGRESS: 'RECORD_MERGE_IN_PROGRESS',
   /** 409 — a participant step has committed, so the merge can no longer be cancelled. */
   NOT_CANCELLABLE: 'RECORD_MERGE_NOT_CANCELLABLE',

@@ -41,6 +41,11 @@ export interface ParticipantMeta {
   readonly module: string;
   /** `null` for a host-owned section. */
   readonly zone: AdminZoneName | null;
+  /**
+   * The contributed record tab the participant lives on — the `tabId` its contribution context
+   * carries — or `null` for a host-owned section and a stack zone's panel (spec 197 P2, R5).
+   */
+  readonly tab: string | null;
   readonly weight: number;
   readonly requiredPermission?: PermissionRequirement;
   readonly label: string;
@@ -193,6 +198,7 @@ export class SaveSessionStore {
       entry.writable === meta.writable &&
       entry.handlers === meta.handlers &&
       entry.zone === meta.zone &&
+      entry.tab === meta.tab &&
       entry.weight === meta.weight;
     if (unchanged) return;
     const next: ParticipantEntry = meta.writable
@@ -242,6 +248,23 @@ export class SaveSessionStore {
   /** The zone a participant rendered in; `null` for a host-owned section or an unknown id. */
   zoneOf(id: string): ParticipantEntry['zone'] {
     return this.#snapshot.entries.get(id)?.zone ?? null;
+  }
+
+  /**
+   * The contributed record tab a participant lives on; `null` for a host-owned section, a stack
+   * zone's part or an unknown id (spec 197 P2).
+   */
+  tabOf(id: string): string | null {
+    return this.#snapshot.entries.get(id)?.tab ?? null;
+  }
+
+  /** The contributed record tabs holding a counted change — the tabs that show the unsaved marker. */
+  dirtyTabs(): ReadonlySet<string> {
+    const tabs = new Set<string>();
+    for (const entry of this.#snapshot.entries.values()) {
+      if (entry.tab !== null && isCounted(entry)) tabs.add(entry.tab);
+    }
+    return tabs;
   }
 
   clearOutcome(): void {

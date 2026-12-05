@@ -252,6 +252,19 @@ describe('Organization merge — end to end (T072)', () => {
         // A registrant of their own (foreign keys are off while seeding), not a member the merge moves.
         [id(), loserId, id()],
       ],
+      // organizations (host structure, #2314): a child of the loser, moved under the survivor
+      (() => {
+        const childId = id();
+        return [
+          `insert into "organizations"
+             ("id","name","tax_id","status","vat_status","is_personal","registered_address","path","parent_id",
+              "custom_field_values","order_confirmation_emails","created_at","updated_at")
+           values (?, ?, ?, 'active', 'vat_payer', false,
+                   '{"street":"ul. Prosta 1","city":"Łódź","postalCode":"90-001","country":"PL"}'::jsonb,
+                   ?, ?, '{}'::jsonb, '[]'::jsonb, now(), now())`,
+          [childId, `E2E child ${childId.slice(0, 6)}`, `MG${id().replace(/-/g, '').slice(0, 14).toUpperCase()}`, `/${loserId}/${childId}/`, loserId],
+        ] as const;
+      })(),
       // organizations (kept on the loser: survivor wins)
       [`insert into "organization_payment_methods" ("organization_id","payment_method_id") values (?, ?)`, [loserId, id()]],
       // addresses
