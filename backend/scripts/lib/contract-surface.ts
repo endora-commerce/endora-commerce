@@ -78,6 +78,10 @@
  *     too (the convention forbids marking such a set); a set is identified by its file
  *     and alias (`closedSetKey`), so renaming or moving it drops the licence (strict,
  *     so it fails safe), and two files exporting one alias name never share one.
+ *   * **Nominal brands**: a top-level `unique symbol` const is one symbol across the
+ *     two trees, keyed by file and name (`shareUniqueSymbols`); a class with private
+ *     members is not unified, so one declared in the population would compare as
+ *     changed against its own base copy (none is, today).
  *   * **Overloads**: `Parameters<>` and `ReturnType<>` read the **last** overload of
  *     an overloaded method; an incompatible change to an earlier overload passes.
  *   * **Dependency types**: both trees resolve one dependency set (`HEAD`'s), so a
@@ -519,10 +523,76 @@ interface Trees {
   readonly virtual: Map<string, string>;
 }
 
+const BRANDS_NAME = '__contract_surface_brands__.ts';
+
+/**
+ * Give a `unique symbol` both trees declare one identity.
+ *
+ * Both trees are read into one program, so `declare const BRAND: unique symbol`
+ * in the base copy and in the `HEAD` copy of a file are **two** symbols, and a
+ * type branded with it (`readonly [BRAND]: true`) is assignable to neither copy
+ * of itself: identical sources compared as changed. That is what reported
+ * `CustomerAccountCommandPort.create` and `createStandalone` against `v0.114.0`,
+ * whose `options.buyerSelfService` is the branded `BuyerSelfServiceCallGrant`.
+ *
+ * The brand is a declaration a consumer compiles against, and across releases the
+ * same declaration is the same brand — so each top-level `unique symbol` const is
+ * rewritten, on both sides, into an import of one shared declaration keyed by its
+ * repository-relative file and its name, on the same line (line numbers are
+ * reported). A brand renamed or moved is keyed apart and still compares as
+ * changed, failing safe, as a renamed closed set does.
+ */
+function shareUniqueSymbols(rel: string, text: string, brandsPath: string, brands: Map<string, string>): string {
+  if (!text.includes('unique symbol')) return text;
+  const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.ES2022, true);
+  let out = '';
+  let cursor = 0;
+  for (const statement of sf.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    const list = statement.declarationList;
+    if ((list.flags & ts.NodeFlags.Const) === 0) continue;
+    const unique = list.declarations.every(
+      (declaration) =>
+        ts.isIdentifier(declaration.name) &&
+        declaration.type !== undefined &&
+        ts.isTypeOperatorNode(declaration.type) &&
+        declaration.type.operator === ts.SyntaxKind.UniqueKeyword,
+    );
+    if (!unique || list.declarations.length === 0) continue;
+    const names = list.declarations.map((declaration) => (declaration.name as ts.Identifier).text);
+    const specifiers = names.map((name) => {
+      const key = `${rel}#${name}`;
+      let shared = brands.get(key);
+      if (shared === undefined) {
+        shared = `B${String(brands.size)}`;
+        brands.set(key, shared);
+      }
+      return `${shared} as ${name}`;
+    });
+    const exported = statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) === true;
+    const start = statement.getStart(sf);
+    const end = statement.getEnd();
+    out +=
+      text.slice(cursor, start) +
+      `import { ${specifiers.join(', ')} } from ${JSON.stringify(brandsPath)};` +
+      (exported ? ` export { ${names.join(', ')} };` : '') +
+      '\n'.repeat(text.slice(start, end).split('\n').length - 1);
+    cursor = end;
+  }
+  return cursor === 0 ? text : out + text.slice(cursor);
+}
+
 function treesOf(repoRoot: string, base: ContractTree, head: ContractTree): Trees {
   const virtual = new Map<string, string>();
+  const brandsPath = normalise(join(repoRoot, 'packages', 'contracts', 'src', BRANDS_NAME));
+  const brands = new Map<string, string>();
   for (const tree of [base, head]) {
-    for (const [rel, text] of tree.files) virtual.set(normalise(join(tree.root, rel)), text);
+    for (const [rel, text] of tree.files) {
+      virtual.set(normalise(join(tree.root, rel)), shareUniqueSymbols(rel, text, brandsPath, brands));
+    }
+  }
+  if (brands.size > 0) {
+    virtual.set(brandsPath, [...brands.values()].map((shared) => `export declare const ${shared}: unique symbol;\n`).join(''));
   }
   return {
     repoRoot: normalise(repoRoot),
@@ -1038,8 +1108,7 @@ function runProbe(
     ...(oldProgram === undefined ? {} : { oldProgram }),
   });
   const probeFile = probeProgram.getSourceFile(probePath);
-  if (probeFile === undefined) return { reason: 'the probe program could not be created' };
-  const failed = new Set<number>();
+  if (probeFile === undefined) return { reason: 'the probe program could not be created' };  const failed = new Set<number>();
   for (const diagnostic of probeProgram.getSemanticDiagnostics(probeFile)) {
     const line =
       diagnostic.start === undefined ? 0 : probeFile.getLineAndCharacterOfPosition(diagnostic.start).line + 1;
