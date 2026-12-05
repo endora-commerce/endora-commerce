@@ -367,7 +367,8 @@ describe('contract-surface comparison — findings (T034)', () => {
 
       const same = verdict({ base, head: base });
       expect(same.findings).toEqual([]);
-      expect(same.baseEntries).toBe(15);
+      // The 21 of the identical-trees fixture, plus the listed field.
+      expect(same.baseEntries).toBe(22);
 
       const removed = verdict({ base });
       expect(kinds(removed)).toEqual([`contract-removed-without-deprecation manifest:${field}`]);
@@ -880,7 +881,7 @@ describe('contract-surface comparison — a nominal brand both trees declare', (
     expect(result.changed).toEqual([]);
     expect(result.baseEntries).toBe(result.headEntries);
     // The module port is in the population, so its assertion was made, not skipped.
-    expect(result.baseEntries).toBe(17);
+    expect(result.baseEntries).toBe(24);
   });
 
   it('still refuses a real narrowing of the branded type', { timeout: TIMEOUT }, () => {
