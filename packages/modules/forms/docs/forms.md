@@ -304,6 +304,11 @@ hand.
 If the account was anonymised while Forms was switched off, its entries are deleted by the first
 run of the background job after Forms is switched back on.
 
+A deployment rule that refuses every write for a while — a maintenance switch, a read-only weekend,
+written as a `'*'` or prefix `admit` command middleware — does not stop this deletion. Only a rule
+that names `forms.entries.erase_for_account` exactly can hold it, for example under a legal hold;
+the entries then stay until the rule lets it through.
+
 ## Integrations: the webhook event
 
 For every accepted entry the module publishes the event **`forms.entry.submitted.v1`**, which you

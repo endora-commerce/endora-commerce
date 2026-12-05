@@ -56,8 +56,8 @@ describe('155 — quote_request_items.packaging_unit_id [integration]', () => {
     const quoteRequestId = randomUUID();
     const itemId = randomUUID();
     await em.execute(
-      `insert into "quote_requests" ("id", "organization_id", "customer_account_id", "status", "created_at", "updated_at", "business_id")
-       values (?, ?, ?, 'Pending', now(), now(), ?)`,
+      `insert into "quote_requests" ("id", "organization_id", "customer_account_id", "status", "created_at", "updated_at", "business_id", "currency")
+       values (?, ?, ?, 'Pending', now(), now(), ?, 'PLN')`,
       [quoteRequestId, randomUUID(), randomUUID(), `148-SCHEMA-${quoteRequestId}`],
     );
     await em.execute(

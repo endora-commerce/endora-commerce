@@ -1,7 +1,9 @@
 import type { FastifyRequest } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { HttpError } from '@endora-commerce/platform/http';
+import { sealedBuyerSelfServiceCallGrants } from '@endora-commerce/test-kit/command-hooks';
 import { composeModuleForTest } from '@endora-commerce/test-kit/module';
+import { manifest } from '../manifest.js';
 import { registerModule } from './index.js';
 
 /**
@@ -25,6 +27,12 @@ const resolverOver = (
 ): ((request: FastifyRequest) => Promise<unknown>) => {
   const { container } = composeModuleForTest({
     module: { id: 'customers', registerModule },
+    // `specs/189-command-middleware/` D-296.15 — the module asks for its
+    // registration's caller grant while it registers.
+    buyerSelfServiceCallGrantRegistry: sealedBuyerSelfServiceCallGrants({
+      owners: [{ moduleId: 'customer_accounts', action: 'customer_account.register_standalone' }],
+      calls: (manifest.buyerSelfServiceCalls ?? []).map((action) => ({ moduleId: 'customers', action })),
+    }).registry,
     values: {
       emFactory: () => ({}) as never,
       auditLogService: {},

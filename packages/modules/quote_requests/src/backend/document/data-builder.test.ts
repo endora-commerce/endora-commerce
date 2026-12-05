@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CatalogAttributeView, CustomFieldDefinitionWithOptions } from '@endora-commerce/contracts';
+import type { CatalogAttributeView, CustomFieldDefinitionWithOptions, QuoteRequestParties } from '@endora-commerce/contracts';
 import { QuoteDocumentDataBuilder, type QuoteDocumentDataBuilderDeps, type QuoteDocumentLine, type QuoteDocumentQuote } from './data-builder.js';
 import { resolveCustomerStorefrontUrl } from '../services/notifications/storefront-url.js';
 
@@ -40,8 +40,29 @@ const quote = (over: Partial<QuoteDocumentQuote> = {}): QuoteDocumentQuote => ({
   assignedAdminUserId: 'admin-1',
   salesChannelId: 'ch-a',
   customFieldValues: { po: 'PO-1', secret: 'internal note', site: 'north', empty: '' },
+  currency: 'PLN',
+  payerOrganizationId: 'payer-1',
+  payerFixedAt: null,
+  sharedWithCustomer: false,
   ...over,
 });
+
+/** `specs/199-quote-request-parties/` T035 — the parties the detail reads (`partiesOf`, admin). */
+const PAYER_PARTY = {
+  organizationId: 'payer-1',
+  name: 'Payer SA',
+  taxId: 'PL999',
+  address: { recipientName: 'Payer billing', street: 'Pay 2', city: 'Gdańsk', postalCode: '80-001', country: 'PL', phone: null },
+  kind: 'linked' as const,
+  deleted: false,
+};
+
+/**
+ * `specs/199-quote-request-parties/` A-1 (owner 2026-12-03) — the buyer's default billing address,
+ * which the quote card and the storefront show; the registered address (`Main 1`) differs from it.
+ */
+const BRANCH_BILLING = { recipientName: 'Acme billing', street: 'Bill 3', city: 'Kraków', postalCode: '30-002', country: 'PL', phone: null };
+const BUYER_PRINTED_ADDRESS = { line1: 'Bill 3', line2: null, postalCode: '30-002', city: 'Kraków', country: 'PL' };
 
 const line = (over: Partial<QuoteDocumentLine> = {}): QuoteDocumentLine => ({
   id: 'l1',
@@ -118,11 +139,103 @@ function deps(over: Partial<QuoteDocumentDataBuilderDeps> = {}) {
     },
     storefrontUrl: vi.fn(async (_channelId: string): Promise<string | null> => 'https://shop.example.com/'),
     taxRate: vi.fn(async () => 0.23),
+    parties: vi.fn(async (): Promise<QuoteRequestParties> => ({
+      branch: { organizationId: 'org-1', name: 'Acme', taxId: 'PL123', address: BRANCH_BILLING, deleted: false },
+      payer: PAYER_PARTY,
+      contact: { customerAccountId: 'cust-1', name: 'Ola Buyer', email: 'ola@example.com', organizationId: 'org-1', role: 'branch' as const, status: 'active' as const },
+      payerFixedAt: null,
+      payerChangeable: 'open' as const,
+    })),
     now: () => new Date('2026-10-17T10:00:00.000Z'),
     ...over,
   };
   return d as unknown as QuoteDocumentDataBuilderDeps & typeof d;
 }
+
+describe('QuoteDocumentDataBuilder — 199 parties and currency (T035)', () => {
+  it('prints the payer with its FR-006 address, and the quote’s stored currency, not the first line’s', async () => {
+    const data = await new QuoteDocumentDataBuilder(deps()).build({
+      quote: quote({ currency: 'EUR' }),
+      lines: [line({ lineCurrency: 'PLN' })],
+      language: 'en-US',
+    });
+    expect(data.quote.currency).toBe('EUR');
+    expect(data.payer).toEqual({
+      organizationName: 'Payer SA',
+      taxId: 'PL999',
+      address: { line1: 'Pay 2', line2: null, postalCode: '80-001', city: 'Gdańsk', country: 'PL' },
+      sameAsBuyer: false,
+    });
+  });
+
+  it('a payer that is the branch is marked sameAsBuyer (FR-002); no address prints none (R3-R7)', async () => {
+    const d = deps();
+    const parties = vi.mocked(d.parties);
+    parties.mockResolvedValueOnce({ ...(await parties({} as never)), payer: { ...PAYER_PARTY, organizationId: 'org-1', address: null, kind: 'self' } });
+    const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote({ payerOrganizationId: 'org-1' }), lines: [], language: 'en-US' });
+    expect(data.payer).toMatchObject({ sameAsBuyer: true, address: null });
+  });
+
+  it('a shared request before its first response carries no payer; an operator draft and a fixed payer do (FR-006, I-5)', async () => {
+    const build = (over: Partial<QuoteDocumentQuote>) =>
+      new QuoteDocumentDataBuilder(deps()).build({ quote: quote(over), lines: [], language: 'en-US' });
+    expect((await build({ sharedWithCustomer: true, payerFixedAt: null })).payer).toBeNull();
+    expect((await build({ sharedWithCustomer: false, payerFixedAt: null })).payer).not.toBeNull();
+    expect((await build({ sharedWithCustomer: true, payerFixedAt: new Date('2026-10-02T00:00:00.000Z') })).payer).not.toBeNull();
+  });
+
+  it('a failing parties read alongside another failing read leaves no unhandled rejection (checkpoint A review)', async () => {
+    const unhandled: unknown[] = [];
+    const record = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', record);
+    try {
+      // A plain function: a `vi.fn` spy handles the promise it returns (`mock.settledResults`).
+      const d = deps({ parties: () => new Promise((_, reject) => setTimeout(() => reject(new Error('parties down')), 5)) });
+      d.organizations.findById = vi.fn(async () => {
+        throw new Error('organizations down');
+      });
+      await expect(new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: [], language: 'en-US' })).rejects.toThrow(
+        'organizations down',
+      );
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', record);
+    }
+  });
+
+  it('the buyer block prints the buyer’s default billing address, not its registered one, when the buyer pays (A-1, FR-006)', async () => {
+    const d = deps();
+    const parties = vi.mocked(d.parties);
+    parties.mockResolvedValueOnce({ ...(await parties({} as never)), payer: { ...PAYER_PARTY, organizationId: 'org-1', name: 'Acme', taxId: 'PL123', address: BRANCH_BILLING, kind: 'self' } });
+    const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote({ payerOrganizationId: 'org-1' }), lines: [], language: 'en-US' });
+    expect(data.payer).toMatchObject({ sameAsBuyer: true });
+    expect(data.buyer.address).toEqual(BUYER_PRINTED_ADDRESS);
+  });
+
+  it('the buyer block prints the buyer’s default billing address when another Organization pays, as the card does (A-1)', async () => {
+    const data = await new QuoteDocumentDataBuilder(deps()).build({ quote: quote(), lines: [], language: 'en-US' });
+    expect(data.payer).toMatchObject({ sameAsBuyer: false, address: { line1: 'Pay 2' } });
+    expect(data.buyer.address).toEqual(BUYER_PRINTED_ADDRESS);
+  });
+
+  it('the buyer block prints the billing address also when no payer is printed; a buyer without one prints none (A-1, R3-R7)', async () => {
+    const shared = await new QuoteDocumentDataBuilder(deps()).build({ quote: quote({ sharedWithCustomer: true, payerFixedAt: null }), lines: [], language: 'en-US' });
+    expect(shared.payer).toBeNull();
+    expect(shared.buyer.address).toEqual(BUYER_PRINTED_ADDRESS);
+    const d = deps();
+    const parties = vi.mocked(d.parties);
+    parties.mockResolvedValueOnce({ ...(await parties({} as never)), branch: { organizationId: 'org-1', name: 'Acme', taxId: 'PL123', address: null, deleted: false } });
+    expect((await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: [], language: 'en-US' })).buyer.address).toBeNull();
+  });
+
+  it('an empty payer prints none', async () => {
+    const d = deps();
+    const parties = vi.mocked(d.parties);
+    parties.mockResolvedValueOnce({ ...(await parties({} as never)), payer: null });
+    expect((await new QuoteDocumentDataBuilder(d).build({ quote: quote({ payerOrganizationId: null }), lines: [], language: 'en-US' })).payer).toBeNull();
+  });
+});
 
 describe('QuoteDocumentDataBuilder', () => {
   it('builds the quote, buyer, representative, channel and lines in the language, one call per port', async () => {
@@ -139,7 +252,7 @@ describe('QuoteDocumentDataBuilder', () => {
       organizationName: 'Acme',
       legalName: 'Acme Sp. z o.o.',
       taxId: 'PL123',
-      address: { line1: 'Main 1', line2: null, postalCode: '30-001', city: 'Kraków', country: 'PL' },
+      address: BUYER_PRINTED_ADDRESS,
       customerName: 'Ola Buyer',
       customerEmail: 'ola@example.com',
     });
@@ -221,16 +334,20 @@ describe('QuoteDocumentDataBuilder', () => {
   });
 
   describe('issue #767 — the buyer of a personal and of a company Organization', () => {
-    it('prints a company Organization with its legal name, tax id and registered address', async () => {
+    // `specs/199-quote-request-parties/` A-1 (owner 2026-12-03): the address is the default billing
+    // address, as on the quote card, no longer the registered one.
+    it('prints a company Organization with its legal name, tax id and default billing address', async () => {
       const data = await new QuoteDocumentDataBuilder(deps()).build({ quote: quote(), lines: [line()], language: 'en-US' });
       expect(data.buyer).toMatchObject({
         organizationName: 'Acme',
         legalName: 'Acme Sp. z o.o.',
         taxId: 'PL123',
-        address: { line1: 'Main 1', city: 'Kraków' },
+        address: { line1: 'Bill 3', city: 'Kraków' },
       });
     });
 
+    // A-1: the placeholder head office stays off; the person's own default billing address prints,
+    // as on the quote card.
     it('prints the person for a personal Organization: no placeholder tax id, no placeholder head office', async () => {
       const d = deps({
         organizations: {
@@ -245,7 +362,7 @@ describe('QuoteDocumentDataBuilder', () => {
         organizationName: 'Ola Buyer',
         legalName: null,
         taxId: null,
-        address: null,
+        address: BUYER_PRINTED_ADDRESS,
         customerName: 'Ola Buyer',
         customerEmail: 'ola@example.com',
       });

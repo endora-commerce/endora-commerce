@@ -122,6 +122,23 @@ logować ponownie. Jej koszyk w organizacji prywatnej zostaje tam, gdzie był.
 Gdy zainstalowane jest centrum powiadomień klienta, rejestrujący widzi decyzję także tam.
 Wycofanie prośby nikogo nie powiadamia.
 
+## Gdy konto rejestrującego zostaje zanonimizowane {#when-the-account-is-anonymised}
+
+Prośba zostaje, ze swoim stanem i decyzją, i traci to, co wpisała osoba: notatkę, wpisaną nazwę
+firmy i powód odrzucenia. Reguła wdrożenia, która na pewien czas odrzuca każdy zapis — przełącznik
+prac serwisowych, tryb tylko do odczytu na weekend — zapisana jako middleware poleceń `admit` z `'*'`
+albo prefiksem, tego nie zatrzymuje. Wstrzymać to może tylko reguła, która wymienia
+`organization.join_request.erase_texts` dokładnie, np. z powodu blokady prawnej; teksty zostają
+wtedy, dopóki reguła nie przepuści usunięcia.
+
+Codzienny przebieg nadrabia to, co usunięcie pominęło: przebieg odrzucony przez taką blokadę,
+przebieg zakończony błędem albo konto zanonimizowane, gdy moduł `organizations` był wyłączony. Usuwa
+teksty każdej prośby, której konto jest zanonimizowane. Konto, którego usunięcie blokada nadal
+odrzuca albo które kończy się błędem, jest pomijane i ponawiane następnego dnia, a przebieg obsługuje
+pozostałe; na końcu zapisuje jedno ostrzeżenie z liczbą pominiętych kont i identyfikatorami
+pierwszych pięciu. Działa razem z przeglądem wygasania próśb o dołączenie, w procesach obsługujących
+kolejki.
+
 ## Dla programistów {#for-developers}
 
 **Odpowiedź rejestracji jest unią.** `POST /api/v1/organizations/register` odpowiada jak dotąd

@@ -511,7 +511,7 @@ without either, the part of the e-mail address before `@`.
 
 **A deployment that tightens `name` must admit names derived that way.** The storefront registration
 and the federated sign-in are buyer self-service and skip the check. A system caller of
-`customerAccountCommandPort.createStandalone` that does not pass `buyerSelfService: true`, the
+`customerAccountCommandPort.createStandalone` that does not pass a `buyerSelfService` grant, the
 published repair port `ensureForCustomerAccount`, and an operator's detach of a member to a
 personal organization are held: a derived name that breaks the rule refuses them with
 `422 FIELD_RULE_VIOLATION` on `name`. The fixed values the provisioning writes are never checked

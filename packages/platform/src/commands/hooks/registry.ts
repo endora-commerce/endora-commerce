@@ -65,6 +65,15 @@ export interface CommandHookCompositionInput {
    * Absent means none.
    */
   readonly buyerSelfServiceActions?: readonly { readonly moduleId: string; readonly action: string }[] | undefined;
+  /**
+   * Every composed module's `buyerSelfServiceCalls`, with the caller's edges
+   * (`buyerSelfServiceCallsFrom`, `specs/189-command-middleware/` D-296.15).
+   * Not read by this registry: `composeModules` seals the call grants from it
+   * beside the owner grants. Absent means none.
+   */
+  readonly buyerSelfServiceCalls?:
+    | readonly { readonly moduleId: string; readonly action: string; readonly edges: readonly string[] }[]
+    | undefined;
 }
 
 /** A registered `beforeCommit` hook, as the bus runs it. */

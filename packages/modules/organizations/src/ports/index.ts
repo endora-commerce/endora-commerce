@@ -96,7 +96,9 @@ export interface PersonalOrganizationProvisionApi {
    * transaction is seen. A legacy personal organisation with no recorded owner
    * is refused while another active member stands in it; inside a transaction
    * its row is locked (`for update`) before the members are counted, so two
-   * writes into it at once cannot both find it empty. Writes nothing.
+   * writes into it at once cannot both find it empty. Writes nothing. Issue
+   * #2211 — `customer_accounts` calls it among its Organization locks, before
+   * any account lock (the order is stated on its `lockSubjectAndAdministrators`).
    */
   assertMembershipAllowedWithin(em: EntityManager, organizationId: string, customerAccountId: string): Promise<void>;
 
@@ -109,7 +111,9 @@ export interface PersonalOrganizationProvisionApi {
    * of the caller's transaction and re-reads it, so a concurrent write to the
    * row — a conversion to a company — waits for the caller, and the caller
    * waits for one already holding it. It needs an open transaction and throws
-   * outside one. `'none'` reads without a lock.
+   * outside one. `'none'` reads without a lock. Issue #2211 — where
+   * `customer_accounts` takes it in its lock order is stated on its
+   * `lockSubjectAndAdministrators`.
    */
   organizationWithin(
     em: EntityManager,
@@ -136,6 +140,9 @@ export interface PersonalOrganizationProvisionApi {
    * Issue #1966 — `OrganizationRoleReadPort.findRole` on the caller's
    * `EntityManager`: the role of `organizationId`, or `null` for one it does not
    * have or a malformed id. A custom role's name; `null` for a predefined one.
+   * Issue #2234 — read from the database on each call, not from the caller's
+   * unit of work, so a read after a lock wait sees a deletion committed during
+   * it.
    */
   findRoleWithin(em: EntityManager, organizationId: string, roleId: string): Promise<OrganizationRoleSummary | null>;
 }

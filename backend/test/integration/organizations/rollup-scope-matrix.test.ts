@@ -113,6 +113,7 @@ async function seedRecords(
   const quote = em.create(QuoteRequest, {
     organizationId: orgId,
     customerAccountId: customer.id,
+    currency: 'PLN',
   });
   await em.persist([customer, order, quote]).flush();
   return { orderId: order.id, quoteId: quote.id, customerId: customer.id };

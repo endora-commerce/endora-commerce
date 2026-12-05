@@ -139,12 +139,13 @@ export function makeConvertToCompanyCommand(
       // Administrator could never be administered, so the conversion is
       // refused while the member is blocked (`blockedAt`) or removed (left out
       // by `activeOnly`). Counted under this row's `for update`. The read is
-      // `customer_accounts`' port, on its own connection (#2191): a block or a
-      // deletion of the Administrator that commits after it is held off from
-      // the other side — its depletion guard takes this row `for share` before
-      // it writes, so it waits for this conversion and then refuses the
-      // company's last Administrator; one that started first holds that share
-      // lock, so the `for update` above waits for its commit and this read sees it.
+      // `customer_accounts`' port, on its own connection (#2191), and takes no
+      // account lock: this Command locks no `customer_accounts` row. The
+      // membership Commands take this row before any account row (issue #2211;
+      // the lock order is stated once, on `lockSubjectAndAdministrators` in
+      // `customer_accounts`' `customer-account-role-rules.ts`), so a block or
+      // deletion of the Administrator either committed before this read or
+      // waits for this conversion and then counts the company's Administrators.
       if (!members.some((member) => member.organizationRoleId === administratorRoleId && member.blockedAt == null)) {
         throw conversionRefusal('no_active_administrator');
       }

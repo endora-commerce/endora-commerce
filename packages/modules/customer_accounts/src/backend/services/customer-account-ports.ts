@@ -421,9 +421,13 @@ export class CustomerAccountMemberWriteService implements CustomerAccountMemberW
     private readonly twoFactorEnrolments: TwoFactorEnrolmentReader,
     /**
      * Issue #2146 — `organizations`' rule on who may join a personal
-     * Organization (#1407), asked on the transaction of the direct write below.
+     * Organization (#1407), asked on the transaction of the direct write below;
+     * issue #2234 — the target's share lock and its role, on that transaction.
      */
-    private readonly personalMembership: Pick<PersonalOrganizationProvisionApi, 'assertMembershipAllowedWithin'>,
+    private readonly personalMembership: Pick<
+      PersonalOrganizationProvisionApi,
+      'assertMembershipAllowedWithin' | 'organizationWithin' | 'findRoleWithin'
+    >,
     private readonly auditLog?: AuditPort,
   ) {}
 
@@ -453,6 +457,14 @@ export class CustomerAccountMemberWriteService implements CustomerAccountMemberW
       // its owner may be bound into one.
       if (row.organizationId !== organizationId) {
         await this.personalMembership.assertMembershipAllowedWithin(em, organizationId, row.id);
+      }
+      // Issue #2234 — Phase 1 of the lock order on `lockSubjectAndAdministrators`
+      // (`customer-account-role-rules.ts`): the target `for share` before the
+      // write locks the account, then its role read again — `404` when a role
+      // deletion committed meanwhile, rather than a foreign-key failure.
+      await this.personalMembership.organizationWithin(em, organizationId, 'for_share');
+      if ((await this.personalMembership.findRoleWithin(em, organizationId, organizationRoleId)) === null) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization role not found.');
       }
       const before = {
         organizationId: row.organizationId ?? null,
@@ -536,18 +548,13 @@ const newAccountRecord = (account: CustomerAccount): CustomerAccountRecord => to
  * a personal Organization on its own transaction (`personalMembership`).
  */
 export function createCustomerAccountMemberCommandPort(
-  deps: Pick<CustomerAccountCreateDeps, 'personalMembership' | 'buyerSelfService'>,
+  deps: Pick<CustomerAccountCreateDeps, 'personalMembership'>,
 ): CustomerAccountMemberCommandPort {
   return {
+    // `specs/189-command-middleware/` D-296.15 — no claim: the Command is a
+    // child, which inherits a bound root's claim and needs none of its own.
     prepareCreate: (input) =>
-      prepareCustomerAccountCreate(input, {
-        toRecord: newAccountRecord,
-        personalMembership: deps.personalMembership,
-        // `specs/189-command-middleware/` D-296.14 — carried when the input says
-        // the create is a buyer's own; a child under a bound root inherits the
-        // claim and needs none.
-        ...(deps.buyerSelfService ? { buyerSelfService: deps.buyerSelfService } : {}),
-      }),
+      prepareCustomerAccountCreate(input, { toRecord: newAccountRecord, personalMembership: deps.personalMembership }),
     markEmailVerifiedCommand: (customerAccountId, { verifiedAt }) =>
       makeMarkCustomerAccountEmailVerifiedCommand(
         { customerAccountId, verifiedAt },

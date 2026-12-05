@@ -541,6 +541,15 @@ export const manifest = defineModuleManifest({
   ],
   activation: { settingCode: 'returns.enabled', default: true },
   /**
+   * `specs/189-command-middleware/` D-296.13 (T102) — the erasure of an anonymised account's
+   * return-case data (`specs/180-off-platform-complaints/` FR-B43), run from
+   * `customer_account.anonymized.v1` and the daily sweep, with no field set behind it. Declared,
+   * it carries the kernel's erasure grant, and only an `admit` that names it exactly may refuse it.
+   */
+  // and (#2189) the guest-data erasure of FR-070 – FR-073 (`specs/181-guest-complaints/`), run by the
+  // daily `returns-maintenance` sweep and an operator's request, with no field set behind it either.
+  erasureActions: ['return_case.erase_personal_data', 'return_case.guest_data.erase'],
+  /**
    * The error codes this module owns. The first, minted by feature 155
    * (`specs/155-catalog-order-constraints/contracts/error-codes.md`):
    * `RETURN_LINE_NOT_RETURNABLE`, the refusal of a `return`-kind case naming an

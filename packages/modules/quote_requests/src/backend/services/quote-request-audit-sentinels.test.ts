@@ -163,6 +163,7 @@ function seedQuote(em: FakeEm): QuoteRequest {
     businessId: 'QR-000470',
     organizationId: ORG,
     customerAccountId: CUSTOMER,
+    currency: 'PLN',
     salesChannelId: null,
     status: 'Pending',
     version: 3,

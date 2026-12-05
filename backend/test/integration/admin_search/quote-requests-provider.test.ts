@@ -49,6 +49,7 @@ describe('admin global search — Quote Request provider (spec 150)', () => {
         const row = em.create(QuoteRequest, {
           organizationId,
           customerAccountId,
+          currency: 'PLN',
           businessId,
           ...(headerNote !== undefined ? { headerNote } : {}),
         } as never);

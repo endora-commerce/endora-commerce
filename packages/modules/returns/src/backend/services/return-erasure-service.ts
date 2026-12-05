@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CustomerAccountReadPort, ObjectStoragePort } from '@endora-commerce/contracts';
-import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import type { Command, CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.js';
@@ -36,6 +36,12 @@ export interface ReturnErasureServiceDeps {
   /** `assets_library`'s object store, where the files' bytes are (research R-12). */
   readonly storage: Pick<ObjectStoragePort, 'getForBackend'>;
   readonly now?: () => Date;
+  /**
+   * The erasure grant of `return_case.erase_personal_data` (`specs/189-command-middleware/`
+   * D-296.13), which this module's `registerModule` received from `ctx.erasureGrant`. Both
+   * triggers' Command carries it; without it the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
+   */
+  readonly erasure: ErasureGrant;
 }
 
 export class ReturnErasureService {
@@ -55,7 +61,7 @@ export class ReturnErasureService {
       (await em.count(ReturnCaseAttachment, { customerAccountId }));
     if (pending === 0) return 0;
     return this.deps.commandBus.run(
-      eraseCommand(customerAccountId, this.now(), (row) => this.deleteObject(row)),
+      eraseReturnPersonalDataCommand(customerAccountId, this.now(), (row) => this.deleteObject(row), this.deps.erasure),
     );
   }
 
@@ -135,20 +141,30 @@ export class ReturnErasureService {
 /** The advisory-lock namespace of an account's erasure (the first key of the two-key form). */
 const ERASURE_LOCK_NAMESPACE = 180;
 
+/** The erasure's action, as the manifest's `erasureActions` lists it. */
+export const RETURNS_ERASE_PERSONAL_DATA_ACTION = 'return_case.erase_personal_data';
+
 /**
  * `return_case.erase_personal_data` — one entry per account run; counts and field names only.
  * Holds the account's erasure lock for the transaction and reads under it, so a concurrent
  * run of the same account waits and then finds nothing left, recording nothing.
+ *
+ * **A declared erasure** (`specs/189-command-middleware/` D-296.13, FR-066): the manifest lists
+ * it in `erasureActions`, since no field set carries it, and it carries `erasure`, the grant this
+ * module received from `ctx.erasureGrant`. The bus runs it only with that grant, and only then past
+ * a deployment's catch-all or prefix `admit` (D-296.11, D-296.12).
  */
-function eraseCommand(
+export function eraseReturnPersonalDataCommand(
   customerAccountId: string,
   at: Date,
   deleteObject: (row: ReturnCaseAttachment) => Promise<void>,
+  erasure: ErasureGrant,
 ): Command<number> {
   return {
-    action: 'return_case.erase_personal_data',
+    action: RETURNS_ERASE_PERSONAL_DATA_ACTION,
     objectType: 'return_case',
     objectId: customerAccountId,
+    erasure,
     run: async ({ em }) => {
       await em
         .getConnection()

@@ -66,6 +66,7 @@ beforeAll(async () => {
       const row = em.create(QuoteRequest, {
         organizationId: orgA.id,
         customerAccountId: custA.id,
+        currency: 'PLN',
         businessId: `PROBE-${T}-${index.toString().padStart(2, '0')}`,
       } as never);
       em.persist(row);
@@ -74,6 +75,7 @@ beforeAll(async () => {
     const foreign = em.create(QuoteRequest, {
       organizationId: orgB.id,
       customerAccountId: custB.id,
+      currency: 'PLN',
       businessId: `PROBE-${T}-B`,
     } as never);
     em.persist(foreign);

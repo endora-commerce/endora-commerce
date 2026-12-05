@@ -356,6 +356,33 @@ describe('contract-surface comparison — findings (T034)', () => {
     expect(kinds(narrowed)).toEqual(['contract-changed-without-deprecation manifest:hookableActions']);
   });
 
+  // The per-action listings an overlay or a third-party module writes in its own
+  // manifest and the platform reads as composition input (issue #2243).
+  it.each(['erasureActions', 'ruleCheckActions', 'buyerSelfServiceActions', 'buyerSelfServiceCalls'])(
+    'holds the per-action manifest field `%s` on the surface: removed or narrowed is reported',
+    { timeout: TIMEOUT },
+    (field) => {
+      const withField = replace('});\n', `  ${field}: z.array(z.string()).readonly().optional(),\n});\n`);
+      const base = { [MODULES]: withField };
+
+      const same = verdict({ base, head: base });
+      expect(same.findings).toEqual([]);
+      expect(same.baseEntries).toBe(15);
+
+      const removed = verdict({ base });
+      expect(kinds(removed)).toEqual([`contract-removed-without-deprecation manifest:${field}`]);
+
+      const narrowed = verdict({
+        base,
+        head: { [MODULES]: replace('});\n', `  ${field}: z.array(z.literal('widget.create')).readonly().optional(),\n});\n`) },
+      });
+      expect(kinds(narrowed)).toEqual([`contract-changed-without-deprecation manifest:${field}`]);
+
+      const added = verdict({ head: base });
+      expect(added.findings).toEqual([]);
+    },
+  );
+
   it('refuses a marker outside the grammar', { timeout: TIMEOUT }, () => {
     const result = verdict({
       head: { [WIDGETS]: replace('  archive(id: string)', '  /** @deprecated Since issue #12; use rename. */\n  archive(id: string)') },
@@ -548,13 +575,27 @@ describe('contract-surface comparison — sanctioned breaks (T037, D-293.7)', ()
       },
     });
     expect(result.findings.map((finding) => `${finding.subject} ${finding.message}`)).toEqual([
-      'a `ruling` is not `D-nnn`',
+      'a `ruling` is not `D-nnn` or `D-nnn.n`',
       'b `base` is not a `v<major>.<minor>.<patch>` tag',
       'c `base` v0.2.0 is newer than the run\'s base v0.1.0',
       'd `why` is empty',
       'e `upgradeNote` is empty',
     ]);
     expect(new Set(result.findings.map((finding) => finding.kind))).toEqual(new Set(['contract-break-malformed']));
+  });
+
+  // `specs/189-command-middleware/` D-296.15 — a numbered item of a ruling is
+  // that ruling's D-number too; anything past one item is not.
+  it('takes a ruling item, `D-nnn.n`, as the D-number, and nothing deeper', { timeout: TIMEOUT }, () => {
+    const itemNote = note('widget-archive-removed', 'D-999.4 removes `WidgetPort.archive`; call `rename` instead.');
+    const item = verdict({ head: removeArchive, ledger: { 'port:widgetPort#archive': entry({ ruling: 'D-999.4' }) }, upgradeNote: itemNote });
+    expect(item.findings).toEqual([]);
+    expect(item.ruled).toEqual(['port:widgetPort#archive (D-999.4)']);
+    const deeper = verdict({ ledger: { a: entry({ ruling: 'D-999.4.1' }), b: entry({ ruling: 'D-999.' }) } });
+    expect(deeper.findings.map((finding) => `${finding.subject} ${finding.message}`)).toEqual([
+      'a `ruling` is not `D-nnn` or `D-nnn.n`',
+      'b `ruling` is not `D-nnn` or `D-nnn.n`',
+    ]);
   });
 });
 
@@ -791,6 +832,112 @@ describe('contract-surface comparison — admin zones and record-tab hosts (197 
 
     const computedZone = compare({ head: { [ZONES]: replace("  'widget.detail.after',", '  `widget.${"detail"}.after`,') } });
     expect('reason' in computedZone && computedZone.reason).toMatch(/AdminZoneNameSchema/);
+  });
+});
+
+describe('contract-surface comparison — a nominal brand both trees declare', () => {
+  // Both trees are one program, so a `unique symbol` brand the base and HEAD each
+  // declare is two symbols, and a branded type was assignable to neither copy of
+  // itself. That reported `CustomerAccountCommandPort.create` and
+  // `createStandalone` changed against `v0.114.0` with an empty source diff: their
+  // `options.buyerSelfService` is the branded `BuyerSelfServiceCallGrant`.
+  const GRANTS = 'packages/contracts/src/grants.ts';
+  const INDEX = 'packages/contracts/src/index.ts';
+  const GADGETS = 'packages/modules/gadgets/src/ports/index.ts';
+  const grants = [
+    '/** Nominal brand: a grant is never written by hand. */',
+    'declare const CALL_GRANT: unique symbol;',
+    'export interface CallGrant {',
+    '  readonly action: string;',
+    '  readonly [CALL_GRANT]: true;',
+    '}',
+    'export declare const TOKEN_BRAND: unique symbol;',
+    'export type Token = string & { readonly [TOKEN_BRAND]: true };',
+    '',
+  ].join('\n');
+  const branded: Edit = {
+    [GRANTS]: grants,
+    [INDEX]: "export * from './grants.js';\n",
+    [WIDGETS]: (text) =>
+      `import type { CallGrant, Token } from './grants.js';\n${text.replace(
+        '  archive(id: string): Promise<void>;',
+        '  archive(id: string, options?: { readonly grant?: CallGrant }): Promise<Token>;',
+      )}`,
+    [GADGETS]: [
+      "import type { CallGrant } from '@endora-commerce/contracts';",
+      '/** Container name: `gadgetPort`. */',
+      'export interface GadgetPort {',
+      '  claim(grant: CallGrant): Promise<void>;',
+      '}',
+      '',
+    ].join('\n'),
+  };
+  const withGrants = (change: (text: string) => string): Edit => ({ ...branded, [GRANTS]: change(grants) });
+
+  it('reads identical branded signatures as unchanged, through a relative import and a package import', { timeout: TIMEOUT }, () => {
+    const result = verdict({ base: branded, head: branded });
+    expect(result.findings).toEqual([]);
+    expect(result.changed).toEqual([]);
+    expect(result.baseEntries).toBe(result.headEntries);
+    // The module port is in the population, so its assertion was made, not skipped.
+    expect(result.baseEntries).toBe(17);
+  });
+
+  it('still refuses a real narrowing of the branded type', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      base: branded,
+      head: withGrants(replace('  readonly action: string;', "  readonly action: 'widget.archive';")),
+    });
+    expect(kinds(result)).toEqual([
+      'contract-changed-without-deprecation port:gadgetPort#claim',
+      'contract-changed-without-deprecation port:widgetPort#archive',
+    ]);
+  });
+
+  it('still refuses a widened branded return', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      base: branded,
+      head: withGrants(replace('export type Token = string &', 'export type Token = (string | number) &')),
+    });
+    expect(kinds(result)).toEqual(['contract-changed-without-deprecation port:widgetPort#archive']);
+  });
+
+  it('holds a brand to its declaration: one HEAD renamed is another brand', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      base: branded,
+      head: withGrants((text) => text.split('CALL_GRANT').join('CALLER_GRANT')),
+    });
+    expect(kinds(result)).toEqual([
+      'contract-changed-without-deprecation port:gadgetPort#claim',
+      'contract-changed-without-deprecation port:widgetPort#archive',
+    ]);
+  });
+
+  it('holds a brand to its file: one HEAD moved to another file is another brand', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      base: branded,
+      head: {
+        ...withGrants(
+          replace(
+            'declare const CALL_GRANT: unique symbol;',
+            "import { CALL_GRANT } from './brands.js';",
+          ),
+        ),
+        'packages/contracts/src/brands.ts': 'export declare const CALL_GRANT: unique symbol;\n',
+      },
+    });
+    expect(kinds(result)).toEqual([
+      'contract-changed-without-deprecation port:gadgetPort#claim',
+      'contract-changed-without-deprecation port:widgetPort#archive',
+    ]);
+  });
+
+  it('keeps a brand when only the lines around it move', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      base: branded,
+      head: withGrants((text) => `/** A preamble that moves the declaration down. */\n\n${text}`),
+    });
+    expect(result.findings).toEqual([]);
   });
 });
 

@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-returns",
-  "version": "0.113.0",
+  "version": "0.114.0",
   "type": "module",
   "sideEffects": false,
   "description": "Return/complaint (RMA) case management, settlement, and refunds.",
@@ -94,6 +94,7 @@
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/email-components": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
+    "@endora-commerce/test-kit": "workspace:*",
     "@fastify/multipart": "^10.1.9",
     "@mikro-orm/core": "^7.2.13",
     "@mikro-orm/decorators": "^7.2.13",

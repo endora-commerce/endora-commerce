@@ -11,9 +11,9 @@
  */
 
 import { AssertionError } from 'node:assert';
-import { outboxDataViolations, type HookableActionRef, type OutboxData } from '@endora-commerce/contracts';
+import { outboxDataViolations, type BuyerSelfServiceCallGrant, type HookableActionRef, type OutboxData } from '@endora-commerce/contracts';
 import type { BuyerSelfServiceGrant, Command, CommandHookContext, CommandHookEntry } from '@endora-commerce/platform/commands';
-import { BuyerSelfServiceGrantRegistry, CommandHookRegistry } from '@endora-commerce/platform/composition';
+import { BuyerSelfServiceCallGrantRegistry, BuyerSelfServiceGrantRegistry, CommandHookRegistry } from '@endora-commerce/platform/composition';
 
 export interface ExpectHookableCommandOptions<TResult> {
   /**
@@ -212,6 +212,55 @@ export function sealedBuyerSelfServiceGrants(
         });
       }
       return registry.grant(owner.moduleId, action);
+    },
+  };
+}
+
+/** What {@link sealedBuyerSelfServiceCallGrants} seals: the owners' actions and the callers' calls. */
+export interface SealedBuyerSelfServiceCallGrantsInput {
+  /** The owners' `buyerSelfServiceActions`, as `buyerSelfServiceActionsFrom(manifests)` derives them. */
+  readonly owners: ReadonlyArray<{ readonly moduleId: string; readonly action: string }>;
+  /**
+   * The callers' `buyerSelfServiceCalls`. `edges` are the caller's manifest
+   * edges the composer judges the owner against; absent, the action's owner
+   * alone — the edge a real caller already declares to resolve the port.
+   */
+  readonly calls: ReadonlyArray<{ readonly moduleId: string; readonly action: string; readonly edges?: readonly string[] }>;
+}
+
+/** What {@link sealedBuyerSelfServiceCallGrants} sealed. */
+export interface SealedBuyerSelfServiceCallGrants {
+  /** Pass to `composeModuleForTest` as `buyerSelfServiceCallGrantRegistry`. */
+  readonly registry: BuyerSelfServiceCallGrantRegistry;
+  /** The caller's grant, as its `ctx.buyerSelfServiceCallGrant(action)` answers it. */
+  grantOf(moduleId: string, action: string): BuyerSelfServiceCallGrant;
+  /** The owner's check, as its `ctx.buyerSelfServiceCallCheck(action)` answers it. */
+  checkOf(action: string): (claim: unknown) => void;
+}
+
+/**
+ * A buyer-self-service call grant registry sealed the way `composeModules`
+ * seals the platform's (`specs/189-command-middleware/` D-296.15), with its
+ * refusals: an owner's port test hands its service `checkOf(action)` and calls
+ * it with `grantOf(caller, action)`; a caller's test hands `registry` to
+ * `composeModuleForTest`, or the grant to the service it builds by hand. A
+ * grant from it passes only a check from the same registry.
+ */
+export function sealedBuyerSelfServiceCallGrants(input: SealedBuyerSelfServiceCallGrantsInput): SealedBuyerSelfServiceCallGrants {
+  const registry = new BuyerSelfServiceCallGrantRegistry();
+  const ownerOf = (action: string) => input.owners.find((owner) => owner.action === action)?.moduleId;
+  registry.seal({
+    owners: input.owners,
+    calls: input.calls.map((call) => {
+      const owner = ownerOf(call.action);
+      return { moduleId: call.moduleId, action: call.action, edges: call.edges ?? (owner === undefined ? [] : [owner]) };
+    }),
+  });
+  return {
+    registry,
+    grantOf: (moduleId, action) => registry.grant(moduleId, action),
+    checkOf(action) {
+      return registry.check(ownerOf(action) ?? '(no owner)', action);
     },
   };
 }

@@ -5,6 +5,7 @@ import { EventBus, type EventBase } from '@endora-commerce/platform/events';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
+import { sealedErasureGrants } from '@endora-commerce/test-kit/command-middleware';
 import { NewsletterConsentDefinition } from '../entities/newsletter-consent-definition.entity.js';
 import { NewsletterSubscriberConsent } from '../entities/newsletter-subscriber-consent.entity.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
@@ -18,6 +19,10 @@ import { makeEraseSubscribersForAccountCommand } from './erase-subscribers-for-a
 import { makeSubscribeSubscriberCommand, type SubscribeSubscriberPlan } from './subscribe-subscriber.command.js';
 import { makeSuppressSubscriberCommand } from './suppress-subscriber.command.js';
 import { makeUnsubscribeSubscriberCommand } from './unsubscribe-subscriber.command.js';
+
+/** The grant `registerModule` would receive for the erasure (189 D-296.13): the Command requires it. */
+const ERASURE_GRANTS = sealedErasureGrants([{ action: 'newsletter_subscriber.erase_for_account', moduleId: 'newsletter' }]);
+const ERASURE_GRANT = ERASURE_GRANTS.grantOf('newsletter_subscriber.erase_for_account');
 
 /**
  * Issue #1381 (Principle XIII): every subscriber write runs a Command on the
@@ -140,7 +145,7 @@ function harness(
       throw new Error('a subscriber write recorded its entry outside the Command Bus');
     },
   } as unknown as AuditPort;
-  const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>());
+  const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), { erasureGrants: ERASURE_GRANTS.registry });
   return {
     audits,
     bus,
@@ -739,7 +744,7 @@ describe('consent records in the subscriber Commands (feature 196)', () => {
       subscribers: [subscriber({ email: S_EMAIL, customerAccountId: S_ACCOUNT, organizationId: S_ORG }), other],
       consents: [record(), record({ code: 'b_terms' })],
     });
-    const result = await asSystem(() => h.bus.run(makeEraseSubscribersForAccountCommand({ customerAccountId: S_ACCOUNT })));
+    const result = await asSystem(() => h.bus.run(makeEraseSubscribersForAccountCommand({ customerAccountId: S_ACCOUNT, erasure: ERASURE_GRANT })));
 
     expect(result).toEqual({ deletedSubscribers: 1, deletedConsentRecords: 2 });
     expect(h.subscribers()).toEqual([other]);
@@ -760,12 +765,12 @@ describe('consent records in the subscriber Commands (feature 196)', () => {
       subscribers: [subscriber({ email: S_EMAIL, customerAccountId: S_ACCOUNT })],
       suppressions: [{ id: SUPPRESSION_ID, email: S_EMAIL, reason: 'bounce', detail: null }],
     });
-    await asSystem(() => h.bus.run(makeEraseSubscribersForAccountCommand({ customerAccountId: S_ACCOUNT })));
+    await asSystem(() => h.bus.run(makeEraseSubscribersForAccountCommand({ customerAccountId: S_ACCOUNT, erasure: ERASURE_GRANT })));
     expect(h.suppressions()).toMatchObject([{ id: SUPPRESSION_ID, reason: 'bounce' }]);
 
     const none = harness();
     expect(
-      await asSystem(() => none.bus.run(makeEraseSubscribersForAccountCommand({ customerAccountId: S_ACCOUNT }))),
+      await asSystem(() => none.bus.run(makeEraseSubscribersForAccountCommand({ customerAccountId: S_ACCOUNT, erasure: ERASURE_GRANT }))),
     ).toEqual({ deletedSubscribers: 0, deletedConsentRecords: 0 });
     expect(none.audits).toHaveLength(0);
   });

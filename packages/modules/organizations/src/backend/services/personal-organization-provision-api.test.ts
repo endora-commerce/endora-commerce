@@ -116,6 +116,12 @@ describe('PersonalOrganizationProvisionApi — reads on the caller’s em (#1966
     ]);
   });
 
+  it('findRoleWithin reads the role from the database, never the caller’s unit of work (#2234)', async () => {
+    const w = world();
+    await w.seam.findRoleWithin(asEm(w.em), ORG, CUSTOM_ROLE);
+    expect(w.calls.map((c) => c.options)).toEqual([{ refresh: true }]);
+  });
+
   it('findRoleWithin answers null for a role the Organization lacks, and for a malformed id without reading', async () => {
     const w = world();
     expect(await w.seam.findRoleWithin(asEm(w.em), ORG, '00000000-0000-4000-8000-000000000000')).toBeNull();
