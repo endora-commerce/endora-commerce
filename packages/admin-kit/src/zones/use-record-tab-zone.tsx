@@ -21,13 +21,18 @@
  *   answer that is not a non-negative integer, the tab has no count.
  * - **`renderPanel(id)`** renders the contributed panel inside the zone's
  *   error boundary, contribution context and `Suspense`, with `section`
- *   chrome — or `null` for an id that is not in `tabs`.
+ *   chrome and a `data-module` naming the contributor — or `null` for an id
+ *   that is not in `tabs`.
+ * - **The reserved ids are the host's declaration's**
+ *   (`RECORD_TAB_HOSTS`, `specs/197-universal-record-tabs/contracts/record-tab-hosts.md`
+ *   RT7, RT9); the host's `reservedIds` option only adds to them.
  */
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type {
-  AdminZoneProps,
-  RecordTabDeclaration,
-  RecordTabZoneName,
+import {
+  RECORD_TAB_HOSTS,
+  type AdminZoneProps,
+  type RecordTabDeclaration,
+  type RecordTabZoneName,
 } from '@endora-commerce/contracts';
 
 import { useTranslationContext } from '../i18n/TranslationProvider.js';
@@ -54,7 +59,13 @@ export interface RecordTabZoneItem {
 }
 
 export interface RecordTabZoneOptions {
-  /** The host's own tab ids; a contribution claiming one is not drawn (FR-008). */
+  /**
+   * Ids the host reserves **beyond** its declaration's. The zone's
+   * `RECORD_TAB_HOSTS` entry already reserves the host's own tabs and retired
+   * aliases, and the kit reads it itself; this option only adds to that set
+   * (`specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT9). A
+   * contribution claiming a reserved id is not drawn (183 FR-008).
+   */
   readonly reservedIds?: readonly string[];
   /** What a panel shows while its chunk loads — the host's loading line. Default: nothing. */
   readonly fallback?: ReactNode;
@@ -138,10 +149,12 @@ function visibleTabs(
  * panels.
  *
  * ```tsx
- * const contributed = useRecordTabZone('opportunity.detail.tabs', { opportunityId }, {
- *   reservedIds: OPPORTUNITY_TABS.map((tab) => tab.id),
- * });
+ * const contributed = useRecordTabZone('opportunity.detail.tabs', { opportunityId });
  * ```
+ *
+ * The ids no contribution may take are the zone's `RECORD_TAB_HOSTS`
+ * declaration's `reservedIds`, united with `options.reservedIds` when the host
+ * passes extra ones (RT9).
  *
  * The zone name is a **string literal** at every call site (Z7):
  * `check:admin-zones` reads it as the zone's render site.
@@ -156,7 +169,8 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
   const { t } = useTranslationContext();
   const propsRecord = props as unknown as Readonly<Record<string, unknown>>;
   const propsKey = propsKeyOf(propsRecord);
-  const reservedKey = JSON.stringify(options.reservedIds ?? []);
+  const declared: readonly string[] = RECORD_TAB_HOSTS[zone].reservedIds;
+  const reservedKey = JSON.stringify([...declared, ...(options.reservedIds ?? [])]);
 
   const visible = useMemo(
     () =>
@@ -241,16 +255,20 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
         ? {}
         : { requiredPermission: contribution.requiredPermission }),
     };
+    // `data-module` names the panel's origin, as `TabItem.module` names the
+    // button's (197 FR-006b); the wrapper is a plain block and adds no chrome.
     return (
-      <EditorSectionChromeProvider chrome="section">
-        <ZoneErrorBoundary key={`${contribution.module}:${id}`} module={contribution.module} zone={zone}>
-          <ZoneContributionContext.Provider value={info}>
-            <Suspense fallback={fallback}>
-              <Component {...(propsRecord as Record<string, unknown>)} />
-            </Suspense>
-          </ZoneContributionContext.Provider>
-        </ZoneErrorBoundary>
-      </EditorSectionChromeProvider>
+      <div data-module={contribution.module}>
+        <EditorSectionChromeProvider chrome="section">
+          <ZoneErrorBoundary key={`${contribution.module}:${id}`} module={contribution.module} zone={zone}>
+            <ZoneContributionContext.Provider value={info}>
+              <Suspense fallback={fallback}>
+                <Component {...(propsRecord as Record<string, unknown>)} />
+              </Suspense>
+            </ZoneContributionContext.Provider>
+          </ZoneErrorBoundary>
+        </EditorSectionChromeProvider>
+      </div>
     );
   };
 

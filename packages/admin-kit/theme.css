@@ -1391,6 +1391,49 @@ body,
   }
 }
 
+/* Issue #2295 — the page's one scroll container from 1024 px (below), between
+   the top bar and `<main>`. A sticky box sticks to its nearest scroll container, so this is
+   what `StickyFormActions desktop="sticky"` (`bottom: 0`) and a page's
+   `lg:sticky top-0` bar stick to. It carries no padding — a scroll
+   container's padding moves the edge a sticky box rests on — so the gutter
+   stays on `.b2b-main`, which is no scroll container. It is positioned so an
+   absolute box of the page with no positioned ancestor (an `sr-only` live
+   region) is laid out and clipped inside it, not against the viewport, where
+   it would make the document scroll the whole shell by its offset. */
+.b2b-main-scroller {
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 0;
+}
+/* `<main>` takes the focus by script only (`tabIndex={-1}`, `useMainFocus` in
+   admin-shell) so the scroll keys reach the page; it is never a Tab stop, so it
+   draws no ring around the whole page. */
+.b2b-main:focus {
+  outline: none;
+}
+
+/* At >= 1024 px the layout is one viewport tall, so the scroller above is
+   what scrolls rather than the document: with only a `min-height` the layout
+   grew with the page and nothing in it ever stuck. The row may shrink below
+   its content (`minmax(0, 1fr)`), or it grows and the document scrolls again.
+   Below 1024 px the document scrolls, and so does print, which would
+   otherwise get one screenful; there the scroller must not be a scroll
+   container at all, because a sticky box sticks to its nearest scroll
+   container whether or not that one ever scrolls, and so would never stick
+   (the page-builder sheet, a `sticky bottom-0` action row). Phones' Save bar
+   is `position: fixed` and ignores it either way. */
+@media screen and (min-width: 1024px) {
+  .b2b-app-layout {
+    height: 100vh;
+    height: 100dvh;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .b2b-main-scroller {
+    min-height: 0;
+    overflow: auto;
+  }
+}
+
 @media (max-width: 1023px) {
   .b2b-app-layout {
     grid-template-columns: 1fr;

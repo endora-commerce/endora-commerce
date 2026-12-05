@@ -1251,6 +1251,12 @@ export const manifest = defineModuleManifest({
           // company; a decided one stays the record of the loser it was
           // addressed to (the structure step moves the open ones only).
           { entity: 'OrganizationJoinRequest', property: 'organizationId', disposition: 're_point' },
+          // Issue #2314: the loser's children, each moved under the survivor by
+          // the structure step's tree move. Declared so the freeze holds a
+          // re-parent of a child off the frozen loser (`organization.move`,
+          // research-2294 §0); under this key the structure step stays its one
+          // writer — no participant step and no finalize sweep reads it.
+          { entity: 'Organization', property: 'parentId', disposition: 're_point' },
         ],
       },
       {

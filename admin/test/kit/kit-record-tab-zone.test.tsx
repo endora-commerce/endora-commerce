@@ -9,6 +9,7 @@ import {
   type RecordTabCounter,
 } from '@endora-commerce/admin-kit/contributions';
 import { useRecordTabZone, type RecordTabZoneItem } from '@endora-commerce/admin-kit/zones';
+import { RecordTabs, type TabItem } from '@endora-commerce/admin-kit/ui';
 import { renderWithI18n } from '../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../helpers/render-with-session';
 
@@ -325,6 +326,115 @@ describe('useRecordTabZone — the panel', () => {
     view.rerender({ active: 'fine' });
     expect(await screen.findByText(`panel for ${OPPORTUNITY}`)).toBeInTheDocument();
     error.mockRestore();
+  });
+});
+
+/**
+ * The host declaration is the source of the reserved ids
+ * (`specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT9,
+ * FR-004): the kit reads `RECORD_TAB_HOSTS[zone].reservedIds` itself, and the
+ * host's `reservedIds` option only adds to it.
+ */
+function DeclaredHost({ reservedIds }: { reservedIds?: readonly string[] }): ReactNode {
+  const zone = useRecordTabZone(
+    'opportunity.detail.tabs',
+    { opportunityId: OPPORTUNITY },
+    reservedIds === undefined ? {} : { reservedIds },
+  );
+  return (
+    <ul aria-label="strip">
+      {zone.tabs.map((tab: RecordTabZoneItem) => (
+        <li key={tab.id}>{`${tab.id}|${tab.label}|`}</li>
+      ))}
+    </ul>
+  );
+}
+
+function renderDeclared(
+  contributions: AdminContributions,
+  reservedIds?: readonly string[],
+): void {
+  renderWithI18n(
+    <>
+      {withSession(<DeclaredHost {...(reservedIds === undefined ? {} : { reservedIds })} />, {
+        session: adminSession({ permissions: ['*'] }),
+        presence: modulePresence({ present: ['alpha'] }),
+        contributions: [{ moduleId: 'alpha', contributions }],
+      })}
+    </>,
+    BUNDLE,
+  );
+}
+
+describe('useRecordTabZone — the host declaration reserves the host’s ids', () => {
+  it('does not draw a contribution whose id the declaration reserves, with no reservedIds option', async () => {
+    const history = probe('history', { weight: 0 });
+    const overview = probe('overview', { weight: 1 });
+    const own = probe('alpha.extra', { weight: 2 });
+    renderDeclared({ zones: [history.contribution, overview.contribution, own.contribution] });
+    expect(strip().map((line) => line.split('|')[0])).toEqual(['alpha.extra']);
+    await settle();
+    expect(history.countModule).not.toHaveBeenCalled();
+    expect(overview.countModule).not.toHaveBeenCalled();
+    const warnings = warn.mock.calls.map((call) => String(call[0]));
+    expect(warnings.some((line) => line.includes("'alpha'") && line.includes("'history'"))).toBe(true);
+  });
+
+  it('adds the option’s ids to the declaration’s, rather than replacing them', () => {
+    const history = probe('history', { weight: 0 });
+    const extra = probe('alpha.extra', { weight: 1 });
+    const kept = probe('alpha.kept', { weight: 2 });
+    renderDeclared({ zones: [history.contribution, extra.contribution, kept.contribution] }, ['alpha.extra']);
+    expect(strip().map((line) => line.split('|')[0])).toEqual(['alpha.kept']);
+  });
+});
+
+/**
+ * A contributed tab names its origin whatever its id
+ * (`specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT7a,
+ * FR-006b): the item's `module` spreads into the kit's `TabItem`, which draws
+ * it as `data-module` on the tab button, and `renderPanel` puts the same
+ * attribute on the panel it renders.
+ */
+function StripHost({ active }: { active: string }): ReactNode {
+  const zone = useRecordTabZone('opportunity.detail.tabs', { opportunityId: OPPORTUNITY });
+  const items: TabItem[] = [
+    { value: 'overview', label: 'Overview' },
+    ...zone.tabs.map((tab) => ({ value: tab.id, label: tab.label, module: tab.module })),
+  ];
+  return (
+    <RecordTabs items={items} value={active} onValueChange={() => {}} idBase="opp" aria-label="Sections">
+      {active === 'overview' ? <p>host overview</p> : zone.renderPanel(active)}
+    </RecordTabs>
+  );
+}
+
+describe('useRecordTabZone — the origin of a contributed tab', () => {
+  function renderStrip(active: string): void {
+    const alpha = probe('alpha.notes');
+    renderWithI18n(
+      <>
+        {withSession(<StripHost active={active} />, {
+          session: adminSession({ permissions: ['*'] }),
+          presence: modulePresence({ present: ['alpha'] }),
+          contributions: [{ moduleId: 'alpha', contributions: { zones: [alpha.contribution] } }],
+        })}
+      </>,
+      BUNDLE,
+    );
+  }
+
+  it('puts data-module on the contributed tab button, and not on a host tab', () => {
+    renderStrip('overview');
+    expect(screen.getByRole('tab', { name: 'Alpha' })).toHaveAttribute('data-module', 'alpha');
+    expect(screen.getByRole('tab', { name: 'Overview' })).not.toHaveAttribute('data-module');
+  });
+
+  it('puts data-module on the contributed panel renderPanel draws', async () => {
+    renderStrip('alpha.notes');
+    const body = await screen.findByText(`panel for ${OPPORTUNITY}`);
+    expect(body.closest('[data-module]')).toHaveAttribute('data-module', 'alpha');
+    expect(within(screen.getByRole('tabpanel')).getByText(`panel for ${OPPORTUNITY}`)).toBe(body);
   });
 });
 
