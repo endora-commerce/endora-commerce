@@ -18,6 +18,9 @@ import {
 import type { EventBase } from '@endora-commerce/platform/events';
 import { QuoteRequest, type QuoteRequestStatus } from '../entities/quote-request.entity.js';
 import { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
+import { assertLineCurrencies } from '../services/line-currency.js';
+import type { PartyCandidatesService } from '../services/party-candidates-service.js';
+import { createPayer } from '../services/party-rules.js';
 import type { QuoteRequestEventType } from '../entities/quote-request-event.entity.js';
 
 /** A history entry's payload, as `RfqEventService.append` takes it. */
@@ -81,6 +84,12 @@ export interface QuoteRequestBuyerCreateInput {
   readonly customer: { readonly customerAccountId: string; readonly organizationId: string };
   /** The channel it is raised on (`raisedOnChannelId()`), `null` outside a request scope. */
   readonly salesChannelId: string | null;
+  /**
+   * `specs/199-quote-request-parties/` (FR-020) — the document currency: the raised-on
+   * channel's default for a new request, the source request's for a resubmit. Every line
+   * carries it (data-model I-1).
+   */
+  readonly currency: string;
   readonly headerNote: string | null;
   /** In the request's order: `position` is the index. */
   readonly lines: readonly QuoteRequestBuyerLine[];
@@ -95,6 +104,11 @@ export interface QuoteRequestBuyerCommandDeps {
   readonly notificationService: Pick<RfqNotificationService, 'record' | 'rerecordOperatorSide'>;
   /** Who a command hook may make the assignee (`assignee-eligibility.ts`). */
   readonly assigneeEligibility: AssigneeEligibility;
+  /**
+   * `specs/199-quote-request-parties/` (FR-001, FR-012, US1-25) — the payer a new request
+   * takes: the branch's preset on its channel now, or none with several payer links.
+   */
+  readonly partyCandidates: Pick<PartyCandidatesService, 'resolve'>;
 }
 
 const CREATE = QUOTE_REQUEST_HOOKABLE_ACTIONS.create;
@@ -226,6 +240,13 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
     outboxData: (rfq) => submission.ids(rfq, itemCount),
     run: async (ctx) => {
       const { em } = ctx;
+      // `specs/199-quote-request-parties/` (FR-001, FR-012) — the submitter is the contact and
+      // the preset the payer, chosen anew for a resubmit (US1-25); with several payer links
+      // there is none, and an operator picks it before the first response (US1-13, US1-14).
+      const parties = await deps.partyCandidates.resolve(customer.organizationId, input.salesChannelId);
+      const payer = parties === null ? { payerOrganizationId: null } : createPayer(undefined, parties, { allowEmpty: true });
+      // No payer is named and an empty one is allowed, so this cannot refuse; were it to, it fails loudly.
+      if ('refusal' in payer) throw payer.refusal;
       const businessId = await deps.generateBusinessId(em);
       const rfq = em.create(QuoteRequest, {
         id: quoteRequestId,
@@ -233,6 +254,8 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
         organizationId: customer.organizationId,
         customerAccountId: customer.customerAccountId,
         salesChannelId: input.salesChannelId,
+        currency: input.currency,
+        payerOrganizationId: payer.payerOrganizationId,
         status: 'Pending' satisfies QuoteRequestStatus,
         headerNote: input.headerNote,
         submittedAt: new Date(),
@@ -242,6 +265,8 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
       await em.persist(rfq).flush();
 
       const items = input.lines.map((line) => em.create(QuoteRequestItem, { ...line, quoteRequestId: rfq.id }));
+      // `specs/199-quote-request-parties/` data-model I-1 — must never fire.
+      assertLineCurrencies(rfq.currency, items);
       await em.persist(items).flush();
 
       const revision = await deps.revisionService.record(

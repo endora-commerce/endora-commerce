@@ -524,7 +524,7 @@ nazwisko, a bez nich — część adresu e-mail przed `@`.
 
 **Wdrożenie, które zaostrza `name`, musi dopuszczać tak wyprowadzone nazwy.** Rejestracja w
 storefroncie i logowanie federacyjne to działania kupującego we własnym imieniu i pomijają kontrolę.
-Wywołanie systemowe `customerAccountCommandPort.createStandalone` bez `buyerSelfService: true`,
+Wywołanie systemowe `customerAccountCommandPort.createStandalone` bez uprawnienia `buyerSelfService`,
 opublikowany port naprawczy `ensureForCustomerAccount` oraz wykonane przez operatora odłączenie do
 organizacji osobistej podlegają regułom: wyprowadzona nazwa łamiąca regułę odrzuca je kodem
 `422 FIELD_RULE_VIOLATION` dla `name`. Stałe wartości zapisywane przy tworzeniu nigdy nie są

@@ -75,6 +75,9 @@ const QUOTE_REQUEST_EVENT_KEYS: Readonly<Record<string, MessageKey>> = {
   // `specs/192-quote-request-draft-share/` (FR-012) — where a quote an operator
   // prepared starts on the customer's side.
   shared: 'account.quoteRequest.event.shared',
+  // `specs/199-quote-request-parties/` (hole 5) — the customer sees only a contact change,
+  // without names; a payer fill never reaches them.
+  'parties-changed': 'account.quoteRequest.event.partiesChanged',
 };
 
 /** A quote-request history event in the page's language, or its type for one this catalogue does not know. */

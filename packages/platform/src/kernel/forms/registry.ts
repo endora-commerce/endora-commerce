@@ -237,8 +237,9 @@ export class FormRegistry implements FieldRuleCheckSource, FieldProjectionSource
   }
 
   /**
-   * The declared erasure actions the seal validated (D-300.54); empty before
-   * the seal. The composer hands them to the command-middleware seal, which it
+   * The declared erasure actions the seal validated (D-300.54) — a field
+   * set's `erasures` and a manifest's `erasureActions`
+   * (`specs/189-command-middleware/` D-296.13); empty before the seal. The composer hands them to the command-middleware seal, which it
    * runs after this one (`specs/189-command-middleware/` D-296.11).
    */
   erasureActions(): ReadonlySet<string> {
@@ -247,7 +248,8 @@ export class FormRegistry implements FieldRuleCheckSource, FieldProjectionSource
 
   /**
    * The same erasures with the module that declared each (the field set's
-   * owner, which the seal checked runs the action); empty before the seal. The
+   * owner, or the module whose manifest lists it, which the seal checked runs
+   * the action); empty before the seal. The
    * composer seals the erasure-grant registry from them
    * (`specs/189-command-middleware/` D-296.12).
    */

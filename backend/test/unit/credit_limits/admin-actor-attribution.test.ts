@@ -66,6 +66,7 @@ describe('POST /api/v1/admin/organizations/:id/credit-limit — the acting admin
       },
       resolveMerged: async (id: string) => id,
       getMerge: async () => null,
+      listTree: async () => [],
     };
 
     app = Fastify();

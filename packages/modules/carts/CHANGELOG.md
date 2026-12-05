@@ -1,5 +1,157 @@
 # @endora-commerce/mod-carts
 
+## 0.114.0
+
+### Patch Changes
+
+- 3b3dd90: **A quote an operator creates for a customer stays unshared until it is shared** (`specs/192-quote-request-draft-share/`). `POST /api/v1/admin/quote-requests` now creates a `Created from admin` quote the customer cannot see: it is left out of every customer list and every customer read and action answers `404`, as for a quote that does not exist. No customer notification is recorded, and the quote never expires. Lines may be saved without a price. The operator shares it with `POST /api/v1/admin/quote-requests/:id/share`, the audited Command `quote_request.share`, which makes it visible, writes its validity date and sends the existing _quote prepared_ notification (`quote_request_customer_prepared`), which no longer goes out on create. A share is refused with `409` when a line has no price (`QUOTE_INCOMPLETE`, `details.code: 'share'`), when the customer account is `not_member`, `inactive` or `blocked` (`RFQ_SHARE_CUSTOMER_UNAVAILABLE`) and when the quote is already shared (`RFQ_ALREADY_SHARED`). While a quote is unshared, `POST …/:id/pdf/send` answers `409 RFQ_NOT_SHARED`. Quotes that exist when the migration runs are marked shared, so customers keep seeing them. Customer-submitted requests, _Clone to quote_ and the quick-order build are unchanged.
+
+  **Validity counts from the share.** The new setting `quote_requests.default_validity_days` (0–3650, default `0` = no deadline, read globally) prefills a new operator quote's days, and `GET /api/v1/admin/quote-requests/create-defaults` answers it. `0` and `null` now mean no deadline on every write; an absent `expiresInDays` keeps the current value on a patch and takes the default on a create. **Behaviour change:** a revision with `expiresInDays: 0` used to make the quote expire at once; it now removes the validity date. To close an offer, cancel it. `expiresInDays` above `3650` is now refused with `400 VALIDATION_FAILED`.
+
+  **Other changes:**
+
+  - The customer's quote list is ordered by the share moment, falling back to the creation moment.
+  - The customer's history of a shared quote starts at the share.
+  - The admin list takes `sharing=unshared|shared`.
+  - `quoteRequestCommandPort` follows the same rules: a quote its `create` makes starts unshared and sends no notification, and `update` and `cancel` of an unshared quote tell the customer nothing. The port has no `share`; an operator shares the quote in the Admin UI.
+
+  `@endora-commerce/contracts`:
+
+  - **Validity:** `QUOTE_VALIDITY_DAYS_MAX` (3650) and `quoteValidityDaysSchema`, which now types `expiresInDays` on the admin create and patch bodies.
+  - **Hookable action:** `QUOTE_REQUEST_HOOKABLE_ACTIONS.share` (`quote_request.share`, `beforeCommit` only) and its data type `QuoteRequestShareHookData` (`quoteRequestId`, `organizationId`, `customerAccountId`, `salesChannelId`, `currentRevisionNumber`, `expiresAt`). A hook may refuse a share. It runs while the quote is locked: budget one second, and the refusal text must be safe to show an administrator.
+  - **Schemas:** `adminShareQuoteRequestSchema`, and `adminQuoteRequestCreateDefaultsSchema` with the type `AdminQuoteRequestCreateDefaults`.
+  - **Error codes:** `ERROR_CODES.RFQ_ALREADY_SHARED`, `RFQ_SHARE_CUSTOMER_UNAVAILABLE` and `RFQ_NOT_SHARED`.
+  - **Admin replies:** `sharedWithCustomer`, `sharedAt`, `sharedByAdminUserId` and `shareValidityDays`. Customer replies never carry them.
+  - **Admin list:** the query field `sharing` and the row field `sharedWithCustomer`.
+  - **History:** the event type `'shared'` and the change kind `validity_days`.
+  - **Create lines:** `agreedUnitPrice` may now be absent or `null` on `adminCreateQuoteRequestLineSchema`.
+  - **Required field:** `QuoteRequestRecord.sharedWithCustomer` is a new **required** field. An implementation of `quoteRequestReadPort` outside this repository must supply it.
+
+  `@endora-commerce/mod-carts`: `POST /api/v1/cart/from-quote-request/:id` answers `404` for a quote that is not shared with its customer, before reading its lines.
+
+  `@endora-commerce/mod-i18n`: the Admin UI strings for the share history entry, the _Validity after sharing_ change and the create screen (_Save without sharing_, _Open quote_) are added; the history entry `rfq.detail.history.entry.created` now reads _Request created_. `rfqCreate.field.expiresInDays` and `rfq.detail.validity.help.previewImmediate` are removed; a deployment that overrides either drops it.
+
+  **Upgrade note** (for the release's page under `docs/docs/upgrading-an-instance/`): existing quotes are migrated as shared, so customers keep seeing them. An operator used to a quote reaching the customer when it is created now has to share it as well — tell your sales team. An integration that sent `expiresInDays: 0` to end a quote must call `POST /api/v1/admin/quote-requests/:id/cancel` instead.
+
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [a73c1bc]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [2ba9886]
+- Updated dependencies [8fa4c6c]
+- Updated dependencies [e78df9b]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [dfe5374]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [1283e79]
+- Updated dependencies [7f311d8]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [b616b85]
+- Updated dependencies [67944e2]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [438e82a]
+- Updated dependencies [034e150]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ea46501]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [ea46501]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [0e3f0cd]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [d12ef9a]
+- Updated dependencies [f2715a9]
+- Updated dependencies [57e97cc]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [49e68e9]
+- Updated dependencies [06fe853]
+- Updated dependencies [74de9d9]
+- Updated dependencies [9be0de8]
+- Updated dependencies [f85c47b]
+- Updated dependencies [f85c47b]
+- Updated dependencies [438fdff]
+- Updated dependencies [18549a1]
+- Updated dependencies [08c7034]
+- Updated dependencies [f61881c]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [38c65c7]
+- Updated dependencies [abbb71e]
+- Updated dependencies [a03438d]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [3180880]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [1762e6f]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [c5e298e]
+- Updated dependencies [56c9c78]
+- Updated dependencies [ffb5695]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [8dbb5ac]
+- Updated dependencies [202a350]
+- Updated dependencies [67727e7]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [061df61]
+- Updated dependencies [fd6382c]
+- Updated dependencies [3df8495]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [8b82f19]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+  - @endora-commerce/platform@0.114.0
+  - @endora-commerce/admin-kit@0.114.0
+  - @endora-commerce/email-components@0.114.0
+
 ## 0.113.0
 
 ### Minor Changes

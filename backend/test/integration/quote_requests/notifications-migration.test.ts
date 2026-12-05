@@ -45,8 +45,8 @@ describe('179 — quote_request_notifications replaces quote_request_notificatio
     const quoteRequestId = randomUUID();
     const organizationId = randomUUID();
     await em.execute(
-      `insert into "quote_requests" ("id", "organization_id", "customer_account_id", "business_id", "status", "created_at", "updated_at")
-       values (?, ?, ?, ?, 'Pending', now(), now())`,
+      `insert into "quote_requests" ("id", "organization_id", "customer_account_id", "business_id", "status", "created_at", "updated_at", "currency")
+       values (?, ?, ?, ?, 'Pending', now(), now(), 'PLN')`,
       [quoteRequestId, organizationId, randomUUID(), `179-SCHEMA-${quoteRequestId}`],
     );
     return { quoteRequestId, organizationId };

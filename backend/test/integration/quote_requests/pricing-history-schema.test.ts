@@ -114,7 +114,7 @@ describe('146 — quote request pricing/history schema [integration]', () => {
     it('accepts all-or-none and refuses a partial reference', async () => {
       const quoteRequestId = await withSystemScope('146 T011: a quote request to hang item rows on', async () => {
         const em = h.orm.em.fork();
-        const rfq = em.create(QuoteRequest, { organizationId: orgA, customerAccountId: accountA });
+        const rfq = em.create(QuoteRequest, { organizationId: orgA, customerAccountId: accountA, currency: 'PLN' });
         await em.persist(rfq).flush();
         return rfq.id;
       });

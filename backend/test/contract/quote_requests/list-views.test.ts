@@ -176,10 +176,12 @@ describe('Quote Request saved views — names, ownership and the gate (spec 147)
       const ownOrg = em.create(QuoteRequest, {
         organizationId: TEST_ORGANIZATION_ID,
         customerAccountId: randomUUID(),
+        currency: 'PLN',
       });
       const otherOrg = em.create(QuoteRequest, {
         organizationId: OTHER_TEST_ORGANIZATION_ID,
         customerAccountId: randomUUID(),
+        currency: 'PLN',
       });
       await em.persist([ownOrg, otherOrg]).flush();
       ownOrgRfqId = ownOrg.id;

@@ -99,8 +99,8 @@ describe.skipIf(!shouldRun)('admin global search — seven-type fan-out at the r
          from generate_series(1, ${n(100_000)}) g`,
     );
     await db.execute(
-      `insert into quote_requests (id, business_id, organization_id, customer_account_id, status, created_at, updated_at)
-       select gen_random_uuid(), 'QB${stamp}-' || g, ${org('g')}, ${customer('g')}, 'Pending', now(), now()
+      `insert into quote_requests (id, business_id, organization_id, customer_account_id, status, currency, created_at, updated_at)
+       select gen_random_uuid(), 'QB${stamp}-' || g, ${org('g')}, ${customer('g')}, 'Pending', 'PLN', now(), now()
          from generate_series(1, ${n(20_000)}) g`,
     );
     await db.execute(

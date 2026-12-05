@@ -1,5 +1,211 @@
 # @endora-commerce/cms-components
 
+## 0.114.0
+
+### Minor Changes
+
+- fe0c8a0: Every page-builder block wrapped by `withHideOn` gains a **Custom CSS** field (`customCss`), last, on a
+  new **Advanced** settings tab. The text applies to that block only: `withHideOn` renders it as
+  `<style>@scope ([data-pb-css="<hash>"]) { :scope { … } }</style>` inside the block's wrapper, keyed by
+  a hash of the text, so the same snippet pasted into another block works there. A block without custom
+  CSS renders the markup it rendered before.
+
+  - `@endora-commerce/page-builder-core` exports `scopeBlockCss`, `blockCssHash`, `BLOCK_CSS_ATTRIBUTE`
+    and `BLOCK_CSS_MAX_LENGTH` from the main entry (no dependency), and a new backend-only subpath
+    `@endora-commerce/page-builder-core/block-css` with `validateBlockCss` and
+    `findBlockCssRefusalInTrees`, which parse with `postcss` (a new dependency of this package). Do not
+    import the subpath into a browser bundle. `HideOnProps` gains `customCss`; `SettingsTab` gains
+    `'advanced'`; `componentHasAdvancedFields` and `CUSTOM_CSS_FIELD_KEY` are exported from
+    `editor/field-tabs`.
+  - `@endora-commerce/contracts` adds `ERROR_CODES.PAGE_BUILDER_BLOCK_CSS_INVALID` (422, declared by the
+    i18n module). The cms page, template and block content writes, the blog post and category writes,
+    and the catalog product and category content writes refuse custom CSS that does not parse, leaves
+    the block's rule, loads a resource or paints another element (`url()`, `image()`, `image-set()`,
+    `src()`, `element()`, `@import`, `@font-face`), sets `position: fixed`,
+    registers a page-wide name (`@keyframes`, `@layer`, `@property`, …), contains `<` or `\`, or exceeds
+    4,000 characters. A module of your own that stores page-builder content should call
+    `findBlockCssRefusalInTrees` before its write.
+  - `@endora-commerce/cms-components`: the hero reads `--cmsc-hero-media-max-h` (default `none`) to cap
+    the height of its media above the text, cropping around the focal point. The hide-on rules are now
+    `!important`, so a block's own `display` cannot reveal it where it is hidden.
+
+- fe0c8a0: The brand's buttons gain `hoverStyle: 'shade' | 'invert'` (optional; absent is `shade`, today's).
+  Under `invert`, `brandTokensToCss` writes one hover rule per breakpoint tier for primary and secondary
+  solid buttons: the scheme's background as fill, the button's hover colour for the label and border.
+  `assessBrandContrast` adds the matching pairs (`buttons.hoverStyle.invert/colors.primaryHover/…`), as
+  warnings. The brand screen offers the choice under **Buttons**.
+
+  Every `cmsc-btn` hover rule now applies only to an enabled, idle button
+  (`:not(:disabled):not([aria-busy='true'])`); a disabled button shows `cursor: not-allowed`, a busy
+  one `cursor: progress`.
+
+- fe0c8a0: The entrance reveal now plays on content that is on screen when the page opens. **A section, hero or
+  statement that already stores a reveal and stands above the fold starts animating on load after this
+  release** — before, it was skipped there.
+
+  - An element with a reveal renders `data-cmsc-reveal-el="<effect>"` (and `data-cmsc-reveal-desktop`
+    for desktop-only), and the stylesheet plays the entrance as a CSS animation from the first paint,
+    inside `prefers-reduced-motion: no-preference`. Content further down keeps the scroll-triggered
+    reveal. Without JavaScript the text still ends visible; nothing animates in the editor canvas.
+    `revealElementAttrs` is exported beside `useReveal`.
+  - `revealSettingSchema.effect` adds `'words-rise'`: each word fades in while rising 20 px into place,
+    800 ms, 30 ms apart. `cms.Hero` and `cms.Statement` offer it.
+  - `cms.Hero` adds `revealTargets` (`'statement-and-body'` by default, `'statement'`, `'body'`). Each
+    chosen text is observed on its own, and its word stagger starts at 0. The content stack no longer
+    carries the reveal state.
+
+- fe0c8a0: `newsletter.Signup` adds `buttonLook` — `style`, `fill` and `size`, the same three controls as
+  `forms.Form` — in both button placements and with or without the button icon. Unset, the button renders
+  exactly as before. Set, it also carries `cmsc-btn cmsc-btn--<style>-<fill> cmsc-btn--<size>` and
+  `cmsc-pb-signup__button--look`, so its colours, hover (the brand's hover style included) and disabled
+  state are the button system's. `ButtonView` exports `buttonLookClasses(look)`, the class list for a
+  block that draws its own `<button>`.
+- fe0c8a0: - `cms.Social` adds the `circles` layout: icons only, each in a filled circle 2.2 times the icon size,
+  coloured by the new `circleColor`; hover and keyboard focus turn the circle to the brand's primary
+  colour and the icon to on-primary. In every layout the icon colour moved off the SVG: the link
+  carries it as `--cmsc-social-icon-base`, and `--cmsc-social-icon-c`, set by any rule, overrides it —
+  so a stylesheet can restyle the icon on hover without `!important`. The rendered colours are
+  unchanged.
+  - `cms.CarouselImage` adds `moreLabelColor`, an accent colour for the read-more label and its icon;
+    unset, the label keeps the caption's colour.
+- e6df63b: **`newsletter.Signup` shows the newsletter's consent definitions** (`specs/196-newsletter-consents/`). The block renders one checkbox per consent definition (`name="consents"`, the definition's code as the value, its text as the label): the codes selected in its new `consents` field (`{ code }[]`, at most 20) in that order, then every required definition not selected. A new optional `footnote` (rich text) is shown below them, and `messages.consentReload` is the message asking to reload when the server names a consent the page does not show. A required consent carries the same visible `*` (`cmsc-pb-signup__required`, hidden from assistive technology) as a required attribute. With JavaScript an unticked required consent is refused at its own checkbox; the form posts a hidden `blockId`, and a `422 { error: 'consent', missingConsents }` answer — or, without JavaScript, `?newsletter=error&reason=consent&missing=…&nlBlock=<blockId>` — marks the consents concerned in that block only. `consentLabel` is no longer a field nor a default and is never rendered; a stored value is shown read-only in the settings (`legacyConsentLabel`, through `resolveFields`). New exports: `orderedNewsletterConsents`, `hasLegacyConsentLabel`, `NEWSLETTER_SIGNUP_MAX_CONSENTS`; `NewsletterSignupFormProps` gains `consents` and `footnote`, `NewsletterSignupMessages` gains `consentReload`, `CmsNewsletterSignupText` gains `consentReload`.
+
+  **Block data**: a new `newsletter-consents` request kind (`newsletterConsentsDataRequest()`), owned by `newsletter` and declared for `newsletter.Signup` and for `cms.ContactForm` while its newsletter opt-in is on; `BlockDataSource.fetchNewsletterConsents` and `CatalogPreviewApi.fetchNewsletterConsents` read it (`NewsletterConsentBlockData`). A source without the reader skips it, as for the other kinds.
+
+  **`cms.ContactForm`**: while the newsletter's consents are available, the newsletter opt-in shows them — optional, posting their codes as `consents` — in place of the block's own marketing label, which is used while the newsletter is off. When the message was sent but the newsletter refused the signup for a missing required consent, the block says so beside the success — from `?contact=sent&newsletter=consent` without JavaScript, from `{ status: 'sent', newsletter: 'consent' }` with it (`cmsc-pb-contact-form__notice`); `CmsContactFormText` gains `newsletterConsentMissing`.
+
+- 5e2bc7a: **Carousels take a transition duration and easing.** `CarouselShell` accepts `transitionMs` (an integer, clamped to 200–2000) and `easing` (`'ease'`, the default; `'ease-in-out'`; `'linear'`, exported as the `CarouselEasing` type), and `CAROUSEL_TRACK_FIELDS` offers them as **Transition duration (ms)** and **Transition easing** on `cms.ContentSlider`, `catalog.ProductSlider` and `blog.LatestPosts` (hidden in the grid layout). `carouselShellOptions` passes them on only when set, and neither is in a block's `defaultProps`.
+
+  Unset, nothing changes: the slide effect keeps the browser's native `scrollTo({ behavior: 'smooth' })` and the fade its 400 ms ease. With a duration, the slide effect animates the track's `scrollLeft` in `requestAnimationFrame` with the chosen cubic-bezier, `scroll-snap-type` off on the track for the animation's duration and restored after, on an interruption and on unmount; a click during an animation restarts it from the current position, a pointer, wheel or touch on the track cancels it, and a loop's wrap-around jumps without animating. The fade reads `--pb-carousel-transition` and `--pb-carousel-easing` (the stylesheet falls back to `400ms` and `ease`). Autoplay's interval becomes at least the duration plus 1000 ms. Under `prefers-reduced-motion` nothing animates, as before.
+
+- be2d2b9: **Product listing cards take the post card's look options, and the Carousel can align its captions.** `catalog.ProductGrid` and `catalog.ProductSlider` (`PRODUCT_LISTING_CARD_FIELDS`, `ProductListingAdditions`) gain `cardRadius`, `imageRatio` (per breakpoint, an aspect token or `w:h`, never `auto`), `hoverZoom`, `cardTitleSize` / `cardTitleSizePx` / `cardTitleLineHeight` (the line height with a Custom px size only), `readMoreAlign` / `readMoreIcon` / `readMoreWeight` (showcase card), `cardPadding` / `cardPaddingPx`, `cardTextPadding` / `cardTextPaddingPx` and `cardSummaryTone` (`'muted' | 'text'`, exported as `ProductCardSummaryTone`), under the names, labels and values of `blog.LatestPosts`' post card. `productListingLook()` writes them as `cmsc-pb-product-listing--*` classes and `--cmsc-product-*` custom properties on the listing's root (per breakpoint `-md` / `-lg` published, the previewed breakpoint's in the editor); the image stays inset in its frame. `CmsProductCardView` accepts `nameLook`, `moreIcon` and `moreWeight`. The read-more icon and fields move to a shared `card-more-icon` module used by both cards.
+
+  `cms.ContentSlider` gains `alignCaptions` (`boolean | ResponsiveProp<boolean>`), passed to `CarouselShell`, which adds `cmsc-pb-carousel--captions-sm|md|lg` for each breakpoint where it is on; in that breakpoint's range the stylesheet gives each `cms.CarouselImage` caption a two-line minimum height (`2lh`) and clamps longer text to two lines with an ellipsis.
+
+  Nothing is added to any `defaultProps`; every new prop unset renders the same markup as before.
+
+- e7df7d8: **Carousels scroll by one slide on request, the sign-up form takes the page's look, and a Column inside a tab is editable again.**
+
+  - `CarouselTrackOptions` and `ContentSliderProps` gain `scrollBy` (`'view' | 'slide'`, per breakpoint, exported as `CarouselScrollBy`), offered by `CAROUSEL_TRACK_FIELDS` on `cms.ContentSlider`, `catalog.ProductSlider` and `blog.LatestPosts`. `withoutUnusedCarouselFields` hides it under the fade effect; the grid layouts hide it too. `CarouselShell` accepts `scrollBy`. With `'slide'` at the viewport's breakpoint (768 / 1024 px), an arrow click and autoplay move the track by one slide, and the dots, the arrows' disabled ends and the loop count positions instead of views. Unset or `'view'`, the paging is as before.
+  - `NewsletterSignupFormProps` gains `labelSize` / `labelSizePx` / `labelWeight` for the e-mail label, the attributes' labels and the topics legend; `topicSize` / `topicSizePx` / `topicWeight` for the topic labels; `noteSize` / `noteSizePx` / `noteItalic` for the consents and the footnote; and `fieldStyle` (`'filled' | 'outline'`). The sizes go through `textStyleAttrs` (a type token or Custom px, per breakpoint). Italics and the outline are the root classes `cmsc-pb-signup--notes-italic` and `cmsc-pb-signup--field-outline`; the outline is a transparent field with a `currentColor` border, text and placeholder. `newsletter.Signup`'s `responsiveFields` lists the six size fields. The button fields removed by R23 stay removed.
+  - `cms.Tabs`' editor render shows the tab previewed in the editor (`useEditorTabsPreview`, `@endora-commerce/page-builder-core/editor/tabs-preview`) over **Tab shown at first**. The published render is unchanged.
+  - `cms.Column`'s `resolvePermissions` reads Puck's `parent` and falls back to a walk that also descends into array fields' items. A Column in a Row inside a `cms.Tabs` or `cms.Accordion` panel can be duplicated, dragged and inserted beside again; before, its parent resolved to none and all three were refused.
+
+  Nothing is added to any `defaultProps`; every new prop unset renders the same markup as before.
+
+### Patch Changes
+
+- 588027d: **The showcase product card no longer has a corner of its own.** `.cmsc-pb-product-card--showcase` has no border and no background. It now also sets `border-radius: 0`. Before, its base 8 px corner with `overflow: hidden` clipped the image frame's top corners whatever `cardRadius` chose, and it rounded the ends of a `cardDivider: 'line'`. The corner now belongs to the image frame alone. The frame clips its own hover zoom and keeps its 8 px default, so an unset card looks the same, except that a line divider now has square ends.
+- bd5bfb3: **A carousel bleeding past both edges starts at the content edge and moves by a slide without a jump. A required topics choice is marked, and the sign-up's messages read the page's language.**
+
+  - `.cmsc-pb-carousel--bleed-both` is now an inline-size container. Its track's start inset (`padding-left`) and snap inset (`scroll-padding-left`) are both `calc(50vw - 50cqw)`, measured from the carousel's own width, which is the page container whatever the theme's container and gutter.
+    - **The bug:** the snap inset was a percentage of the track, which spans the window, so it resolved to 0. The browser snapped the first slide to the window's edge, and every scripted move (an arrow, a dot, autoplay, `scrollBy: 'slide'` with `transitionMs`) ended with a jump of the inset.
+    - **The fallback:** a browser without container units keeps the percentage start inset. `bleed: 'end'` is unchanged.
+  - `newsletter.Signup`: with `topicsRequired` and topics, the topics legend carries the consents' `cmsc-pb-signup__required` asterisk (`aria-hidden`). It also carries a visually hidden " (required)", so screen readers hear it in the group's name. `CmsNewsletterSignupText` gains `required`, the page language's word, with English as the fallback.
+  - `newsletter.Signup`'s messages (`pending`, `active`, `consent`, `email`, `topics`, `unavailable`) read the page language's text where the block's own is empty or equal to the English default a new block is given. The block's own text still wins. `CmsNewsletterSignupText` gains the six keys. Before, a Polish page showed these messages in English.
+
+- 061df61: Raises the floors of third-party runtime dependencies to the versions this release is built and
+  tested against, and adapts the code that had to follow them. Nothing exported is removed or changed incompatibly, and no peer range
+  moves.
+
+  - `@endora-commerce/platform`: `@fastify/cookie` ^11.1.5, `@fastify/cors` ^11.4.3,
+    `@fastify/helmet` ^13.2.0, `@fastify/type-provider-zod` ^1.0.3, `argon2` ^0.45.2,
+    `fastify-plugin` ^6.0.1, `pino` ^10.4.0, `pino-pretty` ^13.2.0. Stored password hashes are
+    unaffected: `argon2` 0.45 writes and verifies the same `$argon2id$v=19$m=…,t=…,p=…` strings.
+  - `@endora-commerce/contracts` and `@endora-commerce/llm-client`: `zod` ^4.6.7. Zod 4.4–4.6
+    tightened some validators — `z.iso.datetime()` now requires seconds, and string length bounds
+    count code points rather than UTF-16 units.
+  - `@endora-commerce/cms-components`: every `@tiptap/*` dependency moves together to ^3.35.1, so
+    the graph holds one `@tiptap/core`; `lucide-react` to ^1.82.0.
+  - `@endora-commerce/admin-kit`: `ReferenceField` keeps its `id`, ARIA attributes and classes on
+    `@tiptap/react` 3.35, whose `useEditor` re-applies its own options and dropped attributes set on
+    the live editor — the field lost the `id` its `<label>` points at.
+  - `@endora-commerce/test-kit`: `expectFieldSetMatchesSchemas` reads bounds and integer formats
+    from a schema's checks (Zod 4.6 no longer writes them into `_zod.bag`) and treats a key with a
+    `.default()` / `.prefault()` — `defaulted` from Zod 4.6 — as not required on create. It still
+    reads schemas built with Zod 4.3–4.5.
+  - `@endora-commerce/cms-components`, `@endora-commerce/page-builder-core` and
+    `@endora-commerce/mod-i18n`: `RichContentEditorField`'s text box is named by the new field text
+    `richText.editor` ("Text editor" / "Edytor tekstu") and marked `aria-multiline`. TipTap 3.35
+    keeps the editor's `role="textbox"` where 3.31 dropped it on an options update, and a text box
+    must have an accessible name.
+  - `@endora-commerce/platform` (error envelope): a request body that is a union of shapes again
+    names the failing field in `details[].path` (e.g. `lines` for one line past
+    `REQUEST_LINE_ITEMS_MAX` on `POST /api/v1/returns`) instead of `''`. Zod 4.6 aborts a union
+    branch on an oversized array, so every branch failed and the union reported itself; the envelope
+    now answers with the one branch whose shape the request has, when exactly one failed only on
+    values.
+
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [e78df9b]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [dfe5374]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [57e97cc]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [74de9d9]
+- Updated dependencies [f85c47b]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [abbb71e]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [56c9c78]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [e7df7d8]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [061df61]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+  - @endora-commerce/page-builder-core@0.114.0
+
 ## 0.113.0
 
 ### Patch Changes

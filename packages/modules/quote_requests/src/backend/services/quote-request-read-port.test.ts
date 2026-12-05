@@ -26,3 +26,24 @@ describe('toQuoteRequestRecord — sharing', () => {
     expect(toQuoteRequestRecord(quote({ sharedWithCustomer: false })).sharedWithCustomer).toBe(false);
   });
 });
+
+/** `specs/199-quote-request-parties/` T012 (data-model §4) — payer and currency on the record. */
+describe('toQuoteRequestRecord — parties and currency', () => {
+  it('maps the payer, when it was fixed, and the document currency', () => {
+    const fixedAt = new Date('2026-12-02T10:00:00.000Z');
+    const record = toQuoteRequestRecord(
+      quote({ payerOrganizationId: '00000000-0000-4000-8000-000000000003', payerFixedAt: fixedAt, currency: 'EUR' }),
+    );
+    expect(record).toMatchObject({
+      payerOrganizationId: '00000000-0000-4000-8000-000000000003',
+      payerFixedAt: fixedAt,
+      currency: 'EUR',
+    });
+  });
+
+  it('answers null, not absent, for a payer still to be picked and an open payer', () => {
+    const record = toQuoteRequestRecord(quote({ currency: 'PLN' }));
+    expect(record.payerOrganizationId).toBeNull();
+    expect(record.payerFixedAt).toBeNull();
+  });
+});

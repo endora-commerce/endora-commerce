@@ -113,6 +113,7 @@ import {
   hookableActionsFrom,
   moduleDependencyClosureFrom,
   buyerSelfServiceActionsFrom,
+  buyerSelfServiceCallsFrom,
 } from '../kernel/lifecycle/command-hook-inputs.js';
 import { platformLogger } from '../kernel/logging.js';
 import { RecordMergeRegistry } from '../kernel/merge/registry.js';
@@ -1079,6 +1080,9 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
       moduleDependencies: moduleDependencyClosureFrom(resolvedRegistry.map((entry) => entry.manifest)),
       // 193 D-300.10, #2027 — the actions whose Commands may declare buyerSelfService.
       buyerSelfServiceActions: buyerSelfServiceActionsFrom(resolvedRegistry.map((entry) => entry.manifest)),
+      // 189 D-296.15 — the owner actions each module claims through the owner's
+      // port; `composeModules` seals the caller grants from them.
+      buyerSelfServiceCalls: buyerSelfServiceCallsFrom(resolvedRegistry.map((entry) => entry.manifest)),
       commandHookOrder: options.commandHookOrder,
     },
     // `specs/192-organization-merge/` — sealed at the end of the call, against

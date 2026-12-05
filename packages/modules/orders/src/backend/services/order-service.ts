@@ -2365,6 +2365,15 @@ export class OrderService {
           paymentMethodId: paymentMethod.id,
         });
 
+        // `specs/199-quote-request-parties/` T038 (FR-024, research R-09) — a basket made from a
+        // quote is ordered in the quote's currency or not at all. The order's currency is the
+        // delivery method's, and the totals below sum the lines whatever theirs, so a quote's EUR
+        // lines under a PLN method would become a PLN order at EUR amounts. Refused inside the
+        // placement Command's write, before totals and before the first stock reservation, so the
+        // basket survives. Other baskets are unchanged (the broader defect is a public issue of its
+        // own).
+        if (isQuoteSourcedBasket(cart, items)) assertQuoteBasketCurrency(deliveryMethod.currency, items);
+
         // Reserve stock — feature 010 / US7 strategy-driven multi-warehouse
         // allocation (T079). Replaces the foundation 001 single-bucket
         // reserve.
@@ -3409,6 +3418,33 @@ export class OrderService {
     const k = Object.keys(blob)[0];
     return k ? (blob[k] ?? '') : '';
   }
+}
+
+/**
+ * `specs/199-quote-request-parties/` checkpoint A — a basket is made from a quote when it is marked
+ * so, or when any line carries the quote its agreement came from (a mark cleared while such a line
+ * stayed must not let the line past the currency guard).
+ */
+export function isQuoteSourcedBasket(
+  cart: { readonly sourceQuoteRequestId: string | null },
+  items: ReadonlyArray<{ readonly quoteRequestId?: string | null }>,
+): boolean {
+  return cart.sourceQuoteRequestId != null || items.some((item) => item.quoteRequestId != null);
+}
+
+/**
+ * `specs/199-quote-request-parties/` T038 — `409 ORDER_CURRENCY_MISMATCH` when any line of a
+ * quote-sourced basket is priced in a currency other than the order's (contracts/admin-api.md §8).
+ */
+export function assertQuoteBasketCurrency(orderCurrency: string, items: ReadonlyArray<{ readonly currency: string }>): void {
+  const lineCurrencies = [...new Set(items.map((item) => item.currency))].sort();
+  if (lineCurrencies.every((currency) => currency === orderCurrency)) return;
+  throw new HttpError(
+    409,
+    ERROR_CODES.ORDER_CURRENCY_MISMATCH,
+    'This basket holds prices agreed on a quote in another currency than the chosen delivery method. Choose a delivery method in the quote currency.',
+    { orderCurrency, lineCurrencies },
+  );
 }
 
 /**

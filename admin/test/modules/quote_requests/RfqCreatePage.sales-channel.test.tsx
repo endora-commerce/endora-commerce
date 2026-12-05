@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
-import { byId } from '../../helpers/developer-ids';
+import { branchSearchAnswer, partyCandidatesAnswer, waitForContact } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 
 /**
@@ -53,7 +53,7 @@ const { RfqCreatePage } = await import(
 
 const ORGANIZATION_ID = '00000000-0000-4000-8000-0000000000a1';
 const CUSTOMER = {
-  id: 'cust-1',
+  id: '00000000-0000-4000-8000-0000000c0001',
   email: 'jan@acme.test',
   firstName: 'Jan',
   lastName: 'Kowalski',
@@ -70,36 +70,52 @@ const BUNDLE = passthroughBundle('core', [
   'rfqCreate.field.agreedUnitPrice',
   'rfqCreate.field.salesChannel',
   'rfqCreate.gate.missingChannel',
-  'rfqCreate.noChannelWarning',
-  'rfqCreate.channelsLoadError',
   'common.action.retry',
   'rfqCreate.warnings.title',
   'rfqCreate.warnings.open',
 ]);
+// 199 FR-021 — the two sentences that carry the channel's currency, with their placeholders, so
+// the test reads the code they were given.
+// The buyer-channel warnings are this module's own sentences (owner manual test 2026-12-04): the
+// shipped English is supplied, so the screen is seen saying them, not a missing-key placeholder.
+const NO_CHANNEL = "This buyer has no active sales channel, so a quote request cannot be raised for it. Assign the buyer to an active sales channel first.";
+const CHANNELS_FAILED = 'The sales channels of this buyer could not be loaded, so the quote request cannot be raised yet. Try again.';
+BUNDLE['quote_requests'] = {
+  'parties.create.noChannelWarning': NO_CHANNEL,
+  'parties.create.channelsLoadError': CHANNELS_FAILED,
+};
+Object.assign(BUNDLE['core']!, {
+  'rfqCreate.channelOption': '{code} · {currency}',
+  'rfqCreate.hint.salesChannelCurrency': 'Priced in {currency}',
+});
 
 const B2B = '00000000-0000-4000-8000-0000000000c1';
 const B2C = '00000000-0000-4000-8000-0000000000c2';
 const INACTIVE = '00000000-0000-4000-8000-0000000000c3';
 const OPTIONS = [
-  { id: B2B, code: 'b2b', name: { 'en-US': 'Wholesale' }, active: true, systemDefault: true },
-  { id: B2C, code: 'b2c', name: { 'en-US': 'Retail', 'pl-PL': 'Detal' }, active: true, systemDefault: false },
-  { id: INACTIVE, code: 'old', name: { 'en-US': 'Outlet' }, active: false, systemDefault: false },
+  { id: B2B, code: 'b2b', name: { 'en-US': 'Wholesale' }, active: true, systemDefault: true, defaultCurrency: 'EUR' },
+  { id: B2C, code: 'b2c', name: { 'en-US': 'Retail', 'pl-PL': 'Detal' }, active: true, systemDefault: false, defaultCurrency: 'PLN' },
+  { id: INACTIVE, code: 'old', name: { 'en-US': 'Outlet' }, active: false, systemDefault: false, defaultCurrency: 'USD' },
 ];
 let assigned: string[] | null = [B2C];
+let options: Array<Omit<(typeof OPTIONS)[number], 'defaultCurrency'> & { defaultCurrency?: string }> = OPTIONS;
 
 beforeEach(() => {
   assigned = [B2C];
+  options = OPTIONS;
   getSpy.mockReset();
   postSpy.mockReset();
   navigateSpy.mockReset();
   getSpy.mockImplementation((path: string) => {
-    if (path === '/api/v1/admin/customers/cust-1') return Promise.resolve({ data: CUSTOMER });
+    const parties = partyCandidatesAnswer(path, [CUSTOMER]) ?? branchSearchAnswer(path, [CUSTOMER]);
+    if (parties) return parties;
+    if (path === '/api/v1/admin/customers/00000000-0000-4000-8000-0000000c0001') return Promise.resolve({ data: CUSTOMER });
     if (path.startsWith('/api/v1/admin/customers')) return Promise.resolve({ data: [CUSTOMER] });
     if (path.startsWith('/api/v1/admin/catalog/products')) return Promise.resolve({ data: [PRODUCT] });
     if (path === `/api/v1/admin/organizations/${ORGANIZATION_ID}/sales-channels`) {
       return assigned === null
         ? Promise.reject(new Error('forbidden'))
-        : Promise.resolve({ data: { organizationId: ORGANIZATION_ID, assignedSalesChannelIds: assigned, options: OPTIONS } });
+        : Promise.resolve({ data: { organizationId: ORGANIZATION_ID, assignedSalesChannelIds: assigned, options } });
     }
     return Promise.resolve({ data: [] });
   });
@@ -175,7 +191,7 @@ async function addUnpricedLine(): Promise<void> {
 
 const priceOfWidget = () => screen.getByRole('spinbutton', { name: 'rfqCreate.field.agreedUnitPrice Widget' });
 
-const openForCustomer = (): void => renderPage({ customerAccountId: 'cust-1', organizationId: ORGANIZATION_ID });
+const openForCustomer = (): void => renderPage({ customerAccountId: '00000000-0000-4000-8000-0000000c0001', organizationId: ORGANIZATION_ID });
 
 describe('RfqCreatePage — the sales channel', () => {
   it('preselects the Organization’s only channel and sends it', async () => {
@@ -267,7 +283,7 @@ describe('RfqCreatePage — the sales channel', () => {
     async (_what, channels) => {
       assigned = channels;
       openForCustomer();
-      expect(await screen.findByText('rfqCreate.noChannelWarning')).toBeInTheDocument();
+      expect(await screen.findByText(NO_CHANNEL)).toBeInTheDocument();
       expect(screen.queryByLabelText('rfqCreate.field.salesChannel')).toBeNull();
       // Nothing to choose: the generic "choose a channel" hint would be wrong.
       expect(screen.queryByText('rfqCreate.gate.missingChannel')).toBeNull();
@@ -279,8 +295,35 @@ describe('RfqCreatePage — the sales channel', () => {
     },
   );
 
+  it('shows the currency each channel implies beside it, and the chosen channel\'s under the field (199 FR-021)', async () => {
+    assigned = [B2B, B2C];
+    openForCustomer();
+    await waitFor(() => expect(screen.getByLabelText('rfqCreate.field.salesChannel')).toHaveValue(''));
+    expect(screen.queryByText(/^Priced in/)).toBeNull();
+    await userEvent.click(screen.getByLabelText('rfqCreate.field.salesChannel'));
+    expect(await screen.findByRole('option', { name: /Wholesale.*b2b · EUR/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Retail.*b2c · PLN/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('option', { name: /Wholesale/ }));
+    expect(await screen.findByText('Priced in EUR')).toBeInTheDocument();
+  });
+
+  it('shows the preselected only channel\'s currency, and only the code when an older backend sends none', async () => {
+    openForCustomer();
+    expect(await screen.findByText('Priced in PLN')).toBeInTheDocument();
+    cleanup();
+    options = OPTIONS.map(({ defaultCurrency: _currency, ...rest }) => rest);
+    assigned = [B2B, B2C];
+    openForCustomer();
+    await waitFor(() => expect(screen.getByLabelText('rfqCreate.field.salesChannel')).toHaveValue(''));
+    await userEvent.click(screen.getByLabelText('rfqCreate.field.salesChannel'));
+    const option = await screen.findByRole('option', { name: /Wholesale/ });
+    expect(option).toHaveTextContent(/b2b$/);
+    await userEvent.click(option);
+    expect(screen.queryByText(/^Priced in/)).toBeNull();
+  });
+
   it('names the channel in the admin language', async () => {
-    renderPage({ customerAccountId: 'cust-1', organizationId: ORGANIZATION_ID }, 'pl');
+    renderPage({ customerAccountId: '00000000-0000-4000-8000-0000000c0001', organizationId: ORGANIZATION_ID }, 'pl');
     await waitFor(() => expect(screen.getByLabelText('rfqCreate.field.salesChannel')).toHaveValue('Detal'));
   });
 
@@ -294,7 +337,7 @@ describe('RfqCreatePage — the sales channel', () => {
       path === `/api/v1/admin/organizations/${ORGANIZATION_ID}/sales-channels` ? pending : read(path),
     );
     openForCustomer();
-    await waitFor(() => expect(byId('customerAccountId')).toHaveValue('Jan Kowalski'));
+    await waitForContact(CUSTOMER.id);
     await addUnpricedLine();
     const submit = screen.getByText('rfqCreate.submit');
     expect(submit).toBeDisabled();
@@ -318,7 +361,7 @@ describe('RfqCreatePage — the sales channel', () => {
     // be the Organization's — the screen does not send one blind.
     assigned = null;
     openForCustomer();
-    expect(await screen.findByText('rfqCreate.channelsLoadError')).toBeInTheDocument();
+    expect(await screen.findByText(CHANNELS_FAILED)).toBeInTheDocument();
     expect(screen.queryByLabelText('rfqCreate.field.salesChannel')).toBeNull();
     // Nothing to choose yet: the generic "choose a channel" hint would be wrong.
     expect(screen.queryByText('rfqCreate.gate.missingChannel')).toBeNull();
@@ -340,12 +383,12 @@ describe('RfqCreatePage — the sales channel', () => {
     const retry = screen.getByRole('button', { name: 'common.action.retry' });
     await userEvent.click(retry);
     await waitFor(() => expect(retry).toBeDisabled());
-    expect(screen.getByText('rfqCreate.channelsLoadError')).toBeInTheDocument();
+    expect(screen.getByText(CHANNELS_FAILED)).toBeInTheDocument();
     expect(submit).toBeDisabled();
 
     answer({ data: { organizationId: ORGANIZATION_ID, assignedSalesChannelIds: [B2C], options: OPTIONS } });
     await waitFor(() => expect(screen.getByLabelText('rfqCreate.field.salesChannel')).toHaveValue('Retail'));
-    expect(screen.queryByText('rfqCreate.channelsLoadError')).toBeNull();
+    expect(screen.queryByText(CHANNELS_FAILED)).toBeNull();
     await waitFor(() => expect(priceOfWidget()).toHaveValue(10));
     await waitFor(() => expect(submit).not.toBeDisabled());
     await userEvent.click(submit);

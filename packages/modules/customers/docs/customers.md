@@ -72,7 +72,10 @@ switched off by a special case.
   company organization's Administrator role (`409 ORG_OWNER_DEPLETION`);
   blocked administrators do not count. It
   does not apply to a personal organization, whose sole member is its
-  Administrator: blocking or deleting that customer is allowed.
+  Administrator: blocking or deleting that customer is allowed. If another change
+  to the same customer's organization or role lands while the action waits its
+  turn, the action is refused with `409 VERSION_CONFLICT`: reload the customer
+  and try again.
 - Impersonation; audited as `impersonation.start` / `impersonation.end`. The
   answer names the customer's `organizationRole`, and the impersonation acts
   with exactly that customer's organization permissions. On the customer

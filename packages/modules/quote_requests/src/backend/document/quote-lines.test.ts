@@ -54,6 +54,7 @@ const data = (lines: Line[], taxRate = 0.23): QuoteRequestDocumentData => ({
   },
   channel: null,
   buyer: { organizationName: 'Acme', legalName: null, taxId: null, address: null, customerName: null, customerEmail: null },
+  payer: null,
   salesRep: null,
   details: [],
   groups: [],

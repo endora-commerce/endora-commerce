@@ -54,7 +54,7 @@ of that release announces under its own heading, naming the call and the ruling.
 ```bash
 pnpm run build:packages
 pnpm --filter backend run check:port-shape
-pnpm --filter backend exec tsx scripts/check-release-intent.ts --contract-base v0.112.0   # the contract comparison alone
+pnpm --filter backend exec tsx scripts/check-release-intent.ts --contract-base v0.113.0   # the contract comparison alone
 pnpm --filter backend run check:release-intent -- --since origin/master                 # as CI runs it, comparison included
 pnpm --filter backend exec vitest run test/contract/organizations/organization-command-port.test.ts
 ```

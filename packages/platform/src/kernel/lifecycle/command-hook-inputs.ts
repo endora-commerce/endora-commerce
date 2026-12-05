@@ -35,6 +35,31 @@ export function buyerSelfServiceActionsFrom(
 }
 
 /**
+ * Every composed module's `buyerSelfServiceCalls`, each with the calling module
+ * and the modules its manifest names as edges — `dependencies`, the modules of
+ * its `acknowledgedDependencies` and of its `refuses-without` edges, sorted
+ * (`specs/189-command-middleware/` D-296.15, issue #2207). The composer seals
+ * the call grants from it and refuses a call whose owner is none of them. A
+ * module that is not composed is not in `manifests`, so it contributes nothing.
+ */
+export function buyerSelfServiceCallsFrom(
+  manifests: readonly ModuleManifest[],
+): readonly { readonly moduleId: string; readonly action: string; readonly edges: readonly string[] }[] {
+  return manifests.flatMap((manifest) => {
+    const calls = manifest.buyerSelfServiceCalls ?? [];
+    if (calls.length === 0) return [];
+    const edges = [
+      ...new Set([
+        ...(manifest.dependencies ?? []),
+        ...(manifest.acknowledgedDependencies ?? []).map((edge) => edge.moduleId),
+        ...(manifest.nonBindingDependencies ?? []).filter((edge) => edge.kind === 'refuses-without').map((edge) => edge.moduleId),
+      ]),
+    ].sort();
+    return calls.map((action) => ({ moduleId: manifest.id, action, edges }));
+  });
+}
+
+/**
  * Every composed module's `commandMiddleware` declarations, each with its
  * module (`specs/189-command-middleware/` FR-002, research R-12): what the
  * composer seals the command-middleware registry against, derived by the root
