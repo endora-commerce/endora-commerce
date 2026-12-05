@@ -162,7 +162,12 @@ never its values:
   whether its address was confirmed. `customer_account.create` is a Command:
   the first user of a business registration is created by it inside the
   registration's transaction, so its entry is written with the
-  `organization.register` entry and carries the same request id;
+  `organization.register` entry and carries the same request id. A buyer's own
+  `customer_account.create` or `.register_standalone`, claimed by another
+  module through its buyer-self-service call grant, also records that module's
+  id as `buyerSelfServiceCaller` — `customers` for a storefront registration,
+  `organizations` for an invitation acceptance. An operator's create, and a
+  creation run as another Command's child, carry no such key;
 - a move between Organizations (`customer_account.organization_assigned`,
   `.organization_unassigned`, `.attach_organization`) is recorded as
   `changedFields: ['organizationId', 'organizationRoleId']`, with the role ids

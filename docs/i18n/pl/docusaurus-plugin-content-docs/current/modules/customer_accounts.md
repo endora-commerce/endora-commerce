@@ -163,7 +163,13 @@ nigdy jego wartości:
   identyfikator i to, czy adres został potwierdzony. `customer_account.create`
   jest poleceniem: pierwszego użytkownika rejestrującej się firmy tworzy ono
   w transakcji rejestracji, więc jego wpis powstaje razem z wpisem
-  `organization.register` i ma ten sam identyfikator żądania;
+  `organization.register` i ma ten sam identyfikator żądania. Własne
+  `customer_account.create` lub `.register_standalone` kupującego, zgłoszone
+  przez inny moduł z jego uprawnieniem wywołującego (samoobsługa kupującego),
+  zapisuje też identyfikator tego modułu jako `buyerSelfServiceCaller` —
+  `customers` przy rejestracji w sklepie, `organizations` przy przyjęciu
+  zaproszenia. Utworzenie konta przez operatora oraz utworzenie uruchomione jako
+  polecenie podrzędne innego polecenia nie mają tego klucza;
 - przeniesienie między Organizacjami (`customer_account.organization_assigned`,
   `.organization_unassigned`, `.attach_organization`) jest zapisywane jako
   `changedFields: ['organizationId', 'organizationRoleId']`, z identyfikatorami

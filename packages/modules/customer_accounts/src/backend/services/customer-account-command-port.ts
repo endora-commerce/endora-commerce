@@ -136,6 +136,12 @@ export interface CustomerAccountCommandServiceDeps {
   readonly hash?: (password: string) => Promise<string>;
 }
 
+/** A caller's claim that passed its check: the owner's grant, and the calling module's id. */
+interface VerifiedBuyerSelfServiceClaim {
+  readonly grant: BuyerSelfServiceGrant;
+  readonly caller: string;
+}
+
 /** The admin bodies' limits, refused as the routes refuse them. */
 const blockInputSchema = z.object({ reason: blockCustomerRequestSchema.shape.reason.unwrap().nullable().optional() });
 const customerGroupInputSchema = assignCustomerGroupRequestSchema;
@@ -196,7 +202,7 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
       // Organization on its own transaction.
       personalMembership: () => this.deps.personalOrganizations,
       ...(this.deps.hash ? { hash: this.deps.hash } : {}),
-      ...(claim ? { buyerSelfService: claim } : {}),
+      ...(claim ? { buyerSelfService: claim.grant, buyerSelfServiceCaller: claim.caller } : {}),
     });
     return this.deps.commandBus.run(withCallerOptions(prepared.command({ organizationId, organizationRoleId }), caller));
   }
@@ -215,8 +221,9 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
       makeRegisterStandaloneCommand(
         { personalOrganizations: this.deps.personalOrganizations },
         { ...rest, passwordHash },
-        // The claim is this module's grant (189 D-296.14).
-        claim ? { buyerSelfService: claim } : {},
+        // The claim is this module's grant (189 D-296.14); the entry names
+        // the caller (issue #2250).
+        claim ? { buyerSelfService: claim.grant, buyerSelfServiceCaller: claim.caller } : {},
       ),
       caller,
     );
@@ -395,13 +402,14 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
 
   /**
    * The owner's grant a buyer's own write carries, for a caller's claim that
-   * passed its check (`specs/189-command-middleware/` D-296.15); `undefined`
-   * without a claim. A claim that is not the caller grant minted for the
-   * action — a bare `true` included — is refused
+   * passed its check (`specs/189-command-middleware/` D-296.15), with the
+   * calling module's id the Command records as `buyerSelfServiceCaller`
+   * (issue #2250); `undefined` without a claim. A claim that is not the caller
+   * grant minted for the action — a bare `true` included — is refused
    * `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND` here, before anything is
    * hashed, built or written.
    */
-  #claim(method: 'create' | 'registerStandalone', claim: unknown): BuyerSelfServiceGrant | undefined {
+  #claim(method: 'create' | 'registerStandalone', claim: unknown): VerifiedBuyerSelfServiceClaim | undefined {
     if (claim === undefined) return undefined;
     const action = method === 'create' ? 'customer_account.create' : 'customer_account.register_standalone';
     const check = this.deps.buyerSelfServiceCallChecks?.[method];
@@ -420,7 +428,9 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
           'Pass the grants registerModule received from ctx.buyerSelfServiceGrant.',
       );
     }
-    return grant;
+    // The check passed, so `claim` is the very frozen grant the kernel minted
+    // for the caller: its `moduleId` is the composition's, not the caller's word.
+    return { grant, caller: (claim as BuyerSelfServiceCallGrant).moduleId };
   }
 
   #run<T>(command: Command<T>, caller: CallerOptions): Promise<T> {
