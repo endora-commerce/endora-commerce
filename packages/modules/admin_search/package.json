@@ -80,7 +80,7 @@
     "@endora-commerce/admin-kit": "workspace:*",
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
-    "@types/node": "^22.9.0",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "fastify": "^5.12.8",
     "lucide-react": "^1.82.0",
