@@ -55,7 +55,7 @@ export interface OrganizationRoleServiceDeps {
   readonly permissions: Pick<OrganizationRolePermissionService, 'effective'>;
   readonly customerAccountRead: Pick<CustomerAccountReadPort, 'listByOrganization'>;
   /** The holders of a role and the Command that moves one (WP-02b, research R-22). */
-  readonly customerAccountRoles: Pick<CustomerAccountRoleCommandPort, 'changeRole' | 'holdersOf'>;
+  readonly customerAccountRoles: Pick<CustomerAccountRoleCommandPort<EntityManager>, 'changeRole' | 'holdersOfWithin'>;
   readonly translate: ModuleTranslate;
 }
 

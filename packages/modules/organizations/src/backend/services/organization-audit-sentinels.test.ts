@@ -630,7 +630,7 @@ describe('organization_role.create|update|delete — audit state (D-288, O-1)', 
     const bus = busOver({}, audit);
     const deps = { catalogue, store: () => store, reservedNames: ['Administrator', 'Member'] };
     const accounts = {
-      holdersOf: async () => [],
+      holdersOfWithin: async () => [],
       changeRole: () => {
         throw new Error('no holder to move');
       },
