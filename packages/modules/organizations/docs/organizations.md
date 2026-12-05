@@ -1945,7 +1945,9 @@ releases it in the same write, and the loser's latest VAT validation result come
   out of it — from an operator, a buyer, an API key or another module — is refused with
   `409 RECORD_MERGE_IN_PROGRESS`. Moving a member, an address, a quote or a webhook from the loser
   to the survivor or to any other organization waits for the merge, which moves them itself; retry
-  once it has completed. Deleting a record of the loser is not refused. Writes to the survivor
+  once it has completed. The same holds for moving a child organization of the loser to another
+  parent (`POST /api/v1/admin/organizations/:id/parent`): the merge moves the loser's children
+  under the survivor itself. Deleting a record of the loser is not refused. Writes to the survivor
   continue.
 - The merge runs as a background job in phases (structure, configuration, addresses, members,
   records, finalize). A failed step is retried; when the retries are exhausted the merge stops

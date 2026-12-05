@@ -46,8 +46,28 @@ population (`organizationId`, `*OrganizationId(s)`) does not reach it; the host'
 the loser's children itself (`organization-merge-structure.ts`, `childrenOf`). So the source side of
 D2, which reads declared references only, does **not** hold an `organization.move` of a child of the
 frozen loser to another parent, and the host route checks the child's id, not its old parent's. That
-row stays open after this change; closing it is a separate decision (declare `parentId`, or refuse in
-the host's re-parent Command), not taken here; it is tracked in #2314. The other six rows are held.
+row stayed open after this change; closing it was a separate decision (declare `parentId`, or refuse
+in the host's re-parent Command), tracked in #2314.
+
+**Closed by #2314 (2026-12-05): the row is held.** The reviewer ruled to declare `Organization.parentId`
+as a `re_point` reference of the host, under its reserved key `host-structure`
+(`packages/modules/organizations/src/manifest.ts`). The guard reads every declared, non-`kept`
+reference, so an `organization.move` of a child of the frozen loser now gets `409
+RECORD_MERGE_IN_PROGRESS` with `details.mergeId`, to the survivor or to any third parent. The
+declaration changes no merge outcome, and the structure step stays the **only** writer of the
+re-point, with no new flag, because there is no generic re-point. A participation under
+`host-structure` is fulfilled by the host's `applyStructureBatch` and never becomes a participant
+(`packages/platform/src/kernel/merge/registry.ts`, the `HOST_STRUCTURE_STEP_KEY` branch of `seal`).
+So no participant step moves the children, and the finalize re-count, which asks only
+`participantsOf(host)` (`runner.ts`, `sweepResidue`), never reads them. The other two readers of a
+declaration do not write: the runtime coverage twin and `check:merge-participation` report no
+finding for it, and no site outside the host's merge code sets `parent_id` in SQL. The structure
+step's own move passes the guard: the loser is frozen when the start commits and announces, before
+the runner runs the step, and the step runs in the merge's scope (`isMergeScopeOf`). The integration
+test (`backend/test/integration/platform/merge-freeze-move-off.test.ts`) holds the 409 on the move,
+the child re-pointed under the survivor once the merge completes, and exactly one audit entry naming
+that child: the structure step's `organization.merge.structure`, with the merge id. All seven rows
+are held.
 
 R-6's finalize sweep does not catch these. It asks each participant for the rows **still naming
 the loser**, and a row that was moved out no longer names it. It was moved without the

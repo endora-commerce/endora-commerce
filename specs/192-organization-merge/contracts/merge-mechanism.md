@@ -40,7 +40,11 @@ export interface MergeParticipationDeclaration {
 A participation whose every reference is `kept` or plain `survivor_wins` writes nothing: it has no
 phase, no step and no participant. The host module declares its own moved references under the
 reserved key `host-structure` in the `structure` phase; they are moved by the host's
-`applyStructureBatch`, not by a registered participant, and no other module may use the key.
+`applyStructureBatch`, not by a registered participant, and no other module may use the key. The
+structure step is then the only writer of those references: no participant step and no finalize
+re-count reads them, while the reference guard (§ *Freeze seams*) still holds a write that sets one
+to, or moves one off, a frozen record. `Organization.parentId`, the loser's children, is declared
+there (issue #2314), so an `organization.move` of a child off the frozen loser is refused.
 
 Composition refuses each of the following at boot (FR-045 runtime half):
 

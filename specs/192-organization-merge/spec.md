@@ -87,6 +87,15 @@ loser). The reviewer accepted the design and answered its four open questions.
   (`contracts/merge-participation-check.md` §2), because the static check cannot tell which value
   a site passes, and an instrument for a site that does not exist is YAGNI. Revisit when the first
   such site appears.
+- Q: Does the freeze hold an `organization.move` of a child of the frozen loser to another parent
+  (issue #2314)? → Yes. The host declares `Organization.parentId` as a `re_point` reference under
+  its own key `host-structure`, so FR-004's source side refuses the move `409
+  RECORD_MERGE_IN_PROGRESS`. The merge's outcome is unchanged: the structure step still re-points
+  the loser's children to the survivor and stays the **only** writer of that re-point, because no
+  participant step and no finalize re-count reads a `host-structure` reference. No new flag is
+  needed, and the guard does not skip the reference as it skips `kept`. After a completed merge
+  exactly one audit entry names each re-pointed child: the structure step's, with the merge id
+  (`research-2294.md` §0).
 
 ## Context
 

@@ -1868,8 +1868,10 @@ a razem z NIP-em przechodzi ostatni wynik walidacji VAT duplikatu.
   przenosi z niego rekord — od operatora, kupującego, klucza API czy innego modułu — jest
   odrzucany kodem `409 RECORD_MERGE_IN_PROGRESS`. Przeniesienie członka, adresu, zapytania
   ofertowego czy webhooka z duplikatu do organizacji docelowej albo do innej organizacji czeka na
-  scalanie, które przenosi je samo; ponów je po jego zakończeniu. Usunięcie rekordu duplikatu nie
-  jest odrzucane. Zapisy do organizacji docelowej działają bez zmian.
+  scalanie, które przenosi je samo; ponów je po jego zakończeniu. Tak samo jest z przeniesieniem
+  organizacji podrzędnej duplikatu pod innego rodzica (`POST /api/v1/admin/organizations/:id/parent`):
+  scalanie samo przenosi organizacje podrzędne duplikatu pod organizację docelową. Usunięcie rekordu
+  duplikatu nie jest odrzucane. Zapisy do organizacji docelowej działają bez zmian.
 - Scalanie działa jako zadanie w tle, w fazach (struktura, konfiguracja, adresy, członkowie,
   rekordy, finalizacja). Nieudany krok jest ponawiany; gdy próby się wyczerpią, scalanie
   zatrzymuje się w stanie *wymaga uwagi* i można je wznowić. Nową przyczyną jest reguła pola

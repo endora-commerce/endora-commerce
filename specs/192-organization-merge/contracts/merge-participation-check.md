@@ -14,7 +14,8 @@ installed or not, before a merge may start. From these:
 - **Organization references:** properties named `organizationId`, `organizationIds`, or ending in
   `OrganizationId` or `OrganizationIds` (for example `payerOrganizationId`,
   `buyingForOrganizationId`, `allowedOrganizationIds`, `counterpartyOrganizationId`,
-  `reservingOrganizationId`). The host's own `Organization.parentId` is declared by the host.
+  `reservingOrganizationId`). The name rule does not reach the host's own `Organization.parentId`;
+  the host declares it under `host-structure` (issue #2314).
 - **Project references:** properties named `projectId`, or ending in `ProjectId`, in modules other
   than `projects`, plus `projects`' own tables (declared by the host).
 - **Polymorphic references:** whatever a participation declares with `polymorphic`. A polymorphic
