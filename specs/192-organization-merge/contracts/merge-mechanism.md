@@ -40,7 +40,11 @@ export interface MergeParticipationDeclaration {
 A participation whose every reference is `kept` or plain `survivor_wins` writes nothing: it has no
 phase, no step and no participant. The host module declares its own moved references under the
 reserved key `host-structure` in the `structure` phase; they are moved by the host's
-`applyStructureBatch`, not by a registered participant, and no other module may use the key.
+`applyStructureBatch`, not by a registered participant, and no other module may use the key. The
+structure step is then the only writer of those references: no participant step and no finalize
+re-count reads them, while the reference guard (§ *Freeze seams*) still holds a write that sets one
+to, or moves one off, a frozen record. `Organization.parentId`, the loser's children, is declared
+there (issue #2314), so an `organization.move` of a child off the frozen loser is refused.
 
 Composition refuses each of the following at boot (FR-045 runtime half):
 
@@ -102,7 +106,7 @@ export interface MergeHostImplementation<H extends RecordMergeHostType> {
 | --- | --- | --- |
 | Tenant resolution | `packages/platform/src/tenancy/resolve-tenant-context.ts` | customer / bound API-key request on a frozen Organization: unsafe methods answer `409 RECORD_MERGE_IN_PROGRESS`; on an archived one: `409 ORGANIZATION_MERGED` |
 | Org write guard | `packages/platform/src/tenancy/org-write-guard.ts` | create/update of an `@OrgScoped` row carrying a frozen or archived Organization id is refused unless the ambient scope reason is `record-merge:<the merge's id>` |
-| Reference guard (FR-046) | `packages/platform/src/tenancy/merge-reference-guard.ts` | every ORM create, upsert and update that sets a declared, not `kept`, reference — any entity, an id array, a text key, a polymorphic id whose discriminator names the host — to a frozen or archived record is refused the same way |
+| Reference guard (FR-046) | `packages/platform/src/tenancy/merge-reference-guard.ts` | every ORM create, upsert and update that sets a declared, not `kept`, reference — any entity, an id array, a text key, a polymorphic id whose discriminator names the host — to a frozen or archived record is refused the same way, or an update that changes one **off** a frozen record (its pre-write value, `changeSet.originalEntity`, names it and the new value does not) outside that merge's scope: `409 RECORD_MERGE_IN_PROGRESS` (#2294, `research-2294.md`). A move off an archived record and a delete are not refused |
 | Guarded SQL (FR-046) | the participant module | a participation declared `freeze: 'guarded'` calls `assertMergeWritable(host, ids)` (`@endora-commerce/platform/tenancy`) before each SQL statement or native call that sets a reference, or skips a view-state write with `mergeWriteRefusal`; `check:merge-participation` finds the sites |
 | Host routes / ports | the host module | writes naming the loser refused with the same codes |
 

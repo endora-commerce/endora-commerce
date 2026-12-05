@@ -145,7 +145,9 @@ export class OrgWriteGuardSubscriber implements EventSubscriber<object> {
     // `specs/192-organization-merge/` R-6 seam 2, R-8: a row naming the loser of
     // a running merge is written only by that merge's own steps, and a row
     // naming an archived loser by nobody. An in-memory lookup, asked before the
-    // scope question because it needs no reach.
+    // scope question because it needs no reach. This reads the value the write
+    // leaves; a move **off** the frozen loser is the reference guard's source
+    // side (`merge-reference-guard.ts`, issue #2294).
     const merging = mergeWriteRefusal('organization', organizationId);
     if (merging !== null) throw merging;
     if (await orgInScope(organizationId)) return;
