@@ -51,6 +51,12 @@ export interface NotificationMatrixRow {
   readonly sourceEventType: QuoteRequestEventType;
   /** Payload fields that tell two changes sharing one `event_type` apart. */
   readonly sourceDiscriminator?: Readonly<Record<string, string>>;
+  /**
+   * Further history entries that announce the change for **one** recipient only, the contact —
+   * `specs/199-quote-request-parties/` contracts/admin-api.md §3: a contact change on a shared
+   * quote announces `prepared` to the new contact (`RecordNotificationsInput.contactOnly`).
+   */
+  readonly contactSourceEventTypes?: readonly QuoteRequestEventType[];
   readonly channels: Readonly<Record<QuoteRequestNotificationChannel, NotificationAudience>>;
 }
 
@@ -62,10 +68,12 @@ function row(
   sourceEventType: QuoteRequestEventType,
   sourceDiscriminator: Record<string, string> | null,
   [customerEmail, customerInApp, customerPush, adminInApp, adminEmail]: readonly NotificationAudience[],
+  contactSourceEventTypes: readonly QuoteRequestEventType[] = [],
 ): NotificationMatrixRow {
   return {
     sourceEventType,
     ...(sourceDiscriminator ? { sourceDiscriminator } : {}),
+    ...(contactSourceEventTypes.length > 0 ? { contactSourceEventTypes } : {}),
     channels: {
       customer_email: customerEmail ?? null,
       customer_in_app: customerInApp ?? null,
@@ -84,8 +92,10 @@ export const NOTIFICATION_MATRIX: Readonly<Record<QuoteRequestNotificationChange
   offer_rejected: row('canceled', { canceledBy: 'customer' }, [C, CA, CA, O, null]),
   expired: row('expired', null, [C, C, C, O, null]),
   // `specs/192-quote-request-draft-share/contracts/notification-matrix-amendment.md`
-  // — announced by the share, not by the operator's create.
-  prepared: row('shared', null, [C, C, C, null, null]),
+  // — announced by the share, not by the operator's create. `specs/199-quote-request-parties/`
+  // (contracts/admin-api.md §3) — and by a contact change on a shared quote, to the new
+  // contact alone.
+  prepared: row('shared', null, [C, C, C, null, null], ['parties-changed']),
   revised: row('modified', null, [C, C, C, null, null]),
   approved: row('approved', { approvedBy: 'admin' }, [C, C, C, null, null]),
   canceled: row('canceled', { canceledBy: 'admin' }, [C, C, C, null, null]),

@@ -1,5 +1,363 @@
 # @endora-commerce/mod-quote-requests
 
+## 0.114.0
+
+### Minor Changes
+
+- 3b3dd90: **A quote an operator creates for a customer stays unshared until it is shared** (`specs/192-quote-request-draft-share/`). `POST /api/v1/admin/quote-requests` now creates a `Created from admin` quote the customer cannot see: it is left out of every customer list and every customer read and action answers `404`, as for a quote that does not exist. No customer notification is recorded, and the quote never expires. Lines may be saved without a price. The operator shares it with `POST /api/v1/admin/quote-requests/:id/share`, the audited Command `quote_request.share`, which makes it visible, writes its validity date and sends the existing _quote prepared_ notification (`quote_request_customer_prepared`), which no longer goes out on create. A share is refused with `409` when a line has no price (`QUOTE_INCOMPLETE`, `details.code: 'share'`), when the customer account is `not_member`, `inactive` or `blocked` (`RFQ_SHARE_CUSTOMER_UNAVAILABLE`) and when the quote is already shared (`RFQ_ALREADY_SHARED`). While a quote is unshared, `POST …/:id/pdf/send` answers `409 RFQ_NOT_SHARED`. Quotes that exist when the migration runs are marked shared, so customers keep seeing them. Customer-submitted requests, _Clone to quote_ and the quick-order build are unchanged.
+
+  **Validity counts from the share.** The new setting `quote_requests.default_validity_days` (0–3650, default `0` = no deadline, read globally) prefills a new operator quote's days, and `GET /api/v1/admin/quote-requests/create-defaults` answers it. `0` and `null` now mean no deadline on every write; an absent `expiresInDays` keeps the current value on a patch and takes the default on a create. **Behaviour change:** a revision with `expiresInDays: 0` used to make the quote expire at once; it now removes the validity date. To close an offer, cancel it. `expiresInDays` above `3650` is now refused with `400 VALIDATION_FAILED`.
+
+  **Other changes:**
+
+  - The customer's quote list is ordered by the share moment, falling back to the creation moment.
+  - The customer's history of a shared quote starts at the share.
+  - The admin list takes `sharing=unshared|shared`.
+  - `quoteRequestCommandPort` follows the same rules: a quote its `create` makes starts unshared and sends no notification, and `update` and `cancel` of an unshared quote tell the customer nothing. The port has no `share`; an operator shares the quote in the Admin UI.
+
+  `@endora-commerce/contracts`:
+
+  - **Validity:** `QUOTE_VALIDITY_DAYS_MAX` (3650) and `quoteValidityDaysSchema`, which now types `expiresInDays` on the admin create and patch bodies.
+  - **Hookable action:** `QUOTE_REQUEST_HOOKABLE_ACTIONS.share` (`quote_request.share`, `beforeCommit` only) and its data type `QuoteRequestShareHookData` (`quoteRequestId`, `organizationId`, `customerAccountId`, `salesChannelId`, `currentRevisionNumber`, `expiresAt`). A hook may refuse a share. It runs while the quote is locked: budget one second, and the refusal text must be safe to show an administrator.
+  - **Schemas:** `adminShareQuoteRequestSchema`, and `adminQuoteRequestCreateDefaultsSchema` with the type `AdminQuoteRequestCreateDefaults`.
+  - **Error codes:** `ERROR_CODES.RFQ_ALREADY_SHARED`, `RFQ_SHARE_CUSTOMER_UNAVAILABLE` and `RFQ_NOT_SHARED`.
+  - **Admin replies:** `sharedWithCustomer`, `sharedAt`, `sharedByAdminUserId` and `shareValidityDays`. Customer replies never carry them.
+  - **Admin list:** the query field `sharing` and the row field `sharedWithCustomer`.
+  - **History:** the event type `'shared'` and the change kind `validity_days`.
+  - **Create lines:** `agreedUnitPrice` may now be absent or `null` on `adminCreateQuoteRequestLineSchema`.
+  - **Required field:** `QuoteRequestRecord.sharedWithCustomer` is a new **required** field. An implementation of `quoteRequestReadPort` outside this repository must supply it.
+
+  `@endora-commerce/mod-carts`: `POST /api/v1/cart/from-quote-request/:id` answers `404` for a quote that is not shared with its customer, before reading its lines.
+
+  `@endora-commerce/mod-i18n`: the Admin UI strings for the share history entry, the _Validity after sharing_ change and the create screen (_Save without sharing_, _Open quote_) are added; the history entry `rfq.detail.history.entry.created` now reads _Request created_. `rfqCreate.field.expiresInDays` and `rfq.detail.validity.help.previewImmediate` are removed; a deployment that overrides either drops it.
+
+  **Upgrade note** (for the release's page under `docs/docs/upgrading-an-instance/`): existing quotes are migrated as shared, so customers keep seeing them. An operator used to a quote reaching the customer when it is created now has to share it as well — tell your sales team. An integration that sent `expiresInDays: 0` to end a quote must call `POST /api/v1/admin/quote-requests/:id/cancel` instead.
+
+- 653e1d6: **Quote request parties: the admin screens** (`specs/199-quote-request-parties/`, T044 – T048).
+
+  The Admin UI of `@endora-commerce/mod-quote-requests` now shows and edits the quote's buyer, contact and payer:
+
+  - **Create quote request**: the buyer is chosen first, by name or tax ID through the branch search (each branch named with its head office). The contact is then chosen from the buyer's accounts and its head office's, grouped. The payer is preset when the buyer has one preset; with several payer links nothing is preset and Save waits for a pick. A preset follows the sales channel chosen; a payer the operator picked stays while the channel still offers it, and the screen says when it does not. Only the buyer's own sales channels are offered. This replaces the customer picker.
+  - **Quote detail**: a parties card shows buyer, payer (once, when it is the buyer) and contact, with their states in words (payer not set, payer fixed, deleted, head-office account, inactive, blocked, left). _Change customer_ changes what the quote's state allows, shows only the route's own refusals in the server's words, says before Save that a new contact on a shared quote is e-mailed the quote, and re-reads a quote changed meanwhile. A currency badge names the quote's currency.
+  - **List**: _Payer_ and _Currency_ columns; _Buyer_ and _Contact_ column headers; filters by buyer, payer, contact and currency. Totals stay in their own currency. No raw ids are shown.
+  - **History** names each party a change replaced and set; the PDF preview canvas prints the payer.
+  - No party links to an Organization's card, so a representative may see a payer or head office they cannot open.
+
+  The module's English and Polish bundles gain the `parties.*`, `list.column.*`, `list.filter.*` and `history.party*` keys these screens read. A deployment that overrides the module's admin strings should review them.
+
+- bbcb794: **Quote request parties: a basket needs a branch user** (`specs/199-quote-request-parties/`, FR-009b fallback B).
+
+  `POST /api/v1/admin/quote-requests/:id/prepare-customer-basket` refuses `409 RFQ_PARTY_CHANGE_NOT_ALLOWED`, token `head_office_contact_basket`, when the quote's contact is not a member of the quote's branch: a head-office account, an account that has left the branch, or a deleted one. Nothing is prepared. An integration that calls this route for such a quote now gets the `409` and must change the contact first (`PATCH /api/v1/admin/quote-requests/:id/parties`). The new sentence (en, pl) tells the operator to change the contact to a branch account first, or to let the branch order itself.
+
+- 2ee0a28: **Quote request parties: change the contact, branch or payer** (`specs/199-quote-request-parties/`, Phase 7).
+
+  - `PATCH /api/v1/admin/quote-requests/:id/parties` runs `quote_request.change_parties`. A draft may change its contact and branch; a shared quote its contact; an empty payer is filled once in any status. An `Approved` quote whose contact is not a member of the branch (a head-office account, an account that left the branch, or a deleted one) may hand its contact over to an eligible branch member; nothing else changes after the customer's decision. Each write records `parties-changed` or `parties-filled`; a contact change on a shared quote tells the new contact "quote prepared".
+  - The customer history shows a contact change without names, and never a payer fill or change.
+  - A head-office contact holding roll-up opens, accepts and rejects a branch quote and is notified; converting it is refused with `409 RFQ_PARTY_CHANGE_NOT_ALLOWED` (`head_office_contact`).
+
+- cf63b2d: **Quote request parties: conversion on the quote's channel and the order currency guard** (`specs/199-quote-request-parties/`, T037 – T038, FR-024).
+
+  `@endora-commerce/mod-quote-requests`: `POST /api/v1/quote-requests/:id/convert-to-order` seeds the buyer's basket of the quote's sales channel (a quote recorded on no channel keeps the request's channel). When that channel is not the request's, `checkoutUrl` is the absolute checkout on that channel's own `sales_channels.storefront_url`; `STOREFRONT_BASE_URL` is not used for it. A storefront that passes `checkoutUrl` to its own router must accept a full address. The URL must be an `https://` origin (`http://` outside production), with no user name, path, query or fragment; a channel with no such URL answers `409 RFQ_CHANNEL_MISMATCH` (`{ salesChannelId, salesChannelName }`, or token `unnamed` with `salesChannelName: null` for a channel with no name) and writes nothing. To keep cross-channel conversion working, set each channel's **Storefront URL**. On the request's own channel, `checkoutUrl` stays relative.
+
+  `@endora-commerce/mod-orders`: `POST /api/v1/orders` for a basket made from a quote answers `409 ORDER_CURRENCY_MISMATCH` (`{ orderCurrency, lineCurrencies }`) when a line's currency differs from the order currency (the delivery method's), before totals and before stock is reserved. A basket counts as made from a quote when it is marked so or any of its lines names the quote it was agreed on. Other baskets are unchanged ([endora-commerce#2151](https://github.com/endora-commerce/endora-commerce/issues/2151)).
+
+- b8c7ee2: **Quote request parties: stored payer and currency, set at create, checked at the share and the first response** (`specs/199-quote-request-parties/`).
+
+  `@endora-commerce/contracts`: `QuoteRequestRecord` gains three fields: `payerOrganizationId` (`string | null`, `null` while the payer is still to be picked), `payerFixedAt` (`Date | null`, when the payer was fixed) and `currency` (the document currency).
+
+  `@endora-commerce/mod-quote-requests`:
+
+  - **Migration** `Migration20261202T082402QuoteRequestsQuoteRequestParties` adds `payer_organization_id`, `payer_fixed_at` and `currency` to `quote_requests`. `currency` is backfilled in one statement from the first line's currency (upper-cased), else the quote's channel's default, else the system-default channel's, else `PLN`. A shared quote an operator already answered gets `payer_fixed_at`. The history check accepts `parties-changed` and `parties-filled`.
+  - **Organization merge:** the merge reference `QuoteRequest.payerOrganizationId` follows the merged Organization like the branch does. A quote whose branch and payer were both the merged Organization is named and counted once.
+  - **Create:** every create path stores a payer.
+    - The operator's create (`POST /api/v1/admin/quote-requests`) stores the named payer or the preset. A payer that is not a candidate is refused `422 RFQ_PAYER_NOT_CANDIDATE`. A branch with several payer links and no payer named is refused `422 RFQ_PAYER_REQUIRED`.
+    - The contact may now be an account of the branch's head office, with or without roll-up. Any other account answers `404` "Customer does not belong to the organization or its head office".
+    - `quoteRequestCommandPort.create` validates a named payer the same way. With several links and none named, it creates the draft with an empty payer.
+    - The customer's submit, resubmit and both _Clone to quote_ routes store the preset, chosen anew on a resubmit, or no payer with several links.
+  - **Share:** refused `422 RFQ_PAYER_REQUIRED` while the payer is empty, and `422 RFQ_PAYER_NOT_CANDIDATE` (token `stale`) when the payer is no longer a candidate. The contact is judged against the branch and its head office (`no_rollup`). A share fixes the payer.
+  - **First response:** the operator's first `modify` or `approve` of a shared request whose payer is not fixed runs the same payer check and fixes the payer. Later responses do not check again.
+  - **Currency:** line writes, the customer list and the admin list read the stored `currency`, not one derived from the lines or the channel. A line in another currency is an internal error.
+  - **Messages:** the `RFQ_SHARE_CUSTOMER_UNAVAILABLE` sentences (en, pl) now name the contact and no longer say "cannot be shared", since a contact change raises the same code. `RFQ_PARTY_CHANGE_NOT_ALLOWED` token `status` speaks of the quote's parties.
+
+### Patch Changes
+
+- 7471f55: **Quote request parties: the sentences name the buyer** (`specs/199-quote-request-parties/`, checkpoint B item 20).
+
+  The role a quote is for is called the buyer (pl: nabywca) in every sentence said for any buyer: the create form's contact, payer and loading notes, the _Change customer_ dialog's payer and contact notes, and the `409 RFQ_PARTY_CHANGE_NOT_ALLOWED` and `409 RFQ_PAYER_NOT_CANDIDATE` messages (en, pl). The History entry of a parties change reads "Payer, buyer or contact changed" (`rfq.detail.history.entry.parties_changed` in `@endora-commerce/mod-i18n`). "Branch" (pl: oddział) stays only where the organization tree is meant: the hand-over of an accepted quote to a branch account, the branch group of contacts, the no-rollup hint and the branch search. A deployment that overrides these strings should review them.
+
+- 72fae14: **Quote request parties: payer candidates and branch search** (`specs/199-quote-request-parties/`).
+
+  `@endora-commerce/contracts`:
+
+  - `OrganizationDetailsPort.listTree(rootId, { limit? })` answers the tree rooted at an Organization, pre-order, root included, deleted Organizations left out, each node with its company tax ID (`organizationTreeListNodeSchema`, type `OrganizationTreeListNode`). It is a new required method: a hand-written implementation of the port must add it.
+  - `RelatedPayerLinkReadPort` (container name `relatedPayerLinkReadPort`) answers a buyer's payer links that are usable on a sales channel at an instant, with no person's permission asked.
+
+  `@endora-commerce/mod-organizations` implements `listTree`. `@endora-commerce/mod-related-payers` registers `relatedPayerLinkReadPort`, judged by the same rule as order placement. A quote with no recorded channel is judged on the default channel.
+
+  `@endora-commerce/mod-quote-requests` adds two admin routes, both gated on `rfqs:handle`:
+
+  - `GET /api/v1/admin/quote-requests/party-candidates`: the payer candidates of a branch (linked payers, the root of its tree, the branch itself), the preset payer and the contacts of the branch and its root, with their eligibility.
+  - `GET /api/v1/admin/quote-requests/branch-search`: Organizations found by name or tax ID, each tree expanded from its root and kept where the operator reaches.
+
+  The module now declares `addresses` as a dependency and `related_payers` as `degrades-without`. Without `related_payers` a quote has no linked payers.
+
+- d1db4dd: **Quote request parties: the create screen shows each channel's currency** (`specs/199-quote-request-parties/`, T044, FR-021).
+
+  `@endora-commerce/mod-quote-requests`: the admin quote request create screen shows the currency beside each sales channel, from the option's `defaultCurrency` (issue #2001), and under the field the currency the quote will be priced in. Without `defaultCurrency` it shows the channel code alone, as before.
+
+  `@endora-commerce/mod-i18n`: adds `rfqCreate.channelOption` and `rfqCreate.hint.salesChannelCurrency` (English and Polish).
+
+- 9c0e686: **Quote request parties: the customer's quote detail names its sales channel** (`specs/199-quote-request-parties/`, FR-024).
+
+  `@endora-commerce/contracts`: `quoteRequestSchema` gains an optional, nullable `salesChannelName`.
+
+  `@endora-commerce/mod-quote-requests`: `GET /api/v1/quote-requests/:id` (customer) carries `salesChannelName`, the name of the sales channel the quote is ordered in, as `409 RFQ_CHANNEL_MISMATCH` gives it (`null` when no channel is recorded or the channel has no name). A storefront can name that sales channel when a conversion is refused without putting the name in a URL. The customer reply still carries no `salesChannelId`.
+
+- 5b23acb: **Quote request parties: the contract vocabulary** (`specs/199-quote-request-parties/`). A quote request is gaining a stored payer, an explicit branch and contact, and a stored document currency. This release publishes the shapes; the routes and rules that use them follow.
+
+  `@endora-commerce/contracts` (all additive; a reply written before it still parses):
+
+  - **Admin create:** `adminCreateQuoteRequestSchema` takes an optional `payerOrganizationId`. `QuoteRequestCommandPort.create` documents the same field and its one difference from the route: with several payer links and none named, the port creates the draft with an empty payer instead of refusing.
+  - **Change parties:** `adminChangeQuoteRequestPartiesSchema` (strict, at least one of `customerAccountId`, `organizationId`, `payerOrganizationId`) and the type `AdminChangeQuoteRequestParties`.
+  - **Party candidates:** `adminQuoteRequestPartyCandidatesQuerySchema`, `adminQuoteRequestPartyCandidatesResponseSchema` and `quoteRequestContactEligibilitySchema`.
+  - **Branch search:** `adminQuoteRequestBranchSearchQuerySchema` and `adminQuoteRequestBranchSearchResponseSchema`.
+  - **Detail replies:** `quoteRequestSchema` gains optional `currency` and `parties` (`quoteRequestPartiesSchema`, with `quoteRequestPayerKindSchema`, `quoteRequestContactRoleSchema`, `quoteRequestContactStatusSchema` and `quoteRequestPayerChangeableSchema`).
+  - **Admin list:** the query takes `payerOrganizationId`, `customerAccountId` and `currency`; the row gains `payerOrganizationId`, `payerName` and `contactDisplayName`.
+  - **History:** the event types `'parties-changed'` and `'parties-filled'`, and the entry kinds `parties_changed` and `parties_filled`.
+  - **Related payers:** the record type `LinkedPayer`.
+  - **Error codes:** `ERROR_CODES.RFQ_PAYER_REQUIRED`, `RFQ_PAYER_NOT_CANDIDATE`, `RFQ_PARTY_CHANGE_NOT_ALLOWED`, `RFQ_CHANNEL_MISMATCH` and `ORDER_CURRENCY_MISMATCH`. `RFQ_SHARE_CUSTOMER_UNAVAILABLE` documents the new token `no_rollup`.
+
+  `@endora-commerce/mod-quote-requests` and `@endora-commerce/mod-orders` declare the new codes with an English and a Polish sentence for each code and token. `@endora-commerce/mod-i18n` adds the Admin UI history labels for the two new entries.
+
+- 7c8fec3: **Quote request parties: detail replies, the quote PDF and the History** (`specs/199-quote-request-parties/`, T034 – T036).
+
+  `@endora-commerce/contracts` (additive):
+
+  - `quoteRequestPartyPayerKindSchema` (`linked`, `root`, `self`, `stored`) types `quoteRequestPartiesSchema.payer.kind`. `stored` is a payer kept on the quote that is no longer a candidate of its branch (a fixed payer whose link was revoked, or an open one the operator has to re-pick).
+  - `quoteRequestDocumentDataSchema` gains `payer` (`organizationName`, `taxId`, `address`, `sameAsBuyer`; `null` = nothing to print, the default).
+  - `quoteRequestHistoryEntrySchema` gains optional `parties` (`quoteRequestHistoryPartyChangeSchema`: `party`, `before`, `after`, each `{ id, name }` or `null`).
+
+  `@endora-commerce/mod-quote-requests`:
+
+  - The admin and customer detail replies carry `currency` and `parties`: branch, contact (role and status; a deleted account stays named, `inactive`), payer (kind and address) and `payerFixedAt`. The admin reply also carries `payerChangeable`. A customer reads the payer only once it is fixed.
+  - The quote PDF prints in the quote's stored currency and prints the payer first in the parties block (new `QuoteParties` fields `showPayer` and `payerHeading`), once when it is the branch, and not at all on a shared request whose payer is still open. An operator's draft preview prints it.
+  - The admin History names, for each party change, the party it replaced and the one it set. A previous branch the operator does not reach is given by id with `name: null`; payers and the quote's current branch are always named.
+
+- 114f490: **Quote request parties: the one-time payer fill and the documentation** (`specs/199-quote-request-parties/`, T041 – T042, FR-013).
+
+  `@endora-commerce/mod-quote-requests`: the operator command `pnpm run cli quote_requests parties-fill [--apply]`. Without `--apply` it lists each quote with an empty payer and the payer it would get, and writes nothing. With `--apply` it sets the branch's preset through the new Command `quote_request.fill_parties` (system actor, one `parties-filled` History entry, no notification); a branch with several payer links stays empty. Each quote left empty is listed with its reason (several payer links, the branch no longer exists, a payer was set meanwhile). A quote that fails is listed with its id and error code, the others are still filled, and the command exits `1`. A second run changes nothing. The module page gains _Parties: branch, contact and payer_, and _What the PDF prints_ names the payer.
+
+  `@endora-commerce/mod-related-payers`: the module page documents `relatedPayerLinkReadPort`.
+
+- 653e1d6: **Quote request parties: `parties-fill` stops when a module it needs is off** (`specs/199-quote-request-parties/`, T041).
+
+  `pnpm run cli quote_requests parties-fill [--apply]` no longer lists every quote as failed when a module it reads through is disabled: the `ModuleDisabledError` ends the command with that error, in a dry run and with `--apply`.
+
+- c6b2b9c: **Quote request parties: review fixes** (`specs/199-quote-request-parties/`, fix round after Phase 7).
+
+  - Every contact check (create, share, `change_parties`, preparing the customer's basket) reads the contact under the system scope through one rule, so a representative reaching only the branch is judged like any other operator. The basket is refused, writing nothing, for a contact who is not a member of the branch, whatever the reason.
+  - The branch search lists the matched Organizations first, each with its root, then the rest of their trees; `limit` applies after that order. A soft-deleted root no longer makes a child the head office. At most 10 trees and 500 nodes are read per search.
+  - The party candidates list every live branch account and only the eligible head-office accounts. With `quoteRequestId`, the quote's current contact is always listed while it is still a member, and named in the new `currentContact` field with its status (`AdminQuoteRequestPartyCandidatesResponse.currentContact`).
+  - `QuoteRequestParties.contact.role` is `null` for a contact who left the branch and the head office.
+  - A branch change is refused `422 RFQ_ASSIGNEE_NOT_ELIGIBLE` while the quote's assignee does not reach the new branch.
+  - A `change_parties` body that changes nothing writes no audit entry.
+  - Converting or preparing the basket of a quote that is not approved answers `409 RFQ_NOT_QUOTED` first, before any contact refusal; the basket sentence (en, pl) is neutral.
+  - A quote's amount (`quoteRequestReadPort.amountOf`, `amountsOf`, the quote desk list) carries the quote's stored currency.
+
+- 6197d5e: **Quote request parties: the admin list filters by payer, contact and currency** (`specs/199-quote-request-parties/`, T033).
+
+  `GET /api/v1/admin/quote-requests` applies `payerOrganizationId` (an empty payer never matches), `customerAccountId` and `currency`, and each row carries `payerOrganizationId`, `payerName` (`null` = payer not set) and `contactDisplayName`. The payer is named even when another sales representative governs it; the list's visibility is unchanged.
+
+- ebd9a1c: **Quote request parties: fixes from the owner's manual test** (`specs/199-quote-request-parties/`).
+
+  - The contact selects of _Create quote request_ and _Change quote parties_ name their groups "Branch accounts" and "Head-office accounts" ("Buyer accounts" when the buyer is itself a head office or a standalone company, new key `parties.contact.group.buyer`), stand at the full width of the create screen, and mark each head-office account as one in its own option, so a closed select still says which kind was chosen. The detail card's badge reads the same `contactRoleLabels` vocabulary (new key `parties.contact.role.branch`, "Buyer account").
+  - The create screen's parties card is titled "Quote parties" (pl: "Strony oferty"), and _Change customer_ is now _Change quote parties_, its button, title, saved toast and re-read refusal alike (`parties.section`, `parties.change`, `parties.dialog.title`, `parties.dialog.saved`, `parties.dialog.closedAfterReread`). The create screen's two channel warnings say the buyer, from the module's new keys `parties.create.noChannelWarning` and `parties.create.channelsLoadError`; core's `rfqCreate.section.customer`, `rfqCreate.noChannelWarning` and `rfqCreate.channelsLoadError` had no other reader and are removed from `@endora-commerce/mod-i18n` (en, pl); a deployment that overrides them should move its override to the new keys.
+  - _Change quote parties_ opens with focus on Cancel when the buyer search is its first field, and shows the current buyer, with its head office, in the buyer field instead of an empty, open search. A buyer the quote's payer does not pay for is said only as that refusal. A contact the dialog cannot keep is named in a neutral note that says why it cannot stay (new keys `parties.dialog.currentContactNeutral.*`, replacing the removed `parties.dialog.currentContact.*`); once the operator leaves the select blank, the error says only that a contact is required (`parties.contact.required`), with `aria-invalid`.
+  - The empty buyer search says what to type: 2 characters of a name, or a full tax ID (`parties.branch.searchShort`).
+  - The list's _Currency_ filter has the width of the other filters.
+  - The confirmation of _Prepare the customer's basket_ is titled after its button (`rfq.detail.convert.title` in `@endora-commerce/mod-i18n`, en and pl).
+
+  A deployment that overrides these strings should review them.
+
+  **Breaking for translation overrides of `@endora-commerce/mod-i18n`, hence `minor`.** Three keys are removed (en, pl), so an instance override of one of them is no longer read. Move it to the `@endora-commerce/mod-quote-requests` key that replaces it:
+
+  - `rfqCreate.section.customer` → `parties.section`
+  - `rfqCreate.noChannelWarning` → `parties.create.noChannelWarning`
+  - `rfqCreate.channelsLoadError` → `parties.create.channelsLoadError`
+
+  `rfq.detail.convert.title` keeps its key; only its value changes, so an override of it keeps working. The upgrade note is `docs/docs/upgrading-an-instance/0.114.0.md` § _Quote request parties_.
+
+- f922ce9: **Quote request parties: the PDF prints the buyer's billing address** (`specs/199-quote-request-parties/`, A-1).
+
+  The quote PDF's buyer block prints the buyer's default billing address, as the quote card and the storefront show it, instead of its registered address. This holds whether or not the buyer is the payer; a payer that is the buyer still prints once, as the buyer. A buyer without a default billing address prints none.
+
+- 653e1d6: **Quote request parties: the quote's sales channel is named in the reader's language** (`specs/199-quote-request-parties/`, FR-024).
+
+  `GET /api/v1/quote-requests/:id` (`salesChannelName`) and `409 RFQ_CHANNEL_MISMATCH` (`details.salesChannelName`) name the quote's sales channel in the language the reply is answered in, else in the channel's default language. Before, they always used the default language.
+
+  A failure to read the channel no longer fails the customer's quote detail: it is logged and `salesChannelName` is `null`.
+
+  The `409 RFQ_CHANNEL_MISMATCH` messages (en, pl) say "sales channel" (pl: "kanał sprzedaży"), not "store", in the words the storefront uses: "This quote was prepared for the “{salesChannelName}” sales channel, which has no online store to order from.", or, with no name, "…for a sales channel that has no online store to order from."
+
+- b0e02a5: The admin _Create quote request_ screen says its running total as money (issue #2001): two places
+  in the admin language's conventions and the default currency of the chosen sales channel — the
+  currency the server stamps on the request's lines — as the quote request detail does
+  (`Total: 12,345.60 EUR`, `Razem: 12 345,60 EUR`). It was the bare decimal (`Razem: 11.49`). Until a
+  channel is chosen the amount is shown alone, localised. A line group's section summary on the same
+  screen now carries the currency too. No API, permission or translation key changes.
+- 8bee8b6: The admin quote request _Modify_ tab's line grid fits its card (issue #2002). Its seven column
+  tracks used to switch on at the viewport's `md` breakpoint, so on a medium window, or whenever the
+  detail's sidebar zone was shown, the line value and the line actions rendered outside the card.
+  The tracks are now keyed to the lines section's own width (a CSS container query): the full row
+  where the section is at least 64rem wide, two columns of labelled cells from 30rem, one column
+  below that, with a rule between lines where a line wraps. Nothing scrolls sideways, so the product
+  picker's options are still not clipped. No API, permission or translation key changes.
+- 2df2e42: The link in a customer quote request e-mail now points to the storefront page in the e-mail's
+  language (issue #2003). The `quote.url` variable is built with `storefrontPagePathFor` from
+  `@endora-commerce/contracts`, the same way the invoice, customer, MFA and newsletter e-mails build
+  their links. It uses the request's sales channel and the language the e-mail is rendered in. On a
+  Polish channel the link is now `<storefront>/pl/quote-requests/<id>`; before, it was
+  `<storefront>/quote-requests/<id>` with no language prefix. A channel that does not prefix its
+  default language still gets the unprefixed path. The customer notification centre entry and the
+  push keep the unprefixed path, because the storefront adds the language prefix to those itself.
+  No setting, permission, template or migration changes.
+- b741697: An Organization merge now bumps the `version` of each quote request it moves from the merged-away
+  Organization to the surviving one (issue #2111). Before, the move left `version` unchanged, so an
+  operator who had opened a quote request before the merge could still save it with the old `If-Match`.
+  Now that write is refused with `409 VERSION_CONFLICT`, the same as any other concurrent change, and the
+  operator must reload first. The merge also sets the quote request's `updated_at`. Notification rows and
+  the negotiation policy have no `version` column, so the merge moves them as before. The audit entry of
+  `quote_request.merge_reassign` is unchanged. No setting, permission or migration changes.
+- f90657c: **Quote request parties: follow-up fixes to the branch search, the payer preset and the create screen** (`specs/199-quote-request-parties/`, follow-up to #2291).
+
+  - `GET /api/v1/admin/quote-requests/branch-search` no longer drops a direct match. An Organization matched by tax ID or name is listed from its own record, ahead of the 500-node cap, and the trees fill only what is left of the cap. Before, an exact branch tax ID in a head office with more than 500 branches could return nothing.
+  - The same search resolves the operator's reach once per search, through the request's tenant scope (`orgScopeTest`), instead of one `canSeeOrganization` query per node: a sales representative's keystroke costs a constant number of reach queries, not up to 500. The reach rule is unchanged.
+  - A quote request created on no sales channel, or on one that no longer exists, takes the system-default channel's currency, and `PLN` only when there is no system-default channel either. This is the fallback the parties migration backfills `quote_requests.currency` with; the create used to fall straight back to `PLN`.
+  - The payer preset counts payers, not links: two links from a branch to the same payer preset that payer, where they used to preset nothing.
+  - The quote detail no longer offers _Prepare the customer's basket_ when the quote's contact is not an account of its branch (a head-office contact, or one who left the tree); the backend refused that click with `409 RFQ_PARTY_CHANGE_NOT_ALLOWED` (`head_office_contact_basket`). The storefront already hid it.
+  - After the create answers `RFQ_PAYER_NOT_CANDIDATE`, the create screen reads the payer candidates again, so the operator picks from the current list. A payer the new answer drops is reset, and the screen says so.
+
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [a73c1bc]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [2ba9886]
+- Updated dependencies [8fa4c6c]
+- Updated dependencies [e78df9b]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [dfe5374]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [1283e79]
+- Updated dependencies [7f311d8]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [b616b85]
+- Updated dependencies [67944e2]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [438e82a]
+- Updated dependencies [034e150]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ea46501]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [ea46501]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [0e3f0cd]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [d12ef9a]
+- Updated dependencies [f2715a9]
+- Updated dependencies [57e97cc]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [49e68e9]
+- Updated dependencies [06fe853]
+- Updated dependencies [74de9d9]
+- Updated dependencies [9be0de8]
+- Updated dependencies [f85c47b]
+- Updated dependencies [f85c47b]
+- Updated dependencies [438fdff]
+- Updated dependencies [18549a1]
+- Updated dependencies [08c7034]
+- Updated dependencies [f61881c]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [38c65c7]
+- Updated dependencies [abbb71e]
+- Updated dependencies [a03438d]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [3180880]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [1762e6f]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [c5e298e]
+- Updated dependencies [56c9c78]
+- Updated dependencies [ffb5695]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [8dbb5ac]
+- Updated dependencies [e7df7d8]
+- Updated dependencies [202a350]
+- Updated dependencies [67727e7]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [061df61]
+- Updated dependencies [fd6382c]
+- Updated dependencies [3df8495]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [8b82f19]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+  - @endora-commerce/platform@0.114.0
+  - @endora-commerce/admin-kit@0.114.0
+  - @endora-commerce/page-builder-core@0.114.0
+  - @endora-commerce/email-components@0.114.0
+
 ## 0.113.0
 
 ### Minor Changes

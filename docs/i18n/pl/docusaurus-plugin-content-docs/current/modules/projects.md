@@ -771,7 +771,8 @@ Co dzieje się z rekordami duplikatu:
 | Odwołania do duplikatu w tekstach innych projektów, zadań i szans sprzedaży | Prowadzą do projektu, który zostaje. Same teksty nie są zmieniane: wzmianka o duplikacie jest wyświetlana jako projekt, który zostaje. |
 | Etapy, historia etapów, przejścia, zmiany wartości i alerty o terminach | Zostają przy duplikacie. |
 
-W trakcie scalania duplikatu nie można zmieniać. Po zakończeniu duplikat jest
+W trakcie scalania duplikatu nie można zmieniać ani niczego z niego przenosić do
+innego projektu: scalanie samo przenosi jego rekordy. Po zakończeniu duplikat jest
 **zarchiwizowany**: nie pojawia się na liście, w polach wyboru, w wyszukiwaniu
 ani w analityce, a jego strona — nadal dostępna do odczytu, z własną historią
 etapów — informuje *Scalono z …* i prowadzi do projektu, który zostaje. Każda
@@ -1246,7 +1247,8 @@ platforma wykonuje fazy `structure` → `records` → `finalize`.
 Każda trasa wymaga też, aby wywołujący widział oba projekty i miał
 `projects:write`; projekt, którego nie widzi, daje `404` `PROJECT_NOT_FOUND`.
 Zapis dotyczący zarchiwizowanego projektu daje `409` `PROJECT_MERGED` z
-`details.survivorId`; zapis dotyczący projektu w trakcie scalania daje `409`
+`details.survivorId`; zapis dotyczący projektu w trakcie scalania albo
+przenoszący z niego rekord, na przykład zadanie, daje `409`
 `RECORD_MERGE_IN_PROGRESS`. Projekt scalony wcześniej z duplikatem po
 zakończeniu scalania wskazuje na projekt, który zostaje, więc wskaźnik nigdy nie
 ma więcej niż jednego kroku.

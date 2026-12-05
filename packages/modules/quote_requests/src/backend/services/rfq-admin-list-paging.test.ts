@@ -46,14 +46,18 @@ function rig(page: ReturnType<typeof request>[] = [request(1, ORG_A)], total = 1
     searchIdsByName: vi.fn(async () => [id(299)]),
   };
   const taxRateForOrganization = vi.fn(async () => 0.23);
+  const partyCandidates = {
+    organizationNames: vi.fn(async (ids: readonly string[]) => new Map(ids.map((i) => [i, `Payer ${i.slice(-3)}`]))),
+  };
   const service = new RfqAdminService({
     emFactory: () => ({ findAndCount, find }),
     salesRepAssignment,
     organizations,
     customerAccounts,
     rfqService: { taxRateForOrganization },
+    partyCandidates,
   } as never);
-  return { service, findAndCount, find, salesRepAssignment, organizations, customerAccounts, taxRateForOrganization };
+  return { service, findAndCount, find, salesRepAssignment, organizations, customerAccounts, taxRateForOrganization, partyCandidates };
 }
 
 type Call = [unknown, Record<string, unknown>, { limit: number; offset: number; orderBy: unknown[] }];
@@ -133,6 +137,26 @@ describe('RfqAdminService.listAll — one page, filtered in the query (issue #31
     expect(search.$or).toContainEqual({ customerAccountId: { $in: [id(299)] } });
     // Not a whole id, so no id condition: a uuid fragment would match nearly every row.
     expect(search.$or!.some((condition) => 'id' in condition)).toBe(false);
+  });
+
+  it('applies the payer, contact and currency filters in the query (199 T033)', async () => {
+    const { service, findAndCount } = rig();
+    await service.listAll(REP, { payerOrganizationId: ORG_B, customerAccountId: id(201), currency: 'EUR' });
+    const [, where] = listCall(findAndCount);
+    expect(where).toMatchObject({ payerOrganizationId: ORG_B, customerAccountId: id(201), currency: 'EUR' });
+  });
+
+  it('names each row’s payer in one read, and an empty payer as null (199 T033)', async () => {
+    const paid = { ...request(1, ORG_A), payerOrganizationId: ORG_B };
+    const unpaid = { ...request(2, ORG_A), payerOrganizationId: null };
+    const { service, partyCandidates } = rig([paid, unpaid], 2);
+    const { rows } = await service.listAll(REP);
+    expect(partyCandidates.organizationNames).toHaveBeenCalledTimes(1);
+    expect(rows.map((r) => [r.payerOrganizationId, r.payerName])).toEqual([
+      [ORG_B, 'Payer 002'],
+      [null, null],
+    ]);
+    expect(rows[0]).toHaveProperty('contactDisplayName');
   });
 
   it('matches a whole request id exactly', async () => {

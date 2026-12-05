@@ -6,7 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
-import { byId } from '../../helpers/developer-ids';
+import { branchSearchAnswer, partyCandidatesAnswer, waitForContact } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { ORGANIZATION_CHANNEL_ID, organizationSalesChannelsAnswer } from '../../helpers/organization-sales-channels';
 
@@ -82,7 +82,7 @@ const QR_EN = JSON.parse(
 
 const ORGANIZATION_ID = '00000000-0000-4000-8000-0000000000a1';
 const CUSTOMER = {
-  id: 'cust-1',
+  id: '00000000-0000-4000-8000-0000000c0001',
   email: 'jan@acme.test',
   firstName: 'Jan',
   lastName: 'Kowalski',
@@ -107,7 +107,9 @@ beforeEach(() => {
   getSpy.mockImplementation((path: string) => {
     const channels = organizationSalesChannelsAnswer(path);
     if (channels) return channels;
-    if (path === '/api/v1/admin/customers/cust-1') return Promise.resolve({ data: CUSTOMER });
+    const parties = partyCandidatesAnswer(path, [CUSTOMER]) ?? branchSearchAnswer(path, [CUSTOMER]);
+    if (parties) return parties;
+    if (path === '/api/v1/admin/customers/00000000-0000-4000-8000-0000000c0001') return Promise.resolve({ data: CUSTOMER });
     if (path.startsWith('/api/v1/admin/customers')) return Promise.resolve({ data: [CUSTOMER] });
     if (path.startsWith('/api/v1/admin/catalog/products')) {
       const q = new URLSearchParams(path.split('?')[1] ?? '').get('q') ?? '';
@@ -130,7 +132,7 @@ function renderPage(): void {
   renderWithI18n(
     <StrictMode>
       {withSession(
-        <MemoryRouter initialEntries={['/quote-requests/new?customerAccountId=cust-1']}>
+        <MemoryRouter initialEntries={['/quote-requests/new?customerAccountId=00000000-0000-4000-8000-0000000c0001']}>
           <RfqCreatePage />
         </MemoryRouter>,
         {
@@ -158,7 +160,7 @@ const rowgroup = (name: string): HTMLElement => screen.getByRole('rowgroup', { n
 describe('RfqCreatePage — groups (T032)', () => {
   it('groups lines, adds through a group’s Add product into that group, and sends groups and groupKey in display order', async () => {
     renderPage();
-    await waitFor(() => expect(byId('customerAccountId')).toHaveValue('Jan Kowalski'));
+    await waitForContact(CUSTOMER.id);
     await quickAdd('Widget');
     await quickAdd('Gadget');
 
@@ -194,7 +196,7 @@ describe('RfqCreatePage — groups (T032)', () => {
 
   it('places one product on two lines in two groups, each priced and sent on its own (N-31)', async () => {
     renderPage();
-    await waitFor(() => expect(byId('customerAccountId')).toHaveValue('Jan Kowalski'));
+    await waitForContact(CUSTOMER.id);
     await quickAdd('Widget');
     // The same product again is a second line — the quick search no longer refuses it.
     const quick = screen.getByRole('combobox', { name: 'rfqCreate.items.quickSearch' });
@@ -239,7 +241,7 @@ describe('RfqCreatePage — groups (T032)', () => {
 
   it('blocks Create while a group has no name', async () => {
     renderPage();
-    await waitFor(() => expect(byId('customerAccountId')).toHaveValue('Jan Kowalski'));
+    await waitForContact(CUSTOMER.id);
     await quickAdd('Widget');
     await userEvent.click(screen.getByRole('button', { name: 'Add group' }));
     expect(screen.getByText('rfqCreate.submit')).toBeDisabled();
@@ -247,7 +249,7 @@ describe('RfqCreatePage — groups (T032)', () => {
 
   it('without a group sends the request it always sent', async () => {
     renderPage();
-    await waitFor(() => expect(byId('customerAccountId')).toHaveValue('Jan Kowalski'));
+    await waitForContact(CUSTOMER.id);
     await quickAdd('Widget');
     const submit = screen.getByText('rfqCreate.submit');
     await waitFor(() => expect(submit).not.toBeDisabled());
@@ -255,7 +257,8 @@ describe('RfqCreatePage — groups (T032)', () => {
     await waitFor(() => expect(creates()).toHaveLength(1));
     expect(creates()[0]![1]).toEqual({
       organizationId: ORGANIZATION_ID,
-      customerAccountId: 'cust-1',
+      customerAccountId: '00000000-0000-4000-8000-0000000c0001',
+      payerOrganizationId: ORGANIZATION_ID,
       salesChannelId: ORGANIZATION_CHANNEL_ID,
       items: [{ productId: 'prod-1', quantity: 1, agreedUnitPrice: 10 }],
     });

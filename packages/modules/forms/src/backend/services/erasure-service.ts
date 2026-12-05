@@ -1,5 +1,5 @@
 import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
-import type { Command, CommandBus, CommandContext } from '@endora-commerce/platform/commands';
+import type { Command, CommandBus, CommandContext, ErasureGrant } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { FormEntry } from '../entities/form-entry.entity.js';
 import { releaseCounters } from './entry-commands.js';
@@ -31,12 +31,27 @@ export const ERASURE_BATCH = 500;
 export const RECONCILE_PAGE = 500;
 export const FORMS_ERASE_FOR_ACCOUNT_REASON = 'forms: erase the entries of an anonymised customer account';
 
-/** `forms.entries.erase_for_account` — at most `limit` entries attributed to the account. */
-export function eraseForAccountCommand(customerAccountId: string, limit = ERASURE_BATCH): Command<number> {
+/** The erasure's action, as the manifest's `erasureActions` lists it. */
+export const FORMS_ERASE_FOR_ACCOUNT_ACTION = 'forms.entries.erase_for_account';
+
+/**
+ * `forms.entries.erase_for_account` — at most `limit` entries attributed to the account.
+ *
+ * **A declared erasure** (`specs/189-command-middleware/` D-296.13, FR-066): the manifest lists
+ * it in `erasureActions`, since no field set carries it, and it carries `erasure`, the grant this
+ * module received from `ctx.erasureGrant`. The bus runs it only with that grant, and only then past
+ * a deployment's catch-all or prefix `admit` (D-296.11, D-296.12).
+ */
+export function eraseForAccountCommand(
+  customerAccountId: string,
+  options: { readonly limit?: number; readonly erasure: ErasureGrant },
+): Command<number> {
+  const limit = options.limit ?? ERASURE_BATCH;
   return {
-    action: 'forms.entries.erase_for_account',
+    action: FORMS_ERASE_FOR_ACCOUNT_ACTION,
     objectType: 'customer_account',
     objectId: customerAccountId,
+    erasure: options.erasure,
     run: async ({ em }) => {
       const entries = await em.find(
         FormEntry,
@@ -60,6 +75,12 @@ export interface ErasureServiceDeps {
   readonly emFactory: () => Em;
   readonly commandBus: CommandBus;
   readonly customerAccounts: Pick<CustomerAccountReadPort, 'findByIds'>;
+  /**
+   * The erasure grant of `forms.entries.erase_for_account` (`specs/189-command-middleware/`
+   * D-296.13), which this module's `registerModule` received from `ctx.erasureGrant`. Both
+   * triggers' Command carries it; without it the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
+   */
+  readonly erasure: ErasureGrant;
 }
 
 export class ErasureService {
@@ -102,7 +123,7 @@ export class ErasureService {
   async #erase(customerAccountId: string): Promise<number> {
     let erased = 0;
     for (;;) {
-      const batch = await this.deps.commandBus.run(eraseForAccountCommand(customerAccountId));
+      const batch = await this.deps.commandBus.run(eraseForAccountCommand(customerAccountId, { erasure: this.deps.erasure }));
       erased += batch;
       if (batch < ERASURE_BATCH) return erased;
     }

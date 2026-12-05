@@ -18,7 +18,7 @@ import {
  * when the request id carries the hold marker. It reads metadata only, which
  * is all an `admit` ever gets.
  *
- * `refuse-all-marked` (`'*'`) and `erasure-hold-marked` (the two declared
+ * `refuse-all-marked` (`'*'`) and `erasure-hold-marked` (three declared
  * erasures, listed exactly) hold `specs/189-command-middleware/` D-296.11
  * (issue #2161): for a request whose id carries the first marker every Command
  * is refused except a declared erasure and what runs under one; for the second,

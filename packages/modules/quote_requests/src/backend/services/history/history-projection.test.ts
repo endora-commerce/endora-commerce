@@ -11,6 +11,7 @@ import { AUTOMATIC_ADMIN_CREATION_NOTE } from './constants.js';
 import {
   adminActorDirectory,
   customerActorDirectory,
+  partyIdsOf,
   predecessorsToRead,
   projectHistory,
   variantLabelDirectory,
@@ -558,5 +559,76 @@ describe('projectHistory — deliveries (`specs/179-rfq-and-customer-notificatio
     expect(entries[0]).not.toHaveProperty('deliveries');
     expect(entries[1]!.deliveries).toHaveLength(1);
     expect(projectHistory([canceled], [], directory())[0]).not.toHaveProperty('deliveries');
+  });
+});
+
+/**
+ * `specs/199-quote-request-parties/` T036 — the admin history shows every party a
+ * `parties-changed` or `parties-filled` entry changed, before and after, by name where it is
+ * known (an Organization by its display name, a contact by its full name), `null` = none. Other
+ * entries carry no `parties` key.
+ */
+describe('projectHistory — party changes (199 T036)', () => {
+  const BRANCH_A = '20000000-0000-4000-8000-00000000000a';
+  const BRANCH_B = '20000000-0000-4000-8000-00000000000b';
+  const PAYER = '20000000-0000-4000-8000-0000000000f1';
+  const withNames = (): HistoryDirectory => ({
+    ...directory(),
+    parties: new Map([
+      [BRANCH_A, 'Branch A'],
+      [BRANCH_B, 'Branch B'],
+      [PAYER, 'Payer SA'],
+      [A, 'Alice Asker'],
+    ]),
+  });
+
+  it('a parties-changed entry lists contact, branch and payer, before and after, named', () => {
+    const changed = event('parties-changed', { admin: ADMIN }, {
+      contact: { before: A, after: B },
+      branch: { before: BRANCH_A, after: BRANCH_B },
+      payer: { before: null, after: PAYER },
+    });
+    const [entry] = projectHistory([changed], [], withNames());
+    expect(entry!.kind).toBe('parties_changed');
+    expect(entry!.parties).toEqual([
+      { party: 'contact', before: { id: A, name: 'Alice Asker' }, after: { id: B, name: null } },
+      { party: 'branch', before: { id: BRANCH_A, name: 'Branch A' }, after: { id: BRANCH_B, name: 'Branch B' } },
+      { party: 'payer', before: null, after: { id: PAYER, name: 'Payer SA' } },
+    ]);
+    expect(quoteRequestHistoryEntrySchema.safeParse(entry).success).toBe(true);
+  });
+
+  it('a fill lists the payer only; a malformed payload lists nothing; other kinds carry no key', () => {
+    const filled = event('parties-filled', { admin: ADMIN }, { payer: { before: null, after: PAYER } });
+    const odd = event('parties-changed', { admin: ADMIN }, { contact: 'nonsense', branch: { before: 1, after: 'x' } });
+    const canceled = event('canceled', { admin: ADMIN }, { reason: 'x' });
+    const [fill, bad, other] = projectHistory([filled, odd, canceled], [], withNames());
+    expect(fill!.parties).toEqual([{ party: 'payer', before: null, after: { id: PAYER, name: 'Payer SA' } }]);
+    expect(bad!.parties).toEqual([]);
+    expect(other).not.toHaveProperty('parties');
+  });
+});
+
+/**
+ * Checkpoint A, security warn 1 — the ids to name are split by party: a payer is named under the
+ * system scope (PQ-3 = A), a branch only when the operator reaches it, so the caller needs the
+ * branch ids apart from the payer ids.
+ */
+describe('partyIdsOf — ids split by party (199 security warn 1)', () => {
+  const BRANCH_X = '20000000-0000-4000-8000-0000000000a1';
+  const BRANCH_Y = '20000000-0000-4000-8000-0000000000a2';
+  const PAYER = '20000000-0000-4000-8000-0000000000f1';
+
+  it('returns payers, branches and contacts apart, de-duplicated, skipping malformed ids', () => {
+    const ids = partyIdsOf([
+      event('parties-changed', { admin: ADMIN }, {
+        contact: { before: A, after: B },
+        branch: { before: BRANCH_X, after: BRANCH_Y },
+        payer: { before: null, after: PAYER },
+      }),
+      event('parties-filled', { admin: ADMIN }, { payer: { before: null, after: PAYER }, branch: { before: 'nonsense', after: BRANCH_Y } }),
+      event('modified', { admin: ADMIN }, { branch: { before: BRANCH_X, after: PAYER } }),
+    ]);
+    expect(ids).toEqual({ payers: [PAYER], branches: [BRANCH_X, BRANCH_Y], contacts: [A, B] });
   });
 });

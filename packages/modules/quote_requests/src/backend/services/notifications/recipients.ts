@@ -8,6 +8,7 @@ import type {
   SalesRepAssignmentPort,
 } from '@endora-commerce/contracts';
 import type { NotificationRecipientResolver } from '../rfq-notification-service.js';
+import { contactEligibility, type QuoteRootOf } from '../recipient-eligibility.js';
 
 /** The admin permission a quote request's operator screens open with. */
 export const RFQ_HANDLE_PERMISSION = 'rfqs:handle';
@@ -36,7 +37,12 @@ export type OrgWideViewerRoleIds = (organizationId: string) => Promise<readonly 
 
 export interface RecipientResolverDeps {
   orgWideViewerRoleIds: OrgWideViewerRoleIds;
-  customerAccounts: Pick<CustomerAccountReadPort, 'listByOrganization'>;
+  customerAccounts: Pick<CustomerAccountReadPort, 'listByOrganization' | 'findById'>;
+  /**
+   * `specs/199-quote-request-parties/` T030 — the root of the request's tree, for a requester who
+   * is a head-office account (`PartyCandidatesService.rootOf`, read under a system scope).
+   */
+  rootOf: QuoteRootOf;
   salesRepAssignment: Pick<SalesRepAssignmentPort, 'listForOrganization'>;
   adminUsers: Pick<AdminUserReadPort, 'findByIds' | 'listAll'>;
   permissions: Pick<PermissionReadPort, 'listPermissions'>;
@@ -74,9 +80,11 @@ export async function holdsRfqHandle(
  * **Customer side** (research R-3, owner ruling Q3): the requester and every
  * member of the request's Organization whose role is one of
  * {@link orgWideViewerRoleIds}, each kept only while their account is live. The
- * requester counts only while still a member of the request's Organization —
- * the storefront would no longer show it to them otherwise. A personal
- * Organization therefore answers the requester alone.
+ * requester counts only while `recipientEligibility` answers `eligible` — a
+ * live member of the request's Organization, or a live head-office account
+ * holding roll-up (`specs/199-quote-request-parties/` T030); the storefront
+ * would not show it to them otherwise. A personal Organization therefore
+ * answers the requester alone.
  *
  * **Operator side** (research R-5, owner ruling Q6): the request's assignee and
  * the Organization's assigned representatives, each kept only while active
@@ -106,7 +114,14 @@ export function createRecipientResolver(deps: RecipientResolverDeps): Notificati
       ]);
       const live = members.filter((member) => member.organizationId === rfq.organizationId && isLiveAccount(member));
       const recipients: string[] = [];
-      if (live.some((member) => member.id === rfq.customerAccountId)) recipients.push(rfq.customerAccountId);
+      // `specs/199-quote-request-parties/` T030 (R-05) — the requester by the one rule: a live
+      // member of the branch, or a live head-office account holding roll-up.
+      const requester =
+        live.find((member) => member.id === rfq.customerAccountId) ??
+        (await deps.customerAccounts.findById(rfq.customerAccountId));
+      if ((await contactEligibility(requester, rfq.organizationId, deps.rootOf)) === 'eligible') {
+        recipients.push(rfq.customerAccountId);
+      }
       for (const member of live) {
         if (member.id === rfq.customerAccountId) continue;
         if (viewerRoles.includes(member.organizationRoleId)) recipients.push(member.id);

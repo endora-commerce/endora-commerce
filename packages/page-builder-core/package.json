@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/page-builder-core",
-  "version": "0.113.0",
+  "version": "0.114.0",
   "type": "module",
   "description": "Shared Page Builder primitives — responsive props, context filtering, and component definition helpers for CMS, email, and invoice builders.",
   "license": "MIT",
@@ -26,6 +26,10 @@
     "./editor/carousel-preview": {
       "types": "./dist/editor/editor-carousel-preview.d.ts",
       "default": "./dist/editor/editor-carousel-preview.js"
+    },
+    "./editor/tabs-preview": {
+      "types": "./dist/editor/editor-tabs-preview.d.ts",
+      "default": "./dist/editor/editor-tabs-preview.js"
     },
     "./editor/puck-guards": {
       "types": "./dist/editor/puck-action-guards.d.ts",

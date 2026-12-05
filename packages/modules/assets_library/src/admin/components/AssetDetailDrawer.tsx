@@ -417,7 +417,7 @@ function AssetDetailDrawerBody({
   );
 
   return (
-    <Card className="sticky top-2 max-h-[calc(100vh-2rem)] overflow-y-auto">
+    <Card className="sticky top-2 max-h-[calc(100dvh-5.5rem)] overflow-y-auto">
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle>{t('detail.title')}</CardTitle>
         <Button type="button" size="sm" variant="ghost" aria-label={t('detail.close')} onClick={onClose}>

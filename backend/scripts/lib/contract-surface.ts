@@ -78,6 +78,10 @@
  *     too (the convention forbids marking such a set); a set is identified by its file
  *     and alias (`closedSetKey`), so renaming or moving it drops the licence (strict,
  *     so it fails safe), and two files exporting one alias name never share one.
+ *   * **Nominal brands**: a top-level `unique symbol` const is one symbol across the
+ *     two trees, keyed by file and name (`shareUniqueSymbols`); a class with private
+ *     members is not unified, so one declared in the population would compare as
+ *     changed against its own base copy (none is, today).
  *   * **Overloads**: `Parameters<>` and `ReturnType<>` read the **last** overload of
  *     an overloaded method; an incompatible change to an earlier overload passes.
  *   * **Dependency types**: both trees resolve one dependency set (`HEAD`'s), so a
@@ -135,8 +139,30 @@ export const OWNED_KIND_POPULATIONS: readonly ContractEntryKind[] = [
  * The manifest-declaration fields 186 owns (`contract-surface.md`, *Manifest
  * extension fields*). `schemaExtensions` is named in that row and is not a field of
  * `ModuleManifestSchema` on `master`: an entry derives only when the field exists.
+ * `erasureActions` is a field a later feature added under that row
+ * (`specs/189-command-middleware/` D-296.13); a base release without it reads it as
+ * an addition. Two more per-action listings join it under that row (issue #2243),
+ * each written by an overlay or a third-party module in its own manifest and read by
+ * the platform as composition input, so removing one or narrowing its schema breaks
+ * that manifest at composition:
+ * - `ruleCheckActions` (`specs/193-admin-form-extensions/` `contracts/field-rules.md`
+ *   §2, issue #2030) decides who owns a rule-check-only action at the form seal, and
+ *   an erasure listed there is refused (`erasure-is-writer`);
+ * - `buyerSelfServiceActions` (`specs/189-command-middleware/` D-296.14, #2210)
+ *   decides which actions the kernel mints a buyer-self-service grant for;
+ * - `buyerSelfServiceCalls` (`specs/189-command-middleware/` D-296.15, FR-067, #2249)
+ *   lists the owner actions a module may claim as a buyer's own write through the
+ *   owner's port; the composer seals it before the first module registers and
+ *   refuses an entry that no composed manifest's `buyerSelfServiceActions` lists.
  */
-export const OWNED_MANIFEST_FIELDS: readonly string[] = ['hookableActions', 'schemaExtensions'];
+export const OWNED_MANIFEST_FIELDS: readonly string[] = [
+  'hookableActions',
+  'schemaExtensions',
+  'erasureActions',
+  'ruleCheckActions',
+  'buyerSelfServiceActions',
+  'buyerSelfServiceCalls',
+];
 
 export type ContractSurfaceFindingKind =
   | 'contract-removed-without-deprecation'
@@ -497,10 +523,76 @@ interface Trees {
   readonly virtual: Map<string, string>;
 }
 
+const BRANDS_NAME = '__contract_surface_brands__.ts';
+
+/**
+ * Give a `unique symbol` both trees declare one identity.
+ *
+ * Both trees are read into one program, so `declare const BRAND: unique symbol`
+ * in the base copy and in the `HEAD` copy of a file are **two** symbols, and a
+ * type branded with it (`readonly [BRAND]: true`) is assignable to neither copy
+ * of itself: identical sources compared as changed. That is what reported
+ * `CustomerAccountCommandPort.create` and `createStandalone` against `v0.114.0`,
+ * whose `options.buyerSelfService` is the branded `BuyerSelfServiceCallGrant`.
+ *
+ * The brand is a declaration a consumer compiles against, and across releases the
+ * same declaration is the same brand — so each top-level `unique symbol` const is
+ * rewritten, on both sides, into an import of one shared declaration keyed by its
+ * repository-relative file and its name, on the same line (line numbers are
+ * reported). A brand renamed or moved is keyed apart and still compares as
+ * changed, failing safe, as a renamed closed set does.
+ */
+function shareUniqueSymbols(rel: string, text: string, brandsPath: string, brands: Map<string, string>): string {
+  if (!text.includes('unique symbol')) return text;
+  const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.ES2022, true);
+  let out = '';
+  let cursor = 0;
+  for (const statement of sf.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    const list = statement.declarationList;
+    if ((list.flags & ts.NodeFlags.Const) === 0) continue;
+    const unique = list.declarations.every(
+      (declaration) =>
+        ts.isIdentifier(declaration.name) &&
+        declaration.type !== undefined &&
+        ts.isTypeOperatorNode(declaration.type) &&
+        declaration.type.operator === ts.SyntaxKind.UniqueKeyword,
+    );
+    if (!unique || list.declarations.length === 0) continue;
+    const names = list.declarations.map((declaration) => (declaration.name as ts.Identifier).text);
+    const specifiers = names.map((name) => {
+      const key = `${rel}#${name}`;
+      let shared = brands.get(key);
+      if (shared === undefined) {
+        shared = `B${String(brands.size)}`;
+        brands.set(key, shared);
+      }
+      return `${shared} as ${name}`;
+    });
+    const exported = statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) === true;
+    const start = statement.getStart(sf);
+    const end = statement.getEnd();
+    out +=
+      text.slice(cursor, start) +
+      `import { ${specifiers.join(', ')} } from ${JSON.stringify(brandsPath)};` +
+      (exported ? ` export { ${names.join(', ')} };` : '') +
+      '\n'.repeat(text.slice(start, end).split('\n').length - 1);
+    cursor = end;
+  }
+  return cursor === 0 ? text : out + text.slice(cursor);
+}
+
 function treesOf(repoRoot: string, base: ContractTree, head: ContractTree): Trees {
   const virtual = new Map<string, string>();
+  const brandsPath = normalise(join(repoRoot, 'packages', 'contracts', 'src', BRANDS_NAME));
+  const brands = new Map<string, string>();
   for (const tree of [base, head]) {
-    for (const [rel, text] of tree.files) virtual.set(normalise(join(tree.root, rel)), text);
+    for (const [rel, text] of tree.files) {
+      virtual.set(normalise(join(tree.root, rel)), shareUniqueSymbols(rel, text, brandsPath, brands));
+    }
+  }
+  if (brands.size > 0) {
+    virtual.set(brandsPath, [...brands.values()].map((shared) => `export declare const ${shared}: unique symbol;\n`).join(''));
   }
   return {
     repoRoot: normalise(repoRoot),
@@ -1284,7 +1376,8 @@ export function compareContractSurface(
   const live = new Map<string, SanctionedContractBreak>();
   for (const [id, entry] of Object.entries(input.ledger)) {
     const malformed: string[] = [];
-    if (!/^D-\d{3,}$/.test(entry.ruling)) malformed.push('`ruling` is not `D-nnn`');
+    // A numbered item of a ruling (`D-296.15`) is a D-number too (spec 189 D-296.15).
+    if (!/^D-\d{3,}(?:\.\d+)?$/.test(entry.ruling)) malformed.push('`ruling` is not `D-nnn` or `D-nnn.n`');
     const entryVersion = versionOfTag(entry.base);
     if (entryVersion === null) malformed.push('`base` is not a `v<major>.<minor>.<patch>` tag');
     else if ((compareVersions(entryVersion, baseVersion) ?? 0) > 0) {

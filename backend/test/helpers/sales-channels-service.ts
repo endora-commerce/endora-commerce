@@ -6,9 +6,11 @@ import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import {
+  BuyerSelfServiceCallGrantRegistry,
   BuyerSelfServiceGrantRegistry,
   CommandHookRegistry,
   buyerSelfServiceActionsFrom,
+  buyerSelfServiceCallsFrom,
   type AuditLogService,
 } from '@endora-commerce/platform/composition';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
@@ -96,6 +98,20 @@ export function salesChannelsServiceFor(
 export const TEST_BUYER_SELF_SERVICE_GRANTS = (() => {
   const registry = new BuyerSelfServiceGrantRegistry();
   registry.seal(buyerSelfServiceActionsFrom(DISCOVERED_MANIFESTS.map((entry) => entry.manifest)));
+  return registry;
+})();
+
+/**
+ * `specs/189-command-middleware/` D-296.15 — the buyer-self-service call grants
+ * of every discovered manifest, sealed once as `composeModules` seals them. A
+ * helper that hand-builds an owner's port hands it the checks from here, and
+ * one that hand-builds a caller's service hands it the caller's grant, as
+ * their `registerModule` would receive them.
+ */
+export const TEST_BUYER_SELF_SERVICE_CALL_GRANTS = (() => {
+  const manifests = DISCOVERED_MANIFESTS.map((entry) => entry.manifest);
+  const registry = new BuyerSelfServiceCallGrantRegistry();
+  registry.seal({ calls: buyerSelfServiceCallsFrom(manifests), owners: buyerSelfServiceActionsFrom(manifests) });
   return registry;
 })();
 

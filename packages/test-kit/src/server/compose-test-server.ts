@@ -90,6 +90,7 @@ import {
   healthRoutePlugin,
   hookableActionsFrom,
   buyerSelfServiceActionsFrom,
+  buyerSelfServiceCallsFrom,
   moduleDependencyClosureFrom,
   platformLogger,
   registerOrm,
@@ -114,6 +115,7 @@ import {
   verifySchemaExtensions,
 } from '@endora-commerce/platform/db';
 import { EventBus } from '@endora-commerce/platform/events';
+import { columnsOfComposedModules } from './composed-column-extensions.js';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import type { TenantContext } from '@endora-commerce/platform/tenancy';
 
@@ -471,14 +473,19 @@ export async function composeTestServer(
     const buyerSelfServiceGrantRegistry = new BuyerSelfServiceGrantRegistry();
     // `specs/187-side-table-extensions/` B1 — as `composeApp` builds it: judged
     // against the composed manifests' `extends`, sealed by `composeModules`.
+    const composedModuleIds = manifests.map((manifest) => manifest.id);
     const entityExtensionLoaderRegistry = new EntityExtensionLoaderRegistry({
       declarations: entityExtensionDeclarationsFrom(manifests),
       // 193 D-300.23 — the reader refuses before the ORM recorded them, as in `composeApp`.
-      columnExtensions: recordedSchemaExtensions,
+      // Issue #2248 — only the columns of modules this composition composes: the
+      // process's ORM may have recorded another deployment's (`columnsOfComposedModules`).
+      columnExtensions: columnsOfComposedModules(recordedSchemaExtensions, composedModuleIds),
       // D-300.69 — L6's column half: the ORM this kit is handed is already open, and an
       // ORM records its declarations while it is configured, before it opens. So when
       // nothing is recorded, this process's ORM projects no D2 column and "none" is true.
-      columnReadPermissions: schemaExtensionContextRecorded() ? recordedSchemaExtensions : () => [],
+      columnReadPermissions: schemaExtensionContextRecorded()
+        ? columnsOfComposedModules(recordedSchemaExtensions, composedModuleIds)
+        : () => [],
       // Issue #2078 — every admin-read `readPermission` is judged at seal, as in `composeApp`.
       permissions: entityExtensionPermissionsFrom(manifests),
     });
@@ -649,6 +656,8 @@ export async function composeTestServer(
         moduleDependencies: moduleDependencyClosureFrom(manifests),
         // 193 D-300.10, #2027 — the actions whose Commands may declare buyerSelfService.
         buyerSelfServiceActions: buyerSelfServiceActionsFrom(manifests),
+        // 189 D-296.15 — as `composeApp` passes them: the caller grants are sealed from these.
+        buyerSelfServiceCalls: buyerSelfServiceCallsFrom(manifests),
         commandHookOrder: options.commandHookOrder,
       },
       // `specs/192-organization-merge/` — sealed at the end of the call, against the same manifest set.

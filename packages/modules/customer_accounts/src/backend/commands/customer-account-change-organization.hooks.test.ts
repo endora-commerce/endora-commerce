@@ -42,6 +42,9 @@ function harness(entries: readonly CommandHookEntry[]) {
   const em = {
     findOne: async () => account,
     flush: async () => undefined,
+    // Issue #2211 — the account lock and its reload.
+    execute: async () => [],
+    refresh: async (row: unknown) => row,
     persist(row: { constructor: { name: string } }) {
       if (row.constructor.name === 'CommandOutboxEntry') outbox.push((row as unknown as { data: unknown }).data);
       return this;
@@ -103,7 +106,7 @@ describe('customer_account.organization.change is hookable (191 T020)', () => {
   it('supplies hookData and list-1 outboxData for a move', async () => {
     const h = harness([]);
     const command = h.command();
-    const outcome = await command.run({ em: { findOne: async () => h.account, flush: async () => undefined } } as never);
+    const outcome = await command.run({ em: { findOne: async () => h.account, flush: async () => undefined, execute: async () => [], refresh: async (row: unknown) => row } } as never);
     expectHookableCommand(command, ACCOUNTS.changeOrganization, { result: outcome.result, sentinels: ['anna@example.test'] });
   });
 

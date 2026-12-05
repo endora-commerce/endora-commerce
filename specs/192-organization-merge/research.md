@@ -156,7 +156,9 @@ enforced at three seams, and nowhere per module:
    `409 RECORD_MERGE_IN_PROGRESS` for writes. Reads pass.
 2. **The org write guard** (`packages/platform/src/tenancy/org-write-guard.ts`). A create or
    update of an `@OrgScoped` row carrying a frozen Organization is refused, unless the ambient
-   scope is the merge's own system scope (`record-merge:<mergeId>`).
+   scope is the merge's own system scope (`record-merge:<mergeId>`). An update that moves a declared
+   reference **off** a frozen record is held by the reference guard on the same seam
+   (`merge-reference-guard.ts`, issue #2294; see `research-2294.md`).
 3. **The host's own admin routes** on the loser (edit, status, members) refuse.
 
 **Finalize** then asks every present participant's preview for its remaining count again. Any

@@ -77,6 +77,13 @@ export type ValueShape =
 /** The key `stateAfter` records a port caller's source code under (research R-4). */
 const SOURCE_KEY = 'source';
 
+/**
+ * The key `stateAfter` records the calling module of a buyer's own write under
+ * (issue #2250) — present only when a buyer-self-service call grant was passed,
+ * so a route and a server-side port call legitimately differ on it.
+ */
+const BUYER_SELF_SERVICE_CALLER_KEY = 'buyerSelfServiceCaller';
+
 /** {@link ValueShape} of a value; object keys sorted so key order never matters. */
 export function shapeOf(value: unknown): ValueShape {
   if (value === null) return 'null';
@@ -103,10 +110,10 @@ export function shapeOf(value: unknown): ValueShape {
   }
 }
 
-/** `stateAfter` without the port caller's `source`, as a shape. */
+/** `stateAfter` without the caller's `source` and `buyerSelfServiceCaller`, as a shape. */
 function afterShape(state: Record<string, unknown> | null | undefined): ValueShape {
   if (state === null || state === undefined) return 'null';
-  const { [SOURCE_KEY]: _source, ...rest } = state;
+  const { [SOURCE_KEY]: _source, [BUYER_SELF_SERVICE_CALLER_KEY]: _caller, ...rest } = state;
   return shapeOf(rest);
 }
 
