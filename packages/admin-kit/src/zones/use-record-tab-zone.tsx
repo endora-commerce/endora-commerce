@@ -26,11 +26,18 @@
  * - **The reserved ids are the host's declaration's**
  *   (`RECORD_TAB_HOSTS`, `specs/197-universal-record-tabs/contracts/record-tab-hosts.md`
  *   RT7, RT9); the host's `reservedIds` option only adds to them.
+ * - **Layer 2a, one Save**
+ *   (`specs/197-universal-record-tabs/contracts/record-tab-participation.md` P2): the panel's
+ *   contribution context carries the tab id, so a participant registered inside records the tab
+ *   it lives on; when the zone props carry a `saveSession`, each tab's `unsaved` is the kit's
+ *   words while a counted participant of that tab is dirty; and the `panelKey` option keys the
+ *   panel, so the host's reload key remounts it.
  */
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   RECORD_TAB_HOSTS,
   type AdminZoneProps,
+  type EditorSaveSessionHandle,
   type RecordTabDeclaration,
   type RecordTabZoneName,
 } from '@endora-commerce/contracts';
@@ -38,6 +45,7 @@ import {
 import { useTranslationContext } from '../i18n/TranslationProvider.js';
 import { useSurfaceVisibility } from '../lib/surface-visibility.js';
 import { ZoneContributionContext, type ZoneContributionInfo } from '../save-session/contribution-context.js';
+import { useDirtyRecordTabs } from '../save-session/SaveSessionProvider.js';
 import { EditorSectionChromeProvider } from '../ui/editor-section.js';
 import { lazyComponentFor } from './AdminZone.js';
 import { useAdminContributions, type OwnedZoneContribution } from './AdminContributionsProvider.js';
@@ -56,6 +64,12 @@ export interface RecordTabZoneItem {
   readonly countLabel?: string;
   /** The contributing module — the registry entry's key (D-142). */
   readonly module: string;
+  /**
+   * The kit's "unsaved changes" words while a counted save-session participant of this tab is
+   * dirty, absent otherwise (spec 197 P2, FR-032). Spread it into `TabItem.unsaved`, which draws
+   * a dot and adds the words to the tab's accessible name.
+   */
+  readonly unsaved?: string;
 }
 
 export interface RecordTabZoneOptions {
@@ -69,6 +83,11 @@ export interface RecordTabZoneOptions {
   readonly reservedIds?: readonly string[];
   /** What a panel shows while its chunk loads — the host's loading line. Default: nothing. */
   readonly fallback?: ReactNode;
+  /**
+   * Keys the selected panel: a new value remounts it, so it re-reads (spec 197 P2, FR-034). A
+   * host with a save session passes the key it bumps on discard-and-reload.
+   */
+  readonly panelKey?: string | number;
 }
 
 export interface RecordTabZone {
@@ -92,6 +111,13 @@ function warnOnce(subject: string, message: string, options: { always?: boolean;
   warned.add(subject);
   if (options.cause === undefined) console.warn(message);
   else console.warn(message, options.cause);
+}
+
+/** The zone props' save-session handle, when the host's zone carries one (spec 197 P1). */
+function sessionHandleOf(props: Readonly<Record<string, unknown>>): EditorSaveSessionHandle | null {
+  const handle = props['saveSession'];
+  if (handle === null || typeof handle !== 'object') return null;
+  return typeof (handle as { sessionId?: unknown }).sessionId === 'string' ? (handle as EditorSaveSessionHandle) : null;
 }
 
 /** The zone props as a value, so two literals with the same values are the same read. */
@@ -222,6 +248,9 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readKey]);
 
+  // Layer 2a: the tabs whose participants hold a counted change. No session, no tab.
+  const dirtyTabs = useDirtyRecordTabs(sessionHandleOf(propsRecord));
+
   const tabs = useMemo(
     () =>
       visible.map(({ contribution, tab }): RecordTabZoneItem => {
@@ -236,12 +265,14 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
           ...(tab.countLabelKey !== undefined && count !== null
             ? { countLabel: t(module, tab.countLabelKey, { label, count }) }
             : {}),
+          ...(dirtyTabs.has(tab.id) ? { unsaved: t('core', 'recordTabs.unsaved') } : {}),
         };
       }),
-    [visible, counts, readKey, t],
+    [visible, counts, readKey, t, dirtyTabs],
   );
 
   const fallback = options.fallback ?? null;
+  const { panelKey } = options;
   const renderPanel = (id: string): ReactNode => {
     const entry = visible.find((candidate) => candidate.tab.id === id);
     if (entry === undefined) return null;
@@ -254,13 +285,18 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
       ...(contribution.requiredPermission === undefined
         ? {}
         : { requiredPermission: contribution.requiredPermission }),
+      // A participant registered inside records the tab it lives on (197 P2, R5).
+      tabId: id,
     };
+    // The host's reload key remounts the panel, so it re-reads (197 P2, R10).
+    const boundaryKey =
+      panelKey === undefined ? `${contribution.module}:${id}` : `${contribution.module}:${id}:${String(panelKey)}`;
     // `data-module` names the panel's origin, as `TabItem.module` names the
     // button's (197 FR-006b); the wrapper is a plain block and adds no chrome.
     return (
       <div data-module={contribution.module}>
         <EditorSectionChromeProvider chrome="section">
-          <ZoneErrorBoundary key={`${contribution.module}:${id}`} module={contribution.module} zone={zone}>
+          <ZoneErrorBoundary key={boundaryKey} module={contribution.module} zone={zone}>
             <ZoneContributionContext.Provider value={info}>
               <Suspense fallback={fallback}>
                 <Component {...(propsRecord as Record<string, unknown>)} />

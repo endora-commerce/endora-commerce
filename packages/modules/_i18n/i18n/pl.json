@@ -1942,6 +1942,7 @@
   "promotions.range.min": "min",
   "promotions.success.create": "Promocja {name} została utworzona.",
   "promotions.value.freeDelivery": "darmowa dostawa",
+  "recordTabs.unsaved": "niezapisane zmiany",
   "reorder.groupLabel": "Zmiana kolejności",
   "reorder.moveDown": "Przenieś niżej",
   "reorder.moveRowDown": "Przesuń „{name}” w dół",
