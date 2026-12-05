@@ -40,6 +40,15 @@ reach the gap today:
 | `webhooks` | `services/webhook-service.ts:127` (`@GlobalEntity`) | a webhook's Organization |
 | `organizations` | `organization.move` (`Organization.parentId`, declared by the host) | a loser's child re-parented elsewhere |
 
+**Correction found while implementing (2026-12-05).** The last row is wrong: `Organization.parentId`
+is **not** a declared reference — no `merge.participates` entry names it, and the name-derived
+population (`organizationId`, `*OrganizationId(s)`) does not reach it; the host's structure step moves
+the loser's children itself (`organization-merge-structure.ts`, `childrenOf`). So the source side of
+D2, which reads declared references only, does **not** hold an `organization.move` of a child of the
+frozen loser to another parent, and the host route checks the child's id, not its old parent's. That
+row stays open after this change; closing it is a separate decision (declare `parentId`, or refuse in
+the host's re-parent Command), not taken here. The other six rows are held.
+
 R-6's finalize sweep does not catch these. It asks each participant for the rows **still naming
 the loser**, and a row that was moved out no longer names it. It was moved without the
 participant's disposition (role map, union, sum, fill-gaps) and without the merge id in its
@@ -367,6 +376,14 @@ also changes behaviour for `@GlobalEntity` references and the **project** host, 
 which has to be reworked as in D5.
 
 ## Open questions for the reviewer
+
+**Answered 2026-12-05.** The reviewer accepted the design and all four defaults: (1) a hard delete
+of a loser row during the freeze is allowed — it is a legitimate removal, the merged result simply
+lacks that row, and nothing is left inconsistent the way a silent move leaves it; (2) a move off an
+archived loser after completion is allowed; (3) the propagation window is accepted, as for every
+existing freeze seam; (4) no `check:merge-participation` finding for a native update while no such
+site exists. The answers and their reasons are recorded in `spec.md`, *Clarifications*, Session
+2026-12-05. The questions as they were asked:
 
 1. **Hard deletes of loser rows during the freeze.** They are left out (D2.5) because they move
    nothing and the steps stay idempotent. FR-004's *"every write naming the loser"* could be read

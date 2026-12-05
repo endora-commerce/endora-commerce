@@ -744,8 +744,9 @@ What happens to the duplicate's records:
 | References to the duplicate in other projects', tasks' and opportunities' texts | Lead to the project that stays. The texts themselves are not rewritten: a mention of the duplicate is shown as the project that stays. |
 | Stages, stage history, moves, value changes and deadline alerts | Stay with the duplicate. |
 
-While the merge runs the duplicate cannot be changed. When it completes, the
-duplicate is **archived**: it no longer appears in the list, in pickers, in
+While the merge runs the duplicate cannot be changed, and nothing can be moved
+out of it to another project: the merge moves its records itself. When it
+completes, the duplicate is **archived**: it no longer appears in the list, in pickers, in
 search or in analytics, and its page — still readable, with its own stage
 history — says *Merged into …* and leads to the project that stays. Any change
 to an archived project is refused. Each merge has its own page
@@ -1196,7 +1197,8 @@ Every route also asks the caller to see both projects and to hold
 `projects:write`; a project they may not see answers `404`
 `PROJECT_NOT_FOUND`. A write naming an archived project answers `409`
 `PROJECT_MERGED` with `details.survivorId`; a write naming a project being
-merged away answers `409` `RECORD_MERGE_IN_PROGRESS`. A project merged into the
+merged away, or moving a record such as a task off it, answers `409`
+`RECORD_MERGE_IN_PROGRESS`. A project merged into the
 loser earlier points at the survivor once the merge completes, so a pointer is
 never more than one hop.
 
