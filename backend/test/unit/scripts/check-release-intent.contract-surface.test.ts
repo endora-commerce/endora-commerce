@@ -753,6 +753,33 @@ describe('contract-surface comparison — a nominal brand both trees declare', (
       'contract-changed-without-deprecation port:widgetPort#archive',
     ]);
   });
+
+  it('holds a brand to its file: one HEAD moved to another file is another brand', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      base: branded,
+      head: {
+        ...withGrants(
+          replace(
+            'declare const CALL_GRANT: unique symbol;',
+            "import { CALL_GRANT } from './brands.js';",
+          ),
+        ),
+        'packages/contracts/src/brands.ts': 'export declare const CALL_GRANT: unique symbol;\n',
+      },
+    });
+    expect(kinds(result)).toEqual([
+      'contract-changed-without-deprecation port:gadgetPort#claim',
+      'contract-changed-without-deprecation port:widgetPort#archive',
+    ]);
+  });
+
+  it('keeps a brand when only the lines around it move', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      base: branded,
+      head: withGrants((text) => `/** A preamble that moves the declaration down. */\n\n${text}`),
+    });
+    expect(result.findings).toEqual([]);
+  });
 });
 
 describe('contract-surface comparison — a marker names the next release, not a later one', () => {
