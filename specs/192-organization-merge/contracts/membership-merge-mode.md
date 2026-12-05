@@ -31,7 +31,9 @@ entry per account (191 FR-005). It differs from `move` in these ways:
    `survivorId = organizationId`. Otherwise it answers `409 RECORD_MERGE_IN_PROGRESS`, so a route
    or an integration cannot use it to skip the last-administrator rule.
 2. **Last administrator.** Step 5 of 191's Command (`refuseLosingLastAdministrator`) is skipped for
-   the source. The source is being archived, not depleted.
+   the source. The source is being archived, not depleted. That holds only for a source that is the
+   loser: an account whose source is the survivor is never written (point 8), so the skip can never
+   reach the survivor's administrators (issue #2239).
 3. **Role.** `organizationRoleId` is required, and it is the role map's value from
    `record_merges.host_context.roleMap`. It must belong to the survivor, as in 191 (`404`
    otherwise).
@@ -41,6 +43,13 @@ entry per account (191 FR-005). It differs from `move` in these ways:
 6. **Sessions** are untouched (191 FR-008). The next request is scoped to the survivor.
 7. **Data.** 191 FR-009 ("data stays with the Organization left") does not apply. The merge's other
    participants move the data, and this Command still moves only the account.
+8. **Already in the survivor** (issue #2239). An account whose Organization is already the survivor
+   is not written: the Command answers its no-op (`changed: false`, no audit entry, no event),
+   whatever the account's role, because its place in the survivor is settled and the survivor is
+   not frozen. Its role there is either the merge's own earlier write (a re-run whose step was not
+   recorded) or a later write by someone entitled to make it, never the role a stale batch read
+   mapped. It is decided on the locked account row, after the survivor's `for share`. An account in
+   the loser moves as above; one in neither still answers `409 RECORD_MERGE_IN_PROGRESS`.
 
 ## 3. Hook data
 
@@ -52,6 +61,8 @@ contract telling hook modules that switch on `mode` to treat an unknown value as
 
 - `merge` mode inside the merge scope moves the last administrator; outside it, it is refused.
 - The role must be the survivor's.
+- An account already in the survivor — with another role, with the mapped role, or removed — is a
+  no-op; an account in neither Organization is refused (issue #2239).
 - A `beforeCommit` veto rolls back that account only, so the step retries and then shows *needs
   attention*.
 - The event carries `mode: 'merge'`.

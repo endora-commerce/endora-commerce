@@ -1,5 +1,5 @@
 import { JOIN_REQUEST_REJECTION_REASON_MAX, ORGANIZATION_JOIN_REQUEST_OPEN_STATES } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import type { Command, ErasureGrant } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { OrganizationJoinRequest } from '../entities/organization-join-request.entity.js';
 import { Organization } from '../entities/organization.entity.js';
@@ -191,17 +191,31 @@ export function makeExpireJoinRequestCommand(input: { readonly requestId: string
   };
 }
 
+/** The action of the join request's text erasure (R-19), a declared erasure (189 D-296.13). */
+export const ORGANIZATION_JOIN_REQUEST_ERASE_TEXTS_ACTION = 'organization.join_request.erase_texts';
+
 /**
  * `organization.join_request.erase_texts` (R-19): the note, the typed company
  * name and the rejection reason of one request, erased with the person who
  * typed them (#843). Not hookable; nothing set → nothing written or recorded.
  * One Command per request, so each entry names its own record.
+ *
+ * **A declared erasure** (`specs/189-command-middleware/` D-296.13, issue
+ * #2189): the manifest lists it in `erasureActions`, since no field set
+ * carries it, and it carries `erasure`, the grant this module received from
+ * `ctx.erasureGrant`. The bus runs it only with that grant, and only then past
+ * a deployment's catch-all or prefix `admit` (D-296.11, D-296.12).
  */
-export function makeEraseJoinRequestTextsCommand(input: { readonly requestId: string }): Command<{ readonly erased: boolean }> & {
+export function makeEraseJoinRequestTextsCommand(input: {
+  readonly requestId: string;
+  /** The module's erasure grant for this action; without it the composed bus refuses the erasure. */
+  readonly erasure: ErasureGrant;
+}): Command<{ readonly erased: boolean }> & {
   readonly action: string;
 } {
   return {
-    action: 'organization.join_request.erase_texts',
+    action: ORGANIZATION_JOIN_REQUEST_ERASE_TEXTS_ACTION,
+    erasure: input.erasure,
     objectType: JOIN_REQUEST_OBJECT_TYPE,
     objectId: input.requestId,
     run: async ({ em }) => {

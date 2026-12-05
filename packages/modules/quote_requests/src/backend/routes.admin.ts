@@ -4,9 +4,14 @@ import {
   adminApproveQuoteRequestSchema,
   adminAssignQuoteRequestSchema,
   adminCancelQuoteRequestSchema,
+  adminChangeQuoteRequestPartiesSchema,
   adminCreateQuoteRequestSchema,
   adminPatchQuoteRequestSchema,
   adminPrepareCustomerBasketResponseSchema,
+  adminQuoteRequestBranchSearchQuerySchema,
+  adminQuoteRequestBranchSearchResponseSchema,
+  adminQuoteRequestPartyCandidatesQuerySchema,
+  adminQuoteRequestPartyCandidatesResponseSchema,
   adminQuoteRequestCreateDefaultsSchema,
   adminQuoteRequestListQuerySchema,
   adminShareQuoteRequestSchema,
@@ -88,6 +93,9 @@ export async function registerQuoteRequestsAdminRoutes(
       ...(customFieldFilters ? { customFieldFilters } : {}),
       ...(query.q ? { q: query.q } : {}),
       ...(query.sharing ? { sharing: query.sharing } : {}),
+      ...(query.payerOrganizationId ? { payerOrganizationId: query.payerOrganizationId } : {}),
+      ...(query.customerAccountId ? { customerAccountId: query.customerAccountId } : {}),
+      ...(query.currency ? { currency: query.currency } : {}),
       sort: query.sort,
       page: query.page,
       pageSize: query.pageSize,
@@ -132,6 +140,21 @@ export async function registerQuoteRequestsAdminRoutes(
   app.get('/api/v1/admin/quote-requests/create-defaults', { preHandler: guard }, async () => ({
     data: adminQuoteRequestCreateDefaultsSchema.parse(await adminService.createDefaults()),
   }));
+
+  // `specs/199-quote-request-parties/` T021 (contracts/admin-api.md §2, §2a) — the payer
+  // candidates and contacts of a branch, and the branch search of the create screen. Declared
+  // before `/:id`, so neither segment is read as an id.
+  app.get('/api/v1/admin/quote-requests/party-candidates', { preHandler: guard }, async (request) => {
+    const ctx = await resolveAdminContext(request);
+    const query = adminQuoteRequestPartyCandidatesQuerySchema.parse(request.query ?? {});
+    return { data: adminQuoteRequestPartyCandidatesResponseSchema.parse(await adminService.partyCandidates(ctx, query)) };
+  });
+
+  app.get('/api/v1/admin/quote-requests/branch-search', { preHandler: guard }, async (request) => {
+    const ctx = await resolveAdminContext(request);
+    const query = adminQuoteRequestBranchSearchQuerySchema.parse(request.query ?? {});
+    return { data: adminQuoteRequestBranchSearchResponseSchema.parse(await adminService.branchSearch(ctx, query)) };
+  });
 
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/quote-requests/:id',
@@ -197,6 +220,20 @@ export async function registerQuoteRequestsAdminRoutes(
       // reaches the handler as `null`.
       adminShareQuoteRequestSchema.parse(request.body ?? {});
       const rfq = await adminService.share(ctx, request.params.id, parseIfMatch(request));
+      setEtag(reply, rfq.version);
+      return { data: rfq };
+    },
+  );
+
+  // `specs/199-quote-request-parties/` T029 (contracts/admin-api.md §3) — change the contact,
+  // the branch or the payer. `If-Match` as on `PATCH /:id`; creates no revision.
+  app.patch<{ Params: { id: string } }>(
+    '/api/v1/admin/quote-requests/:id/parties',
+    { preHandler: guard, schema: { body: adminChangeQuoteRequestPartiesSchema } },
+    async (request, reply) => {
+      const ctx = await resolveAdminContext(request);
+      const body = adminChangeQuoteRequestPartiesSchema.parse(request.body);
+      const rfq = await adminService.changeParties(ctx, request.params.id, parseIfMatch(request), body);
       setEtag(reply, rfq.version);
       return { data: rfq };
     },

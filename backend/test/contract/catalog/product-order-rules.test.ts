@@ -395,8 +395,8 @@ describe('155 — catalogue writes of minOrderQuantity and returnable [contract]
       const quoteId = randomUUID();
       const quoteItemId = randomUUID();
       await em.execute(
-        `insert into "quote_requests" ("id", "organization_id", "customer_account_id", "status", "created_at", "updated_at", "business_id")
-         values (?, ?, ?, 'Pending', now(), now(), ?)`,
+        `insert into "quote_requests" ("id", "organization_id", "customer_account_id", "status", "created_at", "updated_at", "business_id", "currency")
+         values (?, ?, ?, 'Pending', now(), now(), ?, 'PLN')`,
         [quoteId, TEST_ORGANIZATION_ID, TEST_CUSTOMER_ID, `148-P5-${quoteId}`],
       );
       await em.execute(

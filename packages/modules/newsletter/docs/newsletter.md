@@ -208,6 +208,12 @@ upgrading to this version also deletes the subscribers of accounts anonymised
 before it** — they kept their addresses until now. That cannot be undone, and is
 what the GDPR asks for.
 
+A deployment rule that refuses every write for a while — a maintenance switch,
+a read-only weekend, written as a `'*'` or prefix `admit` command middleware —
+does not stop this deletion. Only a rule that names
+`newsletter_subscriber.erase_for_account` exactly can hold it, for example under
+a legal hold; the subscribers then stay until the rule lets it through.
+
 When organizations are merged, a subscriber that moves keeps its consent
 records unchanged: a record belongs to its subscriber, not to an organization.
 
@@ -359,7 +365,7 @@ any CMS page:
 | --- | --- |
 | Heading, text | An optional heading (with its level) and rich text above the form. |
 | E-mail label, placeholder, button label | The form's own texts. |
-| Topics | Up to 12 checkboxes, each a label and a newsletter **tag**; the ticked ones are added to the subscriber as tags. In the admin the tag is chosen from the list of existing newsletter tags by name, and the block stores its code. A stored code the list does not hold stays selected; without the list (no `newsletter:read` permission, the module off) the code is typed as text. **Topics required** asks for at least one. A topic whose tag code is not a valid code is not offered. |
+| Topics | Up to 12 checkboxes, each a label and a newsletter **tag**; the ticked ones are added to the subscriber as tags. In the admin the tag is chosen from the list of existing newsletter tags by name, and the block stores its code. A stored code the list does not hold stays selected; without the list (no `newsletter:read` permission, the module off) the code is typed as text. **Topics required** asks for at least one, and the topics heading then carries the same red asterisk as a required consent, with "required" read out to screen readers in the page's language. A topic whose tag code is not a valid code is not offered. |
 | Subscriber attributes | Up to 10 of the newsletter's **custom fields**, shown after the e-mail field and before the topics. In the admin each is chosen from the existing custom fields, which also records its type and label. A yes/no field is a checkbox; a text, number or date field is the matching input (a text takes at most 500 characters). Each has an optional **label** (else the field's own label), a **placeholder** (not for a yes/no field) and a **Required** switch: a required checkbox must be ticked, any other required field filled in. |
 | Consents | The consents the block shows, chosen from the *Consents* screen (with their type, and marked when inactive), in the order given. Every **required** consent that applies to the page and is not chosen is shown too, after the chosen ones, in the *Consents* screen's order — the settings say which. A block with none chosen shows the required ones. A chosen consent that is inactive or does not apply to the page's channel is not shown. Without `newsletter:read` the code is typed as text. |
 | Footnote | Optional rich text under the consents, for example the controller's information notice. |
@@ -368,7 +374,11 @@ any CMS page:
 | Button | **Style**, **Fill** and **Size**, as in the form block. Left unset, the button keeps its own look. With a look chosen it follows the brand's buttons, their hover included, in both placements. |
 | Topic columns | The topics as a grid of 1–4 columns; left empty, they flow in one wrapping row. |
 | Hide the email label | Hides the e-mail field's label visually; it stays the field's label, so screen readers still read it. Use a placeholder so sighted visitors know what to type. |
-| Messages | The texts shown after a sign-up: pending confirmation, subscribed, and the refusals (consent missing — shown at each consent concerned —, invalid e-mail, no topic chosen, service unavailable, *consents changed* — asking to reload when the newsletter names a consent the page does not show — and, with subscriber attributes, a required field missing). Left empty, *required field missing* and *consents changed* read the shop's own translated text. |
+| Label size, label weight | The e-mail label's, the attributes' labels' and the topics heading's size — **Default**, a type size or **Custom (px)**, per breakpoint — and weight. Left unset, today's 14 px semibold. |
+| Topic size, topic weight | The same for the topics' checkbox labels; shown once the block has topics. |
+| Consent and footnote size, consent and footnote in italics | The consents' and the footnote's size, per breakpoint, and both in italics — set on the block, so the consent texts and their translations stay as they are. Links keep their underline and the text colour. |
+| Email field style | **Filled** (default, the white field) or **Outline**: no fill, a 1 px border, the text and the placeholder in the section's text colour, so the form reads on a dark background such as a footer. Applies to the box with the button inside it as well, and to the attributes' fields. |
+| Messages | The texts shown after a sign-up: pending confirmation, subscribed, and the refusals (consent missing — shown at each consent concerned —, invalid e-mail, no topic chosen, service unavailable, *consents changed* — asking to reload when the newsletter names a consent the page does not show — and, with subscriber attributes, a required field missing). Each message left empty, or left as the English text a new block starts with, is shown in the page's language from the shop's own translations; a text of your own is shown as written. |
 
 **Consents of a block saved before.** A block saved before consents existed
 chose none, so it shows the required consents — after installation or upgrade,

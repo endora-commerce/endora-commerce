@@ -78,6 +78,16 @@ describe('the quote request notification matrix (contracts/notification-matrix.m
     },
   );
 
+  it('199 (contracts/admin-api.md §3) — only prepared is also announced to the contact alone, by parties-changed', () => {
+    const contactSources = Object.fromEntries(
+      NOTIFICATION_CHANGES.flatMap((change) => {
+        const sources = NOTIFICATION_MATRIX[change].contactSourceEventTypes;
+        return sources ? [[change, sources]] : [];
+      }),
+    );
+    expect(contactSources).toEqual({ prepared: ['parties-changed'] });
+  });
+
   it('the actor rule: the actor keeps the e-mail and loses only in-app and push (rule 3)', () => {
     for (const change of NOTIFICATION_CHANGES) {
       const { channels } = NOTIFICATION_MATRIX[change];

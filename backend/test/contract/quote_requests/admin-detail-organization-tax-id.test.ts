@@ -28,7 +28,7 @@ describe('GET /api/v1/admin/quote-requests/:id — Organization tax id (#767)', 
     original = { name: org.name, legalName: org.legalName ?? null, taxId: org.taxId ?? null, isPersonal: org.isPersonal };
     await withSystemScope('test seed: quote request organization tax id', async () => {
       const em = h.em();
-      const rfq = em.create(QuoteRequest, { organizationId: TEST_ORGANIZATION_ID, customerAccountId: TEST_CUSTOMER_ID });
+      const rfq = em.create(QuoteRequest, { organizationId: TEST_ORGANIZATION_ID, customerAccountId: TEST_CUSTOMER_ID, currency: 'PLN' });
       await em.persist(rfq).flush();
       rfqId = rfq.id;
     });

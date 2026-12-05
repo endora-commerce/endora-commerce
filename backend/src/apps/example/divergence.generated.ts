@@ -286,10 +286,11 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
         "id": "erasure-hold-marked",
         "actions": [
           "customer_account.anonymized",
-          "organization.anonymized"
+          "organization.anonymized",
+          "organization.join_request.erase_texts"
         ]
       },
-      "reason": "Core admits every Command. For a request whose id carries this fixture’s erasure-hold marker, it refuses the two declared erasures, which it names exactly — the shape a legal hold takes — so the tests can show that only an exact listing refuses an erasure (D-296.11). It changes nothing for any other request."
+      "reason": "Core admits every Command. For a request whose id carries this fixture’s erasure-hold marker, it refuses the three declared erasures it names exactly — the shape a legal hold takes — so the tests can show that only an exact listing refuses an erasure (D-296.11), and that the join request erasure reconciliation catches up once the hold is lifted (#2242). It changes nothing for any other request."
     },
     {
       "key": "command-middleware:command_middleware_fixture:hold-marked",

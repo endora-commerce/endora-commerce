@@ -305,7 +305,7 @@ describe('customerAccountCommandPort — the admin routes’ Commands (#1822)', 
     const email = () => `standalone-port-${stamp}-${seq++}@example.test`;
     const [emailA, emailB] = [email(), email()];
     const idOf = async (address: string) => (await h.em().fork().findOneOrFail(CustomerAccount, { email: address })).id;
-    const { port: viaPort } = await expectPortParity({
+    const { route: viaRoute, port: viaPort } = await expectPortParity({
       viaRoute: () =>
         observe<string>(
           'customer_account',
@@ -328,6 +328,10 @@ describe('customerAccountCommandPort — the admin routes’ Commands (#1822)', 
         ),
     });
     expect(viaPort.audit.map((e) => e.action)).toEqual(['customer_account.register_standalone']);
+    // Issue #2250 — a server-side port call without a buyer-self-service claim
+    // records no calling module; the buyer's own registration names its caller.
+    expect(viaPort.audit[0]?.stateAfter).not.toHaveProperty('buyerSelfServiceCaller');
+    expect(viaRoute.audit[0]?.stateAfter).toHaveProperty('buyerSelfServiceCaller', expect.any(String));
     const created = await reread(await idOf(emailB));
     expect((await h.em().fork().findOneOrFail(Organization, { id: created.organizationId })).isPersonal).toBe(true);
   });

@@ -716,8 +716,8 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
 
   /**
    * D-300.59, `field-slots.md` §3.1 — an inline slot save's refusal as the
-   * sentence its editor shows: the platform's sentence for a write the
-   * operator may not make; every `details[]` entry of the slot's module, in
+   * sentence its editor shows: the kit's permission-changed sentence for a
+   * forbidden write; every `details[]` entry of the slot's module, in
    * order — a cross-key entry on another key included — on the field that was
    * saved; otherwise the rejection itself (a host's 409 sentence). A save that
    * finds its module gone leaves the module-off notice in the field's place.
@@ -735,8 +735,7 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
       }
       const details = Array.isArray(envelope?.details) ? (envelope.details as Array<Record<string, unknown>>) : [];
       if (envelope?.code === 'FIELD_WRITE_FORBIDDEN') {
-        const reason = details.find((entry) => typeof entry['reason'] === 'string')?.['reason'];
-        throw new Error(t('_lifecycle', reason === 'api-key-scopes-unresolved' ? 'fieldRules.writeForbidden.apiKeyScopesUnresolved' : 'fieldRules.writeForbidden.missingPermission'));
+        throw new Error(t('core', 'declaredForm.error.permissionChanged'));
       }
       const prefix = `extensions.${slot.module}`;
       const sentences = details

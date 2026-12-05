@@ -227,6 +227,7 @@ describe('pwa — the Rule Builder pickers read published ports', () => {
         },
         resolveMerged: async (id: string) => id,
         getMerge: async () => null,
+        listTree: async () => [],
       },
       customerGroups: unusedPort as CustomerGroupReadPort,
     });

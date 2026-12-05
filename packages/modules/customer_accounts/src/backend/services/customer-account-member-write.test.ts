@@ -25,7 +25,7 @@ const FROM_ROLE = '00000000-0000-4000-8000-000000214603';
 const TARGET = '00000000-0000-4000-8000-000000214604';
 const TARGET_ROLE = '00000000-0000-4000-8000-000000214605';
 
-function world(options: { refuse?: boolean } = {}) {
+function world(options: { refuse?: boolean; roleGone?: boolean } = {}) {
   const account = Object.assign(new CustomerAccount(), {
     id: ACCOUNT,
     organizationId: FROM,
@@ -39,11 +39,14 @@ function world(options: { refuse?: boolean } = {}) {
   const audited: string[] = [];
   const asked: Array<[string, string]> = [];
   const within: unknown[] = [];
+  /** Issue #2234 — the rule, the target's share lock and the role read, in order. */
+  const steps: string[] = [];
   let transactions = 0;
   const tx = {
     findOne: async () => account,
     flush: async () => {
       flushed += 1;
+      steps.push('write');
     },
   };
   const em = {
@@ -58,9 +61,23 @@ function world(options: { refuse?: boolean } = {}) {
       return fn(tx);
     },
   };
-  const personalMembership: Pick<PersonalOrganizationProvisionApi, 'assertMembershipAllowedWithin'> = {
+  const personalMembership: Pick<
+    PersonalOrganizationProvisionApi,
+    'assertMembershipAllowedWithin' | 'organizationWithin' | 'findRoleWithin'
+  > = {
+    organizationWithin: async (onEm, organizationId, lock) => {
+      within.push(onEm);
+      steps.push(`organization:${organizationId}:${lock}`);
+      return { id: organizationId, isPersonal: false, deletedAt: null, mergedIntoOrganizationId: null };
+    },
+    findRoleWithin: async (onEm, _organizationId, roleId) => {
+      within.push(onEm);
+      steps.push(`role:${roleId}`);
+      return options.roleGone ? null : { id: roleId, kind: 'member', name: null };
+    },
     assertMembershipAllowedWithin: async (onEm, organizationId, customerAccountId) => {
       within.push(onEm);
+      steps.push('assert-membership');
       asked.push([organizationId, customerAccountId]);
       if (options.refuse) {
         throw new HttpError(422, ERROR_CODES.ORGANIZATION_PERSONAL, 'refused', {
@@ -87,7 +104,7 @@ function world(options: { refuse?: boolean } = {}) {
     personalMembership,
     audit as never,
   );
-  return { account, service, asked, audited, within, tx, flushed: () => flushed, transactions: () => transactions };
+  return { account, service, asked, audited, within, steps, tx, flushed: () => flushed, transactions: () => transactions };
 }
 
 const run = <T>(fn: () => Promise<T>) => withSystemScope('test: attachToOrganization', fn);
@@ -119,7 +136,7 @@ describe('CustomerAccountMemberWritePort.attachToOrganization — a personal Org
     const w = world();
     await run(() => w.service.attachToOrganization(ACCOUNT, TARGET, TARGET_ROLE));
     expect(w.transactions()).toBe(1);
-    expect(w.within).toEqual([w.tx]);
+    expect(w.within).toEqual([w.tx, w.tx, w.tx]);
   });
 
   it('does not ask for an account already in the target, and answers 404 for an unknown account first', async () => {
@@ -130,5 +147,37 @@ describe('CustomerAccountMemberWritePort.attachToOrganization — a personal Org
       statusCode: 404,
     });
     expect(w.asked).toEqual([]);
+  });
+});
+
+/**
+ * Issue #2234 — the attach changes an existing account's role, so it takes
+ * Phase 1 of the lock order on `lockSubjectAndAdministrators`
+ * (`customer-account-role-rules.ts`): the target `for share` after the rule and
+ * before the write locks the account, then the role read again.
+ */
+describe('CustomerAccountMemberWritePort.attachToOrganization — the lock order (#2234)', () => {
+  it('holds the target for share after the rule, reads the role again, then writes', async () => {
+    const w = world();
+    await run(() => w.service.attachToOrganization(ACCOUNT, TARGET, TARGET_ROLE));
+    expect(w.steps).toEqual(['assert-membership', `organization:${TARGET}:for_share`, `role:${TARGET_ROLE}`, 'write']);
+  });
+
+  it('holds its Organization for share for a role change in place, where no rule is asked', async () => {
+    const w = world();
+    await run(() => w.service.attachToOrganization(ACCOUNT, FROM, TARGET_ROLE));
+    expect(w.steps).toEqual([`organization:${FROM}:for_share`, `role:${TARGET_ROLE}`, 'write']);
+  });
+
+  it('refuses 404 when a role deletion committed while it waited, writing and auditing nothing', async () => {
+    const w = world({ roleGone: true });
+    await expect(run(() => w.service.attachToOrganization(ACCOUNT, TARGET, TARGET_ROLE))).rejects.toMatchObject({
+      statusCode: 404,
+      code: ERROR_CODES.NOT_FOUND,
+      message: 'Organization role not found.',
+    });
+    expect(w.flushed()).toBe(0);
+    expect(w.audited).toEqual([]);
+    expect(w.account).toMatchObject({ organizationId: FROM, organizationRoleId: FROM_ROLE });
   });
 });

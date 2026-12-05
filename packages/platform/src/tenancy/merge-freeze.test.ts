@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HttpError } from '../http/error-envelope.js';
-import { mergeFreezeState, mergeWriteRefusal, refuseMergingTenantWrite } from './merge-freeze.js';
+import { mergeFreezeState, mergeMoveOffRefusal, mergeWriteRefusal, refuseMergingTenantWrite } from './merge-freeze.js';
 import type { TenantContext } from './tenant-context.js';
 
 /**
@@ -101,5 +101,57 @@ describe('mergeWriteRefusal for a Project', () => {
       mergeWriteRefusal('project', LOSER, { mode: 'system', actor: { kind: 'system' }, reason: `record-merge:${MERGE}` }),
     ).toBeNull();
     expect(mergeWriteRefusal('organization', LOSER, admin)).toBeNull();
+  });
+});
+
+/**
+ * Issue #2294 (`specs/192-organization-merge/research-2294.md` D2.4, D2.7) —
+ * the source side of the freeze: a write moving a reference **off** a record
+ * answers only for a frozen record outside its merge. An archived one is left
+ * writable so a deferred step can be repaired by hand after completion.
+ */
+describe('mergeMoveOffRefusal and hasFrozen', () => {
+  afterEach(() => mergeFreezeState.clear());
+
+  const inMerge = (mergeId: string): TenantContext => ({
+    mode: 'system',
+    actor: { kind: 'system' },
+    reason: `record-merge:${mergeId}`,
+  });
+
+  it('refuses a frozen record outside its merge, with the merge id', () => {
+    mergeFreezeState.freeze('organization', LOSER, MERGE);
+    const error = mergeMoveOffRefusal('organization', LOSER, admin);
+    expect(error?.statusCode).toBe(409);
+    expect(error?.code).toBe('RECORD_MERGE_IN_PROGRESS');
+    expect(error?.details).toEqual({ mergeId: MERGE });
+    expect(mergeMoveOffRefusal('organization', LOSER, inMerge(SURVIVOR))?.code).toBe('RECORD_MERGE_IN_PROGRESS');
+  });
+
+  it('lets the merge’s own scope through, and answers null for an archived or unknown record', () => {
+    mergeFreezeState.freeze('organization', LOSER, MERGE);
+    expect(mergeMoveOffRefusal('organization', LOSER, inMerge(MERGE))).toBeNull();
+    expect(mergeMoveOffRefusal('organization', SURVIVOR, admin)).toBeNull();
+    expect(mergeMoveOffRefusal('project', LOSER, admin)).toBeNull();
+    mergeFreezeState.archive('organization', LOSER, MERGE, SURVIVOR);
+    expect(mergeMoveOffRefusal('organization', LOSER, admin)).toBeNull();
+  });
+
+  it('hasFrozen follows freeze, unfreeze, archive, replace and clear', () => {
+    expect(mergeFreezeState.hasFrozen()).toBe(false);
+    mergeFreezeState.freeze('project', LOSER, MERGE);
+    expect(mergeFreezeState.hasFrozen()).toBe(true);
+    mergeFreezeState.unfreeze('project', LOSER);
+    expect(mergeFreezeState.hasFrozen()).toBe(false);
+    mergeFreezeState.freeze('organization', LOSER, MERGE);
+    mergeFreezeState.archive('organization', LOSER, MERGE, SURVIVOR);
+    expect(mergeFreezeState.hasFrozen()).toBe(false);
+    mergeFreezeState.replace({ frozen: [{ hostType: 'organization', id: LOSER, mergeId: MERGE }], archived: [] });
+    expect(mergeFreezeState.hasFrozen()).toBe(true);
+    mergeFreezeState.replace({ frozen: [], archived: [] });
+    expect(mergeFreezeState.hasFrozen()).toBe(false);
+    mergeFreezeState.freeze('organization', LOSER, MERGE);
+    mergeFreezeState.clear();
+    expect(mergeFreezeState.hasFrozen()).toBe(false);
   });
 });

@@ -177,7 +177,8 @@ observe(outcome) (detached)                 (also after a refused root)
 1. When `command.action` is in `ADMISSION_EXEMPT_ACTIONS`, return.
 
    1a. **Declared erasures** (D-296.11, FR-063). When `command.action` is a declared erasure — an
-   action in the sealed form registry's `erasures` (`FormRegistry.erasureActions()`, handed to the
+   action in the sealed form registry's `erasures` or a composed manifest's `erasureActions`
+   (D-296.13) (`FormRegistry.erasureActions()`, handed to the
    middleware seal as `CommandMiddlewareCompositionInput.erasureActions`) — or the Command runs
    under one (a declared erasure in its ancestor chain, carried by the bus as an internal lineage
    flag, not on `CommandAdmissionMeta`), an `admit` entry matches it **only when its `actions`
@@ -201,6 +202,14 @@ observe(outcome) (detached)                 (also after a refused root)
    whose `buyerSelfService` is anything but the grant the composition minted for its hook key — a
    bare `true` included — `500 COMMAND_BUYER_SELF_SERVICE_UNBOUND`. Only a bound claim sets the
    buyer-self-service lineage; its children inherit it without a grant of their own.
+
+   1d. **Buyer-self-service call grants** (D-296.15, FR-067). Not a bus step: the bus never accepts a
+   `BuyerSelfServiceCallGrant` as `buyerSelfService`, and refuses one as in step 1c. An owner port
+   that offers a `buyerSelfService` option calls the check `ctx.buyerSelfServiceCallCheck(action)`
+   returned, before it builds the Command; anything but a call grant the composition minted for the
+   action — a bare `true` included — is refused `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND`, and the
+   Command is never run. A claim that passes becomes the owner's own grant on the Command, which step
+   1c then binds.
 2. For each `admit` entry in composed order whose filter matches `command.action` and whose module
    is present (`isPresent`, asked now), run the handler under `runWithCommandMiddlewareOrigin`,
    raced against its budget, with an `AbortSignal`:

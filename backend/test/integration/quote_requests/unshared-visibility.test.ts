@@ -216,10 +216,11 @@ describe('an unshared quote is invisible to every customer surface', () => {
       organizationRoleId: await predefinedRoleIdOf(em, head.id, 'administrator'),
     });
     const headId = CUSTOMER_COOKIES[headLogin['b2b_session']!]!.customerAccountId;
-    const branchShared = em.create(QuoteRequest, { organizationId: branch.id, customerAccountId: headId });
+    const branchShared = em.create(QuoteRequest, { organizationId: branch.id, customerAccountId: headId, currency: 'PLN' });
     const branchUnshared = em.create(QuoteRequest, {
       organizationId: branch.id,
       customerAccountId: headId,
+      currency: 'PLN',
       status: 'Created from admin',
       sharedWithCustomer: false,
     });

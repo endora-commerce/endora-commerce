@@ -1864,9 +1864,14 @@ a razem z NIP-em przechodzi ostatni wynik walidacji VAT duplikatu.
 
 ### W trakcie scalania i po nim {#merge-during-and-after}
 
-- Od rozpoczęcia do zakończenia duplikat jest **zamrożony**: każdy zapis, który go wskazuje — od
-  operatora, kupującego, klucza API czy innego modułu — jest odrzucany kodem
-  `409 RECORD_MERGE_IN_PROGRESS`. Zapisy do organizacji docelowej działają bez zmian.
+- Od rozpoczęcia do zakończenia duplikat jest **zamrożony**: każdy zapis, który go wskazuje albo
+  przenosi z niego rekord — od operatora, kupującego, klucza API czy innego modułu — jest
+  odrzucany kodem `409 RECORD_MERGE_IN_PROGRESS`. Przeniesienie członka, adresu, zapytania
+  ofertowego czy webhooka z duplikatu do organizacji docelowej albo do innej organizacji czeka na
+  scalanie, które przenosi je samo; ponów je po jego zakończeniu. Tak samo jest z przeniesieniem
+  organizacji podrzędnej duplikatu pod innego rodzica (`POST /api/v1/admin/organizations/:id/parent`):
+  scalanie samo przenosi organizacje podrzędne duplikatu pod organizację docelową. Usunięcie rekordu
+  duplikatu nie jest odrzucane. Zapisy do organizacji docelowej działają bez zmian.
 - Scalanie działa jako zadanie w tle, w fazach (struktura, konfiguracja, adresy, członkowie,
   rekordy, finalizacja). Nieudany krok jest ponawiany; gdy próby się wyczerpią, scalanie
   zatrzymuje się w stanie *wymaga uwagi* i można je wznowić. Nową przyczyną jest reguła pola
@@ -1888,7 +1893,11 @@ a razem z NIP-em przechodzi ostatni wynik walidacji VAT duplikatu.
   odwołanie w SQL albo natywnym wywołaniu ORM (`nativeUpdate`, `nativeInsert`, `upsert`) jest
   tam niewidoczny: zadeklaruj uczestnictwo z `freeze: 'guarded'` i przed nim wywołaj
   `assertMergeWritable(host, ids)` z `@endora-commerce/platform/tenancy`.
-  `check:merge-participation` znajduje każde takie miejsce.
+  `check:merge-participation` znajduje każde takie miejsce. Aktualizacja przez ORM, która zmienia
+  takie odwołanie **z** zamrożonego rekordu na inny, też jest odrzucana — na podstawie wartości,
+  którą zastępuje; miejsce w SQL albo natywne, które zmienia takie odwołanie, powinno też wywołać
+  `assertMergeWritable(host, currentIds)` dla wartości, którą zastępuje, odczytanej `for update` w
+  tej samej transakcji — sprawdzenie nie znajduje miejsca, które tego nie robi.
 - Dla autorów modułów: `check:merge-participation` i sprawdzenie kompletności przy rozpoczęciu
   scalania rozpoznają odwołanie wyłącznie po nazwie właściwości — `organizationId`,
   `organizationIds` i `*OrganizationId(s)` (`projectId` i `*ProjectId` dla projektu). Odwołanie
