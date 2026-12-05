@@ -612,24 +612,31 @@ export function createCustomerAccountRoleCommandPort(deps: {
   emFactory: () => EntityManager;
   /** The role Command's reads, on the `EntityManager` it runs on — a parent's, as a child (issue #1966). */
   organizationFacts: OrganizationFactsOn;
-}): CustomerAccountRoleCommandPort {
+}): CustomerAccountRoleCommandPort<EntityManager> {
   const commandDeps: CustomerAccountRoleCommandDeps = {
     organizationFacts: deps.organizationFacts,
     store: entityManagerAccountRoleStore,
   };
   return {
     changeRole: (input) => makeChangeCustomerAccountRoleCommand(commandDeps, input),
-    async holdersOf(organizationId, roleId) {
-      // Every holder — removed and blocked ones included: the foreign key
-      // counts them all. A plain read, so the ids come back without loading
-      // the entities into anybody's unit of work.
-      const rows = (await deps.emFactory().execute(
-        `select "id" from "customer_accounts"
-          where "organization_id" = ? and "organization_role_id" = ?
-          order by "id"`,
-        [organizationId, roleId],
-      )) as Array<{ id: string }>;
-      return rows.map((row) => row.id);
-    },
+    holdersOf: (organizationId, roleId) => roleHolders(deps.emFactory(), organizationId, roleId),
+    // Issue #2241 — on the caller's transaction: `organization_role.delete`
+    // asks it while it holds the Organization `for update`.
+    holdersOfWithin: (em, organizationId, roleId) => roleHolders(em, organizationId, roleId),
   };
+}
+
+/**
+ * Every holder of a role — removed and blocked ones included: the foreign key
+ * counts them all. A plain read, so the ids come back without loading the
+ * entities into anybody's unit of work, and without a lock.
+ */
+async function roleHolders(em: EntityManager, organizationId: string, roleId: string): Promise<string[]> {
+  const rows = (await em.execute(
+    `select "id" from "customer_accounts"
+      where "organization_id" = ? and "organization_role_id" = ?
+      order by "id"`,
+    [organizationId, roleId],
+  )) as Array<{ id: string }>;
+  return rows.map((row) => row.id);
 }
