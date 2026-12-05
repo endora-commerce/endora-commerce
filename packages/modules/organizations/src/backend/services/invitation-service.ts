@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   normalizeEmailAddress,
+  type BuyerSelfServiceCallGrant,
   type CustomerAccountCommandPort,
   type CustomerAccountReadPort,
   type CustomerAccountRecord,
@@ -103,6 +104,13 @@ export interface InvitationServiceDeps {
    * language is not known). Absent, English.
    */
   readonly resolveEmailLanguage?: () => Promise<SupportedLanguage>;
+  /**
+   * `specs/189-command-middleware/` D-296.15 — this module's grant to claim
+   * `customer_account.create` as the invitee's own write, from
+   * `ctx.buyerSelfServiceCallGrant` in `registerModule`. Passed as the
+   * account create's `buyerSelfService` option, which the owner checks.
+   */
+  readonly buyerSelfService: BuyerSelfServiceCallGrant;
 }
 
 export class InvitationService {
@@ -339,24 +347,27 @@ export class InvitationService {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization no longer exists.');
     }
 
-    const customer = await this.deps.accounts.write.create({
-      organizationId: invitation.organizationId,
-      email: invitation.email,
-      password: input.password,
-      firstName: input.firstName,
-      lastName: input.lastName,
-      // The role the invitation names (`specs/170-organization-roles/`
-      // data-model §3).
-      organizationRoleId: invitation.organizationRoleId,
-      // Accepting an invitation implies a confirmed address: it was delivered
-      // to that address.
-      emailVerified: true,
-      preferredLanguage: input.preferredLanguage ?? null,
+    const customer = await this.deps.accounts.write.create(
+      {
+        organizationId: invitation.organizationId,
+        email: invitation.email,
+        password: input.password,
+        firstName: input.firstName,
+        lastName: input.lastName,
+        // The role the invitation names (`specs/170-organization-roles/`
+        // data-model §3).
+        organizationRoleId: invitation.organizationRoleId,
+        // Accepting an invitation implies a confirmed address: it was delivered
+        // to that address.
+        emailVerified: true,
+        preferredLanguage: input.preferredLanguage ?? null,
+      },
       // `specs/193-admin-form-extensions/` D-300.10 — the invitee's own
       // storefront write, run anonymously: a deployment's tightened field rule
-      // binds operators, not the buyer accepting (D-300.3).
-      buyerSelfService: true,
-    });
+      // binds operators, not the buyer accepting (D-300.3). Claimed with this
+      // module's grant (`specs/189-command-middleware/` D-296.15).
+      { buyerSelfService: this.deps.buyerSelfService },
+    );
     invitation.consumedAt = new Date();
     if (this.deps.auditLog) {
       recordAuditFromContext(this.deps.auditLog, em, {

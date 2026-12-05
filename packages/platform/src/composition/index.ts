@@ -184,6 +184,7 @@ export { requiredModulesFrom } from '../kernel/lifecycle/required-modules.js';
 export { CommandHookRegistry } from '../commands/hooks/registry.js';
 export {
   buyerSelfServiceActionsFrom,
+  buyerSelfServiceCallsFrom,
   commandMiddlewareFrom,
   hookableActionsFrom,
   moduleDependencyClosureFrom,
@@ -203,6 +204,12 @@ export { ErasureGrantRegistry } from '../commands/erasure-grant.js';
 // beside the erasure-grant registry: the composer seals it from the manifests'
 // `buyerSelfServiceActions`, and the bus binds each claim against it.
 export { BuyerSelfServiceGrantRegistry } from '../commands/buyer-self-service-grant.js';
+// `specs/189-command-middleware/` D-296.15 — the buyer-self-service call grant
+// registry. `composeModules` builds and seals its own from
+// `commandHooks.buyerSelfServiceCalls` (`buyerSelfServiceCallsFrom`, above), and
+// no bus reads it, so a root never builds one; the test kit's
+// `composeModuleForTest` and `sealedBuyerSelfServiceCallGrants` do.
+export { BuyerSelfServiceCallGrantRegistry } from '../commands/buyer-self-service-call-grant.js';
 // `specs/187-side-table-extensions/` B1 — the side-table loader registry a root
 // builds once from its manifests' `extends` and hands `composeModules`, and the
 // reads service it registers as `entityExtensionReads` over it. The test kit's

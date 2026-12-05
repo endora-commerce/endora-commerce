@@ -27,7 +27,11 @@ import {
 import { CustomerAccountAdminSearchService } from '../../../packages/modules/customer_accounts/dist/backend/services/customer-account-lifecycle-ports.js';
 import { CustomerAccountCommandService } from '../../../packages/modules/customer_accounts/dist/backend/services/customer-account-command-port.js';
 import { organizationFactsOver } from '../../../packages/modules/customer_accounts/dist/backend/commands/customer-account-role-rules.js';
-import { TEST_BUYER_SELF_SERVICE_GRANTS, transactionBoundCommandBus } from './sales-channels-service.js';
+import {
+  TEST_BUYER_SELF_SERVICE_CALL_GRANTS,
+  TEST_BUYER_SELF_SERVICE_GRANTS,
+  transactionBoundCommandBus,
+} from './sales-channels-service.js';
 import { twoFactorEnrolmentsFor } from './two-factor-enrolments.js';
 
 /**
@@ -123,6 +127,11 @@ export function customerAccountCommandsFor(
     buyerSelfServiceGrants: {
       create: TEST_BUYER_SELF_SERVICE_GRANTS.grant('customer_accounts', 'customer_account.create'),
       registerStandalone: TEST_BUYER_SELF_SERVICE_GRANTS.grant('customer_accounts', 'customer_account.register_standalone'),
+    },
+    // 189 D-296.15 — the checks of the callers' grants, from the same composition's call grants.
+    buyerSelfServiceCallChecks: {
+      create: TEST_BUYER_SELF_SERVICE_CALL_GRANTS.check('customer_accounts', 'customer_account.create'),
+      registerStandalone: TEST_BUYER_SELF_SERVICE_CALL_GRANTS.check('customer_accounts', 'customer_account.register_standalone'),
     },
   });
 }

@@ -173,6 +173,12 @@ export const manifest = defineModuleManifest({
         'Not `dependencies`: that would make global search a reason this module cannot be switched off.',
     },
   ],
+  // `specs/189-command-middleware/` D-296.15 (issue #2207) — the storefront's
+  // standalone registration is `customer_accounts`' write, which this module
+  // asks of `customerAccountCommandPort.createStandalone` as a buyer's own. The
+  // claim is the caller grant `ctx.buyerSelfServiceCallGrant` returns for the
+  // action listed here; its owner is one of the `dependencies` above.
+  buyerSelfServiceCalls: ['customer_account.register_standalone'],
   settings,
   // Feature 047 — admin-editable transactional e-mails owned by this module.
   // Issue #1295: the operator-triggered reset was a hard-coded English message

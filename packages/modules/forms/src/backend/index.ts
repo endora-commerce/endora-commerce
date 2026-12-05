@@ -33,7 +33,7 @@ import { registerFormRoutes } from './routes/routes.forms.js';
 import { registerPublicFormRoutes } from './routes/routes.public.js';
 import { CounterRepair } from './services/counter-repair.js';
 import { EntryService } from './services/entry-service.js';
-import { ErasureService } from './services/erasure-service.js';
+import { ErasureService, FORMS_ERASE_FOR_ACCOUNT_ACTION } from './services/erasure-service.js';
 import { FormService } from './services/form-service.js';
 import { createFormsEnvironmentReader } from './services/forms-environment.js';
 import type { FormsPorts } from './services/forms-ports.js';
@@ -260,6 +260,10 @@ export function registerModule(ctx: ModuleContext): void {
   // Every deletion is a Command (Constitution XIII). The three run as passes of one
   // `forms-maintenance` tick every fifteen minutes, presence first, each probe outside any scope and
   // its work inside `enterSystemScope`; the consumer is built only where the host runs workers.
+  // `specs/189-command-middleware/` D-296.13 — the kernel's grant for the erasure this module's
+  // manifest lists in `erasureActions`, closed over by the erasure service below and never
+  // registered in the container: the bus runs `forms.entries.erase_for_account` only with it.
+  const erasure = ctx.erasureGrant(FORMS_ERASE_FOR_ACCOUNT_ACTION);
   ctx.di.register({
     formsRetentionService: ctx
       .asFunction(({ emFactory, commandBus }: FormsCradle) => new RetentionService({ emFactory, commandBus }))
@@ -267,7 +271,7 @@ export function registerModule(ctx: ModuleContext): void {
     formsErasureService: ctx
       .asFunction(
         ({ emFactory, commandBus, formsPorts }: FormsCradle) =>
-          new ErasureService({ emFactory, commandBus, customerAccounts: formsPorts.customerAccounts }),
+          new ErasureService({ emFactory, commandBus, customerAccounts: formsPorts.customerAccounts, erasure }),
       )
       .singleton(),
     formsCounterRepair: ctx.asFunction(({ emFactory }: FormsCradle) => new CounterRepair(emFactory)).singleton(),

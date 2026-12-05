@@ -214,7 +214,7 @@ export interface RegistrationServiceDeps {
    * `organization.register` and `organization.join_request.create`, which the
    * registration's Commands carry as their `buyerSelfService`.
    */
-  buyerSelfServiceGrants: OrganizationBuyerSelfServiceGrants;
+  buyerSelfServiceGrants: Pick<OrganizationBuyerSelfServiceGrants, 'register' | 'joinRequest'>;
   dictionaryValidator?: DictionaryValidator;
   channelMembership?: Pick<SalesChannelMembershipPort, 'bindToDefaultIfEmpty' | 'replaceChannelsForEntity'>;
   registryLookup?: RegistrationRegistryLookup;

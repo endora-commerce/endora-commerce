@@ -36,6 +36,11 @@ const COMPANY = '00000000-0000-4000-8000-000000140709';
 const COMPANY_MEMBER = '00000000-0000-4000-8000-000000140710';
 const COMPANY_ADMIN = '00000000-0000-4000-8000-000000140711';
 const SOMEONE_ELSE = '00000000-0000-4000-8000-000000140712';
+const FROM_ADMIN = '00000000-0000-4000-8000-000000140713';
+const OTHER_ADMIN = '00000000-0000-4000-8000-000000140714';
+// Issue #2211 — a company whose id sorts below the source's.
+const LOW_COMPANY = '00000000-0000-4000-8000-000000140700';
+const LOW_MEMBER = '00000000-0000-4000-8000-000000140715';
 
 function organization(id: string, isPersonal: boolean): OrganizationRecord {
   return { id, name: `Org ${id.slice(-2)}`, isPersonal, deletedAt: null, mergedIntoOrganizationId: null } as unknown as OrganizationRecord;
@@ -46,14 +51,28 @@ function organization(id: string, isPersonal: boolean): OrganizationRecord {
  * `null` for a legacy personal Organization with none. Default: `ACCOUNT`.
  * `inTarget`: the account already stands in `TARGET` with its Member role.
  */
-function world(options: { refuse?: boolean; owner?: string | null; inTarget?: boolean } = {}) {
+function world(
+  options: {
+    refuse?: boolean;
+    owner?: string | null;
+    inTarget?: boolean;
+    /** Issue #2211 — the account is an administrator of the company it leaves, beside `otherAdministrators`. */
+    administrator?: boolean;
+    otherAdministrators?: string[];
+    /** Runs inside the account lock, as a write another transaction committed first. */
+    beforeLock?: (account: CustomerAccount) => void;
+    /** Issue #2234 — a role deletion commits while the move waits in Phase 1: the role's second read finds nothing. */
+    roleDeletedWhileWaiting?: boolean;
+  } = {},
+) {
   const owner = options.owner === undefined ? ACCOUNT : options.owner;
   const account = {
     id: ACCOUNT,
     organizationId: options.inTarget ? TARGET : FROM,
-    organizationRoleId: options.inTarget ? TARGET_MEMBER : FROM_MEMBER,
+    organizationRoleId: options.inTarget ? TARGET_MEMBER : options.administrator ? FROM_ADMIN : FROM_MEMBER,
     deletedAt: null,
   } as unknown as CustomerAccount;
+  const findOptions: unknown[] = [];
   let flushed = 0;
   let locked = 0;
   const asked: Array<[string, string]> = [];
@@ -64,17 +83,34 @@ function world(options: { refuse?: boolean; owner?: string | null; inTarget?: bo
   const factsOn: unknown[] = [];
   const steps: string[] = [];
   const em = {
-    findOne: async () => account,
+    findOne: async (_entity: unknown, _where: unknown, findOptionsGiven?: unknown) => {
+      findOptions.push(findOptionsGiven ?? {});
+      return account;
+    },
     flush: async () => {
       flushed += 1;
     },
-    execute: async () => {
+    // Issue #2211 — the one account lock: the subject, and the administrators when the guard applies.
+    execute: async (_sql: string, params: string[]) => {
       locked += 1;
-      return [];
+      steps.push(params.length > 1 ? `accounts:${params[0]}+administrators:${params[1]}` : `accounts:${params[0]}`);
+      options.beforeLock?.(account);
+      const administrators = params.length > 1 ? [...(options.otherAdministrators ?? []), ACCOUNT] : [];
+      return [
+        { id: ACCOUNT, organization_id: params[1] ?? FROM, organization_role_id: params[2] ?? FROM_MEMBER, deleted_at: null, blocked_at: null },
+        ...administrators
+          .filter((id) => id !== ACCOUNT)
+          .map((id) => ({ id, organization_id: params[1], organization_role_id: params[2], deleted_at: null, blocked_at: null })),
+      ];
+    },
+    refresh: async (row: unknown) => {
+      steps.push('reload');
+      return row;
     },
   };
   const roles: Record<string, Record<string, 'administrator' | 'member'>> = {
-    [FROM]: { [FROM_MEMBER]: 'member' },
+    [FROM]: { [FROM_MEMBER]: 'member', [FROM_ADMIN]: 'administrator' },
+    [LOW_COMPANY]: { [LOW_MEMBER]: 'member' },
     [TARGET]: { [TARGET_MEMBER]: 'member', [TARGET_ADMIN]: 'administrator' },
     [COMPANY]: { [COMPANY_MEMBER]: 'member', [COMPANY_ADMIN]: 'administrator' },
   };
@@ -83,6 +119,9 @@ function world(options: { refuse?: boolean; owner?: string | null; inTarget?: bo
     // Organization read is recorded with its lock, after the steps before it.
     organizationFacts: (onEm) => ({
       findRole: async (organizationId, roleId) => {
+        const reads = steps.filter((step) => step.startsWith('role:')).length;
+        steps.push(`role:${roleId}`);
+        if (options.roleDeletedWhileWaiting && reads > 0) return null;
         const kind = roles[organizationId]?.[roleId];
         return kind ? ({ id: roleId, kind, name: kind } as never) : null;
       },
@@ -118,7 +157,10 @@ function world(options: { refuse?: boolean; owner?: string | null; inTarget?: bo
     recordMerge: () => ({ getWithin: async () => null }),
     // 191 WP-1 — the detach's destination: the account's own personal Organization.
     personalOrganizations: () => ({
-      provisionFor: async () => ({ id: OWN_PERSONAL, administratorRoleId: OWN_PERSONAL_ADMIN }),
+      provisionFor: async () => {
+        steps.push('provision');
+        return { id: OWN_PERSONAL, administratorRoleId: OWN_PERSONAL_ADMIN };
+      },
     }),
     toRecord: async (row) => ({ id: row.id, organizationId: row.organizationId }) as unknown as CustomerAccountRecord,
   };
@@ -129,7 +171,7 @@ function world(options: { refuse?: boolean; owner?: string | null; inTarget?: bo
     },
     actor: { kind: 'system', actorAdminUserId: null, impersonatedCustomerAccountId: null },
   } as unknown as CommandContext;
-  return { account, deps, ctx, em, flushed: () => flushed, locked: () => locked, asked, askedOn, organizationReads, factsOn, steps };
+  return { account, deps, ctx, em, flushed: () => flushed, locked: () => locked, asked, askedOn, organizationReads, factsOn, steps, findOptions };
 }
 
 const moveInput = (overrides: Partial<MembershipChangeInput> = {}): MembershipChangeInput => ({
@@ -232,33 +274,178 @@ describe('customer_account.organization.change — the mode move into a personal
 
 /**
  * Issue #1966 — the move reads the target and the source on its own
- * transaction. Lock order: the account row, the target's row only through the
- * membership rule (`for update`, legacy case), then the source `for share`,
- * then the holders. The target is read without a lock — a share lock there
- * would deadlock against the rule's `for update`.
+ * transaction. Issue #2211 — in the lock order of `lockOrganizations`
+ * (`customer-account-role-rules.ts`): the account and the target read unlocked,
+ * then the Organization rows in ascending id (the source `for share`, the target
+ * through the membership rule), then one account lock, then the reload.
  */
-describe('customer_account.organization.change — Organization reads on the Command’s transaction (#1966)', () => {
-  it('a move reads the target unlocked, asks the membership rule, then holds the source for share', async () => {
+describe('customer_account.organization.change — the lock order (#1966, #2211)', () => {
+  it('a move reads the account and target unlocked, takes the Organizations in id order, then locks the account', async () => {
     const w = world();
     await run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: COMPANY })).run(w.ctx));
-    expect(w.steps).toEqual([`organization:${COMPANY}:none`, 'assert-membership', `organization:${FROM}:for_share`]);
-    expect(w.organizationReads).toEqual([
-      [COMPANY, 'none'],
-      [FROM, 'for_share'],
+    // FROM (…701) sorts below COMPANY (…709): the source first.
+    expect(w.steps).toEqual([
+      `organization:${COMPANY}:none`,
+      `role:${COMPANY_MEMBER}`,
+      `organization:${FROM}:for_share`,
+      'assert-membership',
+      `organization:${COMPANY}:for_share`,
+      `role:${COMPANY_MEMBER}`,
+      `accounts:${ACCOUNT}`,
+      'reload',
     ]);
-    expect(w.factsOn).toEqual([w.em, w.em]);
+    expect(w.findOptions).toEqual([{}]);
+    expect(w.factsOn).toEqual([w.em, w.em, w.em]);
   });
 
-  it('a detach holds its source for share', async () => {
+  it('asks the membership rule first when the target’s id sorts below the source’s', async () => {
+    const w = world();
+    await run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: LOW_COMPANY })).run(w.ctx));
+    // Issue #2234 — inside the target's one lock step: the rule, then the share.
+    expect(w.steps).toEqual([
+      `organization:${LOW_COMPANY}:none`,
+      `role:${LOW_MEMBER}`,
+      'assert-membership',
+      `organization:${LOW_COMPANY}:for_share`,
+      `organization:${FROM}:for_share`,
+      `role:${LOW_MEMBER}`,
+      `accounts:${ACCOUNT}`,
+      'reload',
+    ]);
+  });
+
+  it('locks the company’s administrators with an administrator who leaves it, in the one account lock', async () => {
+    const w = world({ administrator: true, otherAdministrators: [OTHER_ADMIN] });
+    await run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: COMPANY })).run(w.ctx));
+    expect(w.steps.filter((step) => step.startsWith('accounts:'))).toEqual([`accounts:${ACCOUNT}+administrators:${FROM}`]);
+    expect(w.account.organizationId).toBe(COMPANY);
+  });
+
+  it('refuses 409 ORG_OWNER_DEPLETION when no other administrator is locked', async () => {
+    const w = world({ administrator: true });
+    await expect(run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: COMPANY })).run(w.ctx))).rejects.toMatchObject({
+      statusCode: 409,
+      code: ERROR_CODES.ORG_OWNER_DEPLETION,
+    });
+    expect(w.flushed()).toBe(0);
+  });
+
+  it.each([
+    ['moved to another Organization', (account: CustomerAccount): void => void (account.organizationId = LOW_COMPANY)],
+    ['given another role', (account: CustomerAccount): void => void (account.organizationRoleId = FROM_ADMIN)],
+  ] as const)('refuses 409 VERSION_CONFLICT when the account was %s while the move waited', async (_name, change) => {
+    const w = world({ beforeLock: change });
+    await expect(run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: COMPANY })).run(w.ctx))).rejects.toMatchObject({
+      statusCode: 409,
+      code: ERROR_CODES.VERSION_CONFLICT,
+    });
+    expect(w.flushed()).toBe(0);
+  });
+
+  it('answers as its no-op when a concurrent identical move committed while it waited (Phase 3, #2234)', async () => {
+    const w = world({
+      beforeLock: (account) => {
+        account.organizationId = COMPANY;
+        account.organizationRoleId = COMPANY_MEMBER;
+      },
+    });
+    const outcome = await run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: COMPANY })).run(w.ctx));
+    expect(outcome.skipAudit).toBe(true);
+    expect(outcome.result).toMatchObject({ changed: false, toOrganizationId: COMPANY, organizationRoleId: COMPANY_MEMBER });
+    expect(w.flushed()).toBe(0);
+  });
+
+  it('a detach holds its source for share, locks the account, and only then provisions its destination', async () => {
     const w = world();
     const detach: MembershipDetachCommandInput = { customerAccountId: ACCOUNT, source: 'operator', mode: 'detach_to_personal' };
     await run(() => makeChangeOrganizationCommand(w.deps, detach).run(w.ctx));
     expect(w.organizationReads).toEqual([[FROM, 'for_share']]);
+    // A detach is exempt from #2234: no target share, no role read.
+    expect(w.steps).toEqual([`organization:${FROM}:for_share`, `accounts:${ACCOUNT}`, 'reload', 'provision']);
   });
 
-  it('reads no source when the account stays in its Organization', async () => {
+  /**
+   * Issue #2226 — a move into the account's own Organization with another role
+   * is a demotion in place: guarded as `change_role` guards one, with the
+   * administrators in the one account lock. Issue #2234 — after the
+   * Organization `for share` and the role read again.
+   */
+  it('refuses 409 ORG_OWNER_DEPLETION for the sole administrator moved into its own company with another role', async () => {
+    const w = world({ administrator: true });
+    await expect(
+      run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: FROM, organizationRoleId: FROM_MEMBER })).run(w.ctx)),
+    ).rejects.toMatchObject({ statusCode: 409, code: ERROR_CODES.ORG_OWNER_DEPLETION });
+    expect(w.steps).toEqual([
+      `organization:${FROM}:none`,
+      `role:${FROM_MEMBER}`,
+      `organization:${FROM}:for_share`,
+      `role:${FROM_MEMBER}`,
+      `accounts:${ACCOUNT}+administrators:${FROM}`,
+      'reload',
+    ]);
+    expect(w.asked).toEqual([]);
+    expect(w.flushed()).toBe(0);
+  });
+
+  it('demotes an administrator in place when another active administrator is locked beside it', async () => {
+    const w = world({ administrator: true, otherAdministrators: [OTHER_ADMIN] });
+    const outcome = await run(() =>
+      makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: FROM, organizationRoleId: FROM_MEMBER })).run(w.ctx),
+    );
+    expect(outcome.result).toMatchObject({ changed: true, fromOrganizationId: FROM, toOrganizationId: FROM, organizationRoleId: FROM_MEMBER });
+    expect(w.account.organizationRoleId).toBe(FROM_MEMBER);
+  });
+
+  it('has no personal exemption for a demotion in place: a personal Organization is not left', async () => {
+    const w = world({ inTarget: true });
+    w.account.organizationRoleId = TARGET_ADMIN;
+    await expect(
+      run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: TARGET, organizationRoleId: TARGET_MEMBER })).run(w.ctx)),
+    ).rejects.toMatchObject({ statusCode: 409, code: ERROR_CODES.ORG_OWNER_DEPLETION });
+    expect(w.account.organizationRoleId).toBe(TARGET_ADMIN);
+  });
+
+  it('locks only the account when a move in place promotes', async () => {
+    const w = world({ inTarget: true });
+    await run(() =>
+      makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: TARGET, organizationRoleId: TARGET_ADMIN })).run(w.ctx),
+    );
+    expect(w.steps.filter((step) => step.startsWith('accounts:'))).toEqual([`accounts:${ACCOUNT}`]);
+    expect(w.account.organizationRoleId).toBe(TARGET_ADMIN);
+  });
+
+  it('holds its Organization for share when a move in place changes the role (#2234)', async () => {
     const w = world({ inTarget: true });
     await run(() => makeChangeOrganizationCommand(w.deps, moveInput()).run(w.ctx));
+    expect(w.organizationReads).toEqual([
+      [TARGET, 'none'],
+      [TARGET, 'for_share'],
+    ]);
+  });
+
+  it('locks no Organization when the account already stands in the Organization with the role', async () => {
+    const w = world({ owner: SOMEONE_ELSE, inTarget: true });
+    await run(() => makeChangeOrganizationCommand(w.deps, moveInput()).run(w.ctx));
     expect(w.organizationReads).toEqual([[TARGET, 'none']]);
+    expect(w.locked()).toBe(0);
+  });
+
+  /**
+   * Issue #2234 — a role deletion committed while the move waited on the
+   * Organization: the role's second read finds it gone, and the move is refused
+   * `404` before any account lock, rather than failing its foreign key.
+   */
+  it.each([
+    ['within the Organization', FROM, FROM_ADMIN],
+    ['into another Organization', COMPANY, COMPANY_ADMIN],
+  ] as const)('refuses a move %s 404 when its role was deleted while it waited', async (_name, organizationId, organizationRoleId) => {
+    const w = world({ roleDeletedWhileWaiting: true });
+    await expect(
+      run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId, organizationRoleId })).run(w.ctx)),
+    ).rejects.toMatchObject({ statusCode: 404, code: ERROR_CODES.NOT_FOUND, message: 'Organization role not found.' });
+    expect(w.steps.at(-1)).toBe(`role:${organizationRoleId}`);
+    expect(w.steps.indexOf(`organization:${organizationId}:for_share`)).toBeLessThan(w.steps.length - 1);
+    expect(w.locked()).toBe(0);
+    expect(w.flushed()).toBe(0);
   });
 });

@@ -354,8 +354,11 @@ audytowane. `admit` to biznesowa bramka reguł dla ścieżek aplikacji: nie pole
 zatrzymać polecenie serwisowe uruchomione przez kogoś z dostępem do powłoki i bazy danych.
 
 **`admit` obejmujące wszystko nigdy nie odrzuca usunięcia danych** (od 0.114.0). Zadeklarowane
-usunięcie danych (erasure) — polecenie, które właściciel wymienia w `erasures` swojego zestawu pól,
-dziś `customer_account.anonymized` i `organization.anonymized` — to zapis, który platforma jest
+usunięcie danych (erasure) — polecenie, które właściciel wymienia w `erasures` swojego zestawu pól
+(`customer_account.anonymized`, `organization.anonymized`) albo, gdy żaden zestaw pól go nie niesie,
+w `erasureActions` swojego manifestu (`newsletter_subscriber.erase_for_account`,
+`forms.entries.erase_for_account`, `return_case.erase_personal_data`,
+`return_case.guest_data.erase`, `organization.join_request.erase_texts`) — to zapis, który platforma jest
 winna osobie, której dane dotyczą, niezależnie od reguł wdrożenia. `admit` zadeklarowane z `'*'`
 albo z prefiksem, np. `'customer_account.'`, nie pasuje do niego ani do żadnego polecenia
 uruchomionego pod nim, więc przełącznik prac serwisowych ani limit częstotliwości nie zatrzyma
@@ -429,10 +432,31 @@ return { action: 'organization.register', objectType: 'organization', objectId: 
 Polecenia, które deklaracja z ważnym uprawnieniem uruchamia jako **podrzędne**, dziedziczą ją i nie
 potrzebują własnego uprawnienia. Polecenie podrzędne, które samo ustawia deklarację, potrzebuje
 uprawnienia własnej akcji. Oba rodzaje uprawnień to osobne typy: uprawnienie do usunięcia danych nigdy
-nie jest uprawnieniem samoobsługi kupującego, nawet dla tej samej akcji i modułu. Port, który
-przyjmuje opcję `buyerSelfService` od innego modułu, np. `customerAccountCommandPort.createStandalone`,
-zachowuje wartość logiczną. Właściciel ufa jej na granicy portu, jak każdemu innemu argumentowi, i
-kładzie na uruchamiane polecenie własne uprawnienie.
+nie jest uprawnieniem samoobsługi kupującego, nawet dla tej samej akcji i modułu.
+
+**Wywołanie portu deklarujące samoobsługę kupującego niesie uprawnienie wywołującego** (od 0.114.0).
+Port, który przyjmuje opcję `buyerSelfService` od innego modułu, np.
+`customerAccountCommandPort.createStandalone` i `create`, również nie przyjmuje deklaracji na słowo.
+Moduł wywołujący wymienia akcję właściciela w `buyerSelfServiceCalls` swojego manifestu, a jądro
+wydaje jedno zamrożone **uprawnienie wywołującego** na każdy wpis, pieczętowane w tym samym kroku co
+uprawnienia właścicieli, zanim zarejestruje się pierwszy moduł. Kompozycja kończy się błędem
+`BuyerSelfServiceCallGrantCompositionError` dla akcji, której nie wymienia `buyerSelfServiceActions`
+żadnego manifestu, dla własnej akcji wywołującego oraz gdy właściciel nie jest wśród krawędzi
+`dependencies`, `acknowledgedDependencies` ani `refuses-without` wywołującego. Wywołujący pobiera
+uprawnienie przez `ctx.buyerSelfServiceCallGrant(action)` i przekazuje je jako opcję. Właściciel
+pobiera `ctx.buyerSelfServiceCallCheck(action)` dla jednej ze swoich akcji i wywołuje kontrolę na
+opcji, zanim zbuduje polecenie: wszystko poza uprawnieniem wywołującego wydanym przez tę kompozycję
+dla tej akcji, w tym samo `true`, jest odrzucane z `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND`, a
+nic nie jest zapisywane ani audytowane. Potem właściciel kładzie na polecenie własne uprawnienie.
+Szyna nigdy nie przyjmuje uprawnienia wywołującego jako `Command.buyerSelfService`.
+
+```ts
+// W manifeście i registerModule modułu wywołującego:
+buyerSelfServiceCalls: ['customer_account.register_standalone'],
+const registration = ctx.buyerSelfServiceCallGrant('customer_account.register_standalone');
+// …i tam, gdzie wywołuje port właściciela:
+await accounts.createStandalone(input, { buyerSelfService: registration });
+```
 
 ## Cofanie zmian
 

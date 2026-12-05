@@ -4,7 +4,9 @@ import {
   defineModuleSettingsManifest,
   toHookableActionDeclaration,
   type CustomFieldWriteDeclaration,
+  type ModuleCliCommand,
 } from '@endora-commerce/contracts';
+import type { ModuleContext } from '@endora-commerce/platform/kernel';
 
 /**
  * Settings manifest for the Quote Requests module — feature 008.
@@ -276,6 +278,10 @@ export const manifest = defineModuleManifest({
     '_i18n',
     'admin_roles',
     'admin_users',
+    // `specs/199-quote-request-parties/` (FR-006) — the payer's billing address on the
+    // quote is read through `addressReadPort`. `addresses` is `nonDeactivatable` and
+    // reaches back to nothing here.
+    'addresses',
     'auth',
     'catalog',
     'custom_fields',
@@ -334,6 +340,18 @@ export const manifest = defineModuleManifest({
   // and nothing read back: with `webhooks` off or absent nothing is delivered
   // and nothing in this module changes, so there is no `whenAbsent` to state.
   nonBindingDependencies: [
+    // `specs/199-quote-request-parties/` research R-02, contracts/payer-candidates.md §3.
+    {
+      moduleId: 'related_payers',
+      name: 'relatedPayerLinkReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'A quote request has no linked payer: its payer candidates are the root of the branch tree and the branch itself.',
+      reason:
+        'Not `dependencies`: related_payers depends on orders → carts → quote_requests, so the edge would close a ' +
+        'cycle, and the payer module would become a dead switch. Every read asks `effectiveState.isPresent` in ' +
+        'front of the port and uses no linked payers without it.',
+    },
     {
       moduleId: 'admin_search',
       name: 'adminSearchProviderRegistry',
@@ -422,14 +440,15 @@ export const manifest = defineModuleManifest({
    * The error codes this module owns — feature 090 Phase 3
    * (`specs/090-module-owned-error-codes/contracts/error-code-declaration.md`
    * §1.1). This is where the sentence for each is looked up from: `errors.<CODE>`
-   * in this module's own `i18n/{en,pl}.json`, which holds all eighteen in both
-   * languages, with a sentence per declared token. None of them is a
+   * in this module's own `i18n/{en,pl}.json`, which holds all twenty-three in
+   * both languages, with a sentence per declared token. None of them is a
    * `check-error-translations.ts` `UNTRANSLATED_ERROR_CODES` entry.
    *
-   * **Nine came from the capture and nine were minted.** The first minted,
+   * **Nine came from the capture and fourteen were minted.** The first minted,
    * `RFQ_PRICE_PROPOSAL_NOT_ALLOWED`, is described here; the rest (features 147,
-   * 153, 163 and `specs/192-quote-request-draft-share/`) each carry their owner
-   * and reason in `MINTED_ERROR_CODES` and a comment at their entry.
+   * 153, 163, `specs/192-quote-request-draft-share/`, issue #1906 and
+   * `specs/199-quote-request-parties/`) each carry their owner and reason in
+   * `MINTED_ERROR_CODES` and a comment at their entry.
    * `RFQ_PRICE_PROPOSAL_NOT_ALLOWED` was created by feature 146
    * (`specs/146-quote-request-pricing-history/`, FR-022) after the prefix chain
    * was deleted, so the capture below cannot hold it; its owner and reason are
@@ -544,13 +563,25 @@ export const manifest = defineModuleManifest({
     // customer, and the PDF send refused before it. Minted by this feature; owner and
     // reason in `MINTED_ERROR_CODES`.
     { code: 'RFQ_ALREADY_SHARED' },
-    { code: 'RFQ_SHARE_CUSTOMER_UNAVAILABLE', tokens: ['not_member', 'inactive', 'blocked'] },
+    // `specs/199-quote-request-parties/` (FR-004b) added `no_rollup`: a head-office
+    // contact without roll-up visibility of the branch's quotes.
+    { code: 'RFQ_SHARE_CUSTOMER_UNAVAILABLE', tokens: ['not_member', 'inactive', 'blocked', 'no_rollup'] },
     { code: 'RFQ_NOT_SHARED' },
     // Issue #1906 — an assignee who may not handle the request: named on the
     // admin assign route or the port (the plain sentence), or by a command hook
     // inside a buyer's submission (`submission`, worded for the buyer). Minted
     // by this issue; owner and reason in `MINTED_ERROR_CODES`.
     { code: 'RFQ_ASSIGNEE_NOT_ELIGIBLE', tokens: ['submission'] },
+    // `specs/199-quote-request-parties/` — payer, branch and contact on a quote, and
+    // the conversion on the quote's own channel. Minted by this feature; owner and
+    // reason in `MINTED_ERROR_CODES`.
+    { code: 'RFQ_PAYER_REQUIRED' },
+    { code: 'RFQ_PAYER_NOT_CANDIDATE', tokens: ['not_candidate', 'different_customer', 'stored_payer_valid', 'stale'] },
+    {
+      code: 'RFQ_PARTY_CHANGE_NOT_ALLOWED',
+      tokens: ['status', 'shared', 'payer_fixed', 'channel', 'head_office_contact', 'head_office_contact_basket'],
+    },
+    { code: 'RFQ_CHANNEL_MISMATCH', tokens: ['unnamed'] },
   ],
   /**
    * `rfqs:handle` is declared in the core `PERMISSION_CATALOGUE`, which carries
@@ -660,6 +691,8 @@ export const manifest = defineModuleManifest({
       category: 'quote',
       contexts: ['document'],
       fields: {
+        showPayer: { type: 'radio', label: 'Show the payer', options: [{ label: 'Yes', value: 'true' }, { label: 'No', value: 'false' }] },
+        payerHeading: { type: 'text', label: 'Payer heading' },
         buyerHeading: { type: 'text', label: 'Buyer heading' },
         showLegalName: { type: 'radio', label: 'Show the legal name', options: [{ label: 'Yes', value: 'true' }, { label: 'No', value: 'false' }] },
         showTaxId: { type: 'radio', label: 'Show the tax ID', options: [{ label: 'Yes', value: 'true' }, { label: 'No', value: 'false' }] },
@@ -680,6 +713,7 @@ export const manifest = defineModuleManifest({
         marginBottom: { type: 'number', label: 'Space below (pt)' },
       },
       defaultProps: {
+        showPayer: 'true',
         showLegalName: 'true',
         showTaxId: 'true',
         showAddress: 'true',
@@ -822,6 +856,9 @@ export const manifest = defineModuleManifest({
         references: [
           { entity: 'QuoteRequest', property: 'organizationId', disposition: 're_point' },
           { entity: 'QuoteRequestNotification', property: 'organizationId', disposition: 're_point' },
+          // `specs/199-quote-request-parties/` (FR-015) — the payer follows the
+          // survivor as the branch does.
+          { entity: 'QuoteRequest', property: 'payerOrganizationId', disposition: 're_point' },
         ],
       },
     ],
@@ -830,3 +867,15 @@ export const manifest = defineModuleManifest({
 
 /** Legacy export retained for backward compatibility. */
 export const quoteRequestsManifest = settings;
+
+/**
+ * Operator commands (`pnpm run cli quote_requests <name>`). `specs/199-quote-request-parties/`
+ * T041 (FR-013, research R-14): the one-time payer fill of the quotes that exist at the upgrade.
+ */
+export const cliCommands: ReadonlyArray<ModuleCliCommand<ModuleContext>> = [
+  {
+    name: 'parties-fill',
+    summary: 'List quotes with an empty payer and the payer each would get; with --apply, fill them (once, no notification).',
+    run: async (context) => (await import('./backend/cli/parties-fill.js')).partiesFill(context),
+  },
+];

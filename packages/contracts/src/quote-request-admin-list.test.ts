@@ -96,3 +96,25 @@ describe('adminQuoteRequestListQuerySchema — sharing (`specs/192-quote-request
     expect(adminQuoteRequestListQuerySchema.safeParse({ sharing: 'foo' }).success).toBe(false);
   });
 });
+
+describe('adminQuoteRequestListQuerySchema — parties and currency (`specs/199-quote-request-parties/`)', () => {
+  const ID = '00000000-0000-4000-8000-000000000001';
+
+  it('reads the payer, contact and currency filters; absent is none', () => {
+    expect(
+      adminQuoteRequestListQuerySchema.parse({ payerOrganizationId: ID, customerAccountId: ID, currency: 'EUR' }),
+    ).toMatchObject({ payerOrganizationId: ID, customerAccountId: ID, currency: 'EUR' });
+    const parsed = adminQuoteRequestListQuerySchema.parse({});
+    for (const key of ['payerOrganizationId', 'customerAccountId', 'currency']) {
+      expect(parsed).not.toHaveProperty(key);
+    }
+  });
+
+  it('refuses a malformed id or currency', () => {
+    expect(adminQuoteRequestListQuerySchema.safeParse({ payerOrganizationId: 'acme' }).success).toBe(false);
+    expect(adminQuoteRequestListQuerySchema.safeParse({ customerAccountId: 'acme' }).success).toBe(false);
+    for (const currency of ['eur', 'EURO', 'E1R', '']) {
+      expect(adminQuoteRequestListQuerySchema.safeParse({ currency }).success, currency).toBe(false);
+    }
+  });
+});

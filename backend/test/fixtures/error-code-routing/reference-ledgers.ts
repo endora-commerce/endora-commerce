@@ -409,6 +409,16 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'grant the composition minted for its own action — a bare true, a copy, another module\'s grant: the ' +
       'Command is refused before admission and writes nothing. A 500. The raiser is the Command Bus.',
   },
+  // `specs/189-command-middleware/` D-296.15 — an owner port's answer to a
+  // buyer-self-service option it cannot bind to a caller grant.
+  COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 189 D-296.15 (FR-067) for an owner port asked for a buyer\'s own write with a ' +
+      'buyerSelfService option that is not the caller grant the composition minted for the port\'s action — a ' +
+      'bare true, a copy, the owner\'s own grant, another action\'s: refused before the Command is built, ' +
+      'writing nothing. A 500. The raiser is the platform\'s call check, asked by the owner port.',
+  },
   // `specs/187-side-table-extensions/` B1 — a host read port's answer to an
   // `include` no composed loader claims.
   ENTITY_EXTENSION_UNCLAIMED: {
@@ -2069,6 +2079,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'It was raised as `VALIDATION_FAILED` with an English sentence. The one raise site is ' +
       '`OrderCloneToQuoteService.clone`; the noun is the order.',
   },
+  ORDER_CURRENCY_MISMATCH: {
+    to: 'orders',
+    reason:
+      'Minted by `specs/199-quote-request-parties/` (FR-024) for a placement of a basket made from a ' +
+      'quote whose line currency differs from the order currency, the delivery method\'s. The raise ' +
+      'site is `orders`\' placement and the noun is the order\'s currency.',
+  },
   ORDER_STATUS_CODE_TAKEN: {
     to: 'orders',
     reason:
@@ -2288,6 +2305,38 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`quote_request.assign` (the admin route `POST …/:id/assign` and `quoteRequestCommandPort.assign`), ' +
       'and the hook data\'s `assign` inside the buyer\'s `quote_request.create` and `.resubmit`, with ' +
       'the token `submission` — the sentence the buyer reads, since uncaught it refuses their submission.',
+  },
+  RFQ_PAYER_REQUIRED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/199-quote-request-parties/` (FR-001, FR-011, FR-012, FR-016) for a quote ' +
+      'request that needs a payer and has none: an admin create with several payer links and none ' +
+      'named, and the share or first response of a quote whose payer is still to be picked. The noun ' +
+      'is the quote request\'s payer, `quote_requests`\' own column.',
+  },
+  RFQ_PAYER_NOT_CANDIDATE: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/199-quote-request-parties/` (FR-001, FR-009, FR-012) for a payer that is not ' +
+      'one of the branch\'s current payer candidates — named on a create or a party change, or found ' +
+      'stale at the share or first response (`details.code` tokens). The candidates are ' +
+      '`quote_requests`\' own rule; `related_payers`\' `RELATED_PAYER_NOT_USABLE` speaks to a buyer ' +
+      'at checkout, not to an operator about a quote.',
+  },
+  RFQ_PARTY_CHANGE_NOT_ALLOWED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/199-quote-request-parties/` (FR-009, FR-009a, FR-009b) for a change of a ' +
+      'quote request\'s contact, branch or payer that its state does not allow (`details.code` ' +
+      'tokens), and for a head-office contact\'s conversion of a branch quote. The noun is the quote ' +
+      'request\'s parties, `quote_requests`\' own columns.',
+  },
+  RFQ_CHANNEL_MISMATCH: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/199-quote-request-parties/` (FR-024) for a customer\'s conversion of a quote ' +
+      'whose sales channel has no storefront to check out on. The noun is the quote request\'s ' +
+      'channel, and the one raise site is its conversion.',
   },
   ONE_CLICK_UNAVAILABLE: {
     to: 'quick_order',
@@ -3880,6 +3929,12 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
     reason:
       'A buyer-self-service claim the Command Bus could not bind to its grant. The noun is the bus\'s ' +
       'buyer-self-service binding, which judges every module\'s claiming Commands, so no one module owns it.',
+  },
+  COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND: {
+    tier: 'T3',
+    reason:
+      'A buyer-self-service port call the platform\'s call check could not bind to a caller grant. The noun is ' +
+      'the kernel\'s call-grant binding, which every owner port offering the option asks, so no one module owns it.',
   },
   // `specs/187-side-table-extensions/` B1 — the include is answered by the
   // platform for every extensible host, so no one module owns it.

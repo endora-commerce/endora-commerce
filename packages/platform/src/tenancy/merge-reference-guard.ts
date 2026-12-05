@@ -1,6 +1,6 @@
 import type { EventArgs, EventSubscriber } from '@mikro-orm/core';
 import type { MergeParticipationReference, RecordMergeHostType } from '@endora-commerce/contracts';
-import { mergeWriteRefusal } from './merge-freeze.js';
+import { mergeFreezeState, mergeMoveOffRefusal, mergeWriteRefusal } from './merge-freeze.js';
 
 /**
  * `specs/192-organization-merge/` FR-047 — the freeze over **every** declared
@@ -15,12 +15,22 @@ import { mergeWriteRefusal } from './merge-freeze.js';
  *  - **the ORM flush** — this subscriber, over every entity a
  *    `merge.participates` reference names: a created row, and an updated row
  *    whose reference changed, naming a frozen record outside its merge or an
- *    archived one, is refused before the flush is sent;
+ *    archived one, is refused before the flush is sent. An update is also
+ *    held on its **source** side (issue #2294,
+ *    `specs/192-organization-merge/research-2294.md` D2): a changed reference
+ *    whose pre-write value (`changeSet.originalEntity`) names a **frozen**
+ *    record that the new value no longer names is refused `409
+ *    RECORD_MERGE_IN_PROGRESS` outside that merge's scope, because a row
+ *    moved off the loser mid-merge escapes its participant's disposition and
+ *    the finalize sweep. An archived source is not refused (a hand repair
+ *    after completion), nor is a delete (the merged result simply lacks the
+ *    row), nor a write with no snapshot (`getReference`, `upsert`);
  *  - **the module's own SQL** — a `native*` call or a statement that sets a
  *    declared reference is invisible here, so the participation declares
  *    `freeze: 'guarded'` and the call site asks {@link assertMergeWritable}
  *    first. `check:merge-participation` refuses a site that sets a declared
- *    reference outside an ORM flush without both.
+ *    reference outside an ORM flush without both. A site that changes one
+ *    should also ask it about the value it replaces, read `for update`.
  *
  * A `kept` reference is history (the audit log, the command outbox, a
  * delivery log): its rows stay with the archived record by design, and new
@@ -123,10 +133,42 @@ export class MergeReferenceGuardSubscriber implements EventSubscriber<object> {
     if (references === undefined) return;
     const entity = args.entity as Record<string, unknown>;
     const changed = changedOnly ? (args.changeSet?.payload as Record<string, unknown> | undefined) : undefined;
+    // The source side (#2294) reads the change set's pre-write snapshot, which
+    // MikroORM holds for an entity it loaded. A blind write (`getReference`,
+    // then a flush) carries no snapshot of the reference: a recorded gap, not
+    // refused here (research-2294 D1).
+    const original =
+      changed !== undefined && mergeFreezeState.hasFrozen()
+        ? (args.changeSet?.originalEntity as Record<string, unknown> | undefined)
+        : undefined;
     for (const reference of references) {
       if (changed !== undefined && !(reference.property in changed)) continue;
+      if (original !== undefined) assertNotMovedOff(reference, original, entity);
       if (reference.polymorphic && entity[reference.polymorphic.discriminator] !== reference.polymorphic.value) continue;
       assertMergeWritable(reference.host, entity[reference.property]);
     }
+  }
+}
+
+/**
+ * The source side of the freeze (#2294): an update that changes a reference
+ * whose pre-write value names a **frozen** record, and whose new value no
+ * longer names it, is refused outside that merge's own scope. A polymorphic
+ * reference is held by its **original** discriminator, so changing the
+ * discriminator in the same write does not escape it.
+ */
+function assertNotMovedOff(
+  reference: GuardedReference,
+  original: Record<string, unknown>,
+  entity: Record<string, unknown>,
+): void {
+  if (reference.polymorphic && original[reference.polymorphic.discriminator] !== reference.polymorphic.value) return;
+  const before = idsIn(original[reference.property]);
+  if (before.length === 0) return;
+  const after = new Set(idsIn(entity[reference.property]));
+  for (const id of before) {
+    if (after.has(id)) continue;
+    const refusal = mergeMoveOffRefusal(reference.host, id);
+    if (refusal !== null) throw refusal;
   }
 }

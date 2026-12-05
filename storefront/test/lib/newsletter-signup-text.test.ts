@@ -22,6 +22,21 @@ describe('newsletter sign-up text in the page language (T179)', () => {
     expect(newsletterSignupText('pl-PL').consentReload).toBe('Zgody się zmieniły. Odśwież stronę i spróbuj ponownie.');
   });
 
+  it('carries the word a screen reader hears after a required topics heading (feature 200)', () => {
+    expect(newsletterSignupText('en-US').required).toBe('required');
+    expect(newsletterSignupText('pl-PL').required).toBe('wymagane');
+  });
+
+  it('carries the six sign-up messages in the page language (feature 200)', () => {
+    const polish = newsletterSignupText('pl-PL');
+    expect(polish.email).toBe('Podaj prawidłowy adres e-mail.');
+    expect(polish.topics).toBe('Wybierz co najmniej jeden temat.');
+    for (const key of ['pending', 'active', 'consent', 'email', 'topics', 'unavailable'] as const) {
+      expect(polish[key]).toBeTruthy();
+      expect(polish[key]).not.toBe(newsletterSignupText('en-US')[key]);
+    }
+  });
+
   it('an English page, and a language the catalogue does not carry, read English', () => {
     expect(newsletterSignupText('en-US').fields).toBe('Please fill in the required fields.');
     expect(newsletterSignupText('de-DE').fields).toBe('Please fill in the required fields.');

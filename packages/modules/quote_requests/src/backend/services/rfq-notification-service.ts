@@ -36,6 +36,13 @@ export interface RecordNotificationsInput {
   rfq: NotifiedQuoteRequest;
   /** The customer account whose action caused the change, or `null` for an operator or the system. */
   actor: { customerAccountId: string } | null;
+  /**
+   * `specs/199-quote-request-parties/` (contracts/admin-api.md §3) — tell the request's contact
+   * alone, while the customer-side rule still names them: a contact change announces `prepared`
+   * to the new contact, not again to the Organization's other viewers. Required for a source
+   * entry of the row's `contactSourceEventTypes`, refused for any other.
+   */
+  contactOnly?: boolean;
 }
 
 export interface PlannedNotification {
@@ -91,13 +98,14 @@ export class RfqNotificationService {
     // Notification delivery bookkeeping — per-recipient delivery records written
     // in the transaction of the audited transition they announce, not an audited
     // domain-state mutation of their own (research R-19); `persistPlanned` writes them.
-    assertSourceEvent(input.change, input.sourceEvent);
+    assertSourceEvent(input.change, input.sourceEvent, input.contactOnly);
     const row = NOTIFICATION_MATRIX[input.change];
     const audiences = new Set(RECORDED_CHANNELS.map((channel) => row.channels[channel]));
-    const customer =
+    const side =
       audiences.has('customer') || audiences.has('customer_except_actor')
         ? await this.recipients.customerSide(input.rfq)
         : [];
+    const customer = input.contactOnly === true ? side.filter((id) => id === input.rfq.customerAccountId) : side;
     const operator = audiences.has('operator') ? await this.recipients.operatorSide(input.rfq) : [];
     const planned = plannedNotifications(
       input.change,
@@ -177,8 +185,18 @@ async function persistPlanned(
 function assertSourceEvent(
   change: QuoteRequestNotificationChange,
   sourceEvent: RecordNotificationsInput['sourceEvent'],
+  contactOnly?: boolean,
 ): void {
   const row = NOTIFICATION_MATRIX[change];
+  if (row.contactSourceEventTypes?.includes(sourceEvent.eventType as never)) {
+    if (contactOnly !== true) {
+      throw new Error(`quote request notification '${change}' announced by '${sourceEvent.eventType}' tells the contact only`);
+    }
+    return;
+  }
+  if (contactOnly === true) {
+    throw new Error(`quote request notification '${change}' tells the contact only for ${row.contactSourceEventTypes?.join(', ') || 'no entry'}`);
+  }
   if (sourceEvent.eventType !== row.sourceEventType) {
     throw new Error(
       `quote request notification '${change}' announces a '${row.sourceEventType}' history entry, not '${sourceEvent.eventType}'`,

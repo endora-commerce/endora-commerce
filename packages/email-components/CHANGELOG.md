@@ -1,5 +1,14 @@
 # @endora-commerce/email-components
 
+## 0.114.0
+
+### Patch Changes
+
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [e7df7d8]
+- Updated dependencies [061df61]
+  - @endora-commerce/page-builder-core@0.114.0
+
 ## 0.113.0
 
 ### Patch Changes

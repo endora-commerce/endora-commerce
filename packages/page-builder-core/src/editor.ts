@@ -54,6 +54,18 @@ export {
 } from './editor/puck-action-guards.js';
 export { resolvePuckDndElement } from './editor/puck-dnd-element.js';
 export {
+  TABS_TYPE,
+  EditorTabsPreviewSync,
+  editorShownTab,
+  editorTabLabels,
+  tabsPreviewUiForSelection,
+  editorTabsPreviewUi,
+  getEditorTabsPreviewFromUi,
+  resolveTabsPanelForItem,
+  useEditorTabsPreview,
+  type EditorTabsPreviewUi,
+} from './editor/editor-tabs-preview.js';
+export {
   carouselEditorPageCount,
   clampEditorCarouselPage,
   clearEditorCarouselPreviewLock,

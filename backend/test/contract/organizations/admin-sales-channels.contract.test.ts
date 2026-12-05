@@ -96,18 +96,18 @@ describe('admin Organization sales channels', () => {
     ADMIN_COOKIES[MANAGER] = { adminUserId: await admin('manager', ['customers:manage']) };
     ADMIN_COOKIES[OTHER] = { adminUserId: await admin('other', ['orders:read']) };
 
-    const make = (code: string, active = true): SalesChannel =>
+    const make = (code: string, active = true, currency = 'PLN'): SalesChannel =>
       em.create(SalesChannel, {
         code,
         name: { en: code },
         defaultLanguage: 'en',
         languages: ['en'],
-        defaultCurrency: 'PLN',
-        currencies: ['PLN'],
+        defaultCurrency: currency,
+        currencies: [currency],
         active,
       });
     const a = make(`orgsc-a-${stamp}`);
-    const b = make(`orgsc-b-${stamp}`);
+    const b = make(`orgsc-b-${stamp}`, true, 'EUR');
     const inactive = make(`orgsc-off-${stamp}`, false);
     await em.persist([a, b, inactive]).flush();
     channelA = a.id;
@@ -154,6 +154,7 @@ describe('admin Organization sales channels', () => {
       expect(byId.get(channelA)?.systemDefault).toBe(false);
       // Issue #2001 — what a quote request raised on the channel is priced in.
       expect(byId.get(channelA)?.defaultCurrency).toBe('PLN');
+      expect(byId.get(channelB)?.defaultCurrency).toBe('EUR');
     });
 
     it('opens with customers:read or customers:manage, and refuses anything else', async () => {

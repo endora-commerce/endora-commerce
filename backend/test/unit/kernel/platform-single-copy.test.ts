@@ -462,6 +462,12 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // `BuyerSelfServiceGrantCompositionError`, what a module asking for an
     // undeclared or a foreign action's grant meets at boot;
     // `BuyerSelfServiceGrant` is a type and carries no identity.
+    // **116 -> 117 is the same event, on `./commands`:** buyer-self-service call
+    // grants (`specs/189-command-middleware/` D-296.15) published
+    // `BuyerSelfServiceCallGrantCompositionError`, what a module declaring or
+    // asking for a call it may not make, or an owner checking an action it does
+    // not own, meets at boot; `BuyerSelfServiceCallGrant` is a contracts type
+    // and carries no identity.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -472,7 +478,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(116);
+    expect(total).toBe(117);
   });
 
   /**

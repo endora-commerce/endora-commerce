@@ -1,5 +1,210 @@
 # @endora-commerce/mod-customers
 
+## 0.114.0
+
+### Minor Changes
+
+- b01d481: A customer can no longer be moved into another customer's personal organization (issue #1407). A personal
+  organization is permanently tied to the customer it was created for; any other customer is refused, even
+  after that customer is deleted or anonymized. The owner may always be moved back into their own. **Breaking
+  change: a request that used to succeed is now refused.** The status and code are new for these requests:
+
+  | Route or call                                                                                                                                 | Was                                      | Is                                                                                              | `details`                            |
+  | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------ |
+  | `POST /api/v1/admin/customers/:id/organization` with another customer's personal organization                                                 | `200`, the customer moved                | `422 ORGANIZATION_PERSONAL`, token `assign_member`, nothing written                             | `organizationId`, `organizationName` |
+  | `MembershipPort.changeOrganization` in the mode `move` (`customer_account.organization.change`) into another customer's personal organization | the account moved, audited and announced | `422 ORGANIZATION_PERSONAL`, token `assign_member`, refused inside the Command before any write | `organizationId`, `organizationName` |
+
+  The rule is `organizations`', published as `PersonalOrganizationPort.assertMembershipAllowed`. Its unused
+  in-module form refused a personal organization with any active member as `409 VERSION_CONFLICT`; nothing
+  called it. `ORGANIZATION_PERSONAL` gains the token `assign_member` in the `organizations` manifest, with
+  its sentence in English and Polish. The admin customer picker already hid personal organizations, so an
+  operator using the screen sees no change. The mode `merge` already refused a personal organization and is
+  unchanged. No setting, permission or migration changes.
+
+### Patch Changes
+
+- e78df9b: **Membership moves are one audited Command on every path** (`specs/191-membership-join-requests/`, WP-1, issue #1831).
+
+  `@endora-commerce/mod-customer-accounts`:
+
+  - `membershipPort.detachToPersonal({ customerAccountId, source })` moves an account to its own personal Organization as its Administrator. If that Organization does not exist yet, it is created in the same transaction. It runs `customer_account.organization.change` in the new mode `detach_to_personal`. That mode refuses to move the last active administrator out of a company (`409 ORG_OWNER_DEPLETION`). An account that is already in its own personal Organization is returned with `changed: false`, and nothing is written or recorded.
+  - `customerAccountLifecycleWritePort.setOrganization` and `.detachToPersonalOrganization` (deprecated) now run the same Command with `source: 'operator'`. They record **`customer_account.organization.change`** with `mode` and `source`, and no longer the hand-written `customer_account.organization_assigned` / `customer_account.organization_unassigned` entries. Entries written before keep their old action names. Both methods ignore `actorAdminUserId`: the actor is the one in the current context. `detachToPersonalOrganization` no longer reads its `personalOrganizationId` and `organizationRoleId` arguments, because the Command finds the account's own personal Organization and its Administrator role. A move now also announces `customer_account.organization_changed.v1`, and command hooks on that action now run for these moves.
+  - The customer-account audit allowlist now includes `mode` and `mergeId`.
+
+  `@endora-commerce/mod-customers`: the admin _Assign to organization_ and _Unassign_ actions run `membershipPort` (`source: 'operator'`). The routes and the screen are unchanged. **Behaviour change:** _Assign_ now also refuses to move a company's last active administrator into another Organization (`409 ORG_OWNER_DEPLETION`), as _Unassign_ already did. The duplicate depletion check in this module is removed.
+
+  `@endora-commerce/mod-organizations`: when `personalOrganizationPort.ensureForCustomerAccount` repairs an account whose Organization row is missing, it now uses `membershipPort.detachToPersonal` with `source: 'personal_organization_repair'`. That is one recorded Command instead of a provisioning write followed by the unaudited `attachToOrganization`. The manifest acknowledges the `membershipPort` edge to `customer_accounts`.
+
+  **Upgrade note:** audit-log readers, reports and hooks that filter on `customer_account.organization_assigned` or `customer_account.organization_unassigned` must also match `customer_account.organization.change`. Its `stateAfter.mode` is `move` or `detach_to_personal`.
+
+- 848dbc7: **The customer page no longer offers a save of module fields that the server will refuse** (`specs/193-admin-form-extensions/` T138, D-300.56).
+
+  - While a stored _Customer_ custom field is keyed `extensions`, `PATCH /api/v1/admin/customers/:id/custom-fields` refuses every module field value with `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`. The page now shows the fields that modules add under _Additional details_ as read-only, with a notice that explains why. The notice links to the upgrade note _A customer field keyed `extensions`_ in the operator's language (English or Polish). The custom fields stay editable.
+  - The page reads the customer's custom-field definitions once and passes them to the custom-field panel, so it sends no extra request. If that read fails, the panel reads the definitions again and reports a failure as before. The fields are then not locked, and a refusal is still shown at each changed field after a save.
+
+- af68941: The recorded owner returning to their own personal organization gets the role provisioning gave
+  them, **Administrator**, not **Member** (issue #2147). Nobody else gets it by default.
+
+  - `MembershipPort.changeOrganization` in the mode `move` (`customer_account.organization.change`)
+    with no `organizationRoleId` resolves the target's predefined _Administrator_ role only when the
+    moving account is the one the personal organization records as its owner. In every other case it
+    resolves the target's _Member_, as before: a company, another account already standing in a
+    personal organization (a same-organization re-assign skips the #1407 membership refusal), and
+    every member of a legacy personal organization that records no owner. A role the caller names is
+    kept.
+  - `PersonalOrganizationPort.isOwnPersonalOrganization(organizationId, customerAccountId)` is new.
+    It reads only and answers `true` only for a personal organization whose recorded owner is that
+    account. It answers `false` for a company, an unknown id, another account and a personal
+    organization with no recorded owner. **This is a minor change for implementers:** a class or
+    test fake that implements `PersonalOrganizationPort` no longer type-checks until it adds
+    `isOwnPersonalOrganization`. Callers are unaffected. `@endora-commerce/contracts` is a minor
+    change for the same reason: it declares `PersonalOrganizationPort`, which gained the method.
+  - The move path of `customer_account.organization.change` now asks the single-owner rule of a
+    personal organization (#1407) on the Command's own transaction, through
+    `PersonalOrganizationProvisionApi.assertMembershipAllowedWithin(em, organizationId,
+customerAccountId)` (#2188), instead of `PersonalOrganizationPort.assertMembershipAllowed` on a
+    transaction of its own. A legacy personal organization with no recorded owner is row-locked
+    before its members are counted, so of two concurrent moves of different accounts into an empty
+    one exactly one succeeds and the other is refused `422 ORGANIZATION_PERSONAL`.
+  - `POST /api/v1/admin/customers/:id/organization` with a personal organization names no role and
+    leaves the default to the Command. The owner returns as its _Administrator_, and assigning the
+    owner to the personal organization they already stand in no longer demotes them to _Member_.
+    Any other account keeps _Member_, so `customers:manage` alone grants no Administrator role.
+    Assigning to a company is unchanged.
+
+  `MembershipChangeInput.organizationRoleId`'s doc comment states the new default. No setting,
+  permission, migration or existing signature changes.
+
+- 67727e7: The storefront registration passes the module's caller grant for
+  `customer_account.register_standalone` (`buyerSelfServiceCalls` in the manifest, issue #2207)
+  instead of `buyerSelfService: true`, and runs as before. `CustomerRegistrationService` takes the
+  grant as a required `buyerSelfService` dep, and the plugin options take
+  `registrationBuyerSelfService`.
+- fd6382c: The retention sweep now logs each subject an admission rule refused — an `admit` command middleware
+  that names `customer_account.anonymized` or `organization.anonymized` exactly, such as a legal hold —
+  as `customers.anonymization.admission_refused` at `error`, with the account id and the refusal code
+  only (issue #2161). The tick still fails and the subject stays due, so the daily sweep retries it.
+  `CustomerDeletionService.sweep` throws an `AnonymizationSweepError`, an `AggregateError` that keeps
+  each failure beside its account id.
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [a73c1bc]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [2ba9886]
+- Updated dependencies [8fa4c6c]
+- Updated dependencies [e78df9b]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [dfe5374]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [1283e79]
+- Updated dependencies [7f311d8]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [b616b85]
+- Updated dependencies [67944e2]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [438e82a]
+- Updated dependencies [034e150]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ea46501]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [ea46501]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [0e3f0cd]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [d12ef9a]
+- Updated dependencies [f2715a9]
+- Updated dependencies [57e97cc]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [49e68e9]
+- Updated dependencies [06fe853]
+- Updated dependencies [74de9d9]
+- Updated dependencies [9be0de8]
+- Updated dependencies [f85c47b]
+- Updated dependencies [f85c47b]
+- Updated dependencies [438fdff]
+- Updated dependencies [18549a1]
+- Updated dependencies [08c7034]
+- Updated dependencies [f61881c]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [38c65c7]
+- Updated dependencies [abbb71e]
+- Updated dependencies [a03438d]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [3180880]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [1762e6f]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [c5e298e]
+- Updated dependencies [56c9c78]
+- Updated dependencies [ffb5695]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [8dbb5ac]
+- Updated dependencies [202a350]
+- Updated dependencies [67727e7]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [061df61]
+- Updated dependencies [fd6382c]
+- Updated dependencies [3df8495]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [8b82f19]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+  - @endora-commerce/platform@0.114.0
+  - @endora-commerce/admin-kit@0.114.0
+  - @endora-commerce/email-components@0.114.0
+
 ## 0.113.0
 
 ### Minor Changes

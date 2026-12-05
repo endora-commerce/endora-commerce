@@ -38,6 +38,13 @@ export function sampleQuoteRequestData(language: string): QuoteRequestDocumentDa
       customerName: 'Anna Example',
       customerEmail: 'anna@example.com',
     },
+    // `specs/199-quote-request-parties/` T035 — a head office pays for the branch.
+    payer: {
+      organizationName: 'Example Holding S.A.',
+      taxId: 'PL9876543210',
+      address: { line1: '1 Head Office Square', line2: null, postalCode: '00-950', city: 'Warsaw', country: 'PL' },
+      sameAsBuyer: false,
+    },
     salesRep: { name: 'Jan Sample', email: 'jan.sample@example.com' },
     details: [
       { label: texts.orderNumberLabel, value: 'PO-2026-117' },

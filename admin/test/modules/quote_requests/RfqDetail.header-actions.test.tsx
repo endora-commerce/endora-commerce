@@ -68,8 +68,9 @@ const quote = (key: string): string => {
 const RFQ_ID = '00000000-0000-4000-8000-0000000000r1';
 const VALID_UNTIL = new Date(Date.now() + 30 * 86_400_000).toISOString();
 
-function rfqPayload(status: string): Record<string, unknown> {
+function rfqPayload(status: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
+    ...extra,
     id: RFQ_ID,
     businessId: 'RFQ-0001',
     organizationId: '00000000-0000-4000-8000-0000000000a1',
@@ -100,9 +101,13 @@ function rfqPayload(status: string): Record<string, unknown> {
   };
 }
 
-function renderDetail(status: string, present: string[] = ['quote_requests', 'document_templates', 'transactional_emails']): void {
+function renderDetail(
+  status: string,
+  present: string[] = ['quote_requests', 'document_templates', 'transactional_emails'],
+  extra: Record<string, unknown> = {},
+): void {
   getSpy.mockImplementation((url: string) => {
-    if (url === `/api/v1/admin/quote-requests/${RFQ_ID}`) return Promise.resolve({ data: rfqPayload(status) });
+    if (url === `/api/v1/admin/quote-requests/${RFQ_ID}`) return Promise.resolve({ data: rfqPayload(status, extra) });
     return Promise.resolve({ data: [] });
   });
   renderWithI18n(
@@ -159,6 +164,16 @@ describe('RfqDetail — the primary of each status (SALES-12)', () => {
     expect(primaries.map((b) => b.textContent?.trim())).toEqual([primary]);
     const buttons = within(group).getAllByRole('button');
     expect(buttons[buttons.length - 1]).toBe(primaries[0]);
+  });
+
+  // Owner manual test 2026-12-04, item 5: the confirmation was titled "Convert to order".
+  it('Approved: the basket confirmation is titled as its button, in both shipped languages', async () => {
+    renderDetail('Approved');
+    const group = await header();
+    await userEvent.click(within(group).getByRole('button', { name: core('rfq.detail.convert.placeOrder') }));
+    expect(await screen.findByRole('dialog', { name: core('rfq.detail.convert.placeOrder') })).toBeTruthy();
+    const pl = JSON.parse(readFileSync(resolve(process.cwd(), '../packages/modules/_i18n/i18n/pl.json'), 'utf8')) as Record<string, string>;
+    expect(pl['rfq.detail.convert.title']).toBe(pl['rfq.detail.convert.placeOrder']);
   });
 
   it.each(['Created from admin', 'Completed', 'Canceled', 'Expired'])(
@@ -258,5 +273,42 @@ describe('RfqDetail — Approve asks first (SALES-12)', () => {
 
     release({});
     await waitFor(() => expect(screen.getByText(core('rfq.detail.info.approved'))).toBeInTheDocument());
+  });
+});
+
+/**
+ * Follow-up to #2291 (PR B, review nit on `RfqDetail.tsx:655-666`) — a basket belongs to a member
+ * of the quote's branch, so for a head-office contact (or one who left the tree) the backend
+ * answers `409 RFQ_PARTY_CHANGE_NOT_ALLOWED` (`head_office_contact_basket`). The storefront
+ * already hides the step; the admin now does too, rather than offering a click that can only fail.
+ */
+describe('RfqDetail — Prepare the customer\'s basket and the quote\'s contact', () => {
+  const BRANCH = '00000000-0000-4000-8000-0000000000a1';
+  const HEAD = '00000000-0000-4000-8000-0000000000a2';
+  const parties = (role: 'branch' | 'head_office' | null, organizationId: string) => ({
+    parties: {
+      branch: { organizationId: BRANCH, name: 'Branch North', taxId: null, address: null, deleted: false },
+      payer: null,
+      contact: { customerAccountId: '00000000-0000-4000-8000-0000000000c1', name: 'Anna', email: 'anna@example.test', organizationId, role, status: role === null ? 'left' : 'active' },
+      payerFixedAt: null,
+      payerChangeable: 'open',
+    },
+  });
+  const PRESENT = ['quote_requests', 'document_templates', 'transactional_emails'];
+
+  it('is offered for a contact of the branch', async () => {
+    renderDetail('Approved', PRESENT, parties('branch', BRANCH));
+    const group = await header();
+    expect(within(group).getByRole('button', { name: core('rfq.detail.convert.placeOrder') })).toBeTruthy();
+  });
+
+  it.each([
+    ['a head-office contact', 'head_office' as const, HEAD],
+    ['a contact who left the tree', null, '00000000-0000-4000-8000-0000000000a9'],
+  ])('is not offered for %s', async (_label, role, organizationId) => {
+    renderDetail('Approved', PRESENT, parties(role, organizationId));
+    const group = await header();
+    expect(within(group).queryByRole('button', { name: core('rfq.detail.convert.placeOrder') })).toBeNull();
+    expect(filled(group)).toEqual([]);
   });
 });
