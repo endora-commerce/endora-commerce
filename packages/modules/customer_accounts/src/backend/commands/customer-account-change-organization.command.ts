@@ -61,7 +61,8 @@ import {
  *    role the merge's role map names, which must be the target's. It skips
  *    the last-administrator refusal — the source is archived, not depleted —
  *    and moves a removed (soft-deleted) account too, so no row is left naming
- *    the archived loser.
+ *    the archived loser. An account already in the survivor is not written,
+ *    whatever its role (issue #2239): the Command answers its no-op.
  *
  * One audit entry per account (191 FR-005): `organizationMoveAuditState` plus
  * `mode`, `source` and, for a merge, `mergeId` — ids and codes only (D-288).
@@ -143,7 +144,7 @@ export function makeChangeOrganizationCommand(
       // 0. The mode `merge`'s Phase 1 (issue #2234): the survivor, whose role
       //    it writes, `for share` before the account. It runs as its own
       //    Command, so its merge holds no Organization row for it.
-      if (mode === 'merge') await facts.organization(input!.organizationId, 'for_share');
+      const survivor = mode === 'merge' ? await facts.organization(input!.organizationId, 'for_share') : null;
       const account = await em.findOne(
         CustomerAccount,
         { id: request.customerAccountId },
@@ -173,6 +174,29 @@ export function makeChangeOrganizationCommand(
         }
         if (input.organizationRoleId === undefined) {
           throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'A merge moves an account with the role its role map names.');
+        }
+        // Issue #2239 (membership-merge-mode §2 point 8) — an account already
+        // in the survivor is done, whatever its role: its role there is the
+        // merge's own earlier write (a re-run) or a later write the unfrozen
+        // survivor allowed, never the stale one the batch read mapped. Decided
+        // on the locked row, so it writes, audits and emits nothing — and so
+        // never demotes the survivor's last Administrator.
+        if (fromOrganizationId === input.organizationId) {
+          return {
+            result: {
+              fromOrganizationId,
+              toOrganizationId: fromOrganizationId,
+              organizationRoleId: account.organizationRoleId,
+              mode,
+              fromOrganizationIsPersonal: survivor?.isPersonal === true,
+              toOrganizationIsPersonal: survivor?.isPersonal === true,
+              source: request.source,
+              mergeId,
+              customerAccount: await deps.toRecord(account),
+              changed: false,
+            },
+            skipAudit: true,
+          };
         }
       }
 

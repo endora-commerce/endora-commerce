@@ -20,9 +20,9 @@ function node(orgId: string, name: string, depth: number, parentId: string | nul
   return { id: orgId, name, parentId, depth, status: 'active', taxId: depth === 0 ? 'PL-HEAD' : null };
 }
 
-/** A head office with 25 branches, named `Branch 01` … `Branch 25`. */
-function tree(options: { rootDeleted?: boolean } = {}) {
-  const branches = Array.from({ length: 25 }, (_, i) => ({
+/** A head office with `size` branches (25 by default), named `Branch 01` … `Branch 25`. */
+function tree(options: { rootDeleted?: boolean; size?: number } = {}) {
+  const branches = Array.from({ length: options.size ?? 25 }, (_, i) => ({
     id: id(100 + i),
     name: `Branch ${String(i + 1).padStart(2, '0')}`,
   }));
@@ -40,6 +40,7 @@ function tree(options: { rootDeleted?: boolean } = {}) {
 function harness(
   options: {
     rootDeleted?: boolean;
+    size?: number;
     names?: (q: string) => OrganizationRecord[];
     taxIds?: (q: string) => OrganizationRecord[];
     canSee?: (organizationId: string) => boolean;
@@ -48,7 +49,9 @@ function harness(
 ) {
   const { branches, records, nodes } = tree(options);
   const listed: Array<{ rootId: string; limit: number | undefined }> = [];
+  /** The organizations the reach predicate was asked about, and how often the reach was resolved. */
   const reached: string[] = [];
+  const reach = { resolved: 0, resolvedInSystemScope: 0 };
   let inScope = false;
   const guard = <T>(value: T): T => {
     if (!inScope) throw new Error('read outside the system scope');
@@ -62,12 +65,17 @@ function harness(
       findByIds: async (ids) => guard(ids.map((i) => records.get(i)).filter((r) => r !== undefined)) as never,
       listTree: async (rootId, opts) => {
         listed.push({ rootId, limit: opts?.limit });
-        return guard(rootId === HEAD ? nodes : (options.extraTrees?.[rootId] ?? []));
+        // Pre-order and capped, as `organizationDetailsPort.listTree` answers.
+        return guard((rootId === HEAD ? nodes : (options.extraTrees?.[rootId] ?? [])).slice(0, opts?.limit));
       },
     },
-    canSee: async (organizationId) => {
-      reached.push(organizationId);
-      return options.canSee ? options.canSee(organizationId) : true;
+    reach: async () => {
+      reach.resolved += 1;
+      if (inScope) reach.resolvedInSystemScope += 1;
+      return (organizationId) => {
+        reached.push(organizationId);
+        return options.canSee ? options.canSee(organizationId) : true;
+      };
     },
     systemScope: async (_reason, fn) => {
       inScope = true;
@@ -78,7 +86,7 @@ function harness(
       }
     },
   };
-  return { deps, branches, listed, reached };
+  return { deps, branches, listed, reached, reach };
 }
 
 describe('searchBranches', () => {
@@ -123,6 +131,58 @@ describe('searchBranches', () => {
     const { deps, reached } = harness();
     await searchBranches(deps, { q: 'Branch 25', limit: 3 });
     expect(reached).toHaveLength(3);
+  });
+
+  it('resolves the operator\'s reach once per search, however many nodes it judges (PR B item 2)', async () => {
+    for (const size of [25, 600]) {
+      const { deps, reach, reached } = harness({ size, canSee: () => false });
+      await searchBranches(deps, { q: 'Head office', limit: 20 });
+      expect(reached.length).toBeGreaterThan(size === 25 ? 20 : 400);
+      expect(reach).toEqual({ resolved: 1, resolvedInSystemScope: 0 });
+    }
+  });
+
+  it('never drops a direct match that lies past the node cap (PR B item 1)', async () => {
+    const size = BRANCH_SEARCH_MAX_NODES + 100;
+    const { deps, branches, listed } = harness({ size });
+    const last = branches[size - 1]!;
+    const { items } = await searchBranches(deps, { q: last.name, limit: 5 });
+    expect(items[0]).toEqual({
+      organizationId: last.id,
+      name: last.name,
+      taxId: null,
+      depth: 1,
+      isRoot: false,
+      root: { organizationId: HEAD, name: 'Head office', taxId: 'PL-HEAD' },
+    });
+    expect(items).toHaveLength(5);
+    // The match counts against the cap; the tree fills only what is left of it.
+    const read = listed.reduce((sum, call) => sum + (call.limit ?? Infinity), 0);
+    expect(read + 1).toBeLessThanOrEqual(BRANCH_SEARCH_MAX_NODES);
+  });
+
+  it('a tax ID match past the node cap is listed too, with its root', async () => {
+    const size = BRANCH_SEARCH_MAX_NODES + 100;
+    const { branches } = tree({ size });
+    const last = branches[size - 1]!;
+    const { deps } = harness({
+      size,
+      taxIds: () => [record(last.id, last.name, `/${HEAD}/${last.id}/`, { taxId: 'PL-LAST' })],
+      names: () => [],
+    });
+    const { items } = await searchBranches(deps, { q: 'PL-LAST', limit: 20 });
+    expect(items[0]).toMatchObject({ organizationId: last.id, taxId: 'PL-LAST', depth: 1, isRoot: false });
+    expect(items[0]!.root).toEqual({ organizationId: HEAD, name: 'Head office', taxId: 'PL-HEAD' });
+    expect(items).toHaveLength(20);
+  });
+
+  it('a match the operator does not reach stays out, past the cap or not', async () => {
+    const size = BRANCH_SEARCH_MAX_NODES + 100;
+    const { branches } = tree({ size });
+    const last = branches[size - 1]!;
+    const { deps } = harness({ size, canSee: (orgId) => orgId !== last.id });
+    const { items } = await searchBranches(deps, { q: last.name, limit: 5 });
+    expect(items.map((i) => i.organizationId)).not.toContain(last.id);
   });
 
   it('a tax ID match comes before a name match', async () => {

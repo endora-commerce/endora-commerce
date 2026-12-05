@@ -438,5 +438,7 @@ Every member of the duplicate, removed and blocked accounts included, moves to t
 that stays, one audited membership change per account (`customer_account.organization.change` in
 the mode `merge`). Roles are matched by name, and a custom role the organization that stays
 lacks is copied first. Members stay signed in and act for the organization that stays from their
-next request. Two accounts of one person stay two accounts. See *Merging duplicate
-organizations* in the Organizations documentation.
+next request. Two accounts of one person stay two accounts. A member who is already in the
+organization that stays keeps the role they hold there: the merge never changes it, so it cannot
+take away that organization's last administrator. See *Merging duplicate organizations* in the
+Organizations documentation.

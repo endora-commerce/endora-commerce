@@ -238,6 +238,44 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
     expect(await auditCount('organization.join_request.erase_texts', row!.id)).toBe(1);
   }, 60_000);
 
+  it("organization.join_request.erase_texts: the daily reconciliation catches up on a run the subscriber never made, past a '*' admit (#2242)", async () => {
+    const anonymised = await anonymisedAccount('join-request-reconcile');
+    const live = await anonymisedAccount('join-request-live');
+    const request = async (accountId: string): Promise<string> => {
+      const [row] = await sql<Array<{ id: string }>>(
+        `insert into "organization_join_requests" ("id", "organization_id", "customer_account_id", "state", "origin", "routing", "requested_tax_id",
+           "language", "note", "expires_at", "created_at", "updated_at", "decided_at", "decided_by_kind")
+         values (gen_random_uuid(), ?, ?, 'withdrawn', 'port', 'organization_administrators', 'PL0000000000', 'en', 'Erasure subject note', now(), now(), now(), now(), 'system')
+         returning "id"`,
+        [organizationId, accountId],
+      );
+      joinRequests.push(row!.id);
+      return row!.id;
+    };
+    const missed = await request(anonymised);
+    const kept = await request(live);
+    // The composed service on its own deps, with an account port that reports
+    // only `anonymised` as anonymised: the walk covers the whole table, and
+    // erases this test's request alone (`live` stands for a live account).
+    const composed = h.container.resolve('organizationJoinRequestPort') as { readonly deps: Record<string, unknown>; constructor: unknown };
+    const Service = composed.constructor as new (deps: Record<string, unknown>) => { reconcileErasuresInScope(): Promise<number> };
+    const scoped = new Service({
+      ...composed.deps,
+      accounts: () => ({
+        findByIds: async (ids: readonly string[]) => ids.map((id) => ({ id, anonymizedAt: id === anonymised ? new Date() : null })),
+      }),
+    });
+
+    await expect(refusingAll(() => scoped.reconcileErasuresInScope())).resolves.toBe(1);
+
+    const notes = await sql<Array<{ id: string; note: string | null }>>(
+      `select "id", "note" from "organization_join_requests" where "id" = any(?::uuid[])`,
+      [`{${missed},${kept}}`],
+    );
+    expect(Object.fromEntries(notes.map((row) => [row.id, row.note]))).toEqual({ [missed]: null, [kept]: 'Erasure subject note' });
+    expect(await auditCount('organization.join_request.erase_texts', missed)).toBe(1);
+  }, 60_000);
+
   describe.each(SUBJECTS.map((subject) => [subject.action, subject] as const))('%s', (_action, subject) => {
     it("the event's erasure passes a '*' admit that refuses everything: the data goes, one audit entry", async () => {
       const accountId = await anonymisedAccount(`event-${subject.service}`);

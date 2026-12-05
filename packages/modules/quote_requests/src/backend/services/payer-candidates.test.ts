@@ -113,4 +113,19 @@ describe('payerCandidates (research R-02)', () => {
       preset: ROOT,
     });
   });
+
+  it('two links to the same payer count as one: that payer is listed once and preset (PR B, review nit)', () => {
+    expect(payerCandidates({ branchId: BRANCH, rootId: ROOT, linked: [link(PAYER_1), link(PAYER_1)] })).toEqual({
+      candidates: [
+        { organizationId: PAYER_1, kind: 'linked', billingAddressIds: [], addressScope: 'all' },
+        { organizationId: ROOT, kind: 'root' },
+        { organizationId: BRANCH, kind: 'self' },
+      ],
+      preset: PAYER_1,
+    });
+  });
+
+  it('two distinct payers behind three links still preset nothing', () => {
+    expect(payerCandidates({ branchId: BRANCH, rootId: ROOT, linked: [link(PAYER_1), link(PAYER_2), link(PAYER_1)] }).preset).toBeNull();
+  });
 });

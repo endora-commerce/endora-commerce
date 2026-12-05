@@ -176,6 +176,7 @@ export function registerJoinRequests(ctx: ModuleContext): JoinRequestsCompositio
     placements,
     ...routing,
     settings,
+    log: ctx.log,
   });
 
   // R-15 — `organizations.join_requests.time_zone` must be a zone the runtime

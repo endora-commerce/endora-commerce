@@ -137,9 +137,28 @@ export const OWNED_KIND_POPULATIONS: readonly ContractEntryKind[] = [
  * `ModuleManifestSchema` on `master`: an entry derives only when the field exists.
  * `erasureActions` is a field a later feature added under that row
  * (`specs/189-command-middleware/` D-296.13); a base release without it reads it as
- * an addition.
+ * an addition. Two more per-action listings join it under that row (issue #2243),
+ * each written by an overlay or a third-party module in its own manifest and read by
+ * the platform as composition input, so removing one or narrowing its schema breaks
+ * that manifest at composition:
+ * - `ruleCheckActions` (`specs/193-admin-form-extensions/` `contracts/field-rules.md`
+ *   §2, issue #2030) decides who owns a rule-check-only action at the form seal, and
+ *   an erasure listed there is refused (`erasure-is-writer`);
+ * - `buyerSelfServiceActions` (`specs/189-command-middleware/` D-296.14, #2210)
+ *   decides which actions the kernel mints a buyer-self-service grant for;
+ * - `buyerSelfServiceCalls` (`specs/189-command-middleware/` D-296.15, FR-067, #2249)
+ *   lists the owner actions a module may claim as a buyer's own write through the
+ *   owner's port; the composer seals it before the first module registers and
+ *   refuses an entry that no composed manifest's `buyerSelfServiceActions` lists.
  */
-export const OWNED_MANIFEST_FIELDS: readonly string[] = ['hookableActions', 'schemaExtensions', 'erasureActions'];
+export const OWNED_MANIFEST_FIELDS: readonly string[] = [
+  'hookableActions',
+  'schemaExtensions',
+  'erasureActions',
+  'ruleCheckActions',
+  'buyerSelfServiceActions',
+  'buyerSelfServiceCalls',
+];
 
 export type ContractSurfaceFindingKind =
   | 'contract-removed-without-deprecation'

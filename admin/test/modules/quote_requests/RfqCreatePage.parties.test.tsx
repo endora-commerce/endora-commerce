@@ -38,6 +38,7 @@ vi.mock('react-router-dom', async () => {
   return { ...actual, useNavigate: () => navigateSpy };
 });
 
+const { ApiError } = await import('@endora-commerce/admin-kit/lib');
 const { RfqCreatePage } = await import('../../../../packages/modules/quote_requests/src/admin/pages/RfqCreatePage');
 
 const QUOTE_EN = JSON.parse(
@@ -511,5 +512,62 @@ describe('RfqCreatePage — the payer follows each channel answer (CR-2, D-5)', 
     holdChannel.release();
     await waitFor(() => expect(contact.closest('[aria-busy="true"]')).toBeNull());
     expect((screen.getByLabelText(q('parties.contact')) as HTMLSelectElement).value).toBe(BRANCH_USER);
+  });
+});
+
+/**
+ * Follow-up to #2291 (PR B, review nit on `RfqCreatePage.tsx:811-815`) — the payer list can go
+ * stale between the read and the save (a payer link revoked meanwhile). The create then answers
+ * `422 RFQ_PAYER_NOT_CANDIDATE`; the screen re-reads the candidates, so the operator picks from
+ * what is true now instead of resending the same refused payer.
+ */
+describe('RfqCreatePage — a refused payer re-reads the candidates', () => {
+  it('after RFQ_PAYER_NOT_CANDIDATE the candidates are read again and the dropped payer is said to be reset', async () => {
+    let revoked = false;
+    byChannel = () =>
+      revoked
+        ? { candidates: [PAYER.linked2, PAYER.root, PAYER.self], preset: LINKED_2 }
+        : { candidates: [PAYER.linked, PAYER.linked2, PAYER.root, PAYER.self], preset: null };
+    postSpy.mockImplementation((path: string) => {
+      if (path === CREATE) {
+        revoked = true;
+        return Promise.reject(
+          new ApiError(422, { error: { code: 'RFQ_PAYER_NOT_CANDIDATE', message: 'The payer is not a candidate.', details: { code: 'not_candidate' } } }),
+        );
+      }
+      return Promise.resolve({ data: [{ key: 'line', price: { amount: '10.00', currency: 'PLN', source: 'base' } }] });
+    });
+    const reads = (): number => getSpy.mock.calls.filter(([path]) => String(path).startsWith('/api/v1/admin/quote-requests/party-candidates')).length;
+    renderPage();
+    await chooseBranch();
+    // The branch is on two channels here, so one is chosen (as in the channel tests above).
+    await userEvent.click(await screen.findByLabelText('rfqCreate.field.salesChannel'));
+    await userEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: /Poland/ }));
+    await userEvent.selectOptions(await screen.findByLabelText(q('parties.contact')), BRANCH_USER);
+    await addLine();
+    const payer = (): HTMLSelectElement => screen.getByLabelText(q('parties.payer')) as HTMLSelectElement;
+    await waitFor(() => expect(within(payer()).queryByRole('option', { name: /Linked Payer/ })).not.toBeNull());
+    await userEvent.selectOptions(payer(), LINKED);
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    const before = reads();
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(creates()).toHaveLength(1));
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    await waitFor(() => expect(payer().value).toBe(LINKED_2));
+    expect(within(payer()).queryByRole('option', { name: /Linked Payer/ })).toBeNull();
+    expect(screen.getByText(q('parties.payer.reset'))).toBeTruthy();
+  });
+});
+
+/**
+ * Follow-up to #2291 (PR B) — the branch search replaced the customer search on the create
+ * screen, and with it the only readers of two core keys. They are gone from both shipped
+ * languages, so a deployment override of them is not mistaken for a live string.
+ */
+describe('RfqCreatePage — the core bundle keeps no key of the old customer search', () => {
+  it.each(['en', 'pl'])('%s', (locale) => {
+    const core = JSON.parse(readFileSync(resolve(process.cwd(), `../packages/modules/_i18n/i18n/${locale}.json`), 'utf8')) as Record<string, string>;
+    expect(core).not.toHaveProperty(['rfqCreate.empty.customers']);
+    expect(core).not.toHaveProperty(['rfqCreate.placeholder.customer']);
   });
 });

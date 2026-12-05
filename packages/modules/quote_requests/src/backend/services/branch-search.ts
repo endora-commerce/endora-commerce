@@ -18,22 +18,28 @@ import { rootIdOf } from './party-candidates-service.js';
  * operator reaches are kept. A match on an out-of-scope head office therefore finds the in-scope
  * branches below it, and a match on the 25th branch of a large tree is not crowded out by its
  * siblings. Reads run under a system scope; only the contract's fields leave here.
+ *
+ * Follow-up to #2291 (PR B): a matched Organization is listed from its own record, never looked
+ * up in its tree's listing, so the node cap cannot drop it — the matches count against
+ * {@link BRANCH_SEARCH_MAX_NODES} first and the trees fill what is left. The operator's reach is
+ * resolved once per search and then asked synchronously, so the number of reach queries does not
+ * grow with the number of nodes judged.
  */
 export interface BranchSearchDeps {
   readonly organizations: Pick<OrganizationDetailsPort, 'searchByName' | 'findByTaxId' | 'findByIds' | 'listTree'>;
   /**
-   * `adminCanSeeOrganization` for the asking operator. The sales-rep port answers one
-   * Organization per call (it has no batch read), so it is asked in order and only until `limit`
-   * is filled, within {@link BRANCH_SEARCH_MAX_NODES}.
+   * The asking operator's reach as a synchronous test (`adminOrganizationReach`), resolved
+   * **once** per search and outside the system scope — inside it every Organization would be in
+   * reach.
    */
-  readonly canSee: (organizationId: string) => Promise<boolean>;
+  readonly reach: () => Promise<(organizationId: string) => boolean>;
   /** `withSystemScope` in the composition. */
   readonly systemScope: <T>(reason: string, fn: () => Promise<T>) => Promise<T>;
 }
 
 /** The trees expanded for one search, at most. */
 export const BRANCH_SEARCH_MAX_ROOTS = 10;
-/** The nodes read from all those trees together, at most. */
+/** The nodes read from all those trees together, at most — the direct matches counted first. */
 export const BRANCH_SEARCH_MAX_NODES = 500;
 /** The name matches asked for: more than `limit` allows, since some may lie out of reach. */
 const NAME_MATCHES = 50;
@@ -42,8 +48,8 @@ type Item = AdminQuoteRequestBranchSearchResponse['items'][number];
 type Ref = Item['root'];
 
 interface Scanned {
-  /** The matched Organizations, in match order, each with its root id. */
-  readonly matches: ReadonlyArray<{ id: string; rootId: string }>;
+  /** The matched Organizations, in match order, each as a node of its tree, with its root id. */
+  readonly matches: ReadonlyArray<{ node: Pick<OrganizationTreeListNode, 'id' | 'name' | 'taxId' | 'depth'>; rootId: string }>;
   /** Each expanded tree, by root id, in pre-order. */
   readonly trees: ReadonlyMap<string, readonly OrganizationTreeListNode[]>;
   /** The root references, by root id. */
@@ -55,15 +61,16 @@ export async function searchBranches(
   query: AdminQuoteRequestBranchSearchQuery,
 ): Promise<AdminQuoteRequestBranchSearchResponse> {
   const scanned = await deps.systemScope('quote_requests: branch search across trees (199 PQ-3)', () => scan(deps, query));
+  const reaches = await deps.reach();
 
   const items: Item[] = [];
   const seen = new Set<string>();
   /** Lists the node when the operator reaches it; `false` once `limit` is filled. */
-  const offer = async (node: OrganizationTreeListNode, rootId: string): Promise<boolean> => {
+  const offer = (node: Scanned['matches'][number]['node'], rootId: string): boolean => {
     if (items.length >= query.limit) return false;
     if (seen.has(node.id)) return true;
     seen.add(node.id);
-    if (!(await deps.canSee(node.id))) return true;
+    if (!reaches(node.id)) return true;
     items.push({
       organizationId: node.id,
       name: node.name,
@@ -76,12 +83,11 @@ export async function searchBranches(
   };
 
   for (const match of scanned.matches) {
-    const node = scanned.trees.get(match.rootId)?.find((n) => n.id === match.id);
-    if (node !== undefined && !(await offer(node, match.rootId))) return { items };
+    if (!offer(match.node, match.rootId)) return { items };
   }
   for (const [rootId, nodes] of scanned.trees) {
     for (const node of nodes) {
-      if (!(await offer(node, rootId))) return { items };
+      if (!offer(node, rootId)) return { items };
     }
   }
   return { items };
@@ -92,7 +98,7 @@ async function scan(deps: BranchSearchDeps, query: AdminQuoteRequestBranchSearch
     deps.organizations.findByTaxId(query.q),
     deps.organizations.searchByName(query.q, NAME_MATCHES),
   ]);
-  const matches: Array<{ id: string; rootId: string }> = [];
+  const matches: Array<Scanned['matches'][number]> = [];
   const matched = new Set<string>();
   const rootIds: string[] = [];
   for (const record of [...byTaxId, ...byName]) {
@@ -103,11 +109,13 @@ async function scan(deps: BranchSearchDeps, query: AdminQuoteRequestBranchSearch
       rootIds.push(rootId);
     }
     matched.add(record.id);
-    matches.push({ id: record.id, rootId });
+    matches.push({ node: nodeOf(record), rootId });
   }
 
+  // The matches are already read, so they take their share of the cap first; the trees fill the
+  // rest of it, root by root.
   const trees = new Map<string, readonly OrganizationTreeListNode[]>();
-  let budget = BRANCH_SEARCH_MAX_NODES;
+  let budget = BRANCH_SEARCH_MAX_NODES - matches.length;
   for (const rootId of rootIds) {
     if (budget <= 0) break;
     const nodes = await deps.organizations.listTree(rootId, { limit: budget });
@@ -134,4 +142,18 @@ async function scan(deps: BranchSearchDeps, query: AdminQuoteRequestBranchSearch
     }
   }
   return { matches, trees, roots };
+}
+
+/**
+ * A matched record as the node its tree's listing would answer: the depth read off its path as
+ * `listTree` reads it (the root is 0), the company tax ID as `organizationCompanyTaxId` gives it.
+ */
+function nodeOf(record: OrganizationRecord): Scanned['matches'][number]['node'] {
+  const segments = record.path.split('/').filter((segment) => segment !== '');
+  return {
+    id: record.id,
+    name: record.name,
+    taxId: organizationCompanyTaxId(record),
+    depth: Math.max(segments.length - 1, 0),
+  };
 }

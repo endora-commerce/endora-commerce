@@ -432,5 +432,7 @@ organizacji, która zostaje, jedną audytowaną zmianą członkostwa na konto
 (`customer_account.organization.change` w trybie `merge`). Role są dopasowywane po nazwie, a
 rola niestandardowa, której organizacja, która zostaje, nie ma, jest najpierw kopiowana.
 Członkowie pozostają zalogowani i od następnego żądania działają w imieniu organizacji, która
-zostaje. Dwa konta jednej osoby pozostają dwoma kontami. Zobacz *Scalanie zduplikowanych
+zostaje. Dwa konta jednej osoby pozostają dwoma kontami. Członek, który już należy do
+organizacji, która zostaje, zachowuje swoją rolę w niej: scalanie nigdy jej nie zmienia, więc nie
+może odebrać tej organizacji jej ostatniego administratora. Zobacz *Scalanie zduplikowanych
 organizacji* w dokumentacji modułu Organizacje.
