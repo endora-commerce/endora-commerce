@@ -338,6 +338,22 @@ describe('the merge freeze refuses a move off the frozen loser (#2294)', () => {
         expect(moved.json().error).toMatchObject({ code: 'RECORD_MERGE_IN_PROGRESS', details: { mergeId } });
       }
       expect(await column('organizations', 'parent_id', child)).toBe(ids.loserId);
+      // A new child under the frozen loser names it as the value it sets: refused too.
+      const [channel] = await sql<Array<{ id: string }>>(`select "id" from "sales_channels" order by "created_at" limit 1`);
+      const created = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/organizations',
+        cookies: { b2b_session: 'stub-admin-session' },
+        payload: {
+          name: `Late child ${child.slice(0, 6)}`,
+          taxId: `MG${randomUUID().replace(/-/g, '').slice(0, 14).toUpperCase()}`,
+          registeredAddress: { street: 'ul. Prosta 1', city: 'Łódź', postalCode: '90-001', country: 'PL' },
+          parentId: ids.loserId,
+          salesChannelIds: [channel!.id],
+        },
+      });
+      expect(created.statusCode, created.body).toBe(409);
+      expect(created.json().error).toMatchObject({ code: 'RECORD_MERGE_IN_PROGRESS', details: { mergeId } });
 
       await h.recordMergeRuntime.run(mergeId);
       expect((await cradle().recordMergeService.get(mergeId))?.state).toBe('completed');
