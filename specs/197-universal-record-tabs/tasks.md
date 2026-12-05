@@ -174,14 +174,23 @@ Depends on WP-1.
 Depends on WP-1. Packages: `contracts` (P1 `saveSession` field and its type test), `admin-kit`,
 `_i18n` (core string).
 
-- [ ] T070 Tests: `renderPanel` puts `tabId` in the contribution context; a participant registered
+- [x] T070 Tests: `renderPanel` puts `tabId` in the contribution context; a participant registered
   inside records `tab`; `tabOf` returns it and `null` for host-owned parts; `unsaved` is set while a
   counted participant of that tab is dirty and cleared after save or discard; `panelKey` change
-  remounts the panel. Red.
-- [ ] T071 Implement P2 in `use-record-tab-zone.tsx`, `contribution-context.ts`,
-  `session-store.ts`, `SaveSessionProvider.tsx`.
-- [ ] T072 Contracts: `RecordTabHostDeclaration.saveSession`, with the props type test (P1).
-- [ ] T073 `recordTabs.unsaved` in `packages/modules/_i18n/i18n/en.json` and `pl.json`.
+  remounts the panel. Red. Done in #2281; the tests are in
+  `admin/test/kit/kit-record-tab-zone-save-session.test.tsx`, where the kit's hook tests run
+  (`admin-kit` has no test runner of its own). The context's `tabId` is observed through the
+  participant's recorded tab, since `ZoneContributionContext` is not exported. No record-tab zone
+  carries a session in contracts before WP-12, so the cases hand `opportunity.detail.tabs` a
+  session handle beside its own props.
+- [x] T071 Implement P2 in `use-record-tab-zone.tsx`, `contribution-context.ts`,
+  `session-store.ts`, `SaveSessionProvider.tsx`. Done in #2281; the hook reads the
+  session from the zone props' `saveSession` handle, so a host without one, or with
+  `INERT_SAVE_SESSION`, shows no marker.
+- [x] T072 Contracts: `RecordTabHostDeclaration.saveSession`, with the props type test (P1). Done in
+  #2281.
+- [x] T073 `recordTabs.unsaved` in `packages/modules/_i18n/i18n/en.json` and `pl.json`. Done in
+  #2281; a kit test reads the marker's words off both shipped bundles.
 
 ### WP-12 — Session hosts wire 2a: product, organization, customer (US6, FR-034, FR-036)
 
