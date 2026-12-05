@@ -131,10 +131,18 @@ function setup(present = new Set(['carts', 'quick_order', 'orders'])) {
     manifests: () => MANIFESTS,
     isModulePresent: (moduleId) => present.has(moduleId),
   });
-  /** `customer_accounts`' role Command port: the holders it reports, and the children it builds. */
+  /**
+   * `customer_accounts`' role Command port: the holders it reports, and the children it builds.
+   * Only the co-transactional read is offered, and the `EntityManager` it is asked on is recorded
+   * (issue #2241).
+   */
   const holders = new Map<string, string[]>();
+  const holderReads: unknown[] = [];
   const accounts = {
-    holdersOf: async (_organizationId: string, roleId: string) => holders.get(roleId) ?? [],
+    holdersOfWithin: async (em: EntityManager, _organizationId: string, roleId: string) => {
+      holderReads.push(em);
+      return holders.get(roleId) ?? [];
+    },
     changeRole: (input: { organizationId: string; customerAccountId: string; roleId: string }) => ({
       action: 'customer_account.change_role',
       objectType: 'organization',
@@ -154,7 +162,7 @@ function setup(present = new Set(['carts', 'quick_order', 'orders'])) {
     },
   };
   const run = <T>(command: Command<T>): Promise<CommandOutcome<T>> => command.run(ctx);
-  return { store, deps, run, present, holders, children };
+  return { store, deps, run, present, holders, children, holderReads, ctx };
 }
 
 async function refusal(promise: Promise<unknown>): Promise<{ statusCode: number; code: string; details?: unknown }> {
@@ -463,6 +471,22 @@ describe('organization_role.delete', () => {
       replacementRoleId: member.id,
       reassignedInvitations: ['invitation-1', 'invitation-2'],
     });
+  });
+
+  it("reads the holders on the Command's own EntityManager (issue #2241)", async () => {
+    const { deps, run, store, holders, holderReads, ctx } = setup();
+    const role = store.seed({ organizationId: ORG, kind: 'custom', name: 'Buyers', nameNormalized: 'buyers' });
+    holders.set(role.id, ['account-1']);
+    await run(
+      makeDeleteOrganizationRoleCommand(deps, {
+        organizationId: ORG,
+        roleId: role.id,
+        expectedVersion: 1,
+        replacementRoleId: store.roleOf(ORG, 'member').id,
+      }),
+    );
+    expect(holderReads).toHaveLength(1);
+    expect(holderReads[0]).toBe(ctx.em);
   });
 
   it('refuses a replacement equal to the deleted role, and one of another Organization', async () => {
