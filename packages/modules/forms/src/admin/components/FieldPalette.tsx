@@ -29,7 +29,7 @@ export function FieldPalette({ onAdd, disabled = false, lockedFor = null }: Fiel
     event.dataTransfer.effectAllowed = 'copy';
   };
   return (
-    <Card role="region" aria-labelledby="forms-palette-title" className="lg:sticky lg:top-4">
+    <Card role="region" aria-labelledby="forms-palette-title" className="lg:sticky lg:top-4 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto">
       <CardHeader>
         <CardTitle id="forms-palette-title">{t('palette.title')}</CardTitle>
         {lockedFor === null ? <CardDescription className="text-xs">{t('palette.hint')}</CardDescription> : null}
