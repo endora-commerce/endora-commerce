@@ -28,10 +28,10 @@ to it and where; everything the script already does is untouched.
 pnpm --filter backend run check:release-intent -- --since "origin/$base"
 
 # Override the base release (release branches, T104/T106, local investigation):
-pnpm --filter backend exec tsx scripts/check-release-intent.ts --since origin/master --contract-base v0.112.0
+pnpm --filter backend exec tsx scripts/check-release-intent.ts --since origin/master --contract-base v0.113.0
 
 # The comparison alone, with no branch diff (local; never used by CI):
-pnpm --filter backend exec tsx scripts/check-release-intent.ts --contract-base v0.112.0
+pnpm --filter backend exec tsx scripts/check-release-intent.ts --contract-base v0.113.0
 ```
 
 - **Base**: `--contract-base <ref>` if given, else the nearest `v*` release tag reachable from `HEAD`
