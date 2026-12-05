@@ -93,7 +93,13 @@ the two would drift.
    `backend` and `@endora-commerce/cli`) against HEAD's `node_modules`, and map each diagnostic's
    identifier back to its entry. Both trees resolve one dependency set, so a dependency's own type
    change (MikroORM 7) is not a finding. Overloaded methods compare the last overload — a stated
-   limitation in the code header and the published guide.
+   limitation in the code header and the published guide. Both trees are also **one** program, so
+   a nominal brand each declares (`declare const BRAND: unique symbol`) would be two symbols and a
+   branded type assignable to neither copy of itself — identical sources reported as changed,
+   which is what `CustomerAccountCommandPort.create` and `createStandalone` showed against
+   `v0.114.0` through `BuyerSelfServiceCallGrant`. Each top-level `unique symbol` const is
+   therefore given one identity across the two trees, keyed by its repository-relative file and
+   name; a brand renamed or moved is keyed apart and still compares as changed.
 5. **Read deprecations** from the base JSDoc of each entry, and parse the grammar of every
    `@deprecated` on a surface entry at HEAD.
 
