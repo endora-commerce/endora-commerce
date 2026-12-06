@@ -3,12 +3,14 @@
 ---
 
 A slot field can be anchored to a record tab its own module contributes
-(`specs/197-universal-record-tabs/`, WP-14, layer 2b). Additive; every existing anchor, layout and
-host declaration behaves as before.
+(`specs/197-universal-record-tabs/`, WP-14, layer 2b). Every existing anchor, layout and host
+declaration behaves as before, but the anchor union widens, so read the first item if you narrow it.
 
 - `AdminFieldContributionSchema.anchor` accepts a third variant, `{ tab: '<tabId>', position:
   'start' | 'end' }`, where `<tabId>` follows the record-tab id pattern. `FormLayoutSlot['anchor']`
-  widens with it.
+  widens with it. **A consumer that narrows the anchor with `'field' in anchor` and treats the
+  else branch as a section anchor now misreads a tab anchor**: test `'tab' in anchor` (or
+  `'section' in anchor`) explicitly and handle the new case.
 - `RecordTabHostDeclaration` gains `slotForms?: readonly string[]`: the declared forms whose slot
   fields may be anchored to a contributed tab on that host. `RECORD_TAB_HOSTS` lists
   `organization.edit` on `organization.detail.tabs`, `customer_account.edit` on
