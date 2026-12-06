@@ -256,7 +256,12 @@ list filter is not one. A tab-body zone (the host owns the button, a module fill
    - one entry in `RECORD_TAB_HOSTS`: `hostModule`, `reservedIds` (every tab id of the host's own
      and every retired alias it still redirects) and `defaultTab`, a member of `reservedIds`
      (RT7). A member without a declaration, or a declaration without a member, does not
-     type-check;
+     type-check. Write `reservedIds` as an inline array of string literals and `defaultTab` as a
+     string literal — never a spread, a constant or a computed value, not even the screen's own
+     tab list: `check:release-intent` derives a contract-surface row from each literal
+     (`specs/conventions/contract-surface.md`, *The admin zone rows, read*) and refuses, exit 2,
+     a row it cannot read. Item 5's host test is what keeps the literals equal to the screen's
+     constants;
    - one `useRecordTabZone('<member>', props)` call in the host screen, with memoised props. The
      kit reads the reserved ids from the declaration; the `reservedIds` option only adds ids
      beyond it (RT9);
@@ -305,6 +310,26 @@ list filter is not one. A tab-body zone (the host owns the button, a module fill
    module is off on either axis and when the permission is missing; `?tab=<id>` selects it on first
    paint and, while it is hidden, opens the default tab with the address unchanged; a reserved id
    and a duplicate id are not drawn; and its button and panel carry `data-module`.
+9. **A host with one Save offers it to its tabs** (layer 2a,
+   `specs/197-universal-record-tabs/contracts/record-tab-participation.md` P1, P2, P2.1; FR-030 –
+   FR-036). The product editor, the organization detail and the customer detail do. Such a host:
+   - declares `saveSession: true` in its `RECORD_TAB_HOSTS` entry, as a literal, and its zone props
+     carry `saveSession: EditorSaveSessionHandle`. A contracts type test keeps the two equal;
+   - passes `useSaveSession().handle` in the memoised zone props;
+   - has **Show** consult `useSaveSession().tabOf(partId)` first. When it is not `null`, Show
+     selects that tab and then focuses the first `[aria-invalid="true"]` in the panel. Only then
+     does Show fall back to the host's own mapping;
+   - spreads each contributed item's `unsaved` into its `TabItem`. A host tab's own marker counts
+     only the parts whose `tabOf` is `null`;
+   - passes the key it bumps on discard-and-reload as the hook's `panelKey`, so the open panel
+     remounts and reads again. A host with no discard-and-reload, such as the customer detail,
+     has no key to pass;
+   - extends its item 8 test with a test-only participant. That test proves the count, the write
+     order (host part first), Show, the marker appearing and clearing, the partial-failure retry
+     and, where the host reloads, the remount.
+
+   A contributed panel joins the Save only by calling `useSaveParticipant`. One that does not is
+   still under item 7.
 
 ## Form extensions — adopting a declared form
 

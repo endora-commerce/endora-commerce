@@ -7,9 +7,8 @@ The organization detail becomes a record-tab host: a module may add a whole tab 
 
 - `AdminZoneNameSchema` and `RECORD_TAB_ZONE_NAMES` gain `organization.detail.tabs`. Contribute to
   it with `recordTabComponent('organization.detail.tabs', …)` from `@endora-commerce/admin-kit`.
-- Its props in `AdminZonePropsMap` are the existing `OrganizationDetailSalesZoneProps`:
-  `organizationId` and no save session, because a contributed panel saves its own data
-  immediately and the page's one Save does not count it.
+- Its props in `AdminZonePropsMap` are the existing `OrganizationDetailZoneProps`:
+  `organizationId` and the page's `saveSession` (WP-12, layer 2a).
 - `RECORD_TAB_HOSTS` gains `organization.detail.tabs`: host `organizations`, reserved ids
   `overview`, `members`, `commerce`, `tax` and `sales`; default tab `overview`. A contributed tab
   claiming one of them is not drawn.

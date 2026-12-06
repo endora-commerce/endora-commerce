@@ -22,9 +22,12 @@ type AdoptingZone =
   | 'product.editor.pricing.after'
   | 'product.editor.channels'
   | 'product.editor.field.after'
+  | 'product.editor.tabs'
   | 'category.editor.after'
   | 'organization.detail.after'
+  | 'organization.detail.tabs'
   | 'customer.detail.after'
+  | 'customer.detail.tabs'
   | 'sales_channel.editor.after';
 
 /** Distributive, so one non-adopting zone that gained a handle makes the union non-`never`. */
@@ -41,9 +44,13 @@ describe('the save-session handle in the zone contract', () => {
     expectTypeOf<SessionOf<'product.editor.pricing.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'product.editor.channels'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'product.editor.field.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
+    // Spec 197 layer 2a: a contributed tab may join the editor's one Save.
+    expectTypeOf<SessionOf<'product.editor.tabs'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'category.editor.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'organization.detail.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
+    expectTypeOf<SessionOf<'organization.detail.tabs'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'customer.detail.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
+    expectTypeOf<SessionOf<'customer.detail.tabs'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'sales_channel.editor.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
 
     // Required, not optional: a host that adopts cannot forget to pass it.

@@ -5,7 +5,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import type { ReactElement, ReactNode } from 'react';
 import { recordTabComponent, type AdminContributions } from '@endora-commerce/admin-kit/contributions';
-import { useSaveParticipant, type SaveParticipantHandlers } from '@endora-commerce/admin-kit/lib';
+import { apiClient, useSaveParticipant, type SaveParticipantHandlers } from '@endora-commerce/admin-kit/lib';
 import type { AdminModulePresenceResponse, AdminZoneContribution, AdminZoneProps } from '@endora-commerce/contracts';
 import { adminSession, modulePresence, renderWithSession } from '../../helpers/render-with-session';
 import { installOffsetParentShim } from '../../helpers/layout-shim';
@@ -26,6 +26,8 @@ import { installOffsetParentShim } from '../../helpers/layout-shim';
 installOffsetParentShim();
 
 const getSpy = vi.fn();
+const patchSpy = vi.fn();
+const putSpy = vi.fn();
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
@@ -36,14 +38,15 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
     apiClient: {
       get: (...args: unknown[]) => getSpy(...args),
       post: vi.fn().mockResolvedValue({ data: {} }),
-      put: vi.fn().mockResolvedValue({ data: {} }),
-      patch: vi.fn().mockResolvedValue({ data: {} }),
+      put: (...args: unknown[]) => putSpy(...args),
+      patch: (...args: unknown[]) => patchSpy(...args),
       delete: vi.fn().mockResolvedValue({ data: {} }),
     },
   };
 });
 
 const { CustomerDetail } = await import('../../../../packages/modules/customers/src/admin/pages/CustomerDetail');
+const { ApiError } = await import('@endora-commerce/admin-kit/lib');
 
 const read = (path: string): Record<string, string> =>
   JSON.parse(readFileSync(resolve(process.cwd(), path), 'utf8')) as Record<string, string>;
@@ -135,6 +138,7 @@ const PROBE_BUNDLE = {
   'recordTab.reserved': 'Reserved probe',
   'recordTab.duplicate': 'Duplicate probe',
   'recordTab.countLabel': '{label}, open invoices: {count}',
+  'recordTab.notes': 'Notes',
 };
 
 // --- A test-only participant of `customer.detail.after`, so Profile's kept draft is observable ---
@@ -167,7 +171,9 @@ const DEFAULTS: AdminZoneContribution = {
   component: () => Promise.resolve({ default: DefaultsPanel }),
 };
 
-const REGISTRY = [
+type Registry = readonly { moduleId: string; contributions: AdminContributions }[];
+
+const REGISTRY: Registry = [
   { moduleId: PROBE, contributions: PROBE_CONTRIBUTIONS },
   { moduleId: DEFAULTS_MODULE, contributions: { zones: [DEFAULTS] } },
 ];
@@ -209,7 +215,7 @@ function renderDetail(
     query?: string;
     permissions?: readonly string[];
     off?: Axis;
-    registry?: typeof REGISTRY | [];
+    registry?: Registry;
     state?: unknown;
   } = {},
 ): void {
@@ -235,7 +241,7 @@ function renderDetail(
         permissions: options.permissions ?? ['customers:read', 'customers:manage', 'test_probe:read'],
       }),
       presence: presence(options.off),
-      contributions: options.registry ?? REGISTRY,
+      contributions: [...(options.registry ?? REGISTRY)],
       bundle: { customers: en, core: coreEn, [PROBE]: PROBE_BUNDLE },
     },
   );
@@ -255,6 +261,8 @@ beforeEach(() => {
     if (url === `${DETAIL_URL}/carts`) return { data: { current: null, abandoned: [] } };
     return { data: [], meta: { total: 0, page: 1, pageSize: 20 } };
   });
+  patchSpy.mockReset().mockResolvedValue({ data: {} });
+  putSpy.mockReset().mockResolvedValue({ data: {} });
   counter.mockClear();
   countModule.mockClear();
   panelModule.mockClear();
@@ -267,7 +275,10 @@ describe('CustomerDetail — the customer.detail.tabs zone (spec 197 WP-6)', () 
     await strip();
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Credit, open invoices: 3' })).toBeInTheDocument());
     expect(tabNames()).toEqual([T('detail.tabs.profile'), 'Loyalty', 'Credit 3', T('detail.tabs.activity')]);
-    expect(counter).toHaveBeenCalledWith({ customerId: CUSTOMER_ID }, expect.any(AbortSignal));
+    expect(counter).toHaveBeenCalledWith(
+      { customerId: CUSTOMER_ID, saveSession: { sessionId: expect.any(String) } },
+      expect.any(AbortSignal),
+    );
     // Nothing of a panel is fetched until its tab is opened.
     expect(panelModule).not.toHaveBeenCalled();
   });
@@ -384,5 +395,191 @@ describe('CustomerDetail — the customer.detail.tabs zone (spec 197 WP-6)', () 
     expect(page.match(/useRecordTabZone\(/g)).toHaveLength(1);
     expect(page).toContain("useRecordTabZone('customer.detail.tabs'");
     expect(page).not.toMatch(/test_probe/);
+  });
+});
+
+// --- Layer 2a: a contributed tab that joins the page's one Save -------------------------------
+
+/**
+ * `specs/197-universal-record-tabs/` WP-12, T080 (P2.1, FR-030 – FR-036; User Story 6): the
+ * contributor registers one save-session participant, `test_probe:notes`, inside its tab. Its own
+ * write is `PUT /probe-notes`; the host part is the customer's custom fields (`PATCH
+ * …/custom-fields`). Every write lands in one ordered log.
+ *
+ * The customer detail has no discard-and-reload — its Save carries no version check and nothing
+ * on the page discards every change — so there is no reload key to remount a panel with, and no
+ * remount case here (FR-034 holds vacuously).
+ */
+interface NotesDraft {
+  readonly text: string;
+}
+const NOTES_LOADED: NotesDraft = { text: 'stored' };
+const NOTES_URL = '/probe-notes';
+const CUSTOM_FIELDS_URL = `${DETAIL_URL}/custom-fields`;
+const notes: { invalid: string | null } = { invalid: null };
+const NOTES_HANDLERS: SaveParticipantHandlers<NotesDraft> = {
+  changeCount: (draft, baseline) => (draft.text === baseline.text ? 0 : 1),
+  validate: async () => ({ fields: notes.invalid === null ? {} : { text: notes.invalid } }),
+  save: async (draft) => {
+    await apiClient.put(NOTES_URL, draft);
+    return draft;
+  },
+};
+
+/** The 2a panel: its value lives in the participant's draft only (FR-033). */
+function NotesPanel(props: AdminZoneProps<'customer.detail.tabs'>): ReactNode {
+  const part = useSaveParticipant(
+    props.saveSession,
+    { key: 'notes', label: 'Probe notes', writable: true, loaded: NOTES_LOADED },
+    NOTES_HANDLERS,
+  );
+  const error = part.issues?.fields['text'];
+  return (
+    <div>
+      <label>
+        Probe notes
+        <input
+          value={part.draft?.text ?? ''}
+          aria-invalid={error ? true : undefined}
+          onChange={(event): void => part.setDraft({ text: event.target.value })}
+        />
+      </label>
+      {error ? <span>{error}</span> : null}
+    </div>
+  );
+}
+
+const SESSION_REGISTRY: Registry = [
+  {
+    moduleId: PROBE,
+    contributions: {
+      zones: [
+        recordTabComponent('customer.detail.tabs', () => Promise.resolve({ default: NotesPanel }), {
+          tab: { id: 'test_probe.notes', labelKey: 'recordTab.notes' },
+          weight: 100,
+          requiredPermission: 'test_probe:read',
+        }),
+      ],
+    },
+  },
+];
+
+const LOYALTY_DEFINITION = {
+  id: '00000000-0000-4000-8000-00000000d197',
+  entityType: 'customer',
+  key: 'loyalty_tier',
+  label: { en: 'Loyalty tier' },
+  labelDefault: 'Loyalty tier',
+  valueType: 'text',
+  required: false,
+  sortOrder: 0,
+  config: {},
+  options: [],
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+
+const writes: string[] = [];
+const notesTab = (): HTMLElement => screen.getByRole('tab', { name: /^Notes/ });
+const saveButton = (): HTMLElement => screen.getByRole('button', { name: /^Save/ });
+const UNSAVED = coreEn['recordTabs.unsaved']!;
+
+async function stageTier(value = 'silver'): Promise<void> {
+  await strip();
+  fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${T('detail.tabs.profile')}`) }));
+  fireEvent.change(await screen.findByLabelText('Loyalty tier'), { target: { value } });
+}
+
+async function stageNotes(value = 'edited'): Promise<void> {
+  await strip();
+  fireEvent.click(await screen.findByRole('tab', { name: /^Notes/ }));
+  fireEvent.change(await screen.findByLabelText('Probe notes'), { target: { value } });
+}
+
+describe('CustomerDetail — a contributed tab joins the one Save (spec 197 WP-12, layer 2a, P2.1)', () => {
+  beforeEach(() => {
+    writes.length = 0;
+    notes.invalid = null;
+    getSpy.mockImplementation(async (url: string) => {
+      if (url === DETAIL_URL) return { data: customer() };
+      if (url === '/api/v1/admin/custom-fields/definitions?entityType=customer') return { data: [LOYALTY_DEFINITION] };
+      if (url === `${DETAIL_URL}/addresses`) return { data: { organization: [], personal: [] } };
+      return { data: [], meta: { total: 0, page: 1, pageSize: 20 } };
+    });
+    patchSpy.mockImplementation(async (url: string) => {
+      writes.push(`PATCH ${url}`);
+      return { data: customer() };
+    });
+    putSpy.mockImplementation(async (url: string) => {
+      writes.push(`PUT ${url}`);
+      return { data: {} };
+    });
+  });
+
+  it('counts the participant in the Save, and marks its tab — not Profile — while it holds a change', async () => {
+    renderDetail({ registry: SESSION_REGISTRY });
+    await stageNotes();
+    await waitFor(() => expect(saveButton()).toHaveTextContent('Save 1 change'));
+    await waitFor(() => expect(notesTab()).toHaveAccessibleName(`Notes (${UNSAVED})`));
+    // The participant lives on its own tab: Profile holds nothing unsaved.
+    expect(screen.getByRole('tab', { name: new RegExp(`^${T('detail.tabs.profile')}`) })).toHaveAccessibleName(
+      T('detail.tabs.profile'),
+    );
+    await stageTier();
+    expect(saveButton()).toHaveTextContent('Save 2 changes');
+    // The panel unmounted with the switch; the session keeps its draft and its tab (FR-033).
+    expect(screen.queryByLabelText('Probe notes')).toBeNull();
+    expect(notesTab()).toHaveAccessibleName(`Notes (${UNSAVED})`);
+    fireEvent.click(notesTab());
+    expect(await screen.findByLabelText('Probe notes')).toHaveValue('edited');
+  });
+
+  it('writes the host’s change first and the participant’s second, then clears the marker', async () => {
+    renderDetail({ registry: SESSION_REGISTRY });
+    await stageNotes();
+    await stageTier();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(writes).toEqual([`PATCH ${CUSTOM_FIELDS_URL}`, `PUT ${NOTES_URL}`]));
+    await waitFor(() => expect(notesTab()).toHaveAccessibleName('Notes'));
+  });
+
+  it('Show on a refused participant selects the contributed tab and focuses its first invalid field', async () => {
+    notes.invalid = 'Not valid notes';
+    renderDetail({ registry: SESSION_REGISTRY });
+    await stageNotes('bad');
+    await stageTier();
+    fireEvent.click(saveButton());
+
+    const heading = await screen.findByText(coreEn['saveSession.summary.refused']!);
+    const summary = heading.closest('[role="alert"]') ?? heading.parentElement!.parentElement!;
+    expect(writes).toEqual([]);
+    expect(summary).toHaveTextContent('Probe notes — 1 problem');
+    fireEvent.click(within(summary as HTMLElement).getByRole('button', { name: /Probe notes/ }));
+    await waitFor(() => expect(notesTab()).toHaveAttribute('aria-selected', 'true'));
+    expect(search().get('tab')).toBe('test_probe.notes');
+    expect(await screen.findByText('Not valid notes')).toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Probe notes')));
+  });
+
+  it('keeps a failed participant staged after the host saved, and the next Save writes only it', async () => {
+    putSpy.mockImplementationOnce(async (url: string) => {
+      writes.push(`PUT ${url}`);
+      throw new ApiError(500, { error: { code: 'INTERNAL', message: 'The server failed.', requestId: 'r' } } as never);
+    });
+    renderDetail({ registry: SESSION_REGISTRY });
+    await stageNotes();
+    await stageTier();
+    fireEvent.click(saveButton());
+
+    expect(await screen.findByText(coreEn['saveSession.summary.partial']!)).toBeInTheDocument();
+    expect(screen.getByText(/Not saved: Probe notes/)).toBeInTheDocument();
+    await waitFor(() => expect(saveButton()).toHaveTextContent('Save 1 change'));
+    expect(notesTab()).toHaveAccessibleName(`Notes (${UNSAVED})`);
+
+    writes.length = 0;
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(writes).toEqual([`PUT ${NOTES_URL}`]));
+    expect(patchSpy).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(notesTab()).toHaveAccessibleName('Notes'));
   });
 });

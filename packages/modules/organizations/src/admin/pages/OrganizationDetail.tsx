@@ -241,10 +241,19 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
   const salesTabShown = canSeeSalesReps || salesContributions.length > 0;
   // `specs/197-universal-record-tabs/` WP-5 (RT10 – RT12): the tabs other modules add, after the
   // screen's own. The kit has already applied both presence axes, the permission and `match`, and
-  // reserves the screen's own ids from the zone's declaration. Layer 1: a panel saves on its own,
-  // so the props carry no save session and the page's one Save never counts it (FR-012).
-  const tabZoneProps = useMemo(() => ({ organizationId: id }), [id]);
+  // reserves the screen's own ids from the zone's declaration. WP-12 (layer 2a, FR-030): the props
+  // carry the page's save session, so a panel may join the one Save; one that does not saves on its
+  // own and the Save never counts it (FR-012). `panelKey` is the reload key below, so a version
+  // conflict's discard remounts the open panel and it reads its values again (FR-034).
+  const session = useSaveSession();
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  // A new value remounts what holds a read of its own (the zones' panels, the custom-field
+  // panel) and re-reads the restrictions — after a version conflict discarded every change.
+  const [reloadKey, setReloadKey] = useState(0);
+  const tabZoneProps = useMemo(() => ({ organizationId: id, saveSession: session.handle }), [id, session.handle]);
   const contributed = useRecordTabZone('organization.detail.tabs', tabZoneProps, {
+    panelKey: reloadKey,
     fallback: (
       <p role="status" className="text-sm text-muted-foreground">
         {t('common.state.loading')}
@@ -369,18 +378,12 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
   }, []);
 
   // --- The one Save (feature 180, WP-7) -------------------------------------------------
-  const session = useSaveSession();
-  const sessionRef = useRef(session);
-  sessionRef.current = session;
   // The host part's writes need `customers:manage`; without it the screen's own sections are
   // read-only, so nothing is staged that the Save would never write (FR-035).
   const canManage = hasPermission('customers:manage');
   const [edits, setEdits] = useState<HostEdits>({});
   // The stored allow-lists, as the restrictions panel last read them.
   const [restrictionsStored, setRestrictionsStored] = useState<RestrictionsSelection | null>(null);
-  // A new value remounts what holds a read of its own (the zone's panels, the custom-field
-  // panel) and re-reads the restrictions — after a version conflict discarded every change.
-  const [reloadKey, setReloadKey] = useState(0);
   const [restrictionsReloadKey, setRestrictionsReloadKey] = useState(0);
   const [customFieldErrors, setCustomFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -608,10 +611,21 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
 
   /**
    * The summary's "Show": the part's first marked field, else its first control — on whichever
-   * tab holds it, which is opened first (a hidden control cannot take focus).
+   * tab holds it, which is opened first (a hidden control cannot take focus). A participant of a
+   * contributed tab names its tab itself (spec 197 P2): that tab is selected, which mounts its
+   * panel, and then its first marked field takes focus.
    */
   const zoneRef = useRef<HTMLDivElement | null>(null);
   const showPart = (partId: string): void => {
+    const contributedTab = partId === 'host' ? null : session.tabOf(partId);
+    if (contributedTab !== null) {
+      selectTab(contributedTab);
+      setTimeout(() => {
+        const panel = document.querySelector<HTMLElement>('[data-org-contributed-tab]');
+        (panel?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? panel)?.focus();
+      }, 0);
+      return;
+    }
     const root: ParentNode | null = partId === 'host' ? document : zoneRef.current;
     const target =
       root?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
@@ -687,10 +701,15 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
   }
 
   // Zeigarnik: a tab says it holds what the page Save has not written yet. The custom fields are
-  // Overview's; every other host change and every zone panel is Commerce's.
+  // Overview's; every other host change and every stack-zone panel is Commerce's. A participant of
+  // a contributed tab is that tab's, which the kit marks itself (spec 197 P2, FR-032).
   const customFieldCount = canManage ? changedCustomFields(edits.customFieldValues, org.customFieldValues ?? {}) : 0;
   const overviewUnsaved = customFieldCount > 0;
-  const commerceUnsaved = hostCount - customFieldCount + session.dirtyCount > 0;
+  const commercePanelCount = session
+    .dirtyParticipants()
+    .filter((part) => session.tabOf(part.id) === null)
+    .reduce((sum, part) => sum + (part.count ?? 1), 0);
+  const commerceUnsaved = hostCount - customFieldCount + commercePanelCount > 0;
   const unsavedLabel = own('detail.tabs.unsaved');
   const tabItems = [
     { value: 'overview' as const, label: own('detail.tabs.overview'), icon: <Building2 />, unsaved: overviewUnsaved ? unsavedLabel : undefined },
@@ -706,6 +725,8 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
       module: item.module,
       count: item.count ?? 0,
       ...(item.countLabel === undefined ? {} : { countLabel: item.countLabel }),
+      // Layer 2a: the kit's words while a participant of this tab holds a change (FR-032).
+      unsaved: item.unsaved,
     })),
   ];
 
@@ -995,8 +1016,11 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
 
           {/* A contributed tab (spec 197 RT10 item 5): its panel, in the zone's error boundary,
               mounted only while it is open; `renderPanel` answers nothing for one of the screen's
-              own tabs. It saves its own data, outside the page's one Save. */}
-          {contributed.renderPanel(tab)}
+              own tabs. It saves its own data, or joins the page's one Save through the session in
+              its props (layer 2a), its draft kept by the session while the panel is unmounted. */}
+          {contributed.tabs.some((item) => item.id === tab) ? (
+            <div data-org-contributed-tab={tab}>{contributed.renderPanel(tab)}</div>
+          ) : null}
         </RecordTabs>
       </DeclaredFormProvider>
 
