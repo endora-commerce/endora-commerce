@@ -223,17 +223,18 @@ Depends on WP-1.
   presence and the address, layer-1 writes, when to opt into layer 2 (written for what has
   shipped; layer-2 sections land with WP-12 to WP-14), the checks, and the prior-art comparison in
   short. Done here, with the 2a and 2b sections (T082, T092) and the page in the Architecture
-  sidebar. The *Host-entity fields on a contributed tab* section is a heading and one sentence
-  until WP-14 (#2274); its body is T103. The examples name modules and files rather than module
+  sidebar. The *Host-entity fields on a contributed tab* section was a heading and one sentence
+  until WP-14 (#2274) merged; its body landed as T103. The examples name modules and files rather than module
   source paths (`check:module-docs` `derived-fact-in-prose`), so only the contracts snippet is
   `verbatim-from`-checked.
 - [x] T061 Polish translation under `docs/i18n/pl/docusaurus-plugin-content-docs/current/architecture/`,
   pinned; `check:docs-translations` 0 findings. The glossary in
   `docs/docs/contributing/translations.md` gains the admin zone, record tab and save session rows.
-- [ ] T062 One paragraph in `customisation-ladder.md` § *Declared form extensions* and in
-  `admin-form-extensions.md` pointing to the page (EN and PL). **Partly done**: the
-  `customisation-ladder.md` paragraph (EN and PL) is in. The `admin-form-extensions.md` paragraph
-  waits for WP-14 (#2274), which edits that page; it lands with or after T103.
+- [x] T062 One paragraph in `customisation-ladder.md` § *Declared form extensions* and in
+  `admin-form-extensions.md` pointing to the page (EN and PL). Done: the `customisation-ladder.md`
+  paragraph, and, after WP-14 merged, the `admin-form-extensions.md` paragraph at the end of
+  § *On a tab your module contributes*, linking the page and its `#host-entity-fields` section. EN
+  and PL, re-pinned.
 - [x] T063 Each adopted host's module page (`packages/modules/<id>/docs/<page>.md`, and its Polish
   cache entry and materialised file under `docs/i18n/pl/`, then `check:docs-translations`, per
   `specs/conventions/module-documentation.md`): "other modules may add tabs to this screen", added
@@ -347,10 +348,12 @@ Depends on WP-3, WP-5, WP-6 and WP-12. Packages: `contracts`, `admin-kit`, `cli`
   label from the module's own zone contribution through the kit's `useAdminContributions`, so it
   crosses no module boundary. It offers no position for such a slot, and the preview draws one
   group per tab.
-- [ ] T103 Docs: the host-entity fields section on the page and a paragraph in
+- [x] T103 Docs: the host-entity fields section on the page and a paragraph in
   `admin-form-extensions.md` (EN and PL). The paragraph is done, in § *On a tab your module
-  contributes* (EN and PL, re-pinned). The section on the page waits for WP-10: the page
-  `docs/docs/architecture/admin-record-tabs.md` does not exist yet. The operational item is in
+  contributes* (EN and PL, re-pinned). The section is done in WP-10: § *Host-entity fields on a
+  contributed tab* (`{#host-entity-fields}`) of `docs/docs/architecture/admin-record-tabs.md`, EN
+  and PL, re-pinned; the page's layers table, declaration bullets, hosts table and checks list
+  gained the layer, and its quoted product declaration gained the `slotForms` line. The operational item is in
   `specs/conventions/module-admin-surfaces.md` § *Record-tab hosts*, item 11, numbered after
   WP-13's item 10.
 
