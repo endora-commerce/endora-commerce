@@ -583,3 +583,134 @@ describe('ProductEditor — a contributed tab joins the one Save (spec 197 WP-12
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
   });
 });
+
+// --- Layer 2b: a contributed tab that declares its scopes -----------------------------------
+
+/**
+ * `specs/197-universal-record-tabs/` WP-13, T090 (P3, FR-040; User Story 7): `product.editor.tabs`
+ * declares the editor's three scope levels, and a contribution may declare the subset its panel
+ * supports. Outside it the tab stays in the strip and its body is the editor's global-only notice
+ * alone, with *Edit at Global* for an operator who may write; the panel is not mounted (OQ-4 = A,
+ * owner 2026-12-04). A tab that declares no scopes renders at every scope with the scope in its
+ * props.
+ */
+const scopedPanels = {
+  globalOnly: vi.fn(() => Promise.resolve({ default: ProbePanel })),
+  toChannel: vi.fn(() => Promise.resolve({ default: ProbePanel })),
+  everywhere: vi.fn(() => Promise.resolve({ default: ProbePanel })),
+};
+
+const SCOPED_REGISTRY: Registry = [
+  {
+    moduleId: PROBE,
+    contributions: {
+      zones: [
+        recordTabComponent('product.editor.tabs', scopedPanels.globalOnly, {
+          tab: { id: 'test_probe.warranty', labelKey: 'recordTab.warranty', scopes: ['global'] },
+          weight: 100,
+          requiredPermission: 'test_probe:read',
+        }),
+        recordTabComponent('product.editor.tabs', scopedPanels.toChannel, {
+          tab: { id: 'test_probe.logistics', labelKey: 'recordTab.logistics', scopes: ['global', 'channel'] },
+          weight: 200,
+          requiredPermission: 'test_probe:read',
+        }),
+        recordTabComponent('product.editor.tabs', scopedPanels.everywhere, {
+          tab: { id: 'test_probe.notes', labelKey: 'recordTab.notes' },
+          weight: 300,
+          requiredPermission: 'test_probe:read',
+        }),
+      ],
+    },
+  },
+  { moduleId: 'seo', contributions: SEO_STAND_IN },
+];
+
+const AT_CHANNEL = `scope=channel&channel=${CH_RETAIL}`;
+const AT_CL = `scope=cl&channel=${CH_RETAIL}&language=pl-PL`;
+const NOT_AT_SCOPE = en['productEditor.contributedTab.notAtScope'];
+
+describe('ProductEditor — a contributed tab’s scopes (spec 197 WP-13, layer 2b, P3)', () => {
+  beforeEach(() => {
+    for (const panel of Object.values(scopedPanels)) panel.mockClear();
+  });
+
+  it('ships the notice’s words in the catalog bundle', () => {
+    expect(NOT_AT_SCOPE).toContain('{scope}');
+  });
+
+  it('shows the global-only notice alone for a Global-only tab at a channel, and mounts no panel', async () => {
+    renderEditor({ registry: SCOPED_REGISTRY, query: `${AT_CHANNEL}&tab=test_probe.warranty` });
+    await loaded();
+    // The tab stays in the strip and stays selected (US7 scenario 1).
+    await waitFor(() => expect(selected().textContent).toBe('Warranty'));
+    const panel = screen.getByRole('tabpanel');
+    const notice = await within(panel).findByTestId('global-only-tab-notice');
+    expect(notice).toHaveTextContent(NOT_AT_SCOPE!.replace('{scope}', 'Retail PL — all languages'));
+    expect(within(notice).getByRole('button', { name: en['productEditor.globalOnlyTab.editAtGlobal']! })).toBeInTheDocument();
+    expect(within(panel).queryByText(/probe panel/)).toBeNull();
+    expect(scopedPanels.globalOnly).not.toHaveBeenCalled();
+    expect(search().get('tab')).toBe('test_probe.warranty');
+  });
+
+  it('shows the notice at a channel and language too', async () => {
+    renderEditor({ registry: SCOPED_REGISTRY, query: `${AT_CL}&tab=test_probe.warranty` });
+    await loaded();
+    expect(await within(screen.getByRole('tabpanel')).findByTestId('global-only-tab-notice')).toBeInTheDocument();
+    expect(scopedPanels.globalOnly).not.toHaveBeenCalled();
+  });
+
+  it('Edit at Global moves the editor to Global, where the panel renders', async () => {
+    renderEditor({ registry: SCOPED_REGISTRY, query: `${AT_CHANNEL}&tab=test_probe.warranty` });
+    await loaded();
+    const notice = await within(screen.getByRole('tabpanel')).findByTestId('global-only-tab-notice');
+    fireEvent.click(within(notice).getByRole('button', { name: en['productEditor.globalOnlyTab.editAtGlobal']! }));
+    expect(
+      await within(screen.getByRole('tabpanel')).findByText(`probe panel for ${PRODUCT_ID} (simple) at global`),
+    ).toBeInTheDocument();
+    expect(search().get('scope')).toBe('global');
+    expect(search().get('tab')).toBe('test_probe.warranty');
+  });
+
+  it('offers no Edit at Global to an operator who may not write', async () => {
+    renderEditor({
+      registry: SCOPED_REGISTRY,
+      query: `${AT_CHANNEL}&tab=test_probe.warranty`,
+      permissions: ['catalog:read', 'test_probe:read'],
+    });
+    await loaded();
+    const notice = await within(screen.getByRole('tabpanel')).findByTestId('global-only-tab-notice');
+    expect(within(notice).queryByRole('button')).toBeNull();
+  });
+
+  it('renders a Global-only tab’s panel at Global, with no notice', async () => {
+    renderEditor({ registry: SCOPED_REGISTRY, query: 'scope=global&tab=test_probe.warranty' });
+    await loaded();
+    const panel = screen.getByRole('tabpanel');
+    expect(await within(panel).findByText(`probe panel for ${PRODUCT_ID} (simple) at global`)).toBeInTheDocument();
+    expect(within(panel).queryByTestId('global-only-tab-notice')).toBeNull();
+  });
+
+  it('renders a tab declaring Global and channel at a channel, and the notice at a channel and language (US7 scenario 2)', async () => {
+    renderEditor({ registry: SCOPED_REGISTRY, query: `${AT_CHANNEL}&tab=test_probe.logistics` });
+    await loaded();
+    expect(
+      await within(screen.getByRole('tabpanel')).findByText(`probe panel for ${PRODUCT_ID} (simple) at channel`),
+    ).toBeInTheDocument();
+    cleanup();
+    renderEditor({ registry: SCOPED_REGISTRY, query: `${AT_CL}&tab=test_probe.logistics` });
+    await loaded();
+    expect(await within(screen.getByRole('tabpanel')).findByTestId('global-only-tab-notice')).toBeInTheDocument();
+    expect(screen.queryByText(/probe panel/)).toBeNull();
+  });
+
+  it('renders a tab that declares no scopes at every scope, with the scope in its props (US7 scenario 3)', async () => {
+    renderEditor({ registry: SCOPED_REGISTRY, query: `${AT_CL}&tab=test_probe.notes` });
+    await loaded();
+    const panel = screen.getByRole('tabpanel');
+    expect(
+      await within(panel).findByText(`probe panel for ${PRODUCT_ID} (simple) at channel_language`),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByTestId('global-only-tab-notice')).toBeNull();
+  });
+});

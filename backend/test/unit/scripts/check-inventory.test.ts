@@ -4678,6 +4678,16 @@ const CHECKS: readonly CheckEntry[] = [
           'computed-tab-id',
         ),
       ),
+      // Spec 197 layer 2b (FR-041): `scopes` on a zone whose host declares no
+      // scope levels. The companion test proves the other shapes.
+      'record-tab-scopes-unscoped': top(() =>
+        adminZoneFindingCount(
+          recordTabZoneFixture(
+            recordTabContribution('tasks', "{ id: 'tasks.board', labelKey: 'a.b', scopes: ['global'] }"),
+          ),
+          'record-tab-scopes-unscoped',
+        ),
+      ),
       // A warning, and a shape the check claims to report: proven red here,
       // and that it leaves the exit status at 0 in the companion test.
       'record-tab-id-not-namespaced': top(() =>
@@ -12650,8 +12660,9 @@ describe('every red proof enters at the top of the analysis', () => {
       // widened to a module's own sources — the module-owned spelling of the
       // coupling, and one proof over the whole finding would let four of the five
       // go blind behind the first's red. Plus both stale directions of its ledger.
-      // Plus spec 197 RT15's six record-tab shapes, the warning among them.
-      'backend/scripts/check-admin-zones.ts': 18,
+      // Plus spec 197 RT15's six record-tab shapes, the warning among them, and
+      // layer 2b's `record-tab-scopes-unscoped` (FR-041).
+      'backend/scripts/check-admin-zones.ts': 19,
       // Eight findings and both vacuous-pass proofs. The discriminations —
       // a Puck field descriptor, a comment, a joining category declaration, a
       // tree-copy helper and a non-`node.type` switch — live in the companion

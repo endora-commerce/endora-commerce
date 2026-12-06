@@ -12,9 +12,11 @@ import {
   type ProductEditorTabZoneProps,
   type ProjectDetailZoneProps,
   type QuoteRequestDetailZoneProps,
+  type RecordTabDeclaration,
   type RecordTabHostDeclaration,
   type RecordTabZoneName,
   type SettingsSettingAfterZoneProps,
+  type TaskDetailZoneProps,
 } from './admin-contributions.js';
 import type { ScopeRef } from './product-scope-model.js';
 
@@ -242,8 +244,71 @@ describe('the product.editor.tabs record-tab zone', () => {
       ],
       defaultTab: 'details',
       saveSession: true,
+      scopeLevels: ['global', 'channel', 'channel_language'],
       slotForms: ['product.edit'],
     });
+  });
+});
+
+/**
+ * Layer 2b's scopes (`specs/197-universal-record-tabs/contracts/record-tab-participation.md` P1, P3;
+ * data-model §1 and §2; FR-040, FR-041): a host may declare the editor scope levels it edits at, and
+ * a contribution to such a host may declare the subset its panel supports, always with `global`.
+ */
+describe('record-tab scopes (2b)', () => {
+  const tab = (scopes: unknown): unknown => ({ id: 'logistics.shipping', labelKey: 'recordTab.label', scopes });
+
+  it('types the host’s levels and a tab’s scopes as editor scope levels', () => {
+    expectTypeOf<RecordTabHostDeclaration['scopeLevels']>().toEqualTypeOf<readonly ScopeRef['level'][] | undefined>();
+    expectTypeOf<NonNullable<RecordTabDeclaration['scopes']>[number]>().toEqualTypeOf<ScopeRef['level']>();
+  });
+
+  it('includes global in every declared host’s levels, without duplicates', () => {
+    for (const zone of RECORD_TAB_ZONE_NAMES) {
+      const levels = (RECORD_TAB_HOSTS[zone] as RecordTabHostDeclaration).scopeLevels;
+      if (levels === undefined) continue;
+      expect(levels, zone).toContain('global');
+      expect(new Set(levels).size, zone).toBe(levels.length);
+    }
+  });
+
+  it('declares scope levels on the product editor only (data-model §1)', () => {
+    const scoped = RECORD_TAB_ZONE_NAMES.filter(
+      (zone) => (RECORD_TAB_HOSTS[zone] as RecordTabHostDeclaration).scopeLevels !== undefined,
+    );
+    expect(scoped).toEqual(['product.editor.tabs']);
+  });
+
+  it('accepts a tab without scopes, and scopes that include global', () => {
+    expect(RecordTabDeclarationSchema.safeParse({ id: 'logistics.shipping', labelKey: 'recordTab.label' }).success).toBe(true);
+    expect(RecordTabDeclarationSchema.safeParse(tab(['global'])).success).toBe(true);
+    expect(RecordTabDeclarationSchema.safeParse(tab(['global', 'channel'])).success).toBe(true);
+    expect(RecordTabDeclarationSchema.safeParse(tab(['channel_language', 'global'])).success).toBe(true);
+  });
+
+  it('refuses scopes without global, empty, unknown or repeated (FR-041)', () => {
+    for (const scopes of [['channel'], [], ['language'], ['global', 'global']]) {
+      expect(RecordTabDeclarationSchema.safeParse(tab(scopes)).success, JSON.stringify(scopes)).toBe(false);
+    }
+  });
+
+  it('refuses scopes on a zone whose host declares no scope levels (FR-041)', () => {
+    const parsed = AdminZoneContributionSchema.safeParse({
+      zone: 'opportunity.detail.tabs',
+      weight: 0,
+      tab: tab(['global']),
+    });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['tab.scopes']);
+  });
+
+  it('accepts scopes on the product editor, a subset of its levels', () => {
+    const parsed = AdminZoneContributionSchema.parse({
+      zone: 'product.editor.tabs',
+      weight: 0,
+      tab: tab(['global', 'channel']),
+    });
+    expect(parsed.tab?.scopes).toEqual(['global', 'channel']);
   });
 });
 
@@ -386,6 +451,50 @@ describe('the project.detail.tabs record-tab zone', () => {
       defaultTab: 'overview',
     });
     const host: RecordTabHostDeclaration = RECORD_TAB_HOSTS['project.detail.tabs'];
+    expect(host.saveSession ?? false).toBe(false);
+  });
+});
+
+/**
+ * `task.detail.tabs` — the Task detail's record-tab zone (`specs/197-universal-record-tabs/` WP-9;
+ * RT8, RT10, RT11, data-model §1 and §3, US5). Its props reuse {@link TaskDetailZoneProps}; its
+ * declaration reserves the ids of `tasks`' `TASK_TABS`, with Comments as the default, and no save
+ * session: the screen edits inline.
+ */
+describe('the task.detail.tabs record-tab zone', () => {
+  it('is a declared member of the closed zone enum and a record-tab zone', () => {
+    expect(AdminZoneNameSchema.options).toContain('task.detail.tabs');
+    expect(RECORD_TAB_ZONE_NAMES).toContain('task.detail.tabs');
+    expect(isRecordTabZoneName('task.detail.tabs')).toBe(true);
+    expectTypeOf<'task.detail.tabs'>().toExtend<RecordTabZoneName>();
+  });
+
+  it('keeps task.detail.after a plain zone', () => {
+    expect(isRecordTabZoneName('task.detail.after')).toBe(false);
+  });
+
+  it('carries the Task’s id and nothing else', () => {
+    expectTypeOf<AdminZoneProps<'task.detail.tabs'>>().toEqualTypeOf<TaskDetailZoneProps>();
+    expectTypeOf<keyof TaskDetailZoneProps>().toEqualTypeOf<'taskId'>();
+  });
+
+  it('requires tab data on a contribution, and takes a namespaced id', () => {
+    const parsed = AdminZoneContributionSchema.parse({
+      zone: 'task.detail.tabs',
+      weight: 100,
+      tab: { id: 'timesheets.hours', labelKey: 'recordTab.label' },
+    });
+    expect(parsed.tab?.id).toBe('timesheets.hours');
+    expect(AdminZoneContributionSchema.safeParse({ zone: 'task.detail.tabs', weight: 100 }).success).toBe(false);
+  });
+
+  it('declares tasks’ own tabs, with Comments as the default and no save session', () => {
+    expect(RECORD_TAB_HOSTS['task.detail.tabs']).toEqual({
+      hostModule: 'tasks',
+      reservedIds: ['comments', 'attachments', 'history'],
+      defaultTab: 'comments',
+    });
+    const host: RecordTabHostDeclaration = RECORD_TAB_HOSTS['task.detail.tabs'];
     expect(host.saveSession ?? false).toBe(false);
   });
 });

@@ -829,6 +829,25 @@ export const AdminZoneNameSchema = z.enum([
    */
   'task.detail.after',
   /**
+   * The tabs other modules add to the Task detail's tab strip — a
+   * **record-tab zone** ({@link RECORD_TAB_ZONE_NAMES};
+   * `specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT7 – RT14).
+   *
+   * Each contribution is a whole tab — a button with a label and an optional
+   * count, plus one panel — declared with `recordTabComponent` and carrying
+   * {@link RecordTabDeclarationSchema} data in `tab`. `tasks` draws the strip,
+   * splices the contributed run between `attachments` and its last tab,
+   * `history` (the audit trail), and owns `?tab=`; the contributions order
+   * themselves by weight, then module id. The screen's own tabs are reserved
+   * by the zone's {@link RECORD_TAB_HOSTS} declaration.
+   *
+   * Mounted **once** per Task. Props: {@link TaskDetailZoneProps}, the Task's
+   * id and nothing else (Z3). A panel here is layer 1: it saves its own data
+   * through its own module's route and Command, immediately, as the screen's
+   * own inline edits do. `tasks` names no contributor and gains no edge.
+   */
+  'task.detail.tabs',
+  /**
    * The stack of panels a Project's detail screen ends with (issue #1905).
    *
    * Mounted **once** per Project, after the card that holds its tabs, on
@@ -932,6 +951,7 @@ export const RECORD_TAB_ZONE_NAMES = [
   'order.detail.tabs',
   'quote_request.detail.tabs',
   'project.detail.tabs',
+  'task.detail.tabs',
 ] as const satisfies readonly AdminZoneName[];
 
 /** A zone whose contributions are whole tabs of the host's record tab strip. */
@@ -980,6 +1000,15 @@ export interface RecordTabHostDeclaration {
    * the host's one request. Absent: no slot field may anchor to a tab here.
    */
   readonly slotForms?: readonly string[];
+  /**
+   * Layer 2b (`specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+   * P1, P3, FR-040): the editor scope levels the host edits at, `global`
+   * included. Absent, the host is not scoped and a contribution to its zone
+   * declares no `scopes`. Present, a contribution may declare `tab.scopes`, a
+   * subset of these that includes `global`, and the host shows its global-only
+   * notice instead of the panel at a level outside it.
+   */
+  readonly scopeLevels?: readonly ScopeRef['level'][];
 }
 
 /**
@@ -1025,6 +1054,8 @@ export const RECORD_TAB_HOSTS = {
     ],
     defaultTab: 'details',
     saveSession: true,
+    // The editor's scope switcher: Global, a channel, a channel and a language (feature 174).
+    scopeLevels: ['global', 'channel', 'channel_language'],
     slotForms: ['product.edit'],
   },
   // `organizations`' `ORGANIZATION_TAB_IDS`; Overview is the bare address.
@@ -1062,6 +1093,12 @@ export const RECORD_TAB_HOSTS = {
       'history',
     ],
     defaultTab: 'overview',
+  },
+  // `tasks`' `TASK_TABS`, in their order; the screen redirects no retired alias.
+  'task.detail.tabs': {
+    hostModule: 'tasks',
+    reservedIds: ['comments', 'attachments', 'history'],
+    defaultTab: 'comments',
   },
 } as const satisfies Record<RecordTabZoneName, RecordTabHostDeclaration>;
 
@@ -1350,7 +1387,9 @@ export interface OpportunityDetailZoneProps {
 }
 
 /**
- * A zone mounted once per Task, last in its detail screen's sidebar.
+ * A zone mounted once per Task, last in its detail screen's sidebar
+ * (`task.detail.after`), or as a tab of its strip (`task.detail.tabs`,
+ * `specs/197-universal-record-tabs/` WP-9).
  *
  * The Task's own id and nothing else: a contribution reads what it shows
  * through routes of its own, and the host hands over none of its data.
@@ -1555,6 +1594,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'product.content.editor': ProductContentEditorZoneProps;
   'settings.setting.after': SettingsSettingAfterZoneProps;
   'task.detail.after': TaskDetailZoneProps;
+  'task.detail.tabs': TaskDetailZoneProps;
   'project.detail.after': ProjectDetailZoneProps;
   'project.detail.sidebar': ProjectDetailZoneProps;
   'project.detail.tabs': ProjectDetailZoneProps;
@@ -1633,6 +1673,15 @@ const recordTabIdRe = /^(_?[a-z][a-z0-9_]*\.)?[a-z][a-z0-9-]{0,31}$/;
 /** A dotted id's module part is unbounded by the pattern; the whole id is not. */
 const RECORD_TAB_ID_MAX = 96;
 
+/** The editor scope levels a tab may declare — `ScopeRef['level']`, as data. */
+const recordTabScopeLevelSchema = z.enum(['global', 'channel', 'channel_language']);
+// `tsc` keeps the enum and `ScopeRef['level']` equal in both directions.
+type RecordTabScopeLevel = z.infer<typeof recordTabScopeLevelSchema>;
+const scopeLevelsAgree: [RecordTabScopeLevel, ScopeRef['level']] extends [ScopeRef['level'], RecordTabScopeLevel]
+  ? true
+  : never = true;
+void scopeLevelsAgree;
+
 /**
  * The tab a contribution to a record-tab zone adds to the host's strip
  * (`specs/183-record-tab-contributions/data-model.md`, FR-002).
@@ -1661,6 +1710,20 @@ export const RecordTabDeclarationSchema = z.object({
     .min(1)
     .max(255)
     .regex(translationKeyRe, 'Translation key must be dot-separated camelCase namespaces')
+    .optional(),
+  /**
+   * Layer 2b (`specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+   * P3, FR-040, FR-041): the editor scope levels the tab's panel supports.
+   * Allowed only on a zone whose host declares `scopeLevels`, as a subset of
+   * them, and always with `global`, because the host's notice outside them
+   * offers *Edit at Global*. Absent, the tab renders at every scope, receives
+   * the scope in its props and decides what it shows there.
+   */
+  scopes: z
+    .array(recordTabScopeLevelSchema)
+    .readonly()
+    .refine((levels) => levels.includes('global'), "A tab's scopes must include 'global'")
+    .refine((levels) => new Set(levels).size === levels.length, "A tab's scopes must not repeat a level")
     .optional(),
 });
 
@@ -1720,6 +1783,28 @@ export const AdminZoneContributionSchema = z.object({
       path: ['tab'],
       message: `'${contribution.zone}' is not a record-tab zone; a tab declared there renders nowhere`,
     });
+  }
+  // Layer 2b (FR-041): `scopes` is the host's to allow, level by level.
+  const scopes = contribution.tab?.scopes;
+  if (isRecordTabZoneName(contribution.zone) && scopes !== undefined) {
+    const host: RecordTabHostDeclaration = RECORD_TAB_HOSTS[contribution.zone];
+    const levels: readonly string[] | undefined = host.scopeLevels;
+    if (levels === undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['tab', 'scopes'],
+        message: `The host of '${contribution.zone}' declares no scope levels; a tab there declares no scopes`,
+      });
+    } else {
+      const undeclared = scopes.filter((level) => !levels.includes(level));
+      if (undeclared.length > 0) {
+        context.addIssue({
+          code: 'custom',
+          path: ['tab', 'scopes'],
+          message: `The host of '${contribution.zone}' does not edit at ${undeclared.map((level) => `'${level}'`).join(', ')}`,
+        });
+      }
+    }
   }
 });
 
