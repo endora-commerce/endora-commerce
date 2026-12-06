@@ -122,7 +122,7 @@
     "@types/node": "^22.9.0",
     "fastify": "^5.12.8",
     "reflect-metadata": "^0.2.2",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vitest": "^4.1.12",
     "zod": "^4.6.7"
   }
