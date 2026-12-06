@@ -97,7 +97,7 @@
     "@fastify/rate-limit": "^10.3.0",
     "@fastify/type-provider-zod": "^1.0.3",
     "argon2": "^0.45.2",
-    "awilix": "^13.0.5",
+    "awilix": "^14.0.1",
     "bullmq": "^5.76.1",
     "fastify-plugin": "^6.0.1",
     "ioredis": "^5.10.1",

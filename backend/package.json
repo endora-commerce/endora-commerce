@@ -209,7 +209,7 @@
     "@mikro-orm/migrations": "^7.2.13",
     "@mikro-orm/postgresql": "^7.2.13",
     "argon2": "^0.45.2",
-    "awilix": "^13.0.5",
+    "awilix": "^14.0.1",
     "basic-ftp": "^6.2.6",
     "bullmq": "^5.76.1",
     "exceljs": "^4.4.0",
