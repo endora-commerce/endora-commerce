@@ -22,6 +22,7 @@ type AdoptingZone =
   | 'product.editor.pricing.after'
   | 'product.editor.channels'
   | 'product.editor.field.after'
+  | 'product.editor.tabs'
   | 'category.editor.after'
   | 'organization.detail.after'
   | 'customer.detail.after'
@@ -41,6 +42,8 @@ describe('the save-session handle in the zone contract', () => {
     expectTypeOf<SessionOf<'product.editor.pricing.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'product.editor.channels'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'product.editor.field.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
+    // Spec 197 layer 2a: a contributed tab may join the editor's one Save.
+    expectTypeOf<SessionOf<'product.editor.tabs'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'category.editor.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'organization.detail.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'customer.detail.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();

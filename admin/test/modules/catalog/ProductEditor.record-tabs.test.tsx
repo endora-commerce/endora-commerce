@@ -1,4 +1,4 @@
-import { StrictMode, type ReactElement, type ReactNode } from 'react';
+import { StrictMode, useEffect, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
@@ -6,14 +6,17 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { recordTabComponent, zoneComponent, type AdminContributions } from '@endora-commerce/admin-kit/contributions';
 import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
-import type { AdminModulePresenceResponse, CompletenessSummary, ScopeRef } from '@endora-commerce/contracts';
+import { ApiError, useSaveParticipant, type SaveParticipantHandlers } from '@endora-commerce/admin-kit/lib';
+import type { AdminModulePresenceResponse, AdminZoneProps, CompletenessSummary, ScopeRef } from '@endora-commerce/contracts';
 import catalogEn from '../../../../packages/modules/catalog/i18n/en.json';
 import { adminSession, everyDeclaredModule, modulePresence, withSession } from '../../helpers/render-with-session';
 import { shippedCoreBundle } from '../../helpers/core-bundle';
 import {
+  BASE,
   CH_RETAIL,
   PRODUCT_ID,
   VALID_SCOPES,
+  api,
   defaultRead,
   en,
   scopedField,
@@ -110,7 +113,9 @@ const SEO_STAND_IN: AdminContributions = {
   zones: [zoneComponent('product.editor.seo', () => Promise.resolve({ default: SeoStandIn }))],
 };
 
-const REGISTRY = [
+type Registry = readonly { moduleId: string; contributions: AdminContributions }[];
+
+const REGISTRY: Registry = [
   { moduleId: PROBE, contributions: PROBE_CONTRIBUTIONS },
   { moduleId: 'seo', contributions: SEO_STAND_IN },
 ];
@@ -122,6 +127,7 @@ const PROBE_BUNDLE = {
   'recordTab.reserved': 'Reserved probe',
   'recordTab.duplicate': 'Duplicate probe',
   'recordTab.countLabel': '{label}, shipments: {count}',
+  'recordTab.notes': 'Notes',
 };
 
 function LocationProbe(): ReactElement {
@@ -159,7 +165,7 @@ function renderEditor(
     query?: string;
     permissions?: readonly string[];
     off?: Axis;
-    registry?: typeof REGISTRY | [];
+    registry?: Registry;
     /** The navigation state the editor was opened with (`location.state`). */
     state?: unknown;
   } = {},
@@ -191,7 +197,7 @@ function renderEditor(
           {
             session: adminSession({ permissions: options.permissions ?? ['catalog:read', 'catalog:write', 'test_probe:read'] }),
             presence: presence(options.off),
-            contributions: options.registry ?? REGISTRY,
+            contributions: [...(options.registry ?? REGISTRY)],
           },
         )}
       </TranslationProvider>
@@ -234,7 +240,12 @@ describe('ProductEditor — the product.editor.tabs zone (spec 197 WP-3)', () =>
     // The run sits after the host's last tab, lighter first.
     expect(names.slice(seo + 1)).toEqual(['Warranty', 'Logistics 3']);
     expect(counter).toHaveBeenCalledWith(
-      { productId: PRODUCT_ID, productType: 'simple', scope: { level: 'global' } },
+      {
+        productId: PRODUCT_ID,
+        productType: 'simple',
+        scope: { level: 'global' },
+        saveSession: { sessionId: expect.any(String) },
+      },
       expect.any(AbortSignal),
     );
     // Nothing of a panel is fetched until its tab is opened.
@@ -369,5 +380,206 @@ describe('ProductEditor — the product.editor.tabs zone (spec 197 WP-3)', () =>
     expect(editor).not.toMatch(/test_probe/);
     const create = readFileSync(resolve(pages, 'ProductCreateForm.tsx'), 'utf8');
     expect(create).not.toMatch(/useRecordTabZone|product\.editor\.tabs/);
+  });
+});
+
+// --- Layer 2a: a contributed tab that joins the editor's one Save ----------------------------
+
+/**
+ * `specs/197-universal-record-tabs/` WP-12, T080 (P2.1, FR-030 – FR-036; User Story 6): the
+ * contributor registers one save-session participant, `test_probe:notes`, inside its tab. Its own
+ * write is `PUT /probe-notes`, so the order of the writes is the order of `api.put`'s calls.
+ */
+interface NotesDraft {
+  readonly text: string;
+}
+const NOTES_LOADED: NotesDraft = { text: 'stored' };
+type NotesValidate = (draft: NotesDraft) => Promise<{ fields: Record<string, string> }>;
+type NotesSave = (draft: NotesDraft) => Promise<NotesDraft>;
+const notes: { mounts: number; validate: NotesValidate; save: NotesSave } = {
+  mounts: 0,
+  validate: async () => ({ fields: {} }),
+  save: async (draft) => draft,
+};
+const NOTES_HANDLERS: SaveParticipantHandlers<NotesDraft> = {
+  changeCount: (draft, baseline) => (draft.text === baseline.text ? 0 : 1),
+  validate: (draft) => notes.validate(draft),
+  save: (draft) => notes.save(draft),
+};
+const savesNotes: NotesSave = async (draft) => {
+  await api.put('/probe-notes', draft);
+  return draft;
+};
+
+/** The 2a panel: its value lives in the participant's draft only (FR-033). */
+function NotesPanel(props: AdminZoneProps<'product.editor.tabs'>): ReactNode {
+  useEffect(() => {
+    notes.mounts += 1;
+  }, []);
+  const part = useSaveParticipant(
+    props.saveSession,
+    { key: 'notes', label: 'Probe notes', writable: true, loaded: NOTES_LOADED },
+    NOTES_HANDLERS,
+  );
+  const error = part.issues?.fields['text'];
+  return (
+    <div>
+      <label>
+        Probe notes
+        <input
+          value={part.draft?.text ?? ''}
+          aria-invalid={error ? true : undefined}
+          onChange={(event): void => part.setDraft({ text: event.target.value })}
+        />
+      </label>
+      {error ? <span>{error}</span> : null}
+    </div>
+  );
+}
+
+const SESSION_REGISTRY: Registry = [
+  {
+    moduleId: PROBE,
+    contributions: {
+      zones: [
+        recordTabComponent('product.editor.tabs', () => Promise.resolve({ default: NotesPanel }), {
+          tab: { id: 'test_probe.notes', labelKey: 'recordTab.notes' },
+          weight: 100,
+          requiredPermission: 'test_probe:read',
+        }),
+      ],
+    },
+  },
+  { moduleId: 'seo', contributions: SEO_STAND_IN },
+];
+
+const CORE = shippedCoreBundle('en').core as Record<string, string>;
+const UNSAVED = CORE['recordTabs.unsaved']!;
+
+function readWithName(scope: ScopeRef): ReturnType<typeof scopedValuesResponse> {
+  return scopedValuesResponse({
+    scope,
+    version: '9',
+    validScopes: VALID_SCOPES,
+    fields: { name: scopedField('Drill', { source: 'set', ownValue: 'Drill', required: true }) },
+  });
+}
+
+function apiError(status: number, code: string): ApiError {
+  return new ApiError(status, { error: { code, message: code } } as never);
+}
+
+const writes = (): string[] => api.put.mock.calls.map(([path]) => String(path));
+const saveButton = (): HTMLElement => screen.getByTestId('product-save');
+const notesTab = (): HTMLElement => screen.getByRole('tab', { name: /^Notes/ });
+
+function openSessionEditor(tab = 'details'): void {
+  renderEditor({ registry: SESSION_REGISTRY, query: `scope=global&tab=${tab}` });
+}
+
+async function stageName(value = 'Wiertarka'): Promise<void> {
+  fireEvent.click(await screen.findByRole('tab', { name: en['productEditor.tab.details']! }));
+  fireEvent.change(await screen.findByLabelText(en['productEditor.field.name']!), { target: { value } });
+}
+
+async function stageNotes(value = 'edited'): Promise<void> {
+  await loaded();
+  fireEvent.click(await screen.findByRole('tab', { name: /^Notes/ }));
+  fireEvent.change(await screen.findByLabelText('Probe notes'), { target: { value } });
+}
+
+describe('ProductEditor — a contributed tab joins the one Save (spec 197 WP-12, layer 2a, P2.1)', () => {
+  beforeEach(() => {
+    setUpEditorApi({ read: readWithName });
+    api.put.mockImplementation(async (path: string) => {
+      if (path.endsWith('/scoped-values')) return { ...readWithName({ level: 'global' }), warnings: [] };
+      return { data: null };
+    });
+    notes.mounts = 0;
+    notes.validate = async () => ({ fields: {} });
+    notes.save = savesNotes;
+  });
+
+  it('counts the participant in the Save, and marks its tab while it holds a change, after a switch too', async () => {
+    openSessionEditor();
+    await stageNotes();
+    await waitFor(() => expect(saveButton()).toHaveAccessibleName(/^Save 1 change/));
+    await waitFor(() => expect(notesTab()).toHaveAccessibleName(`Notes (${UNSAVED})`));
+    await stageName();
+    expect(saveButton()).toHaveAccessibleName(/^Save 2 changes/);
+    // The panel unmounted with the switch; the session keeps its draft and its tab (FR-033).
+    expect(screen.queryByLabelText('Probe notes')).toBeNull();
+    expect(notesTab()).toHaveAccessibleName(`Notes (${UNSAVED})`);
+    fireEvent.click(notesTab());
+    expect(await screen.findByLabelText('Probe notes')).toHaveValue('edited');
+  });
+
+  it('writes the host’s change first and the participant’s second, then clears the marker', async () => {
+    openSessionEditor();
+    await stageNotes();
+    await stageName();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(writes()).toEqual([`${BASE}/scoped-values`, '/probe-notes']));
+    await waitFor(() => expect(notesTab()).toHaveAccessibleName('Notes'));
+    await waitFor(() => expect(screen.getByTestId('product-save-info')).toHaveTextContent('Saved 2 changes at Global.'));
+  });
+
+  it('Show on a refused participant selects the contributed tab and focuses its first invalid field', async () => {
+    notes.validate = async () => ({ fields: { text: 'Not valid notes' } });
+    openSessionEditor();
+    await stageNotes('bad');
+    await stageName();
+    fireEvent.click(saveButton());
+
+    const summary = await screen.findByTestId('product-save-summary');
+    expect(writes()).toEqual([]);
+    expect(summary).toHaveTextContent('Probe notes — 1 problem');
+    fireEvent.click(within(summary).getByRole('button', { name: /Probe notes/ }));
+    await waitFor(() => expect(notesTab()).toHaveAttribute('aria-selected', 'true'));
+    expect(search().get('tab')).toBe('test_probe.notes');
+    expect(await screen.findByText('Not valid notes')).toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Probe notes')));
+  });
+
+  it('keeps a failed participant staged after the host saved, and the next Save writes only it', async () => {
+    notes.save = async () => {
+      throw apiError(500, 'INTERNAL');
+    };
+    openSessionEditor();
+    await stageNotes();
+    await stageName();
+    fireEvent.click(saveButton());
+
+    const summary = await screen.findByTestId('product-save-summary');
+    expect(summary).toHaveTextContent(CORE['saveSession.summary.partial']!);
+    expect(summary).toHaveTextContent('Not saved: Probe notes');
+    await waitFor(() => expect(saveButton()).toHaveAccessibleName(/^Save 1 change/));
+    expect(notesTab()).toHaveAccessibleName(`Notes (${UNSAVED})`);
+
+    notes.save = savesNotes;
+    api.put.mockClear();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(writes()).toEqual(['/probe-notes']));
+    await waitFor(() => expect(notesTab()).toHaveAccessibleName('Notes'));
+  });
+
+  it('Reload after a version conflict discards the participant’s change and remounts its panel', async () => {
+    api.put.mockImplementation(async (path: string) => {
+      if (path.endsWith('/scoped-values')) throw apiError(409, 'VERSION_CONFLICT');
+      return { data: null };
+    });
+    openSessionEditor();
+    await stageName();
+    await stageNotes();
+    fireEvent.click(saveButton());
+    expect(await screen.findByText(en['productEditor.save.error.conflict']!)).toBeInTheDocument();
+    expect(writes()).toEqual([`${BASE}/scoped-values`]);
+
+    const mountsBefore = notes.mounts;
+    fireEvent.click(screen.getByRole('button', { name: en['productEditor.save.reloadDiscarding']! }));
+    await waitFor(() => expect(notes.mounts).toBeGreaterThan(mountsBefore));
+    expect(await screen.findByLabelText('Probe notes')).toHaveValue('stored');
+    expect(notesTab()).toHaveAccessibleName('Notes');
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
   });
 });

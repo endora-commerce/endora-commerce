@@ -330,10 +330,13 @@ export const AdminZoneNameSchema = z.enum([
    * Mounted **once** per product editor. Props:
    * {@link ProductEditorTabZoneProps} — the product's id, its type as a
    * matchable string (a tab for configurable products only declares
-   * `match: { productType: 'configurable' }`), and the editor scope. A panel
-   * here is layer 1: it saves its own data through its own module's route
-   * and Command, immediately, and the editor's one Save does not count it.
-   * `catalog` names no contributor and gains no edge.
+   * `match: { productType: 'configurable' }`), the editor scope and the
+   * editor's save session. A panel that calls `useSaveParticipant` with it
+   * joins the editor's one Save (layer 2a,
+   * `specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+   * P2); one that does not is layer 1 and saves its own data, immediately,
+   * through its own module's route and Command. `catalog` names no
+   * contributor and gains no edge.
    */
   'product.editor.tabs',
   /**
@@ -936,6 +939,7 @@ export const RECORD_TAB_HOSTS = {
       'scopes',
     ],
     defaultTab: 'details',
+    saveSession: true,
   },
   // `organizations`' `ORGANIZATION_TAB_IDS`; Overview is the bare address.
   'organization.detail.tabs': {
@@ -981,9 +985,10 @@ export interface ProductEditorZoneProps {
  * (`specs/197-universal-record-tabs/` data-model §3, FR-007).
  *
  * The product's id, and what a contributed tab may narrow on or needs to
- * render: the product's type, as a string so `match` can compare it, and the
- * scope the editor is at. A panel reads everything else through routes of its
- * own module; the host hands over none of its data.
+ * render: the product's type, as a string so `match` can compare it, the
+ * scope the editor is at, and the editor's save session. A panel reads
+ * everything else through routes of its own module; the host hands over none
+ * of its data.
  */
 export interface ProductEditorTabZoneProps {
   readonly productId: string;
@@ -999,6 +1004,11 @@ export interface ProductEditorTabZoneProps {
    * what it shows here.
    */
   readonly scope: ScopeRef;
+  /**
+   * The editor's one Save (spec 197 layer 2a, FR-030): a panel that passes it to
+   * `useSaveParticipant` takes part in it; the session belongs to the editor scope.
+   */
+  readonly saveSession: EditorSaveSessionHandle;
 }
 
 /**
