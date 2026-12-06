@@ -1806,6 +1806,11 @@ the Sales tab's are `organization.detail.sales`, which hands a contribution `{ o
 and no save session — the Sales tab is not part of the screen's one Save. Contributions to
 `organization.detail.after` keep working unchanged.
 
+Other modules may also add whole tabs to this screen, after **Sales**, through the record-tab
+zone `organization.detail.tabs`, which hands a contribution `{ organizationId, saveSession }`: a
+contributed tab either saves its own data at once or joins the screen's one Save. This module
+names no contributor. The *Admin record tabs* guide, in the Architecture section of this documentation, explains how.
+
 Switching tabs keeps every unsaved change. A tab that holds unsaved changes shows a dot, and a
 screen reader hears "unsaved changes" with the tab's name.
 

@@ -114,6 +114,11 @@ niestandardowe; **Aktywność** zawiera zamówienia, zapytania ofertowe i koszyk
 od razu Aktywność (`/customers/:id?tab=activity`). Gdy coś na Profilu czeka na zapis, zakładka to
 pokazuje, a przejście do Aktywności zachowuje zmianę.
 
+Dla autorów modułów: inne moduły mogą dodawać zakładki do tego ekranu, między **Profilem** a
+**Aktywnością**, przez strefę zakładek rekordu `customer.detail.tabs`, która przekazuje wkładowi
+`{ customerId, saveSession }`: dodana zakładka albo od razu zapisuje własne dane, albo dołącza do
+jednego przycisku Zapisz ekranu. Ten moduł nie wymienia żadnego wkładu. Jak to zrobić, wyjaśnia przewodnik *Zakładki rekordów w panelu* w części Architektura tej dokumentacji.
+
 Akcje konta — blokada, reset hasła, reset weryfikacji dwuetapowej, logowanie jako klient i
 usunięcie — są w menu **Więcej** w nagłówku, a usunięcie jest ostatnie i oddzielone. Przy
 zablokowanym kliencie obok menu jest **Odblokuj**, a przy usuniętym zamiast menu jest **Przywróć**.

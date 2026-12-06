@@ -478,6 +478,10 @@ modules are present. The payload is sent whole; the strict schemas are
 - **Product editor zones** — the editor mounts admin zones other modules contribute to;
   `product.editor.seo.after`, at the end of the SEO tab (props: `productId`), is where the
   SEO module puts its link to the meta-tag editor, so the catalog never names that module.
+- **Product editor tabs** — other modules may add tabs to the product editor, through the
+  record-tab zone `product.editor.tabs` (props: `productId`, `productType`, `scope`,
+  `saveSession`). Contributed tabs come after **SEO**; a tab may join the editor's one Save and
+  may declare the scopes it supports, and the catalog names no contributor. The *Admin record tabs* guide, in the Architecture section of this documentation, explains how.
 - **Slug uniqueness** — the slug is unique across all Sales Channels by
   default; override the slugifier in `catalog-admin.service.ts` if locale
   collisions become a concern.
