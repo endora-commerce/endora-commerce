@@ -47,6 +47,7 @@ const sidebars = {
         'architecture/schema-extensions',
         'architecture/side-table-extensions',
         'architecture/admin-form-extensions',
+        'architecture/admin-record-tabs',
         'architecture/permissions',
         'architecture/pim-connector',
       ],
