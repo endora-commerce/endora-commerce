@@ -488,6 +488,28 @@ export const AdminZoneNameSchema = z.enum([
    */
   'quote_request.detail.sidebar',
   /**
+   * The tabs other modules add to the quote request detail's tab strip — a
+   * **record-tab zone** ({@link RECORD_TAB_ZONE_NAMES};
+   * `specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT7 – RT14).
+   *
+   * Each contribution is a whole tab — a button with a label and an optional
+   * count, plus one panel — declared with `recordTabComponent` and carrying
+   * {@link RecordTabDeclarationSchema} data in `tab`. `quote_requests` draws
+   * the strip, splices the contributed run between its own `modify` and
+   * `history` tabs (after `overview` on a closed request, which has no
+   * Modify), and owns `?tab=`; the contributions order themselves by weight,
+   * then module id. The screen's own tabs are reserved by the zone's
+   * {@link RECORD_TAB_HOSTS} declaration.
+   *
+   * Mounted **once** per quote request. Props:
+   * {@link QuoteRequestDetailZoneProps}, the request's id and nothing else
+   * (Z3). A panel here is layer 1: it saves its own data through its own
+   * module's route and Command, immediately; the Modify draft and its guard
+   * do not count it, and the draft survives a switch to it.
+   * `quote_requests` names no contributor and gains no edge.
+   */
+  'quote_request.detail.tabs',
+  /**
    * The stack of panels an Opportunity's detail screen ends with.
    *
    * Mounted **once** per Opportunity, after the card that holds its tabs, on
@@ -810,6 +832,7 @@ export type AdminZoneName = z.infer<typeof AdminZoneNameSchema>;
 export const RECORD_TAB_ZONE_NAMES = [
   'opportunity.detail.tabs',
   'product.editor.tabs',
+  'quote_request.detail.tabs',
 ] as const satisfies readonly AdminZoneName[];
 
 /** A zone whose contributions are whole tabs of the host's record tab strip. */
@@ -884,6 +907,12 @@ export const RECORD_TAB_HOSTS = {
       'scopes',
     ],
     defaultTab: 'details',
+  },
+  // `quote_requests`' `RFQ_TAB_IDS`; the screen redirects no retired alias.
+  'quote_request.detail.tabs': {
+    hostModule: 'quote_requests',
+    reservedIds: ['overview', 'modify', 'history'],
+    defaultTab: 'overview',
   },
 } as const satisfies Record<RecordTabZoneName, RecordTabHostDeclaration>;
 
@@ -1132,7 +1161,9 @@ export interface OrderDetailZoneProps {
 }
 
 /**
- * A zone mounted once per quote request, at the end of its detail screen.
+ * A zone mounted once per quote request on its detail screen: at its end
+ * (`quote_request.detail.after`), in its sidebar card, or as a tab of its
+ * strip (`quote_request.detail.tabs`).
  *
  * The request's own id and nothing else: a contribution reads what it shows
  * through routes of its own, and the host hands over none of its data.
@@ -1341,6 +1372,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'order.detail.sidebar': OrderDetailZoneProps;
   'quote_request.detail.after': QuoteRequestDetailZoneProps;
   'quote_request.detail.sidebar': QuoteRequestDetailZoneProps;
+  'quote_request.detail.tabs': QuoteRequestDetailZoneProps;
   'opportunity.detail.after': OpportunityDetailZoneProps;
   'opportunity.detail.sidebar': OpportunityDetailZoneProps;
   'opportunity.detail.tabs': OpportunityDetailZoneProps;
