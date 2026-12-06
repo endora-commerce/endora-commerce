@@ -2183,7 +2183,11 @@ const config = {
   url: 'https://example.com',
   baseUrl: '/',
   onBrokenLinks: 'throw',
-  onBrokenMarkdownLinks: 'warn',
+  markdown: {
+    hooks: {
+      onBrokenMarkdownLinks: 'warn',
+    },
+  },
   favicon: undefined,
   presets: [
     [

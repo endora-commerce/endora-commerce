@@ -57,7 +57,13 @@ const config = {
   },
 
   onBrokenLinks: 'throw',
-  onBrokenMarkdownLinks: 'warn',
+  // Under `markdown.hooks` since Docusaurus 3.9: the top-level option is
+  // deprecated and warns on every build that sets it (issue #2330).
+  markdown: {
+    hooks: {
+      onBrokenMarkdownLinks: 'warn',
+    },
+  },
 
   i18n: {
     defaultLocale: localesConfig.defaultLocale,
