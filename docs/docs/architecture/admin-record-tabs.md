@@ -35,6 +35,7 @@ the mechanism has two layers:
 | **1, base** | shows a panel; each write it makes is immediate, through its own module's route and Command | every screen on this page | `recordTabComponent(...)` and nothing else |
 | **2a, one Save** | its unsaved changes count in the screen's Save, its guard and its unsaved marker | the product editor, the organization and the customer | the panel calls `useSaveParticipant` |
 | **2b, scopes** | tells the product editor at which scopes its panel works | the product editor | `tab.scopes` |
+| **2b, host-entity fields** | holds slot fields of the host's declared form, saved in the host's request | the organization, the customer and the product editor | slot fields anchored `{ tab, position }` |
 
 Opting into layer 2 is a property of **your contribution**, never of the screen. A tab that does
 none of the layer-2 things is a layer-1 tab on any screen, including one that offers layer 2.
@@ -47,10 +48,10 @@ named `<host>.<screen>.tabs`.
 
 | Screen (module) | Zone | Props your panel receives | Where contributed tabs go | Default tab | 2a | 2b |
 | --- | --- | --- | --- | --- | --- | --- |
-| Product editor (`catalog`) | `product.editor.tabs` | `productId`, `productType`, `scope`, `saveSession` | after *SEO*, last | `details` | yes | yes |
+| Product editor (`catalog`) | `product.editor.tabs` | `productId`, `productType`, `scope`, `saveSession` | after *SEO*, last | `details` | yes | scopes, fields |
 | Order (`orders`) | `order.detail.tabs` | `orderId` | after *Comments*, last | `overview` | — | — |
-| Organization (`organizations`) | `organization.detail.tabs` | `organizationId`, `saveSession` | after *Sales*, last | `overview` | yes | — |
-| Customer (`customers`) | `customer.detail.tabs` | `customerId`, `saveSession` | between *Profile* and *Activity* | `profile` | yes | — |
+| Organization (`organizations`) | `organization.detail.tabs` | `organizationId`, `saveSession` | after *Sales*, last | `overview` | yes | fields |
+| Customer (`customers`) | `customer.detail.tabs` | `customerId`, `saveSession` | between *Profile* and *Activity* | `profile` | yes | fields |
 | Opportunity (`crm`) | `opportunity.detail.tabs` | `opportunityId` | after *Events*, before *Notes* | `overview` | — | — |
 | Quote request (`quote_requests`) | `quote_request.detail.tabs` | `quoteRequestId` | between *Modify* and *History* (after *Overview* on a closed request) | `overview` | — | — |
 | Project (`projects`) | `project.detail.tabs` | `projectId` | before *History* | `overview` | — | — |
@@ -87,6 +88,7 @@ editor's reads:
   saveSession: true,
   // The editor's scope switcher: Global, a channel, a channel and a language (feature 174).
   scopeLevels: ['global', 'channel', 'channel_language'],
+  slotForms: ['product.edit'],
 },
 ```
 
@@ -95,8 +97,10 @@ editor's reads:
 - `defaultTab` is where an address with an unknown or hidden tab lands.
 - `saveSession: true` means the zone's props carry the screen's save session, so layer 2a is
   offered. Absent, it is not.
-- `scopeLevels` means the screen edits at several scopes, so layer 2b is offered. Absent, it is
-  not.
+- `scopeLevels` means the screen edits at several scopes, so a tab may declare its scopes.
+  Absent, it may not.
+- `slotForms` lists the declared forms whose slot fields may be anchored to a contributed tab.
+  Absent, none may.
 
 The admin kit reads the reserved ids from the declaration, and so do the checks. A host that adds a
 tab of its own adds its id to the declaration in the same merge request.
@@ -327,7 +331,51 @@ level, and `check:admin-zones` refuses all of these in the tree. The host's side
 
 ## Host-entity fields on a contributed tab {#host-entity-fields}
 
-This section lands with WP-14 of `specs/197-universal-record-tabs/` (issue #2274).
+Some values are facts about the host record itself: an organization's credit-insurance number, a
+product's customs code. They belong in the host's audit entry and under the host form's field rules,
+not in a side record your panel saves on its own. For those, your tab holds **slot fields** of the
+host's declared form ([Admin form extensions](./admin-form-extensions.md)), anchored to the tab
+rather than to a field or a section of the form:
+
+```ts
+anchor: { tab: 'credit.insurance', position: 'start' }
+```
+
+`tab` is the id of a tab your own module contributes, and `position` is `start` or `end`. The host
+must list the slot's form in its `RECORD_TAB_HOSTS` entry's `slotForms`:
+
+| Host | `slotForms` |
+| --- | --- |
+| Organization | `organization.edit` |
+| Customer | `customer_account.edit` |
+| Product editor | `product.edit` |
+
+The opportunity and the project have a declared form too, but they render it inside one tab of
+their own, not around the strip, so a contributed panel would not find it. They list no form until
+they do. The order, the quote request and the task have no declared form.
+
+What the operator gets, with no change to the host:
+
+- Your panel places the fields with `<ContributedTabFields />` from
+  `@endora-commerce/admin-kit/components`, wherever it wants them among its own content. The host
+  renders your panel inside its `DeclaredFormProvider`, which is how the component finds the form.
+- The values ride in the host's own request, in `extensions.<moduleId>`, and are saved by the host's
+  one Save. Your module's `fieldSlotHook` writes them inside the host's Command, so they appear in
+  the host's audit entry and the host form's field rules hold them. They are not a save-session
+  participant. They are submitted even while their tab is closed.
+- A field is read-only when the served `slotPermissions` say so, and absent when the host's read
+  did not serve your module's key. On the product editor they are read-only outside Global, as every
+  product slot field is.
+- A refusal (`422 FIELD_RULE_VIOLATION`, `FIELD_SLOT_INPUT_INVALID`, `403 FIELD_WRITE_FORBIDDEN`)
+  selects your tab and focuses the field, whichever tab the operator saved from. The host reads
+  the refused path with the kit's `refusedFieldPath` and maps it to a tab with `tabOfKey`.
+- On the **Form layout** screen such a slot is listed under your tab's label. An operator may
+  change its label and help or hide it, but not move it: its place is the tab.
+
+`check:admin-forms` refuses an anchor on a tab your module does not contribute, or on a form the
+tab's host does not list, as `unknown-anchor-tab`. How to declare the slot is
+[On a tab your module contributes](./admin-form-extensions.md#slots-on-a-contributed-tab); the
+host's side is item 11 of `specs/conventions/module-admin-surfaces.md` § *Record-tab hosts*.
 
 ## Making a screen a host {#adopting}
 
@@ -364,6 +412,9 @@ against `RECORD_TAB_HOSTS` from the built contracts (run `pnpm run build:package
 | `record-tab-id-foreign-prefix` | refusal | a dotted id whose prefix is another module's id |
 | `record-tab-scopes-unscoped` | refusal | `scopes` on a zone whose host declares no `scopeLevels`, without `global`, with a level the host does not declare, or not written as an inline array of string literals |
 | `record-tab-id-not-namespaced` | warning; exit status unaffected | a contributed id without the `<moduleId>.` prefix |
+
+`pnpm --filter backend run check:admin-forms` adds `unknown-anchor-tab`, a refusal: a slot anchored
+to a tab its module does not contribute, or to a form the tab's host does not list in `slotForms`.
 
 Every run lists each contributed tab as zone, id and module:
 

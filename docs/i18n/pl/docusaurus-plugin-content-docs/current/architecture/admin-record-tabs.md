@@ -36,6 +36,7 @@ zapisie ekranu. Dlatego mechanizm ma dwie warstwy:
 | **1, podstawowa** | pokazuje panel; każdy jej zapis działa od razu, przez trasę i polecenie jej własnego modułu | na każdym ekranie z tej strony | `recordTabComponent(...)` i nic więcej |
 | **2a, jeden Zapisz** | jej niezapisane zmiany liczą się w przycisku Zapisz ekranu, w jego zabezpieczeniu przed wyjściem i w znaczniku niezapisanych zmian | edytor produktu, organizacja i klient | panel wywołuje `useSaveParticipant` |
 | **2b, zakresy** | mówi edytorowi produktu, w których zakresach działa jej panel | edytor produktu | `tab.scopes` |
+| **2b, pola encji gospodarza** | zawiera pola slotu zadeklarowanego formularza gospodarza, zapisywane w żądaniu gospodarza | organizacja, klient i edytor produktu | pola slotu z punktem zaczepienia `{ tab, position }` |
 
 Wejście w warstwę 2 to cecha **twojego wkładu**, nigdy ekranu. Zakładka, która nie robi żadnej z
 rzeczy warstwy 2, jest zakładką warstwy 1 na każdym ekranie, także na takim, który oferuje
@@ -49,10 +50,10 @@ Każdy ekran, który przyjmuje zakładki dodane przez moduły, jest **gospodarze
 
 | Ekran (moduł) | Strefa | Właściwości, które dostaje twój panel | Gdzie trafiają dodane karty | Karta domyślna | 2a | 2b |
 | --- | --- | --- | --- | --- | --- | --- |
-| Edytor produktu (`catalog`) | `product.editor.tabs` | `productId`, `productType`, `scope`, `saveSession` | po `seo`, na końcu | `details` | tak | tak |
+| Edytor produktu (`catalog`) | `product.editor.tabs` | `productId`, `productType`, `scope`, `saveSession` | po `seo`, na końcu | `details` | tak | zakresy, pola |
 | Zamówienie (`orders`) | `order.detail.tabs` | `orderId` | po `comments`, na końcu | `overview` | — | — |
-| Organizacja (`organizations`) | `organization.detail.tabs` | `organizationId`, `saveSession` | po `sales`, na końcu | `overview` | tak | — |
-| Klient (`customers`) | `customer.detail.tabs` | `customerId`, `saveSession` | między `profile` a `activity` | `profile` | tak | — |
+| Organizacja (`organizations`) | `organization.detail.tabs` | `organizationId`, `saveSession` | po `sales`, na końcu | `overview` | tak | pola |
+| Klient (`customers`) | `customer.detail.tabs` | `customerId`, `saveSession` | między `profile` a `activity` | `profile` | tak | pola |
 | Szansa sprzedaży (`crm`) | `opportunity.detail.tabs` | `opportunityId` | po `events`, przed `notes` | `overview` | — | — |
 | Zapytanie ofertowe (`quote_requests`) | `quote_request.detail.tabs` | `quoteRequestId` | między `modify` a `history` (po `overview` przy zamkniętym zapytaniu) | `overview` | — | — |
 | Projekt (`projects`) | `project.detail.tabs` | `projectId` | przed `history` | `overview` | — | — |
@@ -89,6 +90,7 @@ Deklaracja edytora produktu brzmi:
   saveSession: true,
   // The editor's scope switcher: Global, a channel, a channel and a language (feature 174).
   scopeLevels: ['global', 'channel', 'channel_language'],
+  slotForms: ['product.edit'],
 },
 ```
 
@@ -97,8 +99,10 @@ Deklaracja edytora produktu brzmi:
 - `defaultTab` to karta, którą otwiera adres wskazujący nieznaną albo ukrytą kartę.
 - `saveSession: true` oznacza, że właściwości strefy niosą sesję zapisu ekranu, więc warstwa 2a
   jest dostępna. Bez tego pola nie jest.
-- `scopeLevels` oznacza, że ekran edytuje w kilku zakresach, więc warstwa 2b jest dostępna. Bez
-  tego pola nie jest.
+- `scopeLevels` oznacza, że ekran edytuje w kilku zakresach, więc zakładka może zadeklarować
+  swoje zakresy. Bez tego pola nie może.
+- `slotForms` wymienia zadeklarowane formularze, których pola slotu mogą mieć punkt zaczepienia na
+  dodanej zakładce. Bez tego pola żadne nie mogą.
 
 Zestaw narzędzi panelu (admin kit) czyta zarezerwowane id z deklaracji, tak samo jak kontrole.
 Gospodarz, który dodaje własną zakładkę, dopisuje jej id do deklaracji w tym samym merge requeście.
@@ -334,8 +338,56 @@ poziomem, a `check:admin-zones` odrzuca je wszystkie w drzewie. Strona gospodarz
 
 ## Pola encji gospodarza na dodanej zakładce {#host-entity-fields}
 
-Ta część pojawi się razem z WP-14 specyfikacji `specs/197-universal-record-tabs/` (zgłoszenie
-#2274).
+Niektóre wartości są faktami o samym rekordzie gospodarza: numer ubezpieczenia kredytu
+organizacji, kod celny produktu. Ich miejsce jest we wpisie audytu gospodarza i pod regułami pól
+formularza gospodarza, a nie w osobnym rekordzie, który twój panel zapisuje sam. Do takich wartości
+twoja zakładka zawiera **pola slotu** zadeklarowanego formularza gospodarza
+([Rozszerzenia formularzy panelu](./admin-form-extensions.md)), z punktem zaczepienia na zakładce
+zamiast na polu albo sekcji formularza:
+
+```ts
+anchor: { tab: 'credit.insurance', position: 'start' }
+```
+
+`tab` to id zakładki, którą dodaje twój własny moduł, a `position` to `start` albo `end`. Gospodarz
+musi wymieniać formularz slotu w `slotForms` swojego wpisu w `RECORD_TAB_HOSTS`:
+
+| Gospodarz | `slotForms` |
+| --- | --- |
+| Organizacja | `organization.edit` |
+| Klient | `customer_account.edit` |
+| Edytor produktu | `product.edit` |
+
+Szansa sprzedaży i projekt też mają zadeklarowany formularz, ale renderują go wewnątrz jednej
+własnej karty, a nie wokół paska, więc panel dodany przez moduł by go nie znalazł. Nie wymieniają
+żadnego formularza, dopóki to się nie zmieni. Zamówienie, zapytanie ofertowe i zadanie nie mają
+zadeklarowanego formularza.
+
+Co operator wtedy dostaje, bez żadnej zmiany w gospodarzu:
+
+- Twój panel umieszcza pola komponentem `<ContributedTabFields />` z
+  `@endora-commerce/admin-kit/components`, gdziekolwiek chce wśród własnej treści. Gospodarz
+  renderuje twój panel wewnątrz swojego `DeclaredFormProvider` i dzięki temu komponent znajduje
+  formularz.
+- Wartości trafiają do własnego żądania gospodarza, w `extensions.<moduleId>`, i zapisuje je jeden
+  przycisk Zapisz gospodarza. `fieldSlotHook` twojego modułu zapisuje je w poleceniu gospodarza,
+  więc trafiają do wpisu audytu gospodarza i obowiązują je reguły pól formularza gospodarza. Nie są
+  uczestnikiem sesji zapisu. Są wysyłane także wtedy, gdy ich karta jest zamknięta.
+- Pole jest tylko do odczytu, gdy tak mówią udostępnione `slotPermissions`, i nie pojawia się, gdy
+  odczyt gospodarza nie zwrócił klucza twojego modułu. W edytorze produktu poza zakresem Global są
+  tylko do odczytu, jak każde pole slotu produktu.
+- Odmowa (`422 FIELD_RULE_VIOLATION`, `FIELD_SLOT_INPUT_INVALID`, `403 FIELD_WRITE_FORBIDDEN`)
+  wybiera twoją kartę i ustawia fokus na polu, niezależnie od karty, z której operator zapisywał.
+  Gospodarz odczytuje ścieżkę odrzuconego pola funkcją `refusedFieldPath` zestawu narzędzi i
+  przypisuje ją do zakładki przez `tabOfKey`.
+- Na ekranie **Układ formularzy** taki slot jest wymieniony pod etykietą twojej karty. Operator może
+  zmienić jego etykietę i pomoc albo go ukryć, ale nie przesunąć: jego miejscem jest karta.
+
+`check:admin-forms` odrzuca punkt zaczepienia na zakładce, której twój moduł nie dodaje, albo na
+formularzu, którego gospodarz zakładki nie wymienia, jako `unknown-anchor-tab`. Jak zadeklarować
+slot, opisuje część
+[Na zakładce, którą dodaje twój moduł](./admin-form-extensions.md#slots-on-a-contributed-tab);
+stronę gospodarza opisuje punkt 11 `specs/conventions/module-admin-surfaces.md` § *Record-tab hosts*.
 
 ## Jak ekran staje się gospodarzem {#adopting}
 
@@ -373,6 +425,10 @@ względem `RECORD_TAB_HOSTS` ze zbudowanych kontraktów (najpierw uruchom `pnpm 
 | `record-tab-id-foreign-prefix` | odmowa | id z kropką, którego przedrostek to id innego modułu |
 | `record-tab-scopes-unscoped` | odmowa | `scopes` w strefie, której gospodarz nie deklaruje `scopeLevels`, bez `global`, z poziomem, którego gospodarz nie deklaruje, albo niezapisane jako tablica literałów tekstowych |
 | `record-tab-id-not-namespaced` | ostrzeżenie; kod wyjścia bez zmian | id dodanej zakładki bez przedrostka `<moduleId>.` |
+
+`pnpm --filter backend run check:admin-forms` dodaje `unknown-anchor-tab`, odmowę: slot z punktem
+zaczepienia na zakładce, której jego moduł nie dodaje, albo na formularzu, którego gospodarz
+zakładki nie wymienia w `slotForms`.
 
 Każde uruchomienie wypisuje każdą dodaną zakładkę jako strefę, id i moduł:
 
