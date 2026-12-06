@@ -13,6 +13,7 @@ import {
   type RecordTabHostDeclaration,
   type RecordTabZoneName,
   type SettingsSettingAfterZoneProps,
+  type TaskDetailZoneProps,
 } from './admin-contributions.js';
 import type { ScopeRef } from './product-scope-model.js';
 
@@ -290,5 +291,49 @@ describe('record-tab host declarations — the save session (P1)', () => {
   it('keeps the Opportunity without a session: it edits inline (research R11)', () => {
     const opportunity: RecordTabHostDeclaration = RECORD_TAB_HOSTS['opportunity.detail.tabs'];
     expect(opportunity.saveSession ?? false).toBe(false);
+  });
+});
+
+/**
+ * `task.detail.tabs` — the Task detail's record-tab zone (`specs/197-universal-record-tabs/` WP-9;
+ * RT8, RT10, RT11, data-model §1 and §3, US5). Its props reuse {@link TaskDetailZoneProps}; its
+ * declaration reserves the ids of `tasks`' `TASK_TABS`, with Comments as the default, and no save
+ * session: the screen edits inline.
+ */
+describe('the task.detail.tabs record-tab zone', () => {
+  it('is a declared member of the closed zone enum and a record-tab zone', () => {
+    expect(AdminZoneNameSchema.options).toContain('task.detail.tabs');
+    expect(RECORD_TAB_ZONE_NAMES).toContain('task.detail.tabs');
+    expect(isRecordTabZoneName('task.detail.tabs')).toBe(true);
+    expectTypeOf<'task.detail.tabs'>().toExtend<RecordTabZoneName>();
+  });
+
+  it('keeps task.detail.after a plain zone', () => {
+    expect(isRecordTabZoneName('task.detail.after')).toBe(false);
+  });
+
+  it('carries the Task’s id and nothing else', () => {
+    expectTypeOf<AdminZoneProps<'task.detail.tabs'>>().toEqualTypeOf<TaskDetailZoneProps>();
+    expectTypeOf<keyof TaskDetailZoneProps>().toEqualTypeOf<'taskId'>();
+  });
+
+  it('requires tab data on a contribution, and takes a namespaced id', () => {
+    const parsed = AdminZoneContributionSchema.parse({
+      zone: 'task.detail.tabs',
+      weight: 100,
+      tab: { id: 'timesheets.hours', labelKey: 'recordTab.label' },
+    });
+    expect(parsed.tab?.id).toBe('timesheets.hours');
+    expect(AdminZoneContributionSchema.safeParse({ zone: 'task.detail.tabs', weight: 100 }).success).toBe(false);
+  });
+
+  it('declares tasks’ own tabs, with Comments as the default and no save session', () => {
+    expect(RECORD_TAB_HOSTS['task.detail.tabs']).toEqual({
+      hostModule: 'tasks',
+      reservedIds: ['comments', 'attachments', 'history'],
+      defaultTab: 'comments',
+    });
+    const host: RecordTabHostDeclaration = RECORD_TAB_HOSTS['task.detail.tabs'];
+    expect(host.saveSession ?? false).toBe(false);
   });
 });
