@@ -191,6 +191,7 @@ describe('the admin-forms analysis over a compliant tree', () => {
         'slot-owner-not-a-dependency',
         'undeclared-form',
         'unknown-anchor',
+        'unknown-anchor-tab',
         'unknown-field-set',
         'unknown-form',
         'unrendered-form',

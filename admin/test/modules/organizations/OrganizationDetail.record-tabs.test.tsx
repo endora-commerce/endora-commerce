@@ -6,9 +6,9 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { recordTabComponent, type AdminContributions } from '@endora-commerce/admin-kit/contributions';
 import { apiClient, useSaveParticipant, type SaveParticipantHandlers } from '@endora-commerce/admin-kit/lib';
-import { ImmediateBadge } from '@endora-commerce/admin-kit/components';
+import { ContributedTabFields, ImmediateBadge } from '@endora-commerce/admin-kit/components';
 import { EditorSection } from '@endora-commerce/admin-kit/ui';
-import type { AdminModulePresenceResponse, AdminZoneProps } from '@endora-commerce/contracts';
+import type { AdminModulePresenceResponse, AdminZoneProps, FieldSlotProps } from '@endora-commerce/contracts';
 import { adminSession, everyDeclaredModule, modulePresence, renderWithSession } from '../../helpers/render-with-session';
 import { organizationSalesChannelsAnswer } from '../../helpers/organization-sales-channels';
 
@@ -599,5 +599,139 @@ describe('OrganizationDetail — a contributed tab joins the one Save (spec 197 
     expect(await screen.findByLabelText('Probe notes')).toHaveValue('stored');
     expect(notesTab()).toHaveAccessibleName('Notes');
     expect(saveButton()).toHaveAccessibleName('Save');
+  });
+});
+
+// --- Layer 2b: slot fields of the organization on a contributed tab -------------------------
+
+/**
+ * `specs/197-universal-record-tabs/` WP-14, T100 (P4, FR-050 – FR-052; User Story 8): the
+ * contributor adds a tab and anchors a slot field of `organization.edit` to it. The panel places
+ * the field with `ContributedTabFields`; the value rides in the organization's one `PATCH` as
+ * `extensions.test_probe`, and a refusal of it selects the tab and says so at the field.
+ */
+function CreditPanel(): ReactNode {
+  return (
+    <EditorSection title="Credit insurance">
+      <p>credit panel</p>
+      <ContributedTabFields />
+    </EditorSection>
+  );
+}
+
+function CreditInput(props: FieldSlotProps<string>): ReactNode {
+  return <input {...props.control} value={props.value ?? ''} readOnly={props.readOnly} onChange={(event): void => props.onChange(event.target.value)} />;
+}
+
+const CREDIT_REGISTRY: Registry = [
+  {
+    moduleId: PROBE,
+    contributions: {
+      zones: [
+        recordTabComponent('organization.detail.tabs', () => Promise.resolve({ default: CreditPanel }), {
+          tab: { id: 'test_probe.credit', labelKey: 'recordTab.credit' },
+          weight: 100,
+          requiredPermission: 'test_probe:read',
+        }),
+      ],
+      fields: [
+        {
+          fieldSet: 'organization',
+          forms: ['organization.edit'],
+          key: 'creditNumber',
+          type: 'string',
+          anchor: { tab: 'test_probe.credit', position: 'start' },
+          weight: 0,
+          labelKey: 'slot.creditNumber',
+          component: () => Promise.resolve({ default: CreditInput }),
+        },
+      ],
+    },
+  },
+];
+
+const creditBundle = { ...bundle, [PROBE]: { ...bundle[PROBE], 'recordTab.credit': 'Credit', 'slot.creditNumber': 'Credit insurance number' } };
+
+function renderCredit(query?: string): void {
+  renderWithSession(
+    <MemoryRouter initialEntries={[{ pathname: `/organizations/${ORG_ID}`, search: query ? `?${query}` : '' }]}>
+      <Routes>
+        <Route
+          path="/organizations/:id"
+          element={
+            <>
+              <OrganizationDetail />
+              <LocationProbe />
+            </>
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+    {
+      session: adminSession({ permissions: ['*'] }),
+      presence: presence(),
+      contributions: [...CREDIT_REGISTRY],
+      bundle: creditBundle,
+    },
+  );
+}
+
+describe('OrganizationDetail — slot fields on a contributed tab (spec 197 WP-14, layer 2b, P4)', () => {
+  beforeEach(() => {
+    getSpy.mockImplementation(async (url: string) => {
+      if (url === `${ORG_URL}?extensions=${PROBE}`) return { data: { ...company(), extensions: { [PROBE]: { creditNumber: 'KU-100' } } } };
+      if (url === ORG_URL) return { data: company() };
+      if (url === `${ORG_URL}/restrictions`) {
+        return { data: { organizationId: ORG_ID, paymentMethodIds: [], deliveryMethodIds: [], warehouseIds: [], version: 1 } };
+      }
+      if (url.startsWith('/api/v1/admin/warehouses')) return { items: [] };
+      const channels = organizationSalesChannelsAnswer(url);
+      if (channels) return channels;
+      return { data: [], items: [], meta: { total: 0, page: 1, pageSize: 20 } };
+    });
+    patchSpy.mockImplementation(async () => ({ data: { ...company(), version: 2 } }));
+  });
+
+  it('renders the field on its tab with the stored value, and writes a change in the organization’s one PATCH', async () => {
+    renderCredit('tab=test_probe.credit');
+    await strip();
+    const field = await within(screen.getByRole('tabpanel')).findByLabelText('Credit insurance number');
+    await waitFor(() => expect(field).toHaveValue('KU-100'));
+    expect(getSpy).toHaveBeenCalledWith(`${ORG_URL}?extensions=${PROBE}`);
+    fireEvent.change(field, { target: { value: 'KU-200' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: SAVE })).toHaveTextContent('Save 1 change'));
+    fireEvent.click(screen.getByRole('button', { name: SAVE }));
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith(ORG_URL, { extensions: { [PROBE]: { creditNumber: 'KU-200' } }, expectedUpdatedAt: '2026-05-01T09:00:00.000Z' }),
+    );
+  });
+
+  it('a field rule refusing the value selects the contributed tab and shows the message on the field (FR-052)', async () => {
+    patchSpy.mockImplementation(async () => {
+      throw new ApiError(422, {
+        error: {
+          code: 'FIELD_RULE_VIOLATION',
+          message: 'A field rule refused the change.',
+          details: [{ path: `extensions.${PROBE}.creditNumber`, code: 'pattern', message: 'A credit insurance number is KU- and three digits.' }],
+          requestId: 'r',
+        },
+      } as never);
+    });
+    renderCredit('tab=test_probe.credit');
+    await strip();
+    fireEvent.change(await within(screen.getByRole('tabpanel')).findByLabelText('Credit insurance number'), { target: { value: 'bad' } });
+    // The operator moves on to another tab and saves from there.
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${T('detail.tabs.commerce')}`) }));
+    await waitFor(() => expect(search().get('tab')).toBe('commerce'));
+    expect(screen.queryByLabelText('Credit insurance number')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: SAVE }));
+
+    await waitFor(() => expect(search().get('tab')).toBe('test_probe.credit'));
+    expect(selected().textContent?.trim()).toBe('Credit');
+    expect(await screen.findByText('A credit insurance number is KU- and three digits.')).toBeInTheDocument();
+    const field = screen.getByLabelText('Credit insurance number');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveValue('bad');
+    await waitFor(() => expect(document.activeElement).toBe(field));
   });
 });

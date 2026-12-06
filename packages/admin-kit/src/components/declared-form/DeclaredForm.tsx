@@ -60,7 +60,10 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  RECORD_TAB_HOSTS,
+  formLayoutSlotTab,
   isEmptyFieldValue,
+  isRecordTabZoneName,
   type AdminComponentFactory,
   type AdminFormDeclaration,
   type EffectiveField,
@@ -69,8 +72,10 @@ import {
   type FieldKeyOf,
   type FieldSetDeclaration,
   type FieldSlotProps,
+  type FormLayoutItem,
   type FormLayoutSection,
   type FormLayoutSlot,
+  type RecordTabHostDeclaration,
 } from '@endora-commerce/contracts';
 
 import { useTranslationContext } from '../../i18n/TranslationProvider.js';
@@ -79,12 +84,13 @@ import { useAuth } from '../../lib/auth.js';
 import { formatDate, formatDateTime } from '../../lib/format.js';
 import { useEffectiveForm } from '../../lib/forms/EffectiveFormsProvider.js';
 import { mapDeclaredFormError } from '../../lib/forms/errors.js';
-import { declaredFormLayout, effectiveTextOf } from '../../lib/forms/layout.js';
+import { declaredFormLayout, declaredFormTabs, effectiveTextOf } from '../../lib/forms/layout.js';
 import { clientFieldViolations, fieldValueChanged, isEffectivelyRequired } from '../../lib/forms/rules.js';
 import { declaredFormSubmission, type DeclaredFormSubmission } from '../../lib/forms/submission.js';
 import { useOptionalModulePresence } from '../../lib/module-presence/ModulePresenceProvider.js';
 import { isSurfaceVisible, type GatedSurface } from '../../lib/surface-visibility.js';
 import { cn } from '../../lib/utils.js';
+import { useZoneContribution } from '../../save-session/contribution-context.js';
 import { Alert, AlertDescription } from '../../ui/alert.js';
 import { FormField, type FormFieldControlProps } from '../../ui/form-field.js';
 import {
@@ -263,8 +269,20 @@ export interface DeclaredFormController {
    * the operator answered with Discard.
    */
   discardSlots(): void;
+  /**
+   * The contributed record tab a key lives on (`specs/197-universal-record-tabs/`
+   * FR-052, `contracts/record-tab-participation.md` P4), or `null` for a core
+   * key, a slot in a section and a key the form does not have. Takes a slot's
+   * wire key `<moduleId>.<key>` or a refusal detail's path
+   * `extensions.<moduleId>.<key>…`. A host's handler for a refused save
+   * (`FIELD_RULE_VIOLATION`, `FIELD_SLOT_INPUT_INVALID`, `FIELD_WRITE_FORBIDDEN`)
+   * selects the tab of the first detail's path before focusing the field.
+   */
+  tabOfKey(key: string): string | null;
   /** @internal — read by `DeclaredFormSection`. */
   readonly sections: readonly FormLayoutSection[];
+  /** @internal — read by `ContributedTabFields`: each contributed tab's slot fields, laid out. */
+  readonly tabs: ReadonlyMap<string, readonly FormLayoutItem[]>;
   /** @internal */
   renderItem(kind: 'field' | 'slot', key: string): ReactNode;
 }
@@ -522,7 +540,14 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     }),
   );
   const sections = declaredFormLayout({ form, effective, slots: layoutSlots, values: conditionValues });
-  const rendered = new Set(sections.flatMap((section) => section.items.map((item) => item.key)));
+  // Spec 197 FR-050: the slots anchored to a contributed tab, laid out per tab. They are rendered
+  // when their tab's panel is open, and submitted like any other: a value staged on a tab the
+  // operator then left still rides in the host's request (FR-051).
+  const tabs = declaredFormTabs({ effective, slots: layoutSlots, values: conditionValues });
+  const rendered = new Set([
+    ...sections.flatMap((section) => section.items.map((item) => item.key)),
+    ...[...tabs.values()].flatMap((items) => items.map((item) => item.key)),
+  ]);
   const coreKeys = form.sections.flatMap((section) => [...section.keys] as string[]);
 
   const effectiveOf = new Map((effective?.fields ?? []).map((field) => [field.key, field]));
@@ -838,7 +863,20 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
       for (const wire of wires) touched.current.delete(wire);
       setErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !wires.has(key))));
     },
+    tabOfKey: (key: string): string | null => {
+      let wire = key;
+      if (key.startsWith('extensions.')) {
+        const [, moduleId, local] = key.split('.');
+        if (moduleId === undefined || local === undefined) return null;
+        wire = `${moduleId}.${local}`;
+      }
+      return formLayoutSlotTab(
+        wire,
+        formSlots.map((slot): FormLayoutSlot => ({ moduleId: slot.module, key: slot.key, anchor: slot.anchor, weight: slot.weight })),
+      );
+    },
     sections,
+    tabs,
     renderItem,
   };
 }
@@ -1195,6 +1233,74 @@ export function DeclaredFormSection({ section, frame, className }: DeclaredFormS
     </div>
   );
   return frame === undefined ? content : frame(content);
+}
+
+const warnedTabFields = new Set<string>();
+
+export interface ContributedTabFieldsProps {
+  readonly className?: string;
+}
+
+/**
+ * The slot fields a module anchored to its own contributed record tab
+ * (`specs/197-universal-record-tabs/` FR-050 – FR-052,
+ * `contracts/record-tab-participation.md` P4), rendered where the module's
+ * panel puts it:
+ *
+ * ```tsx
+ * export default function CreditPanel({ organizationId }: AdminZoneProps<'organization.detail.tabs'>) {
+ *   return (
+ *     <EditorSection title={t('credit.title')}>
+ *       <ContributedTabFields />
+ *       <CreditHistory organizationId={organizationId} />
+ *     </EditorSection>
+ *   );
+ * }
+ * ```
+ *
+ * It reads the host's `DeclaredFormProvider` and the panel's contribution
+ * context, and renders the panel's module's slots anchored
+ * `{ tab: '<this tab>' }` in layout order — through `FormField`, or `InlineEdit`
+ * on a host whose form saves slots inline — with every 193 rule unchanged: the
+ * served `slotPermissions` decide read-only, a module whose key the host read
+ * did not serve shows none, and the values ride in the host's one request.
+ * Nothing renders outside a provider, outside a contributed tab, or under a
+ * form the zone's host does not list in `RECORD_TAB_HOSTS[…].slotForms`; each
+ * warns once in development.
+ */
+export function ContributedTabFields({ className }: ContributedTabFieldsProps): ReactNode {
+  const declared = useContext(DeclaredFormContext);
+  const contribution = useZoneContribution();
+  const tabId = contribution?.tabId;
+  let refusal: string | null = null;
+  if (contribution === null || tabId === undefined) {
+    refusal = 'ContributedTabFields renders only inside a contributed record tab’s panel; it renders nothing here.';
+  } else if (declared === null) {
+    refusal = `ContributedTabFields in '${contribution.module}''s tab '${tabId}' is outside the host's <DeclaredFormProvider>; it renders nothing.`;
+  } else {
+    const host: RecordTabHostDeclaration | null = isRecordTabZoneName(contribution.zone) ? RECORD_TAB_HOSTS[contribution.zone] : null;
+    const listed = host?.slotForms ?? [];
+    if (!listed.includes(declared.formId)) {
+      refusal =
+        `ContributedTabFields in '${contribution.module}''s tab '${tabId}' is under the form '${declared.formId}', which the host of ` +
+        `'${contribution.zone}' does not list in RECORD_TAB_HOSTS slotForms; it renders nothing.`;
+    }
+  }
+  useEffect(() => {
+    if (refusal === null || !import.meta.env.DEV || warnedTabFields.has(refusal)) return;
+    warnedTabFields.add(refusal);
+    console.warn(`[declared-form] ${refusal}`);
+  }, [refusal]);
+  if (refusal !== null || declared === null || contribution === null || tabId === undefined) return null;
+  const items = (declared.tabs.get(tabId) ?? []).filter((item) => item.key.startsWith(`${contribution.module}.`));
+  if (items.length === 0) return null;
+  return (
+    <div className={cn('space-y-4', className)} data-contributed-tab-fields={tabId}>
+      {items.map((item) => (
+        <Fragment key={`${item.kind}:${item.key}`}>{declared.renderItem(item.kind, item.key)}</Fragment>
+      ))}
+    </div>
+  );
 }
 
 /**

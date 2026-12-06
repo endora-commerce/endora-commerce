@@ -15,6 +15,7 @@ import {
   SaveSessionProvider,
   apiClient,
   formatDateTime,
+  refusedFieldPath,
   useAuth,
   useDetailResource,
   useSaveSession,
@@ -282,6 +283,26 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
     },
     [setSearchParams, navigationState],
   );
+  /**
+   * Opens a contributed tab and focuses its first marked field once its panel has mounted — the
+   * panel and its fields load lazily, so the field is looked for a few times before the panel
+   * itself takes focus (spec 197 P2, FR-052).
+   */
+  const showContributedTab = useCallback(
+    (next: string): void => {
+      selectTab(next);
+      let tries = 0;
+      const focusFirstMarked = (): void => {
+        const panel = document.querySelector<HTMLElement>('[data-org-contributed-tab]');
+        const marked = panel?.querySelector<HTMLElement>('[aria-invalid="true"]');
+        if (marked) marked.focus();
+        else if ((tries += 1) < 20) setTimeout(focusFirstMarked, 50);
+        else panel?.focus();
+      };
+      setTimeout(focusFirstMarked, 0);
+    },
+    [selectTab],
+  );
   // Feature 173 — the newest registration-time lookup's differing fields, as
   // the VAT validation panel loaded them, for the moderation notice.
   const [registryDivergenceCount, setRegistryDivergenceCount] = useState(0);
@@ -545,8 +566,11 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
           conflictRef.current = true;
         } else {
           setCustomFieldErrors(customFieldErrorsOf(err) ?? {});
-          // A field rule or a slot's refusal, said at the field it names (FR-044).
+          // A field rule or a slot's refusal, said at the field it names (FR-044). A slot on a
+          // contributed tab says it there: its tab opens (spec 197 FR-052).
           declaredRef.current.applyError(err);
+          const refusedTab = declaredRef.current.tabOfKey(refusedFieldPath(err) ?? '');
+          if (refusedTab !== null) showContributedTab(refusedTab);
           if (patched) {
             // The organization's fields are saved; what is left staged is the allow-lists.
             setEdits((latest) => (latest.restrictions === undefined ? {} : { restrictions: latest.restrictions }));
@@ -558,7 +582,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
       setEdits({});
       await refresh();
     },
-    [id, refresh],
+    [id, refresh, showContributedTab],
   );
 
   /**
@@ -617,13 +641,13 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
    */
   const zoneRef = useRef<HTMLDivElement | null>(null);
   const showPart = (partId: string): void => {
-    const contributedTab = partId === 'host' ? null : session.tabOf(partId);
+    // A host-part refusal of a slot field on a contributed tab names that tab through the key
+    // (spec 197 FR-052), as a participant names its own (P2).
+    const firstRefused = Object.keys(declared.errors)[0];
+    const contributedTab =
+      partId === 'host' ? (firstRefused === undefined ? null : declared.tabOfKey(firstRefused)) : session.tabOf(partId);
     if (contributedTab !== null) {
-      selectTab(contributedTab);
-      setTimeout(() => {
-        const panel = document.querySelector<HTMLElement>('[data-org-contributed-tab]');
-        (panel?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? panel)?.focus();
-      }, 0);
+      showContributedTab(contributedTab);
       return;
     }
     const root: ParentNode | null = partId === 'host' ? document : zoneRef.current;
