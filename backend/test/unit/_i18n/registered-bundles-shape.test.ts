@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { parseBundleKeywords, SUPPORTED_LANGUAGES } from '@endora-commerce/contracts';
+import { parseBundleKeywords, RECORD_TAB_HOSTS, SUPPORTED_LANGUAGES } from '@endora-commerce/contracts';
 import {
   BundleLoadError,
   loadModuleBundles,
@@ -12,6 +12,7 @@ import {
   SENTENCE_CASE_PROPER_NOUNS,
 } from '@endora-commerce/cli/lib/sentence-case.js';
 import { MESSAGES } from '../../../../storefront/lib/i18n/messages.js';
+import { zoneContributionSites } from '../../../scripts/check-admin-zones.js';
 import {
   REGISTERED_MANIFESTS,
   resolvedManifestEntries,
@@ -83,6 +84,73 @@ function missingActionKeys(entries: readonly ManifestEntry[]): string[] {
     }
   }
   return missing;
+}
+
+/** A module's bundles by language, as `loadModuleBundles` reads them off disk. */
+type BundlesByLanguage = ReadonlyMap<string, Readonly<Record<string, string>>>;
+
+function shippedBundles(entry: ManifestEntry): BundlesByLanguage {
+  return loadModuleBundles(
+    entry.manifest.id,
+    dirname(entry.filePath),
+    entry.manifest.i18n?.bundlesDir ?? 'i18n',
+  ).byLanguage;
+}
+
+/** A module's own non-test TypeScript sources, as `{ path, text }`. */
+function moduleSources(entry: ManifestEntry): { path: string; text: string }[] {
+  return filesUnder(dirname(entry.filePath), /\.tsx?$/)
+    .filter((path) => !/\.test\.tsx?$/.test(path) && !/[\\/]test[\\/]/.test(path))
+    .map((path) => ({ path, text: readFileSync(path, 'utf8') }));
+}
+
+/**
+ * Spec 197 FR-026 — every `labelKey` and `countLabelKey` a module's record-tab
+ * contribution declares, missing from that module's bundle in a supported
+ * language.
+ *
+ * The contributions are read with `check:admin-zones`' own site walk rather
+ * than a second parser, and only those to a zone the built contracts declare a
+ * record-tab host for. A key that is not a string literal is reported too: a
+ * label this test cannot read is a label it cannot clear. `judged` is the
+ * non-vacuity floor — the tree carries at least one record tab.
+ */
+function missingRecordTabKeys(
+  entries: readonly ManifestEntry[],
+  sourcesOf: (entry: ManifestEntry) => readonly { path: string; text: string }[] = moduleSources,
+  bundlesOf: (entry: ManifestEntry) => BundlesByLanguage = shippedBundles,
+): { missing: string[]; judged: number } {
+  const missing: string[] = [];
+  let judged = 0;
+  for (const entry of entries) {
+    const id = entry.manifest.id;
+    const tabs = sourcesOf(entry)
+      .filter((source) => source.text.includes('recordTabComponent') || source.text.includes('tab:'))
+      .flatMap((source) => zoneContributionSites(source.text, relative(REPO_ROOT, source.path), id))
+      .filter((site) => Object.hasOwn(RECORD_TAB_HOSTS, site.zone) && site.tab !== undefined);
+    if (tabs.length === 0) continue;
+    const bundles = bundlesOf(entry);
+    for (const site of tabs) {
+      judged += 1;
+      const where = `${site.file}:${site.line}`;
+      const keys: string[] = [];
+      for (const [field, key] of [
+        ['labelKey', site.tab!.labelKey],
+        ['countLabelKey', site.tab!.countLabelKey],
+      ] as const) {
+        if (key === null) missing.push(`${where} → ${field} is not a string literal`);
+        else if (key === undefined && field === 'labelKey') missing.push(`${where} → declares no labelKey`);
+        else if (key !== undefined) keys.push(key);
+      }
+      for (const language of SUPPORTED_LANGUAGES) {
+        const shipped = bundles.get(language);
+        for (const key of keys) {
+          if (shipped === undefined || !(key in shipped)) missing.push(`${id}/${language}.json → ${key}`);
+        }
+      }
+    }
+  }
+  return { missing, judged };
 }
 
 /** Every file below `dir` whose path matches `pattern`, `node_modules` and `dist` excluded. */
@@ -208,6 +276,45 @@ describe('registered module i18n bundles — real filesystem shape', () => {
     }
     expect(judged, 'no overlay admin layer declares a nav entry').toBeGreaterThan(0);
     expect(missing).toEqual([]);
+  });
+
+  it("every record tab's label key and count-label key resolves in its module's bundles, in every shipped language (spec 197 FR-026)", () => {
+    const { missing, judged } = missingRecordTabKeys(withBundles);
+    expect(judged, 'no module contributes a record tab — the population went blind').toBeGreaterThan(0);
+    expect(missing).toEqual([]);
+  });
+
+  it('is red on a record-tab key missing from one language, and on one no bundle has', () => {
+    const tasks = withBundles.find((entry) => entry.manifest.id === 'tasks');
+    expect(tasks, 'the fixture is the one record tab in the tree').toBeDefined();
+    const source = {
+      path: join(dirname(tasks!.filePath), 'src', 'admin', 'index.ts'),
+      text: [
+        "recordTabComponent('opportunity.detail.tabs', () => import('./T.js'), {",
+        "  tab: { id: 'tasks.board', labelKey: 'recordTab.label', countLabelKey: 'recordTab.countLabel' },",
+        '});',
+        "recordTabComponent('opportunity.detail.tabs', () => import('./U.js'), {",
+        "  tab: { id: 'tasks.other', labelKey: 'recordTab.notInAnyBundle' },",
+        '});',
+      ].join('\n'),
+    };
+    const shipped = shippedBundles(tasks!);
+    // Polish loses the count label; English keeps it.
+    const withoutPolishCount: BundlesByLanguage = new Map(
+      [...shipped].map(([language, entries]) => {
+        if (language !== 'pl') return [language, entries] as const;
+        const { ['recordTab.countLabel']: _dropped, ...rest } = entries;
+        return [language, rest] as const;
+      }),
+    );
+    const { missing, judged } = missingRecordTabKeys([tasks!], () => [source], () => withoutPolishCount);
+    expect(judged).toBe(2);
+    expect(missing.sort()).toEqual(
+      [
+        'tasks/pl.json → recordTab.countLabel',
+        ...SUPPORTED_LANGUAGES.map((language) => `tasks/${language}.json → recordTab.notInAnyBundle`),
+      ].sort(),
+    );
   });
 
   /**

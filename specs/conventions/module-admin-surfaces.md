@@ -284,6 +284,9 @@ list filter is not one. A tab-body zone (the host owns the button, a module fill
    Host-owned ids stay plain. `.`, `_` and `-` are RFC 3986 unreserved, so the id travels in
    `?tab=` unencoded; do not introduce another separator. The origin of any tab, whatever its id,
    is the item's `module` and the `data-module` attribute the kit puts on its button and panel.
+   `check:admin-zones` holds this (RT15; its findings are its row in `check-inventory.md`): it
+   warns on a missing prefix, refuses another module's prefix, and lists every contributed tab as
+   zone, id and module.
 5. **Keep `reservedIds` true** (FR-024). A host that adds a tab of its own, or retires one into an
    alias it still redirects, adds the id to its declaration in the same merge request. A host test
    asserts that the screen's own tab constants (its tab list and its retired aliases) equal
