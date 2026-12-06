@@ -118,8 +118,6 @@ Zakładka to jeden wpis we wkładach panelu twojego modułu (`src/admin/index.ts
 zadeklarowany przez `recordTabComponent` z `@endora-commerce/admin-kit/contributions`. Jedyna taka
 zakładka w drzewie to dziś zakładka *Zadania* modułu `tasks` na szansie sprzedaży:
 
-<!-- verbatim-from: packages/modules/tasks/src/admin/index.ts -->
-
 ```ts
 recordTabComponent('opportunity.detail.tabs', () => import('./zones/OpportunityTasksTab.js'), {
   tab: { id: 'tasks', labelKey: 'recordTab.label', countLabelKey: 'recordTab.countLabel' },
@@ -147,8 +145,6 @@ pakietów tłumaczeń kończy się błędem, gdy któremuś językowi brakuje kl
 tłumaczona w języku panelu z twojego pakietu, nigdy z pakietu gospodarza.
 
 Sam panel to zwykły komponent:
-
-<!-- verbatim-from: packages/modules/tasks/src/admin/zones/OpportunityTasksTab.tsx -->
 
 ```tsx
 export function OpportunityTasksTab({ opportunityId }: AdminZoneProps<'opportunity.detail.tabs'>): ReactNode {
@@ -356,13 +352,11 @@ merge requeście, który dodaje jego pasek, chyba że ten merge request wyjaśni
 
 Dwaj gospodarze, których warto przeczytać przed napisaniem trzeciego:
 
-- organizacja, z warstwą 2a:
-  `packages/modules/organizations/src/admin/pages/OrganizationDetail.tsx`, jej stałe zakładek i
-  `organizationTabOf` w `packages/modules/organizations/src/admin/lib/organization-detail-tabs.ts`
-  oraz test gospodarza `admin/test/modules/organizations/OrganizationDetail.record-tabs.test.tsx`;
-- edytor produktu, z warstwami 2a i 2b:
-  `packages/modules/catalog/src/admin/pages/ProductEditor.tsx`,
-  `packages/modules/catalog/src/admin/lib/product-editor-tabs.ts` oraz
+- organizacja, z warstwą 2a: strona `OrganizationDetail.tsx` modułu `organizations`, jej stałe
+  zakładek i `organizationTabOf` w `organization-detail-tabs.ts` oraz test gospodarza
+  `admin/test/modules/organizations/OrganizationDetail.record-tabs.test.tsx`;
+- edytor produktu, z warstwami 2a i 2b: strona `ProductEditor.tsx` modułu `catalog`, jego stałe
+  zakładek w `product-editor-tabs.ts` oraz test gospodarza
   `admin/test/modules/catalog/ProductEditor.record-tabs.test.tsx`.
 
 ## Kontrole {#checks}
@@ -383,7 +377,7 @@ względem `RECORD_TAB_HOSTS` ze zbudowanych kontraktów (najpierw uruchom `pnpm 
 Każde uruchomienie wypisuje każdą dodaną zakładkę jako strefę, id i moduł:
 
 ```text
-[admin-zones] record-tab opportunity.detail.tabs tasks (module=tasks) packages/modules/tasks/src/admin/index.ts:146
+[admin-zones] record-tab opportunity.detail.tabs tasks (module=tasks) <file>:<line>
 ```
 
 Poza tym:

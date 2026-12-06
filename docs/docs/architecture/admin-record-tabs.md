@@ -115,8 +115,6 @@ A tab is one entry in your module's admin contributions (`src/admin/index.ts`, `
 with `recordTabComponent` from `@endora-commerce/admin-kit/contributions`. The `tasks` module's
 *Tasks* tab on an opportunity is the one in the tree today:
 
-<!-- verbatim-from: packages/modules/tasks/src/admin/index.ts -->
-
 ```ts
 recordTabComponent('opportunity.detail.tabs', () => import('./zones/OpportunityTasksTab.js'), {
   tab: { id: 'tasks', labelKey: 'recordTab.label', countLabelKey: 'recordTab.countLabel' },
@@ -144,8 +142,6 @@ test fails when either language lacks one. The label is resolved in the admin's 
 bundle, never the host's.
 
 The panel itself is an ordinary component:
-
-<!-- verbatim-from: packages/modules/tasks/src/admin/zones/OpportunityTasksTab.tsx -->
 
 ```tsx
 export function OpportunityTasksTab({ opportunityId }: AdminZoneProps<'opportunity.detail.tabs'>): ReactNode {
@@ -347,13 +343,11 @@ not.
 
 Two hosts to read before writing a third:
 
-- the organization, with layer 2a:
-  `packages/modules/organizations/src/admin/pages/OrganizationDetail.tsx`, its tab constants and
-  `organizationTabOf` in `packages/modules/organizations/src/admin/lib/organization-detail-tabs.ts`,
-  and its host test `admin/test/modules/organizations/OrganizationDetail.record-tabs.test.tsx`;
-- the product editor, with layers 2a and 2b:
-  `packages/modules/catalog/src/admin/pages/ProductEditor.tsx`,
-  `packages/modules/catalog/src/admin/lib/product-editor-tabs.ts`, and
+- the organization, with layer 2a: the `organizations` module's `OrganizationDetail.tsx` page,
+  its tab constants and `organizationTabOf` in `organization-detail-tabs.ts`, and its host test
+  `admin/test/modules/organizations/OrganizationDetail.record-tabs.test.tsx`;
+- the product editor, with layers 2a and 2b: the `catalog` module's `ProductEditor.tsx` page, its
+  tab constants in `product-editor-tabs.ts`, and its host test
   `admin/test/modules/catalog/ProductEditor.record-tabs.test.tsx`.
 
 ## The checks {#checks}
@@ -374,7 +368,7 @@ against `RECORD_TAB_HOSTS` from the built contracts (run `pnpm run build:package
 Every run lists each contributed tab as zone, id and module:
 
 ```text
-[admin-zones] record-tab opportunity.detail.tabs tasks (module=tasks) packages/modules/tasks/src/admin/index.ts:146
+[admin-zones] record-tab opportunity.detail.tabs tasks (module=tasks) <file>:<line>
 ```
 
 Beside it:
