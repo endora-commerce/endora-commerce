@@ -500,6 +500,27 @@ export const AdminZoneNameSchema = z.enum([
    */
   'order.detail.sidebar',
   /**
+   * The tabs other modules add to the order detail's tab strip — a
+   * **record-tab zone** ({@link RECORD_TAB_ZONE_NAMES};
+   * `specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT7 – RT14).
+   *
+   * Each contribution is a whole tab — a button with a label and an optional
+   * count, plus one panel — declared with `recordTabComponent` and carrying
+   * {@link RecordTabDeclarationSchema} data in `tab`. `orders` draws the strip,
+   * splices the contributed run after Comments, its last tab, and owns
+   * `?tab=`, where Overview is the bare address; the contributions order
+   * themselves by weight, then module id. The screen's four own tabs are
+   * reserved by the zone's {@link RECORD_TAB_HOSTS} declaration. Not to be
+   * confused with `order.detail.payment`, which fills the body of the host's
+   * own Payment tab (OQ-5 = A).
+   *
+   * Mounted **once** per order. Props: {@link OrderDetailZoneProps} — the
+   * order's id and nothing else. The order detail has no Save: a panel here is
+   * layer 1 and writes immediately, through its own module's route and
+   * Command. `orders` names no contributor and gains no edge.
+   */
+  'order.detail.tabs',
+  /**
    * The stack of panels a quote request's detail screen ends with.
    *
    * Mounted **once** per quote request, below the card that holds its tabs, so
@@ -877,6 +898,7 @@ export const RECORD_TAB_ZONE_NAMES = [
   'product.editor.tabs',
   'organization.detail.tabs',
   'customer.detail.tabs',
+  'order.detail.tabs',
   'quote_request.detail.tabs',
 ] as const satisfies readonly AdminZoneName[];
 
@@ -964,6 +986,12 @@ export const RECORD_TAB_HOSTS = {
   'organization.detail.tabs': {
     hostModule: 'organizations',
     reservedIds: ['overview', 'members', 'commerce', 'tax', 'sales'],
+    defaultTab: 'overview',
+  },
+  // `orders`' `ORDER_TAB_IDS`; Overview is the bare address.
+  'order.detail.tabs': {
+    hostModule: 'orders',
+    reservedIds: ['overview', 'payment', 'delivery', 'comments'],
     defaultTab: 'overview',
   },
   // `quote_requests`' `RFQ_TAB_IDS`; the screen redirects no retired alias.
@@ -1230,6 +1258,10 @@ export interface CustomerDetailTabZoneProps {
  * The order's own id and nothing else, which is what the one contribution
  * reads: the panel fetches the order's payments and its invoices from two
  * routes that take an order id, and it owns both requests.
+ *
+ * Also the props of `order.detail.tabs`, the tabs other modules add to that
+ * screen's strip (`specs/197-universal-record-tabs/` data-model §3): the screen
+ * has no Save, so a contributed panel carries no save session.
  */
 export interface OrderDetailZoneProps {
   readonly orderId: string;
@@ -1447,6 +1479,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'order.detail.payment': OrderDetailZoneProps;
   'order.detail.after': OrderDetailZoneProps;
   'order.detail.sidebar': OrderDetailZoneProps;
+  'order.detail.tabs': OrderDetailZoneProps;
   'quote_request.detail.after': QuoteRequestDetailZoneProps;
   'quote_request.detail.sidebar': QuoteRequestDetailZoneProps;
   'quote_request.detail.tabs': QuoteRequestDetailZoneProps;
