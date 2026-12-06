@@ -162,6 +162,19 @@ Depends on WP-1. Module: `customers`.
 Depends on WP-1. Module: `quote_requests`. Steps as WP-4; slot between `modify` and `history`; the
 Modify draft survives a switch to a contributed tab (test).
 
+- [x] As T030: host test (RT14) plus no `?tab=` opens Overview, selecting a tab replaces history and
+  keeps `returnTo`, `?tab=modify` on first paint and on a closed request, and the Modify draft kept
+  across a switch to a contributed tab (US5 scenario 2). Red. Done in #2318; the test is in
+  `admin/test/modules/quote_requests/RfqDetail.record-tabs.test.tsx`, where the screen's tests run.
+- [x] As T031: contracts member `quote_request.detail.tabs`, props `QuoteRequestDetailZoneProps`
+  reused, declaration. Done in #2318.
+- [x] As T032: `RfqDetail.tsx`: tab from `?tab=` (replace), hook call, splice between `modify` and
+  `history` (after `overview` on a closed request), `renderPanel`. Done in #2318; the screen's own
+  tab constants and the `?tab=` decision are `packages/modules/quote_requests/src/admin/lib/rfq-detail-tabs.ts`.
+- [x] As T033: the tab constants equal the declaration
+  (`packages/modules/quote_requests/src/admin/lib/rfq-detail-tabs.host-declaration.test.ts`). Done
+  in #2318.
+
 ### WP-8 [P] — Project detail adopts `project.detail.tabs` (US5; may slip)
 
 Depends on WP-1. Module: `projects`. Steps as WP-5; slot before `history`; `tabFromSearch` accepts
