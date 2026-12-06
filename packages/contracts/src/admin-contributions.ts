@@ -831,12 +831,15 @@ export const AdminZoneNameSchema = z.enum([
    * id and nothing else (Z3).
    *
    * Content about the record that needs the page's width; a short fact list
-   * belongs in `project.detail.sidebar`. No contributor yet; `projects` names
-   * none and gains no edge.
+   * belongs in `project.detail.sidebar`, and a whole view of its own — a
+   * button in the tab strip and one panel — is a tab of `project.detail.tabs`.
+   * No contributor yet; `projects` names none and gains no edge.
    *
-   * There is **no** `project.detail.tabs`: the Project's tab strip adopts no
-   * contributed tab (`specs/183-record-tab-contributions/research.md`), and a
-   * record-tab zone for it is an open owner question, not this member.
+   * The owner question this comment used to record — whether the Project's
+   * tab strip takes contributed tabs at all
+   * (`specs/183-record-tab-contributions/research.md` said it did not) — is
+   * answered by `specs/197-universal-record-tabs/` (FR-022, WP-8): it does,
+   * through `project.detail.tabs`, not through this member.
    */
   'project.detail.after',
   /**
@@ -853,6 +856,26 @@ export const AdminZoneNameSchema = z.enum([
    * No contributor yet; `projects` names none and gains no edge.
    */
   'project.detail.sidebar',
+  /**
+   * The tabs other modules add to the Project detail's tab strip — a
+   * **record-tab zone** ({@link RECORD_TAB_ZONE_NAMES};
+   * `specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT7 – RT14).
+   *
+   * Each contribution is a whole tab — a button with a label and an optional
+   * count, plus one panel — declared with `recordTabComponent` and carrying
+   * {@link RecordTabDeclarationSchema} data in `tab`. `projects` draws the
+   * strip, splices the contributed run before its last tab, `history` (the
+   * audit trail), and owns `?tab=`; the contributions order themselves by
+   * weight, then module id. The screen's own tabs are reserved by the zone's
+   * {@link RECORD_TAB_HOSTS} declaration.
+   *
+   * Mounted **once** per Project. Props: {@link ProjectDetailZoneProps}, the
+   * Project's id and nothing else (Z3). A panel here is layer 1: it saves its
+   * own data through its own module's route and Command, immediately, as the
+   * screen's own inline edits do. `projects` names no contributor and gains no
+   * edge.
+   */
+  'project.detail.tabs',
   /**
    * The **body** of the signed-in admin's Profile *Security* tab
    * (`/profile/security`) — issue #1519 (UX audit SHELL-11, DEC-02): personal
@@ -900,6 +923,7 @@ export const RECORD_TAB_ZONE_NAMES = [
   'customer.detail.tabs',
   'order.detail.tabs',
   'quote_request.detail.tabs',
+  'project.detail.tabs',
 ] as const satisfies readonly AdminZoneName[];
 
 /** A zone whose contributions are whole tabs of the host's record tab strip. */
@@ -998,6 +1022,22 @@ export const RECORD_TAB_HOSTS = {
   'quote_request.detail.tabs': {
     hostModule: 'quote_requests',
     reservedIds: ['overview', 'modify', 'history'],
+    defaultTab: 'overview',
+  },
+  // `projects`' `PROJECT_TABS` ids, in their order; the screen redirects no retired alias.
+  'project.detail.tabs': {
+    hostModule: 'projects',
+    reservedIds: [
+      'overview',
+      'stages',
+      'tasks',
+      'links',
+      'stage-history',
+      'notes',
+      'messages',
+      'attachments',
+      'history',
+    ],
     defaultTab: 'overview',
   },
 } as const satisfies Record<RecordTabZoneName, RecordTabHostDeclaration>;
@@ -1301,7 +1341,8 @@ export interface TaskDetailZoneProps {
 
 /**
  * A zone mounted once per Project — after its tabs, or in its sidebar (issue
- * #1905).
+ * #1905), or as a tab of its strip (`project.detail.tabs`,
+ * `specs/197-universal-record-tabs/` WP-8).
  *
  * The Project's own id and nothing else: a contribution reads what it shows
  * through routes or ports of its own, and the host hands over none of its
@@ -1496,6 +1537,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'task.detail.after': TaskDetailZoneProps;
   'project.detail.after': ProjectDetailZoneProps;
   'project.detail.sidebar': ProjectDetailZoneProps;
+  'project.detail.tabs': ProjectDetailZoneProps;
   'profile.security': ProfileSecurityZoneProps;
 }
 

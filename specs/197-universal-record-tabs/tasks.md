@@ -181,6 +181,21 @@ Depends on WP-1. Module: `projects`. Steps as WP-5; slot before `history`; `tabF
 contributed ids; the declaration's `reservedIds` equal `PROJECT_TABS` ids; update the
 `project.detail.after` doc comment that records this as an open owner question.
 
+- [x] As T040: host test (RT14) with a test-only contributor, plus `?tab=` on first paint, selecting
+  a tab replacing the entry and keeping the other parameters and the navigation state, the default
+  tab staying the bare address, and History staying last. Red. Done in #2319; the test is in
+  `admin/test/modules/projects/ProjectDetail.record-tabs.test.tsx`, where the screen's tests run.
+  The FR-012 Save-count case does not apply: the Project screen edits inline and has no page Save.
+- [x] As T041: contracts member `project.detail.tabs`, props `ProjectDetailZoneProps` reused,
+  declaration; the `project.detail.after` doc comment updated. Done in #2319.
+- [x] As T042: `ProjectDetail.tsx`: hook call, splice before `history`, `renderPanel`;
+  `tabFromSearch` accepts contributed ids
+  (`packages/modules/projects/src/admin/pages/project-detail/tabs.test.ts`). Done in #2319.
+- [x] As T043: the declaration's `reservedIds` equal the `PROJECT_TABS` ids and `defaultTab` equals
+  `DEFAULT_TAB_ID`
+  (`packages/modules/projects/src/admin/pages/project-detail/tabs.host-declaration.test.ts`). Done
+  in #2319.
+
 ### WP-9 [P] — Task detail adopts `task.detail.tabs` (US5; may slip)
 
 Depends on WP-1. Module: `tasks`. Steps as WP-5; slot between `attachments` and `history`;

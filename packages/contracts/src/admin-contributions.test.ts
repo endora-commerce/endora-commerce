@@ -10,6 +10,7 @@ import {
   type EditorSaveSessionHandle,
   type OpportunityDetailZoneProps,
   type ProductEditorTabZoneProps,
+  type ProjectDetailZoneProps,
   type QuoteRequestDetailZoneProps,
   type RecordTabHostDeclaration,
   type RecordTabZoneName,
@@ -332,6 +333,56 @@ describe('the quote_request.detail.tabs record-tab zone', () => {
       defaultTab: 'overview',
     });
     const host: RecordTabHostDeclaration = RECORD_TAB_HOSTS['quote_request.detail.tabs'];
+    expect(host.saveSession ?? false).toBe(false);
+  });
+});
+
+/**
+ * `project.detail.tabs` — the Project detail's record-tab zone
+ * (`specs/197-universal-record-tabs/` WP-8; RT8, RT10, RT11, data-model §1 and §3, US5). Its props
+ * reuse {@link ProjectDetailZoneProps}; its declaration reserves the ids of `projects`'
+ * `PROJECT_TABS`, with Overview as the default, and no save session: the screen edits inline.
+ */
+describe('the project.detail.tabs record-tab zone', () => {
+  it('is a declared member of the closed zone enum and a record-tab zone', () => {
+    expect(AdminZoneNameSchema.options).toContain('project.detail.tabs');
+    expect(RECORD_TAB_ZONE_NAMES).toContain('project.detail.tabs');
+    expect(isRecordTabZoneName('project.detail.tabs')).toBe(true);
+    expectTypeOf<'project.detail.tabs'>().toExtend<RecordTabZoneName>();
+  });
+
+  it('carries the Project’s id and nothing else', () => {
+    expectTypeOf<AdminZoneProps<'project.detail.tabs'>>().toEqualTypeOf<ProjectDetailZoneProps>();
+    expectTypeOf<keyof ProjectDetailZoneProps>().toEqualTypeOf<'projectId'>();
+  });
+
+  it('requires tab data on a contribution, and takes a namespaced id', () => {
+    const parsed = AdminZoneContributionSchema.parse({
+      zone: 'project.detail.tabs',
+      weight: 100,
+      tab: { id: 'timesheets.hours', labelKey: 'recordTab.label' },
+    });
+    expect(parsed.tab?.id).toBe('timesheets.hours');
+    expect(AdminZoneContributionSchema.safeParse({ zone: 'project.detail.tabs', weight: 100 }).success).toBe(false);
+  });
+
+  it('declares projects’ own tabs, with Overview as the default and no save session', () => {
+    expect(RECORD_TAB_HOSTS['project.detail.tabs']).toEqual({
+      hostModule: 'projects',
+      reservedIds: [
+        'overview',
+        'stages',
+        'tasks',
+        'links',
+        'stage-history',
+        'notes',
+        'messages',
+        'attachments',
+        'history',
+      ],
+      defaultTab: 'overview',
+    });
+    const host: RecordTabHostDeclaration = RECORD_TAB_HOSTS['project.detail.tabs'];
     expect(host.saveSession ?? false).toBe(false);
   });
 });
