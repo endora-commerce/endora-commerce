@@ -8,6 +8,8 @@
  * is that driver, shared with the inventory so the two cannot come to disagree
  * about what the check does.
  */
+import { readFileSync } from 'node:fs';
+
 import { RECORD_TAB_HOSTS } from '@endora-commerce/contracts';
 import { describe, expect, it } from 'vitest';
 
@@ -896,7 +898,13 @@ describe('check-admin-zones — record-tab zones (spec 197 RT15)', () => {
   });
 
   it('the host-declaration coverage reconciles the built declarations against the enum read', () => {
-    expect(recordTabHostCoverage(RECORD_TAB_HOSTS, [ZONE, TABS])).toEqual({
+    // The enum as the check reads it, so a host added in the same merge request
+    // as its zone is counted without this test naming it.
+    const { zoneNames } = readZoneDeclarations(
+      readFileSync(new URL('../../../../packages/contracts/src/admin-contributions.ts', import.meta.url), 'utf8'),
+    );
+    expect(zoneNames).toContain(TABS);
+    expect(recordTabHostCoverage(RECORD_TAB_HOSTS, zoneNames)).toEqual({
       source: 'record-tab-hosts',
       expected: Object.keys(RECORD_TAB_HOSTS).length,
       covered: Object.keys(RECORD_TAB_HOSTS).length,
