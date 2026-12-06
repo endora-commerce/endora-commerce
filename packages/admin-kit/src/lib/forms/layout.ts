@@ -14,12 +14,15 @@
 import {
   applyFieldMoves,
   formLayout,
+  formLayoutSlotTab,
+  formTabLayout,
   type AdminFormDeclaration,
   type EffectiveFormsResponse,
   type EffectiveMember,
   type EffectiveSlotOverride,
   type EffectiveText,
   type FieldCondition,
+  type FormLayoutItem,
   type FormLayoutSection,
   type FormLayoutMove,
   type FormLayoutSectionKeys,
@@ -99,6 +102,11 @@ function operatorAnchor(position: EffectiveSlotOverride['position']): FormLayout
  * `hidden` by its wire key, so its own module's slots anchored on it keep their
  * place, and a position becomes the slot's anchor, its `weight` kept. An entry
  * for a slot not in `slots` is ignored.
+ *
+ * A slot on a contributed record tab (`specs/197-universal-record-tabs/`
+ * FR-050) keeps its tab: an operator position names a section or a core key,
+ * which would take it off the tab, and positions apply within the tab only
+ * (193 FR-128). Such a slot is laid out by {@link declaredFormTabs}.
  */
 export function declaredFormLayout(input: DeclaredFormLayoutInput): FormLayoutSection[] {
   const hidden: string[] = [];
@@ -109,9 +117,11 @@ export function declaredFormLayout(input: DeclaredFormLayoutInput): FormLayoutSe
   }
   const operatorSlots = new Map((input.effective?.slots ?? []).map((slot) => [slot.key, slot]));
   const slots = input.slots.map((slot): FormLayoutSlot => {
-    const row = operatorSlots.get(`${slot.moduleId}.${slot.key}`);
+    const wire = `${slot.moduleId}.${slot.key}`;
+    const row = operatorSlots.get(wire);
     if (row === undefined) return slot;
-    if (row.hidden) hidden.push(`${slot.moduleId}.${slot.key}`);
+    if (row.hidden) hidden.push(wire);
+    if (formLayoutSlotTab(wire, input.slots) !== null) return slot;
     const anchor = operatorAnchor(row.position);
     return anchor === null ? slot : { ...slot, anchor };
   });
@@ -122,6 +132,19 @@ export function declaredFormLayout(input: DeclaredFormLayoutInput): FormLayoutSe
     slots,
     values: input.values,
   });
+}
+
+/**
+ * The slot fields of each contributed record tab the slots are anchored to
+ * (`specs/197-universal-record-tabs/` FR-050, data-model §4), by tab id, each
+ * laid out by the contracts' `formTabLayout` (D-300.14): the operator rows that
+ * hide a slot apply, and `visibleWhen` reads `values`. An operator position
+ * does not: a tab holds slots only, and its order is the slots' own.
+ */
+export function declaredFormTabs(input: Pick<DeclaredFormLayoutInput, 'effective' | 'slots' | 'values'>): ReadonlyMap<string, readonly FormLayoutItem[]> {
+  const hidden = (input.effective?.slots ?? []).filter((row) => row.hidden).map((row) => row.key);
+  const tabs = [...new Set(input.slots.flatMap((slot) => ('tab' in slot.anchor ? [slot.anchor.tab] : [])))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return new Map(tabs.map((tab) => [tab, formTabLayout({ tab, slots: input.slots, hidden, values: input.values })]));
 }
 
 /**

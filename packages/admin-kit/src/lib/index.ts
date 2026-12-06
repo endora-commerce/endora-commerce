@@ -56,6 +56,7 @@ export {
   declaredFormLayout,
   declaredFormSections,
   declaredFormSubmission,
+  declaredFormTabs,
   effectiveTextOf,
   fieldValueChanged,
   getEffectiveForms,
