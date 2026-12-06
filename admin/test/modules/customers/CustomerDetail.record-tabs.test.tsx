@@ -6,7 +6,8 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'rea
 import type { ReactElement, ReactNode } from 'react';
 import { recordTabComponent, type AdminContributions } from '@endora-commerce/admin-kit/contributions';
 import { apiClient, useSaveParticipant, type SaveParticipantHandlers } from '@endora-commerce/admin-kit/lib';
-import type { AdminModulePresenceResponse, AdminZoneContribution, AdminZoneProps } from '@endora-commerce/contracts';
+import { ContributedTabFields } from '@endora-commerce/admin-kit/components';
+import type { AdminModulePresenceResponse, AdminZoneContribution, AdminZoneProps, FieldSlotProps } from '@endora-commerce/contracts';
 import { adminSession, modulePresence, renderWithSession } from '../../helpers/render-with-session';
 import { installOffsetParentShim } from '../../helpers/layout-shim';
 
@@ -139,6 +140,7 @@ const PROBE_BUNDLE = {
   'recordTab.duplicate': 'Duplicate probe',
   'recordTab.countLabel': '{label}, open invoices: {count}',
   'recordTab.notes': 'Notes',
+  'slot.creditNumber': 'Credit insurance number',
 };
 
 // --- A test-only participant of `customer.detail.after`, so Profile's kept draft is observable ---
@@ -581,5 +583,119 @@ describe('CustomerDetail — a contributed tab joins the one Save (spec 197 WP-1
     await waitFor(() => expect(writes).toEqual([`PUT ${NOTES_URL}`]));
     expect(patchSpy).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(notesTab()).toHaveAccessibleName('Notes'));
+  });
+});
+
+// --- Layer 2b: slot fields of the customer on a contributed tab -----------------------------
+
+/**
+ * `specs/197-universal-record-tabs/` WP-14 (P4, FR-050 – FR-052; User Story 8): the contributor
+ * anchors a slot field of `customer_account.edit` to its own tab. The value rides in the host
+ * part's one custom-fields `PATCH` as `extensions.test_probe`, and a refusal of it selects the tab.
+ */
+function CreditPanel(): ReactNode {
+  return (
+    <div>
+      <p>credit panel</p>
+      <ContributedTabFields />
+    </div>
+  );
+}
+
+function CreditInput(props: FieldSlotProps<string>): ReactNode {
+  return (
+    <input
+      {...props.control}
+      value={props.value ?? ''}
+      readOnly={props.readOnly}
+      onChange={(event): void => props.onChange(event.target.value)}
+    />
+  );
+}
+
+const CREDIT_REGISTRY: Registry = [
+  {
+    moduleId: PROBE,
+    contributions: {
+      zones: [
+        recordTabComponent('customer.detail.tabs', () => Promise.resolve({ default: CreditPanel }), {
+          tab: { id: 'test_probe.credit', labelKey: 'recordTab.credit' },
+          weight: 100,
+          requiredPermission: 'test_probe:read',
+        }),
+      ],
+      fields: [
+        {
+          fieldSet: 'customer_account',
+          forms: ['customer_account.edit'],
+          key: 'creditNumber',
+          type: 'string',
+          anchor: { tab: 'test_probe.credit', position: 'start' },
+          weight: 0,
+          labelKey: 'slot.creditNumber',
+          component: () => Promise.resolve({ default: CreditInput }),
+        },
+      ],
+    },
+  },
+];
+
+describe('CustomerDetail — slot fields on a contributed tab (spec 197 WP-14, layer 2b, P4)', () => {
+  beforeEach(() => {
+    getSpy.mockImplementation(async (url: string) => {
+      if (url === `${DETAIL_URL}?extensions=${PROBE}`) {
+        return { data: { ...customer(), extensions: { [PROBE]: { creditNumber: 'KU-100' } } } };
+      }
+      if (url === DETAIL_URL) return { data: customer() };
+      if (url === `${DETAIL_URL}/addresses`) return { data: { organization: [], personal: [] } };
+      if (url === `${DETAIL_URL}/carts`) return { data: { current: null, abandoned: [] } };
+      return { data: [], meta: { total: 0, page: 1, pageSize: 20 } };
+    });
+  });
+
+  it('renders the field on its tab with the stored value, and writes a change in the host part’s one PATCH', async () => {
+    renderDetail({ registry: CREDIT_REGISTRY, query: 'tab=test_probe.credit' });
+    await strip();
+    const field = await within(screen.getByRole('tabpanel')).findByLabelText('Credit insurance number');
+    await waitFor(() => expect(field).toHaveValue('KU-100'));
+    fireEvent.change(field, { target: { value: 'KU-200' } });
+    await waitFor(() => expect(saveButton()).toHaveTextContent('Save 1 change'));
+    fireEvent.click(saveButton());
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith(CUSTOM_FIELDS_URL, { extensions: { [PROBE]: { creditNumber: 'KU-200' } } }),
+    );
+  });
+
+  it('a field rule refusing the value selects the contributed tab and shows the message on the field (FR-052)', async () => {
+    patchSpy.mockImplementation(async () => {
+      throw new ApiError(422, {
+        error: {
+          code: 'FIELD_RULE_VIOLATION',
+          message: 'A field rule refused the change.',
+          details: [
+            { path: `extensions.${PROBE}.creditNumber`, code: 'pattern', message: 'A credit insurance number is KU- and three digits.' },
+          ],
+          requestId: 'r',
+        },
+      } as never);
+    });
+    renderDetail({ registry: CREDIT_REGISTRY, query: 'tab=test_probe.credit' });
+    await strip();
+    fireEvent.change(await within(screen.getByRole('tabpanel')).findByLabelText('Credit insurance number'), {
+      target: { value: 'bad' },
+    });
+    // The operator moves on to Profile and saves from there.
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${T('detail.tabs.profile')}`) }));
+    await waitFor(() => expect(search().get('tab')).toBeNull());
+    expect(screen.queryByLabelText('Credit insurance number')).toBeNull();
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(search().get('tab')).toBe('test_probe.credit'));
+    expect(selected().textContent?.trim()).toBe('Credit');
+    expect(await screen.findByText('A credit insurance number is KU- and three digits.')).toBeInTheDocument();
+    const field = screen.getByLabelText('Credit insurance number');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveValue('bad');
+    await waitFor(() => expect(document.activeElement).toBe(field));
   });
 });
