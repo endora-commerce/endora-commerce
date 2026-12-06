@@ -32,6 +32,10 @@
  *   it lives on; when the zone props carry a `saveSession`, each tab's `unsaved` is the kit's
  *   words while a counted participant of that tab is dirty; and the `panelKey` option keys the
  *   panel, so the host's reload key remounts it.
+ * - **Layer 2b, scopes** (P3): on a host that declares `scopeLevels` and passes its level as the
+ *   `scopeLevel` option, a tab whose `scopes` leave that level out reports
+ *   `availableAtScope: false` and `renderPanel` returns `null` for it; the host shows its own
+ *   notice in the body.
  */
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
@@ -40,6 +44,7 @@ import {
   type EditorSaveSessionHandle,
   type RecordTabDeclaration,
   type RecordTabZoneName,
+  type ScopeRef,
 } from '@endora-commerce/contracts';
 
 import { useTranslationContext } from '../i18n/TranslationProvider.js';
@@ -70,6 +75,13 @@ export interface RecordTabZoneItem {
    * a dot and adds the words to the tab's accessible name.
    */
   readonly unsaved?: string;
+  /**
+   * Whether the tab's panel supports the host's current scope level (spec 197 P3, FR-040): `true`
+   * without the `scopeLevel` option, for a tab that declares no `scopes`, and for one whose
+   * `scopes` include the level. When `false` the tab stays in the strip, `renderPanel` returns
+   * `null`, and the host shows its own notice in the tab's body (OQ-4 = A).
+   */
+  readonly availableAtScope: boolean;
 }
 
 export interface RecordTabZoneOptions {
@@ -88,6 +100,12 @@ export interface RecordTabZoneOptions {
    * host with a save session passes the key it bumps on discard-and-reload.
    */
   readonly panelKey?: string | number;
+  /**
+   * The host's current editor scope level (spec 197 P3, FR-040), passed by a host whose
+   * `RECORD_TAB_HOSTS` entry declares `scopeLevels`. Each tab's `availableAtScope` compares its
+   * `scopes` with it. Omitted, every tab is available.
+   */
+  readonly scopeLevel?: ScopeRef['level'];
 }
 
 export interface RecordTabZone {
@@ -118,6 +136,14 @@ function sessionHandleOf(props: Readonly<Record<string, unknown>>): EditorSaveSe
   const handle = props['saveSession'];
   if (handle === null || typeof handle !== 'object') return null;
   return typeof (handle as { sessionId?: unknown }).sessionId === 'string' ? (handle as EditorSaveSessionHandle) : null;
+}
+
+/**
+ * Whether a tab's panel supports `level` (197 P3, FR-040): every tab without a level, a tab that
+ * declares no `scopes` at every level, and otherwise the levels its `scopes` list.
+ */
+function availableAt(tab: RecordTabDeclaration, level: ScopeRef['level'] | undefined): boolean {
+  return level === undefined || tab.scopes === undefined || tab.scopes.includes(level);
 }
 
 /** The zone props as a value, so two literals with the same values are the same read. */
@@ -251,6 +277,9 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
   // Layer 2a: the tabs whose participants hold a counted change. No session, no tab.
   const dirtyTabs = useDirtyRecordTabs(sessionHandleOf(propsRecord));
 
+  // Layer 2b: the host's level, when it declares scope levels and passes it.
+  const { scopeLevel } = options;
+
   const tabs = useMemo(
     () =>
       visible.map(({ contribution, tab }): RecordTabZoneItem => {
@@ -266,16 +295,18 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
             ? { countLabel: t(module, tab.countLabelKey, { label, count }) }
             : {}),
           ...(dirtyTabs.has(tab.id) ? { unsaved: t('core', 'recordTabs.unsaved') } : {}),
+          availableAtScope: availableAt(tab, scopeLevel),
         };
       }),
-    [visible, counts, readKey, t, dirtyTabs],
+    [visible, counts, readKey, t, dirtyTabs, scopeLevel],
   );
 
   const fallback = options.fallback ?? null;
   const { panelKey } = options;
   const renderPanel = (id: string): ReactNode => {
     const entry = visible.find((candidate) => candidate.tab.id === id);
-    if (entry === undefined) return null;
+    // Outside its scopes the panel is not mounted, so its chunk is not fetched (197 P3, OQ-4 = A).
+    if (entry === undefined || !availableAt(entry.tab, scopeLevel)) return null;
     const { contribution } = entry;
     const Component = lazyComponentFor(contribution.component);
     const info: ZoneContributionInfo = {
