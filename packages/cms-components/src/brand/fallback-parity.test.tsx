@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { Render, type Config } from '@puckeditor/core';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { defaultPageBuilderConfig, withCmsPageRoot } from '../index.js';
 import { CatalogPreviewProvider } from '../components/catalog-preview-context.js';
 import { blockDataKey, blogPostsDataRequest } from '../utils/block-data.js';
@@ -97,19 +97,24 @@ const ORIGIN = {
  * stylesheet's text instead. jsdom 31 evaluates `@media` against its fixed 1024 px window, which
  * would put the `md` and `lg` tiers in front of every read, so the media blocks are left out and
  * the computed styles stay the base tier's.
+ *
+ * `keepMedia` lets the desktop-tier pass (at the end of this file) keep the media blocks whose
+ * condition, as {@link mediaCondition} writes it, it names; the base pass keeps none.
  */
-function flattenLayers(css: string): string {
+function flattenLayers(css: string, keepMedia: (condition: string) => boolean = () => false): string {
   const probe = document.createElement('style');
   probe.textContent = css;
   document.head.appendChild(probe);
   const layered: string[] = [];
   const unlayered: string[] = [];
+  const kept = (rule: CSSRule): boolean =>
+    rule.constructor.name !== 'CSSMediaRule' || keepMedia(mediaCondition(rule as CSSMediaRule));
   for (const rule of Array.from(probe.sheet!.cssRules)) {
     const kind = rule.constructor.name;
-    if (kind === 'CSSLayerStatementRule' || kind === 'CSSMediaRule') continue;
+    if (kind === 'CSSLayerStatementRule' || !kept(rule)) continue;
     if (kind === 'CSSLayerBlockRule') {
       for (const inner of Array.from((rule as CSSGroupingRule).cssRules)) {
-        if (inner.constructor.name !== 'CSSMediaRule') layered.push(inner.cssText);
+        if (kept(inner)) layered.push(inner.cssText);
       }
       continue;
     }
@@ -117,6 +122,14 @@ function flattenLayers(css: string): string {
   }
   probe.remove();
   return [...layered, ...unlayered].join('\n');
+}
+
+/**
+ * A media rule's condition as the minified stylesheet writes it: jsdom serialises
+ * `(min-width:1024px)` as `(min-width: 1024px)`, and this undoes that.
+ */
+function mediaCondition(rule: CSSMediaRule): string {
+  return rule.media.mediaText.replace(/\s*:\s*/g, ':').replace(/\s+/g, ' ').trim();
 }
 
 /** The index of the parenthesis closing the one opened just before `from`. */
@@ -2113,5 +2126,267 @@ describe('R15: the post card\'s look keeps today\'s card when unused (T189)', ()
     expect(zero(style(card, 'border-radius'))).toBe(true);
     expect(style(card, 'padding-top')).toBe('12px');
     expect(style(query(set, '.cmsc-pb-post-card__body'), 'padding-left')).toBe('24px');
+  });
+});
+
+/**
+ * The desktop tier (#2346): the values jsdom's fixed 1024 px window computes.
+ *
+ * Every case above reads the base (narrowest) tier, because the shared sheet leaves the media
+ * blocks out (see {@link flattenLayers}). This pass swaps that sheet for one that keeps the
+ * media blocks of the width conditions that hold at 1024 px — the desktop tier
+ * `(min-width:1024px)` and the tablet tier `(min-width:768px)` it cascades over — and asserts
+ * what those cases render there. A value the desktop tier does not set reads through to the
+ * tablet tier, as it does in a browser at that width.
+ *
+ * jsdom's window is fixed at 1024 px, so this is the only tier other than the base one that can
+ * be read; the tablet-only range and the phone-only conditions stay out of reach. The tier is
+ * named, not inferred: the first case fails if the window, the stylesheet's width conditions, or
+ * which of them hold at 1024 px change, so a moved breakpoint is a red test here rather than a
+ * pass that silently reads another tier. Conditions other than width (hover, motion, forced
+ * colours) are left out, so only the viewport's width separates this pass from the base one.
+ *
+ * Each expected value is a literal recorded from this tier (2026-12-06, jsdom 31) and put through
+ * {@link computedAs}, so it is compared in jsdom's normalised form.
+ */
+describe('the desktop tier at jsdom\'s 1024 px window (#2346)', () => {
+  /** The media query this pass treats as the tier holding jsdom's 1024 px window. */
+  const DESKTOP_TIER = '(min-width:1024px)';
+  /** Every width condition the built stylesheet writes, and whether it holds at 1024 px. */
+  const WIDTH_CONDITIONS_AT_1024: Readonly<Record<string, boolean>> = {
+    '(max-width:767px)': false,
+    '(max-width:767.98px)': false,
+    '(max-width:1023px)': false,
+    '(min-width:768px) and (max-width:1023px)': false,
+    '(min-width:768px) and (max-width:1023.98px)': false,
+    '(min-width:768px)': true,
+    [DESKTOP_TIER]: true,
+  };
+
+  /** Every media condition in `css`, at any depth (inside a layer, a media or a supports block). */
+  function mediaConditions(css: string): string[] {
+    const probe = document.createElement('style');
+    probe.textContent = css;
+    document.head.appendChild(probe);
+    const found = new Set<string>();
+    const walk = (rules: CSSRuleList): void => {
+      for (const rule of Array.from(rules)) {
+        if (rule.constructor.name === 'CSSMediaRule') found.add(mediaCondition(rule as CSSMediaRule));
+        if ('cssRules' in rule) walk((rule as CSSGroupingRule).cssRules);
+      }
+    };
+    walk(probe.sheet!.cssRules);
+    probe.remove();
+    return [...found];
+  }
+
+  /** Whether jsdom applies a rule under `condition` in its current window. */
+  function holds(condition: string): boolean {
+    const sheet = document.createElement('style');
+    sheet.textContent = `@media ${condition}{#desktop-tier-probe{order:7}}`;
+    const element = document.createElement('div');
+    element.id = 'desktop-tier-probe';
+    document.head.appendChild(sheet);
+    document.body.appendChild(element);
+    try {
+      return getComputedStyle(element).getPropertyValue('order') === '7';
+    } finally {
+      element.remove();
+      sheet.remove();
+    }
+  }
+
+  /** `element`'s `property` equals `literal` as jsdom computes it there; colours through {@link rgb}. */
+  function expectComputed(element: HTMLElement, property: string, literal: string, label = ''): void {
+    const message = `${label} ${property}: ${literal}`.trim();
+    const expected = computedAs(element, property, literal);
+    if (property === 'color' || property.endsWith('-color')) expect(rgb(style(element, property)), message).toBe(rgb(expected));
+    else expect(style(element, property).replace(/\s+/g, ''), message).toBe(expected.replace(/\s+/g, ''));
+  }
+
+  const doc = (text: string): unknown => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+  const blockDefaults = (type: string): Record<string, unknown> =>
+    ((defaultPageBuilderConfig as Config).components[type]?.defaultProps ?? {}) as Record<string, unknown>;
+  const block = (type: string, id: string, props: Record<string, unknown> = {}): unknown => ({
+    type,
+    props: { ...blockDefaults(type), id, ...props },
+  });
+  function renderTree(content: unknown[], wrap: (tree: unknown) => unknown = (tree) => tree): HTMLElement {
+    const host = document.createElement('div');
+    const tree = createElement(Render as never, { config: defaultPageBuilderConfig as never, data: { root: { props: {} }, content, zones: {} } as never });
+    host.innerHTML = renderToString(wrap(tree) as never);
+    document.body.appendChild(host);
+    return host;
+  }
+  const accordion = (props: Record<string, unknown> = {}): HTMLElement =>
+    render('cms.Accordion', { items: [{ title: 'One', panel: [] }, { title: 'Two', panel: [] }], defaultOpen: 0, ...props });
+
+  let parked: HTMLStyleElement[] = [];
+  let desktopSheet: HTMLStyleElement | null = null;
+
+  beforeAll(() => {
+    parked = Array.from(document.head.querySelectorAll('style'));
+    for (const sheet of parked) sheet.remove();
+    desktopSheet = document.createElement('style');
+    desktopSheet.textContent = flattenLayers(builtCss, (condition) => WIDTH_CONDITIONS_AT_1024[condition] === true);
+    document.head.appendChild(desktopSheet);
+  });
+
+  afterAll(() => {
+    desktopSheet?.remove();
+    for (const sheet of parked) document.head.appendChild(sheet);
+  });
+
+  it(`the desktop tier is ${DESKTOP_TIER}, and it and the tablet tier are the width conditions holding at 1024 px`, () => {
+    expect(window.innerWidth).toBe(1024);
+    const widths = mediaConditions(builtCss).filter((condition) => /width/.test(condition));
+    expect(widths.sort()).toEqual(Object.keys(WIDTH_CONDITIONS_AT_1024).sort());
+    for (const condition of widths) expect(holds(condition), condition).toBe(WIDTH_CONDITIONS_AT_1024[condition]);
+    expect(holds('(min-width:1025px)'), 'the window is no wider than the tier\'s lower bound').toBe(false);
+  });
+
+  it('T148 a Section\'s default `l` spacing is 64 px, and an `l` overlap pulls its frame up by it', () => {
+    const text = (id: string): unknown => block('cms.Text', id, { text: 'Body' });
+    const news = (id: string): unknown => block('blog.LatestPosts', id);
+    const section = (id: string, props: Record<string, unknown>, content: unknown[]): unknown =>
+      block('cms.Section', id, { ...props, content });
+    const sections = (host: HTMLElement): HTMLElement[] => Array.from(host.querySelectorAll<HTMLElement>('section.cmsc-section'));
+    const frame = (element: HTMLElement): HTMLElement => element.querySelector<HTMLElement>(':scope > .cmsc-section__frame')!;
+
+    const [, untouched] = sections(renderTree([section('s-1', {}, [text('t-1')]), section('s-2', {}, [text('t-2')])]));
+    expectComputed(untouched!, 'padding-top', '64px', 'untouched');
+    const [, overlapping] = sections(renderTree([section('s-1', { scheme: 'dark' }, [text('t-1')]), section('s-2', { overlap: 'l' }, [text('t-2')])]));
+    expectComputed(frame(overlapping!), 'margin-top', 'calc(-1 * 64px)', 'overlap');
+    expectComputed(overlapping!, 'padding-top', '64px', 'overlap');
+    const [full, imaged] = sections(
+      renderTree([
+        section('s-2', {}, [news('lp-2'), text('t-1')]),
+        section('s-3', { background: { kind: 'image', imageSource: 'url', imageUrl: 'https://cdn.example.com/a.jpg' } }, [news('lp-3')]),
+      ]),
+    );
+    expectComputed(full!, 'padding-top', '64px', 'with content');
+    expectComputed(full!, 'padding-bottom', '64px', 'with content');
+    expectComputed(imaged!, 'padding-top', '64px', 'with an image');
+  });
+
+  it('T130 a carousel grid lays its items out in the desktop count of columns', () => {
+    const host = render('cms.ContentSlider', { layout: 'grid', columns: { base: 1, tablet: 2, desktop: 4 } });
+    expectComputed(query(host, '.cmsc-pb-carousel--grid .cmsc-pb-carousel__slides'), 'grid-template-columns', 'repeat(4, minmax(0, 1fr))');
+  });
+
+  it('T153 controls aligned to the first slide span one slide at the desktop gap', () => {
+    const host = render('cms.ContentSlider', { bleed: 'end', slidesPerView: 1.25, controlsPlacement: 'below', controlsAlignTo: 'slide' });
+    expectComputed(query(host, '.cmsc-pb-carousel__controls--below'), 'width', 'calc((100% - (1.25 - 1) * 24px) / 1.25)');
+  });
+
+  it('T142, T162 cms.MediaText: a video pair, or one video with its own mobile poster, shows the desktop video', () => {
+    // The one value here the desktop tier does not set itself: the swap is the tablet tier's
+    // `(min-width:768px)` rule, which is what a 1024 px window renders.
+    for (const [shape, media] of [
+      ['pair', { kind: 'video', videoSource: 'url', videoUrl: 'https://cdn.example.com/w.mp4', mobileVideoUrl: 'https://cdn.example.com/m.mp4' }],
+      ['poster', { kind: 'video', videoSource: 'url', videoUrl: 'https://cdn.example.com/w.mp4', mobilePosterUrl: 'https://cdn.example.com/tall.jpg' }],
+    ] as const) {
+      const host = render('cms.MediaText', { media });
+      expectComputed(query(host, 'video[data-bp="mobile"]'), 'display', 'none', shape);
+      expectComputed(query(host, 'video[data-bp="desktop"]'), 'display', 'block', shape);
+    }
+  });
+
+  it('T144 a carousel caption\'s `lead` size is 20 px', () => {
+    const host = render('cms.CarouselImage', {
+      image: { imageSource: 'url', src: 'https://cdn.example.com/a.jpg', alt: '' },
+      caption: doc('Lake'),
+      captionPlacement: 'bottom-left',
+      captionSize: 'lead',
+      captionFont: 'heading',
+    });
+    expectComputed(query(host, '.cmsc-pb-carousel-image__caption-text'), 'font-size', '20px');
+  });
+
+  it('T145 cms.Hero: the `m` gaps are 40 px, and an `xl` space after the subheading is 96 px', () => {
+    const host = render('cms.Hero', { subheading: doc('Sub'), gaps: 'm', spaceAfter: [{ element: 'subheading', space: 'xl' }] });
+    const subheading = query(host, '.cmsc-pb-hero__subheading');
+    expectComputed(subheading, 'margin-top', '40px');
+    expectComputed(subheading, 'margin-bottom', '96px');
+  });
+
+  it('T146 cms.Tabs: an `l` gap below the bar is 64 px', () => {
+    expectComputed(query(render('cms.Tabs', { panelGap: 'l' }), '.cmsc-pb-tabs__list'), 'margin-bottom', '64px');
+  });
+
+  it('T159 cms.Column: a column ordered last on the phone and `auto` on desktop keeps the grid\'s order', () => {
+    const host = render('cms.Row', {
+      content: [
+        { type: 'cms.Column', props: { id: 'col-1', span: 6, content: [{ type: 'cms.Text', props: { id: 't-1', text: 'One' } }], stackOrder: { base: 'last', desktop: 'auto' } } },
+        { type: 'cms.Column', props: { id: 'col-2', span: 6, content: [{ type: 'cms.Text', props: { id: 't-2', text: 'Two' } }] } },
+      ],
+    });
+    expectComputed(query(host, '.cmsc-pb-row-col'), 'order', '0');
+  });
+
+  it('T163 cms.Tabs: a desktop `m` size is today\'s 14 px tab over a phone `s`', () => {
+    const tab = query(render('cms.Tabs', { variant: 'pills', tabSize: { base: 's', desktop: 'm' } }), '.cmsc-pb-tabs__tab');
+    expectComputed(tab, 'font-size', '14px');
+    expectComputed(tab, 'padding', '10px 14px');
+  });
+
+  it('T181 cms.LinkTile: a desktop title and label colour paint them', () => {
+    const tile = { title: doc('Machines'), linkLabel: 'See more', link: { kind: 'page', slug: 'machines' } };
+    const desktopOnly = render('cms.LinkTile', { ...tile, titleColor: { desktop: '#334155' }, labelColor: { desktop: '#334155' } });
+    expectComputed(query(desktopOnly, '.cmsc-pb-link-tile__title'), 'color', '#334155', 'desktop only');
+    expectComputed(query(desktopOnly, '.cmsc-pb-link-tile__label'), 'color', '#334155', 'desktop only');
+    const perTier = render('cms.LinkTile', { ...tile, titleColor: { base: '#ffffff', desktop: '#334155' } });
+    expectComputed(query(perTier, '.cmsc-pb-link-tile__title'), 'color', '#334155', 'per tier');
+  });
+
+  it('T182, T185, T186 cms.Accordion: a desktop gap, title weight and space after an open panel apply', () => {
+    const underTitle = query(accordion({ dividerPosition: 'title', panelGap: { desktop: 'l' } }), '.cmsc-pb-accordion__panel');
+    expectComputed(underTitle, 'padding-top', '64px', 'T182');
+    const desktopWeight = query(accordion({ titleWeight: { desktop: 700 } }), '.cmsc-pb-accordion__title');
+    expectComputed(desktopWeight, 'font-weight', '700', 'T185 desktop only');
+    const perTierWeight = query(accordion({ titleWeight: { base: 500, desktop: 700 } }), '.cmsc-pb-accordion__title');
+    expectComputed(perTierWeight, 'font-weight', '700', 'T185 per tier');
+    const desktopPadding = query(accordion({ panelPaddingBottom: { desktop: 'custom' }, panelPaddingBottomPx: { desktop: 4 } }), '.cmsc-pb-accordion__panel');
+    expectComputed(desktopPadding, 'padding-bottom', '4px', 'T186');
+  });
+
+  it('T188 cms.LinkTile: a desktop title and label weight apply, over a base one and over a sized title\'s', () => {
+    const tile = { title: doc('Guide'), linkLabel: 'Read more', link: { kind: 'page', slug: 'guide' } };
+    /** The weight in effect: a variable left `initial` is invalid at computed-value time, so the span inherits. */
+    const weightCarrier = (element: HTMLElement): HTMLElement => {
+      const value = style(element, 'font-weight');
+      return value === '' || value === 'initial' ? weightCarrier(element.parentElement!) : element;
+    };
+    const desktopOnly = render('cms.LinkTile', { ...tile, titleWeight: { desktop: 500 }, labelWeight: { desktop: 400 } });
+    expectComputed(weightCarrier(query(desktopOnly, '.cmsc-pb-link-tile__title-text')), 'font-weight', '500', 'title, desktop only');
+    expectComputed(weightCarrier(query(desktopOnly, '.cmsc-pb-link-tile__label-text')), 'font-weight', '400', 'label, desktop only');
+    const perTier = render('cms.LinkTile', { ...tile, titleWeight: { base: 400, desktop: 500 } });
+    expectComputed(weightCarrier(query(perTier, '.cmsc-pb-link-tile__title-text')), 'font-weight', '500', 'title, per tier');
+    const sized = render('cms.LinkTile', { ...tile, titleSize: 'h6', titleWeight: { desktop: 500 } });
+    expectComputed(weightCarrier(query(sized, '.cmsc-pb-link-tile__title-text')), 'font-weight', '500', 'sized title');
+  });
+
+  it('T189 blog.LatestPosts: a desktop card padding and text padding apply', () => {
+    const post = {
+      id: 'p-1', slug: 'first', name: 'First post', publishedAt: null, excerpt: null,
+      mainImageUrl: 'https://cdn.example.com/first.jpg', primaryCategorySlug: 'news', primaryCategoryName: 'News', url: '/blog/first',
+    };
+    const props: Record<string, unknown> = {
+      ...blockDefaults('blog.LatestPosts'),
+      id: 'news-desktop',
+      layout: 'grid',
+      header: { lead: 'Lead' },
+      cardPadding: { desktop: 'custom' },
+      cardPaddingPx: { desktop: 20 },
+      cardTextPadding: { desktop: 'l' },
+    };
+    const request = blogPostsDataRequest({ limit: props['limit'] as number | undefined, categorySlug: props['categorySlug'] as string | undefined });
+    const host = renderTree([{ type: 'blog.LatestPosts', props }], (tree) =>
+      createElement(CatalogPreviewProvider as never, { data: { [blockDataKey(request)]: [post] } } as never, tree as never),
+    );
+    expectComputed(query(host, '.cmsc-pb-post-card'), 'padding-top', '20px', 'card');
+    const body = query(host, '.cmsc-pb-post-card__body');
+    expectComputed(body, 'padding-top', '64px', 'text');
+    expectComputed(body, 'padding-left', '64px', 'text');
   });
 });
