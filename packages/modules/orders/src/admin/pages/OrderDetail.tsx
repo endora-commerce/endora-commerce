@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import {
   ClipboardList,
   Copy,
@@ -15,10 +15,11 @@ import { ApiError, apiBaseUrl, apiClient, cn, formatDateTime, formatMoney, issue
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, FormField, PageHeader, RecordTabs, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Section, Textarea, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { CustomFieldValuesPanel, DetailHeaderActions, RowActionMenuItem, StatusChangeControl, resolveCustomFieldLabel } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { AdminZone, useAdminZone } from '@endora-commerce/admin-kit/zones';
+import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { OrderExternalReferences } from '../components/OrderExternalReferences.js';
 import { OrderPendingEffectsNotice } from '../components/OrderPendingEffectsNotice.js';
 import { OrderShipmentsTab } from '../components/OrderShipmentsTab.js';
+import { DEFAULT_ORDER_TAB, orderTabOf } from '../lib/order-detail-tabs.js';
 import { orderStatusName } from '../lib/status-name.js';
 import { paymentStatusConsequenceKey, paymentStatusLabelKey, paymentStatusTargets } from '../lib/paymentStatus.js';
 import {
@@ -33,8 +34,6 @@ import {
   type OrderPendingEffect,
 } from '@endora-commerce/contracts';
 import { OrderSectionSummary, orderSectionTotals, useOrderSectionSummaryText } from '../line-groups.js';
-
-type OrderTab = 'overview' | 'payment' | 'delivery' | 'comments';
 
 /** The header actions that send a request (issue #1497). */
 type HeaderAction = 'reorder' | 'cloneToQuote' | 'issueInvoice';
@@ -274,7 +273,8 @@ export function OrderDetail(): ReactNode {
   // Both status writes are gated on `orders:write` server-side (`routes.ts`).
   const canWrite = hasPermission('orders:write');
   const { id = '' } = useParams<{ id: string }>();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const returnTo = readReturnTo(searchParams);
   const [invoices, setInvoices] = useState<OrderInvoiceRow[]>([]);
   // Issue #1497 — the header's primary depends on whether the order has an
@@ -292,7 +292,6 @@ export function OrderDetail(): ReactNode {
    * first render, rather than as a success banner above the tabs.
    */
   const actionStatus = useInlineStatus();
-  const [tab, setTab] = useState<OrderTab>('overview');
   /**
    * Issue #1497 (SALES-12) — the header action whose request is in flight. Every
    * header action waits for it, so a second press cannot send it twice
@@ -324,6 +323,43 @@ export function OrderDetail(): ReactNode {
    * the single column it was, byte for byte (the empty-zone rule).
    */
   const sidebarShown = useAdminZone('order.detail.sidebar', { orderId: id }).length > 0;
+  /**
+   * `specs/197-universal-record-tabs/` WP-4 (RT10 – RT12): the tabs other modules add, after
+   * Comments. The kit has already applied both presence axes, the permission and `match`, and
+   * reserves the screen's own ids from the zone's declaration. The screen has no Save, so a panel
+   * writes on its own (RT13). Called before the loading and error returns below, so the hook order
+   * never changes.
+   */
+  const tabZoneProps = useMemo(() => ({ orderId: id }), [id]);
+  const contributed = useRecordTabZone('order.detail.tabs', tabZoneProps, {
+    fallback: (
+      <p role="status" className="text-sm text-muted-foreground">
+        {t('common.state.loading')}
+      </p>
+    ),
+  });
+  const contributedIds = useMemo(() => contributed.tabs.map((item) => item.id), [contributed.tabs]);
+  // The tab is the address (RT12, FR-013): one of the screen's own or a contributed one the reader
+  // can see now; anything else — no `?tab=`, a hidden or unknown id, Payment while nothing fills
+  // it — opens Overview and the address is left as it is.
+  const tab = orderTabOf(searchParams.get('tab'), paymentContributions.length > 0, contributedIds);
+  const navigationState: unknown = location.state;
+  // Selecting a tab replaces the history entry, keeps every other parameter (`returnTo`) and the
+  // navigation state; Overview is the bare address.
+  const selectTab = useCallback(
+    (next: string): void => {
+      setSearchParams(
+        (params) => {
+          const updated = new URLSearchParams(params);
+          if (next === DEFAULT_ORDER_TAB) updated.delete('tab');
+          else updated.set('tab', next);
+          return updated;
+        },
+        { replace: true, state: navigationState },
+      );
+    },
+    [setSearchParams, navigationState],
+  );
 
   // Warn before leaving with an unsent comment draft.
   useUnsavedChangesPrompt(commentBody.trim() !== '');
@@ -641,9 +677,18 @@ export function OrderDetail(): ReactNode {
             // Issue #1545 (SALES-21) — the tab says how much it holds, so an order
             // with a conversation is told apart from one without before opening it.
             { value: 'comments', label: t('orderDetail.tabs.comments'), icon: <MessageSquare />, count: comments.length },
+            // The contributed run goes after Comments, the screen's last tab (RT11), each with its
+            // own label, count and module, which the kit draws as `data-module` (FR-006b).
+            ...contributed.tabs.map((item) => ({
+              value: item.id,
+              label: item.label,
+              module: item.module,
+              count: item.count ?? 0,
+              ...(item.countLabel === undefined ? {} : { countLabel: item.countLabel }),
+            })),
           ]}
           value={tab}
-          onValueChange={setTab}
+          onValueChange={selectTab}
           idBase="order-detail"
           aria-label={tOrders('detail.tabs.label')}
           panelProps={{
@@ -1039,6 +1084,11 @@ export function OrderDetail(): ReactNode {
                 </div>
               </Section>
             ) : null}
+
+            {/* A contributed tab (spec 197 RT10 item 5): its panel, in the zone's error boundary,
+                mounted only while it is open; `renderPanel` answers nothing for one of the
+                screen's own tabs. It writes on its own, immediately. */}
+            {contributed.renderPanel(tab)}
         </RecordTabs>
       </DetailSidebarLayout>
 
