@@ -430,6 +430,27 @@ export const AdminZoneNameSchema = z.enum([
    */
   'customer.detail.after',
   /**
+   * The tabs other modules add to the customer detail's tab strip — a
+   * **record-tab zone** ({@link RECORD_TAB_ZONE_NAMES};
+   * `specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT7 – RT14).
+   *
+   * Each contribution is a whole tab — a button with a label and an optional
+   * count, plus one panel — declared with `recordTabComponent` and carrying
+   * {@link RecordTabDeclarationSchema} data in `tab`. `customers` draws the
+   * strip, splices the contributed run between its Profile and Activity tabs
+   * (Activity, the customer's history, stays last), and owns `?tab=`, Profile
+   * being the bare address; the contributions order themselves by weight,
+   * then module id. The screen's own tabs are reserved by the zone's
+   * {@link RECORD_TAB_HOSTS} declaration.
+   *
+   * Mounted **once** per customer. Props: {@link CustomerDetailTabZoneProps} —
+   * the customer's id and no save session. A panel here is layer 1: it saves
+   * its own data through its own module's route and Command, immediately, and
+   * the page's one Save does not count it. `customers` names no contributor
+   * and gains no edge.
+   */
+  'customer.detail.tabs',
+  /**
    * The **body** of the order detail's Payment tab.
    *
    * Mounted **once** per order, and named from the host's own word for the
@@ -833,6 +854,7 @@ export const RECORD_TAB_ZONE_NAMES = [
   'opportunity.detail.tabs',
   'product.editor.tabs',
   'organization.detail.tabs',
+  'customer.detail.tabs',
 ] as const satisfies readonly AdminZoneName[];
 
 /** A zone whose contributions are whole tabs of the host's record tab strip. */
@@ -883,6 +905,13 @@ export interface RecordTabHostDeclaration {
  * its declaration's `reservedIds` and `defaultTab`.
  */
 export const RECORD_TAB_HOSTS = {
+  // `customers`' `CUSTOMER_TAB_IDS` and `DEFAULT_TAB_ID`
+  // (`packages/modules/customers/src/admin/lib/customer-detail-tabs.ts`).
+  'customer.detail.tabs': {
+    hostModule: 'customers',
+    reservedIds: ['profile', 'activity'],
+    defaultTab: 'profile',
+  },
   'opportunity.detail.tabs': {
     hostModule: 'crm',
     reservedIds: ['overview', 'links', 'events', 'notes', 'messages', 'attachments', 'history'],
@@ -1154,6 +1183,19 @@ export interface CustomerDetailZoneProps {
 }
 
 /**
+ * The customer detail's record-tab zone, `customer.detail.tabs`
+ * (`specs/197-universal-record-tabs/` data-model §3).
+ *
+ * The customer's id and nothing else. Not {@link CustomerDetailZoneProps}: a
+ * contributed tab is outside the Profile tab's one Save (RT13), so the mount
+ * carries no save session and a panel that reaches for one is a `tsc` error.
+ * A panel reads everything else through routes of its own module.
+ */
+export interface CustomerDetailTabZoneProps {
+  readonly customerId: string;
+}
+
+/**
  * A zone mounted once as the body of the order detail's Payment tab.
  *
  * The order's own id and nothing else, which is what the one contribution
@@ -1370,6 +1412,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'organization.detail.sales': OrganizationDetailSalesZoneProps;
   'organization.detail.tabs': OrganizationDetailSalesZoneProps;
   'customer.detail.after': CustomerDetailZoneProps;
+  'customer.detail.tabs': CustomerDetailTabZoneProps;
   'order.detail.payment': OrderDetailZoneProps;
   'order.detail.after': OrderDetailZoneProps;
   'order.detail.sidebar': OrderDetailZoneProps;
