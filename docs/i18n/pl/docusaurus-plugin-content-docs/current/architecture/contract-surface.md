@@ -63,6 +63,8 @@ Zależy to od tego, w którą stronę wartość płynie między tobą a platform
 | Nazwa strefy panelu | elementy `AdminZoneNameSchema` w `@endora-commerce/contracts` | stabilny | tożsamość |
 | Właściwości strefy | wpis strefy w `AdminZonePropsMap` | tylko-addytywny | odczyt |
 | Zarezerwowane identyfikatory zakładek i zakładka domyślna hosta zakładek rekordu | `RECORD_TAB_HOSTS` (`reservedIds`, `defaultTab`) | stabilny | tożsamość |
+| Sesja zapisu hosta zakładek rekordu | `RECORD_TAB_HOSTS` (`saveSession: true`) | stabilny | tożsamość |
+| Poziomy zakresu hosta zakładek rekordu | `RECORD_TAB_HOSTS` (każdy element `scopeLevels`) | stabilny | tożsamość |
 
 Wiersze rozszerzeń formularzy objaśnia strona [Rozszerzenia formularzy panelu](./admin-form-extensions.md#contract-surface).
 
@@ -75,6 +77,11 @@ komentarzu dokumentacji. Właściwości, które strefa przekazuje twojemu kompon
 zakładka, na którą trafia nieznany `?tab=`; zarezerwowany identyfikator jest usuwany, a zakładka
 domyślna zmieniana, dopiero po wydaniu wycofującym, więc link zbudowany przez twoją zakładkę nadal
 prowadzi tam, gdzie prowadził.
+Host, który deklaruje `saveSession: true`, zachowuje swój jeden przycisk Zapisz, do którego twój
+panel dołącza przez `useSaveParticipant`, do wydania po takim, które dostarczyło tę flagę wycofaną;
+host bez sesji może ją zyskać w dowolnym wydaniu. Każdy element `scopeLevels` hosta to poziom, który
+mogą wskazać `scopes` twojej zakładki: poziom jest usuwany dopiero po wydaniu wycofującym, a host
+może dodać nowy w dowolnym wydaniu.
 Rodzaje zapowiedziane na kolejne wydania — deklaracje `extends` tabel pobocznych, punkty polityk
 oraz `meta` i `outcome` middleware komend — dołączą do tej tabeli razem z wydaniem, które je
 dostarczy.
