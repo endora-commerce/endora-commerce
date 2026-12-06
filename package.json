@@ -35,13 +35,13 @@
     "check:pdfmake-footprint": "bash scripts/check-pdfmake-footprint.sh"
   },
   "devDependencies": {
-    "@changesets/cli": "^3.0.3",
-    "@typescript-eslint/eslint-plugin": "^8.71.0",
-    "@typescript-eslint/parser": "^8.71.0",
-    "eslint": "^10.12.0",
+    "@changesets/cli": "^3.1.0",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "eslint": "^10.16.0",
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react-hooks": "^7.1.1",
-    "prettier": "^3.9.9",
+    "prettier": "^3.10.1",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
   },
