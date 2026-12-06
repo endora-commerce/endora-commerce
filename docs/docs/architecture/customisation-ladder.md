@@ -541,6 +541,16 @@ write path, not only in the form. In your divergence report an override is a
 `form-override` entry at rung 2: the field's `accepts` is the owner's
 invitation, as a hookable action is.
 
+**A whole tab rather than a field.** When what your module adds to a core
+record screen is a panel of its own — a list, documents, actions, values it
+stores — and not a field among the owner's, add a tab to the screen's strip
+instead: the product editor, an order, an organization, a customer, an
+opportunity, a quote request, a project and a task each take one through a
+record-tab zone, declared with `recordTabComponent` and changing nothing in
+core. A tab saves its own data through your module's Command, or joins the
+screen's one Save where the screen offers it. The guide is
+[Admin record tabs](./admin-record-tabs.md).
+
 **Still not a rung: enabling and reordering contributions.** Switching off or
 reordering an admin zone's contributors, a navigation entry or a palette
 action does not exist: a zone contribution carries a weight and no `enabled`
