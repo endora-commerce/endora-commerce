@@ -117,6 +117,16 @@ function style(element: Element, property: string): string {
   return resolveVars(element, getComputedStyle(element).getPropertyValue(property)).trim();
 }
 
+/**
+ * A colour in the CSSOM's own serialisation. jsdom 31 computes a colour as `rgb(r, g, b)` where
+ * jsdom 29 returned it as written, so both sides of a colour comparison go through this.
+ */
+function rgb(value: string): string {
+  const probe = document.createElement('i');
+  probe.style.color = value;
+  return probe.style.color || value;
+}
+
 function css(): string {
   return readFileSync(SOURCE_STYLESHEET, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -203,7 +213,7 @@ describe('cms.SectionGroup renders one paint behind its Sections (T158)', () => 
     const paint = host.querySelector<HTMLElement>('.cmsc-section-group__paint')!;
     expect(style(paint, 'background-image').replace(/["']/g, '')).toBe(`url(${FILE_URL})`);
     expect(style(paint, 'background-size')).toBe('cover');
-    expect(style(paint, 'background-color')).toBe('#0f172a');
+    expect(rgb(style(paint, 'background-color'))).toBe(rgb('#0f172a'));
     const sections = Array.from(host.querySelectorAll<HTMLElement>('section.cmsc-section'));
     expect(sections).toHaveLength(2);
     for (const node of sections) {
@@ -212,7 +222,7 @@ describe('cms.SectionGroup renders one paint behind its Sections (T158)', () => 
       expect(node.getAttribute('data-transparent')).toBe('1');
     }
     // The text takes the dark scheme's colour, from the group or the Section's own scheme.
-    expect(style(host.querySelector('.cmsc-section-group')!, 'color')).toBe('#f8fafc');
+    expect(rgb(style(host.querySelector('.cmsc-section-group')!, 'color'))).toBe(rgb('#f8fafc'));
   });
 
   it('a Section that sets another scheme, or a background of its own, keeps painting it', () => {
