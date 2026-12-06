@@ -330,10 +330,13 @@ export const AdminZoneNameSchema = z.enum([
    * Mounted **once** per product editor. Props:
    * {@link ProductEditorTabZoneProps} — the product's id, its type as a
    * matchable string (a tab for configurable products only declares
-   * `match: { productType: 'configurable' }`), and the editor scope. A panel
-   * here is layer 1: it saves its own data through its own module's route
-   * and Command, immediately, and the editor's one Save does not count it.
-   * `catalog` names no contributor and gains no edge.
+   * `match: { productType: 'configurable' }`), the editor scope and the
+   * editor's save session. A panel that calls `useSaveParticipant` with it
+   * joins the editor's one Save (layer 2a,
+   * `specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+   * P2); one that does not is layer 1 and saves its own data, immediately,
+   * through its own module's route and Command. `catalog` names no
+   * contributor and gains no edge.
    */
   'product.editor.tabs',
   /**
@@ -411,10 +414,13 @@ export const AdminZoneNameSchema = z.enum([
    * fills the body of the host's own Sales tab (OQ-5 = A).
    *
    * Mounted **once** per organization. Props:
-   * {@link OrganizationDetailSalesZoneProps} — the organization's id and **no**
-   * save session: a panel here is layer 1, saves its own data through its own
-   * module's route and Command, immediately, and the page's one Save does not
-   * count it. `organizations` names no contributor and gains no edge.
+   * {@link OrganizationDetailZoneProps} — the organization's id and the page's
+   * save session. A panel that calls `useSaveParticipant` with it joins the
+   * page's one Save (layer 2a,
+   * `specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+   * P2); one that does not is layer 1 and saves its own data, immediately,
+   * through its own module's route and Command. `organizations` names no
+   * contributor and gains no edge.
    */
   'organization.detail.tabs',
   /**
@@ -443,11 +449,13 @@ export const AdminZoneNameSchema = z.enum([
    * then module id. The screen's own tabs are reserved by the zone's
    * {@link RECORD_TAB_HOSTS} declaration.
    *
-   * Mounted **once** per customer. Props: {@link CustomerDetailTabZoneProps} —
-   * the customer's id and no save session. A panel here is layer 1: it saves
-   * its own data through its own module's route and Command, immediately, and
-   * the page's one Save does not count it. `customers` names no contributor
-   * and gains no edge.
+   * Mounted **once** per customer. Props: {@link CustomerDetailZoneProps} —
+   * the customer's id and the page's save session. A panel that calls
+   * `useSaveParticipant` with it joins the page's one Save (layer 2a,
+   * `specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+   * P2); one that does not is layer 1 and saves its own data, immediately,
+   * through its own module's route and Command. `customers` names no
+   * contributor and gains no edge.
    */
   'customer.detail.tabs',
   /**
@@ -980,6 +988,7 @@ export const RECORD_TAB_HOSTS = {
     hostModule: 'customers',
     reservedIds: ['profile', 'activity'],
     defaultTab: 'profile',
+    saveSession: true,
   },
   'opportunity.detail.tabs': {
     hostModule: 'crm',
@@ -1005,12 +1014,14 @@ export const RECORD_TAB_HOSTS = {
       'scopes',
     ],
     defaultTab: 'details',
+    saveSession: true,
   },
   // `organizations`' `ORGANIZATION_TAB_IDS`; Overview is the bare address.
   'organization.detail.tabs': {
     hostModule: 'organizations',
     reservedIds: ['overview', 'members', 'commerce', 'tax', 'sales'],
     defaultTab: 'overview',
+    saveSession: true,
   },
   // `orders`' `ORDER_TAB_IDS`; Overview is the bare address.
   'order.detail.tabs': {
@@ -1078,9 +1089,10 @@ export interface ProductEditorZoneProps {
  * (`specs/197-universal-record-tabs/` data-model §3, FR-007).
  *
  * The product's id, and what a contributed tab may narrow on or needs to
- * render: the product's type, as a string so `match` can compare it, and the
- * scope the editor is at. A panel reads everything else through routes of its
- * own module; the host hands over none of its data.
+ * render: the product's type, as a string so `match` can compare it, the
+ * scope the editor is at, and the editor's save session. A panel reads
+ * everything else through routes of its own module; the host hands over none
+ * of its data.
  */
 export interface ProductEditorTabZoneProps {
   readonly productId: string;
@@ -1096,6 +1108,11 @@ export interface ProductEditorTabZoneProps {
    * what it shows here.
    */
   readonly scope: ScopeRef;
+  /**
+   * The editor's one Save (spec 197 layer 2a, FR-030): a panel that passes it to
+   * `useSaveParticipant` takes part in it; the session belongs to the editor scope.
+   */
+  readonly saveSession: EditorSaveSessionHandle;
 }
 
 /**
@@ -1243,6 +1260,10 @@ export interface SalesChannelEditorZoneProps {
  * initial state from a route of its own rather than taking the boolean the
  * host used to pass (§10.5). A prop only one contributor wants is a prop the
  * other three would have to be given a reason for (Z3).
+ *
+ * Also the props of `organization.detail.tabs`, the tabs other modules add to
+ * that screen's strip (`specs/197-universal-record-tabs/` data-model §3, layer
+ * 2a): a contributed panel may join the same one Save.
  */
 export interface OrganizationDetailZoneProps {
   readonly organizationId: string;
@@ -1256,10 +1277,6 @@ export interface OrganizationDetailZoneProps {
  * The organization's id and nothing else. Not {@link OrganizationDetailZoneProps}:
  * the Sales tab is outside the Commerce tab's one Save, so the mount carries no
  * save session and a contribution that reaches for one is a `tsc` error.
- *
- * Also the props of `organization.detail.tabs`, the tabs other modules add to
- * that screen's strip (`specs/197-universal-record-tabs/` data-model §3): a
- * layer-1 panel saves on its own, so it carries no save session either.
  */
 export interface OrganizationDetailSalesZoneProps {
   readonly organizationId: string;
@@ -1272,24 +1289,15 @@ export interface OrganizationDetailSalesZoneProps {
  * aliased to {@link OrganizationDetailZoneProps} and not merged with it: the
  * prop is named for the entity the mount carries, and the two members are two
  * places (Z13).
+ *
+ * Also the props of `customer.detail.tabs`, the tabs other modules add to that
+ * screen's strip (`specs/197-universal-record-tabs/` data-model §3, layer 2a):
+ * a contributed panel may join the same one Save.
  */
 export interface CustomerDetailZoneProps {
   readonly customerId: string;
   /** Feature 180 — the customer screen's one Save (FR-002, FR-060). */
   readonly saveSession: EditorSaveSessionHandle;
-}
-
-/**
- * The customer detail's record-tab zone, `customer.detail.tabs`
- * (`specs/197-universal-record-tabs/` data-model §3).
- *
- * The customer's id and nothing else. Not {@link CustomerDetailZoneProps}: a
- * contributed tab is outside the Profile tab's one Save (RT13), so the mount
- * carries no save session and a panel that reaches for one is a `tsc` error.
- * A panel reads everything else through routes of its own module.
- */
-export interface CustomerDetailTabZoneProps {
-  readonly customerId: string;
 }
 
 /**
@@ -1514,9 +1522,9 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'sales_channel.editor.after': SalesChannelEditorZoneProps;
   'organization.detail.after': OrganizationDetailZoneProps;
   'organization.detail.sales': OrganizationDetailSalesZoneProps;
-  'organization.detail.tabs': OrganizationDetailSalesZoneProps;
+  'organization.detail.tabs': OrganizationDetailZoneProps;
   'customer.detail.after': CustomerDetailZoneProps;
-  'customer.detail.tabs': CustomerDetailTabZoneProps;
+  'customer.detail.tabs': CustomerDetailZoneProps;
   'order.detail.payment': OrderDetailZoneProps;
   'order.detail.after': OrderDetailZoneProps;
   'order.detail.sidebar': OrderDetailZoneProps;

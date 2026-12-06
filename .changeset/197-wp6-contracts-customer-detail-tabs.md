@@ -7,9 +7,8 @@ The customer detail becomes a record-tab host: a module may add a whole tab to i
 
 - `AdminZoneNameSchema` and `RECORD_TAB_ZONE_NAMES` gain `customer.detail.tabs`. Contribute to it
   with `recordTabComponent('customer.detail.tabs', …)` from `@endora-commerce/admin-kit`.
-- New export `CustomerDetailTabZoneProps`, the zone's props in `AdminZonePropsMap`: `customerId`
-  only. It carries no save session: a contributed tab saves its own data, immediately, outside the
-  page's one Save.
+- Its props in `AdminZonePropsMap` are the existing `CustomerDetailZoneProps`: `customerId` and the
+  page's `saveSession` (WP-12, layer 2a).
 - `RECORD_TAB_HOSTS` gains `customer.detail.tabs`: host `customers`, reserved ids `profile` and
   `activity`, default tab `profile`. A contributed tab claiming one of them is not drawn.
 - `RecordTabZoneName` widens to include `customer.detail.tabs`. Code that switches exhaustively over

@@ -401,6 +401,8 @@ function ScopedProductEditor({
    */
   const confirmLeaveRef = useRef<UnsavedChangesGuard['confirm']>((action) => action());
   const [saving, setSaving] = useState(false);
+  // Bumped by Reload (the discard-and-reload after a conflict): the contributed panels' key.
+  const [reloadKey, setReloadKey] = useState(0);
   const [takeovers, setTakeovers] = useState<UrlKeyRedirectTakeoverRequiredDetails['takeovers'] | null>(null);
   const [archivedOverride, setArchivedOverride] = useState<string | null | undefined>(undefined);
   const [archiveDialog, setArchiveDialog] = useState<'archive' | 'restore' | null>(null);
@@ -985,6 +987,9 @@ function ScopedProductEditor({
 
   const reloadDiscarding = (): void => {
     dispatch({ type: 'discard' });
+    // A contributed tab's panel remounts with the new key and reads its values again (spec 197
+    // FR-034); the discard below has already dropped its staged change.
+    setReloadKey((key) => key + 1);
     // The reload discards every change on the page, the panels' and the slot fields' too
     // (spec § Edge cases), and reads the slot values again.
     sessionRef.current.discardAll();
@@ -1122,9 +1127,16 @@ function ScopedProductEditor({
   // editor's own. The kit has already applied both presence axes, the permission and `match`, and
   // reserves the editor's own ids and retired aliases from the zone's declaration. `productType` is
   // empty until the product is read, so a tab narrowed to a type is drawn once the type is known.
+  // Layer 2a (FR-030): the props carry the editor's save session, so a contributed panel may join
+  // the one Save; `panelKey` is the reload key, so Reload remounts the open panel (FR-034).
   const productType = type ?? '';
-  const tabZoneProps = useMemo(() => ({ productId, productType, scope: state.scope }), [productId, productType, state.scope]);
+  const sessionHandle = session.handle;
+  const tabZoneProps = useMemo(
+    () => ({ productId, productType, scope: state.scope, saveSession: sessionHandle }),
+    [productId, productType, state.scope, sessionHandle],
+  );
   const contributed = useRecordTabZone('product.editor.tabs', tabZoneProps, {
+    panelKey: reloadKey,
     fallback: (
       <p role="status" className="text-sm text-muted-foreground">
         {tCore('common.state.loading')}
@@ -1504,7 +1516,8 @@ function ScopedProductEditor({
         );
       default:
         // A contributed tab (spec 197 RT10 item 5): its panel, in the zone's error boundary. It
-        // renders at every scope with the scope in its props, and saves its own data.
+        // renders at every scope with the scope in its props, and either saves its own data or
+        // joins the one Save through the session in its props (layer 2a).
         return contributed.renderPanel(activeTab);
     }
   };
@@ -1518,9 +1531,12 @@ function ScopedProductEditor({
     if (outcome === null || outcome.result === 'saved') return false;
     return outcome.result === 'partial' || outcome.parts.some((part) => part.id !== 'host' && part.result !== 'saved' && part.result !== 'not-attempted');
   }
-  /** "Show": the part's tab, then its first marked field. */
+  /**
+   * "Show": the part's tab, then its first marked field. A participant of a contributed tab names
+   * its tab itself (spec 197 P2); a zone panel's tab comes from its zone.
+   */
   const showPart = (partId: string): void => {
-    const tab = partId === 'host' ? activeTab : tabOfZone(session.zoneOf(partId));
+    const tab = partId === 'host' ? activeTab : (session.tabOf(partId) ?? tabOfZone(session.zoneOf(partId)));
     selectTab(tab);
     setTimeout(() => {
       const panel = document.getElementById('product-tabpanel');
@@ -1702,6 +1718,8 @@ function ScopedProductEditor({
               module: tab.module,
               count: tab.count ?? 0,
               ...(tab.countLabel === undefined ? {} : { countLabel: tab.countLabel }),
+              // Layer 2a: the kit's words while a participant of this tab holds a change (FR-032).
+              ...(tab.unsaved === undefined ? {} : { unsaved: tab.unsaved }),
             })),
           ]}
           value={activeTab}

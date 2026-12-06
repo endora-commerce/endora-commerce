@@ -204,12 +204,13 @@ describe('the product.editor.tabs record-tab zone', () => {
     expectTypeOf<'product.editor.tabs'>().toExtend<RecordTabZoneName>();
   });
 
-  it('carries the product id, the product type and the editor scope', () => {
+  it('carries the product id, the product type, the editor scope and the editor’s save session (2a)', () => {
     expectTypeOf<AdminZoneProps<'product.editor.tabs'>>().toEqualTypeOf<ProductEditorTabZoneProps>();
     expectTypeOf<ProductEditorTabZoneProps['productId']>().toEqualTypeOf<string>();
     expectTypeOf<ProductEditorTabZoneProps['productType']>().toEqualTypeOf<string>();
     expectTypeOf<ProductEditorTabZoneProps['scope']>().toEqualTypeOf<ScopeRef>();
-    expectTypeOf<keyof ProductEditorTabZoneProps>().toEqualTypeOf<'productId' | 'productType' | 'scope'>();
+    expectTypeOf<ProductEditorTabZoneProps['saveSession']>().toEqualTypeOf<EditorSaveSessionHandle>();
+    expectTypeOf<keyof ProductEditorTabZoneProps>().toEqualTypeOf<'productId' | 'productType' | 'scope' | 'saveSession'>();
   });
 
   it('accepts a contribution narrowed to one product type', () => {
@@ -240,6 +241,7 @@ describe('the product.editor.tabs record-tab zone', () => {
         'scopes',
       ],
       defaultTab: 'details',
+      saveSession: true,
     });
   });
 });

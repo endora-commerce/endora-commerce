@@ -250,8 +250,13 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   // `specs/197-universal-record-tabs/` WP-6 (RT10 – RT12): the tabs other modules add, between
   // Profile and Activity. The kit has already applied both presence axes and the permission, and
   // reserves the screen's own ids from the zone's declaration. Called before the loading and error
-  // returns below, so the hook order never changes.
-  const tabZoneProps = useMemo(() => ({ customerId: id }), [id]);
+  // returns below, so the hook order never changes. WP-12 (layer 2a, FR-030): the props carry the
+  // page's save session, so a panel may join the one Save. No `panelKey`: the page has no
+  // discard-and-reload, so there is no reload key to remount a panel with (FR-034).
+  const session = useSaveSession();
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const tabZoneProps = useMemo(() => ({ customerId: id, saveSession: session.handle }), [id, session.handle]);
   const contributed = useRecordTabZone('customer.detail.tabs', tabZoneProps, {
     fallback: (
       <p role="status" className="text-sm text-muted-foreground">
@@ -337,9 +342,6 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   }, [reread]);
 
   // --- The one Save (feature 180, WP-8) ---------------------------------------------------
-  const session = useSaveSession();
-  const sessionRef = useRef(session);
-  sessionRef.current = session;
   // The edited custom-field bag — `undefined` until the operator edits a field, so a Save that
   // touched none sends no custom-fields request (feature 175's embedded mode).
   const [customFieldDraft, setCustomFieldDraft] = useState<Record<string, unknown> | undefined>(undefined);
@@ -444,9 +446,19 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   /**
    * The summary's "Show": the host part's first marked field — a slot field or a custom field —
    * else its first custom field, on the Profile tab, which is opened first (a hidden control
-   * cannot take focus).
+   * cannot take focus). A participant of a contributed tab names its tab itself (spec 197 P2):
+   * that tab is selected, which mounts its panel, and then its first marked field takes focus.
    */
   const showPart = (partId: string): void => {
+    const contributedTab = partId === 'host' ? null : session.tabOf(partId);
+    if (contributedTab !== null) {
+      selectTab(contributedTab);
+      setTimeout(() => {
+        const panel = document.querySelector<HTMLElement>('[data-customer-contributed-tab]');
+        (panel?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? panel)?.focus();
+      }, 0);
+      return;
+    }
     if (partId !== 'host') return;
     selectTab('profile');
     setTimeout(() => {
@@ -582,7 +594,13 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   ];
 
   const fullName = `${c.firstName} ${c.lastName}`;
-  const unsaved = hostCount + session.dirtyCount > 0;
+  // Profile's marker counts the host part and the stack zone's panels; a participant of a
+  // contributed tab is that tab's, which the kit marks itself (spec 197 P2, FR-032).
+  const profilePanelCount = session
+    .dirtyParticipants()
+    .filter((part) => session.tabOf(part.id) === null)
+    .reduce((sum, part) => sum + (part.count ?? 1), 0);
+  const unsaved = hostCount + profilePanelCount > 0;
 
   return (
     <DeclaredFormProvider form={CUSTOMER_ACCOUNT_FORMS.edit} declared={declared}>
@@ -759,6 +777,8 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
             module: item.module,
             count: item.count ?? 0,
             ...(item.countLabel === undefined ? {} : { countLabel: item.countLabel }),
+            // Layer 2a: the kit's words while a participant of this tab holds a change (FR-032).
+            unsaved: item.unsaved,
           })),
           { value: 'activity', label: t('detail.tabs.activity'), icon: <History /> },
         ]}
@@ -870,8 +890,11 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
         ) : null}
 
         {/* A contributed tab (spec 197 RT10 item 5): its panel, in the zone's error boundary. It
-            saves its own data, immediately; the page Save does not count it (RT13). */}
-        {tab !== 'profile' && tab !== 'activity' ? contributed.renderPanel(tab) : null}
+            saves its own data, immediately, or joins the page's one Save through the session in
+            its props (layer 2a), its draft kept by the session while the panel is unmounted. */}
+        {tab !== 'profile' && tab !== 'activity' ? (
+          <div data-customer-contributed-tab={tab}>{contributed.renderPanel(tab)}</div>
+        ) : null}
       </RecordTabs>
 
       {impersonateOpen ? (

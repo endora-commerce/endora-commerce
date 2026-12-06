@@ -6,15 +6,17 @@ import {
   RECORD_TAB_ZONE_NAMES,
   isRecordTabZoneName,
   type AdminZoneProps,
-  type CustomerDetailTabZoneProps,
+  type CustomerDetailZoneProps,
+  type EditorSaveSessionHandle,
   type RecordTabZoneName,
 } from './admin-contributions.js';
 
 /**
  * `customer.detail.tabs` — the customer detail's record-tab zone
  * (`specs/197-universal-record-tabs/` WP-6, T051; RT8, RT10, data-model §1 and §3). Its props carry
- * the customer's id and nothing else; its declaration reserves the screen's own two tabs, Profile
- * being the default.
+ * the customer's id and the page's save session (WP-12, layer 2a: a contributed panel may join the
+ * one Save); its declaration reserves the screen's own two tabs, Profile being the default, and says
+ * the zone carries the session.
  */
 describe('the customer.detail.tabs record-tab zone', () => {
   it('is a declared member of the closed zone enum and a record-tab zone', () => {
@@ -25,10 +27,11 @@ describe('the customer.detail.tabs record-tab zone', () => {
     expectTypeOf<'customer.detail.tabs'>().toExtend<RecordTabZoneName>();
   });
 
-  it('carries the customer’s id and nothing else — no save session (layer 1, RT13)', () => {
-    expectTypeOf<AdminZoneProps<'customer.detail.tabs'>>().toEqualTypeOf<CustomerDetailTabZoneProps>();
-    expectTypeOf<CustomerDetailTabZoneProps['customerId']>().toEqualTypeOf<string>();
-    expectTypeOf<keyof CustomerDetailTabZoneProps>().toEqualTypeOf<'customerId'>();
+  it('carries the customer’s id and the page’s save session (layer 2a)', () => {
+    expectTypeOf<AdminZoneProps<'customer.detail.tabs'>>().toEqualTypeOf<CustomerDetailZoneProps>();
+    expectTypeOf<AdminZoneProps<'customer.detail.tabs'>['customerId']>().toEqualTypeOf<string>();
+    expectTypeOf<AdminZoneProps<'customer.detail.tabs'>['saveSession']>().toEqualTypeOf<EditorSaveSessionHandle>();
+    expectTypeOf<keyof AdminZoneProps<'customer.detail.tabs'>>().toEqualTypeOf<'customerId' | 'saveSession'>();
   });
 
   it('requires tab data, and accepts a namespaced tab id', () => {
@@ -42,6 +45,7 @@ describe('the customer.detail.tabs record-tab zone', () => {
       hostModule: 'customers',
       reservedIds: ['profile', 'activity'],
       defaultTab: 'profile',
+      saveSession: true,
     });
   });
 });
