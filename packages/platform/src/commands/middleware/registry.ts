@@ -84,6 +84,13 @@ export interface CommandMiddlewareRegistryOptions {
   readonly isPresent?: (moduleId: string) => boolean;
   /** Where failures, timeouts and drops are logged. Defaults to the platform logger. */
   readonly log?: PlatformLogger;
+  /**
+   * How many calls of one `observe` may be in flight before further ones are
+   * dropped (FR-023). Defaults to `COMMAND_OBSERVE_MAX_IN_FLIGHT`, which is what
+   * both roots use; a smaller cap lets unit tests prove the cap without driving
+   * a thousand fake timers. A positive integer.
+   */
+  readonly maxObserveInFlight?: number;
 }
 
 /** One line of {@link CommandMiddlewareRegistry.plan}, and of the `kernel.command-middleware` boot line. */
@@ -152,6 +159,7 @@ const DROP_LOG_INTERVAL_MS = 60_000;
 export class CommandMiddlewareRegistry {
   readonly #isPresent: (moduleId: string) => boolean;
   readonly #log: PlatformLogger;
+  readonly #maxObserveInFlight: number;
   readonly #registrations: Registration[] = [];
   readonly #keys = new Set<string>();
   #sealed = false;
@@ -165,6 +173,18 @@ export class CommandMiddlewareRegistry {
   constructor(options: CommandMiddlewareRegistryOptions = {}) {
     this.#isPresent = options.isPresent ?? ((): boolean => true);
     this.#log = options.log ?? platformLogger();
+    const maxObserveInFlight = options.maxObserveInFlight ?? COMMAND_OBSERVE_MAX_IN_FLIGHT;
+    if (!Number.isSafeInteger(maxObserveInFlight) || maxObserveInFlight < 1) {
+      throw new Error(
+        `[command-middleware] maxObserveInFlight must be a positive integer, got ${String(maxObserveInFlight)}.`,
+      );
+    }
+    this.#maxObserveInFlight = maxObserveInFlight;
+  }
+
+  /** How many calls of one `observe` may be in flight before further ones are dropped (FR-023). */
+  get maxObserveInFlight(): number {
+    return this.#maxObserveInFlight;
   }
 
   get isSealed(): boolean {
@@ -463,7 +483,7 @@ export class CommandMiddlewareRegistry {
     for (const entry of this.#observers) {
       if (!this.#isPresent(entry.moduleId)) continue;
       if (!outcome.commands.some((command) => entry.matches(command.action))) continue;
-      if (entry.inFlight >= COMMAND_OBSERVE_MAX_IN_FLIGHT) {
+      if (entry.inFlight >= this.#maxObserveInFlight) {
         this.#dropped(entry);
         continue;
       }
@@ -519,7 +539,7 @@ export class CommandMiddlewareRegistry {
     const now = Date.now();
     if (entry.lastDropLogAt !== null && now - entry.lastDropLogAt < DROP_LOG_INTERVAL_MS) return;
     this.#log.warn(
-      { middleware: entry.label, dropped: entry.dropped, maxInFlight: COMMAND_OBSERVE_MAX_IN_FLIGHT },
+      { middleware: entry.label, dropped: entry.dropped, maxInFlight: this.#maxObserveInFlight },
       'command.observe.dropped',
     );
     entry.lastDropLogAt = now;
