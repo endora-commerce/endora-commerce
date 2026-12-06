@@ -212,13 +212,23 @@ Depends on WP-1. Packages: `contracts` (P1 `saveSession` field and its type test
 
 Depends on WP-11, WP-3, WP-5, WP-6. May be split into one MR per host.
 
-- [ ] T080 Per host, P2.1 test with a test-only participant: count, order, **Show** to the tab,
-  unsaved marker, partial-failure retry, reload remount. Red.
-- [ ] T081 Per host: zone props gain `saveSession` (product: `ProductEditorTabZoneProps`;
+- [x] T080 Per host, P2.1 test with a test-only participant: count, order, **Show** to the tab,
+  unsaved marker, partial-failure retry, reload remount. Red. The tests are in each host's
+  `admin/test/modules/<module>/*.record-tabs.test.tsx`. The customer detail has no reload case: it
+  has no discard-and-reload and no reload key, so FR-034 holds vacuously there. The product
+  editor's reload case was already green before the change. Its Reload re-reads through
+  `switching`, which empties `data`, so every panel remounts behind the skeleton anyway.
+- [x] T081 Per host: zone props gain `saveSession` (product: `ProductEditorTabZoneProps`;
   organization: switch to `OrganizationDetailZoneProps`; customer: switch to
   `CustomerDetailZoneProps`), declaration `saveSession: true`, `showPart` consults `tabOf`,
-  `unsaved` spread into the items, `panelKey` from the host's reload key.
-- [ ] T082 Docs page: the 2a section (EN and PL).
+  `unsaved` spread into the items, `panelKey` from the host's reload key. The product editor's key
+  is new and is bumped in `reloadDiscarding`. The organization passes its existing `reloadKey`.
+  The customer passes none. `CustomerDetailTabZoneProps`, unreleased, is removed. The host-tab
+  markers (organization Commerce, customer Profile) now count only the parts whose `tabOf` is
+  `null`. The kit test now drives `organization.detail.tabs` without a cast.
+- [ ] T082 Docs page: the 2a section (EN and PL). Waits for WP-10: the page
+  `docs/docs/architecture/admin-record-tabs.md` does not exist yet. The operational item is in
+  `specs/conventions/module-admin-surfaces.md` § *Record-tab hosts*, item 9.
 
 ---
 
