@@ -63,7 +63,7 @@
     "@mikro-orm/migrations": "^7.2.13",
     "@mikro-orm/postgresql": "^7.2.13",
     "@types/node": "^22.9.0",
-    "nodemailer": "^10.6.1",
+    "nodemailer": "^10.6.3",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
   }
