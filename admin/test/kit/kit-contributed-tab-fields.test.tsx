@@ -16,6 +16,7 @@ import {
   ApiError,
   EffectiveFormsProvider,
   SaveSessionProvider,
+  refusedFieldPath,
   useSaveSession,
 } from '@endora-commerce/admin-kit/lib';
 import {
@@ -330,5 +331,24 @@ describe('useDeclaredForm(…).tabOfKey — the tab a key lives on (FR-052)', ()
     expect(declared().tabOfKey('acme_credit.rating')).toBeNull();
     expect(declared().tabOfKey('extensions.acme_credit.rating')).toBeNull();
     expect(declared().tabOfKey('acme_credit.unknown')).toBeNull();
+  });
+});
+
+describe('refusedFieldPath — the first refused path, which a host hands tabOfKey (FR-052)', () => {
+  const refusal = (code: string, details: unknown): ApiError =>
+    new ApiError(422, { error: { code, message: 'Refused.', details, requestId: 'r' } } as never);
+
+  it('is the first detail’s path of a field-rule, slot-input or field-write refusal', () => {
+    const details = [{ path: 'extensions.acme_credit.policy', message: 'No.' }, { path: 'name', message: 'No.' }];
+    expect(refusedFieldPath(refusal('FIELD_RULE_VIOLATION', details))).toBe('extensions.acme_credit.policy');
+    expect(refusedFieldPath(refusal('FIELD_SLOT_INPUT_INVALID', details))).toBe('extensions.acme_credit.policy');
+    expect(refusedFieldPath(refusal('FIELD_WRITE_FORBIDDEN', [{ path: 'name', reason: 'missing-permission' }]))).toBe('name');
+  });
+
+  it('is null for any other refusal, a refusal without details, and anything that is not an API refusal', () => {
+    expect(refusedFieldPath(refusal('VERSION_CONFLICT', [{ path: 'name' }]))).toBeNull();
+    expect(refusedFieldPath(refusal('FIELD_RULE_VIOLATION', undefined))).toBeNull();
+    expect(refusedFieldPath(refusal('FIELD_RULE_VIOLATION', [{ message: 'no path' }]))).toBeNull();
+    expect(refusedFieldPath(new Error('network'))).toBeNull();
   });
 });

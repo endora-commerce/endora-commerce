@@ -28,5 +28,5 @@ export type {
   SubmissionFieldState,
   SubmissionSlot,
 } from './submission.js';
-export { mapDeclaredFormError } from './errors.js';
+export { mapDeclaredFormError, refusedFieldPath } from './errors.js';
 export type { DeclaredFormErrorMapping } from './errors.js';

@@ -15,6 +15,9 @@ WP-14, layer 2b). Additive; a host or panel that uses none of it behaves as befo
 - `useDeclaredForm(…)` returns `tabOfKey(key)`: the contributed tab a slot lives on, by its wire key
   or a refusal detail's path (`extensions.<moduleId>.<key>`), or `null`. A host selects it before
   focusing a refused field.
+- `refusedFieldPath(error)` (`@endora-commerce/admin-kit/lib`) is the first refused field's path of
+  a `FIELD_RULE_VIOLATION`, `FIELD_SLOT_INPUT_INVALID` or `FIELD_WRITE_FORBIDDEN` refusal, or
+  `null`: what a host hands `tabOfKey`.
 - A slot value staged on a tab is submitted with the host's request whether or not the tab is open.
   An operator position on a tab-anchored slot is ignored: positions apply within the tab only.
 - `declaredFormTabs` (`@endora-commerce/admin-kit/lib`) lays out every contributed tab's slot
