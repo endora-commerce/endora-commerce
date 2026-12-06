@@ -130,7 +130,7 @@ recordTabComponent('opportunity.detail.tabs', () => import('./zones/OpportunityT
 | panel factory | a dynamic import whose default export is your panel; `tsc` checks it against the zone's props (`AdminZoneComponent<Z>`) |
 | `tab.id` | the tab's address in `?tab=` (*Tab ids* below) |
 | `tab.labelKey` | the tab's label, a key in **your** module's bundle |
-| `tab.countLabelKey` | optional; the accessible name with the count, a template taking `{label}` and `{count}` that starts with `{label}`. Without it the kit says "<label>, items: <n>" |
+| `tab.countLabelKey` | optional; the accessible name with the count, a template taking `{label}` and `{count}` that starts with `{label}`. Without it the kit's own `{label}, items: {count}` is used |
 | `count` | optional; a dynamic import of a `RecordTabCounter<Z>`: called with the zone's props and an `AbortSignal`, it calls only your module's API and resolves to a non-negative integer. While it loads, after a failure, or without it, the tab has no count |
 | `weight` | the order among contributed tabs; ties are broken by module id |
 | `requiredPermission` | the permission code the operator needs to see the tab. It must cover **every** read the panel makes, so a tab that is drawn is never empty |
@@ -313,7 +313,7 @@ recordTabComponent('product.editor.tabs', () => import('./zones/LogisticsTab.js'
 - `scopes` is a subset of the host's `scopeLevels` and always includes `global`, because the
   notice shown elsewhere offers *Edit at Global*.
 - At a level outside `scopes`, the tab stays in the strip and its body is the editor's own notice,
-  "This tab is not available at <scope>.", with **Edit at Global** for an operator who may write.
+  "This tab is not available at `{scope}`.", with **Edit at Global** for an operator who may write.
   Your panel is not mounted there, so its chunk is not fetched.
 - A tab **without** `scopes` renders at every level. It receives the current `scope` in its props
   and decides itself what it shows there.

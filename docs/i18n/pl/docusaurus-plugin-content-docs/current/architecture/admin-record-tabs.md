@@ -133,7 +133,7 @@ recordTabComponent('opportunity.detail.tabs', () => import('./zones/OpportunityT
 | fabryka panelu | dynamiczny import, którego domyślny eksport to twój panel; `tsc` sprawdza go względem właściwości strefy (`AdminZoneComponent<Z>`) |
 | `tab.id` | adres zakładki w `?tab=` (*Id zakładek* poniżej) |
 | `tab.labelKey` | etykieta zakładki, klucz w pakiecie tłumaczeń **twojego** modułu |
-| `tab.countLabelKey` | opcjonalny; nazwa dostępna z licznikiem, szablon z `{label}` i `{count}`, zaczynający się od `{label}`. Bez niego zestaw narzędzi mówi "<etykieta>, items: <n>" w języku panelu |
+| `tab.countLabelKey` | opcjonalny; nazwa dostępna z licznikiem, szablon z `{label}` i `{count}`, zaczynający się od `{label}`. Bez niego używany jest tekst zestawu narzędzi `{label}, liczba pozycji: {count}` |
 | `count` | opcjonalny; dynamiczny import `RecordTabCounter<Z>`: wywołany z właściwościami strefy i `AbortSignal`, woła tylko API twojego modułu i zwraca nieujemną liczbę całkowitą. W trakcie ładowania, po błędzie albo bez niego zakładka nie ma licznika |
 | `weight` | kolejność wśród zakładek dodanych przez moduły; przy remisie decyduje id modułu |
 | `requiredPermission` | kod uprawnienia, którego operator potrzebuje, żeby zobaczyć zakładkę. Musi obejmować **każdy** odczyt panelu, żeby narysowana zakładka nigdy nie była pusta |
@@ -319,7 +319,7 @@ recordTabComponent('product.editor.tabs', () => import('./zones/LogisticsTab.js'
 - `scopes` to podzbiór `scopeLevels` gospodarza i zawsze zawiera `global`, bo komunikat pokazywany
   gdzie indziej proponuje *Edytuj w zakresie Global*.
 - Na poziomie spoza `scopes` zakładka zostaje w pasku, a jej treścią jest komunikat samego edytora,
-  „Ta karta jest niedostępna w zakresie: <zakres>.”, z przyciskiem **Edytuj w zakresie Global** dla
+  „Ta karta jest niedostępna w zakresie: `{scope}`.”, z przyciskiem **Edytuj w zakresie Global** dla
   operatora, który może zapisywać. Twój panel nie jest tam montowany, więc jego fragment kodu nie
   jest pobierany.
 - Zakładka **bez** `scopes` renderuje się na każdym poziomie. Dostaje bieżący `scope` we
