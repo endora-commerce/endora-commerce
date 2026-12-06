@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Send, Trash2 } from 'lucide-react';
 import {
   TASK_TITLE_MAX,
@@ -30,7 +30,7 @@ import {
   useRecordHistory,
   type RecordHistoryChange,
 } from '@endora-commerce/admin-kit/components';
-import { AdminZone } from '@endora-commerce/admin-kit/zones';
+import { AdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { tasksApi } from '../api.js';
 import { ContextSection } from '../components/ContextSection.js';
@@ -46,9 +46,12 @@ import { TaskFacts } from '../components/TaskFacts.js';
 import { usePriorities } from '../components/TaskFieldInputs.js';
 import { useCurrentAdmin } from '../lib/current-admin.js';
 import { calendarDateLabel, errorMessage, momentLabel } from '../lib/labels.js';
-import { searchForTaskTab, taskTabFromSearch, type TaskTab } from '../lib/task-tabs.js';
+import { searchForTaskTab, taskTabFromSearch } from '../lib/task-tabs.js';
 
 const LIST_PATH = '/tasks';
+
+/** The screen's audit-trail tab: it stays last, after every contributed tab (spec 197 RT11). */
+const HISTORY_TAB_ID = 'history';
 
 /** One section of the sidebar card: a rule above every one but the first, as `divide-y` would draw. */
 const SIDEBAR_SECTION = 'border-t pt-5 first:border-t-0 first:pt-0';
@@ -82,8 +85,11 @@ function allowedTargetsOf(failure: unknown): readonly string[] | null {
  * R-16) — **the reminders** the reader set or is named in (User Story 7,
  * R-17), **the related Tasks** (R-15) and last the zone `task.detail.after`,
  * which other modules fill and this one names none of; and **the tabs** —
- * the comments (User Story 4, R-6), the attachments (R-7) and the history,
- * the tab kept in the address (`?tab=`).
+ * the comments (User Story 4, R-6), the attachments (R-7), the tabs other
+ * modules add through the record-tab zone `task.detail.tabs`
+ * (`specs/197-universal-record-tabs/`, WP-9), which this file names none of,
+ * and last the history; the tab kept in the address (`?tab=`), a contributed
+ * one included.
  *
  * A Task the operator may not see answers exactly as one that does not exist
  * (404 `TASK_NOT_FOUND`), and the screen says what the server said. Without
@@ -96,6 +102,7 @@ export function TaskDetail(): ReactNode {
   const { language } = useAppLanguage();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const returnTo = readReturnTo(searchParams);
   const { hasPermission } = useAuth();
   const [task, setTask] = useState<TaskDetailData | null>(null);
@@ -131,6 +138,17 @@ export function TaskDetail(): ReactNode {
   const [historyVersion, setHistoryVersion] = useState(0);
   const sequence = useRef(0);
   const priorities = usePriorities();
+  // `specs/197-universal-record-tabs/` WP-9 (RT10 – RT12): the tabs other modules add, between
+  // Attachments and History. The kit has already applied both presence axes and the permission,
+  // and reserves the screen's own ids from the zone's declaration.
+  const tabZoneProps = useMemo(() => ({ taskId: id }), [id]);
+  const contributed = useRecordTabZone('task.detail.tabs', tabZoneProps, {
+    fallback: (
+      <p role="status" className="text-sm text-muted-foreground">
+        {tCore('common.state.loading')}
+      </p>
+    ),
+  });
 
   const load = useCallback(async (): Promise<void> => {
     const current = ++sequence.current;
@@ -229,10 +247,16 @@ export function TaskDetail(): ReactNode {
 
   // Opened from another screen that named its own address (a record's *Tasks*
   // panel, issue #512): the way back — and the way out after a delete — leads there.
-  const tab = taskTabFromSearch(searchParams);
-  // A tab is a view of the same page: it replaces the entry instead of adding one.
-  const selectTab = (next: TaskTab): void => {
-    setSearchParams((previous) => searchForTaskTab(previous, next), { replace: true });
+  // One of the screen's own tabs, or a contributed one drawn now; anything else opens the default
+  // tab and the address is left alone (RT12, FR-014).
+  const tab = taskTabFromSearch(
+    searchParams,
+    contributed.tabs.map((item) => item.id),
+  );
+  // A tab is a view of the same page: it replaces the entry instead of adding one, and keeps the
+  // other query parameters and the navigation state (RT12).
+  const selectTab = (next: string): void => {
+    setSearchParams((previous) => searchForTaskTab(previous, next), { replace: true, state: location.state });
   };
 
   const back = returnTo ? { label: tCore('common.action.back'), to: returnTo } : { label: t('detail.back'), to: LIST_PATH };
@@ -572,12 +596,21 @@ export function TaskDetail(): ReactNode {
           </Card>
         </aside>
 
-        <RecordTabs<TaskTab>
+        <RecordTabs
           className="min-w-0 overflow-hidden lg:col-start-1"
           items={[
             { value: 'comments', label: t('detail.comments'), count: task.commentsCount },
             { value: 'attachments', label: t('attachments.title'), count: task.attachmentsCount },
-            { value: 'history', label: t('detail.history') },
+            // The contributed run, before History, which stays last (RT11), each with its own
+            // label, count and module, which the kit draws as `data-module` (FR-006b).
+            ...contributed.tabs.map((item) => ({
+              value: item.id,
+              label: item.label,
+              module: item.module,
+              count: item.count ?? 0,
+              ...(item.countLabel === undefined ? {} : { countLabel: item.countLabel }),
+            })),
+            { value: HISTORY_TAB_ID, label: t('detail.history') },
           ]}
           value={tab}
           onValueChange={selectTab}
@@ -604,8 +637,12 @@ export function TaskDetail(): ReactNode {
                 void load();
               }}
             />
-          ) : (
+          ) : tab === HISTORY_TAB_ID ? (
             <TaskHistory taskId={task.id} version={historyVersion} statusName={statusName} priorityName={priorityName} />
+          ) : (
+            // A contributed tab (spec 197 RT10 item 5): its panel, in the zone's error boundary, its
+            // own Suspense and section chrome. It saves its own data, immediately.
+            contributed.renderPanel(tab)
           )}
         </RecordTabs>
       </div>

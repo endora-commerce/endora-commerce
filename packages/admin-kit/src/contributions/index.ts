@@ -72,6 +72,8 @@ export type {
   AdminZoneComponent,
   RecordTabComponentOptions,
   RecordTabCounter,
+  RecordTabDeclarationFor,
+  RecordTabHostScopeLevel,
   StackZoneName,
   ZoneComponentOptions,
 } from './zone-component.js';

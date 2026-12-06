@@ -19,6 +19,20 @@ updates:
     commit-message:
       prefix: chore(deps)
       include: scope
+    ignore:
+      # `@types/node` follows the runtime we support, not the newest Node:
+      # `engines.node` is ">=22.18.0" and CI pins 22.18, so a newer major
+      # describes APIs the platform may not call (#2182). Patch and minor
+      # updates within 22.x still arrive. Move this with the engines floor.
+      - dependency-name: "@types/node"
+        update-types:
+          - version-update:semver-major
+      # On a 0.x line a minor is a breaking release: Puck 0.24 is a
+      # migration of every CMS and e-mail builder component (#2179), done
+      # on purpose, not by a weekly bump. Patches of 0.23 still arrive.
+      - dependency-name: "@puckeditor/core"
+        update-types:
+          - version-update:semver-minor
     groups:
       production:
         dependency-type: production
