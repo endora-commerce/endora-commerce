@@ -24,8 +24,10 @@ import type {
   AdminZoneName,
   AdminZoneProps,
   PermissionRequirement,
+  RECORD_TAB_HOSTS,
   RecordTabDeclaration,
   RecordTabZoneName,
+  ScopeRef,
 } from '@endora-commerce/contracts';
 import type { ComponentType } from 'react';
 
@@ -115,10 +117,33 @@ export type RecordTabCounter<Z extends AdminZoneName> = (
   signal: AbortSignal,
 ) => Promise<number>;
 
+/**
+ * The editor scope levels the host of `Z` declares in `RECORD_TAB_HOSTS`, or `never` for a host
+ * that declares none (spec 197 P1, layer 2b).
+ */
+export type RecordTabHostScopeLevel<Z extends RecordTabZoneName> =
+  (typeof RECORD_TAB_HOSTS)[Z] extends { readonly scopeLevels: readonly (infer L extends ScopeRef['level'])[] }
+    ? L
+    : never;
+
+/**
+ * A record tab's declaration for zone `Z`: `scopes` only where the host declares `scopeLevels`,
+ * and only those levels (spec 197 P3, FR-040, FR-041). That `global` is among them, the schema
+ * and `check:admin-zones` hold.
+ */
+export type RecordTabDeclarationFor<Z extends RecordTabZoneName> = Omit<RecordTabDeclaration, 'scopes'> &
+  ([RecordTabHostScopeLevel<Z>] extends [never]
+    ? { readonly scopes?: never }
+    : { readonly scopes?: readonly RecordTabHostScopeLevel<Z>[] });
+
 /** Everything a record tab declares beyond its zone and its panel. */
 export interface RecordTabComponentOptions<Z extends RecordTabZoneName> extends ZoneComponentOptions {
-  /** The tab's id (part of `?tab=`), and its label keys in the contributor's own bundle. */
-  readonly tab: RecordTabDeclaration;
+  /**
+   * The tab's id (part of `?tab=`), its label keys in the contributor's own bundle and, on a host
+   * that declares scope levels, the `scopes` its panel supports. A tab without `scopes` renders at
+   * every scope; one with them shows the host's notice outside them (OQ-4 = A).
+   */
+  readonly tab: RecordTabDeclarationFor<Z>;
   /**
    * The tab's count, as its own chunk: imported only for a tab the reader can
    * see, and run once per mount and per change of the zone props. Omitted, the

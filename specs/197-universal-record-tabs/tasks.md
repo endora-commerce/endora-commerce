@@ -288,13 +288,26 @@ Depends on WP-11, WP-3, WP-5, WP-6. May be split into one MR per host.
 
 Depends on WP-3 and WP-12.
 
-- [ ] T090 Tests: `scopes: ['global']` at a channel shows the notice alone (OQ-4 = A, owner); a tab
+- [x] T090 Tests: `scopes: ['global']` at a channel shows the notice alone (OQ-4 = A, owner); a tab
   without `scopes` renders at every scope with the scope in props; `check:admin-zones`
-  `record-tab-scopes-unscoped` red proofs.
-- [ ] T091 Contracts: `RecordTabDeclarationSchema.scopes`, `RecordTabHostDeclaration.scopeLevels`;
+  `record-tab-scopes-unscoped` red proofs. The kit cases are in
+  `admin/test/kit/kit-record-tab-zone-scopes.test.tsx`, the host cases in
+  `admin/test/modules/catalog/ProductEditor.record-tabs.test.tsx`. Red before T091: contracts 5 of
+  30, admin 11 of 36, `check-admin-zones` 5 of 71, and the inventory's new proof. Two kit cases
+  and one host case were green from the start: a tab without `scopes` already rendered at every
+  scope (layer 1).
+- [x] T091 Contracts: `RecordTabDeclarationSchema.scopes`, `RecordTabHostDeclaration.scopeLevels`;
   `recordTabComponent` option. Kit: `scopeLevel` option, `availableAtScope`. Product editor: the
-  notice branch. Check: the finding.
-- [ ] T092 Docs page: the scopes section (EN and PL).
+  notice branch. Check: the finding. The `recordTabComponent` option is the zone-typed
+  `tab.scopes` (`RecordTabDeclarationFor<Z>`): a type error on a host without `scopeLevels`. The
+  schema also refuses a level the host does not declare. `renderPanel` returns `null` for a tab
+  that is not available, so the panel is never mounted there. The notice reuses the editor's
+  global-only notice with its own sentence, `productEditor.contributedTab.notAtScope` (EN and PL),
+  because "The same at every scope." is not true of a tab that supports Global and channel.
+  `check:admin-zones` also refuses `scopes` it cannot read, as `computed-tab-id` does.
+- [ ] T092 Docs page: the scopes section (EN and PL). Waits for WP-10: the page
+  `docs/docs/architecture/admin-record-tabs.md` does not exist yet. The operational item is in
+  `specs/conventions/module-admin-surfaces.md` § *Record-tab hosts*, item 10.
 
 ### WP-14 — Slot fields anchored to a contributed tab (US8, FR-050 – FR-053)
 

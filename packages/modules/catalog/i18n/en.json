@@ -1613,6 +1613,7 @@
   "productEditor.gallery.success.moved": "Image moved. Applied immediately — your unsaved changes are kept.",
   "productEditor.globalOnlyTab.body": "The same at every scope.",
   "productEditor.globalOnlyTab.editAtGlobal": "Edit at Global",
+  "productEditor.contributedTab.notAtScope": "This tab is not available at {scope}.",
   "productEditor.guard.title": "Save your changes at {scope}?",
   "productEditor.guard.body.one": "You have {count} unsaved change at this scope.",
   "productEditor.guard.body.few": "You have {count} unsaved changes at this scope.",

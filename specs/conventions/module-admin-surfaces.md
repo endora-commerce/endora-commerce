@@ -330,6 +330,24 @@ list filter is not one. A tab-body zone (the host owns the button, a module fill
 
    A contributed panel joins the Save only by calling `useSaveParticipant`. One that does not is
    still under item 7.
+10. **A host that edits at several scopes lets its tabs declare theirs** (layer 2b,
+    `specs/197-universal-record-tabs/contracts/record-tab-participation.md` P1, P3; FR-040,
+    FR-041). Only the product editor does. Such a host:
+    - declares `scopeLevels` in its `RECORD_TAB_HOSTS` entry, as a literal array that includes
+      `'global'`;
+    - passes its current level as the hook's `scopeLevel` option;
+    - renders, for the active contributed tab whose `availableAtScope` is `false`, its own
+      global-only notice alone, with *Edit at Global* for an operator who may write
+      (OQ-4 = A). `renderPanel` returns `null` for that tab, so the panel is neither mounted nor
+      fetched;
+    - extends its item 8 test: a tab with `scopes: ['global']` at a channel shows the notice
+      alone, and a tab without `scopes` renders at every scope with the scope in its props.
+
+    A contribution declares `tab.scopes` only on such a host, as a subset of its `scopeLevels`
+    that includes `'global'`. Without `scopes` the tab renders at every scope and decides what it
+    shows there. `recordTabComponent` types `tab.scopes` from the host's levels, the schema refuses
+    a level outside them, and `check:admin-zones` refuses all three shapes as
+    `record-tab-scopes-unscoped`.
 
 ## Form extensions — adopting a declared form
 
