@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Archive, ArchiveRestore, ChevronDown, Copy, Lock, Plus, RotateCw, Trash2 } from 'lucide-react';
 import {
   ERROR_CODES,
@@ -240,7 +240,17 @@ function ScopedProductEditor({
   // shell's provider (a test) falls back to English.
   const adminLanguage = useContext(AppLanguageContext)?.language ?? 'en';
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParamsAndDropState] = useSearchParams();
+  // Every address this editor rewrites in place (a tab, a scope, the Scope map) keeps the
+  // navigation state it was opened with, such as the list it came from (spec 197 RT12);
+  // `setSearchParams` alone would drop it. A ref, so the callbacks below need no new dependency.
+  const navigationStateRef = useRef<unknown>(null);
+  navigationStateRef.current = useLocation().state;
+  const setSearchParams = useCallback(
+    (next: Parameters<typeof setSearchParamsAndDropState>[0], options?: { replace?: boolean }): void =>
+      setSearchParamsAndDropState(next, { ...options, state: navigationStateRef.current }),
+    [setSearchParamsAndDropState],
+  );
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('catalog:write');
   const readOnly = !canWrite;
