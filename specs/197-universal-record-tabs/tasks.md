@@ -326,18 +326,33 @@ Depends on WP-3 and WP-12.
 Depends on WP-3, WP-5, WP-6 and WP-12. Packages: `contracts`, `admin-kit`, `cli`
 (admin-forms analysis), `custom_fields` (form-layout screen grouping), the hosts with `slotForms`.
 
-- [ ] T100 Tests: `ContributedTabFields` renders the module's tab-anchored slots in layout order,
+- [x] T100 Tests: `ContributedTabFields` renders the module's tab-anchored slots in layout order,
   read-only from `slotPermissions`, absent when the read withheld the key, inline on an inline
   host; `tabOfKey`; organization host test with a field rule refusal selecting the tab;
-  `check:admin-forms` `unknown-anchor-tab` red proof. Red.
-- [ ] T101 Contracts: the anchor variant, `slotForms`. Kit: `ContributedTabFields`, `tabOfKey`.
-  Hosts: `renderPanel` inside `DeclaredFormProvider`; refusal routing. CLI: the finding.
-- [ ] T102 Form-layout screen lists tab-anchored slots under the tab label.
+  `check:admin-forms` `unknown-anchor-tab` red proof. Red. The red runs: contracts
+  (`admin-forms.tab-anchor.test.ts`, `admin-contributions.slot-forms.test.ts`) 9 of 12 failed; kit
+  (`admin/test/kit/kit-contributed-tab-fields.test.tsx`) 9 of 9, then 2 of 11 for
+  `refusedFieldPath`; organization host 2 of 20; customer host 1 of 18 and product editor 2 of 10,
+  each proved red by reverting its host change; CLI (`admin-forms.tab-anchor.test.ts`) 10 of 10;
+  the inventory's `unknown-anchor-tab` red proof; the form-layout screen 3 of 23.
+- [x] T101 Contracts: the anchor variant, `slotForms`. Kit: `ContributedTabFields`, `tabOfKey`.
+  Hosts: `renderPanel` inside `DeclaredFormProvider`; refusal routing. CLI: the finding. The
+  contracts add `formTabLayout` and `formLayoutSlotTab` beside `formLayout`, so the kit, the CLI and
+  the form-layout screen read one tab order. The kit adds `refusedFieldPath`, so the three hosts
+  share one reading of a refusal's path, and `declaredFormTabs`. `slotForms` is declared by the
+  organization, customer and product hosts only. The Opportunity and Project screens render their
+  declared form inside one tab of their own, not around the strip, so they list none until they
+  do. An operator position on a tab-anchored slot is ignored: its place is the tab.
+- [x] T102 Form-layout screen lists tab-anchored slots under the tab label. It reads the tab's
+  label from the module's own zone contribution through the kit's `useAdminContributions`, so it
+  crosses no module boundary. It offers no position for such a slot, and the preview draws one
+  group per tab.
 - [ ] T103 Docs: the host-entity fields section on the page and a paragraph in
-  `admin-form-extensions.md` (EN and PL). WP-10 left the section's heading
-  (`{#host-entity-fields}`, EN and PL) with one sentence naming WP-14; replace that sentence, keep
-  the anchor, and re-pin the page. T062's `admin-form-extensions.md` paragraph pointing to the page
-  can land in the same change.
+  `admin-form-extensions.md` (EN and PL). The paragraph is done, in § *On a tab your module
+  contributes* (EN and PL, re-pinned). The section on the page waits for WP-10: the page
+  `docs/docs/architecture/admin-record-tabs.md` does not exist yet. The operational item is in
+  `specs/conventions/module-admin-surfaces.md` § *Record-tab hosts*, item 11, numbered after
+  WP-13's item 10.
 
 ---
 

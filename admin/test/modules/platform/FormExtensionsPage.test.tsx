@@ -172,6 +172,8 @@ const CONTRIBUTIONS = [
         slot({ fieldSet: 'organization', key: 'erpCode', anchor: { field: 'name', position: 'after' }, labelKey: 'slots.erpCode.label' }),
         // Another form of the set: not under organization.edit.
         slot({ fieldSet: 'organization', forms: ['organization.create'], key: 'onCreate', anchor: { section: 'main', position: 'end' }, labelKey: 'slots.onCreate.label' }),
+        // Spec 197 WP-14 (FR-050): anchored to the module's own contributed record tab.
+        slot({ fieldSet: 'organization', forms: ['organization.edit'], key: 'creditNumber', anchor: { tab: 'acme_slots.credit', position: 'end' }, labelKey: 'slots.creditNumber.label' }),
         // A field set the read does not return: not shown at all.
         slot({ fieldSet: 'gadget', key: 'gizmo', anchor: { section: 'main', position: 'start' }, labelKey: 'slots.gizmo.label' }),
       ],
@@ -293,12 +295,12 @@ describe.each(['en', 'pl'] as const)('FormExtensionsPage, %s', (language) => {
     const organization = await formRegion('organization.edit');
     const slots = within(organization).getByRole('table', { name: lc(language, 'platform.formExtensions.slots.caption', { form: 'organization.edit' }) });
     const keys = [...slots.querySelectorAll('[data-slot]')].map((cell) => cell.getAttribute('data-slot'));
-    expect(keys).toEqual(['acme_slots.erpCode', 'acme_off_slots.legacyRef']);
+    expect(keys).toEqual(['acme_slots.erpCode', 'acme_slots.creditNumber', 'acme_off_slots.legacyRef']);
     const erp = within(slots).getAllByRole('row')[1]!;
     expect(within(erp).getByText(ACME_SLOTS[language]['slots.erpCode.label']!)).toBeTruthy();
     expect(within(erp).getByText(lc(language, 'platform.formExtensions.anchor.after', { field: 'name' }))).toBeTruthy();
     expect(within(erp).queryByText(lc(language, 'platform.formExtensions.switchedOff'))).toBeNull();
-    const legacy = within(slots).getAllByRole('row')[2]!;
+    const legacy = within(slots).getAllByRole('row')[3]!;
     // An unresolved label falls back to the wire key.
     expect(within(legacy).getAllByText('acme_off_slots.legacyRef').length).toBeGreaterThan(0);
     expect(within(legacy).getByText(lc(language, 'platform.formExtensions.switchedOff'))).toBeTruthy();
@@ -308,6 +310,14 @@ describe.each(['en', 'pl'] as const)('FormExtensionsPage, %s', (language) => {
     expect(screen.queryByText('acme_slots.onCreate')).toBeNull();
     expect(screen.queryByText('acme_slots.gizmo')).toBeNull();
     expect(screen.queryByText('ghost.boo')).toBeNull();
+  });
+
+  it('says a slot anchored to a contributed record tab is at the start or end of that tab (spec 197 FR-050)', async () => {
+    renderPage({ language });
+    const organization = await formRegion('organization.edit');
+    const slots = within(organization).getByRole('table', { name: lc(language, 'platform.formExtensions.slots.caption', { form: 'organization.edit' }) });
+    const credit = [...slots.querySelectorAll('[data-slot]')].find((cell) => cell.getAttribute('data-slot') === 'acme_slots.creditNumber')!.closest('tr')!;
+    expect(within(credit).getByText(lc(language, 'platform.formExtensions.anchor.tabEnd', { tab: 'acme_slots.credit' }))).toBeTruthy();
   });
 
   it('links to Form layout only for a holder of custom_fields:read', async () => {

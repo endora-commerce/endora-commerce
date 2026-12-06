@@ -44,6 +44,7 @@ describe('the organization.detail.tabs record-tab zone', () => {
       reservedIds: ['overview', 'members', 'commerce', 'tax', 'sales'],
       defaultTab: 'overview',
       saveSession: true,
+      slotForms: ['organization.edit'],
     });
   });
 });

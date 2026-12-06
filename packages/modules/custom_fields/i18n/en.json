@@ -216,6 +216,8 @@
   "formLayout.editor.slots.title": "Fields added by modules",
   "formLayout.editor.slots.description": "Fields that other modules add to this form.",
   "formLayout.editor.slots.empty": "No module adds a field to this form.",
+  "formLayout.editor.slots.onTab": "Tab “{tab}”",
+  "formLayout.editor.slots.onTab.description": "Fields on a tab the module adds to the record: their place is the tab, so they take no position.",
   "formLayout.editor.preview.title": "Preview",
   "formLayout.editor.preview.description": "The form as it will look once you save.",
   "formLayout.editor.hostPart": "Form layout",

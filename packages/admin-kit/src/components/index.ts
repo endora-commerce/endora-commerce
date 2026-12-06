@@ -278,8 +278,10 @@ export type {
 } from './board-card-fields/BoardCardFieldsEditor.js';
 // Feature 193 (WP-C) — declared forms: the layout primitive a host renders its declared fields
 // through, and the platform input controls (`specs/193-admin-form-extensions/contracts/field-slots.md`
-// §3, `input-controls.md` §1).
+// §3, `input-controls.md` §1). Spec 197 WP-14: `ContributedTabFields`, a module's slot fields on
+// its own contributed record tab.
 export {
+  ContributedTabFields,
   DeclaredFormNotices,
   DeclaredFormProvider,
   DeclaredFormSection,
@@ -287,6 +289,7 @@ export {
   useDeclaredFormSubmission,
 } from './declared-form/DeclaredForm.js';
 export type {
+  ContributedTabFieldsProps,
   DeclaredFieldInputProps,
   DeclaredFieldRenderer,
   DeclaredFieldRenderers,

@@ -346,6 +346,12 @@ function anchorText(slot: OwnedFieldContribution, t: Translate): string {
       ? t('platform.formExtensions.anchor.before', { field: anchor.field })
       : t('platform.formExtensions.anchor.after', { field: anchor.field });
   }
+  if ('tab' in anchor) {
+    // Spec 197 FR-050: one of the module's own contributed record tabs.
+    return anchor.position === 'start'
+      ? t('platform.formExtensions.anchor.tabStart', { tab: anchor.tab })
+      : t('platform.formExtensions.anchor.tabEnd', { tab: anchor.tab });
+  }
   return anchor.position === 'start'
     ? t('platform.formExtensions.anchor.start', { section: anchor.section })
     : t('platform.formExtensions.anchor.end', { section: anchor.section });

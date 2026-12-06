@@ -23,6 +23,7 @@ import {
 import {
   ApiError,
   apiClient,
+  refusedFieldPath,
   useAuth,
   INERT_SAVE_SESSION,
   SaveSessionProvider,
@@ -820,7 +821,10 @@ function ScopedProductEditor({
         } else {
           const details = err instanceof ApiError && Array.isArray(err.envelope.error.details) ? err.envelope.error.details : [];
           setFormError({ kind: 'validation', count: Math.max(1, details.length) });
-          setTimeout(() => document.getElementById('product-tabpanel')?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 0);
+          // A slot on a contributed tab is said there: its tab opens (spec 197 FR-052).
+          const refusedTab = declaredRef.current.tabOfKey(refusedFieldPath(err) ?? '');
+          if (refusedTab !== null) showInTab(refusedTab);
+          else setTimeout(() => document.getElementById('product-tabpanel')?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 0);
         }
       } else {
         handleSaveError(err, s);
@@ -1195,6 +1199,23 @@ function ScopedProductEditor({
       { replace: true },
     );
   };
+  /**
+   * Opens a tab and focuses its first marked field once it has mounted — a contributed panel and
+   * its fields load lazily, so the field is looked for a few times before the panel itself takes
+   * focus (spec 197 P2, FR-052).
+   */
+  const showInTab = (id: string): void => {
+    selectTab(id);
+    let tries = 0;
+    const focusFirstMarked = (): void => {
+      const panel = document.getElementById('product-tabpanel');
+      const marked = panel?.querySelector<HTMLElement>('[aria-invalid="true"]');
+      if (marked) marked.focus();
+      else if ((tries += 1) < 20) setTimeout(focusFirstMarked, 50);
+      else panel?.focus();
+    };
+    setTimeout(focusFirstMarked, 0);
+  };
 
   const missingText = useCallback(
     (fieldPath: string): string | undefined => {
@@ -1524,10 +1545,16 @@ function ScopedProductEditor({
         // either saves its own data or joins the one Save through the session in its props (layer
         // 2a). One that declares no `scopes` renders at every scope with the scope in its props;
         // outside the `scopes` it declares, the notice alone and no panel (layer 2b, OQ-4 = A).
+        // Inside the product's declared form, so its slot fields anchored to the tab render there
+        // (layer 2b, P4).
         if (contributed.tabs.some((tab) => tab.id === activeTab && !tab.availableAtScope)) {
           return globalOnlyNoticeSaying(t('productEditor.contributedTab.notAtScope', { scope: words(state.scope) }));
         }
-        return contributed.renderPanel(activeTab);
+        return (
+          <DeclaredFormProvider form={PRODUCT_FORMS.edit} declared={declared}>
+            {contributed.renderPanel(activeTab)}
+          </DeclaredFormProvider>
+        );
     }
   };
 
@@ -1545,13 +1572,12 @@ function ScopedProductEditor({
    * its tab itself (spec 197 P2); a zone panel's tab comes from its zone.
    */
   const showPart = (partId: string): void => {
-    const tab = partId === 'host' ? activeTab : (session.tabOf(partId) ?? tabOfZone(session.zoneOf(partId)));
-    selectTab(tab);
-    setTimeout(() => {
-      const panel = document.getElementById('product-tabpanel');
-      const first = panel?.querySelector<HTMLElement>('[aria-invalid="true"]');
-      (first ?? panel)?.focus();
-    }, 0);
+    // A host-part refusal of a slot field on a contributed tab names that tab through the key
+    // (spec 197 FR-052).
+    const firstRefused = Object.keys(declared.errors)[0];
+    const refusedTab = firstRefused === undefined ? null : declared.tabOfKey(firstRefused);
+    const tab = partId === 'host' ? (refusedTab ?? activeTab) : (session.tabOf(partId) ?? tabOfZone(session.zoneOf(partId)));
+    showInTab(tab);
   };
 
   return (

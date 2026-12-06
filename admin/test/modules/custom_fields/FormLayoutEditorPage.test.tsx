@@ -3,7 +3,8 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import type { FormLayoutDetail, FormLayoutFieldInput, FormLayoutUndoResponse, FormLayoutWriteResponse } from '@endora-commerce/contracts';
 import { expectNoAxeViolations } from '../../helpers/axe';
-import { CORE_EN, detail, renderFormLayoutRoutes, row, tr } from './form-layout-harness';
+import { recordTabComponent } from '@endora-commerce/admin-kit/contributions';
+import { BUNDLE, CORE_EN, detail, renderFormLayoutRoutes, row, slot, tr } from './form-layout-harness';
 
 /**
  * `specs/193-admin-form-extensions/` WP-L2 — the operator form layout editor,
@@ -340,5 +341,53 @@ describe('the screen’s states', () => {
     adjust('taxId');
     adjust('name');
     await expectNoAxeViolations(document.body);
+  });
+});
+
+describe('slots on a contributed record tab (spec 197 WP-14, T102)', () => {
+  /** `acme_erp` adds a tab to the organization detail and anchors `policy` to it; `code` stays after the tax ID. */
+  const TABBED = [
+    {
+      moduleId: 'acme_erp',
+      contributions: {
+        zones: [
+          recordTabComponent('organization.detail.tabs', () => Promise.resolve({ default: (): null => null }), {
+            tab: { id: 'acme_erp.credit', labelKey: 'tab.credit' },
+            weight: 0,
+          }),
+        ],
+        fields: [slot('code', 'slot.code'), slot('policy', 'slot.policy', { forms: ['organization.edit'], anchor: { tab: 'acme_erp.credit', position: 'start' } })],
+      },
+    },
+  ];
+  const TABBED_BUNDLE = { ...BUNDLE, acme_erp: { ...BUNDLE['acme_erp'], 'tab.credit': 'Credit insurance', 'slot.policy': 'Policy number' } };
+  const onTab = (): HTMLElement => screen.getByRole('region', { name: tr('formLayout.editor.slots.onTab', { tab: 'Credit insurance' }) });
+
+  it('lists a tab-anchored slot under its tab’s label, apart from the form’s other slots', async () => {
+    await open({ contributions: TABBED, bundle: TABBED_BUNDLE });
+    expect(within(onTab()).getByRole('group', { name: 'acme_erp.policy' })).toBeInTheDocument();
+    expect(within(onTab()).getByText('Policy number')).toBeInTheDocument();
+    expect(within(onTab()).queryByRole('group', { name: 'acme_erp.code' })).toBeNull();
+    expect(fieldRow('acme_erp.code')).toBeInTheDocument();
+  });
+
+  it('offers its label, help and Hide, and no position: its place is its tab (193 FR-128)', async () => {
+    await open({ contributions: TABBED, bundle: TABBED_BUNDLE });
+    const policy = adjust('acme_erp.policy');
+    expect(within(policy).getByRole('textbox', { name: 'Label (English)' })).toBeInTheDocument();
+    expect(within(policy).getByRole('switch', { name: tr('formLayout.input.hidden') })).toBeInTheDocument();
+    expect(within(policy).queryByRole('combobox', { name: tr('formLayout.input.position') })).toBeNull();
+    // A slot in the form's sections still offers one.
+    expect(within(adjust('acme_erp.code')).getByRole('combobox', { name: tr('formLayout.input.position') })).toBeInTheDocument();
+  });
+
+  it('previews the slot under its tab’s label, not in a section', async () => {
+    await open({ contributions: TABBED, bundle: TABBED_BUNDLE });
+    const preview = screen.getByRole('region', { name: tr('formLayout.editor.preview.title') });
+    const group = within(preview).getByRole('group', { name: tr('formLayout.editor.slots.onTab', { tab: 'Credit insurance' }) });
+    expect(within(group).getByRole('textbox', { name: 'Policy number' })).toBeInTheDocument();
+    for (const section of within(preview).getAllByRole('group').filter((candidate) => candidate !== group)) {
+      expect(within(section).queryByRole('textbox', { name: 'Policy number' })).toBeNull();
+    }
   });
 });

@@ -993,6 +993,15 @@ export interface RecordTabHostDeclaration {
   readonly saveSession?: boolean;
   /**
    * Layer 2b (`specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+   * P1, P4, FR-050): the declared forms whose slot fields a contributor may
+   * anchor to its own tab here, `{ tab, position }`. A host lists a form only
+   * when it renders `renderPanel(id)` inside that form's `DeclaredFormProvider`,
+   * so the kit's `ContributedTabFields` finds it, and the slot values ride in
+   * the host's one request. Absent: no slot field may anchor to a tab here.
+   */
+  readonly slotForms?: readonly string[];
+  /**
+   * Layer 2b (`specs/197-universal-record-tabs/contracts/record-tab-participation.md`
    * P1, P3, FR-040): the editor scope levels the host edits at, `global`
    * included. Absent, the host is not scoped and a contribution to its zone
    * declares no `scopes`. Present, a contribution may declare `tab.scopes`, a
@@ -1018,6 +1027,7 @@ export const RECORD_TAB_HOSTS = {
     reservedIds: ['profile', 'activity'],
     defaultTab: 'profile',
     saveSession: true,
+    slotForms: ['customer_account.edit'],
   },
   'opportunity.detail.tabs': {
     hostModule: 'crm',
@@ -1046,6 +1056,7 @@ export const RECORD_TAB_HOSTS = {
     saveSession: true,
     // The editor's scope switcher: Global, a channel, a channel and a language (feature 174).
     scopeLevels: ['global', 'channel', 'channel_language'],
+    slotForms: ['product.edit'],
   },
   // `organizations`' `ORGANIZATION_TAB_IDS`; Overview is the bare address.
   'organization.detail.tabs': {
@@ -1053,6 +1064,7 @@ export const RECORD_TAB_HOSTS = {
     reservedIds: ['overview', 'members', 'commerce', 'tax', 'sales'],
     defaultTab: 'overview',
     saveSession: true,
+    slotForms: ['organization.edit'],
   },
   // `orders`' `ORDER_TAB_IDS`; Overview is the bare address.
   'order.detail.tabs': {

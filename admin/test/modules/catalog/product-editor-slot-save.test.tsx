@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
+import { ContributedTabFields } from '@endora-commerce/admin-kit/components';
+import { recordTabComponent } from '@endora-commerce/admin-kit/contributions';
 import {
   PRODUCT_FORMS,
   type AdminFieldContribution,
@@ -197,5 +199,77 @@ describe('a product slot field saves with the editor’s one Save (193 WP-P2, FR
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: core['form.unsavedChanges.discard']! }));
     await waitFor(() => expect(screen.getByTestId('slot-erp-name')).toHaveValue('DR-1'));
     expect(patches()).toHaveLength(0);
+  });
+});
+
+/**
+ * `specs/197-universal-record-tabs/` WP-14 (P4, FR-050 – FR-052; User Story 8): the slot module
+ * anchors a slot field of `product.edit` to its own contributed tab. The editor renders that
+ * panel inside the product's declared form, so `ContributedTabFields` places the field there; its
+ * value rides in the same `PATCH`, and a refusal of it opens the tab.
+ */
+function CreditPanel(): ReactNode {
+  return (
+    <div>
+      <p>credit panel</p>
+      <ContributedTabFields />
+    </div>
+  );
+}
+
+const TAB_SLOT: AdminFieldContribution = { ...SLOT, anchor: { tab: `${SLOT_MODULE}.erp`, position: 'start' } };
+const TAB_REGISTRY = [
+  {
+    moduleId: SLOT_MODULE,
+    contributions: {
+      zones: [
+        recordTabComponent('product.editor.tabs', () => Promise.resolve({ default: CreditPanel }), {
+          tab: { id: `${SLOT_MODULE}.erp`, labelKey: 'slot.erpTab' },
+          weight: 100,
+        }),
+      ],
+      fields: [TAB_SLOT],
+    },
+  },
+];
+
+function openOnTab(url = `/catalog/products/${PRODUCT_ID}?scope=global&tab=${SLOT_MODULE}.erp`): void {
+  setUpEditorApi({
+    read,
+    extra: (path) => (path === SLOT_READ ? { data: { id: PRODUCT_ID, extensions: { [SLOT_MODULE]: { erpName: 'DR-1' } } } } : undefined),
+  });
+  api.put.mockImplementation(async (path: string) => (path.endsWith('/scoped-values') ? { ...read({ level: 'global' }), warnings: [] } : { data: null }));
+  renderEditor(ProductEditor, { url, contributions: TAB_REGISTRY as never, present: [SLOT_MODULE] });
+}
+
+describe('a product slot field on a contributed tab (spec 197 WP-14, layer 2b, P4)', () => {
+  it('renders on its tab, not in Details, and saves in the product PATCH', async () => {
+    openOnTab();
+    api.patch.mockResolvedValue({ data: { id: PRODUCT_ID, extensions: { [SLOT_MODULE]: { erpName: 'DR-2' } } }, warnings: [], version: '8' });
+    const slot = await loadedSlot();
+    expect(document.getElementById('product-tabpanel')).toContainElement(slot);
+    expect(screen.getByText('credit panel')).toBeInTheDocument();
+    fireEvent.change(slot, { target: { value: 'DR-2' } });
+    fireEvent.click(await screen.findByRole('button', { name: /^Save 1 change/ }));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(patches()[0]![1]).toEqual({ version: '7', extensions: { [SLOT_MODULE]: { erpName: 'DR-2' } } });
+  });
+
+  it('a refusal of the value saved from Details opens the tab and focuses the field (FR-052)', async () => {
+    openOnTab();
+    api.patch.mockRejectedValue(
+      apiError(422, 'FIELD_SLOT_INPUT_INVALID', [{ path: `extensions.${SLOT_MODULE}.erpName`, message: 'An ERP name is at most 8 characters.' }]),
+    );
+    fireEvent.change(await loadedSlot(), { target: { value: 'FAR-TOO-LONG' } });
+    fireEvent.click(screen.getByRole('tab', { name: en['productEditor.tab.details']! }));
+    await waitFor(() => expect(screen.queryByTestId('slot-erp-name')).toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: /^Save 1 change/ }));
+
+    expect(await screen.findByText('An ERP name is at most 8 characters.')).toBeInTheDocument();
+    const slot = screen.getByTestId('slot-erp-name');
+    expect(document.getElementById('product-tabpanel')).toContainElement(slot);
+    expect(slot).toHaveAttribute('aria-invalid', 'true');
+    expect(slot).toHaveValue('FAR-TOO-LONG');
+    await waitFor(() => expect(document.activeElement).toBe(slot));
   });
 });

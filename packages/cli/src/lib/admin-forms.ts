@@ -53,10 +53,13 @@ import ts from 'typescript';
 import {
   fieldOverrideKinds,
   formLayout,
+  formTabLayout,
   PRESENTATION_OVERRIDES,
+  RECORD_TAB_HOSTS,
   type FieldOverrideKind,
   type FormLayoutSlot,
   type ModuleOrigin,
+  type RecordTabHostDeclaration,
 } from '@endora-commerce/contracts';
 
 /**
@@ -139,7 +142,9 @@ export interface FormsOverride {
 /** A slot's anchor as written: the pairing of kind and position is a finding of its own. */
 export type FormsSlotAnchor =
   | { readonly field: string; readonly position: string }
-  | { readonly section: string; readonly position: string };
+  | { readonly section: string; readonly position: string }
+  /** `specs/197-universal-record-tabs/` FR-050: one of the module's own contributed record tabs. */
+  | { readonly tab: string; readonly position: string };
 
 /** The slot contribution properties issue #2099 deprecated; the server's declarations replace them. */
 export const DEPRECATED_SLOT_PERMISSIONS = ['writePermission', 'readPermission'] as const;
@@ -182,6 +187,13 @@ export interface FormsLayer {
   readonly controls: readonly string[];
   /** Its `fieldBehaviours`; absent is none. */
   readonly behaviours?: readonly FormsBehaviour[];
+  /**
+   * The record tabs its `zones` contribute with a literal zone and tab id
+   * (`specs/197-universal-record-tabs/` FR-053) — what a tab-anchored slot may
+   * name. Absent is none. A tab whose id is not a literal is not read: it is
+   * `check:admin-zones`' to judge, and a slot anchored on it has no place here.
+   */
+  readonly recordTabs?: readonly { readonly zone: string; readonly id: string }[];
 }
 
 /**
@@ -210,6 +222,7 @@ export type AdminFormsFindingKind =
   | 'unknown-field-set'
   | 'unknown-form'
   | 'unknown-anchor'
+  | 'unknown-anchor-tab'
   | 'foreign-slot-anchor'
   | 'position-anchor-mismatch'
   | 'duplicate-slot-key'
@@ -258,12 +271,17 @@ export const ADMIN_FORMS_REMEDIES: Readonly<Record<AdminFormsFindingKind, string
     'A slot is anchored on a field key or section that the field set does not declare, or that a ' +
     'form it targets does not show — so it has no place in that form. Anchor it on a key the form ' +
     "shows, or narrow the slot's `forms` to the forms that show its anchor.",
+  'unknown-anchor-tab':
+    "A slot is anchored on a record tab that is not one of its own module's contributed tabs, with a " +
+    "literal id, on a zone whose host lists the slot's forms in `RECORD_TAB_HOSTS[…].slotForms` " +
+    "(spec 197 FR-053) — so it renders nowhere on that form. Anchor it on a tab the module " +
+    "contributes to such a host, and narrow the slot's `forms` to the forms that host lists.",
   'foreign-slot-anchor':
     "A slot is anchored on another module's slot. A slot may anchor on a core key, a section or a " +
     "slot of its own module only (FR-011): one package's rename would otherwise break another's layout.",
   'position-anchor-mismatch':
     "A slot's position does not fit its anchor: a field anchor takes `before` or `after`, a section " +
-    'anchor `start` or `end`.',
+    'or tab anchor `start` or `end`.',
   'duplicate-slot-key':
     'One module declares the same slot key twice on forms that overlap. The wire key is ' +
     '`extensions.<moduleId>.<key>`, so the two would be one value rendered twice. Rename one, or narrow ' +
@@ -358,6 +376,12 @@ export interface AdminFormsInput {
    * package reads as granted here, and nothing is `unused-grant`.
    */
   readonly grantsJudgedPerDeployment?: boolean;
+  /**
+   * The record-tab hosts, zone → declaration, whose `slotForms` decide where a
+   * tab-anchored slot has a place (spec 197 FR-053). Absent: the contracts'
+   * `RECORD_TAB_HOSTS`.
+   */
+  readonly recordTabHosts?: Readonly<Record<string, Pick<RecordTabHostDeclaration, 'slotForms'>>>;
 }
 
 /**
@@ -438,6 +462,19 @@ export function adminFormsFindings(input: AdminFormsInput): AdminFormsFinding[] 
     slotsOf.set(id, [...(slotsOf.get(id) ?? []), slot]);
   }
   const layerModules = new Set(input.layers.map((layer) => layer.moduleId));
+  const recordTabHosts: Readonly<Record<string, Pick<RecordTabHostDeclaration, 'slotForms'>>> =
+    input.recordTabHosts ?? (RECORD_TAB_HOSTS as Readonly<Record<string, RecordTabHostDeclaration>>);
+  /** The zones a module contributes a tab with this literal id to, sorted. */
+  const zonesOfTab = (moduleId: string, tab: string): string[] =>
+    [
+      ...new Set(
+        input.layers
+          .filter((layer) => layer.moduleId === moduleId)
+          .flatMap((layer) => layer.recordTabs ?? [])
+          .filter((recordTab) => recordTab.id === tab)
+          .map((recordTab) => recordTab.zone),
+      ),
+    ].sort(compare);
 
   /**
    * A slot that passed every check one declaration decides, with its anchor
@@ -448,8 +485,8 @@ export function adminFormsFindings(input: AdminFormsInput): AdminFormsFinding[] 
   interface Candidate {
     readonly slot: FormsSlot;
     readonly wire: string;
-    readonly kind: 'field' | 'section' | 'own-slot';
-    /** The resolved field reference, section key or own slot's wire key. */
+    readonly kind: 'field' | 'section' | 'own-slot' | 'tab';
+    /** The resolved field reference, section key, tab id or own slot's wire key. */
     readonly anchorKey: string;
     readonly layoutSlot: FormLayoutSlot;
     readonly targets: readonly string[];
@@ -549,6 +586,48 @@ export function adminFormsFindings(input: AdminFormsInput): AdminFormsFinding[] 
         layoutSlot: { ...base, anchor: { field: resolved.key, position } },
         targets,
       });
+    } else if ('tab' in anchor) {
+      // `specs/197-universal-record-tabs/` FR-050, FR-053: a tab has a place on
+      // a form only when the slot's own module contributes it to a zone whose
+      // host lists that form in `slotForms`; on every other form it targets it
+      // renders nowhere.
+      if (anchor.position !== 'start' && anchor.position !== 'end') {
+        note('position-anchor-mismatch', slot.moduleId, wire, slot.where, `slot '${wire}' is anchored on tab '${anchor.tab}' at '${anchor.position}'; a tab anchor takes 'start' or 'end'`);
+        continue;
+      }
+      const zones = zonesOfTab(slot.moduleId, anchor.tab);
+      if (zones.length === 0) {
+        note(
+          'unknown-anchor-tab',
+          slot.moduleId,
+          wire,
+          slot.where,
+          `slot '${wire}' is anchored on tab '${anchor.tab}', which '${slot.moduleId}' does not contribute to any record-tab zone with a literal id`,
+        );
+        continue;
+      }
+      const listed = new Set(zones.flatMap((zone) => recordTabHosts[zone]?.slotForms ?? []));
+      const placeable = targets.filter((form) => listed.has(form));
+      const refused = targets.filter((form) => !listed.has(form));
+      if (refused.length > 0) {
+        note(
+          'unknown-anchor-tab',
+          slot.moduleId,
+          wire,
+          slot.where,
+          listed.size === 0
+            ? `slot '${wire}' is anchored on tab '${anchor.tab}' of ${quoted(zones)}, whose host lists no slot forms`
+            : `slot '${wire}' is anchored on tab '${anchor.tab}' of ${quoted(zones)}, whose host does not list ${quoted(refused)} in \`slotForms\` — narrow its forms to ${quoted([...listed].sort(compare))}`,
+        );
+      }
+      candidates.push({
+        slot,
+        wire,
+        kind: 'tab',
+        anchorKey: anchor.tab,
+        layoutSlot: { ...base, anchor: { tab: anchor.tab, position: anchor.position } },
+        targets: placeable,
+      });
     } else {
       if (anchor.position !== 'start' && anchor.position !== 'end') {
         note('position-anchor-mismatch', slot.moduleId, wire, slot.where, `slot '${wire}' is anchored on section '${anchor.section}' at '${anchor.position}'; a section anchor takes 'start' or 'end'`);
@@ -580,8 +659,13 @@ export function adminFormsFindings(input: AdminFormsInput): AdminFormsFinding[] 
   for (const [formId, { form }] of [...forms].sort(([a], [b]) => compare(a, b))) {
     const onForm = candidates.filter((candidate) => candidate.slot.fieldSet === form.fieldSet && candidate.targets.includes(formId));
     if (onForm.length === 0) continue;
-    const laidOut = formLayout({ sections: form.sections, slots: onForm.map((candidate) => candidate.layoutSlot) });
+    const layoutSlots = onForm.map((candidate) => candidate.layoutSlot);
+    const laidOut = formLayout({ sections: form.sections, slots: layoutSlots });
     const rendered = new Set(laidOut.flatMap((section) => section.items.filter((item) => item.kind === 'slot').map((item) => item.key)));
+    // A slot on a contributed tab, and its own-module chain, are laid out on that tab (spec 197 FR-051).
+    for (const tab of new Set(onForm.filter((candidate) => candidate.kind === 'tab').map((candidate) => candidate.anchorKey))) {
+      for (const item of formTabLayout({ tab, slots: layoutSlots })) rendered.add(item.key);
+    }
     const shows = (reference: string): boolean => {
       const family = reference.includes('.') ? `${reference.slice(0, reference.indexOf('.'))}.*` : null;
       return form.sections.some((section) => section.keys.includes(reference) || (family !== null && section.keys.includes(family)));
@@ -601,6 +685,8 @@ export function adminFormsFindings(input: AdminFormsInput): AdminFormsFinding[] 
         miss(candidate, `anchored on section '${candidate.anchorKey}', which does not have it:`, formId);
         continue;
       }
+      // A tab candidate targets only the forms its host lists, where it is always laid out.
+      if (candidate.kind === 'tab') continue;
       // An own-slot anchor: walk this form's chain.
       const chain: string[] = [candidate.wire];
       let next = byWire.get(candidate.anchorKey);
@@ -673,7 +759,8 @@ export function adminFormsFindings(input: AdminFormsInput): AdminFormsFinding[] 
   // anchors (review item 7).
   const ambiguous = new Map<string, Candidate[]>();
   for (const candidate of candidates) {
-    if (candidate.kind === 'own-slot' || !placedOn.has(candidate)) continue;
+    // A tab is one module's own (FR-053), so two modules never share its order.
+    if (candidate.kind === 'own-slot' || candidate.kind === 'tab' || !placedOn.has(candidate)) continue;
     const position = candidate.layoutSlot.anchor.position;
     const id = [candidate.slot.fieldSet, candidate.kind, candidate.anchorKey, position, String(candidate.slot.weight)].join(' ');
     ambiguous.set(id, [...(ambiguous.get(id) ?? []), candidate]);
@@ -1018,7 +1105,9 @@ function slotOf(moduleId: string, where: string, value: Literal): FormsSlot | st
   if (!isString(position)) return '`anchor.position` is not a string literal';
   const field = anchor['field'];
   const section = anchor['section'];
-  if (isString(field) === isString(section)) return '`anchor` names neither or both of `field` and `section` as literals';
+  const tab = anchor['tab'];
+  const named = [field, section, tab].filter(isString).length;
+  if (named !== 1) return '`anchor` does not name exactly one of `field`, `section` and `tab` as a literal';
   return {
     moduleId,
     where,
@@ -1027,7 +1116,7 @@ function slotOf(moduleId: string, where: string, value: Literal): FormsSlot | st
     key,
     type,
     ...(deprecatedPermissions.length === 0 ? {} : { deprecatedPermissions }),
-    anchor: isString(field) ? { field, position } : { section: section as string, position },
+    anchor: isString(field) ? { field, position } : isString(tab) ? { tab, position } : { section: section as string, position },
     weight,
   };
 }
@@ -1048,6 +1137,7 @@ export function readAdminLayerForms(
   const slots: FormsSlot[] = [];
   const controls: string[] = [];
   const behaviours: FormsBehaviour[] = [];
+  const recordTabs: { zone: string; id: string }[] = [];
   const contributions = exportedLiteral(tree, 'contributions');
   if (contributions === 'unreadable') unreadable.push(`${file}: \`contributions\` is not an object literal`);
   if (typeof contributions !== 'string') {
@@ -1079,6 +1169,17 @@ export function readAdminLayerForms(
         }
       }
     }
+    // Spec 197 FR-053 — the record tabs a tab-anchored slot may name. An entry
+    // that is not a literal zone and tab id is skipped, not unreadable: the zone
+    // contributions are `check:admin-zones`' to judge.
+    const zones = propertyOf(contributions, 'zones');
+    const zoneList = zones === null ? null : unwrap(zones);
+    if (zoneList !== null && ts.isArrayLiteralExpression(zoneList)) {
+      for (const element of zoneList.elements) {
+        const recordTab = ts.isSpreadElement(element) ? null : recordTabOf(element, constants);
+        if (recordTab !== null) recordTabs.push(recordTab);
+      }
+    }
     const declaredBehaviours = propertyOf(contributions, 'fieldBehaviours');
     if (declaredBehaviours !== null) {
       const list = unwrap(declaredBehaviours);
@@ -1098,7 +1199,29 @@ export function readAdminLayerForms(
       }
     }
   }
-  return { layer: { moduleId, where: file, slots, controls, behaviours }, unreadable };
+  return { layer: { moduleId, where: file, slots, controls, behaviours, ...(recordTabs.length === 0 ? {} : { recordTabs }) }, unreadable };
+}
+
+/**
+ * A zone contribution's record tab: `recordTabComponent('<zone>', factory, { tab: { id } })`
+ * or a hand-written `{ zone, tab: { id } }`, with both a literal. `null` otherwise.
+ */
+function recordTabOf(element: ts.Expression, constants: ReadonlyMap<string, ts.Expression>): { zone: string; id: string } | null {
+  const value = unwrap(element);
+  let zone: Literal = OPAQUE;
+  let options: Literal = OPAQUE;
+  if (ts.isCallExpression(value) && ts.isIdentifier(value.expression) && value.expression.text === 'recordTabComponent') {
+    const [zoneArg, , optionsArg] = value.arguments;
+    if (zoneArg === undefined || optionsArg === undefined) return null;
+    zone = literalOf(zoneArg, constants);
+    options = literalOf(optionsArg, constants);
+  } else if (ts.isObjectLiteralExpression(value)) {
+    options = literalOf(value, constants);
+    zone = isRecord(options) ? (options['zone'] ?? OPAQUE) : OPAQUE;
+  }
+  const tab = isRecord(options) ? options['tab'] : OPAQUE;
+  const id = isRecord(tab) ? tab['id'] : OPAQUE;
+  return isString(zone) && isString(id) ? { zone, id } : null;
 }
 
 function fieldSetOf(value: unknown): FormsFieldSet | null {
