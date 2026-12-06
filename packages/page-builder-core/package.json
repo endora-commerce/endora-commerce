@@ -86,7 +86,7 @@
   },
   "dependencies": {
     "@endora-commerce/contracts": "workspace:*",
-    "postcss": "^8.5.33"
+    "postcss": "^8.5.34"
   },
   "peerDependencies": {
     "@puckeditor/core": "*",
