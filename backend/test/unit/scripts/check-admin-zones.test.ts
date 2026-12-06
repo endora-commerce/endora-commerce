@@ -8,7 +8,7 @@
  * is that driver, shared with the inventory so the two cannot come to disagree
  * about what the check does.
  */
-import { RECORD_TAB_HOSTS } from '@endora-commerce/contracts';
+import { RECORD_TAB_HOSTS, RECORD_TAB_ZONE_NAMES } from '@endora-commerce/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -896,7 +896,9 @@ describe('check-admin-zones — record-tab zones (spec 197 RT15)', () => {
   });
 
   it('the host-declaration coverage reconciles the built declarations against the enum read', () => {
-    expect(recordTabHostCoverage(RECORD_TAB_HOSTS, [ZONE, TABS])).toEqual({
+    // Every record-tab zone the enum carries, plus one zone that is not a
+    // record-tab host: the count follows the declarations, not a fixed host.
+    expect(recordTabHostCoverage(RECORD_TAB_HOSTS, [ZONE, ...RECORD_TAB_ZONE_NAMES])).toEqual({
       source: 'record-tab-hosts',
       expected: Object.keys(RECORD_TAB_HOSTS).length,
       covered: Object.keys(RECORD_TAB_HOSTS).length,
