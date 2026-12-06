@@ -110,6 +110,10 @@
  * `computed-tab-id` and `record-tab-id-foreign-prefix` refuse;
  * `record-tab-id-not-namespaced` is a **warning** and fails nothing, because
  * `<moduleId>.<localId>` is a convention and a plain id stays valid (OQ-6 = C).
+ * Layer 2b adds `record-tab-scopes-unscoped` (P3, FR-041), a refusal: a tab's
+ * `scopes` on a zone whose host declares no `scopeLevels`, `scopes` without
+ * `global`, a level the host does not declare, or `scopes` that is not an
+ * inline array of string literals.
  * The one known warning is `tasks`' `tasks` on `opportunity.detail.tabs`,
  * which predates the convention and keeps its id; it is not allow-listed. Every
  * run lists each record-tab contribution as zone, tab id and module (FR-006b).
@@ -219,7 +223,9 @@ export type AdminZoneFindingKind =
   | 'record-tab-id-duplicate'
   | 'record-tab-id-foreign-prefix'
   | 'computed-tab-id'
-  | 'record-tab-id-not-namespaced';
+  | 'record-tab-id-not-namespaced'
+  // Spec 197 layer 2b (P3, FR-041) — a tab's scopes.
+  | 'record-tab-scopes-unscoped';
 
 /**
  * The kinds printed and never failing the run. One, and a convention rather
@@ -261,6 +267,11 @@ export interface RecordTabRead {
   readonly labelKey?: string | null;
   /** The literal count-label key; `null` when unreadable, absent when not declared. */
   readonly countLabelKey?: string | null;
+  /**
+   * The literal scope levels (spec 197 P3); `null` when not an array of string
+   * literals, absent when not declared.
+   */
+  readonly scopes?: readonly string[] | null;
 }
 
 /** One record-tab contribution, as the report lists it (FR-006b). */
@@ -616,6 +627,8 @@ function judgeRecordTabs(
       });
     }
 
+    judgeTabScopes(site, host, where, owner, findings);
+
     const zoneKey = `${site.zone}:${id}`;
     const same = byId.get(zoneKey);
     if (same === undefined) byId.set(zoneKey, [site]);
@@ -663,6 +676,51 @@ function judgeRecordTabs(
   }
 
   return listed;
+}
+
+/**
+ * Spec 197 layer 2b (P3, FR-041): a tab's `scopes` only on a zone whose host
+ * declares `scopeLevels`, always with `global` (the host's notice outside them
+ * offers *Edit at Global*), and only levels the host declares. One finding per
+ * contribution, naming every reason. `scopes` this walk cannot read is refused
+ * rather than skipped, `computed-tab-id`'s reasoning: a list it cannot read is
+ * one it cannot clear.
+ */
+function judgeTabScopes(
+  site: ZoneContributionSite,
+  host: RecordTabHostDeclaration,
+  where: string,
+  owner: string,
+  findings: UnratedFinding[],
+): void {
+  const scopes = site.tab?.scopes;
+  if (scopes === undefined) return;
+  const subject = `${where} — ${owner} declares \`scopes\` on its tab in '${site.zone}'`;
+  const reasons: string[] = [];
+  if (scopes === null) {
+    reasons.push('as something other than an inline array of string literals, which this walk cannot read');
+  } else {
+    const levels: readonly string[] | undefined = host.scopeLevels;
+    if (levels === undefined) {
+      reasons.push(
+        `but ${host.hostModule}'s host declaration has no \`scopeLevels\` (\`RECORD_TAB_HOSTS\`), so the ` +
+          'host is not scoped; drop `scopes`, and the tab renders at every scope',
+      );
+    } else {
+      if (!scopes.includes('global')) {
+        reasons.push("without 'global'; the host's notice outside a tab's scopes offers Edit at Global");
+      }
+      const undeclared = scopes.filter((level) => !levels.includes(level));
+      if (undeclared.length > 0) {
+        reasons.push(
+          `with ${undeclared.map((level) => `'${level}'`).join(', ')}, which ${host.hostModule} does not edit at ` +
+            `(its \`scopeLevels\`: ${levels.map((level) => `'${level}'`).join(', ')})`,
+        );
+      }
+    }
+  }
+  if (reasons.length === 0) return;
+  findings.push({ kind: 'record-tab-scopes-unscoped', key: where, message: `${subject} ${reasons.join('; and ')}.` });
 }
 
 /**
@@ -954,11 +1012,35 @@ function readTab(holder: ts.ObjectLiteralExpression): RecordTabRead {
   };
   const labelKey = literal('labelKey');
   const countLabelKey = literal('countLabelKey');
+  const scopes = literalList(tab.initializer, 'scopes');
   return {
     id: literal('id') ?? null,
     ...(labelKey === undefined ? {} : { labelKey }),
     ...(countLabelKey === undefined ? {} : { countLabelKey }),
+    ...(scopes === undefined ? {} : { scopes }),
   };
+}
+
+/**
+ * An inline array of string literals under `key`: its strings, `null` for any
+ * other value (a constant, a spread, a computed element), absent when the
+ * object does not declare `key`.
+ */
+function literalList(holder: ts.ObjectLiteralExpression, key: string): readonly string[] | null | undefined {
+  const property = holder.properties.find((candidate) => propertyName(candidate) === key);
+  if (property === undefined) return undefined;
+  if (!ts.isPropertyAssignment(property)) return null;
+  let value: ts.Expression = property.initializer;
+  while (ts.isAsExpression(value) || ts.isSatisfiesExpression(value) || ts.isParenthesizedExpression(value)) {
+    value = value.expression;
+  }
+  if (!ts.isArrayLiteralExpression(value)) return null;
+  const strings: string[] = [];
+  for (const element of value.elements) {
+    if (!ts.isStringLiteral(element) && !ts.isNoSubstitutionTemplateLiteral(element)) return null;
+    strings.push(element.text);
+  }
+  return strings;
 }
 
 /**

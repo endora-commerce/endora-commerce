@@ -895,6 +895,100 @@ describe('check-admin-zones — record-tab zones (spec 197 RT15)', () => {
     ]);
   });
 
+  /**
+   * Layer 2b (`specs/197-universal-record-tabs/contracts/record-tab-participation.md` P3, FR-041):
+   * `scopes` only on a zone whose host declares `scopeLevels`, always with `global`, and only levels
+   * the host declares. The product editor's real declaration carries the three editor levels; the
+   * Opportunity's carries none.
+   */
+  describe('record-tab-scopes-unscoped', () => {
+    const PRODUCT_TABS = 'product.editor.tabs';
+    const PRODUCT_HOST: AdminZoneFixtureFile = {
+      path: 'packages/modules/catalog/src/admin/pages/ProductEditor.tsx',
+      source: `const contributed = useRecordTabZone('${PRODUCT_TABS}', zoneProps);`,
+      roles: ['host'],
+      owner: 'catalog',
+    };
+    const productContributor = (tab: string): AdminZoneFixtureFile => ({
+      path: 'packages/modules/tasks/src/admin/product.ts',
+      source: `recordTabComponent('${PRODUCT_TABS}', () => import('./T.js'), { tab: ${tab}, weight: 1 });`,
+      roles: ['host'],
+      owner: 'tasks',
+    });
+    const productFixture = (...files: AdminZoneFixtureFile[]): AdminZoneFixture =>
+      baseline({
+        declarations: declarationSource([ZONE, TABS, PRODUCT_TABS]),
+        files: [...baseline().files, HOST, PRODUCT_HOST, ...files],
+        registered: ['catalog', 'crm', 'tasks', 'projects'],
+      });
+
+    it('is clean for scopes with global, within the host’s levels, and for a tab with none', () => {
+      const result = runAdminZones(
+        productFixture(
+          productContributor("{ id: 'tasks.board', labelKey: 'a.b', scopes: ['global', 'channel'] }"),
+          {
+            ...productContributor("{ id: 'tasks.plain', labelKey: 'a.b' }"),
+            path: 'packages/modules/tasks/src/admin/plain.ts',
+          },
+        ),
+      );
+      expect(result.findings).toEqual([]);
+    });
+
+    it('refuses scopes on a zone whose host declares no scope levels', () => {
+      const findings = adminZoneFindings(
+        tabFixture(contributor('tasks', "{ id: 'tasks.board', labelKey: 'a.b', scopes: ['global'] }")),
+        'record-tab-scopes-unscoped',
+      );
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.severity).toBe('refusal');
+      expect(findings[0]?.message).toContain(TABS);
+      expect(findings[0]?.message).toContain('scopeLevels');
+    });
+
+    it('refuses scopes without global', () => {
+      const findings = adminZoneFindings(
+        productFixture(productContributor("{ id: 'tasks.board', labelKey: 'a.b', scopes: ['channel'] }")),
+        'record-tab-scopes-unscoped',
+      );
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("'global'");
+    });
+
+    it('refuses a level the host does not declare', () => {
+      const findings = adminZoneFindings(
+        {
+          ...productFixture(productContributor("{ id: 'tasks.board', labelKey: 'a.b', scopes: ['global', 'channel_language'] }")),
+          recordTabHosts: {
+            ...RECORD_TAB_HOSTS,
+            [PRODUCT_TABS]: { ...RECORD_TAB_HOSTS[PRODUCT_TABS], scopeLevels: ['global', 'channel'] },
+          },
+        },
+        'record-tab-scopes-unscoped',
+      );
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("'channel_language'");
+    });
+
+    it('refuses scopes it cannot read rather than skipping them', () => {
+      const findings = adminZoneFindings(
+        productFixture(productContributor("{ id: 'tasks.board', labelKey: 'a.b', scopes: SCOPES }")),
+        'record-tab-scopes-unscoped',
+      );
+      expect(findings).toHaveLength(1);
+    });
+
+    it('reads the scopes off the hand-written spelling as well', () => {
+      const source = `const c = { zone: '${TABS}', tab: { id: 'tasks.board', labelKey: 'a.b', scopes: ['global'] }, component: () => import('./T.js') };`;
+      expect(
+        adminZoneFindings(
+          tabFixture({ path: 'packages/modules/tasks/src/admin/raw.ts', source, roles: ['host'], owner: 'tasks' }),
+          'record-tab-scopes-unscoped',
+        ),
+      ).toHaveLength(1);
+    });
+  });
+
   it('the host-declaration coverage reconciles the built declarations against the enum read', () => {
     // Every record-tab zone the enum carries, plus one zone that is not a
     // record-tab host: the count follows the declarations, not a fixed host.
