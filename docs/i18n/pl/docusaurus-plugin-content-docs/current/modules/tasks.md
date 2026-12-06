@@ -172,9 +172,9 @@ Inne moduły mogą dodawać sekcje na końcu karty obok szczegółów — na prz
 projekt, w którym jest zadanie. Bez uprawnienia do
 zmieniania zadań ekran jest tylko do odczytu.
 
-Inne moduły mogą też dodawać zakładki do ekranu zadania, między **Załącznikami** a
+Inne moduły mogą też dodawać karty do ekranu zadania, między **Załącznikami** a
 **Historią**, przez strefę zakładek rekordu `task.detail.tabs`, która przekazuje
-wkładowi `{ taskId }`. Każdy zapis dodanej zakładki działa od razu. Jak to zrobić, wyjaśnia przewodnik *Zakładki rekordów w panelu* w części Architektura tej dokumentacji.
+wkładowi `{ taskId }`. Każdy zapis dodanej karty działa od razu. Jak to zrobić, wyjaśnia przewodnik *Zakładki rekordów w panelu* w części Architektura tej dokumentacji.
 
 **Na innych rekordach.** **Szansa sprzedażowa** ma zakładkę **Zadania**, po
 zakładce *Wydarzenia*: z powiązanymi z nią zadaniami, które możesz zobaczyć,

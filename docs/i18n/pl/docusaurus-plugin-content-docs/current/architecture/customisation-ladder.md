@@ -515,7 +515,7 @@ pola jest zaproszeniem właściciela, tak jak akcja z hookami.
 
 **Cała zakładka zamiast pola.** Gdy to, co twój moduł dodaje do ekranu rekordu z rdzenia, jest
 osobnym panelem — listą, dokumentami, akcjami, przechowywanymi przez niego wartościami — a nie polem
-wśród pól właściciela, dodaj zamiast tego zakładkę do paska ekranu: edytor produktu, zamówienie,
+wśród pól właściciela, dodaj zamiast tego kartę do paska ekranu: edytor produktu, zamówienie,
 organizacja, klient, szansa sprzedaży, zapytanie ofertowe, projekt i zadanie przyjmują ją przez
 strefę zakładek rekordu, zadeklarowaną przez `recordTabComponent`, bez żadnej zmiany w rdzeniu.
 Zakładka zapisuje własne dane przez polecenie twojego modułu albo dołącza do jednego przycisku

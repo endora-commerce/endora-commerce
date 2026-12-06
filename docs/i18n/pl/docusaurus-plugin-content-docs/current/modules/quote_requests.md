@@ -1954,10 +1954,10 @@ nikt nic nie wnosi, ekran ma jedną kolumnę — dokładnie taki jak bez strefy.
 i Zadania wnoszą tu szansę, z którą zapytanie ofertowe jest powiązane, jego projekt i zadania;
 wkłady do `quote_request.detail.after` działają bez zmian.
 
-Inne moduły mogą też dodawać zakładki do ekranu zapytania ofertowego, między zakładkami `modify` a
+Inne moduły mogą też dodawać karty do ekranu zapytania ofertowego, między kartami `modify` a
 `history` (po `overview` przy zamkniętym zapytaniu), przez strefę zakładek rekordu
 `quote_request.detail.tabs`, która przekazuje wkładowi ten sam `{ quoteRequestId }`. Otwarta
-zakładka jest częścią adresu (`?tab=`), a każdy zapis dodanej zakładki działa od razu. Jak to zrobić, wyjaśnia przewodnik *Zakładki rekordów w panelu* w części Architektura tej dokumentacji.
+karta jest częścią adresu (`?tab=`), a każdy zapis dodanej karty działa od razu. Jak to zrobić, wyjaśnia przewodnik *Zakładki rekordów w panelu* w części Architektura tej dokumentacji.
 
 ## Wyszukiwanie globalne
 

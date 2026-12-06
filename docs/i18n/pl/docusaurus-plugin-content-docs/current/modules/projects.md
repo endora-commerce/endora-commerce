@@ -1178,9 +1178,9 @@ wnosi — nie ma takiego modułu, moduł jest wyłączony albo osoba nie ma
 uprawnienia wymaganego przez panel — obie strefy nie renderują niczego, a ekran
 jest dokładnie taki jak bez nich.
 
-Inne moduły mogą dodawać zakładki do projektu, przed zakładką **Historia zmian**, przez
+Inne moduły mogą dodawać karty do projektu, przed kartą **Historia zmian**, przez
 strefę zakładek rekordu `project.detail.tabs`, która przekazuje wkładowi ten sam
-`{ projectId }`. Każdy zapis dodanej zakładki działa od razu, a otwarta zakładka
+`{ projectId }`. Każdy zapis dodanej karty działa od razu, a otwarta karta
 jest częścią adresu (`?tab=`). Jak to zrobić, wyjaśnia przewodnik *Zakładki rekordów w panelu* w części Architektura tej dokumentacji.
 
 ### Odczyt projektów z innego modułu

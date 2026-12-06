@@ -7,17 +7,17 @@ sidebar_label: Zakładki rekordów w panelu
 # Zakładki rekordów w panelu
 
 Edytor produktu, zamówienie, organizacja, klient, szansa sprzedaży, zapytanie ofertowe, projekt i
-zadanie mają w panelu administracyjnym po jednym ekranie z paskiem zakładek. Inny moduł może dodać
-do takiego paska **całą zakładkę**: z własną etykietą, opcjonalnym licznikiem obok etykiety i
-panelem, w którym pokazuje, co chce. Moduł logistyczny może dodać zakładkę *Logistyka* do edytora
-produktu, a moduł gwarancyjny zakładkę *Reklamacje gwarancyjne* do zamówienia, bez edytowania
+zadanie mają w panelu administracyjnym po jednym ekranie z paskiem kart. Inny moduł może dodać
+do takiego paska **całą kartę**: z własną etykietą, opcjonalnym licznikiem obok etykiety i
+panelem, w którym pokazuje, co chce. Moduł logistyczny może dodać kartę *Logistyka* do edytora
+produktu, a moduł gwarancyjny kartę *Reklamacje gwarancyjne* do zamówienia, bez edytowania
 modułu katalogu czy zamówień. Tak rdzeń pozostaje nietknięty (zasada XV): właściciel ekranu
 deklaruje, że pasek jest otwarty, a wkłady trafiają do niego jednym, typowanym mechanizmem.
 
-Dla operatora zakładka dodana przez moduł zachowuje się jak własne zakładki ekranu. Ma adres, więc
+Dla operatora karta dodana przez moduł zachowuje się jak własne karty ekranu. Ma adres, więc
 można otworzyć ją linkiem. Jest widoczna tylko wtedy, gdy jej moduł jest włączony, a operator może
-czytać to, co zakładka pokazuje. Jej licznik, jeśli go ma, jest odczytywany dopiero wtedy, gdy
-zakładka jest widoczna.
+czytać to, co karta pokazuje. Jej licznik, jeśli go ma, jest odczytywany dopiero wtedy, gdy
+karta jest widoczna.
 
 Ta strona jest napisana dla dwóch czytelników: autora modułu, który dodaje zakładkę, i właściciela
 ekranu rekordu z zakładkami, który je przyjmuje. Wiążące kontrakty są w repozytorium w
@@ -47,7 +47,7 @@ Każdy ekran, który przyjmuje zakładki dodane przez moduły, jest **gospodarze
 **strefa zakładek rekordu**: element `RECORD_TAB_ZONE_NAMES` w
 `packages/contracts/src/admin-contributions.ts`. Nazwa strefy ma postać `<host>.<screen>.tabs`.
 
-| Ekran (moduł) | Strefa | Właściwości, które dostaje twój panel | Gdzie trafiają dodane zakładki | Zakładka domyślna | 2a | 2b |
+| Ekran (moduł) | Strefa | Właściwości, które dostaje twój panel | Gdzie trafiają dodane karty | Karta domyślna | 2a | 2b |
 | --- | --- | --- | --- | --- | --- | --- |
 | Edytor produktu (`catalog`) | `product.editor.tabs` | `productId`, `productType`, `scope`, `saveSession` | po `seo`, na końcu | `details` | tak | tak |
 | Zamówienie (`orders`) | `order.detail.tabs` | `orderId` | po `comments`, na końcu | `overview` | — | — |
@@ -94,7 +94,7 @@ Deklaracja edytora produktu brzmi:
 
 - `reservedIds` to id własnych zakładek ekranu i każde wycofane id, które ekran nadal
   przekierowuje (tu `attachments` i `scopes`). Twoja zakładka nie może zająć żadnego z nich.
-- `defaultTab` to zakładka, na którą trafia adres z nieznaną albo ukrytą zakładką.
+- `defaultTab` to karta, którą otwiera adres wskazujący nieznaną albo ukrytą kartę.
 - `saveSession: true` oznacza, że właściwości strefy niosą sesję zapisu ekranu, więc warstwa 2a
   jest dostępna. Bez tego pola nie jest.
 - `scopeLevels` oznacza, że ekran edytuje w kilku zakresach, więc warstwa 2b jest dostępna. Bez
@@ -103,11 +103,11 @@ Deklaracja edytora produktu brzmi:
 Zestaw narzędzi panelu (admin kit) czyta zarezerwowane id z deklaracji, tak samo jak kontrole.
 Gospodarz, który dodaje własną zakładkę, dopisuje jej id do deklaracji w tym samym merge requeście.
 
-**Nie każda zakładka to strefa zakładek rekordu.** Pięć zakładek gospodarzy ma treść, którą
+**Nie każda zakładka to strefa zakładek rekordu.** Pięć kart gospodarzy ma treść, którą
 wypełnia moduł, podczas gdy przycisk, jego etykieta i położenie należą do gospodarza:
 `order.detail.payment`, `product.editor.channels`, `product.editor.seo`,
 `organization.detail.sales` i `profile.security`. To strefy treści zakładki, inny kontrakt, i
-zostają bez zmian. Cennik, feed produktowy i kreator formularzy mają zakładki, ale w tym wydaniu nie
+zostają bez zmian. Cennik, feed produktowy i kreator formularzy mają karty, ale w tym wydaniu nie
 przyjmują zakładek dodanych przez moduły.
 
 ## Dodawanie zakładki {#adding-a-tab}
@@ -116,7 +116,7 @@ przyjmują zakładek dodanych przez moduły.
 
 Zakładka to jeden wpis we wkładach panelu twojego modułu (`src/admin/index.ts`, `zones`),
 zadeklarowany przez `recordTabComponent` z `@endora-commerce/admin-kit/contributions`. Jedyna taka
-zakładka w drzewie to dziś zakładka *Zadania* modułu `tasks` na szansie sprzedaży:
+zakładka w drzewie to dziś karta *Zadania* modułu `tasks` na szansie sprzedaży:
 
 ```ts
 recordTabComponent('opportunity.detail.tabs', () => import('./zones/OpportunityTasksTab.js'), {
@@ -152,7 +152,7 @@ export function OpportunityTasksTab({ opportunityId }: AdminZoneProps<'opportuni
 }
 ```
 
-Etykieta zakładki nazywa panel, więc panel nie powtarza nagłówka. Zakładka rekordu jest częścią
+Etykieta karty nazywa panel, więc panel nie powtarza nagłówka. Zakładka rekordu jest częścią
 ekranu szczegółów, a nie osobnym celem, więc nie dodaje akcji do palety poleceń ani kodu uprawnienia
 poza kodem odczytu, który twój moduł już ma.
 
@@ -165,7 +165,7 @@ stałe: zmiana nazwy psuje każdy zapisany link.
   modułu w rejestrze, kropka i krótkie id małymi literami (`^[a-z][a-z0-9-]{0,31}$`). Przedrostek
   mówi czytelnikowi, skąd pochodzi zakładka.
 - Zwykłe id bez przedrostka nadal jest przyjmowane. `check:admin-zones` ostrzega o nim i niczego
-  nie blokuje. Id `tasks` zakładki *Zadania* jest starsze niż ta konwencja i zachowuje swoje id,
+  nie blokuje. Id `tasks` karty *Zadania* jest starsze niż ta konwencja i zachowuje swoje id,
   bo zapisane linki i powiadomienia zawierają `?tab=tasks`; to jedyne znane ostrzeżenie.
 - Id z kropką i przedrostkiem **innego** modułu przeinacza pochodzenie zakładki i jest odrzucane.
 - `.`, `_` i `-` nie są w URL-ach znakami zarezerwowanymi, więc id trafia do `?tab=` bez
@@ -174,22 +174,22 @@ stałe: zmiana nazwy psuje każdy zapisany link.
   wspólnego id.
 
 Niezależnie od id pochodzenie zakładki zawsze widać: zestaw narzędzi dodaje
-`data-module="<moduleId>"` do przycisku zakładki i do jej panelu, a kontrola wypisuje każdą
+`data-module="<moduleId>"` do przycisku karty i do jej panelu, a kontrola wypisuje każdą
 dodaną zakładkę z jej modułem.
 
 ## Co gwarantuje gospodarz {#host-guarantees}
 
 ### Położenie {#placement}
 
-Zakładki dodane przez moduły pojawiają się razem, w jednym ciągu, w miejscu wybranym przez
-gospodarza (tabela w części *Które ekrany przyjmują zakładki*): domyślnie po zakładkach z treścią
-gospodarza i przed jego zakładką historii (*Historia*, *Aktywność*), która zostaje ostatnia. W
-ciągu kolejność wyznacza `weight`, a potem id modułu. Pasek z wieloma zakładkami się przewija;
+Karty dodane przez moduły pojawiają się razem, w jednym ciągu, w miejscu wybranym przez
+gospodarza (tabela w części *Które ekrany przyjmują zakładki*): domyślnie po kartach z treścią
+gospodarza i przed jego kartą historii (*Historia*, *Aktywność*), która zostaje ostatnia. W
+ciągu kolejność wyznacza `weight`, a potem id modułu. Pasek z wieloma kartami się przewija;
 żaden gospodarz nie ogranicza ich liczby.
 
 ### Obecność {#presence}
 
-Zakładka dodana przez moduł nie jest rysowana, gdy:
+Karta dodana przez moduł nie jest rysowana, gdy:
 
 - twój moduł jest wyłączony na którejkolwiek osi, dostępności platformy albo aktywacji przez
   operatora ([Cykl życia modułu](../modules/lifecycle.md));
@@ -198,30 +198,30 @@ Zakładka dodana przez moduł nie jest rysowana, gdy:
 - jej id jest jednym z zarezerwowanych id gospodarza albo zajął je wcześniejszy wkład. W trybie
   deweloperskim zestaw narzędzi ostrzega o tym raz, podając twój moduł.
 
-Wszystko to rozstrzyga się, **zanim** cokolwiek się załaduje. Zakładka, której operator nie widzi,
+Wszystko to rozstrzyga się, **zanim** cokolwiek się załaduje. Karta, której operator nie widzi,
 nie kosztuje pobrania twojego fragmentu kodu ani żądania do twoich tras, łącznie z licznikiem. Gdy
-aktywacja zostanie odczytana ponownie, a twój moduł jest już wyłączony, zakładka znika z paska.
+aktywacja zostanie odczytana ponownie, a twój moduł jest już wyłączony, karta znika z paska.
 
 ### Adres {#address}
 
-Każdy gospodarz wybiera zakładkę z `?tab=<id>`:
+Każdy gospodarz wybiera kartę z `?tab=<id>`:
 
-- id jednej z zakładek gospodarza albo narysowanej zakładki dodanej przez moduł jest wybierane już
-  przy pierwszym renderowaniu, więc zapisany link otwiera twoją zakładkę od razu;
-- każde inne id — nieznane albo twojej zakładki, gdy jest ukryta — otwiera zakładkę domyślną
+- id jednej z kart gospodarza albo narysowanej karty dodanej przez moduł jest wybierane już
+  przy pierwszym renderowaniu, więc zapisany link otwiera twoją kartę od razu;
+- każde inne id — nieznane albo twojej karty, gdy jest ukryta — otwiera kartę domyślną
   gospodarza, bez błędu i bez zmiany adresu;
-- wybranie zakładki **zastępuje** wpis w historii zamiast dodawać nowy i zachowuje każdy inny
+- wybranie karty **zastępuje** wpis w historii zamiast dodawać nowy i zachowuje każdy inny
   parametr zapytania (`?scope=` edytora produktu i pozostałe) oraz stan nawigacji, na przykład
   miejsce, do którego prowadzi link *Wróć*;
-- wybrana zakładka dodana przez moduł, która znika z paska, ustępuje zakładce domyślnej.
+- wybrana karta dodana przez moduł, która znika z paska, ustępuje karcie domyślnej.
 
-To, czy wybranie zakładki domyślnej zapisuje `?tab=`, czy je pomija, jest wyborem każdego
-gospodarza; tak czy inaczej adres bez `?tab=` otwiera zakładkę domyślną.
+To, czy wybranie karty domyślnej zapisuje `?tab=`, czy je pomija, jest wyborem każdego
+gospodarza; tak czy inaczej adres bez `?tab=` otwiera kartę domyślną.
 
 ### Błędy {#errors}
 
 Twój panel renderuje się wewnątrz granicy błędów strefy. Jeśli zgłosi wyjątek, stan błędu pokazuje
-tylko jego treść; pasek i pozostałe zakładki działają dalej.
+tylko jego treść; pasek i pozostałe karty działają dalej.
 
 ## Zapisy w warstwie 1 {#layer-1-writes}
 
@@ -237,7 +237,7 @@ Panel warstwy 1 niczego nie odkłada do zapisu. Każdy jego zapis działa **od r
 Przycisk Zapisz gospodarza, jego licznik niezapisanych zmian i zabezpieczenie przed wyjściem
 ignorują zakładkę warstwy 1 na każdym gospodarzu, także na takim, który ma przycisk Zapisz. Panel,
 który trzyma edycje w stanie komponentu i oczekuje, że gospodarz je zapisze, traci je przy następnej
-zmianie zakładki; to błąd panelu, a rozwiązaniem jest warstwa 2a.
+zmianie karty; to błąd panelu, a rozwiązaniem jest warstwa 2a.
 
 ## Kiedy wejść w warstwę 2 {#when-layer-2}
 
@@ -272,18 +272,18 @@ const part = useSaveParticipant(saveSession, { key: 'claims', label, writable, l
   zostać wywołane po odmontowaniu panelu.
 
 Każdą niezapisaną wartość trzymaj w wersji roboczej uczestnika (`part.draft`, `part.setDraft`),
-nigdy tylko w stanie komponentu. Panel jest odmontowywany, gdy operator otwiera inną zakładkę; sesja
+nigdy tylko w stanie komponentu. Panel jest odmontowywany, gdy operator otwiera inną kartę; sesja
 zachowuje wersję roboczą.
 
 Co operator wtedy dostaje, bez żadnej zmiany w gospodarzu:
 
-- zmiana zakładki zachowuje zmianę, a twoja zakładka pokazuje znacznik niezapisanych zmian, kropkę
+- zmiana karty zachowuje zmianę, a twoja karta pokazuje znacznik niezapisanych zmian, kropkę
   ze słowami „niezapisane zmiany” w nazwie dostępnej;
 - przycisk Zapisz gospodarza liczy twoją zmianę, najpierw sprawdza każdą część i niczego nie
   zapisuje, jeśli któraś odmówi, a potem zapisuje najpierw własne zmiany gospodarza, a po nich twoją
   część;
 - odmowa jest wymieniona w podsumowaniu zapisu z przyciskiem **Pokaż**, który wybiera twoją
-  zakładkę i ustawia fokus na jej pierwszym niepoprawnym polu;
+  kartę i ustawia fokus na jej pierwszym niepoprawnym polu;
 - jeśli twój zapis nie powiedzie się po udanym zapisie gospodarza, podsumowanie zgłasza zapis
   częściowy, twoja część zostaje odłożona, a następne Zapisz zapisuje tylko ją;
 - opuszczenie rekordu albo zmiana zakresu w edytorze produktu pyta *Zapisz / Odrzuć / Zostań* przez
@@ -294,7 +294,7 @@ Co operator wtedy dostaje, bez żadnej zmiany w gospodarzu:
   zestawu narzędzi o wyłączeniu modułu.
 
 Twój panel nie renderuje własnego przycisku Zapisz, komunikatu o zapisaniu, zapisu przy zmianie ani
-własnego pytania o niezapisane zmiany. Zakładka, która nigdy nie została otwarta, nigdy nie
+własnego pytania o niezapisane zmiany. Karta, która nigdy nie została otwarta, nigdy nie
 rejestruje części, więc nigdy nie ma zmian i nigdy nie jest zapisywana. Ogólne reguły uczestnika
 zapisu są w `specs/conventions/module-admin-surfaces.md` § *Zone-panel editors save once*; strona
 gospodarza to punkt 9 części § *Record-tab hosts*.
@@ -318,7 +318,7 @@ recordTabComponent('product.editor.tabs', () => import('./zones/LogisticsTab.js'
 
 - `scopes` to podzbiór `scopeLevels` gospodarza i zawsze zawiera `global`, bo komunikat pokazywany
   gdzie indziej proponuje *Edytuj w zakresie Global*.
-- Na poziomie spoza `scopes` zakładka zostaje w pasku, a jej treścią jest komunikat samego edytora,
+- Na poziomie spoza `scopes` karta zostaje w pasku, a jej treścią jest komunikat samego edytora,
   „Ta karta jest niedostępna w zakresie: `{scope}`.”, z przyciskiem **Edytuj w zakresie Global** dla
   operatora, który może zapisywać. Twój panel nie jest tam montowany, więc jego fragment kodu nie
   jest pobierany.

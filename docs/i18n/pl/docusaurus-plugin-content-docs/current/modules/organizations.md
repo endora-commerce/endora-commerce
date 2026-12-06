@@ -1725,9 +1725,9 @@ Dla autorów modułów: panele zakładki Handel to strefa panelu administracyjne
 wkładowi `{ organizationId }` i żadnej sesji zapisu — zakładka Sprzedaż nie należy do jednego
 przycisku Zapisz tego ekranu. Wkłady do `organization.detail.after` działają bez zmian.
 
-Inne moduły mogą też dodawać do tego ekranu całe zakładki, po **Sprzedaży**, przez strefę zakładek
+Inne moduły mogą też dodawać do tego ekranu całe karty, po **Sprzedaży**, przez strefę zakładek
 rekordu `organization.detail.tabs`, która przekazuje wkładowi `{ organizationId, saveSession }`:
-dodana zakładka albo od razu zapisuje własne dane, albo dołącza do jednego przycisku Zapisz ekranu.
+dodana karta albo od razu zapisuje własne dane, albo dołącza do jednego przycisku Zapisz ekranu.
 Ten moduł nie wymienia żadnego wkładu. Jak to zrobić, wyjaśnia przewodnik *Zakładki rekordów w panelu* w części Architektura tej dokumentacji.
 
 Przełączenie zakładki zachowuje każdą niezapisaną zmianę. Zakładka z niezapisanymi zmianami ma
