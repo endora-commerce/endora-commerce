@@ -209,10 +209,20 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
       [channelId, JSON.stringify({ name: 'Guest Erasure Subject' })],
     );
     cases.push(row!.id);
-    const guest = h.container.resolve('returnsGuestDataErasure') as { sweep(now: Date): Promise<number> };
+    // The composed sweep on its own deps — its grant, retention and entity
+    // manager — with a bus that runs this test's case alone: the walk still
+    // reads every due case in the database, and another file's case is passed
+    // over as not there, so it neither counts nor fails this file (#2256).
+    type Sweep = { sweep(now: Date): Promise<number> };
+    const composed = h.container.resolve('returnsGuestDataErasure') as Sweep & { readonly deps: Record<string, unknown> };
+    const bus = composed.deps.commandBus as Pick<CommandBus, 'run'>;
+    const Service = composed.constructor as new (deps: Record<string, unknown>) => Sweep;
+    const guest = new Service({
+      ...composed.deps,
+      commandBus: { run: (command: { objectId?: unknown }) => (command.objectId === row!.id ? bus.run(command as never) : Promise.resolve(null)) },
+    });
 
-    // The sweep reads the whole database's due cases; another file's case failing is not this file's failure.
-    await refusingAll(() => guest.sweep(new Date())).catch(() => undefined);
+    await expect(refusingAll(() => guest.sweep(new Date()))).resolves.toBe(1);
 
     const [erased] = await sql<Array<{ at: Date | null }>>(`select "personal_data_erased_at" as "at" from "return_cases" where "id" = ?`, [row!.id]);
     expect(erased!.at).not.toBeNull();

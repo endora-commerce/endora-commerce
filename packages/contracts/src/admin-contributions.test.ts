@@ -7,11 +7,14 @@ import {
   RecordTabDeclarationSchema,
   isRecordTabZoneName,
   type AdminZoneProps,
+  type EditorSaveSessionHandle,
   type OpportunityDetailZoneProps,
+  type ProductEditorTabZoneProps,
   type RecordTabHostDeclaration,
   type RecordTabZoneName,
   type SettingsSettingAfterZoneProps,
 } from './admin-contributions.js';
+import type { ScopeRef } from './product-scope-model.js';
 
 /**
  * `settings.setting.after` — the place beside one setting on the Settings
@@ -182,5 +185,110 @@ describe('record-tab host declarations', () => {
       reservedIds: ['overview', 'links', 'events', 'notes', 'messages', 'attachments', 'history'],
       defaultTab: 'overview',
     });
+  });
+});
+
+/**
+ * `product.editor.tabs` — the product editor's record-tab zone
+ * (`specs/197-universal-record-tabs/` WP-3, T021; RT8, RT10, data-model §1 and §3, FR-007). Its
+ * props carry the product's id, its type as a matchable string, and the editor scope; its
+ * declaration reserves the editor's own tabs and the two retired aliases it still redirects.
+ */
+describe('the product.editor.tabs record-tab zone', () => {
+  it('is a declared member of the closed zone enum and a record-tab zone', () => {
+    expect(AdminZoneNameSchema.options).toContain('product.editor.tabs');
+    expect(RECORD_TAB_ZONE_NAMES).toContain('product.editor.tabs');
+    expect(isRecordTabZoneName('product.editor.tabs')).toBe(true);
+    expectTypeOf<'product.editor.tabs'>().toExtend<RecordTabZoneName>();
+  });
+
+  it('carries the product id, the product type and the editor scope', () => {
+    expectTypeOf<AdminZoneProps<'product.editor.tabs'>>().toEqualTypeOf<ProductEditorTabZoneProps>();
+    expectTypeOf<ProductEditorTabZoneProps['productId']>().toEqualTypeOf<string>();
+    expectTypeOf<ProductEditorTabZoneProps['productType']>().toEqualTypeOf<string>();
+    expectTypeOf<ProductEditorTabZoneProps['scope']>().toEqualTypeOf<ScopeRef>();
+    expectTypeOf<keyof ProductEditorTabZoneProps>().toEqualTypeOf<'productId' | 'productType' | 'scope'>();
+  });
+
+  it('accepts a contribution narrowed to one product type', () => {
+    const parsed = AdminZoneContributionSchema.parse({
+      zone: 'product.editor.tabs',
+      weight: 100,
+      match: { productType: 'configurable' },
+      tab: { id: 'logistics.shipping', labelKey: 'recordTab.label' },
+    });
+    expect(parsed.match).toEqual({ productType: 'configurable' });
+  });
+
+  it('declares catalog’s own tabs and the retired aliases it redirects, with Details as the default', () => {
+    expect(RECORD_TAB_HOSTS['product.editor.tabs']).toEqual({
+      hostModule: 'catalog',
+      reservedIds: [
+        'details',
+        'attributes',
+        'pricing',
+        'variants',
+        'composite',
+        'media',
+        'inventory',
+        'links',
+        'channels',
+        'seo',
+        'attachments',
+        'scopes',
+      ],
+      defaultTab: 'details',
+    });
+  });
+});
+
+/**
+ * Layer 2a's host field (`specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+ * P1, data-model §1, FR-030): a declaration says `saveSession: true` exactly
+ * when its zone's props carry `saveSession: EditorSaveSessionHandle`, so a
+ * contributed panel can join the one Save only where the host offers one, and
+ * a host that offers one says so where the checks and the docs can read it.
+ */
+type DeclaresSession<D> = D extends { readonly saveSession: true } ? true : false;
+type CarriesSession<P> = P extends { readonly saveSession: EditorSaveSessionHandle } ? true : false;
+/** `true` when the declaration and the props agree; tuples keep `boolean` from distributing. */
+type SessionAgrees<D, P> = [DeclaresSession<D>] extends [CarriesSession<P>]
+  ? [CarriesSession<P>] extends [DeclaresSession<D>]
+    ? true
+    : false
+  : false;
+
+describe('record-tab host declarations — the save session (P1)', () => {
+  it('lets a declaration say whether its zone props carry a save session', () => {
+    expectTypeOf<RecordTabHostDeclaration['saveSession']>().toEqualTypeOf<boolean | undefined>();
+    const declared: RecordTabHostDeclaration = {
+      hostModule: 'catalog',
+      reservedIds: ['details'],
+      defaultTab: 'details',
+      saveSession: true,
+    };
+    expect(declared.saveSession).toBe(true);
+  });
+
+  it('holds every declaration’s saveSession equal to its zone props carrying the handle', () => {
+    expectTypeOf<{
+      [Z in RecordTabZoneName]: SessionAgrees<(typeof RECORD_TAB_HOSTS)[Z], AdminZoneProps<Z>>;
+    }>().toEqualTypeOf<{ [Z in RecordTabZoneName]: true }>();
+  });
+
+  it('tells a disagreement apart in both directions (the agreement’s red proof)', () => {
+    type WithHandle = { readonly id: string; readonly saveSession: EditorSaveSessionHandle };
+    type WithoutHandle = { readonly id: string };
+    expectTypeOf<SessionAgrees<{ readonly saveSession: true }, WithHandle>>().toEqualTypeOf<true>();
+    expectTypeOf<SessionAgrees<{ readonly hostModule: 'x' }, WithoutHandle>>().toEqualTypeOf<true>();
+    expectTypeOf<SessionAgrees<{ readonly saveSession: false }, WithoutHandle>>().toEqualTypeOf<true>();
+    expectTypeOf<SessionAgrees<{ readonly saveSession: true }, WithoutHandle>>().toEqualTypeOf<false>();
+    expectTypeOf<SessionAgrees<{ readonly hostModule: 'x' }, WithHandle>>().toEqualTypeOf<false>();
+    expectTypeOf<SessionAgrees<{ readonly saveSession: false }, WithHandle>>().toEqualTypeOf<false>();
+  });
+
+  it('keeps the Opportunity without a session: it edits inline (research R11)', () => {
+    const opportunity: RecordTabHostDeclaration = RECORD_TAB_HOSTS['opportunity.detail.tabs'];
+    expect(opportunity.saveSession ?? false).toBe(false);
   });
 });

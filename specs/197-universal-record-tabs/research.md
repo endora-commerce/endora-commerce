@@ -445,7 +445,7 @@ adoption mandatory only for new strips.
 
 **Decision.** No production module gains a tab in this feature. Each host's adoption ships a test
 with a test-only contributor (FR-063), on 180 SC-006's precedent. The product editor's off-state
-integration test (193 P-6) gains the contributed tab.
+integration test (193 P-6) passes unedited (T024); the host test carries both presence axes.
 
 **Rationale.** YAGNI (Principle IV): the issue asks for the mechanism. A demo contribution in core
 would be core naming a use case no customer asked for.
