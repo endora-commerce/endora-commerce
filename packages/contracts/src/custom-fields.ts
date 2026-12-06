@@ -54,6 +54,13 @@ export interface CustomFieldHostBinding {
    * a side-table declaration's host reference, `<ownerModuleId>.<entityClassName>`
    * (`specs/187-side-table-extensions/` FR-003). Held to the discovered entities
    * at every ORM initialisation (metadata rule M0, `host-binding-mismatch`).
+   *
+   * **Required, and has been since 0.113.0** (owner ruling on #1983). It is not
+   * derived when absent: rule M0 checks it against the discovered entities, and
+   * a guessed name would fail M0 or pass where it should not. Making it optional
+   * now would add a second code path for a binding nothing builds by hand. A
+   * hand-built binding (a test double, a custom host table) sets it to the class
+   * name of the MikroORM entity that maps {@link table}.
    */
   readonly entityClassName: string;
   /**
