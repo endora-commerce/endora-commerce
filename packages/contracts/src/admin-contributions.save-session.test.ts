@@ -25,6 +25,7 @@ type AdoptingZone =
   | 'product.editor.tabs'
   | 'category.editor.after'
   | 'organization.detail.after'
+  | 'organization.detail.tabs'
   | 'customer.detail.after'
   | 'sales_channel.editor.after';
 
@@ -46,6 +47,7 @@ describe('the save-session handle in the zone contract', () => {
     expectTypeOf<SessionOf<'product.editor.tabs'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'category.editor.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'organization.detail.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
+    expectTypeOf<SessionOf<'organization.detail.tabs'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'customer.detail.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'sales_channel.editor.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
 

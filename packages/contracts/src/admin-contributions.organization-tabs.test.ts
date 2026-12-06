@@ -6,15 +6,17 @@ import {
   RECORD_TAB_ZONE_NAMES,
   isRecordTabZoneName,
   type AdminZoneProps,
-  type OrganizationDetailSalesZoneProps,
+  type EditorSaveSessionHandle,
+  type OrganizationDetailZoneProps,
   type RecordTabZoneName,
 } from './admin-contributions.js';
 
 /**
  * `organization.detail.tabs` — the organization detail's record-tab zone
  * (`specs/197-universal-record-tabs/` WP-5, T041; RT8, RT10, RT11, data-model §1 and §3). Its props
- * carry the organization's id and nothing else (layer 1: no save session); its declaration reserves
- * the screen's five own tabs, with Overview as the default.
+ * carry the organization's id and the page's save session (WP-12, layer 2a: a contributed panel may
+ * join the one Save); its declaration reserves the screen's five own tabs, with Overview as the
+ * default, and says the zone carries the session.
  */
 describe('the organization.detail.tabs record-tab zone', () => {
   it('is a declared member of the closed zone enum and a record-tab zone', () => {
@@ -24,9 +26,10 @@ describe('the organization.detail.tabs record-tab zone', () => {
     expectTypeOf<'organization.detail.tabs'>().toExtend<RecordTabZoneName>();
   });
 
-  it('carries the organization id and nothing else', () => {
-    expectTypeOf<AdminZoneProps<'organization.detail.tabs'>>().toEqualTypeOf<OrganizationDetailSalesZoneProps>();
-    expectTypeOf<keyof AdminZoneProps<'organization.detail.tabs'>>().toEqualTypeOf<'organizationId'>();
+  it('carries the organization id and the page’s save session (layer 2a)', () => {
+    expectTypeOf<AdminZoneProps<'organization.detail.tabs'>>().toEqualTypeOf<OrganizationDetailZoneProps>();
+    expectTypeOf<AdminZoneProps<'organization.detail.tabs'>['saveSession']>().toEqualTypeOf<EditorSaveSessionHandle>();
+    expectTypeOf<keyof AdminZoneProps<'organization.detail.tabs'>>().toEqualTypeOf<'organizationId' | 'saveSession'>();
   });
 
   it('requires tab data and accepts a namespaced tab id', () => {
@@ -40,6 +43,7 @@ describe('the organization.detail.tabs record-tab zone', () => {
       hostModule: 'organizations',
       reservedIds: ['overview', 'members', 'commerce', 'tax', 'sales'],
       defaultTab: 'overview',
+      saveSession: true,
     });
   });
 });

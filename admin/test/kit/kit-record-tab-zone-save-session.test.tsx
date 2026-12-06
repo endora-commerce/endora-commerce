@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
-import type { AdminZoneContribution, AdminZoneProps, EditorSaveSessionHandle } from '@endora-commerce/contracts';
+import type { AdminZoneContribution, AdminZoneProps } from '@endora-commerce/contracts';
 import { recordTabComponent, type AdminContributions } from '@endora-commerce/admin-kit/contributions';
 import {
   SaveSessionProvider,
@@ -29,13 +29,12 @@ import { adminSession, modulePresence, withSession } from '../helpers/render-wit
  *   counted participant of that tab is dirty, and only then;
  * - the `panelKey` option keys the panel, so the host's reload key remounts it.
  *
- * No record-tab zone carries a session in contracts until a session host
- * adopts 2a (WP-12), and the kit's behaviour is the same for every zone: the
- * cases use `opportunity.detail.tabs` and hand it a session handle beside its
- * own props, which is the shape a 2a host's props have.
+ * The cases drive `organization.detail.tabs`, whose props carry the page's
+ * session since its host adopted 2a (WP-12); the kit's behaviour is the same
+ * for every zone whose props carry one.
  */
 
-const OPPORTUNITY = '00000000-0000-4000-8000-00000000b001';
+const ORGANIZATION = '00000000-0000-4000-8000-00000000b001';
 
 interface NotesDraft {
   readonly text: string;
@@ -59,17 +58,13 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-type SessionTabProps = AdminZoneProps<'opportunity.detail.tabs'> & { readonly saveSession: EditorSaveSessionHandle };
-
 /** The contributed panel: one participant, its draft the only home of the value (FR-033). */
-function NotesPanel(props: AdminZoneProps<'opportunity.detail.tabs'>): ReactNode {
+function NotesPanel(props: AdminZoneProps<'organization.detail.tabs'>): ReactNode {
   useEffect(() => {
     knobs.mounts += 1;
   }, []);
-  // The handle a 2a host's zone props carry; see the file's doc block.
-  const { saveSession } = props as SessionTabProps;
   const participant = useSaveParticipant(
-    saveSession,
+    props.saveSession,
     { key: 'notes', label: 'Notes', writable: knobs.writable, loaded: LOADED },
     handlers,
   );
@@ -90,11 +85,11 @@ function PlainPanel(): ReactNode {
 }
 
 function contributions(): readonly { moduleId: string; contributions: AdminContributions }[] {
-  const notes = recordTabComponent('opportunity.detail.tabs', () => Promise.resolve({ default: NotesPanel }), {
+  const notes = recordTabComponent('organization.detail.tabs', () => Promise.resolve({ default: NotesPanel }), {
     tab: { id: 'alpha.notes', labelKey: 'tab.label' },
     weight: 0,
   });
-  const plain = recordTabComponent('opportunity.detail.tabs', () => Promise.resolve({ default: PlainPanel }), {
+  const plain = recordTabComponent('organization.detail.tabs', () => Promise.resolve({ default: PlainPanel }), {
     tab: { id: 'beta.plain', labelKey: 'tab.label' },
     weight: 1,
   });
@@ -152,8 +147,8 @@ function Host(): ReactElement {
   const session = useSaveSession();
   const [active, setActive] = useState('overview');
   const [reloadKey, setReloadKey] = useState(0);
-  const props: SessionTabProps = { opportunityId: OPPORTUNITY, saveSession: session.handle };
-  const contributed = useRecordTabZone('opportunity.detail.tabs', props, { panelKey: reloadKey });
+  const props: AdminZoneProps<'organization.detail.tabs'> = { organizationId: ORGANIZATION, saveSession: session.handle };
+  const contributed = useRecordTabZone('organization.detail.tabs', props, { panelKey: reloadKey });
   const items: TabItem[] = [
     { value: 'overview', label: 'Overview' },
     ...contributed.tabs.map((tab) => ({ value: tab.id, label: tab.label, module: tab.module, unsaved: tab.unsaved })),
@@ -163,7 +158,7 @@ function Host(): ReactElement {
       <output data-testid="count">{session.dirtyCount}</output>
       <output data-testid="tab-of-notes">{String(session.tabOf('alpha:notes'))}</output>
       <output data-testid="tab-of-prices">{String(session.tabOf('gamma:prices'))}</output>
-      <output data-testid="tab-of-facts">{String(session.tabOf('crm:facts'))}</output>
+      <output data-testid="tab-of-facts">{String(session.tabOf('organizations:facts'))}</output>
       <output data-testid="tab-of-unknown">{String(session.tabOf('nobody:nothing'))}</output>
       <button type="button" onClick={() => void session.run(null)}>
         Save
@@ -174,7 +169,7 @@ function Host(): ReactElement {
       <button type="button" onClick={() => setReloadKey((key) => key + 1)}>
         Reload
       </button>
-      <RecordTabs items={items} value={active} onValueChange={setActive} idBase="opp" aria-label="Sections">
+      <RecordTabs items={items} value={active} onValueChange={setActive} idBase="org" aria-label="Sections">
         {active === 'overview' ? (
           <>
             <HostSection />
@@ -209,7 +204,7 @@ function shippedCore(language: 'en' | 'pl'): Record<string, string> {
 function renderHost(language: 'en' | 'pl' = 'en', shipped = false): void {
   renderWithI18n(
     withSession(
-      <SaveSessionProvider resetKey={OPPORTUNITY} hostModule="crm">
+      <SaveSessionProvider resetKey={ORGANIZATION} hostModule="organizations">
         <Host />
       </SaveSessionProvider>,
       {
