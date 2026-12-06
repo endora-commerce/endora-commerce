@@ -5289,7 +5289,7 @@ const CHECKS: readonly CheckEntry[] = [
     // `endora generate`.
     //
     // It lands at **zero declarations** — no module declares a field set until
-    // the first adopter — so this entry carries the weight: fifteen finding
+    // the first adopter — so this entry carries the weight: sixteen finding
     // codes, one proof each, each entering as source text; the unreadable
     // declaration, which is a refusal rather than a skip (issue #113); and the
     // five exit-2 reasons, one per input whose absence would make a predicate
@@ -5321,6 +5321,17 @@ const CHECKS: readonly CheckEntry[] = [
       'unknown-anchor': top(() =>
         adminFormsFindingCount('unknown-anchor', {
           layers: { acme_erp: adminFormsLayer([adminFormsSlot({ anchor: "{ field: 'vatId', position: 'after' }" })]) },
+        }),
+      ),
+      // `specs/197-universal-record-tabs/` WP-14 (FR-053): a slot anchored to a
+      // tab its module contributes to no record-tab zone whose host lists the form.
+      'unknown-anchor-tab': top(() =>
+        adminFormsFindingCount('unknown-anchor-tab', {
+          layers: {
+            acme_erp: adminFormsLayer([
+              adminFormsSlot({ anchor: "{ tab: 'acme_erp.credit', position: 'start' }", forms: "['organization.edit']" }),
+            ]),
+          },
         }),
       ),
       'foreign-slot-anchor': top(() =>
@@ -12657,10 +12668,11 @@ describe('every red proof enters at the top of the analysis', () => {
       // it still tells a vocabulary name from a utility.
       'backend/scripts/check-class-vocabulary.ts': 7,
       'backend/scripts/check-bundle-pairing.ts': 5,
-      // Fifteen finding codes (three of them warnings; `required-not-fillable`
-      // is D-300.12's, `deprecated-slot-permission` #2099's), the unreadable
-      // declaration and the five exit-2 reasons (193 T033).
-      'backend/scripts/check-admin-forms.ts': 21,
+      // Sixteen finding codes (three of them warnings; `required-not-fillable`
+      // is D-300.12's, `deprecated-slot-permission` #2099's, `unknown-anchor-tab`
+      // spec 197 WP-14's), the unreadable declaration and the five exit-2
+      // reasons (193 T033).
+      'backend/scripts/check-admin-forms.ts': 22,
       // Four findings, the help popover's own 280 edge, and three
       // discriminations: a setting description at 120, a help popover at 280,
       // and a palette description outside the grammar.
