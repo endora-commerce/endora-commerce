@@ -201,6 +201,20 @@ contributed ids; the declaration's `reservedIds` equal `PROJECT_TABS` ids; updat
 Depends on WP-1. Module: `tasks`. Steps as WP-5; slot between `attachments` and `history`;
 `taskTabFromSearch` accepts contributed ids.
 
+- [x] As T040: host test (RT14) with a test-only contributor, plus `?tab=` on first paint, selecting
+  a tab replacing the entry and keeping the other parameters and the navigation state, the default
+  tab staying the bare address, and History staying last. Red. Done in #2321; the test is in
+  `admin/test/modules/tasks/TaskDetail.record-tabs.test.tsx`, where the screen's tests run.
+  The FR-012 Save-count case does not apply: the Task screen edits inline and has no page Save.
+- [x] As T041: contracts member `task.detail.tabs`, props `TaskDetailZoneProps` reused,
+  declaration. Done in #2321.
+- [x] As T042: `TaskDetail.tsx`: hook call, splice between `attachments` and `history`,
+  `renderPanel`; `taskTabFromSearch` accepts contributed ids
+  (`packages/modules/tasks/src/admin/lib/task-tabs.test.ts`). Done in #2321.
+- [x] As T043: the declaration's `reservedIds` equal `TASK_TABS` and `defaultTab` equals
+  `DEFAULT_TASK_TAB`
+  (`packages/modules/tasks/src/admin/lib/task-tabs.host-declaration.test.ts`). Done in #2321.
+
 ### WP-10 [P] — Developer documentation, EN and PL (US4, FR-028)
 
 Depends on WP-1.

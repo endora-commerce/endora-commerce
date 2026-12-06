@@ -829,6 +829,25 @@ export const AdminZoneNameSchema = z.enum([
    */
   'task.detail.after',
   /**
+   * The tabs other modules add to the Task detail's tab strip — a
+   * **record-tab zone** ({@link RECORD_TAB_ZONE_NAMES};
+   * `specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT7 – RT14).
+   *
+   * Each contribution is a whole tab — a button with a label and an optional
+   * count, plus one panel — declared with `recordTabComponent` and carrying
+   * {@link RecordTabDeclarationSchema} data in `tab`. `tasks` draws the strip,
+   * splices the contributed run between `attachments` and its last tab,
+   * `history` (the audit trail), and owns `?tab=`; the contributions order
+   * themselves by weight, then module id. The screen's own tabs are reserved
+   * by the zone's {@link RECORD_TAB_HOSTS} declaration.
+   *
+   * Mounted **once** per Task. Props: {@link TaskDetailZoneProps}, the Task's
+   * id and nothing else (Z3). A panel here is layer 1: it saves its own data
+   * through its own module's route and Command, immediately, as the screen's
+   * own inline edits do. `tasks` names no contributor and gains no edge.
+   */
+  'task.detail.tabs',
+  /**
    * The stack of panels a Project's detail screen ends with (issue #1905).
    *
    * Mounted **once** per Project, after the card that holds its tabs, on
@@ -932,6 +951,7 @@ export const RECORD_TAB_ZONE_NAMES = [
   'order.detail.tabs',
   'quote_request.detail.tabs',
   'project.detail.tabs',
+  'task.detail.tabs',
 ] as const satisfies readonly AdminZoneName[];
 
 /** A zone whose contributions are whole tabs of the host's record tab strip. */
@@ -1050,6 +1070,12 @@ export const RECORD_TAB_HOSTS = {
       'history',
     ],
     defaultTab: 'overview',
+  },
+  // `tasks`' `TASK_TABS`, in their order; the screen redirects no retired alias.
+  'task.detail.tabs': {
+    hostModule: 'tasks',
+    reservedIds: ['comments', 'attachments', 'history'],
+    defaultTab: 'comments',
   },
 } as const satisfies Record<RecordTabZoneName, RecordTabHostDeclaration>;
 
@@ -1338,7 +1364,9 @@ export interface OpportunityDetailZoneProps {
 }
 
 /**
- * A zone mounted once per Task, last in its detail screen's sidebar.
+ * A zone mounted once per Task, last in its detail screen's sidebar
+ * (`task.detail.after`), or as a tab of its strip (`task.detail.tabs`,
+ * `specs/197-universal-record-tabs/` WP-9).
  *
  * The Task's own id and nothing else: a contribution reads what it shows
  * through routes of its own, and the host hands over none of its data.
@@ -1543,6 +1571,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'product.content.editor': ProductContentEditorZoneProps;
   'settings.setting.after': SettingsSettingAfterZoneProps;
   'task.detail.after': TaskDetailZoneProps;
+  'task.detail.tabs': TaskDetailZoneProps;
   'project.detail.after': ProjectDetailZoneProps;
   'project.detail.sidebar': ProjectDetailZoneProps;
   'project.detail.tabs': ProjectDetailZoneProps;
