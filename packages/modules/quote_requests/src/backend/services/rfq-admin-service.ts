@@ -2,6 +2,7 @@ import { raw, type EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   QUOTE_REQUEST_HISTORY_EVENT_WINDOW,
+  type AdminChangeQuoteRequestParties,
   type AdminCreateQuoteRequest,
   type AdminQuoteRequestListSort,
   type AdminQuoteRequestWarning,
@@ -24,13 +25,19 @@ import {
   type RfqCreatedByAdminEventPayload,
   type SalesRepAssignmentPort,
   isUuidShape,
+  type AdminQuoteRequestBranchSearchQuery,
+  type AdminQuoteRequestBranchSearchResponse,
+  type AdminQuoteRequestPartyCandidatesQuery,
+  type AdminQuoteRequestPartyCandidatesResponse,
 } from '@endora-commerce/contracts';
 import type { EventBase } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import { recordAuditFromContext, type Command, type CommandBus } from '@endora-commerce/platform/commands';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
-import { orgConstraintFor, orgScopeSql, reachesNoOrganization } from '@endora-commerce/platform/tenancy';
+import { orgConstraintFor, orgScopeSql, reachesNoOrganization, withSystemScope } from '@endora-commerce/platform/tenancy';
+import { searchBranches } from './branch-search.js';
+import type { PartyCandidatesService } from './party-candidates-service.js';
 import type {
   QuoteRequestAdminSearchQuery,
   QuoteRequestAdminSearchRow,
@@ -55,16 +62,18 @@ import { rfqAudience, type RfqEventBus, type RfqEvents } from './rfq-service.js'
 import type { RfqEventService } from './rfq-event-service.js';
 import type { RfqRevisionService } from './rfq-revision-service.js';
 import type { RfqNotificationService } from './rfq-notification-service.js';
-import { adminCanSeeOrganization } from './admin-org-visibility.js';
+import { adminCanSeeOrganization, adminOrganizationReach } from './admin-org-visibility.js';
 import { listTotal } from './summarize.js';
 import { quoteRequestAmount } from './quote-amount.js';
-import { channelCurrencies, summaryCurrency } from './line-currency.js';
 import { normaliseShareValidityDays } from './operator-quote-sharing.js';
 import { makeShareQuoteRequestCommand } from '../commands/share-command.js';
+import { makeChangeQuoteRequestPartiesCommand } from '../commands/party-commands.js';
+import { assertApprovedForBasket } from './rfq-service.js';
 import {
   adminActorDirectory,
   customerActorDirectory,
   predecessorsToRead,
+  partyIdsOf,
   projectHistory,
   variantLabelDirectory,
   type HistoryEventInput,
@@ -72,6 +81,7 @@ import {
 } from './history/history-projection.js';
 import { deliveriesByEvent, type HistoryDeliveryInput } from './history/history-deliveries.js';
 import { prepareBasketAuditState } from './quote-request-audit-state.js';
+import { isBranchMember } from '../commands/party-commands.js';
 
 /**
  * Admin-facing Quote Requests service — feature 008 workflow.
@@ -126,6 +136,13 @@ export interface AdminListFilter {
    * customer cannot see yet, or only those it can; absent = both.
    */
   sharing?: 'unshared' | 'shared';
+  /**
+   * `specs/199-quote-request-parties/` T033 (FR-005, FR-022) — the stored payer (an empty payer
+   * never matches), the contact, the document currency. Each only narrows the list.
+   */
+  payerOrganizationId?: string;
+  customerAccountId?: string;
+  currency?: string;
   /** Issue #317 — default `updatedAt:desc`. */
   sort?: AdminQuoteRequestListSort;
   /** Issue #317 — one-based; default 1. */
@@ -227,6 +244,11 @@ export interface RfqAdminServiceDeps {
    * assignee picker offers.
    */
   assigneeEligibility: AssigneeEligibility;
+  /**
+   * `specs/199-quote-request-parties/` T020 — the parties a quote may have (payer candidates,
+   * contacts), read by the create, the share, the first response and the party-candidates route.
+   */
+  partyCandidates: PartyCandidatesService;
 }
 
 export class RfqAdminService {
@@ -254,6 +276,55 @@ export class RfqAdminService {
   // -------------------------------------------------------------------------
   // Read paths
   // -------------------------------------------------------------------------
+
+  /**
+   * `specs/199-quote-request-parties/` T021 (contracts/admin-api.md §2) — the payer candidates
+   * and contacts of a branch, for the create screen and the change dialog. The operator must
+   * reach the branch (and the quote, when one is named); an unreachable or unknown one answers
+   * `404` as an unknown id does. The root, linked payers and root accounts are answered even
+   * outside the operator's scope, with the contract's fields only (PQ-3 = A).
+   */
+  async partyCandidates(
+    ctx: AdminContext,
+    query: AdminQuoteRequestPartyCandidatesQuery,
+  ): Promise<AdminQuoteRequestPartyCandidatesResponse> {
+    const notFound = () => new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
+    let salesChannelId = query.salesChannelId ?? null;
+    let storedPayerId: string | null | undefined;
+    let currentContactId: string | undefined;
+    if (query.quoteRequestId !== undefined) {
+      const rfq = await this.findVisibleForAdmin(this.deps.emFactory(), ctx, query.quoteRequestId);
+      storedPayerId = rfq.payerOrganizationId ?? null;
+      currentContactId = rfq.customerAccountId;
+      salesChannelId = query.salesChannelId ?? rfq.salesChannelId ?? null;
+    }
+    if (!(await adminCanSeeOrganization(this.deps.salesRepAssignment, ctx.adminUserId, query.organizationId))) {
+      throw notFound();
+    }
+    const answer = await this.deps.partyCandidates.describe({
+      organizationId: query.organizationId,
+      salesChannelId,
+      ...(storedPayerId !== undefined ? { storedPayerId } : {}),
+      ...(currentContactId !== undefined ? { currentContactId } : {}),
+    });
+    if (answer === null) throw notFound();
+    return answer;
+  }
+
+  /**
+   * `specs/199-quote-request-parties/` T021 (contracts/admin-api.md §2a, FR-003) — Organizations
+   * matched by name or tax ID, each tree expanded from its root, kept where the operator reaches.
+   */
+  branchSearch(ctx: AdminContext, query: AdminQuoteRequestBranchSearchQuery): Promise<AdminQuoteRequestBranchSearchResponse> {
+    return searchBranches(
+      {
+        organizations: this.deps.organizations,
+        reach: () => adminOrganizationReach(ctx.adminUserId),
+        systemScope: withSystemScope,
+      },
+      query,
+    );
+  }
 
   /** The Quote Request custom fields the admin list offers as filters (feature 157). */
   async customFieldFilterFields(): Promise<CustomFieldListFilterField[]> {
@@ -290,6 +361,9 @@ export class RfqAdminService {
       where['status'] = Array.isArray(filter.status) ? { $in: filter.status } : filter.status;
     }
     if (filter.sharing) where['sharedWithCustomer'] = filter.sharing === 'shared';
+    if (filter.payerOrganizationId) where['payerOrganizationId'] = filter.payerOrganizationId;
+    if (filter.customerAccountId) where['customerAccountId'] = filter.customerAccountId;
+    if (filter.currency) where['currency'] = filter.currency;
     // Feature 157 — one condition, a member of `$and`: it narrows the
     // organization and status conditions above and never replaces them.
     const customFieldCondition = await this.customFieldCondition(filter.customFieldFilters);
@@ -352,25 +426,24 @@ export class RfqAdminService {
       rfqs.map((r) => r.customerAccountId),
     );
     const customerById = new Map(customers.map((c) => [c.id, c]));
+    // `specs/199-quote-request-parties/` T033 (FR-005, PQ-3 = A) — the payer is named even when
+    // another representative governs it; only its name leaves here.
+    const payerNames = await this.deps.partyCandidates.organizationNames(
+      rfqs.flatMap((r) => (r.payerOrganizationId ? [r.payerOrganizationId] : [])),
+    );
 
     // Resolve the VAT rate once per distinct Organization (mirrors Orders).
     const taxRateByOrg = new Map<string, number>();
     for (const orgId of new Set(rfqs.map((r) => r.organizationId))) {
       taxRateByOrg.set(orgId, await this.deps.rfqService.taxRateForOrganization(orgId));
     }
-    // Issue #303 — a request with no lines speaks its channel's currency.
-    const currencyByChannel = await channelCurrencies(
-      em,
-      rfqs.filter((r) => !itemsByRfq.has(r.id)).map((r) => r.salesChannelId),
-    );
-
     const rows = rfqs.map((rfq): QuoteRequestSummary => {
       const rfqItems = itemsByRfq.get(rfq.id) ?? [];
       const customer = customerById.get(rfq.customerAccountId);
       const org = orgById.get(rfq.organizationId);
       // Exact sums (issue #417), the customer list's helper. The list shows
       // `amount` (issue #456); the two totals stay for API readers.
-      const { amount, agreement } = quoteRequestAmount(rfqItems);
+      const { amount, agreement } = quoteRequestAmount(rfqItems, rfq.currency);
       const totalAtAgreedPrice = rfqItems.every((it) => it.agreedUnitPrice != null)
         ? listTotal(rfqItems.map((it) => ({ price: it.agreedUnitPrice ?? '0', quantity: it.quantity })))
         : null;
@@ -390,7 +463,8 @@ export class RfqAdminService {
         amount,
         agreement,
         taxRate: taxRateByOrg.get(rfq.organizationId) ?? 0,
-        currency: summaryCurrency(rfq, rfqItems, currencyByChannel),
+        // `specs/199-quote-request-parties/` FR-020 — the stored document currency.
+        currency: rfq.currency,
         submittedAt: rfq.submittedAt?.toISOString() ?? null,
         expiresAt: rfq.expiresAt?.toISOString() ?? null,
         createdAt: rfq.createdAt.toISOString(),
@@ -400,6 +474,10 @@ export class RfqAdminService {
         customerDisplayName: customer ? customerDisplayName(customer) : null,
         // `specs/192-quote-request-draft-share/` (FR-009) — the list's *Not shared* badge.
         sharedWithCustomer: rfq.sharedWithCustomer,
+        // `specs/199-quote-request-parties/` T033 (FR-005) — `null` = payer not set.
+        payerOrganizationId: rfq.payerOrganizationId ?? null,
+        payerName: rfq.payerOrganizationId ? (payerNames.get(rfq.payerOrganizationId) ?? null) : null,
+        contactDisplayName: customer ? customerDisplayName(customer) : null,
       };
     });
     return { rows, total };
@@ -606,6 +684,30 @@ export class RfqAdminService {
 
     const adminDirectory = adminActorDirectory(admins);
     const customerDirectory = customerActorDirectory(customers);
+    // `specs/199-quote-request-parties/` T036 — the names of the parties the party entries
+    // changed: payers and the quote's current branch under the system scope (PQ-3 = A), contacts
+    // whatever became of them. Checkpoint A, security warn 1: any other branch is named only when
+    // this operator reaches it; one they do not reach keeps its id and shows no name.
+    const partyIds = partyIdsOf(events);
+    const otherBranches = partyIds.branches.filter((id) => id !== rfq.organizationId);
+    const reachable = await Promise.all(
+      otherBranches.map((id) => adminCanSeeOrganization(this.deps.salesRepAssignment, ctx.adminUserId, id)),
+    );
+    const namedOrganizations = [
+      ...new Set([
+        ...partyIds.payers,
+        ...partyIds.branches.filter((id) => id === rfq.organizationId),
+        ...otherBranches.filter((_, index) => reachable[index]),
+      ]),
+    ];
+    const [partyOrganizations, partyContacts] = await Promise.all([
+      this.deps.partyCandidates.organizationNames(namedOrganizations),
+      partyIds.contacts.length > 0 ? this.deps.customerAccounts.findByIds(partyIds.contacts) : [],
+    ]);
+    const partyNames = new Map(partyOrganizations);
+    for (const [id, actor] of customerActorDirectory(partyContacts)) {
+      if (actor.name !== null) partyNames.set(id, actor.name);
+    }
     return {
       entries: projectHistory(
         events,
@@ -614,6 +716,7 @@ export class RfqAdminService {
           admins: adminDirectory,
           customers: customerDirectory,
           variantLabels: variantLabelDirectory(variants),
+          parties: partyNames,
         },
         deliveriesByEvent(deliveries, { admins: adminDirectory, customers: customerDirectory }),
       ),
@@ -724,6 +827,23 @@ export class RfqAdminService {
   ): Promise<{ cartId: string; customerAccountId: string; itemCount: number }> {
     const em = this.deps.emFactory();
     const rfq = await this.findVisibleForAdmin(em, ctx, rfqId);
+    // The status first (fix round item 5): a quote that is not approved answers as such, whoever
+    // its contact is.
+    assertApprovedForBasket(rfq);
+    // `specs/199-quote-request-parties/` T031 (FR-009b fallback B, owner decision 2026-12-02) — a
+    // basket belongs to a member of the quote's branch. Fail closed (fix round, blocker 1): the
+    // contact is read under the system scope, and anything but an account of the branch itself —
+    // a head-office account, one that left the tree, an unreadable one — is refused. The operator
+    // changes the contact to a branch account first (P7 = A), or the branch orders itself.
+    // D2 (checkpoint A): a deleted branch account is no member either.
+    if (!isBranchMember(await this.deps.partyCandidates.contactFacts(rfq.customerAccountId, rfq.organizationId))) {
+      throw new HttpError(
+        409,
+        ERROR_CODES.RFQ_PARTY_CHANGE_NOT_ALLOWED,
+        "The quote's contact is not a member of its branch, so no basket is prepared for them.",
+        { code: 'head_office_contact_basket' },
+      );
+    }
     const owner = {
       customerAccountId: rfq.customerAccountId,
       organizationId: rfq.organizationId,
@@ -793,16 +913,39 @@ export class RfqAdminService {
         { quoteRequestId: rfqId, expectedVersion, roleLabel: ctx.roleLabel },
         {
           salesRepScope: this.deps.salesRepAssignment,
-          customerAccounts: this.deps.customerAccounts,
           eventService: this.deps.eventService,
           notificationService: this.deps.notificationService,
           revisionService: this.deps.revisionService,
+          partyCandidates: this.deps.partyCandidates,
         },
       ),
       { notifies: true },
     );
     const em = this.deps.emFactory();
     return this.deps.rfqService.serializeFull(em, await this.findVisibleForAdmin(em, ctx, rfqId), true);
+  }
+
+  /**
+   * `specs/199-quote-request-parties/` T028, T029 (contracts/admin-api.md §3) — change the
+   * contact, the branch or the payer: `quote_request.change_parties`. A contact change on a
+   * shared quote records `prepared` for the new contact, so the delivery is kicked.
+   */
+  async changeParties(
+    ctx: AdminContext,
+    rfqId: string,
+    expectedVersion: number | null,
+    body: AdminChangeQuoteRequestParties,
+  ): Promise<RfqDto> {
+    const rfq = await this.runWrite(
+      makeChangeQuoteRequestPartiesCommand(this.deps, {
+        quoteRequestId: rfqId,
+        operator: RfqAdminService.operatorOf(ctx),
+        expectedVersion,
+        body,
+      }),
+      { notifies: true },
+    );
+    return this.deps.rfqService.serializeFull(this.deps.emFactory(), rfq, true);
   }
 
   // -------------------------------------------------------------------------

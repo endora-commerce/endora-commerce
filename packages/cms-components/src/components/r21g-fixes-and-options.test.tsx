@@ -454,7 +454,10 @@ describe('newsletter.Signup button height, text size and weight (T338) — remov
     expect(sheet()).not.toContain('cmsc-pb-signup--button-height');
     const keys = await fieldKeys('newsletter.Signup', {});
     for (const key of ['buttonHeightPx', 'buttonTextSizePx', 'buttonWeight']) expect(keys).not.toContain(key);
-    expect(responsiveFields('newsletter.Signup')).toEqual([]);
+    // Feature 199 (US4) adds the texts' own sizes per breakpoint; the removed fields stay removed.
+    for (const key of ['buttonHeightPx', 'buttonTextSizePx', 'buttonWeight', 'topicLabelSizePx']) {
+      expect(responsiveFields('newsletter.Signup')).not.toContain(key);
+    }
   });
 });
 

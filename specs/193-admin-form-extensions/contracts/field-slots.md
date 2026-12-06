@@ -182,8 +182,9 @@ saves on its own. `useDeclaredFormSubmission()` then never carries slot values.
     inline error, joined in order when there are several.
   - An entry on another key of the same module, from a cross-key refusal in `write`, is shown on
     the field that was saved.
-  - `403 FIELD_WRITE_FORBIDDEN` shows the platform sentence "You do not have permission to change
-    this field" and closes nothing.
+  - `403 FIELD_WRITE_FORBIDDEN` shows the kit's `core` sentence
+    `declaredForm.error.permissionChanged`: the permission changed while the editor was open,
+    so the operator should reload to see what can be changed. The editor stays open with its draft.
   - A `409` keeps the draft (the host's draft handling) and reloads the value.
 - **Edit permission.** `canEdit` is false when the host is read-only or the operator lacks the
   code the effective forms serve for the slot in `slotPermissions` (FR-061, D-300.91).

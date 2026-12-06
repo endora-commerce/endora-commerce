@@ -84,13 +84,18 @@ deleted.
   company, the customer becomes that company's *Administrator* if they
   administered the company they came from, and its *Member* otherwise; a custom
   role does not travel. A customer coming from their own personal Organization
-  becomes a *Member*. Detaching a customer from a company makes them the
-  *Administrator* of their own personal Organization again.
+  becomes a *Member*. Detaching a customer from a company, or assigning them
+  back to the personal Organization that records them as its owner, makes them
+  its *Administrator* again. Anyone else assigned to a personal Organization
+  keeps its *Member* role, and so does every member of an older personal
+  Organization that records no owner.
 - **The last administrator.** An Organization keeps at least one active
   administrator: demoting or removing the last one is refused with **409
   `CANNOT_DEMOTE_LAST_ADMIN`** / **409 `CANNOT_REMOVE_LAST_ADMIN`**. A blocked
   administrator does not count. Two administrators stepping down at the same
-  moment cannot both succeed.
+  moment cannot both succeed. If another change to the same member, such as a
+  move or another role change, lands while the request waits its turn, the
+  request is refused with **409 `VERSION_CONFLICT`**. Reload and decide again.
 - **The next request.** The session reads the account on every request, so a
   role change applies to the member's very next request, on every server.
 
@@ -105,6 +110,14 @@ Organization:
 
 A role change also announces `customer_account.organization_role_changed.v1`
 once it is committed.
+
+When a role is deleted, `organizations` asks
+`customerAccountRoleCommandPort.holdersOfWithin(em, organizationId, roleId)`
+for every account holding it — blocked and deleted ones included — on the
+deletion's own transaction, and moves each one with the `change_role` Command
+that `changeRole(input)` returns, run as a child. `holdersOf(organizationId,
+roleId)`, the same read on a connection of its own, is deprecated since
+0.115.0; use `holdersOfWithin`.
 
 ### Creating an account from another module
 
@@ -121,8 +134,28 @@ once it is committed.
   Command runs: the hash is slow by design and must not run inside a
   transaction.
 
+Either way, a personal Organization belongs to the customer it was created
+for. The Command refuses an account in another customer's personal
+Organization with `422 ORGANIZATION_PERSONAL`, token `assign_member`, before
+it writes anything; run as a child, it rolls the parent back. The rule is read
+on the Command's own transaction, so a personal Organization your Command
+provisioned for the prepared account's id takes that account and no other.
+
 Both refuse an address already registered with **409
 `EMAIL_ALREADY_REGISTERED`**, from the pre-check and from the unique index.
+
+### Stamping a verified address from another module
+
+`customer_account.email_verified` is published the same two ways:
+`customerAccountCommandPort.markEmailVerified(id, { verifiedAt })` runs it in a
+transaction of its own, and
+`customerAccountMemberCommandPort.markEmailVerifiedCommand(id, { verifiedAt })`
+returns it for a caller to run as a **child** through `ctx.run`. The
+verification link in `organizations` uses the child: the stamp, the token's
+consumption, the registrant's join-request submit and their entries commit
+together, and two clicks on one link stamp the account once. An account
+already verified keeps its first stamp and records nothing; an unknown id is
+**404 `NOT_FOUND`**.
 
 ### What the audit log holds
 
@@ -137,7 +170,12 @@ never its values:
   whether its address was confirmed. `customer_account.create` is a Command:
   the first user of a business registration is created by it inside the
   registration's transaction, so its entry is written with the
-  `organization.register` entry and carries the same request id;
+  `organization.register` entry and carries the same request id. A buyer's own
+  `customer_account.create` or `.register_standalone`, claimed by another
+  module through its buyer-self-service call grant, also records that module's
+  id as `buyerSelfServiceCaller` — `customers` for a storefront registration,
+  `organizations` for an invitation acceptance. An operator's create, and a
+  creation run as another Command's child, carry no such key;
 - a move between Organizations (`customer_account.organization_assigned`,
   `.organization_unassigned`, `.attach_organization`) is recorded as
   `changedFields: ['organizationId', 'organizationRoleId']`, with the role ids
@@ -197,7 +235,11 @@ CUSTOMER_NOT_FOUND` on the block, deletion, restore and group methods and `404
 NOT_FOUND` on the others, as their endpoints answer, and each operation's own
 (`409 EMAIL_ALREADY_REGISTERED`, `409 CUSTOMER_ALREADY_DELETED`, `409
 CUSTOMER_NOT_DELETED`, `409 CUSTOMER_RESTORE_WINDOW_ELAPSED`, `409
-CANNOT_DEMOTE_LAST_ADMIN`, `409 CANNOT_REMOVE_LAST_ADMIN`).
+CANNOT_DEMOTE_LAST_ADMIN`, `409 CANNOT_REMOVE_LAST_ADMIN`). A block, a deletion,
+a role change, a promotion to *Administrator* or a member's removal answers `409
+VERSION_CONFLICT` when another write changed the account's Organization or role
+while it waited for the account's lock. A role change or a promotion answers
+`404 NOT_FOUND` when the role it assigns was deleted while it waited.
 
 **Blocking and deleting.** Both refuse, with `409 ORG_OWNER_DEPLETION`, to leave
 a company Organization without an active, unblocked *Administrator*; the
@@ -357,11 +399,22 @@ which Organization an account belongs to. Each call runs the Command
 
 - `changeOrganization({ customerAccountId, organizationId, organizationRoleId?, source })` moves
   the account into another Organization. Without a role it gets that Organization's *Member*.
+  The one exception is the recorded owner returning to their own personal Organization, who
+  gets its *Administrator*. Another account already in that Organization gets its *Member*,
+  and so does a member of a personal Organization that records no owner.
   A role of another Organization answers `404`. Moving the last active Administrator out of a
   company answers `409 ORG_OWNER_DEPLETION`. A personal source Organization is never refused.
+  Moving an account into the Organization it already belongs to with another role is a role
+  change: taking the last active Administrator off *Administrator* that way answers `409
+  ORG_OWNER_DEPLETION` too, whether the Organization is a company or personal.
+  A move or a detach answers `409 VERSION_CONFLICT` when another write moved the account, or
+  changed its role, while it waited for the account's lock. A move answers `404` when the
+  role it assigns was deleted while it waited.
   Moving the account into another customer's personal Organization answers
   `422 ORGANIZATION_PERSONAL`, token `assign_member`, whatever the `source`; the owner can
-  always be moved back into their own.
+  always be moved back into their own. The rule is read on the Command's own transaction, so of
+  two concurrent moves into an older personal Organization that records no owner, exactly one
+  succeeds and the other is refused.
   A move to where the account already is changes nothing, writes no entry and emits no event.
 - `detachToPersonal({ customerAccountId, source })` moves the account back into its own personal
   Organization, and provisions that Organization when it does not exist.
@@ -381,7 +434,10 @@ next request resolves the new Organization. Their basket in the old Organization
 `CustomerAccountLifecycleWritePort.setOrganization` is replaced by
 `membershipPort.changeOrganization`. `CustomerAccountLifecycleWritePort.detachToPersonalOrganization`
 and `CustomerAccountMemberWritePort.attachToOrganization` are replaced by
-`membershipPort.detachToPersonal`. The deprecated methods already delegate to the Command.
+`membershipPort.detachToPersonal`. `setOrganization` and `detachToPersonalOrganization` already
+delegate to the Command. `attachToOrganization` still writes directly, in a transaction of its own, and like the Command it
+refuses binding an account into a personal Organization that is not its own with
+`422 ORGANIZATION_PERSONAL`, token `assign_member`, before anything is written.
 `CustomerAccountOrganizationMoveInput.actorAdminUserId` is ignored: the actor is the ambient one.
 
 ## When organizations are merged {#when-organizations-are-merged}
@@ -390,5 +446,7 @@ Every member of the duplicate, removed and blocked accounts included, moves to t
 that stays, one audited membership change per account (`customer_account.organization.change` in
 the mode `merge`). Roles are matched by name, and a custom role the organization that stays
 lacks is copied first. Members stay signed in and act for the organization that stays from their
-next request. Two accounts of one person stay two accounts. See *Merging duplicate
-organizations* in the Organizations documentation.
+next request. Two accounts of one person stay two accounts. A member who is already in the
+organization that stays keeps the role they hold there: the merge never changes it, so it cannot
+take away that organization's last administrator. See *Merging duplicate organizations* in the
+Organizations documentation.

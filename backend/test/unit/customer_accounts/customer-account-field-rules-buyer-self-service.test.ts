@@ -3,11 +3,14 @@ import { describe, expect, it } from 'vitest';
 import type { MikroORM } from '@mikro-orm/postgresql';
 import {
   CUSTOMER_ACCOUNT_FIELD_SET,
+  ERROR_CODES,
+  type BuyerSelfServiceCallGrant,
   type CustomerAccountRecord,
   type FieldOverride,
 } from '@endora-commerce/contracts';
 import { CommandBus, type Command } from '@endora-commerce/platform/commands';
-import { CommandHookRegistry, FormRegistry } from '@endora-commerce/platform/composition';
+import { BuyerSelfServiceGrantRegistry, CommandHookRegistry, ErasureGrantRegistry, FormRegistry } from '@endora-commerce/platform/composition';
+import { sealedBuyerSelfServiceCallGrants } from '@endora-commerce/test-kit/command-hooks';
 import { EventBus, type EventBase } from '@endora-commerce/platform/events';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
@@ -15,6 +18,7 @@ import { runWithTenantContext, type TenantContext } from '../../../src/tenancy/t
 
 import { manifest } from '../../../../packages/modules/customer_accounts/src/manifest.js';
 import { manifest as customersManifest } from '../../../../packages/modules/customers/src/manifest.js';
+import { manifest as organizationsManifest } from '../../../../packages/modules/organizations/src/manifest.js';
 import {
   ANONYMIZED_CUSTOMER_NAME,
   makeAnonymizeCustomerAccountCommand,
@@ -26,6 +30,11 @@ import { makeRegisterSocialCommand } from '../../../../packages/modules/customer
 import { makeRegisterStandaloneCommand } from '../../../../packages/modules/customer_accounts/src/backend/commands/customer-account-register-standalone.command.js';
 import { CustomerAccount } from '../../../../packages/modules/customer_accounts/src/backend/entities/customer-account.entity.js';
 import { customerAccountFieldSetRegistration } from '../../../../packages/modules/customer_accounts/src/backend/forms/customer-account-field-set.js';
+import { CustomerAccountCommandService } from '../../../../packages/modules/customer_accounts/src/backend/services/customer-account-command-port.js';
+import { CustomerRegistrationService } from '../../../../packages/modules/customers/src/backend/services/customer-registration-service.js';
+import { Organization } from '../../../../packages/modules/organizations/src/backend/entities/organization.entity.js';
+import { OrganizationInvitation } from '../../../../packages/modules/organizations/src/backend/entities/organization-invitation.entity.js';
+import { InvitationService } from '../../../../packages/modules/organizations/src/backend/services/invitation-service.js';
 import { toCustomerAccountRecord } from '../../../../packages/modules/customer_accounts/src/backend/services/customer-account-ports.js';
 
 /**
@@ -148,21 +157,39 @@ function harness(
   });
   hooks.useFieldRuleCheck(forms);
   const orm = { em: { fork: () => em } } as unknown as MikroORM;
-  const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), { hooks });
+  const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), { hooks, buyerSelfServiceGrants: GRANTS });
   return { bus, committed, em };
 }
 
+/**
+ * `specs/189-command-middleware/` D-296.14 — the grants this module's
+ * `registerModule` receives, minted by the registry the harness' bus binds against.
+ */
+const GRANTS = new BuyerSelfServiceGrantRegistry();
+GRANTS.seal((manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action })));
+const grantOf = (action: string) => GRANTS.grant('customer_accounts', action);
+
 /** `organizations`' provisioning seam, answering an organisation and writing nothing here. */
-const provisioning: PersonalOrganizationProvisionApi = {
+const provisioning: Pick<PersonalOrganizationProvisionApi, 'provisionFor' | 'assertMembershipAllowedWithin'> = {
   provisionFor: async () => ({ id: ORG_ID, administratorRoleId: ROLE_ID }) as never,
+  // Issue #2146 — the personal-membership rule allows every write here.
+  assertMembershipAllowedWithin: async () => undefined,
 };
 
 const toRecord = (row: CustomerAccount): CustomerAccountRecord => toCustomerAccountRecord(row, false);
 
 async function create(email: string, buyerSelfService?: true): Promise<Command<CustomerAccountRecord>> {
   const prepared = await prepareCustomerAccountCreate(
-    { email, password: 'a-long-password', firstName: 'Ada', lastName: 'Lovelace', ...(buyerSelfService ? { buyerSelfService } : {}) },
-    { toRecord, hash: async () => 'hashed' },
+    { email, password: 'a-long-password', firstName: 'Ada', lastName: 'Lovelace' },
+    // Issue #2146 — the personal-membership rule allows the create. 189
+    // D-296.15 — the factory carries the grant it is handed; the port hands it
+    // only for a checked caller claim.
+    {
+      toRecord,
+      hash: async () => 'hashed',
+      personalMembership: () => provisioning,
+      ...(buyerSelfService ? { buyerSelfService: grantOf('customer_account.create') } : {}),
+    },
   );
   return prepared.command({ organizationId: ORG_ID, organizationRoleId: ROLE_ID });
 }
@@ -171,12 +198,12 @@ const standalone = (email: string, options: { buyerSelfService?: true } = {}) =>
   makeRegisterStandaloneCommand(
     { personalOrganizations: provisioning },
     { email, firstName: 'Ada', lastName: 'Lovelace', passwordHash: 'hashed' },
-    options,
+    options.buyerSelfService ? { buyerSelfService: grantOf('customer_account.register_standalone') } : {},
   );
 
 const social = (email: string) =>
   makeRegisterSocialCommand(
-    { personalOrganizations: provisioning },
+    { personalOrganizations: provisioning, buyerSelfService: grantOf('customer_account.register_social') },
     { customerAccountId: randomUUID(), email, passwordHash: 'hashed', salesChannelId: CHANNEL, preferredLanguage: null },
   );
 
@@ -358,5 +385,197 @@ describe('the account create and the profile edit under a rule (T088, D-300.10)'
       ),
     );
     expect(h.committed).toEqual(['customer.custom_fields.update']);
+  });
+});
+
+/**
+ * `specs/189-command-middleware/` D-296.15, FR-067 (issue #2207): the port's
+ * `buyerSelfService` option is the caller's grant, minted for a module whose
+ * manifest lists the action in `buyerSelfServiceCalls`. The port checks it
+ * before anything is built and then puts the owner's own grant on the Command;
+ * anything else is refused `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND` with
+ * nothing hashed, run, written or audited.
+ */
+describe("customerAccountCommandPort's buyer-self-service option under a rule (189 D-296.15, FR-067)", () => {
+  const CALLS = sealedBuyerSelfServiceCallGrants({
+    owners: (manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action })),
+    // The real callers, from their real manifests.
+    calls: [
+      ...(customersManifest.buyerSelfServiceCalls ?? []).map((action) => ({ moduleId: 'customers', action })),
+      ...(organizationsManifest.buyerSelfServiceCalls ?? []).map((action) => ({ moduleId: 'organizations', action })),
+    ],
+  });
+
+  function port(h: ReturnType<typeof harness>, checks: 'wired' | 'absent' = 'wired') {
+    const ran: Command<unknown>[] = [];
+    let hashed = 0;
+    const service = new CustomerAccountCommandService({
+      commandBus: {
+        run: <T>(command: Command<T>) => {
+          ran.push(command as Command<unknown>);
+          return h.bus.run(command);
+        },
+      },
+      emFactory: () => h.em as never,
+      twoFactorEnrolments: {} as never,
+      organizationFacts: {} as never,
+      personalOrganizations: provisioning,
+      sessions: { destroyAllForCustomer: async () => undefined },
+      afterCommit: async (fn) => fn(),
+      buyerSelfServiceGrants: {
+        create: grantOf('customer_account.create'),
+        registerStandalone: grantOf('customer_account.register_standalone'),
+      },
+      ...(checks === 'wired'
+        ? {
+            buyerSelfServiceCallChecks: {
+              create: CALLS.checkOf('customer_account.create'),
+              registerStandalone: CALLS.checkOf('customer_account.register_standalone'),
+            },
+          }
+        : {}),
+      hash: async () => {
+        hashed += 1;
+        return 'hashed';
+      },
+    });
+    return { service, ran, hashed: () => hashed };
+  }
+
+  const visitor = { email: OUTSIDER, password: 'a-long-password', firstName: 'Ada', lastName: 'Lovelace' };
+  const invitee = { ...visitor, organizationId: ORG_ID, organizationRoleId: ROLE_ID, emailVerified: true };
+
+  it("the manifests list the two calls, and customers' and organizations' only", () => {
+    expect(customersManifest.buyerSelfServiceCalls).toEqual(['customer_account.register_standalone']);
+    expect(organizationsManifest.buyerSelfServiceCalls).toEqual(['customer_account.create']);
+  });
+
+  it("passes customers' registration grant, and the Command carries the owner's own grant past the rule", async () => {
+    const h = harness();
+    const p = port(h);
+    const registration = CALLS.grantOf('customers', 'customer_account.register_standalone');
+    await as(anonymous, () => p.service.createStandalone(visitor, { buyerSelfService: registration }));
+    expect(h.committed).toEqual(['customer_account.register_standalone']);
+    expect(p.ran).toHaveLength(1);
+    expect(p.ran[0]!.buyerSelfService).toBe(grantOf('customer_account.register_standalone'));
+  });
+
+  it("passes organizations' invitation grant on create, and the Command carries the owner's own grant past the rule", async () => {
+    const h = harness();
+    const p = port(h);
+    await as(anonymous, () => p.service.create(invitee, { buyerSelfService: CALLS.grantOf('organizations', 'customer_account.create') }));
+    expect(h.committed).toEqual(['customer_account.create']);
+    expect(p.ran[0]!.buyerSelfService).toBe(grantOf('customer_account.create'));
+  });
+
+  it.each(['createStandalone', 'create'] as const)('binds the field rules on %s when no option is passed', async (method) => {
+    const h = harness();
+    const p = port(h);
+    const call = method === 'create' ? () => p.service.create(invitee) : () => p.service.createStandalone(visitor);
+    expect(await refusal(as(anonymous, call))).toMatchObject({ code: 'FIELD_RULE_VIOLATION' });
+    expect(h.committed).toEqual([]);
+    expect(p.ran.map((command) => command.buyerSelfService)).toEqual([undefined]);
+  });
+
+  /** Every claim the port must refuse; the action is the one the claim is offered for. */
+  function forgeries(action: 'customer_account.register_standalone' | 'customer_account.create'): readonly [string, unknown][] {
+    const erasures = new ErasureGrantRegistry();
+    erasures.seal([{ moduleId: 'customer_accounts', action }]);
+    const elsewhere = sealedBuyerSelfServiceCallGrants({
+      owners: [{ moduleId: 'customer_accounts', action }],
+      calls: [{ moduleId: 'customers', action }],
+    });
+    const rightCaller = action === 'customer_account.create' ? 'organizations' : 'customers';
+    const otherAction = action === 'customer_account.create' ? 'customer_account.register_standalone' : 'customer_account.create';
+    const otherCaller = rightCaller === 'customers' ? 'organizations' : 'customers';
+    return [
+      // The pre-0.114.0 option, cast past the type that no longer takes it.
+      ['a bare `true`', true],
+      ['a copy of the right shape', { ...CALLS.grantOf(rightCaller, action) }],
+      ["the owner's own grant", grantOf(action)],
+      ['an erasure grant', erasures.grant('customer_accounts', action)],
+      ['a caller grant for another action', CALLS.grantOf(otherCaller, otherAction)],
+      ['a caller grant another composition minted', elsewhere.grantOf('customers', action)],
+    ];
+  }
+
+  it.each(forgeries('customer_account.register_standalone'))(
+    'refuses %s on createStandalone before anything is built, written or audited',
+    async (_label, claim) => {
+      const h = harness();
+      const p = port(h);
+      const error = await refusal(
+        as(anonymous, () => p.service.createStandalone(visitor, { buyerSelfService: claim as BuyerSelfServiceCallGrant })),
+      );
+      expect(error).toMatchObject({ statusCode: 500, code: ERROR_CODES.COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND });
+      expect(p.ran).toEqual([]);
+      expect(p.hashed()).toBe(0);
+      expect(h.committed).toEqual([]);
+      expect(h.em.rows).toEqual([]);
+    },
+  );
+
+  it.each(forgeries('customer_account.create'))('refuses %s on create the same way', async (_label, claim) => {
+    const h = harness();
+    const p = port(h);
+    const error = await refusal(as(anonymous, () => p.service.create(invitee, { buyerSelfService: claim as BuyerSelfServiceCallGrant })));
+    expect(error).toMatchObject({ statusCode: 500, code: ERROR_CODES.COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND });
+    expect(p.ran).toEqual([]);
+    expect(p.hashed()).toBe(0);
+    expect(h.committed).toEqual([]);
+    expect(h.em.rows).toEqual([]);
+  });
+
+  it("runs customers' storefront registration past the rule, through the real port", async () => {
+    const h = harness();
+    const p = port(h);
+    const registration = new CustomerRegistrationService({
+      accounts: p.service,
+      sessionService: { createSession: async () => ({ cookieValue: 'cookie', expiresAt: new Date() }) } as never,
+      resolveAllowRegistrationWithoutOrganization: async () => true,
+      buyerSelfService: CALLS.grantOf('customers', 'customer_account.register_standalone'),
+    });
+    const result = await as(anonymous, () => registration.registerStandalone(visitor));
+    expect(result.customerAccount.email).toBe(OUTSIDER);
+    expect(h.committed).toEqual(['customer_account.register_standalone']);
+  });
+
+  it("runs organizations' invitation acceptance past the rule, through the real port", async () => {
+    const h = harness();
+    const p = port(h);
+    const token = 'invitation-token-2207';
+    const { createHash } = await import('node:crypto');
+    const invitation = {
+      organizationId: ORG_ID,
+      email: OUTSIDER,
+      organizationRoleId: ROLE_ID,
+      tokenHash: createHash('sha256').update(token, 'utf8').digest('hex'),
+      consumedAt: null,
+      revokedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    // The invitation's own rows are `organizations`'; the account is written on the harness' bus.
+    const invitations = {
+      findOne: async (entity: unknown) => (entity === OrganizationInvitation ? invitation : entity === Organization ? { id: ORG_ID } : null),
+      flush: async () => undefined,
+    };
+    const acceptance = new InvitationService({
+      emFactory: () => invitations as never,
+      commandBus: { run: async () => undefined as never },
+      accounts: { read: { findByEmail: async () => null } as never, write: p.service },
+      buyerSelfService: CALLS.grantOf('organizations', 'customer_account.create'),
+    });
+    await as(anonymous, () => acceptance.acceptByToken(token, { password: 'a-long-password', firstName: 'Ada', lastName: 'Lovelace' }));
+    expect(h.committed).toEqual(['customer_account.create']);
+    expect(invitation.consumedAt).not.toBeNull();
+  });
+
+  it('refuses even a real grant when the port holds no check: it cannot prove the claim', async () => {
+    const h = harness();
+    const p = port(h, 'absent');
+    const registration = CALLS.grantOf('customers', 'customer_account.register_standalone');
+    const error = await refusal(as(anonymous, () => p.service.createStandalone(visitor, { buyerSelfService: registration })));
+    expect(error).toMatchObject({ statusCode: 500, code: ERROR_CODES.COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND });
+    expect(h.committed).toEqual([]);
   });
 });

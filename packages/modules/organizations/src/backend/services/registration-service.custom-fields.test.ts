@@ -12,7 +12,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { CommandBus, type Command } from '@endora-commerce/platform/commands';
-import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
+import { sealedBuyerSelfServiceGrants, sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 import { EventBus } from '@endora-commerce/platform/events';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
@@ -28,13 +28,22 @@ import {
 // `specs/193-admin-form-extensions/` D-300.10 — `organization.register` is a
 // buyer self-service write, and the bus admits the flag only on an action a
 // manifest lists, so the bus is composed with this module's list.
+// `specs/189-command-middleware/` D-296.14 — and the claim is the grant
+// `registerModule` would receive, minted by a registry the bus binds against.
+const DECLARED = (manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'organizations', action }));
+const grants = sealedBuyerSelfServiceGrants(DECLARED);
 const buyerSelfService = {
   hooks: sealedCommandHookRegistry({
     hookableActions: [],
     moduleDependencies: {},
     hooks: [],
-    buyerSelfServiceActions: (manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'organizations', action })),
+    buyerSelfServiceActions: DECLARED,
   }),
+  buyerSelfServiceGrants: grants.registry,
+};
+const buyerSelfServiceGrants = {
+  register: grants.grantOf('organization.register'),
+  joinRequest: grants.grantOf('organization.join_request.create'),
 };
 
 /**
@@ -115,7 +124,7 @@ function harness(values?: RegistrationCustomFieldValues, steps: string[] = []) {
   // `specs/176-command-hooks-outbox/` — registration is a Command on the bus;
   // the first account is the child the account port prepares.
   const commandBus = new CommandBus({ em: { fork: () => em } } as unknown as MikroORM, auditLog, new EventBus(), buyerSelfService);
-  const commands: CustomerAccountMemberCommandPort = {
+  const commands: Pick<CustomerAccountMemberCommandPort, 'prepareCreate'> = {
     prepareCreate: async (input) => ({
       customerAccountId: ACCOUNT_ID,
       command: (target) => {
@@ -138,6 +147,7 @@ function harness(values?: RegistrationCustomFieldValues, steps: string[] = []) {
   };
   const events = { emit: vi.fn() } as unknown as OrganizationEventBus;
   const registration = new RegistrationService({
+    buyerSelfServiceGrants,
     emFactory: () => em,
     commandBus,
     events,

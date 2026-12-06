@@ -102,6 +102,9 @@ written here would be a second declaration of the same fact, and the two would d
 | Slot projection declaration | `fieldSlotHook`'s `projects` on `@endora-commerce/platform/kernel` (`FieldSlotProjections`, `FieldSlotProjection`: `fieldSet`, `mismatchCode`, `entries` of `key`, `from`, `project`, `current`, and `unprojected` of `action`, `reason`, D-300.80) | stable | write |
 | Command field input | `Command.fieldInput` on `@endora-commerce/platform/commands` (`CommandFieldInput`: `sent`, `derive`) | stable | call |
 | Writer `derivedInput` | the `derivedInput` flag of a `ctx.fieldSets` writer (`FieldSetWriter`) | stable | write |
+| Admin zone name | the members of `AdminZoneNameSchema` in `packages/contracts/src` | stable | identity |
+| Zone props | the zone's entry in `AdminZonePropsMap` | additive-only | read |
+| Record-tab host reserved and default ids | `RECORD_TAB_HOSTS`: each member of a row's `reservedIds`, and its `defaultTab` | stable | identity |
 
 **There is no `@api` tag, and do not add one.** Issue #1820 named the port population "`@api`
 ports"; the marker that already makes an interface a published port is `Container name:`, and a
@@ -112,7 +115,9 @@ to `specs/187-side-table-extensions/`, `specs/188-policy-points/` and
 `specs/189-command-middleware/`; the seven rows after them are the form-extension kinds of
 `specs/193-admin-form-extensions/` (FR-005, `contracts/form-field-declaration.md` §5), and the last
 three are its slot projection (issue #2080, `contracts/field-slots.md` §4.1): a slot module writes
-`projects`, the platform calls an owner's `fieldInput`, and the owner writes `derivedInput`. A feature
+`projects`, the platform calls an owner's `fieldInput`, and the owner writes `derivedInput`. The
+three admin zone rows are `specs/197-universal-record-tabs/`'s (OQ-7 = A, owner, 2026-12-04;
+research R12). A feature
 that ships a kind adds its derivation to the comparison in the same merge request; until then its
 row is the rule and not yet an instrument.
 
@@ -124,6 +129,30 @@ supplies a kind the field accepts: adding a kind is compatible, removing one is 
 operator row whose kind was removed is ignored and listed as `no-longer-accepted` rather than refused.
 The manifest fields `fieldSets`, `adminForms`, `formOverrides` and `inputControls` are covered by the
 *Manifest extension fields* row above.
+
+**The admin zone rows, read.** A zone name is `identity` because a contribution names the literal, and
+`stable` rather than frozen because a host screen is renamed or retired more often than a port: the
+rename is a new member beside the old one, whose own doc comment carries the `@deprecated` tag for one
+release. Zone props are `read` — the host supplies them and the contribution reads them — so a host may
+add a prop and may not remove or narrow one. A record-tab host's reserved ids and default tab are
+`identity`: a contribution relies on the reserved set to choose an id the host will draw, and a link
+built against `?tab=<id>` on the default. A reserved id is deprecated in the element's own doc
+comment; a host that retires a tab into an alias keeps its id reserved, which is what the declaration
+already requires. A zone's props, reserved ids and default tab follow the zone: when the zone is
+removed after its deprecation release they go with it, unreported.
+
+**The per-action manifest listings, read.** Beside `hookableActions`, a module lists actions it owns in
+three more manifest fields the platform reads as composition input: `erasureActions`
+(`specs/189-command-middleware/` D-296.13), `ruleCheckActions` (`specs/193-admin-form-extensions/`
+`contracts/field-rules.md` §2: who owns an action at the form seal, and an erasure listed there is
+refused `erasure-is-writer`) and `buyerSelfServiceActions` (189 D-296.14: which actions get a
+buyer-self-service grant). A fourth, `buyerSelfServiceCalls` (189 D-296.15, FR-067), lists the owner
+actions a module claims as a buyer's own write through the owner's port, and the composer seals it
+against the owners' `buyerSelfServiceActions`. An overlay or a third-party module writes each in its own manifest, so
+removing the field or narrowing its schema breaks that manifest at composition — they are on the
+*Manifest extension fields* row and `check:release-intent --since` compares them (issue #2243). The
+comparison's list is `OWNED_MANIFEST_FIELDS` in `backend/scripts/lib/contract-surface.ts`; a feature
+adding a per-action listing adds it there in the same merge request.
 
 **Not on the list, deliberately**: domain event payloads (`*.v1`), which have their own rule —
 adding a field is reviewed, removing one is a new `.vN`; HTTP API shapes, versioned under Principle
@@ -187,7 +216,9 @@ the nearest `v*` release tag reachable from it (`git describe`) — run in the `
 deprecation-release rule, the grammar, the extensible-set licence and the sanctioned-break ledger
 above, derived for the rows
 `specs/186-aggregate-ports/` owns (ports, their interfaces and methods, hookable action ids, their
-phases, hook and outbox data, the 186 manifest fields, the extensible host table). A sibling
+phases, hook and outbox data, the 186 manifest fields, the extensible host table) and the three admin
+zone rows `specs/197-universal-record-tabs/` owns (`zone:<name>`, `zone:<name>#props`,
+`zone:<name>#reserved:<id>`, `zone:<name>#defaultTab`). A sibling
 feature's rows are the rule and not yet an instrument until it adds their derivation to
 `backend/scripts/lib/contract-surface.ts`. `check:port-shape` holds the `Container name:` marker,
 refuses optional methods, and holds every custom-field host to its aggregate port.

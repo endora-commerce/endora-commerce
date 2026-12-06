@@ -22,6 +22,15 @@ import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import type { Organization } from '../entities/organization.entity.js';
 import { RegistrationService, type OrganizationEventBus } from './registration-service.js';
 import type { RegistrationConflictDecision } from './registration-conflict-policy.js';
+import { sealedBuyerSelfServiceGrants } from '@endora-commerce/test-kit/command-hooks';
+import { manifest } from '../../manifest.js';
+
+// `specs/189-command-middleware/` D-296.14 — the grants `registerModule` would hand the service.
+const GRANTS = sealedBuyerSelfServiceGrants((manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'organizations', action })));
+const buyerSelfServiceGrants = {
+  register: GRANTS.grantOf('organization.register'),
+  joinRequest: GRANTS.grantOf('organization.join_request.create'),
+};
 
 const TARGET = '7b0c3f5e-1a2b-4c3d-8e9f-0a1b2c3d4e5f';
 const OTHER = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
@@ -91,7 +100,7 @@ function harness(options: Options = {}) {
           };
     },
   } as unknown as Pick<CommandBus, 'run'>;
-  const commands: CustomerAccountMemberCommandPort = {
+  const commands: Pick<CustomerAccountMemberCommandPort, 'prepareCreate'> = {
     prepareCreate: async (input) => {
       steps.push('hash');
       validated.push(`account values: ${JSON.stringify(input.customFieldValues ?? {})}`);
@@ -99,6 +108,7 @@ function harness(options: Options = {}) {
     },
   };
   const service = new RegistrationService({
+    buyerSelfServiceGrants,
     emFactory: () => em,
     commandBus,
     events: { emit: () => undefined } as unknown as OrganizationEventBus,

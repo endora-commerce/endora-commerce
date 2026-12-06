@@ -73,6 +73,16 @@ describe('newsletter off-state (Constitution XVII)', () => {
           headers: channel,
           payload: { email: 'off-state-probe@example.test' },
         },
+        // Feature 196 — the consent definitions, admin and public.
+        { url: '/api/v1/admin/newsletter/consents', cookies: admin },
+        {
+          method: 'POST',
+          url: '/api/v1/admin/newsletter/consents',
+          cookies: admin,
+          payload: {},
+        },
+        { url: '/api/v1/admin/newsletter/sales-channels', cookies: admin },
+        { url: '/api/v1/newsletter/consents', headers: channel },
       ],
       adminPresence: { cookies: admin },
       settingWrite: {
@@ -110,6 +120,28 @@ describe('newsletter off-state (Constitution XVII)', () => {
       });
       expect(await descriptorNames()).toContain('newsletter.Signup');
       expect(await storefrontPresence()).toBe(true);
+    },
+  );
+
+  // Feature 196 — off is non-destructive: the definitions stay, and are served again once on.
+  it.each<OffStateAxis>(['deactivated', 'platform-unavailable'])(
+    'keeps the consent definitions while off (%s) and serves them again once on',
+    async (axis) => {
+      const codes = async (): Promise<string[]> => {
+        const res = await h.app.inject({ method: 'GET', url: '/api/v1/newsletter/consents', headers: channel });
+        expect(res.statusCode, res.body).toBe(200);
+        return (res.json() as { data: { items: Array<{ code: string }> } }).data.items.map((item) => item.code);
+      };
+      expect(await codes()).toContain('newsletter_marketing');
+      await withModuleOff('newsletter', axis, async () => {
+        const off = await h.app.inject({ method: 'GET', url: '/api/v1/newsletter/consents', headers: channel });
+        expect(off.statusCode).toBe(503);
+        const rows = (await h.em().execute(
+          `select count(*)::int as n from newsletter_consent_definitions where code = 'newsletter_marketing'`,
+        )) as Array<{ n: number }>;
+        expect(rows[0]!.n).toBe(1);
+      });
+      expect(await codes()).toContain('newsletter_marketing');
     },
   );
 });

@@ -1411,6 +1411,7 @@ VAT validation panel.
 | `409 ORGANIZATION_CONVERSION_REFUSED` `not_personal` | The organization is already a company |
 | `409 ORGANIZATION_CONVERSION_REFUSED` `deleted` | The organization is deleted, or its customer was erased by the retention sweep |
 | `409 ORGANIZATION_CONVERSION_REFUSED` `owner_not_administrator` | The member does not hold *Administrator* — a data fault to report, not an operator's error |
+| `409 ORGANIZATION_CONVERSION_REFUSED` `no_active_administrator` | The organization has no active, unblocked *Administrator*: its member is blocked or deleted. Unblock or restore the member, then convert |
 | `409 ORGANIZATION_WRITE_CONTENDED` | A concurrent change to organizations (for example a tax-ID scope switch) held the lock; try again |
 | `404 NOT_FOUND` | Unknown, or outside a sales representative's reach |
 
@@ -1919,7 +1920,7 @@ How an operator merges, follows and resumes a merge in the Admin UI is the
 
 | Method and path | Permission | What it does |
 | --- | --- | --- |
-| `POST /api/v1/admin/organizations/:id/merge-preview` | `organizations:merge` | `{ loserId }` — refusals, per area how many records would follow, and the values that differ. Writes nothing. |
+| `POST /api/v1/admin/organizations/:id/merge-preview` | `organizations:merge` | `{ loserId }` — refusals, per area how many records would follow, and the values that differ. Each differing field carries `writable`: `false` when taking the loser's value would change a field whose `writePermission` you lack, so the start would refuse that choice with `403`. Validation rules are not judged here, because they depend on the chosen value. When the union of the order-confirmation e-mails changes the survivor's list, `orderConfirmationEmails: { writable, permission? }` says the same of them, `permission` naming the one you lack when `writable` is `false`; absent otherwise. Writes nothing. |
 | `POST /api/v1/admin/organizations/:id/merges` | `organizations:merge` | `{ loserId, fieldChoices?, customFieldChoices?, acknowledgeIrreversible: true }` — re-checks the preview and starts the merge (`202`). The deployment's field rules hold the outcome on the survivor: a chosen value that breaks a tightened rule is `422 FIELD_RULE_VIOLATION`, and a changed field whose `writePermission` you lack is `403 FIELD_WRITE_FORBIDDEN`; `details[].path` names the field, and nothing is recorded, frozen or enqueued. |
 | `GET /api/v1/admin/organization-merges` | `organizations:merge` | `?state=&organizationId=` — merges both of whose organizations you reach. |
 | `GET /api/v1/admin/organization-merges/:mergeId` | `customers:read` | One merge with its steps. |
@@ -1940,9 +1941,14 @@ releases it in the same write, and the loser's latest VAT validation result come
 
 ### While a merge runs, and after {#merge-during-and-after}
 
-- From the start until completion the loser is **frozen**: a write naming it — from an
-  operator, a buyer, an API key or another module — is refused with
-  `409 RECORD_MERGE_IN_PROGRESS`. Writes to the survivor continue.
+- From the start until completion the loser is **frozen**: a write naming it, or moving a record
+  out of it — from an operator, a buyer, an API key or another module — is refused with
+  `409 RECORD_MERGE_IN_PROGRESS`. Moving a member, an address, a quote or a webhook from the loser
+  to the survivor or to any other organization waits for the merge, which moves them itself; retry
+  once it has completed. The same holds for moving a child organization of the loser to another
+  parent (`POST /api/v1/admin/organizations/:id/parent`): the merge moves the loser's children
+  under the survivor itself. Deleting a record of the loser is not refused. Writes to the survivor
+  continue.
 - The merge runs as a background job in phases (structure, configuration, addresses, members,
   records, finalize). A failed step is retried; when the retries are exhausted the merge stops
   in *needs attention* and can be resumed. A field rule deployed while the merge runs is a new
@@ -1962,7 +1968,10 @@ releases it in the same write, and the loser's latest VAT validation result come
   SQL or a native ORM call (`nativeUpdate`, `nativeInsert`, `upsert`) is not seen there: declare
   the participation `freeze: 'guarded'` and call `assertMergeWritable(host, ids)` from
   `@endora-commerce/platform/tenancy` before it. `check:merge-participation` finds every such
-  site.
+  site. An ORM update that changes such a reference **off** a frozen record is refused too, read
+  from the value it replaces; a SQL or native site that changes one should also call
+  `assertMergeWritable(host, currentIds)` on the value it replaces, read `for update` in the same
+  transaction — the check does not find a site that omits this.
 - For module authors: `check:merge-participation` and the completeness check at merge start find
   a reference by its property name only — `organizationId`, `organizationIds` and
   `*OrganizationId(s)` (`projectId` and `*ProjectId` for a project). An Organization reference

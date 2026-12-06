@@ -60,6 +60,43 @@ The review of #1950 and the owner's answers to it.
 - Q: A Project merge takes the union of both Projects' Organizations (FR-090). → Kept (option C);
   the preview lists the Organizations gaining access and the start confirms them apart.
 
+### Session 2026-12-05
+
+The review of `research-2294.md` (issue #2294: the freeze also holds a move **off** the frozen
+loser). The reviewer accepted the design and answered its four open questions.
+
+- Q: Is a hard delete of a loser row refused while the loser is frozen? → No. A delete is a
+  legitimate removal: the merged result simply lacks that row, and nothing is left inconsistent the
+  way a silent move leaves it (a moved row escapes its participant's disposition, its audit entry
+  with the merge id and the finalize sweep; a deleted one is not moved at all, and each step stays
+  idempotent because it re-reads what is still the loser's, FR-007). The freeze holds updates only.
+- Q: May a row be moved off an **archived** loser after completion? → Yes. What is left there is
+  `kept` history, a *survivor wins* or *stricter* leftover, or a deferred step's rows, and a hand
+  repair of the last (R-4) must keep working. Only a **frozen** loser holds a move off it; a write
+  that names an archived loser as the value it sets is still refused (FR-053).
+- Q: The pub/sub window — a process that has not yet learnt a freeze lets a move off the loser
+  through. → Accepted, as for every existing freeze seam: it is milliseconds, at most the
+  five-minute reload, and closing it would need a row lock or a database read on the guard path.
+  #2239's local fix in `customer_accounts` stays as defence in depth for its worst known effect.
+- Q: Should `check:merge-participation` find a native SQL update of a declared reference that does
+  not ask the freeze about the value it replaces? → No, not while no such site exists. The ORM
+  guard reads the replaced value from the change set, and every in-repository move off a host
+  reference outside merge code is an ORM flush (`research-2294.md` D1). A native site that changes
+  a declared reference already has to ask `assertMergeWritable` about the value it sets
+  (`unguarded-reference-write`, FR-046); asking about the value it replaces is written guidance
+  (`contracts/merge-participation-check.md` §2), because the static check cannot tell which value
+  a site passes, and an instrument for a site that does not exist is YAGNI. Revisit when the first
+  such site appears.
+- Q: Does the freeze hold an `organization.move` of a child of the frozen loser to another parent
+  (issue #2314)? → Yes. The host declares `Organization.parentId` as a `re_point` reference under
+  its own key `host-structure`, so FR-004's source side refuses the move `409
+  RECORD_MERGE_IN_PROGRESS`. The merge's outcome is unchanged: the structure step still re-points
+  the loser's children to the survivor and stays the **only** writer of that re-point, because no
+  participant step and no finalize re-count reads a `host-structure` reference. No new flag is
+  needed, and the guard does not skip the reference as it skips `kept`. After a completed merge
+  exactly one audit entry names each re-pointed child: the structure step's, with the merge id
+  (`research-2294.md` §0).
+
 ## Context
 
 A store accumulates duplicates. The same company registers twice, an ERP import creates a second
@@ -365,7 +402,12 @@ viewers, tasks and mentions, merge them, and assert each disposition of the Proj
   refusal now applies, the start MUST be refused.
 - **FR-004**: Starting a merge MUST, in one Command owned by the host's module, record the merge
   (survivor, loser, field choices, actor, source) and **freeze** the loser. From then on every write
-  naming the loser, other than the merge's own steps, MUST be refused as *merge in progress*.
+  naming the loser **as the value it sets or the value it replaces**, other than the merge's own
+  steps, MUST be refused as *merge in progress*: a row moved off the loser mid-merge escapes its
+  participant's disposition and the finalize sweep (issue #2294,
+  `specs/192-organization-merge/research-2294.md`). A hard delete of a loser row is not refused,
+  and an archived loser's leftovers may still be moved to the survivor (Clarifications, Session
+  2026-12-05).
 - **FR-005**: Each module that holds references to the host MUST re-parent its own records in its own
   **step**, through its own audited Command(s), exposed on its aggregate port where the records
   are an aggregate (`specs/186-aggregate-ports/`). No module MAY write another module's records for

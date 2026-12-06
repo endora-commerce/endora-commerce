@@ -42,6 +42,11 @@ function customerDescription(c: AdminCustomerSummary): string {
 export interface CustomerPickerProps {
   value: string | null;
   onChange: (customerAccountId: string | null) => void;
+  /**
+   * Called beside `onChange` with the chosen option, its id and label (`null` when cleared), for a
+   * caller that names the choice elsewhere — a filter chip — once the rows it read no longer carry it.
+   */
+  onSelectOption?: (option: { value: string; label: string } | null) => void;
   status?: 'active' | 'blocked' | 'deleted';
   /** When set, only accounts belonging to this organization are searched
    *  (feature 062 — distributor-binding service-account picker). */
@@ -144,7 +149,13 @@ export function CustomerPicker(props: CustomerPickerProps): ReactNode {
     <Combobox<string>
       options={options}
       value={props.value}
-      onChange={props.onChange}
+      onChange={(next): void => {
+        props.onChange(next);
+        if (props.onSelectOption) {
+          const chosen = next === null ? undefined : options.find((o) => o.value === next);
+          props.onSelectOption(chosen ? { value: chosen.value, label: chosen.label } : null);
+        }
+      }}
       onSearchChange={handleSearchChange}
       manualFilter
       loading={searching}

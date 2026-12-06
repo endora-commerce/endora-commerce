@@ -138,25 +138,26 @@ describe('GroupedLineRows', () => {
   });
 
   it('describes the grouping notice of the comparison, in both languages', () => {
-    expect(describeRfqDiff({ kind: 'grouping' }, 'en-US')).toBe('The arrangement of the lines changed.');
-    expect(describeRfqDiff({ kind: 'grouping' }, 'pl-PL')).toBe('Zmieniono układ pozycji.');
+    expect(describeRfqDiff({ kind: 'grouping' }, 'en-US', 'PLN')).toBe('The arrangement of the lines changed.');
+    expect(describeRfqDiff({ kind: 'grouping' }, 'pl-PL', 'PLN')).toBe('Zmieniono układ pozycji.');
     // The other kinds read as they did.
-    expect(describeRfqDiff({ kind: 'line_removed', productId: 'p', productName: 'Bolt' }, 'pl-PL')).toBe('Usunięto: Bolt');
+    expect(describeRfqDiff({ kind: 'line_removed', productId: 'p', productName: 'Bolt' }, 'pl-PL', 'PLN')).toBe('Usunięto: Bolt');
   });
 
   it('names the group of a product on several lines, so the entry says which line (N-32)', () => {
     const entry = { kind: 'line_quantity', productId: 'p', productName: 'Bolt', before: 5, after: 3 } as const;
-    expect(describeRfqDiff({ ...entry, groupName: 'Hall A' }, 'pl-PL')).toBe('Bolt (Hall A): ilość 5 → 3');
-    expect(describeRfqDiff({ ...entry, groupName: null }, 'pl-PL')).toBe('Bolt (Pozostałe pozycje): ilość 5 → 3');
-    expect(describeRfqDiff({ ...entry, groupName: null }, 'en-US')).toBe('Bolt (Other items): quantity 5 → 3');
+    expect(describeRfqDiff({ ...entry, groupName: 'Hall A' }, 'pl-PL', 'PLN')).toBe('Bolt (Hall A): ilość 5 → 3');
+    expect(describeRfqDiff({ ...entry, groupName: null }, 'pl-PL', 'PLN')).toBe('Bolt (Pozostałe pozycje): ilość 5 → 3');
+    expect(describeRfqDiff({ ...entry, groupName: null }, 'en-US', 'PLN')).toBe('Bolt (Other items): quantity 5 → 3');
     expect(
       describeRfqDiff(
         { kind: 'line_added', productId: 'p', productName: 'Bolt', groupName: 'Hall B', quantity: 2, agreedUnitPrice: null },
         'pl-PL',
+        'PLN',
       ),
     ).toBe('Dodano: Bolt (Hall B) × 2');
     // A product on one line is named as before.
-    expect(describeRfqDiff(entry, 'pl-PL')).toBe('Bolt: ilość 5 → 3');
+    expect(describeRfqDiff(entry, 'pl-PL', 'PLN')).toBe('Bolt: ilość 5 → 3');
   });
 });
 
@@ -197,8 +198,8 @@ describe('describeRfqDiff speaks the page language', () => {
 
   for (const { entry, en, pl } of cases) {
     it(`describes ${entry.kind} in English and in Polish`, () => {
-      expect(describeRfqDiff(entry as RfqDiffEntry, 'en-US')).toBe(en);
-      expect(describeRfqDiff(entry as RfqDiffEntry, 'pl-PL')).toBe(pl);
+      expect(describeRfqDiff(entry as RfqDiffEntry, 'en-US', 'PLN')).toBe(en);
+      expect(describeRfqDiff(entry as RfqDiffEntry, 'pl-PL', 'PLN')).toBe(pl);
     });
   }
 
@@ -210,12 +211,21 @@ describe('describeRfqDiff speaks the page language', () => {
       quantity: 2,
       agreedUnitPrice: 1.5,
     };
-    expect(describeRfqDiff(entry, 'en-US')).toMatch(/^Added: Bolt × 2 at \S/);
-    expect(describeRfqDiff(entry, 'pl-PL')).toMatch(/^Dodano: Bolt × 2 po \S/);
+    expect(describeRfqDiff(entry, 'en-US', 'PLN')).toMatch(/^Added: Bolt × 2 at \S/);
+    expect(describeRfqDiff(entry, 'pl-PL', 'PLN')).toMatch(/^Dodano: Bolt × 2 po \S/);
+  });
+
+  // Issue #2000 — the prices read as bare decimals (`1.50`) beside totals formatted as money.
+  it('formats the prices as money in the currency, a unit price at its significant places', () => {
+    const added: RfqDiffEntry = { kind: 'line_added', productId: 'p', productName: 'Bolt', quantity: 2, agreedUnitPrice: 1.5 };
+    expect(describeRfqDiff(added, 'pl-PL', 'PLN')).toMatch(/^Dodano: Bolt × 2 po 1,50\s*zł$/);
+    const price: RfqDiffEntry = { kind: 'line_agreed_unit_price', productId: 'p', productName: 'Bolt', before: 1.5, after: 0.0125 };
+    expect(describeRfqDiff(price, 'pl-PL', 'PLN')).toMatch(/^Bolt: cena 1,50\s*zł → 0,0125\s*zł$/);
+    expect(describeRfqDiff({ ...price, before: null }, 'pl-PL', 'PLN')).toMatch(/^Bolt: cena — → 0,0125\s*zł$/);
   });
 
   it('keeps a product name that looks like a replacement pattern verbatim', () => {
     const entry = { kind: 'line_removed', productId: 'p', productName: "Bolt $& {line} $'" } as const;
-    expect(describeRfqDiff(entry, 'en-US')).toBe("Removed: Bolt $& {line} $'");
+    expect(describeRfqDiff(entry, 'en-US', 'PLN')).toBe("Removed: Bolt $& {line} $'");
   });
 });

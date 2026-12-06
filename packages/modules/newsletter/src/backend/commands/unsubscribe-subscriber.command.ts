@@ -1,5 +1,6 @@
 import { isUuidShape } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
+import { NewsletterSubscriberConsent } from '../entities/newsletter-subscriber-consent.entity.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
 
@@ -17,6 +18,11 @@ export interface UnsubscribeSubscriberResult {
  * `{ ok: false }`, an already-unsubscribed subscriber `{ ok: true }`, and
  * neither writes or records anything. The one entry holds the status and
  * whether a reason was given, never its text (#470): that is on the subscriber.
+ *
+ * Feature 196 (FR-027) — every consent record of the subscriber that is not yet
+ * withdrawn is withdrawn at the unsubscribe time, in this transaction; the rows
+ * stay as history. Every unsubscribe path — the e-mail link, the account page,
+ * the admin — runs this Command, so all three withdraw. The entry counts them.
  */
 export function makeUnsubscribeSubscriberCommand(input: {
   subscriberId: string;
@@ -31,8 +37,9 @@ export function makeUnsubscribeSubscriberCommand(input: {
       const subscriber = await em.findOne(NewsletterSubscriber, { id: input.subscriberId });
       if (!subscriber) return { result: { ok: false, unsubscribed: null }, skipAudit: true };
       if (subscriber.status === 'unsubscribed') return { result: { ok: true, unsubscribed: null }, skipAudit: true };
+      const unsubscribedAt = new Date();
       subscriber.status = 'unsubscribed';
-      subscriber.unsubscribedAt = new Date();
+      subscriber.unsubscribedAt = unsubscribedAt;
       subscriber.unsubscribeReason = input.reason ?? null;
       const existing = await em.findOne(NewsletterSuppression, { email: subscriber.email });
       if (!existing) {
@@ -42,10 +49,12 @@ export function makeUnsubscribeSubscriberCommand(input: {
           detail: input.reason ?? null,
         });
       }
+      const open = await em.find(NewsletterSubscriberConsent, { subscriberId: subscriber.id, withdrawnAt: null });
+      for (const record of open) record.withdrawnAt = unsubscribedAt;
       await em.flush();
       return {
         result: { ok: true, unsubscribed: { subscriberId: subscriber.id, email: subscriber.email } },
-        after: { status: 'unsubscribed', hasReason: Boolean(input.reason) },
+        after: { status: 'unsubscribed', hasReason: Boolean(input.reason), withdrawnConsentCount: open.length },
       };
     },
   };

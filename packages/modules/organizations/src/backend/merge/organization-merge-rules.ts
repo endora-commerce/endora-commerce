@@ -245,6 +245,16 @@ export function mergedSurvivorFields(
   return { choices, emails, after, changed };
 }
 
+/**
+ * Does the e-mail union change the survivor's order-confirmation e-mails
+ * (issue #2169)? Exactly when `mergedSurvivorFields` counts
+ * `orderConfirmationEmails` as changed — the choices never touch it — so the
+ * preview judges the union the start holds.
+ */
+export function emailUnionChanges(survivor: MergeableOrganization, loser: MergeableOrganization): boolean {
+  return mergedSurvivorFields(survivor, loser, {}).changed.includes('orderConfirmationEmails');
+}
+
 /** The custom-field keys whose values differ, with the same default rule (FR-031). */
 export function customFieldDifferences(
   survivor: MergeableOrganization,

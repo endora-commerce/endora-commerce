@@ -2,6 +2,7 @@ import {
   ORGANIZATION_MERGE_PHASES,
   RECORD_MERGE_HOST_STRUCTURE_KEY,
   type OrganizationMergePreview,
+  type RecordMergeChoice,
   type RecordMergeStep,
   type RecordMergeRecord,
 } from '@endora-commerce/contracts';
@@ -117,6 +118,37 @@ export function canStart(preview: OrganizationMergePreview | null): boolean {
   return preview !== null && preview.refusals.length === 0;
 }
 
+/**
+ * Is an offered field locked to the survivor's value? Only when the preview
+ * said the administrator may not change it (`specs/193-admin-form-extensions/`
+ * T107): a field it did not judge stays a choice, and the start answers.
+ */
+export function isLockedField(field: OrganizationMergePreview['fields'][number]): boolean {
+  return field.writable === false;
+}
+
+/**
+ * The choices the review step opens with: each field's default, except a
+ * locked field, which keeps the survivor's value whatever its default — so a
+ * start never takes a value the admin may not write (T107).
+ */
+export function initialFieldChoices(preview: OrganizationMergePreview): Record<string, RecordMergeChoice> {
+  return Object.fromEntries(preview.fields.map((field) => [field.code, isLockedField(field) ? 'survivor' : field.default]));
+}
+
+/**
+ * The combined order-confirmation e-mails the administrator may not change,
+ * said before the start (issue #2169): only when the preview judged them not
+ * writable. The union is never a choice, so nothing on the screen avoids it;
+ * the row names who can start the merge. Not the control: Next and Merge stay
+ * enabled, and the start's `403` is what refuses.
+ */
+export function emailUnionNotice(preview: OrganizationMergePreview): { readonly permission: string | null } | null {
+  const union = preview.orderConfirmationEmails;
+  if (union === undefined || union.writable) return null;
+  return { permission: union.permission ?? null };
+}
+
 /** The modules the start waits for (`RECORD_MERGE_PARTICIPATION_INCOMPLETE`), from the preview. */
 export function incompleteModules(preview: OrganizationMergePreview): readonly string[] {
   if (preview.incomplete.length > 0) return preview.incomplete;
@@ -213,14 +245,43 @@ export function isHostStep(step: Pick<RecordMergeStep, 'key'>): boolean {
   return step.key === RECORD_MERGE_HOST_STRUCTURE_KEY;
 }
 
-/** A value of a field the operator chooses between, as one line of text; `null` when empty. */
+/**
+ * What `fieldValueText` names a value with beyond this module's own bundle
+ * (issue #2132): the whole translation lookup, since the fulfilment
+ * strategies' labels are `core`'s (`fulfilment.strategy.<code>`, the words of
+ * the kit's strategy picker), and the customer groups' names by id, as
+ * `customer_accounts`' admin API lists them.
+ */
+export interface FieldValueLookups {
+  readonly translate?: Translate | undefined;
+  readonly customerGroupNames?: ReadonlyMap<string, string> | undefined;
+}
+
+/**
+ * The customer groups the preview's `customerGroupId` row names, so the screen
+ * asks for their names only when there is one to name.
+ */
+export function customerGroupIdsOf(preview: Pick<OrganizationMergePreview, 'fields'>): string[] {
+  const field = preview.fields.find((f) => f.code === 'customerGroupId');
+  if (field === undefined) return [];
+  return [field.survivor, field.loser].filter((id): id is string => typeof id === 'string' && id.length > 0);
+}
+
+/**
+ * A value of a field the operator chooses between, as one line of text; `null`
+ * when empty. A customer group is named, and one the lookup does not hold — it
+ * was deleted, or its list could not be read — shows as its id; a strategy
+ * code no bundle labels shows as itself.
+ */
 export function fieldValueText(
   code: string,
   value: unknown,
   own: (key: string, params?: Record<string, string | number>) => string,
+  lookups: FieldValueLookups = {},
 ): string | null {
   if (value === null || value === undefined || value === '') return null;
   if (code === 'vatStatus' && typeof value === 'string') return own(`vatStatus.${value}`);
+  if (code === 'customerGroupId' && typeof value === 'string') return lookups.customerGroupNames?.get(value) ?? value;
   if (code === 'registeredAddress' && typeof value === 'object') {
     const a = value as Record<string, unknown>;
     const parts = [a['street'], [a['postalCode'], a['city']].filter(Boolean).join(' '), a['country']]
@@ -231,10 +292,10 @@ export function fieldValueText(
   if (code === 'fulfilmentStrategy' && typeof value === 'object') {
     const f = value as { strategy?: unknown; warehouseOrder?: unknown };
     if (f.strategy === null || f.strategy === undefined) return null;
+    const strategy = String(f.strategy);
+    const label = (lookups.translate === undefined ? null : resolved(lookups.translate, 'core', `fulfilment.strategy.${strategy}`)) ?? strategy;
     const warehouses = Array.isArray(f.warehouseOrder) ? f.warehouseOrder.length : 0;
-    return warehouses > 0
-      ? own('merge.value.fulfilmentWithWarehouses', { strategy: String(f.strategy), count: warehouses })
-      : String(f.strategy);
+    return warehouses > 0 ? own('merge.value.fulfilmentWithWarehouses', { strategy: label, count: warehouses }) : label;
   }
   if (Array.isArray(value)) return value.length > 0 ? value.map(String).join(', ') : null;
   if (typeof value === 'boolean') return own(value ? 'merge.value.yes' : 'merge.value.no');

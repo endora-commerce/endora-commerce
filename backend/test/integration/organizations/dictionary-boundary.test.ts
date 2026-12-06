@@ -38,6 +38,8 @@ describe('Organizations dictionary boundary', () => {
       commandBus: { run: unreachable },
       events: new EventBus(),
       accounts: { read: customerAccountPortsFor(() => em).read, commands: { prepareCreate: unreachable } },
+      // 189 D-296.14 — never carried: the bus is never reached.
+      buyerSelfServiceGrants: { register: unreachable as never, joinRequest: unreachable as never },
       dictionaryValidator: validator,
     });
   });

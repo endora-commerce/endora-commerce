@@ -30,6 +30,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | Moduł | Wiążąca | Co to oznacza |
 | --- | --- | --- |
 | `_i18n` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `addresses` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `admin_roles` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `admin_users` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `auth` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
@@ -50,6 +51,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `document_templates` | nie | refuses-without `documentRenderPort` — zapytań ofertowych nie można eksportować do PDF ani wybrać dla nich szablonu PDF |
 | `document_templates` | nie | contributes-to `documentTypeRegistry` |
 | `pwa` | nie | degrades-without `customerPushPort` — kupujący nie dostają powiadomień push o swoich zapytaniach ofertowych na swoje urządzenia; każdy rekord dostarczenia zamyka się jako pominięty (moduł wyłączony). |
+| `related_payers` | nie | degrades-without `relatedPayerLinkReadPort` — zapytanie ofertowe nie ma powiązanego płatnika: kandydatami na płatnika są korzeń drzewa oddziału i sam oddział. |
 | `webhooks` | nie | contributes-to `webhookEventRegistry` |
 
 ## Uprawnienia
@@ -83,4 +85,9 @@ Pakiety tłumaczeń w katalogu `i18n` modułu, po jednym pliku na każdy obsług
 
 ## Polecenia operatora
 
-_Brak._
+Uruchamiaj je w katalogu głównym instancji. W klonie repozytorium Endora Commerce te same
+polecenia mają postać `pnpm --filter backend run cli -- quote_requests <command>`.
+
+| Polecenie | Działanie |
+| --- | --- |
+| `pnpm run cli quote_requests parties-fill` | Wypisuje oferty z pustym płatnikiem i płatnika, którego dostałaby każda z nich; z opcją --apply wypełnia je (raz, bez powiadomień). |

@@ -31,7 +31,6 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | --- | --- | --- |
 | `audit_logs` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
-| `cms` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `credentials` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `customers` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `email` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
@@ -54,6 +53,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `open-newsletter-automations` | `/newsletter/automations` | `newsletter:read` |
 | `open-newsletter-blocks` | `/newsletter/blocks` | `newsletter:read` |
 | `open-newsletter-campaigns` | `/newsletter/campaigns` | `newsletter:read` |
+| `open-newsletter-consents` | `/newsletter/consents` | `newsletter:read` |
 | `open-newsletter-provider` | `/newsletter/provider` | `newsletter:write` |
 | `open-newsletter-tags` | `/newsletter/tags` | `newsletter:read` |
 

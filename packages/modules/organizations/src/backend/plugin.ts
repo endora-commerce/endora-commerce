@@ -50,6 +50,7 @@ import { registerOrganizationAdminRoleRoutes } from './routes.admin-roles.js';
 import type { OrganizationRoleService } from './services/organization-role-service.js';
 import { OrganizationTreeService } from './services/organization-tree-service.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { OrganizationBuyerSelfServiceGrants } from './buyer-self-service-grants.js';
 import type { RequireAdminAnyFactory } from '@endora-commerce/platform/kernel';
 import type { DictionaryValidator, SalesRepAssignmentPort } from '@endora-commerce/contracts';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
@@ -63,6 +64,12 @@ import type { OrganizationsTranslate } from './services/organizations-prose.js';
  */
 
 export interface OrganizationsModuleOptions {
+  /**
+   * `specs/189-command-middleware/` D-296.14 — the grants `registerModule`
+   * received for this module's `buyerSelfServiceActions`; the registration's
+   * Commands carry them.
+   */
+  buyerSelfServiceGrants: OrganizationBuyerSelfServiceGrants;
   /**
    * Feature 072 (T094) — `customer_accounts` owns these now. Injected rather
    * than built here, because this host and `customers` each built their own and the
@@ -78,9 +85,10 @@ export interface OrganizationsModuleOptions {
    */
   customerAccountRead: CustomerAccountReadPort;
   /**
-   * `customer_accounts`' account creation as a Command factory
-   * (`specs/176-command-hooks-outbox/` FR-002): registration's first account
-   * is a child of its `organization.register` Command.
+   * `customer_accounts`' child-Command factories: registration's first account
+   * is a child of its `organization.register` Command
+   * (`specs/176-command-hooks-outbox/` FR-002), and the verification link's
+   * stamp a child of `organization.email_verified` (issue #2128).
    */
   customerAccountCommands: CustomerAccountMemberCommandPort;
   /**
@@ -296,6 +304,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       commandBus: options.commandBus,
       events: options.eventBus as OrganizationEventBus,
       accounts: { read: options.customerAccountRead, commands: options.customerAccountCommands },
+      buyerSelfServiceGrants: options.buyerSelfServiceGrants,
       ...(options.dictionaryValidator ? { dictionaryValidator: options.dictionaryValidator } : {}),
       ...(options.salesChannelMembership ? { channelMembership: options.salesChannelMembership } : {}),
       ...(options.registryLookup ? { registryLookup: options.registryLookup } : {}),
@@ -303,13 +312,14 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
       ...(options.joinRequests ? { joinRequests: options.joinRequests.registration } : {}),
     });
-    const verificationService = new EmailVerificationService(
-      options.emFactory,
-      options.eventBus as OrganizationEventBus,
-      accountPorts,
-      options.auditLogService,
-      options.joinRequests?.verification,
-    );
+    // Issue #2128 — one `organization.email_verified` Command; the account's
+    // stamp and the join request's submit are its children.
+    const verificationService = new EmailVerificationService({
+      emFactory: options.emFactory,
+      commandBus: options.commandBus,
+      accounts: { read: options.customerAccountRead, commands: options.customerAccountCommands },
+      ...(options.joinRequests ? { joinRequests: options.joinRequests.verification } : {}),
+    });
     const customerAuthService = options.customerAuthService;
     const invitationService = new InvitationService({
       emFactory: options.emFactory,
@@ -322,6 +332,8 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       ...(options.auditLogService ? { auditLog: options.auditLogService } : {}),
       ...(options.translate ? { translate: options.translate } : {}),
       resolveEmailLanguage: options.resolveEmailLanguage,
+      // 189 D-296.15 — the caller grant the account create is claimed with.
+      buyerSelfService: options.buyerSelfServiceGrants.invitationAccountCreate,
     });
     const roleService = options.customerRoleService;
     const passwordResetService = options.passwordResetService;

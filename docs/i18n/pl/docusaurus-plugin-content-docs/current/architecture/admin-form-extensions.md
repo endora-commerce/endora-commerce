@@ -467,7 +467,12 @@ Co kontrola robi z zapisem:
 | administrator | egzekwowane | sprawdzane względem uprawnień administratora, dla pól zmienianych przez zapis |
 | powiązany klucz API | egzekwowane | odrzucane (`reason: api-key-scopes-unresolved`): zakresy klucza nie docierają jeszcze do polecenia |
 | system (worker, import, wywołanie zwrotne integracji) | egzekwowane | niesprawdzane |
-| kupujący działający we własnym imieniu albo polecenie storefrontu deklarujące `buyerSelfService: true` | **pomijane** | **pomijane** |
+| kupujący działający we własnym imieniu albo polecenie storefrontu deklarujące `buyerSelfService` swoim uprawnieniem | **pomijane** | **pomijane** |
+
+Od 0.114.0 deklaracja nie jest flagą. Jest uprawnieniem, które jądro wydaje dla akcji wymienionej w
+`buyerSelfServiceActions` manifestu modułu, a moduł pobiera je przez `ctx.buyerSelfServiceGrant(action)`.
+Szyna poleceń odrzuca każdą inną deklarację, w tym samo `true`, z
+`500 COMMAND_BUYER_SELF_SERVICE_UNBOUND` ([Szyna poleceń](./command-bus.md#command-middleware)).
 
 Naruszenie odrzuca polecenie kodem `422 FIELD_RULE_VIOLATION` — albo `403 FIELD_WRITE_FORBIDDEN`,
 który ma pierwszeństwo, gdy zachodzą oba — z `details: [{ path, code, params, message }]`, po
@@ -519,7 +524,7 @@ nazwisko, a bez nich — część adresu e-mail przed `@`.
 
 **Wdrożenie, które zaostrza `name`, musi dopuszczać tak wyprowadzone nazwy.** Rejestracja w
 storefroncie i logowanie federacyjne to działania kupującego we własnym imieniu i pomijają kontrolę.
-Wywołanie systemowe `customerAccountCommandPort.createStandalone` bez `buyerSelfService: true`,
+Wywołanie systemowe `customerAccountCommandPort.createStandalone` bez uprawnienia `buyerSelfService`,
 opublikowany port naprawczy `ensureForCustomerAccount` oraz wykonane przez operatora odłączenie do
 organizacji osobistej podlegają regułom: wyprowadzona nazwa łamiąca regułę odrzuca je kodem
 `422 FIELD_RULE_VIOLATION` dla `name`. Stałe wartości zapisywane przy tworzeniu nigdy nie są
@@ -582,6 +587,15 @@ warunkową wymagalność ani uprawnienie zapisu, a nadal przechodzi przez Comman
 audytowane; a polecenie, które przywraca stan dopuszczony przez regułę (cofnięcie) albo przenosi
 zapisane wartości pod nowy klucz bez zmian (zmiana klucza), jest **odwróceniem**, a nie zapisem
 nowych wartości.
+
+Od 0.114.0 zadeklarowanego usunięcia danych nie odrzuca też middleware poleceń `admit` obejmujące
+wszystko ani prefiksowe; wstrzymać je może tylko `admit`, które wymienia jego akcję dokładnie
+([Middleware poleceń](./command-bus.md#command-middleware)). Dotyczy to tylko polecenia usunięcia
+danych uruchamianego przez moduł, który je zadeklarował: deklaracja `erasures` daje też modułowi po
+jednym **uprawnieniu do usunięcia danych** na akcję, które pobiera przez `ctx.erasureGrant(action)` i
+ustawia jako `Command.erasure`. Szyna poleceń odrzuca zadeklarowane usunięcie danych bez uprawnienia,
+a także uprawnienie na każdym innym poleceniu, z kodem `COMMAND_ERASURE_UNBOUND`. Polecenia, które
+usunięcie danych uruchamia jako podrzędne, nie potrzebują własnego uprawnienia.
 
 ## Wzorzec zastąpienia {#replacement-pattern}
 
@@ -878,7 +892,11 @@ jego rodziną oraz polami slotów. Wyłączone moduły
 pozostają na liście, oznaczone jako wyłączone, więc widać, co moduł zmieni, zanim się go włączy.
 Ekran niczego nie zmienia: układ operatora pozostaje na ekranie [Układ formularzy](#operator-layer),
 a nadpisanie pola, którego nie pokazuje żaden formularz, nie jest tu wymienione —
-[raport rozbieżności](#divergence) wymienia każde nadpisanie zadeklarowane przez wdrożenie.
+[raport rozbieżności](#divergence) wymienia każde nadpisanie zadeklarowane przez wdrożenie. Pole
+slotu, którego moduł chroni swoje wartości uprawnieniem `readPermission`, jest tu wymienione tylko
+jako metadane — klucz, etykieta, typ i punkt zaczepienia, nigdy wartość — każdemu posiadaczowi
+`platform.modules.read`, podczas gdy sam formularz pomija je dla administratora bez tego uprawnienia
+([Uprawnienia](#permissions)).
 
 Ekran czyta `GET /api/v1/admin/form-extensions` (`platform.modules.read`, kształt odpowiedzi
 `FormExtensionsResponseSchema` w `packages/contracts/src/admin-forms.ts`), rejestrowane przez moduł

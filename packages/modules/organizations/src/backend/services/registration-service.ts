@@ -21,6 +21,7 @@ import {
   type TaxIdScope,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { OrganizationBuyerSelfServiceGrants } from '../buyer-self-service-grants.js';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
@@ -161,7 +162,7 @@ export interface RegistrationAccountPorts {
    * Organization whose administrator could not be created is not a
    * registration, and the module is in any case non-deactivatable.
    */
-  commands: CustomerAccountMemberCommandPort;
+  commands: Pick<CustomerAccountMemberCommandPort, 'prepareCreate'>;
 }
 
 /**
@@ -208,6 +209,12 @@ export interface RegistrationServiceDeps {
   commandBus: Pick<CommandBus, 'run'>;
   events: OrganizationEventBus;
   accounts: RegistrationAccountPorts;
+  /**
+   * `specs/189-command-middleware/` D-296.14 — this module's grants of
+   * `organization.register` and `organization.join_request.create`, which the
+   * registration's Commands carry as their `buyerSelfService`.
+   */
+  buyerSelfServiceGrants: Pick<OrganizationBuyerSelfServiceGrants, 'register' | 'joinRequest'>;
   dictionaryValidator?: DictionaryValidator;
   channelMembership?: Pick<SalesChannelMembershipPort, 'bindToDefaultIfEmpty' | 'replaceChannelsForEntity'>;
   registryLookup?: RegistrationRegistryLookup;
@@ -323,6 +330,7 @@ export class RegistrationService {
       makeRegisterOrganizationCommand(
         {
           events: this.deps.events,
+          buyerSelfService: this.deps.buyerSelfServiceGrants.register,
           ...(this.deps.channelMembership ? { channelMembership: this.deps.channelMembership } : {}),
         },
         { request: req, taxId, salesChannelId: context.salesChannelId, customFieldValues, lookupRow, account },
@@ -400,7 +408,12 @@ export class RegistrationService {
     });
     const result = await this.deps.commandBus.run(
       makeRegistrationJoinRequestCommand(
-        { events: this.deps.events, settings: async () => settings, provisionCommand: joins.provisionCommand },
+        {
+          events: this.deps.events,
+          settings: async () => settings,
+          provisionCommand: joins.provisionCommand,
+          buyerSelfService: this.deps.buyerSelfServiceGrants.joinRequest,
+        },
         {
           taxId,
           expectedOrganizationId: target.id,

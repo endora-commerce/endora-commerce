@@ -5,6 +5,8 @@ import {
 import type { Command } from '@endora-commerce/platform/commands';
 import {
   eventEnvelope,
+  lockRoleOrganization,
+  lockSubjectAndAdministrators,
   memberNotFound,
   memberState,
   roleSnapshot,
@@ -24,7 +26,9 @@ export interface PromoteOrganizationAdminInput {
  * The path an operator reaches *because* an Organization has no administrator
  * left, so it has no last-administrator guard. Assigns the Organization's
  * *Administrator* role; idempotent — an account that
- * already holds it records nothing and emits nothing.
+ * already holds it records nothing and emits nothing. `409 VERSION_CONFLICT`
+ * when the account changed Organization or role while the Command waited for
+ * its lock (issue #2234).
  *
  * Audited against the Organization with `{ customerAccountId, role }` refs;
  * `customer_account.organization_role_changed.v1` is emitted on commit.
@@ -39,9 +43,10 @@ export function makePromoteOrganizationAdminCommand(
     objectId: input.organizationId,
     run: async ({ em }) => {
       const store = deps.store(em);
+      const facts = deps.organizationFacts(em);
       const account = await store.findMember(input.organizationId, input.customerAccountId);
       if (account === null) throw memberNotFound();
-      const administratorRoleId = await deps.roles.predefinedRoleId(input.organizationId, 'administrator');
+      const administratorRoleId = await facts.predefinedRoleId(input.organizationId, 'administrator');
       const fromRoleId = account.organizationRoleId;
       const result: CustomerAccountRoleChangeResult = {
         organizationId: input.organizationId,
@@ -52,7 +57,18 @@ export function makePromoteOrganizationAdminCommand(
       if (fromRoleId === administratorRoleId) {
         return { result, skipAudit: true };
       }
-      const before = memberState(account.id, await roleSnapshot(deps.roles, input.organizationId, fromRoleId));
+      // The lock order of `lockSubjectAndAdministrators` (issue #2234): the
+      // Organization `for share` and the role read again, then the account and
+      // its reload, which refuses `409 VERSION_CONFLICT` if it moved on
+      // meanwhile. No guard: it only adds an administrator.
+      await lockRoleOrganization(facts, input.organizationId, administratorRoleId);
+      const { satisfied } = await lockSubjectAndAdministrators(store, account, null, {
+        organizationId: input.organizationId,
+        roleId: administratorRoleId,
+      });
+      // A concurrent promotion committed first: idempotent, as when it is read so.
+      if (satisfied) return { result: { ...result, fromRoleId: administratorRoleId }, skipAudit: true };
+      const before = memberState(account.id, await roleSnapshot(facts, input.organizationId, fromRoleId));
       account.organizationRoleId = administratorRoleId;
       await store.save(account);
       return {

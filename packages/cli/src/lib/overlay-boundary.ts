@@ -279,7 +279,27 @@ export function describeOverlayBoundaryFinding(finding: OverlayBoundaryFinding):
   );
 }
 
-function stringLiterals(node: ts.Expression): readonly string[] | null {
+/**
+ * The expression a literal is written as, with what only the type checker reads taken
+ * off: `as const`, any other `as T`, `satisfies T` and parentheses, in any nesting
+ * (issue #1953). None of them changes the value, so a list written `[…] as const`
+ * declares exactly what the bare literal does. Unwrapping reaches a literal; it never
+ * makes one, so a name or a spread underneath still reads as `null`.
+ */
+function unwrapLiteral(node: ts.Expression): ts.Expression {
+  let value = node;
+  while (
+    ts.isAsExpression(value) ||
+    ts.isSatisfiesExpression(value) ||
+    ts.isParenthesizedExpression(value)
+  ) {
+    value = value.expression;
+  }
+  return value;
+}
+
+function stringLiterals(written: ts.Expression): readonly string[] | null {
+  const node = unwrapLiteral(written);
   if (!ts.isArrayLiteralExpression(node)) return null;
   const out: string[] = [];
   for (const element of node.elements) {
@@ -292,25 +312,81 @@ function stringLiterals(node: ts.Expression): readonly string[] | null {
 /**
  * The `dependencies` a manifest source declares, read as literals, or `null` when
  * the exported `manifest` carries no such array of string literals — a spread, a
- * name, a missing property. `defineModuleManifest({ … })` and a plain object both read.
+ * name, a missing property. `defineModuleManifest({ … })` and a plain object both read,
+ * and so does either of them, or the array, written `as const`, with `satisfies` or in
+ * parentheses ({@link unwrapLiteral}).
  */
 export function readManifestDependencies(source: string, file: string): readonly string[] | null {
+  const value = manifestPropertyOf(source, file, 'dependencies');
+  return value === null ? null : stringLiterals(value);
+}
+
+/** One port edge a manifest declares outside `dependencies`: the owner and the name. */
+export interface ManifestPortEdge {
+  readonly moduleId: string;
+  readonly name: string;
+}
+
+/**
+ * The port edges a manifest source declares in `acknowledgedDependencies` and
+ * `nonBindingDependencies`, read as literals — `check:port-dependencies`' other two
+ * ways of saying whose a resolved name is (its `acknowledgedPortEdges` and
+ * `nonBindingPortEdges`). An entry whose `moduleId` or `port` / `name` is not a
+ * string literal declares nothing, as a non-literal `dependencies` list does.
+ */
+export function readManifestPortEdges(source: string, file: string): readonly ManifestPortEdge[] {
+  const edges: ManifestPortEdge[] = [];
+  for (const [property, nameKey] of [
+    ['acknowledgedDependencies', 'port'],
+    ['nonBindingDependencies', 'name'],
+  ] as const) {
+    const written = manifestPropertyOf(source, file, property);
+    if (written === null) continue;
+    const list = unwrapLiteral(written);
+    if (!ts.isArrayLiteralExpression(list)) continue;
+    for (const element of list.elements) {
+      const entry = unwrapLiteral(element);
+      if (!ts.isObjectLiteralExpression(entry)) continue;
+      const moduleId = stringPropertyOf(entry, 'moduleId');
+      const name = stringPropertyOf(entry, nameKey);
+      if (moduleId !== null && name !== null) edges.push({ moduleId, name });
+    }
+  }
+  return edges;
+}
+
+function propertyNameIs(name: ts.PropertyName, wanted: string): boolean {
+  return (ts.isIdentifier(name) || ts.isStringLiteral(name)) && name.text === wanted;
+}
+
+function stringPropertyOf(entry: ts.ObjectLiteralExpression, wanted: string): string | null {
+  for (const property of entry.properties) {
+    if (!ts.isPropertyAssignment(property) || !propertyNameIs(property.name, wanted)) continue;
+    const value = unwrapLiteral(property.initializer);
+    return ts.isStringLiteralLike(value) ? value.text : null;
+  }
+  return null;
+}
+
+/**
+ * The expression one property of the exported `manifest` is written as, or `null`
+ * when the manifest is not an object literal (`defineModuleManifest({ … })` or a plain
+ * one, either {@link unwrapLiteral}-wrapped) or carries no such property.
+ */
+function manifestPropertyOf(source: string, file: string, wanted: string): ts.Expression | null {
   const tree = parseSource(file, source);
   for (const statement of tree.statements) {
     if (!ts.isVariableStatement(statement)) continue;
     for (const declaration of statement.declarationList.declarations) {
       if (!ts.isIdentifier(declaration.name) || declaration.name.text !== 'manifest') continue;
       let value = declaration.initializer;
+      if (value !== undefined) value = unwrapLiteral(value);
       if (value !== undefined && ts.isCallExpression(value)) value = value.arguments[0];
-      while (value !== undefined && (ts.isAsExpression(value) || ts.isSatisfiesExpression(value))) {
-        value = value.expression;
-      }
+      if (value !== undefined) value = unwrapLiteral(value);
       if (value === undefined || !ts.isObjectLiteralExpression(value)) return null;
       for (const property of value.properties) {
-        if (!ts.isPropertyAssignment(property)) continue;
-        const name = property.name;
-        if ((ts.isIdentifier(name) || ts.isStringLiteral(name)) && name.text === 'dependencies') {
-          return stringLiterals(property.initializer);
+        if (ts.isPropertyAssignment(property) && propertyNameIs(property.name, wanted)) {
+          return property.initializer;
         }
       }
       return null;

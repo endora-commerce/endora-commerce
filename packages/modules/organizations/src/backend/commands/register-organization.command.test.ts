@@ -22,7 +22,7 @@ import {
   type RegisterOrganizationRequest,
 } from '@endora-commerce/contracts';
 import { CommandBus, type Command } from '@endora-commerce/platform/commands';
-import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
+import { sealedBuyerSelfServiceGrants, sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 import { EventBus, type EventBase } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -36,13 +36,22 @@ import { RegistrationService, type OrganizationEventBus } from '../services/regi
 // `specs/193-admin-form-extensions/` D-300.10 — `organization.register` is a
 // buyer self-service write, and the bus admits the flag only on an action a
 // manifest lists, so the bus is composed with this module's list.
+// `specs/189-command-middleware/` D-296.14 — and the claim is the grant
+// `registerModule` would receive, minted by a registry the bus binds against.
+const DECLARED = (manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'organizations', action }));
+const grants = sealedBuyerSelfServiceGrants(DECLARED);
 const buyerSelfService = {
   hooks: sealedCommandHookRegistry({
     hookableActions: [],
     moduleDependencies: {},
     hooks: [],
-    buyerSelfServiceActions: (manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'organizations', action })),
+    buyerSelfServiceActions: DECLARED,
   }),
+  buyerSelfServiceGrants: grants.registry,
+};
+const buyerSelfServiceGrants = {
+  register: grants.grantOf('organization.register'),
+  joinRequest: grants.grantOf('organization.join_request.create'),
 };
 
 const ROLE_ID = '00000000-0000-4000-8000-000000176a01';
@@ -124,7 +133,7 @@ function harness(options: { failAccount?: Error; failToken?: Error } = {}): Harn
     });
   }
   const commandBus = new CommandBus(orm, audit, events, buyerSelfService);
-  const accounts: CustomerAccountMemberCommandPort = {
+  const accounts: Pick<CustomerAccountMemberCommandPort, 'prepareCreate'> = {
     prepareCreate: async (input: CustomerAccountCreatePreparation) => {
       steps.push('hash');
       return {
@@ -150,6 +159,7 @@ function harness(options: { failAccount?: Error; failToken?: Error } = {}): Harn
     },
   };
   const service = new RegistrationService({
+    buyerSelfServiceGrants,
     emFactory: () => em as unknown as EntityManager,
     commandBus,
     events: events as unknown as OrganizationEventBus,

@@ -59,6 +59,10 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   id: { kind: 'id', why: 'an order id the page looks up' },
   orderId: { kind: 'id', why: 'an order id the page looks up' },
   rfqId: { kind: 'id', why: 'a quote-request id the page looks up' },
+  // `specs/199-quote-request-parties/` T049 — the checkout a converted quote opens: both ids are
+  // copied from a validated address only when uuid-shaped (`lib/quote-requests/checkout-url.ts`).
+  cartId: { kind: 'id', why: 'the basket id the checkout looks up, uuid-shaped or refused' },
+  fromRfq: { kind: 'id', why: 'the quote id the checkout looks up, uuid-shaped or refused' },
   listAdded: { kind: 'id', why: 'a shopping-list id; the page reads the name of the buyer’s own list (issue #790)' },
   qtyError: { kind: 'id', why: 'the shopping-list line id the refusal sits beside' },
   errorItem: { kind: 'id', why: 'the cart line id the refusal sits beside' },
@@ -76,6 +80,14 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   form: { kind: 'id', why: 'a contact-form block id' },
   formsBlock: { kind: 'id', why: 'a form block id' },
   formsAttempt: { kind: 'id', why: 'a form-submission attempt id' },
+  nlBlock: {
+    kind: 'id',
+    why: 'the `newsletter.Signup` block id a consent refusal belongs to (`^[A-Za-z0-9_-]{1,64}$`), compared with the block’s own and never printed (`specs/196-newsletter-consents/`)',
+  },
+  missing: {
+    kind: 'structured',
+    why: 'newsletter consent codes (`^[a-z][a-z0-9_]{0,63}$`, at most 32), comma-separated, re-validated code by code where read and never printed — each marks its own checkbox (`specs/196-newsletter-consents/`)',
+  },
   cartSkips: {
     kind: 'structured',
     why: 'item/product ids, reason codes and minimums — no names — re-validated field by field on read (`lib/batchReport.ts`)',

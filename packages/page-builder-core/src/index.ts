@@ -302,6 +302,16 @@ export {
   type StackOrder,
 } from './visibility/with-hide-on.js';
 
+// Feature 195 — per-block custom CSS, the render half: a lexer with no
+// dependency, safe in the browser. The save half (a parser) is the
+// backend-only `./block-css` subpath and is never re-exported here.
+export {
+  BLOCK_CSS_ATTRIBUTE,
+  BLOCK_CSS_MAX_LENGTH,
+  blockCssHash,
+  scopeBlockCss,
+} from './block-css/scope.js';
+
 // Feature 096 — the one implementation of the block-name readers. Also
 // reachable as `@endora-commerce/page-builder-core/block-name` through this
 // package's wildcard subpath, which is what a migration should import: it

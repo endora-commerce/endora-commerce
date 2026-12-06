@@ -16,7 +16,7 @@ import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_met
 import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
-import { orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
+import { orderPlacementCommandBus, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
 
 /**
  * Issue #85 / D-48 — an order records the channel it was placed through.
@@ -67,6 +67,7 @@ describe('placeOrder — the recorded sales channel (issue #85)', () => {
     const registry = new PaymentAdapterRegistry();
     for (const a of builtInPaymentAdapters()) registry.register(a, 'payments');
     return new OrderService(h.em, new EventBus() as OrderEventBus, undefined, undefined, undefined, {
+      commandBus: orderPlacementCommandBus(h),
       neighbours: orderServiceNeighbours(h.em),
       // Issue #124 — a rig states its own tax authority. `OrderService` has no
       // fallback rate, so an order it cannot price is refused rather than taxed

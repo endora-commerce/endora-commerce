@@ -16,7 +16,12 @@ Normative for FR-030 … FR-042. Owner: `organizations`.
      `409 ORGANIZATION_TAX_ID_EXISTS`.
   4. Predefined roles ensured (`insert … on conflict do nothing`); live members read; a member whose
      `organizationRoleId` is not the administrator role → `409 ORGANIZATION_CONVERSION_REFUSED`
-     `{ code: 'owner_not_administrator' }`.
+     `{ code: 'owner_not_administrator' }`; no live member that holds it and is unblocked (the member
+     blocked, or removed) → `{ code: 'no_active_administrator' }` (issue #1966, owner ruling: a
+     company with no active administrator could never be administered). The members are read through
+     `customerAccountReadPort` on its own connection; a block or deletion of the administrator is
+     serialised against this row lock from its side, by the depletion guard's `for share` on the same
+     row.
   5. Write: `isPersonal=false`, `taxId=X`, `name`, `legalName`, `registeredAddress`, `vatStatus`,
      `personalAccountId=null`, `convertedToCompanyAt=now`, approval stamp when `approvedAt` is null.
   6. `flush` inside a `taxIdConflictOf` catch; outcome `{ result, before, after }` per data-model §7.
@@ -54,7 +59,8 @@ export type OrganizationConvertToCompanyInput =
   failure caught and reported, never rethrown.
 - `200 { data: <serializeOrg>, vatValidation: { outcome, provider } | null }`.
 - Errors: `404`, `409 ORGANIZATION_CONVERSION_REFUSED` (`not_personal` | `deleted` |
-  `owner_not_administrator`), `409 ORGANIZATION_TAX_ID_EXISTS`, `422 VALIDATION_FAILED`.
+  `owner_not_administrator` | `no_active_administrator`), `409 ORGANIZATION_TAX_ID_EXISTS`,
+  `422 VALIDATION_FAILED`.
 
 ## 4. Published port `organizationCommandPort`
 

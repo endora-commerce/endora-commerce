@@ -709,7 +709,11 @@ save, an import, a bulk edit, duplicating a product, and the status of a sales
 channel or of a channel and language (`PATCH …/products/:id/scopes`, and the
 bulk edit of a channel status, which writes through it). A write that breaks the
 rule is refused with `422 FIELD_RULE_VIOLATION` and nothing of it is saved; a
-write without the permission is refused with `403 FIELD_WRITE_FORBIDDEN`. A
+write without the permission is refused with `403 FIELD_WRITE_FORBIDDEN`. The
+bulk edit of a channel status is not one write: a refusal there is per product
+and covers that product's status write alone. The product is reported as failed
+and the other products still change, and what the same request changed on it
+first — its own fields and its sales channels — is already saved and stays. A
 status that was set before the rule stays until someone changes it.
 **Visibility** and **Publication window** take presentation overrides only, and
 so do **Type**, **Attribute Set**, **Categories**, **Gallery** and
@@ -912,6 +916,14 @@ and add:
 | Card image background | The colour of the box behind each card's image: a brand colour or a hex value. Empty keeps the card style's own light grey. |
 | Divider under each card | **None** (as before) or **Line**: a 1 px line under each card, in the **Divider color** you pick or the neutral border colour. A bordered card's bottom edge becomes the line; a showcase card gets it 16 px below its text. |
 | Card link label | The text of the showcase card's link; "More" when empty. |
+| Short description color | Where a card shows the short description: **Muted** (as before) or **Text color**, the colour the product name has. The rest of the section keeps its muted texts. |
+| Card title size | The product name's size per breakpoint (Responsive tab): **Default** (the card style's own), a step of the type scale, or **Custom (px)** with a **Card title line height** of its own. |
+| Image ratio | The image frame's shape per breakpoint (Responsive tab): a preset or your own width:height, each number 1–100 (for example `70:100`, a portrait frame). Empty keeps today's square frame. The image stays inside the frame, whole and uncropped. |
+| Rounded corners | **None**, **Small**, **Medium** or **Large**. Empty keeps today's 8 px. On a bordered card it rounds the card; on the showcase card, which has no border, it rounds the image frame. |
+| Zoom on hover | The card's image grows slightly inside its frame when a shopper points at the card or tabs to its link; nothing moves for a visitor who prefers reduced motion. |
+| Card padding | Space around the whole card, per breakpoint: a step of the spacing scale or **Custom (px)**. Empty: none, as before. |
+| Text padding | Space above and beside the text under the image, per breakpoint. A breakpoint left empty keeps the card style's own (12 px; 8 px compact; 16 px above and none beside on showcase). |
+| Read-more icon, alignment and weight | On the showcase card: an **Arrow** or **Plus** after the link's text, the link at the card's **Left** (default) or **Right** edge, and its weight. The link's accessible name stays its text and the product name. |
 | Gap (grid) | A spacing step or **Custom gap (px)**, per breakpoint. A grid saved with a gap in pixels opens on Custom with that number and looks as before. The category grid's gap works the same way. |
 | Equal items height (grid) | Per breakpoint, next to the columns and the view, on the **Responsive** tab; a value saved before applies at every width. The category grid's works the same way. |
 | Button below the products | An optional button under the grid or slider. |

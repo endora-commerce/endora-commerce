@@ -1,7 +1,9 @@
 import type { CmsBlogPostCard } from '../schema/blog-types.js';
 import type { CmsCategoryNode, CmsProductSummary } from '../schema/catalog-types.js';
 import { filterCategories } from './catalog-fetch.js';
-import type { FormBlockData } from './catalog-preview-bridge.js';
+import type { FormBlockData, NewsletterConsentBlockData } from './catalog-preview-bridge.js';
+
+export type { NewsletterConsentBlockData } from './catalog-preview-bridge.js';
 
 /**
  * What a data-driven block needs before it can render, declared as data.
@@ -15,8 +17,10 @@ import type { FormBlockData } from './catalog-preview-bridge.js';
  * from `CatalogPreviewProvider`'s `data` under {@link blockDataKey}.
  *
  * The request kinds are a closed union (`specs/163-page-builder-marketing-pages/`
- * research R-15): the catalogue's three, `blog-posts`, and `form` — the public
- * read of a `forms.Form` block's form (`specs/170-forms-module/` research R-8). Each kind has an
+ * research R-15): the catalogue's three, `blog-posts`, `form` — the public
+ * read of a `forms.Form` block's form (`specs/170-forms-module/` research R-8) — and
+ * `newsletter-consents`, the newsletter's public consent definitions
+ * (`specs/196-newsletter-consents/` research R-11). Each kind has an
  * owner module ({@link blockDataOwnerOf}); a request whose owner is absent is
  * skipped, so a switched-off module costs the page nothing.
  *
@@ -44,7 +48,8 @@ export type BlockDataRequest =
       readonly maxDepth?: number;
     }
   | { readonly kind: 'blog-posts'; readonly limit: number; readonly categorySlug?: string }
-  | { readonly kind: 'form'; readonly formId: string };
+  | { readonly kind: 'form'; readonly formId: string }
+  | { readonly kind: 'newsletter-consents' };
 
 /** One category as the category blocks render it. */
 export interface CatalogCategoryItem {
@@ -55,7 +60,12 @@ export interface CatalogCategoryItem {
 }
 
 /** One resolved answer: products, categories, blog post cards or a form's public read. */
-export type BlockDataValue = CmsProductSummary[] | CatalogCategoryItem[] | CmsBlogPostCard[] | FormBlockData;
+export type BlockDataValue =
+  | CmsProductSummary[]
+  | CatalogCategoryItem[]
+  | CmsBlogPostCard[]
+  | FormBlockData
+  | NewsletterConsentBlockData;
 
 /**
  * Resolved answers, keyed by {@link blockDataKey}. Plain JSON, so it
@@ -81,6 +91,12 @@ export interface BlockDataSource {
    */
   fetchForm?: (formId: string) => Promise<FormBlockData>;
   /**
+   * The newsletter's public consent definitions (`GET /api/v1/newsletter/consents`) for the
+   * request's channel and language — the same for every viewer, so read anonymously. Absent:
+   * `newsletter-consents` requests are skipped and the blocks render no consent.
+   */
+  fetchNewsletterConsents?: () => Promise<NewsletterConsentBlockData>;
+  /**
    * Whether a module is present for this request (both activation axes). A
    * request whose owner answers `false` is skipped and its owner is not asked.
    * Absent: every owner is taken as present, as an unread presence degrades open.
@@ -89,9 +105,10 @@ export interface BlockDataSource {
 }
 
 /** The module that answers a request kind. */
-export function blockDataOwnerOf(request: BlockDataRequest): 'catalog' | 'blog' | 'forms' {
+export function blockDataOwnerOf(request: BlockDataRequest): 'catalog' | 'blog' | 'forms' | 'newsletter' {
   if (request.kind === 'blog-posts') return 'blog';
   if (request.kind === 'form') return 'forms';
+  if (request.kind === 'newsletter-consents') return 'newsletter';
   return 'catalog';
 }
 
@@ -169,6 +186,14 @@ export function formBlockDataRequest(props: { formId?: string | undefined }): Bl
 }
 
 /**
+ * The request of every block that renders the newsletter's consent definitions: one per page,
+ * whatever the block selected — the selection and its order are applied by the block (FR-015).
+ */
+export function newsletterConsentsDataRequest(): BlockDataRequest {
+  return { kind: 'newsletter-consents' };
+}
+
+/**
  * The declarations, keyed by the block name a stored document carries. A block
  * absent from this map shows no fetched data and costs the server nothing.
  */
@@ -210,6 +235,12 @@ const DECLARATIONS: Readonly<Record<string, (props: BlockProps) => BlockDataRequ
       categorySlug: text(props['categorySlug']),
     }),
   'forms.Form': (props) => formBlockDataRequest({ formId: text(props['formId']) }),
+  'newsletter.Signup': () => newsletterConsentsDataRequest(),
+  // OQ-1 (owner ruling 2026-12-02): the opt-in shows the newsletter's definitions while it is on.
+  'cms.ContactForm': (props) => {
+    const marketing = props['marketingConsent'];
+    return isRecord(marketing) && marketing['show'] === true ? newsletterConsentsDataRequest() : null;
+  },
 };
 
 /** What the block `type` with these stored props needs, or `null` for a block that needs nothing. */
@@ -241,6 +272,8 @@ export function blockDataKey(request: BlockDataRequest): string {
       return JSON.stringify(['blog-posts', request.categorySlug ?? null, request.limit]);
     case 'form':
       return JSON.stringify(['form', request.formId]);
+    case 'newsletter-consents':
+      return JSON.stringify(['newsletter-consents']);
   }
 }
 
@@ -357,16 +390,19 @@ export async function resolveBlockData(
     | { readonly kind: 'list'; readonly key: string; readonly request: BlockDataRequest & { kind: 'products-list' } }
     | { readonly kind: 'tree' }
     | { readonly kind: 'posts'; readonly key: string; readonly request: BlockDataRequest & { kind: 'blog-posts' } }
-    | { readonly kind: 'form'; readonly key: string; readonly formId: string };
+    | { readonly kind: 'form'; readonly key: string; readonly formId: string }
+    | { readonly kind: 'consents'; readonly key: string };
 
   const isPresent = source.isModulePresent ?? (() => true);
   const fetchBlogPosts = source.fetchBlogPosts;
   const fetchForm = source.fetchForm;
+  const fetchNewsletterConsents = source.fetchNewsletterConsents;
   const requests = allRequests.filter(
     (request) =>
       isPresent(blockDataOwnerOf(request)) &&
       (request.kind !== 'blog-posts' || fetchBlogPosts !== undefined) &&
-      (request.kind !== 'form' || fetchForm !== undefined),
+      (request.kind !== 'form' || fetchForm !== undefined) &&
+      (request.kind !== 'newsletter-consents' || fetchNewsletterConsents !== undefined),
   );
 
   const slugs = new Set<string>();
@@ -377,6 +413,7 @@ export async function resolveBlockData(
     else if (request.kind === 'products-list') units.push({ kind: 'list', key: blockDataKey(request), request });
     else if (request.kind === 'blog-posts') units.push({ kind: 'posts', key: blockDataKey(request), request });
     else if (request.kind === 'form') units.push({ kind: 'form', key: blockDataKey(request), formId: request.formId });
+    else if (request.kind === 'newsletter-consents') units.push({ kind: 'consents', key: blockDataKey(request) });
     else needsTree = true;
   }
   for (const slug of slugs) units.push({ kind: 'product', slug });
@@ -404,6 +441,9 @@ export async function resolveBlockData(
       data[unit.key] = posts.slice(0, limit).map(toPostCard);
     } else if (unit.kind === 'form') {
       data[unit.key] = await fetchForm!(unit.formId);
+    } else if (unit.kind === 'consents') {
+      const answer = await fetchNewsletterConsents!();
+      data[unit.key] = { items: [...answer.items] };
     } else {
       tree = await source.fetchCategoryTree();
     }

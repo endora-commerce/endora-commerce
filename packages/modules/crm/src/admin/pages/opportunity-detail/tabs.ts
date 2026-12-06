@@ -136,6 +136,12 @@ export const OPPORTUNITY_TABS: readonly OpportunityTab[] = [
  * The ids of this screen's own tabs. A tab another module contributes
  * (`opportunity.detail.tabs`, `specs/183-record-tab-contributions/`) may not
  * take one: the screen's own tab wins and the contribution is not drawn.
+ *
+ * The kit reads those ids from the zone's host declaration
+ * (`RECORD_TAB_HOSTS['opportunity.detail.tabs']` in
+ * `@endora-commerce/contracts`, `specs/197-universal-record-tabs/` RT7), not
+ * from here; `tabs.host-declaration.test.ts` holds the two equal, so a tab
+ * added or retired here changes the declaration in the same merge request.
  */
 export const OPPORTUNITY_TAB_IDS: readonly string[] = OPPORTUNITY_TABS.map((tab) => tab.id);
 

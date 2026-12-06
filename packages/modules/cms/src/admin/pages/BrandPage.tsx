@@ -589,6 +589,21 @@ export function BrandPage(): ReactNode {
                         <option value="uppercase">{t('brand.buttons.textTransform.uppercase')}</option>
                       </Select>
                     </div>
+                    {/* Feature 195 (R-10): what a primary or secondary solid button does on hover. */}
+                    <div className="space-y-1.5">
+                      <Label htmlFor="brand-button-hover">{t('brand.buttons.hoverStyle')}</Label>
+                      <Select
+                        id="brand-button-hover"
+                        value={draft.buttons.hoverStyle ?? 'shade'}
+                        disabled={disabled}
+                        onChange={(e): void =>
+                          edit((d) => void (d.buttons.hoverStyle = e.target.value as 'shade' | 'invert'))
+                        }
+                      >
+                        <option value="shade">{t('brand.buttons.hoverStyle.shade')}</option>
+                        <option value="invert">{t('brand.buttons.hoverStyle.invert')}</option>
+                      </Select>
+                    </div>
                     {(['small', 'medium', 'large'] as const).map((size) => (
                       <NumberField
                         key={size}
@@ -710,7 +725,7 @@ export function BrandPage(): ReactNode {
 
         {draft ? (
           <div className="lg:col-span-4">
-            <div className="space-y-4 lg:sticky lg:top-4">
+            <div className="space-y-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto">
               {findings.length > 0 ? (
                 <Alert variant="warning" live="polite">
                   <AlertTitle>{t('brand.contrast.title')}</AlertTitle>

@@ -28,6 +28,7 @@ import type {
   CustomerAccountAdminSearchPort,
   CustomFieldListFilterPort,
   CustomerAccountCommandPort,
+  BuyerSelfServiceCallGrant,
   MembershipPort,
   CustomerAccountPreferencePort,
   CustomerAccountReadPort,
@@ -130,6 +131,12 @@ export interface CustomersModuleOptions {
    * (`specs/191-membership-join-requests/` T027).
    */
   customerAccountCommandPort: CustomerAccountCommandPort;
+  /**
+   * `specs/189-command-middleware/` D-296.15 — the grant `registerModule`
+   * received from `ctx.buyerSelfServiceCallGrant` to claim the storefront
+   * registration as a buyer's own write on `customerAccountCommandPort`.
+   */
+  registrationBuyerSelfService: BuyerSelfServiceCallGrant;
   membershipPort: Pick<MembershipPort, 'changeOrganization' | 'detachToPersonal'>;
   customerAccountAdminSearchPort: CustomerAccountAdminSearchPort;
   customerGroupReadPort: CustomerGroupReadPort;
@@ -295,6 +302,7 @@ export function customersModule(options: CustomersModuleOptions): {
     sessionService: options.sessionService,
     resolveAllowRegistrationWithoutOrganization:
       options.resolveAllowRegistrationWithoutOrganization,
+    buyerSelfService: options.registrationBuyerSelfService,
   });
   const addressBookRetirement = new AddressBookRetirementService({
     emFactory: options.emFactory,

@@ -5,7 +5,7 @@ import {
   normalizeEmailAddress,
   type CustomerAccountStandaloneCreateInput,
 } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import type { BuyerSelfServiceGrant, Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { currentSalesChannel } from '@endora-commerce/platform/kernel';
 // D-178 — the one co-transactional seam this module consumes; why it is imported
@@ -13,11 +13,11 @@ import { currentSalesChannel } from '@endora-commerce/platform/kernel';
 // is on the interface (its signature carries an `EntityManager`).
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
-import { accountCreatedAuditState } from '../services/customer-account-audit-state.js';
+import { accountCreatedAuditState, withBuyerSelfServiceCaller } from '../services/customer-account-audit-state.js';
 import type { CustomerAccountRegistrationHookData } from './customer-account-registration.rule-check.js';
 
 export interface RegisterStandaloneDeps {
-  readonly personalOrganizations: PersonalOrganizationProvisionApi;
+  readonly personalOrganizations: Pick<PersonalOrganizationProvisionApi, 'provisionFor'>;
 }
 
 /**
@@ -47,8 +47,16 @@ export function makeRegisterStandaloneCommand(
      * caller says this is a buyer's own storefront registration. Its child
      * `organization.personal.provision` inherits it, so a deployment's field
      * rule does not refuse the visitor; without it a `system` caller is bound.
+     * The claim is this module's grant of `customer_account.register_standalone`
+     * (`specs/189-command-middleware/` D-296.14), which the port puts here when
+     * its caller passes the option.
      */
-    readonly buyerSelfService?: true;
+    readonly buyerSelfService?: BuyerSelfServiceGrant;
+    /**
+     * Issue #2250 — the module whose call grant the port checked, recorded in
+     * the entry's after-state as `buyerSelfServiceCaller`; absent, no key.
+     */
+    readonly buyerSelfServiceCaller?: string;
   } = {},
 ): Command<CustomerAccount> {
   const customerAccountId = randomUUID();
@@ -56,7 +64,7 @@ export function makeRegisterStandaloneCommand(
     action: 'customer_account.register_standalone',
     objectType: 'customer_account',
     objectId: customerAccountId,
-    ...(options.buyerSelfService ? { buyerSelfService: true as const } : {}),
+    ...(options.buyerSelfService ? { buyerSelfService: options.buyerSelfService } : {}),
     // `specs/193-admin-form-extensions/` D-300.33 — a rule-check-only writer of
     // the `customer_account` field set: the field-rule check projects the
     // profile it wrote. Not hookable; no module may hook it.
@@ -104,7 +112,9 @@ export function makeRegisterStandaloneCommand(
         if (err instanceof UniqueConstraintViolationException) throw emailTaken();
         throw err;
       }
-      return { result: account, before: null, after: accountCreatedAuditState(account) };
+      // Issue #2250 — a buyer's own registration names its calling module.
+      const after = withBuyerSelfServiceCaller(accountCreatedAuditState(account), options.buyerSelfServiceCaller);
+      return { result: account, before: null, after };
     },
   };
 }

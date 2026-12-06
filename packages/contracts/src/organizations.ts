@@ -202,6 +202,16 @@ export const organizationTreeNodeSchema = z.object({
 });
 export type OrganizationTreeNode = z.infer<typeof organizationTreeNodeSchema>;
 
+/**
+ * A node of `organizationDetailsPort.listTree` (`specs/199-quote-request-parties/`
+ * contracts/admin-api.md §11): a tree node with the Organization's company tax ID
+ * (`organizationCompanyTaxId`; `null` for a personal Organization or none recorded).
+ */
+export const organizationTreeListNodeSchema = organizationTreeNodeSchema.extend({
+  taxId: z.string().nullable(),
+});
+export type OrganizationTreeListNode = z.infer<typeof organizationTreeListNodeSchema>;
+
 /** `GET /admin/organizations/:id/subtree` — descendants (incl. self), pre-order. */
 export const organizationSubtreeResponseSchema = z.object({
   items: z.array(organizationTreeNodeSchema),
@@ -1436,6 +1446,14 @@ export interface OrganizationDetailsPort {
   resolveMerged(id: string): Promise<string>;
   /** One Organization merge with its steps, or `null`. No reach is checked. */
   getMerge(mergeId: string): Promise<OrganizationMergeRecord | null>;
+  /**
+   * `specs/199-quote-request-parties/` (contracts/admin-api.md §11) — the tree rooted at
+   * `rootId`, pre-order, root included: id, parentId, name, depth, status and the company tax
+   * ID. Deleted Organizations are left out. No reach is checked — the caller filters (the quote
+   * requests branch search, research R-12). Bounded by the tree depth limit and capped at
+   * `limit` (default 500). An unknown `rootId` answers `[]`.
+   */
+  listTree(rootId: string, opts?: { limit?: number }): Promise<readonly OrganizationTreeListNode[]>;
 }
 
 /** What {@link OrganizationCommandPort.create} writes — the admin create's fields, plus the legal name. */
@@ -1750,6 +1768,19 @@ export interface PersonalOrganizationPort {
    * Command, before the write.
    */
   assertMembershipAllowed(organizationId: string, customerAccountId: string): Promise<void>;
+
+  /**
+   * Issue #2147 — is this the personal organisation that records this account
+   * as its owner (`personalAccountId`)? `true` only then. `false` for a company,
+   * an unknown id, any other account, and a legacy personal organisation that
+   * records no owner — which therefore has no owner, even for its only member.
+   *
+   * Being let in by {@link assertMembershipAllowed} is not being the owner. The
+   * membership move gives the owner, and only the owner, the personal
+   * organisation's *Administrator* when the caller names no role. Reads only;
+   * writes nothing.
+   */
+  isOwnPersonalOrganization(organizationId: string, customerAccountId: string): Promise<boolean>;
 }
 
 /** One sales-rep ↔ organisation assignment row. */
@@ -2006,6 +2037,14 @@ const organizationSalesChannelIdsSchema = z
  */
 export const OrganizationSalesChannelOptionSchema = SalesChannelOptionSchema.extend({
   systemDefault: z.boolean(),
+  /**
+   * Issue #2001 — the channel's default currency: what a quote request raised
+   * on it is priced in (its lines are stamped with it at create), so *Create
+   * quote request* can say its running total as money before anything is
+   * saved. Optional only so a producer that predates the field stays valid;
+   * the server always sends it.
+   */
+  defaultCurrency: z.string().optional(),
 });
 export type OrganizationSalesChannelOption = z.infer<typeof OrganizationSalesChannelOptionSchema>;
 

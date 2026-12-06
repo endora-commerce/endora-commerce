@@ -41,6 +41,7 @@
   "platform.formExtensions.required.no": "Nie",
   "platform.formExtensions.none": "Brak",
   "platform.formExtensions.switchedOff": "Wyłączony",
+  "platform.formExtensions.presenceUnknown": "Nie udało się odczytać obecności modułów, więc oznaczeń „Wyłączony” przy polach slotów może brakować lub mogą być nieaktualne.",
   "platform.formExtensions.granted.label": "Zgoda instalacji",
   "platform.formExtensions.granted.help": "Ten pakiet może zmieniać formularz, bo instalacja udziela mu zgody w divergence.ts (formOverrideGrants). Platforma nie uruchomi się z nadpisaniem pakietu bez zgody.",
   "platform.formExtensions.origin.core": "Rdzeń",

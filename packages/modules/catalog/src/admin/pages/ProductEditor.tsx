@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Archive, ArchiveRestore, ChevronDown, Copy, Lock, Plus, RotateCw, Trash2 } from 'lucide-react';
 import {
   ERROR_CODES,
@@ -64,7 +64,7 @@ import {
   type UnsavedChangesGuard,
 } from '@endora-commerce/admin-kit/components';
 import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { AdminZone, useAdminZone } from '@endora-commerce/admin-kit/zones';
+import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { ProductInventoryTab } from '../components/ProductInventoryTab.js';
 import { ProductVariantsSection } from '../components/ProductVariantsSection.js';
 import { PackagingUnitsEditor } from '../components/PackagingUnitsEditor.js';
@@ -101,6 +101,7 @@ import {
 } from '../lib/scoped-editor-store.js';
 import { getEditorPreference, getScopedValues, putEditorPreference, saveScopedValues } from '../lib/scoped-values-api.js';
 import { editorFieldPathOf } from '../lib/product-form-fields.js';
+import { DEFAULT_TAB_ID, REMOVED_TABS, TAB_IDS, isOwnTab, type TabId } from '../lib/product-editor-tabs.js';
 import {
   channelName,
   languageName,
@@ -129,37 +130,17 @@ import {
  * Switching scope (the switcher, an "Edit at …" jump, browser Back) or leaving the product (the
  * Back link, any other in-app link) with staged changes asks Save / Discard / Stay first, through
  * the kit's one unsaved-changes guard (issue #1606).
+ *
+ * Other modules add whole tabs to the strip through the `product.editor.tabs` record-tab zone
+ * (`specs/197-universal-record-tabs/`): the editor's own tabs are `../lib/product-editor-tabs.ts`,
+ * the contributed run follows them, and the editor names no contributor.
  */
-
-const TAB_IDS = [
-  'details',
-  'attributes',
-  'pricing',
-  'variants',
-  'composite',
-  'media',
-  'inventory',
-  'links',
-  'channels',
-  'seo',
-] as const;
-type TabId = (typeof TAB_IDS)[number];
-
-/**
- * Issue #1510 (UX audit CAT-10, DEC-09) — tab ids the editor no longer has, and where their old
- * addresses land: Attachments is a section of "Media & files", and the Scope map is a drawer
- * (`?scopeMap=1`) over whichever tab was open. The editor rewrites such an address (`replace`).
- */
-const REMOVED_TABS: Readonly<Record<string, { tab: TabId | null; scopeMap: boolean }>> = {
-  attachments: { tab: 'media', scopeMap: false },
-  scopes: { tab: null, scopeMap: true },
-};
 
 /** The query parameter that opens the Scope map drawer (`?scopeMap=1`). */
 const SCOPE_MAP_PARAM = 'scopeMap';
 
 /** Tabs whose content is the same at every scope (§6): outside Global they show a notice. */
-const GLOBAL_ONLY_TABS = new Set<TabId>(['pricing', 'variants', 'composite', 'links', 'channels']);
+const GLOBAL_ONLY_TABS: ReadonlySet<string> = new Set<TabId>(['pricing', 'variants', 'composite', 'links', 'channels']);
 
 const GLOBAL: ScopeRef = { level: 'global' };
 const PRODUCT_PATH = (id: string): string => `/api/v1/admin/catalog/products/${encodeURIComponent(id)}`;
@@ -254,11 +235,22 @@ function ScopedProductEditor({
   onScopeOpened(key: string): void;
 }): ReactNode {
   const t = useTranslation('catalog') as Translate;
+  const tCore = useTranslation('core');
   // The admin's language names languages (`Intl.DisplayNames`); a screen mounted without the
   // shell's provider (a test) falls back to English.
   const adminLanguage = useContext(AppLanguageContext)?.language ?? 'en';
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParamsAndDropState] = useSearchParams();
+  // Every address this editor rewrites in place (a tab, a scope, the Scope map) keeps the
+  // navigation state it was opened with, such as the list it came from (spec 197 RT12);
+  // `setSearchParams` alone would drop it. A ref, so the callbacks below need no new dependency.
+  const navigationStateRef = useRef<unknown>(null);
+  navigationStateRef.current = useLocation().state;
+  const setSearchParams = useCallback(
+    (next: Parameters<typeof setSearchParamsAndDropState>[0], options?: { replace?: boolean }): void =>
+      setSearchParamsAndDropState(next, { ...options, state: navigationStateRef.current }),
+    [setSearchParamsAndDropState],
+  );
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('catalog:write');
   const readOnly = !canWrite;
@@ -409,6 +401,8 @@ function ScopedProductEditor({
    */
   const confirmLeaveRef = useRef<UnsavedChangesGuard['confirm']>((action) => action());
   const [saving, setSaving] = useState(false);
+  // Bumped by Reload (the discard-and-reload after a conflict): the contributed panels' key.
+  const [reloadKey, setReloadKey] = useState(0);
   const [takeovers, setTakeovers] = useState<UrlKeyRedirectTakeoverRequiredDetails['takeovers'] | null>(null);
   const [archivedOverride, setArchivedOverride] = useState<string | null | undefined>(undefined);
   const [archiveDialog, setArchiveDialog] = useState<'archive' | 'restore' | null>(null);
@@ -913,6 +907,10 @@ function ScopedProductEditor({
       return;
     }
     if (e.code === ERROR_CODES.FIELD_RULE_VIOLATION && showFieldRuleRefusal(err, s)) return;
+    // Issue #2204 — a field the admin may not write renders read-only (spec 193 US10 scenario 3),
+    // so this refusal means the permissions changed while the editor was open: said on the field,
+    // like the 422, in the kit's sentence that asks for a reload.
+    if (e.code === ERROR_CODES.FIELD_WRITE_FORBIDDEN && showFieldRuleRefusal(err, s, tCore('declaredForm.error.permissionChanged'))) return;
     const fields = e.details?.['fields'];
     if (Array.isArray(fields) && fields.length > 0) {
       const errors: Record<string, string> = {};
@@ -958,9 +956,10 @@ function ScopedProductEditor({
    * here is said beside that field (`editorFieldPathOf`, so `attributeValues.color` on
    * `attribute:color`) in the server's sentence, and the change is kept. False when no entry names
    * a field shown here, which leaves the refusal a form-level message. An entry that names no field
-   * here beside one that does turns the summary into the server's message.
+   * here beside one that does turns the summary into the server's message. `sentence`, when given,
+   * is said once on each field instead of the entries' own (the `403 FIELD_WRITE_FORBIDDEN`, #2204).
    */
-  function showFieldRuleRefusal(err: unknown, s: ScopedEditorState): boolean {
+  function showFieldRuleRefusal(err: unknown, s: ScopedEditorState, sentence?: string): boolean {
     const details = err instanceof ApiError && Array.isArray(err.envelope.error.details) ? (err.envelope.error.details as Array<Record<string, unknown>>) : [];
     const errors: Record<string, string> = {};
     let unshown = 0;
@@ -969,6 +968,10 @@ function ScopedProductEditor({
       const shown = path !== undefined && s.data !== null && (s.staged.has(path) || fieldViewAt(s.data, path) !== null);
       if (!shown) {
         unshown += 1;
+        continue;
+      }
+      if (sentence !== undefined) {
+        errors[path] = sentence;
         continue;
       }
       const message = typeof entry['message'] === 'string' && entry['message'] !== '' ? entry['message'] : t('productEditor.save.reason.invalid');
@@ -984,6 +987,9 @@ function ScopedProductEditor({
 
   const reloadDiscarding = (): void => {
     dispatch({ type: 'discard' });
+    // A contributed tab's panel remounts with the new key and reads its values again (spec 197
+    // FR-034); the discard below has already dropped its staged change.
+    setReloadKey((key) => key + 1);
     // The reload discards every change on the page, the panels' and the slot fields' too
     // (spec § Edge cases), and reads the slot values again.
     sessionRef.current.discardAll();
@@ -1117,9 +1123,29 @@ function ScopedProductEditor({
     if (id === 'media') return declared.sections.some((section) => section.key === 'media');
     return true;
   });
+  // `specs/197-universal-record-tabs/` WP-3 (RT10 – RT12): the tabs other modules add, after the
+  // editor's own. The kit has already applied both presence axes, the permission and `match`, and
+  // reserves the editor's own ids and retired aliases from the zone's declaration. `productType` is
+  // empty until the product is read, so a tab narrowed to a type is drawn once the type is known.
+  // Layer 2a (FR-030): the props carry the editor's save session, so a contributed panel may join
+  // the one Save; `panelKey` is the reload key, so Reload remounts the open panel (FR-034).
+  const productType = type ?? '';
+  const sessionHandle = session.handle;
+  const tabZoneProps = useMemo(
+    () => ({ productId, productType, scope: state.scope, saveSession: sessionHandle }),
+    [productId, productType, state.scope, sessionHandle],
+  );
+  const contributed = useRecordTabZone('product.editor.tabs', tabZoneProps, {
+    panelKey: reloadKey,
+    fallback: (
+      <p role="status" className="text-sm text-muted-foreground">
+        {tCore('common.state.loading')}
+      </p>
+    ),
+  });
   const rawTab = searchParams.get('tab');
   const removedTab = rawTab !== null && Object.hasOwn(REMOVED_TABS, rawTab) ? REMOVED_TABS[rawTab] : undefined;
-  const requestedTab = (removedTab ? removedTab.tab : rawTab) as TabId | null;
+  const requestedTab = removedTab ? removedTab.tab : rawTab;
   const scopeMapOpen = searchParams.get(SCOPE_MAP_PARAM) === '1' || removedTab?.scopeMap === true;
   // An address naming a removed tab is rewritten to the one that replaced it (#1510).
   useEffect(() => {
@@ -1146,12 +1172,16 @@ function ScopedProductEditor({
       { replace: true },
     );
   };
-  const activeTab: TabId =
-    requestedTab && (TAB_IDS as readonly string[]).includes(requestedTab) && (visibleTabs.includes(requestedTab) || type === null)
+  // An own tab, or a contributed one the reader can see now; anything else — a hidden or unknown
+  // id — opens Details and the address is left as it is (RT12, FR-014).
+  const activeTab: string =
+    requestedTab &&
+    ((isOwnTab(requestedTab) && (visibleTabs.includes(requestedTab) || type === null)) ||
+      contributed.tabs.some((tab) => tab.id === requestedTab))
       ? requestedTab
-      : 'details';
+      : DEFAULT_TAB_ID;
   // The kit's `RecordTabs` owns the keyboard model and moves focus (issue #1445).
-  const selectTab = (id: TabId): void => {
+  const selectTab = (id: string): void => {
     setSearchParams(
       (prev) => {
         const sp = new URLSearchParams(prev);
@@ -1484,6 +1514,11 @@ function ScopedProductEditor({
             }}
           />
         );
+      default:
+        // A contributed tab (spec 197 RT10 item 5): its panel, in the zone's error boundary. It
+        // renders at every scope with the scope in its props, and either saves its own data or
+        // joins the one Save through the session in its props (layer 2a).
+        return contributed.renderPanel(activeTab);
     }
   };
 
@@ -1496,9 +1531,12 @@ function ScopedProductEditor({
     if (outcome === null || outcome.result === 'saved') return false;
     return outcome.result === 'partial' || outcome.parts.some((part) => part.id !== 'host' && part.result !== 'saved' && part.result !== 'not-attempted');
   }
-  /** "Show": the part's tab, then its first marked field. */
+  /**
+   * "Show": the part's tab, then its first marked field. A participant of a contributed tab names
+   * its tab itself (spec 197 P2); a zone panel's tab comes from its zone.
+   */
   const showPart = (partId: string): void => {
-    const tab = partId === 'host' ? activeTab : tabOfZone(session.zoneOf(partId));
+    const tab = partId === 'host' ? activeTab : (session.tabOf(partId) ?? tabOfZone(session.zoneOf(partId)));
     selectTab(tab);
     setTimeout(() => {
       const panel = document.getElementById('product-tabpanel');
@@ -1670,7 +1708,20 @@ function ScopedProductEditor({
         </div>
 
         <RecordTabs
-          items={visibleTabs.map((id) => ({ value: id, label: tabLabel(id) }))}
+          items={[
+            ...visibleTabs.map((id) => ({ value: id, label: tabLabel(id) })),
+            // The contributed run goes after the editor's last tab (RT11), each with its own
+            // label, count and module, which the kit draws as `data-module` (FR-006b).
+            ...contributed.tabs.map((tab) => ({
+              value: tab.id,
+              label: tab.label,
+              module: tab.module,
+              count: tab.count ?? 0,
+              ...(tab.countLabel === undefined ? {} : { countLabel: tab.countLabel }),
+              // Layer 2a: the kit's words while a participant of this tab holds a change (FR-032).
+              ...(tab.unsaved === undefined ? {} : { unsaved: tab.unsaved }),
+            })),
+          ]}
           value={activeTab}
           onValueChange={selectTab}
           idBase="product"

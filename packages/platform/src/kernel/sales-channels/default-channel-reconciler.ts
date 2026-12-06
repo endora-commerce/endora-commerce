@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { AuditPort } from '../ports/audit.js';
 import { SALES_CHANNEL_AUDIT_ACTIONS } from '@endora-commerce/contracts';
@@ -18,6 +19,9 @@ import { SalesChannel } from './sales-channel.entity.js';
  *      → INSERT a fresh `Default` row with `system_default = true`,
  *        sourced from env var `DEFAULT_SALES_CHANNEL_CODE` (default
  *        `default`). Audit `lifecycle.changed{op:'system-default-promoted'}`.
+ *      The insert is idempotent (issue #2130): the API and the worker both
+ *      run this at boot, and the process that loses the race decides again
+ *      over the row the other inserted, landing in branch 3.
  *
  *   2. ≥1 rows AND none has `system_default = true`
  *      → Promote the lexically-first row by `code` (with a tie-break
@@ -81,13 +85,31 @@ export class DefaultChannelReconciler {
   ) {}
 
   async run(): Promise<DefaultChannelReconciliationResult> {
+    return this.reconcile(true);
+  }
+
+  private async reconcile(mayInsert: boolean): Promise<DefaultChannelReconciliationResult> {
     const em = this.emFactory();
     const all = await em.find(SalesChannel, {});
 
     // Branch 1 — empty table. Insert Default.
-    if (all.length === 0) {
+    if (all.length === 0 && mayInsert) {
       const inserted = await this.insertDefault(em);
-      return { action: 'inserted', systemDefault: inserted };
+      if (inserted) return { action: 'inserted', systemDefault: inserted };
+      // Issue #2130 — another process booting beside this one (the API and
+      // the worker both run this reconciler) inserted a channel between the
+      // read above and the insert. The table is no longer empty: decide again
+      // over what is there now, exactly as a later boot would. Once, so a
+      // table emptied again in between cannot loop.
+      return this.reconcile(false);
+    }
+    if (all.length === 0) {
+      return {
+        action: 'warning',
+        warning:
+          '[sales_channels] the default channel another process inserted during this boot ' +
+          'is gone again; the table is empty. The next boot inserts it.',
+      };
     }
 
     const defaults = all.filter((c) => c.systemDefault);
@@ -132,7 +154,20 @@ export class DefaultChannelReconciler {
     return { action: 'promoted', systemDefault: winner };
   }
 
-  private async insertDefault(em: EntityManager): Promise<SalesChannel> {
+  /**
+   * Insert the default channel, and return it — or `null` when another process
+   * inserted a channel first.
+   *
+   * `on conflict do nothing` is what makes two backends booting side by side
+   * safe (issue #2130): both read an empty table, both insert, and without it
+   * the slower one dies on `sales_channels_code_unique` and aborts its boot. It
+   * names no conflict target on purpose: the row meets two unique indexes, the
+   * code and `sales_channels_one_system_default`, and a target naming only one
+   * of them would still let the other raise while the two inserts race. Same
+   * shape as the `languages` seed (`LanguageSeedService.ensureSeeded`) and the
+   * transactional e-mail reconciler (#2066).
+   */
+  private async insertDefault(em: EntityManager): Promise<SalesChannel | null> {
     const code =
       this.options.bootstrapDefaults?.code ??
       process.env['DEFAULT_SALES_CHANNEL_CODE'] ??
@@ -142,27 +177,33 @@ export class DefaultChannelReconciler {
     const currency =
       this.options.bootstrapDefaults?.currency ?? DEFAULT_CURRENCY_FALLBACK;
 
-    const channel = em.create(SalesChannel, {
-      code,
-      // Keyed by the channel's own language, like every name the admin writes.
-      name: { [language]: 'Default' },
-      languages: [language],
-      defaultLanguage: language,
-      currencies: [currency],
-      defaultCurrency: currency,
-      active: true,
-      // Feature 154 (FR-003) — open to anonymous visitors, stated here rather
-      // than left to the column default so the intent is in the code.
-      anonymousAccess: true,
-      // Feature 167 (OR-1) — a channel created after the upgrade is prefixed; stated
-      // here rather than left to the column default so the intent is in the code.
-      prefixDefaultLanguage: true,
-      systemDefault: true,
-      version: 1,
-      // Legacy column preserved for one release (research R-12).
-      status: 'active',
-    });
-    await em.persist(channel).flush();
+    // Every column is stated rather than left to its default, so the intent is
+    // in the code: open to anonymous visitors (feature 154, FR-003), the default
+    // language prefixed like every channel created after feature 167 (OR-1),
+    // and the legacy `status` column preserved for one release (research R-12).
+    // The name is keyed by the channel's own language, like every name the
+    // admin writes.
+    const inserted = (await em.execute(
+      `insert into "sales_channels"
+         ("id","code","name","languages","default_language","currencies","default_currency",
+          "active","anonymous_access","prefix_default_language","system_default","version",
+          "status","created_at","updated_at")
+       values (?, ?, ?::jsonb, ?::jsonb, ?, ?::jsonb, ?, true, true, true, true, 1,
+               'active', now(), now())
+       on conflict do nothing
+       returning "id"`,
+      [
+        randomUUID(),
+        code,
+        JSON.stringify({ [language]: 'Default' }),
+        JSON.stringify([language]),
+        language,
+        JSON.stringify([currency]),
+        currency,
+      ],
+    )) as Array<{ id: string }>;
+    if (inserted.length === 0) return null;
+    const channel = await em.findOneOrFail(SalesChannel, { id: inserted[0]!.id });
 
     await this.audit(
       channel.id,

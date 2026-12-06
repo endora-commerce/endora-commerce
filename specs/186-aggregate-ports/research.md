@@ -127,6 +127,21 @@ and kept for parity, are listed in `contracts/catalog-category-command-port.md` 
 `category.create` and `category.delete` emit no event, so the storefront navigation learns of them on its
 cache TTL; and the default-channel bind of `create` runs after the commit (R-20.5).
 
+**Inventory (T004, QuoteRequest, 2026-11-26; recorded 2026-12-03).** Measured against the table above
+(`contracts/quote-request-command-port.md` § *Operations*). `create_on_behalf`, `modify`, `approve`,
+`assign` and `cancel` were **H-in**: hand-audited inside their transaction by `#audit` in
+`rfq-admin-service.ts`. #1824 made them Commands (`commands/quote-request-admin-commands.ts`), run by
+the admin routes and the port through one runner (`RfqAdminService.runWrite`). `send_document` was
+already **C**. The `?` on admin custom-field values resolves to **N**: the admin route carries them on
+`PATCH …/:id`, so they ride on `quote_request.modify`, and the port's values-only write is a new
+Command, `quote_request.custom_fields.update`. Two cells of the row were the buyer's, not the
+operator's. `patch_draft` is the buyer's draft edit, so the port's `update` is `modify` only. The
+`#audit` calls of `rfq-service.ts` are all buyer-side and stay out of this feature (T067), and since
+#1906 the buyer's `create` and `resubmit` are Commands of their own. `prepare_customer_basket`, an
+operator write the port does not offer, keeps its hand audit. No operation moves in or out of FR-023:
+the buyer's decisions (`resubmit`, accept or reject a revision, convert to an order) were never on the
+port (R-9).
+
 **Rationale.** The issues' definition of done — "each operation is one audited Command … the admin
 routes and the port run the same Commands, so command hooks and the audit trail see one write path" —
 cannot be met over a hand-audited write: it fires no hooks and writes no outbox row. Principle XIII
@@ -873,7 +888,15 @@ truth. `../paid-modules` has no caller.
 defect FR-002 removes, and an actor taken from input (Principle XIII). *`cause: 'manual'` for every
 port call*: a connector's move would read as an operator's.
 
-**Ruling (architect, 2026-11-26):** Confirmed. R-18.2 is the precedent in terms: an actor is never input (R-4, R-17.7, Principle XIII), and the deprecated port delegates and ignores `actor`. The cause is derived from the ambient actor. That means `withSystemScopeActingFor` reads `manual`, because an administrator is acting, and a bare system scope reads `system`. The one in-repository test changes its expectation to the administrator it runs under. `../paid-modules` has no caller (checked 2026-11-26).
+**Ruling (architect, 2026-11-26):** Confirmed. R-18.2 is the precedent in terms: an actor is never input (R-4, R-17.7, Principle XIII), and the deprecated port delegates and ignores `actor`. The cause is derived from the ambient actor. That means `withSystemScopeActingFor` reads `manual`, because an administrator is acting, and a bare system scope reads `system`. `../paid-modules` has no caller (checked 2026-11-26).
+
+**Correction (2026-12-03, issue #1990):** the ruling first said that the one in-repository test,
+`backend/test/integration/crm/ports.test.ts`, "changes its expectation to the administrator it runs
+under". That test never checked the actor, so it had no expectation to change. The ambient actor and
+the cause it derives are checked by `backend/test/contract/crm/opportunity-command-port.test.ts`
+(the administrator recorded on the entry) and
+`backend/test/integration/crm/opportunity-command-port.worker.test.ts` (`cause: 'system'` with no
+administrator). The decision itself is unchanged.
 
 ### R-21.3 `addComment` requires an ambient administrator
 
@@ -1446,6 +1469,18 @@ port is a published contract; the route's partial-write property must not become
   parity test per method, each asserting that exactly one audit row is written.
 Five methods #1829 did not list are additive (R-16.8's rule) and are what item 2a requires.
 
+**Amendment (2026-12-03, issue #1995 item 1).** "Clear the assignees first, then `setPrivate`" is
+the order in which a caller's own calls succeed, not what keeps a private Task unassigned. The
+checks before the Command read the Task unlocked, so a `setPrivate(true)` and another caller's
+`setAssignees({ add })` could both pass them and both commit. "A private Task has no assignee but its
+Creator" is therefore re-checked inside the Commands, under the Task's row lock, which both take
+first: `tasks.task.privacy_change` to private refuses when the committed assignees name anybody else,
+and `tasks.task.assignees_change` on a private Task refuses a set that does. The refusal is the
+pre-check's own, `422 TASK_PRIVATE_ASSIGNEE`, so a caller cannot tell which check made it, and whichever
+of two racing writes commits second is refused. The route gets the same guarantee: its `PATCH` runs
+the same factories. No database constraint backs it: the rule spans `tasks` and `task_assignees`,
+which a `check` cannot express and a trigger pair would duplicate in another place than the Command.
+
 ### R-23.2 Seven methods need an administrator behind the call, refused `403 FORBIDDEN` before anything is read
 
 **Proposed.** Five author columns are `not null` (finding 3), and a draft is its Creator's (FR-037).
@@ -1469,7 +1504,7 @@ not a published refusal. Its one caller, `projects`' Stage Tasks, always runs wi
 (`projects/src` opens no system scope), so nothing that worked stops working.
 `withSystemScopeActingFor` brings that administrator's reach with it, so XI is not widened.
 
-### R-23.3 A private Task is read-only to the bare system scope
+### R-23.3 A private Task, and another administrator's draft, are read-only to the bare system scope
 
 **Proposed.** `assertMayChange` is unchanged: under `withSystemScope` every write but a delete of
 another administrator's private Task answers `403 TASK_PRIVATE_READ_ONLY`, as it does for every
@@ -1488,6 +1523,27 @@ alone, and deletion is open to anyone who may see the Task. The bare system scop
 included. A delete runs `tasks.task.delete` through the bus and records the `system` actor and the
 caller's `source` (XIII). `deleteInContext` never reaches a private Task, which has no context.
 Owed: one sentence in the port's JSDoc naming the asymmetry.
+
+**Amendment (2026-12-03, issue #1995 item 3): a draft is read-only to the bare system scope too.**
+The ruling above named private Tasks only, so under `withSystemScope` a draft could be updated,
+re-assigned, re-parented, tagged, moved and given custom-field values. Only `publish` (R-23.2) and
+`setPrivate` (the Creator's alone) were refused. R-23.2's own reason covers those writes: a draft is
+its Creator's until they publish it (FR-037), and publication announces its content, its assignees
+included, as theirs. `TaskAccess.assertMayChange` therefore also refuses a draft whose Creator is
+not the administrator behind the call, with `403 FORBIDDEN`. That is the code `publish` and
+`setPrivate` answer for the same condition, and its remedy is the same: run the call under
+`withSystemScopeActingFor(creatorId, reason)`. The private check runs first, so another
+administrator's private draft still answers `403 TASK_PRIVATE_READ_ONLY`. Deletion stays open, as
+for a private Task: a draft emits no event, `deleted` included, and announces nothing. The
+module's own maintenance Commands, `deleteInContext` and the status and priority reassignments do
+not pass through `assertMayChange` and are unchanged. For an administrator the new check cannot be
+reached, because somebody else's draft is already `404 TASK_NOT_FOUND`, so the admin routes are
+unchanged. *Rejected*: keeping the writes open and documenting them (the system could fill a draft
+that its Creator's `publish` then announces); content edits open with assignee changes refused (an
+arbitrary line, since a status, due date or parent is announced as an assignee is); a new
+`TASK_DRAFT_READ_ONLY` (a code no screen can raise, rejected at T078 as `TASK_DRAFT_ONLY_CREATOR`
+was); 404 (the system reads drafts). This narrows a method released in `0.113.0`. Types and codes
+are unchanged, so it ships as a stated behaviour change (`minor`, upgrade note), following #2146.
 
 ### R-23.4 `setStatus` takes `{ to, from? }`; `to` is not validated on the port
 

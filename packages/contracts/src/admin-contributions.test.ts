@@ -2,14 +2,21 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   AdminZoneContributionSchema,
   AdminZoneNameSchema,
+  RECORD_TAB_HOSTS,
   RECORD_TAB_ZONE_NAMES,
   RecordTabDeclarationSchema,
   isRecordTabZoneName,
   type AdminZoneProps,
+  type EditorSaveSessionHandle,
   type OpportunityDetailZoneProps,
+  type ProductEditorTabZoneProps,
+  type ProjectDetailZoneProps,
+  type QuoteRequestDetailZoneProps,
+  type RecordTabHostDeclaration,
   type RecordTabZoneName,
   type SettingsSettingAfterZoneProps,
 } from './admin-contributions.js';
+import type { ScopeRef } from './product-scope-model.js';
 
 /**
  * `settings.setting.after` — the place beside one setting on the Settings
@@ -60,7 +67,7 @@ describe('record-tab zones', () => {
 
   it('declares opportunity.detail.tabs, and lists it as a record-tab zone', () => {
     expect(AdminZoneNameSchema.options).toContain('opportunity.detail.tabs');
-    expect(RECORD_TAB_ZONE_NAMES).toEqual(['opportunity.detail.tabs']);
+    expect(RECORD_TAB_ZONE_NAMES).toContain('opportunity.detail.tabs');
     for (const name of RECORD_TAB_ZONE_NAMES) expect(AdminZoneNameSchema.options).toContain(name);
     expect(isRecordTabZoneName('opportunity.detail.tabs')).toBe(true);
     expect(isRecordTabZoneName('opportunity.detail.sidebar')).toBe(false);
@@ -68,7 +75,7 @@ describe('record-tab zones', () => {
 
   it('carries the Opportunity’s id and nothing else', () => {
     expectTypeOf<AdminZoneProps<'opportunity.detail.tabs'>>().toEqualTypeOf<OpportunityDetailZoneProps>();
-    expectTypeOf<RecordTabZoneName>().toEqualTypeOf<'opportunity.detail.tabs'>();
+    expectTypeOf<'opportunity.detail.tabs'>().toExtend<RecordTabZoneName>();
   });
 
   it('requires tab data on a record-tab zone', () => {
@@ -96,5 +103,288 @@ describe('record-tab zones', () => {
     expect(
       RecordTabDeclarationSchema.safeParse({ id: 'tasks', labelKey: 'recordTab.label', countLabelKey: '{label}' }).success,
     ).toBe(false);
+  });
+});
+
+/**
+ * The tab-id pattern widened for the `<moduleId>.<localId>` convention
+ * (`specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT7a,
+ * OQ-6 = C): a dotted id is accepted beside 183's plain one, and every
+ * character stays RFC 3986 unreserved, so `?tab=` carries it unencoded.
+ */
+describe('contributed tab ids — the <moduleId>.<localId> convention', () => {
+  const parses = (id: string): boolean => RecordTabDeclarationSchema.safeParse({ id, labelKey: 'recordTab.label' }).success;
+
+  it('accepts a plain id and a module-prefixed one', () => {
+    for (const id of ['tasks', 'quote_requests.notes', 'crm.time-log', '_overlay.notes', 'a.b', 'x1.y2']) {
+      expect(parses(id), id).toBe(true);
+    }
+  });
+
+  it('refuses another separator, an upper-case id and a malformed prefix or local part', () => {
+    for (const id of [
+      'tasks:tasks',
+      'Tasks',
+      'Quote_requests.notes',
+      'quote_requests.Notes',
+      'quote-requests.notes',
+      '.notes',
+      'quote_requests.',
+      'quote_requests.notes.more',
+      '1crm.notes',
+      'crm._notes',
+      'crm/notes',
+      `crm.${'a'.repeat(33)}`,
+    ]) {
+      expect(parses(id), id).toBe(false);
+    }
+  });
+
+  it('holds a dotted id to at most 96 characters', () => {
+    const at = `${'m'.repeat(63)}.${'l'.repeat(32)}`;
+    expect(at).toHaveLength(96);
+    expect(parses(at)).toBe(true);
+    expect(parses(`m${at}`)).toBe(false);
+  });
+
+  it('keeps every accepted id unencoded in ?tab=', () => {
+    for (const id of ['tasks', 'quote_requests.notes', '_overlay.time-log']) {
+      expect(encodeURIComponent(id)).toBe(id);
+    }
+    expect(encodeURIComponent('tasks:tasks')).not.toBe('tasks:tasks');
+  });
+});
+
+/**
+ * The record-tab host declarations
+ * (`specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT7,
+ * data-model §1, FR-002): one per record-tab zone, saying which module draws
+ * the strip, which ids it keeps for itself and where an unknown `?tab=` lands.
+ */
+describe('record-tab host declarations', () => {
+  const hostTabIdRe = /^[a-z][a-z0-9-]{0,31}$/;
+
+  it('pairs every record-tab zone with exactly one declaration', () => {
+    expect(Object.keys(RECORD_TAB_HOSTS).sort()).toEqual([...RECORD_TAB_ZONE_NAMES].sort());
+    expectTypeOf<keyof typeof RECORD_TAB_HOSTS>().toEqualTypeOf<RecordTabZoneName>();
+    expectTypeOf<(typeof RECORD_TAB_HOSTS)[RecordTabZoneName]>().toExtend<RecordTabHostDeclaration>();
+  });
+
+  it('keeps each host’s ids plain, unique and its default tab among them', () => {
+    for (const zone of RECORD_TAB_ZONE_NAMES) {
+      const host: RecordTabHostDeclaration = RECORD_TAB_HOSTS[zone];
+      expect(host.hostModule, zone).toMatch(/^_?[a-z][a-z0-9_]*$/);
+      expect(host.reservedIds.length, zone).toBeGreaterThan(0);
+      for (const id of host.reservedIds) expect(id, `${zone}: ${id}`).toMatch(hostTabIdRe);
+      expect(new Set(host.reservedIds).size, zone).toBe(host.reservedIds.length);
+      expect(host.reservedIds, zone).toContain(host.defaultTab);
+    }
+  });
+
+  it('declares the Opportunity’s own tabs, unchanged (FR-021)', () => {
+    expect(RECORD_TAB_HOSTS['opportunity.detail.tabs']).toEqual({
+      hostModule: 'crm',
+      reservedIds: ['overview', 'links', 'events', 'notes', 'messages', 'attachments', 'history'],
+      defaultTab: 'overview',
+    });
+  });
+});
+
+/**
+ * `product.editor.tabs` — the product editor's record-tab zone
+ * (`specs/197-universal-record-tabs/` WP-3, T021; RT8, RT10, data-model §1 and §3, FR-007). Its
+ * props carry the product's id, its type as a matchable string, and the editor scope; its
+ * declaration reserves the editor's own tabs and the two retired aliases it still redirects.
+ */
+describe('the product.editor.tabs record-tab zone', () => {
+  it('is a declared member of the closed zone enum and a record-tab zone', () => {
+    expect(AdminZoneNameSchema.options).toContain('product.editor.tabs');
+    expect(RECORD_TAB_ZONE_NAMES).toContain('product.editor.tabs');
+    expect(isRecordTabZoneName('product.editor.tabs')).toBe(true);
+    expectTypeOf<'product.editor.tabs'>().toExtend<RecordTabZoneName>();
+  });
+
+  it('carries the product id, the product type, the editor scope and the editor’s save session (2a)', () => {
+    expectTypeOf<AdminZoneProps<'product.editor.tabs'>>().toEqualTypeOf<ProductEditorTabZoneProps>();
+    expectTypeOf<ProductEditorTabZoneProps['productId']>().toEqualTypeOf<string>();
+    expectTypeOf<ProductEditorTabZoneProps['productType']>().toEqualTypeOf<string>();
+    expectTypeOf<ProductEditorTabZoneProps['scope']>().toEqualTypeOf<ScopeRef>();
+    expectTypeOf<ProductEditorTabZoneProps['saveSession']>().toEqualTypeOf<EditorSaveSessionHandle>();
+    expectTypeOf<keyof ProductEditorTabZoneProps>().toEqualTypeOf<'productId' | 'productType' | 'scope' | 'saveSession'>();
+  });
+
+  it('accepts a contribution narrowed to one product type', () => {
+    const parsed = AdminZoneContributionSchema.parse({
+      zone: 'product.editor.tabs',
+      weight: 100,
+      match: { productType: 'configurable' },
+      tab: { id: 'logistics.shipping', labelKey: 'recordTab.label' },
+    });
+    expect(parsed.match).toEqual({ productType: 'configurable' });
+  });
+
+  it('declares catalog’s own tabs and the retired aliases it redirects, with Details as the default', () => {
+    expect(RECORD_TAB_HOSTS['product.editor.tabs']).toEqual({
+      hostModule: 'catalog',
+      reservedIds: [
+        'details',
+        'attributes',
+        'pricing',
+        'variants',
+        'composite',
+        'media',
+        'inventory',
+        'links',
+        'channels',
+        'seo',
+        'attachments',
+        'scopes',
+      ],
+      defaultTab: 'details',
+      saveSession: true,
+    });
+  });
+});
+
+/**
+ * Layer 2a's host field (`specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+ * P1, data-model §1, FR-030): a declaration says `saveSession: true` exactly
+ * when its zone's props carry `saveSession: EditorSaveSessionHandle`, so a
+ * contributed panel can join the one Save only where the host offers one, and
+ * a host that offers one says so where the checks and the docs can read it.
+ */
+type DeclaresSession<D> = D extends { readonly saveSession: true } ? true : false;
+type CarriesSession<P> = P extends { readonly saveSession: EditorSaveSessionHandle } ? true : false;
+/** `true` when the declaration and the props agree; tuples keep `boolean` from distributing. */
+type SessionAgrees<D, P> = [DeclaresSession<D>] extends [CarriesSession<P>]
+  ? [CarriesSession<P>] extends [DeclaresSession<D>]
+    ? true
+    : false
+  : false;
+
+describe('record-tab host declarations — the save session (P1)', () => {
+  it('lets a declaration say whether its zone props carry a save session', () => {
+    expectTypeOf<RecordTabHostDeclaration['saveSession']>().toEqualTypeOf<boolean | undefined>();
+    const declared: RecordTabHostDeclaration = {
+      hostModule: 'catalog',
+      reservedIds: ['details'],
+      defaultTab: 'details',
+      saveSession: true,
+    };
+    expect(declared.saveSession).toBe(true);
+  });
+
+  it('holds every declaration’s saveSession equal to its zone props carrying the handle', () => {
+    expectTypeOf<{
+      [Z in RecordTabZoneName]: SessionAgrees<(typeof RECORD_TAB_HOSTS)[Z], AdminZoneProps<Z>>;
+    }>().toEqualTypeOf<{ [Z in RecordTabZoneName]: true }>();
+  });
+
+  it('tells a disagreement apart in both directions (the agreement’s red proof)', () => {
+    type WithHandle = { readonly id: string; readonly saveSession: EditorSaveSessionHandle };
+    type WithoutHandle = { readonly id: string };
+    expectTypeOf<SessionAgrees<{ readonly saveSession: true }, WithHandle>>().toEqualTypeOf<true>();
+    expectTypeOf<SessionAgrees<{ readonly hostModule: 'x' }, WithoutHandle>>().toEqualTypeOf<true>();
+    expectTypeOf<SessionAgrees<{ readonly saveSession: false }, WithoutHandle>>().toEqualTypeOf<true>();
+    expectTypeOf<SessionAgrees<{ readonly saveSession: true }, WithoutHandle>>().toEqualTypeOf<false>();
+    expectTypeOf<SessionAgrees<{ readonly hostModule: 'x' }, WithHandle>>().toEqualTypeOf<false>();
+    expectTypeOf<SessionAgrees<{ readonly saveSession: false }, WithHandle>>().toEqualTypeOf<false>();
+  });
+
+  it('keeps the Opportunity without a session: it edits inline (research R11)', () => {
+    const opportunity: RecordTabHostDeclaration = RECORD_TAB_HOSTS['opportunity.detail.tabs'];
+    expect(opportunity.saveSession ?? false).toBe(false);
+  });
+});
+
+/**
+ * `quote_request.detail.tabs` — the quote request detail's record-tab zone
+ * (`specs/197-universal-record-tabs/` WP-7; RT8, RT10, RT11, data-model §1 and §3, US5). Its props
+ * reuse {@link QuoteRequestDetailZoneProps}; its declaration reserves the screen's three tabs.
+ */
+describe('the quote_request.detail.tabs record-tab zone', () => {
+  it('is a declared member of the closed zone enum and a record-tab zone', () => {
+    expect(AdminZoneNameSchema.options).toContain('quote_request.detail.tabs');
+    expect(RECORD_TAB_ZONE_NAMES).toContain('quote_request.detail.tabs');
+    expect(isRecordTabZoneName('quote_request.detail.tabs')).toBe(true);
+    expectTypeOf<'quote_request.detail.tabs'>().toExtend<RecordTabZoneName>();
+    // The two older quote request zones stay plain zones.
+    expect(isRecordTabZoneName('quote_request.detail.sidebar')).toBe(false);
+    expect(isRecordTabZoneName('quote_request.detail.after')).toBe(false);
+  });
+
+  it('carries the quote request’s id and nothing else', () => {
+    expectTypeOf<AdminZoneProps<'quote_request.detail.tabs'>>().toEqualTypeOf<QuoteRequestDetailZoneProps>();
+    expectTypeOf<keyof QuoteRequestDetailZoneProps>().toEqualTypeOf<'quoteRequestId'>();
+  });
+
+  it('requires tab data on a contribution, and takes a namespaced id', () => {
+    const parsed = AdminZoneContributionSchema.parse({
+      zone: 'quote_request.detail.tabs',
+      weight: 100,
+      tab: { id: 'quote_notes.notes', labelKey: 'recordTab.label' },
+    });
+    expect(parsed.tab?.id).toBe('quote_notes.notes');
+    expect(AdminZoneContributionSchema.safeParse({ zone: 'quote_request.detail.tabs', weight: 100 }).success).toBe(false);
+  });
+
+  it('declares quote_requests’ own tabs, with Overview as the default and no save session', () => {
+    expect(RECORD_TAB_HOSTS['quote_request.detail.tabs']).toEqual({
+      hostModule: 'quote_requests',
+      reservedIds: ['overview', 'modify', 'history'],
+      defaultTab: 'overview',
+    });
+    const host: RecordTabHostDeclaration = RECORD_TAB_HOSTS['quote_request.detail.tabs'];
+    expect(host.saveSession ?? false).toBe(false);
+  });
+});
+
+/**
+ * `project.detail.tabs` — the Project detail's record-tab zone
+ * (`specs/197-universal-record-tabs/` WP-8; RT8, RT10, RT11, data-model §1 and §3, US5). Its props
+ * reuse {@link ProjectDetailZoneProps}; its declaration reserves the ids of `projects`'
+ * `PROJECT_TABS`, with Overview as the default, and no save session: the screen edits inline.
+ */
+describe('the project.detail.tabs record-tab zone', () => {
+  it('is a declared member of the closed zone enum and a record-tab zone', () => {
+    expect(AdminZoneNameSchema.options).toContain('project.detail.tabs');
+    expect(RECORD_TAB_ZONE_NAMES).toContain('project.detail.tabs');
+    expect(isRecordTabZoneName('project.detail.tabs')).toBe(true);
+    expectTypeOf<'project.detail.tabs'>().toExtend<RecordTabZoneName>();
+  });
+
+  it('carries the Project’s id and nothing else', () => {
+    expectTypeOf<AdminZoneProps<'project.detail.tabs'>>().toEqualTypeOf<ProjectDetailZoneProps>();
+    expectTypeOf<keyof ProjectDetailZoneProps>().toEqualTypeOf<'projectId'>();
+  });
+
+  it('requires tab data on a contribution, and takes a namespaced id', () => {
+    const parsed = AdminZoneContributionSchema.parse({
+      zone: 'project.detail.tabs',
+      weight: 100,
+      tab: { id: 'timesheets.hours', labelKey: 'recordTab.label' },
+    });
+    expect(parsed.tab?.id).toBe('timesheets.hours');
+    expect(AdminZoneContributionSchema.safeParse({ zone: 'project.detail.tabs', weight: 100 }).success).toBe(false);
+  });
+
+  it('declares projects’ own tabs, with Overview as the default and no save session', () => {
+    expect(RECORD_TAB_HOSTS['project.detail.tabs']).toEqual({
+      hostModule: 'projects',
+      reservedIds: [
+        'overview',
+        'stages',
+        'tasks',
+        'links',
+        'stage-history',
+        'notes',
+        'messages',
+        'attachments',
+        'history',
+      ],
+      defaultTab: 'overview',
+    });
+    const host: RecordTabHostDeclaration = RECORD_TAB_HOSTS['project.detail.tabs'];
+    expect(host.saveSession ?? false).toBe(false);
   });
 });

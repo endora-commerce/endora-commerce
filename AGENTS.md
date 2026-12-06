@@ -1,6 +1,6 @@
 # Endora Commerce (b2b-platform) — Agent Instructions
 
-Last updated: 2026-11-24
+Last updated: 2026-12-03
 
 **This file is the single source of truth for every AI coding agent working in this
 repository, and since 2026-09-11 it is a *router*.** It holds what an agent needs before its
@@ -150,7 +150,7 @@ the *Subject* column, which keeps the section names this file used to carry.
 | When | Subject | Read |
 | --- | --- | --- |
 | Composing a module — registering services, publishing or resolving a port, declaring a lifecycle edge, wiring routes/workers/subscribers, writing an install hook | Composition | `specs/conventions/module-composition.md` |
-| Adding or changing an admin permission code, a `requireAdmin(...)` gate, a command-palette action, an AppShell nav entry, a zone host or zone panel that writes, or a core admin form that adopts a declared form | Admin permissions, Command palette, Zone-panel editors save once, Form extensions | `specs/conventions/module-admin-surfaces.md` |
+| Adding or changing an admin permission code, a `requireAdmin(...)` gate, a command-palette action, an AppShell nav entry, a zone host or zone panel that writes, a core admin form that adopts a declared form, or a record-tab host or a contributed tab | Admin permissions, Command palette, Zone-panel editors save once, Form extensions | `specs/conventions/module-admin-surfaces.md` |
 | Gating anything on a module's presence — routes, workers, subscribers, timers, boot hooks, cross-module calls, admin or storefront surfaces — or writing an off-state test | Module enable/disable | `specs/conventions/module-activation.md` |
 | Writing a migration, adding an `@Entity()` class, or wondering which number to use (there is none) | Migrations | `specs/conventions/module-migrations.md` |
 | Writing a Command's audit state (`before` / `after`, `stateBefore` / `stateAfter`) or a record history that reads audit entries back | Audit state | `specs/conventions/audit-state.md` |
@@ -286,12 +286,13 @@ never a copy — `.agents/skills/ux-laws/SKILL.md` is one. Update it in place.
 - 143-crm-sales-opportunities: one new runtime dependency: `@dnd-kit/core`, see Complexity Tracking
 - 147-saved-views: `axe-core` added as an `admin` devDependency (test-only)
 - 151-page-builder-translate: one new workspace library package `@endora-commerce/llm-client` (code moved from `prompt_actions`)
+- 195-page-builder-styling-gaps: one new runtime dependency: `postcss` in `@endora-commerce/page-builder-core`, backend-only subpath, see Complexity Tracking
 
 ## Project Structure
 
 See "Repo map" above.
 
 ## Recent Changes
+- 195-page-builder-styling-gaps
+- 196-newsletter-consents
 - 192-quote-request-draft-share
-- feat/182-related-payers
-- 181-guest-complaints

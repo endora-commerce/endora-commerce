@@ -13,12 +13,14 @@ import {
   type OrganizationMergeRecordResponse,
   type OrganizationMergeView,
 } from '@endora-commerce/contracts';
+import { actorFromContext } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commerce/platform/kernel';
-import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
+import type { FieldWritePermissionReader, RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import { getTenantContext, orgConstraintFor } from '@endora-commerce/platform/tenancy';
 import { Organization } from './entities/organization.entity.js';
 import { organizationMergeViews } from './merge/organization-merge-names.js';
 import type { OrganizationMergeService } from './merge/organization-merge-service.js';
+import { withWritableFields } from './merge/organization-merge-write-permissions.js';
 import { adminActorOf, organizationInReach } from './organization-reach.js';
 import type { SalesRepAssignmentPort } from './services/sales-rep-assignment-service.js';
 
@@ -43,6 +45,12 @@ export interface OrganizationMergeRoutesDeps {
   /** Names beside the ids in every merge answered (`OrganizationMergeView`). */
   readonly organizationNames: (ids: readonly string[]) => Promise<ReadonlyMap<string, string>>;
   readonly adminNames: (ids: readonly string[]) => Promise<ReadonlyMap<string, string>>;
+  /**
+   * The composition's form registry, asked which offered fields the requesting
+   * administrator may not change (`specs/193-admin-form-extensions/` T107).
+   * Absent or `undefined`: the preview's fields go unjudged.
+   */
+  readonly fieldWritePermissions?: () => FieldWritePermissionReader | undefined;
 }
 
 function notFound(what = 'Organization'): HttpError {
@@ -90,7 +98,16 @@ export async function registerOrganizationMergeRoutes(
     async (request): Promise<OrganizationMergePreviewResponse> => {
       const { loserId } = organizationMergePreviewBodySchema.parse(request.body);
       await assertLoser(request, loserId);
-      return { data: await deps.merges().preview(request.params.id, loserId) };
+      const preview = await deps.merges().preview(request.params.id, loserId);
+      // T107 — per offered field, whether this administrator may change it, as
+      // the start's field-rule check would answer; never the control. #2169 —
+      // and the e-mail union's, when it changes the survivor's recipients.
+      const context = getTenantContext();
+      const reader = deps.fieldWritePermissions?.();
+      const actor = context === undefined ? undefined : actorFromContext(context);
+      const emailUnionChanges =
+        reader !== undefined && actor !== undefined && (await deps.merges().emailUnionChanges(request.params.id, loserId));
+      return { data: await withWritableFields(preview, reader, actor, { emailUnionChanges }) };
     },
   );
 

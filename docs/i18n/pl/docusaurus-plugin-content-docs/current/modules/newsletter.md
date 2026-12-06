@@ -80,6 +80,119 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   błędem, a kampania już zaplanowana oznacza każdego odbiorcę jako nieudanego z podaniem przyczyny.
   Instancja deweloperska lub testowa zapisuje wtedy e-maile w logu serwera (konsolowe ujście).
 
+## Zgody
+
+Ekran **Zgody** (*Newsletter → Zgody*, dostępny też w palecie poleceń) pokazuje, o co każdy formularz
+zapisu do newslettera prosi osobę zapisującą się — w kolejności, w jakiej formularze to pokazują.
+Do otwarcia ekranu potrzebne jest `newsletter:read`; do dodawania, zmieniania, zmiany kolejności i
+usuwania — `newsletter:write`. Zgoda ma:
+
+- **Kod** — unikalny; małe litery, cyfry i podkreślenia, zaczyna się od litery. Po utworzeniu zgody
+  nie można go zmienić, bo odwołują się do niego bloki zapisu i zapisane zgody.
+- **Rodzaj** — *Marketingowa*, *Prywatność* lub *Regulamin*, te same rodzaje co zgody modułu
+  formularzy.
+- **Treść** — jeden akapit na każdy język sklepu, z pogrubieniem, kursywą i linkami. Treść w
+  domyślnym języku platformy jest wymagana; inny język bez treści pokazuje w sklepie treść w języku
+  domyślnym. Przy zapisie treść jest porządkowana: ikony i style wyróżnienia są usuwane, a link do
+  czegokolwiek innego niż `https://…`, `http://…`, `mailto:…` lub strona sklepu (np.
+  `/privacy-policy`) zachowuje swoje słowa i traci link.
+- **Wymagana** lub opcjonalna — czy osoba musi ją zaznaczyć, aby się zapisać.
+- **Aktywna** — nieaktywna zgoda nie jest nigdzie pokazywana.
+- **Kanały sprzedaży** — brak wyboru oznacza wszystkie kanały; w przeciwnym razie zgoda jest
+  pokazywana tylko w wybranych kanałach.
+
+Dwie plakietki na liście mówią, co wymaga uwagi:
+
+- **Jeszcze nie sprawdzona** — przy instalacji i aktualizacji platforma tworzy jedną zgodę:
+  `newsletter_marketing`, wymaganą, marketingową, dla wszystkich kanałów, z brzmieniem platformy po
+  angielsku i po polsku oraz linkiem do `/privacy-policy`. Plakietka znika, gdy operator ją zapisze,
+  ze zmianami lub bez. Istniejąca zgoda o tym kodzie nigdy nie jest nadpisywana.
+- **Bez tłumaczenia: `<języki>`** — aktywne języki sklepu, w których zgoda nie ma treści.
+
+Strzałki przy każdym wierszu zmieniają kolejność. Zgodę, której nikt jeszcze nie wyraził, można
+usunąć. Gdy ktoś ją wyraził, nie można jej usunąć, a jej kod nie zostanie użyty ponownie: wiersz
+oferuje zamiast tego **Dezaktywuj**, co ukrywa ją we wszystkich formularzach i zachowuje jako dowód.
+
+Sklep odczytuje zgody dla swojego kanału sprzedaży i języka strony z
+`GET /api/v1/newsletter/consents?language=<kod>`: kod każdej aktywnej zgody, jej rodzaj, to, czy jest
+wymagana, jej pozycję, treść w żądanym języku (albo w języku domyślnym, gdy jej brak) i język, w
+którym jest ta treść. Zmiana na ekranie Zgody prosi sklep o usunięcie kopii z pamięci podręcznej,
+więc pojawia się na każdej stronie bez ponownego publikowania czegokolwiek.
+
+### Co zapisuje zapis do newslettera {#what-a-signup-records}
+
+O tym, jakich zgód wymaga zapis, decyduje sam newsletter, nigdy formularz.
+`POST /api/v1/newsletter/subscribe` i `POST /api/v1/me/newsletter/subscribe` klienta przyjmują kody
+zaznaczonych zgód jako `consents` i język strony jako `language`, a następnie ustalają zgody, które
+dotyczą kanału sprzedaży żądania (wskazanego kanału, a w jego braku domyślnego kanału sklepu). Zapis
+bez zgody **wymaganej** jest odrzucany odpowiedzią `422 NEWSLETTER_CONSENT_REQUIRED`, która wymienia
+w `details.missingConsentCodes` każdy brakujący kod w kolejności z ekranu *Zgody*, i nic nie jest
+zapisywane: ani subskrybent, ani zgoda, ani e-mail, ani wpis audytu. Kod nieznany, nieaktywny lub
+nieoferowany w danym kanale jest pomijany, podobnie jak każda treść zgody przesłana przez klienta —
+zapisywana jest zawsze treść samej zgody.
+
+Przyjęty zapis zapisuje po jednym **rekordzie zgody** na każdą zaznaczoną zgodę, która dotyczy
+kanału: kod i rodzaj, treść dokładnie taką, jaką pokazano (w języku strony albo w języku domyślnym,
+gdy zgoda nie ma w nim treści, wraz z tym językiem), czas zapisu i jego źródło — *Blok zapisu na
+stronie*, *Sklep*, *Rejestracja*, *Konto klienta*, *Panel administracyjny* lub *API*. Ponowny zapis dodaje
+nowe rekordy i zachowuje wcześniejsze. *Ostatnia zgoda* subskrybenta (`consentAt`) to czas
+ostatniego zapisu, który zapisał zgodę; zapis bez zgody pozostawia ją bez zmian, a u subskrybenta,
+który nigdy nie wyraził zgody, jest pusta. Przy podwójnym potwierdzeniu rekordy powstają w chwili
+zapisu, gdy subskrybent czeka na potwierdzenie; potwierdzenie nie zmienia ani ich, ani *Ostatniej
+zgody*.
+
+Subskrybent dodany przez operatora (na ekranie administracyjnym albo przez
+`POST /api/v1/admin/newsletter/subscribers`) nie musi mieć wymaganych zgód: operator poświadcza zgodę
+uzyskaną w inny sposób. Kody przesłane w `consents` są zapisywane ze źródłem *Panel administracyjny* (gdy
+`source` to `admin`) albo *API*, w domyślnym języku platformy.
+
+Oznaczenie zgody jako wymaganej dotyczy tylko nowych zapisów: subskrybenci, którzy jej nie wyrazili,
+pozostają zapisani i nadal dostają kampanie. Aby ich znaleźć, przefiltruj listę subskrybentów po
+**Brak zgody**.
+
+### Dowód: szczegóły subskrybenta i eksport {#consent-evidence}
+
+Każdy subskrybent w *Newsletter → Subskrybenci* otwiera stronę szczegółów ze wszystkimi swoimi
+rekordami zgód, od najnowszego: kod i rodzaj, treść taką, jaką pokazano (z odnośnikami), język, kiedy
+i przez którą powierzchnię zgodę wyrażono oraz kiedy ją wycofano. Subskrybent zapisany, zanim zgody
+zaczęto zapisywać osobno, pokazuje datę tamtej zgody i informację, że zapisano ją bez treści
+poszczególnych zgód; nic nie jest za niego dopisywane.
+
+Filtr **Brak zgody** pokazuje subskrybentów bez obowiązującego rekordu wybranej zgody (nigdy
+niewyrażonej albo wycofanej). Eksport CSV stosuje ten sam filtr i po dotychczasowych ośmiu kolumnach
+dodaje kolumnę `consents`: listę JSON rekordów subskrybenta, od najnowszego, każdy z `code`, `type`,
+`language`, `grantedAt` i `withdrawnAt` — bez treści, która jest na stronie szczegółów.
+
+Przedstawiciel handlowy widzi rekordy subskrybenta tylko przez subskrybenta organizacji, którą
+obsługuje, tak jak samego subskrybenta.
+
+### Wycofanie i usunięcie {#withdrawal-and-erasure}
+
+Wypisanie — przez odnośnik w e-mailu, na koncie klienta albo przez operatora — oznacza każdy
+obowiązujący rekord subskrybenta jako wycofany, z czasem wypisania. Rekordy zostają jako historia
+tego, co wyrażono i kiedy cofnięto. Ponowne wypisanie niczego nie zmienia. Odbicie, skarga i
+dezaktywacja nie są wypisaniem i niczego nie wycofują.
+
+Usunięcie subskrybenta usuwa razem z nim jego rekordy zgód; adres zostaje na liście blokad, więc nie
+dostanie już e-maili. Gdy konto klienta zostaje zanonimizowane, należący do niego subskrybenci są
+usuwani w ten sam sposób, z rekordami, a ich adresy zostają zablokowane. Subskrybent zapisany bez
+konta nie jest ruszany, nawet z tym samym adresem.
+
+Newsletter dowiaduje się o anonimizacji, gdy ona następuje. Anonimizację, która nastąpiła przy
+wyłączonym newsletterze, wychwytuje codzienne sprawdzenie, które usuwa też subskrybentów kont, które
+już nie istnieją. **Pierwsze codzienne sprawdzenie po aktualizacji do tej wersji usuwa także
+subskrybentów kont zanonimizowanych wcześniej** — do tej pory zachowywali swoje adresy. Tego nie
+można cofnąć i tego wymaga RODO.
+
+Reguła wdrożenia, która na pewien czas odrzuca każdy zapis — przełącznik prac serwisowych, tryb tylko
+do odczytu na weekend — zapisana jako middleware poleceń `admit` z `'*'` albo prefiksem, nie
+zatrzymuje tego usunięcia. Wstrzymać je może tylko reguła, która wymienia
+`newsletter_subscriber.erase_for_account` dokładnie, np. z powodu blokady prawnej; subskrybenci
+zostają wtedy, dopóki reguła ich nie przepuści.
+
+Po scaleniu organizacji przeniesiony subskrybent zachowuje swoje rekordy zgód bez zmian: rekord
+należy do subskrybenta, nie do organizacji.
+
 ## Wysyłka
 
 Wysyłka działa na kolejkach Redis/BullMQ:
@@ -141,9 +254,9 @@ które mogło nie nastąpić.
 
 ## Uprawnienia
 
-- `newsletter:read` — podgląd subskrybentów, kampanii, automatyzacji i statystyk.
-- `newsletter:write` — zarządzanie subskrybentami, kampaniami, automatyzacjami, blokami i dostawcą
-  wysyłki.
+- `newsletter:read` — podgląd subskrybentów, kampanii, automatyzacji, statystyk i zgód.
+- `newsletter:write` — zarządzanie subskrybentami, kampaniami, automatyzacjami, blokami, zgodami i
+  dostawcą wysyłki.
 
 ## Odmowy
 
@@ -161,6 +274,16 @@ zdaniem w języku operatora. Wartości, które to zdanie wymienia, są przekazyw
 | `NEWSLETTER_EMAIL_BLOCK_SYSTEM` | 422 | Usunięcie systemowego bloku e-mail | `blockId`, `blockCode` |
 | `NEWSLETTER_TAG_CODE_TAKEN` | 409 | Utworzenie tagu o istniejącym kodzie | `tagCode` |
 | `NEWSLETTER_TAG_IN_USE` | 409 | Usunięcie tagu, na który kieruje kampania lub który wyzwala automatyzację | `tagId`, `tagCode` |
+| `NEWSLETTER_CONSENT_CODE_TAKEN` | 409 | Utworzenie zgody o istniejącym kodzie | `consentCode` |
+| `NEWSLETTER_CONSENT_GRANTED` | 409 | Usunięcie zgody, którą ktoś wyraził; zamiast tego ją dezaktywuj | `consentCode` |
+| `NEWSLETTER_CONSENT_TEXT_MISSING` | 422 | Zapis zgody bez treści w domyślnym języku platformy | `language` |
+
+Publiczny zapis i zapis klienta odrzucają w ten sam sposób, w języku odwiedzającego, zapis bez
+wymaganej zgody:
+
+| Kod | Status | Kiedy | `details` |
+| --- | --- | --- | --- |
+| `NEWSLETTER_CONSENT_REQUIRED` | 422 | `POST /api/v1/newsletter/subscribe` lub `POST /api/v1/me/newsletter/subscribe` bez kodu wymaganej zgody (zob. *Co zapisuje zapis do newslettera*) | `missingConsentCodes` |
 
 Do zgłoszenia #626 każda z tych odmów była odpowiedzią `VALIDATION_FAILED` z angielskim zdaniem,
 a odmowy dotyczące dostawcy wysyłki i używanego tagu niosły tokeny `details.code`
@@ -175,6 +298,32 @@ Komponent formularza zapisu wielokrotnego użytku (server action, z możliwości
 strona potwierdzenia podwójnej zgody, strona wypisania (z opcjonalnym powodem) oraz panel na koncie
 klienta pokazujący stan subskrypcji i tagi, z przyciskami zapisu i wypisania.
 
+**Zgody przy każdym zapisie.** Każdy własny formularz zapisu pokazuje zgody z
+ekranu *Zgody*, które dotyczą kanału sprzedaży strony, z treścią w języku strony
+(w domyślnym języku platformy, gdy zgoda nie ma treści w tym języku), po jednym
+polu wyboru na zgodę, i wysyła kody zaznaczonych zgód razem z językiem strony:
+
+- **Rejestracja** pokazuje je pod formularzem. Rejestracja nigdy nie czeka na
+  newsletter: bez zaznaczonego pola newslettera konto powstaje bez subskrypcji.
+  Gdy część pól jest zaznaczona, przeglądarka prosi też o każdą wymaganą zgodę;
+  jeśli formularz zostanie mimo to wysłany, a newsletter odrzuci zapis, konto i
+  tak powstaje, a jego strona główna informuje, że zapisu nie dokonano.
+- **Strona Newsletter na koncie** pokazuje je nad przyciskiem *Zapisz się*,
+  wymagane jako wymagane. Odmowa wraca na stronę z błędem przy każdej
+  brakującej zgodzie.
+- **Komponent formularza zapisu** pokazuje je pod polem e-mail, wymagane jako
+  wymagane.
+- **Zgoda na newsletter w formularzu kontaktowym** (`cms.ContactForm`) pokazuje
+  je zamiast własnej etykiety zgody marketingowej, dopóki newsletter jest
+  włączony — żadna nie jest wymagana, bo wiadomość i tak zostaje wysłana — i
+  zapisuje z kodami zaznaczonych zgód. Gdy newsletter jest wyłączony, formularz
+  zachowuje własną etykietę i nikogo nie zapisuje.
+
+Zgoda przy rejestracji nie jest już blokiem CMS `newsletter_consent`, a moduł
+nie zależy już od CMS: po wyłączeniu CMS newsletter pozostaje włączony, a
+rejestracja i strona konta nadal pokazują jego zgody. Blok `newsletter_consent`
+utworzony przez wcześniejszą wersję zostaje w CMS, nieużywany.
+
 ### Blok zapisu w Page Builderze
 
 Moduł deklaruje blok Page Buildera `newsletter.Signup` (sekcja palety
@@ -185,14 +334,28 @@ umieścić formularz zapisu na dowolnej stronie CMS:
 | --- | --- |
 | Nagłówek, tekst | Opcjonalny nagłówek (z poziomem) i tekst sformatowany nad formularzem. |
 | Etykieta pola e-mail, tekst zastępczy, etykieta przycisku | Własne teksty formularza. |
-| Tematy | Do 12 pól wyboru, każde z etykietą i **tagiem** newslettera; zaznaczone trafiają do subskrybenta jako tagi. W panelu administracyjnym tag wybiera się po nazwie z listy istniejących tagów newslettera, a blok zapisuje jego kod. Zapisany kod, którego nie ma na liście, pozostaje wybrany; bez listy (brak uprawnienia `newsletter:read`, wyłączony moduł) kod wpisuje się jako tekst. **Topics required** wymaga zaznaczenia co najmniej jednego. Temat z nieprawidłowym kodem tagu nie jest pokazywany. |
+| Tematy | Do 12 pól wyboru, każde z etykietą i **tagiem** newslettera; zaznaczone trafiają do subskrybenta jako tagi. W panelu administracyjnym tag wybiera się po nazwie z listy istniejących tagów newslettera, a blok zapisuje jego kod. Zapisany kod, którego nie ma na liście, pozostaje wybrany; bez listy (brak uprawnienia `newsletter:read`, wyłączony moduł) kod wpisuje się jako tekst. **Topics required** wymaga zaznaczenia co najmniej jednego, a nagłówek tematów ma wtedy tę samą czerwoną gwiazdkę co wymagana zgoda; czytnik ekranu odczytuje „wymagane” w języku strony. Temat z nieprawidłowym kodem tagu nie jest pokazywany. |
 | Atrybuty subskrybenta | Do 10 **pól niestandardowych** newslettera, pokazywanych po polu e-mail, a przed tematami. W panelu administracyjnym każde wybiera się spośród istniejących pól niestandardowych, co zapisuje też jego typ i etykietę. Pole tak/nie jest polem wyboru; pole tekstowe, liczbowe lub daty — odpowiednim polem do wpisania (tekst ma najwyżej 500 znaków). Każde ma opcjonalną **etykietę** (inaczej etykietę samego pola), **podpowiedź w polu** (nie dla pola tak/nie) i przełącznik **Wymagane**: wymagane pole wyboru trzeba zaznaczyć, każde inne wymagane pole — wypełnić. |
-| Etykieta zgody | Tekst pola zgody, które jest zawsze pokazywane i zawsze wymagane. To tekst sformatowany w jednej linii, więc może zawierać link do polityki prywatności. |
+| Zgody | Zgody pokazywane przez blok, wybrane z ekranu *Zgody* (z typem; nieaktywne są oznaczone), w podanej kolejności. Każda **wymagana** zgoda, która dotyczy strony, a nie została wybrana, też jest pokazywana — po wybranych, w kolejności z ekranu *Zgody*; ustawienia bloku mówią które. Blok bez wybranych zgód pokazuje wymagane. Wybrana zgoda, która jest nieaktywna albo nie dotyczy kanału strony, nie jest pokazywana. Bez `newsletter:read` kod wpisuje się jako tekst. |
+| Przypis | Opcjonalny tekst sformatowany pod zgodami, na przykład klauzula informacyjna administratora danych. |
 | Układ | W linii (pole i przycisk obok siebie) albo w ramce. |
 | Położenie przycisku, kształt pola | **Obok pola** (domyślnie) albo **Wewnątrz pola**: pole e-mail i przycisk mają wspólną ramkę, **Zaokrągloną** (domyślnie) albo w kształcie **Pigułki**. |
+| Przycisk | **Styl**, **Wypełnienie** i **Rozmiar**, jak w bloku formularza. Bez ustawienia przycisk zachowuje swój wygląd. Z wybranym wyglądem zachowuje się jak przyciski marki, łącznie z efektem po najechaniu, w obu położeniach. |
 | Kolumny tematów | Tematy w siatce 1–4 kolumn; pozostawione puste, układają się w jednym zawijanym rzędzie. |
 | Ukryj etykietę pola e-mail | Ukrywa wizualnie etykietę pola e-mail; pozostaje ona etykietą pola, więc czytniki ekranu nadal ją odczytują. Użyj tekstu zastępczego, aby widzący odwiedzający wiedzieli, co wpisać. |
-| Komunikaty | Teksty pokazywane po zapisie: oczekiwanie na potwierdzenie, zapisano oraz odmowy (brak zgody, nieprawidłowy e-mail, nie wybrano tematu, usługa niedostępna oraz — przy atrybutach subskrybenta — brak wymaganego pola, który pozostawiony pusty korzysta z przetłumaczonego tekstu sklepu). |
+| Rozmiar etykiet, grubość etykiet | Rozmiar etykiety pola e-mail, etykiet atrybutów i nagłówka tematów — **Domyślny**, rozmiar ze skali typografii albo **Własny (px)**, dla każdego progu — oraz ich grubość. Bez ustawienia, jak dotąd: 14 px, półgrube. |
+| Rozmiar tematów, grubość tematów | To samo dla etykiet pól wyboru tematów; widoczne, gdy blok ma tematy. |
+| Rozmiar zgód i stopki, zgody i stopka kursywą | Rozmiar tekstu zgód i stopki, dla każdego progu, oraz kursywa dla obu — ustawiane w bloku, więc teksty zgód i ich tłumaczenia pozostają bez zmian. Linki zachowują podkreślenie i kolor tekstu. |
+| Styl pola e-mail | **Wypełnione** (domyślnie, białe pole) albo **Obrys**: bez wypełnienia, ramka 1 px, tekst i tekst zastępczy w kolorze tekstu sekcji, dzięki czemu formularz jest czytelny na ciemnym tle, na przykład w stopce. Dotyczy także ramki z przyciskiem w środku oraz pól atrybutów. |
+| Komunikaty | Teksty pokazywane po zapisie: oczekiwanie na potwierdzenie, zapisano oraz odmowy (brak zgody — przy każdej zgodzie, której dotyczy —, nieprawidłowy e-mail, nie wybrano tematu, usługa niedostępna, *zgody się zmieniły* — prośba o odświeżenie, gdy newsletter wskaże zgodę, której strona nie pokazuje — oraz, przy atrybutach subskrybenta, brak wymaganego pola). Każdy komunikat pozostawiony pusty albo z angielskim tekstem, z którym startuje nowy blok, jest pokazywany w języku strony z tłumaczeń sklepu; własny tekst jest pokazywany tak, jak go wpisano. |
+
+**Zgody bloku zapisanego wcześniej.** Blok zapisany, zanim pojawiły się zgody,
+nie ma wybranych zgód, więc pokazuje wymagane — po instalacji lub aktualizacji
+zgodę platformy `newsletter_marketing` (zob. *Jeszcze nie sprawdzona* wyżej).
+Jego dawna **etykieta zgody** zostaje zachowana, ale nie jest już pokazywana;
+ustawienia bloku pokazują ją tylko do odczytu z przyciskiem **Utwórz zgodę z tej
+treści**, który otwiera nową zgodę na ekranie *Zgody* z tą treścią, do
+sprawdzenia i zapisania przez operatora.
 
 Każdy tekst można przetłumaczyć akcją **Przetłumacz** w Page Builderze. Na
 najwyższym poziomie strony blok ma też ustawienia sekcji (kotwicę, schemat
@@ -204,10 +367,12 @@ storefrontu, `POST /newsletter/subscribe`
 Handler:
 
 - odpowiada `404`, dopóki moduł newslettera nie jest obecny;
-- sprawdza adres e-mail tą samą regułą co backend, wymaga `consent=on`,
-  zachowuje najwyżej 12 kodów tematów zgodnych z `^[a-z0-9_-]{1,64}$` i pomija
-  pozostałe, a jako `returnTo` przyjmuje tylko ścieżkę w tym samym źródle
-  (wszystko inne wraca na `/`);
+- sprawdza adres e-mail tą samą regułą co backend, zachowuje najwyżej 12 kodów
+  tematów zgodnych z `^[a-z0-9_-]{1,64}$` i pomija pozostałe, zachowuje
+  najwyżej 32 kody zgód zgodne z `^[a-z][a-z0-9_]{0,63}$`, a jako `returnTo`
+  przyjmuje tylko ścieżkę w tym samym źródle (wszystko inne wraca na `/`). Sam
+  nie sprawdza zgód: o tym, które zgody obowiązują i które są wymagane,
+  decyduje newsletter;
 - odczytuje atrybuty subskrybenta opisane przez blok (najwyżej 10), zamienia
   każdą wartość na jej typ — zaznaczone pole wyboru to `true`, niezaznaczone
   `false`, liczba, gdy jest liczbą, data, gdy ma postać `YYYY-MM-DD`, tekst
@@ -215,17 +380,25 @@ Handler:
   wymaganego;
 - zapisuje przez istniejący `POST /api/v1/newsletter/subscribe` w kanale
   sprzedaży żądania, z zaznaczonymi tematami jako `tags`, atrybutami jako
-  `customFields` i `source: 'cms-block'`;
+  `customFields`, zaznaczonymi zgodami jako `consents`, językiem strony jako
+  `language` i `source: 'cms-block'`;
 - bez JavaScriptu przekierowuje (`303`) z powrotem na stronę z
   `?newsletter=pending|active|error&reason=consent|email|topics|fields|unavailable`
-  i kotwicą sekcji jako fragmentem, a blok pokazuje odpowiedni komunikat;
-- z JavaScriptem blok wysyła formularz z `Accept: application/json` i dostaje
-  `{status: 'pending' | 'active'}` (200) albo `{error: …}` (400); komunikat
-  pojawia się na miejscu, a wpisany adres zostaje.
+  i kotwicą sekcji jako fragmentem, a blok pokazuje odpowiedni komunikat.
+  Odmowa z powodu brakujących zgód niesie też `missing=<kody>` i
+  `nlBlock=<identyfikator bloku>`, więc tylko ten blok oznacza pola tych zgód
+  (inny blok zapisu na stronie niczego nie pokazuje);
+- z JavaScriptem blok przed wysłaniem sprawdza adres e-mail i to, czy każda
+  wymagana zgoda jest zaznaczona — przy niezaznaczonej pojawia się komunikat
+  *brak zgody* i trafia do niej fokus, a wpisane wartości zostają. Wysyła
+  formularz z `Accept: application/json` i dostaje `{status: 'pending' | 'active'}`
+  (200), `{error: 'consent', missingConsents: […]}` (422) albo `{error: …}` (400);
+  komunikat pojawia się na miejscu, a wpisany adres zostaje.
 
 To, czy odpowiedzią jest `pending` czy `active`, zależy od trybu potwierdzania
-zapisu w kanale. Subskrypcja jest zapisywana jak każda inna: ustawiane jest
-`consentAt`, wpis audytu `newsletter_subscriber.subscribe` zawiera `source: 'cms-block'`,
+zapisu w kanale. Subskrypcja jest zapisywana jak każda inna — zaznaczone zgody ze
+źródłem *Blok zapisu na stronie* (zob. *Co zapisuje zapis do newslettera*) — a wpis audytu
+`newsletter_subscriber.subscribe` zawiera `source: 'cms-block'`,
 więc te zapisy można odróżnić od pozostałych, a kod tematu, który nie pasuje do
 żadnego istniejącego tagu, jest pomijany — storefront nie tworzy tagów. Moduł
 ponownie sprawdza każdą wartość atrybutu względem własnych definicji pól
@@ -252,7 +425,12 @@ Zapis, ponowny zapis, potwierdzenie, wypisanie, zablokowanie po odbiciu lub skar
 usunięcie subskrybenta to osobne wpisy w dzienniku audytu całej platformy. Ten dziennik czyta każdy, kto ma
 `audit_log:read`, bez względu na to, co widzi, dlatego wpis nazywa subskrybenta identyfikatorem i
 nie zawiera adresu e-mail ani wolnego tekstu: status, źródło, kod powodu blokady i to, czy przy
-wypisaniu podano powód (`hasReason`). Adres jest przy subskrybencie, powód przy subskrybencie i
+wypisaniu podano powód (`hasReason`). O zgodach zawiera tylko kody i liczby: zapis i ponowny zapis
+dodają źródło zgody i kody wyrażonych zgód (`consentSource`, `consentCodes`), wypisanie — liczbę
+wycofanych rekordów (`withdrawnConsentCount`), usunięcie — liczbę rekordów usuniętych z subskrybentem
+(`consentRecordCount`); nigdy treść ani język zgody. Usunięcie subskrybentów zanonimizowanego konta
+klienta to jeden wpis, `newsletter_subscriber.erase_for_account`, zapisany przy koncie, z liczbą
+usuniętych subskrybentów i rekordów. Adres jest przy subskrybencie, powód przy subskrybencie i
 jego blokadzie. Wpisy zapisane przed tą zmianą zachowują to, z czym zostały zapisane.
 
 Wpisy są zapisywane pod poniższymi akcjami. Wpisy zapisane przed zgłoszeniem
@@ -273,6 +451,12 @@ obejmujący oba okresy musi uwzględnić obie nazwy.
 Odbicie lub skarga jest zapisywana jako `newsletter_suppression.*` bez względu
 na to, czy wpis wskazuje subskrybenta adresu, czy — dla adresu bez subskrybenta —
 jego wiersz blokady.
+
+Dodanie, zmiana, przesunięcie i usunięcie zgody są zapisywane jako
+`newsletter_consent_definition.create`, `.update`, `.move` i `.delete`. Wpis zawiera kod, rodzaj,
+flagi „wymagana” i „aktywna”, identyfikatory kanałów sprzedaży, pozycję, języki, w których zgoda ma
+treść, a przy zmianie — nazwy zmienionych pól (`texts.pl-PL`, gdy zmieniła się treść polska). Nigdy
+nie zawiera samej treści.
 
 ## Akcje dostępne dla hooków
 
@@ -328,6 +512,10 @@ grupami), `newsletter_send_records`, `newsletter_engagement_events`, `newsletter
 `newsletter_automation_runs`. Nadawca, tempo wysyłki i tryb zgody są przechowywane w module
 **ustawień**, a połączenie SMTP w module **poświadczeń** (bez osobnej tabeli danych
 uwierzytelniających).
+
+Migracja `20261202T143450_newsletter_consents.ts` tworzy `newsletter_consent_definitions`, tabelę
+łączącą z kanałami sprzedaży `sales_channel_newsletter_consent_definitions` oraz
+`newsletter_subscriber_consents` i dodaje zgodę `newsletter_marketing`.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

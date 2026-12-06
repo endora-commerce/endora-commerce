@@ -217,7 +217,8 @@ export type SocialNetwork =
   | 'website'
   | 'email';
 
-export type SocialLayout = 'icons-only' | 'icons-with-labels' | 'vertical-list' | 'pills';
+/** Feature 195 (R-12): `circles` — icons only, each in a filled circle. */
+export type SocialLayout = 'icons-only' | 'icons-with-labels' | 'vertical-list' | 'pills' | 'circles';
 
 export interface SocialItem {
   network: SocialNetwork;
@@ -235,6 +236,8 @@ export interface SocialProps extends HideOnProps, BoxStyleProps {
   color?: string;
   useBrandColors?: boolean;
   align?: ImageAlign | ResponsiveProp<ImageAlign>;
+  /** Feature 195 (R-12): the fill of the circles in the `circles` layout; unset is a light neutral. */
+  circleColor?: string;
 }
 
 export type ImageObjectFit = 'cover' | 'contain' | 'fill' | 'none';
@@ -416,6 +419,8 @@ export interface VideoProps extends HideOnProps, BoxStyleProps {
 export type CarouselEffect = 'slide' | 'fade';
 /** A carousel transition's timing curve; unset is `ease`. */
 export type CarouselEasing = 'ease' | 'ease-in-out' | 'linear';
+/** Feature 199 (US3): what an arrow click moves the carousel by — the view (default) or one slide. */
+export type CarouselScrollBy = 'view' | 'slide';
 /** R19B (T253): `slide` draws the controls inside each split slide, under its text. */
 export type CarouselControlsPlacement = 'header' | 'below' | 'overlay' | 'slide';
 export type CarouselBleed = 'none' | 'end' | 'both';
@@ -555,6 +560,8 @@ export interface ContentSliderProps extends HideOnProps, BoxStyleProps, BlockHea
   transitionMs?: number;
   /** The transition's timing curve; unset is `ease`. */
   easing?: CarouselEasing;
+  /** Feature 199 (US3): an arrow click moves the carousel by the view (unset) or by one slide, per breakpoint. */
+  scrollBy?: CarouselScrollBy | ResponsiveProp<CarouselScrollBy>;
   controls?: CarouselControls;
   /** T129: where the arrows sit, per breakpoint. */
   controlsPlacement?: CarouselControlsPlacement | ResponsiveProp<CarouselControlsPlacement>;
@@ -568,6 +575,11 @@ export interface ContentSliderProps extends HideOnProps, BoxStyleProps, BlockHea
   autoplay?: boolean;
   intervalMs?: number;
   equalHeight?: boolean;
+  /**
+   * Feature 198 (FR-010): the image slides' captions start on one line across the row — two caption
+   * lines reserved, longer text shortened with an ellipsis — on the breakpoints where it is on; unset, off.
+   */
+  alignCaptions?: boolean | ResponsiveProp<boolean>;
   /** T130: a carousel (default) or a grid of `columns` per breakpoint. */
   layout?: CarouselLayout;
   columns?: number | ResponsiveProp<number>;
@@ -645,6 +657,8 @@ export interface CarouselImageProps extends HideOnProps {
    * colour, icon colour and weight (R20E), and the caption's padding per breakpoint (R19B), were removed.
    */
   moreLabelIcon?: string;
+  /** Feature 195 (R-13): the label's accent colour (brand token or hex); unset, the caption's. */
+  moreLabelColor?: string;
 }
 
 /** Feature 163 (contracts/blocks.md `cms.CarouselSplit`): media beside an icon, a title, text and buttons. */
@@ -975,6 +989,8 @@ export interface CarouselTrackOptions {
   transitionMs?: number;
   /** The transition's timing curve; unset is `ease`. */
   easing?: CarouselEasing;
+  /** Feature 199 (US3): an arrow click moves the carousel by the view (unset) or by one slide, per breakpoint. */
+  scrollBy?: CarouselScrollBy | ResponsiveProp<CarouselScrollBy>;
   controls?: CarouselControls;
   /** T129: where the arrows sit, per breakpoint. */
   controlsPlacement?: CarouselControlsPlacement | ResponsiveProp<CarouselControlsPlacement>;
@@ -1104,7 +1120,33 @@ export interface ProductListingAdditions extends CarouselHeaderOptions {
   leadSizePx?: number | ResponsiveProp<number>;
   leadWeight?: ResponsiveTextWeight;
   leadColor?: string;
+  // Feature 198: the post card's look options (T189), under the post card's names; unset is today's card.
+  /** The card's corners — on the showcase style, its image frame's; unset is today's 8 px. */
+  cardRadius?: CornerRadius;
+  /** The image frame's ratio per breakpoint (an aspect token or `w:h`); unset is today's square. The image stays inset. */
+  imageRatio?: string | ResponsiveProp<string>;
+  hoverZoom?: boolean;
+  /** The product name's size per breakpoint (a type token or Custom px); unset is the card style's own. */
+  cardTitleSize?: SectionTextSize | ResponsiveProp<SectionTextSize>;
+  cardTitleSizePx?: number | ResponsiveProp<number>;
+  /** The name's line height per breakpoint — with a Custom px size only (R23, T435). */
+  cardTitleLineHeight?: TextLineHeight;
+  /** The showcase card link: its alignment, an icon after its label, its weight; unset is today's. */
+  readMoreAlign?: 'start' | 'end';
+  readMoreIcon?: PostReadMoreIcon;
+  readMoreWeight?: TextWeight;
+  /** The space around the whole card, per breakpoint; unset is none. */
+  cardPadding?: SectionGap | ResponsiveProp<SectionGap>;
+  cardPaddingPx?: number | ResponsiveProp<number>;
+  /** The space above and beside the text under the image, per breakpoint; unset is the card style's own. */
+  cardTextPadding?: SectionGap | ResponsiveProp<SectionGap>;
+  cardTextPaddingPx?: number | ResponsiveProp<number>;
+  /** The short description's colour: muted (unset, today's) or the card's text colour. */
+  cardSummaryTone?: ProductCardSummaryTone;
 }
+
+/** Feature 198 (FR-008): the product card description's tone. */
+export type ProductCardSummaryTone = 'muted' | 'text';
 
 /** R19B (T244): where the button below a product listing sits. */
 export type ProductListingFooterAlign = 'start' | 'center' | 'end';
@@ -1435,6 +1477,11 @@ export interface HeroProps extends HideOnProps, BoxStyleProps, ButtonListWidthPr
   shadow?: Shadow;
   /** The entrance reveal of the statement and the body (US10, R-21); unset is none. */
   reveal?: Partial<RevealSetting>;
+  /**
+   * Feature 195 (R-08): which texts the reveal applies to; unset is both, as
+   * before. Each is revealed on its own, when it comes into view.
+   */
+  revealTargets?: HeroRevealTargets;
   /**
    * The order of the elements (T133): listed ones first, in this order; the
    * others follow in the default order. Unset is the default order — eyebrow,
@@ -1896,6 +1943,16 @@ export interface NewsletterSignupMessages {
   unavailable?: string;
   /** Feature 169: a required attribute left empty. Unset: the page language's text, else English. */
   fields?: string;
+  /**
+   * Feature 196 (FR-018): the server named a missing consent this page does not show — the
+   * consents changed after the page was rendered. Unset: English.
+   */
+  consentReload?: string;
+}
+
+/** Feature 196 (FR-014): one selected consent definition, by code; its text is the definition's. */
+export interface NewsletterSignupConsent {
+  code?: string;
 }
 
 /**
@@ -1915,7 +1972,19 @@ export interface NewsletterSignupFormProps extends HideOnProps {
   topicsRequired?: boolean;
   topicsLegend?: string;
   emailLabel?: string;
+  /**
+   * Legacy (feature 196, FR-021): the block's own consent label of before. Kept in storage, never
+   * rendered — the consents are the newsletter's definitions — and shown read-only in the editor
+   * for conversion into a definition.
+   */
   consentLabel?: InlineRichText | string;
+  /**
+   * Feature 196 (FR-014, FR-015): the consent definitions the block shows, by code, in this order;
+   * every required definition not selected follows. Empty or unset: the required set.
+   */
+  consents?: NewsletterSignupConsent[];
+  /** Feature 196 (FR-014): a rich-text information clause shown below the consents. */
+  footnote?: unknown;
   layout?: 'inline' | 'boxed';
   messages?: NewsletterSignupMessages;
   /** Feature 169 (FR-025): 0–10 subscriber attributes, after the e-mail field and before the topics. */
@@ -1933,6 +2002,28 @@ export interface NewsletterSignupFormProps extends HideOnProps {
    * button height, text size and weight and R22I's topic label size were removed (stored values are ignored).
    */
   buttonIcon?: string;
+  /**
+   * Feature 195 (R-11): the button's look — style, fill and size — as `forms.Form`'s;
+   * unset, today's button.
+   */
+  buttonLook?: Partial<Pick<ButtonSpec, 'style' | 'fill' | 'size'>>;
+  /**
+   * Feature 199 (US4): the e-mail label's, the fields' labels' and the topics legend's size (a type
+   * token or Custom px, per breakpoint) and weight; unset, today's.
+   */
+  labelSize?: SectionTextSize | ResponsiveProp<SectionTextSize>;
+  labelSizePx?: number | ResponsiveProp<number>;
+  labelWeight?: TextWeight;
+  /** Feature 199 (US4): the topic checkboxes' labels' size and weight; unset, today's. */
+  topicSize?: SectionTextSize | ResponsiveProp<SectionTextSize>;
+  topicSizePx?: number | ResponsiveProp<number>;
+  topicWeight?: TextWeight;
+  /** Feature 199 (US4): the consents' and the footnote's size, and both in italics; unset, today's. */
+  noteSize?: SectionTextSize | ResponsiveProp<SectionTextSize>;
+  noteSizePx?: number | ResponsiveProp<number>;
+  noteItalic?: boolean;
+  /** Feature 199 (US4): the e-mail field filled white (unset, today's) or outlined in the text colour. */
+  fieldStyle?: 'filled' | 'outline';
 }
 
 export interface ContactFormEmbedProps extends HideOnProps, BoxStyleProps {
@@ -2034,3 +2125,6 @@ export interface FormBlockProps extends HideOnProps {
   /** Unset: `true`. */
   showDescription?: boolean;
 }
+
+/** Feature 195 (R-08): the hero texts its entrance reveal applies to. */
+export type HeroRevealTargets = 'statement-and-body' | 'statement' | 'body';

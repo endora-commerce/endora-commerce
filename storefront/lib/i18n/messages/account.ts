@@ -375,6 +375,8 @@ export const account = defineMessages({
     'account.members.error.VALIDATION_FAILED': 'Check the e-mail address and try again.',
     'account.members.error.ORGANIZATION_PERSONAL':
       'Your account is a personal (individual) one, so it cannot invite members.',
+    'account.members.error.VERSION_CONFLICT':
+      'This member was changed by someone else in the meantime. Reload the page and try again.',
     'account.members.error.FAILED': 'Something went wrong. Try again.',
 
     // Roles (`/organization/roles`, feature 170).
@@ -535,6 +537,13 @@ export const account = defineMessages({
     'account.newsletter.reason': 'Reason (optional)',
     'account.newsletter.unsubscribe': 'Unsubscribe',
     'account.newsletter.subscribe': 'Subscribe',
+    /** Feature 196: at a required consent the subscription was refused without. */
+    'account.newsletter.consentMissing': 'Please accept this consent to subscribe.',
+    /** Feature 196: the refusal named a consent this page does not show. */
+    'account.newsletter.consentReload': 'The consents have changed. Please reload the page and try again.',
+    /** Feature 196 (US6-2): registration created the account; partial consents meant no subscription. */
+    'account.newsletter.notSubscribedAfterRegistration':
+      'Your account has been created, but the newsletter subscription was not made because not every required consent was given. You can subscribe on the Newsletter page.',
 
     // Orders (`/orders`, `/orders/[id]`, `components/orders/`).
     'account.orders.heading': 'Orders',
@@ -847,6 +856,12 @@ export const account = defineMessages({
     'account.quoteRequest.event.resubmitted': 'Submitted again',
     'account.quoteRequest.event.noteAdded': 'Note added',
     'account.quoteRequest.event.shared': 'Quote prepared for you',
+    'account.quoteRequest.role.platformAdministrator': 'Platform administrator',
+    'account.quoteRequest.role.salesRepresentative': 'Sales representative',
+    'account.quoteRequest.role.customer': 'Customer',
+    'account.quoteRequest.role.system': 'System',
+    'account.quoteRequest.role.administrator': 'Administrator',
+    'account.quoteRequest.event.partiesChanged': 'Contact person changed',
     'account.quoteRequest.acceptFailed': 'Could not accept the changes.',
     'account.quoteRequest.rejectFailed': 'Could not reject the changes.',
     'account.quoteRequest.resubmitFailed': 'Could not submit the request again.',
@@ -946,6 +961,28 @@ export const account = defineMessages({
     'account.quoteRequest.error.VERSION_CONFLICT':
       'This quote request was changed in the meantime. Refresh the page and try again.',
     'account.quoteRequest.error.FAILED': 'Something went wrong with this quote request. Please try again.',
+    // `specs/199-quote-request-parties/` (FR-024, fallback B) — the convert refusals. The channel's
+    // name cannot travel in `?error=` (issue #745): `.named` takes it from the buyer's quote detail
+    // (`lib/quote-requests/error-notice.ts`); the two others leave it out, for when there is none, and
+    // say the same sentence (owner decision: "sales channel" throughout, checkpoint B item 20).
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH':
+      'This quote was prepared for a sales channel that has no online store to order from. Ask your sales representative to place the order.',
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.named':
+      'This quote was prepared for the “{channel}” sales channel, which has no online store to order from. Ask your sales representative to place the order.',
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.unnamed':
+      'This quote was prepared for a sales channel that has no online store to order from. Ask your sales representative to place the order.',
+    'account.quoteRequest.error.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact':
+      'This quote was prepared for a branch of your organization. A user of that branch, or your sales representative, places the order.',
+    'account.quoteRequest.error.CHECKOUT_ADDRESS_REFUSED':
+      'Your basket is ready, but we could not open its checkout. Open your basket in the store this quote was prepared for, or ask your sales representative.',
+    // `specs/199-quote-request-parties/` (FR-007, FR-023) — the quote's parties and currency.
+    'account.quoteRequest.parties.heading': 'Quote parties',
+    'account.quoteRequest.parties.payer': 'Payer',
+    'account.quoteRequest.parties.branch': 'Buyer',
+    'account.quoteRequest.parties.branchAndPayer': 'Buyer and payer',
+    'account.quoteRequest.parties.contact': 'Contact person',
+    'account.quoteRequest.parties.taxId': 'Tax ID {taxId}',
+    'account.quoteRequest.currency': 'Currency: {currency}',
     'account.order.error.ORDER_NOT_CANCELLABLE': 'This order can no longer be cancelled.',
     'account.order.error.ORDER_COMMENTS_CLOSED': 'Comments are closed for completed or cancelled orders.',
     'account.order.error.ORDER_CLONE_NO_LINES': 'This order has no lines to copy into a quote request.',
@@ -1308,6 +1345,8 @@ export const account = defineMessages({
     'account.members.error.VALIDATION_FAILED': 'Sprawdź adres e-mail i spróbuj ponownie.',
     'account.members.error.ORGANIZATION_PERSONAL':
       'Twoje konto jest osobiste (indywidualne), dlatego nie może zapraszać członków.',
+    'account.members.error.VERSION_CONFLICT':
+      'Ten członek został w międzyczasie zmieniony przez kogoś innego. Odśwież stronę i spróbuj ponownie.',
     'account.members.error.FAILED': 'Coś poszło nie tak. Spróbuj ponownie.',
 
     'account.roles.heading': 'Role',
@@ -1466,6 +1505,10 @@ export const account = defineMessages({
     'account.newsletter.reason': 'Powód (opcjonalnie)',
     'account.newsletter.unsubscribe': 'Wypisz się',
     'account.newsletter.subscribe': 'Zapisz się',
+    'account.newsletter.consentMissing': 'Zaznacz tę zgodę, aby się zapisać.',
+    'account.newsletter.consentReload': 'Zgody się zmieniły. Odśwież stronę i spróbuj ponownie.',
+    'account.newsletter.notSubscribedAfterRegistration':
+      'Konto zostało założone, ale nie zapisaliśmy Cię do newslettera, bo nie zaznaczono wszystkich wymaganych zgód. Możesz zapisać się na stronie Newsletter.',
 
     'account.orders.heading': 'Zamówienia',
     'account.orders.col.placed': 'Data złożenia',
@@ -1775,6 +1818,12 @@ export const account = defineMessages({
     'account.quoteRequest.event.resubmitted': 'Złożono ponownie',
     'account.quoteRequest.event.noteAdded': 'Dodano notatkę',
     'account.quoteRequest.event.shared': 'Przygotowano dla Ciebie ofertę',
+    'account.quoteRequest.role.platformAdministrator': 'Administrator platformy',
+    'account.quoteRequest.role.salesRepresentative': 'Opiekun handlowy',
+    'account.quoteRequest.role.customer': 'Klient',
+    'account.quoteRequest.role.system': 'System',
+    'account.quoteRequest.role.administrator': 'Administrator',
+    'account.quoteRequest.event.partiesChanged': 'Zmieniono osobę kontaktową',
     'account.quoteRequest.acceptFailed': 'Nie udało się zaakceptować zmian.',
     'account.quoteRequest.rejectFailed': 'Nie udało się odrzucić zmian.',
     'account.quoteRequest.resubmitFailed': 'Nie udało się ponownie złożyć zapytania.',
@@ -1870,6 +1919,23 @@ export const account = defineMessages({
     'account.quoteRequest.error.VERSION_CONFLICT':
       'To zapytanie ofertowe zostało w międzyczasie zmienione. Odśwież stronę i spróbuj ponownie.',
     'account.quoteRequest.error.FAILED': 'Coś poszło nie tak z tym zapytaniem ofertowym. Spróbuj ponownie.',
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH':
+      'Ta oferta została przygotowana dla kanału sprzedaży, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.named':
+      'Ta oferta została przygotowana dla kanału sprzedaży „{channel}”, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.unnamed':
+      'Ta oferta została przygotowana dla kanału sprzedaży, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
+    'account.quoteRequest.error.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact':
+      'Ta oferta została przygotowana dla oddziału Twojej organizacji. Zamówienie składa użytkownik tego oddziału albo Twój opiekun handlowy.',
+    'account.quoteRequest.error.CHECKOUT_ADDRESS_REFUSED':
+      'Koszyk jest gotowy, ale nie udało się otworzyć jego kasy. Otwórz koszyk w sklepie, dla którego przygotowano ofertę, albo poproś opiekuna handlowego.',
+    'account.quoteRequest.parties.heading': 'Strony oferty',
+    'account.quoteRequest.parties.payer': 'Płatnik',
+    'account.quoteRequest.parties.branch': 'Nabywca',
+    'account.quoteRequest.parties.branchAndPayer': 'Nabywca i płatnik',
+    'account.quoteRequest.parties.contact': 'Osoba kontaktowa',
+    'account.quoteRequest.parties.taxId': 'NIP {taxId}',
+    'account.quoteRequest.currency': 'Waluta: {currency}',
     'account.order.error.ORDER_NOT_CANCELLABLE': 'Tego zamówienia nie można już anulować.',
     'account.order.error.ORDER_COMMENTS_CLOSED': 'Komentowanie jest zamknięte dla zamówień zakończonych lub anulowanych.',
     'account.order.error.ORDER_CLONE_NO_LINES': 'To zamówienie nie ma pozycji, które można skopiować do zapytania ofertowego.',

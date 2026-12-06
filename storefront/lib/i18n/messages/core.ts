@@ -558,6 +558,15 @@ export const core = defineMessages({
     'cms.pageNavigation.label': 'On this page',
     // Feature 169 (US7): `newsletter.Signup`'s message for a required attribute left empty.
     'newsletter.signup.fields': 'Please fill in the required fields.',
+    /** Feature 196 (FR-018): the newsletter's consents changed since the page was rendered. */
+    'newsletter.signup.consentReload': 'The consents have changed. Please reload the page and try again.',
+    'newsletter.signup.required': 'required',
+    'newsletter.signup.pending': 'Almost done: check your inbox and confirm your subscription.',
+    'newsletter.signup.active': 'Thank you, you are subscribed.',
+    'newsletter.signup.consent': 'Please accept the consent to subscribe.',
+    'newsletter.signup.email': 'Enter a valid e-mail address.',
+    'newsletter.signup.topics': 'Choose at least one topic.',
+    'newsletter.signup.unavailable': 'The sign-up is not available right now. Please try again later.',
     // Feature 169 (data-model §5.4): the default words of the `cms.ContactForm` block.
     'cms.contactForm.label': 'Contact form',
     'cms.contactForm.field.name': 'Name',
@@ -577,6 +586,8 @@ export const core = defineMessages({
     'cms.contactForm.required': '(required)',
     'cms.contactForm.fieldRequired': 'This field is required.',
     'cms.contactForm.fieldEmail': 'Enter a valid e-mail address.',
+    'cms.contactForm.newsletterConsentMissing':
+      'You have not been subscribed to the newsletter: tick every required newsletter consent to subscribe.',
   },
   'pl-PL': {
     'a11y.skipToContent': 'Przejdź do treści',
@@ -1054,6 +1065,14 @@ export const core = defineMessages({
     'cms.carousel.filterCount': 'Pokazano {n} z {m}',
     'cms.pageNavigation.label': 'Na tej stronie',
     'newsletter.signup.fields': 'Uzupełnij wymagane pola.',
+    'newsletter.signup.consentReload': 'Zgody się zmieniły. Odśwież stronę i spróbuj ponownie.',
+    'newsletter.signup.required': 'wymagane',
+    'newsletter.signup.pending': 'Prawie gotowe: sprawdź skrzynkę i potwierdź zapis.',
+    'newsletter.signup.active': 'Dziękujemy, zapis jest aktywny.',
+    'newsletter.signup.consent': 'Zaznacz zgodę, aby się zapisać.',
+    'newsletter.signup.email': 'Podaj prawidłowy adres e-mail.',
+    'newsletter.signup.topics': 'Wybierz co najmniej jeden temat.',
+    'newsletter.signup.unavailable': 'Zapis jest teraz niedostępny. Spróbuj ponownie później.',
     'cms.contactForm.label': 'Formularz kontaktowy',
     'cms.contactForm.field.name': 'Imię i nazwisko',
     'cms.contactForm.field.email': 'E-mail',
@@ -1072,5 +1091,7 @@ export const core = defineMessages({
     'cms.contactForm.required': '(wymagane)',
     'cms.contactForm.fieldRequired': 'To pole jest wymagane.',
     'cms.contactForm.fieldEmail': 'Wpisz poprawny adres e-mail.',
+    'cms.contactForm.newsletterConsentMissing':
+      'Nie zapisano Cię do newslettera: zaznacz wszystkie wymagane zgody newslettera, aby się zapisać.',
   },
 });

@@ -24,6 +24,7 @@ import {
   ORDER_AUDIT_KEYS,
   apiKeyPlacementAuditState,
   orderCustomFieldsUpdateCommand,
+  placeAuditState,
   placeOnBehalfAuditState,
 } from './order-audit-state.js';
 import { OrderCustomFieldCarryReceiver } from './order-custom-field-carry-receiver.js';
@@ -256,6 +257,19 @@ describe('orders audit state carries names, never values (#470)', () => {
 
     expectNoAuditValues(entries, SENTINELS);
     expect(state).toEqual({ status: 'new', groups: [{ lineCount: 2 }], carriedCustomFieldKeys: ['risk'] });
+    expect(topLevelKeys(entries).filter((key) => !ORDER_AUDIT_KEYS.has(key))).toEqual([]);
+  });
+
+  it('order.place — the buyer\'s own placement: status, line counts and carried keys; no total, currency or group name (#1887)', () => {
+    const layout: OrderLineLayout = {
+      groups: [{ sourceId: 'a', name: S.group, position: 0 }],
+      lines: new Map([['0', { groupSourceId: 'a', position: 0 }]]),
+    };
+    const state = placeAuditState({ order: { status: 'new' }, layout, carriedCustomFieldKeys: ['risk'] });
+    const entries = [{ action: 'order.place', stateBefore: null, stateAfter: state }];
+
+    expectNoAuditValues(entries, SENTINELS);
+    expect(state).toEqual({ status: 'new', groups: [{ lineCount: 1 }], carriedCustomFieldKeys: ['risk'] });
     expect(topLevelKeys(entries).filter((key) => !ORDER_AUDIT_KEYS.has(key))).toEqual([]);
   });
 

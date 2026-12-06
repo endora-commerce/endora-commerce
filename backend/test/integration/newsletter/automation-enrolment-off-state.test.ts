@@ -75,7 +75,7 @@ describe('newsletter automation enrolment through the routes, and off (issue #18
         method: 'POST',
         url: '/api/v1/newsletter/subscribe',
         headers: channel,
-        payload: { email: address, channelCode: 'default' },
+        payload: { email: address, channelCode: 'default', consents: ['newsletter_marketing'] },
       });
       expect(res.statusCode, res.body).toBe(503);
     });
@@ -90,7 +90,7 @@ describe('newsletter automation enrolment through the routes, and off (issue #18
       method: 'POST',
       url: '/api/v1/newsletter/subscribe',
       headers: channel,
-      payload: { email: address, channelCode: 'default' },
+      payload: { email: address, channelCode: 'default', consents: ['newsletter_marketing'] },
     });
     expect(res.statusCode, res.body).toBe(200);
     expect((res.json() as { data: { status: string } }).data.status).toBe('pending');

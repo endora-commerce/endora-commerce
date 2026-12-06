@@ -7,6 +7,7 @@ import {
   fetchBlogPosts,
   fetchCategoryTree,
   fetchForm,
+  fetchNewsletterConsents,
   fetchProductsBySlugs,
   fetchProductsList,
   filterCategories,
@@ -24,6 +25,7 @@ export interface BlockDataState<T> {
 async function fetchBlockData(request: BlockDataRequest): Promise<BlockDataValue> {
   if (request.kind === 'products-by-slugs') return fetchProductsBySlugs([...request.slugs]);
   if (request.kind === 'form') return fetchForm(request.formId);
+  if (request.kind === 'newsletter-consents') return fetchNewsletterConsents();
   if (request.kind === 'blog-posts') {
     return fetchBlogPosts({
       limit: request.limit,
@@ -46,7 +48,7 @@ async function fetchBlockData(request: BlockDataRequest): Promise<BlockDataValue
 }
 
 /**
- * The data of one data-driven block (catalogue, blog or form).
+ * The data of one data-driven block (catalogue, blog, form or newsletter consents).
  *
  * **Provided data wins, and is synchronous.** When a `CatalogPreviewProvider`
  * above carries `data`, the answer is read from it during render — on the

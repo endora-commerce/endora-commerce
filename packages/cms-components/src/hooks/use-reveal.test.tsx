@@ -3,7 +3,7 @@ import { act, StrictMode, useRef, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useReveal, type RevealValue } from './use-reveal.js';
+import { revealElementAttrs, useReveal, type RevealValue } from './use-reveal.js';
 
 /**
  * `specs/163-page-builder-marketing-pages/` US10, FR-036, FR-037, research
@@ -172,6 +172,9 @@ describe('useReveal (T089)', () => {
     expect(probe().hasAttribute('data-cmsc-reveal')).toBe(false);
   });
 
+  // Feature 195 (R-07, deliberately unchanged): the hook still leaves an element on screen at mount
+  // alone — no `pending`, so no visible-then-hidden frame. Its entrance is the CSS animation that
+  // `revealElementAttrs` (below) turns on from the first paint.
   it('leaves content already on screen at mount as it is — no flash, no delayed largest paint', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
       top: 10,
@@ -210,5 +213,35 @@ describe('useReveal (T089)', () => {
     const element = probe();
     act(() => roots.splice(0).forEach((root) => root.unmount()));
     expect(observers.some((observer) => observer.observed.has(element))).toBe(false);
+  });
+});
+
+/**
+ * `specs/195-page-builder-styling-gaps/` FR-013 – FR-015 (research R-07): the
+ * attributes a revealed element renders with, on the server and the client
+ * alike, so its entrance plays as a CSS animation from the first paint.
+ */
+describe('revealElementAttrs (feature 195)', () => {
+  it('names the effect, for a live render only', () => {
+    expect(revealElementAttrs({ effect: 'fade-up', desktopOnly: false }, true)).toEqual({ 'data-cmsc-reveal-el': 'fade-up' });
+    expect(revealElementAttrs({ effect: 'words', desktopOnly: false }, true)).toEqual({ 'data-cmsc-reveal-el': 'words' });
+    expect(revealElementAttrs({ effect: 'words-rise', desktopOnly: false }, true)).toEqual({ 'data-cmsc-reveal-el': 'words-rise' });
+  });
+
+  it('marks a desktop-only reveal, which the stylesheet plays from 1024 px only', () => {
+    expect(revealElementAttrs({ effect: 'words', desktopOnly: true }, true)).toEqual({
+      'data-cmsc-reveal-el': 'words',
+      'data-cmsc-reveal-desktop': '1',
+    });
+  });
+
+  it('writes nothing for no reveal, effect none, or the editor canvas', () => {
+    expect(revealElementAttrs(undefined, true)).toEqual({});
+    expect(revealElementAttrs({ effect: 'none', desktopOnly: false }, true)).toEqual({});
+    expect(revealElementAttrs({ effect: 'words', desktopOnly: false }, false)).toEqual({});
+  });
+
+  it('reads a section\'s word effects as its fade (a section only fades its frame)', () => {
+    expect(revealElementAttrs({ effect: 'words-rise', desktopOnly: false }, true, 'section')).toEqual({ 'data-cmsc-reveal-el': 'fade-up' });
   });
 });

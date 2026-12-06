@@ -185,10 +185,12 @@ katalogu głównym instancji. W klonie repozytorium Endora Commerce to samo pole
 `--json` i `--module <id>` działają tak samo jak dla kolumn.
 
 **Zadeklaruj każdą tabelę poboczną, którą już masz.** To samo zapytanie znajduje też tabele o
-kształcie tabeli pobocznej, których nikt nie zadeklarował. Tabela mapowana przez encję modułu
-jest zgłaszana jako `undeclared-entity-extension`. W tym wydaniu to ostrzeżenie przy `migrate` i
-przy starcie, a w następnym wydaniu stanie się odmową. Ostrzeżenie podaje wpis `extends`, który
-trzeba dodać. Tabela, której nie mapuje już żaden moduł, to `unowned-entity-extension` i zawsze
+kształcie tabeli pobocznej, których nikt nie zadeklarował: każdą tabelę, której cały klucz główny
+jest jednocześnie kluczem obcym do hosta, z dowolną akcją przy usuwaniu (`cascade`, `restrict`,
+`set null`…). Po zadeklarowaniu jej klucz musi mieć `on delete cascade`, jak w każdej innej
+tabeli pobocznej. Tabela mapowana przez encję modułu jest zgłaszana jako `undeclared-entity-extension`. Od wydania 0.114.0 jest odrzucana przy
+`migrate` i przy starcie, tak jak naruszenie; w 0.113.0 było to ostrzeżenie. Zgłoszenie podaje
+wpis `extends`, który trzeba dodać. Tabela, której nie mapuje już żaden moduł, to `unowned-entity-extension` i zawsze
 daje tylko ostrzeżenie.
 
 ## Zapis, atomowo z wierszem rdzenia
@@ -356,6 +358,39 @@ dostają klucza `example_erp_keys`
   `422 ENTITY_EXTENSION_UNCLAIMED`. Zwykle oznacza to literówkę albo brakującą zależność.
 - Jeden loader na gospodarza w każdym module. Moduł z dwiema tabelami pobocznymi przy jednym
   gospodarzu czyta obie w tym jednym loaderze.
+
+### Twój własny kod też przechodzi przez zakres gospodarza
+
+Przy gospodarzu ograniczonym do organizacji (`orders`, `customer_accounts`, `quote_requests` i
+`crm_opportunities`) encja poboczna ma `@TransitivelyScoped('<HostClass>', '<pkProperty>')`. Ten
+dekorator wskazuje gospodarza na potrzeby kontroli przy `migrate` i przy starcie, ale **nie**
+dodaje do zapytań żadnego filtra. Bezpośrednie `em.find` na encji pobocznej zwraca więc wiersze
+wszystkich organizacji, niezależnie od tenanta wywołującego, i nic nie powstrzyma flusha przed
+zapisem do wiersza innej organizacji. Ochroną jest zakres gospodarza. Twój moduł sięga po wiersz
+poboczny tylko dla wiersza gospodarza, który zakres wywołującego już zwrócił:
+
+- **Odczyt.** Inne moduły czytają przez loader, który dostaje wyłącznie identyfikatory, do których
+  port gospodarza już sprawdził dostęp. We własnych trasach i serwisach modułu najpierw wczytaj
+  wiersz gospodarza przez port odczytu gospodarza, a wiersz poboczny czytaj po kluczu głównym
+  tylko wtedy, gdy wiersz gospodarza się znalazł.
+- **Zapis.** Zapisuj z własnego polecenia po wczytaniu wiersza gospodarza w ten sam sposób albo z
+  hooka `beforeCommit` na akcji gospodarza, który działa dla wiersza gospodarza, do którego
+  polecenie gospodarza już sprawdziło dostęp.
+- **Zakres systemowy.** Odczyt w `withSystemScope` służy do wiersza gospodarza, do którego
+  wywołujący ma już dostęp. Nigdy nie używaj go, żeby sprawdzić, które wiersze gospodarza mają
+  wiersz poboczny.
+
+`organizations` działa inaczej, bo organizacja **jest** tenantem, a jej zakres jest globalny.
+`organizationDetailsPort` zwraca dowolną organizację każdemu wywołującemu wewnątrz backendu i
+przekazuje jej identyfikator twojemu loaderowi. Przy tym gospodarzu jedyną ochroną jest dekorator
+samej encji pobocznej. Z `@OrgScoped()` kluczowanym kluczem głównym, jak w module referencyjnym,
+wiersz innej organizacji jest odczytywany jako nieznaleziony. Z `@GlobalEntity()` każdy wywołujący
+wewnątrz backendu może odczytać wiersz poboczny dowolnej organizacji, tak samo jak samą
+organizację. Tak jest celowo, więc wybierz `@OrgScoped()` dla wszystkiego, czego jedna
+organizacja nie może zobaczyć u innej.
+
+`backend/test/contract/quote_requests/side-table-host-scope.test.ts` sprawdza oba przypadki na
+dwóch tabelach pobocznych modułu `quote_requests`.
 
 Aby pokazać wartość także na ekranach gospodarza w panelu administracyjnym, loader może to
 włączyć przez `adminReads: true`. Zobacz

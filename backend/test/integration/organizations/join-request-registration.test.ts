@@ -53,6 +53,10 @@ describe('organization.join_request.create — the registration origin (191 T034
         settings: async () => ({ expiryDays: 14, dailyLimit: 20, timeZone: 'Europe/Warsaw' }),
         provisionCommand: (input) =>
           makeProvisionPersonalOrganizationCommand({ name: PersonalOrganizationService.personalName }, input, { child: true }),
+        // `specs/189-command-middleware/` D-296.14 — no `buyerSelfService`: the
+        // grant the composed module received is closed over in its
+        // `registerModule` and unreachable from here, by design. Under the
+        // composition's own field rules nothing this test writes is refused.
       },
       {
         taxId: options.taxId,

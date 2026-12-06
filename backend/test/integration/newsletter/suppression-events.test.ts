@@ -1,13 +1,18 @@
+// `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 196
+// (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
+// name, so a second copy of the class loaded from source is refused at ORM init. The services
+// below are the module instance the composed platform already holds (`check:singleton-identity`).
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import type { z } from 'zod';
 import type { AuditPort, RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
+import { GIVES_MARKETING_CONSENT, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
 import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
-import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/src/backend/services/token.helper.js';
-import { NewsletterOptInService } from '../../../../packages/modules/newsletter/src/backend/services/opt-in.service.js';
-import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/src/backend/services/subscriber.service.js';
-import { NewsletterAudienceResolver } from '../../../../packages/modules/newsletter/src/backend/services/audience-resolver.js';
+import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
+import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
+import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber.service.js';
+import { NewsletterAudienceResolver } from '../../../../packages/modules/newsletter/dist/backend/services/audience-resolver.js';
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { NewsletterSubscriber, NewsletterSubscriberTag, NewsletterSuppression, NewsletterTag } from '../../helpers/package-entities.js';
 
@@ -39,7 +44,7 @@ describe('newsletter suppression + events (US3/US6 edge cases)', () => {
     deps = {
       emFactory: () => db.em(),
       optIn,
-      resolveDefaultChannelId: async () => null,
+      ...newsletterConsentDeps(() => db.em()),
       // Feature 087 Group B / D-187 — the real read port, over this
       // transaction's own `customer_accounts`. Every subscribe in this file is
       // anonymous, so the port is never asked anything; wiring the real one
@@ -58,7 +63,7 @@ describe('newsletter suppression + events (US3/US6 edge cases)', () => {
   });
 
   it('emits observability events on subscribe and unsubscribe', async () => {
-    await service.subscribe({ email: 'a@x.test', salesChannelId: null });
+    await service.subscribe({ email: 'a@x.test', salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
     expect(events.map((e) => e.name)).toContain('newsletter.subscribed.v1');
 
     const sub = await db.em().findOneOrFail(NewsletterSubscriber, { email: 'a@x.test' });
@@ -88,7 +93,7 @@ describe('newsletter suppression + events (US3/US6 edge cases)', () => {
 
   it('does not lift a complaint suppression on re-subscribe (only unsubscribe is lifted)', async () => {
     await service.suppress('c@x.test', 'complaint');
-    await service.subscribe({ email: 'c@x.test', salesChannelId: null });
+    await service.subscribe({ email: 'c@x.test', salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
 
     db.em().clear();
     const suppression = await db.em().findOne(NewsletterSuppression, { email: 'c@x.test' });

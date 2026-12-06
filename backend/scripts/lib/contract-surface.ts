@@ -46,6 +46,21 @@
  *   * `host:<key>` — **frozen**, identity: a `CUSTOM_FIELD_HOST_BINDINGS` row's
  *     `table`, `valueColumn` and `ownerModuleId`.
  *
+ * ## The kinds it derives (rows owned by 197, WP-15, OQ-7 = A)
+ *
+ *   * `zone:<name>` — **stable**, identity: each member of the exported
+ *     `AdminZoneNameSchema` `z.enum([...])`. A rename is the old name removed, so
+ *     it needs the release after one that shipped the member `@deprecated` (the
+ *     tag in the member's own doc comment).
+ *   * `zone:<name>#props` — **additive-only**, read: the zone's entry in the
+ *     exported `AdminZonePropsMap` of the same file. Removed with its zone.
+ *   * `zone:<name>#reserved:<id>` — **stable**, identity: each member of a
+ *     `RECORD_TAB_HOSTS` row's `reservedIds`, deprecated in the element's own doc
+ *     comment. `zone:<name>#defaultTab` — **stable**, identity: the row's
+ *     `defaultTab`. Both are removed with their zone. A base that predates the
+ *     declaration derives none, so these two kinds have no population floor; a
+ *     declaration present but unreadable is a refusal instead.
+ *
  * ## The mechanism
  *
  * The two trees — `HEAD` and the base release, materialised out of git by the
@@ -75,8 +90,13 @@
  *
  *   * **Extensible sets**: polarity *inside* a return type is not tracked, so a marked
  *     set used as a mapped-type key in a parameter of a returned function is relaxed
- *     too (the convention forbids marking such a set); an alias is identified by name,
- *     so renaming or moving it drops the licence (strict, so it fails safe).
+ *     too (the convention forbids marking such a set); a set is identified by its file
+ *     and alias (`closedSetKey`), so renaming or moving it drops the licence (strict,
+ *     so it fails safe), and two files exporting one alias name never share one.
+ *   * **Nominal brands**: a top-level `unique symbol` const is one symbol across the
+ *     two trees, keyed by file and name (`shareUniqueSymbols`); a class with private
+ *     members is not unified, so one declared in the population would compare as
+ *     changed against its own base copy (none is, today).
  *   * **Overloads**: `Parameters<>` and `ReturnType<>` read the **last** overload of
  *     an overloaded method; an incompatible change to an earlier overload passes.
  *   * **Dependency types**: both trees resolve one dependency set (`HEAD`'s), so a
@@ -119,23 +139,56 @@ export type ContractEntryKind =
   | 'outbox-data'
   | 'manifest-field'
   | 'host-binding'
-  | 'extensible-set';
+  | 'extensible-set'
+  | 'admin-zone'
+  | 'zone-props'
+  | 'record-tab-reserved-id'
+  | 'record-tab-default';
 
-/** The 186-owned kinds, each of which must derive at least one entry on both sides. */
+/**
+ * The kinds that must each derive at least one entry on both sides: the 186-owned
+ * ones and 197's admin zones. The record-tab host kinds are not here — the base
+ * release may predate `RECORD_TAB_HOSTS` — and are guarded by refusing a
+ * declaration that is present but unreadable.
+ */
 export const OWNED_KIND_POPULATIONS: readonly ContractEntryKind[] = [
   'port',
   'port-method',
   'hookable-action',
   'manifest-field',
   'host-binding',
+  'admin-zone',
+  'zone-props',
 ];
 
 /**
  * The manifest-declaration fields 186 owns (`contract-surface.md`, *Manifest
  * extension fields*). `schemaExtensions` is named in that row and is not a field of
  * `ModuleManifestSchema` on `master`: an entry derives only when the field exists.
+ * `erasureActions` is a field a later feature added under that row
+ * (`specs/189-command-middleware/` D-296.13); a base release without it reads it as
+ * an addition. Two more per-action listings join it under that row (issue #2243),
+ * each written by an overlay or a third-party module in its own manifest and read by
+ * the platform as composition input, so removing one or narrowing its schema breaks
+ * that manifest at composition:
+ * - `ruleCheckActions` (`specs/193-admin-form-extensions/` `contracts/field-rules.md`
+ *   §2, issue #2030) decides who owns a rule-check-only action at the form seal, and
+ *   an erasure listed there is refused (`erasure-is-writer`);
+ * - `buyerSelfServiceActions` (`specs/189-command-middleware/` D-296.14, #2210)
+ *   decides which actions the kernel mints a buyer-self-service grant for;
+ * - `buyerSelfServiceCalls` (`specs/189-command-middleware/` D-296.15, FR-067, #2249)
+ *   lists the owner actions a module may claim as a buyer's own write through the
+ *   owner's port; the composer seals it before the first module registers and
+ *   refuses an entry that no composed manifest's `buyerSelfServiceActions` lists.
  */
-export const OWNED_MANIFEST_FIELDS: readonly string[] = ['hookableActions', 'schemaExtensions'];
+export const OWNED_MANIFEST_FIELDS: readonly string[] = [
+  'hookableActions',
+  'schemaExtensions',
+  'erasureActions',
+  'ruleCheckActions',
+  'buyerSelfServiceActions',
+  'buyerSelfServiceCalls',
+];
 
 export type ContractSurfaceFindingKind =
   | 'contract-removed-without-deprecation'
@@ -188,6 +241,11 @@ export interface ContractSurfaceEntry {
   readonly variants?: ReadonlyMap<string, { readonly file: string; readonly expression: (ns: string) => string }>;
   /** For a method or a port's interface set, its port's entry id. */
   readonly port?: string;
+  /**
+   * For a zone's props, reserved tab ids and default tab: the zone's entry id. An
+   * entry whose parent is absent at `HEAD` follows it, and the parent is judged.
+   */
+  readonly parent?: string;
   readonly deprecation: DeprecationTag | null;
 }
 
@@ -343,6 +401,11 @@ export function closedSets(tree: ContractTree): {
     const enums = new Map<string, { members: string[]; node: ts.ArrayLiteralExpression }>();
     for (const statement of sf.statements) {
       if (!ts.isVariableStatement(statement)) continue;
+      // The convention names an EXPORTED `z.enum`: a set a consumer cannot name
+      // is not part of the surface, so a marked alias over a private one is refused.
+      if ((ts.getCombinedModifierFlags(statement.declarationList.declarations[0] as ts.Declaration) & ts.ModifierFlags.Export) === 0) {
+        continue;
+      }
       for (const declaration of statement.declarationList.declarations) {
         if (!ts.isIdentifier(declaration.name) || declaration.initializer === undefined) continue;
         const call = unwrap(declaration.initializer);
@@ -401,7 +464,7 @@ export function closedSets(tree: ContractTree): {
         }
       }
       if (tags.length === 0) {
-        if (set !== null && !sets.has(set.alias)) sets.set(set.alias, { ...set, handling: null });
+        if (set !== null) sets.set(closedSetKey(set), { ...set, handling: null });
         continue;
       }
       if (set === null) {
@@ -415,13 +478,23 @@ export function closedSets(tree: ContractTree): {
       const handling = parseExtensible(text);
       if (handling === null) {
         refuse(`\`${set.alias}\` reads \`@extensible ${text}\`; the grammar is \`@extensible unknown values: <handling>.\``);
-        if (!sets.has(set.alias)) sets.set(set.alias, { ...set, handling: null });
+        sets.set(closedSetKey(set), { ...set, handling: null });
         continue;
       }
-      if (!sets.has(set.alias)) sets.set(set.alias, { ...set, handling });
+      sets.set(closedSetKey(set), { ...set, handling });
     }
   }
   return { sets, malformed };
+}
+
+/**
+ * A closed set's identity: its file and its alias. Two files may export aliases of
+ * one name; keyed by the name alone, the first would be widened with — and judged
+ * against the handling of — the other. A set moved to another file is therefore a
+ * different set, and loses its licence, which is the strict direction.
+ */
+export function closedSetKey(set: Pick<ClosedSet, 'file' | 'alias'>): string {
+  return `${set.file}#${set.alias}`;
 }
 
 /** The tree with each named set's members replaced, text only. */
@@ -481,10 +554,76 @@ interface Trees {
   readonly virtual: Map<string, string>;
 }
 
+const BRANDS_NAME = '__contract_surface_brands__.ts';
+
+/**
+ * Give a `unique symbol` both trees declare one identity.
+ *
+ * Both trees are read into one program, so `declare const BRAND: unique symbol`
+ * in the base copy and in the `HEAD` copy of a file are **two** symbols, and a
+ * type branded with it (`readonly [BRAND]: true`) is assignable to neither copy
+ * of itself: identical sources compared as changed. That is what reported
+ * `CustomerAccountCommandPort.create` and `createStandalone` against `v0.114.0`,
+ * whose `options.buyerSelfService` is the branded `BuyerSelfServiceCallGrant`.
+ *
+ * The brand is a declaration a consumer compiles against, and across releases the
+ * same declaration is the same brand — so each top-level `unique symbol` const is
+ * rewritten, on both sides, into an import of one shared declaration keyed by its
+ * repository-relative file and its name, on the same line (line numbers are
+ * reported). A brand renamed or moved is keyed apart and still compares as
+ * changed, failing safe, as a renamed closed set does.
+ */
+function shareUniqueSymbols(rel: string, text: string, brandsPath: string, brands: Map<string, string>): string {
+  if (!text.includes('unique symbol')) return text;
+  const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.ES2022, true);
+  let out = '';
+  let cursor = 0;
+  for (const statement of sf.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    const list = statement.declarationList;
+    if ((list.flags & ts.NodeFlags.Const) === 0) continue;
+    const unique = list.declarations.every(
+      (declaration) =>
+        ts.isIdentifier(declaration.name) &&
+        declaration.type !== undefined &&
+        ts.isTypeOperatorNode(declaration.type) &&
+        declaration.type.operator === ts.SyntaxKind.UniqueKeyword,
+    );
+    if (!unique || list.declarations.length === 0) continue;
+    const names = list.declarations.map((declaration) => (declaration.name as ts.Identifier).text);
+    const specifiers = names.map((name) => {
+      const key = `${rel}#${name}`;
+      let shared = brands.get(key);
+      if (shared === undefined) {
+        shared = `B${String(brands.size)}`;
+        brands.set(key, shared);
+      }
+      return `${shared} as ${name}`;
+    });
+    const exported = statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) === true;
+    const start = statement.getStart(sf);
+    const end = statement.getEnd();
+    out +=
+      text.slice(cursor, start) +
+      `import { ${specifiers.join(', ')} } from ${JSON.stringify(brandsPath)};` +
+      (exported ? ` export { ${names.join(', ')} };` : '') +
+      '\n'.repeat(text.slice(start, end).split('\n').length - 1);
+    cursor = end;
+  }
+  return cursor === 0 ? text : out + text.slice(cursor);
+}
+
 function treesOf(repoRoot: string, base: ContractTree, head: ContractTree): Trees {
   const virtual = new Map<string, string>();
+  const brandsPath = normalise(join(repoRoot, 'packages', 'contracts', 'src', BRANDS_NAME));
+  const brands = new Map<string, string>();
   for (const tree of [base, head]) {
-    for (const [rel, text] of tree.files) virtual.set(normalise(join(tree.root, rel)), text);
+    for (const [rel, text] of tree.files) {
+      virtual.set(normalise(join(tree.root, rel)), shareUniqueSymbols(rel, text, brandsPath, brands));
+    }
+  }
+  if (brands.size > 0) {
+    virtual.set(brandsPath, [...brands.values()].map((shared) => `export declare const ${shared}: unique symbol;\n`).join(''));
   }
   return {
     repoRoot: normalise(repoRoot),
@@ -584,6 +723,29 @@ function deprecationOf(node: ts.Node, file: string): DeprecationTag | null {
   return { text, file, line: sf.getLineAndCharacterOfPosition(tag.getStart(sf)).line + 1 };
 }
 
+/**
+ * The `@deprecated` tag of the doc comment immediately before `node`, for a node
+ * the parser attaches no JSDoc to — an array element (a `z.enum` member, a
+ * reserved tab id). Read the same way {@link deprecationOf} reads a tag.
+ */
+function leadingDeprecationOf(node: ts.Node, sf: ts.SourceFile, file: string): DeprecationTag | null {
+  const ranges = ts.getLeadingCommentRanges(sf.text, node.getFullStart()) ?? [];
+  const doc = [...ranges].reverse().find((range) => sf.text.startsWith('/**', range.pos));
+  if (doc === undefined) return null;
+  const raw = sf.text.slice(doc.pos, doc.end);
+  const at = raw.indexOf('@deprecated');
+  if (at < 0) return null;
+  const tag = raw.slice(at).replace(/\*\/\s*$/, '').split(/\n\s*\*?\s*(?=@\w)/)[0] as string;
+  const text = tag
+    .split('\n')
+    .map((line) => line.replace(/^\s*\*\s?/, ''))
+    .join(' ')
+    .replace(/^@deprecated\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return { text, file, line: sf.getLineAndCharacterOfPosition(doc.pos + at).line + 1 };
+}
+
 function unwrap(expression: ts.Expression): ts.Expression {
   let current = expression;
   while (
@@ -636,9 +798,137 @@ function hookableCall(expression: ts.Expression): { action: string; objectType: 
   return { action, objectType, phases };
 }
 
-function deriveEntries(tree: ContractTree, program: ts.Program): ContractSurfaceEntry[] {
+/**
+ * The admin zone and record-tab host entries of one contracts file (197 WP-15).
+ * Anything the derivation cannot read as literals is reported, never skipped: a
+ * zone or a reserved id read as absent would pass every comparison vacuously.
+ */
+function deriveZoneEntries(rel: string, sf: ts.SourceFile, entries: ContractSurfaceEntry[], unreadable: string[]): void {
+  const line = (node: ts.Node): number => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+  const consts = exportedConsts(sf);
+  const hasPropsMap = sf.statements.some(
+    (statement) =>
+      ts.isInterfaceDeclaration(statement) &&
+      statement.name.text === 'AdminZonePropsMap' &&
+      (ts.getCombinedModifierFlags(statement) & ts.ModifierFlags.Export) !== 0,
+  );
+
+  const schema = consts.find((declaration) => (declaration.name as ts.Identifier).text === 'AdminZoneNameSchema');
+  if (schema !== undefined) {
+    const call = unwrap(schema.initializer as ts.Expression);
+    const list =
+      ts.isCallExpression(call) &&
+      ts.isPropertyAccessExpression(call.expression) &&
+      call.expression.name.text === 'enum' &&
+      call.arguments[0] !== undefined &&
+      ts.isArrayLiteralExpression(call.arguments[0])
+        ? call.arguments[0]
+        : null;
+    if (list === null) {
+      unreadable.push(`\`AdminZoneNameSchema\` (${rel}:${String(line(schema))}) is not a \`z.enum([...])\` of string literals`);
+    } else {
+      for (const element of list.elements) {
+        const name = stringLiteral(element);
+        if (name === null) {
+          unreadable.push(`a member of \`AdminZoneNameSchema\` (${rel}:${String(line(element))}) is not a string literal`);
+          continue;
+        }
+        const id = `zone:${name}`;
+        entries.push({
+          id,
+          kind: 'admin-zone',
+          tier: 'stable',
+          direction: 'identity',
+          symbol: `AdminZoneName '${name}'`,
+          file: rel,
+          line: line(element),
+          value: name,
+          deprecation: leadingDeprecationOf(element, sf, rel),
+        });
+        if (!hasPropsMap) continue;
+        entries.push({
+          id: `${id}#props`,
+          kind: 'zone-props',
+          tier: 'additive-only',
+          direction: 'read',
+          symbol: `AdminZonePropsMap['${name}']`,
+          file: rel,
+          line: line(element),
+          type: { file: rel, expression: (ns) => `${ns}.AdminZonePropsMap[${JSON.stringify(name)}]` },
+          parent: id,
+          deprecation: null,
+        });
+      }
+    }
+  }
+
+  const hosts = consts.find((declaration) => (declaration.name as ts.Identifier).text === 'RECORD_TAB_HOSTS');
+  if (hosts === undefined) return;
+  const table = unwrap(hosts.initializer as ts.Expression);
+  if (!ts.isObjectLiteralExpression(table)) {
+    unreadable.push(`\`RECORD_TAB_HOSTS\` (${rel}:${String(line(hosts))}) is not an object literal`);
+    return;
+  }
+  for (const property of table.properties) {
+    const zone = property.name === undefined ? null : propertyName(property.name);
+    const row = ts.isPropertyAssignment(property) ? unwrap(property.initializer) : null;
+    const where = `\`RECORD_TAB_HOSTS\` row ${zone === null ? '(unnamed)' : `\`${zone}\``} (${rel}:${String(line(property))})`;
+    if (zone === null || row === null || !ts.isObjectLiteralExpression(row)) {
+      unreadable.push(`${where} is not a named object literal`);
+      continue;
+    }
+    const field = (name: string): ts.PropertyAssignment | undefined =>
+      row.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && propertyName(p.name) === name);
+    const reserved = field('reservedIds');
+    const reservedList = reserved === undefined ? null : unwrap(reserved.initializer);
+    const defaultTab = field('defaultTab');
+    const defaultValue = stringLiteral(defaultTab?.initializer);
+    if (reservedList === null || !ts.isArrayLiteralExpression(reservedList) || reservedList.elements.some((e) => stringLiteral(e) === null)) {
+      unreadable.push(`${where}: \`reservedIds\` is not an array of string literals`);
+      continue;
+    }
+    if (defaultTab === undefined || defaultValue === null) {
+      unreadable.push(`${where}: \`defaultTab\` is not a string literal`);
+      continue;
+    }
+    const parent = `zone:${zone}`;
+    for (const element of reservedList.elements) {
+      const tabId = stringLiteral(element) as string;
+      entries.push({
+        id: `${parent}#reserved:${tabId}`,
+        kind: 'record-tab-reserved-id',
+        tier: 'stable',
+        direction: 'identity',
+        symbol: `RECORD_TAB_HOSTS['${zone}'].reservedIds '${tabId}'`,
+        file: rel,
+        line: line(element),
+        value: tabId,
+        parent,
+        deprecation: leadingDeprecationOf(element, sf, rel),
+      });
+    }
+    entries.push({
+      id: `${parent}#defaultTab`,
+      kind: 'record-tab-default',
+      tier: 'stable',
+      direction: 'identity',
+      symbol: `RECORD_TAB_HOSTS['${zone}'].defaultTab`,
+      file: rel,
+      line: line(defaultTab),
+      value: defaultValue,
+      parent,
+      deprecation: deprecationOf(defaultTab, rel),
+    });
+  }
+}
+
+function deriveEntries(
+  tree: ContractTree,
+  program: ts.Program,
+): { readonly entries: ContractSurfaceEntry[]; readonly unreadable: string[] } {
   const checker = program.getTypeChecker();
   const entries: ContractSurfaceEntry[] = [];
+  const unreadable: string[] = [];
   const root = normalise(tree.root);
   /**
    * Container name → every interface it binds. One registration may implement
@@ -670,6 +960,8 @@ function deriveEntries(tree: ContractTree, program: ts.Program): ContractSurface
     }
 
     if (!rel.startsWith('packages/contracts/src/')) continue;
+
+    deriveZoneEntries(rel, sf, entries, unreadable);
 
     for (const declaration of exportedConsts(sf)) {
       const constName = (declaration.name as ts.Identifier).text;
@@ -845,7 +1137,7 @@ function deriveEntries(tree: ContractTree, program: ts.Program): ContractSurface
     }
     entries.push(...methods.values());
   }
-  return entries;
+  return { entries, unreadable };
 }
 
 // --- the probe ----------------------------------------------------------------
@@ -1054,8 +1346,22 @@ export function compareContractSurface(
     };
   }
 
-  const baseEntries = deriveEntries(input.base, program);
-  const headEntries = deriveEntries(input.head, program);
+  const baseDerived = deriveEntries(input.base, program);
+  const headDerived = deriveEntries(input.head, program);
+  for (const [label, derived] of [
+    [`the base tree of \`${input.baseTag}\``, baseDerived],
+    ['the HEAD tree', headDerived],
+  ] as const) {
+    if (derived.unreadable.length > 0) {
+      return {
+        reason:
+          `${label} declares contract-surface entries it cannot read as literals — ${derived.unreadable.join('; ')}. ` +
+          'An entry read as absent would pass every comparison vacuously.',
+      };
+    }
+  }
+  const baseEntries = baseDerived.entries;
+  const headEntries = headDerived.entries;
   for (const kind of OWNED_KIND_POPULATIONS) {
     if (!baseEntries.some((entry) => entry.kind === kind)) {
       return { reason: `the base population of \`${kind}\` entries is empty at \`${input.baseTag}\`` };
@@ -1091,7 +1397,7 @@ export function compareContractSurface(
   const widen = new Map<ClosedSet, readonly string[]>();
   for (const set of baseSets.sets.values()) {
     if (set.handling === null) continue;
-    const now = headSets.sets.get(set.alias);
+    const now = headSets.sets.get(closedSetKey(set));
     if (now === undefined || now.members.every((member) => set.members.includes(member))) continue;
     widen.set(set, [...set.members, ...now.members.filter((member) => !set.members.includes(member))]);
   }
@@ -1113,7 +1419,7 @@ export function compareContractSurface(
   // is compatible, so only a set marked on both sides is compared.
   const handlingChanges: ContractSurfaceFinding[] = [];
   for (const set of baseSets.sets.values()) {
-    const now = headSets.sets.get(set.alias);
+    const now = headSets.sets.get(closedSetKey(set));
     if (set.handling === null || now?.handling == null || now.handling === set.handling) continue;
     handlingChanges.push({
       kind: 'frozen-contract-changed',
@@ -1136,6 +1442,8 @@ export function compareContractSurface(
     if (headById.has(entry.id)) continue;
     removed.push(entry.id);
     if (entry.kind === 'port-interfaces' && entry.port !== undefined && !headById.has(entry.port)) continue;
+    // A zone's props, reserved ids and default tab follow the zone, which is judged.
+    if (entry.parent !== undefined && !headById.has(entry.parent)) continue;
     if (entry.kind === 'port') {
       const methods = baseEntries.filter((candidate) => candidate.port === entry.id && candidate.kind === 'port-method');
       if (methods.every((method) => deprecatedAt(method))) continue;
@@ -1190,6 +1498,17 @@ export function compareContractSurface(
     }
     if (base.value === head.value) continue;
     changed.add(base.id);
+    if (base.tier === 'stable') {
+      if (deprecatedAt(base)) continue;
+      raw.push({
+        kind: 'contract-changed-without-deprecation',
+        subject: base.id,
+        message:
+          `was \`${base.value ?? ''}\` at \`${input.baseTag}\` and is \`${head.value ?? ''}\` at HEAD ` +
+          `(${head.file}:${String(head.line)}), and \`${input.baseTag}\` did not ship it \`@deprecated\`.`,
+      });
+      continue;
+    }
     raw.push({
       kind: 'frozen-contract-changed',
       subject: base.id,
@@ -1268,7 +1587,8 @@ export function compareContractSurface(
   const live = new Map<string, SanctionedContractBreak>();
   for (const [id, entry] of Object.entries(input.ledger)) {
     const malformed: string[] = [];
-    if (!/^D-\d{3,}$/.test(entry.ruling)) malformed.push('`ruling` is not `D-nnn`');
+    // A numbered item of a ruling (`D-296.15`) is a D-number too (spec 189 D-296.15).
+    if (!/^D-\d{3,}(?:\.\d+)?$/.test(entry.ruling)) malformed.push('`ruling` is not `D-nnn` or `D-nnn.n`');
     const entryVersion = versionOfTag(entry.base);
     if (entryVersion === null) malformed.push('`base` is not a `v<major>.<minor>.<patch>` tag');
     else if ((compareVersions(entryVersion, baseVersion) ?? 0) > 0) {

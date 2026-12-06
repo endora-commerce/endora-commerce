@@ -1,33 +1,43 @@
-import type { ChannelUrlFacts } from '@endora-commerce/contracts';
+import type { ChannelMemberEntityType, ChannelUrlFacts } from '@endora-commerce/contracts';
 import type { EmailBlockRendererRegistryPort } from '@endora-commerce/contracts';
 import type { EmailBlockRenderer } from '@endora-commerce/email-components/render/block-renderers';
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import type { FastifyRequest } from 'fastify';
-import type { CmsBlockSeedPort, CustomerAccountReadPort } from '@endora-commerce/contracts';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import {
+  CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
+  type CustomerAccountAnonymizedEventV1,
+  type CustomerAccountReadPort,
+  type LanguageReadPort,
+} from '@endora-commerce/contracts';
+import type { AuditPort, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyPort, resolvePublicApiBaseUrl } from '@endora-commerce/platform/kernel';
+import { effectiveState, lazyPort, resolvePublicApiBaseUrl } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { newsletterModule, type NewsletterModuleOptions } from './plugin.js';
-import { ensureNewsletterConsentBlock } from './services/consent-block-seeder.js';
 import { NewsletterAutomationRun } from './entities/newsletter-automation-run.entity.js';
 import { NewsletterAutomation } from './entities/newsletter-automation.entity.js';
 import { NewsletterCampaignSubscriber } from './entities/newsletter-campaign-subscriber.entity.js';
 import { NewsletterCampaign } from './entities/newsletter-campaign.entity.js';
+import { NewsletterConsentDefinition } from './entities/newsletter-consent-definition.entity.js';
 import { NewsletterCustomField } from './entities/newsletter-custom-field.entity.js';
 import { NewsletterEmailBlockSalesChannel } from './entities/newsletter-email-block-sales-channel.entity.js';
 import { NewsletterEmailBlock } from './entities/newsletter-email-block.entity.js';
 import { NewsletterEngagementEvent } from './entities/newsletter-engagement-event.entity.js';
 import { NewsletterSendRecord } from './entities/newsletter-send-record.entity.js';
+import { NewsletterSubscriberConsent } from './entities/newsletter-subscriber-consent.entity.js';
 import { NewsletterSubscriberTag } from './entities/newsletter-subscriber-tag.entity.js';
 import { NewsletterSubscriber } from './entities/newsletter-subscriber.entity.js';
 import { NewsletterSuppression } from './entities/newsletter-suppression.entity.js';
 import { NewsletterTag } from './entities/newsletter-tag.entity.js';
 import { NewsletterSubscriberOrganizationMergeParticipant, type NewsletterSubscriberMergeParticipantDeps } from './merge/organization-merge-participant.js';
+import { NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION } from './commands/erase-subscribers-for-account.command.js';
+import { NewsletterErasureService } from './services/erasure.service.js';
+import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js';
 
 /**
  * `newsletter` — the module whose secret the harness pins (feature 072, wave 2,
@@ -93,6 +103,13 @@ export interface NewsletterCradle {
   readonly credentialsService: NonNullable<NewsletterModuleOptions['credentials']>;
   /** Undefined in a composition with no queue infrastructure; dispatch then runs inline. */
   readonly moduleQueueRedis: Redis | undefined;
+  /** Whether this process runs queue consumers — the platform's answer, as `forms` reads it. */
+  readonly processRunsWorkers: boolean;
+  /**
+   * Feature 196 (FR-029) — erases the subscribers of an anonymised customer
+   * account: from the anonymisation event, and from the daily reconciliation.
+   */
+  readonly newsletterErasureService: NewsletterErasureService;
   /**
    * The key confirmation and unsubscribe links are signed with. The platform's
    * own registration — `NEWSLETTER_TOKEN_SECRET`, falling back to the session
@@ -115,9 +132,41 @@ export interface NewsletterCradle {
   /** Contribution point: absent means campaign email renders with the neutral fallback. */
   readonly newsletterEmailBranding: NewsletterModuleOptions['resolveEmailBranding'];
   readonly newsletter: ReturnType<typeof newsletterModule>;
+  /**
+   * Feature 196 — drops the storefront's cached public consent read by tag
+   * after a definition write (FR-005). A no-op unless `STOREFRONT_BASE_URL` and
+   * `REVALIDATE_SECRET` are configured, best effort when they are — the
+   * `forms` shape.
+   */
+  readonly newsletterStorefrontRevalidator: StorefrontRevalidator;
+  /**
+   * Feature 196 — the platform's channel-bridge registry, resolved by
+   * container name (the `delivery_methods` shape); the narrow part this module
+   * calls.
+   */
+  readonly salesChannelBridgeRegistry: {
+    register(bridge: {
+      entityType: ChannelMemberEntityType;
+      table: string;
+      entityIdColumn: string;
+      emptyMeansEveryChannel?: boolean;
+    }): void;
+  };
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  /**
+   * Feature 196 — the consent definitions' sales-channel bridge, which this
+   * module's migration creates and so this module declares (feature 120,
+   * FR-015). A contribution hook, unprobed like `delivery_methods`': the
+   * registration is a statement about the schema, and the rows outlive an
+   * operator switching the newsletter off.
+   */
+  ctx.onBoot(() => {
+    const { salesChannelBridgeRegistry } = ctx.cradle<NewsletterCradle>();
+    for (const bridge of salesChannelBridges) salesChannelBridgeRegistry.register(bridge);
+  });
+
   // `specs/192-organization-merge/` T052 — this module's part of an
   // Organization merge, under the key its manifest declares.
   const mergeDeps = (): NewsletterSubscriberMergeParticipantDeps => ctx.cradle<NewsletterSubscriberMergeParticipantDeps>();
@@ -130,7 +179,34 @@ export function registerModule(ctx: ModuleContext): void {
     }),
   );
 
+  // `specs/189-command-middleware/` D-296.13 — the kernel's grant for the
+  // erasure this module's manifest lists in `erasureActions`, closed over by the
+  // erasure service below and never registered in the container: the bus runs
+  // `newsletter_subscriber.erase_for_account` only with it.
+  const erasure = ctx.erasureGrant(NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION);
   ctx.di.register({
+    newsletterErasureService: ctx
+      .asFunction(
+        ({ emFactory, commandBus }: NewsletterCradle) =>
+          new NewsletterErasureService({
+            emFactory,
+            commandBus,
+            customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            erasure,
+          }),
+      )
+      .singleton(),
+
+    newsletterStorefrontRevalidator: ctx
+      .asFunction(
+        () =>
+          new StorefrontRevalidator({
+            baseUrl: process.env['STOREFRONT_BASE_URL'],
+            secret: process.env['REVALIDATE_SECRET'],
+          }),
+      )
+      .singleton(),
+
     // Contribution point, absent by default: no branding source, neutral email.
     newsletterEmailBranding: ctx
       .asFunction((): NewsletterCradle['newsletterEmailBranding'] => undefined)
@@ -238,6 +314,16 @@ export function registerModule(ctx: ModuleContext): void {
           },
           // Read per call, so a root may contribute branding at any point in
           // its own ordering.
+          // Feature 196 — the consent definitions' channels go through the
+          // platform's membership accessor (Principle XII) and their texts are
+          // keyed by the platform's languages. `languages` is reached through
+          // `customers`' closure and declares `nonDeactivatable`, so it needs
+          // no manifest line and has no absent state to describe.
+          consents: {
+            membership: lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
+            languages: lazyPort<LanguageReadPort>(ctx, 'languageReadPort'),
+            revalidateStorefront: (tags) => cradle().newsletterStorefrontRevalidator.revalidate(tags),
+          },
           resolveEmailBranding: async (salesChannelId: string | null) => {
             const resolve = ctx.cradle<NewsletterCradle>().newsletterEmailBranding;
             return resolve === undefined
@@ -251,27 +337,40 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   ctx.routes(async (app) => {
-    // Seed the predefined consent CMS block (idempotent; runs after channels
-    // exist). It sat inside `plugin.ts`'s route registrar until feature 075,
-    // where it wrote `cms`' two tables in raw SQL under a `try/catch` that
-    // downgraded every failure to a warning so a CMS-less platform could still
-    // boot (D-87). `cms` owns the write now, behind `cmsBlockSeedPort`, and the
-    // seeder decides that module's presence before it calls — so the absence is
-    // an answer logged here rather than an exception a `catch` has to be
-    // trusted to tell apart from a real one. The call moves up to `backend.ts`
-    // with the port, because a `ModuleContext` is what resolves one; relative
-    // order is unchanged, since the plugin's own registrar runs below.
-    //
-    // `lazyPort` built in a `ctx.routes` body resolves nothing: it defers to
-    // the method call, which happens only after the presence decision.
-    const seeded = await ensureNewsletterConsentBlock(
-      lazyPort<CmsBlockSeedPort>(ctx, 'cmsBlockSeedPort'),
-    );
-    if (seeded === 'cms-absent') {
-      app.log.info('[newsletter] consent CMS block seed skipped — cms is not present');
-    }
-
+    // The route registrar is where `app.log` exists, so the revalidator picks it up here.
+    ctx.cradle<NewsletterCradle>().newsletterStorefrontRevalidator.setLogger(app.log);
     await ctx.cradle<NewsletterCradle>().newsletter(app);
+  });
+
+  /**
+   * Feature 196 (FR-029, research R-10) — `customer_account.anonymized.v1`: the
+   * account's subscribers and their consent records are erased within the sweep
+   * step that anonymised it (`customer_accounts` dispatches in a bus scope the
+   * sweep awaits; the `forms` precedent). A failure is the bus's to log and never
+   * fails the sweep. `ctx.subscribe` stops it with the module, and the daily
+   * reconciliation below erases what it missed while off.
+   */
+  ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
+    const { customerAccountId } = payload as CustomerAccountAnonymizedEventV1;
+    await ctx.cradle<NewsletterCradle>().newsletterErasureService.eraseForAccount(customerAccountId);
+  });
+
+  // The `newsletter.maintenance` clock (Constitution X): attached where `app.log`
+  // exists and through `ctx.worker`, which stops it with the module. Built only
+  // where the host says this process consumes queues and offers a connection.
+  ctx.routes(async (app) => {
+    const cradle = ctx.cradle<NewsletterCradle>();
+    await startNewsletterMaintenance({
+      deps: {
+        isPresent: () => effectiveState.isPresent('newsletter'),
+        erasure: cradle.newsletterErasureService,
+        log: ctx.log,
+      },
+      processRunsWorkers: cradle.processRunsWorkers,
+      moduleQueueRedis: cradle.moduleQueueRedis,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => app.addHook('onClose', close),
+    });
   });
 }
 
@@ -291,13 +390,36 @@ export const entities = [
   NewsletterAutomation,
   NewsletterCampaignSubscriber,
   NewsletterCampaign,
+  NewsletterConsentDefinition,
   NewsletterCustomField,
   NewsletterEmailBlockSalesChannel,
   NewsletterEmailBlock,
   NewsletterEngagementEvent,
   NewsletterSendRecord,
+  NewsletterSubscriberConsent,
   NewsletterSubscriberTag,
   NewsletterSubscriber,
   NewsletterSuppression,
   NewsletterTag,
+];
+
+/**
+ * Feature 196 — the sales-channel bridges this module owns, on the `./backend`
+ * subpath where the platform's declaration reader and the test harness find
+ * them (`delivery_methods`' shape). A consent definition bound to no channel is
+ * shown in every channel (D1a), which `emptyMeansEveryChannel` declares, so
+ * `filterEntityIdsAvailableInChannel` is the one place that rule is computed.
+ */
+export const salesChannelBridges: ReadonlyArray<{
+  readonly entityType: ChannelMemberEntityType;
+  readonly table: string;
+  readonly entityIdColumn: string;
+  readonly emptyMeansEveryChannel?: boolean;
+}> = [
+  {
+    entityType: 'newsletter-consent-definition',
+    table: 'sales_channel_newsletter_consent_definitions',
+    entityIdColumn: 'newsletter_consent_definition_id',
+    emptyMeansEveryChannel: true,
+  },
 ];

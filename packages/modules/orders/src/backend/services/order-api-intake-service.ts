@@ -20,14 +20,12 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { Order } from '../entities/order.entity.js';
 import { OrderPlacementIntent } from '../entities/order-placement-intent.entity.js';
 import type { OrderService } from './order-service.js';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { assertWithinAdminOrderItemBound } from './request-minimums.js';
 import { assertChannelAllowedForOrganization } from './organization-channel-gate.js';
-import { apiKeyPlacementAuditState } from './order-audit-state.js';
 
 /**
  * OrderApiIntakeService — feature 062 (research §R8, contracts/orders-api-key-intake.md §1).
@@ -84,8 +82,6 @@ export interface OrderApiIntakeDeps {
   pricingService: LinePricePort & LinePricesPort;
   /** Per-key intake lock (research §R8 step 2). Absent ⇒ no serialization. */
   redis?: Redis | undefined;
-  /** Audit attribution of key placements (`order.place_via_api_key`). */
-  auditLogService?: AuditPort | undefined;
 }
 
 export interface IntakeResult {
@@ -122,8 +118,9 @@ export class OrderApiIntakeService {
     // could hold is refused whole, and leaves no intent behind.
     assertWithinAdminOrderItemBound(body.lines.length);
     // command-coverage-ignore: the domain write is delegated to
-    // OrderService.placeOrder (its guards + audit apply); local mutations are
-    // the intent bookkeeping rows, audited via `order.place_via_api_key`.
+    // OrderService.placeOrder, whose `order.place_via_api_key` Command records
+    // it (issue #1887); local mutations are the intent bookkeeping rows and
+    // the Redis lock, which stay outside that Command.
     const key = idempotencyKey?.trim() ?? '';
     if (key.length === 0 || key.length > 128) {
       throw new HttpError(
@@ -174,7 +171,6 @@ export class OrderApiIntakeService {
       try {
         const order = await this.#placeGuarded(binding, body, options.language, options.audience);
         await this.#settleIntent(intent.id, { status: 'succeeded', orderId: order.id });
-        await this.#auditPlacement(binding, order);
         return { order, replayed: false };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -399,7 +395,10 @@ export class OrderApiIntakeService {
           salesChannelId: binding.salesChannelId,
           ...(body.customerReference ? { customerNote: body.customerReference } : {}),
         },
-        { ...(language ? { language } : {}), workingBasketId: working.cart.id },
+        // Issue #1887 — the key the order is placed with: the placement's
+        // Command records `order.place_via_api_key` in the placement's own
+        // transaction, as the ambient API-key principal.
+        { ...(language ? { language } : {}), workingBasketId: working.cart.id, apiKeyId: binding.apiKeyId },
       );
     } catch (err) {
       await cleanupTransient();
@@ -452,21 +451,6 @@ export class OrderApiIntakeService {
       intent.lastError = patch.lastError.slice(0, 2000);
     }
     await em.flush();
-  }
-
-  async #auditPlacement(binding: ApiKeyOrderBinding, order: Order): Promise<void> {
-    if (!this.deps.auditLogService) return;
-    try {
-      await this.deps.auditLogService.record({
-        action: 'order.place_via_api_key',
-        objectType: 'order',
-        objectId: order.id,
-        stateBefore: null,
-        stateAfter: apiKeyPlacementAuditState(binding, order),
-      });
-    } catch {
-      // Attribution is best-effort; the order itself is already committed.
-    }
   }
 
   async #acquireLock(lockKey: string): Promise<string | null> {

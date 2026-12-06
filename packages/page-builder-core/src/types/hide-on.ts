@@ -9,4 +9,10 @@ export type HideOnProps = PageBuilderEditorProps & {
    * `STACK_ORDER_VALUES`; read by `withHideOn`, which owns its values.
    */
   stackOrder?: string | ResponsiveProp<string>;
+  /**
+   * The block's custom CSS (`specs/195-page-builder-styling-gaps/` FR-001): the
+   * body of a style rule on the block's outer box, rendered by `withHideOn`
+   * inside an `@scope` keyed by its hash (`scopeBlockCss`).
+   */
+  customCss?: string;
 };

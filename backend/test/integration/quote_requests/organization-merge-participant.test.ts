@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import {
+  composedOrganizationParticipant,
   expectOrganizationParticipantConforms,
   insertOrganizationPair,
 } from '../../helpers/organization-merge-conformance.js';
@@ -29,13 +30,15 @@ describe('Organization merge — the quote_requests participants', () => {
   const sql = <T = unknown>(statement: string, params: unknown[] = []): Promise<T> =>
     h.em().fork().getConnection().execute(statement, params) as Promise<T>;
 
-  async function quoteRequest(organizationId: string): Promise<string> {
+  async function quoteRequest(organizationId: string, payerOrganizationId: string | null = null): Promise<string> {
     const id = randomUUID();
-    const [channel] = await sql<Array<{ id: string }>>(`select "id" from "sales_channels" order by "created_at" limit 1`);
+    const [channel] = await sql<Array<{ id: string; default_currency: string }>>(
+      `select "id", "default_currency" from "sales_channels" order by "created_at" limit 1`,
+    );
     await sql(
-      `insert into "quote_requests" ("id","business_id","organization_id","customer_account_id","status","submitted_at","sales_channel_id","created_at","updated_at")
-       values (?, ?, ?, ?, 'Pending', now(), ?, now(), now())`,
-      [id, `QR-MRG-${id.slice(0, 8)}`, organizationId, randomUUID(), channel!.id],
+      `insert into "quote_requests" ("id","business_id","organization_id","customer_account_id","status","submitted_at","sales_channel_id","currency","payer_organization_id","created_at","updated_at")
+       values (?, ?, ?, ?, 'Pending', now(), ?, ?, ?, now(), now())`,
+      [id, `QR-MRG-${id.slice(0, 8)}`, organizationId, randomUUID(), channel!.id, channel!.default_currency, payerOrganizationId],
     );
     return id;
   }
@@ -81,13 +84,65 @@ describe('Organization merge — the quote_requests participants', () => {
         await quoteRequest(loserId);
         await notification(loserId, a);
         await quoteRequest(survivorId);
+        // `specs/199-quote-request-parties/` (FR-015) — a quote the loser pays for,
+        // bought by the loser or by another Organization.
+        await quoteRequest(loserId, loserId);
+        await quoteRequest(survivorId, loserId);
       },
       snapshot: async ({ survivorId, loserId }) => ({
-        requests: await sql(`select "id","organization_id" from "quote_requests" where "organization_id" in (?, ?) order by "id"`, [survivorId, loserId]),
+        requests: await sql(
+          `select "id","organization_id","payer_organization_id" from "quote_requests" where "organization_id" in (?, ?) or "payer_organization_id" in (?, ?) order by "id"`,
+          [survivorId, loserId, survivorId, loserId],
+        ),
         notifications: await sql(`select "id","organization_id" from "quote_request_notifications" where "organization_id" in (?, ?) order by "id"`, [survivorId, loserId]),
       }),
     });
-    expect(outcome.moved).toBe(3);
+    // Branch: three quotes; notifications: one; payer: two.
+    expect(outcome.moved).toBe(6);
+  });
+
+  it('bumps the version of each quote request it re-points, so a write with the pre-merge If-Match is refused (#2111)', async () => {
+    const ids = await insertOrganizationPair(h);
+    // `specs/199-quote-request-parties/` FR-012 — the PATCH is the first response to a submitted
+    // request, which fixes the payer and refuses an empty one (`RFQ_PAYER_REQUIRED`). The payer is
+    // the survivor, its own payer once the branch moves to it, so only the branch re-point bumps
+    // the version here.
+    const id = await quoteRequest(ids.loserId, ids.survivorId);
+    const patch = (version: number) =>
+      h.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/admin/quote-requests/${id}`,
+        cookies: { b2b_session: 'stub-admin-session' },
+        headers: { 'if-match': `"${version}"` },
+        payload: { headerNote: 'Written after the merge' },
+      });
+
+    const read = await h.app.inject({
+      method: 'GET',
+      url: `/api/v1/admin/quote-requests/${id}`,
+      cookies: { b2b_session: 'stub-admin-session' },
+    });
+    expect(read.statusCode, read.body).toBe(200);
+    const readVersion = (read.json() as { data: { version: number } }).data.version;
+
+    await composedOrganizationParticipant(h, 'quote_requests', 'organization-records').applyBatch({
+      mergeId: randomUUID(),
+      hostType: 'organization',
+      ...ids,
+      hostContext: {},
+      batchSize: 500,
+    });
+
+    expect(await sql(`select "organization_id","version" from "quote_requests" where "id" = ?`, [id])).toEqual([
+      { organization_id: ids.survivorId, version: readVersion + 1 },
+    ]);
+
+    const stale = await patch(readVersion);
+    expect(stale.statusCode, stale.body).toBe(409);
+    expect((stale.json() as { error: { code: string } }).error.code).toBe('VERSION_CONFLICT');
+
+    const fresh = await patch(readVersion + 1);
+    expect(fresh.statusCode, fresh.body).toBe(200);
   });
 
   it('fills the survivor’s missing negotiation policy from the loser’s (conformance)', async () => {

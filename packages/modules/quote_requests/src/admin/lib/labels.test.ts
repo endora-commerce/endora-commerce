@@ -1,6 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { adminQuoteRequestListQuerySchema, rfqStatusSchema } from '@endora-commerce/contracts';
-import { rfqSharingLabels, rfqStatusLabels } from './labels.js';
+import {
+  adminQuoteRequestListQuerySchema,
+  quoteRequestContactEligibilitySchema,
+  quoteRequestContactRoleSchema,
+  quoteRequestContactStatusSchema,
+  quoteRequestHistoryPartyChangeSchema,
+  quoteRequestPartyPayerKindSchema,
+  rfqStatusSchema,
+} from '@endora-commerce/contracts';
+import {
+  contactEligibilityLabels,
+  contactRoleLabels,
+  contactStatusLabels,
+  currentContactNeutralLabels,
+  historyPartyLabels,
+  payerKindLabels,
+  rfqSharingLabels,
+  rfqStatusLabels,
+} from './labels.js';
 import en from '../../../i18n/en.json' with { type: 'json' };
 import pl from '../../../i18n/pl.json' with { type: 'json' };
 
@@ -30,6 +47,32 @@ describe('quote request sharing labels (specs/192-quote-request-draft-share/, FR
   it('names each value in both shipped bundles of the module', () => {
     for (const value of rfqSharingLabels.values) {
       const key = rfqSharingLabels.label(echo, value);
+      expect((en as Record<string, string>)[key]).toBeTruthy();
+      expect((pl as Record<string, string>)[key]).toBeTruthy();
+    }
+  });
+});
+
+/**
+ * `specs/199-quote-request-parties/` checkpoint B CR-4 — the parties vocabularies are declared
+ * once, typed over the contract unions: a new value is a type error until it has a label, and each
+ * label is in both shipped bundles.
+ */
+describe.each([
+  ['contact eligibility', contactEligibilityLabels, quoteRequestContactEligibilitySchema.options],
+  ['contact status', contactStatusLabels, quoteRequestContactStatusSchema.options],
+  ['contact role', contactRoleLabels, quoteRequestContactRoleSchema.options],
+  ['payer kind', payerKindLabels, quoteRequestPartyPayerKindSchema.options],
+  ['history party', historyPartyLabels, quoteRequestHistoryPartyChangeSchema.shape.party.options],
+  ['current contact neutral note', currentContactNeutralLabels, quoteRequestContactStatusSchema.options],
+] as const)('quote request %s labels (199)', (_name, labels, options) => {
+  it('declares every value of the contract union', () => {
+    expect([...labels.values].sort()).toEqual([...options].sort());
+  });
+
+  it('names each value in both shipped bundles of the module', () => {
+    for (const value of labels.values) {
+      const key = labels.label(echo, value);
       expect((en as Record<string, string>)[key]).toBeTruthy();
       expect((pl as Record<string, string>)[key]).toBeTruthy();
     }

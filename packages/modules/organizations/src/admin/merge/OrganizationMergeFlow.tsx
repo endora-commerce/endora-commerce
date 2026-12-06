@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AlertCircle, AlertTriangle, ArrowRight } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ArrowRight, Lock } from 'lucide-react';
 import type {
   OrganizationMergeFieldCode,
   OrganizationMergePreview,
@@ -10,8 +10,8 @@ import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 import { OrganizationPicker } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, AlertTitle, Button, Checkbox, EditorSection, Label, Skeleton } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { organizationMergesApi } from './merge-api.js';
-import { canStart, fieldValueText, incompleteModules, mergeFieldRefusals, moduleName, permissionLabel, noticeMessage, isHostStep, participantCounts, participantLabel, refusalMessage, shownInPreview, totalMoving, type MergeFieldRefusals, type Translate } from './merge-view.js';
+import { customerGroupNames, organizationMergesApi } from './merge-api.js';
+import { canStart, customerGroupIdsOf, emailUnionNotice, fieldValueText, incompleteModules, initialFieldChoices, isLockedField, mergeFieldRefusals, moduleName, permissionLabel, noticeMessage, isHostStep, participantCounts, participantLabel, refusalMessage, shownInPreview, totalMoving, type MergeFieldRefusals, type Translate } from './merge-view.js';
 
 export interface OrganizationMergeFlowProps {
   /** The organization that stays. */
@@ -28,7 +28,8 @@ type PreviewState =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
   | { readonly kind: 'error'; readonly message: string }
-  | { readonly kind: 'ready'; readonly preview: OrganizationMergePreview };
+  // The customer groups' names travel with the preview, so the row never shows an id it is about to replace (#2132).
+  | { readonly kind: 'ready'; readonly preview: OrganizationMergePreview; readonly customerGroupNames: ReadonlyMap<string, string> };
 
 /**
  * *Merge a duplicate into this organization* (`specs/192-organization-merge/`
@@ -43,7 +44,9 @@ type PreviewState =
  *   them — the flow goes no further, since the start would be refused.
  * - Each differing value is a choice between the two organizations, with the
  *   preview's default chosen (Choice Overload); what nobody chooses keeps the
- *   default.
+ *   default. A field the preview says the operator may not change is locked
+ *   to the survivor's value, with why (`specs/193-admin-form-extensions/` T107),
+ *   so the start is not refused for a choice the screen could have prevented.
  * - The start is the one primary action, enabled only once the operator ticks
  *   that a merge cannot be undone (FR-012); it shows that it is working
  *   (Doherty) and says why it failed in the server's words.
@@ -72,9 +75,11 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
     setPreview({ kind: 'loading' });
     try {
       const answer = await organizationMergesApi.preview(props.survivorId, id);
-      setFieldChoices(Object.fromEntries(answer.fields.map((f) => [f.code, f.default])));
+      // Asked only when the preview names a group; it never fails (an id stands in for a name it lacks).
+      const groups = customerGroupIdsOf(answer).length > 0 ? await customerGroupNames() : new Map<string, string>();
+      setFieldChoices(initialFieldChoices(answer));
       setCustomFieldChoices(Object.fromEntries(answer.customFields.map((f) => [f.key, f.default])));
-      setPreview({ kind: 'ready', preview: answer });
+      setPreview({ kind: 'ready', preview: answer, customerGroupNames: groups });
     } catch (err) {
       setPreview({ kind: 'error', message: err instanceof ApiError ? err.envelope.error.message : own('merge.flow.previewError') });
     }
@@ -197,6 +202,7 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
           {ready !== null ? (
             <PreviewReview
               preview={ready}
+              customerGroupNames={preview.kind === 'ready' ? preview.customerGroupNames : undefined}
               survivorName={props.survivorName}
               loserName={duplicate}
               fieldChoices={fieldChoices}
@@ -226,8 +232,10 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
               <span className="text-sm text-muted-foreground">{own('merge.flow.cannotContinue')}</span>
             ) : null}
             {fieldRefusals?.union ? (
-              // Nothing on this screen changes the combined list, so going on
-              // starts a merge that is refused again until it is fixed elsewhere.
+              // After a refused start: nothing on this screen changes the combined
+              // list, so going on starts a merge that is refused again until it is
+              // fixed elsewhere. Before a start (#2169) the union row's own notice
+              // names the remedy, a holder of the permission, so this is not said.
               <span className="text-sm text-muted-foreground">{own('merge.flow.union.notHere')}</span>
             ) : null}
           </div>
@@ -284,6 +292,8 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
 
 interface PreviewReviewProps {
   readonly preview: OrganizationMergePreview;
+  /** Customer group id → name; a group it does not hold shows as its id (#2132). */
+  readonly customerGroupNames?: ReadonlyMap<string, string> | undefined;
   readonly survivorName: string;
   readonly loserName: string;
   readonly fieldChoices: Readonly<Record<string, RecordMergeChoice>>;
@@ -299,6 +309,7 @@ interface PreviewReviewProps {
 function PreviewReview(props: PreviewReviewProps): ReactNode {
   const own = useTranslation('organizations');
   const { preview, translate } = props;
+  const lookups = { translate, customerGroupNames: props.customerGroupNames };
   const incomplete = incompleteModules(preview);
   const otherRefusals = preview.refusals.filter((r) => r.code !== 'RECORD_MERGE_PARTICIPATION_INCOMPLETE');
   const participants = useMemo(
@@ -312,6 +323,16 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
   );
 
   const refused = props.refusals !== null && (Object.keys(props.refusals.fields).length > 0 || props.refusals.union !== null);
+  // #2169 — the combined e-mails the admin may not change, said before the
+  // start; the start's own refusal of them, once there is one, takes the row.
+  const union = props.refusals?.union ?? null;
+  const unionNotice = union === null ? emailUnionNotice(preview) : null;
+  const unionRow =
+    union !== null ? (
+      <UnionRow message={union.message} permission={union.permission} translate={translate} />
+    ) : unionNotice !== null ? (
+      <UnionRow message={null} permission={unionNotice.permission} translate={translate} />
+    ) : null;
   // The refused start unmounted the button focus was on, and this step mounts
   // with its messages already in place, which no live region announces. Focus
   // goes to the summary, which is read once on focus: it is not a live region
@@ -386,17 +407,18 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
         )}
       </EditorSection>
 
-      {preview.fields.length > 0 || preview.customFields.length > 0 ? (
+      {preview.fields.length > 0 || preview.customFields.length > 0 || unionRow !== null ? (
         <EditorSection title={own('merge.preview.values.title')}>
           <p className="text-sm text-muted-foreground">{own('merge.preview.values.hint')}</p>
           <div className="grid gap-4">
             {preview.fields.map((field) => (
               <ValueChoice
                 key={field.code}
+                locked={isLockedField(field) ? own('merge.flow.fieldRefused.forbidden') : undefined}
                 name={`merge-field-${field.code}`}
                 label={own(`merge.field.${field.code}`)}
-                survivor={fieldValueText(field.code, field.survivor, own)}
-                loser={fieldValueText(field.code, field.loser, own)}
+                survivor={fieldValueText(field.code, field.survivor, own, lookups)}
+                loser={fieldValueText(field.code, field.loser, own, lookups)}
                 survivorName={props.survivorName}
                 loserName={props.loserName}
                 value={props.fieldChoices[field.code] ?? field.default}
@@ -404,7 +426,7 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
                 error={props.refusals?.fields[field.code]}
               />
             ))}
-            {props.refusals?.union ? <UnionRefusal refusal={props.refusals.union} translate={translate} /> : null}
+            {unionRow}
             {preview.customFields.map((field) => (
               <ValueChoice
                 key={field.key}
@@ -439,21 +461,31 @@ function ValueChoice(props: {
   onChange: (choice: RecordMergeChoice) => void;
   /** The start's refusal of this row's chosen value (D-300.28). */
   error?: string | undefined;
+  /**
+   * Why the duplicate's value cannot be taken (T107): the row keeps the
+   * survivor's value and its other option is disabled.
+   */
+  locked?: string | undefined;
 }): ReactNode {
   const own = useTranslation('organizations');
   const labelId = useId();
   const errorId = `${labelId}-error`;
+  const lockedId = `${labelId}-locked`;
+  const locked = props.locked !== undefined;
   // *Keep the survivor's value* removes itself; focus goes to the value it chose.
   const survivorRef = useRef<HTMLInputElement>(null);
   const option = (choice: RecordMergeChoice, from: string, text: string | null): ReactNode => (
-    <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border px-3 py-2 text-sm has-[:checked]:border-primary">
+    <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border px-3 py-2 text-sm has-[:checked]:border-primary has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
       <input
         type="radio"
         ref={choice === 'survivor' ? survivorRef : undefined}
         className="mt-1 accent-primary"
         name={props.name}
-        checked={props.value === choice}
-        onChange={(): void => props.onChange(choice)}
+        checked={locked ? choice === 'survivor' : props.value === choice}
+        disabled={locked && choice === 'loser'}
+        onChange={(): void => {
+          if (!locked) props.onChange(choice);
+        }}
         {...(props.error !== undefined && props.value === choice ? { 'aria-invalid': true, 'aria-describedby': errorId } : {})}
       />
       <span className="grid gap-0.5">
@@ -467,10 +499,21 @@ function ValueChoice(props: {
       <p id={labelId} className="text-sm font-medium">
         {props.label}
       </p>
-      <div role="radiogroup" aria-labelledby={labelId} className="grid gap-2 sm:grid-cols-2">
+      <div
+        role="radiogroup"
+        aria-labelledby={labelId}
+        {...(locked ? { 'aria-describedby': lockedId } : {})}
+        className="grid gap-2 sm:grid-cols-2"
+      >
         {option('survivor', own('merge.value.from', { name: props.survivorName }), props.survivor)}
         {option('loser', own('merge.value.from', { name: props.loserName }), props.loser)}
       </div>
+      {locked ? (
+        <p id={lockedId} className="flex items-start gap-1 text-xs text-muted-foreground">
+          <Lock aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+          <span>{props.locked}</span>
+        </p>
+      ) : null}
       {/* Mounted with the row, so a message that changes while the row is shown is
           announced (WCAG 2.2 SC 4.1.3); a refusal the step mounts with is read
           from its summary, which takes focus. */}
@@ -504,32 +547,48 @@ function ValueChoice(props: {
 /**
  * The order-confirmation e-mails are never a choice: the survivor takes both
  * lists. A start that refused the combined list shows it read-only, with the
- * remedy that fits the refusal (`specs/193-admin-form-extensions/` D-300.28).
+ * remedy that fits the refusal (`specs/193-admin-form-extensions/` D-300.28);
+ * so does a preview that said the admin may not change it (issue #2169), before
+ * any start, with no refusal message (`message` is `null`) — the start's `403`
+ * stays the control.
  */
-function UnionRefusal({
-  refusal,
+function UnionRow({
+  message,
+  permission,
   translate,
 }: {
-  refusal: NonNullable<MergeFieldRefusals['union']>;
+  message: string | null;
+  permission: string | null;
   translate: Translate;
 }): ReactNode {
   const own = useTranslation('organizations');
   const labelId = useId();
+  const remedy =
+    permission !== null
+      ? own('merge.flow.union.needsPermission', { permission: permissionLabel(translate, permission) })
+      : message !== null
+        ? own('merge.flow.union.fixRecipients')
+        : own('merge.flow.fieldRefused.forbidden');
   return (
     <div className="grid gap-1.5" role="group" aria-labelledby={labelId}>
       <p id={labelId} className="text-sm font-medium">
         {own('merge.flow.union.label')}
       </p>
       <p className="text-xs text-muted-foreground">{own('merge.flow.union.hint')}</p>
-      <p className="flex items-start gap-1 text-xs font-medium text-destructive">
-        <AlertCircle aria-hidden="true" className="mt-px size-3.5 shrink-0" />
-        <span>{refusal.message}</span>
-      </p>
-      <p className="text-sm">
-        {refusal.permission !== null
-          ? own('merge.flow.union.needsPermission', { permission: permissionLabel(translate, refusal.permission) })
-          : own('merge.flow.union.fixRecipients')}
-      </p>
+      {message !== null ? (
+        <>
+          <p className="flex items-start gap-1 text-xs font-medium text-destructive">
+            <AlertCircle aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+            <span>{message}</span>
+          </p>
+          <p className="text-sm">{remedy}</p>
+        </>
+      ) : (
+        <p className="flex items-start gap-1 text-sm">
+          <Lock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+          <span>{remedy}</span>
+        </p>
+      )}
     </div>
   );
 }

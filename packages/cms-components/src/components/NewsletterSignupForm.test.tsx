@@ -4,7 +4,10 @@ import { createRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { Render, type Config, type Data } from '@puckeditor/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PublicNewsletterConsent } from '@endora-commerce/contracts';
 import { defaultPageBuilderConfig } from '../index.js';
+import { blockDataKey, newsletterConsentsDataRequest, type BlockData } from '../utils/block-data.js';
+import { CatalogPreviewProvider } from './catalog-preview-context.js';
 import { CmsRenderProvider, type CmsRenderLocation } from './render-context.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -61,12 +64,49 @@ const PROPS = {
   consentLabel,
 };
 
+/** A consent definition as the public read answers it (`specs/196-newsletter-consents/` FR-004). */
+function definition(code: string, required: boolean, position: number, words: string, link?: string): PublicNewsletterConsent {
+  return {
+    code,
+    type: code.startsWith('privacy') ? 'privacy' : 'marketing',
+    required,
+    position,
+    text: {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: words },
+            ...(link ? [{ type: 'text' as const, text: ' policy', marks: [{ type: 'link' as const, attrs: { href: link } }] }] : []),
+          ],
+        },
+      ],
+    },
+    language: 'en-US',
+  };
+}
+
+/** The seeded default only — what every block saved before feature 196 renders. */
+const MARKETING = definition('newsletter_marketing', true, 0, 'I accept the privacy', '/privacy-policy');
+const DEFAULT_CONSENTS: readonly PublicNewsletterConsent[] = [MARKETING];
+
+/** The block data a server resolved for the page, holding these consent definitions (or none). */
+function consentData(items: readonly PublicNewsletterConsent[] | null): BlockData {
+  return items === null ? {} : { [blockDataKey(newsletterConsentsDataRequest())]: { items } };
+}
+
 /**
  * The sign-up inside a top-level `cms.Section`, whose anchor the form posts
  * back to (plan § Owner ruling 2026-10-23: anchors live on the Section).
  * `sectionAnchor: null` gives a section with no anchor.
  */
-function page(props: Record<string, unknown>, location?: CmsRenderLocation, sectionAnchor: string | null = 'signup') {
+function page(
+  props: Record<string, unknown>,
+  location?: CmsRenderLocation,
+  sectionAnchor: string | null = 'signup',
+  consents: readonly PublicNewsletterConsent[] | null = DEFAULT_CONSENTS,
+) {
   const signup = { type: 'newsletter.Signup', props: { ...defaults, id: 'signup-1', ...props } };
   const sectionDefaults = (config.components['cms.Section']?.defaultProps ?? {}) as Record<string, unknown>;
   const content = [
@@ -77,14 +117,21 @@ function page(props: Record<string, unknown>, location?: CmsRenderLocation, sect
   ] as Data['content'];
   return (
     <CmsRenderProvider embeds={{ blocks: {}, templates: {} }} {...(location ? { location } : {})}>
-      <Render config={config} data={{ root: { props: {} }, content }} />
+      <CatalogPreviewProvider data={consentData(consents)}>
+        <Render config={config} data={{ root: { props: {} }, content }} />
+      </CatalogPreviewProvider>
     </CmsRenderProvider>
   );
 }
 
-function serverDom(props: Record<string, unknown> = PROPS, location?: CmsRenderLocation, sectionAnchor: string | null = 'signup'): HTMLElement {
+function serverDom(
+  props: Record<string, unknown> = PROPS,
+  location?: CmsRenderLocation,
+  sectionAnchor: string | null = 'signup',
+  consents: readonly PublicNewsletterConsent[] | null = DEFAULT_CONSENTS,
+): HTMLElement {
   const host = document.createElement('div');
-  host.innerHTML = renderToString(page(props, location, sectionAnchor));
+  host.innerHTML = renderToString(page(props, location, sectionAnchor, consents));
   return host;
 }
 
@@ -103,11 +150,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function clientDom(props: Record<string, unknown> = PROPS, location?: CmsRenderLocation): HTMLElement {
+function clientDom(
+  props: Record<string, unknown> = PROPS,
+  location?: CmsRenderLocation,
+  consents: readonly PublicNewsletterConsent[] | null = DEFAULT_CONSENTS,
+): HTMLElement {
   const host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  act(() => root!.render(page(props, location)));
+  act(() => root!.render(page(props, location, 'signup', consents)));
   return host;
 }
 
@@ -121,8 +172,13 @@ function emailInput(host: HTMLElement): HTMLInputElement {
   return host.querySelector<HTMLInputElement>('input[type="email"][name="email"]')!;
 }
 
+/** The first consent checkbox — the seeded default in most cases below. */
 function consentInput(host: HTMLElement): HTMLInputElement {
-  return host.querySelector<HTMLInputElement>('input[type="checkbox"][name="consent"]')!;
+  return host.querySelector<HTMLInputElement>('input[type="checkbox"][name="consents"]')!;
+}
+
+function consentBoxes(host: HTMLElement): HTMLInputElement[] {
+  return [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"][name="consents"]')];
 }
 
 async function submit(host: HTMLElement): Promise<void> {
@@ -140,10 +196,11 @@ function type(input: HTMLInputElement, value: string): void {
 }
 
 describe('newsletter.Signup (T075)', () => {
-  it('is registered with neutral defaults: no topics, a consent label and the boxed layout', () => {
+  it('is registered with neutral defaults: no topics, no consent label of its own and the boxed layout', () => {
     expect(config.components['newsletter.Signup']).toBeDefined();
     expect(defaults).toMatchObject({ topics: [], topicsRequired: false, layout: 'boxed' });
-    expect(defaults['consentLabel']).toBeTruthy();
+    // Feature 196 (FR-014): the consents are the newsletter's definitions, not text of the block.
+    expect(defaults).not.toHaveProperty('consentLabel');
     expect(typeof defaults['buttonLabel']).toBe('string');
   });
 
@@ -192,9 +249,10 @@ describe('newsletter.Signup (T075)', () => {
     const host = serverDom();
     const consent = consentInput(host);
     expect(consent.required).toBe(true);
-    expect(consent.value).toBe('on');
+    expect(consent.value).toBe('newsletter_marketing');
     const label = host.querySelector(`label[for="${consent.id}"]`);
-    expect(label?.textContent).toBe('I accept the privacy policy');
+    // The definition's text, then the required marker (feature 196, WCAG 3.3.2).
+    expect(label?.textContent).toBe('I accept the privacy policy *');
     expect(label?.querySelector('a')?.getAttribute('href')).toBe('/privacy-policy');
   });
 
@@ -228,7 +286,7 @@ describe('newsletter.Signup (T075)', () => {
     expect((init.headers as Record<string, string>)['Accept']).toBe('application/json');
     const body = init.body as FormData;
     expect(body.get('email')).toBe('buyer@example.com');
-    expect(body.get('consent')).toBe('on');
+    expect(body.getAll('consents')).toEqual(['newsletter_marketing']);
     expect(body.getAll('topics')).toEqual(['events']);
     const status = host.querySelector('[role="status"]');
     expect(status?.textContent?.trim()).toBe(String((defaults['messages'] as Record<string, string>)['pending']));
@@ -253,7 +311,10 @@ describe('newsletter.Signup (T075)', () => {
   });
 
   it('shows a consent refusal from the URL next to the consent without JavaScript', () => {
-    const host = serverDom(PROPS, { path: '/landing', query: { newsletter: 'error', reason: 'consent' } });
+    const host = serverDom(PROPS, {
+      path: '/landing',
+      query: { newsletter: 'error', reason: 'consent', missing: 'newsletter_marketing', nlBlock: 'pb-signup-signup-1' },
+    });
     const consent = consentInput(host);
     expect(consent.getAttribute('aria-invalid')).toBe('true');
     expect(host.querySelector(`[id="${consent.getAttribute('aria-describedby')}"]`)?.textContent?.trim()).toBe(
@@ -302,7 +363,9 @@ function labelOf(host: HTMLElement, input: HTMLInputElement | null): string | un
 describe('newsletter.Signup subscriber attributes (feature 169, T176)', () => {
   it('without attributes, a stored block renders the markup of before', () => {
     const html = (props: Record<string, unknown>, location?: CmsRenderLocation): string => renderToString(page(props, location));
-    // Recorded from the block as it was before feature 169 (base 09d48c47f).
+    // Recorded from the block as it was before feature 169 (base 09d48c47f); re-recorded by feature 196
+    // (T047), whose consents are the definitions' checkboxes and whose form posts a hidden `blockId`,
+    // and again for the required consent's visible marker.
     expect(html(STORED, { path: '/landing', query: {} })).toMatchSnapshot();
     expect(html({ ...STORED, attributes: [] }, { path: '/landing', query: {} })).toBe(html(STORED, { path: '/landing', query: {} }));
   });
@@ -440,13 +503,13 @@ describe('newsletter.Signup attribute fields (feature 169, T177)', () => {
     } as never)) as unknown as Record<string, FieldShape>;
   }
 
-  it('declares the attributes as an array of at most 10, after the topics and before the consent', () => {
+  it('declares the attributes as an array of at most 10, after the topics and before the consents', () => {
     const attributes = fields['attributes']!;
     expect(attributes.type).toBe('array');
     expect(attributes.max).toBe(10);
     const keys = Object.keys(fields);
     expect(keys.indexOf('attributes')).toBeGreaterThan(keys.indexOf('topicsRequired'));
-    expect(keys.indexOf('attributes')).toBeLessThan(keys.indexOf('consentLabel'));
+    expect(keys.indexOf('attributes')).toBeLessThan(keys.indexOf('consents'));
   });
 
   it('the package’s own item fields: the key as text and the type as a select, then label, placeholder and a required switch', () => {
@@ -484,5 +547,223 @@ describe('newsletter.Signup attribute fields (feature 169, T177)', () => {
     expect((await resolved({ attributes: [{ key: 'vip', type: 'boolean' }] }))['messages']).toBe(withAttributes['messages']);
     expect((await resolved({}))['messages']).toBe(without['messages']);
     expect(withAttributes['attributes']).toBe(fields['attributes']);
+  });
+});
+
+/**
+ * `specs/196-newsletter-consents/` T040, FR-014 – FR-018, FR-021, contracts/storefront-and-block.md §1 —
+ * the block renders the newsletter's consent definitions (the `newsletter-consents` block data), in
+ * the editor's order then the unselected required ones, one checkbox each, with a footnote below.
+ */
+describe('newsletter.Signup consents (feature 196, T040)', () => {
+  const PRIVACY = definition('privacy_policy', true, 1, 'I have read the privacy', '/privacy');
+  const PARTNERS = definition('partner_offers', false, 2, 'Send me partner offers');
+  const TERMS = definition('terms', true, 3, 'I accept the terms');
+  const ALL = [MARKETING, PRIVACY, PARTNERS, TERMS];
+  const BLOCK_ID = 'pb-signup-signup-1';
+
+  const codes = (host: HTMLElement): string[] => consentBoxes(host).map((box) => box.value);
+  const box = (host: HTMLElement, code: string): HTMLInputElement =>
+    host.querySelector<HTMLInputElement>(`input[name="consents"][value="${code}"]`)!;
+  const errorOf = (host: HTMLElement, input: HTMLInputElement): string | undefined =>
+    host.querySelector(`[id="${input.getAttribute('aria-describedby')}"]`)?.textContent ?? undefined;
+
+  it('renders the selected definitions in the editor’s order, then the unselected required ones in definition order', () => {
+    const host = serverDom({ ...PROPS, consents: [{ code: 'partner_offers' }, { code: 'privacy_policy' }] }, undefined, 'signup', ALL);
+    expect(codes(host)).toEqual(['partner_offers', 'privacy_policy', 'newsletter_marketing', 'terms']);
+  });
+
+  it('with no selection, renders the required set — every block saved before this feature', () => {
+    expect(codes(serverDom(PROPS, undefined, 'signup', ALL))).toEqual(['newsletter_marketing', 'privacy_policy', 'terms']);
+    expect(codes(serverDom({ ...PROPS, consents: [] }, undefined, 'signup', ALL))).toEqual(['newsletter_marketing', 'privacy_policy', 'terms']);
+  });
+
+  it('skips a selected code the definitions do not hold (inactive, unbound or unknown) and a repeated one', () => {
+    const host = serverDom(
+      { ...PROPS, consents: [{ code: 'retired' }, { code: 'partner_offers' }, { code: 'partner_offers' }, {}] },
+      undefined,
+      'signup',
+      ALL,
+    );
+    expect(codes(host)).toEqual(['partner_offers', 'newsletter_marketing', 'privacy_policy', 'terms']);
+  });
+
+  it('labels each checkbox with its definition’s text, marks only the required ones required, and posts the code', () => {
+    const host = serverDom({ ...PROPS, consents: [{ code: 'partner_offers' }] }, undefined, 'signup', ALL);
+    const partners = box(host, 'partner_offers');
+    expect(partners.required).toBe(false);
+    expect(partners.hasAttribute('aria-required')).toBe(false);
+    expect(host.querySelector(`label[for="${partners.id}"]`)?.textContent).toBe('Send me partner offers');
+    const privacy = box(host, 'privacy_policy');
+    expect(privacy.required).toBe(true);
+    expect(privacy.getAttribute('aria-required')).toBe('true');
+    expect(host.querySelector(`label[for="${privacy.id}"] a`)?.getAttribute('href')).toBe('/privacy');
+    expect(new Set(consentBoxes(host).map((input) => input.id)).size).toBe(4);
+  });
+
+  it('shows the visible required marker on a required consent only, hidden from assistive technology (WCAG 3.3.2)', () => {
+    const host = serverDom({ ...PROPS, consents: [{ code: 'partner_offers' }] }, undefined, 'signup', ALL);
+    const privacyMarker = host.querySelector(`label[for="${box(host, 'privacy_policy').id}"] .cmsc-pb-signup__required`);
+    expect(privacyMarker?.textContent).toBe(' *');
+    expect(privacyMarker?.getAttribute('aria-hidden')).toBe('true');
+    expect(host.querySelector(`label[for="${box(host, 'partner_offers').id}"] .cmsc-pb-signup__required`)).toBeNull();
+    // The label's spoken text stays the definition's own: the input says "required".
+    expect(host.querySelector(`label[for="${box(host, 'partner_offers').id}"]`)?.textContent).toBe('Send me partner offers');
+  });
+
+  it('never renders the legacy consent label, and nothing when no definition applies', () => {
+    const host = serverDom({ ...PROPS, consentLabel }, undefined, 'signup', []);
+    expect(consentBoxes(host)).toEqual([]);
+    expect(host.textContent).not.toContain('I accept the privacy policy');
+    expect(host.querySelector('input[name="consent"]')).toBeNull();
+    // No block data at all (the newsletter read failed): no consent either, and the form still renders.
+    const none = serverDom({ ...PROPS, consentLabel }, undefined, 'signup', null);
+    expect(consentBoxes(none)).toEqual([]);
+    expect(none.querySelector('form')).not.toBeNull();
+  });
+
+  it('renders the footnote below the consents', () => {
+    const footnote = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'The controller is Example Ltd.' }] }] };
+    const host = serverDom({ ...PROPS, footnote }, undefined, 'signup', ALL);
+    const note = host.querySelector('.cmsc-pb-signup__footnote');
+    expect(note?.textContent).toBe('The controller is Example Ltd.');
+    const lastConsent = consentBoxes(host).at(-1)!;
+    expect(lastConsent.compareDocumentPosition(note!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(serverDom(PROPS, undefined, 'signup', ALL).querySelector('.cmsc-pb-signup__footnote')).toBeNull();
+  });
+
+  it('posts the block’s id in a hidden blockId', () => {
+    expect(serverDom().querySelector<HTMLInputElement>('input[type="hidden"][name="blockId"]')?.value).toBe(BLOCK_ID);
+  });
+
+  it('with JavaScript, an unticked required box is refused at that box only, focus moves to it, the e-mail stays', async () => {
+    const host = clientDom({ ...PROPS, consents: [{ code: 'partner_offers' }] }, undefined, ALL);
+    type(emailInput(host), 'buyer@example.com');
+    act(() => box(host, 'newsletter_marketing').click());
+    act(() => box(host, 'terms').click());
+    await submit(host);
+    expect(fetchMock).not.toHaveBeenCalled();
+    const privacy = box(host, 'privacy_policy');
+    expect(privacy.getAttribute('aria-invalid')).toBe('true');
+    expect(errorOf(host, privacy)).toBe(String((defaults['messages'] as Record<string, string>)['consent']));
+    expect(document.activeElement).toBe(privacy);
+    for (const code of ['newsletter_marketing', 'terms', 'partner_offers']) {
+      expect(box(host, code).hasAttribute('aria-invalid'), code).toBe(false);
+    }
+    expect(emailInput(host).value).toBe('buyer@example.com');
+  });
+
+  it('with JavaScript, a 422 answer marks the boxes of the missing codes', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'consent', missingConsents: ['terms'] }), { status: 422 }));
+    const host = clientDom(PROPS, undefined, ALL);
+    type(emailInput(host), 'buyer@example.com');
+    for (const code of ['newsletter_marketing', 'privacy_policy', 'terms']) act(() => box(host, code).click());
+    await submit(host);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(box(host, 'terms').getAttribute('aria-invalid')).toBe('true');
+    expect(box(host, 'privacy_policy').hasAttribute('aria-invalid')).toBe(false);
+    expect(host.querySelector('.cmsc-pb-signup__consent-reload')).toBeNull();
+  });
+
+  it('with JavaScript, a 422 naming a code the page does not show asks to reload', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'consent', missingConsents: ['added_later'] }), { status: 422 }));
+    const host = clientDom();
+    type(emailInput(host), 'buyer@example.com');
+    act(() => consentInput(host).click());
+    await submit(host);
+    const alert = host.querySelector('[role="alert"].cmsc-pb-signup__consent-reload');
+    expect(alert?.textContent).toBe('The consents have changed. Please reload the page and try again.');
+  });
+
+  it('without JavaScript, marks the missing codes from the URL, only in the block the refusal names', () => {
+    const query = { newsletter: 'error', reason: 'consent', missing: 'privacy_policy,terms', nlBlock: BLOCK_ID };
+    const host = serverDom(PROPS, { path: '/landing', query }, 'signup', ALL);
+    expect(box(host, 'privacy_policy').getAttribute('aria-invalid')).toBe('true');
+    expect(box(host, 'terms').getAttribute('aria-invalid')).toBe('true');
+    expect(box(host, 'newsletter_marketing').hasAttribute('aria-invalid')).toBe(false);
+    // Another signup block on the same page shows no outcome.
+    const other = serverDom({ ...PROPS, id: 'signup-2' }, { path: '/landing', query }, 'signup', ALL);
+    expect(consentBoxes(other).some((input) => input.hasAttribute('aria-invalid'))).toBe(false);
+    expect(other.querySelector('.cmsc-pb-signup__error')).toBeNull();
+  });
+
+  it('without JavaScript, a missing code the page does not show is a general error asking to reload (FR-018)', () => {
+    const query = { newsletter: 'error', reason: 'consent', missing: 'added_later', nlBlock: BLOCK_ID };
+    const host = serverDom({ ...PROPS, messages: { consentReload: 'Reload, please.' } }, { path: '/landing', query });
+    expect(host.querySelector('[role="alert"].cmsc-pb-signup__consent-reload')?.textContent).toBe('Reload, please.');
+    expect(consentInput(host).hasAttribute('aria-invalid')).toBe(false);
+  });
+
+  it('drops an earlier refusal’s missing codes and block from the page it comes back to', () => {
+    const query = { ref: 'mail', newsletter: 'error', reason: 'consent', missing: 'terms', nlBlock: BLOCK_ID };
+    const host = serverDom(PROPS, { path: '/landing', query });
+    expect(host.querySelector<HTMLInputElement>('input[name="returnTo"]')?.value).toBe('/landing?ref=mail');
+  });
+
+  it('offers the consent fields and keeps no consent text of its own (FR-014, FR-021)', async () => {
+    const block = config.components['newsletter.Signup']!;
+    const fields = block.fields as unknown as Record<string, FieldShape>;
+    expect(fields['consents']?.type).toBe('array');
+    expect(fields['consents']?.max).toBe(20);
+    expect(Object.keys(fields['consents']!.arrayFields!)).toEqual(['code']);
+    expect(fields['footnote']).toBeDefined();
+    expect(fields).not.toHaveProperty('consentLabel');
+    expect(Object.keys(fields['messages']!.objectFields!)).toContain('consentReload');
+    expect(defaults['messages']).not.toHaveProperty('consentReload');
+  });
+
+  it('shows the stored legacy label read-only in the settings only while a block carries one (FR-021)', async () => {
+    const block = config.components['newsletter.Signup']!;
+    const resolve = async (props: Record<string, unknown>) =>
+      (await block.resolveFields!({ props: { id: 'x', ...defaults, ...props } } as never, {
+        changed: {},
+        fields: block.fields,
+        lastFields: block.fields,
+        lastData: null,
+        metadata: {},
+        appState: {},
+        parent: null,
+      } as never)) as unknown as Record<string, FieldShape>;
+    expect(await resolve({})).not.toHaveProperty('legacyConsentLabel');
+    expect(await resolve({ consentLabel: '' })).not.toHaveProperty('legacyConsentLabel');
+    const withLegacy = await resolve({ consentLabel });
+    expect(withLegacy['legacyConsentLabel']?.type).toBe('custom');
+    const keys = Object.keys(withLegacy);
+    expect(keys.indexOf('legacyConsentLabel')).toBe(keys.indexOf('consents') + 1);
+  });
+});
+
+/**
+ * `specs/195-page-builder-styling-gaps/` US4, FR-025 – FR-026, FR-029 (research
+ * R-11): the signup button's look — style, fill and size, the same controls as
+ * the form block's button. Unset, today's button.
+ */
+describe('newsletter.Signup button look (feature 195)', () => {
+  const button = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+  it('renders today\'s button when no look is set', () => {
+    expect(button(serverDom({ ...PROPS })).className).toBe('cmsc-pb-signup__button');
+  });
+
+  it.each(['beside', 'inside'])('applies the look with the button %s the field, with or without an icon', (buttonPlacement) => {
+    const look = { style: 'secondary', fill: 'outline', size: 'large' };
+    const plain = button(serverDom({ ...PROPS, buttonPlacement, buttonLook: look }));
+    expect(plain.className.split(' ')).toEqual(
+      expect.arrayContaining(['cmsc-btn', 'cmsc-btn--secondary-outline', 'cmsc-btn--large', 'cmsc-pb-signup__button', 'cmsc-pb-signup__button--look']),
+    );
+    const withIcon = button(serverDom({ ...PROPS, buttonPlacement, buttonLook: look, buttonIcon: 'arrowRight' }));
+    expect(withIcon.classList).toContain('cmsc-pb-signup__button--icon');
+    expect(withIcon.classList).toContain('cmsc-btn--secondary-outline');
+  });
+
+  it('fills a partial look with the form block\'s defaults (primary, solid, medium)', () => {
+    const classes = button(serverDom({ ...PROPS, buttonLook: { fill: 'outline' } })).className.split(' ');
+    expect(classes).toEqual(expect.arrayContaining(['cmsc-btn--primary-outline', 'cmsc-btn--medium']));
+  });
+
+  it('offers the look with the form block\'s three fields', () => {
+    const field = (config.components['newsletter.Signup']!.fields as Record<string, { type: string; objectFields?: Record<string, unknown> }>)['buttonLook'];
+    expect(field?.type).toBe('object');
+    expect(Object.keys(field!.objectFields!)).toEqual(['style', 'fill', 'size']);
   });
 });

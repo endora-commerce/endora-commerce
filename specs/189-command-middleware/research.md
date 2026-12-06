@@ -380,3 +380,183 @@ what it means, and a grant meant for one point would leak into the others. (b) *
 package's own manifest.* Self-certified, the same objection as a manifest `origin` field (R-11).
 (c) *A grant table owned by each point with no shared rule.* 188 and a later widening of D-296.3
 would then name packages differently, and the alias defence would be optional.
+
+## R-22 Declared erasures pass catch-all admission
+
+*Added for the owner ruling of 2026-12-03 (D-296.11, issue #2161, FR-063).*
+
+**Decision.** At seal, the command-middleware registry receives the declared erasure actions from
+the sealed form registry (`FormRegistry.erasureActions()`, collected by the form seal from each
+owner's validated `erasures`) as `CommandMiddlewareCompositionInput.erasureActions`. An `admit`
+whose `'*'` or prefix would match one of them, without listing it exactly, gets a guard compiled
+into its matcher; every other matcher is unchanged. A Command under an erasure — a declared erasure
+in its ancestor chain, carried by the bus as an internal lineage flag the way `buyerSelfService`
+is — is matched only by exact entries, because a refused child fails its parent. Only an exact
+listing refuses an erasure. The plan entry names the erasures an entry lists exactly, and each
+`admit` that names one logs `kernel.command-middleware.erasure-admission` at boot (`warn`); the
+retention sweep logs each refused subject as `customers.anonymization.admission_refused`
+(`error`), recognising a refusal with `isCommandAdmissionRefusal`, and its tick still fails and
+retries daily. The composer seals the form registry before the middleware registry so the set is
+data from the seal; a bus with no form registry gets an empty set, and nothing sets it after seal.
+**Rationale.** An erasure is the one write the platform owes the data subject whatever a
+deployment wants: XV's carve-out already holds it to no narrowed field rule (D-300.54), and an
+admission rule is the same kind of deployment policy. A catch-all rule is written about the
+deployment's own traffic, not about legal obligations, so it should not reach an erasure by
+accident; a hold on erasure stays a decision a deployment can make, by naming the action. The set
+comes from the declarations the platform already validates, so a new erasure is covered the day
+its owner declares it.
+**Rejected.** (B) *Refuse at composition an `admit` that would match an erasure without naming
+it.* There is no grammar for "everything except", so every deployment with a `'*'` rule would fail
+to boot with no way to express what it meant; and the check needs the erasure set before the
+middleware seal, which inverts the seal order all the same. *Adding the erasures to
+`ADMISSION_EXEMPT_ACTIONS`.* A hand-kept list that a new erasure silently misses, and it would make
+a legal hold impossible, since that list is exempt even from an `admit` that names its actions.
+*A `Command.admission: 'exempt'` flag.* Already rejected by R-14: any module could exempt its own
+writes. *Running the sweep's scrub off the bus.* Reverses #2088 and #2160, which moved the erasures
+onto the bus so they are audited uniformly (XIII) and composed rather than hand-run (XV).
+
+## R-23 An erasure carries its grant
+
+*Added for the owner ruling D-296.12 (issue #2171, FR-064).*
+
+**Decision.** `ErasureGrantRegistry` (`commands/erasure-grant.ts`) is built once by each root and
+handed to the bus (`erasureGrants`) and to `composeModules` (`erasureGrantRegistry`); the composer
+makes one of its own when a root passes none. `ctx.erasureGrant(action)` asks it with the module id
+the context stamps. During registration the grant is minted at the call and judged at the seal,
+because erasures are declared by `ctx.fieldSets`, which a module may call later in the same
+`registerModule`; after the seal it is judged at the call. The composer seals it after the form
+seal from a list of `{ action, moduleId }` declarations — `FormRegistry.erasureDeclarations()`
+today — and hands `actions()` to the middleware seal as its `erasureActions`. The bus asks it once
+per Command: a grant is bound when it is the very object minted for the Command's action; a Command
+with a grant that is not, or a declared erasure with none, is refused `COMMAND_ERASURE_UNBOUND`.
+**Rationale.** A token held by closure makes "runs from the declaring module" checkable without the
+bus knowing which module built a Command, which nothing in a Command says. Identity defeats a
+copied shape and a grant from another composition, and the declarations list keeps the second
+source (D-296.13) a one-line change.
+**Rejected.** *Checking the action's namespace against the running module.* The bus cannot tell
+which module built a Command. *Delivering the grant through the container.* Any module can resolve
+a registration. *Grants on children.* Every hook and owner child would need one; the issue's second
+question was answered for inheritance.
+
+## R-24 Erasures declared outside a field set
+
+*Added for ruling D-296.13 (issue #2189, FR-066): an architect ruling reviewed by the coordinator,
+recorded 2026-12-03; it ships in 0.114.0 by the owner's decision of 2026-12-03. Builds on R-22 and
+R-23.*
+
+**Decision.** A module declares an erasure that no field set of its own carries in its manifest's
+`erasureActions`. A listed action is the listing module's whatever its namespace, as in
+`ruleCheckActions`. `defineModuleManifest` refuses an action listed twice, or listed both here and
+in the same manifest's `ruleCheckActions`. The form seal refuses, citing the module:
+- two modules listing one action (`duplicate-erasure-action`);
+- an action that is another module's hookable action, that lies in another module's hookable
+  namespace, or that lies in a namespace another module declares an erasure in — a module with no
+  hookable action, such as `forms` or `returns`, holds its namespace only through its erasures, so
+  an overlay cannot be minted a grant in it (`erasure-owner-mismatch`, #2224 review);
+- an action listed in any module's `ruleCheckActions`, or registered as a writer of any field set
+  (`erasure-is-writer`);
+- an action declared both here and in a field set's `erasures` (`erasure-declared-twice`).
+
+The seal adds each listed action to `erasureActions()`, and with its module to
+`erasureDeclarations()`, so D-296.11 admission and the D-296.12 grant apply to it exactly as they do
+to a field-set erasure: `formDeclarationsFrom` carries the lists, and the composer's grant seal and
+`ctx.erasureGrant` are unchanged — the second source R-23 left room for. A module that is not
+composed contributes nothing. `newsletter_subscriber.erase_for_account` (`newsletter`),
+`forms.entries.erase_for_account` (`forms`) and `return_case.erase_personal_data` (`returns`) are
+declared this way: each module asks for its grant while it registers and closes over it in the
+service that runs the Command from the `customer_account.anonymized.v1` subscriber and from the
+reconciliation. `return_case.guest_data.erase` (`returns`, FR-070 – FR-073 of
+`specs/181-guest-complaints/`) is declared the same way, with a grant of its own, closed over by the
+service that runs it from the `returns-maintenance` sweep and on an operator's request.
+`organization.join_request.erase_texts` (`organizations`, `specs/191-membership-join-requests/`
+R-19) is declared the same way: it runs as the root Command of the `customer_account.anonymized.v1`
+subscriber, never as a child of the anonymisation, so no lineage carried it past a catch-all
+`admit` (#2224 review). It has no reconciliation; a refused or failed run is not retried.
+
+**Rationale.** An erasure is an obligation of the action, not of a form (FR-029 of
+`specs/196-newsletter-consents/`, FR-047 of `specs/170-forms-module/`). Its reconciliation runs
+as a root with no parent, so lineage cannot carry it. The manifest is where the bus's other
+per-action statuses are declared.
+
+**Rejected.** A child of `customer_account.anonymized`: the reconciliation has no parent, and a
+hook couples the account's transaction to the module (196 R-10). `ctx.erasures`: a second
+declaration surface, populated only at composition. A synthetic field set: it declares admin form
+fields that do not exist, and with no writers fails `erasure-object-type-mismatch` by construction.
+`objectType` on the entry: nothing can check it. `ADMISSION_EXEMPT_ACTIONS`: see R-22.
+
+## R-25 A buyer-self-service claim carries its grant
+
+*Added for the owner ruling D-296.14 (issue #2172, FR-065).*
+
+**Decision.** `BuyerSelfServiceGrantRegistry` (`commands/buyer-self-service-grant.ts`) is built once
+by each root and handed to the bus (`buyerSelfServiceGrants`) and to `composeModules`
+(`buyerSelfServiceGrantRegistry`); the composer makes one of its own when a root passes none.
+`composeModules` seals it before the first module registers, from
+`commandHooks.buyerSelfServiceActions` — `buyerSelfServiceActionsFrom(manifests)`, the list the hook
+seal already takes — so `ctx.buyerSelfServiceGrant(action)` is judged at the call, with the module id
+the context stamps; an action two manifests list refuses as the hook seal refuses it. The bus asks
+it with the Command's hook key in `run` (the root, before admission and the transaction), in
+`execute` (a child, before its admission) and in `checkFieldRules`: a claim bound to its key passes
+and starts the buyer-self-service lineage; on an action no manifest lists it is
+`UndeclaredBuyerSelfServiceActionError`; anything else on a declared action is
+`COMMAND_BUYER_SELF_SERVICE_UNBOUND`. A bus without the registry binds nothing. The binding is
+`KernelGrantRegistry` (`commands/kernel-grant.ts`), host-internal, which `ErasureGrantRegistry` now
+extends too: one minted object per action, bound by identity.
+**Cross-module callers.** `customers` asserts a storefront registration through
+`customerAccountCommandPort.createStandalone(…, { buyerSelfService: true })`, and `organizations`
+an invitation acceptance through `CustomerAccountMemberWritePort.create`'s input. Such a caller is
+trusted at the port boundary, like any other port argument: the owner's factory puts the owner's own
+grant on the Command, and the port refuses the call when it holds none. Caller-side proof is a
+separate issue — #2207, ruled in D-296.15 and recorded in R-26, which supersedes this paragraph.
+**Rationale.** Judging at the call is possible here, where it was not for erasures, because the
+declarations are static manifest data, known before registration; a wrong ask then fails at the line
+that made it. Two types keep an erasure grant from ever exempting a write from field rules, and the
+reverse, without a kind field to compare.
+**Rejected.** *One grant type with a kind field.* It invites a shape check, and one mistake would
+exempt a write or an erasure from the wrong control. *Widening the type to `true | grant` for a
+release.* The owner ruled a clean break: a bare `true` is the self-assertion being removed.
+*Grants on children.* As in R-23. *Making the calling module prove the claim.* It needs a second
+grant for the caller and a port change in `@endora-commerce/contracts`, and is filed separately.
+
+## R-26 A buyer-self-service port call carries the caller's grant
+
+*Added for the owner ruling D-296.15 (issue #2207, FR-067).*
+
+**Decision.** `BuyerSelfServiceCallGrantRegistry` (`commands/buyer-self-service-call-grant.ts`)
+extends the kernel-grant base, which now installs grants under a key and binds a claim against
+every grant minted for its action, so one action may have a grant per calling module; the owner and
+erasure registries key by action and behave as before. `composeModules` builds one per composition
+(no bus reads it, so a root need not) and seals it right after the owner grants, from
+`commandHooks.buyerSelfServiceCalls` — `buyerSelfServiceCallsFrom(manifests)`, each call with the
+caller's `dependencies`, `acknowledgedDependencies` modules and `refuses-without` edges — judged
+against `commandHooks.buyerSelfServiceActions`. `ctx.buyerSelfServiceCallGrant(action)` answers the
+caller's grant with the module id the context stamps; `ctx.buyerSelfServiceCallCheck(action)`
+answers the owner's check, which binds by identity and throws `COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND`
+otherwise. `customer_accounts` asks for the checks of `customer_account.create` and
+`customer_account.register_standalone`, calls them in `CustomerAccountCommandService` before it
+hashes the password or builds the Command, and only then puts its own grant on the Command; a port
+built without a check refuses any claim, since it cannot prove one. `prepareCreate` takes no claim
+at all: its Command is a child and inherits its parent's.
+**Rationale.** The bus cannot tell which module called a port, and a port argument is the caller's
+word. A grant held by closure and minted from the caller's own declaration makes "this module may
+claim that action" a fact the composer checks once, from data, and the port checks per call by
+identity, without a request context or a new runtime condition. Typing the option in contracts keeps
+the port signature a contract a third party compiles against.
+**Owner opt-in.** An owner opts in by asking for the check; there is no owner-side allowlist. The
+caller's manifest entry plus a declared edge to the owner is the whole authorisation:
+`acknowledgedDependencies` counts as an edge because `organizations` reaches `customer_accounts`
+only through one (the mutual pair the tenancy root cannot declare in `dependencies`).
+**Third-party modules.** A module of third-party origin needs no extra deployment grant in
+`divergence.ts`: the manifest entry and the edge are enough, as they are for a first-party caller.
+The ruling weighed a deployment-level grant and kept the decision with the module's declaration and
+the composer's checks.
+**Rejected.** *Option B, a request-scoped buyer context the port reads instead of a boolean.*
+Rejected both as the proof and as an additional runtime condition: a context anyone in the request
+can enter proves nothing about the calling module, and a second condition beside the grant adds a
+failure mode without adding proof. *Option C, an owner-side allowlist of callers.* Used only at
+composition, in the form above: the composer judges a call against the owner's declaration and the
+caller's edges; nothing is listed or looked up per call. *Option D, trusting the port boundary
+(R-25).* Rejected: it is the hole this ruling closes. *Widening the type to `true | grant` for a
+release.* The owner sanctioned the break as D-296.15 on 2026-12-04 (a sanctioned break under
+contract-surface.md D-293.7), with D-296.14's reasoning: the hole stays open
+while `true` is accepted, and no known consumer outside the tree passes it.

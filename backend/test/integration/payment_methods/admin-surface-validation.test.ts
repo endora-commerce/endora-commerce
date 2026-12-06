@@ -11,7 +11,7 @@ import { EventBus } from '@endora-commerce/platform/events';
 import { OrderService, type OrderEventBus } from '../../../../packages/modules/orders/dist/backend/services/order-service.js';
 import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
 import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
-import { orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
+import { orderPlacementCommandBus, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
 
 /**
  * T042 (US4/FR-015) — the selected payment method's adapter validator is
@@ -51,6 +51,7 @@ describe('placeOrder — payment-method submit re-validation', () => {
       undefined,
       undefined,
       {
+      commandBus: orderPlacementCommandBus(h),
       neighbours: orderServiceNeighbours(h.em),
         // Issue #124 — a rig states its own tax authority. `OrderService` has no
         // fallback rate, so an order it cannot price is refused rather than taxed

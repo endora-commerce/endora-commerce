@@ -102,7 +102,9 @@ describe('the read-more label’s own colour and weight (T308) — removed by R2
     expect(label.getAttribute('style')).toBe('color:#ffcc00');
   });
 
-  it('a stored colour, icon colour and weight of its own are ignored', () => {
+  // Feature 195 (R-13, deliberately changed): the label's own colour is back as an accent
+  // (`moreLabelColor`, R23 T436 "accents stay"); its icon colour and weight stay removed.
+  it('a stored icon colour and weight of its own are ignored; its own colour is honoured again', () => {
     const label = dom('cms.CarouselImage', {
       ...CARD,
       moreLabel: 'More',
@@ -112,13 +114,14 @@ describe('the read-more label’s own colour and weight (T308) — removed by R2
       moreLabelIconColor: '#ffffff',
       moreLabelWeight: 400,
     }).querySelector('.cmsc-pb-carousel-image__more')!;
-    expect(label.getAttribute('style')).toBe('color:#ffffff');
+    expect(label.getAttribute('style')).toBe('color:#3366cc');
     expect(label.querySelector('svg')?.hasAttribute('style')).toBe(false);
   });
 
-  it('no fields for them', async () => {
+  it('no fields for the icon colour and the weight; the colour is offered (feature 195)', async () => {
     const keys = await fieldKeys('cms.CarouselImage', { caption: doc('A'), moreLabel: 'More' });
-    for (const key of ['moreLabelColor', 'moreLabelIconColor', 'moreLabelWeight']) expect(keys).not.toContain(key);
+    for (const key of ['moreLabelIconColor', 'moreLabelWeight']) expect(keys).not.toContain(key);
+    expect(keys).toContain('moreLabelColor');
   });
 });
 

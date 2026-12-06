@@ -353,6 +353,111 @@ middleware, więc jego polecenia nie uruchamiają ani `admit`, ani `observe`, an
 audytowane. `admit` to biznesowa bramka reguł dla ścieżek aplikacji: nie polegaj na nim, aby
 zatrzymać polecenie serwisowe uruchomione przez kogoś z dostępem do powłoki i bazy danych.
 
+**`admit` obejmujące wszystko nigdy nie odrzuca usunięcia danych** (od 0.114.0). Zadeklarowane
+usunięcie danych (erasure) — polecenie, które właściciel wymienia w `erasures` swojego zestawu pól
+(`customer_account.anonymized`, `organization.anonymized`) albo, gdy żaden zestaw pól go nie niesie,
+w `erasureActions` swojego manifestu (`newsletter_subscriber.erase_for_account`,
+`forms.entries.erase_for_account`, `return_case.erase_personal_data`,
+`return_case.guest_data.erase`, `organization.join_request.erase_texts`) — to zapis, który platforma jest
+winna osobie, której dane dotyczą, niezależnie od reguł wdrożenia. `admit` zadeklarowane z `'*'`
+albo z prefiksem, np. `'customer_account.'`, nie pasuje do niego ani do żadnego polecenia
+uruchomionego pod nim, więc przełącznik prac serwisowych ani limit częstotliwości nie zatrzyma
+przeglądu retencyjnego. `observe` nadal je widzi. Odrzucić usunięcie danych może tylko `admit`,
+które wymienia jego akcję dokładnie — tak wdrożenie utrzymuje wstrzymanie, np. blokadę prawną. Taka
+reguła jest wymieniona w `erasures` swojego wpisu w linii startowej `kernel.command-middleware`, a
+przy starcie pojawia się dla niej ostrzeżenie `kernel.command-middleware.erasure-admission`. Przegląd
+retencyjny zapisuje każdy odrzucony podmiot jako `customers.anonymization.admission_refused` na
+poziomie `error`, z identyfikatorem konta i kodem odmowy; podmiot pozostaje do przetworzenia, a
+codzienny przebieg ponawia próbę. To co innego niż polecenie aktywacji, którego żadne `admit` nie
+może odrzucić, nawet wymieniając je dokładnie.
+
+**Usunięcie danych niesie swoje uprawnienie** (od 0.114.0). Szyna poleceń nie uznaje polecenia za
+usunięcie danych na podstawie samej nazwy akcji. Podczas kompozycji jądro wydaje jedno zamrożone
+**uprawnienie do usunięcia danych** (erasure grant) na każde zadeklarowane usunięcie, dla modułu,
+który je zadeklarował. Moduł pobiera je podczas rejestracji przez `ctx.erasureGrant(action)`, a jego
+polecenie usunięcia danych niesie je w `Command.erasure`. Uprawnienie nigdy nie trafia do kontenera.
+Kompozycja kończy się błędem `ErasureGrantCompositionError`, gdy moduł prosi o uprawnienie dla akcji,
+która nie jest zadeklarowanym usunięciem danych, albo dla usunięcia zadeklarowanego przez inny moduł.
+Szyna odrzuca z `500 COMMAND_ERASURE_UNBOUND` polecenie, którego akcja jest zadeklarowanym usunięciem
+danych, a które nie niesie uprawnienia, oraz polecenie niosące uprawnienie inne niż wydane dla jego
+własnej akcji: uprawnienie innego modułu, uprawnienie na poleceniu, które nie jest usunięciem danych,
+albo kopię o tym samym kształcie. Polecenie główne jest odrzucane przed dopuszczeniem i przed
+otwarciem transakcji, a polecenie podrzędne przed własnym dopuszczeniem, niezależnie od tego, czy
+skomponowano jakiekolwiek middleware.
+
+```ts
+// W registerModule modułu-właściciela:
+const anonymization = ctx.erasureGrant('customer_account.anonymized');
+// …i w fabryce polecenia usunięcia danych:
+return { action: 'customer_account.anonymized', objectType: 'customer_account', objectId: id,
+  erasure: anonymization, run: async ({ em }) => { /* czyszczenie danych */ } };
+```
+
+Przez `admit` obejmujące wszystko lub prefiksowe przechodzi tylko usunięcie danych z ważnym
+uprawnieniem. Polecenia, które uruchamia jako **podrzędne**, dziedziczą to przez swoje pochodzenie i
+nie potrzebują własnego uprawnienia. Dotyczy to także poleceń podrzędnych uruchamianych pod nim przez
+hook `beforeCommit`. Polecenie podrzędne, którego własna akcja jest zadeklarowanym usunięciem danych,
+nadal potrzebuje własnego uprawnienia. Polecenie uruchomione poza usunięciem danych, np. przez
+subskrybenta zdarzenia po zatwierdzeniu, jest nowym poleceniem głównym i jest dopuszczane jak każde
+inne.
+
+**Deklaracja samoobsługi kupującego niesie swoje uprawnienie** (od 0.114.0). `Command.buyerSelfService`
+oznacza własny zapis kupującego w storefroncie, który [kontrola reguł pól](./admin-form-extensions.md)
+pomija. Szyna nie przyjmuje tej deklaracji na słowo. Podczas kompozycji jądro wydaje jedno zamrożone
+**uprawnienie samoobsługi kupującego** (buyer-self-service grant) na każdą akcję, którą manifest
+wymienia w `buyerSelfServiceActions`, dla modułu, którego manifest ją wymienia. Moduł pobiera je
+podczas rejestracji przez `ctx.buyerSelfServiceGrant(action)`, a fabryka jego polecenia storefrontu
+ustawia je jako `Command.buyerSelfService`. Uprawnienie nigdy nie trafia do kontenera. Akcje pochodzą
+z manifestów i są znane, zanim jakikolwiek moduł się zarejestruje, więc prośba jest oceniana od razu:
+kompozycja kończy się błędem `BuyerSelfServiceGrantCompositionError`, gdy moduł prosi o akcję, której
+nie wymienia żaden manifest, albo o akcję z manifestu innego modułu.
+
+Deklarację na akcji, której nie wymienia żaden manifest, szyna odrzuca jak dotąd błędem
+`UndeclaredBuyerSelfServiceActionError`. Każdą inną deklarację, która nie jest uprawnieniem wydanym
+dla własnej akcji polecenia, odrzuca z `500 COMMAND_BUYER_SELF_SERVICE_UNBOUND`. Dotyczy to samego
+`true`, którym deklarowano ją przed 0.114.0, kopii o tym samym kształcie, uprawnienia innego modułu i
+uprawnienia z innej kompozycji. Odrzuca w tych samych miejscach co usunięcie danych bez uprawnienia:
+polecenie główne przed dopuszczeniem i przed otwarciem transakcji, a polecenie podrzędne przed
+własnym dopuszczeniem, niezależnie od tego, czy skomponowano middleware. `checkFieldRules` wiąże
+deklarację swojej próby tak samo, więc próba na sucho i właściwe uruchomienie dają ten sam wynik.
+
+```ts
+// W registerModule modułu-właściciela:
+const registration = ctx.buyerSelfServiceGrant('organization.register');
+// …i w fabryce polecenia storefrontu:
+return { action: 'organization.register', objectType: 'organization', objectId: id,
+  buyerSelfService: registration, run: async ({ em }) => { /* rejestracja */ } };
+```
+
+Polecenia, które deklaracja z ważnym uprawnieniem uruchamia jako **podrzędne**, dziedziczą ją i nie
+potrzebują własnego uprawnienia. Polecenie podrzędne, które samo ustawia deklarację, potrzebuje
+uprawnienia własnej akcji. Oba rodzaje uprawnień to osobne typy: uprawnienie do usunięcia danych nigdy
+nie jest uprawnieniem samoobsługi kupującego, nawet dla tej samej akcji i modułu.
+
+**Wywołanie portu deklarujące samoobsługę kupującego niesie uprawnienie wywołującego** (od 0.114.0).
+Port, który przyjmuje opcję `buyerSelfService` od innego modułu, np.
+`customerAccountCommandPort.createStandalone` i `create`, również nie przyjmuje deklaracji na słowo.
+Moduł wywołujący wymienia akcję właściciela w `buyerSelfServiceCalls` swojego manifestu, a jądro
+wydaje jedno zamrożone **uprawnienie wywołującego** na każdy wpis, pieczętowane w tym samym kroku co
+uprawnienia właścicieli, zanim zarejestruje się pierwszy moduł. Kompozycja kończy się błędem
+`BuyerSelfServiceCallGrantCompositionError` dla akcji, której nie wymienia `buyerSelfServiceActions`
+żadnego manifestu, dla własnej akcji wywołującego oraz gdy właściciel nie jest wśród krawędzi
+`dependencies`, `acknowledgedDependencies` ani `refuses-without` wywołującego. Wywołujący pobiera
+uprawnienie przez `ctx.buyerSelfServiceCallGrant(action)` i przekazuje je jako opcję. Właściciel
+pobiera `ctx.buyerSelfServiceCallCheck(action)` dla jednej ze swoich akcji i wywołuje kontrolę na
+opcji, zanim zbuduje polecenie: wszystko poza uprawnieniem wywołującego wydanym przez tę kompozycję
+dla tej akcji, w tym samo `true`, jest odrzucane z `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND`, a
+nic nie jest zapisywane ani audytowane. Potem właściciel kładzie na polecenie własne uprawnienie.
+Szyna nigdy nie przyjmuje uprawnienia wywołującego jako `Command.buyerSelfService`.
+
+```ts
+// W manifeście i registerModule modułu wywołującego:
+buyerSelfServiceCalls: ['customer_account.register_standalone'],
+const registration = ctx.buyerSelfServiceCallGrant('customer_account.register_standalone');
+// …i tam, gdzie wywołuje port właściciela:
+await accounts.createStandalone(input, { buyerSelfService: registration });
+```
+
 ## Cofanie zmian
 
 Polecenie może zapisać stan przed zmianą i po niej dla każdego rekordu, aby operator mógł je

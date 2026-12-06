@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createMemoryMergeWorld, expectMergeParticipant } from '@endora-commerce/test-kit/merge';
 import { manifest } from '../../manifest.js';
+import { NewsletterSubscriberConsent } from '../entities/newsletter-subscriber-consent.entity.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSubscriberOrganizationMergeParticipant } from './organization-merge-participant.js';
 
@@ -44,5 +45,35 @@ describe('newsletter — Organization merge participant', () => {
     expect(entries.length).toBeGreaterThan(0);
     expect(entries.every((entry) => entry.action === 'newsletter_subscriber.merge_reassign' && entry.objectType === 'organization')).toBe(true);
     expect(w.rows(NewsletterSubscriber).find((row) => row.id === 'x-0')?.organizationId).toBe('another-organization');
+  });
+
+  // `specs/196-newsletter-consents/` T091 (US5-5, FR-030) — a consent record has no
+  // organisation of its own: it hangs off its subscriber, so the re-point moves it
+  // with the subscriber and changes nothing on it, and the merge declares no
+  // reference for it.
+  it('leaves a moved subscriber\u2019s consent records unchanged and attached', async () => {
+    const w = createMemoryMergeWorld();
+    const participant = new NewsletterSubscriberOrganizationMergeParticipant({ emFactory: w.emFactory, commandBus: w.commandBus });
+    w.insert(NewsletterSubscriber, { id: 'l-0', organizationId: 'loser', customerAccountId: 'c-0', email: SENTINEL });
+    const granted = new Date('2026-12-02T10:00:00Z');
+    w.insert(NewsletterSubscriberConsent, { id: 'r-0', subscriberId: 'l-0', code: 'newsletter_marketing', grantedAt: granted, withdrawnAt: null });
+    w.insert(NewsletterSubscriberConsent, { id: 'r-1', subscriberId: 'l-0', code: 'terms', grantedAt: granted, withdrawnAt: granted });
+    const before = JSON.stringify(w.rows(NewsletterSubscriberConsent));
+
+    await participant.applyBatch({
+      mergeId: 'm-1',
+      hostType: 'organization',
+      survivorId: 'survivor',
+      loserId: 'loser',
+      hostContext: {},
+      batchSize: 50,
+    });
+
+    expect(w.rows(NewsletterSubscriber).find((row) => row.id === 'l-0')?.organizationId).toBe('survivor');
+    expect(JSON.stringify(w.rows(NewsletterSubscriberConsent))).toBe(before);
+    expect(w.rows(NewsletterSubscriberConsent).every((row) => row.subscriberId === 'l-0')).toBe(true);
+    expect(w.rows(NewsletterSubscriberConsent).every((row) => !('organizationId' in row))).toBe(true);
+    const references = (manifest.merge?.participates ?? []).flatMap((p) => p.references.map((r) => r.entity));
+    expect(references).not.toContain('NewsletterSubscriberConsent');
   });
 });

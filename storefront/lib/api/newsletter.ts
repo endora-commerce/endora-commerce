@@ -1,8 +1,12 @@
-import type {
-  NewsletterStatusResponse,
-  NewsletterSubscribeResponse,
-  SelfNewsletterStatus,
+import {
+  NEWSLETTER_STOREFRONT_CACHE_TAGS,
+  newsletterConsentRequiredDetailsSchema,
+  type NewsletterStatusResponse,
+  type NewsletterSubscribeResponse,
+  type PublicNewsletterConsent,
+  type SelfNewsletterStatus,
 } from '@endora-commerce/contracts';
+import { apiGet, StorefrontApiError, type RequestContext } from './client';
 import { apiMutate, apiGetAuthed } from './mutations';
 import { backendBaseUrl } from '../env.mjs';
 import { channelHeaders } from '../channel/channel-header';
@@ -47,6 +51,57 @@ export async function getNewsletterStatus(channelCode: string): Promise<Newslett
   }
 }
 
+/** The public read of the consent definitions (`specs/196-newsletter-consents/` FR-004). */
+export const NEWSLETTER_CONSENTS_API_PATH = '/api/v1/newsletter/consents';
+
+/**
+ * Feature 196 (`specs/196-newsletter-consents/` contracts/storefront-and-block.md §4) — the consent
+ * definitions that apply to the request's channel, with their text in the page language (the
+ * platform default where a language has none), ordered by position.
+ *
+ * The same for every viewer, so read anonymously — the channel and the language only — from the
+ * shared 60 s cache entry, tagged so a definition change drops it. `[]` when the newsletter is
+ * absent or the read fails: the surface then shows no consent, and the server decides.
+ */
+export async function getNewsletterConsents(ctx: RequestContext): Promise<PublicNewsletterConsent[]> {
+  // The language rides on the URL as well as `Accept-Language`, so each language has its own entry.
+  const query = ctx.locale ? `?language=${encodeURIComponent(ctx.locale)}` : '';
+  const anonymous: RequestContext = {
+    ...(ctx.salesChannelCode !== undefined ? { salesChannelCode: ctx.salesChannelCode } : {}),
+    ...(ctx.locale !== undefined ? { locale: ctx.locale } : {}),
+  };
+  try {
+    const response = await apiGet<{ data: { items: PublicNewsletterConsent[] } }>(`${NEWSLETTER_CONSENTS_API_PATH}${query}`, anonymous, {
+      revalidate: 60,
+      tags: [NEWSLETTER_STOREFRONT_CACHE_TAGS.consents],
+    });
+    return Array.isArray(response.data?.items) ? response.data.items : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Feature 196 (FR-008, FR-017): the backend refused a subscription because required consents were
+ * not given — `422 NEWSLETTER_CONSENT_REQUIRED`, with the missing codes in definition order.
+ */
+export class NewsletterConsentRequiredError extends Error {
+  readonly missingConsentCodes: readonly string[];
+
+  constructor(missingConsentCodes: readonly string[]) {
+    super('NEWSLETTER_CONSENT_REQUIRED');
+    this.name = 'NewsletterConsentRequiredError';
+    this.missingConsentCodes = missingConsentCodes;
+  }
+}
+
+/** `error` as a {@link NewsletterConsentRequiredError} when it is the consent refusal, else unchanged. */
+function consentRefusalOf(error: unknown): unknown {
+  if (!(error instanceof StorefrontApiError) || error.status !== 422 || error.code !== 'NEWSLETTER_CONSENT_REQUIRED') return error;
+  const details = newsletterConsentRequiredDetailsSchema.safeParse(error.details);
+  return new NewsletterConsentRequiredError(details.success ? details.data.missingConsentCodes : []);
+}
+
 export async function subscribeNewsletter(input: {
   email: string;
   channelCode: string;
@@ -54,13 +109,21 @@ export async function subscribeNewsletter(input: {
   /** Feature 169 (FR-026): the sign-up's subscriber attributes; the newsletter keeps the type-correct ones. */
   customFields?: Record<string, string | number | boolean>;
   source?: string;
+  /** Feature 196 (FR-007): the codes of the consents the person ticked. */
+  consents?: string[];
+  /** Feature 196: the language of the page the consents were shown in. */
+  language?: string;
 }): Promise<NewsletterSubscribeResponse> {
-  const res = await apiMutate<NewsletterSubscribeResponse>({
-    method: 'POST',
-    path: '/api/v1/newsletter/subscribe',
-    body: input,
-  });
-  return res.data ?? { status: 'pending' };
+  try {
+    const res = await apiMutate<NewsletterSubscribeResponse>({
+      method: 'POST',
+      path: '/api/v1/newsletter/subscribe',
+      body: input,
+    });
+    return res.data ?? { status: 'pending' };
+  } catch (error) {
+    throw consentRefusalOf(error);
+  }
 }
 
 export async function publicUnsubscribe(token: string, reason?: string): Promise<void> {
@@ -75,8 +138,27 @@ export async function getSelfNewsletter(sessionCookie: string): Promise<SelfNews
   return apiGetAuthed<SelfNewsletterStatus>({ path: '/api/v1/me/newsletter', sessionCookie });
 }
 
-export async function selfSubscribeNewsletter(sessionCookie: string): Promise<void> {
-  await apiMutate({ method: 'POST', path: '/api/v1/me/newsletter/subscribe', body: {}, sessionCookie });
+/**
+ * Feature 196 (FR-019): the signed-in customer's subscription, with the codes they ticked and the
+ * page language, on the request's channel (`ctx`). A refusal for missing required consents is a
+ * {@link NewsletterConsentRequiredError}.
+ */
+export async function selfSubscribeNewsletter(
+  sessionCookie: string,
+  body: { consents?: string[]; language?: string } = {},
+  ctx?: RequestContext,
+): Promise<void> {
+  try {
+    await apiMutate({
+      method: 'POST',
+      path: '/api/v1/me/newsletter/subscribe',
+      body,
+      sessionCookie,
+      ...(ctx !== undefined ? { ctx } : {}),
+    });
+  } catch (error) {
+    throw consentRefusalOf(error);
+  }
 }
 
 export async function selfUnsubscribeNewsletter(sessionCookie: string, reason?: string): Promise<void> {

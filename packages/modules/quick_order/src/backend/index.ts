@@ -13,7 +13,7 @@ import type {
   OrganizationDetailsPort,
   DefaultPreferencePort,
   DeliveryMethodReadPort,
-  OrderPlacementPort,
+  OrderCommandPort,
   OrganizationPermissionPort,
   OrganizationRestrictionPort,
   PaymentMethodReadPort,
@@ -86,7 +86,7 @@ import { QuickOrderOrganizationMergeParticipant, type QuickOrderMergeParticipant
  *
  * `orderServiceAccessor` is gone with the last of them. The one-click flow
  * reached `OrderService` through it — a `() => OrderService | null` whose
- * `null` arm the service turned into a 503 — and `orderPlacementPort` answers
+ * `null` arm the service turned into a 503 — and `orderCommandPort` answers
  * the same 503 at the resolution seam, where a wiring mistake and an absent
  * module stop being the same value.
  */
@@ -235,7 +235,7 @@ export function registerModule(ctx: ModuleContext): void {
           new OneClickService(
             quickOrderPreferenceService,
             lazyPort<CartWritePort>(ctx, 'cartWritePort'),
-            lazyPort<OrderPlacementPort>(ctx, 'orderPlacementPort'),
+            lazyPort<OrderCommandPort>(ctx, 'orderCommandPort'),
             // This module's own setting, read here rather than through a
             // resolver a host passes down. The channel comes from the request
             // (`routes.one-click.ts`), so `null` means there was none and the

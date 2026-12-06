@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import {
   CUSTOMER_ACCOUNT_FIELD_SET,
   CUSTOMER_ACCOUNT_FORMS,
@@ -55,8 +55,9 @@ import {
   ImmediateBadge,
   useDeclaredForm,
 } from '@endora-commerce/admin-kit/components';
-import { AdminZone } from '@endora-commerce/admin-kit/zones';
+import { AdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { History, UserRound } from 'lucide-react';
+import { DEFAULT_TAB_ID, customerTabOf } from '../lib/customer-detail-tabs.js';
 
 interface AdminCustomerDetail {
   id: string;
@@ -134,16 +135,11 @@ type ImpersonationState = { phase: 'idle' } | { phase: 'active' } | { phase: 'en
 type ConfirmedAction = 'block' | 'resetMfa' | 'delete';
 
 /**
- * Issue #1517 (UX audit SALES-22) — the screen's two tabs. **Profile** is the account and
- * everything the page Save or an immediate field changes; **Activity** is what the customer
- * did — orders, quote requests, carts — read-only. Kept in `?tab=` so a link can open either.
+ * Issue #1517 (UX audit SALES-22) — the screen's two tabs, Profile and Activity, kept in `?tab=` so
+ * a link can open either; `specs/197-universal-record-tabs/` WP-6 — and the tabs other modules add
+ * through `customer.detail.tabs`. The screen's own tabs are `../lib/customer-detail-tabs.ts`.
  */
-type CustomerTab = 'profile' | 'activity';
-
-/** The tab `?tab=` names; Profile for anything else. */
-export function customerTabOf(value: string | null): CustomerTab {
-  return value === 'activity' ? 'activity' : 'profile';
-}
+export { customerTabOf };
 
 /**
  * `specs/193-admin-form-extensions/` WP-E3 — the declared form `customer_account.edit` shows no
@@ -251,16 +247,41 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   const adminLanguage = useTranslationContext().language;
   const { hasPermission } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = customerTabOf(searchParams.get('tab'));
-  const selectTab = (next: CustomerTab): void => {
+  // `specs/197-universal-record-tabs/` WP-6 (RT10 – RT12): the tabs other modules add, between
+  // Profile and Activity. The kit has already applied both presence axes and the permission, and
+  // reserves the screen's own ids from the zone's declaration. Called before the loading and error
+  // returns below, so the hook order never changes. WP-12 (layer 2a, FR-030): the props carry the
+  // page's save session, so a panel may join the one Save. No `panelKey`: the page has no
+  // discard-and-reload, so there is no reload key to remount a panel with (FR-034).
+  const session = useSaveSession();
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const tabZoneProps = useMemo(() => ({ customerId: id, saveSession: session.handle }), [id, session.handle]);
+  const contributed = useRecordTabZone('customer.detail.tabs', tabZoneProps, {
+    fallback: (
+      <p role="status" className="text-sm text-muted-foreground">
+        {tCore('common.state.loading')}
+      </p>
+    ),
+  });
+  // An own tab, or a contributed one the reader can see now; anything else — a hidden or unknown
+  // id — opens Profile and the address is left as it is.
+  const tab = customerTabOf(
+    searchParams.get('tab'),
+    contributed.tabs.map((item) => item.id),
+  );
+  const navigationState: unknown = useLocation().state;
+  // Selecting a tab replaces the history entry and keeps every other parameter and the
+  // navigation state; Profile is the bare address.
+  const selectTab = (next: string): void => {
     setSearchParams(
       (params) => {
         const updated = new URLSearchParams(params);
-        if (next === 'profile') updated.delete('tab');
+        if (next === DEFAULT_TAB_ID) updated.delete('tab');
         else updated.set('tab', next);
         return updated;
       },
-      { replace: true },
+      { replace: true, state: navigationState },
     );
   };
   // The last account action's result, said beside the header's actions (DEC-12 a).
@@ -321,9 +342,6 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   }, [reread]);
 
   // --- The one Save (feature 180, WP-8) ---------------------------------------------------
-  const session = useSaveSession();
-  const sessionRef = useRef(session);
-  sessionRef.current = session;
   // The edited custom-field bag — `undefined` until the operator edits a field, so a Save that
   // touched none sends no custom-fields request (feature 175's embedded mode).
   const [customFieldDraft, setCustomFieldDraft] = useState<Record<string, unknown> | undefined>(undefined);
@@ -428,9 +446,19 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   /**
    * The summary's "Show": the host part's first marked field — a slot field or a custom field —
    * else its first custom field, on the Profile tab, which is opened first (a hidden control
-   * cannot take focus).
+   * cannot take focus). A participant of a contributed tab names its tab itself (spec 197 P2):
+   * that tab is selected, which mounts its panel, and then its first marked field takes focus.
    */
   const showPart = (partId: string): void => {
+    const contributedTab = partId === 'host' ? null : session.tabOf(partId);
+    if (contributedTab !== null) {
+      selectTab(contributedTab);
+      setTimeout(() => {
+        const panel = document.querySelector<HTMLElement>('[data-customer-contributed-tab]');
+        (panel?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? panel)?.focus();
+      }, 0);
+      return;
+    }
     if (partId !== 'host') return;
     selectTab('profile');
     setTimeout(() => {
@@ -566,7 +594,13 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   ];
 
   const fullName = `${c.firstName} ${c.lastName}`;
-  const unsaved = hostCount + session.dirtyCount > 0;
+  // Profile's marker counts the host part and the stack zone's panels; a participant of a
+  // contributed tab is that tab's, which the kit marks itself (spec 197 P2, FR-032).
+  const profilePanelCount = session
+    .dirtyParticipants()
+    .filter((part) => session.tabOf(part.id) === null)
+    .reduce((sum, part) => sum + (part.count ?? 1), 0);
+  const unsaved = hostCount + profilePanelCount > 0;
 
   return (
     <DeclaredFormProvider form={CUSTOMER_ACCOUNT_FORMS.edit} declared={declared}>
@@ -728,13 +762,25 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
         className="mb-4"
         items={[
           {
-            value: 'profile' as const,
+            value: 'profile',
             label: t('detail.tabs.profile'),
             icon: <UserRound />,
             // Zeigarnik: the tab says it holds what the page Save has not written yet.
             unsaved: unsaved ? t('detail.tabs.unsaved') : undefined,
           },
-          { value: 'activity' as const, label: t('detail.tabs.activity'), icon: <History /> },
+          // The contributed run goes before Activity, the customer's history, which stays last
+          // (RT11), each with its own label, count and module, which the kit draws as
+          // `data-module` (FR-006b).
+          ...contributed.tabs.map((item) => ({
+            value: item.id,
+            label: item.label,
+            module: item.module,
+            count: item.count ?? 0,
+            ...(item.countLabel === undefined ? {} : { countLabel: item.countLabel }),
+            // Layer 2a: the kit's words while a participant of this tab holds a change (FR-032).
+            unsaved: item.unsaved,
+          })),
+          { value: 'activity', label: t('detail.tabs.activity'), icon: <History /> },
         ]}
         value={tab}
         onValueChange={selectTab}
@@ -742,8 +788,8 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
         aria-label={t('detail.tabs.label')}
         panelProps={resource.busyProps}
       >
-        {/* Profile stays mounted while Activity is open: the zone's panels are participants of
-            the page Save, and unmounting them would drop their drafts. */}
+        {/* Profile stays mounted while Activity or a contributed tab is open: the zone's panels
+            are participants of the page Save, and unmounting them would drop their drafts. */}
         <div hidden={tab !== 'profile'} className="space-y-(--section-gap)">
           <EditorSection title={t('detail.info.title')} action={<ImmediateBadge />}>
             <dl className="grid gap-3 sm:grid-cols-2">
@@ -841,6 +887,13 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
             <QuoteRequestsPanel customerId={id} />
             <CartsPanel customerId={id} />
           </div>
+        ) : null}
+
+        {/* A contributed tab (spec 197 RT10 item 5): its panel, in the zone's error boundary. It
+            saves its own data, immediately, or joins the page's one Save through the session in
+            its props (layer 2a), its draft kept by the session while the panel is unmounted. */}
+        {tab !== 'profile' && tab !== 'activity' ? (
+          <div data-customer-contributed-tab={tab}>{contributed.renderPanel(tab)}</div>
         ) : null}
       </RecordTabs>
 

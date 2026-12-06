@@ -81,6 +81,19 @@ export function placeOnBehalfAuditState(input: {
   };
 }
 
+/**
+ * `order.place` — a buyer's own order (issue #1887): the shape the on-behalf
+ * entry records, without the administrator's keys — its status, the grouping's
+ * shape and the keys of the custom-field values carried from a quote.
+ */
+export function placeAuditState(input: {
+  order: Pick<Order, 'status'>;
+  layout: OrderLineLayout;
+  carriedCustomFieldKeys: readonly string[];
+}): Record<string, unknown> {
+  return placeOnBehalfAuditState(input);
+}
+
 /** `order.place_via_api_key` — the API key an order was placed with. */
 export function apiKeyPlacementAuditState(
   binding: { apiKeyId: string },

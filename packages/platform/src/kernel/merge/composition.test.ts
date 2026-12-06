@@ -9,6 +9,7 @@ import { RecordMergeRegistry, RecordMergeCompositionError } from './registry.js'
 import { createModuleContext, createModuleRegistrationSink } from '../module-context.js';
 import { createRootContainer } from '../container.js';
 import { EventBus } from '../../events/bus.js';
+import { mergeReferenceGuard } from '../../tenancy/merge-reference-guard.js';
 
 /**
  * `specs/192-organization-merge/` T013, `contracts/merge-mechanism.md` §1 —
@@ -187,6 +188,38 @@ describe('the host’s own structure participation', () => {
     registry.seal({ declarations: mergeDeclarationsFrom([declared('organizations')]) });
     expect(registry.participantsOf('organization')).toEqual([]);
     expect(registry.declarationsOf('organization').map((d) => d.key)).toEqual(['host-structure']);
+  });
+
+  it('reaches the freeze guard while no participant step, and so no finalize re-count, reads it (#2314)', () => {
+    // The host's own `Organization.parentId` is declared under this key: the
+    // structure step stays its one writer, and the guard still holds a move off
+    // a frozen loser.
+    const registry = new RecordMergeRegistry();
+    registry.registerHost('organizations', host);
+    registry.seal({
+      declarations: mergeDeclarationsFrom([
+        manifest('organizations', {
+          hosts: [{ type: 'organization' as const }],
+          participates: [
+            {
+              host: 'organization',
+              key: 'host-structure',
+              phase: 'structure',
+              references: [{ entity: 'Organization', property: 'parentId', disposition: 're_point' }],
+            },
+          ],
+        }),
+      ]),
+    });
+    expect(registry.participantsOf('organization')).toEqual([]);
+    mergeReferenceGuard.use(() => registry.allDeclarations());
+    try {
+      expect(mergeReferenceGuard.referencesOf('Organization')).toEqual([
+        { host: 'organization', property: 'parentId', polymorphic: undefined },
+      ]);
+    } finally {
+      mergeReferenceGuard.use(() => []);
+    }
   });
 
   it('is refused under any other module, or outside the structure phase', () => {

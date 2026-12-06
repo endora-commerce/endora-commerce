@@ -75,9 +75,11 @@ function harness() {
     commandBus,
     emFactory: () => em as never,
     twoFactorEnrolments: async () => new Set<string>(),
-    roles: { findRole: unwired('the role lookup'), predefinedRoleId: unwired('the role lookup') },
-    isPersonal: unwired('the personal-Organization check'),
-    personalOrganizations: { provisionFor: unwired('the personal-Organization provisioning') },
+    organizationFacts: unwired('the Organization facts'),
+    personalOrganizations: {
+      provisionFor: unwired('the personal-Organization provisioning'),
+      assertMembershipAllowedWithin: unwired('the personal-membership rule'),
+    },
     sessions: { destroyAllForCustomer: unwired('the session store') },
     afterCommit: unwired('the after-commit scope'),
   });

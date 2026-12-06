@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ERROR_CODES, type CustomerRolePort } from '@endora-commerce/contracts';
+import { ERROR_CODES, type CustomerAccountCommandPort, type CustomerRolePort } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import {
@@ -29,6 +29,7 @@ describe('two administrators stepping down at once', () => {
   let bus: CommandBus;
   let port: RoleCommandPort;
   let members: CustomerRolePort;
+  let accounts: CustomerAccountCommandPort;
 
   async function sql<T>(statement: string, params: unknown[] = []): Promise<T[]> {
     return (await h.em().getConnection().execute(statement, params)) as T[];
@@ -87,10 +88,12 @@ describe('two administrators stepping down at once', () => {
       commandBus: CommandBus;
       customerAccountRoleCommandPort: RoleCommandPort;
       customerRolePort: CustomerRolePort;
+      customerAccountCommandPort: CustomerAccountCommandPort;
     };
     bus = cradle.commandBus;
     port = cradle.customerAccountRoleCommandPort;
     members = cradle.customerRolePort;
+    accounts = cradle.customerAccountCommandPort;
   });
 
   afterAll(async () => {
@@ -108,6 +111,28 @@ describe('two administrators stepping down at once', () => {
       expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
       const [refused] = outcomes.filter((o): o is PromiseRejectedResult => o.status === 'rejected');
       expect(refused!.reason).toMatchObject({ statusCode: 409, code: ERROR_CODES.CANNOT_DEMOTE_LAST_ADMIN });
+      expect(await activeAdministrators(organizationId)).toBe(1);
+    }
+  });
+
+  /**
+   * Issue #1966 — the depletion guard of a block and a deletion takes the same
+   * holder lock, now after the Organization's share lock (`for share`) on the
+   * Command's transaction: two administrators blocked, or one blocked and the
+   * other deleted, at once still leave exactly one.
+   */
+  it.each([
+    ['two concurrent blocks', (a: string, b: string) => [accounts.block(a, {}), accounts.block(b, {})]],
+    ['a concurrent block and deletion', (a: string, b: string) => [accounts.block(a, {}), accounts.softDelete(b)]],
+  ] as const)('lets exactly one of %s of a company’s two administrators pass', async (_name, writes) => {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const { organizationId, admins } = await organizationWithTwoAdministrators();
+      const outcomes = await withSystemScope('test: concurrent depletion guard', () =>
+        Promise.allSettled(writes(admins[0], admins[1])),
+      );
+      expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
+      const [refused] = outcomes.filter((o): o is PromiseRejectedResult => o.status === 'rejected');
+      expect(refused!.reason).toMatchObject({ statusCode: 409, code: ERROR_CODES.ORG_OWNER_DEPLETION });
       expect(await activeAdministrators(organizationId)).toBe(1);
     }
   });

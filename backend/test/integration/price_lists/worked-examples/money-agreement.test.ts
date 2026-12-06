@@ -8,7 +8,7 @@ import { PaymentAdapterRegistry } from '../../../../../packages/modules/payment_
 import { EnumOrderStatusRegistry } from '../../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import { caseDefaultRefunds } from '../../../../../packages/modules/returns/dist/backend/domain/refund-math.js';
-import { orderServiceNeighbours } from '../../../helpers/orders-neighbour-ports.js';
+import { orderPlacementCommandBus, orderServiceNeighbours } from '../../../helpers/orders-neighbour-ports.js';
 import { Invoice, Order, OrderItem, Payment, PaymentMethod, StockLevel } from '../../../helpers/package-entities.js';
 import { seedBasePriceSql } from '../../../helpers/price-book-sql.js';
 import { SEED_DELIVERY_METHOD_ID, SEED_PAYMENT_METHOD_ID } from '../../../helpers/seed-commerce.js';
@@ -452,6 +452,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
       const registry = new PaymentAdapterRegistry();
       for (const a of builtInPaymentAdapters()) registry.register(a, 'payments');
       const service = new OrderService(h.em, new EventBus() as OrderEventBus, undefined, undefined, undefined, {
+        commandBus: orderPlacementCommandBus(h),
         neighbours: orderServiceNeighbours(h.em),
         resolveTaxRate: async ({ productType }: { productType: string }) => {
           const rate = v.rates[productType];

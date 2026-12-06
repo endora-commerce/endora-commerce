@@ -41,7 +41,8 @@ export function makeConfirmSubscriberCommand(input: { subscriberId: string }): C
       }
       subscriber.status = 'active';
       subscriber.confirmedAt = new Date();
-      subscriber.consentAt ??= new Date();
+      // Feature 196 (FR-013) — confirming is `confirmedAt`; `consentAt` is the
+      // grant time the subscribe Command recorded, and confirmation leaves it.
       await em.flush();
       return { result: await subscriberHookData(em, subscriber, previousStatus), after: { status: 'active' } };
     },

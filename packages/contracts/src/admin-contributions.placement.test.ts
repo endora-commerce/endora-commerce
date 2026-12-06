@@ -53,9 +53,10 @@ describe('placement members of the zone enum', () => {
 /**
  * Issue #1905 — the Project detail was the one record screen of its family no
  * module could add to. It gains a stack after its tabs and a sidebar beside
- * them, on the terms of the order's and the quote request's two members, and
- * **no** record-tab zone: `specs/183-record-tab-contributions/research.md`
- * ruled that the Project's own tab strip adopts no contributed tab.
+ * them, on the terms of the order's and the quote request's two members. Its
+ * tab strip takes contributed tabs through a third member,
+ * `project.detail.tabs` (`specs/197-universal-record-tabs/` WP-8), which is a
+ * record-tab zone; the stack and the sidebar stay plain zones.
  */
 describe('the Project detail zones (issue #1905)', () => {
   it('declares project.detail.after and project.detail.sidebar', () => {
@@ -64,11 +65,10 @@ describe('the Project detail zones (issue #1905)', () => {
     );
   });
 
-  it('declares no record-tab zone for the Project', () => {
-    expect(AdminZoneNameSchema.options).not.toContain('project.detail.tabs');
+  it('keeps the stack and the sidebar plain zones; the tab strip is project.detail.tabs (spec 197 WP-8)', () => {
     expect(isRecordTabZoneName('project.detail.after')).toBe(false);
     expect(isRecordTabZoneName('project.detail.sidebar')).toBe(false);
-    expect(RECORD_TAB_ZONE_NAMES).toEqual(['opportunity.detail.tabs']);
+    expect(RECORD_TAB_ZONE_NAMES).toContain('project.detail.tabs');
   });
 
   it('carries the Project id and nothing else', () => {

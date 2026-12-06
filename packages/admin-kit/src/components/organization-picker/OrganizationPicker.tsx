@@ -12,6 +12,11 @@ import { useTranslation } from '../../i18n/useTranslation.js';
 export interface OrganizationPickerProps {
   value: string | null;
   onChange: (organizationId: string | null) => void;
+  /**
+   * Called beside `onChange` with the chosen option, its id and label (`null` when cleared), for a
+   * caller that names the choice elsewhere — a filter chip — once the rows it read no longer carry it.
+   */
+  onSelectOption?: (option: { value: string; label: string } | null) => void;
   /** When provided, the initially-selected item's name is shown in the input even before the first fetch lands. */
   selectedLabel?: string;
   statusFilter?: OrganizationStatus[];
@@ -99,7 +104,13 @@ export function OrganizationPicker(props: OrganizationPickerProps): React.ReactE
     <Combobox<string>
       options={options}
       value={props.value}
-      onChange={props.onChange}
+      onChange={(next): void => {
+        props.onChange(next);
+        if (props.onSelectOption) {
+          const chosen = next === null ? undefined : options.find((o) => o.value === next);
+          props.onSelectOption(chosen ? { value: chosen.value, label: chosen.label } : null);
+        }
+      }}
       onSearchChange={setQuery}
       manualFilter
       loading={loading}

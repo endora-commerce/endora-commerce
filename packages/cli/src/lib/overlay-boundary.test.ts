@@ -244,12 +244,44 @@ describe('readManifestDependencies — the literal a manifest declares', () => {
     ).toEqual([]);
   });
 
+  // Issue #1953: a list written `as const`, with `satisfies`, or in parentheses is
+  // still a literal; reading it as `null` failed clause 4 for a correct import.
+  it.each([
+    ['`as const`', "['b', 'c'] as const"],
+    ['`satisfies`', "['b', 'c'] satisfies readonly string[]"],
+    ['parentheses', "(['b', 'c'])"],
+    ['`as const` then `satisfies`', "['b', 'c'] as const satisfies readonly string[]"],
+    ['`as const` inside parentheses', "(['b', 'c'] as const)"],
+    ['a type assertion through parentheses', "(['b', 'c']) as readonly string[]"],
+  ])('reads a `dependencies` array written with %s', (_form, list) => {
+    expect(
+      readManifestDependencies(
+        `export const manifest = defineModuleManifest({ id: 'a', dependencies: ${list} });\n`,
+        'manifest.ts',
+      ),
+    ).toEqual(['b', 'c']);
+  });
+
+  it.each([
+    ['in parentheses', "defineModuleManifest(({ id: 'a', dependencies: ['b'] }))"],
+    ['in parentheses with `satisfies`', "({ id: 'a', dependencies: ['b'] }) satisfies ModuleManifest"],
+    ['`as const` in parentheses', "({ id: 'a', dependencies: ['b'] } as const)"],
+  ])('reads a manifest object written %s', (_form, initializer) => {
+    expect(readManifestDependencies(`export const manifest = ${initializer};\n`, 'manifest.ts')).toEqual([
+      'b',
+    ]);
+  });
+
   it('answers null for a list it cannot read as literals', () => {
     for (const source of [
       'export const manifest = defineModuleManifest({ dependencies: [...BASE] });\n',
       'export const manifest = defineModuleManifest({ dependencies: DEPENDENCIES });\n',
       "export const manifest = defineModuleManifest({ id: 'a' });\n",
       'export const other = 1;\n',
+      // Unwrapping reaches the literal; it does not make a non-literal one.
+      'export const manifest = defineModuleManifest({ dependencies: [...BASE] as const });\n',
+      'export const manifest = defineModuleManifest({ dependencies: DEPENDENCIES as const });\n',
+      "export const manifest = defineModuleManifest({ dependencies: (['b', NAME]) satisfies string[] });\n",
     ]) {
       expect(readManifestDependencies(source, 'manifest.ts'), source).toBeNull();
     }

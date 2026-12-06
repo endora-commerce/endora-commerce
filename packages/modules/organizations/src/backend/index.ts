@@ -57,7 +57,7 @@ import type {
 } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
-import type { ModuleContext } from '@endora-commerce/platform/kernel';
+import type { FieldWritePermissionReader, ModuleContext } from '@endora-commerce/platform/kernel';
 import { effectiveState, lazyEntityExtensionReads, lazyPort } from '@endora-commerce/platform/kernel';
 import type { OrganizationReadPort } from '@endora-commerce/platform/kernel';
 import type {
@@ -92,6 +92,7 @@ import {
   toOrganizationRecord,
 } from './services/organization-details-port.js';
 import { PersonalOrganizationService } from './services/personal-organization-service.js';
+import { ORGANIZATION_ANONYMIZED_ACTION } from './commands/anonymize-personal-organization.command.js';
 import type { PersonalOrganizationProvisionApi } from '../ports/index.js';
 import { OrganizationRestrictionService } from './services/organization-restriction-service.js';
 import { OrganizationTreeService } from './services/organization-tree-service.js';
@@ -137,6 +138,7 @@ import {
   type ModuleTranslate,
 } from './services/organization-role-service.js';
 import { predefinedRoleIdOn } from './services/organization-role-store.js';
+import { personalOrganizationProvisionApi } from './services/personal-organization-provision-api.js';
 import { ViesClient } from './integrations/vies-client.js';
 import { MinisterstwoFinansowClient } from './integrations/ministerstwo-finansow-client.js';
 import { GusBirClient } from './integrations/gus-bir-client.js';
@@ -150,6 +152,7 @@ import {
 } from './registry-lookup/gus-credential.type.js';
 import { GUS_REQUEST_TIMEOUT_MS, GUS_TOTAL_TIMEOUT_MS } from './registry-lookup/limits.js';
 import { organizationsModule, type OrganizationsModuleOptions } from './plugin.js';
+import { organizationBuyerSelfServiceGrants } from './buyer-self-service-grants.js';
 import { registerOrganizationsSalesRepRoutes } from './routes.sales-reps.js';
 import { registerRegistryLookupRoutes } from './routes.registry-lookup.js';
 import { registrationOptionsRevalidation } from './registry-lookup/registration-options-revalidation.js';
@@ -411,6 +414,10 @@ export interface OrganizationsCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  // `specs/189-command-middleware/` D-296.14 — the grants of this module's
+  // `buyerSelfServiceActions`, asked while it registers and handed to the
+  // registration's factories through the plugin's options, never the container.
+  const buyerSelfServiceGrants = organizationBuyerSelfServiceGrants(ctx);
   /**
    * Feature 120 (FR-015) — the sales-channel membership bridge this module owns.
    *
@@ -635,7 +642,7 @@ export function registerModule(ctx: ModuleContext): void {
             customerAccountRead: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             // WP-02b — a held role's holders move as child Commands of its
             // delete (research R-22); resolved per call, never captured.
-            customerAccountRoles: lazyPort<CustomerAccountRoleCommandPort>(ctx, 'customerAccountRoleCommandPort'),
+            customerAccountRoles: lazyPort<CustomerAccountRoleCommandPort<EntityManager>>(ctx, 'customerAccountRoleCommandPort'),
             translate: moduleTranslate,
           }),
       )
@@ -882,6 +889,7 @@ export function registerModule(ctx: ModuleContext): void {
         ({ emFactory, eventBus, commandBus, auditLogService }: OrganizationsCradle) =>
           organizationsModule({
             translate: organizationsTranslate,
+            buyerSelfServiceGrants,
             // `specs/188-policy-points/` FR-041 — a moderation reason is labelled
             // by the module that emitted its code, resolved per call.
             translateModule: (moduleId, key, language) =>
@@ -985,7 +993,7 @@ export function registerModule(ctx: ModuleContext): void {
             // WP-03 — the role every member response names, and the member
             // role Command `customer_accounts` publishes (research R-22).
             organizationRoles: lazyPort<OrganizationRoleReadPort>(ctx, 'organizationRoleReadPort'),
-            customerAccountRoles: lazyPort<CustomerAccountRoleCommandPort>(ctx, 'customerAccountRoleCommandPort'),
+            customerAccountRoles: lazyPort<CustomerAccountRoleCommandPort<EntityManager>>(ctx, 'customerAccountRoleCommandPort'),
             // #667 — the invitation e-mail's role label is written in the
             // language the template path sends in: the system-default channel's.
             resolveEmailLanguage: async () =>
@@ -1076,6 +1084,7 @@ export function registerModule(ctx: ModuleContext): void {
             emFactory,
             lazyEntityExtensionReads(() => cradle().entityExtensionReads),
             () => cradle().organizationMergeService,
+            () => cradle().organizationTreeService,
           ),
       )
       .singleton(),
@@ -1164,6 +1173,12 @@ export function registerModule(ctx: ModuleContext): void {
       // request per row from the Admin UI.
       organizationNames: (ids) => organizationNames(cradle().emFactory(), ids),
       adminNames: (ids) => adminDisplayNames(lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'), ids),
+      // T107 — the root's form registry, which asks the composition's
+      // permission checker exactly as the start's field-rule check does.
+      fieldWritePermissions: () => {
+        const registry = ctx.cradle<{ formRegistry?: FieldWritePermissionReader }>();
+        return 'formRegistry' in registry ? registry.formRegistry : undefined;
+      },
     });
   });
   /**
@@ -1184,6 +1199,11 @@ export function registerModule(ctx: ModuleContext): void {
    * `plugin.ts`; this is the one the module owns, and it takes the account id
    * rather than the entity.
    */
+  // `specs/189-command-middleware/` D-296.12 — the kernel's grant for this
+  // module's declared erasure (`organizationFieldSetRegistration.erasures`),
+  // closed over by the scrub below and never registered in the container: the
+  // bus runs `organization.anonymized` only with it.
+  const anonymization = ctx.erasureGrant(ORGANIZATION_ANONYMIZED_ACTION);
   ctx.di.providePort<PersonalOrganizationPort>(
     'personalOrganizationPort',
     ctx
@@ -1208,6 +1228,8 @@ export function registerModule(ctx: ModuleContext): void {
             // D-300.31 — the repair and the detach run `organization.personal.provision`
             // as a root Command under their caller's actor.
             commandBus,
+            // 189 D-296.12 — the retention sweep's scrub carries it.
+            anonymization,
           );
           return {
             ensureForCustomerAccount: async (customerAccountId) =>
@@ -1232,6 +1254,9 @@ export function registerModule(ctx: ModuleContext): void {
             // Issue #1407 — a personal organization takes no other customer.
             assertMembershipAllowed: (organizationId, customerAccountId) =>
               service.assertMembershipAllowed(organizationId, customerAccountId),
+            // Issue #2147 — only the recorded owner gets the Administrator default.
+            isOwnPersonalOrganization: (organizationId, customerAccountId) =>
+              service.isOwnPersonalOrganization(organizationId, customerAccountId),
           };
         },
       )
@@ -1272,16 +1297,9 @@ export function registerModule(ctx: ModuleContext): void {
             // the provisioning transaction.
             lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
           );
-          return {
-            // Read on the caller's `em`: the Organization and its roles exist
-            // only inside the caller's still-open transaction (research R-34).
-            // `specs/193-admin-form-extensions/` D-300.31 — as the caller's child
-            // Command, so its lineage and its transaction are the caller's.
-            provisionFor: async ({ em, run }, input) => {
-              const org = await run(service.provisionCommand(input, { child: true }));
-              return { id: org.id, administratorRoleId: await predefinedRoleIdOn(em, org.id, 'administrator') };
-            },
-          };
+          // The provisioning, (issue #2146) the single-owner rule and (issue
+          // #1966) the Organization and role reads, all on the caller's `em`.
+          return personalOrganizationProvisionApi(service);
         },
       )
       .singleton(),

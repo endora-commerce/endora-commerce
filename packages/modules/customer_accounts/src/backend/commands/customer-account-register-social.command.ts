@@ -1,4 +1,4 @@
-import type { Command } from '@endora-commerce/platform/commands';
+import type { BuyerSelfServiceGrant, Command } from '@endora-commerce/platform/commands';
 // D-178 — the co-transactional seam this module consumes; why it is imported
 // from `organizations`' `ports` subpath is on the interface.
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
@@ -36,14 +36,22 @@ export interface RegisterSocialInput {
  * `PersonalOrganizationService.personalName` falls back to.
  */
 export function makeRegisterSocialCommand(
-  deps: { readonly personalOrganizations: PersonalOrganizationProvisionApi },
+  deps: {
+    readonly personalOrganizations: Pick<PersonalOrganizationProvisionApi, 'provisionFor'>;
+    /**
+     * The buyer-self-service grant of `customer_account.register_social`
+     * (`specs/189-command-middleware/` D-296.14), from this module's
+     * `ctx.buyerSelfServiceGrant`.
+     */
+    readonly buyerSelfService: BuyerSelfServiceGrant;
+  },
   input: RegisterSocialInput,
 ): Command<{ id: string; organizationId: string | null }> {
   return {
     action: 'customer_account.register_social',
     objectType: 'customer_account',
     objectId: input.customerAccountId,
-    buyerSelfService: true,
+    buyerSelfService: deps.buyerSelfService,
     // `specs/193-admin-form-extensions/` D-300.33 — a rule-check-only writer of
     // the `customer_account` field set. The profile it writes is fixed by its
     // input: the folded e-mail, and no name (the provider sends none).

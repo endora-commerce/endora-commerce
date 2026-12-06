@@ -188,7 +188,9 @@ returns three records, root first; `resolveByTaxId(X)` returns `one` with the ro
 - **A database whose policy row and enforcement disagree** (hand-edited): boot logs an error naming
   both, and re-running the command for the intended mode repairs it.
 - **A personal organization with no live member** (retention sweep) is refused conversion with
-  `deleted` once it is anonymised; before that it converts like any other.
+  `deleted` once it is anonymised. Before that it is refused with `no_active_administrator`, as one
+  whose member is blocked is (issue #1966, owner ruling): a company with no active, unblocked
+  administrator could never be administered.
 - **A personal organization whose member does not hold *Administrator*** (an invariant breach of
   `specs/170-organization-roles/` FR-070a): conversion is refused with `owner_not_administrator`
   rather than silently producing a company with no administrator.

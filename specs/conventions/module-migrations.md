@@ -165,11 +165,15 @@ number", never pick a number, never edit an execution list.
      after D2's boot check, and a finding stops the start. Every finding of a run is reported at
      once (`EntityExtensionDriftError`). `table-missing` is waived only for a package whose
      schema is gone by design: no registration row, and none of its migrations recorded.
-   - **An undeclared side table is reported.** The same query finds tables nobody declared. One
-     that a composed module's entity maps is `undeclared-entity-extension`: a `warn` line while
-     `ENTITY_EXTENSION_UNDECLARED_POLICY` (`packages/platform/src/db/entity-extension-verifier.ts`)
-     is `'warn'`, and a refusal once the constant becomes `'refuse'` in the following release
-     (OR-8). One that no composed module maps is `unowned-entity-extension`, which is always a
+   - **An undeclared side table is reported.** The same query finds tables nobody declared: any
+     table whose whole primary key is also a foreign key into a host table, whatever its on-delete
+     action (`cascade`, `restrict`, `set null`…); the cascade is judged only once it is declared
+     (`foreign-key-not-cascade`). One
+     that a composed module's entity maps is `undeclared-entity-extension`, and it is refused at
+     `migrate` and at boot: `ENTITY_EXTENSION_UNDECLARED_POLICY`
+     (`packages/platform/src/db/entity-extension-verifier.ts`) is `'refuse'` from 0.114.0, after
+     one release at `'warn'` (OR-8). Declare the table in `extends`; there is no switch back to
+     `warn` outside a test's injected `policy`. One that no composed module maps is `unowned-entity-extension`, which is always a
      `warn`, because no author can fix residue by declaring it. A table the host's own module
      maps is neither. `module:schema-extensions list` prints every side table as an
      `entity-extension` row (`verified`, `violation:<rule>`, `undeclared` or `unowned`). The rows
@@ -194,6 +198,33 @@ number", never pick a number, never edit an execution list.
      for is `422 ENTITY_EXTENSION_UNCLAIMED`. That depends on the build, never on presence. Serving
      the key on the host's admin read as well (`adminReads: true`) is
      `specs/193-admin-form-extensions/` FR-015's opt-in.
+   - **A side table of an `org` host is read and written only through the host's scope** (issue
+     #1980). `@TransitivelyScoped` registers the chain that discovery verifies and attaches **no**
+     query filter, and the org-write guard (`tenancy/org-write-guard.ts`) judges `@OrgScoped`
+     classes only. So the side table has no tenant guard of its own: a bare `em.find` of the side
+     entity returns every organization's rows in any tenant context, and a flush writes any of
+     them. D-294 (OR-9, research R-6) put the guard in the host's scope instead, so a side row is
+     reached only for a host row the caller's scope has already answered:
+     - **read** it through your loader, which receives only the ids the host's port authorised,
+       or in your own code by loading the host row under its `@OrgScoped` filter first and the
+       side row by primary key only for a host that answered (the `QuoteRequestAccountPolicy`
+       precedent, whose entity comment records the discipline);
+     - **write** it from your own Command, after loading the host row the same way, or from a
+       `beforeCommit` hook on the host's action, which runs for a host row the host's Command
+       has already authorised;
+     - a read by primary key under a named `withSystemScope` is admissible only for a host row
+       the caller has already been authorised for (enforcement reads, feature 146 R11), never to
+       find which host rows have a side row.
+
+     **`organizations` is the exception, because its scope is global.** `Organization` is a
+     `@GlobalEntity()`, and `organizationDetailsPort` answers any organization to any in-process
+     caller and hands its id to the loader. On that host the side entity's own decorator is the
+     only guard: `@OrgScoped()` keyed by its primary key answers nothing across tenants, and a
+     `@GlobalEntity()` side row is readable by any in-process caller, exactly as the
+     organization itself is — by design, so choose `@OrgScoped()` for anything a tenant must not
+     see of another. `backend/test/contract/quote_requests/side-table-host-scope.test.ts` pins
+     both halves; a platform filter on transitive side entities (OR-9's option B) turns its first
+     case red, and this bullet changes with it.
    - **Off keeps the rows and withdraws everything else** (Principle XVII). While the module is
      off, its loader is not called and the record carries no key for it (absent, not `null`),
      its hooks do not run, and its routes and ports are gated as for any module. A host write

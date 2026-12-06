@@ -17,12 +17,14 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { OrganizationRecord, OrganizationRoleKind } from '@endora-commerce/contracts';
 import { CommandBus } from '@endora-commerce/platform/commands';
+import { sealedBuyerSelfServiceCallGrants, sealedBuyerSelfServiceGrants } from '@endora-commerce/test-kit/command-hooks';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
-import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
+import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { makeChangeCustomerAccountRoleCommand } from '../commands/customer-account-change-role.command.js';
 import type { CustomerAccountRoleCommandDeps, CustomerAccountRoleRow } from '../commands/customer-account-role-rules.js';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
+import { manifest } from '../../manifest.js';
 import { CUSTOMER_ACCOUNT_AUDIT_KEYS, accountCreatedAuditState } from './customer-account-audit-state.js';
 import { CustomerAccountCommandService } from './customer-account-command-port.js';
 import { CustomerAccountLifecycleWriteService } from './customer-account-lifecycle-ports.js';
@@ -138,6 +140,15 @@ class FakeEm {
 
   async flush(): Promise<void> {}
 
+  /** Issue #2211 — the account lock: no administrator is locked beside these accounts. */
+  async execute(): Promise<Row[]> {
+    return [];
+  }
+
+  async refresh(row: object): Promise<object> {
+    return row;
+  }
+
   async transactional<T>(fn: (em: FakeEm) => Promise<T>): Promise<T> {
     return fn(this);
   }
@@ -161,10 +172,28 @@ function harness() {
     },
   };
   const events = { run: async <T>(fn: () => Promise<T>) => fn(), emit: vi.fn() };
-  const commandBus = new CommandBus({ em } as never, audit as never, events as never);
+  // `specs/189-command-middleware/` D-296.14 — the bus binds the owner's grants;
+  // D-296.15 — the port checks its callers' grants. `customers` claims the
+  // storefront registration and `organizations` the invitation acceptance, as
+  // their manifests list them (issue #2250).
+  const owners = (manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action }));
+  const grants = sealedBuyerSelfServiceGrants(owners);
+  const calls = sealedBuyerSelfServiceCallGrants({
+    owners,
+    calls: [
+      { moduleId: 'customers', action: 'customer_account.register_standalone' },
+      { moduleId: 'organizations', action: 'customer_account.create' },
+    ],
+  });
+  const commandBus = new CommandBus({ em } as never, audit as never, events as never, { buyerSelfServiceGrants: grants.registry });
   const noEnrolments = async () => new Set<string>();
   const provision = {
     provisionFor: async () => ({ id: ORG, administratorRoleId: ROLE }),
+    // Issue #2146 — company targets only here, so the personal-membership rule allows every write.
+    assertMembershipAllowedWithin: async () => undefined,
+    // Issue #2234 — the attach's Phase 1: the target `for share`, then its role read again.
+    organizationWithin: async () => null,
+    findRoleWithin: async (_em: unknown, _organizationId: string, roleId: string) => ({ id: roleId, kind: 'member', name: null }),
   } as unknown as PersonalOrganizationProvisionApi;
   // Since `specs/186-aggregate-ports/` (#1822) the lifecycle and member writes
   // are the aggregate port's Commands.
@@ -173,28 +202,41 @@ function harness() {
     emFactory: () => em as never,
     twoFactorEnrolments: noEnrolments,
     // Nobody here holds the Administrator role, so the depletion guard reads nothing more.
-    roles: { findRole: async () => null, predefinedRoleId: async () => ADMINISTRATOR_ROLE },
-    isPersonal: async () => false,
+    organizationFacts: () => ({
+      organization: async () => null,
+      isPersonalLocked: async () => false,
+      isOwnPersonalOrganization: async () => false,
+      findRole: async () => null,
+      predefinedRoleId: async () => ADMINISTRATOR_ROLE,
+    }),
     personalOrganizations: provision,
     sessions: { destroyAllForCustomer: async () => undefined },
     afterCommit: async (fn) => fn(),
+    buyerSelfServiceGrants: {
+      create: grants.grantOf('customer_account.create'),
+      registerStandalone: grants.grantOf('customer_account.register_standalone'),
+    },
+    buyerSelfServiceCallChecks: {
+      create: calls.checkOf('customer_account.create'),
+      registerStandalone: calls.checkOf('customer_account.register_standalone'),
+    },
   });
   // `specs/191-membership-join-requests/` (#1831) — the two Organization moves
   // are the membership Command; ORG and NEW_ORG are personal, so no holder lock.
   const membership = createMembershipPort({
-    roles: {
+    organizationFacts: () => ({
       findRole: async (organizationId: string, roleId: string) =>
         (organizationId === NEW_ORG && roleId === NEW_ROLE) || (organizationId === DETACHED_ORG && roleId === DETACHED_ROLE)
           ? ({ id: roleId, kind: 'member', name: S.role } as never)
           : null,
       predefinedRoleId: async () => NEW_ROLE,
-    },
-    organizations: () => ({
-      findById: async (id: string) =>
+      organization: async (id: string) =>
         ({ id, name: S.organizationName, isPersonal: true, deletedAt: null, mergedIntoOrganizationId: null }) as unknown as OrganizationRecord,
+      isPersonalLocked: async () => true,
+      isOwnPersonalOrganization: async () => false,
     }),
     // Issue #1407 — NEW_ORG takes this account, so the personal-membership rule allows it.
-    personalMembership: () => ({ assertMembershipAllowed: async () => undefined }),
+    personalMembership: () => ({ assertMembershipAllowedWithin: async () => undefined }),
     recordMerge: () => ({ getWithin: async () => null }),
     personalOrganizations: () => ({ provisionFor: async () => ({ id: DETACHED_ORG, administratorRoleId: DETACHED_ROLE }) }),
     toRecord: async (row) => ({ id: row.id }) as never,
@@ -203,8 +245,23 @@ function harness() {
   const lifecycle = new CustomerAccountLifecycleWriteService({ membership });
   // The attach keeps its hand-written entry on the narrow port; it is
   // deprecated in favour of `membershipPort.detachToPersonal`.
-  const members = new CustomerAccountMemberWriteService(() => em as never, noEnrolments, audit as never);
-  return { em, entries, commandBus, commands, lifecycle, members };
+  const members = new CustomerAccountMemberWriteService(() => em as never, noEnrolments, provision, audit as never);
+  return {
+    em,
+    entries,
+    commandBus,
+    commands,
+    lifecycle,
+    members,
+    /** What `customers`' `ctx.buyerSelfServiceCallGrant('customer_account.register_standalone')` answers. */
+    registration: calls.grantOf('customers', 'customer_account.register_standalone'),
+    /** What `organizations`' `ctx.buyerSelfServiceCallGrant('customer_account.create')` answers. */
+    invitation: calls.grantOf('organizations', 'customer_account.create'),
+  };
+}
+
+function asVisitor<T>(fn: () => Promise<T>): Promise<T> {
+  return withSystemScope('customer_accounts audit-state sentinel test', fn);
 }
 
 function asAdmin<T>(fn: () => Promise<T>): Promise<T> {
@@ -288,6 +345,50 @@ describe('customer_accounts audit state carries names, never values (#470)', () 
     expect(h.entries[0]?.stateAfter).toMatchObject({
       changedFields: ['email', 'firstName', 'lastName', 'organizationId', 'organizationRoleId'],
     });
+    // Issue #2250 — no call grant, no caller.
+    expect(h.entries[0]?.stateAfter).not.toHaveProperty('buyerSelfServiceCaller');
+    expectOnlyAllowedKeys(h.entries);
+  });
+
+  it('customer_account.register_standalone — a buyer\'s own registration names its caller module (#2250)', async () => {
+    const h = harness();
+
+    await asVisitor(() =>
+      h.commands.createStandalone(
+        { email: S.email, password: 'S470-pass-word', firstName: S.firstName, lastName: S.lastName },
+        { buyerSelfService: h.registration },
+      ),
+    );
+
+    expectNoAuditValues(h.entries, SENTINELS);
+    expect(h.entries.map((e) => e.action)).toEqual(['customer_account.register_standalone']);
+    expect(h.entries[0]?.stateAfter).toMatchObject({
+      changedFields: ['email', 'firstName', 'lastName', 'organizationId', 'organizationRoleId'],
+      buyerSelfServiceCaller: 'customers',
+    });
+    expectOnlyAllowedKeys(h.entries);
+  });
+
+  it('customer_account.create — an invitation acceptance names its caller module (#2250)', async () => {
+    const h = harness();
+
+    await asVisitor(() =>
+      h.commands.create(
+        {
+          organizationId: ORG,
+          email: S.email,
+          password: 'S470-pass-word',
+          firstName: S.firstName,
+          lastName: S.lastName,
+          organizationRoleId: ROLE,
+        },
+        { buyerSelfService: h.invitation },
+      ),
+    );
+
+    expectNoAuditValues(h.entries, SENTINELS);
+    expect(h.entries.map((e) => e.action)).toEqual(['customer_account.create']);
+    expect(h.entries[0]?.stateAfter).toMatchObject({ organizationRoleId: ROLE, buyerSelfServiceCaller: 'organizations' });
     expectOnlyAllowedKeys(h.entries);
   });
 
@@ -330,6 +431,8 @@ describe('customer_accounts audit state carries names, never values (#470)', () 
       'customer_account.update_profile',
       'customer_account.attach_organization',
     ]);
+    // Issue #2250 — an operator's create carries no call grant, so no caller.
+    expect(h.entries[0]?.stateAfter).not.toHaveProperty('buyerSelfServiceCaller');
     expect(h.entries[1]?.stateAfter).toEqual({ changedFields: ['email', 'firstName'] });
     expect(h.entries[2]?.stateAfter).toMatchObject({ changedFields: ['organizationId', 'organizationRoleId'] });
     expectOnlyAllowedKeys(h.entries);
@@ -343,13 +446,15 @@ describe('customer_accounts audit state carries names, never values (#470)', () 
       { id: NEW_ROLE, kind: 'custom', name: S.role },
     ];
     const deps: CustomerAccountRoleCommandDeps = {
-      roles: {
+      organizationFacts: () => ({
         findRole: async (_org: string, id: string) => roles.find((role) => role.id === id) ?? null,
         predefinedRoleId: async () => randomUUID(),
-      },
+        organization: async () => null,
+      }),
       store: () => ({
         findMember: async () => account,
-        lockActiveHolders: async () => [],
+        lockAccounts: async () => [],
+        reload: async () => true,
         save: async () => undefined,
       }),
     } as never;

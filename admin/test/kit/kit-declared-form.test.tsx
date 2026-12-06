@@ -636,15 +636,36 @@ describe('server details mapped by path', () => {
     expect(mapDeclaredFormError(new Error('network'), ['name'])).toBeNull();
   });
 
-  it('maps a 403 FIELD_WRITE_FORBIDDEN detail onto its field', async () => {
+  /**
+   * Issue #2204 — a field the operator may not write renders read-only (spec 193 US10 scenario 3),
+   * so this refusal means the permissions changed while the form was open: the field says so, and
+   * that a reload shows what may be changed now, in the operator's language.
+   */
+  it('maps a 403 FIELD_WRITE_FORBIDDEN detail onto its field, saying the permission changed and to reload', async () => {
     mount(<Host mode="create" initial={CREATE_VALUES} />);
     await screen.findByLabelText(/^NIP/u);
+    let handled = false;
     act(() => {
-      declaredController().applyError(
+      handled = declaredController().applyError(
         ruleViolation([{ path: 'name', permission: 'customers:rename', reason: 'missing-permission', message: 'You do not have permission to change this field.' }], 'FIELD_WRITE_FORBIDDEN', 403),
       );
     });
-    expect(screen.getByLabelText(/^Name/u)).toHaveAccessibleDescription('You do not have permission to change this field.');
+    expect(handled).toBe(true);
+    const name = screen.getByLabelText(/^Name/u);
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(name).toHaveAccessibleDescription(bundleFor('en').core!['declaredForm.error.permissionChanged']!);
+  });
+
+  it('leaves a 403 FIELD_WRITE_FORBIDDEN at a path the form does not show to the host', async () => {
+    mount(<Host mode="create" initial={CREATE_VALUES} />);
+    await screen.findByLabelText(/^NIP/u);
+    let handled = true;
+    act(() => {
+      handled = declaredController().applyError(
+        ruleViolation([{ path: 'creditLimit', permission: 'customers:credit', reason: 'missing-permission', message: 'You do not have permission to change this field.' }], 'FIELD_WRITE_FORBIDDEN', 403),
+      );
+    });
+    expect(handled).toBe(false);
   });
 });
 
@@ -933,6 +954,45 @@ describe('a slot module switched off while the form is open', () => {
     expect(
       screen.getByText('ERP code: unsaved changes were discarded because the module was switched off.'),
     ).toBeInTheDocument();
+  });
+
+  it('announces the notice in a live region mounted, empty, before it (issue #2060, WCAG 4.1.3)', async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL): Promise<Response> => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'http://localhost');
+      const json = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (url.pathname === '/api/v1/admin/module-presence') {
+        return json(modulePresence({ present: ['organizations', 'acme_perm', 'acme_overlay', 'acme_controls', 'acme_edit_only'], absent: ['acme_off', 'acme_erp'] }));
+      }
+      if (url.pathname === '/api/v1/admin/effective-forms') return json(effectiveForms());
+      return original(input);
+    }) as typeof fetch;
+    onTestFinished(() => {
+      globalThis.fetch = original;
+    });
+    mount(<Host mode="create" initial={CREATE_VALUES} />);
+    const code = await screen.findByRole('textbox', { name: 'ERP code' });
+
+    // Before any notice: the region is in the DOM, polite, and says nothing.
+    const region = screen.getByRole('status');
+    expect(region).toHaveAttribute('aria-live', 'polite');
+    expect(region).toBeEmptyDOMElement();
+
+    fireEvent.change(code, { target: { value: 'E-42' } });
+    act(() => {
+      declaredController().applyError(
+        ruleViolation([{ path: 'extensions.acme_erp', issue: "no present module hooks 'organization.create' under this key" }], 'COMMAND_EXTENSION_UNCLAIMED'),
+      );
+    });
+
+    // The notice lands in the node that was already there, not in a fresh one.
+    const sentence = 'ERP code: unsaved changes were discarded because the module was switched off.';
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region).toBeInTheDocument();
+    expect(within(region).getByText(sentence)).toBeInTheDocument();
+    // Announced once: no second live region carries the same sentence.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(sentence).closest('[aria-live], [role="status"], [role="alert"]')).toBe(region);
   });
 });
 

@@ -1,3 +1,7 @@
+// `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 196
+// (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
+// name, so a second copy of the class loaded from source is refused at ORM init. The services
+// below are the module instance the composed platform already holds (`check:singleton-identity`).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { MikroORM } from '@mikro-orm/postgresql';
 import type { z } from 'zod';
@@ -13,16 +17,17 @@ import { EventBus } from '@endora-commerce/platform/events';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
+import { GIVES_MARKETING_CONSENT, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
 import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { manifest } from '../../../../packages/modules/newsletter/src/manifest.js';
-import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/src/backend/services/token.helper.js';
-import { NewsletterOptInService } from '../../../../packages/modules/newsletter/src/backend/services/opt-in.service.js';
-import { NewsletterContentService } from '../../../../packages/modules/newsletter/src/backend/services/content.service.js';
-import { NewsletterAutomationService } from '../../../../packages/modules/newsletter/src/backend/services/automation.service.js';
-import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/src/backend/services/subscriber.service.js';
-import { InMemoryNewsletterProvider } from '../../../../packages/modules/newsletter/src/backend/services/provider/console-provider.js';
+import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
+import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
+import { NewsletterContentService } from '../../../../packages/modules/newsletter/dist/backend/services/content.service.js';
+import { NewsletterAutomationService } from '../../../../packages/modules/newsletter/dist/backend/services/automation.service.js';
+import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber.service.js';
+import { InMemoryNewsletterProvider } from '../../../../packages/modules/newsletter/dist/backend/services/provider/console-provider.js';
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { NewsletterAutomationRun, NewsletterSubscriber, NewsletterTag } from '../../helpers/package-entities.js';
 
@@ -106,7 +111,7 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     return new NewsletterSubscriberService({
       emFactory: () => db.em(),
       optIn: new NewsletterOptInService(settings as unknown as SettingsService, new NewsletterTokenHelper('s')),
-      resolveDefaultChannelId: async () => null,
+      ...newsletterConsentDeps(() => db.em()),
       customerAccounts: customerAccountPortsFor(() => db.em()).read,
       links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
       mailer: new InMemoryMailer(),
@@ -175,7 +180,7 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     const automationId = await activeAutomation('all');
     const address = email();
 
-    expect(await subscriberService().subscribe({ email: address, salesChannelId: null })).toEqual({ status: 'active' });
+    expect(await subscriberService().subscribe({ email: address, salesChannelId: null, consents: GIVES_MARKETING_CONSENT })).toEqual({ status: 'active' });
 
     const subscriberId = await idOf(address);
     expect(await runsOf(automationId)).toEqual([subscriberId]);
@@ -188,7 +193,7 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     const service = subscriberService();
     const address = email();
 
-    expect(await service.subscribe({ email: address, salesChannelId: null })).toEqual({ status: 'pending' });
+    expect(await service.subscribe({ email: address, salesChannelId: null, consents: GIVES_MARKETING_CONSENT })).toEqual({ status: 'pending' });
     expect(await runsOf(automationId)).toEqual([]);
 
     const subscriberId = await idOf(address);
@@ -208,8 +213,8 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     const tagged = email();
     const untagged = email();
 
-    await service.subscribe({ email: tagged, salesChannelId: null, tags: [offers.code] });
-    await service.subscribe({ email: untagged, salesChannelId: null });
+    await service.subscribe({ email: tagged, salesChannelId: null, consents: GIVES_MARKETING_CONSENT, tags: [offers.code] });
+    await service.subscribe({ email: untagged, salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
 
     expect(await runsOf(automationId)).toEqual([await idOf(tagged)]);
   });
@@ -222,10 +227,10 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     const service = subscriberService();
     const address = email();
 
-    await service.subscribe({ email: address, salesChannelId: null, tags: [other.code] });
+    await service.subscribe({ email: address, salesChannelId: null, consents: GIVES_MARKETING_CONSENT, tags: [other.code] });
     expect(await runsOf(automationId)).toEqual([]);
 
-    await service.subscribe({ email: address, salesChannelId: null, tags: [events.code] });
+    await service.subscribe({ email: address, salesChannelId: null, consents: GIVES_MARKETING_CONSENT, tags: [events.code] });
     expect(await runsOf(automationId)).toEqual([await idOf(address)]);
   });
 
@@ -236,7 +241,7 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     const service = subscriberService();
     const address = email();
 
-    await service.subscribe({ email: address, salesChannelId: null, tags: [offers.code] });
+    await service.subscribe({ email: address, salesChannelId: null, consents: GIVES_MARKETING_CONSENT, tags: [offers.code] });
     expect(await runsOf(automationId)).toEqual([]);
 
     const subscriberId = await idOf(address);
@@ -249,16 +254,16 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     const service = subscriberService();
     const plain = email();
     const tagged = email();
-    await service.subscribe({ email: plain, salesChannelId: null });
-    await service.subscribe({ email: tagged, salesChannelId: null, tags: [offers.code] });
+    await service.subscribe({ email: plain, salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
+    await service.subscribe({ email: tagged, salesChannelId: null, consents: GIVES_MARKETING_CONSENT, tags: [offers.code] });
 
     const allId = await activeAutomation('all');
     const tagId = await activeAutomation('tag', [offers.id]);
     expect(await runsOf(allId)).toEqual([]);
     expect(await runsOf(tagId)).toEqual([]);
 
-    await service.subscribe({ email: plain, salesChannelId: null });
-    await service.subscribe({ email: tagged, salesChannelId: null, tags: [offers.code] });
+    await service.subscribe({ email: plain, salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
+    await service.subscribe({ email: tagged, salesChannelId: null, consents: GIVES_MARKETING_CONSENT, tags: [offers.code] });
     expect(await runsOf(allId)).toEqual([]);
     expect(await runsOf(tagId)).toEqual([]);
     expect(enqueued).toEqual([]);
@@ -269,7 +274,7 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     const detail = await automations.get(automationId);
     await automations.pause(automationId, detail.version);
 
-    await subscriberService().subscribe({ email: email(), salesChannelId: null });
+    await subscriberService().subscribe({ email: email(), salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
 
     expect(await runsOf(automationId)).toEqual([]);
   });
@@ -280,7 +285,7 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     const address = email();
     await service.suppress(address, 'bounce');
 
-    expect(await service.subscribe({ email: address, salesChannelId: null })).toEqual({ status: 'active' });
+    expect(await service.subscribe({ email: address, salesChannelId: null, consents: GIVES_MARKETING_CONSENT })).toEqual({ status: 'active' });
 
     expect(await runsOf(automationId)).toEqual([]);
   });
@@ -289,7 +294,7 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     const automationId = await activeAutomation('all');
     const address = email();
 
-    await expect(subscriberService(vetoingBus()).subscribe({ email: address, salesChannelId: null })).rejects.toMatchObject({
+    await expect(subscriberService(vetoingBus()).subscribe({ email: address, salesChannelId: null, consents: GIVES_MARKETING_CONSENT })).rejects.toMatchObject({
       statusCode: 409,
     });
 

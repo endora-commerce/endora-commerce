@@ -1,6 +1,8 @@
 import {
   defineModuleManifest,
   defineModuleSettingsManifest,
+  ORDER_HOOKABLE_ACTIONS,
+  toHookableActionDeclaration,
   type CustomFieldWriteDeclaration,
   type ModuleCliCommand,
 } from '@endora-commerce/contracts';
@@ -727,6 +729,10 @@ export const manifest = defineModuleManifest({
     { code: 'ORDER_BELOW_MINIMUM_VALUE' },
     { code: 'ORDER_COMMENTS_CLOSED' },
     { code: 'ORDER_CLONE_NO_LINES' },
+    // `specs/199-quote-request-parties/` (FR-024) — a basket made from a quote whose
+    // line currency is not the order's. Minted by this feature; owner and reason in
+    // `MINTED_ERROR_CODES`.
+    { code: 'ORDER_CURRENCY_MISMATCH' },
     // Issue #627 (#86) — the order-status configuration and the external API
     // intake. The status code is `details.statusCode`; the tokens pick the
     // sentence for the two raise sites a code has.
@@ -960,6 +966,15 @@ export const manifest = defineModuleManifest({
   blockCategories: [
     { key: 'order', titleKey: 'blocks.category.order', contexts: ['email'], weight: 20 },
   ],
+  /**
+   * Issue #1887 — the placement, the one write a command hook may take part in.
+   * One hookable action, `order.place`, behind the three audit actions the
+   * placement records under (`order.place`, `order.place_on_behalf`,
+   * `order.place_via_api_key`); the hook data's `origin` says which. The ref is
+   * `ORDER_HOOKABLE_ACTIONS` in `@endora-commerce/contracts`, and the Command's
+   * tests hold it to its ref with `expectHookableCommand`.
+   */
+  hookableActions: Object.values(ORDER_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
   /**
    * `specs/192-organization-merge/` T058 (`contracts/participant-dispositions.md`
    * §A) — what this module's rows naming an Organization do when it is merged

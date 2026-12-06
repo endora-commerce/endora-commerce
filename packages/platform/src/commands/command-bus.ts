@@ -9,6 +9,8 @@ import type { EventBus } from '../events/bus.js';
 import { COMMAND_HOOK_MAX_DEPTH, hookableActionRe, outboxDataViolations } from '@endora-commerce/contracts';
 import { resolveCommandActor } from './actor.js';
 import type { AuditState, Command, CommandActor, CommandContext } from './command.js';
+import { buyerSelfServiceUnbound, type BuyerSelfServiceGrant, type BuyerSelfServiceGrantRegistry } from './buyer-self-service-grant.js';
+import { erasureUnbound, type ErasureGrantRegistry } from './erasure-grant.js';
 import {
   InvalidHookActionError,
   UndeclaredBuyerSelfServiceActionError,
@@ -83,7 +85,26 @@ import type { OutboxWakePort } from './outbox/wake.js';
  * filter matches any attempted Command receives a names-only summary,
  * detached from the caller. A middleware that runs a Command is refused
  * (`COMMAND_MIDDLEWARE_REENTRY`). With no middleware composed, none of this
- * allocates or awaits anything (FR-035).
+ * allocates or awaits anything (FR-035). A declared erasure, and every Command
+ * under one, is admitted only by an `admit` that lists its action exactly —
+ * never by `'*'` or a prefix (D-296.11, FR-063); `observe` still sees it.
+ *
+ * **Erasure grants** (D-296.12, FR-064, issue #2171). An erasure is one only
+ * when it carries the grant the composition minted for its action
+ * (`Command.erasure`): a declared erasure without it, and a grant on any other
+ * Command, is refused `COMMAND_ERASURE_UNBOUND` — the root before admission
+ * and before the transaction, a child before its admission — whether or not
+ * middleware is composed. Only a bound erasure starts the lineage its children
+ * pass catch-all admission under; they need no grant of their own.
+ *
+ * **Buyer-self-service grants** (D-296.14, FR-065, issue #2172). A
+ * `buyerSelfService` claim is one only when it is the grant the composition
+ * minted for the Command's hook key, for the module whose manifest lists it:
+ * a claim on an action no manifest lists is refused
+ * `UndeclaredBuyerSelfServiceActionError`, and any other unbound claim — a
+ * bare `true`, a copy, another module's grant — `COMMAND_BUYER_SELF_SERVICE_UNBOUND`,
+ * at the same points as an unbound erasure and by `checkFieldRules` alike.
+ * Only a bound claim starts the buyer-self-service lineage.
  *
  * **Hook key and audit action** (issue #1887). Everything hook-facing above —
  * the hooks, the projection step, the field-rule check, `extensions` claims,
@@ -107,8 +128,12 @@ export interface FieldRuleProbe {
   readonly objectId: string;
   /** What `Command.hookData` would return for the write. */
   readonly data: unknown;
-  /** The Command would declare `buyerSelfService` (D-300.10); refused unless its owner declared the action. */
-  readonly buyerSelfService?: boolean;
+  /**
+   * The Command's `buyerSelfService` claim (D-300.10): the grant its owner
+   * received from `ctx.buyerSelfServiceGrant` (189 D-296.14). Bound exactly as
+   * `run` binds it, so the dry run and the run agree.
+   */
+  readonly buyerSelfService?: BuyerSelfServiceGrant;
 }
 
 /** Optional per-request metadata (correlation id + client info) stamped onto audit rows. */
@@ -151,6 +176,21 @@ export interface CommandBusOptions {
    * existed.
    */
   middleware?: CommandMiddlewareRegistry;
+  /**
+   * The composed erasure-grant registry (189 D-296.12). Both composition roots
+   * pass the one they hand `composeModules`, which seals it from the declared
+   * erasures. A bus without one binds no grant: a Command carrying one is
+   * refused, and no action is a declared erasure beyond the middleware
+   * registry's.
+   */
+  erasureGrants?: ErasureGrantRegistry;
+  /**
+   * The composed buyer-self-service grant registry (189 D-296.14). Both
+   * composition roots pass the one they hand `composeModules`, which seals it
+   * from the manifests' `buyerSelfServiceActions`. A bus without one binds no
+   * claim: every `buyerSelfService` is refused.
+   */
+  buyerSelfServiceGrants?: BuyerSelfServiceGrantRegistry;
 }
 
 /**
@@ -207,13 +247,21 @@ interface Lineage {
   readonly hookKeys: readonly string[];
   readonly viaHook: boolean;
   /**
-   * A Command at or above this point declared `buyerSelfService`
+   * A Command at or above this point carried a bound `buyerSelfService`
    * (`specs/193-admin-form-extensions/` D-300.10): the flag reaches every child.
    */
   readonly buyerSelfService: boolean;
+  /**
+   * A Command at or above this point is a bound erasure
+   * (`specs/189-command-middleware/` D-296.11, D-296.12): only an `admit` that
+   * lists a child's action exactly may refuse it, since a refused child fails
+   * the erasure. Set only by a Command whose grant the bus bound. Internal,
+   * like `hookKeys`: never handed to middleware.
+   */
+  readonly underErasure: boolean;
 }
 
-const ROOT_LINEAGE: Lineage = { ancestors: [], hookKeys: [], viaHook: false, buyerSelfService: false };
+const ROOT_LINEAGE: Lineage = { ancestors: [], hookKeys: [], viaHook: false, buyerSelfService: false, underErasure: false };
 
 /**
  * The action a Command's hooks are keyed on: its `hookAction` when set, else
@@ -262,6 +310,11 @@ export class CommandBus {
     refuseWriteInPolicyParticipant('CommandBus.run');
     // Fail-closed: no ambient TenantContext ⇒ throws before any write (Principle XI).
     const actor = resolveCommandActor();
+    // D-296.12 — an unbound erasure is refused before root admission and before
+    // the transaction, with or without middleware composed.
+    this.boundErasure(command);
+    // D-296.14 — so is an unbound buyer-self-service claim.
+    this.boundBuyerSelfService(command, hookKey(command));
     // 189 FR-035 — with no middleware composed this is the whole difference
     // from the bus before middleware existed: one check, no allocation.
     const middleware = this.options.middleware;
@@ -284,8 +337,8 @@ export class CommandBus {
    * writes nothing (`specs/193-admin-form-extensions/` D-300.95, research R-39).
    *
    * It repeats `execute`'s order up to the check and nothing else: the actor,
-   * failing closed without a tenant; the `hookAction` check; the refusal of an
-   * undeclared `buyerSelfService`; the projection step's `derive` (a probe
+   * failing closed without a tenant; the `hookAction` check; the binding of a
+   * `buyerSelfService` claim (D-296.14); the projection step's `derive` (a probe
    * carries no `extensions`) and, where that derives a run, its agreement check
    * on a non-transactional read fork; then the field-rule check of the hook
    * key, given the projection. No `admit` is asked, no module hook runs, and no
@@ -300,7 +353,7 @@ export class CommandBus {
     const hooks = this.options.hooks;
     assertHookAction(probe, hooks);
     const key = hookKey(probe);
-    this.refuseUndeclaredBuyerSelfService(probe, key);
+    const buyerSelfService = this.boundBuyerSelfService(probe, key);
     if (hooks === undefined) return;
     await this.checkFieldStage({
       key,
@@ -311,22 +364,51 @@ export class CommandBus {
       // Read only, and forked only when a projection has an agreement to check.
       em: () => forkScopedEm(this.orm),
       actor,
-      buyerSelfService: probe.buyerSelfService === true,
+      buyerSelfService,
       projection: hooks.projectionSource(key)?.derive({ action: key, extensions: undefined, fieldInput: undefined }),
       fieldRuleCheck: hooks.fieldRuleCheck(key),
     });
   }
 
   /**
-   * `specs/193-admin-form-extensions/` D-300.10, #2027 — the flag skips the
-   * field-rule check, so only an action its owner declared may carry it. Fail
-   * closed; a bus without a registry knows of no declared action. `execute` and
-   * {@link checkFieldRules} each ask it at their own point in their order.
+   * Whether `command` is a bound erasure (`specs/189-command-middleware/`
+   * D-296.12, FR-064); refuses `COMMAND_ERASURE_UNBOUND` when it is not bound
+   * and claims to be one — it carries a grant that is not the one minted for
+   * its action, or its action is a declared erasure and it carries none. Fail
+   * closed: a bus without a grant registry binds nothing. Allocates nothing.
    */
-  private refuseUndeclaredBuyerSelfService(subject: { readonly buyerSelfService?: boolean }, key: string): void {
-    if (subject.buyerSelfService === true && !(this.options.hooks?.isBuyerSelfServiceAction(key) ?? false)) {
+  private boundErasure(command: Pick<Command<unknown>, 'action' | 'erasure'>): boolean {
+    const grants = this.options.erasureGrants;
+    if (command.erasure !== undefined) {
+      if (grants?.isBound(command) === true) return true;
+      throw erasureUnbound(command.action, 'forged');
+    }
+    if (grants?.isErasure(command.action) === true || this.options.middleware?.isErasure(command.action) === true) {
+      throw erasureUnbound(command.action, 'missing');
+    }
+    return false;
+  }
+
+  /**
+   * Whether `subject` carries a bound buyer-self-service claim
+   * (`specs/193-admin-form-extensions/` D-300.10, #2027;
+   * `specs/189-command-middleware/` D-296.14, FR-065). The claim skips the
+   * field-rule check, so it is refused unless it is the grant minted for the
+   * hook key: on an action no manifest lists, `UndeclaredBuyerSelfServiceActionError`;
+   * on a declared one, anything but its grant — a bare `true`, a copy, another
+   * module's — `COMMAND_BUYER_SELF_SERVICE_UNBOUND`. Fail closed: a bus without
+   * a grant registry binds nothing. `run`, `execute` and {@link checkFieldRules}
+   * each ask it at their own point in their order. Allocates nothing.
+   */
+  private boundBuyerSelfService(subject: { readonly buyerSelfService?: unknown }, key: string): boolean {
+    const claim = subject.buyerSelfService;
+    if (claim === undefined) return false;
+    const grants = this.options.buyerSelfServiceGrants;
+    if (grants?.isBound(key, claim) === true) return true;
+    if (!(grants?.isDeclared(key) === true || this.options.hooks?.isBuyerSelfServiceAction(key) === true)) {
       throw new UndeclaredBuyerSelfServiceActionError(key);
     }
+    throw buyerSelfServiceUnbound(key, claim);
   }
 
   /**
@@ -446,7 +528,7 @@ export class CommandBus {
       : undefined;
     if (entry) state.record!.entries.push(entry);
     if (!middleware.hasAdmit || EXEMPT.has(command.action)) return entry;
-    const answer = middleware.admit(typeof meta === 'function' ? meta() : meta);
+    const answer = middleware.admit(typeof meta === 'function' ? meta() : meta, lineage.underErasure);
     const refusal = answer instanceof Promise ? await answer : answer;
     if (refusal === null) return entry;
     if (entry) entry.refused = true;
@@ -474,7 +556,13 @@ export class CommandBus {
     // Issue #1887 — before the key is used for anything, so a refused
     // hookAction is not admitted, captured or run.
     assertHookAction(command, hooks);
+    // D-296.12 — before admission, so an unbound erasure is never admitted,
+    // captured or run; the root was checked in `run` already.
+    const erasure = this.boundErasure(command);
     const key = hookKey(command);
+    // D-296.14 — likewise an unbound buyer-self-service claim; the root was
+    // checked in `run` already.
+    const buyerSelfService = this.boundBuyerSelfService(command, key);
     if (lineage.viaHook && (lineage.hookKeys.includes(key) || lineage.ancestors.length >= COMMAND_HOOK_MAX_DEPTH)) {
       throw hookCycle(key, lineage.hookKeys);
     }
@@ -487,8 +575,6 @@ export class CommandBus {
         : undefined;
     // FR-019 — before capture, so a refused extension costs no write.
     this.assertExtensionsClaimed(command);
-    // `specs/193-admin-form-extensions/` D-300.10, #2027 — before anything is written.
-    this.refuseUndeclaredBuyerSelfService(command, key);
     // `specs/193-admin-form-extensions/` issue #2080, D-300.73 — the projection
     // step: a present slot module's projection is derived into the owner's
     // input before `capture`, so `run`, the audit state, the hook data and the
@@ -504,7 +590,10 @@ export class CommandBus {
       ancestors: [...lineage.ancestors, command.action],
       hookKeys: [...lineage.hookKeys, key],
       viaHook: lineage.viaHook,
-      buyerSelfService: lineage.buyerSelfService || command.buyerSelfService === true,
+      // D-300.10, D-296.14 — a bound claim only; its children inherit it.
+      buyerSelfService: lineage.buyerSelfService || buyerSelfService,
+      // D-296.11, D-296.12 — a bound erasure only; its children inherit it.
+      underErasure: lineage.underErasure || erasure,
     };
     const ctx: CommandContext = {
       em,

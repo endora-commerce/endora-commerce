@@ -1344,6 +1344,7 @@ ponów weryfikację w panelu walidacji VAT.
 | `409 ORGANIZATION_CONVERSION_REFUSED` `not_personal` | Organizacja już jest firmowa |
 | `409 ORGANIZATION_CONVERSION_REFUSED` `deleted` | Organizacja jest usunięta albo jej klient został zanonimizowany przez proces retencji |
 | `409 ORGANIZATION_CONVERSION_REFUSED` `owner_not_administrator` | Członek nie ma roli *Administrator* — to błąd danych do zgłoszenia, a nie błąd operatora |
+| `409 ORGANIZATION_CONVERSION_REFUSED` `no_active_administrator` | Organizacja nie ma aktywnego, niezablokowanego *Administratora*: jej członek jest zablokowany albo usunięty. Odblokuj lub przywróć członka, a potem zamień organizację |
 | `409 ORGANIZATION_WRITE_CONTENDED` | Równoległa zmiana organizacji (na przykład zmiana zakresu unikalności NIP) trzymała blokadę; spróbuj ponownie |
 | `404 NOT_FOUND` | Nieznana albo poza zasięgiem przedstawiciela handlowego |
 
@@ -1840,7 +1841,7 @@ Jak operator scala organizacje, śledzi scalanie i je wznawia w panelu administr
 
 | Metoda i ścieżka | Uprawnienie | Działanie |
 | --- | --- | --- |
-| `POST /api/v1/admin/organizations/:id/merge-preview` | `organizations:merge` | `{ loserId }` — odmowy, liczba rekordów do przeniesienia w każdym obszarze i różniące się wartości. Niczego nie zapisuje. |
+| `POST /api/v1/admin/organizations/:id/merge-preview` | `organizations:merge` | `{ loserId }` — odmowy, liczba rekordów do przeniesienia w każdym obszarze i różniące się wartości. Każde różniące się pole niesie `writable`: `false`, gdy przyjęcie wartości scalanej organizacji zmieniłoby pole, do którego `writePermission` nie masz, więc rozpoczęcie odrzuciłoby ten wybór z `403`. Reguły walidacji nie są tu oceniane, bo zależą od wybranej wartości. Gdy suma e-maili do potwierdzeń zamówień zmienia listę organizacji, która zostaje, `orderConfirmationEmails: { writable, permission? }` mówi to samo o nich, a `permission` wymienia brakujące uprawnienie, gdy `writable` ma wartość `false`; w przeciwnym razie go nie ma. Niczego nie zapisuje. |
 | `POST /api/v1/admin/organizations/:id/merges` | `organizations:merge` | `{ loserId, fieldChoices?, customFieldChoices?, acknowledgeIrreversible: true }` — ponownie sprawdza podgląd i rozpoczyna scalanie (`202`). Reguły pól wdrożenia obowiązują wynik w organizacji docelowej: wybrana wartość, która łamie zaostrzoną regułę, daje `422 FIELD_RULE_VIOLATION`, a zmieniane pole, do którego `writePermission` nie masz, daje `403 FIELD_WRITE_FORBIDDEN`; `details[].path` wskazuje pole i nic nie zostaje zapisane, zamrożone ani zakolejkowane. |
 | `GET /api/v1/admin/organization-merges` | `organizations:merge` | `?state=&organizationId=` — scalenia, do których obu organizacji masz dostęp. |
 | `GET /api/v1/admin/organization-merges/:mergeId` | `customers:read` | Jedno scalenie wraz z krokami. |
@@ -1863,9 +1864,14 @@ a razem z NIP-em przechodzi ostatni wynik walidacji VAT duplikatu.
 
 ### W trakcie scalania i po nim {#merge-during-and-after}
 
-- Od rozpoczęcia do zakończenia duplikat jest **zamrożony**: każdy zapis, który go wskazuje — od
-  operatora, kupującego, klucza API czy innego modułu — jest odrzucany kodem
-  `409 RECORD_MERGE_IN_PROGRESS`. Zapisy do organizacji docelowej działają bez zmian.
+- Od rozpoczęcia do zakończenia duplikat jest **zamrożony**: każdy zapis, który go wskazuje albo
+  przenosi z niego rekord — od operatora, kupującego, klucza API czy innego modułu — jest
+  odrzucany kodem `409 RECORD_MERGE_IN_PROGRESS`. Przeniesienie członka, adresu, zapytania
+  ofertowego czy webhooka z duplikatu do organizacji docelowej albo do innej organizacji czeka na
+  scalanie, które przenosi je samo; ponów je po jego zakończeniu. Tak samo jest z przeniesieniem
+  organizacji podrzędnej duplikatu pod innego rodzica (`POST /api/v1/admin/organizations/:id/parent`):
+  scalanie samo przenosi organizacje podrzędne duplikatu pod organizację docelową. Usunięcie rekordu
+  duplikatu nie jest odrzucane. Zapisy do organizacji docelowej działają bez zmian.
 - Scalanie działa jako zadanie w tle, w fazach (struktura, konfiguracja, adresy, członkowie,
   rekordy, finalizacja). Nieudany krok jest ponawiany; gdy próby się wyczerpią, scalanie
   zatrzymuje się w stanie *wymaga uwagi* i można je wznowić. Nową przyczyną jest reguła pola
@@ -1887,7 +1893,11 @@ a razem z NIP-em przechodzi ostatni wynik walidacji VAT duplikatu.
   odwołanie w SQL albo natywnym wywołaniu ORM (`nativeUpdate`, `nativeInsert`, `upsert`) jest
   tam niewidoczny: zadeklaruj uczestnictwo z `freeze: 'guarded'` i przed nim wywołaj
   `assertMergeWritable(host, ids)` z `@endora-commerce/platform/tenancy`.
-  `check:merge-participation` znajduje każde takie miejsce.
+  `check:merge-participation` znajduje każde takie miejsce. Aktualizacja przez ORM, która zmienia
+  takie odwołanie **z** zamrożonego rekordu na inny, też jest odrzucana — na podstawie wartości,
+  którą zastępuje; miejsce w SQL albo natywne, które zmienia takie odwołanie, powinno też wywołać
+  `assertMergeWritable(host, currentIds)` dla wartości, którą zastępuje, odczytanej `for update` w
+  tej samej transakcji — sprawdzenie nie znajduje miejsca, które tego nie robi.
 - Dla autorów modułów: `check:merge-participation` i sprawdzenie kompletności przy rozpoczęciu
   scalania rozpoznają odwołanie wyłącznie po nazwie właściwości — `organizationId`,
   `organizationIds` i `*OrganizationId(s)` (`projectId` i `*ProjectId` dla projektu). Odwołanie

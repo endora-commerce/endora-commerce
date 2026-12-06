@@ -8,11 +8,12 @@ import {
   type CustomerAccountOutbox,
   type CustomerAccountRecord,
 } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import type { BuyerSelfServiceGrant, Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { hashPassword } from '@endora-commerce/platform/kernel';
+import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
-import { accountCreatedAuditState } from '../services/customer-account-audit-state.js';
+import { accountCreatedAuditState, withBuyerSelfServiceCaller } from '../services/customer-account-audit-state.js';
 
 /**
  * `customer_account.create` (`specs/176-command-hooks-outbox/` FR-002, FR-004,
@@ -36,12 +37,39 @@ import { accountCreatedAuditState } from '../services/customer-account-audit-sta
  * entry recorded before, so an account's audit history is continuous: the names
  * of the fields it was created with, its role by id and whether its address was
  * confirmed (`specs/conventions/audit-state.md`, D-288).
+ *
+ * Issue #2146 — a personal Organization belongs to the customer it was created
+ * for (#1407). The Command asks `organizations`' rule first, on its own `em`, so
+ * however it is run — through the port, or from `prepareCreate(...).command`,
+ * top-level or as a child — an account is never written into another customer's
+ * personal Organization (`422 ORGANIZATION_PERSONAL`, token `assign_member`).
+ * On a child's `em` the rule sees an Organization the parent wrote earlier in
+ * the same transaction: the join request's personal Organization, provisioned
+ * for this account's prepared id, passes; any other account is refused.
  */
 export interface CustomerAccountCreateDeps {
   /** The published record of the account just written. */
   toRecord(account: CustomerAccount): CustomerAccountRecord;
+  /** Issue #2146 — `organizations`' single-owner rule of a personal Organization, on the Command's `em`. */
+  personalMembership: () => Pick<PersonalOrganizationProvisionApi, 'assertMembershipAllowedWithin'>;
   /** The hasher; the platform's argon2 unless a test supplies one. */
   hash?: (password: string) => Promise<string>;
+  /**
+   * The buyer-self-service grant of `customer_account.create`
+   * (`specs/189-command-middleware/` D-296.14), which this module's
+   * `registerModule` received from `ctx.buyerSelfServiceGrant`. The Command
+   * carries it when it is set: `CustomerAccountCommandService.create` sets it
+   * only after it checked its caller's grant (D-296.15), and the member
+   * command port never does — its Command is a child that inherits its
+   * parent's claim.
+   */
+  buyerSelfService?: BuyerSelfServiceGrant;
+  /**
+   * Issue #2250 — the module whose call grant `CustomerAccountCommandService.create`
+   * checked, recorded in the entry's after-state as `buyerSelfServiceCaller`;
+   * absent — an operator's create, a child Command — no key.
+   */
+  buyerSelfServiceCaller?: string;
 }
 
 export interface CustomerAccountCreatePrepared {
@@ -78,13 +106,15 @@ function makeCreateCustomerAccountCommand(
     action: 'customer_account.create',
     objectType: 'customer_account',
     objectId: customerAccountId,
-    // `specs/193-admin-form-extensions/` D-300.10 as amended by D-300.31 — the
-    // caller says this create is a buyer's own storefront write (the invitation
-    // acceptance, through `CustomerAccountCommandPort.create`), so a
-    // deployment's field rule does not refuse the invitee. Set per call, never
-    // by the Command type; the manifest lists the action in
-    // `buyerSelfServiceActions`, and an operator's create never passes it.
-    ...(input.buyerSelfService === true ? { buyerSelfService: true as const } : {}),
+    // `specs/193-admin-form-extensions/` D-300.10 as amended by D-300.31 — a
+    // buyer's own storefront write (the invitation acceptance, through
+    // `CustomerAccountCommandPort.create`), so a deployment's field rule does
+    // not refuse the invitee. Set per call, never by the Command type; the
+    // manifest lists the action in `buyerSelfServiceActions`, and an
+    // operator's create never passes it. `specs/189-command-middleware/`
+    // D-296.14, D-296.15 — the claim is this module's grant, handed over by the
+    // port once it checked the caller's grant.
+    ...(deps.buyerSelfService ? { buyerSelfService: deps.buyerSelfService } : {}),
     // `specs/193-admin-form-extensions/` FR-110: hookable, both phases.
     hookData: (record): CustomerAccountCreateHookData => ({ customerAccount: record }),
     outboxData: (record): CustomerAccountOutbox => ({
@@ -94,6 +124,7 @@ function makeCreateCustomerAccountCommand(
       changedCustomFields: [],
     }),
     run: async ({ em }) => {
+      await deps.personalMembership().assertMembershipAllowedWithin(em, input.organizationId, customerAccountId);
       const email = normalizeEmailAddress(input.email);
       if (await em.findOne(CustomerAccount, { email })) throw emailTaken();
       const account = em.create(CustomerAccount, {
@@ -128,7 +159,7 @@ function makeCreateCustomerAccountCommand(
       }
       const after = accountCreatedAuditState(account);
       createdFields = after['changedFields'] as string[];
-      return { result: deps.toRecord(account), before: null, after };
+      return { result: deps.toRecord(account), before: null, after: withBuyerSelfServiceCaller(after, deps.buyerSelfServiceCaller) };
     },
   };
 }

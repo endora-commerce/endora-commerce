@@ -26,19 +26,37 @@ export class NewsletterSelfService {
     };
   }
 
+  /**
+   * Feature 196 — the signed-in customer's subscribe is held to the required
+   * consents of `channelId`, the request's resolved channel (FR-008), and its
+   * records carry source `account`. The subscriber itself keeps no origin
+   * channel, as before.
+   */
   async subscribe(
     email: string,
     customerAccountId: string,
-    tags?: string[],
-    customFields?: Record<string, string | number | boolean | null>,
+    input: {
+      tags?: string[];
+      customFields?: Record<string, string | number | boolean | null>;
+      consents: readonly string[];
+      language?: string | undefined;
+      channelId: string;
+    },
   ): Promise<{ status: 'pending' | 'active' }> {
     return this.subscribers.subscribe({
       email,
       salesChannelId: null,
       source: 'account',
       customerAccountId,
-      ...(tags ? { tags } : {}),
-      ...(customFields ? { customFields } : {}),
+      ...(input.tags ? { tags: input.tags } : {}),
+      ...(input.customFields ? { customFields: input.customFields } : {}),
+      consents: {
+        codes: input.consents,
+        language: input.language,
+        source: 'account',
+        channelId: input.channelId,
+        enforce: true,
+      },
     });
   }
 

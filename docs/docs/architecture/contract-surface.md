@@ -7,7 +7,8 @@ description: What an overlay module, an installed package or an integration may 
 
 An overlay module, an installed package or an integration compiles against the platform's
 packages. The **contract surface** is the part of them it may depend on: the published ports, the
-hookable actions and their data, the manifest extension fields and the extensible host tables. This
+hookable actions and their data, the manifest extension fields, the extensible host tables and the
+admin zones an admin extension contributes to. This
 page says how each part of it may change between releases, so that you can tell what an upgrade
 can break and how much warning you get.
 
@@ -51,7 +52,7 @@ It depends on which way the value travels between you and the platform:
 | Port method | each method of such a port | stable | call |
 | Hookable action id | the `HookableActionRef` constants in `@endora-commerce/contracts` | frozen (`action`, `objectType`); additive-only (`phases`) | identity / write |
 | Hook data and outbox data | the type arguments of `HookableActionRef` | additive-only | read |
-| Manifest extension fields | `hookableActions`, `schemaExtensions` and the fields later releases add to the manifest schema | stable | write |
+| Manifest extension fields | `hookableActions`, `schemaExtensions`, the action listings `erasureActions`, `ruleCheckActions`, `buyerSelfServiceActions` and `buyerSelfServiceCalls`, and the fields later releases add to the manifest schema | stable | write |
 | Extensible host table | `CUSTOM_FIELD_HOST_BINDINGS` (`table`, `valueColumn`, `ownerModuleId`) and the host's primary key | frozen | identity |
 | Field-set id and admin form id | the `defineFieldSet` and `defineAdminForm` constants in `@endora-commerce/contracts` | frozen | identity |
 | Field key and section key | the members of those constants | stable | identity |
@@ -59,8 +60,19 @@ It depends on which way the value travels between you and the platform:
 | A field's `accepts` | the field declaration | stable | write |
 | Platform input control id and output type | `PLATFORM_INPUT_CONTROLS` | stable | identity |
 | Field format id and field-rule violation code | `FIELD_FORMATS` and `FIELD_RULE_CODES` | additive-only | identity / read |
+| Admin zone name | the members of `AdminZoneNameSchema` in `@endora-commerce/contracts` | stable | identity |
+| Zone props | the zone's entry in `AdminZonePropsMap` | additive-only | read |
+| Record-tab host reserved tab ids and default tab | `RECORD_TAB_HOSTS` (`reservedIds`, `defaultTab`) | stable | identity |
 
 The form-extension rows are explained on [Admin form extensions](./admin-form-extensions.md#contract-surface).
+
+**The admin zone rows.** A zone you contribute to keeps its name until a release after one that
+shipped it deprecated: a renamed zone arrives as a new name beside the old one, and the old member of
+`AdminZoneNameSchema` carries the `@deprecated` tag in its own doc comment for a release. The props a
+zone passes your component only grow — a host may add a prop, never remove or narrow one. On a
+record-tab zone, the host's `reservedIds` are the tab ids your contribution must not claim and
+`defaultTab` is where an unknown `?tab=` lands; a reserved id is removed, and the default tab
+changed, only after a deprecation release, so a link your tab builds keeps landing where it did.
 Kinds announced for later releases — side-table `extends` declarations, policy points, and
 command-middleware `meta` and `outcome` — join this table with the release that ships them.
 

@@ -71,13 +71,29 @@ describe('EntityExtensionDriftError', () => {
     ]);
     expect(error.name).toBe('EntityExtensionDriftError');
     expect(error.findings).toHaveLength(2);
-    expect(error.message).toContain('2 declared side table finding(s)');
+    expect(error.message).toContain('2 side table finding(s) refuse this database');
     expect(error.message).toContain(
       'foreign-key-not-cascade: module "acme_links" (package), table "acme_links_organization_refs" on organizations.Organization',
     );
     expect(error.message).toContain('make it on delete cascade');
     expect(error.message).toContain('table-missing: module "quote_requests" (core)');
     expect(error.message).toContain('run migrate up');
+  });
+
+  it('does not call an undeclared side table "declared" (FR-031, T060)', () => {
+    const error = new EntityExtensionDriftError([
+      {
+        rule: 'undeclared-entity-extension',
+        moduleId: 'legacy_flags',
+        origin: 'overlay',
+        table: 'legacy_order_flags',
+        host: 'orders.Order',
+        detail: "add extends: [{ entity: 'orders.Order', table: 'legacy_order_flags' }] to \"legacy_flags\"'s manifest",
+      },
+    ]);
+    expect(error.message).toContain('1 side table finding(s) refuse this database');
+    expect(error.message).not.toContain('declared side table');
+    expect(error.message).toContain('undeclared-entity-extension: module "legacy_flags" (overlay)');
   });
 });
 

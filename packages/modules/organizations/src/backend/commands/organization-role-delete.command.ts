@@ -1,3 +1,4 @@
+import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   type CustomerAccountRoleCommandPort,
@@ -47,11 +48,20 @@ function replacementRequired(message: string): HttpError {
  * all; the composite foreign keys (`on delete restrict`) refuse the delete if a
  * holder was missed.
  *
+ * The holders are read on this Command's own `EntityManager`
+ * (`holdersOfWithin`, issue #2241), once the Organization and both role rows
+ * are held — not on a second pooled connection while those locks are held.
+ *
+ * Lock order: the Organization `for update`, then the deleted and the
+ * replacement role rows, then each holder through its `change_role` child — the
+ * order of `customer_accounts`' `lockSubjectAndAdministrators`
+ * (`customer-account-role-rules.ts`), whose statement this relies on.
+ *
  * Audited against the Organization with the deleted role's last state.
  */
 export interface DeleteOrganizationRoleCommandDeps extends Omit<OrganizationRoleCommandDeps, 'reservedNames'> {
   /** `customer_accounts`' role Command port, resolved per call (`lazyPort`). */
-  readonly accounts: Pick<CustomerAccountRoleCommandPort, 'changeRole' | 'holdersOf'>;
+  readonly accounts: Pick<CustomerAccountRoleCommandPort<EntityManager>, 'changeRole' | 'holdersOfWithin'>;
 }
 
 export function makeDeleteOrganizationRoleCommand(
@@ -79,7 +89,9 @@ export function makeDeleteOrganizationRoleCommand(
         if (replacement === null) throw roleNotFound();
       }
 
-      const members = await deps.accounts.holdersOf(input.organizationId, role.id);
+      // On this Command's own transaction (issue #2241): another pooled
+      // connection would be held while the Organization is held `for update`.
+      const members = await deps.accounts.holdersOfWithin(ctx.em, input.organizationId, role.id);
       const invitationCount = await store.countInvitations(input.organizationId, role.id);
       const before = {
         role: auditRole(role, grantedCodes(role, deps.catalogue)),

@@ -23,7 +23,7 @@ import type {
   RegisterOrganizationRequest,
 } from '@endora-commerce/contracts';
 import { CommandBus, type Command } from '@endora-commerce/platform/commands';
-import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
+import { sealedBuyerSelfServiceGrants, sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 import { EventBus, type EventBase } from '@endora-commerce/platform/events';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
@@ -35,13 +35,22 @@ import { RegistrationService, type OrganizationEventBus } from '../services/regi
 // `specs/193-admin-form-extensions/` D-300.10 — `organization.register` is a
 // buyer self-service write, and the bus admits the flag only on an action a
 // manifest lists, so the bus is composed with this module's list.
+// `specs/189-command-middleware/` D-296.14 — and the claim is the grant
+// `registerModule` would receive, minted by a registry the bus binds against.
+const DECLARED = (manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'organizations', action }));
+const grants = sealedBuyerSelfServiceGrants(DECLARED);
 const buyerSelfService = {
   hooks: sealedCommandHookRegistry({
     hookableActions: [],
     moduleDependencies: {},
     hooks: [],
-    buyerSelfServiceActions: (manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'organizations', action })),
+    buyerSelfServiceActions: DECLARED,
   }),
+  buyerSelfServiceGrants: grants.registry,
+};
+const buyerSelfServiceGrants = {
+  register: grants.grantOf('organization.register'),
+  joinRequest: grants.grantOf('organization.join_request.create'),
 };
 
 // A local copy of `expectNoAuditValues` from `@endora-commerce/test-kit/audit`,
@@ -115,7 +124,7 @@ describe('organization.register — audit state (176 T005, D-288, O-2)', () => {
     em['transactional'] = async <T>(fn: (inner: EntityManager) => Promise<T>): Promise<T> => fn(em as never);
     const events = new EventBus<Record<string, EventBase>>();
     const commandBus = new CommandBus({ em: { fork: () => em } } as unknown as MikroORM, audit, events, buyerSelfService);
-    const accounts: CustomerAccountMemberCommandPort = {
+    const accounts: Pick<CustomerAccountMemberCommandPort, 'prepareCreate'> = {
       prepareCreate: async (input: CustomerAccountCreatePreparation) => ({
         customerAccountId: ACCOUNT,
         command: ({ organizationId, organizationRoleId }) => {
@@ -135,6 +144,7 @@ describe('organization.register — audit state (176 T005, D-288, O-2)', () => {
       }),
     };
     const service = new RegistrationService({
+      buyerSelfServiceGrants,
       emFactory: () => em as unknown as EntityManager,
       commandBus,
       events: events as unknown as OrganizationEventBus,

@@ -23,9 +23,12 @@ function memberCommands(em: unknown, commandBus: CommandBus): CustomerAccountCom
     commandBus,
     emFactory: () => em as never,
     twoFactorEnrolments: async () => new Set<string>(),
-    roles: { findRole: unwired('the role lookup'), predefinedRoleId: unwired('the role lookup') },
-    isPersonal: unwired('the personal-Organization check'),
-    personalOrganizations: { provisionFor: unwired('the personal-Organization provisioning') },
+    organizationFacts: unwired('the Organization facts'),
+    personalOrganizations: {
+      provisionFor: unwired('the personal-Organization provisioning'),
+      // Issue #2146 — the personal-membership rule allows every create here.
+      assertMembershipAllowedWithin: async () => undefined,
+    },
     sessions: { destroyAllForCustomer: unwired('the session store') },
     afterCommit: unwired('the after-commit scope'),
   });

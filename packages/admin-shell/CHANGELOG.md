@@ -1,5 +1,111 @@
 # @endora-commerce/admin-shell
 
+## 0.114.0
+
+### Minor Changes
+
+- 9ad3c39: New `/platform/policy-points` screen (`specs/188-policy-points/` FR-015, FR-026), with its AppShell
+  entry under Platform: every declared policy point with its owner, combiner, budget and failure
+  treatment, and every participant with its chain position, origin, whether the deployment granted it,
+  reason codes, live presence and any observed override. Behind `platform.modules.read`.
+- 6531e6b: **The _Form extensions_ platform screen** (`specs/193-admin-form-extensions/` WP-F; FR-072, US7).
+
+  - New read-only route `/platform/form-extensions` and a _Form extensions_ entry under _Platform_, after _Command hooks_ (weight 950), under `platform.modules.read`.
+  - One section per declared form, with its mode, owner and declaring module, and a _Not rendered_ badge naming the module that is switched off. A fields table lists each field's section, type, whether it is required, the kinds it accepts, and the overrides, one per module with its origin, its kinds, _Switched off_ when the module is off, and _Granted by the deployment_ on a package override.
+  - A slot-fields table per form, from the bundled admin contributions, with each slot module's presence; a slot module the deployment does not compose is not shown.
+  - The screen shows no operator-layer rows, and links to _Custom fields → Form layout_ for a holder of `custom_fields:read`.
+
+### Patch Changes
+
+- de0e9c6: **The _Form extensions_ screen keeps its slot fields when module presence cannot be read** (issue #2113, `specs/193-admin-form-extensions/` FR-072).
+
+  - When the module-presence request fails, `/platform/form-extensions` keeps every form's slot-fields table instead of dropping them all, and shows a warning that presence could not be read, so the slot fields' _Switched off_ marks may be missing or out of date. The code overrides' marks are the server's and are unaffected. `_lifecycle` ships the note as `platform.formExtensions.presenceUnknown` in `en` and `pl`.
+  - The screen's sidebar entry, its `open-form-extensions` palette action and its empty state draw `Puzzle` instead of `ClipboardList`, which _Custom fields → Form layout_ draws.
+
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [e78df9b]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [dfe5374]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [b616b85]
+- Updated dependencies [67944e2]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [438e82a]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [0e3f0cd]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [d12ef9a]
+- Updated dependencies [f2715a9]
+- Updated dependencies [57e97cc]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [06fe853]
+- Updated dependencies [74de9d9]
+- Updated dependencies [f85c47b]
+- Updated dependencies [f85c47b]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [38c65c7]
+- Updated dependencies [abbb71e]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [c5e298e]
+- Updated dependencies [56c9c78]
+- Updated dependencies [ffb5695]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [8dbb5ac]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [061df61]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+  - @endora-commerce/admin-kit@0.114.0
+
 ## 0.113.0
 
 ### Patch Changes

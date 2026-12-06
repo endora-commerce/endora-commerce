@@ -38,7 +38,12 @@ The flow has three steps:
    name, tax ID, VAT status, registered address, customer group, credit inheritance mode,
    fulfilment strategy and custom fields — choose the value to keep. The organization that
    stays keeps its own value unless you choose otherwise, and a value it left empty takes the
-   duplicate's. Order confirmation e-mails are always combined.
+   duplicate's. Order confirmation e-mails are always combined. A field you do not have
+   permission to change is locked to the value of the organization that stays, and the row
+   says so: *You do not have permission to change this field.* When combining the e-mails adds
+   recipients you do not have permission to change, a read-only **Order confirmation e-mails
+   (combined)** row says so before you start, and names the permission an administrator needs
+   to start the merge. You can still go on, but the start will be refused.
 3. **Confirm.** Tick *I understand that a merge cannot be undone* and choose **Start the
    merge**. The merge's progress opens.
 

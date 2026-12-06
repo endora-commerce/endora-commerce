@@ -1854,9 +1854,10 @@ export interface OpportunityTransitionInput {
  * FR-005 ("callable from a worker with no administrator", research R-21.3).
  *
  * **Options** ({@link AggregateCommandOptions}): `expectedVersion` is honoured
- * by `update` — the route's `If-Match` — and refused `409 VERSION_CONFLICT`
- * when the Opportunity has moved on; every other method ignores it, as its
- * route has no version rule. `source` is recorded as `source` in the audit
+ * by `update` and `setCustomFieldValues` — both run `crm.opportunity.update`,
+ * whose route checks `If-Match` — and refused `409 VERSION_CONFLICT` when the
+ * Opportunity has moved on; every other method ignores it, as its route has
+ * no version rule. `source` is recorded as `source` in the audit
  * entry's `stateAfter` beside the actor — **do not use `manual`, `order` or
  * `quote_request`**: they are the Opportunity's origin codes, which the create
  * entry records under the same key, and the Change history tab would read
@@ -1884,14 +1885,22 @@ export interface OpportunityTransitionInput {
 export interface OpportunityCommandPort {
   /** `crm.opportunity.create` — `POST /opportunities`. An absent `assignedAdminUserId` applies the default rule. */
   create(input: CreateOpportunityRequest, options?: AggregateCommandOptions): Promise<OpportunityRecord>;
-  /** `crm.opportunity.update` — `PATCH /opportunities/:id`; honours `expectedVersion`. */
+  /**
+   * `crm.opportunity.update` — `PATCH /opportunities/:id`; honours
+   * `expectedVersion`. A patch whose every field equals the stored one writes
+   * nothing: no audit entry, no version bump.
+   */
   update(id: string, patch: UpdateOpportunityRequest, options?: AggregateCommandOptions): Promise<OpportunityRecord>;
   /**
    * `crm.opportunity.update`, values only — what the route's `PATCH` records
    * for a body of `customFieldValues` alone. `merge` runs under the
    * Opportunity's row lock, inside the Command; the caller validates inside it
    * (`CustomFieldValuePort.validateAndMerge`), and a refusal it throws
-   * propagates unchanged and writes nothing.
+   * propagates unchanged and writes nothing. Honours `expectedVersion` as
+   * `update` does, checked under the lock before `merge` runs. A merge that
+   * answers the bag it was handed writes nothing: no audit entry, no version
+   * bump, as the route's `PATCH` and `update` answer an edit that changes
+   * nothing.
    */
   setCustomFieldValues(id: string, merge: CustomFieldMerge, options?: AggregateCommandOptions): Promise<OpportunityRecord>;
   /** `crm.opportunity.assign` — `POST /opportunities/:id/assign`; `null` unassigns, the same assignee writes nothing. */

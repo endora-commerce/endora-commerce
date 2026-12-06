@@ -337,6 +337,104 @@ registry, so its Commands run no `admit` and no `observe`, and no hooks either. 
 audited. `admit` is a business policy gate for the application's paths: do not rely on it to stop
 a maintenance command run by someone with shell and database access.
 
+**A catch-all `admit` never refuses an erasure** (since 0.114.0). A declared erasure — a Command
+an owner lists in its field set's `erasures` (`customer_account.anonymized`,
+`organization.anonymized`) or, when no field set carries it, in its manifest's `erasureActions`
+(`newsletter_subscriber.erase_for_account`, `forms.entries.erase_for_account`,
+`return_case.erase_personal_data`, `return_case.guest_data.erase`,
+`organization.join_request.erase_texts`) — is a write the platform owes the data subject whatever a deployment's
+policy is. An `admit` declared with `'*'`, or with a prefix such as `'customer_account.'`, does
+not match it, nor any Command running under it, so a maintenance switch or a rate limit cannot
+stop the retention sweep. `observe` still sees it. Only an `admit` that lists the erasure's action
+exactly can refuse it, which is how a deployment keeps a hold, such as a legal hold. That rule is
+named in the `erasures` of its `kernel.command-middleware` boot entry, and the boot logs a
+`kernel.command-middleware.erasure-admission` warning for it. The retention sweep logs each subject
+it refuses as `customers.anonymization.admission_refused`, at `error`, with the account id and the
+refusal code; the subject stays due and the daily tick retries it. This is different from the
+activation Command, which no `admit` can refuse even by naming it.
+
+**An erasure carries its grant** (since 0.114.0). The Command Bus does not trust an action name
+alone to say that a Command is an erasure. At composition the kernel mints one frozen **erasure
+grant** per declared erasure, for the module that declared it. That module asks for it while it
+registers, with `ctx.erasureGrant(action)`, and its erasure Command carries it as
+`Command.erasure`. The grant never enters the container. Composition fails with
+`ErasureGrantCompositionError` when a module asks for the grant of an action that is not a declared
+erasure, or of an erasure another module declared. The bus refuses, with
+`500 COMMAND_ERASURE_UNBOUND`, a Command whose action is a declared erasure but that carries no
+grant, and a Command that carries a grant that is not the one minted for its own action: another
+module's grant, a grant on a Command that is not an erasure, or a copy of the right shape. A root
+Command is refused before admission and before its transaction opens, and a child before its own
+admission, whether or not any middleware is composed.
+
+```ts
+// In the owning module's registerModule:
+const anonymization = ctx.erasureGrant('customer_account.anonymized');
+// …and in the factory of the erasure Command:
+return { action: 'customer_account.anonymized', objectType: 'customer_account', objectId: id,
+  erasure: anonymization, run: async ({ em }) => { /* the scrub */ } };
+```
+
+Only a bound erasure passes a catch-all or prefix `admit`. The Commands it runs as **children**
+inherit that through their lineage and need no grant of their own. That includes the children a
+`beforeCommit` hook runs under it. A child whose own action is a declared erasure still needs its
+own grant. A Command run outside the erasure, for example by an event subscriber after the commit,
+is a new root and is admitted as any other Command.
+
+**A buyer-self-service claim carries its grant** (since 0.114.0). `Command.buyerSelfService` marks
+a buyer's own storefront write, and the [field-rule check](./admin-form-extensions.md) skips it.
+The bus does not take the claim on trust. At composition the kernel mints one frozen
+**buyer-self-service grant** per action a manifest lists in `buyerSelfServiceActions`, for the
+module whose manifest lists it. That module asks for it while it registers, with
+`ctx.buyerSelfServiceGrant(action)`, and the factory of its storefront Command sets it as
+`Command.buyerSelfService`. The grant never enters the container. The actions are the manifests',
+known before any module registers, so the ask is judged at the call: composition fails with
+`BuyerSelfServiceGrantCompositionError` when a module asks for an action no manifest lists, or one
+another module's manifest lists.
+
+The bus refuses a claim on an action no manifest lists with `UndeclaredBuyerSelfServiceActionError`,
+as before. It refuses any other claim that is not the grant minted for the Command's own action
+with `500 COMMAND_BUYER_SELF_SERVICE_UNBOUND`. That covers a bare `true`, which was the claim before
+0.114.0, a copy of the right shape, another module's grant and a grant from another composition. It
+refuses at the same points as an unbound erasure: a root before admission and before its
+transaction opens, a child before its own admission, whether or not middleware is composed.
+`checkFieldRules` binds the claim of its probe the same way, so the dry run and the run agree.
+
+```ts
+// In the owning module's registerModule:
+const registration = ctx.buyerSelfServiceGrant('organization.register');
+// …and in the factory of the storefront Command:
+return { action: 'organization.register', objectType: 'organization', objectId: id,
+  buyerSelfService: registration, run: async ({ em }) => { /* the registration */ } };
+```
+
+The Commands a bound claim runs as **children** inherit it and need no grant of their own. A child
+that sets a claim itself needs the grant of its own action. The two grant kinds are separate
+types: an erasure grant is never a buyer-self-service grant, even for the same action and module.
+
+**A port call that claims buyer self-service carries the caller's grant** (since 0.114.0). A port
+that takes a `buyerSelfService` option from another module, such as
+`customerAccountCommandPort.createStandalone` and `create`, does not take the claim on trust
+either. The calling module lists the owner's action in its manifest's `buyerSelfServiceCalls`, and
+the kernel mints one frozen **caller grant** per entry, sealed in the same step as the owner grants,
+before the first module registers. Composition fails with
+`BuyerSelfServiceCallGrantCompositionError` for an action no manifest lists in
+`buyerSelfServiceActions`, for the caller's own action, and when the owner is not one of the
+caller's `dependencies`, `acknowledgedDependencies` or `refuses-without` edges. The caller asks for
+its grant with `ctx.buyerSelfServiceCallGrant(action)` and passes it as the option. The owner asks
+for `ctx.buyerSelfServiceCallCheck(action)` on one of its own actions and calls the check on the
+option before it builds the Command: anything but a caller grant this composition minted for the
+action, a bare `true` included, is refused `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND`, and
+nothing is written or audited. Then the owner puts its own grant on the Command. The bus never
+accepts a caller grant as `Command.buyerSelfService`.
+
+```ts
+// In the calling module's manifest and registerModule:
+buyerSelfServiceCalls: ['customer_account.register_standalone'],
+const registration = ctx.buyerSelfServiceCallGrant('customer_account.register_standalone');
+// …and where it calls the owner's port:
+await accounts.createStandalone(input, { buyerSelfService: registration });
+```
+
 ## Reversibility & undo
 
 A command may capture per-record before/after state so an operator can **undo** it.

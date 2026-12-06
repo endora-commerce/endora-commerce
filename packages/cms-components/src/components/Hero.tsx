@@ -1,7 +1,7 @@
 'use client';
 
 import { renderContext, type ComponentConfig, type Fields, type PuckComponent } from '@puckeditor/core';
-import { useContext, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useRef, type CSSProperties, type ReactNode, type Ref } from 'react';
 import type { JSONContent } from '@tiptap/core';
 import {
   buildResponsiveSpacingVars,
@@ -40,7 +40,7 @@ import type {
   TypeToken,
 } from '../schema/component-types.js';
 import { useBreakpointVideo } from '../hooks/use-breakpoint-video.js';
-import { useReveal } from '../hooks/use-reveal.js';
+import { revealElementAttrs, useReveal } from '../hooks/use-reveal.js';
 import { splitHtmlWords } from '../utils/split-words.js';
 import { alignField, GAP_OPTIONS, revealField, sizeFieldWithDefault } from '../fields/section-block-fields.js';
 import { alignTierAttrs, isEmptyInline, responsiveAlign, tokensOf } from './section-parts.js';
@@ -53,7 +53,7 @@ import { BUTTON_SPEC_OBJECT_FIELDS, buttonFromLegacy, specAtTier } from './Butto
 import { ButtonView } from './ButtonView.js';
 import { buttonWidthClasses, buttonWidthField } from './button-full-width.js';
 import { TYPE_SIZE_OPTIONS } from './Heading.js';
-import { countInlineRichWords, InlineRich } from './InlineRich.js';
+import { InlineRich } from './InlineRich.js';
 import { Picture } from './Picture.js';
 import { useCmsRenderAssets, useCmsRenderMediaBaseUrl } from './render-context.js';
 import { htmlFromTiptap } from './rich-content-shared.js';
@@ -426,6 +426,8 @@ function HeroText({
   sizePx,
   tier,
   revealTarget = false,
+  revealRef,
+  revealAttrs,
   wordStart,
   weight,
   maxWidth,
@@ -442,6 +444,9 @@ function HeroText({
   tier: BreakpointTier | null;
   /** A fade-and-rise target of the hero's reveal. */
   revealTarget?: boolean;
+  /** Feature 195 (R-07, R-08): the element `useReveal` watches, and its first-paint reveal attributes. */
+  revealRef?: Ref<HTMLElement> | undefined;
+  revealAttrs?: Record<string, string> | undefined;
   /** The word reveal: split into words numbered from here. */
   wordStart?: number;
   /** T151: a weight (300–800) over the size's own; `default` or unset keeps it. */
@@ -521,7 +526,9 @@ function HeroText({
 
   return (
     <Tag
+      ref={revealRef as Ref<never> | undefined}
       className={classes.join(' ')}
+      {...(revealAttrs ?? {})}
       {...(measure && (align === 'center' || align === 'right' || alignTiers) ? { 'data-align': align ?? 'left' } : {})}
       {...(measure ? alignTierAttrs(alignTiers) : {})}
       {...(Object.keys(style).length > 0 ? { style: style as CSSProperties } : {})}
@@ -634,6 +641,8 @@ function HeroBodyText({
   props,
   tier,
   revealTarget = false,
+  revealRef,
+  revealAttrs,
   wordStart,
   align,
   alignTiers,
@@ -641,6 +650,9 @@ function HeroBodyText({
   props: HeroProps;
   tier: BreakpointTier | null;
   revealTarget?: boolean;
+  /** Feature 195 (R-07, R-08): the element `useReveal` watches, and its first-paint reveal attributes. */
+  revealRef?: Ref<HTMLDivElement> | undefined;
+  revealAttrs?: Record<string, string> | undefined;
   wordStart?: number | undefined;
   align?: 'left' | 'center' | 'right';
   alignTiers?: { md: 'left' | 'center' | 'right'; lg: 'left' | 'center' | 'right' } | undefined;
@@ -670,7 +682,9 @@ function HeroBodyText({
   ].join(' ');
   const style = { ...(measure?.style ?? {}), ...text.style };
   const attrs = {
+    ref: revealRef,
     className,
+    ...(revealAttrs ?? {}),
     ...(Object.keys(style).length > 0 ? { style: style as CSSProperties } : {}),
     ...(measure && (align === 'center' || align === 'right' || alignTiers) ? { 'data-align': align ?? 'left' } : {}),
     ...(measure ? alignTierAttrs(alignTiers) : {}),
@@ -900,13 +914,22 @@ export function carrySpaceAfterIntoOrder(props: HeroProps): HeroProps | undefine
 function HeroBody({ props: stored, tier }: { props: HeroProps; tier: BreakpointTier | null }): ReactNode {
   const props = effectiveProps(stored);
   const frameRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
   const lead = useIsLeadBlock((stored as { id?: unknown }).id);
   useBreakpointVideo(frameRef, ':scope > .cmsc-pb-hero__media video[data-bp]');
   // The reveal applies to the statement and the body (contracts/blocks.md); never in the editor canvas.
-  useReveal(contentRef, props.reveal, { disabled: tier !== null });
-  const fadeUp = props.reveal?.effect === 'fade-up';
-  const words = props.reveal?.effect === 'words';
+  // Feature 195 (R-08): to the texts `revealTargets` names (unset: both), each watched on its own,
+  // so each animates when it comes into view, and each word stagger starts at 0 (FR-018).
+  const statementRef = useRef<HTMLElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const targets = props.revealTargets ?? 'statement-and-body';
+  const revealStatement = targets !== 'body' ? props.reveal : undefined;
+  const revealBody = targets !== 'statement' ? props.reveal : undefined;
+  useReveal(statementRef, revealStatement, { disabled: tier !== null });
+  useReveal(bodyRef, revealBody, { disabled: tier !== null });
+  const effect = props.reveal?.effect;
+  const fadeUp = effect === 'fade-up';
+  // `words-rise` splits the text exactly as `words` does (R-09).
+  const words = effect === 'words' || effect === 'words-rise';
 
   const media = props.media;
   const placement = props.mediaPlacement ?? 'background';
@@ -973,8 +996,10 @@ function HeroBody({ props: stored, tier }: { props: HeroProps; tier: BreakpointT
         maxWidthPx={props.statementMaxWidthPx}
         align={align}
         alignTiers={aligned.tiers}
-        revealTarget={fadeUp}
-        {...(words ? { wordStart: 0 } : {})}
+        revealTarget={fadeUp && revealStatement !== undefined}
+        revealRef={statementRef}
+        revealAttrs={revealElementAttrs(revealStatement, tier === null)}
+        {...(words && revealStatement !== undefined ? { wordStart: 0 } : {})}
       />
     ),
     body: (
@@ -984,8 +1009,10 @@ function HeroBody({ props: stored, tier }: { props: HeroProps; tier: BreakpointT
         tier={tier}
         align={align}
         alignTiers={aligned.tiers}
-        revealTarget={fadeUp}
-        wordStart={words ? (isEmptyInline(props.statement) ? 0 : countInlineRichWords(props.statement as never)) : undefined}
+        revealTarget={fadeUp && revealBody !== undefined}
+        revealRef={bodyRef}
+        revealAttrs={revealElementAttrs(revealBody, tier === null)}
+        wordStart={words && revealBody !== undefined ? 0 : undefined}
       />
     ),
     buttons:
@@ -1014,7 +1041,6 @@ function HeroBody({ props: stored, tier }: { props: HeroProps; tier: BreakpointT
         {hasVisualMedia(media) ? <HeroMediaLayer media={media} placement={placement} priority={lead} /> : null}
         {overlay ? <div className="cmsc-pb-hero__overlay" aria-hidden style={overlay} /> : null}
         <div
-          ref={contentRef}
           className={[
             'cmsc-pb-hero__content',
             tier === null ? 'cmsc-pb-padding' : '',
@@ -1338,6 +1364,16 @@ const HERO_FIELDS = {
   },
   mediaSpacePx: { type: 'number' as const, label: 'Custom space below the media (px)', min: 0, max: 400, step: 1, metadata: PB_RESPONSIVE_METADATA },
   reveal: revealField(),
+  // Feature 195 (R-08): which texts the reveal applies to; shown once an effect is chosen.
+  revealTargets: {
+    type: 'radio' as const,
+    label: 'Reveal applies to',
+    options: [
+      { label: 'Statement and body', value: 'statement-and-body' },
+      { label: 'Statement only', value: 'statement' },
+      { label: 'Body only', value: 'body' },
+    ],
+  },
   cornerRadius: CORNER_RADIUS_FIELD,
   shadow: SHADOW_FIELD,
   margin: BOX_MARGIN_FIELD,
@@ -1457,6 +1493,8 @@ const heroConfig: ComponentConfig<{ props: HeroProps }> = {
       // R20E (T299, T300): the eyebrow's look with an eyebrow, the proof caption's with a caption.
       if (EYEBROW_LOOK_KEYS.has(key) && !props.eyebrow?.trim()) continue;
       if (PROOF_CAPTION_KEYS.has(key) && !props.socialProof?.caption?.trim()) continue;
+      // Feature 195 (R-08): the reveal targets once an effect is chosen.
+      if (key === 'revealTargets' && (props.reveal?.effect ?? 'none') === 'none') continue;
       fields[key] = key === 'overlay' ? overlayFieldFor(field, props.overlay?.kind) : field;
     }
     return fields as unknown as Fields<HeroProps>;

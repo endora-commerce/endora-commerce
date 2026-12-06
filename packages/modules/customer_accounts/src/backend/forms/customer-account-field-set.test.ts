@@ -20,6 +20,7 @@ import {
   type CustomerAccountRecord,
 } from '@endora-commerce/contracts';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
+import { sealedBuyerSelfServiceGrants } from '@endora-commerce/test-kit/command-hooks';
 import { expectFieldSetMatchesSchemas, expectFieldSetWriters } from '@endora-commerce/test-kit/forms';
 import { manifest } from '../../manifest.js';
 import { makeAnonymizeCustomerAccountCommand } from '../commands/customer-account-anonymize.command.js';
@@ -64,10 +65,24 @@ function account(): CustomerAccount {
 const toRecord = (row: CustomerAccount): CustomerAccountRecord => toCustomerAccountRecord(row, false);
 const provisioning = {} as PersonalOrganizationProvisionApi;
 
-async function createCommand(buyerSelfService?: true) {
+// `specs/189-command-middleware/` D-296.14 — the grants `registerModule` would receive.
+const GRANTS = sealedBuyerSelfServiceGrants((manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action })));
+
+/**
+ * `specs/189-command-middleware/` D-296.15 — the factory carries the owner's
+ * grant when it is handed one, which the port does only for a caller claim
+ * that passed its check; the input carries no claim.
+ */
+async function createCommand(grant: boolean = false) {
   const prepared = await prepareCustomerAccountCreate(
-    { email: 'ada@example.test', password: 'a-long-password', firstName: 'Ada', lastName: 'Lovelace', ...(buyerSelfService ? { buyerSelfService } : {}) },
-    { toRecord, hash: async () => 'hashed' },
+    { email: 'ada@example.test', password: 'a-long-password', firstName: 'Ada', lastName: 'Lovelace' },
+    // Issue #2146 — the personal-membership rule allows the create.
+    {
+      toRecord,
+      hash: async () => 'hashed',
+      personalMembership: () => ({ assertMembershipAllowedWithin: async () => undefined }),
+      ...(grant ? { buyerSelfService: GRANTS.grantOf('customer_account.create') } : {}),
+    },
   );
   return prepared.command({ organizationId: ORG_ID, organizationRoleId: ROLE_ID });
 }
@@ -76,13 +91,13 @@ function standalone(options: { buyerSelfService?: true } = {}) {
   return makeRegisterStandaloneCommand(
     { personalOrganizations: provisioning },
     { email: 'ada@example.test', firstName: 'Ada', lastName: 'Lovelace', passwordHash: 'hashed' },
-    options,
+    options.buyerSelfService ? { buyerSelfService: GRANTS.grantOf('customer_account.register_standalone') } : {},
   );
 }
 
 function social() {
   return makeRegisterSocialCommand(
-    { personalOrganizations: provisioning },
+    { personalOrganizations: provisioning, buyerSelfService: GRANTS.grantOf('customer_account.register_social') },
     { customerAccountId: ACCOUNT_ID, email: 'ada@example.test', passwordHash: 'hashed', salesChannelId: CHANNEL, preferredLanguage: null },
   );
 }
@@ -202,18 +217,18 @@ describe('who declares a write buyer self-service (D-300.10 as amended by D-300.
     ]);
   });
 
-  it('puts the caller’s flag on customer_account.create, and sets none without it (the invitation acceptance, T088)', async () => {
-    expect((await createCommand(true)).buyerSelfService).toBe(true);
+  it('puts the grant it is handed on customer_account.create, and sets none without it (the invitation acceptance, T088; 189 D-296.15)', async () => {
+    expect((await createCommand(true)).buyerSelfService).toBe(GRANTS.grantOf('customer_account.create'));
     expect((await createCommand()).buyerSelfService).toBeUndefined();
   });
 
   it('puts the caller’s flag on register_standalone, and sets none without it: a system caller is bound', () => {
-    expect(standalone({ buyerSelfService: true }).buyerSelfService).toBe(true);
+    expect(standalone({ buyerSelfService: true }).buyerSelfService).toBe(GRANTS.grantOf('customer_account.register_standalone'));
     expect(standalone().buyerSelfService).toBeUndefined();
   });
 
   it('always declares the federated sign-in buyer self-service: only the storefront starts it', () => {
-    expect(social().buyerSelfService).toBe(true);
+    expect(social().buyerSelfService).toBe(GRANTS.grantOf('customer_account.register_social'));
   });
 
   it('declares the field set in the manifest', () => {

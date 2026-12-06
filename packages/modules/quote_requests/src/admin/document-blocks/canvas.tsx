@@ -119,13 +119,29 @@ function Parties(props: Props): ReactElement {
   const sample = useDocumentSample<QuoteRequestDocumentData>();
   const buyer = sample?.buyer;
   const sections: { title: string; lines: (string | null | undefined)[] }[] = [];
+  const taxIdLabel = str(props['taxIdLabel'], t('documentBlocks.parties.taxId'));
+  // `specs/199-quote-request-parties/` T047 — the payer first, as the PDF prints it (T035): left out
+  // when it is the buyer (printed once, FR-002) or when the quote has no payer to print yet.
+  const payer = sample?.payer ?? null;
+  if (flag(props['showPayer'], true) && payer && !payer.sameAsBuyer) {
+    sections.push({
+      title: str(props['payerHeading'], t('documentBlocks.parties.payer')),
+      lines: [
+        payer.organizationName,
+        flag(props['showTaxId'], true) && payer.taxId ? `${taxIdLabel} ${payer.taxId}` : null,
+        ...(flag(props['showAddress'], true) && payer.address
+          ? [payer.address.line1, payer.address.line2, `${payer.address.postalCode} ${payer.address.city}`, payer.address.country]
+          : []),
+      ],
+    });
+  }
   if (buyer) {
     sections.push({
       title: str(props['buyerHeading'], t('documentBlocks.parties.buyer')),
       lines: [
         buyer.organizationName,
         flag(props['showLegalName'], true) && buyer.legalName !== buyer.organizationName ? buyer.legalName : null,
-        flag(props['showTaxId'], true) && buyer.taxId ? `${str(props['taxIdLabel'], t('documentBlocks.parties.taxId'))} ${buyer.taxId}` : null,
+        flag(props['showTaxId'], true) && buyer.taxId ? `${taxIdLabel} ${buyer.taxId}` : null,
         ...(flag(props['showAddress'], true) && buyer.address
           ? [buyer.address.line1, buyer.address.line2, `${buyer.address.postalCode} ${buyer.address.city}`, buyer.address.country]
           : []),

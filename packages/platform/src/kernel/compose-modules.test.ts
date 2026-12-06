@@ -543,8 +543,8 @@ describe('composeModules — command middleware (189 T015, FR-002, FR-034)', () 
         msg: 'kernel.command-middleware',
         obj: {
           middleware: [
-            { module: 'acme_hold', id: 'hold', phase: 'admit', origin: 'deployment', position: 1, actions: ['organization.'] },
-            { module: 'acme_metrics', id: 'timing', phase: 'observe', origin: 'package', position: null, actions: '*' },
+            { module: 'acme_hold', id: 'hold', phase: 'admit', origin: 'deployment', position: 1, actions: ['organization.'], erasures: [] },
+            { module: 'acme_metrics', id: 'timing', phase: 'observe', origin: 'package', position: null, actions: '*', erasures: [] },
           ],
         },
       },

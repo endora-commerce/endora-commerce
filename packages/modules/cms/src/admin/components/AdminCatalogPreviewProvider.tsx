@@ -8,7 +8,11 @@ import type {
   CmsProductSummary,
 } from '@endora-commerce/cms-components';
 import { CatalogPreviewProvider as CmsCatalogPreviewProvider } from '@endora-commerce/cms-components';
-import type { FormBlockData, FormEditorNote } from '@endora-commerce/cms-components/utils/catalog-preview-bridge';
+import type {
+  FormBlockData,
+  FormEditorNote,
+  NewsletterConsentBlockData,
+} from '@endora-commerce/cms-components/utils/catalog-preview-bridge';
 import type { PublicFormDefinition } from '@endora-commerce/contracts';
 import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -183,6 +187,19 @@ export async function fetchAdminFormRead(
   }
 }
 
+/**
+ * Feature 196 (`specs/196-newsletter-consents/` contracts/storefront-and-block.md §1) — the canvas's
+ * read of the newsletter consents a `newsletter.Signup` (or a contact form's newsletter opt-in) shows:
+ * the newsletter's public consent read over HTTP, as the storefront reads it (`cms` gains no
+ * dependency on `newsletter`). A failed read — the newsletter off — rejects, and the block shows a
+ * neutral line per selected code.
+ */
+export async function fetchAdminNewsletterConsents(language: string | undefined): Promise<NewsletterConsentBlockData> {
+  const query = language ? `?language=${encodeURIComponent(language)}` : '';
+  const response = await apiClient.get<{ data: NewsletterConsentBlockData }>(`/api/v1/newsletter/consents${query}`);
+  return { items: response.data.items };
+}
+
 function createAdminCatalogPreviewApi(formNotes: Readonly<Record<FormEditorNote, string>>): CatalogPreviewApi {
   return {
     async fetchProductsBySlugs(slugs: string[]): Promise<CmsProductSummary[]> {
@@ -223,6 +240,7 @@ function createAdminCatalogPreviewApi(formNotes: Readonly<Record<FormEditorNote,
 
     fetchBlogPosts: fetchAdminBlogPosts,
     fetchForm: (formId: string) => fetchAdminFormRead(formId, formNotes),
+    fetchNewsletterConsents: () => fetchAdminNewsletterConsents(undefined),
   };
 }
 

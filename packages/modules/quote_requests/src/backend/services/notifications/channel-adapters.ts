@@ -15,7 +15,12 @@ import type {
   TransactionalEmailSender,
   TransactionalSendOutcome,
 } from '@endora-commerce/contracts';
-import { LANGUAGE_FALLBACK, SUPPORTED_LANGUAGES, type SupportedLanguage } from '@endora-commerce/contracts';
+import {
+  LANGUAGE_FALLBACK,
+  SUPPORTED_LANGUAGES,
+  storefrontPagePathFor,
+  type SupportedLanguage,
+} from '@endora-commerce/contracts';
 import {
   configuredAdminBaseUrl,
   rethrowIfModuleDisabled,
@@ -28,6 +33,7 @@ import { QuoteRequestRevision } from '../../entities/quote-request-revision.enti
 import type { ChannelAdapter, DeliveryContext, DeliveryOutcome } from './delivery-service.js';
 import type { QuoteRequestNotificationChange, QuoteRequestNotificationChannel } from './notification-matrix.js';
 import { RFQ_HANDLE_PERMISSION, type OrgWideViewerRoleIds } from './recipients.js';
+import { contactEligibility, type QuoteRootOf } from '../recipient-eligibility.js';
 
 /**
  * The delivered channels of `specs/179-rfq-and-customer-notifications/` — the
@@ -123,9 +129,10 @@ export function quoteRequestCentreText(
 }
 
 /**
- * Where a request is on the storefront, storefront-relative and without a
- * locale prefix (the storefront localises it): the centre entry's link, and
- * the path the customer e-mail appends to the channel's storefront address.
+ * Where a request is on the storefront: its **logical** path, storefront-relative
+ * and without a language prefix. The centre entry and the push carry it as it is
+ * (the storefront localises it); the customer e-mail composes it in its own
+ * language through `storefrontPagePathFor` first (issue #2003).
  */
 export function quoteRequestStorefrontLinkPath(rfqId: string): string {
   return `/quote-requests/${rfqId}`;
@@ -207,6 +214,11 @@ export interface ChannelAdapterDeps {
   /** The roles whose holders open every request of an Organization — the visibility rule, shared. */
   orgWideViewerRoleIds: OrgWideViewerRoleIds;
   organizations: Pick<OrganizationDetailsPort, 'findById'>;
+  /**
+   * `specs/199-quote-request-parties/` T030 — the root of the request's tree, for a requester who
+   * is a head-office account; the same reader the recording step uses.
+   */
+  rootOf: QuoteRootOf;
   /** `admin_notifications`' record port; the bell entry is written on the record's transaction. */
   bell: AdminNotificationRecordPort<EntityManager>;
   /** `customer_notifications`' record port; the centre entry is written on the record's transaction. */
@@ -279,15 +291,22 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
     return held.includes('*') || held.includes(RFQ_HANDLE_PERMISSION) ? admin : null;
   };
 
-  /** A customer who may still be told: live, a member of the request's Organization, and able to open it. */
+  /**
+   * A customer who may still be told and able to open the request: the requester while
+   * `recipientEligibility` answers `eligible` (a live branch member, or a live head-office account
+   * holding roll-up — `specs/199-quote-request-parties/` T030), anyone else while a live member
+   * of the request's Organization holding an Organization-wide viewer role. The recording step's
+   * rule, asked again at delivery.
+   */
   const viewer = async (rfq: QuoteRequest, customerAccountId: string): Promise<CustomerAccountRecord | null> => {
     const account = await deps.customerAccounts.findById(customerAccountId);
+    if (account !== null && account.id === rfq.customerAccountId) {
+      return (await contactEligibility(account, rfq.organizationId, deps.rootOf)) === 'eligible' ? account : null;
+    }
     if (!account || account.deletedAt !== null || account.blockedAt !== null || account.anonymizedAt !== null) return null;
     if (account.organizationId !== rfq.organizationId) return null;
-    if (account.id !== rfq.customerAccountId) {
-      const viewers = await deps.orgWideViewerRoleIds(rfq.organizationId);
-      if (!viewers.includes(account.organizationRoleId)) return null;
-    }
+    const viewers = await deps.orgWideViewerRoleIds(rfq.organizationId);
+    if (!viewers.includes(account.organizationRoleId)) return null;
     return account;
   };
 
@@ -424,6 +443,14 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
         const language = channel?.defaultLanguage || 'en-US';
         const known = await facts(context, channel, language);
         const base = channel ? (await deps.storefrontUrl(channel.id))?.trim().replace(/\/+$/, '') ?? '' : '';
+        // Issue #2003 — the request's page in the e-mail's language, under the
+        // channel's URL prefix for it (feature 167, FR-034), as every storefront
+        // link a message carries is composed.
+        const path = storefrontPagePathFor({
+          path: quoteRequestStorefrontLinkPath(rfq.id),
+          channel,
+          requestedLanguage: language,
+        });
         return send(context, {
           code: customerEmailCode(record.change),
           salesChannelId: rfq.salesChannelId ?? null,
@@ -432,7 +459,7 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
           variables: {
             quote: {
               number: quoteRequestNumber(rfq),
-              url: base ? `${base}${quoteRequestStorefrontLinkPath(rfq.id)}` : '',
+              url: base ? `${base}${path}` : '',
               previousNumber: known.previousNumber,
               validUntil: known.validUntil,
               revisionNumber: known.revisionNumber,

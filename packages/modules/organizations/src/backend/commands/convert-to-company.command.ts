@@ -22,13 +22,15 @@ import { taxIdAvailableFor } from './create-organization.command.js';
 /** The event name, as `OrganizationEvents` declares it. */
 export const ORGANIZATION_CONVERTED_TO_COMPANY = 'organization.converted_to_company.v1';
 
-export type ConversionRefusal = 'not_personal' | 'deleted' | 'owner_not_administrator';
+export type ConversionRefusal = 'not_personal' | 'deleted' | 'owner_not_administrator' | 'no_active_administrator';
 
 const REFUSAL_MESSAGES: Readonly<Record<ConversionRefusal, string>> = {
   not_personal: 'This organization is already a company.',
   deleted: 'A deleted organization cannot be converted.',
   owner_not_administrator:
     "The organization's member is not its Administrator, so it cannot be converted.",
+  no_active_administrator:
+    'The organization has no active, unblocked Administrator, so it cannot be converted. Unblock or restore its member first.',
 };
 
 export function conversionRefusal(code: ConversionRefusal): HttpError {
@@ -132,6 +134,20 @@ export function makeConvertToCompanyCommand(
       const members = await deps.accounts.listByOrganization(org.id, { activeOnly: true });
       if (members.some((member) => member.organizationRoleId !== administratorRoleId)) {
         throw conversionRefusal('owner_not_administrator');
+      }
+      // Issue #1966 (owner ruling) — a company with no active, unblocked
+      // Administrator could never be administered, so the conversion is
+      // refused while the member is blocked (`blockedAt`) or removed (left out
+      // by `activeOnly`). Counted under this row's `for update`. The read is
+      // `customer_accounts`' port, on its own connection (#2191), and takes no
+      // account lock: this Command locks no `customer_accounts` row. The
+      // membership Commands take this row before any account row (issue #2211;
+      // the lock order is stated once, on `lockSubjectAndAdministrators` in
+      // `customer_accounts`' `customer-account-role-rules.ts`), so a block or
+      // deletion of the Administrator either committed before this read or
+      // waits for this conversion and then counts the company's Administrators.
+      if (!members.some((member) => member.organizationRoleId === administratorRoleId && member.blockedAt == null)) {
+        throw conversionRefusal('no_active_administrator');
       }
 
       const before = {

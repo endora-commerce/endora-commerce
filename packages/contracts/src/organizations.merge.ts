@@ -13,7 +13,6 @@ import {
   recordMergePreviewSchema,
   recordMergeRecordSchema,
   type RecordMergeChoice,
-  type RecordMergePreview,
   type RecordMergeRecord,
 } from './record-merge.js';
 
@@ -92,7 +91,50 @@ export const organizationMergeListQuerySchema = z
   .strict();
 export type OrganizationMergeListQuery = z.infer<typeof organizationMergeListQuerySchema>;
 
-export const organizationMergePreviewResponseSchema = z.object({ data: recordMergePreviewSchema });
+/**
+ * One offered field of an Organization merge preview. `writable`
+ * (`specs/193-admin-form-extensions/` T107, issue #2094): whether the
+ * administrator who asked for the preview may change the field — `false` when
+ * taking the duplicate's value would change an organization field-set key whose
+ * effective `writePermission` they lack, so the start would refuse that choice
+ * `403 FIELD_WRITE_FORBIDDEN`. The merge screen then keeps the survivor's value.
+ * Absent: not judged (`organizationDetailsPort.previewMerge`, which has no
+ * administrator to ask about). Validation rules are not judged here: they
+ * depend on the chosen value, which the start alone sees.
+ */
+export const organizationMergePreviewFieldSchema = z.object({
+  code: z.string(),
+  survivor: z.unknown(),
+  loser: z.unknown(),
+  default: choiceSchema,
+  writable: z.boolean().optional(),
+});
+export type OrganizationMergePreviewField = z.infer<typeof organizationMergePreviewFieldSchema>;
+
+/**
+ * The order-confirmation e-mails of an Organization merge preview (issue
+ * #2169). They are never an offered field: the start always writes the union
+ * of both lists. Sent only when that union changes the survivor's list, and
+ * only by the admin preview route, saying whether the administrator who asked
+ * may change the recipients — `false` when the field set's effective
+ * `writePermission` on `orderConfirmationEmails` is one they lack, so the start
+ * would refuse `403 FIELD_WRITE_FORBIDDEN`; `permission` names it then. Absent:
+ * the union leaves the survivor's list as it was, or nothing judged it. Never
+ * the control: the start asks again.
+ */
+export const organizationMergePreviewEmailUnionSchema = z.object({
+  writable: z.boolean(),
+  permission: z.string().optional(),
+});
+export type OrganizationMergePreviewEmailUnion = z.infer<typeof organizationMergePreviewEmailUnionSchema>;
+
+/** The record-merge preview, its offered fields carrying `writable`, and the e-mail union's own (#2169). */
+export const organizationMergePreviewSchema = recordMergePreviewSchema.extend({
+  fields: z.array(organizationMergePreviewFieldSchema),
+  orderConfirmationEmails: organizationMergePreviewEmailUnionSchema.optional(),
+});
+
+export const organizationMergePreviewResponseSchema = z.object({ data: organizationMergePreviewSchema });
 export type OrganizationMergePreviewResponse = z.infer<typeof organizationMergePreviewResponseSchema>;
 
 /**
@@ -115,7 +157,7 @@ export type OrganizationMergeRecordResponse = z.infer<typeof organizationMergeRe
 export const organizationMergeListResponseSchema = z.object({ data: z.array(organizationMergeViewSchema) });
 export type OrganizationMergeListResponse = z.infer<typeof organizationMergeListResponseSchema>;
 
-export type OrganizationMergePreview = RecordMergePreview;
+export type OrganizationMergePreview = z.infer<typeof organizationMergePreviewSchema>;
 export type OrganizationMergeRecord = RecordMergeRecord;
 
 /**

@@ -249,7 +249,9 @@ export const sectionContentPositionSchema = z.enum(['start', 'center', 'end']);
 export type SectionContentPosition = z.infer<typeof sectionContentPositionSchema>;
 
 export const revealSettingSchema = z.object({
-  effect: z.enum(['none', 'fade-up', 'words']),
+  // Feature 195 (R-09): `words-rise` — words fade in while rising into place. Only
+  // the hero and statement blocks offer it; a section that stored it renders `fade-up`.
+  effect: z.enum(['none', 'fade-up', 'words', 'words-rise']),
   desktopOnly: z.boolean().default(false),
 });
 export type RevealSetting = z.infer<typeof revealSettingSchema>;

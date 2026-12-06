@@ -2,7 +2,10 @@
 import { renderToString } from 'react-dom/server';
 import { Render, type ComponentConfig, type Config, type Data, type Fields } from '@puckeditor/core';
 import { describe, expect, it, vi } from 'vitest';
+import type { PublicNewsletterConsent } from '@endora-commerce/contracts';
 import { defaultPageBuilderConfig } from '../index.js';
+import { blockDataKey, newsletterConsentsDataRequest, type BlockData } from '../utils/block-data.js';
+import { CatalogPreviewProvider } from './catalog-preview-context.js';
 import { CmsRenderProvider, type CmsContactFormText, type CmsRenderLocation } from './render-context.js';
 
 vi.hoisted(() => {
@@ -33,6 +36,8 @@ interface RenderOptions {
   text?: CmsContactFormText;
   sectionAnchor?: string | null;
   localizePath?: (path: string) => string;
+  /** The block data a server resolved for the page (feature 196: the newsletter's consents). */
+  blockData?: BlockData;
 }
 
 function html(props: Record<string, unknown> = {}, options: RenderOptions = {}): string {
@@ -60,7 +65,13 @@ function html(props: Record<string, unknown> = {}, options: RenderOptions = {}):
       {...(options.text ? { contactFormText: options.text } : {})}
       {...(options.localizePath ? { localizePath: options.localizePath } : {})}
     >
-      <Render config={config} data={{ root: { props: {} }, content }} />
+      {options.blockData === undefined ? (
+        <Render config={config} data={{ root: { props: {} }, content }} />
+      ) : (
+        <CatalogPreviewProvider data={options.blockData}>
+          <Render config={config} data={{ root: { props: {} }, content }} />
+        </CatalogPreviewProvider>
+      )}
     </CmsRenderProvider>,
   );
 }
@@ -232,6 +243,27 @@ describe('cms.ContactForm — server render (T107)', () => {
     expect(dom({ messages: { error: 'Check the form.' } }, { location: invalid }).querySelector('[role="status"]')!.textContent).toBe('Check the form.');
   });
 
+  // Feature 196 — a sent message whose newsletter signup was refused for a missing required consent.
+  it('says the visitor was not subscribed when the URL carries the newsletter notice, beside the success', () => {
+    const refused = { path: '/contact', query: { contact: 'sent', newsletter: 'consent', form: 'contact-1' } };
+    const host = dom({ messages: { success: 'Thanks.' } }, { location: refused });
+    const status = host.querySelector('[role="status"]')!;
+    expect(status.textContent).toContain('Thanks.');
+    expect(host.querySelector('.cmsc-pb-contact-form__notice')!.textContent).toBe(
+      'You have not been subscribed to the newsletter: tick every required newsletter consent to subscribe.',
+    );
+    const polish = dom({}, { location: refused, text: { newsletterConsentMissing: 'Nie zapisano do newslettera.' } });
+    expect(polish.querySelector('.cmsc-pb-contact-form__notice')!.textContent).toBe('Nie zapisano do newslettera.');
+    // Not about this block, or not a sent message: no notice.
+    expect(dom({}, { location: { ...refused, query: { ...refused.query, form: 'another' } } }).querySelector('.cmsc-pb-contact-form__notice')).toBeNull();
+    expect(dom({}, { location: { path: '/contact', query: { contact: 'sent', form: 'contact-1' } } }).querySelector('.cmsc-pb-contact-form__notice')).toBeNull();
+  });
+
+  it('drops an earlier newsletter notice from the returnTo it posts', () => {
+    const host = dom({}, { location: { path: '/contact', query: { ref: 'mail', contact: 'sent', newsletter: 'consent', form: 'contact-1' } } });
+    expect(hidden(host, 'returnTo')).toEqual(['/contact?ref=mail']);
+  });
+
   it("uses the page language's words when the block sets none, and English without them", () => {
     const text: CmsContactFormText = {
       label: 'Formularz kontaktowy',
@@ -346,5 +378,53 @@ describe('cms.ContactForm — editor fields (T110)', () => {
     for (const key of ['show', 'required']) {
       expect((nested(fields['phone'])[key] as { metadata?: { pageBuilder?: { toggle?: boolean } } }).metadata?.pageBuilder?.toggle, key).toBe(true);
     }
+  });
+});
+
+/**
+ * `specs/196-newsletter-consents/` T061, OQ-1 (owner ruling 2026-12-02, the recommended option):
+ * while the newsletter is on, the contact form's newsletter opt-in shows the newsletter's consent
+ * definitions — the `newsletter-consents` block data — instead of its own marketing label, and posts
+ * their codes. With the newsletter off (no entry for the request) it keeps its own label.
+ */
+describe('cms.ContactForm — the newsletter opt-in shows the newsletter’s consents (feature 196, T061)', () => {
+  const consent = (code: string, required: boolean, words: string): PublicNewsletterConsent => ({
+    code,
+    type: 'marketing',
+    required,
+    position: 0,
+    text: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: words }] }] },
+    language: 'en-US',
+  });
+  const DEFINITIONS = [consent('newsletter_marketing', true, 'Send me the newsletter'), consent('partner_offers', false, 'And partner offers')];
+  const withConsents: BlockData = { [blockDataKey(newsletterConsentsDataRequest())]: { items: DEFINITIONS } };
+  const OPT_IN = { marketingConsent: { show: true, label: 'Send me offers' } };
+
+  it('renders one optional checkbox per definition, posting its code, instead of its own marketing label', () => {
+    const host = dom(OPT_IN, { blockData: withConsents });
+    expect(named(host, 'marketingConsent')).toBeNull();
+    expect(host.textContent).not.toContain('Send me offers');
+    const boxes = [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"][name="consents"]')];
+    expect(boxes.map((box) => box.value)).toEqual(['newsletter_marketing', 'partner_offers']);
+    // The message is sent whatever the opt-in: no newsletter box blocks the contact form.
+    expect(boxes.every((box) => !box.required)).toBe(true);
+    expect(boxes.map((box) => host.querySelector(`label[for="${box.id}"]`)?.textContent)).toEqual([
+      'Send me the newsletter',
+      'And partner offers',
+    ]);
+    // The privacy consent of the contact form itself is unchanged.
+    expect((named(host, 'privacyConsent') as HTMLInputElement).required).toBe(true);
+  });
+
+  it('keeps its own marketing label while the newsletter is absent (no consent data for the page)', () => {
+    const host = dom(OPT_IN, { blockData: {} });
+    expect(host.querySelector('input[name="consents"]')).toBeNull();
+    expect(labelOf(host, 'marketingConsent')!.textContent).toBe('Send me offers');
+  });
+
+  it('shows no newsletter consent while the opt-in is off', () => {
+    const host = dom({ marketingConsent: { show: false } }, { blockData: withConsents });
+    expect(host.querySelector('input[name="consents"]')).toBeNull();
+    expect(named(host, 'marketingConsent')).toBeNull();
   });
 });

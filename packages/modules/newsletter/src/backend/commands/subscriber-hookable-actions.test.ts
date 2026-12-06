@@ -171,6 +171,7 @@ function plan(overrides: Partial<SubscribeSubscriberPlan> = {}): SubscribeSubscr
     owner: { kind: 'customer', customerAccountId: ACCOUNT, organizationId: ORG },
     source: 'storefront',
     tags: ['s1843-offers', 's1843-news', 's1843-unknown'],
+    consents: { source: 'storefront', grantedAt: new Date('2026-12-02T10:00:00Z'), grants: [] },
     ...overrides,
   };
 }

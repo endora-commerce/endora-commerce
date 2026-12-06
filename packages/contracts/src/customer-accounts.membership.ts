@@ -35,8 +35,15 @@ export const MEMBERSHIP_CHANGE_SOURCES = {
 } as const;
 
 /**
- * The kind of move. A consumer switching on the mode treats a value it does
- * not know as a `move`.
+ * The kind of move. A release may add a mode: a consumer switching on the mode
+ * keeps a default branch and treats a value it does not know as a `move`. A
+ * consumer reads it (the change result, the command's state, the
+ * `customer_account.organization.changed` event); where a caller supplies it,
+ * a widened set is already compatible, so the marker licenses nothing there
+ * (`specs/conventions/contract-surface.md` § *Closed sets a consumer reads*,
+ * owner ruling D-302).
+ *
+ * @extensible unknown values: treat it as a move.
  */
 export type MembershipChangeMode = 'move' | 'detach_to_personal' | 'merge';
 
@@ -44,8 +51,12 @@ export interface MembershipChangeInput {
   readonly customerAccountId: string;
   readonly organizationId: string;
   /**
-   * Absent: the target's predefined *Member* role. Must be a role of
-   * `organizationId`. Required with `merge`: the role map's value.
+   * Absent: the target's predefined *Member* role, or its *Administrator*
+   * when the account is the recorded owner of the personal Organization it
+   * moves to — provisioning made the owner its Administrator (issue #2147).
+   * Anyone else, a legacy personal Organization with no recorded owner
+   * included, gets *Member*. Must be a role of `organizationId`. Required
+   * with `merge`: the role map's value.
    */
   readonly organizationRoleId?: string;
   readonly source: MembershipChangeSource;
@@ -55,7 +66,9 @@ export interface MembershipChangeInput {
    * Present only for the mode `merge` (`specs/192-organization-merge/`): the
    * merge moving this account. Accepted only inside that merge's own system
    * scope while it runs from `fromOrganizationId` into `organizationId`;
-   * otherwise `409 RECORD_MERGE_IN_PROGRESS`.
+   * otherwise `409 RECORD_MERGE_IN_PROGRESS`. An account already in
+   * `organizationId` is not written, whatever its role: the Command answers
+   * `changed: false` with no audit entry and no event (issue #2239).
    */
   readonly merge?: { readonly mergeId: string; readonly fromOrganizationId: string };
 }
@@ -110,10 +123,15 @@ export interface MembershipChangeCommand {
  *
  * Refusals: `404 CUSTOMER_NOT_FOUND` (account missing, or soft-deleted outside
  * a merge), `404 NOT_FOUND` (target missing, deleted or merged; role not of the
- * target), `409 ORG_OWNER_DEPLETION` (the last active administrator leaving a
+ * target, or deleted while the move waited — issue #2234), `409 ORG_OWNER_DEPLETION` (the last active administrator leaving a
  * company — never in the mode `merge`, whose source is archived rather than
- * depleted), `409 RECORD_MERGE_IN_PROGRESS` (`merge` outside its merge), and
- * whatever a `beforeCommit` hook vetoes with. A blocked account may be moved.
+ * depleted — or, issue #2226, moved into its own Organization with a role other
+ * than *Administrator*, which demotes it as `change_role` would),
+ * `409 RECORD_MERGE_IN_PROGRESS` (`merge` outside its merge), `409
+ * VERSION_CONFLICT` (issue #2211: another write moved the account to another
+ * Organization or role while this one waited for its lock — re-read and decide
+ * again), and whatever a `beforeCommit` hook vetoes with. A blocked account may
+ * be moved.
  *
  * Owner off: `customer_accounts` is non-deactivatable; the gate is never closed.
  */

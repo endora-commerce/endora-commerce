@@ -111,17 +111,13 @@ export const manifest = defineModuleManifest({
   description:
     'Own-infrastructure newsletter: subscribers with tags + custom fields, campaigns, linear automations, email-safe templates and variables, engagement stats, and a configurable bulk-sending provider.',
   version: '1.0.0',
-  // `cms` owns `cmsBlockSeedPort`, the seam this module's registration-consent
-  // block is kept in place through (feature 075 / D-87). Declared here rather
-  // than withheld as non-binding because the edge is binding in the direction
-  // that matters to an operator: the consent label the storefront renders on
-  // the registration form *is* that block, and a `newsletter` with no consent
-  // text to show is not a reduced newsletter but a form that cannot lawfully
-  // collect the consent.
+  // No `cms` edge (`specs/196-newsletter-consents/` research R-14): the registration consent is this
+  // module's own consent definitions now, not a seeded CMS block, so a CMS switched off leaves the
+  // newsletter — and the consents registration and the account page offer — on. `newsletter.Signup`
+  // is declared here without it, as `forms` declares `forms.Form`.
   dependencies: [
     'audit_logs',
     'auth',
-    'cms',
     'credentials',
     'customers',
     'email',
@@ -190,6 +186,16 @@ export const manifest = defineModuleManifest({
     { code: 'NEWSLETTER_PROVIDER_NOT_CONFIGURED' },
     { code: 'NEWSLETTER_TAG_CODE_TAKEN' },
     { code: 'NEWSLETTER_TAG_IN_USE' },
+    /**
+     * Feature 196 (`specs/196-newsletter-consents/` research R-17) — the
+     * consent refusals. `REQUIRED` names the missing codes as
+     * `details.missingConsentCodes`; the two `409`s carry `details.consentCode`,
+     * the text refusal `details.language`. None carries a `details.code`.
+     */
+    { code: 'NEWSLETTER_CONSENT_REQUIRED' },
+    { code: 'NEWSLETTER_CONSENT_CODE_TAKEN' },
+    { code: 'NEWSLETTER_CONSENT_GRANTED' },
+    { code: 'NEWSLETTER_CONSENT_TEXT_MISSING' },
   ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
@@ -204,6 +210,14 @@ export const manifest = defineModuleManifest({
     toHookableActionDeclaration(NEWSLETTER_HOOKABLE_ACTIONS.resubscribe),
     toHookableActionDeclaration(NEWSLETTER_HOOKABLE_ACTIONS.confirm),
   ],
+  /**
+   * `specs/189-command-middleware/` D-296.13 (issue #2189) — the erasure of an
+   * anonymised account's subscribers (`specs/196-newsletter-consents/` FR-029),
+   * run from `customer_account.anonymized.v1` and the daily reconciliation, with
+   * no field set behind it. Declared, it carries the kernel's erasure grant, and
+   * only an `admit` that names it exactly may refuse it.
+   */
+  erasureActions: ['newsletter_subscriber.erase_for_account'],
   /**
    * Feature 163 (US7, FR-029, research R-17) — the sign-up block that
    * subscribes through this module. Declared here, by the module whose data it
@@ -226,7 +240,10 @@ export const manifest = defineModuleManifest({
         { path: 'buttonLabel' },
         { path: 'topicsLegend' },
         { path: 'topics[].label' },
-        { path: 'consentLabel', format: 'tiptap' },
+        // Feature 196 (research R-15): the legacy `consentLabel` is no longer displayed, so it is no
+        // longer translated (its stored value and translations stay); the footnote and the reload
+        // message are the block's new prose. A consent's code is data.
+        { path: 'footnote', format: 'tiptap' },
         { path: 'messages.pending' },
         { path: 'messages.active' },
         { path: 'messages.consent' },
@@ -237,6 +254,7 @@ export const manifest = defineModuleManifest({
         { path: 'attributes[].label' },
         { path: 'attributes[].placeholder' },
         { path: 'messages.fields' },
+        { path: 'messages.consentReload' },
       ],
       labelKey: 'blocks.signup.label',
       descriptionKey: 'blocks.signup.description',
@@ -348,6 +366,18 @@ export const manifest = defineModuleManifest({
       keywords: ['newsletter', 'provider', 'sender', 'smtp', 'throttle'],
       keywordsKey: 'actions.openProvider.keywords',
       weight: 236,
+    },
+    // Feature 196 (FR-025, Principle XVI) — the Consents screen.
+    {
+      id: 'open-newsletter-consents',
+      labelKey: 'actions.openConsents.label',
+      descriptionKey: 'actions.openConsents.description',
+      icon: 'Inbox',
+      targetRoute: '/newsletter/consents',
+      requiredPermission: 'newsletter:read',
+      keywords: ['newsletter', 'consents', 'consent', 'privacy', 'marketing', 'signup'],
+      keywordsKey: 'actions.openConsents.keywords',
+      weight: 237,
     },
   ],
   /**

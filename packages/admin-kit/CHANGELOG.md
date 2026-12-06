@@ -1,5 +1,201 @@
 # @endora-commerce/admin-kit
 
+## 0.114.0
+
+### Minor Changes
+
+- b616b85: **Declared forms apply the operator layer's slot rows** (`specs/193-admin-form-extensions/` T095; D-300.17).
+
+  The effective forms carry an operator row on a slot field as `forms[].slots`. `useDeclaredForm` and `declaredFormLayout` now apply it to the slots they render:
+
+  - **label and help** — the operator's text in the reader's language replaces the contribution's own; without a text in that language the contribution's `labelKey` / `helpKey` stay (never another language's text, FR-092);
+  - **hidden** — the slot renders nothing and is not submitted; its own module's slots anchored on it keep their place;
+  - **position** — `before` / `after` k becomes the slot's anchor `{ field: k, position }`, and a section alone `{ section, position: 'end' }`; the slot keeps its `weight`.
+
+  An entry for a slot the form does not render is ignored. A form with no `slots` entry renders as before.
+
+- 67944e2: **`useDeclaredForm` gains `slotsReadOnly` and `discardSlots()`** (`specs/193-admin-form-extensions/` WP-P2, FR-127). Additive only.
+
+  - `slotsReadOnly: true` makes every slot field read-only, and never submitted, while the host's own fields follow `readOnly` — for a host whose slot values are written at one level of its record alone (the product editor below Global), or whose read of them has not answered.
+  - The controller's `discardSlots()` drops every staged slot value and its error, so the slots show the host read's values again — for a host's Discard.
+
+- 438e82a: **`declaredFamilyMembers` and `effectiveTextOf`** (`specs/193-admin-form-extensions/` WP-P7a, D-300.85, D-300.86). Additive only.
+
+  - `declaredFamilyMembers({ effective, family, live })` orders a family's live members with the contracts' `applyFieldMoves`, one move per served member `position`. It answers the ordered `keys`, the served `entries` of live members, and `unresolved`: every member key a served entry names, as target or anchor, that is not live. With no effective form, or no member of the family served, it answers `live` unchanged.
+  - `effectiveTextOf(text, t, language)` resolves an effective label, help or placeholder in the reader's language: a code key through `t`, operator text in that language only. `DeclaredForm` uses it.
+
+- 0e3f0cd: **Pickers name the chosen option to their caller** (`specs/199-quote-request-parties/`, checkpoint B D-4).
+
+  `OrganizationPicker` and `CustomerPicker` take an optional `onSelectOption(option)`, called beside `onChange` with the chosen option's `{ value, label }`, or `null` when the choice is cleared. A caller that names the choice elsewhere, such as a filter chip, can keep the name once the rows it read no longer carry it. `onChange` is unchanged.
+
+- 575864d: **Declared forms test each pattern and each format on its own** (issue #2030, `specs/193-admin-form-extensions/` `contracts/field-rules.md` §6). `clientFieldViolations` reads the effective forms' new `validation.patterns` and `validation.formats` and holds a value to every one, as the server does, so a field with two modules' patterns or formats is judged the same on both ends. It falls back to the deprecated single `pattern` and `format` from a server that serves no list. A module format is still left to the server.
+- c57bfcf: **A declared form leaves out a slot whose `readPermission` the operator lacks** (issue #2078).
+
+  - `useDeclaredForm` treats a slot contribution's `readPermission` as it treats `requiredPermission`. For an operator without the code, the slot is not rendered, its module is not in `extensionModules` (so the host does not request it with `?extensions=`), and nothing is submitted for it. The server omits that module's key for such an operator, so the slot could only render an empty value whose save would overwrite the stored one.
+
+- 06fe853: **Declared forms apply a field behaviour only when the trust table and the target admit it** (issue #2098, `specs/193-admin-form-extensions/` R-13, `contracts/field-rules.md` §4). `useDeclaredForm` applies a `fieldBehaviours` entry when it targets the module's own slot field, or when its module owns the field set or is in the effective form's `behaviourModules`. On any target other than an own slot, the field must also accept `behaviour`. Any other behaviour is ignored before its chunk is loaded, with one `console.warn` per module and target in development. With no effective form, only the owner's and own-slot behaviours apply. Until now every switched-on module's behaviour applied. `UseDeclaredFormBaseOptions.fieldSet` accepts an optional `ownerModuleId`; pass the field set constant as before, and the owner's behaviours apply.
+- f85c47b: **A declared form takes a slot's write and read permissions from the server** (issue #2099, `specs/193-admin-form-extensions/` D-300.91). A behaviour change for `useDeclaredForm`; its signature is unchanged.
+
+  - **Write.** A slot field is read-only exactly when the effective form's `slotPermissions` names a code for its wire key that the session lacks — the code the module's `fieldSlotHook({ writePermissions })` enforces. The contribution's deprecated `writePermission` is no longer read, so a code only the contribution named no longer greys the field out: nothing refused that write, which made the read-only field form-only access control.
+  - **Read.** On an edit form a slot renders only when the host read's `extensions` holds its module's key, as an object or `null`. An absent key — the module not opted into `adminReads`, off, or guarded by an `adminReads` `readPermission` the operator lacks — leaves the slot out, and it is never submitted. It stays in `extensionModules`, so the host keeps naming it in `?extensions=`. While `extensions` is `null` (the first read has not answered, or a re-read failed) slots still render, so loading and error layouts do not jump, but read-only and never submitted — a host that passed neither `slotsReadOnly` nor `slotSave` used to show them empty and editable, and a save overwrote the stored value; they become editable once the read arrives with their module's key. A create form renders its slots whatever `extensions` holds. The contribution's deprecated `readPermission` (#2078) is no longer read.
+
+- 38c65c7: **`useEffectiveFieldRules(fieldSetId)` reads a field set's server-enforced rules** (issue #2115, D-300.90, `specs/193-admin-form-extensions/` `contracts/field-overrides.md` §2). It reads the effective forms' new `fieldSets` through the existing `EffectiveFormsProvider`, asks for the first fetch on mount as `useEffectiveForm` does, and returns `{ rules, status }`, with `rules` `undefined` while unknown, when the set's owner is off, or when no key has a rule. It is for a surface that edits a field set's core keys without being a declared form: such a surface works out read-only from its own session permissions and checks `clientFieldViolations` over the keys it holds. `EffectiveFormsContextValue` gains `fieldRulesOf(fieldSetId)`.
+
+  `clientFieldViolations` and `isEffectivelyRequired` now accept an `EffectiveField` or a `ClientFieldRule` (new export): an `EffectiveFieldRule` with an optional `control`. A declared form's call, `EffectiveField` object literals included, compiles and behaves as before; a rule with no control runs no integer check.
+
+- b225868: **The admin kit's field-rule check holds each `requiredWhen` contribution on its own changed fields, as the server does** (issue #2129, D-300.94). `clientFieldViolations` reads the served `requiredWhenConditions` (or, from a server that serves no list, the deprecated combined `requiredWhen` as one condition). On an edit it holds a condition when the field itself changed or when a field that condition reads changed, and requires the field when any held condition is true. An edit the server accepts is no longer blocked because another module's condition, whose fields the edit did not change, is true. `isEffectivelyRequired` is true when any served condition is true.
+
+  New export from `@endora-commerce/admin-kit/lib`: `requiredWhenConditionsOf(field)`, the served conditions of an `EffectiveField` or `ClientFieldRule` with that fallback applied.
+
+### Patch Changes
+
+- d12ef9a: `DeclaredFormNotices` now always renders its polite live region (`role="status"`,
+  `aria-live="polite"`), empty and visually hidden until there is a notice (issue #2060). It used to
+  render nothing until a notice arrived, so the region was mounted already carrying its text — a
+  module switched off, a slot discarded on `COMMAND_EXTENSION_UNCLAIMED` — and screen readers did
+  not reliably announce it (WCAG 4.1.3). The notice is now written into the region that was already
+  there; the warning banner inside it is static, so it is announced once. No prop or export changes;
+  a host keeps rendering `<DeclaredFormNotices />` where it did.
+- f2715a9: `CustomFieldValuesPanel` marks a field the host refused through `fieldErrors` as invalid (issue
+  #2061): its input gets `aria-invalid="true"` and `aria-describedby` pointing at the refusal message
+  (`<fieldIdPrefix>-<key>-error`), so a host's "focus the first `[aria-invalid="true"]` control"
+  reaches it and a screen reader reads the message on focus (WCAG 3.3.1, 4.1.2). A multiselect is
+  now a `role="group"` named by the field's label and described by the message, with each option
+  marked invalid.
+
+  The panel no longer adds a live region of its own for a refusal: the per-field message was a
+  `role="alert"`, and the banner for a refused field it shows no input for was an assertive `Alert`,
+  so a refusal was announced again on top of the host's own refusal region. Both are now static
+  text; the host's region — or, in the panel's standalone mode with `save`, its own save-error alert —
+  announces the refusal once. A test that found the field message with `getByRole('alert')` finds it
+  by its text, or through the input's accessible description. No prop or export changes.
+
+- de0e9c6: **`@endora-commerce/contracts` and `@endora-commerce/admin-kit`.** `Puzzle` joins the admin icon allowlist: `KnownIconNameSchema` gains the name and `resolveIcon` maps it to the lucide component, the pair a declared icon needs in one change. A consumer holding its own exhaustive `Record<KnownIconName, …>` adds an entry for it.
+- c5e298e: A `403 FIELD_WRITE_FORBIDDEN` on a save is shown on the field its `details[].path` names, like the
+  `422 FIELD_RULE_VIOLATION` (issue #2204). A field the administrator may not write already renders
+  read-only, so this refusal means the permissions changed while the form was open; the field now says
+  so and asks for a reload, instead of the server's "You do not have permission to change this field."
+
+  - `@endora-commerce/admin-kit`: `DeclaredForm`'s `applyError` puts the `core` sentence
+    `declaredForm.error.permissionChanged` on each field a `FIELD_WRITE_FORBIDDEN` entry names, marked
+    `aria-invalid` and described by it as before. It returns `false`, as before, when no entry names a
+    field of the form, so the host keeps the message above the form. An inline slot save still shows
+    the platform sentence (`field-slots.md` §3.1).
+  - `@endora-commerce/mod-catalog`: the product editor shows the refusal on the product field it names
+    (`name`, `attributeValues.<code>`), keeps the change, counts the field in the summary and focuses
+    it. A path the editor does not show keeps the server's message above the form.
+  - `@endora-commerce/mod-i18n`: the `core` bundle gains `declaredForm.error.permissionChanged` in
+    English and Polish.
+
+  No API, permission, setting or migration changes.
+
+- ffb5695: `CustomFieldValuesPanel` shows a `read`-level field — or every field under `readOnly` — as a term
+  and its definition (`<dl><dt>label</dt><dd>value</dd></dl>`) instead of a paragraph carrying
+  `aria-readonly` (issue #2219). `aria-readonly` is not allowed on a paragraph, so axe reported
+  `aria-allowed-attr` wherever the panel showed such a field. The pairing is how a note's custom-field
+  value lines already show a value, and it ties the value to its label for a screen reader. The value
+  keeps the id `<fieldIdPrefix>-<key>`. Nothing changes visually.
+- 8dbb5ac: `useDeclaredForm` inline slot saves now show the same localized permission-changed message as full-form saves when the server returns `FIELD_WRITE_FORBIDDEN` (issue #2276). The editor stays open with its draft, so an operator can reload after checking what changed. No host API or translation key changes are needed.
+- 061df61: Raises the floors of third-party runtime dependencies to the versions this release is built and
+  tested against, and adapts the code that had to follow them. Nothing exported is removed or changed incompatibly, and no peer range
+  moves.
+
+  - `@endora-commerce/platform`: `@fastify/cookie` ^11.1.5, `@fastify/cors` ^11.4.3,
+    `@fastify/helmet` ^13.2.0, `@fastify/type-provider-zod` ^1.0.3, `argon2` ^0.45.2,
+    `fastify-plugin` ^6.0.1, `pino` ^10.4.0, `pino-pretty` ^13.2.0. Stored password hashes are
+    unaffected: `argon2` 0.45 writes and verifies the same `$argon2id$v=19$m=…,t=…,p=…` strings.
+  - `@endora-commerce/contracts` and `@endora-commerce/llm-client`: `zod` ^4.6.7. Zod 4.4–4.6
+    tightened some validators — `z.iso.datetime()` now requires seconds, and string length bounds
+    count code points rather than UTF-16 units.
+  - `@endora-commerce/cms-components`: every `@tiptap/*` dependency moves together to ^3.35.1, so
+    the graph holds one `@tiptap/core`; `lucide-react` to ^1.82.0.
+  - `@endora-commerce/admin-kit`: `ReferenceField` keeps its `id`, ARIA attributes and classes on
+    `@tiptap/react` 3.35, whose `useEditor` re-applies its own options and dropped attributes set on
+    the live editor — the field lost the `id` its `<label>` points at.
+  - `@endora-commerce/test-kit`: `expectFieldSetMatchesSchemas` reads bounds and integer formats
+    from a schema's checks (Zod 4.6 no longer writes them into `_zod.bag`) and treats a key with a
+    `.default()` / `.prefault()` — `defaulted` from Zod 4.6 — as not required on create. It still
+    reads schemas built with Zod 4.3–4.5.
+  - `@endora-commerce/cms-components`, `@endora-commerce/page-builder-core` and
+    `@endora-commerce/mod-i18n`: `RichContentEditorField`'s text box is named by the new field text
+    `richText.editor` ("Text editor" / "Edytor tekstu") and marked `aria-multiline`. TipTap 3.35
+    keeps the editor's `role="textbox"` where 3.31 dropped it on an options update, and a text box
+    must have an accessible name.
+  - `@endora-commerce/platform` (error envelope): a request body that is a union of shapes again
+    names the failing field in `details[].path` (e.g. `lines` for one line past
+    `REQUEST_LINE_ITEMS_MAX` on `POST /api/v1/returns`) instead of `''`. Zod 4.6 aborts a union
+    branch on an oversized array, so every branch failed and the union reported itself; the envelope
+    now answers with the one branch whose shape the request has, when exactly one failed only on
+    values.
+
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [e78df9b]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [dfe5374]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [57e97cc]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [74de9d9]
+- Updated dependencies [f85c47b]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [abbb71e]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [56c9c78]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [061df61]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+
 ## 0.113.0
 
 ### Minor Changes

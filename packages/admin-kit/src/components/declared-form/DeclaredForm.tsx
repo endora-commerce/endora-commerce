@@ -690,8 +690,16 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
       setDropped((current) => new Set([...current, ...mapped.unclaimedModules]));
       void refreshPresence();
     }
-    setErrors(mapped.fields);
-    return Object.keys(mapped.fields).length > 0 || mapped.unclaimedModules.length > 0;
+    // Issue #2204 — a field the operator may not write renders read-only (spec 193 US10
+    // scenario 3), so a `403 FIELD_WRITE_FORBIDDEN` on a shown field means the permissions changed
+    // while the form was open: the field says so, and that a reload shows what may be changed now.
+    // An admin form is never submitted by an API key, the other reason the platform refuses with.
+    const fields =
+      mapped.code === 'FIELD_WRITE_FORBIDDEN'
+        ? Object.fromEntries(Object.keys(mapped.fields).map((key) => [key, t('core', 'declaredForm.error.permissionChanged')]))
+        : mapped.fields;
+    setErrors(fields);
+    return Object.keys(fields).length > 0 || mapped.unclaimedModules.length > 0;
   };
 
   // A slot whose module left — switched off, or refused as unclaimed — with a
@@ -708,8 +716,8 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
 
   /**
    * D-300.59, `field-slots.md` §3.1 — an inline slot save's refusal as the
-   * sentence its editor shows: the platform's sentence for a write the
-   * operator may not make; every `details[]` entry of the slot's module, in
+   * sentence its editor shows: the kit's permission-changed sentence for a
+   * forbidden write; every `details[]` entry of the slot's module, in
    * order — a cross-key entry on another key included — on the field that was
    * saved; otherwise the rejection itself (a host's 409 sentence). A save that
    * finds its module gone leaves the module-off notice in the field's place.
@@ -727,8 +735,7 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
       }
       const details = Array.isArray(envelope?.details) ? (envelope.details as Array<Record<string, unknown>>) : [];
       if (envelope?.code === 'FIELD_WRITE_FORBIDDEN') {
-        const reason = details.find((entry) => typeof entry['reason'] === 'string')?.['reason'];
-        throw new Error(t('_lifecycle', reason === 'api-key-scopes-unresolved' ? 'fieldRules.writeForbidden.apiKeyScopesUnresolved' : 'fieldRules.writeForbidden.missingPermission'));
+        throw new Error(t('core', 'declaredForm.error.permissionChanged'));
       }
       const prefix = `extensions.${slot.module}`;
       const sentences = details
@@ -1190,19 +1197,32 @@ export function DeclaredFormSection({ section, frame, className }: DeclaredFormS
   return frame === undefined ? content : frame(content);
 }
 
-/** The form's discarded-change notices (a slot module switched off), as the save session words them. */
+/**
+ * The form's discarded-change notices (a slot module switched off), as the save
+ * session words them.
+ *
+ * The polite live region is **always mounted**, empty until there is a notice
+ * (issue #2060): a notice arrives after the form rendered — a module switched
+ * off, a slot discarded on `COMMAND_EXTENSION_UNCLAIMED` — and a live region
+ * mounted already carrying its text is not reliably announced (WCAG 4.1.3). The
+ * banner inside it is static (`live="off"`), so the region is the one thing
+ * that announces it. Empty, the region is `sr-only` and takes no space.
+ */
 export function DeclaredFormNotices(): ReactNode {
   const { notices } = useDeclaredFormContext();
-  if (notices.length === 0) return null;
   return (
-    <Alert variant="warning" live="polite">
-      <AlertDescription>
-        <ul className="list-disc pl-5">
-          {notices.map((notice) => (
-            <li key={notice}>{notice}</li>
-          ))}
-        </ul>
-      </AlertDescription>
-    </Alert>
+    <div role="status" aria-live="polite" className="empty:sr-only">
+      {notices.length === 0 ? null : (
+        <Alert variant="warning" live="off">
+          <AlertDescription>
+            <ul className="list-disc pl-5">
+              {notices.map((notice) => (
+                <li key={notice}>{notice}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
+    </div>
   );
 }

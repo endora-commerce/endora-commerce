@@ -99,7 +99,7 @@ export interface OrdersModuleOptions {
     /** The member's role as the auth hook stamped it (feature 170, R-15). */
     organizationRoleId?: string | null;
   };
-  /** Audit-log writer; OrderService stamps order.place_on_behalf rows on impersonated checkouts. */
+  /** Audit-log reader of the transition history. A placement's entry is its Command's (issue #1887). */
   auditLogService?: AuditPort;
   /** Feature 055 — validates + persists Order custom-field values on the admin edit path. */
   customFieldValues?: CustomFieldValuePort;
@@ -658,6 +658,7 @@ export function commerceModule(options: OrdersModuleOptions) {
       options.mailer,
       options.getTransactionalEmailSender,
       options.customFieldValues,
+      options.log,
     );
 
     if (options.exposeOrderService) options.exposeOrderService(orderService);
@@ -720,7 +721,6 @@ export function commerceModule(options: OrdersModuleOptions) {
         catalogAvailability: options.catalogProductAvailability,
         pricingService: options.pricingService,
         redis: options.redis,
-        auditLogService: options.auditLogService,
       });
       await registerOrdersExternalRoutes(app, {
         emFactory: options.emFactory,

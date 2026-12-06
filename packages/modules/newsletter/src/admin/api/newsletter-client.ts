@@ -12,6 +12,10 @@ import type {
   CreateNewsletterCustomFieldRequest,
   CreateNewsletterEmailBlockRequest,
   CreateNewsletterTagRequest,
+  CreateNewsletterConsentDefinitionRequest,
+  MoveNewsletterConsentDefinitionRequest,
+  NewsletterConsentDefinition,
+  NewsletterConsentDefinitionListResponse,
   NewsletterCustomField,
   NewsletterEmailBlockDetail,
   NewsletterEmailBlockSummary,
@@ -28,6 +32,7 @@ import type {
   UpdateCampaignRequest,
   UpdateNewsletterCustomFieldRequest,
   UpdateNewsletterTagRequest,
+  UpdateNewsletterConsentDefinitionRequest,
 } from '@endora-commerce/contracts';
 
 type Wrap<T> = { data: T };
@@ -133,6 +138,19 @@ export const newsletterClient = {
   updateBlock: (id: string, body: UpdateNewsletterEmailBlockRequest): Promise<NewsletterEmailBlockDetail> =>
     unwrap(apiClient.put<Wrap<NewsletterEmailBlockDetail>>(`${BASE}/blocks/${id}`, body)),
   deleteBlock: (id: string): Promise<void> => apiClient.delete(`${BASE}/blocks/${id}`).then(() => undefined),
+
+  // Consent definitions (feature 196)
+  listConsents: (): Promise<NewsletterConsentDefinitionListResponse> =>
+    unwrap(apiClient.get<Wrap<NewsletterConsentDefinitionListResponse>>(`${BASE}/consents`)),
+  getConsent: (id: string): Promise<NewsletterConsentDefinition> =>
+    unwrap(apiClient.get<Wrap<NewsletterConsentDefinition>>(`${BASE}/consents/${id}`)),
+  createConsent: (body: CreateNewsletterConsentDefinitionRequest): Promise<NewsletterConsentDefinition> =>
+    unwrap(apiClient.post<Wrap<NewsletterConsentDefinition>>(`${BASE}/consents`, body)),
+  updateConsent: (id: string, body: UpdateNewsletterConsentDefinitionRequest): Promise<NewsletterConsentDefinition> =>
+    unwrap(apiClient.patch<Wrap<NewsletterConsentDefinition>>(`${BASE}/consents/${id}`, body)),
+  moveConsent: (id: string, body: MoveNewsletterConsentDefinitionRequest): Promise<NewsletterConsentDefinitionListResponse> =>
+    unwrap(apiClient.post<Wrap<NewsletterConsentDefinitionListResponse>>(`${BASE}/consents/${id}/move`, body)),
+  deleteConsent: (id: string): Promise<void> => apiClient.delete(`${BASE}/consents/${id}`).then(() => undefined),
 
   // Provider
   getProvider: (): Promise<ProviderConfig> => unwrap(apiClient.get<Wrap<ProviderConfig>>(`${BASE}/provider`)),

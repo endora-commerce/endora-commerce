@@ -3,7 +3,7 @@ import {
   ERROR_CODES,
   type CartWritePort,
   type CatalogProductReadPort,
-  type OrderPlacementPort,
+  type OrderCommandPort,
 } from '@endora-commerce/contracts';
 import {
   buyerChannelIds,
@@ -392,7 +392,7 @@ describe('POST /api/v1/quick-order/one-click — placement', () => {
 
     const cradle = () =>
       h.container.cradle as unknown as {
-        orderPlacementPort: OrderPlacementPort;
+        orderCommandPort: OrderCommandPort;
         cartWritePort: CartWritePort;
         catalogProductReadPort: CatalogProductReadPort;
         quickOrderOneClickService: object;
@@ -554,7 +554,7 @@ describe('POST /api/v1/quick-order/one-click — placement', () => {
       const oneClick = new OneClickService(
         preferences,
         uncheckedCart,
-        cradle().orderPlacementPort,
+        cradle().orderCommandPort,
         async () => true,
         cradle().catalogProductReadPort,
         // `specs/170-organization-roles/` (FR-050) — the buyer's role is judged too.

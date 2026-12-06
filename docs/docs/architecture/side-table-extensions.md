@@ -181,9 +181,11 @@ table is an `entity-extension` row with status `verified`, `violation:<rule>`, `
 `unowned`. `--json` and `--module <id>` work as they do for columns.
 
 **Declare every side table you already have.** The same query also finds tables that are shaped
-like a side table but that nobody declared. One mapped by a module's entity is reported as
-`undeclared-entity-extension`. In this release that is a warning at `migrate` and at boot, and
-it becomes a refusal in the next release. The warning names the `extends` entry to add. A table
+like a side table but that nobody declared: any table whose whole primary key is also a foreign key
+to a host, with any on-delete action (`cascade`, `restrict`, `set null`…). Once you declare one, its
+key must be `on delete cascade` like any other. One mapped by a module's entity is reported as
+`undeclared-entity-extension`. Since 0.114.0 it is refused at `migrate` and at boot, like a
+violation; in 0.113.0 it was a warning. The finding names the `extends` entry to add. A table
 that no module maps any more is `unowned-entity-extension`, which is always a warning.
 
 ## Writing, atomically with the core row
@@ -348,6 +350,36 @@ The read ports are not affected by either option.
   means a typo or a missing dependency.
 - One loader per host per module. A module with two side tables on one host reads both in that
   one loader.
+
+### Your own code goes through the host's scope too
+
+On a host scoped to an organization (`orders`, `customer_accounts`, `quote_requests` and
+`crm_opportunities`), the side entity is `@TransitivelyScoped('<HostClass>', '<pkProperty>')`.
+That decorator names the host for the checks at `migrate` and boot, and it adds **no** filter to
+queries. A direct `em.find` of the side entity therefore returns the rows of every organization,
+whatever the caller's tenant, and nothing stops a flush from writing another organization's row.
+The protection is the host's scope. Your module reaches a side row only for a host row that the
+caller's scope has already returned:
+
+- **Reading.** Other modules read through the loader, which is handed only ids the host port has
+  already authorised. In your module's own routes and services, load the host row first, through
+  the host's read port, and read the side row by its primary key only if the host row came back.
+- **Writing.** Write from your own Command after loading the host row the same way, or from a
+  `beforeCommit` hook on the host's action, which runs for a host row the host's Command has
+  already authorised.
+- **System scope.** A read under `withSystemScope` is for a host row the caller is already
+  authorised for. Never use it to find out which host rows have a side row.
+
+`organizations` works differently, because the organization **is** the tenant and its scope is
+global. `organizationDetailsPort` returns any organization to any caller inside the backend, and
+it hands that organization's id to your loader. On this host, the side entity's own decorator is
+the only guard. With `@OrgScoped()` keyed by the primary key, as in the reference module, another
+organization's row reads as not found. With `@GlobalEntity()`, any caller inside the backend can
+read any organization's side row, just as it can read the organization itself. That is by design,
+so pick `@OrgScoped()` for anything one organization must not see of another.
+
+`backend/test/contract/quote_requests/side-table-host-scope.test.ts` checks both cases against the
+two side tables of the `quote_requests` module.
 
 To show the value on the host's admin screens as well, the loader can opt in with
 `adminReads: true`. See

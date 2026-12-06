@@ -8,6 +8,7 @@ import {
 import { CommandBus } from '@endora-commerce/platform/commands';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { sealedErasureGrants } from '@endora-commerce/test-kit/command-middleware';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { CustomerAccountCommandService } from '../services/customer-account-command-port.js';
 
@@ -30,7 +31,13 @@ import { CustomerAccountCommandService } from '../services/customer-account-comm
 const ACCOUNT_ID = '00000000-0000-4000-8000-0000000c0a01';
 const ORGANIZATION_ID = '00000000-0000-4000-8000-0000000c0a02';
 
-function harness(options: { failCommit?: boolean } = {}) {
+/**
+ * The erasure as the composition declares it (`specs/189-command-middleware/` D-296.12): the bus
+ * binds the grant `ctx.erasureGrant('customer_account.anonymized')` hands this module.
+ */
+const ERASURE = { action: 'customer_account.anonymized', moduleId: 'customer_accounts' } as const;
+
+function harness(options: { failCommit?: boolean; withoutGrant?: boolean } = {}) {
   const steps: string[] = [];
   const emitted: CustomerAccountAnonymizedEventV1[] = [];
   const audited: Array<{ action: string; actorAdminUserId: string | null; stateBefore: unknown; stateAfter: unknown }> = [];
@@ -79,7 +86,8 @@ function harness(options: { failCommit?: boolean } = {}) {
     },
   } as unknown as AuditPort;
   const events = { run: async <T>(fn: () => Promise<T>) => fn(), emit: () => undefined };
-  const commandBus = new CommandBus({ em } as never, audit, events as never);
+  const grants = sealedErasureGrants([ERASURE]);
+  const commandBus = new CommandBus({ em } as never, audit, events as never, { erasureGrants: grants.registry });
   const unwired = (): never => {
     throw new Error('not used by anonymize');
   };
@@ -87,11 +95,11 @@ function harness(options: { failCommit?: boolean } = {}) {
     commandBus,
     emFactory: () => em,
     twoFactorEnrolments: async () => new Set<string>(),
-    roles: { findRole: unwired, predefinedRoleId: unwired },
-    isPersonal: unwired,
-    personalOrganizations: { provisionFor: unwired },
+    organizationFacts: unwired,
+    personalOrganizations: { provisionFor: unwired, assertMembershipAllowedWithin: unwired },
     sessions: { destroyAllForCustomer: unwired },
     afterCommit: unwired,
+    ...(options.withoutGrant ? {} : { anonymization: grants.grantOf(ERASURE.action) }),
     announceAnonymized: async (payload: CustomerAccountAnonymizedEventV1) => {
       steps.push('emit');
       emitted.push(payload);
@@ -105,6 +113,15 @@ function harness(options: { failCommit?: boolean } = {}) {
 }
 
 describe('customer_account.anonymized — the anonymisation event', () => {
+  it('runs only with its erasure grant: without it the bus refuses the scrub, which writes and announces nothing (189 D-296.12)', async () => {
+    const { service, steps, emitted, account, audited } = harness({ withoutGrant: true });
+    await expect(service.anonymize(ACCOUNT_ID)).rejects.toMatchObject({ code: 'COMMAND_ERASURE_UNBOUND' });
+    expect(steps).toEqual([]);
+    expect(audited).toEqual([]);
+    expect(emitted).toEqual([]);
+    expect(account.anonymizedAt).toBeNull();
+  });
+
   it('names the event as the contract does', () => {
     expect(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT).toBe('customer_account.anonymized.v1');
   });

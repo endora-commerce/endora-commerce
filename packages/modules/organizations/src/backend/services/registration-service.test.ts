@@ -23,6 +23,15 @@ import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { RegistryLookupSnapshot } from '../registry-lookup/company-registry-port.js';
 import { RegistrationService, type OrganizationEventBus } from './registration-service.js';
+import { sealedBuyerSelfServiceGrants } from '@endora-commerce/test-kit/command-hooks';
+import { manifest } from '../../manifest.js';
+
+// `specs/189-command-middleware/` D-296.14 — the grants `registerModule` would hand the service.
+const GRANTS = sealedBuyerSelfServiceGrants((manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'organizations', action })));
+const buyerSelfServiceGrants = {
+  register: GRANTS.grantOf('organization.register'),
+  joinRequest: GRANTS.grantOf('organization.join_request.create'),
+};
 
 function request(registryLookupId?: string): RegisterOrganizationRequest {
   return {
@@ -54,13 +63,14 @@ function harness(options: { runFails?: Error; emailTaken?: boolean } = {}) {
       return { organization: { id: 'org' }, customerAccount: { id: 'acc' }, verificationToken: 'raw' };
     },
   } as unknown as Pick<CommandBus, 'run'>;
-  const commands: CustomerAccountMemberCommandPort = {
+  const commands: Pick<CustomerAccountMemberCommandPort, 'prepareCreate'> = {
     prepareCreate: async () => {
       steps.push('hash');
       return { customerAccountId: '00000000-0000-4000-8000-000000000191', command: () => ({}) as Command<CustomerAccountRecord> };
     },
   };
   const service = new RegistrationService({
+    buyerSelfServiceGrants,
     emFactory: () => {
       steps.push('taxId pre-check');
       return em;

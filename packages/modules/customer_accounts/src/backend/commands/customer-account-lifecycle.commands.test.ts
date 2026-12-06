@@ -2,8 +2,10 @@
  * The CustomerAccount lifecycle as Commands (`specs/186-aggregate-ports/` T047,
  * T050, issue #1822): block, unblock, soft delete, restore, customer group,
  * standalone registration, profile update and e-mail verification, run by
- * `customerAccountCommandPort` on the **real** `CommandBus` over an in-memory
- * EntityManager with a recording audit port.
+ * `customerAccountCommandPort` on the **real** `CommandBus` and the **real**
+ * `EventBus`, wired as the module wires them (`afterCommit` is
+ * `eventBus.afterScope`), over an in-memory EntityManager whose audit entries
+ * are kept only when its transaction commits (issue #1966).
  *
  * Until 0.113.0 the first five recorded their entry after the flush, on the
  * audit port's own connection, and the session revocation and the depletion
@@ -15,13 +17,19 @@
  */
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { CommandBus } from '@endora-commerce/platform/commands';
+import { CommandBus, type Command } from '@endora-commerce/platform/commands';
+import { EventBus } from '@endora-commerce/platform/events';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
-import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
+import {
+  sealedBuyerSelfServiceCallGrants,
+  sealedBuyerSelfServiceGrants,
+  sealedCommandHookRegistry,
+} from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { CustomerAccountCommandService } from '../services/customer-account-command-port.js';
+import { createCustomerAccountMemberCommandPort } from '../services/customer-account-ports.js';
 
 const ADMIN = '00000000-0000-4000-8000-000000182201';
 const ORG = randomUUID();
@@ -36,6 +44,9 @@ class FakeEm {
   failCommit = false;
   committed = 0;
   lockedHolders = 0;
+  /** Audit entries recorded on this transaction, kept by `transactional` only when it commits. */
+  pendingAudit: RecordAuditInput[] = [];
+  readonly committedAudit: RecordAuditInput[] = [];
 
   async findOne(_entity: unknown, where: Row): Promise<CustomerAccount | null> {
     return (
@@ -45,13 +56,45 @@ class FakeEm {
     );
   }
 
-  /** The holders' lock of `entityManagerAccountRoleStore`: live, unblocked holders of the role. */
-  async execute(_sql: string, [organizationId, roleId]: [string, string]): Promise<Array<{ id: string }>> {
-    this.lockedHolders += 1;
+  /**
+   * Issue #2211 — every lock in the order it was taken: `organization` (the
+   * facts' share-locked read), `accounts:<subject>[+administrators]` (the one
+   * account-lock statement of `entityManagerAccountRoleStore`), `reload`.
+   */
+  readonly trace: string[] = [];
+  /** Runs inside the account lock, as a write another transaction committed first. */
+  beforeLock: (() => void) | null = null;
+
+  /** The account lock of `entityManagerAccountRoleStore`: the subject, and the live, unblocked holders of the role. */
+  async execute(_sql: string, params: string[]): Promise<Row[]> {
+    const [subjectId, organizationId, roleId] = params;
+    const withAdministrators = params.length > 1;
+    this.trace.push(`accounts:${subjectId}${withAdministrators ? '+administrators' : ''}`);
+    if (withAdministrators) this.lockedHolders += 1;
+    this.beforeLock?.();
     return this.accounts
-      .filter((a) => a.organizationId === organizationId && a.organizationRoleId === roleId)
-      .filter((a) => a.deletedAt == null && a.blockedAt == null)
-      .map((a) => ({ id: a.id }));
+      .filter(
+        (a) =>
+          a.id === subjectId ||
+          (withAdministrators &&
+            a.organizationId === organizationId &&
+            a.organizationRoleId === roleId &&
+            a.deletedAt == null &&
+            a.blockedAt == null),
+      )
+      .map((a) => ({
+        id: a.id,
+        organization_id: a.organizationId,
+        organization_role_id: a.organizationRoleId,
+        deleted_at: a.deletedAt ?? null,
+        blocked_at: a.blockedAt ?? null,
+      }));
+  }
+
+  /** The rows are the committed state here, so a reload finds them as they are. */
+  async refresh(row: CustomerAccount): Promise<CustomerAccount | null> {
+    this.trace.push('reload');
+    return this.accounts.includes(row) ? row : null;
   }
 
   create<T extends object>(_entity: new () => T, data: Partial<T>): T {
@@ -68,10 +111,17 @@ class FakeEm {
   }
 
   async transactional<T>(fn: (em: FakeEm) => Promise<T>): Promise<T> {
-    const result = await fn(this);
-    if (this.failCommit) throw new Error('commit failed');
-    this.committed += 1;
-    return result;
+    this.pendingAudit = [];
+    try {
+      const result = await fn(this);
+      if (this.failCommit) throw new Error('commit failed');
+      this.committed += 1;
+      this.committedAudit.push(...this.pendingAudit);
+      return result;
+    } finally {
+      // A rolled-back transaction takes its audit entries with it.
+      this.pendingAudit = [];
+    }
   }
 
   fork(): this {
@@ -81,14 +131,15 @@ class FakeEm {
 
 function harness(options: { personal?: boolean; buyerSelfServiceActions?: readonly string[] } = {}) {
   const em = new FakeEm();
-  const entries: RecordAuditInput[] = [];
+  const entries = em.committedAudit;
   const handAudits: RecordAuditInput[] = [];
   const ended: string[] = [];
   const steps: string[] = [];
   const audit = {
-    recordWithin: (_em: unknown, input: RecordAuditInput) => {
+    // Into the transaction's unit of work, as the platform's `recordWithin` does.
+    recordWithin: (tem: FakeEm, input: RecordAuditInput) => {
       steps.push(`audit:${input.action}`);
-      entries.push(structuredClone(input));
+      tem.pendingAudit.push(structuredClone(input));
       return input as never;
     },
     record: async (input: RecordAuditInput) => {
@@ -96,38 +147,66 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
       return input as never;
     },
   };
-  // The bus's scope: work deferred through `afterScope` runs once the
-  // transaction has resolved, and is dropped when it throws.
-  let deferred: Array<() => Promise<void>> = [];
-  const events = {
-    run: async <T>(fn: () => Promise<T>) => {
-      deferred = [];
-      const result = await fn();
-      for (const work of deferred) await work();
-      return result;
-    },
-    emit: () => undefined,
-  };
+  // The real bus: work deferred through `afterScope` runs once the Command's
+  // transaction has committed, and is dropped when it throws (issue #1926).
+  const events = new EventBus();
   // `specs/193-admin-form-extensions/` D-300.10 — the bus admits `buyerSelfService`
   // only on an action a manifest lists; the module's own list by default.
+  const declared = (options.buyerSelfServiceActions ?? manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action }));
   const hooks = sealedCommandHookRegistry({
     hookableActions: [],
     moduleDependencies: {},
     hooks: [],
-    buyerSelfServiceActions: (options.buyerSelfServiceActions ?? manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action })),
+    buyerSelfServiceActions: declared,
   });
-  const commandBus = new CommandBus({ em } as never, audit as never, events as never, { hooks });
+  // `specs/189-command-middleware/` D-296.14 — the bus binds the claim against
+  // the composition's grants; the port holds the grants its `registerModule`
+  // received. A harness whose composition lists other actions mints the port's
+  // grants elsewhere, as a module composed against another manifest set would.
+  const composition = sealedBuyerSelfServiceGrants(declared);
+  const owned = options.buyerSelfServiceActions === undefined
+    ? composition
+    : sealedBuyerSelfServiceGrants((manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action })));
+  const commandBus = new CommandBus({ em } as never, audit as never, events, { hooks, buyerSelfServiceGrants: composition.registry });
+  // `specs/189-command-middleware/` D-296.15 — the port checks its caller's
+  // grant against the composition's call grants; `customers` holds the
+  // registration's, as its manifest lists it.
+  const calls = sealedBuyerSelfServiceCallGrants({
+    owners: (manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action })),
+    calls: [{ moduleId: 'customers', action: 'customer_account.register_standalone' }],
+  });
   const provisioned: Array<{ em: unknown; customerAccountId: string; ran: boolean }> = [];
+  const facts = { boundTo: [] as unknown[], personalReads: 0 };
   const port = new CustomerAccountCommandService({
     commandBus,
+    buyerSelfServiceGrants: {
+      create: owned.grantOf('customer_account.create'),
+      registerStandalone: owned.grantOf('customer_account.register_standalone'),
+    },
+    buyerSelfServiceCallChecks: {
+      create: calls.checkOf('customer_account.create'),
+      registerStandalone: calls.checkOf('customer_account.register_standalone'),
+    },
     emFactory: () => em as never,
     twoFactorEnrolments: async () => new Set<string>(),
-    roles: {
-      findRole: async () => null,
-      predefinedRoleId: async (_org, kind) => (kind === 'administrator' ? ADMINISTRATOR : MEMBER),
+    // Issue #1966 — `organizations`' facts, bound to the em each Command runs on.
+    organizationFacts: (bound) => {
+      facts.boundTo.push(bound);
+      return {
+        organization: async () => null,
+        isPersonalLocked: async () => {
+          facts.personalReads += 1;
+          em.trace.push('organization');
+          return options.personal === true;
+        },
+        isOwnPersonalOrganization: async () => false,
+        findRole: async () => null,
+        predefinedRoleId: async (_org, kind) => (kind === 'administrator' ? ADMINISTRATOR : MEMBER),
+      };
     },
-    isPersonal: async () => options.personal === true,
     personalOrganizations: {
+      // Issue #2146 — `create` is not run here; the personal-membership rule allows.
+      assertMembershipAllowedWithin: async () => undefined,
       // D-300.31 — the provisioning runs as the caller's child Command, through its `run`.
       provisionFor: async ({ em: tem, run }, input) => {
         const ran = await run({
@@ -146,12 +225,13 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
         ended.push(id);
       },
     },
-    afterCommit: async (fn) => {
-      deferred.push(fn);
-    },
+    // The module's own wiring (`backend/index.ts`).
+    afterCommit: (fn) => events.afterScope(fn),
     hash: async (password) => `hashed:${password}`,
   });
-  return { em, entries, handAudits, ended, steps, port, provisioned };
+  /** What `customers`' `ctx.buyerSelfServiceCallGrant('customer_account.register_standalone')` answers. */
+  const registration = calls.grantOf('customers', 'customer_account.register_standalone');
+  return { em, entries, handAudits, ended, steps, port, provisioned, commandBus, facts, registration };
 }
 
 function seed(em: FakeEm, overrides: Partial<CustomerAccount> = {}): CustomerAccount {
@@ -248,6 +328,27 @@ describe('customer_account.blocked / .unblocked', () => {
     expect(h.ended).toEqual([]);
   });
 
+  /**
+   * Issue #1966 — the depletion guard reads `organizations`' facts on the
+   * Command's own transaction (the bus hands the fake em through
+   * `transactional`), and asks the locked personal flag of an administrator
+   * only: a member's block reads nothing of the Organization's row.
+   */
+  it.each([
+    ['block', (h: ReturnType<typeof harness>, id: string) => h.port.block(id, {})],
+    ['soft delete', (h: ReturnType<typeof harness>, id: string) => h.port.softDelete(id)],
+  ] as const)('a %s reads the facts on the bus’s em, and the locked personal flag for an administrator only', async (_name, write) => {
+    const h = harness({ personal: true });
+    const member = seed(h.em);
+    const admin = seed(h.em, { organizationRoleId: ADMINISTRATOR });
+
+    await asAdmin(() => write(h, member.id));
+    expect(h.facts.personalReads).toBe(0);
+    await asAdmin(() => write(h, admin.id));
+    expect(h.facts.personalReads).toBe(1);
+    expect(h.facts.boundTo).toEqual([h.em, h.em]);
+  });
+
   it('blocks an administrator another active administrator stands beside, and a personal Organization’s sole one', async () => {
     const company = harness();
     const first = seed(company.em, { organizationRoleId: ADMINISTRATOR });
@@ -262,13 +363,78 @@ describe('customer_account.blocked / .unblocked', () => {
     expect(personal.em.lockedHolders).toBe(0);
   });
 
-  it('ends no session and records nothing when the transaction does not commit', async () => {
+  /**
+   * Issue #2211 — the lock order of `lockOrganizations`: an administrator's
+   * Organization (`for share`) before the one account lock, which carries the
+   * administrators only when the guard applies; then the reload, on which every
+   * decision is taken.
+   */
+  it.each([
+    ['block', (h: ReturnType<typeof harness>, id: string) => h.port.block(id, {})],
+    ['soft delete', (h: ReturnType<typeof harness>, id: string) => h.port.softDelete(id)],
+  ] as const)('a %s takes the Organization, then one account lock, then reloads (#2211)', async (_name, write) => {
+    const company = harness();
+    const member = seed(company.em);
+    const admin = seed(company.em, { organizationRoleId: ADMINISTRATOR });
+    seed(company.em, { organizationRoleId: ADMINISTRATOR });
+    await asAdmin(() => write(company, member.id));
+    expect(company.em.trace).toEqual([`accounts:${member.id}`, 'reload']);
+    company.em.trace.length = 0;
+    await asAdmin(() => write(company, admin.id));
+    expect(company.em.trace).toEqual(['organization', `accounts:${admin.id}+administrators`, 'reload']);
+
+    const personal = harness({ personal: true });
+    const sole = seed(personal.em, { organizationRoleId: ADMINISTRATOR });
+    await asAdmin(() => write(personal, sole.id));
+    expect(personal.em.trace).toEqual(['organization', `accounts:${sole.id}`, 'reload']);
+  });
+
+  it.each([
+    ['block', (h: ReturnType<typeof harness>, id: string) => h.port.block(id, {})],
+    ['soft delete', (h: ReturnType<typeof harness>, id: string) => h.port.softDelete(id)],
+  ] as const)('a %s is refused 409 VERSION_CONFLICT when the account’s role changed while it waited (#2211)', async (_name, write) => {
+    const h = harness();
+    const admin = seed(h.em, { organizationRoleId: ADMINISTRATOR });
+    seed(h.em, { organizationRoleId: ADMINISTRATOR });
+    h.em.beforeLock = () => {
+      admin.organizationRoleId = MEMBER;
+    };
+    expect(await refusal(asAdmin(() => write(h, admin.id)))).toEqual({ statusCode: 409, code: 'VERSION_CONFLICT' });
+    expect(admin.blockedAt).toBeNull();
+    expect(admin.deletedAt).toBeNull();
+    expect(h.entries).toEqual([]);
+  });
+
+  it('decides on the reloaded row: a block that finds the account blocked meanwhile records nothing (#2211)', async () => {
+    const h = harness();
+    const account = seed(h.em);
+    h.em.beforeLock = () => {
+      account.blockedAt = new Date();
+    };
+    await asAdmin(() => h.port.block(account.id, {}));
+    expect(h.entries).toEqual([]);
+    expect(h.ended).toEqual([]);
+  });
+
+  /**
+   * Issue #1966 — on the real `EventBus` and the module's `afterScope` wiring:
+   * the Command has run to its end (its entry recorded, the revocation queued)
+   * and only then does the transaction fail, so a revocation run before the
+   * commit, or an entry kept outside the transaction, would show here.
+   */
+  it.each([
+    ['customer_account.blocked', (h: ReturnType<typeof harness>, id: string) => h.port.block(id, {})],
+    ['customer_account.deleted', (h: ReturnType<typeof harness>, id: string) => h.port.softDelete(id)],
+  ] as const)('%s ends no session and records nothing when the transaction does not commit', async (action, write) => {
     const h = harness();
     const account = seed(h.em);
     h.em.failCommit = true;
 
-    await expect(asAdmin(() => h.port.block(account.id, {}))).rejects.toThrow('commit failed');
+    await expect(asAdmin(() => write(h, account.id))).rejects.toThrow('commit failed');
+    expect(h.steps).toEqual([`audit:${action}`]);
     expect(h.ended).toEqual([]);
+    expect(h.entries).toEqual([]);
+    expect(h.em.committed).toBe(0);
   });
 
   it('refuses a reason over the admin body’s limit, and a malformed source, before anything is read', async () => {
@@ -401,22 +567,30 @@ describe('customer_account.register_standalone', () => {
     expect(JSON.stringify(h.entries)).not.toContain('ada@example.test');
   });
 
-  it('puts a caller’s buyerSelfService on the Command, which the manifest lists (D-300.10 as amended)', async () => {
+  it('puts a caller’s buyerSelfService on the Command, which the manifest lists (D-300.10 as amended, 189 D-296.15)', async () => {
     expect(manifest.buyerSelfServiceActions).toContain('customer_account.register_standalone');
     const h = harness();
     const record = await asWorker(() =>
-      h.port.createStandalone({ email: 'buyer@example.test', password: 'pw', firstName: 'B', lastName: 'Y' }, { buyerSelfService: true }),
+      h.port.createStandalone({ email: 'buyer@example.test', password: 'pw', firstName: 'B', lastName: 'Y' }, { buyerSelfService: h.registration }),
     );
     expect(record.organizationId).toBe(ORG);
-    // Refused outright where no manifest lists the action: the flag did reach the Command.
+    // Issue #2250 — the entry names the module whose call grant was checked.
+    expect(h.entries[0]?.stateAfter).toMatchObject({ buyerSelfServiceCaller: 'customers' });
+    // Refused outright where no manifest lists the action: the claim did reach the Command.
     const undeclared = harness({ buyerSelfServiceActions: [] });
     await expect(
-      asWorker(() => undeclared.port.createStandalone({ email: 'buyer2@example.test', password: 'pw', firstName: 'B', lastName: 'Y' }, { buyerSelfService: true })),
+      asWorker(() =>
+        undeclared.port.createStandalone(
+          { email: 'buyer2@example.test', password: 'pw', firstName: 'B', lastName: 'Y' },
+          { buyerSelfService: undeclared.registration },
+        ),
+      ),
     ).rejects.toMatchObject({ name: 'UndeclaredBuyerSelfServiceActionError' });
     // Without the option the Command carries no flag, so a system caller is bound.
     const bare = harness({ buyerSelfServiceActions: [] });
     await asWorker(() => bare.port.createStandalone({ email: 'system@example.test', password: 'pw', firstName: 'S', lastName: 'Y' }));
     expect(bare.provisioned).toHaveLength(1);
+    expect(bare.entries[0]?.stateAfter).not.toHaveProperty('buyerSelfServiceCaller');
   });
 
   it('refuses an address already registered, provisioning nothing', async () => {
@@ -475,5 +649,70 @@ describe('customer_account.update_profile / .email_verified', () => {
       statusCode: 404,
       code: 'NOT_FOUND',
     });
+  });
+
+  /**
+   * Issue #2128 — `organizations`' verification link runs the stamp as a child
+   * of its own `organization.email_verified`, so the stamp, the token and both
+   * entries commit together. `customerAccountMemberCommandPort` publishes the
+   * same Command the port above runs top-level.
+   */
+  // The e-mail stamp never creates an account, so it never asks the
+  // personal-organization rule (#2146).
+  const NO_CREATE = {
+    personalMembership: () => {
+      throw new Error('test: the e-mail stamp does not create an account');
+    },
+  };
+
+  it('publishes the same stamp as a child Command: its own entry, in the caller\'s one transaction', async () => {
+    const h = harness();
+    const account = seed(h.em);
+    const first = new Date('2026-11-01T10:00:00Z');
+    const factory = createCustomerAccountMemberCommandPort(NO_CREATE);
+    const parent = (verifiedAt: Date): Command<unknown> => ({
+      action: 'organization.email_verified',
+      objectType: 'organization',
+      objectId: ORG,
+      run: async ({ run }) => ({
+        result: await run!(factory.markEmailVerifiedCommand(account.id, { verifiedAt }) as unknown as Command<unknown>),
+        after: { customerAccountId: account.id },
+      }),
+    });
+
+    const stamped = await asWorker(() => h.commandBus.run(parent(first)));
+    const repeated = await asWorker(() => h.commandBus.run(parent(new Date())));
+
+    expect(stamped).toEqual({ customerAccountId: account.id, emailVerifiedAt: first });
+    // A repeat keeps the first stamp and records nothing of its own.
+    expect(repeated).toEqual({ customerAccountId: account.id, emailVerifiedAt: first });
+    expect(h.em.committed).toBe(2);
+    expect(h.entries.map((e) => [e.action, e.objectId, e.stateBefore, e.stateAfter])).toEqual([
+      ['customer_account.email_verified', account.id, { emailVerifiedAt: null }, { emailVerifiedAt: first.toISOString() }],
+      ['organization.email_verified', ORG, null, { customerAccountId: account.id }],
+      ['organization.email_verified', ORG, null, { customerAccountId: account.id }],
+    ]);
+    expect(factory.markEmailVerifiedCommand(account.id, { verifiedAt: first })).toMatchObject({
+      action: 'customer_account.email_verified',
+      objectType: 'customer_account',
+      objectId: account.id,
+    });
+  });
+
+  it('refuses an unknown account inside the caller\'s Command, which then records nothing', async () => {
+    const h = harness();
+    const factory = createCustomerAccountMemberCommandPort(NO_CREATE);
+    const parent: Command<unknown> = {
+      action: 'organization.email_verified',
+      objectType: 'organization',
+      objectId: ORG,
+      run: async ({ run }) => ({
+        result: await run!(factory.markEmailVerifiedCommand(randomUUID(), { verifiedAt: new Date() }) as unknown as Command<unknown>),
+      }),
+    };
+
+    expect(await refusal(asWorker(() => h.commandBus.run(parent)))).toEqual({ statusCode: 404, code: 'NOT_FOUND' });
+    expect(h.entries).toEqual([]);
+    expect(h.em.committed).toBe(0);
   });
 });

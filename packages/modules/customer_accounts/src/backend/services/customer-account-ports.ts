@@ -13,6 +13,7 @@ import {
   type CustomerPasswordVerificationPort,
   type CustomerAccountRoleCommandPort,
   type CustomerAccountMemberCommandPort,
+  type CustomerAccountEmailVerifiedResult,
   type CustomerRolePort,
   isUuidShape,
 } from '@endora-commerce/contracts';
@@ -24,10 +25,13 @@ import { CustomerAccount } from '../entities/customer-account.entity.js';
 import type { CustomerAuthService } from './customer-auth-service.js';
 import { makeChangeCustomerAccountRoleCommand } from '../commands/customer-account-change-role.command.js';
 import { makeRemoveMemberCommand } from '../commands/customer-account-remove-member.command.js';
-import { prepareCustomerAccountCreate } from '../commands/customer-account-create.command.js';
+import { prepareCustomerAccountCreate, type CustomerAccountCreateDeps } from '../commands/customer-account-create.command.js';
+import { makeMarkCustomerAccountEmailVerifiedCommand } from '../commands/customer-account-profile.commands.js';
+import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import {
   entityManagerAccountRoleStore,
   type CustomerAccountRoleCommandDeps,
+  type OrganizationFactsOn,
   type OrganizationRoleLookup,
 } from '../commands/customer-account-role-rules.js';
 import type { TwoFactorEnrolmentReader } from './two-factor-enrolments.js';
@@ -415,6 +419,15 @@ export class CustomerAccountMemberWriteService implements CustomerAccountMemberW
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly twoFactorEnrolments: TwoFactorEnrolmentReader,
+    /**
+     * Issue #2146 — `organizations`' rule on who may join a personal
+     * Organization (#1407), asked on the transaction of the direct write below;
+     * issue #2234 — the target's share lock and its role, on that transaction.
+     */
+    private readonly personalMembership: Pick<
+      PersonalOrganizationProvisionApi,
+      'assertMembershipAllowedWithin' | 'organizationWithin' | 'findRoleWithin'
+    >,
     private readonly auditLog?: AuditPort,
   ) {}
 
@@ -428,34 +441,53 @@ export class CustomerAccountMemberWriteService implements CustomerAccountMemberW
     organizationId: string,
     organizationRoleId: string,
   ): Promise<CustomerAccountRecord> {
-    const em = this.emFactory();
     if (!isUuidShape(customerAccountId)) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Customer account not found.');
     }
-    const account = await em.findOne(CustomerAccount, { id: customerAccountId });
-    if (!account) {
-      throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Customer account not found.');
-    }
-    const before = {
-      organizationId: account.organizationId ?? null,
-      organizationRoleId: account.organizationRoleId ?? null,
-    };
-    // The role moves with the Organization: the composite foreign key refuses
-    // the previous Organization's role (`specs/170-organization-roles/` R-34).
-    account.organizationId = organizationId;
-    account.organizationRoleId = organizationRoleId;
-    // A tenant move by name: the Organization ids stay out of the audit log (D-288).
-    const move = organizationMoveAuditState(before, { organizationId, organizationRoleId });
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, {
-        action: 'customer_account.attach_organization',
-        objectType: 'customer_account',
-        objectId: account.id,
-        stateBefore: move.stateBefore,
-        stateAfter: move.stateAfter,
-      });
-    }
-    await em.flush();
+    // Issue #2146 — one transaction for the rule and the write, so the rule
+    // reads what the write will be checked against, and the lock it takes on a
+    // legacy personal Organization is held until the write commits.
+    const account = await this.emFactory().transactional(async (em) => {
+      const row = await em.findOne(CustomerAccount, { id: customerAccountId });
+      if (!row) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Customer account not found.');
+      }
+      // No Command stands in front of this write, so the single-owner rule of
+      // a personal Organization (#1407) is asked here, for every caller: only
+      // its owner may be bound into one.
+      if (row.organizationId !== organizationId) {
+        await this.personalMembership.assertMembershipAllowedWithin(em, organizationId, row.id);
+      }
+      // Issue #2234 — Phase 1 of the lock order on `lockSubjectAndAdministrators`
+      // (`customer-account-role-rules.ts`): the target `for share` before the
+      // write locks the account, then its role read again — `404` when a role
+      // deletion committed meanwhile, rather than a foreign-key failure.
+      await this.personalMembership.organizationWithin(em, organizationId, 'for_share');
+      if ((await this.personalMembership.findRoleWithin(em, organizationId, organizationRoleId)) === null) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization role not found.');
+      }
+      const before = {
+        organizationId: row.organizationId ?? null,
+        organizationRoleId: row.organizationRoleId ?? null,
+      };
+      // The role moves with the Organization: the composite foreign key refuses
+      // the previous Organization's role (`specs/170-organization-roles/` R-34).
+      row.organizationId = organizationId;
+      row.organizationRoleId = organizationRoleId;
+      // A tenant move by name: the Organization ids stay out of the audit log (D-288).
+      const move = organizationMoveAuditState(before, { organizationId, organizationRoleId });
+      if (this.auditLog) {
+        recordAuditFromContext(this.auditLog, em, {
+          action: 'customer_account.attach_organization',
+          objectType: 'customer_account',
+          objectId: row.id,
+          stateBefore: move.stateBefore,
+          stateAfter: move.stateAfter,
+        });
+      }
+      await em.flush();
+      return row;
+    });
     return toOneCustomerAccountRecord(this.twoFactorEnrolments, account);
   }
 }
@@ -502,19 +534,33 @@ export function createCustomerAuthPort(
  * caller's transaction, and a read on another connection there would be a
  * remote call holding it open for an answer that is known.
  */
-const NEW_ACCOUNT_RECORD = {
-  toRecord: (account: CustomerAccount): CustomerAccountRecord => toCustomerAccountRecord(account, false),
-};
+const newAccountRecord = (account: CustomerAccount): CustomerAccountRecord => toCustomerAccountRecord(account, false);
 
 /**
- * `customerAccountMemberCommandPort` — the account creation as a Command
- * factory, for `organizations`' registration to run as a child of
- * `organization.register` (`specs/176-command-hooks-outbox/` FR-002, FR-005).
- * The password is hashed by `prepareCreate`, before the caller's transaction.
+ * `customerAccountMemberCommandPort` — the account's writes as Command
+ * factories, for `organizations` to run as children of its own Commands: the
+ * creation, as a child of `organization.register` (`specs/176-command-hooks-outbox/`
+ * FR-002, FR-005), whose password `prepareCreate` hashes before the caller's
+ * transaction; and the e-mail verification stamp, as a child of
+ * `organization.email_verified` (issue #2128) — the Command
+ * `customerAccountCommandPort.markEmailVerified` runs top-level.
+ * Issue #2146 — the creation Command asks `organizations`' single-owner rule of
+ * a personal Organization on its own transaction (`personalMembership`).
  */
-export function createCustomerAccountMemberCommandPort(): CustomerAccountMemberCommandPort {
+export function createCustomerAccountMemberCommandPort(
+  deps: Pick<CustomerAccountCreateDeps, 'personalMembership'>,
+): CustomerAccountMemberCommandPort {
   return {
-    prepareCreate: (input) => prepareCustomerAccountCreate(input, NEW_ACCOUNT_RECORD),
+    // `specs/189-command-middleware/` D-296.15 — no claim: the Command is a
+    // child, which inherits a bound root's claim and needs none of its own.
+    prepareCreate: (input) =>
+      prepareCustomerAccountCreate(input, { toRecord: newAccountRecord, personalMembership: deps.personalMembership }),
+    markEmailVerifiedCommand: (customerAccountId, { verifiedAt }) =>
+      makeMarkCustomerAccountEmailVerifiedCommand(
+        { customerAccountId, verifiedAt },
+        // Set by now: the Command stamped it, or found the first stamp and kept it.
+        (account): CustomerAccountEmailVerifiedResult => ({ customerAccountId: account.id, emailVerifiedAt: account.emailVerifiedAt! }),
+      ),
   };
 }
 
@@ -528,10 +574,16 @@ export function createCustomerAccountMemberCommandPort(): CustomerAccountMemberC
 export function createCustomerRolePort(deps: {
   emFactory: () => EntityManager;
   commandBus: CommandBus;
-  roles: OrganizationRoleLookup;
+  /** The member list's read, outside any Command: the role cache answers it. */
+  roles: Pick<OrganizationRoleLookup, 'predefinedRoleId'>;
+  /** The removal Command's reads, on its own `EntityManager` (issue #1966). */
+  organizationFacts: OrganizationFactsOn;
   twoFactorEnrolments: TwoFactorEnrolmentReader;
 }): CustomerRolePort {
-  const commandDeps: CustomerAccountRoleCommandDeps = { roles: deps.roles, store: entityManagerAccountRoleStore };
+  const commandDeps: CustomerAccountRoleCommandDeps = {
+    organizationFacts: deps.organizationFacts,
+    store: entityManagerAccountRoleStore,
+  };
   return {
     async listMembers(organizationId) {
       const members = await deps.emFactory().find(
@@ -558,22 +610,33 @@ export function createCustomerRolePort(deps: {
  */
 export function createCustomerAccountRoleCommandPort(deps: {
   emFactory: () => EntityManager;
-  roles: OrganizationRoleLookup;
-}): CustomerAccountRoleCommandPort {
-  const commandDeps: CustomerAccountRoleCommandDeps = { roles: deps.roles, store: entityManagerAccountRoleStore };
+  /** The role Command's reads, on the `EntityManager` it runs on — a parent's, as a child (issue #1966). */
+  organizationFacts: OrganizationFactsOn;
+}): CustomerAccountRoleCommandPort<EntityManager> {
+  const commandDeps: CustomerAccountRoleCommandDeps = {
+    organizationFacts: deps.organizationFacts,
+    store: entityManagerAccountRoleStore,
+  };
   return {
     changeRole: (input) => makeChangeCustomerAccountRoleCommand(commandDeps, input),
-    async holdersOf(organizationId, roleId) {
-      // Every holder — removed and blocked ones included: the foreign key
-      // counts them all. A plain read, so the ids come back without loading
-      // the entities into anybody's unit of work.
-      const rows = (await deps.emFactory().execute(
-        `select "id" from "customer_accounts"
-          where "organization_id" = ? and "organization_role_id" = ?
-          order by "id"`,
-        [organizationId, roleId],
-      )) as Array<{ id: string }>;
-      return rows.map((row) => row.id);
-    },
+    holdersOf: (organizationId, roleId) => roleHolders(deps.emFactory(), organizationId, roleId),
+    // Issue #2241 — on the caller's transaction: `organization_role.delete`
+    // asks it while it holds the Organization `for update`.
+    holdersOfWithin: (em, organizationId, roleId) => roleHolders(em, organizationId, roleId),
   };
+}
+
+/**
+ * Every holder of a role — removed and blocked ones included: the foreign key
+ * counts them all. A plain read, so the ids come back without loading the
+ * entities into anybody's unit of work, and without a lock.
+ */
+async function roleHolders(em: EntityManager, organizationId: string, roleId: string): Promise<string[]> {
+  const rows = (await em.execute(
+    `select "id" from "customer_accounts"
+      where "organization_id" = ? and "organization_role_id" = ?
+      order by "id"`,
+    [organizationId, roleId],
+  )) as Array<{ id: string }>;
+  return rows.map((row) => row.id);
 }

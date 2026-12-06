@@ -44,8 +44,13 @@ therefore calls **the same service method** the route calls, with the caller's `
    caller's code from every other entry. **An integration must not use the origin codes `manual`,
    `order` or `quote_request` as its `source`**: on the create entry the tab would read such a code
    as the Opportunity's origin.
-7. **`expectedVersion`**: honoured by `update` (the route's `If-Match`, `409 VERSION_CONFLICT`); every
-   other route has no version rule, so the option is ignored there (R-5, R-16.6).
+7. **`expectedVersion`**: honoured by `update` and `setCustomFieldValues` (the route's `If-Match`,
+   `409 VERSION_CONFLICT`), which both run `crm.opportunity.update`; every other route has no version
+   rule, so the option is ignored there (R-5, R-16.6). `setCustomFieldValues` checks it under the row
+   lock before the caller's `merge` runs, and a merge that answers the bag it was handed writes,
+   bumps and records nothing (`skipAudit`), as the projects and catalog ports do (issue #1990).
+   `update` and the route's `PATCH` answer an edit whose every field equals the stored one the same
+   way (issue #2223); `If-Match` is checked first, so a stale one is still `409`.
 8. **`transition`'s input** follows the published transition port, not the route's body schema: `to`
    is any string and an unknown one is the `unknown_status` outcome (FR-008); `reason` is not
    length-checked by the port, as the published port did not check it (R-21.8).

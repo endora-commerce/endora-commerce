@@ -15,6 +15,7 @@ import {
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError, type AuditRedactionInput } from '@endora-commerce/platform/kernel';
 import {
+  AnonymizationSweepError,
   CustomerDeletionService,
   retentionCutoff,
   type AnonymizedHistoryDeps,
@@ -291,6 +292,10 @@ describe('CustomerDeletionService.sweep — subjects an earlier rule left unfini
     expect(error).toBeInstanceOf(AggregateError);
     expect((error as AggregateError).message).toContain('acc-3');
     expect((error as AggregateError).message).not.toContain('acc-4');
+    // Issue #2161 — each failure keeps its account id, for the tick's admission-refusal line.
+    expect(error).toBeInstanceOf(AnonymizationSweepError);
+    expect((error as AnonymizationSweepError).failures.map((failure) => failure.customerAccountId)).toEqual(['acc-3']);
+    expect((error as AnonymizationSweepError).failures[0]!.error).toBe((error as AggregateError).errors[0]);
     expect(processed).toEqual(['acc-1', 'acc-3', 'acc-4']);
   });
 

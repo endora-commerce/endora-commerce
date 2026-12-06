@@ -1,5 +1,271 @@
 # @endora-commerce/mod-catalog
 
+## 0.114.0
+
+### Minor Changes
+
+- 3efb1be: **The owner modules stop registering the narrow write ports deprecated in 0.113.0** (`specs/186-aggregate-ports/` US12), together with the implementations that delegated to the aggregate ports.
+
+  **Breaking change.** Resolving one of these container names now fails, as for any name nobody registers; resolve the replacement and rename the manifest dependency edge that named the old port:
+
+  - `organizations`: `organizationWritePort` → `organizationCommandPort` (`create`, `update`) and `organizationDetailsPort` (`findByTaxId`); `organizationCustomFieldWritePort` → `organizationCommandPort.setCustomFieldValues`.
+  - `customer_accounts`: `customerAccountLifecycleWritePort` keeps only `setOrganization` and `detachToPersonalOrganization`, and `customerAccountMemberWritePort` only `attachToOrganization`; every other method is `customerAccountCommandPort`'s, and `listDueForAnonymization` / `hasDueForAnonymization` are `customerAccountReadPort`'s.
+  - `orders`: `orderTransitionPort` → `orderCommandPort.applyStatus` and `orderReadPort.isTerminal`; `orderExternalReferencePort.set` → `orderCommandPort.setExternalReference` (the port keeps its reads).
+  - `catalog`: `catalogProductWritePort` → `catalogProductCommandPort`, `catalogAttributeCommandPort` and `catalogAttributeReadPort`; `catalogProductScopeWritePort.applyScopes` → `catalogProductCommandPort.applyScopedValues`; `catalogCategoryWritePort` → `catalogCategoryCommandPort` and `catalogCategoryReadPort.listAll({ liveOnly: true })`.
+  - `crm`: `opportunityTransitionPort` → `opportunityCommandPort.transition`.
+  - `tasks`: `taskWritePort` → `taskCommandPort.createMany` / `.deleteInContext`.
+
+  `organizations` itself now creates the account of an accepted invitation with `customerAccountCommandPort.create` and stamps a verified e-mail with `customerAccountCommandPort.markEmailVerified`, the Commands the removed methods delegated to; the entries are unchanged.
+
+- c0e77bc: **The product editor's _Content_ section renders through the declared form `product.edit`** (`specs/193-admin-form-extensions/` WP-P2, T062 – T064, T110, T111; FR-121, FR-122, D-300.35, D-300.37).
+
+  - The manifest lists `adminForms: [PRODUCT_FORMS.edit]`.
+  - The _Details_ tab's _Content_ section (name, URL key, description) is laid out by the admin kit's `DeclaredFormSection`, so a deployment's or an operator's overrides apply to it at Global, Channel and Channel × language alike: a relabelled, explained, moved, hidden or read-only field, and a module's slot field at its anchor. Each field is still the editor's own scoped field — scope, inheritance and the one Save are unchanged — and with no override and no slot the section is unchanged. The other sections adopt in later releases and accept no override until then.
+  - **`product.editor.field.after` is unchanged.** It still renders after the name and the description, inside each field's notes, under the same zone name and with the same props (`productId`, `fieldPath`, `scope`, `languageCodes: null`, `saveSession`), whatever override applies. A contributor needs no change.
+  - **Three more writes are held to the product field rules**, as rule-check-only writers (they are not hookable, and no module hook sees them): `product.duplicate` — a create at every scope it copies, so a copied Channel or Channel × language override and the URL key the duplicate derives are held to a tightened rule at their own scope; `product.scoped_values.copy_to_channels`, at each target scope; and `product.url_keys.update` (`PUT …/url-keys`, the URL-key import and the connector port), at each scope it writes a key. A write refused by a rule answers `422 FIELD_RULE_VIOLATION` and rolls back. A duplicate never meets a `writePermission`: the values it copies and the key it derives are not the actor's choice.
+  - **A slot field in the _Content_ section is saved by the editor's one Save** (FR-127, FR-016). Its value is the product's, written at Global on `product.update`: the Save sends the changed slot values first, as `extensions` on `PATCH …/products/:id` under the editor's version, then the scoped changes under the version that answer moved to, so a value the slot's module refuses is shown at its field and nothing else is written. The editor reads the slot values with `?extensions=` for exactly the modules whose slots it renders; a staged value survives a tab switch, and Discard drops it. Below Global a slot field shows the product's value read-only with a note; if the read fails the section says so with a retry, and the slots stay read-only.
+  - **The admin product create and `PATCH` accept `extensions`** and hand them to `product.create` / `product.update` in the product's transaction; a key no present hook module claims answers `422 COMMAND_EXTENSION_UNCLAIMED` before anything is written. A `PATCH` carrying `extensions` alone runs the update, checks and moves the editor `version`, and the `PATCH` now answers the version it moved to as `version`, beside `data` and `warnings`. `GET` and `PATCH …/products/:id` answer `data.extensions` for `?extensions=<moduleId>[,…]`, from the modules' `adminReads` loaders; without the parameter the answer is unchanged. The API-key upsert by SKU hands no module a slice.
+  - `catalogProductCommandPort.create` / `.update` and the deprecated `catalogProductWritePort` take their input without `extensions`; a caller hands them as `options.extensions`, as before.
+
+- 8479525: **The product editor's _Availability_ section renders through the declared form `product.edit`** (`specs/193-admin-form-extensions/` WP-P3, T062 – T064, T112; FR-121, FR-122, D-300.35, D-300.36).
+
+  - The _Details_ tab's _Availability_ section (status, visibility, publication window) is laid out by the admin kit's `DeclaredFormSection`, as _Content_ has been since the previous release. A deployment's or an operator's overrides apply to it at Global, Channel and Channel × language alike: a relabelled, explained, moved, hidden or read-only field, and a module's slot field at its anchor, saved at Global by the editor's one Save. Each field is still the editor's own scoped field — scope, inheritance and the one Save are unchanged — and with no override and no slot the section is unchanged. A section whose every field is hidden, holding no slot, is not shown.
+  - **No zone changes.** `product.editor.details.before` and `product.editor.field.after` render where they did, under the same names and with the same props; the _Availability_ section mounts no zone, as before. A contributor needs no change.
+  - The notice that slot values could not be read, and the note that slot values are set at Global, now show in the section that holds the slot field, rather than always in _Content_.
+  - **`product.scopes.update` is held to the product field rules**, as a scoped rule-check-only writer of `status`, `audience` and `window` (not hookable, and no module hook sees it): one check per scope it changes — the Global window, each Channel, each Channel × language status. It is the write behind `PATCH …/products/:id/scopes` and, per product, the bulk edit of a channel status. A status a tightened rule does not allow answers `422 FIELD_RULE_VIOLATION`, a status change by an operator without a `writePermission` the status carries answers `403 FIELD_WRITE_FORBIDDEN`, and either rolls that write back. A bulk edit is not one write: in the bulk edit of a channel status a refusal is per product and covers that product's status write alone. The product is reported as failed, and what the same request changed on it first — its own fields, through `product.bulk_update.item`, and its sales channels — is already committed and stays.
+
+- ce0bb91: **The product editor's _Identity_ section renders through the declared form `product.edit`** (`specs/193-admin-form-extensions/` WP-P4, T062 – T064; FR-121, FR-122, D-300.35).
+
+  - The _Details_ tab's _Identity_ section (type, attribute set) is laid out by the admin kit's `DeclaredFormSection`, as _Content_ and _Availability_ already are. A deployment's or an operator's overrides apply to it at Global, Channel and Channel × language alike: a relabelled, explained, moved or read-only field, a hidden attribute set, and a module's slot field at its anchor, saved at Global by the editor's one Save. Each field is still the editor's own global-only field — below Global it shows the Global value read-only, as before — and with no override and no slot the section is unchanged.
+  - The SKU is no field of the product field set: it stays first in the section, outside the form, and accepts no override. It keeps the section shown whatever the form hides.
+  - **No zone changes.** `product.editor.details.before` and `product.editor.field.after` render where they did, under the same names and with the same props; the _Identity_ section mounts no zone, as before. A contributor needs no change.
+  - **No rule changes.** `type` keeps `label`, `help` and `position`; `attributeSetId` stays presentation only (D-300.35: no case asks for a rule on it). No writer is added.
+
+- 6c6e964: **The product editor's _Categories_ section renders through the declared form `product.edit`** (`specs/193-admin-form-extensions/` WP-P5, T062 – T064; FR-121, FR-122, D-300.35).
+
+  - The _Details_ tab's _Categories_ section is laid out by the admin kit's `DeclaredFormSection`, as _Identity_, _Content_ and _Availability_ already are. A deployment's or an operator's overrides apply to it at Global, Channel and Channel × language alike: a relabelled, explained, moved, hidden or read-only field, a field of another section moved into it, and a module's slot field at its anchor, saved at Global by the editor's one Save. The field is still the editor's own global-only field — the category tree picker at Global, the product's categories by name, read-only, below it, as before — and with no override and no slot the section is unchanged.
+  - A read-only override shows the categories by name, without the tree. A section whose only field is hidden and which holds no slot is not shown, its heading included.
+  - **No zone changes.** `product.editor.details.before` and `product.editor.field.after` render where they did, under the same names and with the same props: the `categories` mount stays in the field's notes, after the picker, at Global. A contributor needs no change. Hiding the field hides its notes, the mount with them, as hiding the description already does.
+  - **No rule changes.** `categories` stays presentation only (D-300.35: no case asks for a rule on it), though every writer of it is registered. No writer is added.
+
+- 050bc81: **The product editor's _Media & files_ tab renders through the declared form `product.edit`** (`specs/193-admin-form-extensions/` WP-P6, T062 – T064; FR-121, FR-122, FR-128, D-300.81, D-300.82).
+
+  - _Gallery_ and _Attachments_ are each a whole section, laid out by the admin kit's `DeclaredFormSection` as the _Details_ tab's sections already are. A deployment's or an operator's overrides apply to them at Global, Channel and Channel × language alike: a label replaces the section's heading (its badge kept), a help text is the section's description line, a position puts one section before the other, and a hidden section is not shown. Neither accepts `readOnly`. The images, the files, their scoped fields and the add, remove and reorder actions are unchanged, and with no override the tab is unchanged.
+  - With both hidden, the _Media & files_ tab is not offered, and `?tab=media` opens _Details_.
+  - **A position moves a field within its own tab only.** A field placed on another tab keeps its declared section and place. Another module's field placed on _Media & files_ or _Attributes_, or next to a field moved there, is shown after the last _Details_ field. Each tab shows one static notice naming every field it kept and the section the layout placed it in. Before this, a field moved onto _Media & files_ was shown on no tab at all.
+  - **No zone changes.** `product.editor.field.after` renders before each section, as before, under the same name and with the same props (`fieldPath` `gallery` and `attachments`). A contributor needs no change. Hiding a section hides its zone with it, as hiding a _Details_ field already does.
+  - **No rule changes.** `gallery` and `attachments` stay presentation only (D-300.35). No writer is added.
+
+- 3c513e2: **Attribute values are held to a deployment's field rules** (`specs/193-admin-form-extensions/` WP-P7b, T113, T113a; D-300.35, D-300.50, D-300.88, D-300.92).
+
+  - `product.update` and the bulk edit's `product.bulk_update.item` fill `ProductUpdateHookData.changedAttributeKeys`, and list the attribute family in the writes they register. `changedAttributeKeys` compares values canonically, so a language map re-sent with its keys in another order is no change. A tightened attribute is held only on a write that changes it: a stored value that breaks a later rule stays, and the product stays editable in every other field and attribute. A changed attribute is held in all its languages, because the attribute is one key.
+  - Every projection of the product field set returns a language-scoped attribute (`{ "<lang>": value }`, a multiselect's `{ "<lang>": [..] }` included) as one list of its non-empty values, so a length cap or a pattern is held on each language's value, and an attribute blank in every language has no value. A cap or a pattern binds text values only: a number, yes/no or date attribute is never held to one. A product whose attribute set lacks the attribute holds no value for it, so its create, its API-key upsert and its duplicate are never refused by the attribute's rule.
+  - A refused write answers `422 FIELD_RULE_VIOLATION` at `attributeValues.<code>`. The product editor shows it on that attribute's field, with the server's sentence, and keeps the change. The same holds for a refusal at any other field the editor shows, such as `name`, which was a message above the form until now; a refusal at a field the editor does not show stays one.
+  - `catalogAttributeValueKeyPort.renameValueKey` is unchanged: it re-keys stored values outside the Command Bus, and no rule refuses it (D-300.50).
+
+### Patch Changes
+
+- 438e82a: **The Attributes tab renders through the declared form `product.edit`** (`specs/193-admin-form-extensions/` WP-P7a, FR-123, D-300.82 to D-300.89). With no override the tab is unchanged.
+
+  - The attribute family `attributeValues.*` renders the attribute grid. Its label and help, when set, are a heading and a description above the grid. Each attribute takes its served label and help, and a position before or after another attribute; without one it keeps the attribute set's order. Each attribute keeps its `product.editor.field.after` mount with the same props.
+  - An override of an attribute the product does not carry changes nothing. When the attribute no longer exists (`GET /api/v1/admin/catalog/attributes/:code` answers `404`, asked once per editor session), the tab's form-layout notice names its code, and names an attribute kept in its place because the one it was placed next to no longer exists. A failed lookup says nothing.
+  - The family moved to another tab stays on Attributes, and the notice says so.
+  - `ctx.fieldSets` registers the family's live members (`familyMembers`), read through the attribute read model, for the operator screen's detail.
+  - New strings, in `en` and `pl`: `productEditor.formLayout.membersIgnored`, `productEditor.formLayout.memberMissing` and `productEditor.formLayout.memberAnchorMissing`.
+
+- 62f4b98: A products-import row that a field rule refuses now reports which field
+  (`specs/193-admin-form-extensions/` D-300.93, SC-002). `catalogBulkImportPort.importProducts` sets
+  the row error's `code` to `FIELD_RULE_VIOLATION` and its `details` to the rule's entries (path, code,
+  params), each with the CSV `column` of the row's one cell that maps to the path. Its `reason` is
+  unchanged. The refusal is not listed in `fieldErrors`: the rule discards the whole row, so nothing of
+  it is written.
+- fe0c8a0: Every page-builder block wrapped by `withHideOn` gains a **Custom CSS** field (`customCss`), last, on a
+  new **Advanced** settings tab. The text applies to that block only: `withHideOn` renders it as
+  `<style>@scope ([data-pb-css="<hash>"]) { :scope { … } }</style>` inside the block's wrapper, keyed by
+  a hash of the text, so the same snippet pasted into another block works there. A block without custom
+  CSS renders the markup it rendered before.
+
+  - `@endora-commerce/page-builder-core` exports `scopeBlockCss`, `blockCssHash`, `BLOCK_CSS_ATTRIBUTE`
+    and `BLOCK_CSS_MAX_LENGTH` from the main entry (no dependency), and a new backend-only subpath
+    `@endora-commerce/page-builder-core/block-css` with `validateBlockCss` and
+    `findBlockCssRefusalInTrees`, which parse with `postcss` (a new dependency of this package). Do not
+    import the subpath into a browser bundle. `HideOnProps` gains `customCss`; `SettingsTab` gains
+    `'advanced'`; `componentHasAdvancedFields` and `CUSTOM_CSS_FIELD_KEY` are exported from
+    `editor/field-tabs`.
+  - `@endora-commerce/contracts` adds `ERROR_CODES.PAGE_BUILDER_BLOCK_CSS_INVALID` (422, declared by the
+    i18n module). The cms page, template and block content writes, the blog post and category writes,
+    and the catalog product and category content writes refuse custom CSS that does not parse, leaves
+    the block's rule, loads a resource or paints another element (`url()`, `image()`, `image-set()`,
+    `src()`, `element()`, `@import`, `@font-face`), sets `position: fixed`,
+    registers a page-wide name (`@keyframes`, `@layer`, `@property`, …), contains `<` or `\`, or exceeds
+    4,000 characters. A module of your own that stores page-builder content should call
+    `findBlockCssRefusalInTrees` before its write.
+  - `@endora-commerce/cms-components`: the hero reads `--cmsc-hero-media-max-h` (default `none`) to cap
+    the height of its media above the text, cropping around the focal point. The hide-on rules are now
+    `!important`, so a block's own `display` cannot reveal it where it is hidden.
+
+- 2dc4a1d: The manifests list their rule-check-only actions in the new `ruleCheckActions` (issue #2030, `specs/193-admin-form-extensions/` `contracts/field-rules.md` §2). `organizations`: `organization.merge.finalize`, `organization.personal.provision` and `organization.update`. `customer_accounts`: `customer_account.register_standalone` and `customer_account.register_social`. `catalog`: `product.bulk_update.item`, `product.duplicate`, `product.scoped_values.copy_to_channels`, `product.scopes.update` and `product.url_keys.update`. No behaviour changes; the field-rule seal now finds each action's owner from the manifest instead of from its namespace.
+- 42f8f9c: **The product editor's _Status_ offers only the values a field rule allows** (issue #2114, a follow-up of `specs/193-admin-form-extensions/` WP-P3).
+
+  - When a deployment narrows the product `status` (`validation.options` on `product.status`, served on the effective form `product.edit`), the _Availability_ section's _Status_ select lists only the allowed values, at Global, Channel and Channel × language alike. The value the field holds stays in the list while it is selected, so a status stored before the rule is shown as it is; once another value is picked, the refused one is no longer offered. With no rule the select is unchanged. A refused status the server still answers with `422 FIELD_RULE_VIOLATION` is shown at the field, as before.
+
+- ed5a7a8: Restore the product create form at `/catalog/products/new` (issue #2134). Since D-221 that URL is a static route of its own with no `:id`, and the product editor recognised the create form only by the id `new`, so the page rendered blank and operators could not create a product from the admin. The editor now opens the create form when the route carries no id as well.
+- 5e2bc7a: Translates the carousel's new **Transition duration (ms)** and **Transition easing** fields (English and Polish) on `cms.ContentSlider`, `catalog.ProductSlider` and `blog.LatestPosts`, and documents both options in the CMS module's page-builder guide.
+- 1762e6f: A products-import dry run now holds field rules (`specs/193-admin-form-extensions/` D-300.95, issue
+  #2156). `catalogBulkImportPort.importProducts` with `dryRun` asks `CommandBus.checkFieldRules` for
+  the hook data the row's `product.scoped_values.import` Command would hand the check. A row a rule
+  refuses gets the same row error as on the real import, `code` and `details` included, and no field
+  errors. The dry run and the run build that hook data with one plan, which drops cells that write
+  what their scope already holds. An unchanged re-import of a value stored before the rule existed is
+  therefore not refused. The dry run still does not run other modules' `beforeCommit` hooks, does not
+  ask `admit` middleware, and does not check whether a URL key is free.
+- c5e298e: A `403 FIELD_WRITE_FORBIDDEN` on a save is shown on the field its `details[].path` names, like the
+  `422 FIELD_RULE_VIOLATION` (issue #2204). A field the administrator may not write already renders
+  read-only, so this refusal means the permissions changed while the form was open; the field now says
+  so and asks for a reload, instead of the server's "You do not have permission to change this field."
+
+  - `@endora-commerce/admin-kit`: `DeclaredForm`'s `applyError` puts the `core` sentence
+    `declaredForm.error.permissionChanged` on each field a `FIELD_WRITE_FORBIDDEN` entry names, marked
+    `aria-invalid` and described by it as before. It returns `false`, as before, when no entry names a
+    field of the form, so the host keeps the message above the form. An inline slot save still shows
+    the platform sentence (`field-slots.md` §3.1).
+  - `@endora-commerce/mod-catalog`: the product editor shows the refusal on the product field it names
+    (`name`, `attributeValues.<code>`), keeps the change, counts the field in the summary and focuses
+    it. A path the editor does not show keeps the server's message above the form.
+  - `@endora-commerce/mod-i18n`: the `core` bundle gains `declaredForm.error.permissionChanged` in
+    English and Polish.
+
+  No API, permission, setting or migration changes.
+
+- be2d2b9: Translates the product grid's and product slider's new card look fields, and the Carousel's **Align captions**, in English and Polish, and documents them in the catalog and CMS module guides (with their Polish pages).
+- e7df7d8: The page builder's action bar gains a tab switcher (`TabsActionBarExtras`) on a `cms.Tabs` block and on any block inside one of its panels. **Previous tab** and **Next tab**, with the tab's number and name translated in the cms bundle (`pageBuilder.tabs.*`), change only the editor's preview, and a switch made from a block inside a panel selects the tabs block. `PuckDispatchBridgeSlot` mounts `EditorTabsPreviewSync`, so selecting a block in a hidden panel opens its tab. The carousels' new **Scroll by** and `newsletter.Signup`'s new label, topic, consent and footnote text options and its **Email field style** are translated in English and Polish. All of this is documented in the CMS and newsletter module guides, with their Polish pages.
+- Updated dependencies [b01d481]
+- Updated dependencies [e4daf0c]
+- Updated dependencies [3efb1be]
+- Updated dependencies [5208d76]
+- Updated dependencies [0caee01]
+- Updated dependencies [a73c1bc]
+- Updated dependencies [d8edeea]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [9ad3c39]
+- Updated dependencies [2ba9886]
+- Updated dependencies [45e57a2]
+- Updated dependencies [2ba9886]
+- Updated dependencies [8fa4c6c]
+- Updated dependencies [e78df9b]
+- Updated dependencies [1ca6cce]
+- Updated dependencies [dfe5374]
+- Updated dependencies [3b3dd90]
+- Updated dependencies [7f311d8]
+- Updated dependencies [1283e79]
+- Updated dependencies [1283e79]
+- Updated dependencies [7f311d8]
+- Updated dependencies [e8f7a3c]
+- Updated dependencies [e4ba192]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [32c1fb4]
+- Updated dependencies [b616b85]
+- Updated dependencies [b616b85]
+- Updated dependencies [67944e2]
+- Updated dependencies [c0e77bc]
+- Updated dependencies [67944e2]
+- Updated dependencies [8479525]
+- Updated dependencies [438e82a]
+- Updated dependencies [034e150]
+- Updated dependencies [034e150]
+- Updated dependencies [034e150]
+- Updated dependencies [3c513e2]
+- Updated dependencies [3c513e2]
+- Updated dependencies [62f4b98]
+- Updated dependencies [2282300]
+- Updated dependencies [2282300]
+- Updated dependencies [24d46c6]
+- Updated dependencies [ea46501]
+- Updated dependencies [ad40d0c]
+- Updated dependencies [ea46501]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [fe0c8a0]
+- Updated dependencies [df70557]
+- Updated dependencies [a983ff0]
+- Updated dependencies [72fae14]
+- Updated dependencies [9c0e686]
+- Updated dependencies [5b23acb]
+- Updated dependencies [b8c7ee2]
+- Updated dependencies [7c8fec3]
+- Updated dependencies [c6b2b9c]
+- Updated dependencies [0e3f0cd]
+- Updated dependencies [3194732]
+- Updated dependencies [9bd0490]
+- Updated dependencies [611092c]
+- Updated dependencies [b0e02a5]
+- Updated dependencies [575864d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [575864d]
+- Updated dependencies [2dc4a1d]
+- Updated dependencies [d12ef9a]
+- Updated dependencies [f2715a9]
+- Updated dependencies [57e97cc]
+- Updated dependencies [57e97cc]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [c57bfcf]
+- Updated dependencies [49e68e9]
+- Updated dependencies [49e68e9]
+- Updated dependencies [06fe853]
+- Updated dependencies [74de9d9]
+- Updated dependencies [9be0de8]
+- Updated dependencies [f85c47b]
+- Updated dependencies [f85c47b]
+- Updated dependencies [438fdff]
+- Updated dependencies [18549a1]
+- Updated dependencies [08c7034]
+- Updated dependencies [f61881c]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [de0e9c6]
+- Updated dependencies [38c65c7]
+- Updated dependencies [abbb71e]
+- Updated dependencies [a03438d]
+- Updated dependencies [1333c0f]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [b225868]
+- Updated dependencies [3180880]
+- Updated dependencies [2c4a3ea]
+- Updated dependencies [af68941]
+- Updated dependencies [1762e6f]
+- Updated dependencies [066ecba]
+- Updated dependencies [378e716]
+- Updated dependencies [9c76c7a]
+- Updated dependencies [c5e298e]
+- Updated dependencies [56c9c78]
+- Updated dependencies [ffb5695]
+- Updated dependencies [95150b2]
+- Updated dependencies [faf8f38]
+- Updated dependencies [fd8aede]
+- Updated dependencies [5473501]
+- Updated dependencies [8dbb5ac]
+- Updated dependencies [e7df7d8]
+- Updated dependencies [202a350]
+- Updated dependencies [67727e7]
+- Updated dependencies [67727e7]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [aa2ce81]
+- Updated dependencies [c984a29]
+- Updated dependencies [061df61]
+- Updated dependencies [fd6382c]
+- Updated dependencies [3df8495]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [01c8a0b]
+- Updated dependencies [8b82f19]
+- Updated dependencies [8b82f19]
+  - @endora-commerce/contracts@0.114.0
+  - @endora-commerce/platform@0.114.0
+  - @endora-commerce/mod-custom-fields@0.114.0
+  - @endora-commerce/admin-kit@0.114.0
+  - @endora-commerce/page-builder-core@0.114.0
+
 ## 0.113.0
 
 ### Minor Changes

@@ -1,11 +1,12 @@
 import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
+import { isCommandAdmissionRefusal } from '@endora-commerce/platform/commands';
 import {
   enterSystemScope,
   rethrowIfModuleDisabled,
   type PlatformLogger,
 } from '@endora-commerce/platform/kernel';
-import type { CustomerDeletionService } from '../services/customer-deletion-service.js';
+import { AnonymizationSweepError, type CustomerDeletionService } from '../services/customer-deletion-service.js';
 
 /**
  * AnonymizationSweepWorker — repeatable job that permanently anonymizes
@@ -109,11 +110,32 @@ export async function runAnonymizationSweepTick(deps: AnonymizationSweepDeps): P
     }
   } catch (error) {
     rethrowIfModuleDisabled(error);
+    logAdmissionRefusals(deps.log, error);
     deps.log.warn(
       { error: error instanceof Error ? error.message : String(error) },
       'customers: the anonymization sweep failed; the next tick retries',
     );
     throw error;
+  }
+}
+
+/**
+ * `specs/189-command-middleware/` D-296.11, issue #2161 — an erasure is
+ * refused only by an `admit` that names its action exactly, which is a
+ * deployment's deliberate hold (a legal hold). Retrying daily cannot lift it,
+ * so each refused subject is logged at `error` — the account id and the
+ * refusal code, nothing else — and the tick still fails as any failed tick
+ * does. Logs only: no audit entry, no metric, no admin notice (owner ruling
+ * of 2026-12-03, point (b)).
+ */
+function logAdmissionRefusals(log: PlatformLogger, error: unknown): void {
+  if (!(error instanceof AnonymizationSweepError)) return;
+  for (const failure of error.failures) {
+    if (!isCommandAdmissionRefusal(failure.error)) continue;
+    log.error(
+      { customerAccountId: failure.customerAccountId, code: failure.error.code },
+      'customers.anonymization.admission_refused',
+    );
   }
 }
 
