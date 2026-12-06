@@ -107,7 +107,10 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     // See BuildServerOptions.trustedProxy — `false` unless a deployment names
     // the hop it trusts.
     trustProxy: options.trustedProxy === undefined ? false : toFastifyTrustProxy(options.trustedProxy),
-    disableRequestLogging: false,
+    // Request logging stays on through Fastify's default. Do not pass
+    // `disableRequestLogging` (issue #2329): Fastify 5 emits FSTDEP023 whenever
+    // it is set, even to the default; use `logController` if it ever needs to
+    // be configurable.
   });
 
   // Issue #269 — this is the moment the log the platform actually collects
