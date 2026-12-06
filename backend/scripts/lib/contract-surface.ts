@@ -60,6 +60,19 @@
  *     `defaultTab`. Both are removed with their zone. A base that predates the
  *     declaration derives none, so these two kinds have no population floor; a
  *     declaration present but unreadable is a refusal instead.
+ *   * `zone:<name>#saveSession` — **stable**, identity: derived only when the row
+ *     declares `saveSession: true`, since a contributor's layer-2a panel joins
+ *     that Save. `false` and absent are one state and derive nothing, so `true`
+ *     to either is the entry removed (a break) and the reverse is an addition.
+ *     Deprecated in the property's own doc comment.
+ *   * `zone:<name>#scope:<level>` — **stable**, identity: each member of the
+ *     row's `scopeLevels`, deprecated in the element's own doc comment. Removing
+ *     a level breaks a contribution whose `tab.scopes` names it; adding one does
+ *     not. Both follow their zone and, like the two kinds above, have no
+ *     population floor (issue #2317: `v0.114.0` has neither). A `saveSession`
+ *     that is not `true` or `false`, or a `scopeLevels` that is not an array of
+ *     string literals, is a refusal; so is a spread member in the row, or
+ *     either field written as a shorthand or a method.
  *
  * ## The mechanism
  *
@@ -143,13 +156,16 @@ export type ContractEntryKind =
   | 'admin-zone'
   | 'zone-props'
   | 'record-tab-reserved-id'
-  | 'record-tab-default';
+  | 'record-tab-default'
+  | 'record-tab-save-session'
+  | 'record-tab-scope-level';
 
 /**
  * The kinds that must each derive at least one entry on both sides: the 186-owned
  * ones and 197's admin zones. The record-tab host kinds are not here — the base
- * release may predate `RECORD_TAB_HOSTS` — and are guarded by refusing a
- * declaration that is present but unreadable.
+ * release may predate `RECORD_TAB_HOSTS`, or a host's `saveSession` and
+ * `scopeLevels` — and are guarded by refusing a declaration that is present but
+ * unreadable.
  */
 export const OWNED_KIND_POPULATIONS: readonly ContractEntryKind[] = [
   'port',
@@ -242,7 +258,8 @@ export interface ContractSurfaceEntry {
   /** For a method or a port's interface set, its port's entry id. */
   readonly port?: string;
   /**
-   * For a zone's props, reserved tab ids and default tab: the zone's entry id. An
+   * For a zone's props, reserved tab ids, default tab, `saveSession` and scope
+   * levels: the zone's entry id. An
    * entry whose parent is absent at `HEAD` follows it, and the parent is judged.
    */
   readonly parent?: string;
@@ -883,16 +900,46 @@ function deriveZoneEntries(rel: string, sf: ts.SourceFile, entries: ContractSurf
     const reservedList = reserved === undefined ? null : unwrap(reserved.initializer);
     const defaultTab = field('defaultTab');
     const defaultValue = stringLiteral(defaultTab?.initializer);
+    const saveSession = field('saveSession');
+    const saveSessionValue = saveSession === undefined ? null : unwrap(saveSession.initializer).kind;
+    const scopeLevels = field('scopeLevels');
+    const scopeList = scopeLevels === undefined ? null : unwrap(scopeLevels.initializer);
+    const problems: string[] = [];
+    // The two optional fields are read as absent when no assignment names them, so
+    // a spread, or a shorthand or method of either name, must not hide one.
+    for (const p of row.properties) {
+      if (ts.isPropertyAssignment(p)) continue;
+      if (ts.isSpreadAssignment(p)) problems.push('a spread member hides what the row declares');
+      else if (p.name !== undefined && ['saveSession', 'scopeLevels'].includes(propertyName(p.name) ?? '')) {
+        problems.push(`\`${propertyName(p.name) as string}\` is not written as \`name: <literal>\``);
+      }
+    }
     if (reservedList === null || !ts.isArrayLiteralExpression(reservedList) || reservedList.elements.some((e) => stringLiteral(e) === null)) {
-      unreadable.push(`${where}: \`reservedIds\` is not an array of string literals`);
-      continue;
+      problems.push('`reservedIds` is not an array of string literals');
     }
     if (defaultTab === undefined || defaultValue === null) {
-      unreadable.push(`${where}: \`defaultTab\` is not a string literal`);
+      problems.push('`defaultTab` is not a string literal');
+    }
+    if (
+      saveSession !== undefined &&
+      saveSessionValue !== ts.SyntaxKind.TrueKeyword &&
+      saveSessionValue !== ts.SyntaxKind.FalseKeyword
+    ) {
+      problems.push('`saveSession` is not `true` or `false`');
+    }
+    if (
+      scopeList !== null &&
+      (!ts.isArrayLiteralExpression(scopeList) || scopeList.elements.some((e) => stringLiteral(e) === null))
+    ) {
+      problems.push('`scopeLevels` is not an array of string literals');
+    }
+    if (problems.length > 0) {
+      unreadable.push(`${where}: ${problems.join(', ')}`);
       continue;
     }
+    // Every value below was read as a literal above.
     const parent = `zone:${zone}`;
-    for (const element of reservedList.elements) {
+    for (const element of (reservedList as ts.ArrayLiteralExpression).elements) {
       const tabId = stringLiteral(element) as string;
       entries.push({
         id: `${parent}#reserved:${tabId}`,
@@ -914,12 +961,64 @@ function deriveZoneEntries(rel: string, sf: ts.SourceFile, entries: ContractSurf
       direction: 'identity',
       symbol: `RECORD_TAB_HOSTS['${zone}'].defaultTab`,
       file: rel,
-      line: line(defaultTab),
-      value: defaultValue,
+      line: line(defaultTab as ts.PropertyAssignment),
+      value: defaultValue as string,
       parent,
-      deprecation: deprecationOf(defaultTab, rel),
+      deprecation: deprecationOf(defaultTab as ts.PropertyAssignment, rel),
     });
+    // `true` is the row; `false` and absent are one state, no session, so going
+    // from `true` to either is the row removed and the reverse is a row added.
+    if (saveSession !== undefined && saveSessionValue === ts.SyntaxKind.TrueKeyword) {
+      entries.push({
+        id: `${parent}#saveSession`,
+        kind: 'record-tab-save-session',
+        tier: 'stable',
+        direction: 'identity',
+        symbol: `RECORD_TAB_HOSTS['${zone}'].saveSession`,
+        file: rel,
+        line: line(saveSession),
+        value: 'true',
+        parent,
+        deprecation: deprecationOf(saveSession, rel),
+      });
+    }
+    if (scopeList !== null && ts.isArrayLiteralExpression(scopeList)) {
+      for (const element of scopeList.elements) {
+        const level = stringLiteral(element) as string;
+        entries.push({
+          id: `${parent}#scope:${level}`,
+          kind: 'record-tab-scope-level',
+          tier: 'stable',
+          direction: 'identity',
+          symbol: `RECORD_TAB_HOSTS['${zone}'].scopeLevels '${level}'`,
+          file: rel,
+          line: line(element),
+          value: level,
+          parent,
+          deprecation: leadingDeprecationOf(element, sf, rel),
+        });
+      }
+    }
   }
+}
+
+/**
+ * The admin zone and record-tab host entries of a tree, read off its contracts
+ * sources alone — the literal reads {@link deriveZoneEntries} makes inside the
+ * comparison, without compiling a program. For a test over the current tree.
+ */
+export function deriveZoneSurface(tree: ContractTree): {
+  readonly entries: readonly ContractSurfaceEntry[];
+  readonly unreadable: readonly string[];
+} {
+  const entries: ContractSurfaceEntry[] = [];
+  const unreadable: string[] = [];
+  for (const [rel, text] of [...tree.files].sort(([a], [b]) => a.localeCompare(b))) {
+    if (!rel.startsWith('packages/contracts/src/') || !/\.tsx?$/.test(rel)) continue;
+    const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true);
+    deriveZoneEntries(rel, sf, entries, unreadable);
+  }
+  return { entries, unreadable };
 }
 
 function deriveEntries(
@@ -1442,7 +1541,7 @@ export function compareContractSurface(
     if (headById.has(entry.id)) continue;
     removed.push(entry.id);
     if (entry.kind === 'port-interfaces' && entry.port !== undefined && !headById.has(entry.port)) continue;
-    // A zone's props, reserved ids and default tab follow the zone, which is judged.
+    // A zone's props and record-tab host rows follow the zone, which is judged.
     if (entry.parent !== undefined && !headById.has(entry.parent)) continue;
     if (entry.kind === 'port') {
       const methods = baseEntries.filter((candidate) => candidate.port === entry.id && candidate.kind === 'port-method');
