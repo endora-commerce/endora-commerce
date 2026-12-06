@@ -79,7 +79,7 @@
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
     "@mikro-orm/postgresql": "^7.2.13",
-    "@types/node": "^22.9.0",
+    "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "fastify": "^5.12.8",
     "lucide-react": "^1.82.0",
