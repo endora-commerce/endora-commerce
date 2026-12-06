@@ -510,7 +510,7 @@ export function registerModule(ctx: ModuleContext): void {
    * through `ctx.run`, so a deleted role's holders move in that Command's
    * transaction, each with its own audit entry.
    */
-  ctx.di.providePort<CustomerAccountRoleCommandPort>(
+  ctx.di.providePort<CustomerAccountRoleCommandPort<EntityManager>>(
     'customerAccountRoleCommandPort',
     ctx
       .asFunction(({ emFactory }: CustomerAccountsCradle) =>

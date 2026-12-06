@@ -192,6 +192,6 @@ describe('organization_role.delete with holders', () => {
       fileURLToPath(new URL('../../../../packages/modules/organizations/src/backend/index.ts', import.meta.url)),
       'utf8',
     );
-    expect(index).toMatch(/lazyPort<CustomerAccountRoleCommandPort>\(\s*ctx,\s*'customerAccountRoleCommandPort'\s*\)/);
+    expect(index).toMatch(/lazyPort<CustomerAccountRoleCommandPort(?:<EntityManager>)?>\(\s*ctx,\s*'customerAccountRoleCommandPort'\s*\)/);
   });
 });

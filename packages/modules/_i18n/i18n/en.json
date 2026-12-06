@@ -1942,6 +1942,7 @@
   "promotions.range.min": "min",
   "promotions.success.create": "Promotion {name} created.",
   "promotions.value.freeDelivery": "free delivery",
+  "recordTabs.unsaved": "unsaved changes",
   "reorder.groupLabel": "Reorder",
   "reorder.moveDown": "Move down",
   "reorder.moveRowDown": "Move {name} down",

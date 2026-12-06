@@ -89,16 +89,22 @@ Depends on WP-1. Files: `backend/scripts/check-admin-zones.ts`, its tests,
 
 Depends on WP-1. Module: `catalog`. Also runs `scripts/check-paid-admin-layers.sh` (193 P-3).
 
-- [ ] T020 Host test (RT14) with a test-only contributor, including `match: { productType:
+- [x] T020 Host test (RT14) with a test-only contributor, including `match: { productType:
   'configurable' }` and `?tab=` with `?scope=` preserved (`ProductEditor.record-tabs.test.tsx`). Red.
-- [ ] T021 Contracts: member `product.editor.tabs`, `ProductEditorTabZoneProps` (`productId`,
+  Done in #2282; the test is in `admin/test/modules/catalog/ProductEditor.record-tabs.test.tsx`,
+  where the product editor's screen tests run (`mod-catalog`'s own runner is `node`-only).
+- [x] T021 Contracts: member `product.editor.tabs`, `ProductEditorTabZoneProps` (`productId`,
   `productType`, `scope`), declaration (data-model §1, including `attachments`, `scopes` aliases).
-- [ ] T022 `ProductEditor.tsx`: one `useRecordTabZone` call with memoised props; splice after `seo`;
+  Done in #2282.
+- [x] T022 `ProductEditor.tsx`: one `useRecordTabZone` call with memoised props; splice after `seo`;
   body falls through to `renderPanel(activeTab)`; `activeTab` accepts a contributed id; a hidden id
-  falls back to `details`. Create form untouched (FR-015).
-- [ ] T023 Test: `TAB_IDS ∪ keys(REMOVED_TABS)` equals the declaration's `reservedIds`.
-- [ ] T024 193 P-1 snapshot, P-2 mount counts, the off-state integration test (P-6) and the catalog
-  suite pass unedited; MR records the paid admin-layer build run.
+  falls back to `details`. Create form untouched (FR-015). Done in #2282; the editor's own
+  tab constants moved to `packages/modules/catalog/src/admin/lib/product-editor-tabs.ts`.
+- [x] T023 Test: `TAB_IDS ∪ keys(REMOVED_TABS)` equals the declaration's `reservedIds`
+  (`packages/modules/catalog/src/admin/lib/product-editor-tabs.host-declaration.test.ts`). Done in
+  #2282.
+- [x] T024 193 P-1 snapshot, P-2 mount counts, the off-state integration test (P-6) and the catalog
+  suite pass unedited; MR records the paid admin-layer build run. Done in #2282.
 
 ### WP-4 [P] — Order detail adopts `order.detail.tabs` and gains `?tab=` (US1, US2, FR-013, FR-020)
 
@@ -114,13 +120,17 @@ Depends on WP-1. Module: `orders`.
 
 Depends on WP-1. Module: `organizations`.
 
-- [ ] T040 Host test (RT14), including a contributed immediate write leaving the page Save count at
-  0 (FR-012). Red.
-- [ ] T041 Contracts: member, props (`OrganizationDetailSalesZoneProps` shape: `organizationId`),
-  declaration.
-- [ ] T042 `OrganizationDetail.tsx`: hook call, splice after `sales`, `renderPanel`;
-  `organizationTabOf` accepts contributed ids.
-- [ ] T043 Test: the tab constants equal the declaration.
+- [x] T040 Host test (RT14), including a contributed immediate write leaving the page Save count at
+  0 (FR-012). Red. Done in #2283; the test is
+  `admin/test/modules/organizations/OrganizationDetail.record-tabs.test.tsx`.
+- [x] T041 Contracts: member, props (`OrganizationDetailSalesZoneProps` shape: `organizationId`),
+  declaration. Done in #2283.
+- [x] T042 `OrganizationDetail.tsx`: hook call, splice after `sales`, `renderPanel`;
+  `organizationTabOf` accepts contributed ids. Done in #2283; the tab constants and
+  `organizationTabOf` moved to `packages/modules/organizations/src/admin/lib/organization-detail-tabs.ts`
+  (re-exported from the page), and the run follows Tax when Sales is not offered.
+- [x] T043 Test: the tab constants equal the declaration. Done in #2283
+  (`organization-detail-tabs.host-declaration.test.ts`).
 
 ### WP-6 [P] — Customer detail adopts `customer.detail.tabs` (US1, US2, FR-020)
 
@@ -180,14 +190,23 @@ Depends on WP-1.
 Depends on WP-1. Packages: `contracts` (P1 `saveSession` field and its type test), `admin-kit`,
 `_i18n` (core string).
 
-- [ ] T070 Tests: `renderPanel` puts `tabId` in the contribution context; a participant registered
+- [x] T070 Tests: `renderPanel` puts `tabId` in the contribution context; a participant registered
   inside records `tab`; `tabOf` returns it and `null` for host-owned parts; `unsaved` is set while a
   counted participant of that tab is dirty and cleared after save or discard; `panelKey` change
-  remounts the panel. Red.
-- [ ] T071 Implement P2 in `use-record-tab-zone.tsx`, `contribution-context.ts`,
-  `session-store.ts`, `SaveSessionProvider.tsx`.
-- [ ] T072 Contracts: `RecordTabHostDeclaration.saveSession`, with the props type test (P1).
-- [ ] T073 `recordTabs.unsaved` in `packages/modules/_i18n/i18n/en.json` and `pl.json`.
+  remounts the panel. Red. Done in #2281; the tests are in
+  `admin/test/kit/kit-record-tab-zone-save-session.test.tsx`, where the kit's hook tests run
+  (`admin-kit` has no test runner of its own). The context's `tabId` is observed through the
+  participant's recorded tab, since `ZoneContributionContext` is not exported. No record-tab zone
+  carries a session in contracts before WP-12, so the cases hand `opportunity.detail.tabs` a
+  session handle beside its own props.
+- [x] T071 Implement P2 in `use-record-tab-zone.tsx`, `contribution-context.ts`,
+  `session-store.ts`, `SaveSessionProvider.tsx`. Done in #2281; the hook reads the
+  session from the zone props' `saveSession` handle, so a host without one, or with
+  `INERT_SAVE_SESSION`, shows no marker.
+- [x] T072 Contracts: `RecordTabHostDeclaration.saveSession`, with the props type test (P1). Done in
+  #2281.
+- [x] T073 `recordTabs.unsaved` in `packages/modules/_i18n/i18n/en.json` and `pl.json`. Done in
+  #2281; a kit test reads the marker's words off both shipped bundles.
 
 ### WP-12 — Session hosts wire 2a: product, organization, customer (US6, FR-034, FR-036)
 

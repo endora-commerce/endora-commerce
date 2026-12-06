@@ -64,7 +64,7 @@ import {
   type UnsavedChangesGuard,
 } from '@endora-commerce/admin-kit/components';
 import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { AdminZone, useAdminZone } from '@endora-commerce/admin-kit/zones';
+import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { ProductInventoryTab } from '../components/ProductInventoryTab.js';
 import { ProductVariantsSection } from '../components/ProductVariantsSection.js';
 import { PackagingUnitsEditor } from '../components/PackagingUnitsEditor.js';
@@ -101,6 +101,7 @@ import {
 } from '../lib/scoped-editor-store.js';
 import { getEditorPreference, getScopedValues, putEditorPreference, saveScopedValues } from '../lib/scoped-values-api.js';
 import { editorFieldPathOf } from '../lib/product-form-fields.js';
+import { DEFAULT_TAB_ID, REMOVED_TABS, TAB_IDS, isOwnTab, type TabId } from '../lib/product-editor-tabs.js';
 import {
   channelName,
   languageName,
@@ -129,37 +130,17 @@ import {
  * Switching scope (the switcher, an "Edit at …" jump, browser Back) or leaving the product (the
  * Back link, any other in-app link) with staged changes asks Save / Discard / Stay first, through
  * the kit's one unsaved-changes guard (issue #1606).
+ *
+ * Other modules add whole tabs to the strip through the `product.editor.tabs` record-tab zone
+ * (`specs/197-universal-record-tabs/`): the editor's own tabs are `../lib/product-editor-tabs.ts`,
+ * the contributed run follows them, and the editor names no contributor.
  */
-
-const TAB_IDS = [
-  'details',
-  'attributes',
-  'pricing',
-  'variants',
-  'composite',
-  'media',
-  'inventory',
-  'links',
-  'channels',
-  'seo',
-] as const;
-type TabId = (typeof TAB_IDS)[number];
-
-/**
- * Issue #1510 (UX audit CAT-10, DEC-09) — tab ids the editor no longer has, and where their old
- * addresses land: Attachments is a section of "Media & files", and the Scope map is a drawer
- * (`?scopeMap=1`) over whichever tab was open. The editor rewrites such an address (`replace`).
- */
-const REMOVED_TABS: Readonly<Record<string, { tab: TabId | null; scopeMap: boolean }>> = {
-  attachments: { tab: 'media', scopeMap: false },
-  scopes: { tab: null, scopeMap: true },
-};
 
 /** The query parameter that opens the Scope map drawer (`?scopeMap=1`). */
 const SCOPE_MAP_PARAM = 'scopeMap';
 
 /** Tabs whose content is the same at every scope (§6): outside Global they show a notice. */
-const GLOBAL_ONLY_TABS = new Set<TabId>(['pricing', 'variants', 'composite', 'links', 'channels']);
+const GLOBAL_ONLY_TABS: ReadonlySet<string> = new Set<TabId>(['pricing', 'variants', 'composite', 'links', 'channels']);
 
 const GLOBAL: ScopeRef = { level: 'global' };
 const PRODUCT_PATH = (id: string): string => `/api/v1/admin/catalog/products/${encodeURIComponent(id)}`;
@@ -1127,9 +1108,22 @@ function ScopedProductEditor({
     if (id === 'media') return declared.sections.some((section) => section.key === 'media');
     return true;
   });
+  // `specs/197-universal-record-tabs/` WP-3 (RT10 – RT12): the tabs other modules add, after the
+  // editor's own. The kit has already applied both presence axes, the permission and `match`, and
+  // reserves the editor's own ids and retired aliases from the zone's declaration. `productType` is
+  // empty until the product is read, so a tab narrowed to a type is drawn once the type is known.
+  const productType = type ?? '';
+  const tabZoneProps = useMemo(() => ({ productId, productType, scope: state.scope }), [productId, productType, state.scope]);
+  const contributed = useRecordTabZone('product.editor.tabs', tabZoneProps, {
+    fallback: (
+      <p role="status" className="text-sm text-muted-foreground">
+        {tCore('common.state.loading')}
+      </p>
+    ),
+  });
   const rawTab = searchParams.get('tab');
   const removedTab = rawTab !== null && Object.hasOwn(REMOVED_TABS, rawTab) ? REMOVED_TABS[rawTab] : undefined;
-  const requestedTab = (removedTab ? removedTab.tab : rawTab) as TabId | null;
+  const requestedTab = removedTab ? removedTab.tab : rawTab;
   const scopeMapOpen = searchParams.get(SCOPE_MAP_PARAM) === '1' || removedTab?.scopeMap === true;
   // An address naming a removed tab is rewritten to the one that replaced it (#1510).
   useEffect(() => {
@@ -1156,12 +1150,16 @@ function ScopedProductEditor({
       { replace: true },
     );
   };
-  const activeTab: TabId =
-    requestedTab && (TAB_IDS as readonly string[]).includes(requestedTab) && (visibleTabs.includes(requestedTab) || type === null)
+  // An own tab, or a contributed one the reader can see now; anything else — a hidden or unknown
+  // id — opens Details and the address is left as it is (RT12, FR-014).
+  const activeTab: string =
+    requestedTab &&
+    ((isOwnTab(requestedTab) && (visibleTabs.includes(requestedTab) || type === null)) ||
+      contributed.tabs.some((tab) => tab.id === requestedTab))
       ? requestedTab
-      : 'details';
+      : DEFAULT_TAB_ID;
   // The kit's `RecordTabs` owns the keyboard model and moves focus (issue #1445).
-  const selectTab = (id: TabId): void => {
+  const selectTab = (id: string): void => {
     setSearchParams(
       (prev) => {
         const sp = new URLSearchParams(prev);
@@ -1494,6 +1492,10 @@ function ScopedProductEditor({
             }}
           />
         );
+      default:
+        // A contributed tab (spec 197 RT10 item 5): its panel, in the zone's error boundary. It
+        // renders at every scope with the scope in its props, and saves its own data.
+        return contributed.renderPanel(activeTab);
     }
   };
 
@@ -1680,7 +1682,18 @@ function ScopedProductEditor({
         </div>
 
         <RecordTabs
-          items={visibleTabs.map((id) => ({ value: id, label: tabLabel(id) }))}
+          items={[
+            ...visibleTabs.map((id) => ({ value: id, label: tabLabel(id) })),
+            // The contributed run goes after the editor's last tab (RT11), each with its own
+            // label, count and module, which the kit draws as `data-module` (FR-006b).
+            ...contributed.tabs.map((tab) => ({
+              value: tab.id,
+              label: tab.label,
+              module: tab.module,
+              count: tab.count ?? 0,
+              ...(tab.countLabel === undefined ? {} : { countLabel: tab.countLabel }),
+            })),
+          ]}
           value={activeTab}
           onValueChange={selectTab}
           idBase="product"

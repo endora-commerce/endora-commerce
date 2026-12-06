@@ -642,7 +642,7 @@ export function registerModule(ctx: ModuleContext): void {
             customerAccountRead: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             // WP-02b — a held role's holders move as child Commands of its
             // delete (research R-22); resolved per call, never captured.
-            customerAccountRoles: lazyPort<CustomerAccountRoleCommandPort>(ctx, 'customerAccountRoleCommandPort'),
+            customerAccountRoles: lazyPort<CustomerAccountRoleCommandPort<EntityManager>>(ctx, 'customerAccountRoleCommandPort'),
             translate: moduleTranslate,
           }),
       )
@@ -993,7 +993,7 @@ export function registerModule(ctx: ModuleContext): void {
             // WP-03 — the role every member response names, and the member
             // role Command `customer_accounts` publishes (research R-22).
             organizationRoles: lazyPort<OrganizationRoleReadPort>(ctx, 'organizationRoleReadPort'),
-            customerAccountRoles: lazyPort<CustomerAccountRoleCommandPort>(ctx, 'customerAccountRoleCommandPort'),
+            customerAccountRoles: lazyPort<CustomerAccountRoleCommandPort<EntityManager>>(ctx, 'customerAccountRoleCommandPort'),
             // #667 — the invitation e-mail's role label is written in the
             // language the template path sends in: the system-default channel's.
             resolveEmailLanguage: async () =>
