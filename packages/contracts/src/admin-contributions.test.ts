@@ -9,10 +9,12 @@ import {
   type AdminZoneProps,
   type EditorSaveSessionHandle,
   type OpportunityDetailZoneProps,
+  type ProductEditorTabZoneProps,
   type RecordTabHostDeclaration,
   type RecordTabZoneName,
   type SettingsSettingAfterZoneProps,
 } from './admin-contributions.js';
+import type { ScopeRef } from './product-scope-model.js';
 
 /**
  * `settings.setting.after` — the place beside one setting on the Settings
@@ -63,7 +65,7 @@ describe('record-tab zones', () => {
 
   it('declares opportunity.detail.tabs, and lists it as a record-tab zone', () => {
     expect(AdminZoneNameSchema.options).toContain('opportunity.detail.tabs');
-    expect(RECORD_TAB_ZONE_NAMES).toEqual(['opportunity.detail.tabs']);
+    expect(RECORD_TAB_ZONE_NAMES).toContain('opportunity.detail.tabs');
     for (const name of RECORD_TAB_ZONE_NAMES) expect(AdminZoneNameSchema.options).toContain(name);
     expect(isRecordTabZoneName('opportunity.detail.tabs')).toBe(true);
     expect(isRecordTabZoneName('opportunity.detail.sidebar')).toBe(false);
@@ -71,7 +73,7 @@ describe('record-tab zones', () => {
 
   it('carries the Opportunity’s id and nothing else', () => {
     expectTypeOf<AdminZoneProps<'opportunity.detail.tabs'>>().toEqualTypeOf<OpportunityDetailZoneProps>();
-    expectTypeOf<RecordTabZoneName>().toEqualTypeOf<'opportunity.detail.tabs'>();
+    expectTypeOf<'opportunity.detail.tabs'>().toExtend<RecordTabZoneName>();
   });
 
   it('requires tab data on a record-tab zone', () => {
@@ -182,6 +184,60 @@ describe('record-tab host declarations', () => {
       hostModule: 'crm',
       reservedIds: ['overview', 'links', 'events', 'notes', 'messages', 'attachments', 'history'],
       defaultTab: 'overview',
+    });
+  });
+});
+
+/**
+ * `product.editor.tabs` — the product editor's record-tab zone
+ * (`specs/197-universal-record-tabs/` WP-3, T021; RT8, RT10, data-model §1 and §3, FR-007). Its
+ * props carry the product's id, its type as a matchable string, and the editor scope; its
+ * declaration reserves the editor's own tabs and the two retired aliases it still redirects.
+ */
+describe('the product.editor.tabs record-tab zone', () => {
+  it('is a declared member of the closed zone enum and a record-tab zone', () => {
+    expect(AdminZoneNameSchema.options).toContain('product.editor.tabs');
+    expect(RECORD_TAB_ZONE_NAMES).toContain('product.editor.tabs');
+    expect(isRecordTabZoneName('product.editor.tabs')).toBe(true);
+    expectTypeOf<'product.editor.tabs'>().toExtend<RecordTabZoneName>();
+  });
+
+  it('carries the product id, the product type and the editor scope', () => {
+    expectTypeOf<AdminZoneProps<'product.editor.tabs'>>().toEqualTypeOf<ProductEditorTabZoneProps>();
+    expectTypeOf<ProductEditorTabZoneProps['productId']>().toEqualTypeOf<string>();
+    expectTypeOf<ProductEditorTabZoneProps['productType']>().toEqualTypeOf<string>();
+    expectTypeOf<ProductEditorTabZoneProps['scope']>().toEqualTypeOf<ScopeRef>();
+    expectTypeOf<keyof ProductEditorTabZoneProps>().toEqualTypeOf<'productId' | 'productType' | 'scope'>();
+  });
+
+  it('accepts a contribution narrowed to one product type', () => {
+    const parsed = AdminZoneContributionSchema.parse({
+      zone: 'product.editor.tabs',
+      weight: 100,
+      match: { productType: 'configurable' },
+      tab: { id: 'logistics.shipping', labelKey: 'recordTab.label' },
+    });
+    expect(parsed.match).toEqual({ productType: 'configurable' });
+  });
+
+  it('declares catalog’s own tabs and the retired aliases it redirects, with Details as the default', () => {
+    expect(RECORD_TAB_HOSTS['product.editor.tabs']).toEqual({
+      hostModule: 'catalog',
+      reservedIds: [
+        'details',
+        'attributes',
+        'pricing',
+        'variants',
+        'composite',
+        'media',
+        'inventory',
+        'links',
+        'channels',
+        'seo',
+        'attachments',
+        'scopes',
+      ],
+      defaultTab: 'details',
     });
   });
 });

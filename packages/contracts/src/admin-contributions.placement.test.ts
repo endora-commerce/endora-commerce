@@ -68,7 +68,7 @@ describe('the Project detail zones (issue #1905)', () => {
     expect(AdminZoneNameSchema.options).not.toContain('project.detail.tabs');
     expect(isRecordTabZoneName('project.detail.after')).toBe(false);
     expect(isRecordTabZoneName('project.detail.sidebar')).toBe(false);
-    expect(RECORD_TAB_ZONE_NAMES).toEqual(['opportunity.detail.tabs']);
+    expect(RECORD_TAB_ZONE_NAMES).not.toContain('project.detail.tabs');
   });
 
   it('carries the Project id and nothing else', () => {
