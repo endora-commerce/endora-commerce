@@ -14,6 +14,15 @@ import type { GatedSurface } from '@endora-commerce/admin-kit/lib';
  * **A tab's `id` is part of an address**: the screen selects a tab from
  * `?tab=<id>`, so an id that is renamed breaks every link somebody saved.
  *
+ * **Other modules add tabs of their own** through the `project.detail.tabs`
+ * record-tab zone (`specs/197-universal-record-tabs/`, WP-8); the page puts
+ * them before *Change history* and names none of them. A contributed tab may
+ * not take one of these ids: the kit reads the reserved set from the zone's
+ * host declaration (`RECORD_TAB_HOSTS['project.detail.tabs']` in
+ * `@endora-commerce/contracts`, RT7), and `tabs.host-declaration.test.ts`
+ * holds it equal to the ids of {@link PROJECT_TABS}, so a tab added or renamed
+ * here changes the declaration in the same merge request (FR-024).
+ *
  * **A tab another module's presence decides** names that module and the code
  * its data needs in `surface`; the page offers it only while both hold
  * (Principle XVII), and an address naming a tab that is not offered opens the
@@ -112,10 +121,25 @@ export function offeredTabs(isVisible: (surface: GatedSurface) => boolean): read
   return PROJECT_TABS.filter((tab) => tab.surface === undefined || isVisible(tab.surface));
 }
 
-/** The tab an address selects; an id nobody declares, or one not offered, is the default tab. */
-export function tabFromSearch(search: URLSearchParams, offered: readonly ProjectTab[] = PROJECT_TABS): string {
+/**
+ * The tab an address selects: one of the screen's own tabs that is offered, or
+ * a tab another module contributes through `project.detail.tabs` that is drawn
+ * now (`contributed`, the ids of `useRecordTabZone`'s `tabs`;
+ * `specs/197-universal-record-tabs/` RT12, WP-8). Anything else — an id nobody
+ * declares, an own tab not offered, a contributed tab hidden by its module's
+ * presence or permission — is the default tab, and the address is left alone.
+ * An own id is never a contributed one, whatever `contributed` says.
+ */
+export function tabFromSearch(
+  search: URLSearchParams,
+  offered: readonly ProjectTab[] = PROJECT_TABS,
+  contributed: readonly string[] = [],
+): string {
   const asked = search.get(TAB_PARAM);
-  return asked && offered.some((tab) => tab.id === asked) ? asked : DEFAULT_TAB_ID;
+  if (!asked) return DEFAULT_TAB_ID;
+  if (offered.some((tab) => tab.id === asked)) return asked;
+  const own = PROJECT_TABS.some((tab) => tab.id === asked);
+  return !own && contributed.includes(asked) ? asked : DEFAULT_TAB_ID;
 }
 
 /** The query string that selects `tabId`, keeping every other parameter; the default tab is the bare address. */
