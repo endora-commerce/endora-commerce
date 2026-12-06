@@ -159,6 +159,11 @@ Other modules can add sections at the end of the card beside the details — the
 project the task is in, for one. Without the
 permission to change tasks the screen is read-only.
 
+Other modules may also add tabs to the task screen, between **Attachments** and
+**History**, through the record-tab zone `task.detail.tabs`, which hands a
+contribution `{ taskId }`. Every write a contributed tab makes applies
+immediately. The *Admin record tabs* guide, in the Architecture section of this documentation, explains how.
+
 **On other records.** An **opportunity** has a **Tasks** tab, after *Events*:
 the tasks linked to it that you may see, with their status, assignees and due
 date, *Add task* — a new task already linked to the opportunity — and *Show in

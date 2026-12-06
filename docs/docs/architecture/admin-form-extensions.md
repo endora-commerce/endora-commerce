@@ -264,6 +264,12 @@ under its tab's name and offers label, help and hiding, but no position: its pla
 `check:admin-forms` refuses an anchor on a tab your module does not contribute, or on a form the
 tab's host does not list, as `unknown-anchor-tab`.
 
+The tab itself — declaring it with `recordTabComponent`, which screens take one, where it sits, its
+address, and when its own content saves on its own or joins the host's Save — is
+[Admin record tabs](./admin-record-tabs.md). Its section
+[Host-entity fields on a contributed tab](./admin-record-tabs.md#host-entity-fields) says which
+hosts list a form in `slotForms`, and why the opportunity and the project do not.
+
 ## Adjusting a core field: overrides {#field-overrides}
 
 A field override is data in your module's manifest. It targets `<fieldSet>.<fieldKey>`,
