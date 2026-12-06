@@ -105,6 +105,8 @@ written here would be a second declaration of the same fact, and the two would d
 | Admin zone name | the members of `AdminZoneNameSchema` in `packages/contracts/src` | stable | identity |
 | Zone props | the zone's entry in `AdminZonePropsMap` | additive-only | read |
 | Record-tab host reserved and default ids | `RECORD_TAB_HOSTS`: each member of a row's `reservedIds`, and its `defaultTab` | stable | identity |
+| Record-tab host save session | `RECORD_TAB_HOSTS`: a row's `saveSession`, when it is `true` | stable | identity |
+| Record-tab host scope levels | `RECORD_TAB_HOSTS`: each member of a row's `scopeLevels` | stable | identity |
 
 **There is no `@api` tag, and do not add one.** Issue #1820 named the port population "`@api`
 ports"; the marker that already makes an interface a published port is `Container name:`, and a
@@ -116,8 +118,8 @@ to `specs/187-side-table-extensions/`, `specs/188-policy-points/` and
 `specs/193-admin-form-extensions/` (FR-005, `contracts/form-field-declaration.md` §5), and the last
 three are its slot projection (issue #2080, `contracts/field-slots.md` §4.1): a slot module writes
 `projects`, the platform calls an owner's `fieldInput`, and the owner writes `derivedInput`. The
-three admin zone rows are `specs/197-universal-record-tabs/`'s (OQ-7 = A, owner, 2026-12-04;
-research R12). A feature
+five admin zone rows are `specs/197-universal-record-tabs/`'s (OQ-7 = A, owner, 2026-12-04;
+research R12; the save session and scope levels by the owner's ruling on issue #2317). A feature
 that ships a kind adds its derivation to the comparison in the same merge request; until then its
 row is the rule and not yet an instrument.
 
@@ -138,8 +140,15 @@ add a prop and may not remove or narrow one. A record-tab host's reserved ids an
 `identity`: a contribution relies on the reserved set to choose an id the host will draw, and a link
 built against `?tab=<id>` on the default. A reserved id is deprecated in the element's own doc
 comment; a host that retires a tab into an alias keeps its id reserved, which is what the declaration
-already requires. A zone's props, reserved ids and default tab follow the zone: when the zone is
-removed after its deprecation release they go with it, unreported.
+already requires. A host's save session is `identity` because a contributor's layer-2a panel joins
+the host's one Save on the strength of `saveSession: true`: `false` and absent are one state, no
+session, so the entry exists only for `true` — going from `true` to `false` or absent is the entry
+removed, and needs the deprecation release (the tag in the property's own doc comment), while going
+to `true` is an addition. Each of a host's scope levels is `identity` because a contribution's
+`tab.scopes` names it: a level is removed only after a deprecation release, in the element's own doc
+comment, and adding one is compatible. A zone's props, reserved ids, default tab, save session and
+scope levels follow the zone: when the zone is removed after its deprecation release they go with
+it, unreported.
 
 **The per-action manifest listings, read.** Beside `hookableActions`, a module lists actions it owns in
 three more manifest fields the platform reads as composition input: `erasureActions`
@@ -216,9 +225,10 @@ the nearest `v*` release tag reachable from it (`git describe`) — run in the `
 deprecation-release rule, the grammar, the extensible-set licence and the sanctioned-break ledger
 above, derived for the rows
 `specs/186-aggregate-ports/` owns (ports, their interfaces and methods, hookable action ids, their
-phases, hook and outbox data, the 186 manifest fields, the extensible host table) and the three admin
+phases, hook and outbox data, the 186 manifest fields, the extensible host table) and the five admin
 zone rows `specs/197-universal-record-tabs/` owns (`zone:<name>`, `zone:<name>#props`,
-`zone:<name>#reserved:<id>`, `zone:<name>#defaultTab`). A sibling
+`zone:<name>#reserved:<id>`, `zone:<name>#defaultTab`, `zone:<name>#saveSession`,
+`zone:<name>#scope:<level>`). A sibling
 feature's rows are the rule and not yet an instrument until it adds their derivation to
 `backend/scripts/lib/contract-surface.ts`. `check:port-shape` holds the `Container name:` marker,
 refuses optional methods, and holds every custom-field host to its aggregate port.

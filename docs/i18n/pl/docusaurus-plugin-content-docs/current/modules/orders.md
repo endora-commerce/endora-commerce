@@ -1278,6 +1278,11 @@ po zatwierdzeniu transakcji, a e-mail z potwierdzeniem jest wysyłany (w miarę 
   gdy coś go wypełnia, więc gdy nikt nic nie wnosi, ekran ma jedną kolumnę — dokładnie taki jak bez
   strefy. Moduły CRM, Projekty i Zadania wnoszą tu powiązaną szansę, projekt i zadania; wkłady do
   `order.detail.after` działają bez zmian.
+- **Karty ekranu zamówienia** — inne moduły mogą dodawać karty do ekranu zamówienia przez
+  strefę zakładek rekordu `order.detail.tabs`, która przekazuje wkładowi ten sam `{ orderId }`.
+  Dodane karty pojawiają się po **Komentarzach**, otwarta karta jest częścią adresu
+  (`?tab=`), a każdy zapis dodanej karty działa od razu: ekran zamówienia nie ma przycisku
+  Zapisz. Ten moduł nie wymienia żadnego wkładu. Jak to zrobić, wyjaśnia przewodnik *Zakładki rekordów w panelu* w części Architektura tej dokumentacji.
 
 ## Wyszukiwanie globalne
 

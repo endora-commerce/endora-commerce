@@ -22,8 +22,10 @@ import {
   closedSets,
   compareContractSurface,
   compareVersions,
+  deriveZoneSurface,
   materialiseContractBase,
   parseDeprecation,
+  readContractTree,
   resolveContractBase,
   type ContractSurfaceInput,
   type ContractSurfaceRefusal,
@@ -833,6 +835,159 @@ describe('contract-surface comparison — admin zones and record-tab hosts (197 
 
     const computedZone = compare({ head: { [ZONES]: replace("  'widget.detail.after',", '  `widget.${"detail"}.after`,') } });
     expect('reason' in computedZone && computedZone.reason).toMatch(/AdminZoneNameSchema/);
+  });
+});
+
+describe('contract-surface comparison — record-tab host `saveSession` and `scopeLevels` (issue #2317)', () => {
+  const HOST_ROW = "    defaultTab: 'overview',\n";
+  const host = (fields: string) => replace(HOST_ROW, `${HOST_ROW}${fields}`);
+  const session = (value: string) => host(`    saveSession: ${value},\n`);
+  const levels = (list: string) => host(`    scopeLevels: ${list},\n`);
+  const both = host("    saveSession: true,\n    scopeLevels: ['global', 'channel'],\n");
+
+  it('derives one `#saveSession` row and one `#scope:<level>` row per level, children of the zone', { timeout: TIMEOUT }, () => {
+    const result = verdict({ base: { [ZONES]: both }, head: { [ZONES]: both } });
+    expect(result.findings).toEqual([]);
+    // The 21 of the identical-trees fixture, plus `#saveSession` and two scope levels.
+    expect(result.baseEntries).toBe(24);
+
+    const { entries, unreadable } = deriveZoneSurface(tree('/contract-surface-fixture/head', { [ZONES]: both }));
+    expect(unreadable).toEqual([]);
+    const rows = entries
+      .filter((entry) => entry.id.includes('#saveSession') || entry.id.includes('#scope:'))
+      .map((entry) => `${entry.id} ${entry.kind} ${entry.tier} ${entry.direction} ${entry.parent ?? '-'}`);
+    expect(rows).toEqual([
+      'zone:widget.detail.tabs#saveSession record-tab-save-session stable identity zone:widget.detail.tabs',
+      'zone:widget.detail.tabs#scope:global record-tab-scope-level stable identity zone:widget.detail.tabs',
+      'zone:widget.detail.tabs#scope:channel record-tab-scope-level stable identity zone:widget.detail.tabs',
+    ]);
+  });
+
+  it('derives no `#saveSession` row for a host whose `saveSession` is `false` or absent', () => {
+    for (const edit of [{}, { [ZONES]: session('false') }]) {
+      const { entries, unreadable } = deriveZoneSurface(tree('/contract-surface-fixture/head', edit));
+      expect(unreadable).toEqual([]);
+      expect(entries.filter((entry) => entry.id.endsWith('#saveSession'))).toEqual([]);
+    }
+  });
+
+  it('holds `saveSession: true` stable: `false` or absent is a break, unless the base shipped it deprecated', { timeout: TIMEOUT }, () => {
+    const base = { [ZONES]: session('true') };
+    expect(kinds(verdict({ base, head: { [ZONES]: session('false') } }))).toEqual([
+      'contract-removed-without-deprecation zone:widget.detail.tabs#saveSession',
+    ]);
+    const absent = verdict({ base });
+    expect(kinds(absent)).toEqual(['contract-removed-without-deprecation zone:widget.detail.tabs#saveSession']);
+    expect(absent.removed).toEqual(['zone:widget.detail.tabs#saveSession']);
+
+    const deprecated = verdict({
+      base: {
+        [ZONES]: host(
+          '    /** @deprecated since 0.1.0; no replacement: the widget editor drops its one Save. */\n    saveSession: true,\n',
+        ),
+      },
+    });
+    expect(deprecated.findings).toEqual([]);
+    expect(deprecated.deprecatedAtBase).toBe(1);
+  });
+
+  it('accepts `saveSession` going from absent, or `false`, to `true`', { timeout: TIMEOUT }, () => {
+    const fromAbsent = verdict({ head: { [ZONES]: session('true') } });
+    expect(fromAbsent.findings).toEqual([]);
+    expect(fromAbsent.headEntries).toBe(fromAbsent.baseEntries + 1);
+
+    const fromFalse = verdict({ base: { [ZONES]: session('false') }, head: { [ZONES]: session('true') } });
+    expect(fromFalse.findings).toEqual([]);
+  });
+
+  it('holds each scope level stable: a level removed is a break, a level added is not', { timeout: TIMEOUT }, () => {
+    const base = { [ZONES]: levels("['global', 'channel', 'channel_language']") };
+    const removed = verdict({ base, head: { [ZONES]: levels("['global', 'channel']") } });
+    expect(kinds(removed)).toEqual(['contract-removed-without-deprecation zone:widget.detail.tabs#scope:channel_language']);
+
+    const whole = verdict({ base });
+    expect(kinds(whole)).toEqual([
+      'contract-removed-without-deprecation zone:widget.detail.tabs#scope:channel',
+      'contract-removed-without-deprecation zone:widget.detail.tabs#scope:channel_language',
+      'contract-removed-without-deprecation zone:widget.detail.tabs#scope:global',
+    ]);
+
+    const deprecated = verdict({
+      base: {
+        [ZONES]: levels(
+          "[\n      'global',\n      'channel',\n      /** @deprecated since 0.1.0; no replacement: widgets are no longer translated. */\n      'channel_language',\n    ]",
+        ),
+      },
+      head: { [ZONES]: levels("['global', 'channel']") },
+    });
+    expect(deprecated.findings).toEqual([]);
+    expect(deprecated.removed).toEqual(['zone:widget.detail.tabs#scope:channel_language']);
+
+    const added = verdict({ base: { [ZONES]: levels("['global']") }, head: base });
+    expect(added.findings).toEqual([]);
+    expect(added.headEntries).toBe(added.baseEntries + 2);
+
+    const fresh = verdict({ head: base });
+    expect(fresh.findings).toEqual([]);
+  });
+
+  it('lets `#saveSession` and the scope levels follow a record-tab zone removed after its deprecation', { timeout: TIMEOUT }, () => {
+    const declaration = /export const RECORD_TAB_HOSTS = \{[\s\S]*?\} as const;\n/;
+    const result = verdict({
+      base: {
+        [ZONES]: (text) =>
+          both(text).replace(
+            "  'widget.detail.tabs',",
+            "  /** @deprecated since 0.1.0; use {@link AdminZoneNameSchema} instead. */\n  'widget.detail.tabs',",
+          ),
+      },
+      head: {
+        [ZONES]: (text) =>
+          text
+            .replace("  /** The widget record tab strip. */\n  'widget.detail.tabs',\n", '')
+            .replace("  'widget.detail.tabs': WidgetTabsZoneProps;\n", '')
+            .replace(declaration, ''),
+      },
+    });
+    expect(result.findings).toEqual([]);
+    expect(result.removed).toEqual(
+      expect.arrayContaining([
+        'zone:widget.detail.tabs#saveSession',
+        'zone:widget.detail.tabs#scope:channel',
+        'zone:widget.detail.tabs#scope:global',
+      ]),
+    );
+  });
+
+  it('refuses a `saveSession` or `scopeLevels` it cannot read as literals', { timeout: TIMEOUT }, () => {
+    for (const [edit, pattern] of [
+      [session('SAVES'), /widget\.detail\.tabs.*`saveSession` is not `true` or `false`/],
+      [session("'true'"), /widget\.detail\.tabs.*`saveSession` is not `true` or `false`/],
+      [levels('LEVELS'), /widget\.detail\.tabs.*`scopeLevels` is not an array of string literals/],
+      [levels("['global', ...MORE]"), /widget\.detail\.tabs.*`scopeLevels` is not an array of string literals/],
+    ] as const) {
+      const head = compare({ head: { [ZONES]: edit } });
+      expect('reason' in head && head.reason).toMatch(pattern);
+      const base = compare({ base: { [ZONES]: edit } });
+      expect('reason' in base && base.reason).toMatch(/base tree .* cannot read as literals/);
+    }
+  });
+
+  it('derives the rows of the current tree', () => {
+    const { entries, unreadable } = deriveZoneSurface(readContractTree(REPO_ROOT));
+    expect(unreadable).toEqual([]);
+    const rows = entries
+      .filter((entry) => entry.kind === 'record-tab-save-session' || entry.kind === 'record-tab-scope-level')
+      .map((entry) => entry.id)
+      .sort();
+    expect(rows).toEqual([
+      'zone:customer.detail.tabs#saveSession',
+      'zone:organization.detail.tabs#saveSession',
+      'zone:product.editor.tabs#saveSession',
+      'zone:product.editor.tabs#scope:channel',
+      'zone:product.editor.tabs#scope:channel_language',
+      'zone:product.editor.tabs#scope:global',
+    ]);
   });
 });
 

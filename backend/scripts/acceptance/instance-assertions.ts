@@ -397,6 +397,33 @@ export function evaluateA3(observed: MigrationObservation): AssertionResult {
   };
 }
 
+/**
+ * The order A3's probe printed, read from the probe's **stdout**.
+ *
+ * The line is found from the end rather than taken as the last line, because
+ * whatever loads with the instance's configuration may print after it. On
+ * Node 22.22.2 a dependency's `require('punycode')` raises DEP0040, and a probe
+ * that read stdout and stderr together took the warning's hint for its answer
+ * and reported A3 `unmeasured` over a migration that ran in order (#2326).
+ * Only an array of strings counts, so nothing else is mistaken for the order.
+ */
+export function computedOrderFromProbe(stdout: string): readonly string[] | null {
+  const lines = stdout.split('\n');
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index]!.trim();
+    if (!line.startsWith('[')) continue;
+    try {
+      const parsed: unknown = JSON.parse(line);
+      if (Array.isArray(parsed) && parsed.every((entry) => typeof entry === 'string')) {
+        return parsed as string[];
+      }
+    } catch {
+      // Not the order line; keep looking.
+    }
+  }
+  return null;
+}
+
 function firstDivergence(
   computed: readonly string[],
   applied: readonly string[],

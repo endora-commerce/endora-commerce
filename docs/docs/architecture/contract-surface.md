@@ -63,6 +63,8 @@ It depends on which way the value travels between you and the platform:
 | Admin zone name | the members of `AdminZoneNameSchema` in `@endora-commerce/contracts` | stable | identity |
 | Zone props | the zone's entry in `AdminZonePropsMap` | additive-only | read |
 | Record-tab host reserved tab ids and default tab | `RECORD_TAB_HOSTS` (`reservedIds`, `defaultTab`) | stable | identity |
+| Record-tab host save session | `RECORD_TAB_HOSTS` (`saveSession: true`) | stable | identity |
+| Record-tab host scope levels | `RECORD_TAB_HOSTS` (each member of `scopeLevels`) | stable | identity |
 
 The form-extension rows are explained on [Admin form extensions](./admin-form-extensions.md#contract-surface).
 
@@ -73,6 +75,11 @@ zone passes your component only grow — a host may add a prop, never remove or 
 record-tab zone, the host's `reservedIds` are the tab ids your contribution must not claim and
 `defaultTab` is where an unknown `?tab=` lands; a reserved id is removed, and the default tab
 changed, only after a deprecation release, so a link your tab builds keeps landing where it did.
+A host that declares `saveSession: true` keeps its one Save, which your panel joins through
+`useSaveParticipant`, until a release after one that shipped the flag deprecated; a host without a
+session may gain one in any release. Each member of a host's `scopeLevels` is a level your tab's
+`scopes` may name: a level is removed only after a deprecation release, and a host may add one in
+any release.
 Kinds announced for later releases — side-table `extends` declarations, policy points, and
 command-middleware `meta` and `outcome` — join this table with the release that ships them.
 

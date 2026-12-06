@@ -2098,6 +2098,12 @@ contribute the opportunity a quote request is linked to, its project and its
 tasks here; contributions to `quote_request.detail.after` keep working
 unchanged.
 
+Other modules may also add tabs to the quote request screen, between **Modify**
+and **History** (after **Overview** on a closed request), through the
+record-tab zone `quote_request.detail.tabs`, which hands a contribution the
+same `{ quoteRequestId }`. The open tab is part of the address (`?tab=`), and
+every write a contributed tab makes applies immediately. The *Admin record tabs* guide, in the Architecture section of this documentation, explains how.
+
 ## Global search
 
 The admin's global search (the command palette, ⌘K / Ctrl+K) finds quote requests. This module offers the fields below; which of them are used is chosen on the Global search configuration screen.

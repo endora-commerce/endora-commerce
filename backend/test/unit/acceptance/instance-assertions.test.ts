@@ -23,6 +23,7 @@ import {
   ASSERTION_IDS,
   compareToExpectation,
   completeResults,
+  computedOrderFromProbe,
   describeRegistrySupply,
   endoraClosure,
   hostNpmrc,
@@ -172,6 +173,41 @@ describe('A3 — it migrates, in the order the instance computed', () => {
         applied: null,
       }).state,
     ).toBe('unmeasured');
+  });
+});
+
+describe('computedOrderFromProbe — the order line, not whatever Node printed last', () => {
+  const line = JSON.stringify(['MigrationA', 'MigrationB']);
+
+  it('reads the JSON array the probe printed', () => {
+    expect(computedOrderFromProbe(`${line}\n`)).toEqual(['MigrationA', 'MigrationB']);
+  });
+
+  /**
+   * The finding behind #2326's red: on Node 22.22.2 a dependency's
+   * `require('punycode')` raises DEP0040, which Node writes to stderr. The
+   * probe's output used to be stdout and stderr joined, so its last line was
+   * the warning's hint, the parse failed, and A3 reported `unmeasured` over a
+   * migration that had run in the right order.
+   */
+  it('is not displaced by a deprecation warning printed after it', () => {
+    const output =
+      `${line}\n` +
+      '(node:309) [DEP0040] DeprecationWarning: The `punycode` module is deprecated.\n' +
+      '(Use `node --trace-deprecation ...` to show where the warning was created)\n';
+    expect(computedOrderFromProbe(output)).toEqual(['MigrationA', 'MigrationB']);
+  });
+
+  it('reads the last order line when the configuration logged before it', () => {
+    expect(computedOrderFromProbe(`booting\n["Stale"]\n${line}`)).toEqual([
+      'MigrationA',
+      'MigrationB',
+    ]);
+  });
+
+  it('is null when no line is an array of names', () => {
+    expect(computedOrderFromProbe('')).toBeNull();
+    expect(computedOrderFromProbe('Error: Cannot find module\n{"a":1}\n[1,2]')).toBeNull();
   });
 });
 

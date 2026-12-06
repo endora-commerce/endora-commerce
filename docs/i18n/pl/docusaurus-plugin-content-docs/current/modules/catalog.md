@@ -462,6 +462,11 @@ w całości; ścisłe schematy to `CATALOG_WEBHOOK_EVENT_SCHEMAS` w `@endora-com
 - **Strefy edytora produktu** — edytor montuje strefy panelu, do których dokładają się inne
   moduły; `product.editor.seo.after`, na końcu karty SEO (właściwości: `productId`), to miejsce,
   w którym moduł SEO umieszcza link do edytora metatagów, dzięki czemu katalog go nie wymienia.
+- **Karty edytora produktu** — inne moduły mogą dodawać karty do edytora produktu przez
+  strefę zakładek rekordu `product.editor.tabs` (właściwości: `productId`, `productType`, `scope`,
+  `saveSession`). Dodane karty pojawiają się po **SEO**; karta może dołączyć do jednego
+  przycisku Zapisz edytora i zadeklarować obsługiwane zakresy, a katalog nie wymienia żadnego
+  modułu, który je dodaje. Jak to zrobić, wyjaśnia przewodnik *Zakładki rekordów w panelu* w części Architektura tej dokumentacji.
 - **Unikalność sluga** — slug jest domyślnie unikalny we wszystkich kanałach sprzedaży; jeśli kolizje
   między językami staną się problemem, nadpisz mechanizm tworzenia slugów w
   `catalog-admin.service.ts`.

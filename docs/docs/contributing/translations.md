@@ -213,6 +213,9 @@ for a button that does not exist.
 | field rule; tighten         | reguła pola; zaostrzyć              | field-rule check → kontrola reguł pól; tightened rule → reguła zaostrzona |
 | writer (of a field set)     | zapisujący                          | rule-check-only writer → zapisujący objęty tylko kontrolą reguł       |
 | operator layer              | warstwa operatora                   | the run-time form layout; the screen **Form layout** is **Układ formularzy** |
+| admin zone                  | strefa panelu                       | record-tab zone → strefa zakładek rekordu; tab-body zone → strefa treści zakładki |
+| record tab; contributed tab | zakładka rekordu; zakładka dodana przez moduł | "zakładka" for the concept (the mechanism, a declaration, a layer); "karta", the Admin UI's word, for a tab the user sees or clicks on a screen |
+| save session; participant   | sesja zapisu; uczestnik             | one Save → jeden przycisk Zapisz; unsaved marker → znacznik niezapisanych zmian |
 | payload; request body       | treść; treść żądania                |                                                                       |
 | specification; spec         | specyfikacja                        |                                                                       |
 | pull request; merge         | pull request; scalenie              |                                                                       |

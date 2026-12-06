@@ -1127,8 +1127,12 @@ something fills it.
 This module names no contributor and imports none. With nothing contributed —
 no such module, the module switched off, or a person without the panel's
 permission — both zones render nothing and the screen is exactly the one
-without them. There is no zone for the project's tabs: another module cannot
-add a tab to a project.
+without them.
+
+Other modules may add tabs to a project, before **Change history**, through the
+record-tab zone `project.detail.tabs`, which hands a contribution the same
+`{ projectId }`. Every write a contributed tab makes applies immediately, and
+the open tab is part of the address (`?tab=`). The *Admin record tabs* guide, in the Architecture section of this documentation, explains how.
 
 ### Reading projects from another module
 

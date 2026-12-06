@@ -1374,6 +1374,12 @@ sent (best effort).
   the screen has one column, exactly as without the zone. The CRM, Projects and
   Tasks modules contribute the linked opportunity, the project and the tasks
   here; contributions to `order.detail.after` keep working unchanged.
+- **Tabs on the order screen** — other modules may add tabs to the order
+  screen through the record-tab zone `order.detail.tabs`, which hands a
+  contribution the same `{ orderId }`. Contributed tabs come after
+  **Comments**, the open tab is part of the address (`?tab=`), and every write
+  a contributed tab makes applies immediately: the order screen has no Save.
+  This module names no contributor. The *Admin record tabs* guide, in the Architecture section of this documentation, explains how.
 
 ## Global search
 

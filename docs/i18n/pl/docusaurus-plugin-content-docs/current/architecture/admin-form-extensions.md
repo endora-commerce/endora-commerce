@@ -273,6 +273,12 @@ i ukrycie, ale nie pozycję: jego miejscem jest zakładka. `check:admin-forms` o
 zakładkę, której twój moduł nie dodaje, albo na formularzu, którego gospodarz zakładki nie wymienia,
 jako `unknown-anchor-tab`.
 
+Samą zakładkę — jej deklarację przez `recordTabComponent`, ekrany, które ją przyjmują, jej
+położenie, adres i to, kiedy jej własna treść zapisuje się sama, a kiedy dołącza do przycisku Zapisz
+gospodarza — opisuje strona [Zakładki rekordów w panelu](./admin-record-tabs.md). Jej część
+[Pola encji gospodarza na dodanej zakładce](./admin-record-tabs.md#host-entity-fields) mówi, którzy
+gospodarze wymieniają formularz w `slotForms` i dlaczego szansa sprzedaży i projekt tego nie robią.
+
 ## Dostosowanie pola rdzenia: nadpisania {#field-overrides}
 
 Nadpisanie pola to dane w manifeście twojego modułu. Wskazuje `<fieldSet>.<fieldKey>`, opcjonalnie

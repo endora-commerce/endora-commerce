@@ -1176,8 +1176,12 @@ rysowany tylko wtedy, gdy coś go wypełnia.
 Ten moduł nie wymienia żadnego wkładu i żadnego nie importuje. Gdy nikt nic nie
 wnosi — nie ma takiego modułu, moduł jest wyłączony albo osoba nie ma
 uprawnienia wymaganego przez panel — obie strefy nie renderują niczego, a ekran
-jest dokładnie taki jak bez nich. Nie ma strefy dla zakładek projektu: inny
-moduł nie może dodać zakładki do projektu.
+jest dokładnie taki jak bez nich.
+
+Inne moduły mogą dodawać karty do projektu, przed kartą **Historia zmian**, przez
+strefę zakładek rekordu `project.detail.tabs`, która przekazuje wkładowi ten sam
+`{ projectId }`. Każdy zapis dodanej karty działa od razu, a otwarta karta
+jest częścią adresu (`?tab=`). Jak to zrobić, wyjaśnia przewodnik *Zakładki rekordów w panelu* w części Architektura tej dokumentacji.
 
 ### Odczyt projektów z innego modułu
 

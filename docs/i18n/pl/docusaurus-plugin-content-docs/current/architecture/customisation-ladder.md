@@ -513,6 +513,15 @@ inaczej, wymagać mniej albo trzymać wartość ostrzejszej reguły — przy ka�
 tylko w formularzu. W raporcie rozbieżności nadpisanie to wpis `form-override` na stopniu 2: `accepts`
 pola jest zaproszeniem właściciela, tak jak akcja z hookami.
 
+**Cała zakładka zamiast pola.** Gdy to, co twój moduł dodaje do ekranu rekordu z rdzenia, jest
+osobnym panelem — listą, dokumentami, akcjami, przechowywanymi przez niego wartościami — a nie polem
+wśród pól właściciela, dodaj zamiast tego kartę do paska ekranu: edytor produktu, zamówienie,
+organizacja, klient, szansa sprzedaży, zapytanie ofertowe, projekt i zadanie przyjmują ją przez
+strefę zakładek rekordu, zadeklarowaną przez `recordTabComponent`, bez żadnej zmiany w rdzeniu.
+Zakładka zapisuje własne dane przez polecenie twojego modułu albo dołącza do jednego przycisku
+Zapisz ekranu, jeśli ekran to oferuje. Przewodnik to
+[Zakładki rekordów w panelu](./admin-record-tabs.md).
+
 **Nadal nie jest stopniem: włączanie i zmiana kolejności wkładów.** Wyłączanie albo zmiana
 kolejności wkładów w strefę panelu, wpisu nawigacji albo akcji palety poleceń nie istnieje: wkład w
 strefę ma wagę, ale nie ma flagi `enabled`, a wdrożenie nie może zmienić żadnej z tych wartości. Nie

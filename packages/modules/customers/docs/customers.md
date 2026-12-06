@@ -123,6 +123,11 @@ add, and the custom fields; **Activity** holds the orders, quote requests and ca
 open Activity directly (`/customers/:id?tab=activity`). While something on Profile is unsaved, its
 tab says so, and switching to Activity keeps the change.
 
+For module authors: other modules may add tabs to this screen, between **Profile** and
+**Activity**, through the record-tab zone `customer.detail.tabs`, which hands a contribution
+`{ customerId, saveSession }`: a contributed tab either saves its own data at once or joins the
+screen's one Save. This module names no contributor. The *Admin record tabs* guide, in the Architecture section of this documentation, explains how.
+
 The account actions — block, password reset, two-factor reset, impersonate and delete — are in the
 header's **More** menu, with Delete last and set apart. A blocked customer shows **Unblock** beside
 it, and a deleted one shows **Restore** instead of the menu. These actions, the Organization and
