@@ -242,6 +242,7 @@ describe('the product.editor.tabs record-tab zone', () => {
       ],
       defaultTab: 'details',
       saveSession: true,
+      slotForms: ['product.edit'],
     });
   });
 });

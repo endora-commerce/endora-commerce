@@ -971,6 +971,15 @@ export interface RecordTabHostDeclaration {
    * holds this flag equal to the props carrying the handle.
    */
   readonly saveSession?: boolean;
+  /**
+   * Layer 2b (`specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+   * P1, P4, FR-050): the declared forms whose slot fields a contributor may
+   * anchor to its own tab here, `{ tab, position }`. A host lists a form only
+   * when it renders `renderPanel(id)` inside that form's `DeclaredFormProvider`,
+   * so the kit's `ContributedTabFields` finds it, and the slot values ride in
+   * the host's one request. Absent: no slot field may anchor to a tab here.
+   */
+  readonly slotForms?: readonly string[];
 }
 
 /**
@@ -989,6 +998,7 @@ export const RECORD_TAB_HOSTS = {
     reservedIds: ['profile', 'activity'],
     defaultTab: 'profile',
     saveSession: true,
+    slotForms: ['customer_account.edit'],
   },
   'opportunity.detail.tabs': {
     hostModule: 'crm',
@@ -1015,6 +1025,7 @@ export const RECORD_TAB_HOSTS = {
     ],
     defaultTab: 'details',
     saveSession: true,
+    slotForms: ['product.edit'],
   },
   // `organizations`' `ORGANIZATION_TAB_IDS`; Overview is the bare address.
   'organization.detail.tabs': {
@@ -1022,6 +1033,7 @@ export const RECORD_TAB_HOSTS = {
     reservedIds: ['overview', 'members', 'commerce', 'tax', 'sales'],
     defaultTab: 'overview',
     saveSession: true,
+    slotForms: ['organization.edit'],
   },
   // `orders`' `ORDER_TAB_IDS`; Overview is the bare address.
   'order.detail.tabs': {
