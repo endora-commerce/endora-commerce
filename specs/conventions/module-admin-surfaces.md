@@ -330,6 +330,25 @@ list filter is not one. A tab-body zone (the host owns the button, a module fill
 
    A contributed panel joins the Save only by calling `useSaveParticipant`. One that does not is
    still under item 7.
+11. **A host with a declared edit form offers its slot fields to its tabs** (layer 2b,
+    `specs/197-universal-record-tabs/contracts/record-tab-participation.md` P4; FR-050 – FR-053).
+    The organization detail, the customer detail and the product editor do. Such a host:
+    - lists the form in its `RECORD_TAB_HOSTS` entry's `slotForms`, as a literal array, and only a
+      form it renders around its contributed panels. It also runs item 9's one Save, which carries
+      the slot values in the host's own request;
+    - calls `renderPanel` inside that form's `DeclaredFormProvider`, so a panel's
+      `ContributedTabFields` finds the form. The kit submits a tab's slots even while their tab is
+      closed;
+    - routes a refusal to its tab. On a refused host request it reads
+      `declared.tabOfKey(refusedFieldPath(err) ?? '')`, selects that tab when it is not `null`,
+      and focuses the first `[aria-invalid="true"]` once the panel has mounted. Show on the host
+      part does the same with the first key in `declared.errors`;
+    - extends its item 8 test: a test-only slot anchored `{ tab, position }` on a test-only tab
+      renders there with its stored value and writes in the host's request, and a field-rule
+      refusal saved from another tab selects the tab and focuses the field.
+
+    A contributor narrows the slot's `forms` to the forms the host lists. `check:admin-forms`
+    refuses any other target as `unknown-anchor-tab`.
 
 ## Form extensions — adopting a declared form
 

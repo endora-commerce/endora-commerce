@@ -134,7 +134,8 @@ twój moduł i zapisywane jednym żądaniem formularza.
 
 **Część panelu** to wkład w warstwie panelu twojego modułu. Wskazuje zestaw pól i, opcjonalnie,
 formularze; klucz lokalny dla twojego modułu; typ wartości; **punkt zaczepienia** — klucz pola
-(`before` albo `after`) albo klucz sekcji (`start` albo `end`); oraz całkowitą wagę:
+(`before` albo `after`), klucz sekcji (`start` albo `end`) albo zakładkę rekordu, którą dodaje twój
+moduł (`start` albo `end`, [niżej](#slots-on-a-contributed-tab)); oraz całkowitą wagę:
 
 <!-- verbatim-from: backend/src/apps/example/modules/form_extension_fixture/admin/index.tsx -->
 
@@ -251,6 +252,26 @@ niestandardowe klienta ma klucz `extensions`, bo trasa odrzuca wtedy każdą war
 **Po wyłączeniu** pól slotów twojego modułu nie ma w formularzu, żadne żądanie nie niesie jego
 klucza, a odpowiedzi i wiersze audytu gospodarza są takie, jakie byłyby bez niego. Zapisane wartości
 zostają i wracają po włączeniu.
+
+### Na zakładce, którą dodaje twój moduł {#slots-on-a-contributed-tab}
+
+Slot może być zaczepiony nie o klucz ani sekcję, lecz o jedną z zakładek rekordu, które dodaje twój
+moduł: `anchor: { tab, position }`, gdzie `tab` to identyfikator zakładki, a `position` to `start`
+albo `end`. Pole renderuje się wtedy na tej zakładce, nie w formularzu, a mimo to jego wartość nadal
+jedzie w jednym żądaniu gospodarza i zapisuje ją jeden przycisk *Zapisz* gospodarza. Oferuje to
+tylko gospodarz, który wymienia formularz w `slotForms` swojego wpisu w `RECORD_TAB_HOSTS`: dziś
+strona organizacji (`organization.edit`), strona klienta (`customer_account.edit`) i edytor produktu
+(`product.edit`). Zawęź `forms` slotu do tych formularzy. Panel twojej zakładki umieszcza pola przez
+`<ContributedTabFields />` z `@endora-commerce/admin-kit/components`, który renderuje dokładnie te
+sloty twojego modułu, które są zaczepione o tę zakładkę, w kolejności wynikającej z punktu
+zaczepienia: `start` przed `end`, potem waga, potem klucz, a po każdym sloty twojego modułu
+zaczepione o niego. Pola są tylko do odczytu, nieobecne i edytowane w miejscu na tych samych
+zasadach co gdziekolwiek indziej w formularzu. Gdy serwer odrzuci któreś z nich, gospodarz otwiera
+jego zakładkę i ustawia fokus na polu, niezależnie od zakładki, z której operator zapisał. W
+*Układzie formularzy* taki slot jest wymieniony pod nazwą swojej zakładki i oferuje etykietę, pomoc
+i ukrycie, ale nie pozycję: jego miejscem jest zakładka. `check:admin-forms` odrzuca zaczepienie o
+zakładkę, której twój moduł nie dodaje, albo na formularzu, którego gospodarz zakładki nie wymienia,
+jako `unknown-anchor-tab`.
 
 ## Dostosowanie pola rdzenia: nadpisania {#field-overrides}
 
