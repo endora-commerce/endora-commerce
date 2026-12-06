@@ -369,6 +369,22 @@ describe('CommandMiddlewareRegistry — observe in-flight cap (189 T022, FR-023)
     vi.useRealTimers();
   });
 
+  // The cap tests below run with a small cap (issue #2328). At the production
+  // cap every test schedules a thousand-plus fake macrotasks, budget timers and
+  // AsyncLocalStorage runs, which took up to 8 s of CPU-bound wall clock on a
+  // loaded runner against the 10 s test timeout. The cap logic does not depend
+  // on its value, so it is proven at CAP; the production value is pinned here.
+  const CAP = 3;
+
+  it('defaults the cap to the contract constant, and refuses a cap that is not a positive integer', () => {
+    expect(COMMAND_OBSERVE_MAX_IN_FLIGHT).toBe(1000);
+    expect(new CommandMiddlewareRegistry().maxObserveInFlight).toBe(COMMAND_OBSERVE_MAX_IN_FLIGHT);
+    expect(new CommandMiddlewareRegistry({ maxObserveInFlight: CAP }).maxObserveInFlight).toBe(CAP);
+    for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new CommandMiddlewareRegistry({ maxObserveInFlight: bad })).toThrow(/maxObserveInFlight/);
+    }
+  });
+
   const outcome: CommandRunOutcome = Object.freeze({
     root: Object.freeze({
       action: 'widget.create',
@@ -397,7 +413,7 @@ describe('CommandMiddlewareRegistry — observe in-flight cap (189 T022, FR-023)
       error: () => {},
     };
     let started = 0;
-    const registry = new CommandMiddlewareRegistry({ log });
+    const registry = new CommandMiddlewareRegistry({ log, maxObserveInFlight: CAP });
     registry.register('acme_metrics', [
       {
         id: 'slow',
@@ -410,10 +426,11 @@ describe('CommandMiddlewareRegistry — observe in-flight cap (189 T022, FR-023)
     ]);
     registry.seal(input([{ moduleId: 'acme_metrics', id: 'slow', phase: 'observe', actions: '*', timeoutMs: 5000 }]));
 
-    for (let i = 0; i < COMMAND_OBSERVE_MAX_IN_FLIGHT + 2; i += 1) registry.scheduleObserve(outcome);
+    for (let i = 0; i < CAP + 2; i += 1) registry.scheduleObserve(outcome);
     await vi.advanceTimersByTimeAsync(0);
-    expect(started).toBe(COMMAND_OBSERVE_MAX_IN_FLIGHT);
+    expect(started).toBe(CAP);
     expect(lines.filter((line) => line.msg === 'command.observe.dropped').map((line) => line.obj['dropped'])).toEqual([1]);
+    expect(lines.find((line) => line.msg === 'command.observe.dropped')?.obj['maxInFlight']).toBe(CAP);
 
     registry.scheduleObserve(outcome);
     await vi.advanceTimersByTimeAsync(0);
@@ -424,23 +441,23 @@ describe('CommandMiddlewareRegistry — observe in-flight cap (189 T022, FR-023)
     registry.scheduleObserve(outcome);
     await vi.advanceTimersByTimeAsync(0);
     expect(lines.filter((line) => line.msg === 'command.observe.dropped').map((line) => line.obj['dropped'])).toEqual([1, 3]);
-    expect(started).toBe(COMMAND_OBSERVE_MAX_IN_FLIGHT);
+    expect(started).toBe(CAP);
 
     // A timed-out call that never settles keeps its slot: the cap counts the
     // handler's own promise, not the budget race (FR-023), so a handler stuck on
     // a dead sink cannot pile up one pending promise per Command.
     await vi.advanceTimersByTimeAsync(5000);
-    expect(lines.filter((line) => line.msg === 'command.observe.timeout')).toHaveLength(COMMAND_OBSERVE_MAX_IN_FLIGHT);
+    expect(lines.filter((line) => line.msg === 'command.observe.timeout')).toHaveLength(CAP);
     registry.scheduleObserve(outcome);
     await vi.advanceTimersByTimeAsync(0);
-    expect(started).toBe(COMMAND_OBSERVE_MAX_IN_FLIGHT);
+    expect(started).toBe(CAP);
   });
 
   it('never runs more than the cap of a handler that ignores its budget (FR-023)', async () => {
     vi.useFakeTimers();
     const log = { info: () => {}, warn: () => {}, error: () => {} };
     let started = 0;
-    const registry = new CommandMiddlewareRegistry({ log });
+    const registry = new CommandMiddlewareRegistry({ log, maxObserveInFlight: CAP });
     registry.register('acme_metrics', [
       {
         id: 'dead-sink',
@@ -453,10 +470,10 @@ describe('CommandMiddlewareRegistry — observe in-flight cap (189 T022, FR-023)
     ]);
     registry.seal(input([{ moduleId: 'acme_metrics', id: 'dead-sink', phase: 'observe', actions: '*', timeoutMs: 1 }]));
     for (let round = 0; round < 3; round += 1) {
-      for (let i = 0; i < COMMAND_OBSERVE_MAX_IN_FLIGHT; i += 1) registry.scheduleObserve(outcome);
+      for (let i = 0; i < CAP; i += 1) registry.scheduleObserve(outcome);
       await vi.advanceTimersByTimeAsync(10);
     }
-    expect(started).toBe(COMMAND_OBSERVE_MAX_IN_FLIGHT);
+    expect(started).toBe(CAP);
   });
 
   it('aborts the signal on timeout, and a handler that honours it frees its slot', async () => {
@@ -464,7 +481,7 @@ describe('CommandMiddlewareRegistry — observe in-flight cap (189 T022, FR-023)
     const log = { info: () => {}, warn: () => {}, error: () => {} };
     let started = 0;
     let aborted = 0;
-    const registry = new CommandMiddlewareRegistry({ log });
+    const registry = new CommandMiddlewareRegistry({ log, maxObserveInFlight: CAP });
     registry.register('acme_metrics', [
       {
         id: 'polite',
@@ -481,11 +498,11 @@ describe('CommandMiddlewareRegistry — observe in-flight cap (189 T022, FR-023)
       },
     ]);
     registry.seal(input([{ moduleId: 'acme_metrics', id: 'polite', phase: 'observe', actions: '*', timeoutMs: 1 }]));
-    for (let i = 0; i < COMMAND_OBSERVE_MAX_IN_FLIGHT; i += 1) registry.scheduleObserve(outcome);
+    for (let i = 0; i < CAP; i += 1) registry.scheduleObserve(outcome);
     await vi.advanceTimersByTimeAsync(10);
-    expect(aborted).toBe(COMMAND_OBSERVE_MAX_IN_FLIGHT);
+    expect(aborted).toBe(CAP);
     registry.scheduleObserve(outcome);
     await vi.advanceTimersByTimeAsync(0);
-    expect(started).toBe(COMMAND_OBSERVE_MAX_IN_FLIGHT + 1);
+    expect(started).toBe(CAP + 1);
   });
 });
