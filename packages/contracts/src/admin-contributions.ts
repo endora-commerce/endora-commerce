@@ -902,6 +902,15 @@ export interface RecordTabHostDeclaration {
    * holds this flag equal to the props carrying the handle.
    */
   readonly saveSession?: boolean;
+  /**
+   * Layer 2b (`specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+   * P1, P3, FR-040): the editor scope levels the host edits at, `global`
+   * included. Absent, the host is not scoped and a contribution to its zone
+   * declares no `scopes`. Present, a contribution may declare `tab.scopes`, a
+   * subset of these that includes `global`, and the host shows its global-only
+   * notice instead of the panel at a level outside it.
+   */
+  readonly scopeLevels?: readonly ScopeRef['level'][];
 }
 
 /**
@@ -946,6 +955,8 @@ export const RECORD_TAB_HOSTS = {
     ],
     defaultTab: 'details',
     saveSession: true,
+    // The editor's scope switcher: Global, a channel, a channel and a language (feature 174).
+    scopeLevels: ['global', 'channel', 'channel_language'],
   },
   // `organizations`' `ORGANIZATION_TAB_IDS`; Overview is the bare address.
   'organization.detail.tabs': {
@@ -1514,6 +1525,15 @@ const recordTabIdRe = /^(_?[a-z][a-z0-9_]*\.)?[a-z][a-z0-9-]{0,31}$/;
 /** A dotted id's module part is unbounded by the pattern; the whole id is not. */
 const RECORD_TAB_ID_MAX = 96;
 
+/** The editor scope levels a tab may declare — `ScopeRef['level']`, as data. */
+const recordTabScopeLevelSchema = z.enum(['global', 'channel', 'channel_language']);
+// `tsc` keeps the enum and `ScopeRef['level']` equal in both directions.
+type RecordTabScopeLevel = z.infer<typeof recordTabScopeLevelSchema>;
+const scopeLevelsAgree: [RecordTabScopeLevel, ScopeRef['level']] extends [ScopeRef['level'], RecordTabScopeLevel]
+  ? true
+  : never = true;
+void scopeLevelsAgree;
+
 /**
  * The tab a contribution to a record-tab zone adds to the host's strip
  * (`specs/183-record-tab-contributions/data-model.md`, FR-002).
@@ -1542,6 +1562,20 @@ export const RecordTabDeclarationSchema = z.object({
     .min(1)
     .max(255)
     .regex(translationKeyRe, 'Translation key must be dot-separated camelCase namespaces')
+    .optional(),
+  /**
+   * Layer 2b (`specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+   * P3, FR-040, FR-041): the editor scope levels the tab's panel supports.
+   * Allowed only on a zone whose host declares `scopeLevels`, as a subset of
+   * them, and always with `global`, because the host's notice outside them
+   * offers *Edit at Global*. Absent, the tab renders at every scope, receives
+   * the scope in its props and decides what it shows there.
+   */
+  scopes: z
+    .array(recordTabScopeLevelSchema)
+    .readonly()
+    .refine((levels) => levels.includes('global'), "A tab's scopes must include 'global'")
+    .refine((levels) => new Set(levels).size === levels.length, "A tab's scopes must not repeat a level")
     .optional(),
 });
 
@@ -1601,6 +1635,28 @@ export const AdminZoneContributionSchema = z.object({
       path: ['tab'],
       message: `'${contribution.zone}' is not a record-tab zone; a tab declared there renders nowhere`,
     });
+  }
+  // Layer 2b (FR-041): `scopes` is the host's to allow, level by level.
+  const scopes = contribution.tab?.scopes;
+  if (isRecordTabZoneName(contribution.zone) && scopes !== undefined) {
+    const host: RecordTabHostDeclaration = RECORD_TAB_HOSTS[contribution.zone];
+    const levels: readonly string[] | undefined = host.scopeLevels;
+    if (levels === undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['tab', 'scopes'],
+        message: `The host of '${contribution.zone}' declares no scope levels; a tab there declares no scopes`,
+      });
+    } else {
+      const undeclared = scopes.filter((level) => !levels.includes(level));
+      if (undeclared.length > 0) {
+        context.addIssue({
+          code: 'custom',
+          path: ['tab', 'scopes'],
+          message: `The host of '${contribution.zone}' does not edit at ${undeclared.map((level) => `'${level}'`).join(', ')}`,
+        });
+      }
+    }
   }
 });
 
