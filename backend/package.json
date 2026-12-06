@@ -118,7 +118,7 @@
     "worker:dev": "node scripts/dev.mjs src/worker.ts"
   },
   "dependencies": {
-    "@asteasolutions/zod-to-openapi": "^8.5.0",
+    "@asteasolutions/zod-to-openapi": "^9.1.0",
     "@aws-sdk/client-s3": "^3.1178.0",
     "@aws-sdk/s3-request-presigner": "^3.1178.0",
     "@endora-commerce/cms-components": "workspace:^",
