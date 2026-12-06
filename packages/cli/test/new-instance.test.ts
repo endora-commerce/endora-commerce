@@ -1901,6 +1901,21 @@ describe('G3 — `.env.example` declares every input the instance reads (FR-010)
   });
 });
 
+describe('the documentation site configuration carries no deprecated Docusaurus option', () => {
+  /**
+   * Issue #2330 — Docusaurus 3.9+ deprecates the top-level
+   * `onBrokenMarkdownLinks` and prints a warning on every build that sets it;
+   * the option belongs under `markdown.hooks`. A two-space indent is a key of
+   * the `config` object itself, which is the position that warns.
+   */
+  it('sets `onBrokenMarkdownLinks` under `markdown.hooks`, not at the top level', () => {
+    const plan = planInstance(planInput({ declared: DECLARED }));
+    const config = plan.files.find((file) => file.path === 'docs/docusaurus.config.js')!.content;
+    expect(config).not.toMatch(/^ {2}onBrokenMarkdownLinks:/m);
+    expect(config).toMatch(/^ {2}markdown: \{\n {4}hooks: \{\n {6}onBrokenMarkdownLinks: 'warn',/m);
+  });
+});
+
 describe('G3 — the declaration reaches the scaffolder from the packages it resolved (SC-005)', () => {
   /** A fixture install whose platform and modules both declare inputs. */
   function declaredFixture(): string {

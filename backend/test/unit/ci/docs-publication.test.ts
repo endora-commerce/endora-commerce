@@ -332,3 +332,12 @@ describe('the nine properties of contracts/publication-pipeline.md §2', () => {
     ).toBe(true);
   });
 });
+
+describe('the site configuration carries no deprecated Docusaurus option', () => {
+  it('sets `onBrokenMarkdownLinks` under `markdown.hooks`, not at the top level', () => {
+    // Issue #2330 — Docusaurus 3.9+ deprecates the top-level option and warns on
+    // every build that sets it. A two-space indent is a key of `config` itself.
+    expect(DOCUSAURUS_CONFIG).not.toMatch(/^ {2}onBrokenMarkdownLinks:/m);
+    expect(DOCUSAURUS_CONFIG).toMatch(/^ {2}markdown: \{\n {4}hooks: \{\n {6}onBrokenMarkdownLinks: 'warn',/m);
+  });
+});
