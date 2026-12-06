@@ -13,7 +13,7 @@ import {
 } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { ImmediateBadge, SaveSessionActions, SaveSessionSummary, useConfirmDialog } from '@endora-commerce/admin-kit/components';
-import { useAdminFormContributions } from '@endora-commerce/admin-kit/zones';
+import { useAdminContributions, useAdminFormContributions } from '@endora-commerce/admin-kit/zones';
 import {
   Alert,
   AlertDescription,
@@ -28,7 +28,10 @@ import {
 import {
   FormLayoutOverrideInvalidDetailSchema,
   SLOT_OPERATOR_KINDS,
+  formLayoutSlotTab,
+  isRecordTabZoneName,
   type FormLayoutDetail,
+  type FormLayoutSlot,
   type FormLayoutFieldInput,
   type FormLayoutOverrideInvalidDetail,
   type FormLayoutUndoResponse,
@@ -203,6 +206,20 @@ function FormLayoutEditor({ detail, reload }: { readonly detail: FormLayoutDetai
   );
   const slotLabels = new Map(contributed.map((slot) => [`${slot.module}.${slot.key}`, translate(slot.module, slot.labelKey)]));
   const slotRows = slotRowsOf(detail, contributed.map((slot) => ({ key: `${slot.module}.${slot.key}` })));
+  // `specs/197-universal-record-tabs/` WP-14 (FR-051): a slot anchored to its module's contributed
+  // record tab — directly or through its own module's chain — is laid out on that tab, not in a
+  // section. Its tab is named by the label the module contributes it under.
+  const layoutSlots = contributed.map((slot): FormLayoutSlot => ({ moduleId: slot.module, key: slot.key, anchor: slot.anchor, weight: slot.weight }));
+  const tabOfSlot = (key: string): string | null => formLayoutSlotTab(key, layoutSlots);
+  const zoneContributions = useAdminContributions();
+  const tabLabels = new Map<string, string>();
+  for (const entry of zoneContributions) {
+    if (entry.tab === undefined || !isRecordTabZoneName(entry.zone) || tabLabels.has(entry.tab.id)) continue;
+    // A tab-anchored slot names a tab of its own module (FR-053), so only the module's own label is read.
+    if (!entry.tab.id.startsWith(`${entry.module}.`)) continue;
+    tabLabels.set(entry.tab.id, translate(entry.module, entry.tab.labelKey));
+  }
+  const tabLabel = (tab: string): string => tabLabels.get(tab) ?? tab;
 
   // --- the one Save ----------------------------------------------------------------------
   const issueMessage = (issue: FieldIssue): string => overrideCodeLabels.label(t, issue.code);
@@ -331,6 +348,8 @@ function FormLayoutEditor({ detail, reload }: { readonly detail: FormLayoutDetai
   const slotModel = (slot: (typeof slotRows)[number]): FieldRowModel => {
     const applies = slot.status === 'active';
     const module = slot.key.slice(0, slot.key.indexOf('.'));
+    // On a tab, its place is the tab: a position names a section or a key of the form (193 FR-128).
+    const onTab = tabOfSlot(slot.key) !== null;
     return {
       key: slot.key,
       entry: null,
@@ -338,7 +357,7 @@ function FormLayoutEditor({ detail, reload }: { readonly detail: FormLayoutDetai
       status: slot.status,
       showStatus: true,
       notices: slot.row?.notices ?? [],
-      accepts: applies ? [...SLOT_OPERATOR_KINDS] : [],
+      accepts: applies ? SLOT_OPERATOR_KINDS.filter((kind) => !onTab || kind !== 'position') : [],
       locks: [],
       editable: canWrite && applies,
       removable: canWrite && !applies && slot.row !== null,
@@ -372,7 +391,14 @@ function FormLayoutEditor({ detail, reload }: { readonly detail: FormLayoutDetai
     ...detail.fields.filter((entry) => entry.status === 'orphaned' || entry.status === 'no-longer-accepted').map(coreModel),
     ...slotRows.filter((slot) => slot.status !== 'active').map(slotModel),
   ];
-  const activeSlots = slotRows.filter((slot) => slot.status === 'active').map(slotModel);
+  const activeRows = slotRows.filter((slot) => slot.status === 'active');
+  const activeSlots = activeRows.filter((slot) => tabOfSlot(slot.key) === null).map(slotModel);
+  const tabSlots = new Map<string, FieldRowModel[]>();
+  for (const slot of activeRows) {
+    const tab = tabOfSlot(slot.key);
+    if (tab !== null) tabSlots.set(tab, [...(tabSlots.get(tab) ?? []), slotModel(slot)]);
+  }
+  const tabGroups = [...tabSlots].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   // Family members a row names (`attributeValues.color`): listed after the declared keys.
   const declared = new Set(keysOnForm);
   const members = detail.fields.filter((entry) => !declared.has(entry.key) && entry.core !== null && entry.status !== 'orphaned' && entry.status !== 'no-longer-accepted');
@@ -500,11 +526,20 @@ function FormLayoutEditor({ detail, reload }: { readonly detail: FormLayoutDetai
             </EditorSection>
 
             <EditorSection title={t('formLayout.editor.slots.title')} description={t('formLayout.editor.slots.description')} chrome="card">
-              {activeSlots.length === 0 ? (
+              {activeSlots.length === 0 && tabGroups.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{t('formLayout.editor.slots.empty')}</p>
-              ) : (
-                <div className="divide-y">{activeSlots.map((model) => rowFor(model))}</div>
-              )}
+              ) : null}
+              {activeSlots.length > 0 ? <div className="divide-y">{activeSlots.map((model) => rowFor(model))}</div> : null}
+              {tabGroups.map(([tab, models]) => (
+                <EditorSection
+                  key={`tab:${tab}`}
+                  as="h3"
+                  title={t('formLayout.editor.slots.onTab', { tab: tabLabel(tab) })}
+                  description={t('formLayout.editor.slots.onTab.description')}
+                >
+                  <div className="divide-y">{models.map((model) => rowFor(model))}</div>
+                </EditorSection>
+              ))}
             </EditorSection>
 
             {others.length > 0 ? (
@@ -519,7 +554,7 @@ function FormLayoutEditor({ detail, reload }: { readonly detail: FormLayoutDetai
             ) : null}
           </div>
 
-          <FormLayoutPreview detail={detail} draft={draft} slots={contributed} />
+          <FormLayoutPreview detail={detail} draft={draft} slots={contributed} tabLabel={tabLabel} />
         </div>
       </div>
 

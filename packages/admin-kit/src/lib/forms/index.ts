@@ -16,7 +16,7 @@ export type {
   EffectiveFormsProviderProps,
   EffectiveFormsStatus,
 } from './EffectiveFormsProvider.js';
-export { declaredFamilyMembers, declaredFormLayout, declaredFormSections, effectiveTextOf } from './layout.js';
+export { declaredFamilyMembers, declaredFormLayout, declaredFormSections, declaredFormTabs, effectiveTextOf } from './layout.js';
 export type { DeclaredFamilyMembers, DeclaredFamilyMembersInput, DeclaredFormLayoutInput, EffectiveForm } from './layout.js';
 export { checkPlatformFieldFormat } from './formats.js';
 export { clientFieldViolations, fieldValueChanged, isEffectivelyRequired, requiredWhenConditionsOf } from './rules.js';
@@ -28,5 +28,5 @@ export type {
   SubmissionFieldState,
   SubmissionSlot,
 } from './submission.js';
-export { mapDeclaredFormError } from './errors.js';
+export { mapDeclaredFormError, refusedFieldPath } from './errors.js';
 export type { DeclaredFormErrorMapping } from './errors.js';

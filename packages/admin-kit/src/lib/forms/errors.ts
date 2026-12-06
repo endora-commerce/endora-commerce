@@ -80,3 +80,23 @@ export function mapDeclaredFormError(error: unknown, known: readonly string[]): 
   }
   return { code, fields, unclaimedModules: [...unclaimed].sort(), unmapped };
 }
+
+/** The refusals whose `details[]` name the fields they refuse. */
+const FIELD_REFUSALS: ReadonlySet<string> = new Set(['FIELD_RULE_VIOLATION', 'FIELD_SLOT_INPUT_INVALID', 'FIELD_WRITE_FORBIDDEN']);
+
+/**
+ * The path of the first field a refused save names — a core key, or a slot's
+ * `extensions.<moduleId>.<key>…` — for `FIELD_RULE_VIOLATION`,
+ * `FIELD_SLOT_INPUT_INVALID` and `FIELD_WRITE_FORBIDDEN`; `null` for any other
+ * error. A host hands it to `useDeclaredForm(…).tabOfKey`, so a refusal of a
+ * slot on a contributed record tab opens that tab before the field takes focus
+ * (`specs/197-universal-record-tabs/` FR-052).
+ */
+export function refusedFieldPath(error: unknown): string | null {
+  if (!(error instanceof ApiError) || !FIELD_REFUSALS.has(error.envelope.error.code)) return null;
+  const details = error.envelope.error.details;
+  const first: unknown = Array.isArray(details) ? details[0] : undefined;
+  if (first === null || typeof first !== 'object') return null;
+  const path = (first as Detail).path;
+  return typeof path === 'string' ? path : null;
+}
