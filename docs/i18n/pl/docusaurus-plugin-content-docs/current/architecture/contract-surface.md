@@ -7,8 +7,9 @@ description: Na czym może polegać moduł nakładki, zainstalowany pakiet lub i
 
 Moduł nakładki, zainstalowany pakiet albo integracja kompilują się względem pakietów platformy.
 **Powierzchnia kontraktu** to ta ich część, na której wolno im polegać: opublikowane porty, akcje
-z punktami zaczepienia (hookable actions) i ich dane, pola rozszerzeń manifestu oraz rozszerzalne
-tabele hostów. Ta strona mówi, jak każda z tych części może się zmieniać między wydaniami — żebyś
+z punktami zaczepienia (hookable actions) i ich dane, pola rozszerzeń manifestu, rozszerzalne
+tabele hostów oraz strefy panelu administracyjnego, do których rozszerzenie panelu dokłada swoje
+elementy. Ta strona mówi, jak każda z tych części może się zmieniać między wydaniami — żebyś
 wiedział, co aktualizacja może zepsuć i z jakim wyprzedzeniem się o tym dowiesz.
 
 Platforma jest w serii `0.x`, a zakresy z daszkiem (`^`) nie chronią cię w niej: każde wydanie minor
@@ -59,8 +60,21 @@ Zależy to od tego, w którą stronę wartość płynie między tobą a platform
 | `accepts` pola | deklaracja pola | stabilny | zapis |
 | Identyfikator kontrolki platformy i typ jej wyniku | `PLATFORM_INPUT_CONTROLS` | stabilny | tożsamość |
 | Identyfikator formatu pola i kod naruszenia reguły pola | `FIELD_FORMATS` i `FIELD_RULE_CODES` | tylko-addytywny | tożsamość / odczyt |
+| Nazwa strefy panelu | elementy `AdminZoneNameSchema` w `@endora-commerce/contracts` | stabilny | tożsamość |
+| Właściwości strefy | wpis strefy w `AdminZonePropsMap` | tylko-addytywny | odczyt |
+| Zarezerwowane identyfikatory zakładek i zakładka domyślna hosta zakładek rekordu | `RECORD_TAB_HOSTS` (`reservedIds`, `defaultTab`) | stabilny | tożsamość |
 
 Wiersze rozszerzeń formularzy objaśnia strona [Rozszerzenia formularzy panelu](./admin-form-extensions.md#contract-surface).
+
+**Wiersze stref panelu.** Strefa, do której dokładasz komponent, zachowuje nazwę do wydania po
+takim, które dostarczyło ją wycofaną: przemianowana strefa pojawia się jako nowa nazwa obok starej,
+a stary element `AdminZoneNameSchema` przez jedno wydanie nosi tag `@deprecated` we własnym
+komentarzu dokumentacji. Właściwości, które strefa przekazuje twojemu komponentowi, tylko przybywają
+— host może dodać właściwość, nigdy jej nie usuwa ani nie zawęża. W strefie zakładek rekordu
+`reservedIds` hosta to identyfikatory zakładek, których twój wkład nie może zająć, a `defaultTab` to
+zakładka, na którą trafia nieznany `?tab=`; zarezerwowany identyfikator jest usuwany, a zakładka
+domyślna zmieniana, dopiero po wydaniu wycofującym, więc link zbudowany przez twoją zakładkę nadal
+prowadzi tam, gdzie prowadził.
 Rodzaje zapowiedziane na kolejne wydania — deklaracje `extends` tabel pobocznych, punkty polityk
 oraz `meta` i `outcome` middleware komend — dołączą do tej tabeli razem z wydaniem, które je
 dostarczy.
