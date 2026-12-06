@@ -21,7 +21,7 @@ updates:
       include: scope
     ignore:
       # `@types/node` follows the runtime we support, not the newest Node:
-      # `engines.node` is ">=22.18.0" and CI pins 22.18, so a newer major
+      # `engines.node` is ">=22.22.2" and CI pins 22.22.2, so a newer major
       # describes APIs the platform may not call (#2182). Patch and minor
       # updates within 22.x still arrive. Move this with the engines floor.
       - dependency-name: "@types/node"

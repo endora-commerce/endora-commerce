@@ -23,7 +23,7 @@ the same time** — they publish the same default host ports.
 
 - [Warden](https://docs.warden.dev/) ≥ 0.15 (`brew install wardenenv/warden/warden`)
 - Docker Engine running
-- Node.js ≥ 22.17 and pnpm ≥ 9 (see root `README.md`)
+- Node.js ≥ 22.22.2 and pnpm ≥ 9 (see root `README.md`)
 - On first use: `warden svc up` (Traefik, dnsmasq, Mailpit UI, Portainer)
 
 ## One-time setup

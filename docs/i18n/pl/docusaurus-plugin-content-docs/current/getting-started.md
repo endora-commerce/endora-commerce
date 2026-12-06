@@ -14,7 +14,7 @@ repozytorium.
 
 ## Czego potrzebujesz
 
-- **Node.js ≥ 22.18** — `package.json` instancji deklaruje ten sam zakres, a instalator odmawia
+- **Node.js ≥ 22.22.2** — `package.json` instancji deklaruje ten sam zakres, a instalator odmawia
   startu na starszym Node, zamiast zapisać drzewo, które jego własny manifest odrzuca.
 - **pnpm** — zapewnia go `corepack enable`. Bez niego instalator i tak działa: uruchamia przez
   corepack wersję pnpm przypiętą w tym wydaniu, a każde kolejne polecenie wypisuje w postaci, która

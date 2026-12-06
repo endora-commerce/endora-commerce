@@ -105,7 +105,15 @@ describe('cms.Video — an embed, as on origin/master', () => {
   it('an embed takes any aspect token: a custom w:h as a padded frame', () => {
     const host = dom([video({ url: 'https://vimeo.com/123', aspectRatio: '67:20' })]);
     const frame = host.querySelector('.cmsc-pb-video iframe')!.parentElement as HTMLElement;
-    expect(frame.style.paddingTop).toBe(`${(20 / 67) * 100}%`);
+    const ratio = `${(20 / 67) * 100}%`;
+    // The rendered attribute carries the ratio exactly. jsdom 31's CSSOM serialises a percentage
+    // to six significant figures (`29.8507%`), as browsers do, so the parsed value is compared
+    // with the same ratio put through the same CSSOM.
+    expect(frame.getAttribute('style')).toContain(`padding-top:${ratio}`);
+    const parsed = document.createElement('div');
+    parsed.style.paddingTop = ratio;
+    expect(parsed.style.paddingTop).not.toBe('');
+    expect(frame.style.paddingTop).toBe(parsed.style.paddingTop);
   });
 
   it('an embed with a ratio per breakpoint writes the ratio variables and no padding', () => {

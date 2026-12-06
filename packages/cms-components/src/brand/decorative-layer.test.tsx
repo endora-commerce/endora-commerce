@@ -97,6 +97,29 @@ function style(element: Element, property: string): string {
   return resolveVars(element, getComputedStyle(element).getPropertyValue(property)).trim();
 }
 
+/**
+ * `literal` as jsdom computes `property` on a sibling of `element`. jsdom 31 serialises a computed
+ * value resolved (`top center` → `50% 0%`, a one-value `background-size` → `720px auto`) where
+ * jsdom 29 returned it as written, so an expected value recorded as written is put through the
+ * same computation and the assertion stays an equality. A literal the CSSOM refuses throws.
+ */
+function computedAs(element: Element, property: string, literal: string): string {
+  const probe = document.createElement('div');
+  probe.style.setProperty(property, literal);
+  if (probe.style.getPropertyValue(property) === '') {
+    throw new Error(`${property}: ${literal} is not a value the CSSOM parses`);
+  }
+  (element.parentElement ?? document.body).appendChild(probe);
+  const value = getComputedStyle(probe).getPropertyValue(property).trim();
+  probe.remove();
+  return value;
+}
+
+/** The forms a top-centre `background-position` takes, as jsdom computes them on `element`. */
+function topCentre(element: Element): string[] {
+  return ['top center', 'center top'].map((value) => computedAs(element, 'background-position', value));
+}
+
 const darkSection = (id: string, text: string): unknown => ({
   type: 'cms.Section',
   props: {
@@ -110,7 +133,8 @@ const darkSection = (id: string, text: string): unknown => ({
 let host: HTMLElement;
 
 beforeAll(() => {
-  // jsdom ignores `@layer` blocks; the decorative rules are unlayered, so the built sheet is used as it is.
+  // The decorative rules are unlayered, so the built sheet is used as it is: jsdom 29 ignored
+  // `@layer` blocks and jsdom 31 applies them, and neither changes what is read here.
   const sheet = document.createElement('style');
   sheet.textContent = readFileSync(BUILT_STYLESHEET, 'utf8');
   document.head.appendChild(sheet);
@@ -141,7 +165,7 @@ describe('an animated SVG as the dark scheme\'s decorative layer (T136)', () => 
       expect(section.getAttribute('data-decorative')).toBe('1');
       expect(style(section, 'background-image').replace(/["']/g, '')).toBe(`url(${FILE_URL})`);
       expect(style(section, 'background-size')).toBe('cover');
-      expect(['top center', 'center top']).toContain(style(section, 'background-position'));
+      expect(topCentre(section)).toContain(style(section, 'background-position'));
       expect(style(section, 'background-repeat')).toBe('no-repeat');
     }
   });
@@ -246,9 +270,9 @@ describe('the decorative layer\'s size, repeat and position (T167)', () => {
     ]);
     const section = box.querySelector<HTMLElement>('section.cmsc-section')!;
     expect(style(section, 'background-image').replace(/["']/g, '')).toBe(`url(${FILE_URL})`);
-    expect(style(section, 'background-size')).toBe('720px');
+    expect(style(section, 'background-size')).toBe(computedAs(section, 'background-size', '720px'));
     expect(style(section, 'background-repeat')).toBe('repeat-y');
-    expect(['top center', 'center top']).toContain(style(section, 'background-position'));
+    expect(topCentre(section)).toContain(style(section, 'background-position'));
   });
 
   it('a Section group paints it once on its paint layer, and the Sections inside take none of it', () => {
@@ -265,9 +289,9 @@ describe('the decorative layer\'s size, repeat and position (T167)', () => {
     ]);
     const paint = box.querySelector<HTMLElement>('.cmsc-section-group__paint')!;
     expect(style(paint, 'background-image').replace(/["']/g, '')).toBe(`url(${FILE_URL})`);
-    expect(style(paint, 'background-size')).toBe('100%');
+    expect(style(paint, 'background-size')).toBe(computedAs(paint, 'background-size', '100%'));
     expect(style(paint, 'background-repeat')).toBe('repeat-y');
-    expect(['center', 'center center']).toContain(style(paint, 'background-position'));
+    expect(['center', 'center center'].map((value) => computedAs(paint, 'background-position', value))).toContain(style(paint, 'background-position'));
     const inside = box.querySelector<HTMLElement>('section.cmsc-section')!;
     expect(inside.getAttribute('data-decorative')).toBeNull();
     expect(style(inside, 'background-image')).toMatch(/^(none)?$/);
@@ -279,7 +303,7 @@ describe('the decorative layer\'s size, repeat and position (T167)', () => {
     ]);
     const paint = box.querySelector<HTMLElement>('.cmsc-section-group__paint')!;
     expect(style(paint, 'background-size')).toBe('cover');
-    expect(['top center', 'center top']).toContain(style(paint, 'background-position'));
+    expect(topCentre(paint)).toContain(style(paint, 'background-position'));
     expect(style(paint, 'background-repeat')).toBe('no-repeat');
   });
 });

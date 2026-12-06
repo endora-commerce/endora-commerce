@@ -23,7 +23,7 @@ porty.
 
 - [Warden](https://docs.warden.dev/) ≥ 0.15 (`brew install wardenenv/warden/warden`)
 - Działający Docker Engine
-- Node.js ≥ 22.17 i pnpm ≥ 9 (zobacz `README.md` w katalogu głównym)
+- Node.js ≥ 22.22.2 i pnpm ≥ 9 (zobacz `README.md` w katalogu głównym)
 - Przy pierwszym użyciu: `warden svc up` (Traefik, dnsmasq, Mailpit UI, Portainer)
 
 ## Jednorazowa konfiguracja

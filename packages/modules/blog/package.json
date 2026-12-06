@@ -45,7 +45,7 @@
     "!dist/**/*.map"
   ],
   "engines": {
-    "node": ">=22.18.0"
+    "node": ">=22.22.2"
   },
   "scripts": {
     "build": "node ../../../scripts/clean-package-dist.mjs --src src --out dist && tsc -p tsconfig.build.json && tsc -p tsconfig.ui.build.json",

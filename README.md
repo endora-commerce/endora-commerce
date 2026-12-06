@@ -69,7 +69,7 @@ list; those are not installed from npm.
 
 ## 🚀 Quick start
 
-You need **Node.js ≥ 22.18** and **Docker** with Compose v2; **pnpm** is optional
+You need **Node.js ≥ 22.22.2** and **Docker** with Compose v2; **pnpm** is optional
 (`corepack enable` provides it). Then two commands — without pnpm, run the second one the way the
 first prints it (`npx --yes pnpm@<version> run dev:all`):
 
@@ -176,7 +176,7 @@ dependency or alters baseline resource use updates them in the same pull request
 | Disk | 20 GB free (SSD strongly preferred) | 40 GB free (NVMe SSD) |
 | OS | Linux (Ubuntu 22.04+ / Debian 12+ / Arch / Fedora), macOS 13+, Windows 11 + WSL2 | Linux |
 | Docker | Docker Engine 24+ with Docker Compose v2 | — |
-| Node.js | 22.x LTS (see `.nvmrc`) — minimum **22.18** (MikroORM 7 needs 22.17; unflagged type stripping needs 22.18) | — |
+| Node.js | 22.x LTS (see `.nvmrc`) — minimum **22.22.2** (MikroORM 7 needs 22.17; unflagged type stripping needs 22.18; jsdom 31, the admin and storefront test environment, needs 22.22.2) | — |
 | pnpm | 9.15.0, pinned by `packageManager` — any pnpm ≥ 9.7, or `corepack enable`, switches to it on its own | — |
 
 Approximate resident usage with everything running (`pnpm run dev` + Docker stack + Vitest in
@@ -199,7 +199,7 @@ hundreds of quote requests and hundreds of orders per month.
 | PostgreSQL | 16.x | — | — |
 | Redis | 7.x | — | — |
 | Meilisearch | 1.11.x | — | — |
-| Node.js | 22.x LTS (minimum 22.18) | — | — |
+| Node.js | 22.x LTS (minimum 22.22.2) | — | — |
 
 The images are built in CI, so these figures cover the running stack only; building on the VPS
 itself needs more memory. Measured on 2026-11-09 with the production backend build and all modules
@@ -230,7 +230,7 @@ monorepo:
 
 ### Set up
 
-You need Node.js ≥ 22.18 (`nvm use` reads `.nvmrc`), Docker with Compose v2, and pnpm. Which pnpm
+You need Node.js ≥ 22.22.2 (`nvm use` reads `.nvmrc`), Docker with Compose v2, and pnpm. Which pnpm
 you have installed matters little: the root `package.json` pins `pnpm@9.15.0` in
 `packageManager`, and pnpm 9.7 or later — or `corepack enable` — runs that version inside this
 checkout by itself (`pnpm -v` there prints `9.15.0`). Without pnpm at all,

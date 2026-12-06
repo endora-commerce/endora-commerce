@@ -13,7 +13,7 @@ machines of their own. The repository's `README.md` is the short version.
 
 ## What you need
 
-- **Node.js ≥ 22.18** — the instance's own `package.json` declares the same range, and the
+- **Node.js ≥ 22.22.2** — the instance's own `package.json` declares the same range, and the
   installer refuses to start on an older Node rather than write a tree its manifest rejects.
 - **pnpm** — `corepack enable` provides it. Without it the installer still works: it runs the
   pnpm this release pins through corepack, and prints every next command in a form that needs

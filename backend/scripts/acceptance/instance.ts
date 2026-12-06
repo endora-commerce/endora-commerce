@@ -132,6 +132,7 @@ import { measureActorScope } from './instance-actor-scope.js';
 import {
   compareToExpectation,
   completeResults,
+  computedOrderFromProbe,
   describeRegistrySupply,
   endoraClosure,
   evaluateA1,
@@ -274,7 +275,7 @@ function run(
   command: string,
   args: readonly string[],
   options: { cwd: string; env?: NodeJS.ProcessEnv; timeout?: number },
-): { code: number; output: string } {
+): { code: number; output: string; stdout: string } {
   const result = spawnSync(command, [...args], {
     cwd: options.cwd,
     env: { ...process.env, ...options.env },
@@ -283,7 +284,11 @@ function run(
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
   });
   if (result.error) refuse(`${command} could not be run: ${result.error.message}`);
-  return { code: result.status ?? -1, output: `${result.stdout ?? ''}${result.stderr ?? ''}` };
+  return {
+    code: result.status ?? -1,
+    output: `${result.stdout ?? ''}${result.stderr ?? ''}`,
+    stdout: result.stdout ?? '',
+  };
 }
 
 /**
@@ -905,14 +910,7 @@ function computedMigrationOrder(
     { cwd: backendDir, env: environment },
   );
   if (result.code !== 0) return null;
-  const line = result.output.trim().split('\n').pop();
-  if (line === undefined) return null;
-  try {
-    const parsed: unknown = JSON.parse(line);
-    return Array.isArray(parsed) ? (parsed as string[]) : null;
-  } catch {
-    return null;
-  }
+  return computedOrderFromProbe(result.stdout);
 }
 
 /**
