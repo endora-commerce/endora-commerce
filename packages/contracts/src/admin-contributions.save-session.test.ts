@@ -27,6 +27,7 @@ type AdoptingZone =
   | 'organization.detail.after'
   | 'organization.detail.tabs'
   | 'customer.detail.after'
+  | 'customer.detail.tabs'
   | 'sales_channel.editor.after';
 
 /** Distributive, so one non-adopting zone that gained a handle makes the union non-`never`. */
@@ -49,6 +50,7 @@ describe('the save-session handle in the zone contract', () => {
     expectTypeOf<SessionOf<'organization.detail.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'organization.detail.tabs'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'customer.detail.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
+    expectTypeOf<SessionOf<'customer.detail.tabs'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'sales_channel.editor.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
 
     // Required, not optional: a host that adopts cannot forget to pass it.

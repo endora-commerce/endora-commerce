@@ -449,11 +449,13 @@ export const AdminZoneNameSchema = z.enum([
    * then module id. The screen's own tabs are reserved by the zone's
    * {@link RECORD_TAB_HOSTS} declaration.
    *
-   * Mounted **once** per customer. Props: {@link CustomerDetailTabZoneProps} —
-   * the customer's id and no save session. A panel here is layer 1: it saves
-   * its own data through its own module's route and Command, immediately, and
-   * the page's one Save does not count it. `customers` names no contributor
-   * and gains no edge.
+   * Mounted **once** per customer. Props: {@link CustomerDetailZoneProps} —
+   * the customer's id and the page's save session. A panel that calls
+   * `useSaveParticipant` with it joins the page's one Save (layer 2a,
+   * `specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+   * P2); one that does not is layer 1 and saves its own data, immediately,
+   * through its own module's route and Command. `customers` names no
+   * contributor and gains no edge.
    */
   'customer.detail.tabs',
   /**
@@ -917,6 +919,7 @@ export const RECORD_TAB_HOSTS = {
     hostModule: 'customers',
     reservedIds: ['profile', 'activity'],
     defaultTab: 'profile',
+    saveSession: true,
   },
   'opportunity.detail.tabs': {
     hostModule: 'crm',
@@ -1189,24 +1192,15 @@ export interface OrganizationDetailSalesZoneProps {
  * aliased to {@link OrganizationDetailZoneProps} and not merged with it: the
  * prop is named for the entity the mount carries, and the two members are two
  * places (Z13).
+ *
+ * Also the props of `customer.detail.tabs`, the tabs other modules add to that
+ * screen's strip (`specs/197-universal-record-tabs/` data-model §3, layer 2a):
+ * a contributed panel may join the same one Save.
  */
 export interface CustomerDetailZoneProps {
   readonly customerId: string;
   /** Feature 180 — the customer screen's one Save (FR-002, FR-060). */
   readonly saveSession: EditorSaveSessionHandle;
-}
-
-/**
- * The customer detail's record-tab zone, `customer.detail.tabs`
- * (`specs/197-universal-record-tabs/` data-model §3).
- *
- * The customer's id and nothing else. Not {@link CustomerDetailZoneProps}: a
- * contributed tab is outside the Profile tab's one Save (RT13), so the mount
- * carries no save session and a panel that reaches for one is a `tsc` error.
- * A panel reads everything else through routes of its own module.
- */
-export interface CustomerDetailTabZoneProps {
-  readonly customerId: string;
 }
 
 /**
@@ -1426,7 +1420,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'organization.detail.sales': OrganizationDetailSalesZoneProps;
   'organization.detail.tabs': OrganizationDetailZoneProps;
   'customer.detail.after': CustomerDetailZoneProps;
-  'customer.detail.tabs': CustomerDetailTabZoneProps;
+  'customer.detail.tabs': CustomerDetailZoneProps;
   'order.detail.payment': OrderDetailZoneProps;
   'order.detail.after': OrderDetailZoneProps;
   'order.detail.sidebar': OrderDetailZoneProps;
