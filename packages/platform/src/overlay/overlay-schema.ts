@@ -427,15 +427,17 @@ export async function discoverOverlaySchema(
  * 0.113.0 an overlay module may own entities and migrations, and the migrator's
  * configuration reads them.
  *
- * It is kept, doing nothing, for one release because an instance upgraded from
- * 0.112.0 runs its first `setup` on the wiring 0.112.0 rendered. That
+ * It has been kept, doing nothing, since 0.113.0 because an instance upgraded
+ * from 0.112.0 runs its first `setup` on the wiring 0.112.0 rendered. That
  * `backend/src/migrate.ts` imports this name before the 0.113.0 CLI rewrites
  * the file on the second `pnpm run upgrade` (`.changeset/1848-overlay-build.md`).
  * Without the export, that first `setup` stopped on the import.
  *
- * It is removed in 0.114.0. Delete the import and the call from
- * `backend/src/migrate.ts`; `endora upgrade` does it for a file still as
- * 0.112.0 rendered it.
+ * No release has been chosen to remove it. It stays deprecated until a release
+ * removes it under the deprecation rules of
+ * `specs/conventions/contract-surface.md`, and that release's upgrade note says
+ * so. Deleting the import and the call from `backend/src/migrate.ts` is safe and
+ * recommended; `endora upgrade` does it for a file still as 0.112.0 rendered it.
  *
  * @deprecated since 0.113.0; no replacement: overlay modules may now ship schema, so there is nothing to refuse.
  */
