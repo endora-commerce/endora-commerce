@@ -74,16 +74,19 @@ Packages: `contracts`, `admin-kit`, `crm`; `specs/conventions/module-admin-surfa
 Depends on WP-1. Files: `backend/scripts/check-admin-zones.ts`, its tests,
 `backend/test/unit/_i18n/registered-bundles-shape.test.ts`.
 
-- [ ] T010 Red proofs for `record-tab-zone-wrong-renderer`, `record-tab-id-reserved`,
+- [x] T010 Red proofs for `record-tab-zone-wrong-renderer`, `record-tab-id-reserved`,
   `record-tab-id-duplicate`, `record-tab-id-foreign-prefix`, `computed-tab-id` (RT15), per
   `specs/conventions/check-estate.md`; a test that `record-tab-id-not-namespaced` is printed as a
   warning (it fires on `tasks`' `tasks`) and leaves the exit status at 0; the listing of zone, tab id
-  and module.
-- [ ] T011 Implement; read the reserved ids from the built contracts; extend the read disclosure
-  with record-tab contributions and host declarations read.
-- [ ] T012 Registered-bundles test: a record-tab `labelKey` or `countLabelKey` missing from a
-  contributor's `en.json` or `pl.json` fails (red proof, then implement).
-- [ ] T013 Inventory row in `specs/conventions/check-inventory.md` updated for the new findings.
+  and module. Done in #2288.
+- [x] T011 Implement; read the reserved ids from the built contracts; extend the read disclosure
+  with record-tab contributions and host declarations read. Done in #2288; the read
+  line gains `record-tab-hosts:<n>/<n>` and the summary line `record-tab-hosts=` and
+  `record-tabs=`.
+- [x] T012 Registered-bundles test: a record-tab `labelKey` or `countLabelKey` missing from a
+  contributor's `en.json` or `pl.json` fails (red proof, then implement). Done in #2288.
+- [x] T013 Inventory row in `specs/conventions/check-inventory.md` updated for the new findings.
+  Done in #2288.
 
 ### WP-3 [P] — Product editor adopts `product.editor.tabs` (US1, US2, FR-007, FR-015, FR-020)
 
@@ -120,24 +123,34 @@ Depends on WP-1. Module: `orders`.
 
 Depends on WP-1. Module: `organizations`.
 
-- [ ] T040 Host test (RT14), including a contributed immediate write leaving the page Save count at
-  0 (FR-012). Red.
-- [ ] T041 Contracts: member, props (`OrganizationDetailSalesZoneProps` shape: `organizationId`),
-  declaration.
-- [ ] T042 `OrganizationDetail.tsx`: hook call, splice after `sales`, `renderPanel`;
-  `organizationTabOf` accepts contributed ids.
-- [ ] T043 Test: the tab constants equal the declaration.
+- [x] T040 Host test (RT14), including a contributed immediate write leaving the page Save count at
+  0 (FR-012). Red. Done in #2283; the test is
+  `admin/test/modules/organizations/OrganizationDetail.record-tabs.test.tsx`.
+- [x] T041 Contracts: member, props (`OrganizationDetailSalesZoneProps` shape: `organizationId`),
+  declaration. Done in #2283.
+- [x] T042 `OrganizationDetail.tsx`: hook call, splice after `sales`, `renderPanel`;
+  `organizationTabOf` accepts contributed ids. Done in #2283; the tab constants and
+  `organizationTabOf` moved to `packages/modules/organizations/src/admin/lib/organization-detail-tabs.ts`
+  (re-exported from the page), and the run follows Tax when Sales is not offered.
+- [x] T043 Test: the tab constants equal the declaration. Done in #2283
+  (`organization-detail-tabs.host-declaration.test.ts`).
 
 ### WP-6 [P] — Customer detail adopts `customer.detail.tabs` (US1, US2, FR-020)
 
 Depends on WP-1. Module: `customers`.
 
-- [ ] T050 Host test (RT14), including the Profile tab staying mounted (hidden) while a contributed
-  tab is open, as it does for Activity. Red.
-- [ ] T051 Contracts: member, `CustomerDetailTabZoneProps` (`customerId`), declaration.
-- [ ] T052 `CustomerDetail.tsx`: hook call, splice between `profile` and `activity`, `renderPanel`;
-  `customerTabOf` accepts contributed ids.
-- [ ] T053 Test: the tab constants equal the declaration.
+- [x] T050 Host test (RT14), including the Profile tab staying mounted (hidden) while a contributed
+  tab is open, as it does for Activity. Red. Done in #2284;
+  `admin/test/modules/customers/CustomerDetail.record-tabs.test.tsx`.
+- [x] T051 Contracts: member, `CustomerDetailTabZoneProps` (`customerId`), declaration. Done in
+  #2284; the zone's contracts test is
+  `packages/contracts/src/admin-contributions.customer-detail-tabs.test.ts`.
+- [x] T052 `CustomerDetail.tsx`: hook call, splice between `profile` and `activity`, `renderPanel`;
+  `customerTabOf` accepts contributed ids. Done in #2284; the tab constants and
+  `customerTabOf` moved to `packages/modules/customers/src/admin/lib/customer-detail-tabs.ts`, which
+  the page re-exports `customerTabOf` from.
+- [x] T053 Test: the tab constants equal the declaration. Done in #2284;
+  `packages/modules/customers/src/admin/lib/customer-detail-tabs.test.ts`.
 
 ### WP-7 [P] — Quote request detail adopts `quote_request.detail.tabs` and gains `?tab=` (US5; may slip)
 
@@ -264,10 +277,10 @@ Depends on WP-3, WP-5, WP-6 and WP-12. Packages: `contracts`, `admin-kit`, `cli`
 
 Depends on WP-1.
 
-- [ ] T110 Rows in `specs/conventions/contract-surface.md`: admin zone name (stable, identity), zone
-  props (additive-only, read), record-tab host reserved and default ids (stable, identity).
-- [ ] T111 Derivation in `check:release-intent` with red proofs (a renamed zone, a removed prop, a
-  removed reserved id); `docs/docs/architecture/contract-surface.md` (EN and PL).
+- [x] T110 Rows in `specs/conventions/contract-surface.md`: admin zone name (stable, identity), zone
+  props (additive-only, read), record-tab host reserved and default ids (stable, identity). Done in #2287.
+- [x] T111 Derivation in `check:release-intent` with red proofs (a renamed zone, a removed prop, a
+  removed reserved id); `docs/docs/architecture/contract-surface.md` (EN and PL). Done in #2287.
 
 ---
 
