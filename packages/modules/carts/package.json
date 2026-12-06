@@ -107,7 +107,7 @@
     "lucide-react": "^1.82.0",
     "react": "^19.3.1",
     "react-router-dom": "^7.18.7",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vitest": "^4.1.12",
     "zod": "^4.6.7"
   }
