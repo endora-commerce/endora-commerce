@@ -11,6 +11,7 @@ import {
   type OpportunityDetailZoneProps,
   type ProductEditorTabZoneProps,
   type ProjectDetailZoneProps,
+  type QuoteRequestDetailZoneProps,
   type RecordTabHostDeclaration,
   type RecordTabZoneName,
   type SettingsSettingAfterZoneProps,
@@ -291,6 +292,48 @@ describe('record-tab host declarations — the save session (P1)', () => {
   it('keeps the Opportunity without a session: it edits inline (research R11)', () => {
     const opportunity: RecordTabHostDeclaration = RECORD_TAB_HOSTS['opportunity.detail.tabs'];
     expect(opportunity.saveSession ?? false).toBe(false);
+  });
+});
+
+/**
+ * `quote_request.detail.tabs` — the quote request detail's record-tab zone
+ * (`specs/197-universal-record-tabs/` WP-7; RT8, RT10, RT11, data-model §1 and §3, US5). Its props
+ * reuse {@link QuoteRequestDetailZoneProps}; its declaration reserves the screen's three tabs.
+ */
+describe('the quote_request.detail.tabs record-tab zone', () => {
+  it('is a declared member of the closed zone enum and a record-tab zone', () => {
+    expect(AdminZoneNameSchema.options).toContain('quote_request.detail.tabs');
+    expect(RECORD_TAB_ZONE_NAMES).toContain('quote_request.detail.tabs');
+    expect(isRecordTabZoneName('quote_request.detail.tabs')).toBe(true);
+    expectTypeOf<'quote_request.detail.tabs'>().toExtend<RecordTabZoneName>();
+    // The two older quote request zones stay plain zones.
+    expect(isRecordTabZoneName('quote_request.detail.sidebar')).toBe(false);
+    expect(isRecordTabZoneName('quote_request.detail.after')).toBe(false);
+  });
+
+  it('carries the quote request’s id and nothing else', () => {
+    expectTypeOf<AdminZoneProps<'quote_request.detail.tabs'>>().toEqualTypeOf<QuoteRequestDetailZoneProps>();
+    expectTypeOf<keyof QuoteRequestDetailZoneProps>().toEqualTypeOf<'quoteRequestId'>();
+  });
+
+  it('requires tab data on a contribution, and takes a namespaced id', () => {
+    const parsed = AdminZoneContributionSchema.parse({
+      zone: 'quote_request.detail.tabs',
+      weight: 100,
+      tab: { id: 'quote_notes.notes', labelKey: 'recordTab.label' },
+    });
+    expect(parsed.tab?.id).toBe('quote_notes.notes');
+    expect(AdminZoneContributionSchema.safeParse({ zone: 'quote_request.detail.tabs', weight: 100 }).success).toBe(false);
+  });
+
+  it('declares quote_requests’ own tabs, with Overview as the default and no save session', () => {
+    expect(RECORD_TAB_HOSTS['quote_request.detail.tabs']).toEqual({
+      hostModule: 'quote_requests',
+      reservedIds: ['overview', 'modify', 'history'],
+      defaultTab: 'overview',
+    });
+    const host: RecordTabHostDeclaration = RECORD_TAB_HOSTS['quote_request.detail.tabs'];
+    expect(host.saveSession ?? false).toBe(false);
   });
 });
 
