@@ -4,7 +4,7 @@
   "private": true,
   "description": "B2B platform customer-facing storefront — Next.js App Router, SSR for catalog/category/product pages.",
   "engines": {
-    "node": ">=22.18.0"
+    "node": ">=22.22.2"
   },
   "scripts": {
     "dev": "pnpm run themes:generate && pnpm run blocks:generate && node --env-file-if-exists=.env node_modules/next/dist/bin/next dev",

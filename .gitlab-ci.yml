@@ -150,7 +150,7 @@ variables:
 # ---------------------------------------------------------------------------
 quality:
   stage: quality
-  image: node:22.18-slim
+  image: node:22.22.2-slim
   variables:
     # `tsc --noEmit` over this monorepo needs a bigger heap than Node gives
     # itself on the dedicated runner, and the reason is not the tree's size —
@@ -321,7 +321,7 @@ quality:
     # so 3072 dies `heap out of memory` (exit 134). 4608 restores ~1 GB over it.
     NODE_OPTIONS: --max-old-space-size=4608
   before_script:
-    # `node:22.18-slim` carries no git, and `check:release-intent` below asks
+    # `node:22.22.2-slim` carries no git, and `check:release-intent` below asks
     # it. The line was first written for `check:root-dispositions`, which died
     # `spawnSync git ENOENT` and took the whole job with it until then; 129
     # T035 retired that check from the canonical tree, and the gate that
@@ -920,7 +920,7 @@ quality:static:
 #      explicit fetch gets the ref; the guard below exits 2 when it still is
 #      not there, matching the repository's rule that a green may never mean
 #      "did not look".
-#   2. `git` is load-bearing and node:22.18-slim does not ship it — same
+#   2. `git` is load-bearing and node:22.22.2-slim does not ship it — same
 #      reasoning as quality:static above.
 #
 # What it does NOT check, stated so nobody reads more into a green: the CLI
@@ -955,7 +955,7 @@ quality:static:
 # ---------------------------------------------------------------------------
 release:changeset:
   stage: quality
-  image: node:22.18-slim
+  image: node:22.22.2-slim
   variables:
     # Full history: `changeset status` diffs against the merge base, which a
     # shallow clone does not contain.
@@ -1014,7 +1014,7 @@ release:changeset:
       # rides along, as it already did.
       pnpm --filter backend run check:release-intent -- --since "origin/$base"
     # Feature 080 (T043) — the gate above, measured over real branches, against
-    # a real target branch. `node:22.18-slim` ships no git, so this job installs
+    # a real target branch. `node:22.22.2-slim` ships no git, so this job installs
     # it, as `test:backend:unit` does; the release-branch discriminator IS a
     # `git diff`, so the fake `git ls-files` in
     # `test/helpers/shell-check-fixture.ts` would prove only the fake. It
@@ -1207,7 +1207,7 @@ release:changeset:
 # instance. Widen the selection when a deployment ships something core does not.
 test:backend:deployment:
   stage: test
-  image: node:22.18-slim
+  image: node:22.22.2-slim
   services:
     - name: postgres:16-alpine
       alias: postgres
@@ -1271,7 +1271,7 @@ test:backend:deployment:
 # tests against it. Unsharded and narrow, as `test:backend:deployment` is.
 test:backend:organizations-per-tree-root:
   stage: test
-  image: node:22.18-slim
+  image: node:22.22.2-slim
   services:
     - name: postgres:16-alpine
       alias: postgres
@@ -1410,7 +1410,7 @@ test:backend:organizations-per-tree-root:
 # (1638 MB) a wide margin that 1024 would cut to ~220 MB.
 test:backend:
   stage: test
-  image: node:22.18-slim
+  image: node:22.22.2-slim
   # Two hours, raised from the project default of one on 2026-09-15 — and the
   # reason is that a repair made this job honest rather than that it got slower.
   #
@@ -1543,7 +1543,7 @@ test:backend:
 # jobs, not of coverage. `needs: []` starts the job at pipeline creation instead
 # of after the `quality` stage — the whole value here is an answer in minutes.
 # `git` is a dependency of this suite, and it took a day to find out because
-# nothing said so. `node:22.18-slim` ships none, and the suite spawns it three
+# nothing said so. `node:22.22.2-slim` ships none, and the suite spawns it three
 # ways: `test/unit/release/changeset-flow.test.ts` runs the real changesets CLI
 # (which shells out to git and exits 1 on `spawn git ENOENT`), and
 # `test/unit/scripts/check-read-size.test.ts` spawns `check-naming.sh` and
@@ -1558,7 +1558,7 @@ test:backend:
 # fake is not evidence the suite needs no git, which is how this went unnoticed.
 test:backend:unit:
   stage: test
-  image: node:22.18-slim
+  image: node:22.22.2-slim
   needs: []
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
@@ -1613,7 +1613,7 @@ test:backend:unit:
 # ---------------------------------------------------------------------------
 acceptance:package-schema:
   stage: test
-  image: node:22.18-slim
+  image: node:22.22.2-slim
   services:
     - name: postgres:16-alpine
       alias: postgres
@@ -1700,11 +1700,11 @@ acceptance:package-schema:
 # run on every pipeline without sharding or scoping.
 test:frontend:
   stage: test
-  image: node:22.18-slim
+  image: node:22.22.2-slim
   before_script:
     # `packages/cli`'s storefront-scaffold tests build a fixture **checkout**, because the
     # scaffold's copy population is `git ls-files` and a fixture that is not a repository
-    # would test a different derivation. `node:22.18-slim` ships no git, so `spawnSync`
+    # would test a different derivation. `node:22.22.2-slim` ships no git, so `spawnSync`
     # returns `status: null` and the failure reads `git init -q: undefined` — a message that
     # names neither git nor its absence. Four other jobs in this file install it for their
     # own reasons; this is the fifth.
@@ -1775,7 +1775,7 @@ test:frontend:
 # entity, and it composes no search.
 test:kit:
   stage: test
-  image: node:22.18-slim
+  image: node:22.22.2-slim
   services:
     - name: postgres:16-alpine
       alias: postgres
@@ -1885,7 +1885,7 @@ perf:backend:
   # An hour is what this job inherited when it declared nothing, and an hour is
   # what it spent. 20 minutes against a measured 6.5 — see the derivation above.
   timeout: 20m
-  image: node:22.18-slim
+  image: node:22.22.2-slim
   services:
     - name: postgres:16-alpine
       alias: postgres
@@ -1967,7 +1967,7 @@ perf:backend:heavy:
   stage: test
   # Assembled from the parts above, to be re-based from the first complete run.
   timeout: 4h
-  image: node:22.18-slim
+  image: node:22.22.2-slim
   services:
     - name: postgres:16-alpine
       alias: postgres
@@ -2108,7 +2108,7 @@ boot-gate:
 # rather than an invisible one. See `backend/scripts/pack-gate.ts`.
 pack-gate:
   stage: test
-  image: node:22.18-slim
+  image: node:22.22.2-slim
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends tar
     - corepack enable && corepack prepare pnpm@9.15.0 --activate
@@ -2196,7 +2196,7 @@ pack-gate:
 # ---------------------------------------------------------------------------
 acceptance:storefront-scaffold:
   stage: test
-  image: node:22.18-slim
+  image: node:22.22.2-slim
   services:
     - name: postgres:16-alpine
       alias: postgres
@@ -2336,7 +2336,7 @@ acceptance:storefront-scaffold:
 # ---------------------------------------------------------------------------
 acceptance:instance:
   stage: test
-  image: node:22.18-slim
+  image: node:22.22.2-slim
   services:
     - name: postgres:16-alpine
       alias: postgres
@@ -2481,7 +2481,7 @@ acceptance:instance:
 
 build:docs:
   stage: test
-  image: node:22.18-slim
+  image: node:22.22.2-slim
   before_script:
     - corepack enable && corepack prepare pnpm@9.15.0 --activate
     - pnpm install --frozen-lockfile
@@ -2992,7 +2992,7 @@ publish:docs:
 # ---------------------------------------------------------------------------
 publish:packages:
   stage: deploy
-  image: node:22.18-slim
+  image: node:22.22.2-slim
   variables:
     # `changeset publish` tags what it publishes, so it shells out to git.
     GIT_DEPTH: 0

@@ -23,7 +23,7 @@
 # `/robots.txt` and `/llms.txt` are rendered per request, and the origin in the
 # addresses they name is that inlined value all the same.
 
-FROM node:22.18-slim AS base
+FROM node:22.22.2-slim AS base
 ENV PNPM_HOME=/pnpm
 ENV PATH="$PNPM_HOME:$PATH"
 RUN corepack enable && corepack prepare pnpm@9.15.0 --activate

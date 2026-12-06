@@ -108,7 +108,7 @@ specifier rather than a slightly stale one. A stale `dist` also means the type-c
 test run are reading different files — `tsc` stays on source through `tsconfig.base.json`'s
 `paths`. Edit a package, build that package, restart the loop.
 
-Node ≥ 22.18 and pnpm 9.15.0 are required; the versions are declared in the root `package.json`,
+Node ≥ 22.22.2 and pnpm 9.15.0 are required; the versions are declared in the root `package.json`,
 and any pnpm ≥ 9.7 switches to the pinned one by itself. Never commit a `packageManager`,
 `pnpm-workspace.yaml` or `pnpm-lock.yaml` change that a different pnpm made — the README says how
 to undo one.

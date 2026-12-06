@@ -11,7 +11,7 @@ The first command asks a few questions — which parts to write, whether to star
 services in Docker, whether to load demo data, and who your administrator is — then writes an
 instance into `my-shop/` and a storefront beside it in `my-shop-storefront/`, installs every
 module of the open-source set and creates the administrator. The second starts the API, the admin
-and the storefront in one terminal. You need **Node.js ≥ 22.18** and **Docker** with Compose v2;
+and the storefront in one terminal. You need **Node.js ≥ 22.22.2** and **Docker** with Compose v2;
 pnpm is optional.
 
 It runs `endora install my-shop` from [`@endora-commerce/cli`](https://www.npmjs.com/package/@endora-commerce/cli),

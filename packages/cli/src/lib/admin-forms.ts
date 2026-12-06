@@ -1380,7 +1380,7 @@ export const importFormModule: FormModuleImporter = async (specifier, fromFile) 
  * A relative `.js` specifier whose file is not on disk, resolved to the
  * TypeScript source it names (review item 4): an overlay in an instance is
  * unbuilt, and `endora generate` runs under plain `node`, which strips types
- * from a `.ts` file (Node ≥ 22.18, this package's engine floor) but does not
+ * from a `.ts` file (Node ≥ 22.22.2, this package's engine floor) but does not
  * map `.js` to `.ts`. What it cannot load is stated rather than hidden: a
  * `.tsx` file (JSX is not stripped), and a relative `.js` import *inside* that
  * source, which Node resolves itself — both come back unreadable, named.

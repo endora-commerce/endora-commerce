@@ -14,7 +14,7 @@ cd my-shop && pnpm run dev:all
 `npx create-endora-commerce@latest my-shop` is the same command under a shorter name. It writes an
 instance into `my-shop/` and a storefront beside it, starts the development services in Docker,
 installs every module of the open-source set and creates your administrator. You need
-**Node.js ≥ 22.18** and **Docker** with Compose v2; pnpm is optional.
+**Node.js ≥ 22.22.2** and **Docker** with Compose v2; pnpm is optional.
 [Getting started](https://docs.commerce.endora.software/getting-started/) documents every question
 and flag.
 

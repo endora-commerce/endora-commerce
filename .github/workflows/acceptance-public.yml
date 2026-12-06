@@ -80,7 +80,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.18'
+          node-version: '22.22.2'
       - name: a stranger installs from npmjs
         working-directory: ${{ runner.temp }}
         env:

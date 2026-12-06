@@ -31,7 +31,7 @@
 # ## Runner and supply
 #
 # GitHub-hosted, never self-hosted (`actions-floor-parity.test.ts`). The GitLab
-# job installs `tar` into `node:22.18-slim`; `ubuntu-24.04` ships it. It needs no
+# job installs `tar` into `node:22.22.2-slim`; `ubuntu-24.04` ships it. It needs no
 # credential and makes no registry request — see the GitLab comment — so the job
 # reads nothing but the checkout. Actions are pinned by full commit SHA.
 
@@ -76,7 +76,7 @@ jobs:
       # actions/setup-node v7.0.0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: '22.18'
+          node-version: '22.22.2'
       - run: corepack enable && corepack prepare pnpm@9.15.0 --activate
       - id: pnpm-store
         run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"

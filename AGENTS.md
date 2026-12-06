@@ -20,7 +20,7 @@ and a ceiling on this file's body — extract to a routed document rather than r
 
 ## Stack
 
-- **`backend/`** — TypeScript 5.x strict on Node.js ≥ 22.17. Fastify, MikroORM (PostgreSQL),
+- **`backend/`** — TypeScript 5.x strict on Node.js ≥ 22.22.2. Fastify, MikroORM (PostgreSQL),
   Zod, ioredis, BullMQ, Meilisearch, `nodemailer`, `pdfmake`. The kernel, the HTTP layer, the
   in-process `EventBus`, the Command Bus, TenantContext, the module lifecycle and the
   cross-cutting migrations are **not** in `backend/src` — they are `@endora-commerce/platform`.

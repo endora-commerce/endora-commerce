@@ -293,7 +293,7 @@ export function runInTenantContext(ctx: TenantContext, callback: () => void): vo
  *
  * **`storage.run(undefined, fn)`, never `storage.exit(fn)`.** On the
  * pre-`AsyncContextFrame` runtime — which is every Node before 24, and this
- * repository's floor is 22.17 — `exit` is `disable(); try { fn() } finally
+ * repository's floor is 22.22.2 — `exit` is `disable(); try { fn() } finally
  * { enable() }`: a *synchronous* try/finally around a callback that may be
  * `async`. Where the caller's context was installed with `enterWith` and `fn`
  * opens a nested `run()` of its own, the re-enable resurfaces the caller's

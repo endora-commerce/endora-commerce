@@ -100,7 +100,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.18'
+          node-version: '22.22.2'
       - run: corepack enable && corepack prepare pnpm@9.15.0 --activate
       - run: pnpm install --frozen-lockfile
       # Every package resolves at its own `dist`, and `changeset publish` packs

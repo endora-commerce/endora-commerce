@@ -87,7 +87,7 @@ export function currentWiring(identity: InstanceIdentity): CurrentWiring {
     deployment: identity.name,
     scope: identity.scope,
     platformVersion: '0.0.0',
-    enginesNode: '>=22.17.0',
+    enginesNode: '>=22.22.2',
     packageManager: 'pnpm@9.15.0',
     modules: [],
     // Values for the admin member to be rendered at all. None of them reaches a
