@@ -64,6 +64,8 @@
   "platform.formExtensions.anchor.after": "After {field}",
   "platform.formExtensions.anchor.start": "Start of section {section}",
   "platform.formExtensions.anchor.end": "End of section {section}",
+  "platform.formExtensions.anchor.tabStart": "Start of tab {tab}",
+  "platform.formExtensions.anchor.tabEnd": "End of tab {tab}",
   "adminRoles.permission.platform.command_outbox.read": "View the command outbox",
   "adminRoles.permission.platform.command_outbox.manage": "Retry failed command outbox deliveries",
   "actions.openCommandOutbox.label": "Command outbox",

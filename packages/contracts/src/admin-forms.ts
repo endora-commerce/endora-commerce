@@ -21,7 +21,7 @@
 // what one declaration can decide alone is refused here, at definition time.
 
 import { z } from 'zod';
-import { PermissionRequirementSchema, type AdminComponentFactory } from './admin-contributions.js';
+import { PermissionRequirementSchema, RecordTabDeclarationSchema, type AdminComponentFactory } from './admin-contributions.js';
 import type { ModuleOrigin } from './modules.js';
 import { SUPPORTED_LANGUAGES } from './platform-language.js';
 
@@ -287,13 +287,21 @@ export function evaluateFieldCondition(condition: FieldCondition, values: Readon
 // Layout (`field-slots.md` §5, D-300.14) — the one implementation
 // ---------------------------------------------------------------------------
 
-/** A slot field as the layout reads it: its wire key is `<moduleId>.<key>`. */
+/**
+ * A slot field as the layout reads it: its wire key is `<moduleId>.<key>`.
+ *
+ * A `{ tab }` anchor (`specs/197-universal-record-tabs/` FR-050, data-model §4)
+ * places the slot on a record tab its module contributes, outside every section
+ * of the form: {@link formLayout} never places it, {@link formTabLayout} lays
+ * the tab out, and {@link formLayoutSlotTab} says which tab a slot is on.
+ */
 export interface FormLayoutSlot {
   readonly moduleId: string;
   readonly key: string;
   readonly anchor:
     | { readonly field: string; readonly position: 'before' | 'after' }
-    | { readonly section: string; readonly position: 'start' | 'end' };
+    | { readonly section: string; readonly position: 'start' | 'end' }
+    | { readonly tab: string; readonly position: 'start' | 'end' };
   readonly weight: number;
   readonly visibleWhen?: FieldCondition;
 }
@@ -352,6 +360,48 @@ export interface FormLayoutSection {
 const bySlotOrder = (a: FormLayoutSlot, b: FormLayoutSlot): number =>
   a.weight - b.weight || compareCodePoints(a.moduleId, b.moduleId) || compareCodePoints(a.key, b.key);
 
+/** Where a slot is anchored, as the key {@link slotEmitter} groups slots by. */
+function anchorId(anchor: FormLayoutSlot['anchor']): string {
+  if ('field' in anchor) return `field ${anchor.field} ${anchor.position}`;
+  if ('section' in anchor) return `section ${anchor.section} ${anchor.position}`;
+  return `tab ${anchor.tab} ${anchor.position}`;
+}
+
+/**
+ * The slots grouped by anchor, each group sorted `(weight, moduleId, localKey)`,
+ * and the one way a slot is emitted: the own-module slots anchored before it,
+ * the slot unless hidden or not visible, the own-module slots anchored after it
+ * — recursively. Shared by {@link formLayout} and {@link formTabLayout}, so a
+ * section and a tab order their slots alike.
+ */
+function slotEmitter(
+  input: Pick<FormLayoutInput, 'slots' | 'hidden' | 'values'>,
+): {
+  readonly slots: readonly FormLayoutSlot[];
+  readonly around: ReadonlyMap<string, readonly FormLayoutSlot[]>;
+  readonly visible: (condition: FieldCondition | undefined) => boolean;
+  readonly hidden: ReadonlySet<string>;
+  emit(slot: FormLayoutSlot, items: FormLayoutItem[]): void;
+} {
+  const slots = [...(input.slots ?? [])].sort(bySlotOrder);
+  const around = new Map<string, FormLayoutSlot[]>();
+  for (const slot of slots) {
+    const id = anchorId(slot.anchor);
+    around.set(id, [...(around.get(id) ?? []), slot]);
+  }
+  const hidden = new Set(input.hidden ?? []);
+  const values = input.values ?? {};
+  const visible = (condition: FieldCondition | undefined): boolean => condition === undefined || evaluateFieldCondition(condition, values);
+  const emit = (slot: FormLayoutSlot, items: FormLayoutItem[]): void => {
+    const wire = `${slot.moduleId}.${slot.key}`;
+    for (const child of around.get(`field ${wire} before`) ?? []) if (child.moduleId === slot.moduleId) emit(child, items);
+    // A hidden slot (an operator row, D-300.17) renders nothing and keeps its anchor.
+    if (!hidden.has(wire) && visible(slot.visibleWhen)) items.push({ kind: 'slot', key: wire });
+    for (const child of around.get(`field ${wire} after`) ?? []) if (child.moduleId === slot.moduleId) emit(child, items);
+  };
+  return { slots, around, visible, hidden, emit };
+}
+
 /**
  * §5 step 1 on its own: the sections' core keys after `position` moves, applied
  * in `(moduleId, key)` code-point order. Keys moved after one anchor keep that
@@ -404,33 +454,17 @@ export function applyFieldMoves(
 export function formLayout(input: FormLayoutInput): FormLayoutSection[] {
   const order = applyFieldMoves(input.sections, input.moves ?? []);
 
-  // 2 – 3. Slots around their anchors.
-  const slots = [...(input.slots ?? [])].sort(bySlotOrder);
-  const around = new Map<string, FormLayoutSlot[]>();
-  for (const slot of slots) {
-    const anchor = slot.anchor;
-    const id = 'field' in anchor ? `field ${anchor.field} ${anchor.position}` : `section ${anchor.section} ${anchor.position}`;
-    around.set(id, [...(around.get(id) ?? []), slot]);
-  }
-  const hidden = new Set(input.hidden ?? []);
-  const values = input.values ?? {};
-  const visible = (condition: FieldCondition | undefined): boolean =>
-    condition === undefined || evaluateFieldCondition(condition, values);
+  // 2 – 3. Slots around their anchors. A `{ tab }` anchor is in no section: never emitted here.
+  const { slots, around, visible, hidden, emit } = slotEmitter(input);
 
   const rendered: FormLayoutSection[] = [];
   for (const section of order) {
     const items: FormLayoutItem[] = [];
-    const emitSlot = (slot: FormLayoutSlot): void => {
-      const wire = `${slot.moduleId}.${slot.key}`;
-      for (const child of around.get(`field ${wire} before`) ?? []) if (child.moduleId === slot.moduleId) emitSlot(child);
-      // A hidden slot (an operator row, D-300.17) renders nothing and keeps its anchor.
-      if (!hidden.has(wire) && visible(slot.visibleWhen)) items.push({ kind: 'slot', key: wire });
-      for (const child of around.get(`field ${wire} after`) ?? []) if (child.moduleId === slot.moduleId) emitSlot(child);
-    };
+    const emitSlot = (slot: FormLayoutSlot): void => emit(slot, items);
     for (const slot of around.get(`section ${section.key} start`) ?? []) emitSlot(slot);
     for (const key of section.keys) {
       const family = key.endsWith('.*') ? key.slice(0, -1) : null;
-      const anchoredOn = (position: 'before' | 'after'): FormLayoutSlot[] =>
+      const anchoredOn = (position: 'before' | 'after'): readonly FormLayoutSlot[] =>
         family === null
           ? around.get(`field ${key} ${position}`) ?? []
           : slots.filter((slot) => 'field' in slot.anchor && slot.anchor.position === position && slot.anchor.field.startsWith(family));
@@ -443,6 +477,58 @@ export function formLayout(input: FormLayoutInput): FormLayoutSection[] {
     if (items.length > 0) rendered.push({ key: section.key, items });
   }
   return rendered;
+}
+
+export interface FormTabLayoutInput {
+  /** The contributed tab's id, as the slots' `{ tab }` anchors name it. */
+  readonly tab: string;
+  readonly slots?: readonly FormLayoutSlot[];
+  /** Slot wire keys an operator row hides (D-300.17): rendered as nothing, anchors kept. */
+  readonly hidden?: readonly string[];
+  /** The form's current values, which every `visibleWhen` reads. */
+  readonly values?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * The slot fields laid out on one contributed record tab
+ * (`specs/197-universal-record-tabs/` FR-050, data-model §4): the slots
+ * anchored `{ tab, position: 'start' }`, then `'end'`, each group sorted
+ * `(weight, moduleId, localKey)` and each slot followed recursively by the
+ * slots of its own module anchored on it, as in a section (§5); a hidden slot
+ * renders nothing and keeps its children, and a slot whose `visibleWhen` is
+ * false is dropped. Input order is never read.
+ *
+ * A tab holds slots only — no core key — so operator `position` rows, which
+ * name a section or a core key, never move a slot onto or off a tab: positions
+ * apply within the tab only (193 FR-128).
+ */
+export function formTabLayout(input: FormTabLayoutInput): FormLayoutItem[] {
+  const { around, emit } = slotEmitter(input);
+  const items: FormLayoutItem[] = [];
+  for (const slot of around.get(`tab ${input.tab} start`) ?? []) emit(slot, items);
+  for (const slot of around.get(`tab ${input.tab} end`) ?? []) emit(slot, items);
+  return items;
+}
+
+/**
+ * The contributed tab the slot `wire` (`<moduleId>.<key>`) is laid out on, or
+ * `null`: its own `{ tab }` anchor, or — for a slot anchored on a slot of its
+ * own module — that slot's tab, followed along the chain. `null` for a slot in
+ * a section or on a core key, behind another module's slot, in a cycle, or not
+ * among `slots`.
+ */
+export function formLayoutSlotTab(wire: string, slots: readonly FormLayoutSlot[]): string | null {
+  const byWire = new Map(slots.map((slot) => [`${slot.moduleId}.${slot.key}`, slot]));
+  const seen = new Set<string>();
+  let current = byWire.get(wire);
+  while (current !== undefined && !seen.has(`${current.moduleId}.${current.key}`)) {
+    seen.add(`${current.moduleId}.${current.key}`);
+    const anchor = current.anchor;
+    if ('tab' in anchor) return anchor.tab;
+    if (!('field' in anchor) || !anchor.field.startsWith(`${current.moduleId}.`)) return null;
+    current = byWire.get(anchor.field);
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -943,6 +1029,15 @@ export const AdminFieldContributionSchema = z.object({
   anchor: z.union([
     z.strictObject({ field: z.string().regex(fieldReferenceRe), position: z.enum(['before', 'after']) }),
     z.strictObject({ section: z.string().regex(sectionKeyRe), position: z.enum(['start', 'end']) }),
+    /**
+     * `specs/197-universal-record-tabs/` FR-050 – FR-053: a tab the same module
+     * contributes to a record-tab zone whose host lists the slot's form in
+     * `RECORD_TAB_HOSTS[…].slotForms`. The contributed panel places the field
+     * with the admin kit's `ContributedTabFields`; `check:admin-forms` refuses
+     * any other tab (`unknown-anchor-tab`), so narrow `forms` to the forms the
+     * host lists.
+     */
+    z.strictObject({ tab: RecordTabDeclarationSchema.shape.id, position: z.enum(['start', 'end']) }),
   ]),
   weight: z.number().int(),
   /** In the contributor's own bundle. */

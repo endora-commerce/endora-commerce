@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { declaredFormLayout } from '@endora-commerce/admin-kit/lib';
+import { declaredFormLayout, declaredFormTabs } from '@endora-commerce/admin-kit/lib';
 import { EditorSection, FormField, Input } from '@endora-commerce/admin-kit/ui';
 import type { OwnedFieldContribution } from '@endora-commerce/admin-kit/zones';
 import type { EffectiveText, FormLayoutDetail, FormLayoutSlot } from '@endora-commerce/contracts';
@@ -13,6 +13,8 @@ export interface FormLayoutPreviewProps {
   readonly draft: LayoutDraft;
   /** The slot contributions the reader would see on this form: present modules, permitted. */
   readonly slots: readonly OwnedFieldContribution[];
+  /** The label of a contributed record tab a slot is anchored to (spec 197 FR-051); default its id. */
+  readonly tabLabel?: (tab: string) => string;
 }
 
 /**
@@ -30,7 +32,7 @@ export interface FormLayoutPreviewProps {
  * the host's own label lives in the host's bundle, which the declaration does
  * not point to — and a slot by the operator's label, else its contribution's.
  */
-export function FormLayoutPreview({ detail, draft, slots }: FormLayoutPreviewProps): ReactNode {
+export function FormLayoutPreview({ detail, draft, slots, tabLabel = (tab): string => tab }: FormLayoutPreviewProps): ReactNode {
   const t = useTranslation('custom_fields');
   const { t: translate, language } = useTranslationContext();
   const effective = useMemo(() => previewForm(detail, draft), [detail, draft]);
@@ -42,8 +44,9 @@ export function FormLayoutPreview({ detail, draft, slots }: FormLayoutPreviewPro
     return text.text[language];
   };
 
-  const sections = useMemo(() => {
-    const layoutSlots = slots.map(
+  const layoutSlots = useMemo(
+    () =>
+      slots.map(
       (slot): FormLayoutSlot => ({
         moduleId: slot.module,
         key: slot.key,
@@ -51,14 +54,32 @@ export function FormLayoutPreview({ detail, draft, slots }: FormLayoutPreviewPro
         weight: slot.weight,
         ...(slot.visibleWhen === undefined ? {} : { visibleWhen: slot.visibleWhen }),
       }),
-    );
-    return declaredFormLayout({ form: { sections: detail.sections }, effective, slots: layoutSlots, values: NO_VALUES });
-  }, [detail.sections, effective, slots]);
+      ),
+    [slots],
+  );
+  const sections = useMemo(
+    () => declaredFormLayout({ form: { sections: detail.sections }, effective, slots: layoutSlots, values: NO_VALUES }),
+    [detail.sections, effective, layoutSlots],
+  );
+  // `specs/197-universal-record-tabs/` WP-14: the slots laid out on a contributed record tab, which
+  // no section of the form holds — one group per tab, in the tab's own order.
+  const tabs = useMemo(() => [...declaredFormTabs({ effective, slots: layoutSlots, values: NO_VALUES })], [effective, layoutSlots]);
 
   const fieldOf = new Map(effective.fields.map((field) => [field.key, field]));
   const requiredOf = new Map(detail.fields.map((entry) => [entry.key, entry.core?.required === true]));
   const slotOf = new Map(slots.map((slot) => [`${slot.module}.${slot.key}`, slot]));
   const slotRowOf = new Map((effective.slots ?? []).map((row) => [row.key, row]));
+  const slotField = (key: string): ReactNode => {
+    const slot = slotOf.get(key);
+    if (slot === undefined) return null;
+    const row = slotRowOf.get(key);
+    const help = textOf(row?.help) ?? (slot.helpKey === undefined ? undefined : translate(slot.module, slot.helpKey));
+    return (
+      <FormField key={`slot:${key}`} label={textOf(row?.label) ?? translate(slot.module, slot.labelKey)} {...(help === undefined ? {} : { help })}>
+        <Input readOnly value="" />
+      </FormField>
+    );
+  };
 
   return (
     <EditorSection title={t('formLayout.editor.preview.title')} description={t('formLayout.editor.preview.description')} chrome="card">
@@ -67,17 +88,7 @@ export function FormLayoutPreview({ detail, draft, slots }: FormLayoutPreviewPro
           <fieldset key={section.key} className="space-y-3">
             <legend className="mb-2 text-sm font-medium">{t('formLayout.editor.section', { section: section.key })}</legend>
             {section.items.map((item) => {
-              if (item.kind === 'slot') {
-                const slot = slotOf.get(item.key);
-                if (slot === undefined) return null;
-                const row = slotRowOf.get(item.key);
-                const help = textOf(row?.help) ?? (slot.helpKey === undefined ? undefined : translate(slot.module, slot.helpKey));
-                return (
-                  <FormField key={`slot:${item.key}`} label={textOf(row?.label) ?? translate(slot.module, slot.labelKey)} {...(help === undefined ? {} : { help })}>
-                    <Input readOnly value="" />
-                  </FormField>
-                );
-              }
+              if (item.kind === 'slot') return slotField(item.key);
               const field = fieldOf.get(item.key);
               const help = textOf(field?.help);
               const placeholder = textOf(field?.placeholder);
@@ -94,6 +105,14 @@ export function FormLayoutPreview({ detail, draft, slots }: FormLayoutPreviewPro
             })}
           </fieldset>
         ))}
+        {tabs.map(([tab, items]) =>
+          items.length === 0 ? null : (
+            <fieldset key={`tab:${tab}`} className="space-y-3">
+              <legend className="mb-2 text-sm font-medium">{t('formLayout.editor.slots.onTab', { tab: tabLabel(tab) })}</legend>
+              {items.map((item) => slotField(item.key))}
+            </fieldset>
+          ),
+        )}
       </div>
     </EditorSection>
   );

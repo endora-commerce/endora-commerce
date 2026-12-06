@@ -46,6 +46,7 @@ describe('the customer.detail.tabs record-tab zone', () => {
       reservedIds: ['profile', 'activity'],
       defaultTab: 'profile',
       saveSession: true,
+      slotForms: ['customer_account.edit'],
     });
   });
 });

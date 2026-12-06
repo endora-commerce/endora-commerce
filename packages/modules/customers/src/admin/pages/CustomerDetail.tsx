@@ -12,6 +12,7 @@ import {
   SaveSessionProvider,
   apiClient,
   formatDateTime,
+  refusedFieldPath,
   storefrontBaseUrl,
   useAuth,
   useDetailResource,
@@ -284,6 +285,23 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
       { replace: true, state: navigationState },
     );
   };
+  /**
+   * Opens a contributed tab and focuses its first marked field once its panel has mounted — the
+   * panel and its fields load lazily, so the field is looked for a few times before the panel
+   * itself takes focus (spec 197 P2, FR-052).
+   */
+  const showContributedTab = (next: string): void => {
+    selectTab(next);
+    let tries = 0;
+    const focusFirstMarked = (): void => {
+      const panel = document.querySelector<HTMLElement>('[data-customer-contributed-tab]');
+      const marked = panel?.querySelector<HTMLElement>('[aria-invalid="true"]');
+      if (marked) marked.focus();
+      else if ((tries += 1) < 20) setTimeout(focusFirstMarked, 50);
+      else panel?.focus();
+    };
+    setTimeout(focusFirstMarked, 0);
+  };
   // The last account action's result, said beside the header's actions (DEC-12 a).
   const actionStatus = useInlineStatus();
   const [error, setError] = useState<string | null>(null);
@@ -424,8 +442,12 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               } catch (err) {
                 setCustomFieldErrors(customFieldErrorsOf(err) ?? {});
                 // A slot's refusal, said at the slot it names (FR-044); a taken `extensions` key at
-                // every slot this save changed (D-300.56).
-                declaredRef.current.applyError(refusalAtChangedSlots(err, submission));
+                // every slot this save changed (D-300.56). A slot on a contributed tab says it
+                // there: its tab opens (spec 197 FR-052).
+                const refusal = refusalAtChangedSlots(err, submission);
+                declaredRef.current.applyError(refusal);
+                const refusedTab = declaredRef.current.tabOfKey(refusedFieldPath(refusal) ?? '');
+                if (refusedTab !== null) showContributedTab(refusedTab);
                 throw err;
               }
               setCustomFieldDraft(undefined);
@@ -450,13 +472,13 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
    * that tab is selected, which mounts its panel, and then its first marked field takes focus.
    */
   const showPart = (partId: string): void => {
-    const contributedTab = partId === 'host' ? null : session.tabOf(partId);
+    // A host-part refusal of a slot field on a contributed tab names that tab through the key
+    // (spec 197 FR-052), as a participant names its own (P2).
+    const firstRefused = Object.keys(declared.errors)[0];
+    const contributedTab =
+      partId === 'host' ? (firstRefused === undefined ? null : declared.tabOfKey(firstRefused)) : session.tabOf(partId);
     if (contributedTab !== null) {
-      selectTab(contributedTab);
-      setTimeout(() => {
-        const panel = document.querySelector<HTMLElement>('[data-customer-contributed-tab]');
-        (panel?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? panel)?.focus();
-      }, 0);
+      showContributedTab(contributedTab);
       return;
     }
     if (partId !== 'host') return;

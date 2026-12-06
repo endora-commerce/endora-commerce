@@ -130,7 +130,8 @@ saved by the form's one request.
 
 **The admin half** is a contribution in your module's admin layer. It names the field set and,
 optionally, the forms; a key local to your module; a value type; an **anchor** — a field key
-(`before` or `after`) or a section key (`start` or `end`); and an integer weight:
+(`before` or `after`), a section key (`start` or `end`), or a record tab your module contributes
+(`start` or `end`, [below](#slots-on-a-contributed-tab)); and an integer weight:
 
 <!-- verbatim-from: backend/src/apps/example/modules/form_extension_fixture/admin/index.tsx -->
 
@@ -244,6 +245,24 @@ route then refuses every slot value with `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`
 **Switched off**, your module's slot fields are absent from the form, no request carries its key,
 and the host's responses and audit rows are as they would be without it. Its stored values stay,
 and come back when it is switched on.
+
+### On a tab your module contributes {#slots-on-a-contributed-tab}
+
+A slot may be anchored to one of your module's own record tabs instead of a key or a section:
+`anchor: { tab, position }`, where `tab` is the tab's id and `position` is `start` or `end`. The
+field then renders on that tab, not in the form, yet its value still rides in the host's one request
+and is saved by the host's one *Save*. Only a host that lists the form in its `RECORD_TAB_HOSTS`
+entry's `slotForms` offers this: today the organization detail (`organization.edit`), the customer
+detail (`customer_account.edit`) and the product editor (`product.edit`). Narrow the slot's `forms`
+to those forms. Your tab's panel places the fields with `<ContributedTabFields />` from
+`@endora-commerce/admin-kit/components`, which renders exactly your module's slots anchored to that
+tab, in the order the anchor gives: `start` before `end`, then weight, then key, each followed by
+the slots of your module anchored on it. The fields are read-only, absent and inline under the same
+rules as anywhere else on the form. When the server refuses one of them, the host opens its tab and
+focuses the field, whichever tab the operator saved from. On *Form layout* such a slot is listed
+under its tab's name and offers label, help and hiding, but no position: its place is the tab.
+`check:admin-forms` refuses an anchor on a tab your module does not contribute, or on a form the
+tab's host does not list, as `unknown-anchor-tab`.
 
 ## Adjusting a core field: overrides {#field-overrides}
 

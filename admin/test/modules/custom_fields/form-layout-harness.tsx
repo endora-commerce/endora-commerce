@@ -9,6 +9,7 @@ import {
 } from '@endora-commerce/contracts';
 import { AuthProvider, ModulePresenceProvider } from '@endora-commerce/admin-kit/lib';
 import { AdminContributionsProvider } from '@endora-commerce/admin-kit/zones';
+import type { AdminContributions } from '@endora-commerce/admin-kit/contributions';
 import type { Bundle } from '@endora-commerce/admin-kit/i18n';
 import { Input } from '@endora-commerce/admin-kit/ui';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
@@ -109,7 +110,7 @@ function SlotInput(props: FieldSlotProps<string>): ReactNode {
   return <Input {...props.control} value={props.value ?? ''} readOnly={props.readOnly} onChange={(event): void => props.onChange(event.target.value)} />;
 }
 
-const slot = (key: string, labelKey: string, extra: Partial<AdminFieldContribution> = {}): AdminFieldContribution => ({
+export const slot = (key: string, labelKey: string, extra: Partial<AdminFieldContribution> = {}): AdminFieldContribution => ({
   fieldSet: 'organization',
   key,
   type: 'string',
@@ -142,7 +143,14 @@ function Where(): ReactNode {
 
 export function renderFormLayoutRoutes(
   screens: FormLayoutScreens,
-  options: { initialEntries?: string[]; permissions?: string[]; language?: 'en' | 'pl'; bundle?: Bundle } = {},
+  options: {
+    initialEntries?: string[];
+    permissions?: string[];
+    language?: 'en' | 'pl';
+    bundle?: Bundle;
+    /** The admin contributions the slot rows are judged by; default {@link CONTRIBUTIONS}. */
+    contributions?: readonly { moduleId: string; contributions: AdminContributions }[];
+  } = {},
 ): ReturnType<typeof createMemoryRouter> {
   const { FormLayoutPage, FormLayoutEditorPage } = screens;
   const router = createMemoryRouter(
@@ -167,7 +175,7 @@ export function renderFormLayoutRoutes(
     <StrictMode>
       <AuthProvider initial={adminSession({ permissions: options.permissions ?? ['custom_fields:read', 'custom_fields:forms'] })}>
         <ModulePresenceProvider initial={modulePresence({ present: ['custom_fields', 'organizations', 'acme_erp', 'acme_overlay'], absent: ['acme_off'] })}>
-          <AdminContributionsProvider entries={CONTRIBUTIONS}>
+          <AdminContributionsProvider entries={options.contributions ?? CONTRIBUTIONS}>
             <RouterProvider router={router} />
           </AdminContributionsProvider>
         </ModulePresenceProvider>

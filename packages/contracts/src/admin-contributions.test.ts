@@ -245,6 +245,7 @@ describe('the product.editor.tabs record-tab zone', () => {
       defaultTab: 'details',
       saveSession: true,
       scopeLevels: ['global', 'channel', 'channel_language'],
+      slotForms: ['product.edit'],
     });
   });
 });

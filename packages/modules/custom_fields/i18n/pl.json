@@ -216,6 +216,8 @@
   "formLayout.editor.slots.title": "Pola dodane przez moduły",
   "formLayout.editor.slots.description": "Pola, które inne moduły dodają do tego formularza.",
   "formLayout.editor.slots.empty": "Żaden moduł nie dodaje pola do tego formularza.",
+  "formLayout.editor.slots.onTab": "Zakładka „{tab}”",
+  "formLayout.editor.slots.onTab.description": "Pola na zakładce, którą moduł dodaje do rekordu: ich miejscem jest zakładka, więc nie mają pozycji.",
   "formLayout.editor.preview.title": "Podgląd",
   "formLayout.editor.preview.description": "Tak formularz będzie wyglądał po zapisaniu.",
   "formLayout.editor.hostPart": "Układ formularza",
