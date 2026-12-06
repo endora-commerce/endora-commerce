@@ -26,14 +26,22 @@ retired aliases) equal `reservedIds`, and that its default tab equals `defaultTa
 
 | Zone | `hostModule` | `reservedIds` | `defaultTab` | 2a `saveSession` | 2b `scopeLevels` | 2b `slotForms` |
 | --- | --- | --- | --- | --- | --- | --- |
-| `opportunity.detail.tabs` | `crm` | overview, links, events, notes, messages, attachments, history | overview | false | — | `opportunity.edit` |
+| `opportunity.detail.tabs` | `crm` | overview, links, events, notes, messages, attachments, history | overview | — | — | — ¹ |
 | `product.editor.tabs` | `catalog` | details, attributes, pricing, variants, composite, media, inventory, links, channels, seo, attachments, scopes | details | true | global, channel, channel_language | `product.edit` |
-| `order.detail.tabs` | `orders` | overview, payment, delivery, comments | overview | false | — | — |
+| `order.detail.tabs` | `orders` | overview, payment, delivery, comments | overview | — | — | — |
 | `organization.detail.tabs` | `organizations` | overview, members, commerce, tax, sales | overview | true | — | `organization.edit` |
 | `customer.detail.tabs` | `customers` | profile, activity | profile | true | — | `customer_account.edit` |
-| `quote_request.detail.tabs` | `quote_requests` | overview, modify, history | overview | false | — | — |
-| `project.detail.tabs` | `projects` | the ids in `project-detail/tabs.ts` | that file's `DEFAULT_TAB_ID` | false | — | `project.edit` |
-| `task.detail.tabs` | `tasks` | comments, attachments, history | comments | false | — | — |
+| `quote_request.detail.tabs` | `quote_requests` | overview, modify, history | overview | — | — | — |
+| `project.detail.tabs` | `projects` | the ids in `project-detail/tabs.ts` | that file's `DEFAULT_TAB_ID` | — | — | — ¹ |
+| `task.detail.tabs` | `tasks` | comments, attachments, history | comments | — | — | — |
+
+A dash is a field left out of the declaration, which is how the shipped `RECORD_TAB_HOSTS` writes
+"no": `saveSession` is never written as `false`.
+
+¹ As shipped (WP-14, T101): the opportunity and project screens have declared forms
+(`opportunity.edit`, `project.edit`), but render them inside one tab of their own, not around the
+strip, so a contributed panel would not find the form. They list no `slotForms` until they do. This
+table first listed both forms.
 
 Retired aliases are reserved because the host redirects them: `attachments` and `scopes` on the
 product editor (`REMOVED_TABS`).
