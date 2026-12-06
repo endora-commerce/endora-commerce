@@ -256,7 +256,12 @@ list filter is not one. A tab-body zone (the host owns the button, a module fill
    - one entry in `RECORD_TAB_HOSTS`: `hostModule`, `reservedIds` (every tab id of the host's own
      and every retired alias it still redirects) and `defaultTab`, a member of `reservedIds`
      (RT7). A member without a declaration, or a declaration without a member, does not
-     type-check;
+     type-check. Write `reservedIds` as an inline array of string literals and `defaultTab` as a
+     string literal — never a spread, a constant or a computed value, not even the screen's own
+     tab list: `check:release-intent` derives a contract-surface row from each literal
+     (`specs/conventions/contract-surface.md`, *The admin zone rows, read*) and refuses, exit 2,
+     a row it cannot read. Item 5's host test is what keeps the literals equal to the screen's
+     constants;
    - one `useRecordTabZone('<member>', props)` call in the host screen, with memoised props. The
      kit reads the reserved ids from the declaration; the `reservedIds` option only adds ids
      beyond it (RT9);

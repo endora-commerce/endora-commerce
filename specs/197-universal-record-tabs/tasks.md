@@ -113,11 +113,16 @@ Depends on WP-1. Module: `catalog`. Also runs `scripts/check-paid-admin-layers.s
 
 Depends on WP-1. Module: `orders`.
 
-- [ ] T030 Host test (RT14) plus: no `?tab=` opens Overview; selecting a tab replaces history. Red.
-- [ ] T031 Contracts: member, props (`OrderDetailZoneProps` reused), declaration.
-- [ ] T032 `OrderDetail.tsx`: tab from `?tab=` (replace), hook call, splice after `comments`,
-  `renderPanel`. The Payment tab-body zone is unchanged.
-- [ ] T033 Test: the tab constants equal the declaration.
+- [x] T030 Host test (RT14) plus: no `?tab=` opens Overview; selecting a tab replaces history. Red.
+  Done in #2290; the test is `admin/test/modules/orders/OrderDetail.record-tabs.test.tsx`.
+- [x] T031 Contracts: member, props (`OrderDetailZoneProps` reused), declaration. Done in
+  #2290; the test is `packages/contracts/src/admin-contributions.order-tabs.test.ts`.
+- [x] T032 `OrderDetail.tsx`: tab from `?tab=` (replace), hook call, splice after `comments`,
+  `renderPanel`. The Payment tab-body zone is unchanged. Done in #2290; the tab constants
+  and `orderTabOf` are `packages/modules/orders/src/admin/lib/order-detail-tabs.ts`, and selecting a
+  tab also keeps `returnTo` and the navigation state (RT12).
+- [x] T033 Test: the tab constants equal the declaration. Done in #2290
+  (`order-detail-tabs.test.ts`).
 
 ### WP-5 [P] — Organization detail adopts `organization.detail.tabs` (US1, US2, FR-020)
 
@@ -157,11 +162,39 @@ Depends on WP-1. Module: `customers`.
 Depends on WP-1. Module: `quote_requests`. Steps as WP-4; slot between `modify` and `history`; the
 Modify draft survives a switch to a contributed tab (test).
 
+- [x] As T030: host test (RT14) plus no `?tab=` opens Overview, selecting a tab replaces history and
+  keeps `returnTo`, `?tab=modify` on first paint and on a closed request, and the Modify draft kept
+  across a switch to a contributed tab (US5 scenario 2). Red. Done in #2318; the test is in
+  `admin/test/modules/quote_requests/RfqDetail.record-tabs.test.tsx`, where the screen's tests run.
+- [x] As T031: contracts member `quote_request.detail.tabs`, props `QuoteRequestDetailZoneProps`
+  reused, declaration. Done in #2318.
+- [x] As T032: `RfqDetail.tsx`: tab from `?tab=` (replace), hook call, splice between `modify` and
+  `history` (after `overview` on a closed request), `renderPanel`. Done in #2318; the screen's own
+  tab constants and the `?tab=` decision are `packages/modules/quote_requests/src/admin/lib/rfq-detail-tabs.ts`.
+- [x] As T033: the tab constants equal the declaration
+  (`packages/modules/quote_requests/src/admin/lib/rfq-detail-tabs.host-declaration.test.ts`). Done
+  in #2318.
+
 ### WP-8 [P] — Project detail adopts `project.detail.tabs` (US5; may slip)
 
 Depends on WP-1. Module: `projects`. Steps as WP-5; slot before `history`; `tabFromSearch` accepts
 contributed ids; the declaration's `reservedIds` equal `PROJECT_TABS` ids; update the
 `project.detail.after` doc comment that records this as an open owner question.
+
+- [x] As T040: host test (RT14) with a test-only contributor, plus `?tab=` on first paint, selecting
+  a tab replacing the entry and keeping the other parameters and the navigation state, the default
+  tab staying the bare address, and History staying last. Red. Done in #2319; the test is in
+  `admin/test/modules/projects/ProjectDetail.record-tabs.test.tsx`, where the screen's tests run.
+  The FR-012 Save-count case does not apply: the Project screen edits inline and has no page Save.
+- [x] As T041: contracts member `project.detail.tabs`, props `ProjectDetailZoneProps` reused,
+  declaration; the `project.detail.after` doc comment updated. Done in #2319.
+- [x] As T042: `ProjectDetail.tsx`: hook call, splice before `history`, `renderPanel`;
+  `tabFromSearch` accepts contributed ids
+  (`packages/modules/projects/src/admin/pages/project-detail/tabs.test.ts`). Done in #2319.
+- [x] As T043: the declaration's `reservedIds` equal the `PROJECT_TABS` ids and `defaultTab` equals
+  `DEFAULT_TAB_ID`
+  (`packages/modules/projects/src/admin/pages/project-detail/tabs.host-declaration.test.ts`). Done
+  in #2319.
 
 ### WP-9 [P] — Task detail adopts `task.detail.tabs` (US5; may slip)
 
