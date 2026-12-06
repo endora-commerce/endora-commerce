@@ -65,8 +65,8 @@ The contribution's other fields (`zone`, `weight`, `requiredPermission`, `match`
 | --- | --- | --- |
 | `product.editor.tabs` | `ProductEditorTabZoneProps`: `productId`, `productType` (matchable string), `scope: ScopeRef`, and with 2a `saveSession` | `productType` lets a tab narrow with `match` (for example to `configurable`) |
 | `order.detail.tabs` | `OrderDetailZoneProps` (reused): `orderId` | |
-| `organization.detail.tabs` | with 2a `OrganizationDetailZoneProps` (reused: `organizationId`, `saveSession`); without, `OrganizationDetailSalesZoneProps` (reused: `organizationId`) | |
-| `customer.detail.tabs` | with 2a `CustomerDetailZoneProps` (reused); without, a new `CustomerDetailTabZoneProps` with `customerId` only | |
+| `organization.detail.tabs` | `OrganizationDetailZoneProps` (reused): `organizationId`, `saveSession` (layer 2a) | Layer 2a shipped with the zone, so the 2a-less alternative, `OrganizationDetailSalesZoneProps`, was not used for it |
+| `customer.detail.tabs` | `CustomerDetailZoneProps` (reused): `customerId`, `saveSession` (layer 2a) | The 2a-less `CustomerDetailTabZoneProps` planned here never shipped: WP-12 removed it before any release |
 | `quote_request.detail.tabs` | `QuoteRequestDetailZoneProps` (reused) | |
 | `project.detail.tabs` | `ProjectDetailZoneProps` (reused) | |
 | `task.detail.tabs` | `TaskDetailZoneProps` (reused) | |
