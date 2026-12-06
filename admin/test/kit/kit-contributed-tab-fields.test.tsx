@@ -149,7 +149,7 @@ const declared = (): DeclaredFormController => {
 
 interface HostProps {
   readonly active: string;
-  readonly form?: typeof EDIT;
+  readonly form?: typeof EDIT | typeof VIEW;
   readonly extensions?: Readonly<Record<string, Readonly<Record<string, unknown>> | null>> | null;
   readonly slotSave?: UseDeclaredFormBaseOptions<typeof EDIT>['slotSave'];
   readonly provider?: boolean;
