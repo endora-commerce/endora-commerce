@@ -219,17 +219,29 @@ Depends on WP-1. Module: `tasks`. Steps as WP-5; slot between `attachments` and 
 
 Depends on WP-1.
 
-- [ ] T060 `docs/docs/architecture/admin-record-tabs.md`: hosts, the declaration, placement,
+- [x] T060 `docs/docs/architecture/admin-record-tabs.md`: hosts, the declaration, placement,
   presence and the address, layer-1 writes, when to opt into layer 2 (written for what has
   shipped; layer-2 sections land with WP-12 to WP-14), the checks, and the prior-art comparison in
-  short.
-- [ ] T061 Polish translation under `docs/i18n/pl/docusaurus-plugin-content-docs/current/architecture/`.
+  short. Done here, with the 2a and 2b sections (T082, T092) and the page in the Architecture
+  sidebar. The *Host-entity fields on a contributed tab* section is a heading and one sentence
+  until WP-14 (#2274); its body is T103. The examples name modules and files rather than module
+  source paths (`check:module-docs` `derived-fact-in-prose`), so only the contracts snippet is
+  `verbatim-from`-checked.
+- [x] T061 Polish translation under `docs/i18n/pl/docusaurus-plugin-content-docs/current/architecture/`,
+  pinned; `check:docs-translations` 0 findings. The glossary in
+  `docs/docs/contributing/translations.md` gains the admin zone, record tab and save session rows.
 - [ ] T062 One paragraph in `customisation-ladder.md` § *Declared form extensions* and in
-  `admin-form-extensions.md` pointing to the page (EN and PL).
-- [ ] T063 Each adopted host's module page (`packages/modules/<id>/docs/<page>.md`, and its Polish
+  `admin-form-extensions.md` pointing to the page (EN and PL). **Partly done**: the
+  `customisation-ladder.md` paragraph (EN and PL) is in. The `admin-form-extensions.md` paragraph
+  waits for WP-14 (#2274), which edits that page; it lands with or after T103.
+- [x] T063 Each adopted host's module page (`packages/modules/<id>/docs/<page>.md`, and its Polish
   cache entry and materialised file under `docs/i18n/pl/`, then `check:docs-translations`, per
   `specs/conventions/module-documentation.md`): "other modules may add tabs to this screen", added
-  in that host's WP or here for hosts already merged.
+  in that host's WP or here for hosts already merged. Done here for `catalog`, `orders`,
+  `organizations`, `customers`, `quote_requests`, `projects` and `tasks`, with a patch changeset;
+  `crm.md` already said it. `projects.md` said a project took no contributed tab, which WP-8 had
+  made false. The pages name the guide in prose and do not link it: a module page may not link
+  the site's own tree (`module-documentation.md` item 1b, `site-tree-link`).
 
 ---
 
@@ -276,8 +288,8 @@ Depends on WP-11, WP-3, WP-5, WP-6. May be split into one MR per host.
   The customer passes none. `CustomerDetailTabZoneProps`, unreleased, is removed. The host-tab
   markers (organization Commerce, customer Profile) now count only the parts whose `tabOf` is
   `null`. The kit test now drives `organization.detail.tabs` without a cast.
-- [ ] T082 Docs page: the 2a section (EN and PL). Waits for WP-10: the page
-  `docs/docs/architecture/admin-record-tabs.md` does not exist yet. The operational item is in
+- [x] T082 Docs page: the 2a section (EN and PL). Done in WP-10: § *Layer 2a: one Save* of
+  `docs/docs/architecture/admin-record-tabs.md`. The operational item is in
   `specs/conventions/module-admin-surfaces.md` § *Record-tab hosts*, item 9.
 
 ---
@@ -305,8 +317,8 @@ Depends on WP-3 and WP-12.
   global-only notice with its own sentence, `productEditor.contributedTab.notAtScope` (EN and PL),
   because "The same at every scope." is not true of a tab that supports Global and channel.
   `check:admin-zones` also refuses `scopes` it cannot read, as `computed-tab-id` does.
-- [ ] T092 Docs page: the scopes section (EN and PL). Waits for WP-10: the page
-  `docs/docs/architecture/admin-record-tabs.md` does not exist yet. The operational item is in
+- [x] T092 Docs page: the scopes section (EN and PL). Done in WP-10: § *Layer 2b: scopes* of
+  `docs/docs/architecture/admin-record-tabs.md`. The operational item is in
   `specs/conventions/module-admin-surfaces.md` § *Record-tab hosts*, item 10.
 
 ### WP-14 — Slot fields anchored to a contributed tab (US8, FR-050 – FR-053)
@@ -322,7 +334,10 @@ Depends on WP-3, WP-5, WP-6 and WP-12. Packages: `contracts`, `admin-kit`, `cli`
   Hosts: `renderPanel` inside `DeclaredFormProvider`; refusal routing. CLI: the finding.
 - [ ] T102 Form-layout screen lists tab-anchored slots under the tab label.
 - [ ] T103 Docs: the host-entity fields section on the page and a paragraph in
-  `admin-form-extensions.md` (EN and PL).
+  `admin-form-extensions.md` (EN and PL). WP-10 left the section's heading
+  (`{#host-entity-fields}`, EN and PL) with one sentence naming WP-14; replace that sentence, keep
+  the anchor, and re-pin the page. T062's `admin-form-extensions.md` paragraph pointing to the page
+  can land in the same change.
 
 ---
 
