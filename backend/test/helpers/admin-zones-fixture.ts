@@ -14,6 +14,8 @@
  * Shared by `test/unit/scripts/check-admin-zones.test.ts` and the inventory,
  * because two similar drivers are two answers waiting to disagree.
  */
+import { RECORD_TAB_HOSTS } from '@endora-commerce/contracts';
+
 import {
   checkAdminZones,
   ownedModuleIdSites,
@@ -25,6 +27,7 @@ import {
   type AdminZoneFindingKind,
   type AdminZonesResult,
   type ModuleIdSite,
+  type RecordTabHosts,
 } from '../../scripts/check-admin-zones.js';
 import type { ForeignModuleIdLedger } from '../../scripts/ledgers/foreign-module-ids.js';
 
@@ -59,6 +62,12 @@ export interface AdminZoneFixture {
   /** Module ids the generated manifest index registers. */
   readonly registered: readonly string[];
   readonly ledger?: ForeignModuleIdLedger;
+  /**
+   * The record-tab host declarations the run judges contributions against.
+   * Defaults to the built contracts' `RECORD_TAB_HOSTS`, which is what `main()`
+   * reads, so a proof over a real zone is judged against its real reserved ids.
+   */
+  readonly recordTabHosts?: RecordTabHosts;
 }
 
 /** A minimal but real declaration source — a `z.enum` and the props interface. */
@@ -146,7 +155,14 @@ export function runAdminZones(fixture: AdminZoneFixture): AdminZonesResult {
   }
 
   return checkAdminZones(
-    { zoneNames, propsMapKeys, renders, contributions, moduleIds },
+    {
+      zoneNames,
+      propsMapKeys,
+      renders,
+      contributions,
+      moduleIds,
+      recordTabHosts: fixture.recordTabHosts ?? RECORD_TAB_HOSTS,
+    },
     fixture.ledger ?? {},
   );
 }

@@ -136,6 +136,15 @@ const CONTRACT_SURFACE: Readonly<Record<string, string>> = {
     "import { z } from 'zod';\nexport const ModuleManifestSchema = z.object({ hookableActions: z.array(z.string()).optional() });\n",
   'packages/contracts/src/custom-fields.ts':
     "export const CUSTOM_FIELD_HOST_BINDINGS = { widget: { table: 'widgets', valueColumn: 'v', ownerModuleId: 'widgets' } } as const;\n",
+  // `specs/197-universal-record-tabs/` WP-15: admin zone names and their props are owned kinds too.
+  'packages/contracts/src/admin-contributions.ts': [
+    "import { z } from 'zod';",
+    "export const AdminZoneNameSchema = z.enum(['widget.detail.after']);",
+    'export interface AdminZonePropsMap {',
+    "  'widget.detail.after': { readonly widgetId: string };",
+    '}',
+    '',
+  ].join('\n'),
   'backend/scripts/ledgers/contract-surface-breaks.ts':
     'export const SANCTIONED_CONTRACT_BREAKS = {};\n',
 };

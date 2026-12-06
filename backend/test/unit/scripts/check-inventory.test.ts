@@ -3565,6 +3565,41 @@ function adminZoneFixture(overrides: Partial<AdminZoneFixture> = {}): AdminZoneF
 }
 
 /**
+ * `check:admin-zones`' record-tab fixture (spec 197 RT15): the real
+ * `opportunity.detail.tabs`, rendered by `crm` with `useRecordTabZone`, plus
+ * whatever contributions a proof adds. The reserved ids are the built
+ * contracts' `RECORD_TAB_HOSTS`, the fixture driver's default.
+ */
+function recordTabZoneFixture(...files: AdminZoneFixture['files']): AdminZoneFixture {
+  const zone = 'product.editor.details.before';
+  const tabs = 'opportunity.detail.tabs';
+  return adminZoneFixture({
+    declarations: zoneDeclarationSource([zone, tabs]),
+    files: [
+      ...adminZoneFixture().files,
+      {
+        path: 'packages/modules/crm/src/admin/pages/OpportunityDetail.tsx',
+        source: `const contributed = useRecordTabZone('${tabs}', zoneProps);`,
+        roles: ['host'],
+        owner: 'crm',
+      },
+      ...files,
+    ],
+    registered: ['catalog', 'crm', 'tasks', 'projects'],
+  });
+}
+
+/** One `recordTabComponent` to `opportunity.detail.tabs`, `tab` spelled by the caller. */
+function recordTabContribution(owner: string, tab: string, file = 'index.ts'): AdminZoneFixture['files'][number] {
+  return {
+    path: `packages/modules/${owner}/src/admin/${file}`,
+    source: `recordTabComponent('opportunity.detail.tabs', () => import('./T.js'), { tab: ${tab}, weight: 100 });`,
+    roles: ['host'],
+    owner,
+  };
+}
+
+/**
  * `check-off-state-coverage`'s standing population: two modules with an
  * operator axis and one locked. Small on purpose — the check's risk is the
  * resolver, not the arithmetic over the set.
@@ -4603,6 +4638,54 @@ const CHECKS: readonly CheckEntry[] = [
           ledger: { [key]: 'one site recorded, two walked' },
         }).findings.length;
       }),
+      // Spec 197 RT15 — the record-tab zones, one proof per shape, each over
+      // source text and the built contracts' real host declaration.
+      'record-tab-zone-wrong-renderer': top(() =>
+        adminZoneFindingCount(
+          recordTabZoneFixture({
+            path: 'packages/modules/crm/src/admin/pages/OpportunitySidebar.tsx',
+            source: '<AdminZone name="opportunity.detail.tabs" props={zoneProps} />;',
+            roles: ['host'],
+            owner: 'crm',
+          }),
+          'record-tab-zone-wrong-renderer',
+        ),
+      ),
+      'record-tab-id-reserved': top(() =>
+        adminZoneFindingCount(
+          recordTabZoneFixture(recordTabContribution('tasks', "{ id: 'notes', labelKey: 'a.b' }")),
+          'record-tab-id-reserved',
+        ),
+      ),
+      'record-tab-id-duplicate': top(() =>
+        adminZoneFindingCount(
+          recordTabZoneFixture(
+            recordTabContribution('tasks', "{ id: 'tasks.board', labelKey: 'a.b' }"),
+            recordTabContribution('tasks', "{ id: 'tasks.board', labelKey: 'a.c' }", 'more.ts'),
+          ),
+          'record-tab-id-duplicate',
+        ),
+      ),
+      'record-tab-id-foreign-prefix': top(() =>
+        adminZoneFindingCount(
+          recordTabZoneFixture(recordTabContribution('projects', "{ id: 'tasks.board', labelKey: 'a.b' }")),
+          'record-tab-id-foreign-prefix',
+        ),
+      ),
+      'computed-tab-id': top(() =>
+        adminZoneFindingCount(
+          recordTabZoneFixture(recordTabContribution('tasks', "{ id: TAB_ID, labelKey: 'a.b' }")),
+          'computed-tab-id',
+        ),
+      ),
+      // A warning, and a shape the check claims to report: proven red here,
+      // and that it leaves the exit status at 0 in the companion test.
+      'record-tab-id-not-namespaced': top(() =>
+        adminZoneFindingCount(
+          recordTabZoneFixture(recordTabContribution('tasks', "{ id: 'tasks', labelKey: 'a.b' }")),
+          'record-tab-id-not-namespaced',
+        ),
+      ),
     },
   },
   {
@@ -12556,7 +12639,8 @@ describe('every red proof enters at the top of the analysis', () => {
       // widened to a module's own sources — the module-owned spelling of the
       // coupling, and one proof over the whole finding would let four of the five
       // go blind behind the first's red. Plus both stale directions of its ledger.
-      'backend/scripts/check-admin-zones.ts': 12,
+      // Plus spec 197 RT15's six record-tab shapes, the warning among them.
+      'backend/scripts/check-admin-zones.ts': 18,
       // Eight findings and both vacuous-pass proofs. The discriminations —
       // a Puck field descriptor, a comment, a joining category declaration, a
       // tree-copy helper and a non-`node.type` switch — live in the companion

@@ -396,6 +396,28 @@ export const AdminZoneNameSchema = z.enum([
    */
   'organization.detail.sales',
   /**
+   * The tabs other modules add to the organization detail's tab strip — a
+   * **record-tab zone** ({@link RECORD_TAB_ZONE_NAMES};
+   * `specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT7 – RT14).
+   *
+   * Each contribution is a whole tab — a button with a label and an optional
+   * count, plus one panel — declared with `recordTabComponent` and carrying
+   * {@link RecordTabDeclarationSchema} data in `tab`. `organizations` draws the
+   * strip, splices the contributed run after its last tab (Sales, or Tax when
+   * Sales is not offered), and owns `?tab=`, where Overview is the bare
+   * address; the contributions order themselves by weight, then module id. The
+   * screen's five own tabs are reserved by the zone's {@link RECORD_TAB_HOSTS}
+   * declaration. Not to be confused with `organization.detail.sales`, which
+   * fills the body of the host's own Sales tab (OQ-5 = A).
+   *
+   * Mounted **once** per organization. Props:
+   * {@link OrganizationDetailSalesZoneProps} — the organization's id and **no**
+   * save session: a panel here is layer 1, saves its own data through its own
+   * module's route and Command, immediately, and the page's one Save does not
+   * count it. `organizations` names no contributor and gains no edge.
+   */
+  'organization.detail.tabs',
+  /**
    * The stack of panels a customer's detail screen ends with.
    *
    * Mounted **once** per customer, on `organization.detail.after`'s terms and
@@ -407,6 +429,27 @@ export const AdminZoneNameSchema = z.enum([
    * whose shard this member deletes.
    */
   'customer.detail.after',
+  /**
+   * The tabs other modules add to the customer detail's tab strip — a
+   * **record-tab zone** ({@link RECORD_TAB_ZONE_NAMES};
+   * `specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT7 – RT14).
+   *
+   * Each contribution is a whole tab — a button with a label and an optional
+   * count, plus one panel — declared with `recordTabComponent` and carrying
+   * {@link RecordTabDeclarationSchema} data in `tab`. `customers` draws the
+   * strip, splices the contributed run between its Profile and Activity tabs
+   * (Activity, the customer's history, stays last), and owns `?tab=`, Profile
+   * being the bare address; the contributions order themselves by weight,
+   * then module id. The screen's own tabs are reserved by the zone's
+   * {@link RECORD_TAB_HOSTS} declaration.
+   *
+   * Mounted **once** per customer. Props: {@link CustomerDetailTabZoneProps} —
+   * the customer's id and no save session. A panel here is layer 1: it saves
+   * its own data through its own module's route and Command, immediately, and
+   * the page's one Save does not count it. `customers` names no contributor
+   * and gains no edge.
+   */
+  'customer.detail.tabs',
   /**
    * The **body** of the order detail's Payment tab.
    *
@@ -832,6 +875,8 @@ export type AdminZoneName = z.infer<typeof AdminZoneNameSchema>;
 export const RECORD_TAB_ZONE_NAMES = [
   'opportunity.detail.tabs',
   'product.editor.tabs',
+  'organization.detail.tabs',
+  'customer.detail.tabs',
   'quote_request.detail.tabs',
 ] as const satisfies readonly AdminZoneName[];
 
@@ -883,6 +928,13 @@ export interface RecordTabHostDeclaration {
  * its declaration's `reservedIds` and `defaultTab`.
  */
 export const RECORD_TAB_HOSTS = {
+  // `customers`' `CUSTOMER_TAB_IDS` and `DEFAULT_TAB_ID`
+  // (`packages/modules/customers/src/admin/lib/customer-detail-tabs.ts`).
+  'customer.detail.tabs': {
+    hostModule: 'customers',
+    reservedIds: ['profile', 'activity'],
+    defaultTab: 'profile',
+  },
   'opportunity.detail.tabs': {
     hostModule: 'crm',
     reservedIds: ['overview', 'links', 'events', 'notes', 'messages', 'attachments', 'history'],
@@ -907,6 +959,12 @@ export const RECORD_TAB_HOSTS = {
       'scopes',
     ],
     defaultTab: 'details',
+  },
+  // `organizations`' `ORGANIZATION_TAB_IDS`; Overview is the bare address.
+  'organization.detail.tabs': {
+    hostModule: 'organizations',
+    reservedIds: ['overview', 'members', 'commerce', 'tax', 'sales'],
+    defaultTab: 'overview',
   },
   // `quote_requests`' `RFQ_TAB_IDS`; the screen redirects no retired alias.
   'quote_request.detail.tabs': {
@@ -1130,6 +1188,10 @@ export interface OrganizationDetailZoneProps {
  * The organization's id and nothing else. Not {@link OrganizationDetailZoneProps}:
  * the Sales tab is outside the Commerce tab's one Save, so the mount carries no
  * save session and a contribution that reaches for one is a `tsc` error.
+ *
+ * Also the props of `organization.detail.tabs`, the tabs other modules add to
+ * that screen's strip (`specs/197-universal-record-tabs/` data-model §3): a
+ * layer-1 panel saves on its own, so it carries no save session either.
  */
 export interface OrganizationDetailSalesZoneProps {
   readonly organizationId: string;
@@ -1147,6 +1209,19 @@ export interface CustomerDetailZoneProps {
   readonly customerId: string;
   /** Feature 180 — the customer screen's one Save (FR-002, FR-060). */
   readonly saveSession: EditorSaveSessionHandle;
+}
+
+/**
+ * The customer detail's record-tab zone, `customer.detail.tabs`
+ * (`specs/197-universal-record-tabs/` data-model §3).
+ *
+ * The customer's id and nothing else. Not {@link CustomerDetailZoneProps}: a
+ * contributed tab is outside the Profile tab's one Save (RT13), so the mount
+ * carries no save session and a panel that reaches for one is a `tsc` error.
+ * A panel reads everything else through routes of its own module.
+ */
+export interface CustomerDetailTabZoneProps {
+  readonly customerId: string;
 }
 
 /**
@@ -1366,7 +1441,9 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'sales_channel.editor.after': SalesChannelEditorZoneProps;
   'organization.detail.after': OrganizationDetailZoneProps;
   'organization.detail.sales': OrganizationDetailSalesZoneProps;
+  'organization.detail.tabs': OrganizationDetailSalesZoneProps;
   'customer.detail.after': CustomerDetailZoneProps;
+  'customer.detail.tabs': CustomerDetailTabZoneProps;
   'order.detail.payment': OrderDetailZoneProps;
   'order.detail.after': OrderDetailZoneProps;
   'order.detail.sidebar': OrderDetailZoneProps;

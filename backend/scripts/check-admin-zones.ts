@@ -100,6 +100,20 @@
  * rule, because a rule on the basename would exempt every file so named in the
  * repository and there is more than one.
  *
+ * ## The record-tab zones (spec 197 RT15)
+ *
+ * A member of `RECORD_TAB_ZONE_NAMES` is a strip of whole tabs, so it is held
+ * to more than a stack zone, against `RECORD_TAB_HOSTS` read from the **built**
+ * contracts — the reserved ids the kit filters with at run time:
+ * `record-tab-zone-wrong-renderer` (named by any renderer but
+ * `useRecordTabZone`), `record-tab-id-reserved`, `record-tab-id-duplicate`,
+ * `computed-tab-id` and `record-tab-id-foreign-prefix` refuse;
+ * `record-tab-id-not-namespaced` is a **warning** and fails nothing, because
+ * `<moduleId>.<localId>` is a convention and a plain id stays valid (OQ-6 = C).
+ * The one known warning is `tasks`' `tasks` on `opportunity.detail.tabs`,
+ * which predates the convention and keeps its id; it is not allow-listed. Every
+ * run lists each record-tab contribution as zone, tab id and module (FR-006b).
+ *
  * ## What it cannot see, stated here rather than discovered later
  *
  *   - a zone name reached through a constant (`useAdminZone(ZONE)`), which is
@@ -115,8 +129,9 @@
  *
  * Usage: `tsx scripts/check-admin-zones.ts [--list]`
  * Exit 0 = every declared zone is rendered, every contribution lands somewhere,
- * and every foreign module id is ledgered;
- * exit 1 = at least one finding;
+ * every foreign module id is ledgered and every record tab is well formed —
+ * warnings (`record-tab-id-not-namespaced`) are printed and fail nothing;
+ * exit 1 = at least one refusal;
  * exit 2 = the check read nothing it needs — see {@link vacuousReason}.
  */
 /* eslint-disable no-console -- CLI check: stdout/stderr is the interface. */
@@ -124,6 +139,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { RECORD_TAB_HOSTS, type RecordTabHostDeclaration } from '@endora-commerce/contracts';
 import ts from 'typescript';
 
 import {
@@ -196,13 +212,64 @@ export type AdminZoneFindingKind =
   | 'unpublished-zone'
   | 'computed-zone-name'
   | 'missing-props-type'
-  | 'foreign-module-id';
+  | 'foreign-module-id'
+  // Spec 197 RT15 — the record-tab zones.
+  | 'record-tab-zone-wrong-renderer'
+  | 'record-tab-id-reserved'
+  | 'record-tab-id-duplicate'
+  | 'record-tab-id-foreign-prefix'
+  | 'computed-tab-id'
+  | 'record-tab-id-not-namespaced';
+
+/**
+ * The kinds printed and never failing the run. One, and a convention rather
+ * than a rule: `<moduleId>.<localId>` is recommended for a contributed tab id
+ * and a plain id stays valid (spec 197 OQ-6 = C, FR-006a). The one known case,
+ * `tasks`' `tasks` on `opportunity.detail.tabs`, is reported on every run and
+ * is deliberately not allow-listed.
+ */
+export const ADMIN_ZONE_WARNINGS: ReadonlySet<AdminZoneFindingKind> = new Set([
+  'record-tab-id-not-namespaced',
+]);
 
 export interface AdminZoneFinding {
   readonly kind: AdminZoneFindingKind;
+  /** A refusal fails the run; a warning is printed and fails nothing. */
+  readonly severity: 'refusal' | 'warning';
   /** `<file>:<line>` for a site, the zone name for a declaration finding. */
   readonly key: string;
   readonly message: string;
+}
+
+/** 1 when any finding is a refusal; warnings alone leave the run at 0. */
+export function adminZonesExitStatus(findings: readonly AdminZoneFinding[]): 0 | 1 {
+  return findings.some((finding) => finding.severity === 'refusal') ? 1 : 0;
+}
+
+/**
+ * The record-tab host declarations a run judges against — `RECORD_TAB_HOSTS`
+ * from the **built** `@endora-commerce/contracts`, keyed by zone. Its keys are
+ * the record-tab zones: `tsc` holds them equal to `RECORD_TAB_ZONE_NAMES`.
+ */
+export type RecordTabHosts = Readonly<Record<string, RecordTabHostDeclaration>>;
+
+/** A contribution's `tab` declaration, as far as this analysis could read it. */
+export interface RecordTabRead {
+  /** The literal id, or `null` when the id is not a string literal. */
+  readonly id: string | null;
+  /** The literal label key; `null` when unreadable, absent when not declared. */
+  readonly labelKey?: string | null;
+  /** The literal count-label key; `null` when unreadable, absent when not declared. */
+  readonly countLabelKey?: string | null;
+}
+
+/** One record-tab contribution, as the report lists it (FR-006b). */
+export interface RecordTabListed {
+  readonly zone: string;
+  readonly tabId: string | null;
+  readonly module: string | null;
+  readonly file: string;
+  readonly line: number;
 }
 
 /** One place a host renders a zone, or tries to. */
@@ -222,6 +289,11 @@ export interface ZoneContributionSite {
   readonly zone: string;
   /** The module that owns the declaring file, or `null` when unattributed. */
   readonly module: string | null;
+  /**
+   * The tab it declares — present for every `recordTabComponent(…)` and for a
+   * hand-written contribution carrying a `tab` property, absent otherwise.
+   */
+  readonly tab?: RecordTabRead;
 }
 
 /** One module id written as a string literal. */
@@ -261,10 +333,15 @@ export interface AdminZonesInput {
   readonly renders: readonly ZoneRenderSite[];
   readonly contributions: readonly ZoneContributionSite[];
   readonly moduleIds: readonly ModuleIdSite[];
+  /** The record-tab host declarations; none when omitted. */
+  readonly recordTabHosts?: RecordTabHosts;
 }
 
 export interface AdminZonesResult {
+  /** Refusals and warnings alike — {@link adminZonesExitStatus} tells them apart. */
   readonly findings: readonly AdminZoneFinding[];
+  /** Every contribution to a record-tab zone, in walk order. */
+  readonly recordTabs: readonly RecordTabListed[];
   /** Ledger keys naming a site the walk no longer produced. */
   readonly stale: readonly string[];
   /** Renders + contributions + module-id sites — the `sites=` number. */
@@ -289,12 +366,29 @@ export function checkAdminZones(
   input: AdminZonesInput,
   ledger: ForeignModuleIdLedger = FOREIGN_MODULE_IDS,
 ): AdminZonesResult {
-  const findings: AdminZoneFinding[] = [];
+  // Severity is the kind's, never the call site's: `ADMIN_ZONE_WARNINGS`
+  // decides it once, on the way out.
+  const findings: UnratedFinding[] = [];
   const declared = new Set(input.zoneNames);
   const propsKeys = new Set(input.propsMapKeys);
+  const recordTabHosts = input.recordTabHosts ?? {};
 
   const rendered = new Set<string>();
   for (const site of input.renders) {
+    if (site.zone !== null && Object.hasOwn(recordTabHosts, site.zone) && site.via !== 'useRecordTabZone') {
+      // Still a render for the two-way refusal below — the place *is* mounted,
+      // just by a renderer that draws whole tabs as stacked panels, ignores the
+      // host's reserved ids and shows no count.
+      findings.push({
+        kind: 'record-tab-zone-wrong-renderer',
+        key: `${site.file}:${site.line}`,
+        message:
+          `${site.file}:${site.line} renders the record-tab zone '${site.zone}' with ` +
+          `\`${site.via}\`. A record-tab zone's contributions are whole tabs of the host's ` +
+          'strip, so it is rendered with `useRecordTabZone` only: that is what filters the ' +
+          "host's reserved ids, loads the counts and wraps each panel (spec 197 FR-025).",
+      });
+    }
     if (site.zone === null) {
       findings.push({
         kind: 'computed-zone-name',
@@ -404,8 +498,14 @@ export function checkAdminZones(
     });
   }
 
+  const recordTabs = judgeRecordTabs(input.contributions, recordTabHosts, findings);
+
   return {
-    findings,
+    findings: findings.map((finding) => ({
+      ...finding,
+      severity: ADMIN_ZONE_WARNINGS.has(finding.kind) ? 'warning' : 'refusal',
+    })),
+    recordTabs,
     stale,
     sites: input.renders.length + input.contributions.length + input.moduleIds.length,
     rendered,
@@ -461,6 +561,143 @@ function foreignModuleIdMessage(site: ModuleIdSite): string {
         "that module's bundle load-bearing for a screen it does not own."
       );
   }
+}
+
+type UnratedFinding = Omit<AdminZoneFinding, 'severity'>;
+
+/**
+ * Spec 197 RT15 over every contribution to a record-tab zone: a literal id,
+ * not one of the host's reserved ids, unique within the zone, and — the
+ * namespacing convention of OQ-6 = C — a missing `<moduleId>.` prefix warned
+ * on and another module's prefix refused.
+ *
+ * A contribution whose file no module owns is listed and judged for every rule
+ * but the foreign prefix: with no owner there is no id to compare the prefix
+ * with, and filing the tab under a guessed module is the attribution mistake
+ * `foreign-module-id` refuses to make for the same files.
+ */
+function judgeRecordTabs(
+  contributions: readonly ZoneContributionSite[],
+  hosts: RecordTabHosts,
+  findings: UnratedFinding[],
+): RecordTabListed[] {
+  const listed: RecordTabListed[] = [];
+  const byId = new Map<string, ZoneContributionSite[]>();
+
+  for (const site of contributions) {
+    if (!Object.hasOwn(hosts, site.zone) || site.tab === undefined) continue;
+    const host = hosts[site.zone]!;
+    const where = `${site.file}:${site.line}`;
+    const owner = site.module ?? 'an unattributed file';
+    const id = site.tab.id;
+    listed.push({ zone: site.zone, tabId: id, module: site.module, file: site.file, line: site.line });
+
+    if (id === null) {
+      findings.push({
+        kind: 'computed-tab-id',
+        key: where,
+        message:
+          `${where} — ${owner} contributes a tab to '${site.zone}' whose \`tab.id\` is not a ` +
+          'string literal. Refused rather than skipped: the reserved-id, duplicate and prefix ' +
+          'rules compare literal ids, so an id this walk cannot read is one it cannot clear. ' +
+          'Write `tab: { id: \'<moduleId>.<localId>\', … }` inline.',
+      });
+      continue;
+    }
+
+    if (host.reservedIds.includes(id)) {
+      findings.push({
+        kind: 'record-tab-id-reserved',
+        key: where,
+        message:
+          `${where} — ${owner} contributes the tab '${id}' to '${site.zone}', which is one of ` +
+          `${host.hostModule}'s own tab ids (\`RECORD_TAB_HOSTS\` reservedIds). The kit does ` +
+          `not draw it, so the tab renders nowhere. Use '${site.module ?? '<moduleId>'}.<localId>'.`,
+      });
+    }
+
+    const zoneKey = `${site.zone}:${id}`;
+    const same = byId.get(zoneKey);
+    if (same === undefined) byId.set(zoneKey, [site]);
+    else same.push(site);
+
+    const dot = id.indexOf('.');
+    if (dot === -1) {
+      findings.push({
+        kind: 'record-tab-id-not-namespaced',
+        key: where,
+        message:
+          `${where} — ${owner} contributes the tab '${id}' to '${site.zone}' without the ` +
+          `'${site.module ?? '<moduleId>'}.' prefix. \`<moduleId>.<localId>\` is the recommended ` +
+          'convention for a contributed tab id, because it shows where the tab comes from; a ' +
+          'plain id stays valid and this fails nothing. Do not rename an id already in saved ' +
+          'links (`?tab=`) to silence it.',
+      });
+      continue;
+    }
+    const prefix = id.slice(0, dot);
+    if (site.module !== null && prefix !== site.module) {
+      findings.push({
+        kind: 'record-tab-id-foreign-prefix',
+        key: where,
+        message:
+          `${where} — ${site.module} contributes the tab '${id}' to '${site.zone}', whose ` +
+          `'${prefix}.' prefix is not its own module id. A prefix states the tab's origin, so ` +
+          `another module's prefix misstates it. Use '${site.module}.${id.slice(dot + 1)}'.`,
+      });
+    }
+  }
+
+  for (const [zoneKey, sites] of byId) {
+    if (sites.length < 2) continue;
+    const first = sites[0]!;
+    findings.push({
+      kind: 'record-tab-id-duplicate',
+      key: zoneKey,
+      message:
+        `${sites.length} contributions to '${first.zone}' declare the tab '${first.tab!.id!}': ` +
+        sites.map((site) => `${site.file}:${site.line} (${site.module ?? 'unattributed'})`).join(', ') +
+        '. Only one is drawn, decided by weight and module id rather than by either author, ' +
+        'and `?tab=` can address only one of them. Give each its own id.',
+    });
+  }
+
+  return listed;
+}
+
+/**
+ * The report's listing of every record-tab contribution — zone, tab id and
+ * module (spec 197 FR-006b), so a tab's origin is visible whatever its id.
+ */
+export function recordTabListing(tabs: readonly RecordTabListed[]): string[] {
+  return tabs.map(
+    (tab) =>
+      `record-tab ${tab.zone} ${tab.tabId ?? '<computed>'} (module=${tab.module ?? '-'}) ` +
+      `${tab.file}:${tab.line}`,
+  );
+}
+
+/**
+ * The read disclosure's `record-tab-hosts` token: the host declarations read
+ * out of the **built** contracts, reconciled against the zone enum read out of
+ * the contracts **source**.
+ *
+ * Its direction is declarations → enum, the `zone-enum` token's reasoning: the
+ * other direction is `tsc`'s (a member without a declaration does not
+ * compile), and a declaration whose member the source no longer carries is a
+ * build of `@endora-commerce/contracts` older than its source — judging
+ * contributions against reserved ids nobody wrote any more. Short is exit 2.
+ */
+export function recordTabHostCoverage(
+  hosts: RecordTabHosts,
+  zoneNames: readonly string[],
+): { readonly source: 'record-tab-hosts'; readonly expected: number; readonly covered: number } {
+  const declared = Object.keys(hosts);
+  return {
+    source: 'record-tab-hosts',
+    expected: declared.length,
+    covered: declared.filter((zone) => zoneNames.includes(zone)).length,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -626,7 +863,23 @@ export function zoneContributionSites(
     ) {
       const first = node.arguments[0];
       if (first !== undefined && ts.isStringLiteral(first)) {
-        found.push({ file, line: lineOf(parsed, node), zone: first.text, module });
+        const options = node.arguments[2];
+        found.push({
+          file,
+          line: lineOf(parsed, node),
+          zone: first.text,
+          module,
+          // `recordTabComponent`'s third argument carries `tab`; an options
+          // object this walk cannot read is a tab id it cannot read.
+          ...(node.expression.text === 'recordTabComponent'
+            ? {
+                tab:
+                  options !== undefined && ts.isObjectLiteralExpression(options)
+                    ? readTab(options)
+                    : { id: null },
+              }
+            : {}),
+        });
       }
     }
     // `{ zone: '<zone>', component: () => import(…) }` — the declaration
@@ -651,11 +904,15 @@ export function zoneContributionSites(
           property.name.text === 'zone' &&
           ts.isStringLiteral(property.initializer)
         ) {
+          const declaresTab = node.properties.some(
+            (other) => propertyName(other) === 'tab',
+          );
           found.push({
             file,
             line: lineOf(parsed, property),
             zone: property.initializer.text,
             module,
+            ...(declaresTab ? { tab: readTab(node) } : {}),
           });
         }
       }
@@ -664,6 +921,44 @@ export function zoneContributionSites(
   };
   visit(parsed);
   return found;
+}
+
+/** A property's name when it is written as an identifier or a string. */
+function propertyName(property: ts.ObjectLiteralElementLike): string | null {
+  const name = property.name;
+  if (name === undefined) return null;
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text;
+  return null;
+}
+
+/**
+ * The `tab` declaration inside an object holding one — `recordTabComponent`'s
+ * options or a hand-written contribution. Only an inline object literal with
+ * literal values is read; anything else is `null`, never a guess.
+ */
+function readTab(holder: ts.ObjectLiteralExpression): RecordTabRead {
+  const tab = holder.properties.find((property) => propertyName(property) === 'tab');
+  if (tab === undefined || !ts.isPropertyAssignment(tab) || !ts.isObjectLiteralExpression(tab.initializer)) {
+    return { id: null };
+  }
+  const literal = (key: string): string | null | undefined => {
+    const property = (tab.initializer as ts.ObjectLiteralExpression).properties.find(
+      (candidate) => propertyName(candidate) === key,
+    );
+    if (property === undefined) return undefined;
+    return ts.isPropertyAssignment(property) &&
+      (ts.isStringLiteral(property.initializer) ||
+        ts.isNoSubstitutionTemplateLiteral(property.initializer))
+      ? property.initializer.text
+      : null;
+  };
+  const labelKey = literal('labelKey');
+  const countLabelKey = literal('countLabelKey');
+  return {
+    id: literal('id') ?? null,
+    ...(labelKey === undefined ? {} : { labelKey }),
+    ...(countLabelKey === undefined ? {} : { countLabelKey }),
+  };
 }
 
 /**
@@ -1227,7 +1522,13 @@ async function main(): Promise<void> {
     renders,
     contributions,
     moduleIds,
+    // Read from the **built** contracts rather than parsed out of the source:
+    // the reserved ids are what the kit filters with at run time, and the
+    // `record-tab-hosts` token below refuses a build older than the source.
+    recordTabHosts: RECORD_TAB_HOSTS,
   });
+  const refusals = result.findings.filter((finding) => finding.severity === 'refusal');
+  const warnings = result.findings.filter((finding) => finding.severity === 'warning');
 
   if (listMode) {
     for (const zone of zoneNames) {
@@ -1312,6 +1613,9 @@ async function main(): Promise<void> {
           familyFiles.some((file) => isUnder(resolve(file), resolve(pkg.dir))),
         ).length,
       },
+      // Spec 197 RT15: the record-tab host declarations read, out of the built
+      // contracts, reconciled against the enum read out of the source.
+      recordTabHostCoverage(RECORD_TAB_HOSTS, zoneNames),
       modulePopulationCoverage({
         registered: layout.registeredIds,
         files: moduleFiles,
@@ -1348,22 +1652,33 @@ async function main(): Promise<void> {
       `renders=${renders.length} contributions=${contributions.length} ` +
       `foreign-ids=${moduleIds.length} ` +
       `ledger-size=${Object.keys(FOREIGN_MODULE_IDS).length} ` +
-      `stale=${result.stale.length} findings=${result.findings.length}`,
+      `record-tab-hosts=${Object.keys(RECORD_TAB_HOSTS).length} ` +
+      `record-tabs=${result.recordTabs.length} ` +
+      `stale=${result.stale.length} findings=${refusals.length} warnings=${warnings.length}`,
   );
+  // Every record-tab contribution as zone, tab id and module (FR-006b),
+  // printed on every run: it is how a tab's origin is read whatever its id.
+  for (const line of recordTabListing(result.recordTabs)) console.log(`[admin-zones] ${line}`);
 
-  if (result.findings.length > 0) {
+  if (warnings.length > 0) {
+    console.log('\nWarnings (they fail nothing):\n');
+    for (const finding of warnings) console.log(`  - [${finding.kind}] ${finding.message}\n`);
+  }
+
+  if (refusals.length > 0) {
     console.error(
       '\nThe zone mechanism\'s two-way refusal, or a module id written as a string.\n' +
         'A zone nothing renders and a contribution that lands nowhere are the two halves\n' +
         'the contract has promised since the enum landed; the third is a cross-module\n' +
-        'coupling no import-specifier instrument can see.\n',
+        'coupling no import-specifier instrument can see; the rest hold a record-tab\n' +
+        'zone to its renderer and its contributed tab ids to the host declaration.\n',
     );
-    for (const finding of result.findings) {
+    for (const finding of refusals) {
       console.error(`  - [${finding.kind}] ${finding.message}\n`);
     }
   }
 
-  process.exit(result.findings.length > 0 ? 1 : 0);
+  process.exit(adminZonesExitStatus(result.findings));
 }
 
 /**
