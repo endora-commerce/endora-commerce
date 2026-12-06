@@ -1129,6 +1129,8 @@ function ScopedProductEditor({
   // empty until the product is read, so a tab narrowed to a type is drawn once the type is known.
   // Layer 2a (FR-030): the props carry the editor's save session, so a contributed panel may join
   // the one Save; `panelKey` is the reload key, so Reload remounts the open panel (FR-034).
+  // Layer 2b (FR-040): `scopeLevel` is the editor's level, so a tab whose declared `scopes` leave it
+  // out reports `availableAtScope: false` and the body shows the global-only notice instead.
   const productType = type ?? '';
   const sessionHandle = session.handle;
   const tabZoneProps = useMemo(
@@ -1137,6 +1139,7 @@ function ScopedProductEditor({
   );
   const contributed = useRecordTabZone('product.editor.tabs', tabZoneProps, {
     panelKey: reloadKey,
+    scopeLevel: state.scope.level,
     fallback: (
       <p role="status" className="text-sm text-muted-foreground">
         {tCore('common.state.loading')}
@@ -1331,12 +1334,13 @@ function ScopedProductEditor({
   const stagedCount = totalUnsaved;
   const atGlobal = state.scope.level === 'global';
 
-  const globalOnlyNotice = (
+  /** The global-only notice, with *Edit at Global* for an operator who may write (§6, FR-081). */
+  const globalOnlyNoticeSaying = (body: string): ReactNode => (
     <Alert className="mb-4" data-testid="global-only-tab-notice">
       <Lock className="size-4" aria-hidden="true" />
       <AlertDescription>
         <div className="flex flex-wrap items-center gap-3">
-          <span className="flex-1">{t('productEditor.globalOnlyTab.body', { scope: words(state.scope) })}</span>
+          <span className="flex-1">{body}</span>
           {!readOnly ? (
             <Button type="button" variant="outline" size="sm" className="max-lg:min-h-11" onClick={(): void => requestScope(GLOBAL)}>
               {t('productEditor.globalOnlyTab.editAtGlobal')}
@@ -1346,6 +1350,7 @@ function ScopedProductEditor({
       </AlertDescription>
     </Alert>
   );
+  const globalOnlyNotice = globalOnlyNoticeSaying(t('productEditor.globalOnlyTab.body', { scope: words(state.scope) }));
 
   const seoStaged = new Map<string, ScopedWriteOp<string>>();
   for (const [path, op] of state.staged) if (path.startsWith('seo:')) seoStaged.set(path.slice(4), op as ScopedWriteOp<string>);
@@ -1516,8 +1521,12 @@ function ScopedProductEditor({
         );
       default:
         // A contributed tab (spec 197 RT10 item 5): its panel, in the zone's error boundary. It
-        // renders at every scope with the scope in its props, and either saves its own data or
-        // joins the one Save through the session in its props (layer 2a).
+        // either saves its own data or joins the one Save through the session in its props (layer
+        // 2a). One that declares no `scopes` renders at every scope with the scope in its props;
+        // outside the `scopes` it declares, the notice alone and no panel (layer 2b, OQ-4 = A).
+        if (contributed.tabs.some((tab) => tab.id === activeTab && !tab.availableAtScope)) {
+          return globalOnlyNoticeSaying(t('productEditor.contributedTab.notAtScope', { scope: words(state.scope) }));
+        }
         return contributed.renderPanel(activeTab);
     }
   };
