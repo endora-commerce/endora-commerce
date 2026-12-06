@@ -254,7 +254,8 @@ sources of truth for one fact.
 ## R7 — Layer 2b: scope on the product editor *(OQ-4 for what is shown outside a tab's scopes)*
 
 **Decision.** A contribution to a scoped zone may declare `scopes` (a subset of the host
-declaration's levels that includes `global`; default `['global']`). The product editor's zone props
+declaration's levels that includes `global`). A tab that declares no `scopes` renders at every
+level the host declares, with the level in its props (contract P3, FR-040). The product editor's zone props
 carry `scope: ScopeRef`. `useRecordTabZone` takes the host's current level as an option and returns,
 per tab, `availableAtScope`. The host renders its own global-only notice for a tab that is not
 available at the current level.
