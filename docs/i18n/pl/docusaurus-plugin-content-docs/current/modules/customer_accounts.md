@@ -110,6 +110,14 @@ audytu przy Organizacji:
 Po zatwierdzeniu zmiany roli ogłaszane jest też zdarzenie
 `customer_account.organization_role_changed.v1`.
 
+Gdy rola jest usuwana, `organizations` pyta
+`customerAccountRoleCommandPort.holdersOfWithin(em, organizationId, roleId)`
+o każde konto, które ją ma — łącznie z zablokowanymi i usuniętymi — na własnej
+transakcji usuwania, i przenosi każde z nich poleceniem `change_role`, które
+zwraca `changeRole(input)`, uruchomionym jako polecenie podrzędne.
+`holdersOf(organizationId, roleId)`, ten sam odczyt na osobnym połączeniu, jest
+przestarzałe od 0.115.0; użyj `holdersOfWithin`.
+
 ### Tworzenie konta z innego modułu
 
 `customer_account.create` ma jedną implementację, udostępnioną na dwa sposoby:

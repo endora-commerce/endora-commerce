@@ -8,7 +8,8 @@
  * outlives its panel.
  *
  * Outside any `AdminZone` the value is `null`, which is how a **host-owned section** (FR-006) is
- * told apart from a contribution.
+ * told apart from a contribution. A record-tab zone's `renderPanel` provides the same context,
+ * with the tab's id in `tabId` (spec 197, layer 2a).
  */
 import { createContext, useContext } from 'react';
 import type { AdminZoneName } from '@endora-commerce/contracts';
@@ -21,6 +22,13 @@ export interface ZoneContributionInfo {
   /** The contribution's declared weight; zone order is weight, then module id. */
   readonly weight: number;
   readonly requiredPermission?: PermissionRequirement;
+  /**
+   * The contributed record tab the panel is the body of, set by `useRecordTabZone`'s
+   * `renderPanel(id)` (`specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+   * P2, research R5). Absent for a stack zone's panel. A participant registered inside records
+   * it, so the host's **Show** can select the tab without knowing who contributed it.
+   */
+  readonly tabId?: string;
 }
 
 export const ZoneContributionContext = createContext<ZoneContributionInfo | null>(null);

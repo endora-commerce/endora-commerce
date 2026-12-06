@@ -111,6 +111,14 @@ Organization:
 A role change also announces `customer_account.organization_role_changed.v1`
 once it is committed.
 
+When a role is deleted, `organizations` asks
+`customerAccountRoleCommandPort.holdersOfWithin(em, organizationId, roleId)`
+for every account holding it — blocked and deleted ones included — on the
+deletion's own transaction, and moves each one with the `change_role` Command
+that `changeRole(input)` returns, run as a child. `holdersOf(organizationId,
+roleId)`, the same read on a connection of its own, is deprecated since
+0.115.0; use `holdersOfWithin`.
+
 ### Creating an account from another module
 
 `customer_account.create` has one implementation, published two ways:
