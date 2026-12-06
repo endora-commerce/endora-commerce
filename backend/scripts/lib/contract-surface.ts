@@ -46,6 +46,21 @@
  *   * `host:<key>` — **frozen**, identity: a `CUSTOM_FIELD_HOST_BINDINGS` row's
  *     `table`, `valueColumn` and `ownerModuleId`.
  *
+ * ## The kinds it derives (rows owned by 197, WP-15, OQ-7 = A)
+ *
+ *   * `zone:<name>` — **stable**, identity: each member of the exported
+ *     `AdminZoneNameSchema` `z.enum([...])`. A rename is the old name removed, so
+ *     it needs the release after one that shipped the member `@deprecated` (the
+ *     tag in the member's own doc comment).
+ *   * `zone:<name>#props` — **additive-only**, read: the zone's entry in the
+ *     exported `AdminZonePropsMap` of the same file. Removed with its zone.
+ *   * `zone:<name>#reserved:<id>` — **stable**, identity: each member of a
+ *     `RECORD_TAB_HOSTS` row's `reservedIds`, deprecated in the element's own doc
+ *     comment. `zone:<name>#defaultTab` — **stable**, identity: the row's
+ *     `defaultTab`. Both are removed with their zone. A base that predates the
+ *     declaration derives none, so these two kinds have no population floor; a
+ *     declaration present but unreadable is a refusal instead.
+ *
  * ## The mechanism
  *
  * The two trees — `HEAD` and the base release, materialised out of git by the
@@ -124,15 +139,26 @@ export type ContractEntryKind =
   | 'outbox-data'
   | 'manifest-field'
   | 'host-binding'
-  | 'extensible-set';
+  | 'extensible-set'
+  | 'admin-zone'
+  | 'zone-props'
+  | 'record-tab-reserved-id'
+  | 'record-tab-default';
 
-/** The 186-owned kinds, each of which must derive at least one entry on both sides. */
+/**
+ * The kinds that must each derive at least one entry on both sides: the 186-owned
+ * ones and 197's admin zones. The record-tab host kinds are not here — the base
+ * release may predate `RECORD_TAB_HOSTS` — and are guarded by refusing a
+ * declaration that is present but unreadable.
+ */
 export const OWNED_KIND_POPULATIONS: readonly ContractEntryKind[] = [
   'port',
   'port-method',
   'hookable-action',
   'manifest-field',
   'host-binding',
+  'admin-zone',
+  'zone-props',
 ];
 
 /**
@@ -215,6 +241,11 @@ export interface ContractSurfaceEntry {
   readonly variants?: ReadonlyMap<string, { readonly file: string; readonly expression: (ns: string) => string }>;
   /** For a method or a port's interface set, its port's entry id. */
   readonly port?: string;
+  /**
+   * For a zone's props, reserved tab ids and default tab: the zone's entry id. An
+   * entry whose parent is absent at `HEAD` follows it, and the parent is judged.
+   */
+  readonly parent?: string;
   readonly deprecation: DeprecationTag | null;
 }
 
@@ -692,6 +723,29 @@ function deprecationOf(node: ts.Node, file: string): DeprecationTag | null {
   return { text, file, line: sf.getLineAndCharacterOfPosition(tag.getStart(sf)).line + 1 };
 }
 
+/**
+ * The `@deprecated` tag of the doc comment immediately before `node`, for a node
+ * the parser attaches no JSDoc to — an array element (a `z.enum` member, a
+ * reserved tab id). Read the same way {@link deprecationOf} reads a tag.
+ */
+function leadingDeprecationOf(node: ts.Node, sf: ts.SourceFile, file: string): DeprecationTag | null {
+  const ranges = ts.getLeadingCommentRanges(sf.text, node.getFullStart()) ?? [];
+  const doc = [...ranges].reverse().find((range) => sf.text.startsWith('/**', range.pos));
+  if (doc === undefined) return null;
+  const raw = sf.text.slice(doc.pos, doc.end);
+  const at = raw.indexOf('@deprecated');
+  if (at < 0) return null;
+  const tag = raw.slice(at).replace(/\*\/\s*$/, '').split(/\n\s*\*?\s*(?=@\w)/)[0] as string;
+  const text = tag
+    .split('\n')
+    .map((line) => line.replace(/^\s*\*\s?/, ''))
+    .join(' ')
+    .replace(/^@deprecated\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return { text, file, line: sf.getLineAndCharacterOfPosition(doc.pos + at).line + 1 };
+}
+
 function unwrap(expression: ts.Expression): ts.Expression {
   let current = expression;
   while (
@@ -744,9 +798,137 @@ function hookableCall(expression: ts.Expression): { action: string; objectType: 
   return { action, objectType, phases };
 }
 
-function deriveEntries(tree: ContractTree, program: ts.Program): ContractSurfaceEntry[] {
+/**
+ * The admin zone and record-tab host entries of one contracts file (197 WP-15).
+ * Anything the derivation cannot read as literals is reported, never skipped: a
+ * zone or a reserved id read as absent would pass every comparison vacuously.
+ */
+function deriveZoneEntries(rel: string, sf: ts.SourceFile, entries: ContractSurfaceEntry[], unreadable: string[]): void {
+  const line = (node: ts.Node): number => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+  const consts = exportedConsts(sf);
+  const hasPropsMap = sf.statements.some(
+    (statement) =>
+      ts.isInterfaceDeclaration(statement) &&
+      statement.name.text === 'AdminZonePropsMap' &&
+      (ts.getCombinedModifierFlags(statement) & ts.ModifierFlags.Export) !== 0,
+  );
+
+  const schema = consts.find((declaration) => (declaration.name as ts.Identifier).text === 'AdminZoneNameSchema');
+  if (schema !== undefined) {
+    const call = unwrap(schema.initializer as ts.Expression);
+    const list =
+      ts.isCallExpression(call) &&
+      ts.isPropertyAccessExpression(call.expression) &&
+      call.expression.name.text === 'enum' &&
+      call.arguments[0] !== undefined &&
+      ts.isArrayLiteralExpression(call.arguments[0])
+        ? call.arguments[0]
+        : null;
+    if (list === null) {
+      unreadable.push(`\`AdminZoneNameSchema\` (${rel}:${String(line(schema))}) is not a \`z.enum([...])\` of string literals`);
+    } else {
+      for (const element of list.elements) {
+        const name = stringLiteral(element);
+        if (name === null) {
+          unreadable.push(`a member of \`AdminZoneNameSchema\` (${rel}:${String(line(element))}) is not a string literal`);
+          continue;
+        }
+        const id = `zone:${name}`;
+        entries.push({
+          id,
+          kind: 'admin-zone',
+          tier: 'stable',
+          direction: 'identity',
+          symbol: `AdminZoneName '${name}'`,
+          file: rel,
+          line: line(element),
+          value: name,
+          deprecation: leadingDeprecationOf(element, sf, rel),
+        });
+        if (!hasPropsMap) continue;
+        entries.push({
+          id: `${id}#props`,
+          kind: 'zone-props',
+          tier: 'additive-only',
+          direction: 'read',
+          symbol: `AdminZonePropsMap['${name}']`,
+          file: rel,
+          line: line(element),
+          type: { file: rel, expression: (ns) => `${ns}.AdminZonePropsMap[${JSON.stringify(name)}]` },
+          parent: id,
+          deprecation: null,
+        });
+      }
+    }
+  }
+
+  const hosts = consts.find((declaration) => (declaration.name as ts.Identifier).text === 'RECORD_TAB_HOSTS');
+  if (hosts === undefined) return;
+  const table = unwrap(hosts.initializer as ts.Expression);
+  if (!ts.isObjectLiteralExpression(table)) {
+    unreadable.push(`\`RECORD_TAB_HOSTS\` (${rel}:${String(line(hosts))}) is not an object literal`);
+    return;
+  }
+  for (const property of table.properties) {
+    const zone = property.name === undefined ? null : propertyName(property.name);
+    const row = ts.isPropertyAssignment(property) ? unwrap(property.initializer) : null;
+    const where = `\`RECORD_TAB_HOSTS\` row ${zone === null ? '(unnamed)' : `\`${zone}\``} (${rel}:${String(line(property))})`;
+    if (zone === null || row === null || !ts.isObjectLiteralExpression(row)) {
+      unreadable.push(`${where} is not a named object literal`);
+      continue;
+    }
+    const field = (name: string): ts.PropertyAssignment | undefined =>
+      row.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && propertyName(p.name) === name);
+    const reserved = field('reservedIds');
+    const reservedList = reserved === undefined ? null : unwrap(reserved.initializer);
+    const defaultTab = field('defaultTab');
+    const defaultValue = stringLiteral(defaultTab?.initializer);
+    if (reservedList === null || !ts.isArrayLiteralExpression(reservedList) || reservedList.elements.some((e) => stringLiteral(e) === null)) {
+      unreadable.push(`${where}: \`reservedIds\` is not an array of string literals`);
+      continue;
+    }
+    if (defaultTab === undefined || defaultValue === null) {
+      unreadable.push(`${where}: \`defaultTab\` is not a string literal`);
+      continue;
+    }
+    const parent = `zone:${zone}`;
+    for (const element of reservedList.elements) {
+      const tabId = stringLiteral(element) as string;
+      entries.push({
+        id: `${parent}#reserved:${tabId}`,
+        kind: 'record-tab-reserved-id',
+        tier: 'stable',
+        direction: 'identity',
+        symbol: `RECORD_TAB_HOSTS['${zone}'].reservedIds '${tabId}'`,
+        file: rel,
+        line: line(element),
+        value: tabId,
+        parent,
+        deprecation: leadingDeprecationOf(element, sf, rel),
+      });
+    }
+    entries.push({
+      id: `${parent}#defaultTab`,
+      kind: 'record-tab-default',
+      tier: 'stable',
+      direction: 'identity',
+      symbol: `RECORD_TAB_HOSTS['${zone}'].defaultTab`,
+      file: rel,
+      line: line(defaultTab),
+      value: defaultValue,
+      parent,
+      deprecation: deprecationOf(defaultTab, rel),
+    });
+  }
+}
+
+function deriveEntries(
+  tree: ContractTree,
+  program: ts.Program,
+): { readonly entries: ContractSurfaceEntry[]; readonly unreadable: string[] } {
   const checker = program.getTypeChecker();
   const entries: ContractSurfaceEntry[] = [];
+  const unreadable: string[] = [];
   const root = normalise(tree.root);
   /**
    * Container name → every interface it binds. One registration may implement
@@ -778,6 +960,8 @@ function deriveEntries(tree: ContractTree, program: ts.Program): ContractSurface
     }
 
     if (!rel.startsWith('packages/contracts/src/')) continue;
+
+    deriveZoneEntries(rel, sf, entries, unreadable);
 
     for (const declaration of exportedConsts(sf)) {
       const constName = (declaration.name as ts.Identifier).text;
@@ -953,7 +1137,7 @@ function deriveEntries(tree: ContractTree, program: ts.Program): ContractSurface
     }
     entries.push(...methods.values());
   }
-  return entries;
+  return { entries, unreadable };
 }
 
 // --- the probe ----------------------------------------------------------------
@@ -1162,8 +1346,22 @@ export function compareContractSurface(
     };
   }
 
-  const baseEntries = deriveEntries(input.base, program);
-  const headEntries = deriveEntries(input.head, program);
+  const baseDerived = deriveEntries(input.base, program);
+  const headDerived = deriveEntries(input.head, program);
+  for (const [label, derived] of [
+    [`the base tree of \`${input.baseTag}\``, baseDerived],
+    ['the HEAD tree', headDerived],
+  ] as const) {
+    if (derived.unreadable.length > 0) {
+      return {
+        reason:
+          `${label} declares contract-surface entries it cannot read as literals — ${derived.unreadable.join('; ')}. ` +
+          'An entry read as absent would pass every comparison vacuously.',
+      };
+    }
+  }
+  const baseEntries = baseDerived.entries;
+  const headEntries = headDerived.entries;
   for (const kind of OWNED_KIND_POPULATIONS) {
     if (!baseEntries.some((entry) => entry.kind === kind)) {
       return { reason: `the base population of \`${kind}\` entries is empty at \`${input.baseTag}\`` };
@@ -1244,6 +1442,8 @@ export function compareContractSurface(
     if (headById.has(entry.id)) continue;
     removed.push(entry.id);
     if (entry.kind === 'port-interfaces' && entry.port !== undefined && !headById.has(entry.port)) continue;
+    // A zone's props, reserved ids and default tab follow the zone, which is judged.
+    if (entry.parent !== undefined && !headById.has(entry.parent)) continue;
     if (entry.kind === 'port') {
       const methods = baseEntries.filter((candidate) => candidate.port === entry.id && candidate.kind === 'port-method');
       if (methods.every((method) => deprecatedAt(method))) continue;
@@ -1298,6 +1498,17 @@ export function compareContractSurface(
     }
     if (base.value === head.value) continue;
     changed.add(base.id);
+    if (base.tier === 'stable') {
+      if (deprecatedAt(base)) continue;
+      raw.push({
+        kind: 'contract-changed-without-deprecation',
+        subject: base.id,
+        message:
+          `was \`${base.value ?? ''}\` at \`${input.baseTag}\` and is \`${head.value ?? ''}\` at HEAD ` +
+          `(${head.file}:${String(head.line)}), and \`${input.baseTag}\` did not ship it \`@deprecated\`.`,
+      });
+      continue;
+    }
     raw.push({
       kind: 'frozen-contract-changed',
       subject: base.id,

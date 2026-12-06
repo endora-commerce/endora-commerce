@@ -6,11 +6,20 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { recordTabComponent, zoneComponent, type AdminContributions } from '@endora-commerce/admin-kit/contributions';
 import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
-import type { AdminModulePresenceResponse, ScopeRef } from '@endora-commerce/contracts';
+import type { AdminModulePresenceResponse, CompletenessSummary, ScopeRef } from '@endora-commerce/contracts';
 import catalogEn from '../../../../packages/modules/catalog/i18n/en.json';
 import { adminSession, everyDeclaredModule, modulePresence, withSession } from '../../helpers/render-with-session';
 import { shippedCoreBundle } from '../../helpers/core-bundle';
-import { CH_RETAIL, PRODUCT_ID, defaultRead, en, setUpEditorApi } from './product-editor-harness';
+import {
+  CH_RETAIL,
+  PRODUCT_ID,
+  VALID_SCOPES,
+  defaultRead,
+  en,
+  scopedField,
+  scopedValuesResponse,
+  setUpEditorApi,
+} from './product-editor-harness';
 
 /**
  * `product.editor.tabs` — the tabs other modules add to the product editor's strip
@@ -122,6 +131,7 @@ function LocationProbe(): ReactElement {
     <>
       <output data-testid="location">{location.pathname + location.search}</output>
       <output data-testid="navigation">{type}</output>
+      <output data-testid="state">{JSON.stringify(location.state)}</output>
     </>
   );
 }
@@ -145,7 +155,14 @@ function presence(off?: Axis): AdminModulePresenceResponse {
 }
 
 function renderEditor(
-  options: { query?: string; permissions?: readonly string[]; off?: Axis; registry?: typeof REGISTRY | [] } = {},
+  options: {
+    query?: string;
+    permissions?: readonly string[];
+    off?: Axis;
+    registry?: typeof REGISTRY | [];
+    /** The navigation state the editor was opened with (`location.state`). */
+    state?: unknown;
+  } = {},
 ): void {
   render(
     <StrictMode>
@@ -154,7 +171,11 @@ function renderEditor(
         initialBundle={{ catalog: catalogEn as Record<string, string>, [PROBE]: PROBE_BUNDLE, ...shippedCoreBundle('en') }}
       >
         {withSession(
-          <MemoryRouter initialEntries={[`/catalog/products/${PRODUCT_ID}?${options.query ?? 'scope=global'}`]}>
+          <MemoryRouter
+            initialEntries={[
+              { pathname: `/catalog/products/${PRODUCT_ID}`, search: `?${options.query ?? 'scope=global'}`, state: options.state },
+            ]}
+          >
             <Routes>
               <Route
                 path="/catalog/products/:id"
@@ -252,6 +273,38 @@ describe('ProductEditor — the product.editor.tabs zone (spec 197 WP-3)', () =>
     const panel = screen.getByRole('tabpanel');
     expect(await within(panel).findByText(`probe panel for ${PRODUCT_ID} (simple) at global`)).toBeInTheDocument();
     expect(panel).toHaveAttribute('aria-labelledby', selected().id);
+  });
+
+  it('keeps the navigation state when a tab is selected, contributed or own (RT12)', async () => {
+    const state = { from: 'products-list' };
+    renderEditor({ query: 'scope=global&tab=pricing', state });
+    await loaded();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Warranty' }));
+    await waitFor(() => expect(search().get('tab')).toBe('test_probe.warranty'));
+    expect(screen.getByTestId('state')).toHaveTextContent(JSON.stringify(state));
+    fireEvent.click(screen.getByRole('tab', { name: en['productEditor.tab.details']! }));
+    await waitFor(() => expect(search().get('tab')).toBe('details'));
+    expect(screen.getByTestId('state')).toHaveTextContent(JSON.stringify(state));
+  });
+
+  it('keeps the navigation state when a missing field opens its tab at the same scope', async () => {
+    const completeness: CompletenessSummary = { level: 'channel_language', missing: ['urlKey'] };
+    setUpEditorApi({
+      read: (scope) =>
+        scopedValuesResponse({
+          scope,
+          validScopes: VALID_SCOPES,
+          completeness,
+          fields: { urlKey: scopedField<string>(null, { source: 'absent', required: true }) },
+        }),
+    });
+    const state = { from: 'products-list' };
+    renderEditor({ query: `scope=cl&channel=${CH_RETAIL}&language=pl-PL&tab=attributes`, state });
+    const summary = await screen.findByTestId('completeness-summary');
+    fireEvent.click(within(summary).getByRole('link', { name: en['productEditor.field.urlKey']! }));
+    await waitFor(() => expect(search().get('tab')).toBe('details'));
+    expect(search().get('scope')).toBe('cl');
+    expect(screen.getByTestId('state')).toHaveTextContent(JSON.stringify(state));
   });
 
   it('selects it from ?tab=<id> on first paint, at a channel scope, and hands the panel that scope', async () => {
