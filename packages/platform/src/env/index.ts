@@ -53,7 +53,7 @@
 import type { EnvironmentInput } from '@endora-commerce/contracts';
 
 /**
- * The 24 inputs the host and the platform read.
+ * The 25 inputs the host and the platform read.
  *
  * Order is the order a prompt asks in: the values without which nothing runs
  * first, then the addresses the platform composes links from, then the knobs.
@@ -472,6 +472,26 @@ export const PLATFORM_ENVIRONMENT_INPUTS: readonly EnvironmentInput[] = [
       without: {
         en: 'The probe reaches for the search engine at the platform’s own address, so a shop that runs it elsewhere is reported degraded while it is working.',
         pl: 'Sonda szuka silnika wyszukiwania pod adresem wbudowanym w platformę, więc sklep, który uruchamia go gdzie indziej, jest raportowany jako niesprawny, choć działa.',
+      },
+    },
+    secret: false,
+    generable: false,
+    owner: { kind: 'platform' },
+    consumers: ['backend'],
+    addressOf: null,
+  },  {
+    // Read by `http/outbound-destination.ts`, the one guard every
+    // operator-configured outbound destination goes through.
+    name: 'OUTBOUND_ALLOWED_CIDRS',
+    describes: {
+      en: 'Networks a webhook, a feed delivery or another configured destination may reach besides public addresses, as IP addresses or CIDR blocks separated by commas, for example 127.0.0.1/32,10.20.0.0/16. For development and for partners on an internal network.',
+      pl: 'Sieci, do których webhook, dostarczanie feedu lub inny skonfigurowany cel może się łączyć poza adresami publicznymi, jako adresy IP lub bloki CIDR rozdzielone przecinkami, na przykład 127.0.0.1/32,10.20.0.0/16. Do pracy deweloperskiej i dla partnerów w sieci wewnętrznej.',
+    },
+    requirement: {
+      kind: 'optional',
+      without: {
+        en: 'a configured destination must resolve to public addresses only; one on localhost or a private network is refused when it is saved and when it is sent to. A malformed entry refuses every outbound request until it is corrected.',
+        pl: 'skonfigurowany cel musi wskazywać wyłącznie adresy publiczne; cel na localhost lub w sieci prywatnej jest odrzucany przy zapisie i przy wysyłce. Niepoprawny wpis blokuje każde żądanie wychodzące, dopóki nie zostanie poprawiony.',
       },
     },
     secret: false,

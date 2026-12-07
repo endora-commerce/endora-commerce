@@ -60,3 +60,27 @@ export {
 } from './product-audience.js';
 export { StorefrontRevalidator } from './storefront-revalidator.js';
 export { encodeCursor, decodeCursor } from './cursor.js';
+export {
+  OUTBOUND_ALLOW_LIST_ENV,
+  OUTBOUND_LIMITS,
+  classifyOutboundAddress,
+  isOutboundAddressAllowed,
+  parseOutboundAllowList,
+  outboundAllowListFromEnv,
+  validateOutboundUrl,
+  refuseForbiddenOutboundAddresses,
+  checkOutboundDestination,
+  resolveOutboundHost,
+  outboundFetch,
+  OutboundDestinationRefusedError,
+  OutboundTransferError,
+  type OutboundAddressClass,
+  type OutboundAllowList,
+  type OutboundRefusalReason,
+  type OutboundUrlVerdict,
+  type OutboundResolver,
+  type OutboundResolvedAddress,
+  type OutboundGuardOptions,
+  type OutboundRequestInit,
+  type OutboundFetchOptions,
+} from './outbound-destination.js';

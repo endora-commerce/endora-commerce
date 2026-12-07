@@ -7,6 +7,7 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type {
   AssetReadPort,
   AssetsLibraryPort,
+  ModuleManifest,
   SettingsAdminPort,
   SettingsManifestCollectionPort,
 } from '@endora-commerce/contracts';
@@ -30,6 +31,10 @@ import { HomepageResolver } from './services/homepage-resolver.js';
 import { ProductCardButtonsResolver } from './services/product-card-buttons-resolver.js';
 import { SpeculationRulesResolver } from './services/speculation-rules-resolver.js';
 import { SettingsManifestCollectionService } from './services/registered-settings-manifests.js';
+import {
+  SettingPermissionDeclarations,
+  assertSettingPermissionsKnown,
+} from './services/setting-permissions.js';
 import { registerSettingsAdminRoutes } from './routes.admin.js';
 import { registerSettingsStorefrontRoutes } from './routes.storefront.js';
 import { registerSettingsCacheRoutes } from './routes.cache.js';
@@ -102,6 +107,14 @@ export interface SettingsCradle {
   readonly settingsHomepageResolver: HomepageResolver;
   readonly settingsProductCardButtonsResolver: ProductCardButtonsResolver;
   readonly settingsSpeculationRulesResolver: SpeculationRulesResolver;
+  /**
+   * Core manifests plus this deployment's overlay and installed modules — a
+   * root-supplied value. Read for the `readPermission` / `writePermission` each
+   * setting declares and for the permission codes they may name; nothing else.
+   */
+  readonly resolvedModuleRegistry: ReadonlyArray<{ manifest: ModuleManifest }>;
+  /** What each setting's manifest asks of the generic routes on top of `settings:*`. */
+  readonly settingPermissionDeclarations: SettingPermissionDeclarations;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -179,6 +192,23 @@ export function registerModule(ctx: ModuleContext): void {
     settingsSpeculationRulesResolver: ctx
       .asFunction(() => new SpeculationRulesResolver(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort')))
       .singleton(),
+
+    settingPermissionDeclarations: ctx
+      .asFunction(
+        ({ resolvedModuleRegistry }: SettingsCradle) =>
+          new SettingPermissionDeclarations(resolvedModuleRegistry),
+      )
+      .singleton(),
+  });
+
+  /**
+   * A setting that declares a permission code the platform does not know
+   * refuses the boot: the code could never be granted, so every role would lose
+   * the setting on the generic Settings screen with nothing saying why. The
+   * manifests are fixed at composition, so a boot is where the answer is final.
+   */
+  ctx.onBoot(() => {
+    assertSettingPermissionsKnown(ctx.cradle<SettingsCradle>().resolvedModuleRegistry);
   });
 
   /**
@@ -265,6 +295,9 @@ export function registerModule(ctx: ModuleContext): void {
       noticeFor: (input) => ctx.cradle<SettingsCradle>().settingNoticeRegistry.noticeFor(input),
       confirmationFor: (input) =>
         ctx.cradle<SettingsCradle>().settingNoticeRegistry.confirmationFor(input),
+      permissionDeclarations: {
+        forCode: (code) => ctx.cradle<SettingsCradle>().settingPermissionDeclarations.forCode(code),
+      },
     });
     await registerSettingsStorefrontRoutes(app, {
       shopInfoResolver: cradle.settingsShopInfoResolver,

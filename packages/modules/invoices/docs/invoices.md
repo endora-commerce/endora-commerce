@@ -310,6 +310,11 @@ produced from the default invoice template of the invoice's sales channel,
 else the default for all channels, else the built-in invoice layout. Invoice
 PDFs are printed in Polish.
 
+The logo block prints an image picked from the assets library. A PDF loads
+nothing from a web address: a template that names its logo by URL is refused
+when it is saved, and one stored before that prints without a logo until the
+image is picked from the library.
+
 The KSeF number is printed exactly once: by a placed block that prints it, or
 otherwise by the header.
 
