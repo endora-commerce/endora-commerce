@@ -589,6 +589,32 @@ export const PORT_CATCHES_TO_DRAIN: Readonly<Record<string, string>> = {
     "re-throws `ModuleDisabledError`, so the `admin_notifications` gate statically escapes to " +
     "this `catch`. It cannot arrive (`presenceAwareRecorder` answers absence first), and " +
     'FR-093 requires the job not to fail here. Retires with the `notifyExhausted` entry.',
+  'packages/modules/search/src/backend/plugin.ts:pollOnce#promise':
+    'THE TOP OF A TIMER, and presence is decided before it (issue #126; spec 202, review ' +
+    "checkpoint 4). The periodic reindex tick asks `effectiveState.isPresent('search')` first " +
+    'and outside this `.catch`; what can still arrive here is `catalog` — the binding dependency ' +
+    'whose ports the sweep reads — switched off while a sweep is under way. Both the index ' +
+    "settings check and the sweep re-throw `ModuleDisabledError` (the sweep's `catch` since the " +
+    'full reindex runs under the index-sync lease, which made the reach visible to this analysis), ' +
+    'so it lands here, where a re-throw would be an unhandled rejection in a timer and re-arming ' +
+    'is the only correct answer: this timer *is* the loop, and the next tick decides presence ' +
+    'again. Logged with the error. Retires if the sweep moves to a BullMQ job, whose work gate ' +
+    'answers the question for it.',
+  'packages/modules/catalog/src/backend/services/product-page-revalidation.ts:governedChannelIds':
+    'AFTER THE FACT, and the presence answer is decided before the port is asked (spec 202, ' +
+    'FR-059/FR-061/FR-073). `governedChannelIds` is the closure `governedChannelIdsSource` ' +
+    "returns, and it asks `effectiveState.isPresent('product_visibility_rules')` before it " +
+    'reaches `productRuleGovernancePort` (`catalog` declares it `degrades-without`) — a probe ' +
+    'held in a deps closure that this analysis cannot read. What is left for `#touchesGoverned` ' +
+    "to absorb is a switch-off racing that probe, or an ordinary failure of the read; both are " +
+    'logged with the error and answer \'governed\', which drops the listing tags once more than ' +
+    'needed and never keeps a governed channel\'s old set. Re-throwing would be worse, not ' +
+    'stricter: the call runs in a debounced, timer-driven batch after the announcing write ' +
+    'committed or after `search` announced an index catch-up (`search.index.products_synced`, ' +
+    'R-22 item 8), so a re-throw is an unhandled rejection rather than an answer to anybody ' +
+    '(D-62/D-67) and it would also drop the product-page tags of the whole batch. Retires when ' +
+    'the analysis reads a presence probe ahead of a reach, or when the source answers "not ' +
+    'present" in its return type.',
 };
 
 async function main(): Promise<void> {

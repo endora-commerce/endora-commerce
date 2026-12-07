@@ -384,6 +384,7 @@ import { Migration20261022T111815PriceListsPriceBooksConversion } from '@endora-
 import { Migration20261022T182527PriceListsProductLines } from '@endora-commerce/mod-price-lists/migrations';
 import { Migration20261023T152351PriceListsPriceSurfaceTargetedMarks } from '@endora-commerce/mod-price-lists/migrations';
 import { Migration20261110T073922PriceListsValueChanges } from '@endora-commerce/mod-price-lists/migrations';
+import { Migration20261125T133746PriceListsCatalogueChangeWatermark } from '@endora-commerce/mod-price-lists/migrations';
 
 // ── product_feeds ───────────────────────────────────────────────────────────
 import { Migration20260802T073547ProductFeedsInit } from '@endora-commerce/mod-product-feeds/migrations';
@@ -396,6 +397,11 @@ import { Migration20260806T125806ProductFeedsDelivery } from '@endora-commerce/m
 import { Migration20261023T195611ProductFeedsRunWithdrawalReason } from '@endora-commerce/mod-product-feeds/migrations';
 import { Migration20261023T234605ProductFeedsPriceListFkDropped } from '@endora-commerce/mod-product-feeds/migrations';
 import { Migration20261025T145041ProductFeedsGoogleTemplatePackFields } from '@endora-commerce/mod-product-feeds/migrations';
+
+// ── product_visibility_rules ────────────────────────────────────────────────
+import { Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration } from '@endora-commerce/mod-product-visibility-rules/migrations';
+import { Migration20261125T131918ProductVisibilityRulesCataloguePriceFlagsAndWebsiteRule } from '@endora-commerce/mod-product-visibility-rules/migrations';
+import { Migration20261130T111117ProductVisibilityRulesAdmittedChannelStatus } from '@endora-commerce/mod-product-visibility-rules/migrations';
 
 // ── projects ────────────────────────────────────────────────────────────────
 import { Migration20261026T144350ProjectsInit } from '@endora-commerce/mod-projects/migrations';
@@ -855,6 +861,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('price_lists', Migration20261022T182527PriceListsProductLines),
   migration('price_lists', Migration20261023T152351PriceListsPriceSurfaceTargetedMarks),
   migration('price_lists', Migration20261110T073922PriceListsValueChanges),
+  migration('price_lists', Migration20261125T133746PriceListsCatalogueChangeWatermark),
 
   // ── product_feeds ───────────────────────────────────────────────────────────
   migration('product_feeds', Migration20260802T073547ProductFeedsInit),
@@ -867,6 +874,11 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('product_feeds', Migration20261023T195611ProductFeedsRunWithdrawalReason),
   migration('product_feeds', Migration20261023T234605ProductFeedsPriceListFkDropped),
   migration('product_feeds', Migration20261025T145041ProductFeedsGoogleTemplatePackFields),
+
+  // ── product_visibility_rules ────────────────────────────────────────────────
+  migration('product_visibility_rules', Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration),
+  migration('product_visibility_rules', Migration20261125T131918ProductVisibilityRulesCataloguePriceFlagsAndWebsiteRule),
+  migration('product_visibility_rules', Migration20261130T111117ProductVisibilityRulesAdmittedChannelStatus),
 
   // ── projects ────────────────────────────────────────────────────────────────
   migration('projects', Migration20261026T144350ProjectsInit),
