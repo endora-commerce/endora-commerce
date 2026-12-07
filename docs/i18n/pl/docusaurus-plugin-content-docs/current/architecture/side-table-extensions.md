@@ -342,7 +342,8 @@ administracyjnym, pod `?extensions=example_erp_keys`, bo włącza je przez `admi
 `readPermission` zostawia tam klucze tylko administratorom z `example_erp_keys:read`; pozostali nie
 dostają klucza `example_erp_keys`
 ([Ochrona odczytów uprawnieniem](./schema-extensions.md#guarding-admin-reads-with-a-permission)).
-Żadna z tych opcji nie zmienia portów odczytu.
+Żadna z tych opcji nie zmienia portów odczytu. Bez `readPermission` te same klucze trafiłyby do
+każdego, kto może odczytać rekord organizacji przez te trasy panelu administracyjnego.
 
 - **Jedno wywołanie na odczyt.** Loader jest wywoływany raz, z identyfikatorami wszystkich
   rekordów, które port zaraz zwróci, niezależnie od ich liczby. Bez `include` nie jest wywoływany

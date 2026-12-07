@@ -334,7 +334,8 @@ The same loader also serves the organizations admin detail and list reads under
 `?extensions=example_erp_keys`, because it opts in with `adminReads: true`. Its `readPermission`
 keeps the keys there for admins holding `example_erp_keys:read`; every other admin gets no
 `example_erp_keys` key ([Guarding the reads with a permission](./schema-extensions.md#guarding-admin-reads-with-a-permission)).
-The read ports are not affected by either option.
+The read ports are not affected by either option. Without `readPermission`, the same keys would go
+to anyone who can read the organization record through those admin routes.
 
 - **One call per read.** The loader is called once with the ids of every record the port is
   about to return, however many there are. Without `include`, it is never called and the
