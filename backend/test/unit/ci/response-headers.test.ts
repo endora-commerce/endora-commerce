@@ -107,7 +107,7 @@ describe('the admin bundle is served with a content policy it works under', () =
     expect(csp.get('default-src')).toEqual(["'self'"]);
     expect(csp.get('script-src')).toEqual(["'self'"]);
     expect(csp.get('base-uri')).toEqual(["'self'"]);
-    expect(csp.get('object-src')!.some((source) => source === '*' || source === 'https:' || source === "'self'")).toBe(false);
+    expect(csp.get('object-src')).toEqual(["'none'"]);
   });
 
   it('admits what the screens use: inline styles, the API origin, files from storage, embeds and blob previews', () => {
@@ -131,8 +131,10 @@ describe('the admin bundle is served with a content policy it works under', () =
       expect(attributes, 'an inline script would need a hash or a nonce').toMatch(/\bsrc=/);
       expect(body!.trim()).toBe('');
     }
-    for (const [, href] of ADMIN_INDEX.matchAll(/<link[^>]*rel="stylesheet"[^>]*href="(https:\/\/[^"/]+)/g)) {
-      expect(csp.get('style-src')).toContain(href);
+    const links = [...ADMIN_INDEX.matchAll(/<link\b[^>]*>/g)].map(([tag]) => tag);
+    for (const tag of links.filter((link) => /\brel="stylesheet"/.test(link))) {
+      const origin = /\bhref="(https:\/\/[^"/]+)/.exec(tag)?.[1];
+      if (origin) expect(csp.get('style-src')).toContain(origin);
     }
     if (ADMIN_INDEX.includes('fonts.googleapis.com')) {
       expect(csp.get('font-src')).toContain('https://fonts.gstatic.com');

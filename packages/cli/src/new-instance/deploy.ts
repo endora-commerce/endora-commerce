@@ -1235,6 +1235,32 @@ const STOREFRONT_PROXY_BUFFERS: readonly string[] = [
   '        proxy_busy_buffers_size 32k;',
 ];
 
+/**
+ * Strict-Transport-Security, sent over HTTPS only. Both host examples start as
+ * plain :80 blocks that certbot later rewrites, so the value is derived from
+ * the connection: `$https` is "on" under TLS and empty otherwise, and nginx
+ * sends no header whose value is empty.
+ */
+const STRICT_TRANSPORT_MAP: readonly string[] = [
+  '# Strict-Transport-Security tells a browser to reach this name over HTTPS only,',
+  '# for max-age seconds (one year) from the last response that carried it. It is',
+  '# sent on HTTPS connections only: `$https` is "on" there and empty on :80, and',
+  '# nginx sends no header whose value is empty. So nothing is sent before certbot',
+  '# has added `listen 443 ssl`. Before you rely on it, make sure every name keeps',
+  '# a valid certificate: a browser that has seen the header refuses plain HTTP and',
+  '# certificate errors on that name until max-age runs out, and deleting the line',
+  '# does not undo that. To try it out first, lower max-age (300 is five minutes).',
+  '# includeSubDomains and preload are deliberately not set: they bind names this',
+  '# file does not serve.',
+  'map $https $strict_transport_security {',
+  '    on      "max-age=31536000";',
+  "    default \"\";",
+  '}',
+  '',
+];
+
+const STRICT_TRANSPORT_HEADER = '    add_header Strict-Transport-Security $strict_transport_security always;';
+
 /** One `server` block, per public origin this instance actually has. */
 function nginxBlock(
   title: string,
@@ -1250,6 +1276,8 @@ function nginxBlock(
     '    listen 80;',
     '    listen [::]:80;',
     `    server_name ${domain};${' '.repeat(Math.max(1, 28 - domain.length))}# <- ${variable}`,
+    '',
+    STRICT_TRANSPORT_HEADER,
     '',
     ...extra,
     '    location / {',
@@ -1298,6 +1326,7 @@ function nginxExample(input: DeployInput): string {
     "    ''      close;",
     '}',
     '',
+    ...STRICT_TRANSPORT_MAP,
     ...nginxBlock(
       'Storefront',
       'example.com',
@@ -1384,10 +1413,13 @@ function nginxPathsExample(input: DeployInput): string {
     "    ''      close;",
     '}',
     '',
+    ...STRICT_TRANSPORT_MAP,
     'server {',
     '    listen 80;',
     '    listen [::]:80;',
     '    server_name example.com;',
+    '',
+    STRICT_TRANSPORT_HEADER,
     '',
     '    # Asset uploads and bulk imports go to the API through this name too.',
     '    client_max_body_size 100m;',
@@ -1565,6 +1597,58 @@ function backendDockerfile(input: DeployInput): string {
   ].join('\n')}\n`;
 }
 
+/**
+ * The admin's own nginx server, written into the image by a heredoc so the
+ * example stays one file. Its response headers sit in the server block: a
+ * location with an `add_header` of its own would drop them all. No
+ * Strict-Transport-Security here — TLS ends at the host nginx, which sends it.
+ */
+const ADMIN_SERVER_CONF: readonly string[] = [
+  '# The admin\'s own nginx server. A single-page application needs every unknown',
+  '# path to reach index.html, or a reload of any screen but the first answers 404.',
+  '#',
+  '# The content policy: scripts from this origin only; inline styles, because the',
+  '# admin\'s components and charts set `style` attributes; images, media and frames',
+  '# from any HTTPS origin, because files come from your storage or CDN and a',
+  '# page-builder block can embed a video or a map. To admit another host — fonts',
+  '# you add to admin/index.html, a monitoring script — add it to the matching',
+  '# directive below. ADMIN_API_ORIGIN is filled in by the RUN line after it.',
+  "COPY <<'NGINX' /tmp/admin-nginx.conf.in",
+  'server {',
+  '    listen 80;',
+  '    root /usr/share/nginx/html;',
+  '',
+  '    add_header X-Frame-Options "DENY" always;',
+  '    add_header X-Content-Type-Options "nosniff" always;',
+  '    add_header Referrer-Policy "strict-origin-when-cross-origin" always;',
+  '    add_header Content-Security-Policy "' +
+    [
+      "default-src 'self'",
+      "script-src 'self'",
+      // The page builder's stylesheet (`@puckeditor/core/puck.css`) loads its font from rsms.me.
+      "style-src 'self' 'unsafe-inline' https://rsms.me",
+      "font-src 'self' data: https://rsms.me",
+      "img-src 'self' data: blob: https: ${ADMIN_API_ORIGIN}",
+      "media-src 'self' blob: https: ${ADMIN_API_ORIGIN}",
+      "connect-src 'self' ${ADMIN_API_ORIGIN}",
+      "frame-src 'self' blob: https: ${ADMIN_API_ORIGIN}",
+      "worker-src 'self'",
+      "manifest-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self' ${ADMIN_API_ORIGIN}",
+      "frame-ancestors 'none'",
+    ].join('; ') +
+    '" always;',
+  '',
+  '    location / { try_files $uri $uri/ /index.html; }',
+  '}',
+  'NGINX',
+  '# The API origin the bundle was just built against; unset, the bundle falls back',
+  '# to http://localhost:3001, and so does the policy.',
+  'RUN origin="${VITE_API_BASE_URL:-http://localhost:3001}" && sed "s|\\${ADMIN_API_ORIGIN}|${origin%/}|g" /tmp/admin-nginx.conf.in > /tmp/admin-nginx.conf',
+];
+
 function adminDockerfile(input: DeployInput): string {
   return `${[
     '# syntax=docker/dockerfile:1.7',
@@ -1609,12 +1693,11 @@ function adminDockerfile(input: DeployInput): string {
     '# registry the bundle is built from is this install\'s.',
     'RUN pnpm run build:admin',
     '',
+    ...ADMIN_SERVER_CONF,
+    '',
     '# --- runtime: static files, and nothing else ---',
     'FROM nginx:1.27-alpine AS run',
-    '# A single-page application needs every unknown path to reach index.html, or a',
-    '# reload of any screen but the first answers 404.',
-    "RUN printf 'server {\\n  listen 80;\\n  root /usr/share/nginx/html;\\n  location / { try_files $uri $uri/ /index.html; }\\n}\\n' \\",
-    '  > /etc/nginx/conf.d/default.conf',
+    'COPY --from=build /tmp/admin-nginx.conf /etc/nginx/conf.d/default.conf',
     'COPY --from=build /app/admin/dist /usr/share/nginx/html',
     'EXPOSE 80',
   ].join('\n')}\n`;

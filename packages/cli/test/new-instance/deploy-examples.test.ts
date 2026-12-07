@@ -1141,8 +1141,8 @@ describe('the response headers the examples put in front of each layer', () => {
     for (const input of [withAdmin(), planInput()]) {
       it(`${path}${input.adminShellVersion ? '' : ' (no admin)'}: Strict-Transport-Security on HTTPS only, from every server block`, () => {
         const text = fileAt(input, path);
+        // Exactly this body: subdomains and the preload list are an operator's decision, not an example's.
         expect(text).toMatch(/^map \$https \$strict_transport_security \{\n\s+on\s+"max-age=31536000";\n\s+default\s+"";\n\}$/m);
-        expect(text).not.toMatch(/includeSubDomains|preload/);
         const servers = serverBlocks(text);
         expect(servers.length).toBeGreaterThan(0);
         for (const server of servers) {
@@ -1161,6 +1161,7 @@ describe('the response headers the examples put in front of each layer', () => {
     expect(csp.get('default-src')).toEqual(["'self'"]);
     expect(csp.get('script-src')).toEqual(["'self'"]);
     expect(csp.get('base-uri')).toEqual(["'self'"]);
+    expect(csp.get('object-src')).toEqual(["'none'"]);
     expect(csp.get('style-src')).toEqual(expect.arrayContaining(["'self'", "'unsafe-inline'"]));
     expect(csp.get('connect-src')).toEqual(["'self'", '${ADMIN_API_ORIGIN}']);
     expect(csp.get('img-src')).toEqual(expect.arrayContaining(["'self'", 'data:', 'blob:', 'https:']));
