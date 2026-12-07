@@ -613,6 +613,14 @@ export interface CustomerAuthenticationThrottlePort {
 export interface CustomerChangePasswordContext {
   /** The raw session cookie the request carried. */
   sessionCookieValue?: string | undefined;
+  /**
+   * The **verified** known-device cookie of the request, when it carried one
+   * (see {@link CustomerAuthenticationOrigin}). The current password is checked
+   * through the customer authentication throttle, under the account's e-mail
+   * address — the sign-in form's budget — so this decides whether the device's
+   * own budget applies.
+   */
+  knownDevice?: string | undefined;
 }
 
 export interface CustomerAuthPort {
@@ -722,7 +730,18 @@ export interface CustomerPasswordStatePort {
  * `nonDeactivatable` never enters one.
  */
 export interface CustomerPasswordVerificationPort {
-  verifyPassword(customerAccountId: string, password: string): Promise<boolean>;
+  /**
+   * `context` says where the request came from, when the caller knows. The
+   * comparison goes through {@link CustomerAuthenticationThrottlePort}, under
+   * the account's e-mail address, so repeated wrong passwords here are limited
+   * together with the ones typed at sign-in, and the call rejects with 429
+   * `CUSTOMER_AUTHENTICATION_THROTTLED` while a wait is running.
+   */
+  verifyPassword(
+    customerAccountId: string,
+    password: string,
+    context?: CustomerAuthenticationOrigin,
+  ): Promise<boolean>;
 }
 
 /**

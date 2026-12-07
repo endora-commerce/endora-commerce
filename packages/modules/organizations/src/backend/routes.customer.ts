@@ -22,6 +22,7 @@ import { Organization } from './entities/organization.entity.js';
 import { describeModerationStatus } from './services/moderation-message.js';
 import type { OrganizationsTranslate } from './services/organizations-prose.js';
 import { memberSessionRole } from './services/member-role-views.js';
+import { readCustomerKnownDevice } from './known-device-cookie.js';
 
 /**
  * The organization permission an Organization's shared addresses are written
@@ -134,14 +135,27 @@ export async function registerOrganizationsCustomerRoutes(
     async (request, reply) => {
       const body = changePasswordRequestSchema.parse(request.body);
       const ctx = resolveCustomerContext(request);
+      // The password is the account holder's to change. A session an
+      // administrator opened on the customer's behalf is refused before the
+      // current password is looked at, so it spends no attempt either.
+      if ((ctx.impersonatorAdminUserId ?? null) !== null) {
+        throw new HttpError(
+          403,
+          ERROR_CODES.IMPERSONATION_NOT_PERMITTED,
+          'Only the account holder can change this. It cannot be changed from a session opened on their behalf.',
+        );
+      }
+      const knownDevice = readCustomerKnownDevice(request);
       await customerAuthService.changePassword(
         ctx.customerAccountId,
         body.currentPassword,
         body.newPassword,
-        // The session this request was made from is the one the change keeps.
+        // The session this request was made from is the one the change keeps;
+        // a device the account signed in on keeps its own attempt budget.
         {
           sessionCookieValue: (request as { cookies?: Record<string, string | undefined> })
             .cookies?.[SESSION_COOKIE_NAME],
+          ...(knownDevice !== undefined ? { knownDevice } : {}),
         },
       );
       return reply.status(204).send();
