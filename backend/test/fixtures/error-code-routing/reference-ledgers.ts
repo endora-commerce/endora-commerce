@@ -1295,6 +1295,15 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'older `PRODUCT_FEED_*` codes are `catalog`\'s by the frozen capture; these are minted to ' +
       'the module whose bundle holds their sentences.',
   },
+  QUICK_ORDER_IMPORT_TOO_LARGE: {
+    to: 'quick_order',
+    reason:
+      'Minted for a quick-order import file refused before it is read: over the upload byte ' +
+      'limit, an `.xlsx` workbook that unpacks past its limit, or a sheet past the row ceiling ' +
+      '(`details.code` `file_bytes`, `expanded_bytes`, `rows`). It answers `413`, so ' +
+      '`VALIDATION_FAILED` is not reused, and the sentence has to name the limit. The noun is the ' +
+      'quick-order import, and the raise sites are in `quick_order`\'s `import-limits.ts`.',
+  },
   PRODUCT_FEED_CURRENCY_NOT_OFFERED: {
     to: 'product_feeds',
     reason:
