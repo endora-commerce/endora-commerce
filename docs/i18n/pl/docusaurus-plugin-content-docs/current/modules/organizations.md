@@ -33,7 +33,8 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `GET /api/v1/organizations/mine/invitations` | administrator organizacji | Lista oczekujących zaproszeń (nieprzyjętych, nieunieważnionych i niewygasłych), każde z `organizationRole` |
 | `POST /api/v1/organizations/mine/invitations` | administrator organizacji | Zaproszenie nowego użytkownika (`{ email, roleId? }`, domyślnie rola Członek); e-mail z linkiem wysyła wstrzyknięty mechanizm poczty |
 | `DELETE /api/v1/organizations/mine/invitations/:id` | administrator organizacji | Unieważnienie oczekującego zaproszenia |
-| `POST /api/v1/organizations/invitations/:token/accept` | anonimowy | Przyjęcie zaproszenia, utworzenie konta klienta z rolą wskazaną w zaproszeniu |
+| `POST /api/v1/organizations/invitations/accept` | anonimowy | Przyjęcie zaproszenia (`{ token, password, firstName, lastName }`), utworzenie konta klienta z rolą wskazaną w zaproszeniu. Token jest przesyłany w treści żądania, więc nie trafia do adresu URL zapisywanego w dzienniku żądań |
+| `POST /api/v1/organizations/invitations/:token/accept` | anonimowy | Przestarzałe od 0.115.0, do usunięcia od 0.116.0: to samo przyjęcie z tokenem w ścieżce, zachowane dla sklepu, który nie został jeszcze zaktualizowany. Dziennik żądań maskuje segment z tokenem |
 | `GET /api/v1/organizations/mine/addresses` | klient | Lista adresów dostawy i do faktury |
 | `POST /api/v1/organizations/mine/addresses` | klient (`addresses.manage`) | Utworzenie adresu |
 | `PATCH /api/v1/organizations/mine/addresses/:id` | klient (`addresses.manage`) | Aktualizacja |

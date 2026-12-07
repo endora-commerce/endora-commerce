@@ -15,6 +15,8 @@ const jar = new Map<string, string>();
 const setCalls: Array<{ name: string; value: string; options: Record<string, unknown> }> = [];
 
 vi.mock('next/headers', () => ({
+  // The storefront reads the request scheme to decide a cookie's `Secure` attribute.
+  headers: async () => new Headers(),
   cookies: async () => ({
     get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined),
     set: (name: string, value: string, options: Record<string, unknown> = {}) => {

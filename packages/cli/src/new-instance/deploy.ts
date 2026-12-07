@@ -222,9 +222,8 @@ const BACKEND_ENVIRONMENT: readonly string[] = [
   '  # catalogue change never reaches the rendered storefront.',
   '  REVALIDATE_SECRET: ${REVALIDATE_SECRET}',
   '  SESSION_COOKIE_SECRET: ${SESSION_COOKIE_SECRET}',
-  '  # Signs newsletter confirmation and unsubscribe links. Unset, the backend',
-  '  # signs them with the session key, and rotating that key invalidates every',
-  '  # link still waiting in an inbox.',
+  '  # Signs newsletter confirmation and unsubscribe links, with nothing else:',
+  '  # a production backend refuses to boot without it.',
   '  NEWSLETTER_TOKEN_SECRET: ${NEWSLETTER_TOKEN_SECRET}',
   '  SETTINGS_SECRET_ENCRYPTION_KEY: ${SETTINGS_SECRET_ENCRYPTION_KEY}',
   '  MFA_SECRET_ENCRYPTION_KEY: ${MFA_SECRET_ENCRYPTION_KEY}',
@@ -1035,9 +1034,11 @@ const RUNTIME_INPUTS: readonly RuntimeInput[] = [
     name: 'NEWSLETTER_TOKEN_SECRET',
     meaning:
       'Signs newsletter confirmation and unsubscribe links. `openssl rand -base64 32`. ' +
-      'Empty, the backend signs them with the session key instead.',
-    // Empty rather than a placeholder: empty is a working state, and a
-    // placeholder is a signing key every copy of this file shares.
+      'Required in production: the backend refuses to boot without it, or on a value ' +
+      'under 32 bytes.',
+    // Empty rather than a placeholder: an empty key is refused by name at a
+    // production boot, and a placeholder is a signing key every copy of this
+    // file shares.
     example: '',
   },
   {

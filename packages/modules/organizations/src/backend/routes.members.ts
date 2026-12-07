@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  acceptInvitationByTokenRequestSchema,
   acceptInvitationRequestSchema,
   assignMemberRoleRequestSchema,
   inviteMemberToRoleRequestSchema,
@@ -169,34 +170,57 @@ export async function registerMembersRoutes(app: FastifyInstance, deps: MembersD
     },
   );
 
-  app.post<{ Params: { token: string } }>(
-    '/api/v1/organizations/invitations/:token/accept',
+  const acceptInvitation = async (
+    request: FastifyRequest,
+    token: string,
+    body: { password: string; firstName: string; lastName: string },
+  ): Promise<AcceptInvitationResponse> => {
+    const result = await invitationService.acceptByToken(token, {
+      password: body.password,
+      firstName: body.firstName,
+      lastName: body.lastName,
+      // Issue #652 (D-292) — the invitee's own language, not the inviter's.
+      preferredLanguage: requestAccountLanguage(request.headers['accept-language']),
+    });
+    const account = result.customerAccount;
+    return {
+      data: {
+        customerAccount: {
+          ...serializeMemberFields(account),
+          ...(await memberSessionRole(
+            deps.organizationRoles,
+            deps.organizationPermissions(),
+            account,
+            await language(request),
+          )),
+        },
+      },
+    };
+  };
+
+  // The invitation's token travels in the body, so no request log and no proxy
+  // in front of the backend records it as part of a URL.
+  app.post(
+    '/api/v1/organizations/invitations/accept',
     // Feature 154 — reachable whatever the sales-channel access rule decides: an
     // invited person joins before they can sign in.
+    { schema: { body: acceptInvitationByTokenRequestSchema }, config: { salesChannelAccess: 'open' } },
+    async (request): Promise<AcceptInvitationResponse> => {
+      const body = acceptInvitationByTokenRequestSchema.parse(request.body);
+      return acceptInvitation(request, body.token, body);
+    },
+  );
+
+  // The path form, kept so a storefront that has not been upgraded yet keeps
+  // redeeming invitations. Deprecated in 0.115.0, removable from 0.116.0 on;
+  // the request log masks the token segment (`:token` is on the platform's
+  // masked-parameter list).
+  app.post<{ Params: { token: string } }>(
+    '/api/v1/organizations/invitations/:token/accept',
     { schema: { body: acceptInvitationRequestSchema }, config: { salesChannelAccess: 'open' } },
     async (request): Promise<AcceptInvitationResponse> => {
       const body = acceptInvitationRequestSchema.parse(request.body);
-      const result = await invitationService.acceptByToken(request.params.token, {
-        password: body.password,
-        firstName: body.firstName,
-        lastName: body.lastName,
-        // Issue #652 (D-292) — the invitee's own language, not the inviter's.
-        preferredLanguage: requestAccountLanguage(request.headers['accept-language']),
-      });
-      const account = result.customerAccount;
-      return {
-        data: {
-          customerAccount: {
-            ...serializeMemberFields(account),
-            ...(await memberSessionRole(
-              deps.organizationRoles,
-              deps.organizationPermissions(),
-              account,
-              await language(request),
-            )),
-          },
-        },
-      };
+      return acceptInvitation(request, request.params.token, body);
     },
   );
 

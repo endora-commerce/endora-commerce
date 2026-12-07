@@ -511,11 +511,27 @@ export type CreateAddressRequest = z.infer<typeof createAddressRequestSchema>;
 export const updateAddressRequestSchema = createAddressRequestSchema.partial();
 export type UpdateAddressRequest = z.infer<typeof updateAddressRequestSchema>;
 
+/**
+ * The account details an invitee supplies. The body of
+ * `POST /api/v1/organizations/invitations/:token/accept`, the path form kept for
+ * a storefront not yet upgraded; {@link acceptInvitationByTokenRequestSchema} is
+ * the body of the form that carries the token in the body.
+ */
 export const acceptInvitationRequestSchema = z.object({
   password: z.string().min(12),
   firstName: z.string().min(1).max(120),
   lastName: z.string().min(1).max(120),
 });
+
+/**
+ * `POST /api/v1/organizations/invitations/accept` — the invitation's token
+ * travels in the body beside the account details, so it never appears in a URL
+ * a request log or a proxy records.
+ */
+export const acceptInvitationByTokenRequestSchema = acceptInvitationRequestSchema.extend({
+  token: z.string().min(1).max(256),
+});
+export type AcceptInvitationByTokenRequest = z.infer<typeof acceptInvitationByTokenRequestSchema>;
 
 /**
  * Issue #1468 (SALES-01, DEC-07) — the refusal of `status` on the admin PATCH. Moderation is the
@@ -797,7 +813,7 @@ export const inviteMemberResponseSchema = z.object({
 });
 export type InviteMemberResponse = z.infer<typeof inviteMemberResponseSchema>;
 
-/** `POST /api/v1/organizations/invitations/:token/accept` — the account the invitation created, as a session view. */
+/** `POST /api/v1/organizations/invitations/accept` (and its path form) — the account the invitation created, as a session view. */
 export const acceptInvitationResponseSchema = z.object({
   data: z.object({ customerAccount: customerAccountSchema }),
 });

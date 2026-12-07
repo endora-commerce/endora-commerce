@@ -251,16 +251,12 @@ export const PLATFORM_ENVIRONMENT_INPUTS: readonly EnvironmentInput[] = [
   {
     name: 'NEWSLETTER_TOKEN_SECRET',
     describes: {
-      en: 'The key newsletter confirmation and unsubscribe links are signed with.',
-      pl: 'Klucz, którym podpisywane są linki potwierdzenia i wypisania z newslettera.',
+      en: 'The key newsletter confirmation and unsubscribe links are signed with. Required in production, where the backend refuses to boot without it; a development run without it signs them with the session key.',
+      pl: 'Klucz, którym podpisywane są linki potwierdzenia i wypisania z newslettera. Wymagany w produkcji, gdzie backend bez niego nie startuje; uruchomienie deweloperskie bez niego podpisuje je kluczem sesji.',
     },
-    requirement: {
-      kind: 'optional',
-      without: {
-        en: 'newsletter links are signed with the session key instead, so rotating that key invalidates every outstanding confirmation link.',
-        pl: 'linki newslettera są podpisywane kluczem sesji, więc jego rotacja unieważnia wszystkie niepotwierdzone jeszcze linki.',
-      },
-    },
+    // Required where the boot refuses it (`../kernel/production-secrets.ts`):
+    // production signs with this key and with nothing else.
+    requirement: { kind: 'requiredWhen', input: 'NODE_ENV', equals: 'production' },
     secret: true,
     generable: true,
     owner: { kind: 'platform' },

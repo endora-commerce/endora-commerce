@@ -1,6 +1,6 @@
 import { pino, type Logger as PinoLogger, type LoggerOptions } from 'pino';
 
-import { LOG_REDACT_CENSOR, LOG_REDACT_PATHS } from './log-redaction.js';
+import { LOG_REDACT_CENSOR, LOG_REDACT_PATHS, LOG_SERIALIZERS } from './log-redaction.js';
 import { prettyTransport } from './pretty-transport.js';
 
 export type Logger = PinoLogger;
@@ -23,6 +23,7 @@ export function createLogger(options: CreateLoggerOptions = {}): Logger {
       paths: [...LOG_REDACT_PATHS],
       censor: LOG_REDACT_CENSOR,
     },
+    serializers: { ...LOG_SERIALIZERS },
   };
 
   const transport = pretty ? prettyTransport() : undefined;

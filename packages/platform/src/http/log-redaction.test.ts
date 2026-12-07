@@ -228,9 +228,14 @@ describe('request line masking', () => {
 
   it('still masks a token query parameter on a path no route matches', async () => {
     const { app, text } = loggedApp();
+    // The platform answers an unmatched route with its own envelope
+    // (`error-envelope.ts`), which writes no log line of its own; Fastify's
+    // default "Route … not found" line is not part of the server's output.
+    app.setNotFoundHandler(async (_request, reply) => reply.status(404).send({}));
     await app.inject({ method: 'GET', url: `/api/v1/nowhere?token=${TOKEN}` });
     await app.close();
     expect(text()).not.toContain(TOKEN);
+    expect(loggedUrls(text())).toEqual([`/api/v1/nowhere?token=${LOG_REDACT_CENSOR}`]);
   });
 
   it('keeps the fields Fastify writes on a request line', async () => {
@@ -248,7 +253,7 @@ describe('request line masking', () => {
 
 describe('maskUrlForLog', () => {
   it('is driven by the declared list, which names the token spellings the routes use', () => {
-    expect(LOG_MASKED_PARAMETERS).toContain('token');
+    expect(LOG_MASKED_PARAMETERS).toContain('*token');
     expect(maskUrlForLog('/x?a=1&token=t&b=2')).toBe(`/x?a=1&token=${LOG_REDACT_CENSOR}&b=2`);
     expect(maskUrlForLog('/x?sessionToken=t')).toBe(`/x?sessionToken=${LOG_REDACT_CENSOR}`);
     expect(maskUrlForLog('/x?code=t')).toBe('/x?code=t');
