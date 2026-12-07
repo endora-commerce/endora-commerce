@@ -62,6 +62,11 @@ export interface ProductFeedServiceDeps {
    */
   tokenEncryptionKey?: string | undefined;
   /**
+   * The keys of `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`: a token stored under
+   * one of them still reads after the key has been changed.
+   */
+  previousTokenEncryptionKeys?: readonly string[] | undefined;
+  /**
    * Feature 075, Phase C — the two rows feed validation checks and neither of
    * which this module owns. They were `em.findOne(Language, …)` and
    * `em.findOne(PriceList, …)`, which answered out of tables deactivation does
@@ -122,7 +127,11 @@ export class ProductFeedService {
    */
   revealTokenFor(feed: ProductFeed): string | null {
     if (feed.tokenHash == null || feed.tokenRevokedAt != null) return null;
-    return decryptFeedToken(feed.tokenSecret, this.deps.tokenEncryptionKey);
+    return decryptFeedToken(
+      feed.tokenSecret,
+      this.deps.tokenEncryptionKey,
+      this.deps.previousTokenEncryptionKeys ?? [],
+    );
   }
 
   async getOrFail(feedId: string): Promise<ProductFeed> {

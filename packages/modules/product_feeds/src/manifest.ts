@@ -2,7 +2,9 @@ import {
   defineModuleManifest,
   defineModuleSettingsManifest,
   PRODUCT_FEED_SETTING_CODES,
+  type ModuleCliCommand,
 } from '@endora-commerce/contracts';
+import type { ModuleContext } from '@endora-commerce/platform/kernel';
 
 /**
  * Product Feed module — feature 067.
@@ -370,3 +372,28 @@ export const manifest = defineModuleManifest({
     },
   ],
 });
+
+/**
+ * The operator command this module declares: after `SETTINGS_SECRET_ENCRYPTION_KEY`
+ * changes, it moves every stored feed token onto the current key.
+ */
+export const cliCommands: ReadonlyArray<ModuleCliCommand<ModuleContext>> = [
+  {
+    name: 'reencrypt-secrets',
+    summary: 'Re-encrypt every stored feed token under the current key.',
+    help: `usage: product_feeds reencrypt-secrets [--dry-run] [--batch-size=<n>]
+
+Re-encrypts every stored feed token under the current SETTINGS_SECRET_ENCRYPTION_KEY,
+reading values written under a key listed in SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS.
+Idempotent: a value already under the current key is left alone.
+
+  --dry-run         count what would be re-encrypted and write nothing
+  --batch-size=<n>  rows per batch (default 500)
+
+Prints how many values were re-encrypted, already current and unreadable, and
+exits 1 when any is unreadable: add the key it names to SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS before
+removing anything.`,
+    run: async (context) =>
+      (await import('./backend/cli/reencrypt-secrets.js')).reencryptSecrets(context),
+  },
+];

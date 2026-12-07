@@ -116,6 +116,7 @@ import {
   buyerSelfServiceCallsFrom,
 } from '../kernel/lifecycle/command-hook-inputs.js';
 import { platformLogger } from '../kernel/logging.js';
+import { parseEncryptionKeyList } from '../kernel/crypto/encryption-key-ring.js';
 import { RecordMergeRegistry } from '../kernel/merge/registry.js';
 import { mergeDeclarationsFrom } from '../kernel/merge/declarations.js';
 import { createRecordMergeRuntime } from '../kernel/merge/runtime.js';
@@ -1036,6 +1037,9 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     ...(process.env['SETTINGS_SECRET_ENCRYPTION_KEY']
       ? { secretEncryptionKey: process.env['SETTINGS_SECRET_ENCRYPTION_KEY'] }
       : {}),
+    previousSecretEncryptionKeys: parseEncryptionKeyList(
+      process.env['SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS'],
+    ),
   });
 
   // Secret settings (e.g. prompt_actions API keys) are AES-256-GCM encrypted at

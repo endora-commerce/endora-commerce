@@ -34,7 +34,7 @@ function matches(row: Row, where: Row): boolean {
 
 function fakeDb(seed: { settings: Row[]; values: Row[] }) {
   const settings = seed.settings;
-  const values = seed.values.map((v) => ({
+  const values: Row[] = seed.values.map((v) => ({
     ...v,
     setting: settings.find((s) => s['code'] === v['settingCode']),
   }));

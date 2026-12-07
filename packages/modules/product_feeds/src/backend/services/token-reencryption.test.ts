@@ -15,7 +15,7 @@ const STRAY_KEY = randomBytes(32).toString('base64');
 
 interface Row {
   id: string;
-  code: string;
+  name: string;
   tokenSecret: unknown;
 }
 
@@ -39,10 +39,10 @@ function fakeEm(rows: Row[]) {
 
 function seed(): Row[] {
   return [
-    { id: 'f1', code: 'google', tokenSecret: encryptFeedToken('tok-old', OLD_KEY) },
-    { id: 'f2', code: 'ceneo', tokenSecret: encryptFeedToken('tok-new', NEW_KEY) },
-    { id: 'f3', code: 'skapiec', tokenSecret: encryptFeedToken('tok-stray', STRAY_KEY) },
-    { id: 'f4', code: 'legacy', tokenSecret: null },
+    { id: 'f1', name: 'google', tokenSecret: encryptFeedToken('tok-old', OLD_KEY) },
+    { id: 'f2', name: 'ceneo', tokenSecret: encryptFeedToken('tok-new', NEW_KEY) },
+    { id: 'f3', name: 'skapiec', tokenSecret: encryptFeedToken('tok-stray', STRAY_KEY) },
+    { id: 'f4', name: 'legacy', tokenSecret: null },
   ];
 }
 

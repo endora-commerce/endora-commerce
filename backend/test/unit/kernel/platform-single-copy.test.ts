@@ -468,6 +468,14 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // asking for a call it may not make, or an owner checking an action it does
     // not own, meets at boot; `BuyerSelfServiceCallGrant` is a contracts type
     // and carries no identity.
+    // **117 -> 128 is the same event, on `./kernel`:** encrypted values carry a
+    // key id, and every module storing ciphertext re-encrypts under the current
+    // key, so the barrel published `EncryptionKeyRing`, `EncryptionKeyUnknown`,
+    // `EncryptionKeyInvalid`, `ENCRYPTION_KEY_ID_RE`, `parseEncryptionKeyList`,
+    // `unreadableReason`, `reencryptInBatches`, `parseReencryptionArgs`,
+    // `formatReencryptionReport`, `reencryptionHelp` and
+    // `reencryptSecretSettings`; the ciphertext, counts, report and option
+    // shapes are types and carry no identity.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -478,7 +486,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(117);
+    expect(total).toBe(128);
   });
 
   /**

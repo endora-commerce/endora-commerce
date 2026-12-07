@@ -291,6 +291,36 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
     'SecretKeyMissing',
     'SecretKeyInvalid',
   ],
+  /** The body of `settings reencrypt-secrets`; the values sit in kernel tables. */
+  'settings/secret-reencryption.js': [
+    'reencryptSecretSettings',
+    'SecretSettingsReencryptionOptions',
+    'SecretSettingsReencryptionOutcome',
+  ],
+  /** Current + previous keys for every module that stores ciphertext. */
+  'crypto/encryption-key-ring.js': [
+    'ENCRYPTION_KEY_ID_RE',
+    'EncryptionKeyInvalid',
+    'EncryptionKeyRing',
+    'EncryptionKeyUnknown',
+    'parseEncryptionKeyList',
+    'unreadableReason',
+    'AesGcmCiphertext',
+    'EncryptionKeyRingInput',
+    'KeyedCiphertext',
+  ],
+  /** The shared half of every module's `reencrypt-secrets` command. */
+  'crypto/reencryption.js': [
+    'formatReencryptionReport',
+    'parseReencryptionArgs',
+    'reencryptInBatches',
+    'reencryptionHelp',
+    'ReencryptionArgs',
+    'ReencryptionCounts',
+    'ReencryptionReport',
+    'ReencryptionVerdict',
+    'ReencryptInBatchesOptions',
+  ],
   /** Rows 3, 27, 53, 8-as-a-port, 16 — the port types themselves. */
   'ports/require-admin.js': [
     'AdminPermissionChecker',

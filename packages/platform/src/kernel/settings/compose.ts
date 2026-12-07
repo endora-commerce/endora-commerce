@@ -30,6 +30,12 @@ export interface SettingsKernelOptions {
    * survives where the other options did not.
    */
   readonly secretEncryptionKey?: string;
+  /**
+   * The keys of `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`, which the reader
+   * still accepts after the key has been changed. Writes always use
+   * `secretEncryptionKey`.
+   */
+  readonly previousSecretEncryptionKeys?: readonly string[];
 }
 
 export interface SettingsKernel {
@@ -53,6 +59,7 @@ export function composeSettingsKernel(options: SettingsKernelOptions): SettingsK
     options.emFactory,
     cache,
     options.secretEncryptionKey,
+    options.previousSecretEncryptionKeys ?? [],
   );
 
   /**

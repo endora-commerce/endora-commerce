@@ -133,6 +133,12 @@ export class SettingsService {
      * process so plaintext never sits in Redis.
      */
     private readonly secretEncryptionKey?: string,
+    /**
+     * The keys of `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`: a value written
+     * under one of them still reads, so the key can be changed and the stored
+     * values re-encrypted afterwards (`settings reencrypt-secrets`).
+     */
+    private readonly previousSecretEncryptionKeys: readonly string[] = [],
   ) {}
 
   async get<T>(
@@ -310,7 +316,7 @@ export class SettingsService {
    */
   private maybeDecrypt(value: unknown): unknown {
     if (!isSecretEnvelope(value)) return value;
-    return decryptSecretValue(value, this.secretEncryptionKey);
+    return decryptSecretValue(value, this.secretEncryptionKey, this.previousSecretEncryptionKeys);
   }
 
   /**

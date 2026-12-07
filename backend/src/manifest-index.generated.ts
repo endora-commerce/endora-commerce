@@ -53,7 +53,7 @@ import { manifest as manifest15, cliCommands as cliCommands15 } from '@endora-co
 import { manifest as manifest16, recentActivity as recentActivity16 } from '@endora-commerce/mod-catalog';
 import { manifest as manifest17, cliCommands as cliCommands17 } from '@endora-commerce/mod-cms';
 import { manifest as manifest18 } from '@endora-commerce/mod-comparisons';
-import { manifest as manifest19 } from '@endora-commerce/mod-credentials';
+import { manifest as manifest19, cliCommands as cliCommands19 } from '@endora-commerce/mod-credentials';
 import { manifest as manifest20 } from '@endora-commerce/mod-credit-limits';
 import { manifest as manifest21 } from '@endora-commerce/mod-crm';
 import { manifest as manifest22 } from '@endora-commerce/mod-currencies';
@@ -77,7 +77,7 @@ import { manifest as manifest39 } from '@endora-commerce/mod-languages';
 import { manifest as manifest40 } from '@endora-commerce/mod-linkedin-ads';
 import { manifest as manifest41 } from '@endora-commerce/mod-megamenu';
 import { manifest as manifest42 } from '@endora-commerce/mod-meta-ads';
-import { manifest as manifest43 } from '@endora-commerce/mod-mfa';
+import { manifest as manifest43, cliCommands as cliCommands43 } from '@endora-commerce/mod-mfa';
 import { manifest as manifest44 } from '@endora-commerce/mod-newsletter';
 import { manifest as manifest45, cliCommands as cliCommands45 } from '@endora-commerce/mod-orders';
 import { manifest as manifest46 } from '@endora-commerce/mod-organizations';
@@ -85,7 +85,7 @@ import { manifest as manifest47 } from '@endora-commerce/mod-payment-methods';
 import { manifest as manifest48 } from '@endora-commerce/mod-payments';
 import { manifest as manifest49 } from '@endora-commerce/mod-pim-connector';
 import { manifest as manifest50, recentActivity as recentActivity50 } from '@endora-commerce/mod-price-lists';
-import { manifest as manifest51 } from '@endora-commerce/mod-product-feeds';
+import { manifest as manifest51, cliCommands as cliCommands51 } from '@endora-commerce/mod-product-feeds';
 import { manifest as manifest52 } from '@endora-commerce/mod-projects';
 import { manifest as manifest53 } from '@endora-commerce/mod-promotions';
 import { manifest as manifest54, recentActivity as recentActivity54 } from '@endora-commerce/mod-prompt-actions';
@@ -141,7 +141,7 @@ export const DISCOVERED_MANIFESTS: ReadonlyArray<DiscoveredManifestEntry> = [
   { id: 'catalog', manifest: manifest16, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-catalog'), recentActivity: recentActivity16 },
   { id: 'cms', manifest: manifest17, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-cms'), cliCommands: cliCommands17 },
   { id: 'comparisons', manifest: manifest18, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-comparisons') },
-  { id: 'credentials', manifest: manifest19, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-credentials') },
+  { id: 'credentials', manifest: manifest19, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-credentials'), cliCommands: cliCommands19 },
   { id: 'credit_limits', manifest: manifest20, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-credit-limits') },
   { id: 'crm', manifest: manifest21, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-crm') },
   { id: 'currencies', manifest: manifest22, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-currencies') },
@@ -165,7 +165,7 @@ export const DISCOVERED_MANIFESTS: ReadonlyArray<DiscoveredManifestEntry> = [
   { id: 'linkedin_ads', manifest: manifest40, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-linkedin-ads') },
   { id: 'megamenu', manifest: manifest41, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-megamenu') },
   { id: 'meta_ads', manifest: manifest42, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-meta-ads') },
-  { id: 'mfa', manifest: manifest43, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-mfa') },
+  { id: 'mfa', manifest: manifest43, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-mfa'), cliCommands: cliCommands43 },
   { id: 'newsletter', manifest: manifest44, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-newsletter') },
   { id: 'orders', manifest: manifest45, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-orders'), cliCommands: cliCommands45 },
   { id: 'organizations', manifest: manifest46, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-organizations') },
@@ -173,7 +173,7 @@ export const DISCOVERED_MANIFESTS: ReadonlyArray<DiscoveredManifestEntry> = [
   { id: 'payments', manifest: manifest48, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-payments') },
   { id: 'pim_connector', manifest: manifest49, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-pim-connector') },
   { id: 'price_lists', manifest: manifest50, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-price-lists'), recentActivity: recentActivity50 },
-  { id: 'product_feeds', manifest: manifest51, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-product-feeds') },
+  { id: 'product_feeds', manifest: manifest51, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-product-feeds'), cliCommands: cliCommands51 },
   { id: 'projects', manifest: manifest52, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-projects') },
   { id: 'promotions', manifest: manifest53, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-promotions') },
   { id: 'prompt_actions', manifest: manifest54, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-prompt-actions'), recentActivity: recentActivity54 },

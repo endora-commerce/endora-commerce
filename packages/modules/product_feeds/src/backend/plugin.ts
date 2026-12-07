@@ -403,6 +403,8 @@ export interface ProductFeedsModuleOptions {
    * module behaves exactly as it did before — the link is shown once.
    */
   tokenEncryptionKey?: string | undefined;
+  /** `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`: keys a stored token may still be under. */
+  previousTokenEncryptionKeys?: readonly string[] | undefined;
   redis?: Redis;
   /** Start this module's BullMQ consumer here (`BACKEND_ROLE !== 'api'`). */
   runWorkers?: boolean;
@@ -842,6 +844,7 @@ export function productFeedsModule(
     commandBus: options.commandBus,
     publicBaseUrl: options.publicBaseUrl,
     tokenEncryptionKey: options.tokenEncryptionKey,
+    previousTokenEncryptionKeys: options.previousTokenEncryptionKeys,
     languages: options.languageService,
     priceLists: options.priceLists,
     pinnedPriceBookPublishability: (input) => options.pricingService.namedListPublishability(input),
