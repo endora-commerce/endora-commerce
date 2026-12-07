@@ -468,6 +468,12 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // asking for a call it may not make, or an owner checking an action it does
     // not own, meets at boot; `BuyerSelfServiceCallGrant` is a contracts type
     // and carries no identity.
+    // **117 -> 121 is the same event, on `./kernel` and `./http`:** every
+    // `/api/v1/admin/*` route carries an admin guard or the server does not
+    // start. `./kernel` published `markAdminGuard`, `isAdminGuard`,
+    // `deferRequireAdmin` and `deferRequireAdminAny`, and `./http` published
+    // `AdminRouteWithoutGuardError`, what such a registration throws. Measured,
+    // not computed: the sum moved by four.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -478,7 +484,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(117);
+    expect(total).toBe(121);
   });
 
   /**

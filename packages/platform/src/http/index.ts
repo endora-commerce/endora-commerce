@@ -49,6 +49,8 @@ import './sales-channel-access-option.js';
 import './response-language.js';
 
 export { HttpError } from './error-envelope.js';
+// Also carries the `adminGuard` route option, the way the imports above carry theirs.
+export { AdminRouteWithoutGuardError } from './admin-route-guard.js';
 export {
   productAudienceOf,
   markPersonalisedPricing,

@@ -296,6 +296,13 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
     'AdminPermissionChecker',
     'RequireAdminAnyFactory',
     'RequireAdminFactory',
+    // The admin-guard mark every `/api/v1/admin/*` route is held to at
+    // registration, and the forwarding factories that carry it through the
+    // closure a module hands its routes before the container can answer.
+    'deferRequireAdmin',
+    'deferRequireAdminAny',
+    'isAdminGuard',
+    'markAdminGuard',
   ],
   'ports/organizations.js': ['OrganizationReadPort', 'OrganizationSnapshot'],
   'ports/require-customer.js': ['RequireCustomerGuard'],
@@ -611,6 +618,8 @@ const PUBLISHED_HTTP_SURFACE: readonly string[] = [
   'pricedAudienceOf',
   'providePricingSubjectResolver',
   'PricingSubjectResolver',
+  // What registering an `/api/v1/admin/*` route without an admin guard throws.
+  'AdminRouteWithoutGuardError',
 ];
 
 /** `src/events/index.ts` — the `./events` subpath, as MR !880 built it. */

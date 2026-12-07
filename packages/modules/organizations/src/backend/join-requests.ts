@@ -27,6 +27,7 @@ import {
   type SalesChannelMembershipPort,
   type SalesChannelResolutionPort,
   type SettingsReadPort,
+  deferRequireAdmin,
 } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { JoinRequestNotifications } from './services/join-request-notifications.js';
@@ -231,7 +232,7 @@ export function registerJoinRequests(ctx: ModuleContext): JoinRequestsCompositio
       views,
       canSeeOrganization: (adminUserId, organizationId) =>
         lazyPort<SalesRepAssignmentPort>(ctx, 'organizationSalesRepScopePort').canSeeOrganization(adminUserId, organizationId),
-      requireAdmin: (permission) => async (req, reply) => cradle().requireAdmin(permission)(req, reply),
+      requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
     });
   });
 

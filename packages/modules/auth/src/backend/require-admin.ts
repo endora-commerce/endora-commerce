@@ -2,6 +2,7 @@ import type { FastifyRequest } from 'fastify';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import {
+  markAdminGuard,
   scopeRequestToActor,
   type AdminPermissionChecker,
   type RequireAdminAnyFactory,
@@ -105,8 +106,10 @@ async function assertActiveAccount(
  * 401 (no longer an administrator) or 403 (an administrator without the code).
  */
 export function createRequireAdmin({ permissionService }: RequireAdminDeps): RequireAdminFactory {
+  // Marked, so the platform can tell at registration that a route carrying it
+  // is guarded (`AdminRouteWithoutGuardError`).
   return (permission?: string) =>
-    async (request): Promise<void> => {
+    markAdminGuard(async (request): Promise<void> => {
       const actor = await resolveAdminActor(request);
       if (!actor) throw adminSessionRequired();
       if (!permission) {
@@ -118,7 +121,7 @@ export function createRequireAdmin({ permissionService }: RequireAdminDeps): Req
         await assertActiveAccount(permissionService, actor.adminUserId);
         throw new HttpError(403, ERROR_CODES.FORBIDDEN, `Missing permission: ${permission}.`);
       }
-    };
+    });
 }
 
 /**
@@ -133,7 +136,7 @@ export function createRequireAdminAny({
   permissionService,
 }: RequireAdminDeps): RequireAdminAnyFactory {
   return (codes) =>
-    async (request): Promise<void> => {
+    markAdminGuard(async (request): Promise<void> => {
       const actor = await resolveAdminActor(request);
       if (!actor) throw adminSessionRequired();
       for (const code of codes) {
@@ -145,5 +148,5 @@ export function createRequireAdminAny({
         ERROR_CODES.FORBIDDEN,
         `Missing permission: one of ${codes.join(', ')}.`,
       );
-    };
+    });
 }

@@ -13,7 +13,10 @@ import type {
   SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyPort } from '@endora-commerce/platform/kernel';
+import {
+  lazyPort,
+  deferRequireAdmin,
+} from '@endora-commerce/platform/kernel';
 import type {
   RequireAdminFactory,
   RequireCustomerGuard,
@@ -160,8 +163,7 @@ export function registerModule(ctx: ModuleContext): void {
           customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
           organizationDetails: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
           customerGroups: lazyPort<CustomerGroupReadPort>(ctx, 'customerGroupReadPort'),
-          requireAdmin: (permission) => async (req, reply) =>
-            ctx.cradle<PwaCradle>().requireAdmin(permission)(req, reply),
+          requireAdmin: deferRequireAdmin(() => ctx.cradle<PwaCradle>().requireAdmin),
           requireCustomer: (req) => ctx.cradle<PwaCradle>().requireCustomer(req),
           commandBus,
           vapidSubject:

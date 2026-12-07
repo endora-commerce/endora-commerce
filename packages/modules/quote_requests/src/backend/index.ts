@@ -80,6 +80,8 @@ import {
   lazyPort,
   SettingNotRegistered,
   SettingOutOfScopeForChannel,
+  deferRequireAdmin,
+  deferRequireAdminAny,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { resolveCommandActor, type CommandBus } from '@endora-commerce/platform/commands';
@@ -495,10 +497,8 @@ export function registerModule(ctx: ModuleContext): void {
           ),
           // Feature 157 — the admin list's custom-field filters.
           customFieldListFilter: lazyPort<CustomFieldListFilterPort>(ctx, 'customFieldListFilterPort'),
-          requireAdmin: (permission) => async (req, reply) =>
-            ctx.cradle<QuoteRequestsCradle>().requireAdmin(permission)(req, reply),
-          requireAdminAny: (permissions) => async (req, reply) =>
-            ctx.cradle<QuoteRequestsCradle>().requireAdminAny(permissions)(req, reply),
+          requireAdmin: deferRequireAdmin(() => ctx.cradle<QuoteRequestsCradle>().requireAdmin),
+          requireAdminAny: deferRequireAdminAny(() => ctx.cradle<QuoteRequestsCradle>().requireAdminAny),
           commandBus,
           requireCustomer: (req, reply) =>
             ctx.cradle<QuoteRequestsCradle>().requireCustomer(req, reply),

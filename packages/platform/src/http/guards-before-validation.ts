@@ -34,6 +34,12 @@ import type { RouteOptions } from 'fastify';
  * packaged, overlay or third-party — with no edit to any of them, and fails
  * closed for the next one written.
  *
+ * Admin routes are now held to a mark as well (`admin-route-guard.ts`): their
+ * forwarding closures are built by `deferRequireAdmin`, which marks them, and an
+ * unmarked one is refused at registration. That check answers "is this admin
+ * route guarded"; this listener still moves whatever a route declares, admin or
+ * not, marked or not.
+ *
  * ## What a route-level `preHandler` may rely on
  *
  * `preValidation` runs after the body parser and before the schema. So a guard

@@ -58,7 +58,13 @@ import type {
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { FieldWritePermissionReader, ModuleContext } from '@endora-commerce/platform/kernel';
-import { effectiveState, lazyEntityExtensionReads, lazyPort } from '@endora-commerce/platform/kernel';
+import {
+  effectiveState,
+  lazyEntityExtensionReads,
+  lazyPort,
+  deferRequireAdmin,
+  deferRequireAdminAny,
+} from '@endora-commerce/platform/kernel';
 import type { OrganizationReadPort } from '@endora-commerce/platform/kernel';
 import type {
   RecordMergeService,
@@ -978,10 +984,8 @@ export function registerModule(ctx: ModuleContext): void {
               deleteTicket: (lookupId) => cradle().organizationsRegistryLookupStore.deleteTicket(lookupId),
               logger: delegatingLogger,
             },
-            requireAdmin: (permission) => async (req, reply) =>
-              cradle().requireAdmin(permission)(req, reply),
-            requireAdminAny: (permissions) => async (req, reply) =>
-              cradle().requireAdminAny(permissions)(req, reply),
+            requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
+            requireAdminAny: deferRequireAdminAny(() => cradle().requireAdminAny),
             requireCustomer: (req, reply) => cradle().requireCustomer(req, reply),
             resolveCustomerContext: (req: FastifyRequest) =>
               cradle().customerContextResolver(req),
@@ -1164,8 +1168,8 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.routes(async (app) => {
     await registerOrganizationMergeRoutes(app, {
       emFactory: cradle().emFactory,
-      requireAdmin: (permission) => async (req, reply) => cradle().requireAdmin(permission)(req, reply),
-      requireAdminAny: (permissions) => async (req, reply) => cradle().requireAdminAny(permissions)(req, reply),
+      requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
+      requireAdminAny: deferRequireAdminAny(() => cradle().requireAdminAny),
       salesRepScope: lazyPort<SalesRepAssignmentPort>(ctx, 'organizationSalesRepScopePort'),
       merges: () => cradle().organizationMergeService,
       // The names the merge screens show beside the ids (survivor, loser, and
@@ -1522,8 +1526,7 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.routes(async (app) => {
     await registerOrganizationsSalesRepRoutes(app, {
       emFactory: cradle().emFactory,
-      requireAdmin: (permission) => async (req, reply) =>
-        cradle().requireAdmin(permission)(req, reply),
+      requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
       salesRepAssignment: lazyPort<SalesRepAssignmentPort>(
         ctx,
         'organizationSalesRepScopePort',

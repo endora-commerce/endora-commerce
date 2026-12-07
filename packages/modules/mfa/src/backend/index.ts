@@ -33,7 +33,12 @@ import type {
 } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { configuredAdminBaseUrl, effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
+import {
+  configuredAdminBaseUrl,
+  effectiveState,
+  lazyPort,
+  deferRequireAdmin,
+} from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SettingsReader } from './services/mfa-policy-resolver.js';
 import {
@@ -320,8 +325,7 @@ export function registerModule(ctx: ModuleContext): void {
             ...(storefrontBaseUrl === undefined ? {} : { storefrontBaseUrl }),
             ...(adminBaseUrl === undefined ? {} : { adminBaseUrl }),
             requireCustomer: (request) => ctx.cradle<MfaCradle>().requireCustomer(request),
-            requireAdmin: (permission) => async (req, reply) =>
-              ctx.cradle<MfaCradle>().requireAdmin(permission)(req, reply),
+            requireAdmin: deferRequireAdmin(() => ctx.cradle<MfaCradle>().requireAdmin),
             // T118c — read from the cradle at call time for the reason every
             // other input here is: the composition's answer to "who is asking",
             // not a second copy of it written in this module.

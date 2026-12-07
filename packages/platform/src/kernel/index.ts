@@ -295,6 +295,10 @@ export {
 } from './settings/secret-value-codec.js';
 
 export {
+  deferRequireAdmin,
+  deferRequireAdminAny,
+  isAdminGuard,
+  markAdminGuard,
   type AdminPermissionChecker,
   type RequireAdminAnyFactory,
   type RequireAdminFactory,

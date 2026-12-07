@@ -15,7 +15,7 @@ import type { EmailBlockRenderer } from '@endora-commerce/email-components/rende
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyPort } from '@endora-commerce/platform/kernel';
+import { deferRequireAdmin, lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
@@ -176,8 +176,7 @@ export function registerModule(ctx: ModuleContext): void {
             // id asks whether the caller may see it in the library.
             // `assets_library` is non-deactivatable and a declared dependency.
             assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
-            requireAdmin: (permission?: string) => async (req, reply) =>
-              cradle().requireAdmin(permission ?? '')(req, reply),
+            requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
             resolveAdminUserId: (req: FastifyRequest) =>
               cradle().adminContextResolver(req).adminUserId,
             exposeSender: (sender) => {
