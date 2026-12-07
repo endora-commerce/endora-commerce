@@ -698,6 +698,9 @@ describe('federated sign-in — the second factor', () => {
     const res = await callback(h, state, { [OAUTH_BINDING_COOKIE_NAME]: binding! }, 'admin');
     expect(res.headers['location']).toBe(`${ADMIN}/`);
     expect(sessionCookie(res, 'b2b_admin_session')?.value).toBe('session-cookie');
+    // Set on the provider's top-level redirect back, which a browser accepts for
+    // a Strict cookie; the Admin UI's own calls after it are same-site.
+    expect(sessionCookie(res, 'b2b_admin_session')?.sameSite).toBe('Strict');
   });
 });
 
