@@ -648,7 +648,7 @@ pnpm exec endora check --rule check:block-renderers
 | `foreign-block-name` | komponent przypisany do bloku, który należy do innego modułu |
 | `undeclared-block` | komponent dla bloku, którego manifest nie deklaruje albo nie deklaruje w kontekście tej powierzchni |
 | `storefront-import` | warstwa storefrontu importuje coś spoza dozwolonego zestawu |
-| `raw-html` | `dangerouslySetInnerHTML`, którego wartością nie jest `sanitizeRichHtml(…)` |
+| `raw-html` | `dangerouslySetInnerHTML`, którego wartością nie jest `sanitizeRichHtml(…)` — w warstwie panelu i warstwie e-mail: ani `sanitizeRichHtml(…)`, ani `sanitizeEmailHtml(…)` |
 | `email-layer-import` | warstwa e-mail importuje Reacta, moduł wbudowany Node albo cokolwiek spoza mechanizmu wyświetlania e-maili |
 | `unscoped-stylesheet` | `./blocks.css` ma selektor poza prefiksem modułu albo dołącza inny arkusz stylów |
 | `layer-without-subpath` | źródła warstwy istnieją, a mapa `exports` ich nie publikuje |
