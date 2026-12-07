@@ -228,6 +228,11 @@ const BACKEND_ENVIRONMENT: readonly string[] = [
   '  NEWSLETTER_TOKEN_SECRET: ${NEWSLETTER_TOKEN_SECRET}',
   '  SETTINGS_SECRET_ENCRYPTION_KEY: ${SETTINGS_SECRET_ENCRYPTION_KEY}',
   '  MFA_SECRET_ENCRYPTION_KEY: ${MFA_SECRET_ENCRYPTION_KEY}',
+  '  # The keys the two above held before they were changed, comma-separated.',
+  '  # Empty except while values are re-encrypted under the current key — see',
+  '  # "Rotating the encryption keys" in the 0.115.0 upgrade notes.',
+  '  SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS: ${SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS:-}',
+  '  MFA_SECRET_ENCRYPTION_KEY_PREVIOUS: ${MFA_SECRET_ENCRYPTION_KEY_PREVIOUS:-}',
   '  ASSETS_LIBRARY_HMAC_KEY: ${ASSETS_LIBRARY_HMAC_KEY}',
   '  # Which upstream proxy may be believed about the client address. Unset, the',
   '  # backend trusts none and every request looks like it came from your proxy.',
@@ -1059,6 +1064,22 @@ const RUNTIME_INPUTS: readonly RuntimeInput[] = [
     // Empty rather than a placeholder: `change-me-generate-one` decodes to 16
     // bytes, and `mfa` refuses to boot on a key that is not 32.
     example: '',
+  },
+  {
+    name: 'SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS',
+    meaning:
+      'Keys SETTINGS_SECRET_ENCRYPTION_KEY held before it was changed, comma-separated. ' +
+      'Values written under one of them stay readable until they are re-encrypted.',
+    example: '',
+    whenEmpty: 'Leave it empty unless the key has just been changed.',
+  },
+  {
+    name: 'MFA_SECRET_ENCRYPTION_KEY_PREVIOUS',
+    meaning:
+      'Keys MFA_SECRET_ENCRYPTION_KEY held before it was changed, comma-separated. ' +
+      'Second-factor secrets stored under one of them keep working until they are re-encrypted.',
+    example: '',
+    whenEmpty: 'Leave it empty unless the key has just been changed.',
   },
   {
     name: 'ASSETS_LIBRARY_HMAC_KEY',
