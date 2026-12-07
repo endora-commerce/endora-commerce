@@ -83,6 +83,24 @@ wyznaczanie kanału z nagłówka, hosta albo kanału domyślnego.
 `expiresAt` jest opcjonalne i dotyczy obu rodzajów kluczy. Po upływie tej chwili `authenticate`
 odrzuca klucz z `401 UNAUTHORIZED` — tak samo jak klucz unieważniony.
 
+## Gdy powiązane konto zostaje wycofane {#when-the-bound-account-is-withdrawn}
+
+Klucz powiązany działa w imieniu swojego konta serwisowego, więc działa tylko wtedy, gdy to konto
+jest aktywne. `authenticate` czyta konto przy każdym żądaniu, a gdy jest ono zablokowane, usunięte
+albo zanonimizowane, klucz jest odrzucany z `401 UNAUTHORIZED` — bajt w bajt tak samo jak klucz
+unieważniony, więc odpowiedź nie mówi, dlaczego.
+
+Wycofanie konta unieważnia też jego klucze. Na `customer_account.blocked.v1`,
+`customer_account.deleted.v1` (usunięcie konta albo usunięcie członka z organizacji) i
+`customer_account.anonymized.v1` każdy aktywny klucz powiązany z kontem zostaje unieważniony,
+a każde unieważnienie trafia do historii klucza jako `api_key.revoke` z `revokedBecause` równym
+`service_account_blocked` albo `service_account_removed`. Odblokowanie ani przywrócenie konta nie przywraca klucza: wydaj
+nowy.
+
+Gdy ten moduł jest wyłączony, niczego nie unieważnia, tak jakby nie był zainstalowany. Po jego
+ponownym włączeniu sprawdzenie przy żądaniu nadal obowiązuje: klucz, którego konto jest w tej
+chwili wycofane, jest odrzucany.
+
 ## Encje
 
 `ApiKey` (name, keyHash, lastFour, scopes, status, lastUsedAt oraz opcjonalne kolumny powiązania i

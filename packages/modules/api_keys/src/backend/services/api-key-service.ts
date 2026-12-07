@@ -12,6 +12,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { ApiKey } from '../entities/api-key.entity.js';
 import { recordAuditFromContext } from '@endora-commerce/platform/commands';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 
 /**
@@ -25,7 +26,8 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
  *   (specs/062-distributor-api/contracts/api-key-binding.md §2).
  * - revoke: marks status='revoked', sets revokedAt.
  * - authenticate: hashes the supplied bearer, looks up by hash, validates
- *   status + expiry. Returns the resolved identity (incl. binding) or null.
+ *   status + expiry and, for a bound key, that its service account is still
+ *   active. Returns the resolved identity (incl. binding) or null.
  *   Used by the api-key auth gates and the ambient actor resolver.
  */
 
@@ -300,6 +302,12 @@ export class ApiKeyService {
     // Feature 062 (B5 runtime half) — an expired key is indistinguishable from
     // an invalid one (401 UNAUTHORIZED at every gate).
     if (apiKey.expiresAt && apiKey.expiresAt.getTime() <= Date.now()) return null;
+    // A bound key acts as its service account, so it works only while the
+    // account does. A blocked, deleted, anonymized or missing account answers
+    // exactly as a revoked key: the refusal does not say why.
+    if (apiKey.customerAccountId && !(await this.#serviceAccountActive(apiKey.customerAccountId))) {
+      return null;
+    }
     apiKey.lastUsedAt = new Date();
     await em.flush();
     return {
@@ -309,6 +317,25 @@ export class ApiKeyService {
       salesChannelId: apiKey.salesChannelId ?? null,
       customerAccountId: apiKey.customerAccountId ?? null,
     };
+  }
+
+  /**
+   * Whether a bound key's service account may still act: it exists and is
+   * neither blocked, deleted nor anonymized — B3's predicate, asked again on
+   * every request. Read system-scoped, as `customerOrgResolver` reads a
+   * session's account: the request hook that authenticates runs before a
+   * tenant context exists, and identity resolution precedes tenancy.
+   */
+  async #serviceAccountActive(customerAccountId: string): Promise<boolean> {
+    const account = await withSystemScope('api_keys: is the bound service account active', () =>
+      this.bindingPorts.customerAccounts.findById(customerAccountId),
+    );
+    return (
+      account !== null &&
+      account.blockedAt === null &&
+      account.deletedAt === null &&
+      account.anonymizedAt === null
+    );
   }
 }
 
