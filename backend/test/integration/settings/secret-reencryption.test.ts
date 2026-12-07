@@ -12,21 +12,23 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { CredentialConfiguration, MfaEnrolment } from '../../helpers/package-entities.js';
 import { ManifestReconciler } from '../../../src/kernel/settings/manifest-reconciler.js';
 import {
   decryptSecretValue,
   encryptSecretValue,
   secretValueKeyId,
 } from '../../../src/kernel/settings/secret-value-codec.js';
-import { CredentialConfiguration } from '../../../../packages/modules/credentials/src/backend/entities/credential-configuration.entity.js';
-import { reencryptCredentialSecrets } from '../../../../packages/modules/credentials/src/backend/services/secret-reencryption.js';
+// The two re-encryption passes are taken from the packages' `dist`, the module
+// instance the composed platform already holds: each queries its own entity
+// class, and only that copy is the one the ORM discovered.
+import { reencryptCredentialSecrets } from '../../../../packages/modules/credentials/dist/backend/services/secret-reencryption.js';
 import {
   decryptSecretValue as decryptCredentialValue,
   encryptSecretValue as encryptCredentialValue,
 } from '../../../../packages/modules/credentials/src/backend/services/secret-value-codec.js';
-import { MfaEnrolment } from '../../../../packages/modules/mfa/src/backend/entities/mfa-enrolment.entity.js';
-import { SecretCipher } from '../../../../packages/modules/mfa/src/backend/services/secret-cipher.js';
-import { reencryptMfaSecrets } from '../../../../packages/modules/mfa/src/backend/services/secret-reencryption.js';
+import { SecretCipher } from '../../../../packages/modules/mfa/dist/backend/services/secret-cipher.js';
+import { reencryptMfaSecrets } from '../../../../packages/modules/mfa/dist/backend/services/secret-reencryption.js';
 
 /**
  * Re-encrypting stored values under the current key, against PostgreSQL: the
