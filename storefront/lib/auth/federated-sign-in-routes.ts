@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 
+import { sanitiseNext } from './next-path';
+
 /**
  * Issue #1279 — the two storefront route handlers that start and finish a
  * federated (Google / Microsoft) customer sign-in on the storefront's own host:
@@ -29,16 +31,12 @@ export const FEDERATED_BINDING_MAX_AGE_SECONDS = 600;
 const DEFAULT_PATH = '/account';
 
 /**
- * A root-relative path on this shop, or `/account`. Anything that could leave
- * it — an absolute URL, `//host`, `/\host`, a control character — falls back.
+ * A root-relative path on this shop, or `/account` — the sign-in pages' own
+ * rule (`sanitiseNext`), so the federated hand-off cannot keep a path they
+ * would refuse.
  */
 export function storefrontPathOrDefault(path: string | null | undefined): string {
-  if (!path || path.length > 2048 || !path.startsWith('/') || path.startsWith('//')) return DEFAULT_PATH;
-  for (let index = 0; index < path.length; index += 1) {
-    const code = path.charCodeAt(index);
-    if (code <= 0x1f || code === 0x7f || path[index] === '\\') return DEFAULT_PATH;
-  }
-  return path;
+  return sanitiseNext(path, DEFAULT_PATH);
 }
 
 /**

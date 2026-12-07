@@ -21,6 +21,7 @@ import type { ErrorEnvelopeOptions } from './error-envelope.js';
 import { LOG_REDACT_CENSOR, LOG_REDACT_PATHS } from './log-redaction.js';
 import { prettyTransport } from './pretty-transport.js';
 import { toFastifyTrustProxy, type TrustedProxy } from './trusted-proxy.js';
+import { makeRequestOriginHook, normaliseBrowserOrigins } from './request-origin.js';
 import {
   makePostDispatchPreSerialization,
   makePreDispatchOnRoute,
@@ -157,6 +158,12 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     exposedHeaders: ['X-Request-Id', 'ETag', 'Content-Language'],
   });
   await app.register(cookie, { secret: options.sessionCookieSecret });
+  // A state-changing request that carries cookies is answered only from this
+  // deployment's own pages — the API's own origin, or one of the same browser
+  // origins the CORS answer above is given to (`request-origin.ts`). Installed
+  // here, on the root instance and before the module loop, so no route a module
+  // registers is outside it.
+  app.addHook('onRequest', makeRequestOriginHook(normaliseBrowserOrigins(corsOrigins)));
 
   if (options.disableRateLimit !== true) {
     await app.register(rateLimit, {

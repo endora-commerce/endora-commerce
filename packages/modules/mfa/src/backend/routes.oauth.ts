@@ -12,6 +12,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import {
   SESSION_COOKIE_NAME,
   ADMIN_SESSION_COOKIE_NAME,
+  ADMIN_SESSION_COOKIE_SAME_SITE,
   ERROR_CODES,
   FEDERATED_SIGN_IN_COMPLETE_PATH,
   channelUrlLanguages,
@@ -719,7 +720,7 @@ function setSessionCookie(
   reply.setCookie(cookieName, value, {
     path: '/',
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite: cookieName === ADMIN_SESSION_COOKIE_NAME ? ADMIN_SESSION_COOKIE_SAME_SITE : 'lax',
     secure: process.env['NODE_ENV'] === 'production',
     expires: expiresAt,
     signed: false,

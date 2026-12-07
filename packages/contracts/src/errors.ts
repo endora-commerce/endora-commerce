@@ -14,6 +14,9 @@ export const ERROR_CODES = {
   UNAUTHORIZED: 'UNAUTHORIZED',
   FORBIDDEN: 'FORBIDDEN',
   RATE_LIMITED: 'RATE_LIMITED',
+  // 403 — a state-changing request that carries cookies, sent from a page
+  // outside this deployment's own origins (`platform/src/http/request-origin.ts`).
+  REQUEST_ORIGIN_NOT_ALLOWED: 'REQUEST_ORIGIN_NOT_ALLOWED',
   VERSION_CONFLICT: 'VERSION_CONFLICT',
   // Issue #417 — a typed money amount with more than two decimal places
   // (`money-input.ts`). Refused, never rounded.

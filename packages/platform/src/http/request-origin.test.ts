@@ -54,13 +54,15 @@ function send(options: {
   headers?: Record<string, string>;
   cookies?: Record<string, string>;
 }) {
-  return app.inject({
-    method: options.method ?? 'POST',
+  const method = options.method ?? 'POST';
+  const injected: InjectOptions = {
+    method,
     url: '/probe',
     headers: { 'content-type': 'application/json', ...options.headers },
-    payload: options.method === 'GET' ? undefined : '{}',
+    ...(method === 'GET' ? {} : { payload: '{}' }),
     ...(options.cookies ? { cookies: options.cookies } : {}),
-  });
+  };
+  return app.inject(injected);
 }
 
 describe('a state-changing request with cookies from a page that is not this deployment’s', () => {
