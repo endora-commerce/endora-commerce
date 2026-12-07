@@ -16,6 +16,7 @@ import {
   isUuidShape,
 } from '@endora-commerce/contracts';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
+import { cleanEmailBuilderContent } from '@endora-commerce/email-components/tree/clean-stored-html';
 import {
   FIRST_PARTY_EMAIL_NAMES,
   unknownEmailComponents,
@@ -170,7 +171,8 @@ export class EmailBlockService {
     }
     await assertEmailAssetsLinkable(this.assets, req.content, [b.content]);
     const env = (b.content as { schema_version?: number; languages?: Record<string, unknown> }) ?? {};
-    const languages = { ...(env.languages ?? {}), [language]: req.content };
+    // Stored as the sent e-mail renders it, so the builder canvas reads the same markup.
+    const languages = { ...(env.languages ?? {}), [language]: cleanEmailBuilderContent(req.content) };
     b.content = { schema_version: env.schema_version ?? 1, languages };
     if (!b.languages.includes(language)) b.languages = [...b.languages, language];
     b.version += 1;

@@ -79,6 +79,10 @@ const settings = defineModuleSettingsManifest({
       // `manifest.test.ts` holds the two to each other. Read forgivingly: this
       // screen can store anything here.
       code: CRM_SETTING_CODES.BOARD_CARD_FIELDS,
+      // The owning module's codes, required by the generic Settings routes on top of
+      // `settings:read` / `settings:write` — the same codes its own screen asks for.
+      readPermission: 'crm:read',
+      writePermission: 'crm:configure',
       name: 'Fields shown on a board card',
       description:
         'Which fields a card on the opportunity board shows, in order, as a JSON array of field references — for example ["builtin:organization","builtin:value","custom:lead_source"]. Change it on the CRM workflow screen, in the Board card section, which offers the fields that exist; a reference that names no field is skipped, and at most six are shown. One choice for the whole platform.',

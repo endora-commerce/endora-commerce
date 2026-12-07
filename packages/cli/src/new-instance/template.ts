@@ -103,6 +103,8 @@ import { INSTANCE_BUILD_INPUTS, type InstanceBuildInput } from '../lib/instance-
 import {
   deployFiles,
   developmentComposeFile,
+  DOCKER_IGNORE_PATH,
+  dockerIgnore,
   DEV_COMPOSE_PATH,
   type DeployInput,
   type Topology,
@@ -1306,6 +1308,11 @@ export function planInstance(input: PlanInput): InstancePlan {
     declared: input.declared,
   };
   for (const file of deployFiles(deployInput)) files.push(file);
+
+  // What every image example's build context leaves out — the `.env` written
+  // above first among it. At the root, because that is where every example
+  // builds from; the client's from here on, as the examples are.
+  files.push({ path: DOCKER_IGNORE_PATH, kind: 'client', member: 'root', content: dockerIgnore() });
 
   // --- the development environment (`specs/125-first-mile-install/` §4.1) ---
   //

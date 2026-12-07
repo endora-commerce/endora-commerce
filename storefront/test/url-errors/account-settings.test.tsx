@@ -111,6 +111,30 @@ describe('each known code reads in English and Polish', () => {
       'Ten kod nie został przyjęty. Kod z aplikacji uwierzytelniającej jest ważny tylko przez około pół minuty, więc poczekaj na kolejny i wpisz go bez spacji; kodu odzyskiwania można użyć tylko raz.',
     ],
     ['preferences', 'SAVE_FAILED', 'Could not save your preferences.', 'Nie udało się zapisać ustawień.'],
+    [
+      'password',
+      'CUSTOMER_AUTHENTICATION_THROTTLED',
+      'Too many attempts were made for this account, so further attempts are paused for a few minutes. Wait a moment and try again.',
+      'Dla tego konta podjęto zbyt wiele prób, dlatego kolejne są wstrzymane na kilka minut. Odczekaj chwilę i spróbuj ponownie.',
+    ],
+    [
+      'password',
+      'IMPERSONATION_NOT_PERMITTED',
+      'Only the account holder can change this. It cannot be changed from a session opened on their behalf.',
+      'Tę zmianę może wprowadzić tylko właściciel konta. Nie można jej wprowadzić w sesji otwartej w jego imieniu.',
+    ],
+    [
+      'security',
+      'CUSTOMER_AUTHENTICATION_THROTTLED',
+      'Too many attempts were made for this account, so further attempts are paused for a few minutes. Wait a moment and try again.',
+      'Dla tego konta podjęto zbyt wiele prób, dlatego kolejne są wstrzymane na kilka minut. Odczekaj chwilę i spróbuj ponownie.',
+    ],
+    [
+      'security',
+      'IMPERSONATION_NOT_PERMITTED',
+      'Only the account holder can change this. It cannot be changed from a session opened on their behalf.',
+      'Tę zmianę może wprowadzić tylko właściciel konta. Nie można jej wprowadzić w sesji otwartej w jego imieniu.',
+    ],
   ])('%s %s', async (page, code, en, pl) => {
     expect(await text(page, { error: code })).toContain(en);
     locale = 'pl-PL';
@@ -126,6 +150,17 @@ describe('the actions redirect with a code, never a sentence', () => {
     expect(await redirectOf(() => action(data as never))).toBe('/account/password?error=CURRENT_PASSWORD_INVALID');
     failure = new StorefrontApiError(500, 'INTERNAL', 'Database exploded.');
     expect(await redirectOf(() => action(data as never))).toBe('/account/password?error=CHANGE_FAILED');
+  });
+
+  it('password names a paused check and a session opened on the holder’s behalf', async () => {
+    const action = actionsOf(await tree('password')).get('changePasswordAction')!;
+    const data = form({ currentPassword: 'old', newPassword: 'new-password-123' });
+    failure = new StorefrontApiError(429, 'CUSTOMER_AUTHENTICATION_THROTTLED', 'Too many attempts.');
+    expect(await redirectOf(() => action(data as never))).toBe(
+      '/account/password?error=CUSTOMER_AUTHENTICATION_THROTTLED',
+    );
+    failure = new StorefrontApiError(403, 'IMPERSONATION_NOT_PERMITTED', 'Only the account holder can change this.');
+    expect(await redirectOf(() => action(data as never))).toBe('/account/password?error=IMPERSONATION_NOT_PERMITTED');
   });
 
   it('preferences carries SAVE_FAILED', async () => {

@@ -527,8 +527,13 @@ export function SettingsPage(): ReactNode {
             // Issue #1518 (SHELL-09) — a switched-off module's settings are
             // read-only, and the group says why once; each read-only row's
             // control is described by this one sentence.
+            // A row read-only for want of the owning module's permission is not
+            // one of them: it says which permission on its own line.
             const readOnlyReasonId = group.settings.some(
-              (s) => s.editable === false && s.activationControl !== true,
+              (s) =>
+                s.editable === false &&
+                s.activationControl !== true &&
+                s.missingWritePermission === undefined,
             )
               ? `settings-group-${group.code}-read-only`
               : undefined;
@@ -605,7 +610,9 @@ export function SettingsPage(): ReactNode {
                                   isCopied={copiedCode === s.code}
                                   resetting={resettingCode === s.code}
                                   readOnly={s.editable === false}
-                                  {...(readOnlyReasonId !== undefined ? { readOnlyReasonId } : {})}
+                                  {...(readOnlyReasonId !== undefined && s.missingWritePermission === undefined
+                                    ? { readOnlyReasonId }
+                                    : {})}
                                   onChange={(patch) => patchDraft(s.code, patch)}
                                   onCopyCode={() => void onCopyCode(s.code)}
                                   onReset={() => void resetSetting(s.code)}

@@ -80,6 +80,11 @@ const PUBLISH_WORKFLOW = workflowSource('publish.yml');
 const ACCEPTANCE_PUBLIC_WORKFLOW = workflowSource('acceptance-public.yml');
 const QUALITY_JOBS = readWorkflowJobs(QUALITY_WORKFLOW);
 const PUBLISH_JOBS = readWorkflowJobs(PUBLISH_WORKFLOW);
+/**
+ * The job that publishes. `publish:build` beside it builds what is published
+ * and never sees the credential (`publish-credential-scope.test.ts`).
+ */
+const PUBLISH_JOB = PUBLISH_JOBS.find((job) => job.name === 'publish:packages');
 const ACCEPTANCE_PUBLIC_JOBS = readWorkflowJobs(ACCEPTANCE_PUBLIC_WORKFLOW);
 /**
  * Tranche 1 (window §4.2, T042b). Its parity with GitLab — commands and
@@ -184,7 +189,7 @@ describe('the floor parsed a population that looks like both hosts', () => {
     // The shards, the deployment overlays and the per-tree-root organizations run (177).
     expect(BACKEND_SUITE_JOBS).toHaveLength(3);
     expect(QUALITY_JOBS.map((job) => job.name)).toEqual([...FLOOR]);
-    expect(PUBLISH_JOBS.map((job) => job.name)).toEqual(['publish:packages']);
+    expect(PUBLISH_JOBS.map((job) => job.name)).toEqual(['publish:build', 'publish:packages']);
     expect(
       GITLAB_JOBS.map((job) => job.name),
       'the GitLab file no longer names all five floor jobs. Removing one is T045 work and it ' +
@@ -240,7 +245,11 @@ describe('the ported jobs are given what their scripts need', () => {
     it(`holds for \`${job.name ?? job.id}\``, () => {
       const first = job.runLines.findIndex(runsWorkspaceCode);
       if (first === -1) return;
-      const install = job.runLines.indexOf('pnpm install --frozen-lockfile');
+      // `--ignore-scripts` is the same install less the dependencies' install
+      // scripts: the publish job's, which can read the publish credential.
+      const install = job.runLines.findIndex((line) =>
+        /^pnpm install --frozen-lockfile(?: --ignore-scripts)?$/.test(line),
+      );
       const build = job.runLines.indexOf('pnpm run build:packages');
       expect(
         install !== -1 && install < first,
@@ -248,8 +257,13 @@ describe('the ported jobs are given what their scripts need', () => {
           '`pnpm install --frozen-lockfile`. It is also the first thing every job does today, ' +
           'and it is what fails on an unrendered package manifest.',
       ).toBe(true);
+      // A job may take the built packages from the job that built them rather
+      // than build them itself; `publish:packages` does, so the build never
+      // runs where the publish credential can be read.
+      const receivesBuild =
+        job.body.includes('actions/download-artifact@') && /^\s+name: package-dist\s*$/m.test(job.body);
       expect(
-        build !== -1 && build < first,
+        (build !== -1 && build < first) || receivesBuild,
         `\`${job.name ?? job.id}\` runs a workspace script with no earlier ` +
           '`pnpm run build:packages`, so it would fail on "Failed to load url ' +
           '../../../packages/platform/dist/…", deep inside whatever it was trying to measure.',
@@ -335,7 +349,7 @@ describe('the workflows run on hosted runners, at the node version GitLab names'
         'the only job that produces provenance.',
     ).toEqual(['publish.yml']);
     expect(
-      PUBLISH_JOBS[0]!.body,
+      PUBLISH_JOB?.body,
       'the publish job must actually carry the permission its guards check for',
     ).toContain('id-token: write');
   });
@@ -378,7 +392,7 @@ describe('the refusals survive the port', () => {
   });
 
   it('`publish:packages` still runs `check:release-intent` inline before publishing', () => {
-    const lines = PUBLISH_JOBS[0]!.runLines;
+    const lines = PUBLISH_JOB!.runLines;
     const gate = lines.indexOf('pnpm --filter backend run check:release-intent');
     // The command, not the word: three of this workflow's refusal messages
     // name `changeset publish` in prose, and two of them are above this line.
@@ -397,7 +411,7 @@ describe('the refusals survive the port', () => {
     // belongs on the private registry, and this job publishes to whichever
     // registry its environment names — so the registry is handed to the check
     // rather than assumed, and the refusal sits before the publish.
-    const lines = PUBLISH_JOBS[0]!.runLines;
+    const lines = PUBLISH_JOB!.runLines;
     const refusal = lines.findIndex(
       (line) =>
         line.includes('scripts/check-release-intent.ts') &&
@@ -417,7 +431,7 @@ describe('the refusals survive the port', () => {
     // is refused there, and on npmjs the unscoped package is published through
     // the default registry line — which must name the environment's registry
     // rather than trust npm's own default.
-    const body = PUBLISH_JOBS[0]!.body;
+    const body = PUBLISH_JOB!.body;
     expect(body).toContain(
       'scripts/check-release-intent.ts --print-publish-scope --publish-registry "$ENDORA_NPM_REGISTRY"',
     );
@@ -429,7 +443,7 @@ describe('the refusals survive the port', () => {
     // one; `0.100.0` was, and left in place the step refuses every release
     // after it, by design. The static half — nothing below `0.100.0` on public
     // npmjs — is the `--publish-registry` refusal asserted above, and stays.
-    const lines = PUBLISH_JOBS[0]!.runLines;
+    const lines = PUBLISH_JOB!.runLines;
     expect(
       lines.filter((line) => line.includes('first-publish-preconditions')),
       'the publish job still runs the first-publish precondition, which refuses every release after the first',
@@ -444,7 +458,12 @@ describe('the refusals survive the port', () => {
       'D-160.5\'s property is that a publish is a deliberate act. GitLab spelled it ' +
         '`when: manual`; here it is `workflow_dispatch` plus a reviewed environment.',
     ).toBe(false);
-    expect(PUBLISH_JOBS[0]!.body).toContain('environment: npm-publish');
+    expect(PUBLISH_JOB?.body).toContain('environment: npm-publish');
+    expect(
+      PUBLISH_JOBS.filter((job) => /^ {4}environment:/m.test(job.body)).map((job) => job.name),
+      'the build job runs every dependency install script, so it names no environment and ' +
+        'cannot read what the environment holds',
+    ).toEqual(['publish:packages']);
   });
 });
 

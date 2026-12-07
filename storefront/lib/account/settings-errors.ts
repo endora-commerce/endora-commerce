@@ -8,6 +8,10 @@ export const PASSWORD_ERRORS = defineUrlErrors({
   api: {
     CURRENT_PASSWORD_INVALID: 'account.password.error.CURRENT_PASSWORD_INVALID',
     VALIDATION_FAILED: 'account.password.error.VALIDATION_FAILED',
+    // The current password is checked against the sign-in attempt limit.
+    CUSTOMER_AUTHENTICATION_THROTTLED: 'auth.error.CUSTOMER_AUTHENTICATION_THROTTLED',
+    // A session an administrator opened on the holder's behalf.
+    IMPERSONATION_NOT_PERMITTED: 'account.error.IMPERSONATION_NOT_PERMITTED',
   },
   own: { CHANGE_FAILED: 'account.password.failed' },
   generic: 'CHANGE_FAILED',
