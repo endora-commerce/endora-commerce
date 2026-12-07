@@ -524,6 +524,7 @@ export function createCustomerAuthPort(
     changePassword: (customerAccountId, currentPassword, newPassword, context) =>
       getService().changePassword(customerAccountId, currentPassword, newPassword, context),
     logout: (sessionId) => getService().logout(sessionId),
+    logoutByCookie: (sessionCookieValue) => getService().logoutByCookie(sessionCookieValue),
   };
 }
 

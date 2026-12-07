@@ -93,7 +93,7 @@ jej nie ma, zostaje przeprowadzony przez konfigurację i dostaje sesję dopiero
 po jej zakończeniu. Ekran weryfikacji dwuetapowej posiadacza pokazuje ten wymóg
 (`totpEnforcedForScope`).
 
-**Kto zostaje wylogowany.** Sesja administratora trwa trzydzieści dni, więc
+**Kto zostaje wylogowany.** Sesja administratora trwa do dwunastu godzin, więc
 wymóg nie czeka na następne logowanie:
 
 - gdy rola zaczyna wymagać weryfikacji dwuetapowej, od razu zostają wylogowani

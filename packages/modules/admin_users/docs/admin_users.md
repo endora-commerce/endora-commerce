@@ -96,8 +96,8 @@ taken to set it up, and gets a session only once setup is finished. The
 holder's own two-step verification screen reports the requirement
 (`totpEnforcedForScope`).
 
-**Who is signed out.** An administrator session lasts thirty days, so the
-requirement does not wait for the next sign-in:
+**Who is signed out.** An administrator session lasts up to twelve hours, so
+the requirement does not wait for the next sign-in:
 
 - when a role starts requiring two-step verification, every holder who has
   not set it up is signed out at once;

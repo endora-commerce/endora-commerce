@@ -95,13 +95,9 @@ export async function registerAdminPublicRoutes(
   app.post('/api/v1/auth/admin/logout', { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
     const cookies = (request as { cookies?: Record<string, string | undefined> }).cookies;
     const raw = cookies?.[ADMIN_SESSION_COOKIE_NAME];
-    if (raw) {
-      const dot = raw.indexOf('.');
-      if (dot !== -1) {
-        const sessionId = raw.slice(0, dot);
-        if (sessionId) await adminAuthService.logout(sessionId);
-      }
-    }
+    // Ends the session the cookie's token proves and no other. A cookie whose
+    // token does not match ends nothing and is answered as an absent one is.
+    if (raw) await adminAuthService.logout(raw);
     reply.clearCookie(ADMIN_SESSION_COOKIE_NAME, { path: '/' });
     return reply.status(204).send();
   });
