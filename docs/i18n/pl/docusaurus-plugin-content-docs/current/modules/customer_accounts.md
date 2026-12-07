@@ -249,6 +249,15 @@ kończone, więc zablokowany albo usunięty kupujący zostaje od razu wylogowany
 jest nieosiągalny, zapis pozostaje, a błąd trafia do logu. Zablokowanie konta już
 zablokowanego albo odblokowanie niezablokowanego niczego nie zmienia ani nie zapisuje.
 
+**Ogłoszenie wycofania.** Po zatwierdzeniu zablokowania, gdy sesje są już zakończone, ogłaszane
+jest `customer_account.blocked.v1` (`CUSTOMER_ACCOUNT_BLOCKED_EVENT`); po zatwierdzeniu usunięcia
+konta albo usunięcia członka z organizacji — `customer_account.deleted.v1`
+(`CUSTOMER_ACCOUNT_DELETED_EVENT`). Każde niesie `eventId`, `occurredAt`, `customerAccountId`
+i `organizationId`, a jego schemat jest w `@endora-commerce/contracts`. Zablokowanie, które
+niczego nie zmienia, odblokowanie, przywrócenie i zapis, który nie został zatwierdzony, niczego
+nie ogłaszają. Anonimizacja zachowuje własne `customer_account.anonymized.v1`. `api_keys`
+unieważnia klucze konta na wszystkie trzy.
+
 **Kto zapisał.** Aktor jest aktorem z bieżącego kontekstu, nigdy parametrem: administrator w
 żądaniu panelu albo w `withSystemScopeActingFor`; aktor **system** w `withSystemScope` w procesie
 w tle, który nie zapisuje administratora — blokada przez system zostawia
