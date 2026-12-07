@@ -623,6 +623,20 @@ describe('organization roles — the upgrade replay (170 WP-13a, WP-13)', () => 
         Object.fromEntries(POPULATION.carts.map((c) => [c.key, c.approvalStatus])),
       );
     });
+
+    it('sends an orderable cart approved with no recorded contents back to pending approval at the later upgrade', async () => {
+      const carts = await execute<{ id: string; approval_status: string }>(
+        `select "id", "approval_status" from "carts" where "id" in (${POPULATION.carts.map(() => '?').join(', ')})`,
+        POPULATION.carts.map((c) => c.id),
+      );
+      const moved = new Set(
+        POPULATION.carts.filter((c) => c.approvalStatus === 'approved' && c.status === 'active').map((c) => c.key),
+      );
+      expect([...moved]).toEqual(['B.cart.approved']);
+      expect(Object.fromEntries(carts.map((c) => [ORACLE_KEY_OF_ID.get(c.id), c.approval_status]))).toEqual(
+        Object.fromEntries(POPULATION.carts.map((c) => [c.key, moved.has(c.key) ? 'pending' : c.approvalStatus])),
+      );
+    });
   });
 
   it('answers every gated request as the oracle recorded, but for the expected differences at their `after`', async () => {
