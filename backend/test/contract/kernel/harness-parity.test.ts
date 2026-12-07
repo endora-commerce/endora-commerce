@@ -1094,7 +1094,7 @@ describe('T076 — the drift between the roots is an exact ledger', () => {
       'encryption key, and on an unset session or newsletter key; the harness never runs as ' +
       'production and pins its own keys, so the refusal is exercised by nothing here. The rule is ' +
       "proved over its inputs by the platform's `production-secrets.test.ts`, and through " +
-      '`composeApp()` by `integration/kernel/production-secrets-boot.test.ts`.',
+      '`composeApp()` by `unit/kernel/production-secrets-boot.test.ts`.',
     attachEscapeHatchAuditWriter:
       'Production persists every escape-hatch widening to `audit_log_entries` (owner decision ' +
       'of 2026-10-03); the harness attaches no writer, so its widenings reach only the stderr ' +
