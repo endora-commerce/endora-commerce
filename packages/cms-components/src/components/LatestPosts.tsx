@@ -444,7 +444,7 @@ const LATEST_POSTS_FIELDS = {
 };
 
 /** The carousel-only options, hidden for the grid. */
-const CAROUSEL_ONLY = new Set(['slidesPerView', 'effect', 'controls', 'controlsPlacement', 'controlsAlign', 'controlsAlignTo', 'loop', 'bleed', 'transitionMs', 'easing', 'scrollBy', 'autoplay', 'intervalMs', 'equalHeight']);
+const CAROUSEL_ONLY = new Set(['slidesPerView', 'effect', 'controls', 'controlsPlacement', 'controlsAlign', 'controlsAlignTo', 'loop', 'bleed', 'transitionMs', 'easing', 'scrollBy', 'scrollEnd', 'scrollEndSlot', 'autoplay', 'intervalMs', 'equalHeight']);
 
 const latestPostsConfig: ComponentConfig<{ props: LatestPostsProps }> = {
   label: 'Latest posts',
