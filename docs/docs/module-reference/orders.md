@@ -62,6 +62,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `payment_methods` | no | degrades-without `paymentOrderStatusRegistry` — checkout offers no payment method to choose from |
 | `payments` | no | degrades-without `paymentEmailRendererPort` — the order confirmation still goes out, with the payment line written from the method snapshot instead of a gateway’s own wording |
 | `payments` | no | refuses-without `paymentPlacementApplyPort` — the shop takes no orders at all: no payment method is left to choose, and a placement reaching checkout anyway is refused rather than recorded unpaid |
+| `product_visibility_rules` | no | degrades-without `adminProductVisibilityPort` — order lines are not checked against a visibility category |
 | `promotions` | no | refuses-without `promotionService` — no order can be placed or previewed at all — the discount total is recomputed through the promotion engine on every checkout, not only on a discounted basket |
 | `promotions` | no | refuses-without `promotionUsageFinalizer` — a basket carrying a discount cannot become an order — the redemption row is written inside the placement transaction, so the order rolls back with it |
 | `prompt_actions` | no | contributes-to `promptActionToolRegistry` |

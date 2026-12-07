@@ -457,6 +457,17 @@ concurrent passes are harmless: a pass takes only carts that are still due.
   creates for the customer leaves the basket and its mark alone (see *Working
   baskets*). The Orders module reads it at placement and decides whether the order
   may record the quote. The re-priced copy above sets no mark.
+
+  A line of the accepted quote whose product a sales channel's website rule
+  alone leaves off the basket's channel (the product visibility rules module)
+  is kept. The cart view shows it as available and judges it on its minimums,
+  but gives it no product link (`productSlug: null`), because the product page
+  still answers 404. Submit-for-approval judges it the same way, and the Orders
+  module places it while the basket's quote vouches for it. A line off the
+  channel for any other reason — inactive there, outside its publication window,
+  restricted to another organisation — reads unavailable as before. The re-priced
+  copy above (`POST /api/v1/cart/from-quote-request/:id`) still drops such a line
+  as `not_purchasable`.
 - **Shopping List → Cart**: delegated to the existing
   `ShoppingListService.convertToCart`; the carts module
   exposes a port that composition wires to it.

@@ -95,6 +95,19 @@ ważności: `organizationId`, `salesChannelId`, `customerAccountId`, `expiresAt`
   `api_key.not_bound`.
 - Niezgodny kanał ⇒ `403 API_KEY_CHANNEL_MISMATCH` i wpis audytu `api_key.channel_mismatch`.
 
+## Ograniczona widoczność produktów {#restricted-product-visibility}
+
+Gdy moduł `product_visibility_rules` jest włączony, administrator, którego rola ma ograniczoną
+widoczność produktów, nie może utworzyć klucza: klucz działa z zakresem systemowym, którego
+sprawdzanie wierszy zamówień i ofert nie zawęża. `POST /api/v1/admin/api-keys` odpowiada
+`403 FORBIDDEN` z
+`details: { reason: "product_visibility_restricted", code: "product_visibility_restricted_api_key_create" }`,
+po sprawdzeniu uprawnienia ścieżki i przed sprawdzeniem zakresów i powiązania, i niczego nie
+zapisuje. Ekran pokazuje *Nowy klucz API* jako nieaktywny, z krótkim powodem obok. Wyświetlanie i
+unieważnianie kluczy działa bez zmian, a klucze utworzone wcześniej przez tego administratora nadal
+działają. Gdy moduł jest nieobecny lub wyłączony, nikt nie dostaje odmowy. Zasadę opisuje strona
+*Reguły widoczności produktów*.
+
 ## Punkty rozszerzenia
 
 - **Nowe zakresy** — rozszerz `apiKeyScopeSchema` w `@endora-commerce/contracts` i chroń nową trasę

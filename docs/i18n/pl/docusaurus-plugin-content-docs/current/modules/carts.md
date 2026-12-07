@@ -442,6 +442,15 @@ bierze tylko koszyki, które nadal na to czekają.
   *Koszyki robocze*). Moduł zamówień odczytuje je przy składaniu zamówienia i
   rozstrzyga, czy zamówienie może zapisać to zapytanie. Opisana wyżej kopia z ponowną wyceną nie
   ustawia oznaczenia.
+
+  Pozycja zaakceptowanej oferty, której produkt tylko reguła witryny kanału sprzedaży trzyma poza
+  kanałem koszyka (moduł reguł widoczności produktów), zostaje. Widok koszyka pokazuje ją jako
+  dostępną i ocenia według jej minimów, ale nie podaje odnośnika do produktu (`productSlug: null`),
+  bo strona produktu nadal odpowiada 404. Wysłanie do akceptacji ocenia ją tak samo, a moduł
+  zamówień składa ją, dopóki oferta koszyka za nią poręcza. Pozycja spoza kanału z każdego innego
+  powodu — nieaktywna w nim, poza oknem publikacji, ograniczona do innej organizacji — jest jak
+  dotąd niedostępna. Opisana wyżej kopia z ponowną wyceną
+  (`POST /api/v1/cart/from-quote-request/:id`) nadal pomija taką pozycję jako `not_purchasable`.
 - **Lista zakupów → koszyk**: przekazywane do istniejącego `ShoppingListService.convertToCart`; moduł
   koszyków udostępnia port, który kompozycja do niego podłącza.
 

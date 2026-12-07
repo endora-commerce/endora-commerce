@@ -102,6 +102,17 @@ nullable binding/expiry columns `organizationId`, `salesChannelId`,
 - Channel mismatch ⇒ `403 API_KEY_CHANNEL_MISMATCH` + audit row
   `api_key.channel_mismatch`.
 
+## Restricted product visibility {#restricted-product-visibility}
+
+With the `product_visibility_rules` module on, an administrator whose role has limited product
+visibility cannot create a key: a key acts with the system scope, which the order and quote line
+checks do not narrow. `POST /api/v1/admin/api-keys` answers `403 FORBIDDEN` with
+`details: { reason: "product_visibility_restricted", code: "product_visibility_restricted_api_key_create" }`,
+after the route's permission check and before the scopes and the binding are looked at, and writes
+nothing. The screen shows *New API key* disabled with a short reason beside it. Listing and
+revoking keys are unchanged, and keys the administrator created earlier keep working. With the
+module absent or off nobody is refused. The *Product visibility rules* page describes the rule.
+
 ## Extension points
 
 - **New scopes** — extend `apiKeyScopeSchema` in `@endora-commerce/contracts` and gate the

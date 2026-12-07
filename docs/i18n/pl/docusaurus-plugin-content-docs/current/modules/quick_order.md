@@ -106,6 +106,42 @@ innym, dla obu celów, tak samo dla kupującego i operatora.
   pozycjami oznaczonymi dla działu sprzedaży (strona modułu Quote Requests). Nadal jest odrzucane w
   całości, tak jak zakup jednym kliknięciem (§5).
 
+**Przy ograniczonej widoczności produktów (ekran operatora).** Gdy `product_visibility_rules` jest
+włączony, administrator, którego rola jest przypisana do kategorii widoczności albo nie ma żadnej i
+dlatego nie widzi produktów, dostaje na obu trasach panelu odpowiedź według tej kategorii. Liczy się
+administrator, który wysyła żądanie; nic nie jest wnioskowane z rodzaju wywołania.
+
+- **Import** (`/api/v1/admin/quick-order/import`) odpowiada na wiersz, którego produktu lub wariantu
+  administrator nie widzi — wskazany jego SKU albo SKU wariantu — dokładnie tak jak na wiersz z
+  nieznanym SKU: odrzuca go jako `product_not_found`, w jego miejscu, i liczy jak nieznany SKU. Nic
+  w odpowiedzi nie odróżnia ukrytego SKU od nieznanego. Kolumny atrybutów są dopasowywane tylko do
+  wariantów, które administrator widzi: kolumny wskazujące ukryty wariant widocznego produktu dają
+  `variant_not_resolved`, jak kombinacja, której nie ma żaden wariant, a ukryty wariant nigdy nie
+  czyni wiersza `variant_ambiguous`. Produkt, którego wszystkie warianty są ukryte, daje
+  `variant_not_resolved`. Administrator, który nie widzi żadnych produktów, dostaje każdy wiersz
+  z SKU jako nieznany.
+- **Budowanie** (`/api/v1/admin/quick-order/build`) sprawdza każdą pozycję, dla obu celów, po limicie
+  200 pozycji i zanim zapyta koszyk lub zapytanie ofertowe. Gdy którakolwiek pozycja jest poza
+  kategorią, całe budowanie jest odrzucane kodem `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`, a każda
+  odrzucona pozycja jest wskazana jako `{ path: 'items.<i>' }` według indeksu w `items`; nic nie jest
+  zapisywane: koszyk klienta się nie zmienia, a żadne zapytanie ofertowe nie powstaje ani nie
+  dostaje numeru. Pozycja wskazująca produkt lub wariant, który nie istnieje, jest odrzucana tak
+  samo, więc odpowiedź nigdy nie odróżnia produktu ukrytego od brakującego. Odmowa nie wymienia
+  kategorii, ceny ani produktu.
+- **Ekran „Szybkie zamówienie w imieniu klienta”** pokazuje zdanie serwera raz, oznacza każdy
+  odrzucony wiersz podglądu tekstem „Poza Twoją kategorią widoczności. Usuń ten wiersz z pliku lub
+  wklejonego CSV i ponów podgląd.” z ikoną, przenosi fokus do pierwszego oznaczonego wiersza i trzyma
+  przyciski **Zbuduj koszyk** i **Zbuduj zapytanie ofertowe**
+  nieaktywne — z powodem widocznym obok nich — dopóki nowy podgląd nie zastąpi wierszy. Wiersz,
+  na który import odpowiedział jak na nieznany SKU, wygląda jak każdy wiersz z nieznanym SKU.
+
+Administrator bez ograniczeń, a gdy `product_visibility_rules` jest nieobecny, wyłączony lub
+dezaktywowany — każdy, zachowuje działanie opisane w poprzednich akapitach, a pozycję, którą tylko reguła witryny
+trzyma poza kanałem zamówienia, koszyk zgłasza jak dotąd. Własny import i budowanie kupującego —
+także gdy używa ich administrator zalogowany jako ten kupujący — nie sprawdzają żadnej kategorii.
+Strona modułu Reguły widoczności produktów (`product_visibility_rules`) wymienia każdą
+powierzchnię, której to dotyczy.
+
 **Podgląd między importem a budowaniem.** Sklep przechowuje tu podgląd kupującego, gdy ten go
 przegląda i poprawia: `GET /api/v1/quick-order/preview` odpowiada `{ data: preview | null }`, `PUT`
 go zastępuje, a `DELETE` usuwa (`204`). Podgląd to odpowiedź importu z poprawkami kupującego. Moduł
@@ -270,7 +306,10 @@ akceptacji koszyków.
 Korzysta z `orders` (rdzeń zamawiania), `carts`, `quote_requests`, `organizations`,
 `payment_methods`, `delivery_methods`, `catalog`, `addresses` i `settings`. Moduł `orders` **nie**
 zależy od `quick_order`; zakup jednym kliknięciem dostaje `OrderService` przez leniwy getter
-podłączony przy kompozycji.
+podłączony przy kompozycji. Kategorię widoczności administratora odczytuje z
+`product_visibility_rules` (`adminProductVisibilityPort`) i działa bez niego w ograniczonym zakresie:
+gdy moduł jest nieobecny lub wyłączony, budowanie i import operatora niczego nie zawężają ani nie
+odrzucają.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

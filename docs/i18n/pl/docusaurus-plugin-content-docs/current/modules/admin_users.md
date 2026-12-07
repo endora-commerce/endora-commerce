@@ -493,6 +493,20 @@ zostawia żadnego z nich i nikogo nie loguje. Gdy konto klienta zostaje zanonimi
 są usuwane (`impersonation.reasons_erase`, z liczbą usuniętych). Żaden ekran nie pokazuje jeszcze
 zapisanego powodu.
 
+**Ograniczona widoczność produktów.** Gdy moduł `product_visibility_rules` jest włączony,
+administrator, którego rola ma ograniczoną widoczność produktów, nie może rozpocząć logowania jako
+klient: rozpoczęcie odpowiada `403 FORBIDDEN` z
+`details: { reason: "product_visibility_restricted", code: "product_visibility_restricted_impersonation_start" }`,
+po sprawdzeniu `customers:impersonate` i przed wyszukaniem klienta lub organizacji. Ta sama odmowa
+chroni ścieżkę rozpoczęcia w module `customers`, przez `ImpersonationPort.assertMayStart`. Sesja,
+która już trwa, nie jest kończona: działa, dopóki nie zostanie zakończona lub nie wygaśnie, najwyżej
+30 dni od rozpoczęcia, i nie kończy jej ani zmiana roli, ani wylogowanie się z panelu
+administracyjnego. Kończy ją dezaktywacja administratora lub reset jego hasła.
+`GET /api/v1/admin/me` odpowiada `productVisibilityRestricted: true` dla takiego administratora, a w
+pozostałych przypadkach pomija to pole, więc panel administracyjny może wyłączyć akcje, których
+serwer odmawia. Gdy moduł jest nieobecny lub wyłączony, nikt nie dostaje odmowy, a pola nie ma.
+Zasadę opisuje strona *Reguły widoczności produktów*.
+
 ## Encje
 
 `AdminUser` (e-mail, passwordHash, stan weryfikacji dwuetapowej, jedno `adminRoleId`,

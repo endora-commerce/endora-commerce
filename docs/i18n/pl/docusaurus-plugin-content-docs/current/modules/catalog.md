@@ -470,6 +470,37 @@ w całości; ścisłe schematy to `CATALOG_WEBHOOK_EVENT_SCHEMAS` w `@endora-com
 - **Unikalność sluga** — slug jest domyślnie unikalny we wszystkich kanałach sprzedaży; jeśli kolizje
   między językami staną się problemem, nadpisz mechanizm tworzenia slugów w
   `catalog-admin.service.ts`.
+- **Dostępność dla ścieżek zakupu zespołu sprzedaży** — `catalogProductAvailabilityPort.filterAvailable`
+  podaje, które produkty są teraz dostępne w kanale sprzedaży i języku dla danych odbiorców. Z
+  `admitRuleExcluded: true` w zakresie podaje także produkt, który jest poza kanałem tylko dlatego,
+  że pomija go reguła witryny (`productRuleGovernancePort.excludedOnlyByRule` modułu reguł
+  widoczności produktów). Taki produkt jest oceniany tak, jakby był w kanale: niezarchiwizowany i
+  nieusunięty, z aktywnym statusem w kanale (wartość kanału, w przeciwnym razie własny status
+  produktu; status ustawiony dla jednego z języków kanału nie jest odczytywany), w oknie publikacji
+  i dopuszczony przez swoich odbiorców. Ustawiają go tylko ścieżki, które zachowują pozycje
+  zaakceptowanej oferty, oraz ścieżki zamówień administratora. Bez tej flagi, z wyłączonym modułem
+  albo w kanale, którym nie rządzi żadna reguła, odpowiedź się nie zmienia.
+- **Zapisy statusu z hakami** — inny moduł może brać udział, w tej samej transakcji, w każdym zapisie
+  katalogu, który może ponownie aktywować produkt, przez hak polecenia `beforeCommit` na referencjach
+  z `CATALOG_HOOKABLE_ACTIONS` (`@endora-commerce/contracts`), wymieniając `catalog` w
+  `dependencies` swojego manifestu: `product.update`, `product.restore`, `product.bulk_update.undo`,
+  `product.scopes.update`, `product.scoped_values.save` i `product.scoped_values.import` (ścieżka
+  konektora i importu CSV). Edycja zbiorcza nie ma haków: zapis pól każdego produktu działa jako
+  `product.bulk_update.item`, przywrócenie z archiwum jako `product.bulk_update.restore`, a status
+  kanału jako `product.bulk_update.scoped_status` — żadnego z nich nie widzi hak modułu (jej
+  cofnięcie, `product.bulk_update.undo`, ma haki); zbiorcza archiwizacja uruchamia
+  `product.archive`. Pojedyncze przywrócenie i zapis zakresów z edytora produktu i z API pozostają
+  zapisami z hakami `product.restore` i `product.scopes.update`. Aby żaden produkt nie został
+  włączony tam, gdzie hak nie mógłby zadziałać, edycja zbiorcza, która włączyłaby produkt należący do
+  kanału sprzedaży z regułą — status globalny z nieaktywnego na aktywny, przywrócenie produktu o
+  statusie aktywnym albo status kanału na aktywny w tym kanale — kończy się dla tego produktu
+  niepowodzeniem (`governed_reactivation`, `PRODUCT_REACTIVATION_GOVERNED`), a pozostałe zmienia;
+  operator zmienia go w edytorze produktu. Gdy żaden moduł sterujący nie jest włączony, nic nie jest
+  odrzucane. Dane haka
+  (`ProductStatusHookData`) zawierają dla każdego wskazanego produktu jego status globalny oraz flagi
+  archiwizacji i usunięcia przed zapisem i po nim, a także każdą komórkę statusu w zakresie kanału,
+  którą zapis zmienił — wiersz kanału (`languageCode: null`) albo jeden język — z `null` dla komórki,
+  która dziedziczy. Niosą wyłącznie identyfikatory, kody statusów i wartości logiczne.
 
 ## Zapisy po stronie serwera
 
@@ -594,11 +625,12 @@ do żadnej Organizacji, więc jego handler działa w zakresie systemowym.
   `changedFields: []`. Oba zapisy zakresów wycofują zapis, który niczego nie zmienia, i ich hooki
   nie działają.
 - **Edycja masowa nie jest dostępna dla hooków.** Każdy produkt zapisywany przez edycję masową,
-  w trybie bezpośrednim i w kolejce, przechodzi jako `product.bulk_update.item`, która nigdy nie
-  jest deklarowana jako dostępna dla hooków, a jej cofnięcie nie zapisuje żadnej akcji produktu.
-  Hook `product.update` nigdy więc nie widzi edycji masowej ani jej cofnięcia, a wpisy audytu
-  edycji masowej dla poszczególnych produktów są zapisywane pod `product.bulk_update.item` obok
-  podsumowania `product.bulk_update`. Aby reagować na edycje masowe, nasłuchuj
+  w trybie bezpośrednim i w kolejce, przechodzi jako `product.bulk_update.item` (przywrócenie z
+  archiwum jako `product.bulk_update.restore`, status kanału jako
+  `product.bulk_update.scoped_status`), z których żadna nigdy nie jest deklarowana jako dostępna dla
+  hooków, a jej cofnięcie nie zapisuje żadnej akcji produktu. Hook `product.update` nigdy więc nie
+  widzi edycji masowej ani jej cofnięcia, a wpisy audytu edycji masowej dla poszczególnych
+  produktów są zapisywane pod tymi akcjami obok podsumowania `product.bulk_update`. Aby reagować na edycje masowe, nasłuchuj
   `product.updated.v1`, które edycja masowa i jej cofnięcie emitują dla każdego zmienionego
   produktu.
 - **Żaden inny zapis produktu nie jest dostępny dla hooków** — archiwizacja i przywrócenie,
