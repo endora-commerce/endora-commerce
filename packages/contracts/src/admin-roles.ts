@@ -44,10 +44,11 @@ export interface UpsertAdminRoleInput {
 /**
  * Who a role write is made on behalf of.
  *
- * Present for an **operator** write — `PUT /api/v1/admin/admin-roles/:code` —
- * and then the write is held to the grantor's own permissions: a grantor
- * without the wildcard may not hand out, or edit a role holding, a code their
- * own role lacks, and may not change a role the platform or a module seeds.
+ * Present for an **operator** write — `PUT /api/v1/admin/admin-roles/:code`
+ * and `DELETE /api/v1/admin/admin-roles/:id` — and then the write is held to
+ * the grantor's own permissions: a grantor without the wildcard may not hand
+ * out, edit or delete a role holding a code their own role lacks, and may not
+ * change a role the platform or a module seeds.
  *
  * Absent for a **platform** write: a module's install or boot hook seeding its
  * roles, a one-time upgrade step, the `admin_users create` bootstrap command.
@@ -59,6 +60,12 @@ export interface UpsertAdminRoleOptions {
     readonly permissions: readonly string[];
   };
 }
+
+/**
+ * Who a role deletion is made on behalf of — the same shape, and the same
+ * ceiling, as {@link UpsertAdminRoleOptions}. Absent for a platform write.
+ */
+export type RemoveAdminRoleOptions = UpsertAdminRoleOptions;
 
 /** The wildcard permission code: a role holding it may do everything. */
 export const ADMIN_PERMISSION_WILDCARD = '*';
@@ -99,8 +106,8 @@ export function permissionsNotHeld(
  * role's two-factor flag through {@link PermissionReadPort.resolveRole} at
  * sign-in (issue #349). `remove` refuses a role whose code was
  * registered as system-protected (feature 016 FR-025), and that refusal stays
- * on this side of the port. So does the grant ceiling `upsertByCode` applies
- * when it is given a grantor — see {@link UpsertAdminRoleOptions}.
+ * on this side of the port. So does the grant ceiling `upsertByCode` and
+ * `remove` apply when they are given a grantor — see {@link UpsertAdminRoleOptions}.
  *
  * **Owner off:** the seam fails closed — resolving this port throws
  * `ModuleDisabledError` and the call answers 503 `MODULE_DISABLED`, so nothing
@@ -116,7 +123,7 @@ export interface AdminRolePort {
     input: UpsertAdminRoleInput,
     options?: UpsertAdminRoleOptions,
   ): Promise<AdminRoleRecord>;
-  remove(id: string): Promise<void>;
+  remove(id: string, options?: RemoveAdminRoleOptions): Promise<void>;
 }
 
 /**

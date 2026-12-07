@@ -40,6 +40,8 @@ import {
   EMAIL_ORDER_LABELED_FIELDS,
 } from './schema/component-types.js';
 import { EMAIL_SOCIAL_BRAND_COLORS, EMAIL_SOCIAL_LABELS } from './render/social-icon-svg.js';
+import { sanitizeEmailHtml } from './render/sanitize-email-html.js';
+import { cleanFooterLegalHtml } from './render/render-email-html.js';
 
 const ALIGN_OPTIONS = [
   { label: 'Left', value: 'left' },
@@ -530,10 +532,11 @@ export const EmailRichText: ComponentConfig<EmailRichTextProps> = {
     html: '<p>Rich text. Use {{var your.variable}} for dynamic values.</p>',
     align: 'left',
   },
+  // The canvas shows the markup the sent e-mail carries: the same sanitizer the renderer runs.
   render: ({ html, align }) => (
     <div
       style={{ textAlign: align, fontSize: 15, lineHeight: 1.5, color: '#1f2937' }}
-      dangerouslySetInnerHTML={{ __html: html || '<p></p>' }}
+      dangerouslySetInnerHTML={{ __html: sanitizeEmailHtml(html ?? '') || '<p></p>' }}
     />
   ),
 };
@@ -1121,12 +1124,12 @@ export const EmailFooterLegal: ComponentConfig<EmailFooterLegalProps> = {
     text: 'You received this email because you are subscribed.\n<a href="{{var unsubscribeUrl}}">Unsubscribe</a>',
     align: 'center',
   },
+  // The canvas shows the footer the sent newsletter carries: the renderer's footer html,
+  // without the `{{if unsubscribeUrl}}` guard that only the directive pass reads.
   render: ({ text, align }) => (
     <p
       style={{ margin: 0, fontSize: 12, color: '#6b7280', textAlign: align }}
-      dangerouslySetInnerHTML={{
-        __html: (text || '').replace(/\r?\n/g, '<br />'),
-      }}
+      dangerouslySetInnerHTML={{ __html: cleanFooterLegalHtml(text ?? '') }}
     />
   ),
 };

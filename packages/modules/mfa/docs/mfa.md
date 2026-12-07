@@ -10,7 +10,9 @@ factor (TOTP authenticator apps, with single-use recovery codes) and federated
 sign-in with Google or Microsoft. Both are switched on per surface — the
 storefront and the Admin UI — and, on the storefront, per sales channel. An
 organization can require a second factor of its own members, and a platform
-administrator can reset a member's second factor.
+administrator can reset a member's second factor. An administrator whose reach
+is limited to some organizations resets only the second factor of their
+buyers; a buyer outside them is answered 404, as one that does not exist.
 
 An administrator sets up their own second factor on the **Security** tab of
 **My profile** — open it from your avatar, or with ⌘K / CTRL+K,

@@ -17,6 +17,12 @@ export const MFA_API_ERROR_KEYS = {
   MFA_REAUTH_REQUIRED: 'auth.mfa.error.MFA_REAUTH_REQUIRED',
   MFA_SOCIAL_LAST_CREDENTIAL: 'auth.mfa.error.MFA_SOCIAL_LAST_CREDENTIAL',
   MFA_LAST_FACTOR_REQUIRED: 'auth.mfa.error.MFA_LAST_FACTOR_REQUIRED',
+  // A password given to switch two-step verification off is counted against
+  // the sign-in attempt limit.
+  CUSTOMER_AUTHENTICATION_THROTTLED: 'auth.error.CUSTOMER_AUTHENTICATION_THROTTLED',
+  // How the account signs in is its holder's to change, not a session an
+  // administrator opened on their behalf.
+  IMPERSONATION_NOT_PERMITTED: 'account.error.IMPERSONATION_NOT_PERMITTED',
 } as const;
 
 /** `/account/security?error=<code>`. */

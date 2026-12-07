@@ -46,6 +46,7 @@ import {
   createAccountPasswordVerifier,
   createOrganizationAdminResolver,
   createOrganizationCustomerIdsResolver,
+  createCustomerOrganizationResolver,
 } from './services/account-identity.js';
 import { MfaEnrolmentCountService } from './services/mfa-enrolment-count.service.js';
 import { MfaDeactivationGuardService } from './services/mfa-deactivation-guard.service.js';
@@ -178,6 +179,8 @@ export interface MfaCradle {
   readonly customerActorResolver: (request: FastifyRequest) => {
     customerAccountId: string;
     organizationId: string | null;
+    /** Set while an administrator acts in the customer's session on their behalf. */
+    impersonatorAdminUserId?: string | null;
   };
   readonly adminContextResolver: (request: FastifyRequest) => { adminUserId: string };
   readonly mfaOauthProvider: OAuthProviderPort | undefined;
@@ -337,6 +340,7 @@ export function registerModule(ctx: ModuleContext): void {
               ),
             resolveOrganizationCustomerIds:
               createOrganizationCustomerIdsResolver(customerAccounts),
+            resolveCustomerOrganization: createCustomerOrganizationResolver(customerAccounts),
             resolveAccountEmail: createAccountEmailResolver(customerAccounts, adminUsers),
             verifyAccountPassword: createAccountPasswordVerifier(
               lazyPort<CustomerPasswordVerificationPort>(

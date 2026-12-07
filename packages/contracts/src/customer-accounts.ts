@@ -44,6 +44,40 @@ export const CustomerAccountAnonymizedEventV1Schema = z
   .strict();
 export type CustomerAccountAnonymizedEventV1 = z.infer<typeof CustomerAccountAnonymizedEventV1Schema>;
 
+// --- the withdrawal events -----------------------------------------------------
+//
+// An account stops acting when it is blocked or deleted. Each write announces it
+// once it has committed, and only when it changed the account, so a module
+// holding something that acts as the account (an API key bound to it) can stop
+// it. Ids only, the same shape as the anonymisation event. Unblocking and
+// restoring announce nothing: what a module withdrew stays withdrawn.
+
+/** `customer_account.blocked` committed and blocked the account (a staff block). */
+export const CUSTOMER_ACCOUNT_BLOCKED_EVENT = 'customer_account.blocked.v1';
+
+export const CustomerAccountBlockedEventV1Schema = z
+  .object({
+    eventId: z.string().min(1),
+    occurredAt: isoDateTimeSchema,
+    customerAccountId: z.string().uuid(),
+    organizationId: z.string().uuid(),
+  })
+  .strict();
+export type CustomerAccountBlockedEventV1 = z.infer<typeof CustomerAccountBlockedEventV1Schema>;
+
+/** `customer_account.deleted` or `customer_account.remove_member` committed: the account is soft-deleted. */
+export const CUSTOMER_ACCOUNT_DELETED_EVENT = 'customer_account.deleted.v1';
+
+export const CustomerAccountDeletedEventV1Schema = z
+  .object({
+    eventId: z.string().min(1),
+    occurredAt: isoDateTimeSchema,
+    customerAccountId: z.string().uuid(),
+    organizationId: z.string().uuid(),
+  })
+  .strict();
+export type CustomerAccountDeletedEventV1 = z.infer<typeof CustomerAccountDeletedEventV1Schema>;
+
 // --- customer groups ---------------------------------------------------------
 //
 // Feature 076, D-79 — the segmentation bucket a customer belongs to. It used to
@@ -613,6 +647,14 @@ export interface CustomerAuthenticationThrottlePort {
 export interface CustomerChangePasswordContext {
   /** The raw session cookie the request carried. */
   sessionCookieValue?: string | undefined;
+  /**
+   * The **verified** known-device cookie of the request, when it carried one
+   * (see {@link CustomerAuthenticationOrigin}). The current password is checked
+   * through the customer authentication throttle, under the account's e-mail
+   * address — the sign-in form's budget — so this decides whether the device's
+   * own budget applies.
+   */
+  knownDevice?: string | undefined;
 }
 
 export interface CustomerAuthPort {
@@ -722,7 +764,18 @@ export interface CustomerPasswordStatePort {
  * `nonDeactivatable` never enters one.
  */
 export interface CustomerPasswordVerificationPort {
-  verifyPassword(customerAccountId: string, password: string): Promise<boolean>;
+  /**
+   * `context` says where the request came from, when the caller knows. The
+   * comparison goes through {@link CustomerAuthenticationThrottlePort}, under
+   * the account's e-mail address, so repeated wrong passwords here are limited
+   * together with the ones typed at sign-in, and the call rejects with 429
+   * `CUSTOMER_AUTHENTICATION_THROTTLED` while a wait is running.
+   */
+  verifyPassword(
+    customerAccountId: string,
+    password: string,
+    context?: CustomerAuthenticationOrigin,
+  ): Promise<boolean>;
 }
 
 /**

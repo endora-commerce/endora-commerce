@@ -580,7 +580,13 @@ function renderSocial(p: EmailSocialProps): string {
   return row(`<div style="text-align:${p.align};padding:8px 0;line-height:1;">${parts}</div>`);
 }
 
-function prepareFooterLegalHtml(text: string): string {
+/**
+ * An `EmailFooterLegal` text as the e-mail shows it once its directives have
+ * run with an unsubscribe URL set: line breaks as `<br />`, an unsubscribe
+ * placeholder written as a link, and the result through the e-mail sanitizer.
+ * The builder canvas draws a footer block from this.
+ */
+export function cleanFooterLegalHtml(text: string): string {
   let t = text || '';
   const alreadyLinked = /href\s*=\s*["']\s*\{\{\s*var\s+unsubscribeUrl\s*\}\}/i.test(t);
   if (!alreadyLinked && t.includes('{{var unsubscribeUrl}}')) {
@@ -596,7 +602,16 @@ function prepareFooterLegalHtml(text: string): string {
       );
     }
   }
-  return guardUnsubscribeLink(sanitizeEmailHtml(t.replace(/\r?\n/g, '<br />')));
+  return sanitizeEmailHtml(t.replace(/\r?\n/g, '<br />'));
+}
+
+/**
+ * An `EmailFooterLegal` text as the renderer writes it into the e-mail:
+ * {@link cleanFooterLegalHtml}, with the unsubscribe link wrapped in its
+ * `{{if unsubscribeUrl}}` guard (issue #520).
+ */
+export function prepareFooterLegalHtml(text: string): string {
+  return guardUnsubscribeLink(cleanFooterLegalHtml(text));
 }
 
 /**
