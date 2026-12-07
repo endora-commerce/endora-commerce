@@ -73,11 +73,19 @@ export async function registerBlogAdminRoutes(
     urlPrefixService: BlogUrlPrefixService;
     urlKeyService: BlogUrlKeyService;
     authors: BlogAuthors;
-    requireAdmin?: RequireAdminFactory;
+    /** `auth`'s admin guard factory. Required: the blog has no unguarded admin route. */
+    requireAdmin: RequireAdminFactory;
   },
 ): Promise<void> {
-  const requireRead = deps.requireAdmin?.('blog.read') ?? (async () => {});
-  const requireWrite = deps.requireAdmin?.('blog.write') ?? (async () => {});
+  // Checked at runtime as well as by the type: a composition that resolves no
+  // guard must not register the routes at all, rather than register them open.
+  if (typeof deps.requireAdmin !== 'function') {
+    throw new Error(
+      '[blog] registerBlogAdminRoutes needs the requireAdmin factory (owned by `auth`); the blog admin routes were not registered.',
+    );
+  }
+  const requireRead = deps.requireAdmin('blog.read');
+  const requireWrite = deps.requireAdmin('blog.write');
 
   // ── Posts ──────────────────────────────────────────────────────────
 
