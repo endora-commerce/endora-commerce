@@ -31,7 +31,7 @@ describe('page translation destination', () => {
       'cms.page_builder.translation.max_source_characters': 40000,
     };
     const config = await resolveTranslationConfig({
-      readSetting: async (code) => settings[code],
+      readSetting: async (code: string) => settings[code],
       isCredentialsPresent: () => true,
       resolveCredential: async () =>
         ({

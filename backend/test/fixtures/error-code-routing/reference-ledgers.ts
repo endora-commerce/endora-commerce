@@ -435,6 +435,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'dead: only a failed delivery can be retried. A 409. The raiser is the platform\'s ' +
       '`command_outbox.retry` Command.',
   },
+  OUTBOUND_DESTINATION_NOT_ALLOWED: {
+    to: '_i18n',
+    reason:
+      'Minted for an operator-configured destination that is not a public address and that the ' +
+      'deployment\'s OUTBOUND_ALLOWED_CIDRS does not list: a webhook target, a feed delivery host, a ' +
+      'relay or tag-container URL, a credential\'s endpoint. A 422, nothing saved. The raiser is the ' +
+      'platform\'s outbound-destination guard in `@endora-commerce/platform/http`.',
+  },
   POLICY_EVALUATION_FAILED: {
     to: '_i18n',
     reason:
@@ -3951,6 +3959,13 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'A retry of a command outbox row that is not dead. The noun is the command outbox, the ' +
       'platform\'s own table of afterCommit deliveries for every module; the hook module a row ' +
       'is for is a column of the row, not the owner of the refusal.',
+  },
+  OUTBOUND_DESTINATION_NOT_ALLOWED: {
+    tier: 'T3',
+    reason:
+      'A destination that is not a public address. The noun is an outbound destination, which the ' +
+      'platform\'s guard judges for every module that stores one at once; the field is in the ' +
+      'details, and the module that owns the field does not own the refusal.',
   },
   POLICY_EVALUATION_FAILED: {
     tier: 'T3',

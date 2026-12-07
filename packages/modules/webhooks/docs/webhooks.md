@@ -30,6 +30,16 @@ signature with `timingSafeEqual` and dedupe on the event id.
 The *Subscribing to webhooks* section of Endora's Integrations guide carries the
 verification example.
 
+## Target address
+
+The target URL must point at a public address. Saving one whose host is, or resolves to, a
+loopback, private, link-local or otherwise internal address answers
+`422 OUTBOUND_DESTINATION_NOT_ALLOWED` with `details.field` `url`; a name that does not resolve yet
+is accepted. Every delivery checks the address again before sending, and connects to exactly the
+address it checked. A refused delivery is recorded as `dead_lettered` with the error
+*destination not allowed* and is not retried. A deployment whose receiver is on its internal
+network lists that network in `OUTBOUND_ALLOWED_CIDRS`.
+
 ## Retry model
 
 Up to 8 attempts per delivery, exponential backoff starting at 1 s, 10 s

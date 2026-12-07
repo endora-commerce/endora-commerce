@@ -45,7 +45,7 @@ function target(over: Partial<FeedDeliveryTarget>): FeedDeliveryTarget {
 }
 
 function fakeFtp() {
-  const access = vi.fn(async () => undefined);
+  const access = vi.fn(async (_options: unknown) => undefined);
   const client = {
     access,
     cd: vi.fn(async () => undefined),
@@ -59,7 +59,7 @@ function fakeFtp() {
 }
 
 function fakeSftp() {
-  const connect = vi.fn(async () => undefined);
+  const connect = vi.fn(async (_options: unknown) => undefined);
   const client = {
     connect,
     exists: vi.fn(async () => 'd'),

@@ -237,6 +237,11 @@ export const manifest = defineModuleManifest({
     // point's evaluation, which the platform runs for every owner: a 500 when a
     // participant failed on a fail-closed point or the decision was refused.
     { code: 'POLICY_EVALUATION_FAILED' },
+    // T3 by noun (1). The noun is an outbound destination, which the platform's
+    // guard judges for every module that stores one — webhooks, product feeds,
+    // the tag containers, the feedback relay, credentials: a 422 when the
+    // destination is not a public address and the deployment does not list it.
+    { code: 'OUTBOUND_DESTINATION_NOT_ALLOWED' },
     // T3 by noun (11) — `specs/192-organization-merge/` data-model §6. The noun is
     // a record merge, which the platform's merge mechanism runs for every host
     // type: `organizations` hosts one today and `projects` will host another,

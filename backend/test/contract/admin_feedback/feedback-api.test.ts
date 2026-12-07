@@ -1,4 +1,6 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   ADMIN_FEEDBACK_DEFAULT_RELAY_URL,
   ADMIN_FEEDBACK_ERROR_CODES,
@@ -16,12 +18,12 @@ import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 /**
  * `POST /api/v1/admin/feedback` (issue #379), through the composed
  * application: the guard, the validation envelope, the relay setting and what
- * the relay is sent. The relay is the global `fetch`, answered here for its
- * host only; every other request passes through.
+ * the relay is sent. The relay is a local HTTP server; the loopback address it
+ * listens on is allow-listed for the test through `OUTBOUND_ALLOWED_CIDRS`,
+ * because a relay address must otherwise be a public one.
  */
 const URL = '/api/v1/admin/feedback';
 const ADMIN = { b2b_session: 'stub-admin-session' };
-const RELAY_HOST = new globalThis.URL(ADMIN_FEEDBACK_DEFAULT_RELAY_URL).host;
 const BODY = {
   message: 'The order list forgets my filters.',
   email: 'anna@shop.example',
@@ -32,29 +34,41 @@ const BODY = {
 
 describe('POST /api/v1/admin/feedback (issue #379)', () => {
   let h: BackendServerHandle;
-  const realFetch = globalThis.fetch;
-  let relayAnswer: () => Response = () => new Response('{"ok":true}', { status: 200 });
-  const relayCalls: Array<{ url: string; init: RequestInit | undefined }> = [];
+  let relay: Server;
+  let relayUrl = '';
+  const previousAllowList = process.env['OUTBOUND_ALLOWED_CIDRS'];
+  let relayAnswer: { status: number; body: string } = { status: 200, body: '{"ok":true}' };
+  const relayCalls: Array<{ path: string; body: string }> = [];
 
   beforeAll(async () => {
-    h = await setupBackendServer();
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = input instanceof Request ? input.url : String(input);
-      if (new globalThis.URL(url).host !== RELAY_HOST) return realFetch(input, init);
-      relayCalls.push({ url, init });
-      return relayAnswer();
+    process.env['OUTBOUND_ALLOWED_CIDRS'] = '127.0.0.1/32';
+    relay = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        relayCalls.push({ path: req.url ?? '', body: Buffer.concat(chunks).toString('utf8') });
+        res.writeHead(relayAnswer.status, { 'content-type': 'application/json' });
+        res.end(relayAnswer.body);
+      });
     });
+    await new Promise<void>((resolve) => relay.listen(0, '127.0.0.1', resolve));
+    relayUrl = `http://127.0.0.1:${(relay.address() as AddressInfo).port}/api/platform-feedback/`;
+    h = await setupBackendServer();
+    await setRelay(relayUrl);
   });
 
   afterEach(async () => {
     relayCalls.length = 0;
-    relayAnswer = () => new Response('{"ok":true}', { status: 200 });
-    await setRelay(ADMIN_FEEDBACK_DEFAULT_RELAY_URL);
+    relayAnswer = { status: 200, body: '{"ok":true}' };
+    await setRelay(relayUrl);
   });
 
   afterAll(async () => {
-    vi.restoreAllMocks();
+    await setRelay(ADMIN_FEEDBACK_DEFAULT_RELAY_URL);
     await teardownBackendServer(h);
+    await new Promise<void>((resolve) => relay.close(() => resolve()));
+    if (previousAllowList === undefined) delete process.env['OUTBOUND_ALLOWED_CIDRS'];
+    else process.env['OUTBOUND_ALLOWED_CIDRS'] = previousAllowList;
   });
 
   async function setRelay(value: string): Promise<void> {
@@ -89,10 +103,9 @@ describe('POST /api/v1/admin/feedback (issue #379)', () => {
     const res = await send(BODY);
     expect(res.statusCode).toBe(204);
     expect(relayCalls).toHaveLength(1);
-    const { url, init } = relayCalls[0]!;
-    expect(url).toBe(ADMIN_FEEDBACK_DEFAULT_RELAY_URL);
-    expect(init?.redirect).toBe('manual');
-    const payload = AdminFeedbackRelayPayloadSchema.parse(JSON.parse(String(init?.body)));
+    const { path, body } = relayCalls[0]!;
+    expect(path).toBe('/api/platform-feedback/');
+    const payload = AdminFeedbackRelayPayloadSchema.parse(JSON.parse(body));
     expect(payload).toMatchObject({
       kind: 'admin_feedback',
       message: BODY.message,
@@ -115,14 +128,14 @@ describe('POST /api/v1/admin/feedback (issue #379)', () => {
   });
 
   it('answers 429 RATE_LIMITED when the relay does', async () => {
-    relayAnswer = () => new Response('{"error":"rate_limited"}', { status: 429 });
+    relayAnswer = { status: 429, body: '{"error":"rate_limited"}' };
     const res = await send(BODY);
     expect(res.statusCode).toBe(429);
     expect(res.json().error.code).toBe(ERROR_CODES.RATE_LIMITED);
   });
 
   it('answers 502 ADMIN_FEEDBACK_DELIVERY_FAILED when the relay refuses', async () => {
-    relayAnswer = () => new Response('{"error":"delivery"}', { status: 502 });
+    relayAnswer = { status: 502, body: '{"error":"delivery"}' };
     const res = await send(BODY);
     expect(res.statusCode).toBe(502);
     expect(res.json().error.code).toBe(ADMIN_FEEDBACK_ERROR_CODES.DELIVERY_FAILED);

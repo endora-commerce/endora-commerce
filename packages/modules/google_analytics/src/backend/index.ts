@@ -2,7 +2,11 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
 import type { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
-import type { CmsBlockSeedPort } from '@endora-commerce/contracts';
+import {
+  GOOGLE_ANALYTICS_SETTING_CODES,
+  type CmsBlockSeedPort,
+  type SettingWriteValidatorRegistryPort,
+} from '@endora-commerce/contracts';
 import type {
   AuditPort,
   ModuleContext,
@@ -10,7 +14,7 @@ import type {
   SettingsReadPort,
 } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
-import { StorefrontRevalidator } from '@endora-commerce/platform/http';
+import { StorefrontRevalidator, outboundDestinationSettingValidator } from '@endora-commerce/platform/http';
 import { GaConfigService } from './services/ga-config.service.js';
 import {
   GaCustomEventsService,
@@ -87,6 +91,16 @@ export interface GoogleAnalyticsCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  // The server-side address is where events are sent: a save is refused unless
+  // it points at a public (or allow-listed) address.
+  ctx.onBoot(() => {
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
+      outboundDestinationSettingValidator({
+        contributorModuleId: 'google_analytics',
+        codes: [GOOGLE_ANALYTICS_SETTING_CODES.SERVER_SIDE_ENDPOINT],
+      }),
+    );
+  });
   ctx.di.register({
     googleAnalyticsServices: ctx
       .asFunction(

@@ -11,7 +11,7 @@ import {
   isUuidShape,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, assertOutboundDestination, assertOutboundHost } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { FeedDelivery } from '../../entities/feed-delivery.entity.js';
 import { ProductFeed } from '../../entities/product-feed.entity.js';
@@ -272,6 +272,9 @@ export class DeliveryConfigService {
           reason: PRODUCT_FEED_ERROR_CODES.DELIVERY_TARGET_REFUSED,
         });
       }
+      // The host is resolved too: a name that answers an internal address is
+      // refused now, with the field named, rather than at the first delivery.
+      await assertOutboundDestination(verdict.url.toString(), { field: 'requestUrl', schemes: ['https:'] });
       const submitted = input.headers ?? [];
       assertNoDuplicateHeaders(submitted);
       const plainHeaders: Record<string, string> = {};
@@ -303,6 +306,8 @@ export class DeliveryConfigService {
         { field: 'passiveMode' },
       );
     }
+
+    await assertOutboundHost(input.host, { field: 'host' });
 
     return {
       ...base,
