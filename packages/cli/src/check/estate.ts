@@ -216,6 +216,19 @@ export const ESTATE: readonly EstateEntry[] = [
     tier: 'B',
   },
   {
+    id: 'check:action-pins',
+    script: 'backend/scripts/check-action-pins.ts',
+    scope: 'repository-only',
+    reason:
+      'its subject is this repository’s own `.github/workflows` and `.github/actions` — the ' +
+      'jobs that build, test and publish it. A module package ships no workflow and is run by ' +
+      'none of its own; the instance that installs it has its CI written by its owner, not ' +
+      'composed from packages.',
+    subjectDeclaration: null,
+    readsArtefact: false,
+    tier: 'C',
+  },
+  {
     id: 'check:action-route-permissions',
     script: 'backend/scripts/check-action-route-permissions.ts',
     scope: 'package',

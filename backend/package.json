@@ -24,6 +24,7 @@
     "cache:clear": "tsx --env-file-if-exists=.env src/cli.ts settings cache-clear",
     "cart:abandonment-sweep": "tsx --env-file-if-exists=.env src/cli.ts carts abandonment-sweep",
     "channel:resolution": "tsx scripts/check-channel-resolution.ts",
+    "check:action-pins": "tsx scripts/check-action-pins.ts",
     "check:action-route-permissions": "tsx scripts/check-action-route-permissions.ts",
     "check:admin-forms": "tsx scripts/check-admin-forms.ts",
     "check:admin-surface": "tsx scripts/check-admin-surface.ts",

@@ -166,6 +166,30 @@ describe('check-block-renderers — what it refuses', () => {
   });
 
   it.each([
+    ['src/admin/badge-email.tsx', '{{ __html: props.html }}', 'an e-mail editor component, the prop itself'],
+    ['src/admin/badge-email.tsx', '{{ __html: String(props.html) }}', 'an e-mail editor component, another call'],
+    ['src/admin/badge-editor.tsx', '{{ __html: props.html }}', 'a CMS editor component, the prop itself'],
+  ])('raw HTML in %s injected as %s (%s)', (file, value) => {
+    expect(
+      kindsOver({
+        [file]:
+          'export default function Editor(props: { html?: string }) {\n' +
+          `  return <span dangerouslySetInnerHTML=${value} />;\n` +
+          '}\n',
+      }),
+    ).toEqual(['raw-html']);
+  });
+
+  it('raw HTML in an e-mail layer', () => {
+    expect(
+      kindsOver({
+        'src/email/preview.ts':
+          'export const preview = (props: { html: string }) => ({ dangerouslySetInnerHTML: { __html: props.html } });\n',
+      }),
+    ).toEqual(['raw-html']);
+  });
+
+  it.each([
     ["import { createElement } from 'react';", 'React'],
     ["import { readFileSync } from 'node:fs';", 'a Node built-in'],
     ["import { renderEmailHtml } from '@endora-commerce/email-components';", "the package's React root"],
@@ -220,6 +244,23 @@ describe('check-block-renderers — what it must not refuse', () => {
           "import * as cms from '@endora-commerce/cms-components';\n" +
           'export function Extra(props: { html?: string }) {\n' +
           "  return <div dangerouslySetInnerHTML={{ __html: cms.sanitizeRichHtml(props.html ?? '') }} />;\n" +
+          '}\n',
+      }),
+    ).toEqual([]);
+  });
+
+  it('editor components that clean their html — the e-mail cleaner and the rich-text one', () => {
+    expect(
+      kindsOver({
+        'src/admin/badge-email.tsx':
+          "import { sanitizeEmailHtml } from '@endora-commerce/email-components/render/sanitize-email-html';\n" +
+          'export default function BadgeEmail(props: { html?: string }) {\n' +
+          "  return <div dangerouslySetInnerHTML={{ __html: sanitizeEmailHtml(props.html ?? '') }} />;\n" +
+          '}\n',
+        'src/admin/badge-editor.tsx':
+          "import { sanitizeRichHtml } from '@endora-commerce/cms-components';\n" +
+          'export default function BadgeEditor(props: { html?: string }) {\n' +
+          "  return <div dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(props.html ?? '') }} />;\n" +
           '}\n',
       }),
     ).toEqual([]);

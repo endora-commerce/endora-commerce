@@ -918,6 +918,7 @@
   "errors.FORBIDDEN.organization_cannot_transact": "Twoja organizacja nie może składać zamówień w obecnym statusie. Skontaktuj się ze swoim opiekunem konta, aby przywrócić możliwość zamawiania.",
   "errors.FORBIDDEN.customer_outside_assignment_scope": "Możesz tworzyć i wyceniać zamówienia wyłącznie dla klientów z przypisanych do Ciebie organizacji.",
   "errors.FORBIDDEN.reorder_disabled": "Ponowne zamawianie jest wyłączone w tym kanale sprzedaży.",
+  "errors.IMPERSONATION_NOT_PERMITTED": "Tę zmianę może wprowadzić tylko właściciel konta. Nie można jej wprowadzić w sesji otwartej w jego imieniu.",
   "errors.INTERNAL": "Wewnętrzny błąd serwera.",
   "errors.INTERNAL.customer_account_organization_missing": "Twoje konto nie jest powiązane z żadną organizacją, więc nie można zrealizować tego żądania. Skontaktuj się z pomocą techniczną.",
   "errors.INVALID_CREDENTIALS": "Nieprawidłowy e-mail lub hasło. Spróbuj ponownie.",

@@ -351,6 +351,11 @@ export const ERROR_CODES = {
   // instead of the opaque guard string (mirrors ACCOUNT_BLOCKED).
   INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
   CURRENT_PASSWORD_INVALID: 'CURRENT_PASSWORD_INVALID',
+  // 403 — a change only the account holder may make (how they sign in: the
+  // password, two-step verification, linked sign-in identities, an
+  // organization's two-step requirement), asked from a session an
+  // administrator opened on the customer's behalf.
+  IMPERSONATION_NOT_PERMITTED: 'IMPERSONATION_NOT_PERMITTED',
   TWO_FACTOR_REQUIRED: 'TWO_FACTOR_REQUIRED',
   TWO_FACTOR_REQUIRED_BY_ROLE: 'TWO_FACTOR_REQUIRED_BY_ROLE',
   CANNOT_REMOVE_LAST_ADMIN: 'CANNOT_REMOVE_LAST_ADMIN',
