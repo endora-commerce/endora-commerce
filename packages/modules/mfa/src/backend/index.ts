@@ -178,6 +178,8 @@ export interface MfaCradle {
   readonly customerActorResolver: (request: FastifyRequest) => {
     customerAccountId: string;
     organizationId: string | null;
+    /** Set while an administrator acts in the customer's session on their behalf. */
+    impersonatorAdminUserId?: string | null;
   };
   readonly adminContextResolver: (request: FastifyRequest) => { adminUserId: string };
   readonly mfaOauthProvider: OAuthProviderPort | undefined;

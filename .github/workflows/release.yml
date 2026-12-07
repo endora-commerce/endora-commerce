@@ -33,8 +33,9 @@
 # difference would be invisible in the run list. One job, two steps.
 #
 # `contents: write` is scoped to the job and is what `gh release create` and
-# the asset upload need. `publish.yml` keeps its own, different grant — the
-# provenance token — and the two never meet in one job.
+# the asset upload need; the workflow itself grants nothing. `publish.yml`
+# keeps its own, different grant — the provenance token — and the two never
+# meet in one job.
 
 name: release
 
@@ -43,8 +44,8 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
 
-permissions:
-  contents: read
+# Nothing at the top: the job states what it uses.
+permissions: {}
 
 jobs:
   release:
@@ -58,12 +59,14 @@ jobs:
       REPO_URL: ${{ github.server_url }}/${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The previous tag and both trees at the two tags: the whole history.
           fetch-depth: 0
           fetch-tags: true
-      - uses: actions/setup-node@v7
+          # `gh` reads `GH_TOKEN`; git never pushes from this job.
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.22.2'
       # No install and no build: the script is dependency-free Node with

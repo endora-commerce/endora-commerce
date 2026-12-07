@@ -611,6 +611,33 @@ const PUBLISHED_HTTP_SURFACE: readonly string[] = [
   'pricedAudienceOf',
   'providePricingSubjectResolver',
   'PricingSubjectResolver',
+  // The one guard every operator-configured outbound destination goes through — a webhook
+  // target, a feed delivery host, a relay address, a server-side tag container: one rule for
+  // which addresses a destination may resolve to, and one request that connects only there.
+  // The thrown errors and the option and verdict types travel with the functions, or a
+  // consumer could not call them.
+  'OUTBOUND_ALLOW_LIST_ENV',
+  'OUTBOUND_LIMITS',
+  'classifyOutboundAddress',
+  'isOutboundAddressAllowed',
+  'parseOutboundAllowList',
+  'outboundAllowListFromEnv',
+  'validateOutboundUrl',
+  'refuseForbiddenOutboundAddresses',
+  'checkOutboundDestination',
+  'resolveOutboundHost',
+  'outboundFetch',
+  'OutboundDestinationRefusedError',
+  'OutboundTransferError',
+  'OutboundAddressClass',
+  'OutboundAllowList',
+  'OutboundRefusalReason',
+  'OutboundUrlVerdict',
+  'OutboundResolver',
+  'OutboundResolvedAddress',
+  'OutboundGuardOptions',
+  'OutboundRequestInit',
+  'OutboundFetchOptions',
 ];
 
 /** `src/events/index.ts` — the `./events` subpath, as MR !880 built it. */

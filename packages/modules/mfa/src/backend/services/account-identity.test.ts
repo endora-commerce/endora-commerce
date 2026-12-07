@@ -186,6 +186,22 @@ describe('createAccountPasswordVerifier', () => {
     await expect(verify('customer', 'c-1', 'wrong')).resolves.toBe(false);
   });
 
+  it('hands the customer check the verified known device, so the device keeps its own attempt budget', async () => {
+    const seen: unknown[] = [];
+    const verify = createAccountPasswordVerifier(
+      {
+        verifyPassword: async (_id: string, _password: string, context?: unknown) => {
+          seen.push(context);
+          return true;
+        },
+      },
+      admins,
+    );
+    await verify('customer', 'c-1', 'right', { ip: '10.0.0.5', knownDevice: 'device-1' });
+    await verify('customer', 'c-1', 'right', { ip: '10.0.0.5' });
+    expect(seen).toEqual([{ knownDevice: 'device-1' }, undefined]);
+  });
+
   it('does not cross the two surfaces', async () => {
     const verify = createAccountPasswordVerifier(customers, admins);
     await expect(verify('customer', 'a-1', 'right')).resolves.toBe(false);

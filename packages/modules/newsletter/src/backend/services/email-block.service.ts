@@ -8,6 +8,7 @@ import {
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { cleanEmailBuilderContent } from '@endora-commerce/email-components/tree/clean-stored-html';
 import { NewsletterEmailBlock } from '../entities/newsletter-email-block.entity.js';
 import type { ContentTree, EmailEmbeds } from './content.service.js';
 import { recordAuditFromContext } from '@endora-commerce/platform/commands';
@@ -18,8 +19,9 @@ interface ContentEnvelope {
   languages: Record<string, ContentTree>;
 }
 
+/** Stored as the sent e-mail renders it, so the builder canvas reads the same markup. */
 function wrap(tree: ContentTree): ContentEnvelope {
-  return { schema_version: 1, languages: { default: tree } };
+  return { schema_version: 1, languages: { default: cleanEmailBuilderContent(tree) } };
 }
 
 function unwrap(content: Record<string, unknown>, language?: string): ContentTree {

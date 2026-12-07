@@ -3,6 +3,7 @@ import {
   ERROR_CODES,
   ITEMS_TABLE_BLOCK_NAME,
   ITEMS_TABLE_LIMITS,
+  UUID_SHAPE_PATTERN,
   itemsTablePropsSchema,
   documentContentByteSize,
   documentLanguageRe,
@@ -67,6 +68,30 @@ function validateItemsTable(index: number, props: Readonly<Record<string, unknow
   }
 }
 
+const LIBRARY_FILE_URL = new RegExp(`/assets/file/${UUID_SHAPE_PATTERN}(?:$|[?#])`);
+
+/**
+ * A document's images come from the assets library (`embed-asset-images.ts`):
+ * the renderer fetches nothing from the network, so an image `src` that is a
+ * web address outside the library would print nothing — and is refused here,
+ * while the operator can still pick the image from the library. The library's
+ * own file address, which the editor stores beside the asset id for its
+ * preview, and an inline `data:` image are accepted.
+ */
+function assertImageFromLibrary(index: number, blockName: string, props: Readonly<Record<string, unknown>>): void {
+  const raw = props['src'];
+  if (typeof raw !== 'string') return;
+  const src = raw.trim();
+  if (src === '' || /^data:image\//i.test(src)) return;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(src) && !(/^https?:\/\//i.test(src) && LIBRARY_FILE_URL.test(src))) {
+    throw invalid('Choose the image from the assets library: a document does not load images from a web address.', {
+      code: 'image_not_from_library',
+      path: `content.${index}.props.src`,
+      blockName,
+    });
+  }
+}
+
 function invalid(message: string, details: Record<string, unknown>): HttpError {
   return new HttpError(422, ERROR_CODES.DOCUMENT_TEMPLATE_INVALID, message, details);
 }
@@ -105,6 +130,7 @@ export function validateTree(tree: unknown, facts: PaletteFacts): DocumentTempla
   for (const [index, node] of parsed.data.content.entries()) {
     if (facts.palette.has(node.type)) {
       if (node.type === ITEMS_TABLE_BLOCK_NAME) validateItemsTable(index, node.props, facts);
+      assertImageFromLibrary(index, node.type, node.props);
       continue;
     }
     if (facts.isDeclared(node.type)) {

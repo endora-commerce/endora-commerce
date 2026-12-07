@@ -28,8 +28,9 @@ import {
  *   port is present (or it returns `proceed`), login issues the session exactly
  *   as before (password-only fallback, FR-033).
  * - logout: destroy session.
- * - changePassword: argon2 verify of `currentPassword`; reject with
- *   401 CURRENT_PASSWORD_INVALID otherwise; rehash + persist, then end every
+ * - changePassword: argon2 verify of `currentPassword`, inside the sign-in
+ *   attempt limit; reject with 401 CURRENT_PASSWORD_INVALID otherwise (429
+ *   while the limit's wait runs); rehash + persist, then end every
  *   other session of the account, retire its outstanding reset tokens and
  *   withdraw the logins it had begun.
  *
@@ -253,7 +254,24 @@ export class CustomerAuthService {
     if (!customer) {
       throw new HttpError(401, ERROR_CODES.UNAUTHORIZED, 'Customer session required.');
     }
-    const ok = await verifyPassword(customer.passwordHash, currentPassword);
+    // Counted under the account's e-mail address, the key sign-in uses: one
+    // budget for the password wherever it is asked for. While a wait runs this
+    // rejects with 429 before the password is looked at, and before anything
+    // below is written.
+    const check = async (): Promise<{ ok: boolean; customerAccountId: string }> => ({
+      ok: await verifyPassword(customer.passwordHash, currentPassword),
+      customerAccountId: customer.id,
+    });
+    const ok = this.throttle
+      ? await this.throttle.verify(
+          {
+            factor: 'password',
+            account: customer.email,
+            ...(context.knownDevice !== undefined ? { knownDevice: context.knownDevice } : {}),
+          },
+          check,
+        )
+      : (await check()).ok;
     if (!ok) {
       throw new HttpError(
         401,

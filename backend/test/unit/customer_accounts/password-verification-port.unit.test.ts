@@ -1,5 +1,10 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type {
+  CustomerAuthenticationAttempt,
+  CustomerAuthenticationCheckResult,
+  CustomerAuthenticationThrottlePort,
+} from '@endora-commerce/contracts';
 import { hashPassword } from '@endora-commerce/platform/kernel';
 // This test constructs the service itself, over a stubbed `EntityManager`, and
 // its stub compares the class it is handed by **identity**. So the entity has
@@ -55,34 +60,80 @@ async function makeAccount(password: string): Promise<CustomerAccount> {
   } as unknown as CustomerAccount;
 }
 
+/** A throttle that lets every attempt through and records what it was asked. */
+function passThroughThrottle(): {
+  throttle: CustomerAuthenticationThrottlePort;
+  attempts: CustomerAuthenticationAttempt[];
+} {
+  const attempts: CustomerAuthenticationAttempt[] = [];
+  const throttle = {
+    verify: vi.fn(
+      async (attempt: CustomerAuthenticationAttempt, check: () => Promise<CustomerAuthenticationCheckResult>) => {
+        attempts.push(attempt);
+        return (await check()).ok;
+      },
+    ),
+    issueKnownDevice: async () => null,
+  } as unknown as CustomerAuthenticationThrottlePort;
+  return { throttle, attempts };
+}
+
 describe('T052 — customerPasswordVerificationPort', () => {
   it('answers true for the password the stored hash was derived from', async () => {
     const { em } = oneAccount(await makeAccount('correct horse battery staple'));
-    const port = new CustomerPasswordVerificationService(em);
+    const port = new CustomerPasswordVerificationService(em, passThroughThrottle().throttle);
 
     await expect(port.verifyPassword('c-1', 'correct horse battery staple')).resolves.toBe(true);
   });
 
   it('answers false for a wrong password', async () => {
     const { em } = oneAccount(await makeAccount('correct horse battery staple'));
-    const port = new CustomerPasswordVerificationService(em);
+    const port = new CustomerPasswordVerificationService(em, passThroughThrottle().throttle);
 
     await expect(port.verifyPassword('c-1', 'correct horse battery stapler')).resolves.toBe(false);
   });
 
   it('answers false for an unknown id rather than throwing', async () => {
     const { em } = oneAccount(null);
-    const port = new CustomerPasswordVerificationService(em);
+    const port = new CustomerPasswordVerificationService(em, passThroughThrottle().throttle);
 
     await expect(port.verifyPassword('c-missing', 'anything')).resolves.toBe(false);
   });
 
   it('looks the account up by id alone, leaving the session question to the session layer', async () => {
     const { em, reads } = oneAccount(await makeAccount('a-long-enough-password'));
-    const port = new CustomerPasswordVerificationService(em);
+    const port = new CustomerPasswordVerificationService(em, passThroughThrottle().throttle);
 
     await port.verifyPassword('c-1', 'a-long-enough-password');
 
     expect(reads()).toEqual([{ id: 'c-1' }]);
+  });
+
+  it('checks the password through the sign-in attempt limit, under the account’s e-mail address', async () => {
+    const { em } = oneAccount(await makeAccount('a-long-enough-password'));
+    const { throttle, attempts } = passThroughThrottle();
+    const port = new CustomerPasswordVerificationService(em, throttle);
+
+    await expect(port.verifyPassword('c-1', 'a-wrong-password', { knownDevice: 'device-1' })).resolves.toBe(false);
+    await expect(port.verifyPassword('c-1', 'a-long-enough-password')).resolves.toBe(true);
+
+    expect(attempts).toEqual([
+      { factor: 'password', account: 'buyer@example.test', knownDevice: 'device-1' },
+      { factor: 'password', account: 'buyer@example.test' },
+    ]);
+  });
+
+  it('answers what the attempt limit answers while a wait runs, without comparing', async () => {
+    const { em } = oneAccount(await makeAccount('a-long-enough-password'));
+    const refusal = Object.assign(new Error('Too many unsuccessful attempts'), { statusCode: 429 });
+    const throttle = {
+      verify: vi.fn(async () => {
+        throw refusal;
+      }),
+      issueKnownDevice: async () => null,
+    } as unknown as CustomerAuthenticationThrottlePort;
+    const port = new CustomerPasswordVerificationService(em, throttle);
+
+    await expect(port.verifyPassword('c-1', 'a-long-enough-password')).rejects.toBe(refusal);
   });
 });
