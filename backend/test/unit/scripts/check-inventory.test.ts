@@ -26,6 +26,10 @@ import {
   isMigratedModulePath,
 } from '../../../scripts/check-command-coverage.js';
 import {
+  checkActionPins,
+  type ActionPinFindingKind,
+} from '../../../scripts/check-action-pins.js';
+import {
   analyse as actionRouteAnalyse,
   type ActionRecord,
 } from '../../../scripts/check-action-route-permissions.js';
@@ -725,6 +729,21 @@ function applicationReachInput(sources: Record<string, string>): ApplicationReac
 
 /** The fixture enters the check where a real run does: source text in, findings out. */
 const top = (prove: () => number): RedProof => ({ enters: 'top', prove });
+
+/** A workflow with one job whose only step is `step`, for `check-action-pins`. */
+function workflowWithStep(step: string): string {
+  return `on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps:\n${step}\n`;
+}
+
+/** `check-action-pins` over one file's source text: findings of `kind`. */
+function actionPinFindings(
+  source: string,
+  kind: ActionPinFindingKind,
+  path = '.github/workflows/ci.yml',
+): number {
+  return checkActionPins([{ path, source }]).findings.filter((finding) => finding.kind === kind)
+    .length;
+}
 
 /**
  * `check-text-budget` over one module's English bundle **as source text** —
@@ -5858,6 +5877,49 @@ const CHECKS: readonly CheckEntry[] = [
             'src/modules/catalog/services/thing.service.ts',
             MARKED_CALLER_OF_MARKED_UNIT,
           ).filter((f) => f.kind === 'stale-ignore' && f.method === 'publish').length,
+      ),
+    },
+  },
+  {
+    // Every action a workflow or a composite action names outside this
+    // repository is pinned to a commit, with its release beside it. One proof
+    // per finding, plus the two places a `uses:` can sit that are not a step of
+    // a workflow job: a reusable workflow called at job level and a composite
+    // action's own steps.
+    script: 'backend/scripts/check-action-pins.ts',
+    npmScript: 'check:action-pins',
+    job: 'quality',
+    companionTest: 'backend/test/unit/scripts/check-action-pins.test.ts',
+    vacuousGuard: 'exit-2',
+    // Its population is `.github/workflows` and `.github/actions`, files and
+    // the `uses:` inside them.
+    readSize: 'reported',
+    residueGuard: 'not-a-module-walk',
+    red: {
+      'unpinned-action': top(() =>
+        actionPinFindings(workflowWithStep('      - uses: actions/checkout@v7'), 'unpinned-action'),
+      ),
+      'unpinned-reusable-workflow': top(() =>
+        actionPinFindings(
+          'on: push\njobs:\n  call:\n    uses: octo-org/shared/.github/workflows/build.yml@main\n',
+          'unpinned-action',
+        ),
+      ),
+      'unpinned-composite-action-step': top(() =>
+        actionPinFindings(
+          'runs:\n  using: composite\n  steps:\n    - uses: actions/setup-node@v7\n',
+          'unpinned-action',
+          '.github/actions/setup/action.yml',
+        ),
+      ),
+      'unversioned-pin': top(() =>
+        actionPinFindings(
+          workflowWithStep('      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'),
+          'unversioned-pin',
+        ),
+      ),
+      'unpinned-image': top(() =>
+        actionPinFindings(workflowWithStep('      - uses: docker://alpine:3.20'), 'unpinned-image'),
       ),
     },
   },
@@ -12648,6 +12710,10 @@ describe('every red proof enters at the top of the analysis', () => {
       CHECKS.map((check) => [check.script, Object.keys(check.red).length]),
     );
     expect(shapes).toEqual({
+      // Three findings, and the unpinned one proven on all three places a
+      // `uses:` can sit: a step, a job-level reusable workflow and a composite
+      // action's step.
+      'backend/scripts/check-action-pins.ts': 5,
       // Six reach proofs, both stale directions of the ledger, and — since
       // feature 091's Phase 5 — **eight** vacuous reasons rather than seven:
       // R18(4)'s registry/walk disagreement is the new one. R18(6)'s shim

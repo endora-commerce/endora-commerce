@@ -1364,6 +1364,16 @@ export interface RecordedReadSize {
  * widened and no figure was computed from a delta.
  */
 export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
+  'backend/scripts/check-action-pins.ts': {
+    prefix: '[action-pins]',
+    run: { kind: 'tsx', path: 'scripts/check-action-pins.ts', args: [] },
+    // **New.** Every `.github/workflows/*.yml` and every `action.yml` under
+    // `.github/actions/` (there is none today), and the `uses:` references in
+    // them, local ones included.
+    files: 15,
+    sites: 62,
+    sources: [],
+  },
   'backend/scripts/check-action-route-permissions.ts': {
     prefix: '[action-route-permissions]',
     run: { kind: 'tsx', path: 'scripts/check-action-route-permissions.ts', args: [] },
@@ -16611,6 +16621,10 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
  * whose population had been three syntactic shapes).
  */
 export const READ_SIZE_WITHOUT_AN_INDEPENDENT_SOURCE: Readonly<Record<string, string>> = {
+  'backend/scripts/check-action-pins.ts':
+    'the population is the files GitHub itself reads — `.github/workflows/*.yml` and the ' +
+    'composite actions under `.github/actions/` — and nothing else in the tree enumerates ' +
+    'them. The floor is the `uses:` count: a reader that stopped seeing steps exits 2.',
   'backend/scripts/check-diacritic-folds.ts':
     'the population is every source file in the repository that could contain a fold or ' +
     'build a slug. Nothing derives that set: both are legal anywhere, which is the whole ' +

@@ -177,8 +177,9 @@ describe('an invoice PDF carries what an invoice requires (FR-083)', () => {
     expect(text(nodes)).toMatch(/korygując/i);
   });
 
-  it('inlines the logo by asset and by URL, and never leaves a URL for pdfmake to fetch', async () => {
-    vi.stubGlobal('fetch', async () => new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } }));
+  it('inlines a library logo, prints nothing for a web-address logo and fetches nothing', async () => {
+    const fetchSpy = vi.fn(async () => new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } }));
+    vi.stubGlobal('fetch', fetchSpy);
     const { type, loadAssetImage } = setup();
     const { nodes } = await walk(
       type,
@@ -191,7 +192,8 @@ describe('an invoice PDF carries what an invoice requires (FR-083)', () => {
       { invoice: invoice(), amountLocale: 'pl' },
     );
     expect(loadAssetImage).toHaveBeenCalledWith(ASSET);
-    expect(nodes.map((n) => (n as { image?: string }).image?.slice(0, 22))).toEqual(['data:image/png;base64,', 'data:image/png;base64,']);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(nodes.map((n) => (n as { image?: string }).image?.slice(0, 22))).toEqual(['data:image/png;base64,', undefined]);
   });
 });
 
