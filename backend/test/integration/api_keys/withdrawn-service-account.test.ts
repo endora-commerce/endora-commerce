@@ -9,7 +9,8 @@ import {
 } from '../../helpers/test-server.js';
 import { ApiKey, CustomerAccount } from '../../helpers/package-entities.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
-import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
+import { moveAccountToOrganization, predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
+import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 
 /**
@@ -24,6 +25,8 @@ import { withModuleOff } from '../../helpers/off-state.js';
  *   account does not bring them back: a new key has to be issued.
  * - The refusal does not depend on that revocation: an account withdrawn while
  *   `api_keys` was switched off is refused once the module is back.
+ * - The key acts for the organization it was bound to, so an account that now
+ *   belongs to another organization makes the key answer as a revoked one too.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -205,6 +208,17 @@ describe('a key bound to a withdrawn customer account stops working', () => {
       await h.em().fork().nativeUpdate(CustomerAccount, { id: account }, state);
       expect(refusal(await listOrders(key.token)), label).toBe(expected);
     }
+  });
+
+  it('refuses the key once its account belongs to another organization', async () => {
+    const expected = await revokedKeyRefusal();
+    const account = await seedAccount('moved');
+    const key = await mint(account);
+    expect((await listOrders(key.token)).statusCode).toBe(200);
+
+    const other = await seedAdHocOrganization(h.em().fork(), 'withdrawn-service-account other');
+    await moveAccountToOrganization(h.em().fork(), account, other.id);
+    expect(refusal(await listOrders(key.token))).toBe(expected);
   });
 
   it('a block made while api_keys is off succeeds, and the key is refused once the module is back', async () => {

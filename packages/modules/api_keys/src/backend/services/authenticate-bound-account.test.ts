@@ -7,8 +7,9 @@ import { ApiKeyService, type ApiKeyBindingPorts } from './api-key-service.js';
 /**
  * A key bound to a customer account acts as that account, so it authenticates
  * only while the account is active. A blocked, deleted or anonymised account —
- * or one that is gone — makes the key answer exactly as an unknown or revoked
- * one: `null`, which every gate turns into the same 401.
+ * or one that is gone, or one that now belongs to another organization — makes
+ * the key answer exactly as an unknown or revoked one: `null`, which every gate
+ * turns into the same 401.
  */
 
 const TOKEN = 'sk_live_bound-account-test-token';
@@ -20,7 +21,7 @@ type AccountState = {
   anonymizedAt: Date | null;
 } | null;
 
-function serviceFor(options: { bound: boolean; account: AccountState }) {
+function serviceFor(options: { bound: boolean; account: AccountState; accountOrganizationId?: string }) {
   const row = {
     id: 'key-1',
     keyHash: createHash('sha256').update(TOKEN, 'utf8').digest('hex'),
@@ -42,7 +43,7 @@ function serviceFor(options: { bound: boolean; account: AccountState }) {
       lookups.push(id);
       return options.account === null
         ? null
-        : { id, organizationId: row.organizationId, ...options.account };
+        : { id, organizationId: options.accountOrganizationId ?? row.organizationId, ...options.account };
     },
   } as unknown as CustomerAccountReadPort;
   const service = new ApiKeyService(() => em, {
@@ -71,6 +72,16 @@ describe('ApiKeyService.authenticate — the bound account must be active', () =
     ['gone', null],
   ] as const)('refuses a bound key whose account is %s, without stamping it as used', async (_label, account) => {
     const { service, row } = serviceFor({ bound: true, account });
+    await expect(service.authenticate(TOKEN)).resolves.toBeNull();
+    expect(row.lastUsedAt).toBeNull();
+  });
+
+  it('refuses a bound key whose account now belongs to another organization', async () => {
+    const { service, row } = serviceFor({
+      bound: true,
+      account: active,
+      accountOrganizationId: '00000000-0000-4000-8000-0000000000ff',
+    });
     await expect(service.authenticate(TOKEN)).resolves.toBeNull();
     expect(row.lastUsedAt).toBeNull();
   });
