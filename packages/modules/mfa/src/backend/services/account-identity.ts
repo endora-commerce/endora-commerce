@@ -124,10 +124,15 @@ export function createAccountPasswordVerifier(
   password: string,
   context?: AdminAuthenticationOrigin,
 ) => Promise<boolean> {
-  // `context` reaches the administrator port only: it counts the attempt in
-  // the account's authentication throttle, which also counts per address.
+  // Both ports count the attempt in the account's sign-in attempt limit. The
+  // customer one keeps no address counter (the storefront's server is every
+  // shopper's address), so only the verified known device travels to it.
   return async (subjectType, subjectId, password, context) =>
     subjectType === 'admin'
       ? admins.verifyPassword(subjectId, password, context)
-      : customers.verifyPassword(subjectId, password);
+      : customers.verifyPassword(
+          subjectId,
+          password,
+          context?.knownDevice !== undefined ? { knownDevice: context.knownDevice } : undefined,
+        );
 }

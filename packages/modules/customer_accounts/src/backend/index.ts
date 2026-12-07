@@ -483,8 +483,8 @@ export function registerModule(ctx: ModuleContext): void {
     'customerPasswordVerificationPort',
     ctx
       .asFunction(
-        ({ emFactory }: CustomerAccountsCradle) =>
-          new CustomerPasswordVerificationService(emFactory),
+        ({ emFactory, customerAuthenticationThrottle }: CustomerAccountsCradle) =>
+          new CustomerPasswordVerificationService(emFactory, customerAuthenticationThrottle),
       )
       .singleton(),
   );

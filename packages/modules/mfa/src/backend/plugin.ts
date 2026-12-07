@@ -98,6 +98,8 @@ export interface MfaModuleOptions {
   resolveCustomerActor: (req: FastifyRequest) => {
     customerAccountId: string;
     organizationId: string | null;
+    /** Set while an administrator acts in the customer's session on their behalf. */
+    impersonatorAdminUserId?: string | null;
   };
   /** Admin guard factory + actor resolver (admin self-service US2 + reset US6). */
   requireAdmin?: RequireAdminFactory;
@@ -247,6 +249,11 @@ export function mfaModule(options: MfaModuleOptions): {
 
   const withdrawFactorGrants = createFactorWithdrawal(options.sessionService, challengeStore);
 
+  // How the customer signs in is the account holder's to change, never a
+  // session an administrator opened on their behalf.
+  const isCustomerSessionOnBehalf = (req: FastifyRequest): boolean =>
+    (options.resolveCustomerActor(req).impersonatorAdminUserId ?? null) !== null;
+
   const plugin: ModuleAttach = async (app) => {
     // Organization enforcement (US3), storefront and Admin UI. Served with or
     // without an encryption key (issue #947): without one, a policy set before
@@ -256,6 +263,7 @@ export function mfaModule(options: MfaModuleOptions): {
       orgPolicyService,
       requireCustomer: options.requireCustomer,
       resolveOrgAdmin: options.resolveOrgAdmin,
+      isOnBehalf: isCustomerSessionOnBehalf,
     });
     if (options.requireAdmin) {
       await registerMfaAdminOrgPolicyRoutes(app, {
@@ -287,6 +295,8 @@ export function mfaModule(options: MfaModuleOptions): {
       requireGuard: options.requireCustomer,
       resolveSubjectId: (req) => options.resolveCustomerActor(req).customerAccountId,
       resolveOrganizationId: (req) => options.resolveCustomerActor(req).organizationId,
+      isOnBehalf: isCustomerSessionOnBehalf,
+      emFactory: options.emFactory,
       enrolmentService,
       verifySecondFactor,
       policyResolver,
@@ -335,6 +345,7 @@ export function mfaModule(options: MfaModuleOptions): {
         withdrawFactorGrants,
         requireGuard: requireAdmin(),
         resolveSubjectId: (req) => resolveAdminActor(req).adminUserId,
+        emFactory: options.emFactory,
         enrolmentService,
         verifySecondFactor,
         policyResolver,
