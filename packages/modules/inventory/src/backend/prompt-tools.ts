@@ -55,7 +55,8 @@ export function inventoryPromptTools(deps: InventoryPromptToolsDeps): PromptActi
     kind: 'resolver',
     description:
       'Search warehouses by a name or code fragment (case-insensitive). Returns up to 20 matches as {id, label, code, active}.',
-    requiredPermission: 'catalog:read',
+    // The code `GET /api/v1/admin/warehouses` enforces.
+    requiredPermission: 'inventory:read',
     paramsSchema: SearchWarehousesParamsSchema,
     execute: async (params) => {
       const { items } = await warehouseService.list({ pageSize: 200 });
@@ -76,7 +77,8 @@ export function inventoryPromptTools(deps: InventoryPromptToolsDeps): PromptActi
     kind: 'mutation',
     description:
       'Set the ABSOLUTE on-hand stock quantity of a product in a warehouse. Resolve the product via catalog.search_products and the warehouse via inventory.search_warehouses first. This is captured into a plan the operator must confirm; it is not executed immediately.',
-    requiredPermission: 'catalog:write',
+    // The code the manual stock-level write (`PUT /api/v1/admin/inventory/levels`) enforces.
+    requiredPermission: 'inventory:write',
     paramsSchema: SetStockLevelParamsSchema,
     preview: async (params) => {
       // D-75 — this module's own fork, not the caller's manager. A preview

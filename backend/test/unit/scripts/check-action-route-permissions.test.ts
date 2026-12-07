@@ -737,7 +737,7 @@ describe('check-action-route-permissions — prompt-assistant tools', () => {
     return analysePromptTools({
       sources: sourceMap,
       ...(lookupConstant ? { lookupConstant: (file: string, name: string) => lookupConstant(file, name) } : {}),
-    });
+    }).findings;
   }
 
   it('reads every tool declaration with its module, kind and code', () => {

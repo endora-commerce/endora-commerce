@@ -127,8 +127,8 @@ automatically.
 |------|------|------------|
 | `catalog.search_products` | resolver | `catalog:read` |
 | `catalog.search_categories` | resolver | `catalog:read` |
-| `inventory.search_warehouses` | resolver | `catalog:read` |
-| `inventory.set_stock_level` | mutation | `catalog:write` |
+| `inventory.search_warehouses` | resolver | `inventory:read` |
+| `inventory.set_stock_level` | mutation | `inventory:write` |
 | `catalog.assign_products_to_category` | mutation | `catalog:write` |
 | `catalog.remove_products_from_category` | mutation | `catalog:write` |
 | `catalog.set_product_status` | mutation | `catalog:write` |
