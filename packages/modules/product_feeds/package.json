@@ -97,7 +97,7 @@
     "@mikro-orm/decorators": "^7.2.13",
     "@mikro-orm/migrations": "^7.2.13",
     "@mikro-orm/postgresql": "^7.2.13",
-    "@types/node": "^22.9.0",
+    "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/ssh2-sftp-client": "^9.0.6",
     "basic-ftp": "^6.2.6",
