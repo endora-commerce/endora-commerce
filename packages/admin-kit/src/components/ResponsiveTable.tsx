@@ -17,7 +17,12 @@ export interface ResponsiveColumn<T> {
   /** Omitted from the card headline; still shown in the desktop table. */
   hideOnMobile?: boolean;
   render: (row: T) => ReactNode;
-  /** Optional second line under the headline on mobile. */
+  /**
+   * Optional second line under the headline on mobile. Read only on the
+   * columns that make the headline — the primary ones, or the first column when
+   * none is — and never in the desktop table; a secondary line on any other
+   * column belongs in its `render`.
+   */
   meta?: (row: T) => ReactNode;
   className?: string;
 }

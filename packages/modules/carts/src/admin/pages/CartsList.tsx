@@ -221,8 +221,17 @@ export default function CartsList(): ReactNode {
           {
             id: 'total',
             header: t('carts.column.total'),
-            render: (c) => <span className="tabular-nums">{formatMoney(c.total.amount, c.total.currency)}</span>,
-            meta: (c) => t('carts.itemCount', { count: c.itemCount }),
+            // Issue #1402 — the item count is the cell's own second line: the
+            // kit draws a column's `meta` only under a primary column's card
+            // headline, so on this column it rendered nowhere.
+            render: (c) => (
+              <>
+                <span className="tabular-nums">{formatMoney(c.total.amount, c.total.currency)}</span>
+                <span className="block text-xs text-muted-foreground tabular-nums">
+                  {t('carts.itemCount', { count: c.itemCount })}
+                </span>
+              </>
+            ),
           },
         ]}
       />

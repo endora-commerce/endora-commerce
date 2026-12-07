@@ -101,6 +101,32 @@ describe.each(['en', 'pl'] as const)('Carts list labels (%s) — issue #1368', (
     expect(within(table).getByText(own['carts.approvalStatus.rejected_by_org_admin']!)).toBeInTheDocument();
   });
 
+  // Issue #1402 — the item count was the `total` column's `meta`, which the kit's
+  // `ResponsiveTable` documents as a second line under the card headline, so on a
+  // column that is not primary it rendered nowhere. It is the total cell's own
+  // second line now: in the table and on the phone card alike.
+  const itemCount = own['carts.itemCount']!.replace('{count}', '3');
+
+  it('shows the item count under the total in the table', async () => {
+    renderList();
+    await screen.findByText('buyer@example.com');
+    const table = screen.getByRole('table');
+    const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent);
+    const totalIndex = headers.indexOf(own['carts.column.total']!);
+    expect(totalIndex).toBeGreaterThan(-1);
+    const [, row] = within(table).getAllByRole('row');
+    const totalCell = within(row!).getAllByRole('cell')[totalIndex]!;
+    expect(totalCell).toHaveTextContent(/124,50\s*zł/);
+    expect(within(totalCell).getByText(itemCount)).toBeInTheDocument();
+  });
+
+  it('shows the item count with the total on the phone card', async () => {
+    setMobileViewport(true);
+    renderList();
+    await screen.findByText('buyer@example.com');
+    expect(screen.getByText(itemCount)).toBeInTheDocument();
+  });
+
   it('shows no raw catalogue key and no status code anywhere on the screen', async () => {
     renderList();
     await screen.findByText('buyer@example.com');

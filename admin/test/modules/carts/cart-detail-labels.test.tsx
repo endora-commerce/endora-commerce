@@ -34,7 +34,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
  * The wrapper records the columns the list declares, so the test can read the
  * line the column produces without depending on which columns the card shows.
  */
-const tableColumns: { current: { id: string; meta?: (row: unknown) => unknown }[] } = { current: [] };
+const tableColumns: { current: { id: string; primary?: boolean; meta?: (row: unknown) => unknown }[] } = { current: [] };
 vi.mock('@endora-commerce/admin-kit/components', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/components')>('@endora-commerce/admin-kit/components');
   const ResponsiveTable = (props: Parameters<typeof actual.ResponsiveTable>[0]): ReactNode => {
@@ -312,12 +312,17 @@ describe.each(['en', 'pl'] as const)('Carts list literals (%s) — issue #1387',
     expect(table.textContent).not.toContain(CART_ID.slice(0, 8));
   });
 
-  it('labels the item-count meta line from the carts catalogue', async () => {
+  // Issue #1402 — the item count was the `total` column's `meta`, which the kit
+  // reads only on the headline's columns, so it never rendered. It is drawn in
+  // the total cell now (rendered in en and pl in `carts-list-labels.test.tsx`).
+  it('labels the item-count line from the carts catalogue, in the total cell and not as a meta the kit never draws', async () => {
     renderList();
-    await screen.findByRole('table');
+    const table = await screen.findByRole('table');
     const total = tableColumns.current.find((col) => col.id === 'total');
     expect(own['carts.itemCount'], `carts.itemCount in ${language}.json`).toContain('{count}');
-    expect(total?.meta?.(ROW)).toBe(own['carts.itemCount']!.replace('{count}', '3'));
+    expect(total?.primary).toBeFalsy();
+    expect(total?.meta).toBeUndefined();
+    expect(within(table).getByText(own['carts.itemCount']!.replace('{count}', '3'))).toBeInTheDocument();
   });
 
   it('shows no raw catalogue key on the mobile cards', async () => {
