@@ -1006,6 +1006,8 @@ export const account = defineMessages({
     'account.password.error.CURRENT_PASSWORD_INVALID': 'The current password is incorrect.',
     'account.password.error.VALIDATION_FAILED':
       'The new password does not meet the requirements. Use at least 12 characters.',
+    'account.error.IMPERSONATION_NOT_PERMITTED':
+      'Only the account holder can change this. It cannot be changed from a session opened on their behalf.',
   },
   'pl-PL': {
     'account.common.open': 'Otwórz',
@@ -1957,5 +1959,7 @@ export const account = defineMessages({
     'account.shoppingLists.error.FAILED': 'Coś poszło nie tak z listami zakupów. Spróbuj ponownie.',
     'account.password.error.CURRENT_PASSWORD_INVALID': 'Obecne hasło jest nieprawidłowe.',
     'account.password.error.VALIDATION_FAILED': 'Nowe hasło nie spełnia wymagań. Użyj co najmniej 12 znaków.',
+    'account.error.IMPERSONATION_NOT_PERMITTED':
+      'Tę zmianę może wprowadzić tylko właściciel konta. Nie można jej wprowadzić w sesji otwartej w jego imieniu.',
   },
 });
