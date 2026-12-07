@@ -641,6 +641,33 @@ const PUBLISHED_HTTP_SURFACE: readonly string[] = [
   'pricedAudienceOf',
   'providePricingSubjectResolver',
   'PricingSubjectResolver',
+  // The one guard every operator-configured outbound destination goes through — a webhook
+  // target, a feed delivery host, a relay address, a server-side tag container: one rule for
+  // which addresses a destination may resolve to, and one request that connects only there.
+  // The thrown errors and the option and verdict types travel with the functions, or a
+  // consumer could not call them.
+  'OUTBOUND_ALLOW_LIST_ENV',
+  'OUTBOUND_LIMITS',
+  'classifyOutboundAddress',
+  'isOutboundAddressAllowed',
+  'parseOutboundAllowList',
+  'outboundAllowListFromEnv',
+  'validateOutboundUrl',
+  'refuseForbiddenOutboundAddresses',
+  'checkOutboundDestination',
+  'resolveOutboundHost',
+  'outboundFetch',
+  'OutboundDestinationRefusedError',
+  'OutboundTransferError',
+  'OutboundAddressClass',
+  'OutboundAllowList',
+  'OutboundRefusalReason',
+  'OutboundUrlVerdict',
+  'OutboundResolver',
+  'OutboundResolvedAddress',
+  'OutboundGuardOptions',
+  'OutboundRequestInit',
+  'OutboundFetchOptions',
 ];
 
 /** `src/events/index.ts` — the `./events` subpath, as MR !880 built it. */
@@ -888,7 +915,9 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   // T119b. `./http` carries `HttpError` — what a module *raises* — and not the
   // registration that attaches the envelope to an app, because a module owns no
   // app to attach one to. Same reasoning one line down: the proxy trust level is
-  // a deployment input the root reads and hands to `buildServer`.
+  // a deployment input, which `buildServer` now reads itself; the parser stays
+  // here for an entry written against an earlier release that still calls it
+  // (`test/unit/scripts/check-trusted-proxy-entries.test.ts`).
   'http/error-envelope.ts': ['registerErrorEnvelope'],
   'http/trusted-proxy.ts': ['parseTrustedProxy', 'TrustedProxy'],
   // D-229. The liveness probe is the platform's own surface, so a *root* mounts

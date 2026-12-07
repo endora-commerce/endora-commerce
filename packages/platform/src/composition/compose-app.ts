@@ -1525,6 +1525,10 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
         customerAccountId: request.actor.customerAccountId,
         organizationId: request.actor.organizationId ?? null,
         organizationRoleId: request.actor.organizationRoleId ?? null,
+        // The administrator who opened this session on the customer's behalf,
+        // or `null` for the customer's own session: what a change only the
+        // account holder may make is refused on.
+        impersonatorAdminUserId: request.actor.impersonatorAdminUserId ?? null,
       };
     },
   });

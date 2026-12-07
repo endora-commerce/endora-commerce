@@ -101,8 +101,10 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 WORKDIR /app
 # Standalone bundle reproduces the monorepo layout (outputFileTracingRoot=repo root):
 #   .next/standalone/storefront/server.js + .next/standalone/node_modules
-COPY --from=build /app/storefront/.next/standalone ./
-COPY --from=build /app/storefront/.next/static ./storefront/.next/static
+# Owned by `node`, the user the server runs as below: Next.js writes its cache under
+# `storefront/.next` while it serves.
+COPY --from=build --chown=node:node /app/storefront/.next/standalone ./
+COPY --from=build --chown=node:node /app/storefront/.next/static ./storefront/.next/static
 COPY --from=build /app/storefront/public ./storefront/public
 # The command is a supervising parent, not the server itself (issue #152). Docker restarts a
 # container whose process has exited and does nothing for one that is only `unhealthy`, so a
@@ -116,5 +118,7 @@ COPY --from=build /app/storefront/public ./storefront/public
 # Run it with an init in front (`init: true` in compose, `docker run --init`): the supervisor
 # handles its signals as PID 1, but an init is what reaps an orphaned grandchild.
 COPY --from=build /app/storefront/scripts/supervise.mjs ./storefront/scripts/supervise.mjs
+# The unprivileged user the base image ships; nothing the server does needs root.
+USER node
 EXPOSE 3000
 CMD ["node", "storefront/scripts/supervise.mjs", "storefront/server.js"]

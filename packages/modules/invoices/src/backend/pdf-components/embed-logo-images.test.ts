@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   embedInvoiceLogoImages,
   extractAssetIdFromUrl,
@@ -63,6 +63,29 @@ describe('embedInvoiceLogoImages', () => {
       content: Array<{ props: { src: string } }>;
     };
     expect(next.content[0]!.props.src).toBe('');
+  });
+});
+
+describe('a logo given as a web address', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is never fetched, and prints no logo', async () => {
+    const fetchSpy = vi.fn(async () => new Response(PNG_1X1, { status: 200, headers: { 'content-type': 'image/png' } }));
+    vi.stubGlobal('fetch', fetchSpy);
+    const loadAssetImage = vi.fn(async () => null);
+    for (const src of ['https://cdn.example.com/logo.png', 'http://169.254.169.254/latest/meta-data/']) {
+      const next = (await embedInvoiceLogoImages(
+        { content: [{ type: 'invoices.InvoiceLogo', props: { imageSource: 'url', src } }] },
+        loadAssetImage,
+      )) as { content: Array<{ props: { src: string } }> };
+      expect(next.content[0]!.props.src, src).toBe('');
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(loadAssetImage).not.toHaveBeenCalled();
+  });
+
+  it('is not handed to pdfmake either, which would fetch it itself', () => {
+    expect(logoSection({ src: 'https://cdn.example.com/logo.png' })).toEqual({ text: '' });
   });
 });
 
