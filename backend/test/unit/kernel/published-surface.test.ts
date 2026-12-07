@@ -627,6 +627,10 @@ const PUBLISHED_HTTP_SURFACE: readonly string[] = [
   'checkOutboundDestination',
   'resolveOutboundHost',
   'outboundFetch',
+  'outboundFetchLike',
+  'assertOutboundDestination',
+  'assertOutboundHost',
+  'outboundDestinationSettingValidator',
   'OutboundDestinationRefusedError',
   'OutboundTransferError',
   'OutboundAddressClass',
@@ -638,6 +642,7 @@ const PUBLISHED_HTTP_SURFACE: readonly string[] = [
   'OutboundGuardOptions',
   'OutboundRequestInit',
   'OutboundFetchOptions',
+  'OutboundFieldOptions',
 ];
 
 /** `src/events/index.ts` — the `./events` subpath, as MR !880 built it. */

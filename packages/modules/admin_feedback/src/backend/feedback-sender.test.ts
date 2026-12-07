@@ -291,3 +291,19 @@ describe('AdminFeedbackSender', () => {
     expect(warn.mock.calls[0]![0]).toMatchObject({ reason: 'timeout' });
   });
 });
+
+describe('AdminFeedbackSender — a relay address that is not allowed', () => {
+  it('answers 502, logs a neutral reason and nothing about the address it resolved to', async () => {
+    const { OutboundDestinationRefusedError } = await import('@endora-commerce/platform/http');
+    const { sender, warn } = harness({
+      fetchImpl: async () => {
+        throw new OutboundDestinationRefusedError('address', 'The host "relay.example.test" resolves to 10.0.0.3, which is not a public address.');
+      },
+    });
+    const error = await rejection(sender.send(REQUEST, { adminUserId: ADMIN_ID }));
+    expect(error.statusCode).toBe(502);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toMatchObject({ reason: 'destination_not_allowed' });
+    expect(JSON.stringify(warn.mock.calls[0])).not.toContain('10.0.0.3');
+  });
+});
