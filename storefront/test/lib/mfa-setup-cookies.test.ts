@@ -52,7 +52,7 @@ beforeEach(() => {
   jar.clear();
   sets.length = 0;
   requestHeaders = new Headers();
-  vi.stubEnv('REVALIDATE_SECRET', KEY);
+  vi.stubEnv('STOREFRONT_COOKIE_SECRET', KEY);
   vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'http://localhost:3000');
 });
 afterEach(() => {
@@ -112,19 +112,47 @@ describe('enrolment material in cookies', () => {
 
   it('refuses a value sealed under another key', async () => {
     await session.setMfaSetupCookie({ secret: TOTP_SECRET, otpauthUri: OTPAUTH });
-    vi.stubEnv('REVALIDATE_SECRET', `${KEY.slice(0, -1)}0`);
+    vi.stubEnv('STOREFRONT_COOKIE_SECRET', `${KEY.slice(0, -1)}0`);
     expect(await session.getMfaSetupCookie()).toBeNull();
   });
 
-  it('refuses to write enrolment material in production without a usable key', async () => {
+  it('keys the seal on its own variable, not on the revalidation secret', async () => {
+    vi.stubEnv('REVALIDATE_SECRET', 'a'.repeat(64));
+    await session.setMfaSetupCookie({ secret: TOTP_SECRET, otpauthUri: OTPAUTH });
+    vi.stubEnv('REVALIDATE_SECRET', 'b'.repeat(64));
+    expect(await session.getMfaSetupCookie()).toEqual({ secret: TOTP_SECRET, otpauthUri: OTPAUTH });
+  });
+
+  it('refuses to write enrolment material in production without STOREFRONT_COOKIE_SECRET', async () => {
     vi.stubEnv('NODE_ENV', 'production');
-    vi.stubEnv('REVALIDATE_SECRET', '');
+    vi.stubEnv('STOREFRONT_COOKIE_SECRET', '');
+    vi.stubEnv('REVALIDATE_SECRET', 'c'.repeat(64));
     await expect(session.setMfaSetupCookie({ secret: TOTP_SECRET, otpauthUri: OTPAUTH })).rejects.toThrow(
-      /REVALIDATE_SECRET/,
+      'Refusing to start with NODE_ENV=production: STOREFRONT_COOKIE_SECRET is not set.',
     );
-    vi.stubEnv('REVALIDATE_SECRET', 'change-me-shared-with-backend');
-    await expect(session.setMfaRecoveryFlash(CODES)).rejects.toThrow(/REVALIDATE_SECRET/);
     expect(jar.size).toBe(0);
+  });
+
+  it('refuses a placeholder or a short STOREFRONT_COOKIE_SECRET in production', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('STOREFRONT_COOKIE_SECRET', 'change-me-generate-one-for-this-storefront-please');
+    await expect(session.setMfaRecoveryFlash(CODES)).rejects.toThrow(
+      'STOREFRONT_COOKIE_SECRET is still a placeholder (it starts with "change-me").',
+    );
+    vi.stubEnv('STOREFRONT_COOKIE_SECRET', 'short-but-not-a-placeholder');
+    await expect(
+      session.setMfaSetupTicketCookie({ setupTicket: TICKET, secret: TOTP_SECRET, otpauthUri: OTPAUTH }),
+    ).rejects.toThrow('STOREFRONT_COOKIE_SECRET is shorter than 32 bytes.');
+    expect(jar.size).toBe(0);
+  });
+
+  it('seals and opens with a strong STOREFRONT_COOKIE_SECRET in production', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('STOREFRONT_COOKIE_SECRET', KEY);
+    vi.stubEnv('REVALIDATE_SECRET', '');
+    await session.setMfaSetupCookie({ secret: TOTP_SECRET, otpauthUri: OTPAUTH });
+    expect(jar.get('b2b_mfa_setup')).not.toContain(TOTP_SECRET);
+    expect(await session.getMfaSetupCookie()).toEqual({ secret: TOTP_SECRET, otpauthUri: OTPAUTH });
   });
 });
 
