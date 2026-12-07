@@ -819,6 +819,7 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
     resolveByEmail(
       email: string,
     ): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
+    resolveById(id: string): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
     autoCreate(
       email: string,
       context: { salesChannelId: string | null; preferredLanguage?: string | null },
@@ -830,6 +831,7 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
           resolveByEmail(
             email: string,
           ): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
+          resolveById(id: string): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
           autoCreate(
             email: string,
             context: { salesChannelId: string | null; preferredLanguage?: string | null },
@@ -840,6 +842,7 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
 
   const mfaSocialResolvers = {
     resolveCustomerByEmail: (email: string) => customerSocialLogin().resolveByEmail(email),
+    resolveCustomerById: (id: string) => customerSocialLogin().resolveById(id),
     autoCreateCustomer: (email: string, context: { salesChannelId: string; preferredLanguage?: string | null }) =>
       customerSocialLogin().autoCreate(email, context),
     resolveAdminByEmail: async (email: string) => {

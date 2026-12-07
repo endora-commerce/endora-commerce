@@ -21,19 +21,62 @@ its generated reference page.
 
 ## Federated sign-in
 
-A buyer or an administrator can sign in with a Google or Microsoft account
-whose e-mail address the provider has verified. An existing account is matched
-by that address; on the storefront a new account is created in a personal
-organization where the sales channel allows registration without one. The same
-second-factor decision as for a password sign-in follows: an account with an
-active second factor is asked for its code, and one that must set a second
-factor up first is sent back to the password sign-in.
+A buyer or an administrator can sign in with a Google or Microsoft account.
+The same second-factor decision as for a password sign-in follows: an account
+with an active second factor is asked for its code, and one that must set a
+second factor up first is sent back to the password sign-in.
+
+On the **storefront**, the provider account's own identity decides which
+account it signs into, never the e-mail address it reports:
+
+- A provider account **linked** to a buyer's account signs into that account.
+  The e-mail address the provider reports plays no part, and neither does
+  whether the provider marks it verified. Microsoft's sign-in commonly reports
+  no verification at all, and a linked Microsoft account signs in all the same.
+- A provider account **nobody has linked**, whose e-mail address belongs to an
+  existing account, is refused with the sign-in page's
+  *An account with this email address already exists* message, and nothing is
+  written. The holder signs in with their password and links the provider in
+  their account settings; see [Linking a provider](#linking-a-provider).
+- A provider account nobody has linked, whose address belongs to no account,
+  creates a new account in a personal organization where the sales channel
+  allows registration without one, and is linked to it. Only an address the
+  provider has verified can create an account.
+
+In the **Admin UI**, an administrator is matched by the e-mail address the
+provider has verified; no new administrator is ever created.
 
 A provider is offered only when it is **configured** (its client credentials
 are in the backend environment) **and** **enabled** in the settings for the
 surface — `mfa.storefront.google_enabled`, `mfa.storefront.microsoft_enabled`
 per sales channel, `mfa.admin.google_enabled`, `mfa.admin.microsoft_enabled`
 for the Admin UI.
+
+### Linking a provider {#linking-a-provider}
+
+A signed-in buyer links Google or Microsoft from the account settings page
+where two-step verification is managed. The page offers each provider the store
+has enabled that the account has not linked yet:
+
+1. The buyer confirms they are present with their current password, or with a
+   code from their authenticator app when they use two-step verification. The
+   check counts towards the same attempt limit as the sign-in form.
+2. The storefront sends the browser to the provider with a single-use ticket
+   (`POST /api/v1/account/mfa/social-links/:provider/link`), valid for five
+   minutes and only for that account.
+3. After the provider's sign-in, the link is written for the account whose own
+   session completes it, with a history entry naming the buyer. The page then
+   confirms the link.
+
+A provider account already linked to another account is refused, and so is a
+second account of a provider the buyer has already linked (`409
+MFA_SOCIAL_PROVIDER_ALREADY_LINKED`): remove the existing link first. A session
+an administrator opened on the buyer's behalf cannot link a provider (`403
+IMPERSONATION_NOT_PERMITTED`).
+
+Removing a link deletes it. The last link of an account with no password on
+record cannot be removed until a password is set, so the account always keeps a
+way to sign in.
 
 ### Configuring a provider
 

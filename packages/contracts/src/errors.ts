@@ -1169,6 +1169,12 @@ export const ERROR_CODES = {
    * withdrawn with the account's pending sign-ins.
    */
   MFA_FEDERATED_HANDOFF_INVALID: 'MFA_FEDERATED_HANDOFF_INVALID',
+  /**
+   * A customer asked to link a sign-in provider the account already has an
+   * identity of (`POST /api/v1/account/mfa/social-links/:provider/link`): one
+   * link per provider per account, so the existing one is removed first.
+   */
+  MFA_SOCIAL_PROVIDER_ALREADY_LINKED: 'MFA_SOCIAL_PROVIDER_ALREADY_LINKED',
   // Feature 055 — Custom Fields Layer.
   CUSTOM_FIELD_NOT_FOUND: 'CUSTOM_FIELD_NOT_FOUND',
   CUSTOM_FIELD_KEY_CONFLICT: 'CUSTOM_FIELD_KEY_CONFLICT',

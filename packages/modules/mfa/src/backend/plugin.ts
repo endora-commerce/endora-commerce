@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import { ADMIN_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME } from '@endora-commerce/contracts';
+import type { MfaSocialProvider, MfaSubjectRef } from '@endora-commerce/contracts';
 import type {
   AdminAuthenticationOrigin,
   AdminAuthenticationThrottlePort,
@@ -36,7 +37,7 @@ import type { OAuthProviderPort } from './services/oauth-provider-service.js';
 import { SecretCipher } from './services/secret-cipher.js';
 import { createStorefrontOriginResolver } from './services/storefront-origin.js';
 import { registerMfaPublicRoutes } from './routes.public.js';
-import { registerMfaSelfServiceRoutes } from './routes.self-service.js';
+import { registerMfaSelfServiceRoutes, registerMfaSocialLinkTicketRoute } from './routes.self-service.js';
 import { registerMfaAdminOrgPolicyRoutes, registerMfaAdminRoutes } from './routes.admin.js';
 import { registerMfaOrgRoutes } from './routes.org.js';
 import { registerMfaOAuthRoutes } from './routes.oauth.js';
@@ -307,6 +308,18 @@ export function mfaModule(options: MfaModuleOptions): {
     });
     // Federated sign-in (US4 customer / US5 admin).
     if (options.oauthProvider && options.socialAccountResolvers) {
+      // A provider is linked through the federated sign-in, so the ticket that
+      // starts one is served only where that is configured.
+      await registerMfaSocialLinkTicketRoute(app, {
+        requireGuard: options.requireCustomer,
+        resolveSubjectId: (req) => options.resolveCustomerActor(req).customerAccountId,
+        isOnBehalf: isCustomerSessionOnBehalf,
+        socialLinkService,
+        verifySecondFactor,
+        verifyAccountPassword: options.verifyAccountPassword,
+        issueLinkTicket: (subject: MfaSubjectRef, provider: MfaSocialProvider) =>
+          challengeStore.issueLinkTicket({ subjectType: 'customer', subjectId: subject.subjectId, provider }),
+      });
       const storefrontBaseUrl = options.storefrontBaseUrl ?? 'http://localhost:3000';
       const socialIdentityService = new SocialIdentityService(
         options.emFactory,
@@ -332,6 +345,22 @@ export function mfaModule(options: MfaModuleOptions): {
         customerSignInCompletion: options.customerSignInCompletion,
         ...(options.channelUrlFactsFor ? { channelUrlFactsFor: options.channelUrlFactsFor } : {}),
         ...(options.customerLanguageCapture ? { customerLanguageCapture: options.customerLanguageCapture } : {}),
+        socialLinkService,
+        customerSessionOf: (req) => {
+          // No customer session is not an error here: the exchange is called
+          // for sign-ins too, and refuses a link hand-off without one. The
+          // resolver answers a request without one with a 401 it throws.
+          let actor: ReturnType<MfaModuleOptions['resolveCustomerActor']>;
+          try {
+            actor = options.resolveCustomerActor(req);
+          } catch {
+            return null;
+          }
+          return {
+            customerAccountId: actor.customerAccountId,
+            onBehalf: (actor.impersonatorAdminUserId ?? null) !== null,
+          };
+        },
       });
     }
     // Admin user self-service (US2) + admin reset (US6).

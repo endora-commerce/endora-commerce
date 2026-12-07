@@ -56,6 +56,7 @@ const FEDERATED_CALLBACK_ERROR_KEYS = {
   mfa_setup_required: 'auth.federated.error.setupRequired',
   [CHANNEL_SIGN_IN_REQUIRED_ERROR]: 'auth.login.signInRequired',
   [CHANNEL_NOT_PERMITTED_ERROR]: 'auth.login.channelNotPermitted',
+  account_link_required: 'auth.federated.error.accountLinkRequired',
 } as const satisfies Record<FederatedSignInErrorCode, MessageKey>;
 
 const SIGN_IN_OWN_ERROR_KEYS = {

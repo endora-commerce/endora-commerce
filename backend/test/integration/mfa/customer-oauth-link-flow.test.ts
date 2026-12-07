@@ -128,8 +128,9 @@ describe('linking a federated identity from account settings', () => {
     }
   });
 
+  // Only the links these tests write: the two stub customers'.
   beforeEach(async () => {
-    await h.em().nativeDelete(MfaSocialIdentity, {});
+    await h.em().nativeDelete(MfaSocialIdentity, { subjectId: { $in: [TEST_CUSTOMER_ID, TEST_CUSTOMER_RFQ_ID] } });
   });
 
   afterAll(async () => {

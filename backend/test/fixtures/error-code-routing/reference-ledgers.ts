@@ -607,6 +607,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'asked on another sales channel or withdrawn. The noun is the federated sign-in, which ' +
       'this module owns; the one raise site is `mfa`\'s `POST /api/v1/auth/customer/oauth/exchange`.',
   },
+  MFA_SOCIAL_PROVIDER_ALREADY_LINKED: {
+    to: 'mfa',
+    reason:
+      'Minted for the refusal of a link ticket for a sign-in provider the customer account ' +
+      'already has an identity of: one link per provider per account. The noun is the linked ' +
+      'sign-in identity, which this module owns; the one raise site is `mfa`\'s ' +
+      '`POST /api/v1/account/mfa/social-links/:provider/link`.',
+  },
   MFA_DEACTIVATION_BLOCKED: {
     to: 'mfa',
     reason:

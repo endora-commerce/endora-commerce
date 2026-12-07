@@ -33,6 +33,7 @@ import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
  * and the storefront's exchange of the hand-off it leaves.
  */
 const EXISTING_EMAIL = 'stub-customer@example.com';
+const NEW_EMAIL = 'brand-new-federated@example.com';
 const OWN_SESSION = { b2b_session: 'stub-customer-session' };
 
 interface Started {
@@ -107,8 +108,12 @@ describe('federated customer sign-in resolves by the stored link first', () => {
     }
   });
 
+  // Only the links these tests write: the stub customer's, and the one an
+  // account created here receives.
   beforeEach(async () => {
-    await h.em().nativeDelete(MfaSocialIdentity, {});
+    await h.em().nativeDelete(MfaSocialIdentity, {
+      $or: [{ subjectId: TEST_CUSTOMER_ID }, { providerSubject: `sub-${NEW_EMAIL}` }],
+    });
   });
 
   afterAll(async () => {
@@ -131,7 +136,8 @@ describe('federated customer sign-in resolves by the stored link first', () => {
 
   it('refuses an unlinked identity whose e-mail belongs to an existing account, and writes nothing', async () => {
     expect(await signIn(EXISTING_EMAIL)).toEqual({ error: 'account_link_required' });
-    expect(await h.em().find(MfaSocialIdentity, {})).toHaveLength(0);
+    expect(await h.em().find(MfaSocialIdentity, { subjectId: TEST_CUSTOMER_ID })).toHaveLength(0);
+    expect(await h.em().find(MfaSocialIdentity, { providerSubject: `sub-${EXISTING_EMAIL}` })).toHaveLength(0);
   });
 
   it('still refuses an unlinked identity whose e-mail the provider did not verify', async () => {
@@ -140,7 +146,7 @@ describe('federated customer sign-in resolves by the stored link first', () => {
   });
 
   it('creates an account for an unlinked identity with a verified e-mail nobody holds, and links it', async () => {
-    const email = 'brand-new-federated@example.com';
+    const email = NEW_EMAIL;
     const result = await signIn(email);
     expect(result).toHaveProperty('accountId');
     const created = await h.em().findOne(CustomerAccount, { email });
@@ -165,6 +171,6 @@ describe('federated customer sign-in resolves by the stored link first', () => {
     expect(unlinked.statusCode, unlinked.body).toBe(200);
 
     expect(await signIn(EXISTING_EMAIL)).toEqual({ error: 'account_link_required' });
-    expect(await h.em().find(MfaSocialIdentity, { provider: 'google' })).toHaveLength(0);
+    expect(await h.em().find(MfaSocialIdentity, { subjectId: TEST_CUSTOMER_ID, provider: 'google' })).toHaveLength(0);
   });
 });

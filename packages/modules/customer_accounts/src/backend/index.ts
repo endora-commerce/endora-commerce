@@ -169,6 +169,7 @@ export interface CustomerAccountsCradle {
    */
   readonly customerSocialLoginPort: {
     resolveByEmail(email: string): Promise<{ id: string } | null>;
+    resolveById(id: string): Promise<{ id: string } | null>;
     autoCreate(
       email: string,
       context: { salesChannelId: string | null; preferredLanguage?: string | null },
@@ -678,9 +679,11 @@ export function registerModule(ctx: ModuleContext): void {
    * `SocialIdentityService` reads as `registration_disabled_in_channel`, so the policy
    * lands on the caller as a redirect to the login screen and not as a 500.
    *
-   * Both answers carry the account's organisation, which the second-factor
+   * Every answer carries the account's organisation, which the second-factor
    * decision after a federated sign-in resolves an organisation's enforcement
-   * from, and `resolveByEmail` says whether the account is blocked.
+   * from, and both reads say whether the account is blocked. `resolveById` is
+   * the account a stored provider link names, which is how a linked identity
+   * signs in.
    *
    * The setting is `customers.allow_registration_without_organization`, and it
    * is named here even though `customers` owns it. That module already depends
@@ -711,6 +714,23 @@ export function registerModule(ctx: ModuleContext): void {
             // is still the account this address belongs to, so the caller
             // refuses the sign-in — as the password sign-in does — instead of
             // creating a second account for the same address.
+            return customer
+              ? {
+                  id: customer.id,
+                  organizationId: customer.organizationId ?? null,
+                  blocked: customer.blockedAt != null,
+                }
+              : null;
+          });
+        },
+
+        async resolveById(id: string): Promise<{
+          id: string;
+          organizationId: string | null;
+          blocked: boolean;
+        } | null> {
+          return withSystemScope('mfa: resolve linked customer', async () => {
+            const customer = await emFactory().findOne(CustomerAccount, { id, deletedAt: null });
             return customer
               ? {
                   id: customer.id,

@@ -18,6 +18,7 @@ import { CustomerAccount } from '../../helpers/package-entities.js';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { MfaSocialIdentity } from '../../helpers/package-entities.js';
 import { STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
+import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
 
 /**
  * Feature 042 / US4 — storefront federated sign-in (Google), OIDC client faked.
@@ -118,7 +119,18 @@ describe('MFA US4 — customer social login', () => {
     await teardownBackendServer(h);
   });
 
-  it('signs into an existing customer matched by verified email', async () => {
+  it('signs into the existing customer its identity is linked to', async () => {
+    // The holder linked the provider from account settings; the stored link,
+    // not the e-mail address, is what signs the identity in.
+    const em = h.em();
+    em.create(MfaSocialIdentity, {
+      subjectType: 'customer',
+      subjectId: TEST_CUSTOMER_ID,
+      provider: 'google',
+      providerSubject: `sub-${EXISTING_EMAIL}`,
+      email: EXISTING_EMAIL,
+    });
+    await em.flush();
     const state = await startAndGetState(h);
     const res = await callback(h, EXISTING_EMAIL, state);
     expect(res.statusCode).toBe(302);
