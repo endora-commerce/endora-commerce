@@ -130,6 +130,7 @@ encryption keys are base64-decoded, so a hex string fails there (64 hex characte
 | `MEILI_MASTER_KEY` | `openssl rand -base64 32` | `deploy/compose.prod.yml` runs Meilisearch with `MEILI_ENV: production`, which refuses to start without a master key. The backend reads the same value as `MEILISEARCH_API_KEY`. | Meilisearch accepts any key of at least 16 bytes, so a placeholder gives a publicly known key to the search engine. |
 | `POSTGRES_PASSWORD` | `openssl rand -hex 32` (hex, not base64: the value goes unescaped into `DATABASE_URL`, where a `/` or `+` breaks the URL) | `deploy/compose.prod.yml` falls back to `b2b` (`${POSTGRES_PASSWORD:-b2b}`). | A placeholder works and is publicly known. |
 | `REVALIDATE_SECRET` | `openssl rand -hex 32` | See B2. | A placeholder or a value under 32 bytes stops a production boot. See B2. |
+| `STOREFRONT_COOKIE_SECRET` | `openssl rand -hex 32` | The storefront serves pages, but a production storefront refuses to write a second-factor enrolment cookie, so no buyer can enrol a second factor: `Refusing to start with NODE_ENV=production: STOREFRONT_COOKIE_SECRET is not set.` The storefront's own key; the backend never reads it. | A placeholder or a value under 32 bytes is refused the same way. |
 
 **Generate the encryption keys once and keep them.** Replacing a working
 `SETTINGS_SECRET_ENCRYPTION_KEY` or `MFA_SECRET_ENCRYPTION_KEY` does not re-encrypt anything:

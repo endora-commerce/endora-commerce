@@ -132,6 +132,7 @@ znaki szesnastkowe dekodują się do 48 bajtów, a nie 32).
 | `MEILI_MASTER_KEY` | `openssl rand -base64 32` | `deploy/compose.prod.yml` uruchamia Meilisearch z `MEILI_ENV: production`, który bez klucza głównego odmawia startu. Backend odczytuje tę samą wartość jako `MEILISEARCH_API_KEY`. | Meilisearch akceptuje każdy klucz o długości co najmniej 16 bajtów, więc wartość zastępcza daje wyszukiwarce publicznie znany klucz. |
 | `POSTGRES_PASSWORD` | `openssl rand -hex 32` (szesnastkowo, nie base64: wartość trafia bez kodowania do `DATABASE_URL`, gdzie `/` albo `+` psuje adres) | `deploy/compose.prod.yml` przyjmuje wtedy `b2b` (`${POSTGRES_PASSWORD:-b2b}`). | Wartość zastępcza działa i jest publicznie znana. |
 | `REVALIDATE_SECRET` | `openssl rand -hex 32` | Zobacz B2. | Wartość zastępcza albo krótsza niż 32 bajty zatrzymuje start w produkcji. Zobacz B2. |
+| `STOREFRONT_COOKIE_SECRET` | `openssl rand -hex 32` | Storefront serwuje strony, ale storefront produkcyjny odmawia zapisania ciasteczka rejestracji drugiego składnika, więc żaden kupujący nie zarejestruje drugiego składnika: `Refusing to start with NODE_ENV=production: STOREFRONT_COOKIE_SECRET is not set.` To własny klucz storefrontu; backend nigdy go nie odczytuje. | Wartość zastępcza albo krótsza niż 32 bajty jest odrzucana w ten sam sposób. |
 
 **Wygeneruj klucze szyfrujące raz i je zachowaj.** Zastąpienie działającego
 `SETTINGS_SECRET_ENCRYPTION_KEY` albo `MFA_SECRET_ENCRYPTION_KEY` niczego nie szyfruje ponownie:

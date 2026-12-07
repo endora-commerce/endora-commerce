@@ -250,6 +250,10 @@ services:
       # `/api/revalidate` compares the backend's header against. Unset here and
       # the endpoint answers 401 to a backend that is configured correctly.
       REVALIDATE_SECRET: ${REVALIDATE_SECRET:-}
+      # The key the storefront seals its second-factor enrolment cookies with.
+      # Its own, shared with nothing. Under NODE_ENV=production a missing,
+      # placeholder or short value refuses to write those cookies.
+      STOREFRONT_COOKIE_SECRET: ${STOREFRONT_COOKIE_SECRET:-}
       #
       # THE PUBLIC ORIGIN IS NOT SETTABLE HERE, AND THAT IS WHY IT IS WRITTEN
       # DOWN. The origin this shop names in every canonical link, in its sitemap,

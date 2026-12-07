@@ -24,31 +24,52 @@ import { weakSecretReason } from '@endora-commerce/contracts';
  * refused under another. A value that was altered, sealed under another key or
  * written in the old plain form opens to `null`.
  *
- * **The key** is derived with HKDF-SHA256 from `REVALIDATE_SECRET`, the
- * storefront's one server-side secret, under a label of its own, so the derived
- * key says nothing about the shared key and the shared key is never used for
- * this directly. Rotating it drops enrolments in progress (they last ten
- * minutes) and nothing else. In production a missing, placeholder or short
- * value refuses to seal, naming the variable — `weakSecretReason`, the rule the
- * backend's boot applies to the same variable; outside production a fixed
- * development key is used when it is unset, so `next dev` works without one.
+ * **The key** is `STOREFRONT_COOKIE_SECRET`, a variable of its own that the
+ * storefront alone reads, stretched with HKDF-SHA256 under a label of its own.
+ * It is not derived from `REVALIDATE_SECRET`: that one is shared with the
+ * backend and presented over the network, and a key two trees hold is not a
+ * key for something only this tree should be able to open. Rotating it drops
+ * enrolments in progress (they last ten minutes) and nothing else.
+ *
+ * **In production a missing, placeholder or short key refuses** — when an
+ * enrolment cookie is written, not when the server starts, so a storefront
+ * whose shop does not use second-factor enrolment keeps serving while its
+ * operator sets the key. The refusal reads like the backend's boot check
+ * (`weakSecretReason`, the same rule) and names the variable and how to
+ * generate one. Outside production a fixed development key is used when it is
+ * unset, so `next dev` and the test suites need nothing.
  */
 
 const VERSION = 'v1';
 const INFO = 'endora-storefront/sealed-cookie/v1';
+const KEY_VARIABLE = 'STOREFRONT_COOKIE_SECRET';
 const DEVELOPMENT_KEY_MATERIAL = 'endora-storefront-development-only-cookie-key';
 
+function weakKeyProblem(value: string | undefined): string | null {
+  switch (weakSecretReason(value)) {
+    case null:
+      return null;
+    case 'unset':
+      return `${KEY_VARIABLE} is not set.`;
+    case 'placeholder':
+      return `${KEY_VARIABLE} is still a placeholder (it starts with "change-me").`;
+    case 'too-short':
+      return `${KEY_VARIABLE} is shorter than 32 bytes.`;
+  }
+}
+
 function keyMaterial(): string {
-  const configured = process.env['REVALIDATE_SECRET'];
+  const configured = process.env[KEY_VARIABLE];
   if (process.env['NODE_ENV'] !== 'production') {
     return configured !== undefined && configured !== '' ? configured : DEVELOPMENT_KEY_MATERIAL;
   }
-  const reason = weakSecretReason(configured);
-  if (reason !== null) {
+  const problem = weakKeyProblem(configured);
+  if (problem !== null) {
     throw new Error(
-      `REVALIDATE_SECRET is ${reason === 'unset' ? 'not set' : reason === 'placeholder' ? 'still a placeholder' : 'shorter than 32 bytes'}, ` +
-        'and the storefront derives the key it seals second-factor enrolment cookies with from it. ' +
-        'Generate one with `openssl rand -hex 32` and give the backend and the storefront the same value.',
+      `Refusing to start with NODE_ENV=production: ${problem} ` +
+        'The storefront seals second-factor enrolment cookies with it, so no enrolment can start until it is set. ' +
+        'A placeholder or a short value is a key somebody else can have. ' +
+        `Generate one with \`openssl rand -hex 32\` and set ${KEY_VARIABLE} in the environment this storefront reads.`,
     );
   }
   return configured as string;
