@@ -16,8 +16,14 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { hashPassword, verifyPassword } from '@endora-commerce/platform/kernel';
+import { randomUUID } from 'node:crypto';
 import { AdminUser } from '../entities/admin-user.entity.js';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
+import {
+  recordAuditFromContext,
+  type Command,
+  type CommandActor,
+  type CommandBus,
+} from '@endora-commerce/platform/commands';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 
 /**
@@ -224,6 +230,31 @@ export function describeAdministratorsWithoutRole(count: number): string | null 
   );
 }
 
+/**
+ * What an account's create and update history entries record: the role it
+ * holds — so the history shows which role was handed out — beside its status,
+ * e-mail and author profile. An administrator account is a platform-global
+ * record (`specs/conventions/audit-state.md` §5).
+ */
+export function adminUserHistoryState(
+  user: Pick<AdminUser, 'email' | 'status' | 'adminRoleId' | 'avatarAssetId' | 'bio'>,
+): Record<string, unknown> {
+  return {
+    email: user.email,
+    status: user.status,
+    adminRoleId: user.adminRoleId ?? null,
+    avatarAssetId: user.avatarAssetId ?? null,
+    bio: user.bio ?? null,
+  };
+}
+
+/** The actor a run without a bus hands its Command; nothing is recorded on that path. */
+const NO_BUS_ACTOR: CommandActor = {
+  actorAdminUserId: null,
+  impersonatedCustomerAccountId: null,
+  kind: 'system',
+};
+
 export class AdminUserService {
   constructor(
     private readonly emFactory: () => EntityManager,
@@ -259,7 +290,20 @@ export class AdminUserService {
      * requirement cannot be turned on.
      */
     private readonly getMfaAdminEnforcementPort?: () => MfaAdminEnforcementPort | undefined,
+    /**
+     * The Command Bus an account's create and update run through, so the
+     * role assigned is recorded before and after (Constitution XIII). Absent
+     * only in a unit test that composes nothing, where the Command runs on the
+     * factory's EntityManager and records no history entry.
+     */
+    private readonly commandBus?: Pick<CommandBus, 'run'>,
   ) {}
+
+  async #run<T>(command: Command<T>): Promise<T> {
+    if (this.commandBus) return this.commandBus.run(command);
+    const outcome = await command.run({ em: this.emFactory(), actor: NO_BUS_ACTOR });
+    return outcome.result;
+  }
 
   /**
    * The ids of the live administrators holding a role — the people a role's
@@ -461,33 +505,46 @@ export class AdminUserService {
     return em.find(AdminUser, { id: { $in: unique } });
   }
 
+  /**
+   * `admin_user.create`. The entry's `after` names the role the account is
+   * created with. Not reversible, as the write it replaced was not.
+   */
   async create(input: CreateAdminUserInput, actor: AdminActorAuthority): Promise<AdminUser> {
-    const em = this.emFactory();
     if (!input.adminRoleId) throw adminUserRoleRequiredRefusal();
-    await this.#assertRoleAssignable(input.adminRoleId, actor);
+    const adminRoleId = input.adminRoleId;
+    await this.#assertRoleAssignable(adminRoleId, actor);
     const passwordHash = await hashPassword(input.password);
-    const user = em.create(AdminUser, {
-      email: normalizeEmailAddress(input.email),
-      passwordHash,
-      firstName: input.firstName,
-      lastName: input.lastName,
-      adminRoleId: input.adminRoleId,
-      status: 'active',
+    // The entry names the account by id, so it is given one before the Command runs.
+    const id = randomUUID();
+    return this.#run<AdminUser>({
+      action: 'admin_user.create',
+      objectType: 'admin_user',
+      objectId: id,
+      run: async ({ em }) => {
+        const user = em.create(AdminUser, {
+          id,
+          email: normalizeEmailAddress(input.email),
+          passwordHash,
+          firstName: input.firstName,
+          lastName: input.lastName,
+          adminRoleId,
+          status: 'active',
+        });
+        try {
+          await em.persist(user).flush();
+        } catch (err) {
+          if (err instanceof UniqueConstraintViolationException) {
+            throw new HttpError(
+              409,
+              ERROR_CODES.EMAIL_ALREADY_REGISTERED,
+              'An admin user with that email already exists.',
+            );
+          }
+          throw err;
+        }
+        return { result: user, before: null, after: adminUserHistoryState(user) };
+      },
     });
-    this.#audit(em, 'admin_user.create', user.id, null, { email: user.email });
-    try {
-      await em.persist(user).flush();
-    } catch (err) {
-      if (err instanceof UniqueConstraintViolationException) {
-        throw new HttpError(
-          409,
-          ERROR_CODES.EMAIL_ALREADY_REGISTERED,
-          'An admin user with that email already exists.',
-        );
-      }
-      throw err;
-    }
-    return user;
   }
 
   async update(
@@ -496,36 +553,43 @@ export class AdminUserService {
     actor: AdminActorAuthority,
     context: { sessionCookieValue?: string | undefined; actingAdminUserId?: string } = {},
   ): Promise<AdminUser> {
-    const em = this.emFactory();
-    const user = await this.#getByIdOn(em, id);
-    await this.#assertWithinReach(user, actor);
-    let assignedRole: AdminRoleRecord | null = null;
-    if (input.adminRoleId !== undefined) {
-      // `null` used to clear the role. An account always holds one now, so the
-      // only role change is one role for another.
-      if (input.adminRoleId === null) throw adminUserRoleRequiredRefusal();
-      const role = await this.#assertRoleAssignable(input.adminRoleId, actor);
-      if (role.id !== user.adminRoleId) assignedRole = role;
-      user.adminRoleId = input.adminRoleId;
-    }
-    if (input.firstName !== undefined) user.firstName = input.firstName;
-    if (input.lastName !== undefined) user.lastName = input.lastName;
-    if (input.status !== undefined) user.status = input.status;
-    await this.#applyAuthorProfile(user, input);
-    this.#audit(em, 'admin_user.update', user.id, null, {
-      email: user.email,
-      status: user.status,
-      avatarAssetId: user.avatarAssetId ?? null,
-      bio: user.bio ?? null,
+    if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Admin user not found.');
+    // Set inside the Command, read after it commits.
+    const assigned: { role: AdminRoleRecord | null } = { role: null };
+    // `admin_user.update`: the entry's `before` and `after` name the role the
+    // account held and holds. Not reversible, as the write it replaced was not.
+    const user = await this.#run<AdminUser>({
+      action: 'admin_user.update',
+      objectType: 'admin_user',
+      objectId: id,
+      run: async ({ em }) => {
+        const user = await this.#getByIdOn(em, id);
+        await this.#assertWithinReach(user, actor);
+        const before = adminUserHistoryState(user);
+        if (input.adminRoleId !== undefined) {
+          // `null` used to clear the role. An account always holds one now, so the
+          // only role change is one role for another.
+          if (input.adminRoleId === null) throw adminUserRoleRequiredRefusal();
+          const role = await this.#assertRoleAssignable(input.adminRoleId, actor);
+          if (role.id !== user.adminRoleId) assigned.role = role;
+          user.adminRoleId = input.adminRoleId;
+        }
+        if (input.firstName !== undefined) user.firstName = input.firstName;
+        if (input.lastName !== undefined) user.lastName = input.lastName;
+        if (input.status !== undefined) user.status = input.status;
+        await this.#applyAuthorProfile(user, input);
+        await em.flush();
+        return { result: user, before, after: adminUserHistoryState(user) };
+      },
     });
-    await em.flush();
     // A deactivated account must not keep answering on the sessions it already
     // holds, nor finish a login it had begun.
     if (input.status === 'inactive') await this.#withdrawCredentials(user.id);
     // Issue #349 — given a role that requires a second factor, an account with
     // none keeps no session it opened without one. After the flush, for the
     // reason `#withdrawCredentials` gives.
-    else if (assignedRole?.requiresTwoFactor) {
+    else if (assigned.role?.requiresTwoFactor) {
+      const assignedRole = assigned.role;
       const enforcement = this.getMfaAdminEnforcementPort?.();
       if (enforcement) {
         const exceptSessionId =
