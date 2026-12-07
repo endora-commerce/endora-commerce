@@ -106,6 +106,13 @@ export interface MfaModuleOptions {
   resolveAdminActor: (req: FastifyRequest) => { adminUserId: string };
   /** Lists an organization's customer-account ids (US6 bulk reset). */
   resolveOrganizationCustomerIds: (organizationId: string) => Promise<string[]>;
+  /**
+   * The Organization of a buyer addressed by id, read under the request's
+   * tenant context; `null` when the account does not resolve (US6 reset).
+   */
+  resolveCustomerOrganization: (
+    customerAccountId: string,
+  ) => Promise<{ organizationId: string | null } | null>;
   /** Resolves an org-admin customer's org + asserts the role (US3 storefront). */
   resolveOrgAdmin: (
     req: FastifyRequest,
@@ -361,6 +368,7 @@ export function mfaModule(options: MfaModuleOptions): {
         resolveAdminActor,
         withdrawFactorGrants,
         resolveOrganizationCustomerIds: options.resolveOrganizationCustomerIds,
+        resolveCustomerOrganization: options.resolveCustomerOrganization,
       });
     }
   };
