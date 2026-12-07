@@ -45,28 +45,23 @@ const INFO = 'endora-storefront/sealed-cookie/v1';
 const KEY_VARIABLE = 'STOREFRONT_COOKIE_SECRET';
 const DEVELOPMENT_KEY_MATERIAL = 'endora-storefront-development-only-cookie-key';
 
-function weakKeyProblem(value: string | undefined): string | null {
-  switch (weakSecretReason(value)) {
-    case null:
-      return null;
-    case 'unset':
-      return `${KEY_VARIABLE} is not set.`;
-    case 'placeholder':
-      return `${KEY_VARIABLE} is still a placeholder (it starts with "change-me").`;
-    case 'too-short':
-      return `${KEY_VARIABLE} is shorter than 32 bytes.`;
-  }
-}
-
 function keyMaterial(): string {
   const configured = process.env[KEY_VARIABLE];
   if (process.env['NODE_ENV'] !== 'production') {
     return configured !== undefined && configured !== '' ? configured : DEVELOPMENT_KEY_MATERIAL;
   }
-  const problem = weakKeyProblem(configured);
-  if (problem !== null) {
+  // The sentences are the backend boot check's (`production-secrets.ts`), so
+  // an operator reads one message pattern for every weak key.
+  const reason = weakSecretReason(configured);
+  if (reason !== null) {
     throw new Error(
-      `Refusing to start with NODE_ENV=production: ${problem} ` +
+      `Refusing to start with NODE_ENV=production: ${KEY_VARIABLE} ${
+        reason === 'unset'
+          ? 'is not set.'
+          : reason === 'placeholder'
+            ? 'is still a placeholder (it starts with "change-me").'
+            : 'is shorter than 32 bytes.'
+      } ` +
         'The storefront seals second-factor enrolment cookies with it, so no enrolment can start until it is set. ' +
         'A placeholder or a short value is a key somebody else can have. ' +
         `Generate one with \`openssl rand -hex 32\` and set ${KEY_VARIABLE} in the environment this storefront reads.`,
