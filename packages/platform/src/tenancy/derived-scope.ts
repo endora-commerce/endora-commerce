@@ -9,6 +9,7 @@ import {
   type ExcludedReach,
   type TenantContext,
 } from './tenant-context.js';
+import { noteUnscopedRequestAccess } from './unscoped-request-access.js';
 
 /**
  * Derived-scope helpers for entities with no direct tenant column
@@ -52,11 +53,26 @@ export type OrgConstraint =
 
 /** Compute the org constraint from a context (defaults to the ambient one). */
 export function orgConstraintFor(ctx: TenantContext | undefined = getTenantContext()): OrgConstraint {
+  return constraintAt(ctx, 'orgConstraintFor', null);
+}
+
+/**
+ * {@link orgConstraintFor}, told which helper is asking and for which class, so
+ * the unscoped-request observation (`unscoped-request-access.ts`) can name them.
+ * Neither argument decides the answer.
+ */
+function constraintAt(
+  ctx: TenantContext | undefined = getTenantContext(),
+  site: string,
+  entity: string | null,
+): OrgConstraint {
   if (!ctx) throw new MissingTenantContextError('derived-scope');
   throwIfScopeUnresolved(ctx);
   switch (ctx.mode) {
     case 'all':
+      return { kind: 'all' };
     case 'system':
+      noteUnscopedRequestAccess(ctx, entity, site);
       return { kind: 'all' };
     case 'single-org':
       // Null since D-178 only where `TenantContext`'s optional field is unset:
@@ -120,7 +136,7 @@ export function orgConstraintForAdminScope(scope: AdminScopeInput): OrgConstrain
  * {@link orgScopeWhere} / {@link orgScopeSql}.
  */
 export function reachesNoOrganization(ctx?: OrgScopeSource): boolean {
-  const constraint = constraintOf(ctx);
+  const constraint = constraintOf(ctx, 'reachesNoOrganization');
   switch (constraint.kind) {
     case 'all':
     case 'excluded':
@@ -139,9 +155,9 @@ export function reachesNoOrganization(ctx?: OrgScopeSource): boolean {
  */
 export type OrgScopeSource = TenantContext | OrgConstraint | undefined;
 
-function constraintOf(source: OrgScopeSource): OrgConstraint {
+function constraintOf(source: OrgScopeSource, site: string): OrgConstraint {
   if (source !== undefined && 'kind' in source) return source;
-  return orgConstraintFor(source);
+  return constraintAt(source, site, null);
 }
 
 /**
@@ -156,7 +172,7 @@ function constraintOf(source: OrgScopeSource): OrgConstraint {
  * parameter, and never a null organization (`excluded-predicate.ts`).
  */
 export function orgScopeWhere(field: string, ctx?: OrgScopeSource): Record<string, unknown> {
-  const constraint = constraintOf(ctx);
+  const constraint = constraintOf(ctx, 'orgScopeWhere');
   switch (constraint.kind) {
     case 'all':
       return {};
@@ -189,7 +205,7 @@ export interface OrgScopeSql {
  * `null not in (<an empty set>)` is true.
  */
 export function orgScopeSql(columnSql: string, ctx?: OrgScopeSource): OrgScopeSql {
-  const constraint = constraintOf(ctx);
+  const constraint = constraintOf(ctx, 'orgScopeSql');
   switch (constraint.kind) {
     case 'all':
       return { sql: 'true', params: [] };
@@ -219,7 +235,19 @@ export function orgScopeSql(columnSql: string, ctx?: OrgScopeSource): OrgScopeSq
  * A loader that fails rejects, so the gate refuses.
  */
 export async function orgInScope(organizationId: string, ctx?: OrgScopeSource): Promise<boolean> {
-  const constraint = constraintOf(ctx);
+  return constraintIncludes(constraintOf(ctx, 'orgInScope'), organizationId);
+}
+
+/**
+ * {@link orgInScope} over the ambient context, for the org write guard, which
+ * knows the class it is guarding and has the observation name it. Not on the
+ * barrel.
+ */
+export async function orgWriteInScope(organizationId: string, entity: string): Promise<boolean> {
+  return constraintIncludes(constraintAt(undefined, 'org-write', entity), organizationId);
+}
+
+async function constraintIncludes(constraint: OrgConstraint, organizationId: string): Promise<boolean> {
   switch (constraint.kind) {
     case 'all':
       return true;
@@ -251,7 +279,7 @@ export async function orgInScope(organizationId: string, ctx?: OrgScopeSource): 
  * judged.
  */
 export async function orgScopeTest(ctx?: OrgScopeSource): Promise<(organizationId: string) => boolean> {
-  const constraint = constraintOf(ctx);
+  const constraint = constraintOf(ctx, 'orgScopeTest');
   switch (constraint.kind) {
     case 'all':
       return () => true;
@@ -278,7 +306,7 @@ export async function orgScopeTest(ctx?: OrgScopeSource): Promise<(organizationI
  * a channel/global rule). Replaces the synchronous `ruleVisibleForScope`.
  */
 export async function ruleInScope(ruleTargetOrgIds: readonly string[], ctx?: OrgScopeSource): Promise<boolean> {
-  const constraint = constraintOf(ctx);
+  const constraint = constraintOf(ctx, 'ruleInScope');
   switch (constraint.kind) {
     case 'all':
       return true;
@@ -307,7 +335,7 @@ export async function ruleInScope(ruleTargetOrgIds: readonly string[], ctx?: Org
  * organization too. Filter through {@link orgScopeWhere} / {@link orgScopeSql}.
  */
 export async function assignedOrganizationIdsForRanking(ctx?: OrgScopeSource): Promise<readonly string[]> {
-  const constraint = constraintOf(ctx);
+  const constraint = constraintOf(ctx, 'assignedOrganizationIdsForRanking');
   switch (constraint.kind) {
     case 'all':
     case 'single':
