@@ -2,17 +2,17 @@
  * `specs/191-membership-join-requests/` T038 (FR-030, FR-031, FR-043, FR-044;
  * `contracts/registration-conflict-policy.md` §5) — `RegistrationService` asks
  * the conflict policy once, right after the tax-ID pre-check found a live
- * match and before the e-mail pre-check, the hash and the custom-field
- * validation. `refuse` is today's `409 ORGANIZATION_TAX_ID_EXISTS` at today's
- * cost (SC-001); `join_request` skips `organization.register`, checks the
- * target's daily limit, validates the account's custom-field group only and
- * runs `organization.join_request.create`. What the Command writes is proved
+ * match — which itself comes after the e-mail pre-check and the custom-field
+ * validation, so those refusals never depend on the tax ID. `refuse` writes
+ * nothing and resolves to `tax_id_registered`, which the route tells by e-mail;
+ * `join_request` skips `organization.register`, checks the target's daily
+ * limit, hashes and runs `organization.join_request.create` with the account's
+ * custom-field group. What the Command writes is proved
  * over a database in `backend/test/integration/organizations/join-request-registration.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
-  ERROR_CODES,
   type CustomerAccountMemberCommandPort,
   type CustomerAccountRecord,
   type RegisterOrganizationRequest,
@@ -168,21 +168,20 @@ describe('RegistrationService — the registration-conflict policy (191 T038)', 
     ]);
   });
 
-  it('refuse is today\'s 409 at today\'s cost: asked before the e-mail pre-check, nothing hashed or run (SC-001)', async () => {
+  it('refuse writes nothing and resolves to tax_id_registered, after the checks every tax ID gets (SC-001)', async () => {
     const h = harness({ decision: 'refuse' });
 
-    await expect(h.service.registerOrganization(request(), { salesChannelId: CHANNEL })).rejects.toMatchObject({
-      statusCode: 409,
-      code: ERROR_CODES.ORGANIZATION_TAX_ID_EXISTS,
+    await expect(h.service.registerOrganization(request(), { salesChannelId: CHANNEL })).resolves.toMatchObject({
+      outcome: 'tax_id_registered',
     });
-    expect(h.steps).toEqual(['country', 'policy']);
+    expect(h.steps).toEqual(['country', 'email pre-check', 'custom fields:organization', 'custom fields:customer', 'policy']);
   });
 
-  it('a composition without join requests refuses as before', async () => {
+  it('a composition without join requests writes nothing either', async () => {
     const h = harness({ withoutJoinRequests: true });
 
-    await expect(h.service.registerOrganization(request())).rejects.toMatchObject({ code: ERROR_CODES.ORGANIZATION_TAX_ID_EXISTS });
-    expect(h.steps).toEqual(['country']);
+    await expect(h.service.registerOrganization(request())).resolves.toMatchObject({ outcome: 'tax_id_registered' });
+    expect(h.steps).toEqual(['country', 'email pre-check', 'custom fields:organization', 'custom fields:customer']);
   });
 
   it('asks with the channel, the scope and the target — no name, no tax ID', async () => {
@@ -198,11 +197,11 @@ describe('RegistrationService — the registration-conflict policy (191 T038)', 
   it('asks with an ambiguous match and no target', async () => {
     const h = harness({ match: 'ambiguous', decision: 'refuse' });
 
-    await expect(h.service.registerOrganization(request())).rejects.toMatchObject({ code: ERROR_CODES.ORGANIZATION_TAX_ID_EXISTS });
+    await expect(h.service.registerOrganization(request())).resolves.toMatchObject({ outcome: 'tax_id_registered' });
     expect(h.asked).toEqual([{ salesChannelId: null, taxIdScope: 'global', match: 'ambiguous', target: null }]);
   });
 
-  it('join_request skips organization.register and validates the account\'s group only', async () => {
+  it('join_request skips organization.register and creates the account with its own group only', async () => {
     const h = harness();
 
     const result = await h.service.registerOrganization(request('please'), { salesChannelId: CHANNEL });
@@ -210,10 +209,11 @@ describe('RegistrationService — the registration-conflict policy (191 T038)', 
     expect(result).toMatchObject({ outcome: 'join_request_sent', customerAccount: { id: 'acc' }, verificationToken: 'raw' });
     expect(h.steps).toEqual([
       'country',
+      'email pre-check',
+      'custom fields:organization',
+      'custom fields:customer',
       'policy',
       'limit pre-check',
-      'email pre-check',
-      'custom fields:customer',
       'private-registration gate',
       'hash',
       'run:organization.join_request.create',
@@ -221,13 +221,12 @@ describe('RegistrationService — the registration-conflict policy (191 T038)', 
     expect(h.validated).toEqual(['account values: {"phone":"+48 600"}']);
   });
 
-  it('refuses at the target\'s daily limit before the e-mail pre-check and the hash', async () => {
+  it('at the target\'s daily limit writes nothing and resolves to tax_id_registered, before the hash', async () => {
     const h = harness({ todayCount: 3, dailyLimit: 3 });
 
-    await expect(h.service.registerOrganization(request(), { salesChannelId: CHANNEL })).rejects.toMatchObject({
-      statusCode: 429,
-      code: ERROR_CODES.ORGANIZATION_JOIN_REQUEST_LIMIT,
+    await expect(h.service.registerOrganization(request(), { salesChannelId: CHANNEL })).resolves.toMatchObject({
+      outcome: 'tax_id_registered',
     });
-    expect(h.steps).toEqual(['country', 'policy', 'limit pre-check']);
+    expect(h.steps).toEqual(['country', 'email pre-check', 'custom fields:organization', 'custom fields:customer', 'policy', 'limit pre-check']);
   });
 });

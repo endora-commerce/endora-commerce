@@ -157,5 +157,18 @@ describe('POST /api/v1/organizations/register — one reply for every tax ID', (
       expect(taken.json()).toEqual(RECEIVED);
       expect(stableHeaders(taken)).toEqual(stableHeaders(fresh));
     });
+
+    it('tells a taken tax ID by the join-request confirmation e-mail', async () => {
+      const existing = await company();
+      const payload = body(existing.taxId!);
+      mailer.sent.length = 0;
+
+      expect((await register(payload)).statusCode).toBe(202);
+
+      const sent = mailTo(payload.firstUser.email);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.messageId).toMatch(/^organization_join_request_email_confirmation:/);
+      expect(await accountsWith(payload.firstUser.email)).toBe('1');
+    });
   });
 });

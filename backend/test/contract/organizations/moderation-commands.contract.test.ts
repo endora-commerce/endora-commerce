@@ -7,6 +7,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
+import { registeredOrganizationId } from '../../helpers/approve-registered-organization.js';
 import { ManifestReconciler } from '../../../src/kernel/settings/manifest-reconciler.js';
 import { manifest as organizationsManifest } from '../../../../packages/modules/organizations/src/manifest.js';
 
@@ -124,8 +125,8 @@ describe('organization moderation as Commands (186 T026)', () => {
           acceptedTermsVersion: '1.0.0',
         },
       });
-      expect(res.statusCode, res.body).toBe(201);
-      const organizationId = (res.json() as { data: { organization: { id: string } } }).data.organization.id;
+      expect(res.statusCode, res.body).toBe(202);
+      const organizationId = await registeredOrganizationId(h, `auto-moderation-186-${stamp}@example.test`);
 
       await expect
         .poll(async () => {

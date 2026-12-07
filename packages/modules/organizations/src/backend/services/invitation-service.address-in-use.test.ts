@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CustomerAccountRecord } from '@endora-commerce/contracts';
+import { ERROR_CODES, type CustomerAccountRecord } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { sealedBuyerSelfServiceCallGrants } from '@endora-commerce/test-kit/command-hooks';
 import { InvitationService } from './invitation-service.js';
@@ -67,5 +67,22 @@ describe('InvitationService.invite — one answer for every address', () => {
     expect(Object.keys(b).sort()).toEqual(Object.keys(a).sort());
     expect(elsewhere.ran).toEqual(fresh.ran);
     expect(elsewhere.ran).toEqual(['organization_invitation.create']);
+  });
+
+  it("still refuses an address of the inviting organization's own member", async () => {
+    const h = harness({ organizationId: ORG_ID });
+    await expect(h.service.invite({ organizationId: ORG_ID }, { email: 'someone@example.test' })).rejects.toMatchObject({
+      statusCode: 409,
+      code: ERROR_CODES.EMAIL_ALREADY_IN_ORGANIZATION,
+    });
+    expect(h.ran).toEqual([]);
+  });
+
+  it("refuses another organization's address when the operator's caller asks for it", async () => {
+    const h = harness({ organizationId: OTHER_ORG_ID });
+    await expect(
+      h.service.invite({ organizationId: ORG_ID }, { email: 'someone@example.test' }, { refuseAddressOfAnotherOrganization: true }),
+    ).rejects.toMatchObject({ statusCode: 409, code: ERROR_CODES.EMAIL_BELONGS_TO_ANOTHER_ORGANIZATION });
+    expect(h.ran).toEqual([]);
   });
 });
