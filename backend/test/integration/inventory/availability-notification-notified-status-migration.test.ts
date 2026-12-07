@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus } from '@endora-commerce/mod-inventory/migrations';
+import { Product } from '../../helpers/package-entities.js';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 
 /**
@@ -9,7 +10,8 @@ import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
  * else: a queued row still waiting, and a row already `notified` or `cancelled`, keep their state.
  *
  * Everything runs in one transaction the test rolls back, and the assertions read only the rows
- * this file inserts.
+ * this file inserts — the product the subscriptions point at included, so the file passes on a
+ * fresh database whatever ran before it.
  */
 describe('inventory availability-notification notified-status migration (issue #1291)', () => {
   let db: TestDb;
@@ -18,8 +20,21 @@ describe('inventory availability-notification notified-status migration (issue #
   beforeAll(async () => {
     db = await setupTestDb();
   });
+  let productId: string;
   beforeEach(async () => {
     em = await db.beginTx();
+    const stamp = Math.random().toString(36).slice(2, 10);
+    const product = em.create(Product, {
+      sku: `M1291-${stamp}`,
+      slug: `m1291-${stamp}`,
+      type: 'simple',
+      status: 'active',
+      name: 'Notified-status migration probe',
+      visibility: 'public',
+      attributeValues: { defaultPrice: 10 },
+    });
+    await em.persist(product).flush();
+    productId = product.id;
   });
   afterEach(async () => db.rollbackTx());
   afterAll(async () => db.close());
@@ -27,11 +42,10 @@ describe('inventory availability-notification notified-status migration (issue #
   const EMAIL = (tag: string): string => `m1291-${tag}@example.test`;
 
   async function seed(tag: string, status: string, notified: boolean): Promise<void> {
-    const [product] = (await em.execute(`select id from products order by id limit 1`)) as Array<{ id: string }>;
     await em.execute(
       `insert into availability_notifications (id, product_id, email, status, requested_at, notified_at)
        values (gen_random_uuid(), ?, ?, ?, now(), ${notified ? 'now()' : 'null'})`,
-      [product!.id, EMAIL(tag), status],
+      [productId, EMAIL(tag), status],
     );
   }
 
