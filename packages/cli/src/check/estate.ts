@@ -1364,6 +1364,20 @@ export const ESTATE: readonly EstateEntry[] = [
     tier: 'A',
   },
   {
+    id: 'check:trusted-proxy-entries',
+    script: 'backend/scripts/check-trusted-proxy-entries.ts',
+    scope: 'repository-only',
+    reason:
+      'its subject is an **application\'s entry points** — the files a backend member\'s ' +
+      '`start` and `worker` scripts run, which build the HTTP server. A module package builds ' +
+      'no server and has no such script, so there is nothing in it to judge. An instance\'s ' +
+      'entries are judged by `endora upgrade`, which runs the same analysis over them and ' +
+      'reports what it finds.',
+    subjectDeclaration: null,
+    readsArtefact: false,
+    tier: 'C',
+  },
+  {
     id: 'i18n:hardcoded',
     script: 'backend/scripts/i18n-hardcoded-strings.ts',
     scope: 'package',

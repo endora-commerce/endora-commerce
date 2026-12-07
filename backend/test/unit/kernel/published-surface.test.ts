@@ -858,7 +858,9 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   // T119b. `./http` carries `HttpError` — what a module *raises* — and not the
   // registration that attaches the envelope to an app, because a module owns no
   // app to attach one to. Same reasoning one line down: the proxy trust level is
-  // a deployment input the root reads and hands to `buildServer`.
+  // a deployment input, which `buildServer` now reads itself; the parser stays
+  // here for an entry written against an earlier release that still calls it
+  // (`test/unit/scripts/check-trusted-proxy-entries.test.ts`).
   'http/error-envelope.ts': ['registerErrorEnvelope'],
   'http/trusted-proxy.ts': ['parseTrustedProxy', 'TrustedProxy'],
   // D-229. The liveness probe is the platform's own surface, so a *root* mounts

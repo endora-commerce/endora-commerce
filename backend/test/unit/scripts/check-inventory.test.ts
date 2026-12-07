@@ -271,6 +271,7 @@ import * as hostPlatformSurface from '../../../scripts/check-platform-surface.js
 import * as hostPortShape from '../../../scripts/check-port-shape.js';
 import * as hostSingletonIdentity from '../../../scripts/check-singleton-identity.js';
 import * as hostTransactionContext from '../../../scripts/check-transaction-context.js';
+import * as hostTrustedProxyEntries from '../../../scripts/check-trusted-proxy-entries.js';
 import * as ruleActionRoute from '@endora-commerce/cli/rules/action-route-permissions.js';
 import * as ruleChannelResolution from '@endora-commerce/cli/rules/channel-resolution.js';
 import * as ruleDefaultLanguageProse from '@endora-commerce/cli/rules/default-language-prose.js';
@@ -281,6 +282,7 @@ import * as rulePlatformSurface from '@endora-commerce/cli/rules/platform-surfac
 import * as rulePortShape from '@endora-commerce/cli/rules/port-shape.js';
 import * as ruleSingletonIdentity from '@endora-commerce/cli/rules/singleton-identity.js';
 import * as ruleTransactionContext from '@endora-commerce/cli/rules/transaction-context.js';
+import * as ruleTrustedProxyEntries from '@endora-commerce/cli/rules/trusted-proxy-entries.js';
 import * as hostEnvInputs from '../../../scripts/check-env-inputs.js';
 import * as ruleEnvInputs from '@endora-commerce/cli/rules/env-inputs.js';
 import * as hostCustomFieldWrites from '../../../scripts/check-custom-field-writes.js';
@@ -369,6 +371,7 @@ import { checkQueueNames } from '../../../scripts/check-queue-names.js';
 import { checkExtensibleTables } from '../../../scripts/check-extensible-tables.js';
 import { checkMergeParticipation } from '../../../scripts/check-merge-participation.js';
 import { checkTransactionContext } from '../../../scripts/check-transaction-context.js';
+import { analyzeEntrySource as trustedProxyEntryAnalyze } from '../../../scripts/check-trusted-proxy-entries.js';
 import {
   checkSingletonIdentity,
   transitiveParents,
@@ -10109,6 +10112,49 @@ const CHECKS: readonly CheckEntry[] = [
     },
   },
   {
+    // An entry point leaves the trusted-proxy setting to the platform. One proof
+    // per spelling of the option an entry can reach for — in the call, as a
+    // shorthand inside a conditional spread, in an options object assembled
+    // before the call — and Fastify's own `trustProxy`.
+    script: 'backend/scripts/check-trusted-proxy-entries.ts',
+    npmScript: 'check:trusted-proxy-entries',
+    job: 'quality',
+    companionTest: 'backend/test/unit/scripts/check-trusted-proxy-entries.test.ts',
+    vacuousGuard: 'exit-2',
+    readSize: 'reported',
+    residueGuard: 'not-a-module-walk',
+    red: {
+      'trusted-proxy-in-the-call': top(
+        () =>
+          trustedProxyEntryAnalyze(
+            "await buildServer({ sessionCookieSecret: 's', trustedProxy: 0 });\n",
+            'src/index.ts',
+          ).findings.length,
+      ),
+      'shorthand-in-a-conditional-spread': top(
+        () =>
+          trustedProxyEntryAnalyze(
+            "await buildServer({ ...(trustedProxy === undefined ? {} : { trustedProxy }) });\n",
+            'src/index.ts',
+          ).findings.length,
+      ),
+      'options-built-before-the-call': top(
+        () =>
+          trustedProxyEntryAnalyze(
+            "const options = { trustedProxy: ['10.0.0.1'] };\nawait buildServer(options);\n",
+            'src/index.ts',
+          ).findings.length,
+      ),
+      'fastify-trust-proxy': top(
+        () =>
+          trustedProxyEntryAnalyze(
+            "await buildServer({});\nconst raw = Fastify({ trustProxy: false });\n",
+            'src/index.ts',
+          ).findings.length,
+      ),
+    },
+  },
+  {
     // Two findings in the header, so two proofs, plus the ledger's own
     // staleness — and two controls that are the *rule* rather than politeness:
     // the conjunction is what keeps this check off the 328 correct reaches into
@@ -13122,6 +13168,8 @@ describe('every red proof enters at the top of the analysis', () => {
       // subject, the missing ledger directory, and the harness moving.
       'backend/scripts/check-test-ownership.ts': 13,
       'backend/scripts/check-transaction-context.ts': 5,
+      // Four spellings of the option an entry may not set.
+      'backend/scripts/check-trusted-proxy-entries.ts': 4,
       // Two finding kinds, plus the `module-admin` floor's refusal — the third
       // root family's only independent author, added when feature 091's drain
       // made 357 of this walk's 422 files corroborated by nothing — plus the
@@ -13848,6 +13896,8 @@ describe('a relocated analysis has one implementation and two hosts', () => {
       ['check:port-shape', hostPortShape as unknown as Record<string, unknown>, rulePortShape as unknown as Record<string, unknown>],
       ['check:singleton-identity', hostSingletonIdentity as unknown as Record<string, unknown>, ruleSingletonIdentity as unknown as Record<string, unknown>],
       ['check:transaction-context', hostTransactionContext as unknown as Record<string, unknown>, ruleTransactionContext as unknown as Record<string, unknown>],
+      // Hosted here and by `endora upgrade`; `endora check` has no subject for it.
+      ['check:trusted-proxy-entries', hostTrustedProxyEntries as unknown as Record<string, unknown>, ruleTrustedProxyEntries as unknown as Record<string, unknown>],
       // `check:env-inputs` has no package host either, and for a third reason:
       // it is blocked on a *ruling* rather than on code or on an input (the
       // platform declaration a module's read resolves against is source text

@@ -162,6 +162,7 @@ jobs:
           pnpm --filter backend run check:extensible-tables
           pnpm --filter backend run check:merge-participation
           pnpm --filter backend run check:transaction-context
+          pnpm --filter backend run check:trusted-proxy-entries
           pnpm --filter backend run check:singleton-identity
           pnpm --filter backend run check:entry-presence
           pnpm --filter backend run check:lock-claims

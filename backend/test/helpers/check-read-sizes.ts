@@ -13999,6 +13999,17 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     sites: null,
     sources: ['manifest-index'],
   },
+  'backend/scripts/check-trusted-proxy-entries.ts': {
+    prefix: '[trusted-proxy-entries]',
+    run: { kind: 'tsx', path: 'scripts/check-trusted-proxy-entries.ts', args: [] },
+    // Every source under `backend/src/` (tests excluded), and the two calls that
+    // build a server in them — `index.ts` and `worker.ts`, the two entries the
+    // backend member's `start` and `worker` scripts name. Measured on a clean
+    // worktree when the check was added.
+    files: 107,
+    sites: 2,
+    sources: ['package-scripts'],
+  },
   'backend/scripts/check-singleton-identity.ts': {
     prefix: '[singleton-identity]',
     run: { kind: 'tsx', path: 'scripts/check-singleton-identity.ts', args: [] },
