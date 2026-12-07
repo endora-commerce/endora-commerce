@@ -1103,3 +1103,78 @@ describe('#817 — the generated storefront location carries the proxy buffer ma
     });
   }
 });
+
+describe('the response headers the examples put in front of each layer', () => {
+  /** The `server` blocks of an nginx text, brace-matched, comments removed. */
+  const serverBlocks = (text: string): readonly string[] => {
+    const plain = text
+      .split('\n')
+      .map((line) => line.replace(/#.*$/, ''))
+      .join('\n');
+    const found: string[] = [];
+    for (const match of plain.matchAll(/^\s*server\s*\{/gm)) {
+      let depth = 0;
+      const start = match.index! + match[0].length - 1;
+      for (let i = start; i < plain.length; i += 1) {
+        if (plain[i] === '{') depth += 1;
+        if (plain[i] === '}') depth -= 1;
+        if (depth === 0) {
+          found.push(plain.slice(start + 1, i));
+          break;
+        }
+      }
+    }
+    return found;
+  };
+  const policy = (text: string): ReadonlyMap<string, readonly string[]> => {
+    const value = /add_header Content-Security-Policy "([^"]*)" always;/.exec(text)?.[1];
+    expect(value, 'no Content-Security-Policy').toBeDefined();
+    return new Map(
+      value!
+        .split(';')
+        .map((part) => part.trim().split(/\s+/))
+        .map(([directive, ...sources]) => [directive!, sources] as const),
+    );
+  };
+
+  for (const path of ['deploy/nginx.example.conf', 'deploy/nginx.paths.example.conf']) {
+    for (const input of [withAdmin(), planInput()]) {
+      it(`${path}${input.adminShellVersion ? '' : ' (no admin)'}: Strict-Transport-Security on HTTPS only, from every server block`, () => {
+        const text = fileAt(input, path);
+        expect(text).toMatch(/^map \$https \$strict_transport_security \{\n\s+on\s+"max-age=31536000";\n\s+default\s+"";\n\}$/m);
+        expect(text).not.toMatch(/includeSubDomains|preload/);
+        const servers = serverBlocks(text);
+        expect(servers.length).toBeGreaterThan(0);
+        for (const server of servers) {
+          expect(server).toContain('add_header Strict-Transport-Security $strict_transport_security always;');
+        }
+        // A location with an `add_header` of its own would drop the server block's.
+        expect(text).not.toMatch(/^ {8}add_header/m);
+      });
+    }
+  }
+
+  it('the admin image serves its bundle under a content policy, filled with the API origin it was built against', () => {
+    const dockerfile = fileAt(withAdmin(), 'deploy/Dockerfile.admin');
+    const csp = policy(dockerfile);
+    expect(csp.get('frame-ancestors')).toEqual(["'none'"]);
+    expect(csp.get('default-src')).toEqual(["'self'"]);
+    expect(csp.get('script-src')).toEqual(["'self'"]);
+    expect(csp.get('base-uri')).toEqual(["'self'"]);
+    expect(csp.get('style-src')).toEqual(expect.arrayContaining(["'self'", "'unsafe-inline'"]));
+    expect(csp.get('connect-src')).toEqual(["'self'", '${ADMIN_API_ORIGIN}']);
+    expect(csp.get('img-src')).toEqual(expect.arrayContaining(["'self'", 'data:', 'blob:', 'https:']));
+    expect(csp.get('frame-src')).toEqual(expect.arrayContaining(["'self'", 'blob:', 'https:']));
+    expect(dockerfile).toContain('add_header X-Frame-Options "DENY" always;');
+    expect(dockerfile).toContain('add_header X-Content-Type-Options "nosniff" always;');
+    expect(dockerfile).toContain('add_header Referrer-Policy "strict-origin-when-cross-origin" always;');
+    // TLS ends at the host nginx, so the admin's own server does not speak for it.
+    expect(dockerfile).not.toContain('Strict-Transport-Security');
+    // The placeholder is replaced from the same argument the bundle reads, with the bundle's fallback.
+    const render = /^RUN [^\n]*VITE_API_BASE_URL[^\n]*\$\{ADMIN_API_ORIGIN\}[^\n]*$/m.exec(dockerfile)?.[0];
+    expect(render, 'no step fills in the API origin').toBeDefined();
+    expect(render).toContain('http://localhost:3001');
+    expect(dockerfile).toMatch(/^COPY --from=build \S+ \/etc\/nginx\/conf\.d\/default\.conf$/m);
+    expect(dockerfile.indexOf('RUN pnpm run build:admin')).toBeLessThan(dockerfile.indexOf(render!));
+  });
+});
