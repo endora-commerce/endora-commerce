@@ -319,6 +319,23 @@ export class ReceivePaymentHandler {
       // answers normally so the gateway acknowledges the provider — a throw
       // would be redelivered and differ again on every delivery. A repeat of
       // the same notification finds it already recorded and writes nothing.
+      // A success that reports no amount or no currency is still applied, but
+      // that is deprecated since 0.115.0: both become required on a success in
+      // a later minor release (contract-surface.md § Deprecation). The warning
+      // is how a gateway module learns it a release ahead.
+      if (input.outcome === 'success') {
+        const missing = [
+          ...(input.amount === undefined ? ['amount'] : []),
+          ...(input.currency === undefined ? ['currency'] : []),
+        ];
+        if (missing.length > 0) {
+          this.log.warn(
+            { paymentId: payment.id, orderId: payment.orderId, missing },
+            'payments: a successful settlement reported no ' + missing.join(' or ') + '; it was applied ' +
+              'unchecked, and both will be required in a later minor release',
+          );
+        }
+      }
       const difference = input.outcome === 'success' ? settlementDifference(payment, input) : null;
       if (difference) {
         const recorded = payment.providerDetails?.[SETTLEMENT_MISMATCH_KEY];

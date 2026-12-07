@@ -204,6 +204,27 @@ describe('ReceivePaymentHandler — a settlement is applied only when its amount
     expect(h.events.map((e) => e.name)).toEqual(['payment.received.v1']);
   });
 
+  it('warns that a successful settlement reporting no amount or currency will be refused once both are required', async () => {
+    const h = harness();
+
+    await settle(h, { amount: 100 });
+
+    expect(h.warnings).toEqual([
+      expect.objectContaining({
+        details: expect.objectContaining({ paymentId: expect.any(String), missing: ['currency'] }),
+        message: expect.stringContaining('required in a later minor release'),
+      }),
+    ]);
+  });
+
+  it('does not warn when the settlement reports both amount and currency', async () => {
+    const h = harness();
+
+    await settle(h, { amount: 100, currency: 'PLN' });
+
+    expect(h.warnings).toEqual([]);
+  });
+
   it.each([
     { notified: 99.99, text: '99.99' },
     { notified: 100.01, text: '100.01' },

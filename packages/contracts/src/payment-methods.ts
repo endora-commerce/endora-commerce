@@ -156,11 +156,17 @@ const receivePaymentBaseShape = {
    * exactly and never rounded, and applies the settlement only when they are
    * equal; a differing one leaves the payment pending and is recorded on it
    * (`ReceivePaymentResult.settlementMismatch`). Absent: not compared.
+   *
+   * Omitting it on a `success` is deprecated since 0.115.0: `amount` and
+   * `currency` become required on a `success` in a later minor release. Until
+   * then a success without them is applied unchecked and the handler logs a
+   * warning naming what was missing.
    */
   amount: z.number().finite().nonnegative().optional(),
   /**
    * The ISO 4217 code of the settled amount, compared case-insensitively with
-   * the attempt's currency on a `success`. Absent: not compared.
+   * the attempt's currency on a `success`. Absent: not compared; omitting it
+   * on a `success` is deprecated since 0.115.0, as for `amount`.
    */
   currency: z.string().length(3).optional(),
 };
