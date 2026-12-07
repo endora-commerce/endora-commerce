@@ -1437,6 +1437,11 @@ export class CartService {
         ? 'merged'
         : 'adopted';
 
+    // The merged lines change what the destination basket holds: an approved
+    // basket goes back to its approver and a submitted one to its buyer, as a
+    // line added by hand sends it, in the flush below that writes the lines.
+    if (!isNoopEmpty) this.#reArmWithin(em, customerCart, { customer: ctx });
+
     // Audit only on observable state-changes on the destination cart
     // (R-08). noop_empty and noop_no_anon are not destination-state
     // changes and are observable in the application log instead.
