@@ -33,7 +33,7 @@ import {
   type CarouselFilterOptions,
 } from './carousel-filter.js';
 import { carouselEasing, clampTransitionMs, easingOption, type CarouselEasing } from './carousel-motion.js';
-import type { CarouselScrollBy } from '../../schema/component-types.js';
+import type { CarouselScrollBy, CarouselScrollEnd } from '../../schema/component-types.js';
 
 export type { CarouselEasing } from './carousel-motion.js';
 
@@ -206,6 +206,14 @@ export interface CarouselShellProps {
    * slides as fit, today's — or by one slide, per breakpoint. The dots count the positions then.
    */
   scrollBy?: CarouselScrollBy | ResponsiveProp<CarouselScrollBy>;
+  /**
+   * Feature 201: where the scroll ends, per breakpoint — the last slide at the track's end edge
+   * (unset, today's) or at the `scrollEndSlot`-th place from the start (the content edge under a
+   * bleed), empty space after it. A sliding carousel that stops at its ends only: no loop, no fade.
+   */
+  scrollEnd?: CarouselScrollEnd | ResponsiveProp<CarouselScrollEnd>;
+  /** Feature 201: the place the last slide stops at with `scrollEnd: 'slot'`, per breakpoint; unset, 1. */
+  scrollEndSlot?: number | ResponsiveProp<number>;
   showArrows?: boolean;
   showDots?: boolean;
   /** Where the arrows sit: over the track's edges (today's look), below it, or in the header; per breakpoint. */
@@ -594,11 +602,67 @@ function slideElements(track: HTMLElement): HTMLElement[] {
  */
 function scrollsBySlide(scrollBy: CarouselShellProps['scrollBy']): boolean {
   if (scrollBy === undefined) return false;
-  const [mobile, tablet, desktop] = tierValues<CarouselScrollBy>(scrollBy, 'view');
+  return tierValueNow<CarouselScrollBy>(scrollBy, 'view') === 'slide';
+}
+
+/** A responsive value at the viewport's breakpoint now (768 / 1024 px, the stylesheet's). */
+function tierValueNow<T>(value: T | ResponsiveProp<T> | undefined, fallback: T): T {
+  const [mobile, tablet, desktop] = tierValues<T>(value, fallback);
   const at = (width: number): boolean =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(`(min-width: ${width}px)`).matches;
-  const value = at(1024) ? desktop : at(768) ? tablet : mobile;
-  return value === 'slide';
+  return at(1024) ? desktop : at(768) ? tablet : mobile;
+}
+
+/**
+ * Feature 201: the place (1 = the start) the last slide stops at at the viewport's breakpoint now,
+ * or `null` for the edge (today's).
+ */
+function endSlotNow(scrollEnd: CarouselShellProps['scrollEnd'], scrollEndSlot: CarouselShellProps['scrollEndSlot']): number | null {
+  if (scrollEnd === undefined || tierValueNow<CarouselScrollEnd>(scrollEnd, 'edge') !== 'slot') return null;
+  const slot = Math.round(Number(tierValueNow<number>(scrollEndSlot, 1)));
+  return Number.isFinite(slot) ? Math.max(1, Math.min(slot, 8)) : 1;
+}
+
+const END_SPACE_VAR = '--cmsc-carousel-end-space';
+
+/**
+ * Feature 201: sizes the empty space after the last slide (the slide list's `::after`, so it takes no
+ * focus, is not announced and is not a slide) so the track's end is the scroll position putting the
+ * last slide at place `slot` — the snap position of the slide `slot - 1` before it, so arrows, dots
+ * and a swipe all stop there with no jump. Nothing when the slides fit, when the last slide already
+ * stops sooner at the edge (`slot` past what a view shows) or for `null`. Adjusted in place, never
+ * removed first, so the scroll position survives a re-measure.
+ */
+function fitEndSpace(track: HTMLElement, slot: number | null): void {
+  const list = track.querySelector<HTMLElement>('.cmsc-pb-carousel__slides');
+  if (!list) return;
+  const on = list.hasAttribute('data-end-space');
+  const clear = (): void => {
+    if (!on) return;
+    list.removeAttribute('data-end-space');
+    list.style.removeProperty(END_SPACE_VAR);
+  };
+  const slides = slideElements(track);
+  if (slot === null || slides.length <= slot) return clear();
+  const gap = on ? parseFloat(getComputedStyle(list).columnGap) || 0 : 0;
+  const space = on ? parseFloat(list.style.getPropertyValue(END_SPACE_VAR)) || 0 : 0;
+  // The track's width without the space (and the gap before it).
+  const natural = track.scrollWidth - (on ? space + gap : 0);
+  const width = track.clientWidth;
+  const end = slides[slides.length - slot]!.getBoundingClientRect().left - slides[0]!.getBoundingClientRect().left;
+  if (natural <= width + 1 || end <= natural - width + 0.5) return clear();
+  if (!on) {
+    list.setAttribute('data-end-space', '');
+    list.style.setProperty(END_SPACE_VAR, '0px');
+  }
+  // The space moves the track's end one for one; two passes absorb the gap the first one adds.
+  let current = space;
+  for (let pass = 0; pass < 2; pass += 1) {
+    const missing = end + width - track.scrollWidth;
+    if (Math.abs(missing) < 0.5) break;
+    current = Math.max(0, current + missing);
+    list.style.setProperty(END_SPACE_VAR, `${current}px`);
+  }
 }
 
 /**
@@ -641,6 +705,8 @@ export function CarouselShell({
   transitionMs,
   easing,
   scrollBy,
+  scrollEnd,
+  scrollEndSlot,
   showArrows = true,
   showDots = true,
   controlsPlacement = 'overlay',
@@ -753,6 +819,10 @@ export function CarouselShell({
   const scrollByRef = useRef(scrollBy);
   scrollByRef.current = scrollBy;
   const scrollByKey = JSON.stringify(scrollBy ?? null);
+  // Feature 201: likewise; only on a sliding carousel that stops at its ends.
+  const endSlotRef = useRef<() => number | null>(() => null);
+  endSlotRef.current = (): number | null => (loop || fade || grid ? null : endSlotNow(scrollEnd, scrollEndSlot));
+  const scrollEndKey = JSON.stringify([scrollEnd ?? null, scrollEndSlot ?? null, loop, fade, grid]);
 
   // ── Measuring ──
   const measure = useCallback((): void => {
@@ -772,12 +842,13 @@ export function CarouselShell({
       setPages(Math.max(1, total));
       setFits(total <= 1);
     } else {
+      fitEndSpace(track, endSlotRef.current());
       setFits(track.scrollWidth <= track.clientWidth + 1);
       setPages(measureTrack(track, scrollsBySlide(scrollByRef.current)).pages);
     }
     setMeasured(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `scrollByKey` re-measures when the choice changes; the ref is read.
-  }, [editorPreview, fade, listedCount, scrollByKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `scrollByKey` and `scrollEndKey` re-measure when the choice changes; the refs are read.
+  }, [editorPreview, fade, listedCount, scrollByKey, scrollEndKey]);
 
   useLayoutEffect(() => {
     measure();

@@ -98,7 +98,7 @@
 /* eslint-disable no-console -- CLI: stdout is the interface. */
 
 import { createHash } from 'node:crypto';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import {
   appendFileSync,
   existsSync,
@@ -129,6 +129,8 @@ import {
 
 import { resolveDatabaseTarget } from './assertions.js';
 import { measureActorScope } from './instance-actor-scope.js';
+import { startInstanceProcess } from './instance-boot.js';
+import { stopProcessGroup } from './process-teardown.js';
 import {
   compareToExpectation,
   completeResults,
@@ -1038,12 +1040,10 @@ async function bootOnce(
    */
   actorScopeDsn: string | null = null,
 ): Promise<BootObservation> {
-  const port = 3400 + Math.floor(Math.random() * 300);
-  const child = spawn('pnpm', ['run', 'start'], {
-    cwd: target,
-    env: { ...process.env, ...environment, PORT: String(port) },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  // A port nothing listens on, and a process group of its own that the
+  // `finally` below empties: a later boot is answered by its own tree, never
+  // by a server this one left behind (`instance-boot.ts`).
+  const { child, port } = await startInstanceProcess(target, environment);
   let output = '';
   child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
   child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
@@ -1171,7 +1171,7 @@ async function bootOnce(
       };
     }
   } finally {
-    child.kill('SIGTERM');
+    await stopProcessGroup(child, { signal: 'SIGTERM' });
   }
 }
 
