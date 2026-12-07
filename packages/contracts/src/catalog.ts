@@ -3823,6 +3823,12 @@ export interface CatalogGalleryWriteOptions {
  * the item id are all rows or columns those callers do not read; carrying them
  * would cost a second statement per batch for a field nobody looks at.
  */
+/** A product's base image: its assets-library id and the url the library serves it at. */
+export interface CatalogBaseImage {
+  assetId: string;
+  url: string;
+}
+
 export interface CatalogGalleryBatchItem {
   productId: string;
   assetId: string;
@@ -3903,6 +3909,17 @@ export interface CatalogGalleryPort {
     channelId: string | null,
     languageCode?: string | null,
   ): Promise<Map<string, string | null>>;
+  /**
+   * {@link baseImageUrls} with the image's assets-library id beside its url:
+   * the same holder, the same one entry per requested id, `null` in the same
+   * three cases. For a caller that reads the image's bytes through the assets
+   * library rather than fetching its url (the comparison PDF).
+   */
+  baseImages(
+    productIds: readonly string[],
+    channelId: string | null,
+    languageCode?: string | null,
+  ): Promise<Map<string, CatalogBaseImage | null>>;
   create(
     productId: string,
     req: CreateGalleryItemRequest,

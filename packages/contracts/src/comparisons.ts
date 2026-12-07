@@ -54,6 +54,13 @@ export const comparisonProductSummarySchema = z.object({
    */
   primaryAssetUrl: z.string().url().nullable(),
   /**
+   * The assets-library id of the base image behind `primaryAssetUrl`; null
+   * with it. The PDF reads the image's bytes by this id through the assets
+   * library, never over the network. Optional so a view built without it
+   * still parses.
+   */
+  primaryAssetId: uuidSchema.nullable().optional(),
+  /**
    * Price in the viewer's sales-channel currency. Null when the product
    * has no resolvable price for the channel (e.g. shared-link recipient
    * on a channel where the product is not listed).

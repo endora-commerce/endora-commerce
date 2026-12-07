@@ -58,8 +58,11 @@ export function createComparisonDocumentType(
       const fetcher = newFetcher();
       await Promise.all(
         data.view.products.map(async (product) => {
-          if (!product.primaryAssetUrl) return;
-          images.set(product.id, imageDataUri(await fetcher.fetch(product.primaryAssetUrl)));
+          if (!product.primaryAssetUrl && !product.primaryAssetId) return;
+          images.set(
+            product.id,
+            imageDataUri(await fetcher.fetch(product.primaryAssetUrl ?? '', product.primaryAssetId)),
+          );
         }),
       );
       return { images };
