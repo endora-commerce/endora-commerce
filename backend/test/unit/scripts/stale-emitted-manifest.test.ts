@@ -5,6 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   createSplitModuleTreeFixture,
+  disposeFixtures,
+  FIXTURE_DISPOSAL_BUDGET,
   packagedModuleIds,
   type MovedModuleTreeFixture,
 } from '../../helpers/moved-module-tree-fixture.js';
@@ -56,9 +58,7 @@ describe('a stale emitted manifest is refused by a check that was never wired to
     utimesSync(source, later, later);
   }, 300_000);
 
-  afterAll(() => {
-    fixture?.cleanup();
-  });
+  afterAll(() => disposeFixtures(fixture), FIXTURE_DISPOSAL_BUDGET);
 
   for (const script of UNWIRED_CHECKS) {
     it(`${script} exits 2 and names the stale package`, () => {

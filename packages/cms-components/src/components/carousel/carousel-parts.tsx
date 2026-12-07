@@ -143,6 +143,25 @@ export const CAROUSEL_TRACK_FIELDS = {
       { label: 'One slide', value: 'slide' },
     ],
   },
+  // Feature 201: where the scroll ends, per breakpoint; unset is the last slide at the edge (today's).
+  scrollEnd: {
+    type: 'select' as const,
+    label: 'Scroll end',
+    metadata: PB_RESPONSIVE_METADATA,
+    options: [
+      { label: 'Last slide at the edge', value: 'edge' },
+      { label: 'Last slide at place N', value: 'slot' },
+    ],
+  },
+  // Feature 201: the place N (1 = the start) for "Last slide at place N", per breakpoint; unset, 1.
+  scrollEndSlot: {
+    type: 'number' as const,
+    label: 'Last slide at place',
+    min: 1,
+    max: 8,
+    step: 1,
+    metadata: PB_RESPONSIVE_METADATA,
+  },
   // T171: wrap around at the ends (today's, first) or stop there with the arrow at an end disabled.
   // R17 (T204): switches; the stored booleans and their defaults (loop and arrows on, dots off) are unchanged.
   loop: createToggleField({ label: 'Loop at the ends', defaultValue: true }),
@@ -291,6 +310,13 @@ function controlsFieldWith(field: unknown, keep: (key: string) => boolean): unkn
   return next;
 }
 
+/** Feature 201: whether "Last slide at place N" is chosen at any breakpoint. */
+function endsAtSlot(value: CarouselTrackOptions['scrollEnd']): boolean {
+  if (value === undefined || value === null) return false;
+  if (typeof value === 'string') return value === 'slot';
+  return Object.values(value).includes('slot');
+}
+
 /**
  * R17 (T213): a slider's settings shown only where they apply — the autoplay
  * interval while autoplay is on; the arrows' look while the arrows show; the
@@ -301,7 +327,7 @@ function controlsFieldWith(field: unknown, keep: (key: string) => boolean): unkn
  * sub-fields kept, so Puck keeps the input's focus. Nothing stored changes.
  */
 export function withoutUnusedCarouselFields(
-  props: Pick<CarouselTrackOptions, 'controls' | 'autoplay' | 'loop' | 'effect'>,
+  props: Pick<CarouselTrackOptions, 'controls' | 'autoplay' | 'loop' | 'effect' | 'scrollEnd'>,
   fields: Record<string, unknown>,
 ): Record<string, unknown> {
   const controls = props.controls ?? {};
@@ -312,6 +338,11 @@ export function withoutUnusedCarouselFields(
   if (props.autoplay !== true) delete fields['intervalMs'];
   // Feature 199 (US3): a fade shows one slide at a time, so the view is one slide already.
   if (props.effect === 'fade') delete fields['scrollBy'];
+  // Feature 201: the end applies to a sliding carousel that stops there; the place, once chosen somewhere.
+  if (props.effect === 'fade' || props.loop !== false) {
+    delete fields['scrollEnd'];
+    delete fields['scrollEndSlot'];
+  } else if (!endsAtSlot(props.scrollEnd)) delete fields['scrollEndSlot'];
   if (!arrows && !dots) for (const key of CONTROLS_PLACEMENT_KEYS) delete fields[key];
   if ('controls' in fields) {
     fields['controls'] = controlsFieldWith(fields['controls'], (key) => {
@@ -465,6 +496,8 @@ export function carouselShellOptions(
     ...(transitionMs !== null ? { transitionMs } : {}),
     ...(easing && easing !== 'ease' ? { easing } : {}),
     ...(props.scrollBy !== undefined ? { scrollBy: props.scrollBy } : {}),
+    ...(props.scrollEnd !== undefined ? { scrollEnd: props.scrollEnd } : {}),
+    ...(props.scrollEndSlot !== undefined ? { scrollEndSlot: props.scrollEndSlot } : {}),
     slidesPerView: props.slidesPerView ?? fallbacks.slidesPerView ?? 1,
     gap: gapLengths(props, fallbacks.gapPx ?? 16),
     effect,

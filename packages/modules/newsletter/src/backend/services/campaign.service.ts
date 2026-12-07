@@ -10,6 +10,7 @@ import {
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { cleanEmailBuilderContent } from '@endora-commerce/email-components/tree/clean-stored-html';
 import { NewsletterCampaign } from '../entities/newsletter-campaign.entity.js';
 import { NewsletterCampaignSubscriber } from '../entities/newsletter-campaign-subscriber.entity.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
@@ -68,7 +69,8 @@ export class NewsletterCampaignService {
     const campaign = em.create(NewsletterCampaign, {
       name: input.name,
       subject: input.subject,
-      content: input.content,
+      // Stored as the sent e-mail renders it, so the builder canvas reads the same markup.
+      content: cleanEmailBuilderContent(input.content),
       salesChannelId: input.salesChannelId ?? null,
       language: input.language,
       targetType: input.targetType,
@@ -95,7 +97,7 @@ export class NewsletterCampaignService {
     }
     if (input.name !== undefined) campaign.name = input.name;
     if (input.subject !== undefined) campaign.subject = input.subject;
-    if (input.content !== undefined) campaign.content = input.content;
+    if (input.content !== undefined) campaign.content = cleanEmailBuilderContent(input.content);
     if (input.salesChannelId !== undefined) campaign.salesChannelId = input.salesChannelId ?? null;
     if (input.language !== undefined) campaign.language = input.language;
     if (input.targetType !== undefined) campaign.targetType = input.targetType;

@@ -16,6 +16,14 @@ import {
  * and is encrypted on its next save; the reconciler applies `string` → `secret`
  * in place.
  */
+/**
+ * The module's codes, required by the generic Settings routes on top of
+ * `settings:read` / `settings:write` for the storage credentials, endpoint and
+ * buckets: who may browse and manage assets is who may see and change where
+ * they are kept.
+ */
+const STORAGE_ACCESS = { readPermission: 'assets.read', writePermission: 'assets.write' } as const;
+
 const settings = defineModuleSettingsManifest({
   moduleCode: 'assets_library',
   groups: [
@@ -46,17 +54,17 @@ const settings = defineModuleSettingsManifest({
     },
 
     // — S3
-    { code: 'assets.s3.bucket',           name: 'S3 — bucket',                            groupCode: 'storage', valueType: 'string', defaultValue: '' },
+    { code: 'assets.s3.bucket',           name: 'S3 — bucket',                            groupCode: 'storage', valueType: 'string', defaultValue: '', ...STORAGE_ACCESS },
     { code: 'assets.s3.region',           name: 'S3 — region',                            groupCode: 'storage', valueType: 'string', defaultValue: '' },
-    { code: 'assets.s3.access_key_id',    name: 'S3 — access key id',                     groupCode: 'storage', valueType: 'string', defaultValue: '' },
-    { code: 'assets.s3.secret_access_key', name: 'S3 — secret access key (sensitive)',    groupCode: 'storage', valueType: 'secret', defaultValue: '' },
-    { code: 'assets.s3.endpoint',         name: 'S3 — custom endpoint (optional)',        groupCode: 'storage', valueType: 'string', defaultValue: '' },
+    { code: 'assets.s3.access_key_id',    name: 'S3 — access key id',                     groupCode: 'storage', valueType: 'string', defaultValue: '', ...STORAGE_ACCESS },
+    { code: 'assets.s3.secret_access_key', name: 'S3 — secret access key (sensitive)',    groupCode: 'storage', valueType: 'secret', defaultValue: '', ...STORAGE_ACCESS },
+    { code: 'assets.s3.endpoint',         name: 'S3 — custom endpoint (optional)',        groupCode: 'storage', valueType: 'string', defaultValue: '', ...STORAGE_ACCESS },
     { code: 'assets.s3.prefix',           name: 'S3 — key prefix (optional)',             groupCode: 'storage', valueType: 'string', defaultValue: '' },
     { code: 'assets.s3.public_base_url',  name: 'S3 — public CDN base URL (optional)',    groupCode: 'storage', valueType: 'string', defaultValue: '' },
 
     // — GCS
-    { code: 'assets.gcs.bucket',                name: 'GCS — bucket',                          groupCode: 'storage', valueType: 'string', defaultValue: '' },
-    { code: 'assets.gcs.service_account_json',  name: 'GCS — service-account JSON (sensitive)', groupCode: 'storage', valueType: 'secret', defaultValue: '' },
+    { code: 'assets.gcs.bucket',                name: 'GCS — bucket',                          groupCode: 'storage', valueType: 'string', defaultValue: '', ...STORAGE_ACCESS },
+    { code: 'assets.gcs.service_account_json',  name: 'GCS — service-account JSON (sensitive)', groupCode: 'storage', valueType: 'secret', defaultValue: '', ...STORAGE_ACCESS },
     { code: 'assets.gcs.prefix',                name: 'GCS — object prefix (optional)',         groupCode: 'storage', valueType: 'string', defaultValue: '' },
     { code: 'assets.gcs.public_base_url',       name: 'GCS — public CDN base URL (optional)',   groupCode: 'storage', valueType: 'string', defaultValue: '' },
 

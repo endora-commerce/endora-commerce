@@ -1,0 +1,12 @@
+---
+'@endora-commerce/platform': minor
+---
+
+**`@endora-commerce/platform/http` publishes one guard for operator-configured outbound destinations.** A webhook target, a feed delivery host, a relay address or any other address an operator configures and the server later sends to is held to one rule: an `http(s)` URL (or a scheme the caller names, such as `sftp:`) without credentials, whose host resolves only to public addresses. Loopback, private, link-local (`169.254.0.0/16`), carrier-grade NAT, IPv6 unique-local, multicast, unspecified and reserved addresses are refused, and so is an IPv6 address carrying one of them (IPv4-mapped, IPv4-compatible, NAT64, 6to4). Every resolved address must pass, not the first.
+
+- `checkOutboundDestination(url, options?)` — what a save runs: the shape, then the host resolved and every address checked. Answers `{ ok: true, url }` or `{ ok: false, reason, detail }`, `reason` one of `malformed`, `scheme`, `credentials`, `host`, `address`, `unresolved`.
+- `outboundFetch(url, init?, options?)` — a request answered as a `Response`. The addresses are checked inside the connection's own lookup and the socket connects to exactly the checked address, so a name cannot resolve to a different address between the check and the connection. `GET` and `HEAD` follow at most `OUTBOUND_LIMITS.maxRedirects` (3) redirects, each hop re-validated and a hop to another origin sent without the caller's headers; any other method returns the redirect as-is. The request is bounded by `OUTBOUND_LIMITS.timeoutMs` (10 s) and the answer by `OUTBOUND_LIMITS.maxResponseBytes` (1 MiB), both narrowable per call. Refusals throw `OutboundDestinationRefusedError` (with `reason`) before anything is sent; a timeout or an oversized answer throws `OutboundTransferError` (with `kind`).
+- `resolveOutboundHost(hostname, options?)` — the checked addresses of a host, for a connection that is not HTTP (FTP, SFTP): connect to one of them, never to the name.
+- `validateOutboundUrl`, `refuseForbiddenOutboundAddresses`, `classifyOutboundAddress`, `isOutboundAddressAllowed` — the pure parts, no resolver.
+
+A deployment that has to reach an internal network lists it in the new optional environment input **`OUTBOUND_ALLOWED_CIDRS`** — IP addresses or CIDR blocks separated by commas or whitespace (`127.0.0.1/32,10.20.0.0/16,fd00::/8`); `parseOutboundAllowList` and `outboundAllowListFromEnv` read it, and a malformed entry is refused by name. It is empty unless set.

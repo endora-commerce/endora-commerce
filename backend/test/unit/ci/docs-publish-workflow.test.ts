@@ -263,18 +263,17 @@ describe('the deploy credential reaches only the approved deploy job', () => {
     }
   });
 
-  it('pins every action to a full commit SHA, with its version written above it', () => {
+  it('pins every action to a full commit SHA, with its version beside it', () => {
     const uses = JOBS.flatMap((job) => job.uses);
     expect(uses.length, 'the reader found no `uses:`').toBeGreaterThan(0);
     expect(uses.filter((action) => !/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/.test(action))).toEqual([]);
-    const lines = WORKFLOW.split('\n');
-    lines.forEach((line, index) => {
-      const action = /^\s*- uses:\s*([\w.-]+\/[\w.-]+)@/.exec(line)?.[1];
-      if (action === undefined) return;
-      expect(lines[index - 1]!.trim(), `no version comment above ${line.trim()}`).toMatch(
-        new RegExp(`^# ${action.replace('/', '\\/')} v\\d+(?:\\.\\d+)*$`),
-      );
-    });
+    // The version is a trailing comment, the form Dependabot moves together
+    // with the SHA; `check:action-pins` holds every workflow to it.
+    const lines = WORKFLOW.split('\n').filter((line) => /^\s*(?:- )?uses:\s*[\w.-]+\//.test(line));
+    expect(lines.length).toBe(uses.length);
+    for (const line of lines) {
+      expect(line, `no version comment beside ${line.trim()}`).toMatch(/@[0-9a-f]{40} # v\d+(?:\.\d+)*$/);
+    }
   });
 
   it('interpolates no secret, input or event field into a shell line', () => {

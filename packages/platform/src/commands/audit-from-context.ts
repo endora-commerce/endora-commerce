@@ -10,6 +10,8 @@ export interface AuditFromContextInput {
   readonly objectId: string;
   readonly stateBefore?: Record<string, unknown> | null;
   readonly stateAfter?: Record<string, unknown> | null;
+  /** The address the request came from, when the caller records one. */
+  readonly ipAddress?: string | undefined;
 }
 
 /**
@@ -40,5 +42,6 @@ export function recordAuditFromContext(
     actorCustomerAccountId: actor?.actorCustomerAccountId ?? null,
     stateBefore: input.stateBefore ?? null,
     stateAfter: input.stateAfter ?? null,
+    ...(input.ipAddress !== undefined ? { ipAddress: input.ipAddress } : {}),
   });
 }

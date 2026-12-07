@@ -71,6 +71,10 @@ export const googleAnalyticsSettingsManifest = defineModuleSettingsManifest({
     },
     {
       code: GOOGLE_ANALYTICS_SETTING_CODES.SERVER_SIDE_API_SECRET,
+      // The module's codes, required by the generic Settings routes on top of
+      // `settings:read` / `settings:write`.
+      readPermission: 'google_analytics:read',
+      writePermission: 'google_analytics:write',
       name: 'Measurement Protocol API secret',
       description:
         'GA4 Measurement Protocol API secret (GA4 Admin → Data Streams → Measurement Protocol API secrets). Stored encrypted at rest; write-only.',

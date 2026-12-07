@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createSplitModuleTreeFixture,
+  disposeFixtures,
+  FIXTURE_DISPOSAL_BUDGET,
   packagedModuleIds,
   type MovedModuleTreeFixture,
 } from '../../helpers/moved-module-tree-fixture.js';
@@ -66,7 +68,7 @@ describe('migration:new resolves a module wherever it lives (spawned over a spli
     fixture = createSplitModuleTreeFixture({ packaged: [] });
   }, 120_000);
 
-  afterAll(() => fixture?.cleanup());
+  afterAll(() => disposeFixtures(fixture), FIXTURE_DISPOSAL_BUDGET);
 
   const scaffold = (moduleId: string): { status: number | null; output: string } =>
     fixture.run('new-migration.ts', ['--module', moduleId, '--name', PROBE_SLUG]);
