@@ -127,15 +127,21 @@ describe('admin settings list/detail (T029)', () => {
     expect(body.groups.some((g) => g.code === 'us2_allhidden_group')).toBe(false);
   });
 
-  it('still resolves a hidden setting by code (dedicated-surface access)', async () => {
-    const r = await h.app.inject({
-      method: 'GET',
-      url: '/api/v1/admin/settings/us2_mixed.hidden',
-      cookies: adminCookie,
-    });
-    expect(r.statusCode).toBe(200);
-    const body = r.json() as { code: string };
-    expect(body.code).toBe('us2_mixed.hidden');
+  it('answers 404 SETTING_NOT_REGISTERED for a hidden setting on GET, PUT and DELETE', async () => {
+    const requests = [
+      { method: 'GET' as const, url: '/api/v1/admin/settings/us2_mixed.hidden' },
+      {
+        method: 'PUT' as const,
+        url: '/api/v1/admin/settings/us2_mixed.hidden/value',
+        payload: { scope: 'all', value: 'x' },
+      },
+      { method: 'DELETE' as const, url: '/api/v1/admin/settings/us2_mixed.hidden/values' },
+    ];
+    for (const req of requests) {
+      const r = await h.app.inject({ ...req, cookies: adminCookie });
+      expect(r.statusCode, `${req.method} ${req.url}: ${r.body}`).toBe(404);
+      expect(JSON.stringify(r.json())).toContain('SETTING_NOT_REGISTERED');
+    }
   });
 
   it('returns the setting detail with an ETag header', async () => {

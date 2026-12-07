@@ -86,8 +86,10 @@ describe('newsletter off-state (Constitution XVII)', () => {
       ],
       adminPresence: { cookies: admin },
       settingWrite: {
-        code: NEWSLETTER_SETTING_CODES.SENDER_FROM_NAME,
-        value: 'Off-state probe',
+        // The sender settings are hidden, so the generic routes do not serve
+        // them; the probe uses a setting the generic screen still shows.
+        code: NEWSLETTER_SETTING_CODES.CONFIRM_TTL_HOURS,
+        value: 72,
         cookies: admin,
       },
     });

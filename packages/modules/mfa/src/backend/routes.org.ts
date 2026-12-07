@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { mfaOrgPolicyRequestSchema } from '@endora-commerce/contracts';
 import type { MfaOrgPolicyService } from './services/mfa-org-policy-service.js';
+import { refuseOnBehalf } from './services/on-behalf-refusal.js';
 
 /**
  * Storefront org-admin 2FA enforcement (feature 042, US3, FR-014). A member
@@ -14,6 +15,12 @@ export interface MfaOrgRoutesDeps {
   requireCustomer: (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
   /** Resolves the caller's org and asserts they are an org admin (throws 403). */
   resolveOrgAdmin: (req: FastifyRequest) => Promise<{ organizationId: string; actor: string }>;
+  /**
+   * Whether the request comes from a session an administrator opened on the
+   * customer's behalf. The organization's two-step requirement is refused
+   * there: it decides how every member signs in.
+   */
+  isOnBehalf: (req: FastifyRequest) => boolean;
 }
 
 export async function registerMfaOrgRoutes(
@@ -25,6 +32,7 @@ export async function registerMfaOrgRoutes(
     { preHandler: deps.requireCustomer, schema: { body: mfaOrgPolicyRequestSchema } },
     async (request) => {
       const body = mfaOrgPolicyRequestSchema.parse(request.body);
+      refuseOnBehalf(deps.isOnBehalf(request));
       const { organizationId, actor } = await deps.resolveOrgAdmin(request);
       const res = await deps.orgPolicyService.setEnforcement(organizationId, body.enforceTotp, actor);
       return { data: res };
