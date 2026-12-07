@@ -56,6 +56,24 @@ describe('the comparison document type', () => {
     expect([...some.images.keys()]).toEqual([withImage.view.products[0]!.id]);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+
+  it('hands the fetcher the base image asset id along with its URL', async () => {
+    const fetch = vi.fn(async () => Buffer.from('png'));
+    const withFetcher = createComparisonDocumentType({ fetcher: () => ({ fetch }) as unknown as AssetByteFetcher });
+    const data = sampleComparisonData('en-US');
+    const assetId = '00000000-0000-4000-8000-0000000a55e7';
+    const withImage = {
+      ...data,
+      view: {
+        ...data.view,
+        products: data.view.products.map((p, i) =>
+          i === 0 ? { ...p, primaryAssetUrl: 'http://minio.internal:9000/assets/1.png', primaryAssetId: assetId } : p,
+        ),
+      },
+    };
+    await withFetcher.prepareRender!(withImage, { placedBlocks: new Set(['comparisons.ComparisonTable']), preview: false });
+    expect(fetch).toHaveBeenCalledWith('http://minio.internal:9000/assets/1.png', assetId);
+  });
 });
 
 describe('buildComparisonDocumentData', () => {
