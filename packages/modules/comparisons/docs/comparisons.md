@@ -290,6 +290,13 @@ A strict deny-all `setUrlAccessPolicy` pins the contract that pdfmake
 never opens its own network sockets — every image reaches the document
 through the AssetByteFetcher.
 
+The AssetByteFetcher reads `http(s)` URLs only, through `outboundFetch`
+from `@endora-commerce/platform/http`: a host resolving to a loopback,
+private or link-local address is not contacted unless the deployment lists
+it in `OUTBOUND_ALLOWED_CIDRS`; an image over 1 MiB, or one that does not
+answer within 3 seconds, falls back. A `file://` URL or a server path is
+never read.
+
 ## Module isolation
 
 | Direction | What we depend on | How |

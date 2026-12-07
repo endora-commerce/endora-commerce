@@ -248,6 +248,12 @@ jest pozioma przy co najmniej 3 produktach, a w przeciwnym razie pionowa.
 Ścisła zasada `setUrlAccessPolicy` odrzucająca wszystko gwarantuje, że pdfmake nigdy nie otwiera
 własnych połączeń sieciowych — każdy obraz trafia do dokumentu przez AssetByteFetcher.
 
+AssetByteFetcher czyta tylko adresy `http(s)`, przez `outboundFetch` z `@endora-commerce/platform/http`:
+host, którego nazwa wskazuje adres pętli zwrotnej, prywatny lub link-local, nie jest odpytywany,
+chyba że instalacja wymienia go w `OUTBOUND_ALLOWED_CIDRS`; zdjęcie większe niż 1 MiB albo takie,
+które nie odpowie w ciągu 3 sekund, dostaje wartość zastępczą. Adres `file://` ani ścieżka na
+serwerze nigdy nie są czytane.
+
 ## Izolacja modułu
 
 | Kierunek | Od czego zależymy | W jaki sposób |
