@@ -350,7 +350,12 @@ describe('T1-E / defect F-2 — the image tags agree by instrument rather than b
       for (const name of serviceNames(infra)) {
         const ports = (services[name] as YamlMapping)['ports'];
         if (!Array.isArray(ports)) continue;
-        for (const port of (ports as readonly unknown[]).map(String)) {
+        // `compose-yaml.ts` keeps a trailing comment and the quotes around it
+        // on the scalar; Compose does not.
+        const values = (ports as readonly unknown[])
+          .map(String)
+          .map((port) => port.replace(/\s+#.*$/, '').replace(/^'(.*)'$/, '$1'));
+        for (const port of values) {
           seen += 1;
           expect(
             port.startsWith('${DEV_SERVICES_BIND_ADDRESS:-127.0.0.1}:'),
