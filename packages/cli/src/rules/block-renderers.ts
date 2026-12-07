@@ -32,8 +32,12 @@
  *    not declare, or does not declare for that surface's context.
  *  - `storefront-import` — the storefront layer importing outside its allowed
  *    set: anything server-only, the admin kit, the platform, another module.
- *  - `raw-html` — `dangerouslySetInnerHTML` whose value is not the return of
- *    `sanitizeRichHtml` in the same expression. Block props are untrusted.
+ *  - `raw-html` — `dangerouslySetInnerHTML` whose value is not the return of a
+ *    sanctioned cleaner in the same expression: `sanitizeRichHtml` in a storefront
+ *    layer; `sanitizeRichHtml` or `sanitizeEmailHtml` in the admin layer, whose
+ *    editor components draw blocks on the CMS and e-mail canvases, and in an
+ *    e-mail layer. Block props are untrusted, and a canvas shows what the
+ *    published page or the sent e-mail carries.
  *  - `email-layer-import` — the e-mail layer importing React, a Node built-in
  *    or anything but the React-free e-mail renderer: the same function runs in
  *    the backend send path and in the admin's browser preview.
@@ -86,7 +90,10 @@ export const REMEDIES: Readonly<Record<BlockRendererFindingKind, string>> = {
   'raw-html':
     'Block props are untrusted input. Pass the value through `sanitizeRichHtml` from ' +
     '`@endora-commerce/cms-components` in the same expression: ' +
-    '`dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(value) }}`.',
+    '`dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(value) }}`. An e-mail editor ' +
+    'component uses `sanitizeEmailHtml` from ' +
+    '`@endora-commerce/email-components/render/sanitize-email-html` instead, so the canvas ' +
+    'shows what the sent e-mail carries.',
   'email-layer-import':
     'An e-mail layer is pure: it imports only `@endora-commerce/email-components/render/*`, ' +
     '`@endora-commerce/contracts` and its own files. It runs in the backend send path and in ' +
@@ -521,8 +528,13 @@ function emailImportAllowed(site: ImportSite, layer: RendererLayer): boolean {
   );
 }
 
-/** `dangerouslySetInnerHTML` values that are not `{ __html: sanitizeRichHtml(…) }`. */
-function rawHtmlSites(layer: RendererLayer): { path: string; line: number }[] {
+/** The cleaner a storefront layer injects HTML through. */
+const STOREFRONT_CLEANERS: ReadonlySet<string> = new Set(['sanitizeRichHtml']);
+/** The admin and e-mail layers draw e-mail blocks too, so the e-mail sanitizer is also sanctioned. */
+const EDITOR_CLEANERS: ReadonlySet<string> = new Set(['sanitizeRichHtml', 'sanitizeEmailHtml']);
+
+/** `dangerouslySetInnerHTML` values that are not `{ __html: <cleaner>(…) }`. */
+function rawHtmlSites(layer: RendererLayer, cleaners: ReadonlySet<string>): { path: string; line: number }[] {
   const sites: { path: string; line: number }[] = [];
   const sanitised = (value: ts.Expression | undefined): boolean => {
     if (value === undefined) return false;
@@ -533,8 +545,8 @@ function rawHtmlSites(layer: RendererLayer): { path: string; line: number }[] {
     if (html === undefined || !ts.isCallExpression(html)) return false;
     const callee = html.expression;
     return (
-      (ts.isIdentifier(callee) && callee.text === 'sanitizeRichHtml') ||
-      (ts.isPropertyAccessExpression(callee) && callee.name.text === 'sanitizeRichHtml')
+      (ts.isIdentifier(callee) && cleaners.has(callee.text)) ||
+      (ts.isPropertyAccessExpression(callee) && cleaners.has(callee.name.text))
     );
   };
   for (const file of layer.files) {
@@ -733,12 +745,28 @@ export function checkBlockRenderers(packages: readonly BlockRendererPackage[]): 
           `imports \`${site.specifier}\`, which a storefront layer may not`,
         );
       }
-      for (const site of rawHtmlSites(pkg.storefront)) {
+      for (const site of rawHtmlSites(pkg.storefront, STOREFRONT_CLEANERS)) {
         finding(
           'raw-html',
           site.path,
           site.line,
           '`dangerouslySetInnerHTML` whose value is not `{ __html: sanitizeRichHtml(…) }`',
+        );
+      }
+    }
+
+    // The admin layer's editor components draw blocks on the CMS and e-mail canvases,
+    // and an e-mail layer's output reaches the e-mail preview: both inject HTML only
+    // through a cleaner, so a canvas shows what the published output carries.
+    for (const layer of [pkg.admin, pkg.email]) {
+      if (layer === null) continue;
+      for (const site of rawHtmlSites(layer, EDITOR_CLEANERS)) {
+        finding(
+          'raw-html',
+          site.path,
+          site.line,
+          '`dangerouslySetInnerHTML` whose value is not `{ __html: sanitizeEmailHtml(…) }` or ' +
+            '`{ __html: sanitizeRichHtml(…) }`',
         );
       }
     }

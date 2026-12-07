@@ -637,7 +637,7 @@ pnpm exec endora check --rule check:block-renderers
 | `foreign-block-name` | a renderer keyed by a block another module owns |
 | `undeclared-block` | a renderer for a block the manifest does not declare, or not for that surface's context |
 | `storefront-import` | the storefront layer imports outside its allowed set |
-| `raw-html` | `dangerouslySetInnerHTML` whose value is not `sanitizeRichHtml(…)` |
+| `raw-html` | `dangerouslySetInnerHTML` whose value is not `sanitizeRichHtml(…)` — in the admin and e-mail layers, not `sanitizeRichHtml(…)` or `sanitizeEmailHtml(…)` |
 | `email-layer-import` | the e-mail layer imports React, a Node built-in or anything outside the e-mail renderer |
 | `unscoped-stylesheet` | `./blocks.css` has a selector outside the module's prefix, or pulls in another stylesheet |
 | `layer-without-subpath` | a layer's sources exist and the `exports` map does not publish them |
