@@ -25,6 +25,7 @@ import {
   type TransactionalSendOutcome,
 } from '@endora-commerce/contracts';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
+import { cleanEmailBuilderContent } from '@endora-commerce/email-components/tree/clean-stored-html';
 import type {
   EmailBlockFailureReporter,
   EmailBlockRenderers,
@@ -492,6 +493,8 @@ export class TransactionalEmailService implements TransactionalEmailSender {
       email.defaultContent,
       ...stored.map((body) => body.content),
     ]);
+    // Stored as the sent e-mail renders it, so the builder canvas reads the same markup.
+    const content = cleanEmailBuilderContent(input.content);
     let row = await em.findOne(TransactionalEmailContent, {
       emailId: email.id,
       salesChannelId: scope.salesChannelId,
@@ -502,7 +505,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
         throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Email content was modified by someone else.');
       }
       row.subject = input.subject;
-      row.content = input.content;
+      row.content = content;
       row.version += 1;
     } else {
       row = em.create(TransactionalEmailContent, {
@@ -510,7 +513,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
         salesChannelId: scope.salesChannelId,
         language: scope.language,
         subject: input.subject,
-        content: input.content,
+        content,
         version: 1,
       });
     }
