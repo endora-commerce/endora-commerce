@@ -50,14 +50,17 @@ describe('the release workflow is one job keyed on the release tag', () => {
   });
 
   it('writes contents in the job only, and never holds the publish token', () => {
-    expect(CONFIGURATION).toMatch(/^permissions:\n  contents: read\n/m);
+    expect(CONFIGURATION).toMatch(/^permissions: \{\}\n/m);
     expect(JOB).toMatch(/^    permissions:\n      contents: write\n    [a-z]/m);
     expect(CONFIGURATION).not.toContain('id-token');
     expect(CONFIGURATION).not.toContain('ENDORA_NPM_TOKEN');
   });
 
   it('fetches the whole history and the tags, and installs nothing', () => {
-    expect(JOBS[0]!.uses).toEqual(['actions/checkout@v7', 'actions/setup-node@v7']);
+    expect(JOBS[0]!.uses.map((action) => action.split('@')[0])).toEqual([
+      'actions/checkout',
+      'actions/setup-node',
+    ]);
     expect(JOB).toMatch(/fetch-depth: 0\n\s+fetch-tags: true/);
     expect(RUN.some((line) => /pnpm (install|run build)/.test(line))).toBe(false);
   });
