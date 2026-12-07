@@ -86,6 +86,30 @@ Zdarzenia `payment.received.v1` i `payment.failed.v1` są nadal emitowane, bo op
 E-mail do kupującego o statusie płatności jest wysyłany tylko wtedy, gdy zgadza się z zamówieniem:
 „opłacone”, gdy zamówienie jest opłacone, „nieudane”, gdy jest nieudane.
 
+## Gdy rozliczona kwota różni się od należnej
+
+Rozliczenie jest księgowane tylko wtedy, gdy jego kwota i waluta zgadzają się z tym, co było
+należne za daną próbę płatności. Bramka zgłasza obie wartości razem z rozliczeniem (`amount` i
+`currency` w `receivePaymentPort.receive` albo w treści `POST /api/v1/payments/receive`), a są one
+porównywane z kwotą i walutą samej próby. Kwota jest porównywana dokładnie i **nigdy nie jest
+zaokrąglana**: zgłoszone `100.004` nie jest równe `100.00`, a `100` i `100.00` to ta sama kwota.
+Kod waluty jest porównywany bez względu na wielkość liter.
+
+Rozliczenie z inną kwotą lub walutą nie jest księgowane. Płatność pozostaje oczekująca, zamówienie
+zachowuje swój status płatności i swój status, zdarzenie `payment.received.v1` nie jest emitowane i
+e-mail „opłacone” nie jest wysyłany. Różnica zostaje zapisana przy próbie płatności do wyjaśnienia —
+należna kwota i waluta, zgłoszona kwota i waluta, identyfikator w bramce i czas zapisu — jako
+`providerDetails.settlementMismatch`, który historia płatności udostępnia jako `settlementMismatch`,
+a zakładka **Płatności i faktury** zamówienia pokazuje przy próbie, dopóki nie jest rozliczona. Trafia też do
+logu. Operator sprawdza płatność w bramce i rozlicza ją ręcznie albo czeka na zgodne rozliczenie,
+które jest księgowane jak zwykle.
+
+Wywołanie kończy się normalnie, z niezmienionym statusem próby i polem `settlementMismatch` w
+wyniku, więc webhook bramki potwierdza powiadomienie operatora płatności i nie otrzymuje go
+ponownie. Powtórzenie tego samego powiadomienia odpowiada `idempotent: true` i niczego nowego nie
+zapisuje; inne powiadomienie zastępuje zapis. Rozliczenie, które nie zgłasza ani kwoty, ani waluty,
+jest księgowane jak dotąd, dlatego moduł bramki powinien przekazywać obie wartości.
+
 ## Zwroty przez bramkę płatności
 
 Bramka zgłasza każdy zwrot — wykonany w jej panelu albo przy rozliczeniu zwrotu towaru — przez swój
