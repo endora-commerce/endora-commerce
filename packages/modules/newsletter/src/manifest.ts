@@ -49,6 +49,10 @@ export const newsletterSettingsManifest = defineModuleSettingsManifest({
     },
     {
       code: NEWSLETTER_SETTING_CODES.EMAIL_CREDENTIALS,
+      // The module's codes, required by the generic Settings routes on top of
+      // `settings:read` / `settings:write`.
+      readPermission: 'newsletter:read',
+      writePermission: 'newsletter:write',
       name: 'Email credentials',
       description:
         'Reference a reusable Email adapter credential configuration (Credentials screen) providing the SMTP host/port/security/username/password. Required to send real mail: on a production instance, a campaign cannot be sent while it is empty or names a credential that cannot be used; a development or test instance writes the messages to the server log instead.',

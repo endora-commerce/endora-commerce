@@ -23,6 +23,7 @@
   "errors.DOCUMENT_TEMPLATE_NOT_FOUND": "The document template was not found.",
   "errors.DOCUMENT_TYPE_NOT_AVAILABLE": "This document type is not available — the module providing it may be switched off.",
   "errors.DOCUMENT_TEMPLATE_INVALID": "The template is not valid.",
+  "errors.DOCUMENT_TEMPLATE_INVALID.image_not_from_library": "Choose the image from the assets library: a document does not load images from a web address.",
   "errors.DOCUMENT_TEMPLATE_IS_DEFAULT": "This template is the default of its scope. Confirm to delete it.",
   "errors.DOCUMENT_TEMPLATE_NOT_SELECTABLE": "This template cannot be chosen for this document.",
   "errors.DOCUMENT_RENDER_FAILED": "The PDF could not be produced.",

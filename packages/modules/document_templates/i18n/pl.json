@@ -23,6 +23,7 @@
   "errors.DOCUMENT_TEMPLATE_NOT_FOUND": "Nie znaleziono szablonu dokumentu.",
   "errors.DOCUMENT_TYPE_NOT_AVAILABLE": "Ten rodzaj dokumentu jest niedostępny — moduł, który go dostarcza, może być wyłączony.",
   "errors.DOCUMENT_TEMPLATE_INVALID": "Szablon jest nieprawidłowy.",
+  "errors.DOCUMENT_TEMPLATE_INVALID.image_not_from_library": "Wybierz obraz z biblioteki zasobów: dokument nie wczytuje obrazów z adresu internetowego.",
   "errors.DOCUMENT_TEMPLATE_IS_DEFAULT": "Ten szablon jest domyślny w swoim zakresie. Potwierdź, aby go usunąć.",
   "errors.DOCUMENT_TEMPLATE_NOT_SELECTABLE": "Tego szablonu nie można wybrać dla tego dokumentu.",
   "errors.DOCUMENT_RENDER_FAILED": "Nie udało się wygenerować pliku PDF.",

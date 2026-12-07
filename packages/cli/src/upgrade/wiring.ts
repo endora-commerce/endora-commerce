@@ -9,12 +9,19 @@
  *   schema from there, `backend/src/mikro-orm.config.ts` and `backend/src/migrate.ts` (#1850);
  * - the admin member's `admin/src/main.tsx`, `admin/vite.config.ts` and `admin/tsconfig.json`
  *   (#1855), when the instance has one;
- * - `backend/tsconfig.apps.json`, written when absent, and the deployment registries' line
- *   appended to `.gitignore`;
+ * - `backend/tsconfig.apps.json` and the root `.dockerignore`, each written when absent, and
+ *   the deployment registries' line appended to `.gitignore`;
  * - the backend member's `build`, `dev` and `typecheck` scripts, and the root's `typecheck`
  *   and the `typecheck` term of `setup`.
  *
- * ## The rule: a release's file is rewritten, a client's is reported
+ * ## What it only reports
+
+An entry point (`backend/src/index.ts`, `backend/src/worker.ts`) that passes its own
+`trustedProxy` to `buildServer`, or a Fastify `trustProxy`: the platform reads
+`TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES` when it builds the server, and a value
+passed there replaces the operator's (`../rules/trusted-proxy-entries.ts`).
+
+## The rule: a release's file is rewritten, a client's is reported
  *
  * A wiring file is the client's file. One is rewritten only while it is byte for byte what a
  * release rendered (`./wiring-renderings.ts`, the instance's name and scope put back in); one
@@ -25,7 +32,9 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { DOCKER_IGNORE_PATH, dockerIgnore } from '../new-instance/deploy.js';
 import { planInstance, type PlanInput } from '../new-instance/template.js';
+import { analyzeEntrySource, remedyFor } from '../rules/trusted-proxy-entries.js';
 import { PREVIOUS_WIRING } from './wiring-renderings.js';
 
 /**
@@ -52,6 +61,9 @@ export const WIRING_FILES = [
   'admin/vite.config.ts',
   'admin/tsconfig.json',
 ] as const;
+
+/** The entry points that build a server, judged by the trusted-proxy rule. */
+const ENTRY_FILES = ['backend/src/index.ts', 'backend/src/worker.ts'] as const;
 
 /** The deployment registries `endora generate` writes and the instance never commits. */
 const DEPLOYMENT_REGISTRIES_IGNORE = 'admin/src/deployments/*.generated.ts';
@@ -183,6 +195,21 @@ export function planWiring(instanceDir: string): WiringPlan {
 
   const apps = join(instanceDir, APPS_CONFIG);
   if (!existsSync(apps)) changes.push({ what: APPS_CONFIG, file: apps, after: current.appsConfig });
+
+  // Written when absent and never rewritten: an instance scaffolded before it existed
+  // sent its whole tree, `.env` files included, to every image build.
+  const dockerIgnorePath = join(instanceDir, DOCKER_IGNORE_PATH);
+  if (!existsSync(dockerIgnorePath)) {
+    changes.push({ what: DOCKER_IGNORE_PATH, file: dockerIgnorePath, after: dockerIgnore() });
+  }
+
+  for (const path of ENTRY_FILES) {
+    const file = join(instanceDir, path);
+    if (!existsSync(file)) continue;
+    for (const finding of analyzeEntrySource(readFileSync(file, 'utf8'), file).findings) {
+      edited.push({ what: `${path}:${String(finding.line)} ${finding.property}`, remedy: remedyFor(finding) });
+    }
+  }
 
   const backendManifest = join(instanceDir, 'backend', 'package.json');
   if (existsSync(backendManifest)) {
