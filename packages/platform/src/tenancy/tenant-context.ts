@@ -57,11 +57,29 @@ export function memoiseReach(load: () => Promise<ExcludedReach>): () => Promise<
   return () => (pending ??= load());
 }
 
+/**
+ * The tenant modes (see the module header). A later release adds a mode for a
+ * request that identifies nobody (`specs/203-request-scope-anonymous/`), so a
+ * consumer that switches over this keeps a default branch, and that branch
+ * reaches no organization.
+ *
+ * @extensible unknown values: treat it as a scope that reaches no organization.
+ */
 export type TenantScopeMode = 'single-org' | 'allowed-set' | 'excluded-set' | 'all' | 'system';
 
+/**
+ * Who a tenant context was derived for. `api_key` (feature 062) is a bound
+ * distributor key acting as the tenant principal. A later release adds a kind
+ * for a request that identifies nobody (`specs/203-request-scope-anonymous/`),
+ * so a consumer that switches over this keeps a default branch, and that branch
+ * grants nothing.
+ *
+ * @extensible unknown values: treat it as an unidentified caller that holds no permission.
+ */
+export type TenantActorKind = 'customer' | 'admin' | 'system' | 'api_key';
+
 export interface TenantActor {
-  /** `api_key` (feature 062) = a bound distributor key acting as the tenant principal. */
-  readonly kind: 'customer' | 'admin' | 'system' | 'api_key';
+  readonly kind: TenantActorKind;
   readonly id?: string;
 }
 
