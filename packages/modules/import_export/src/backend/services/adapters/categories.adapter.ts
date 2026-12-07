@@ -1,4 +1,4 @@
-import type { BulkImportReport, BulkImportRowError, CategoryImportRow } from '@endora-commerce/contracts';
+import { readCsvCell, type BulkImportReport, type BulkImportRowError, type CategoryImportRow } from '@endora-commerce/contracts';
 import type { ImportExportAdapter, ImportExportPorts } from '../adapter.js';
 
 /**
@@ -52,13 +52,18 @@ export function categoriesAdapter(ports: ImportExportPorts): ImportExportAdapter
       const rows: CategoryImportRow[] = [];
 
       for (const [index, record] of records.entries()) {
-        const slug = record['slug']?.trim();
+        // The export prefixes a cell a spreadsheet would read as a formula; the import drops it.
+        const cell = (column: string): string | undefined => {
+          const raw = record[column]?.trim();
+          return raw === undefined ? undefined : readCsvCell(raw);
+        };
+        const slug = cell('slug');
         if (!slug) {
           errors.push({ index, reason: 'slug is required' });
           continue;
         }
 
-        const nameEn = record['name_en']?.trim();
+        const nameEn = cell('name_en');
         if (!nameEn) {
           errors.push({ index, reason: 'name_en is required' });
           continue;
@@ -86,7 +91,7 @@ export function categoriesAdapter(ports: ImportExportPorts): ImportExportAdapter
           slug,
           // Both columns are required headers, so every row states them: an
           // empty `parent_slug` means root rather than "leave the parent alone".
-          parentSlug: record['parent_slug']?.trim() || null,
+          parentSlug: cell('parent_slug') || null,
           sortOrder,
           name: { 'en-US': nameEn },
           ...(isActive !== undefined ? { isActive } : {}),

@@ -258,6 +258,12 @@ export const ERROR_CODES = {
    * `details.reason`.
    */
   ONE_CLICK_UNAVAILABLE: 'ONE_CLICK_UNAVAILABLE',
+  /**
+   * 413 — the quick-order import refused a file before reading it. `details.code` names the
+   * limit: `file_bytes` (`maxBytes`, `maxMegabytes`), `expanded_bytes` (the workbook unpacked;
+   * `maxBytes`, `maxMegabytes`) or `rows` (a sheet's rows; `maxRows`).
+   */
+  QUICK_ORDER_IMPORT_TOO_LARGE: 'QUICK_ORDER_IMPORT_TOO_LARGE',
   QUOTE_INCOMPLETE: 'QUOTE_INCOMPLETE',
   QUOTE_VALIDITY_ENDED: 'QUOTE_VALIDITY_ENDED',
   // Quote PDF by e-mail (`specs/153-quote-request-pdf-template/`, owner answer

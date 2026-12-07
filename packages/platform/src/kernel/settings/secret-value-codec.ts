@@ -20,6 +20,12 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
 
 const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12;
+/**
+ * The GCM tag is 16 bytes, stated on both sides: a decipher told the length refuses a shorter
+ * tag instead of checking only its first bytes. 16 is the cipher's default, so every value
+ * written before this was stated already carries a 16-byte tag.
+ */
+const TAG_LENGTH = 16;
 const KEY_LENGTH = 32;
 
 export interface SecretEnvelope {
@@ -83,7 +89,7 @@ export function encryptSecretValue(
   if (!keyBase64) throw new SecretKeyMissing();
   const key = keyBuffer(keyBase64);
   const iv = randomBytes(IV_LENGTH);
-  const cipher = createCipheriv(ALGORITHM, key, iv);
+  const cipher = createCipheriv(ALGORITHM, key, iv, { authTagLength: TAG_LENGTH });
   const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   return {
     v: 1,
@@ -109,7 +115,7 @@ export function decryptSecretValue(
   }
   if (!keyBase64) throw new SecretKeyMissing();
   const key = keyBuffer(keyBase64);
-  const decipher = createDecipheriv(ALGORITHM, key, Buffer.from(stored.iv, 'base64'));
+  const decipher = createDecipheriv(ALGORITHM, key, Buffer.from(stored.iv, 'base64'), { authTagLength: TAG_LENGTH });
   decipher.setAuthTag(Buffer.from(stored.tag, 'base64'));
   const plaintext = Buffer.concat([
     decipher.update(Buffer.from(stored.ct, 'base64')),

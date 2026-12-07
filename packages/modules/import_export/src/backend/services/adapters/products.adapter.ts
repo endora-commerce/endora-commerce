@@ -184,6 +184,8 @@ export function productsAdapter(ports: ImportExportPorts): ImportExportAdapter {
     importPermission: 'catalog:write',
     requiresProfile: true,
     exportHeader: EXPORT_HEADER,
+    // Text cells carry the grammar's own formula guard, both ways (FR-118); values take none.
+    guardsOwnCells: true,
 
     // The fixed Global columns, then one `<field>@<channel code>[/<language>]` column per
     // (field, scope) at which any product holds an own value (`import-profiles-and-csv.md` §3):

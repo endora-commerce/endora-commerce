@@ -15,6 +15,12 @@ import {
  */
 const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12;
+/**
+ * The GCM tag is 16 bytes, stated on both sides: a decipher told the length refuses a shorter
+ * tag instead of checking only its first bytes. 16 is the cipher's default, so every value
+ * written before this was stated already carries a 16-byte tag.
+ */
+const TAG_LENGTH = 16;
 const KEY_LENGTH = 32;
 
 export interface EncryptedSecret {
@@ -39,7 +45,7 @@ export class SecretCipher {
   /** Encrypt a plaintext secret (the base32 TOTP secret). */
   encrypt(plaintext: string): EncryptedSecret {
     const iv = randomBytes(IV_LENGTH);
-    const cipher = createCipheriv(ALGORITHM, this.key, iv);
+    const cipher = createCipheriv(ALGORITHM, this.key, iv, { authTagLength: TAG_LENGTH });
     const ciphertext = Buffer.concat([
       cipher.update(plaintext, 'utf8'),
       cipher.final(),
@@ -50,7 +56,7 @@ export class SecretCipher {
 
   /** Decrypt; throws if the ciphertext or tag has been tampered with. */
   decrypt(secret: EncryptedSecret): string {
-    const decipher = createDecipheriv(ALGORITHM, this.key, secret.iv);
+    const decipher = createDecipheriv(ALGORITHM, this.key, secret.iv, { authTagLength: TAG_LENGTH });
     decipher.setAuthTag(secret.authTag);
     const plaintext = Buffer.concat([
       decipher.update(secret.ciphertext),

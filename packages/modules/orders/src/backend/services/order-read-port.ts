@@ -9,6 +9,7 @@ import type {
   OrderStatusDefinitionRecord,
   WithEntityExtensions,
 } from '@endora-commerce/contracts';
+import { escapeLikePattern } from '@endora-commerce/contracts';
 import { lazyEntityExtensionReads, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
 import { Order } from '../entities/order.entity.js';
 import { OrderStatus } from '../entities/order-status.entity.js';
@@ -132,7 +133,7 @@ export class OrderReadService implements OrderReadPort {
     if (!trimmed) return [];
     const orders = await this.emFactory().find(
       Order,
-      { businessId: { $ilike: `%${trimmed}%` } },
+      { businessId: { $ilike: `%${escapeLikePattern(trimmed)}%` } },
       { fields: ['id'], orderBy: { placedAt: 'desc' }, limit },
     );
     return orders.map((order) => order.id);

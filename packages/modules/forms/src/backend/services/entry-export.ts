@@ -1,6 +1,6 @@
 import {
   FORM_ADDRESS_PARTS,
-  neutraliseSpreadsheetCell,
+  csvCell,
   type FormAddressPart,
   type FormDefinition,
   type FormEntryStatus,
@@ -118,14 +118,9 @@ function answerText(value: unknown): string {
   return String(value);
 }
 
-/** A CSV cell: neutralised for spreadsheets, then quoted when it holds a separator, a quote or a break. */
-function cell(raw: string): string {
-  const safe = neutraliseSpreadsheetCell(raw);
-  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-}
-
+/** CSV cells (`csvCell`): neutralised for spreadsheets, then quoted when one holds a separator, a quote or a break. */
 function line(cells: readonly string[]): string {
-  return `${cells.map(cell).join(',')}\r\n`;
+  return `${cells.map((value) => csvCell(value)).join(',')}\r\n`;
 }
 
 function rowOf(entry: ExportEntry, input: EntriesCsvInput): string[] {

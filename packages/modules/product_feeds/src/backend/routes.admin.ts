@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   ERROR_CODES,
   createProductFeedRequestSchema,
+  csvCell,
   duplicateProductFeedRequestSchema,
   feedRunIssueReasonSchema,
   listQuerySchema,
@@ -488,22 +489,17 @@ function toIssueDto(issue: FeedRunIssue): FeedRunIssueView {
   };
 }
 
-/** RFC 4180 quoting, kept local: the whole file is seven short columns. */
-function csvCell(value: string | null | undefined): string {
-  const text = value ?? '';
-  return /["\n\r,]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
 const ISSUE_EXPORT_PAGE = 500;
 
 /**
- * The full recorded issue list as CSV, one keyset page at a time.
+ * The full recorded issue list as CSV, one keyset page at a time, each cell through the
+ * shared `csvCell` so a spreadsheet never reads an SKU or a detail as a formula.
  *
  * `em.clear()` per page for the same reason the generation pipeline does it:
  * without it MikroORM's identity map turns a streamed export into an in-memory
  * one at exactly the size where it matters.
  */
-async function* streamIssueCsv(em: EntityManager, runId: string): AsyncGenerator<string> {
+export async function* streamIssueCsv(em: EntityManager, runId: string): AsyncGenerator<string> {
   yield 'severity,reason,sku,productId,variantId,outputName,detail\n';
   let cursor: string | null = null;
   for (;;) {

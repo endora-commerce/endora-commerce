@@ -1,4 +1,4 @@
-import type { BulkImportReport, BulkImportRowError, StockLevelImportRow } from '@endora-commerce/contracts';
+import { readCsvCell, type BulkImportReport, type BulkImportRowError, type StockLevelImportRow } from '@endora-commerce/contracts';
 import type { ImportExportAdapter, ImportExportPorts } from '../adapter.js';
 
 /**
@@ -46,7 +46,8 @@ export function stockAdapter(ports: ImportExportPorts): ImportExportAdapter {
       const rows: StockLevelImportRow[] = [];
 
       for (const [index, record] of records.entries()) {
-        const productSku = record['product_sku']?.trim();
+        // The export prefixes an SKU a spreadsheet would read as a formula; the import drops it.
+        const productSku = readCsvCell(record['product_sku']?.trim() ?? '');
         if (!productSku) {
           errors.push({ index, reason: 'product_sku is required' });
           continue;

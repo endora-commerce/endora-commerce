@@ -6,6 +6,7 @@ import { ListPage, ResponsiveTable, type ListPageLoad } from '@endora-commerce/a
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type { DictionaryOrphanRow } from '@endora-commerce/contracts';
 import { dictionaryClient } from '../api/client.js';
+import { orphansCsv } from '../lib/orphans-csv.js';
 
 const rowKey = (row: DictionaryOrphanRow): string => `${row.dictionary}:${row.tableName}:${row.columnName}:${row.code}`;
 
@@ -48,7 +49,7 @@ export function DictionaryAuditPage(): ReactNode {
     void refresh();
   }, [refresh]);
 
-  const csv = useMemo(() => toCsv(rows), [rows]);
+  const csv = useMemo(() => orphansCsv(rows), [rows]);
 
   const copyCsv = useCallback(async (): Promise<void> => {
     setActionError(null);
@@ -126,29 +127,6 @@ export function DictionaryAuditPage(): ReactNode {
       />
     </ListPage>
   );
-}
-
-function toCsv(rows: DictionaryOrphanRow[]): string {
-  const header = ['dictionary', 'consumer', 'tableName', 'columnName', 'code', 'count'];
-  return [
-    header.join(','),
-    ...rows.map((row) =>
-      [
-        row.dictionary,
-        row.consumer,
-        row.tableName,
-        row.columnName,
-        row.code,
-        String(row.count),
-      ]
-        .map(csvCell)
-        .join(','),
-    ),
-  ].join('\n');
-}
-
-function csvCell(value: string): string {
-  return /[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 }
 
 /**

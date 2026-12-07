@@ -1093,7 +1093,7 @@ export type CustomerAccountLifecycleStatus = 'active' | 'blocked' | 'deleted';
  * resolved.
  */
 export interface CustomerAccountAdminSearchCriteria {
-  /** Substring match over e-mail, first name and last name. */
+  /** Substring match over e-mail, first name and last name; `%`, `_` and `\` are not wildcards. */
   q?: string | undefined;
   /**
    * Which fields `q` is matched against — the admin global search's field
@@ -1101,10 +1101,9 @@ export interface CustomerAccountAdminSearchCriteria {
    * last name.
    *
    * Absent ⇒ today's behaviour: e-mail, first name and last name, newest first.
-   * Present ⇒ only the named fields, `q` matched **literally** (`%`, `_` and
-   * `\` are not wildcards), and rows ordered by relevance: an e-mail equal to
-   * `q`, then one starting with it, then the most recently changed. An empty
-   * list matches nothing.
+   * Present ⇒ only the named fields, and rows ordered by relevance: an e-mail
+   * equal to `q`, then one starting with it, then the most recently changed.
+   * An empty list matches nothing.
    */
   qFields?: readonly ('email' | 'name')[] | undefined;
   /**

@@ -15,6 +15,7 @@ import {
   type AssetSummary,
   isUuidShape,
 } from '@endora-commerce/contracts';
+import { escapeLikePattern } from '@endora-commerce/contracts';
 import { Asset } from '../entities/asset.entity.js';
 import {
   AssetPermalinkRelease,
@@ -424,13 +425,13 @@ export class AssetsLibraryService {
     const clauses: Record<string, unknown>[] = [];
     if (query.folderId !== undefined) clauses.push({ folderId: query.folderId });
     if (query.visibility) clauses.push({ visibility: query.visibility });
-    if (query.mime) clauses.push({ mimeType: { $like: `${query.mime}%` } });
+    if (query.mime) clauses.push({ mimeType: { $like: `${escapeLikePattern(query.mime)}%` } });
     if (query.q) {
       clauses.push({
         $or: [
-          { filename: { $ilike: `%${query.q}%` } },
-          { label: { $ilike: `%${query.q}%` } },
-          { permalink: { $ilike: `%${query.q}%` } },
+          { filename: { $ilike: `%${escapeLikePattern(query.q)}%` } },
+          { label: { $ilike: `%${escapeLikePattern(query.q)}%` } },
+          { permalink: { $ilike: `%${escapeLikePattern(query.q)}%` } },
         ],
       });
     }

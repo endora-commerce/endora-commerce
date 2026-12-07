@@ -6,9 +6,11 @@
  * from somewhere. The renderer asks this fetcher for each base-image
  * URL it found on the comparison's products. We:
  *
- *   - fetch the bytes (HTTP for remote URLs, file-system read for
- *     `file://` URLs and any path-shaped string the assets module
- *     emits for local storage),
+ *   - fetch the bytes over http(s) — the only form the catalogue's
+ *     base-image URLs take (the assets library's local public base, a
+ *     cloud bucket, or a legacy row's stored URL); a `file://` URL or a
+ *     bare path is never read from this server's disk, it falls back
+ *     like any other unsupported URL,
  *   - cache the result in a per-request `Map<key, Buffer>` so the same
  *     image is never fetched twice within one PDF render,
  *   - fall back to {@link IMAGE_FALLBACK_BYTES} (a 1×1 transparent PNG)
@@ -18,8 +20,6 @@
  *
  * Construct one fetcher per request; do not reuse across renders.
  */
-
-import { readFile } from 'node:fs/promises';
 
 /** 1×1 transparent PNG. Used when an image is unavailable. */
 export const IMAGE_FALLBACK_BYTES: Buffer = Buffer.from(
@@ -50,13 +50,6 @@ export class AssetByteFetcher {
   }
 
   async #read(url: string): Promise<Buffer> {
-    if (url.startsWith('file://')) {
-      return readFile(new URL(url));
-    }
-    if (url.startsWith('/') || url.startsWith('./')) {
-      // Bare filesystem path the assets module sometimes emits.
-      return readFile(url);
-    }
     if (url.startsWith('http://') || url.startsWith('https://')) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
