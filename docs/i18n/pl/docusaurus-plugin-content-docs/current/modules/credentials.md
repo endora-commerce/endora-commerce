@@ -213,6 +213,11 @@ Sekrety są szyfrowane wspólnym mechanizmem platformy (AES-256-GCM) z kluczem z
 sekretu bez klucza jest odrzucany (`SETTING_SECRET_KEY_MISSING`); przy starcie pojawia się
 ostrzeżenie, jeśli klucz nie jest ustawiony.
 
+Każda koperta zapisuje identyfikator klucza, którym została zaszyfrowana. Odczyt przyjmuje też
+klucze wymienione w `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`, więc klucz można zmienić;
+`credentials reencrypt-secrets` szyfruje wtedy ponownie bieżącym kluczem każde zapisane pole
+sekretne. Procedurę opisuje sekcja *Rotacja kluczy szyfrowania* w uwagach do aktualizacji 0.115.0.
+
 ### Uprawnienia
 
 - `credentials:read` — podgląd konfiguracji i katalogu typów (z zamaskowanymi sekretami).
