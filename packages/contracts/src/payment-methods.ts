@@ -150,6 +150,19 @@ const receivePaymentBaseShape = {
   externalReference: z.string().max(255).nullish(),
   outcome: z.enum(['success', 'failure']),
   failureReason: z.string().max(2000).nullish(),
+  /**
+   * The amount the provider settled, in major units, as the provider reported
+   * it. On a `success` the handler compares it with the attempt's own amount,
+   * exactly and never rounded, and applies the settlement only when they are
+   * equal; a differing one leaves the payment pending and is recorded on it
+   * (`ReceivePaymentResult.settlementMismatch`). Absent: not compared.
+   */
+  amount: z.number().finite().nonnegative().optional(),
+  /**
+   * The ISO 4217 code of the settled amount, compared case-insensitively with
+   * the attempt's currency on a `success`. Absent: not compared.
+   */
+  currency: z.string().length(3).optional(),
 };
 
 const RECEIVE_PAYMENT_IDENTIFIER_MESSAGE = 'paymentId or (orderId + externalReference) is required';
