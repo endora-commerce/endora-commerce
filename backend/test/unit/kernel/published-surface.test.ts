@@ -848,9 +848,10 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   // operator: `exitOnRefusal` on `composeApp`'s promise in the API and the
   // worker. A scaffolded instance's wiring names it; a module has no process to
   // exit. `refuseOverlaySchema`, which `migrate` called, lost the schema
-  // refusal it carried (`specs/190-overlay-full-modules/` FR-037) and stays one
-  // release as a deprecated no-op, so the 0.112.0 `migrate` wiring still loads
-  // on the upgrade's first run (`test/unit/cli/previous-wiring-imports.test.ts`).
+  // refusal it carried (`specs/190-overlay-full-modules/` FR-037) and was kept
+  // through 0.113.0 and 0.114.0 as a deprecated no-op until a future release
+  // removes it, so the 0.112.0 `migrate` wiring still loads on the upgrade's
+  // first run (`test/unit/cli/previous-wiring-imports.test.ts`).
   'overlay/overlay-schema.ts': ['exitOnRefusal', 'refuseOverlaySchema'],
   'http/server.ts': ['buildServer', 'ModulePlugin'],
   'http/interceptors/index.ts': ['ApiInterceptorRegistry'],
