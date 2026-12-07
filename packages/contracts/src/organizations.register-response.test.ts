@@ -66,6 +66,32 @@ describe('registerOrganizationResponseSchema', () => {
   });
 });
 
+describe('registerOrganizationResponseSchema — one reply for every tax ID', () => {
+  it('parses the one body registration answers, whatever the tax ID matched', () => {
+    expect(registerOrganizationResponseSchema.parse({ outcome: 'registration_received' })).toEqual({
+      outcome: 'registration_received',
+    });
+  });
+
+  it('refuses a body that names an organization or an account', () => {
+    expect(
+      registerOrganizationResponseSchema.safeParse({ outcome: 'registration_received', customerAccount }).success,
+    ).toBe(false);
+    expect(
+      registerOrganizationResponseSchema.safeParse({
+        outcome: 'organization_registered',
+        organization,
+        customerAccount,
+        emailVerificationSent: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      registerOrganizationResponseSchema.safeParse({ outcome: 'join_request_sent', customerAccount, emailConfirmationSent: true })
+        .success,
+    ).toBe(false);
+  });
+});
+
 describe('the registration request and options', () => {
   const request = {
     organization: {
