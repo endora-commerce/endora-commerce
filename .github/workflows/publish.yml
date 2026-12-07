@@ -13,6 +13,7 @@
 #
 #   1. `ENDORA_NPM_REGISTRY` unset — exit 2 rather than defaulting to npmjs.
 #   2. `ENDORA_NPM_TOKEN` unset — exit 2 rather than publishing anonymously.
+#      Checked in the publish step, the only step the token reaches.
 #   3. `ACTIONS_ID_TOKEN_REQUEST_URL` unset — exit 2. **New here.** It is what
 #      `id-token: write` actually delivers, and without it the publish would
 #      succeed and spend versions carrying no attestation at all.
@@ -49,6 +50,36 @@
 # That matters because the failure mode of a config that does not arrive is
 # **silence**: versions publish, nothing is attested, and the job is green.
 #
+# ## Two jobs: the build never sees the publish credential
+#
+# A dependency's install script runs with whatever environment its install
+# step has, and whatever it leaves behind — a binary on `PATH`, a file in the
+# checkout — runs in every later step of the same job. So the token is not a
+# job-level variable, and the job that can read it runs no install script:
+#
+#   - `publish:build` installs with scripts and builds the packages. It names
+#     no environment, reads no secret and gets `contents: read` only, and it
+#     hands the packages' `dist` directories on as an artefact.
+#   - `publish:packages` installs with `--ignore-scripts` — what it runs is
+#     `tsx`, `@changesets/cli` and npm, none of which needs one — takes the
+#     built `dist` directories from that artefact, runs its guards and
+#     publishes. `ENDORA_NPM_TOKEN` is set on the publish step alone, and the
+#     `.npmrc` line that reads it is written there too.
+#
+# `backend/test/unit/ci/publish-credential-scope.test.ts` holds both halves.
+#
+# ## npm trusted publishing
+#
+# npm exchanges the job's OIDC token for a short-lived publish credential
+# when the package names this repository and this workflow as a trusted
+# publisher on npmjs — from npm 11.5.1, which is why the publish job installs
+# a pinned npm 11 over the npm Node ships. Where no package has that setting
+# yet, the exchange finds nothing and npm publishes with `ENDORA_NPM_TOKEN`
+# as before, so the token stays required until every package is registered.
+# Registering is a step on npmjs, per package, by its owner;
+# `specs/conventions/release-intent.md` says what to enter. Provenance is
+# requested either way.
+#
 # ## "A publish is a deliberate act" (D-160.5)
 #
 # GitLab spelled that `when: manual` on a `release/version-*` branch, where the
@@ -74,31 +105,22 @@ name: publish
 on:
   workflow_dispatch:
 
-permissions:
-  contents: read
+# Nothing at the top: each job states what it uses.
+permissions: {}
 
 jobs:
-  publish-packages:
-    name: publish:packages
+  build-packages:
+    name: publish:build
     runs-on: ubuntu-24.04
-    # Required reviewers and any ref restriction live on this environment.
-    environment: npm-publish
+    # No `environment:` — the publish credential lives on `npm-publish`, and
+    # this job, which runs every dependency's install script, never names it.
     permissions:
       contents: read
-      # Provenance, and nothing else. This is the only job in the repository
-      # that gets it.
-      id-token: write
-    env:
-      ENDORA_NPM_REGISTRY: ${{ vars.ENDORA_NPM_REGISTRY }}
-      ENDORA_NPM_TOKEN: ${{ secrets.ENDORA_NPM_TOKEN }}
-      # The config route npm reads directly; `$HOME/.npmrc` below is the second.
-      NPM_CONFIG_PROVENANCE: 'true'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # `changeset publish` tags what it publishes, so it shells out to git.
-          fetch-depth: 0
-      - uses: actions/setup-node@v7
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.22.2'
       - run: corepack enable && corepack prepare pnpm@9.15.0 --activate
@@ -107,14 +129,57 @@ jobs:
       # what is on disk: an unbuilt workspace publishes tarballs with no code in
       # them.
       - run: pnpm run build:packages
+      # Every build output is a `dist` directory of a package; source maps are
+      # left behind because no package's `files` ships them.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-dist
+          path: |
+            packages/*/dist
+            packages/modules/*/dist
+            !packages/**/dist/**/*.map
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-packages:
+    name: publish:packages
+    needs: build-packages
+    runs-on: ubuntu-24.04
+    # Required reviewers and any ref restriction live on this environment.
+    environment: npm-publish
+    permissions:
+      contents: read
+      # Provenance and npm trusted publishing, and nothing else. This is the
+      # only job in the repository that gets it.
+      id-token: write
+    env:
+      ENDORA_NPM_REGISTRY: ${{ vars.ENDORA_NPM_REGISTRY }}
+      # The config route npm reads directly; `$HOME/.npmrc` below is the second.
+      NPM_CONFIG_PROVENANCE: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # `changeset publish` tags what it publishes, so it shells out to git.
+          # The tags stay in this runner: nothing here pushes.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.22.2'
+      - run: corepack enable && corepack prepare pnpm@9.15.0 --activate
+      # npm performs the publish — pnpm delegates to it — and npm exchanges the
+      # OIDC token for trusted publishing from 11.5.1; Node 22 ships npm 10.
+      - run: npm install --global --ignore-scripts npm@11.21.3
+      # No install script runs in the job that can read the token.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-dist
+          path: packages
       - name: fail closed on a misconfigured publish
         run: |
           if [ -z "$ENDORA_NPM_REGISTRY" ]; then
             echo "publish:packages — ENDORA_NPM_REGISTRY is unset. Publishing anyway would send these packages to registry.npmjs.org, which is npm's default; a version spent there can never be reused. Set it as a variable on the npm-publish environment." >&2
-            exit 2
-          fi
-          if [ -z "$ENDORA_NPM_TOKEN" ]; then
-            echo "publish:packages — ENDORA_NPM_TOKEN is unset. This is what a run that did not reach the npm-publish environment looks like: the publish would be attempted anonymously and the registry would answer 404, which is the same sentence it gives for a package that does not exist." >&2
             exit 2
           fi
           if [ -z "$ACTIONS_ID_TOKEN_REQUEST_URL" ]; then
@@ -137,17 +202,14 @@ jobs:
           # unscoped `create-endora-commerce` through the default registry line
           # below, and any other registry refuses it here, before a publish.
           scope=$(pnpm --filter backend exec tsx scripts/check-release-intent.ts --print-publish-scope --publish-registry "$ENDORA_NPM_REGISTRY")
-          # The token is written as an environment **reference**, not as a
-          # value: pnpm expands `${VAR}` in `.npmrc` in both the registry and
-          # the auth position, so no file in this job holds the secret. It goes
-          # to `$HOME`, not the checkout, so it cannot be committed or packed.
+          # It goes to `$HOME`, not the checkout, so it cannot be committed or
+          # packed. The token line is written by the publish step, the only
+          # step that can read the token.
           printf '%s:registry=%s\n' "$scope" "$ENDORA_NPM_REGISTRY" > "$HOME/.npmrc"
           # The default registry too, for the unscoped front door: named here
           # rather than left to npm's built-in default, so an unscoped package
           # goes where the environment says and nowhere else.
           printf 'registry=%s\n' "$ENDORA_NPM_REGISTRY" >> "$HOME/.npmrc"
-          # shellcheck disable=SC2016 # the single quotes keep the reference literal, as above
-          printf '%s:_authToken=${ENDORA_NPM_TOKEN}\n' "${ENDORA_NPM_REGISTRY#*:}" >> "$HOME/.npmrc"
           printf 'provenance=true\n' >> "$HOME/.npmrc"
           echo "publish:packages — publishing $scope to $ENDORA_NPM_REGISTRY"
       - name: refuse a publish that would carry no provenance
@@ -156,6 +218,7 @@ jobs:
           # to it — so npm's own view of the setting is the only answer worth
           # having. A config that did not arrive fails here, loudly, instead of
           # publishing unattested and reporting success.
+          echo "publish:packages — npm $(npm --version)"
           resolved=$(npm config get provenance)
           if [ "$resolved" != "true" ]; then
             echo "publish:packages — npm reports provenance=$resolved. Neither NPM_CONFIG_PROVENANCE nor \$HOME/.npmrc reached it, so \`changeset publish\` would spend versions with no attestation and the failure would be silent." >&2
@@ -176,7 +239,19 @@ jobs:
       # wrote them.
       - run: pnpm --filter backend run check:release-intent
       - name: changeset publish
+        env:
+          # The publish credential, on this step and on no other.
+          ENDORA_NPM_TOKEN: ${{ secrets.ENDORA_NPM_TOKEN }}
         run: |
+          if [ -z "$ENDORA_NPM_TOKEN" ]; then
+            echo "publish:packages — ENDORA_NPM_TOKEN is unset. This is what a run that did not reach the npm-publish environment looks like: the publish would be attempted anonymously and the registry would answer 404, which is the same sentence it gives for a package that does not exist." >&2
+            exit 2
+          fi
+          # The token is written as an environment **reference**, not as a
+          # value: pnpm expands `${VAR}` in `.npmrc` in both the registry and
+          # the auth position, so no file in this job holds the secret.
+          # shellcheck disable=SC2016 # the single quotes keep the reference literal, as above
+          printf '%s:_authToken=${ENDORA_NPM_TOKEN}\n' "${ENDORA_NPM_REGISTRY#*:}" >> "$HOME/.npmrc"
           status=0
           pnpm exec changeset publish > changeset-publish.log 2>&1 || status=$?
           cat changeset-publish.log

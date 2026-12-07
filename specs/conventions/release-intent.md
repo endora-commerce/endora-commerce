@@ -163,6 +163,26 @@ requests npm provenance and refuses to publish without it. The publish credentia
 an npm token, not a push credential, so it changes nothing in the paragraph above. The workflow's
 own header lists every fail-closed refusal it carries; they are not restated here.
 
+**The packages are built where the publish credential cannot be read.** `publish:build` installs
+with dependency install scripts, builds, and hands the `dist` directories on as an artefact; it
+names no environment and reads no secret. `publish:packages` installs with `--ignore-scripts`,
+takes that artefact, and sets `ENDORA_NPM_TOKEN` on the publish step alone.
+`backend/test/unit/ci/publish-credential-scope.test.ts` holds it: no step that installs or builds
+can read the token, and a job that can read it runs no install script and no build. A workflow
+step that needs a new credential follows the same shape — on the step, never on the job or the
+workflow.
+
+**npm trusted publishing is wired and waits on npmjs.** The publish job has `id-token: write`
+and installs a pinned npm 11 (trusted publishing needs 11.5.1 or later; Node 22 ships 10), so
+npm exchanges the job's OIDC token for a short-lived publish credential for every package that
+names this workflow as its trusted publisher, and falls back to `ENDORA_NPM_TOKEN` for every
+package that does not. Registering is the package owner's step on npmjs, once per package — on
+each package's *Settings → Trusted publishing*, choose GitHub Actions and enter the organisation
+`endora-commerce`, the repository `endora-commerce`, the workflow file name `publish.yml` and the
+environment `npm-publish`. The token stays required by the workflow until every published package
+is registered; removing it, and its unset-token refusal, is a change to `publish.yml` made after
+that, not before. Provenance is requested either way.
+
 **The first public version is a floor, and one instrument holds it for every release** (D-234;
 123 §6a; `specs/137-open-source-launch/` N4). The first npmjs publish was `max(0.100.0, the highest
 version any publishable package had reached)` — `0.100.0` — reached by a **hand-set** of `version`

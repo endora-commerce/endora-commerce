@@ -14,9 +14,9 @@
 // has no spelling at all for "trust everything". The unsafe answer is not hard
 // to write here; it is unwritable.
 //
-// This file reads no environment variable. `src/http` is a platform root
-// (D-52/D-53): the composition root reads the variables and injects the parsed
-// value, exactly as it does for the rate-limit ceiling.
+// This file reads no environment variable: `buildServer` (`./server.ts`) reads
+// the two and hands their raw values to `parseTrustedProxy`, so every entry
+// point that builds a server gets the deployment's setting without passing it.
 
 import { isIP } from 'node:net';
 
@@ -27,7 +27,7 @@ import { isIP } from 'node:net';
  */
 export type TrustedProxy = number | string[];
 
-/** Raw values, as the composition root read them from the environment. */
+/** Raw values, as `buildServer` read them from the environment. */
 export interface TrustedProxyEnv {
   /** `TRUSTED_PROXY_HOPS` — how many proxies sit in front of the backend. */
   hops?: string | undefined;
@@ -35,7 +35,7 @@ export interface TrustedProxyEnv {
   addresses?: string | undefined;
 }
 
-/** A configuration value the parser refuses. The composition root fails the boot on it. */
+/** A configuration value the parser refuses. `buildServer` throws it, so the boot fails. */
 export class TrustedProxyConfigError extends Error {
   constructor(message: string) {
     super(message);

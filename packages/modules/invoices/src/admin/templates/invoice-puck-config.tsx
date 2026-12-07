@@ -2,11 +2,7 @@ import { useEffect, useState, type CSSProperties, type ReactElement, type ReactN
 import type { Config, ComponentConfig } from '@puckeditor/core';
 import { createColorField, definePageBuilderComponent } from '@endora-commerce/page-builder-core';
 import { useBlockRenderEnvironment } from '@endora-commerce/page-builder-core/contributions';
-import {
-  createImageAssetField,
-  createImageSourceField,
-  createImageUrlField,
-} from '@endora-commerce/page-builder-admin';
+import { createImageAssetField } from '@endora-commerce/page-builder-admin';
 import { fetchAssetDetail } from '@endora-commerce/admin-kit/components';
 import { getBundles, resolve, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type { Bundle, SupportedAdminLanguage } from '@endora-commerce/admin-kit/i18n';
@@ -1037,8 +1033,16 @@ const InvoiceDivider = invoiceSection({
 /* InvoiceLogo                                                                */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * The logo is an assets-library image and nothing else: the PDF renderer
+ * fetches nothing from the network, and a template naming an image by web
+ * address is refused when it is saved. `src` is not an editable field — it is
+ * the library file's address, derived from `assetId` for this canvas preview.
+ * A template stored with a web-address logo has it cleared here, so the
+ * operator sees an empty logo and picks the image from the library.
+ */
 type LogoProps = {
-  imageSource: 'url' | 'library';
+  imageSource: 'library';
   src: string;
   assetId: string;
   width: number;
@@ -1050,8 +1054,6 @@ type LogoProps = {
 const InvoiceLogo = invoiceSection({
   label: 'Logo',
   fields: {
-    imageSource: createImageSourceField(),
-    src: createImageUrlField('Image URL'),
     assetId: createImageAssetField('Image'),
     width: { type: 'number', label: 'Width (px)' },
     maxHeight: { type: 'number', label: 'Max height (px)' },
@@ -1059,7 +1061,7 @@ const InvoiceLogo = invoiceSection({
     marginBottom: { type: 'number', label: 'Margin bottom (px)' },
   },
   defaultProps: {
-    imageSource: 'url' as const,
+    imageSource: 'library' as const,
     src: '',
     assetId: '',
     width: 140,
@@ -1067,30 +1069,18 @@ const InvoiceLogo = invoiceSection({
     align: 'center' as Align,
     marginBottom: 12,
   },
-  resolveFields: (data, { fields }) => {
-    const source = data.props['imageSource'] === 'library' ? 'library' : 'url';
-    const next = { ...fields };
-    if (source === 'library') {
-      delete next['src'];
-    } else {
-      delete next['assetId'];
-    }
-    return next;
-  },
   resolveData: async ({ props }) => {
-    const source = props['imageSource'] === 'library' ? 'library' : 'url';
-    let src = typeof props['src'] === 'string' ? props['src'] : '';
     const assetId = typeof props['assetId'] === 'string' ? props['assetId'] : '';
-    if (source === 'library' && assetId) {
+    const previous = typeof props['src'] === 'string' ? props['src'] : '';
+    // Only the library's own file address survives; any other web address is dropped.
+    let src = assetId && previous.includes(`/assets/file/${assetId}`) ? previous : '';
+    if (assetId) {
       try {
         const detail = await fetchAssetDetail(assetId);
         src = toAbsoluteAssetUrl(detail.url);
       } catch {
-        /* keep previous src */
+        /* keep the library address already stored, if any */
       }
-    }
-    if (source === 'url') {
-      return { props: { ...props, imageSource: 'url', assetId: '', src } };
     }
     return { props: { ...props, imageSource: 'library', assetId, src } };
   },

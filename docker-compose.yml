@@ -23,6 +23,11 @@
 #   2. change the *_PORT values (and optionally COMPOSE_PROJECT_NAME)
 #   3. `docker compose up -d`
 #
+# Every published port listens on 127.0.0.1, this machine only: the backend,
+# the admin and the storefront run on the host and reach them there. To reach
+# one from another machine on purpose, set DEV_SERVICES_BIND_ADDRESS=0.0.0.0
+# (or one interface's address) in `.env`, and change the default passwords.
+#
 # Production deployment is out of scope for this file — see README.md.
 
 services:
@@ -33,7 +38,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-b2b}
       POSTGRES_DB: ${POSTGRES_DB:-b2b}
     ports:
-      - '${POSTGRES_PORT:-5432}:5432'
+      - '${DEV_SERVICES_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432'
     volumes:
       - b2b-postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -67,7 +72,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-b2b}
       POSTGRES_DB: ${POSTGRES_USER:-b2b}
     ports:
-      - '${POSTGRES_TEST_PORT:-5441}:5432'
+      - '${DEV_SERVICES_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_TEST_PORT:-5441}:5432'
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:
@@ -80,7 +85,7 @@ services:
     image: redis:7-alpine
     command: ['redis-server', '--appendonly', 'yes']
     ports:
-      - '${REDIS_PORT:-6379}:6379'
+      - '${DEV_SERVICES_BIND_ADDRESS:-127.0.0.1}:${REDIS_PORT:-6379}:6379'
     volumes:
       - b2b-redis-data:/data
     healthcheck:
@@ -96,7 +101,7 @@ services:
       MEILI_ENV: development
       MEILI_NO_ANALYTICS: 'true'
     ports:
-      - '${MEILISEARCH_PORT:-7700}:7700'
+      - '${DEV_SERVICES_BIND_ADDRESS:-127.0.0.1}:${MEILISEARCH_PORT:-7700}:7700'
     volumes:
       - b2b-meilisearch-data:/meili_data
     healthcheck:
@@ -117,8 +122,8 @@ services:
       MP_SMTP_AUTH_ACCEPT_ANY: '1'
       MP_SMTP_AUTH_ALLOW_INSECURE: '1'
     ports:
-      - '${MAILPIT_SMTP_PORT:-1025}:1025' # SMTP
-      - '${MAILPIT_UI_PORT:-8025}:8025'   # Web UI
+      - '${DEV_SERVICES_BIND_ADDRESS:-127.0.0.1}:${MAILPIT_SMTP_PORT:-1025}:1025' # SMTP
+      - '${DEV_SERVICES_BIND_ADDRESS:-127.0.0.1}:${MAILPIT_UI_PORT:-8025}:8025'   # Web UI
     healthcheck:
       # 127.0.0.1 and not localhost, for the reason the search engine's check
       # carries: busybox wget gives up on the first refusal.

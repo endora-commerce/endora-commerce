@@ -1,6 +1,9 @@
 import { defineModuleManifest, defineModuleSettingsManifest } from '@endora-commerce/contracts';
 import { LINKEDIN_ADS_SETTING_CODES } from '@endora-commerce/contracts';
 
+export const LINKEDIN_ADS_READ_PERMISSION = 'linkedin_ads:read';
+export const LINKEDIN_ADS_WRITE_PERMISSION = 'linkedin_ads:write';
+
 /**
  * LinkedIn Ads module (feature 063). Puts the LinkedIn Insight Tag on the
  * storefront per sales channel and reports mapped conversions, either from the
@@ -69,6 +72,10 @@ export const linkedInAdsSettingsManifest = defineModuleSettingsManifest({
     },
     {
       code: LINKEDIN_ADS_SETTING_CODES.ACCESS_TOKEN,
+      // The module's codes, required by the generic Settings routes on top of
+      // `settings:read` / `settings:write`.
+      readPermission: LINKEDIN_ADS_READ_PERMISSION,
+      writePermission: LINKEDIN_ADS_WRITE_PERMISSION,
       name: 'Conversions API access token',
       description:
         'OAuth access token authorised for the Conversions API. Stored encrypted at rest; write-only.',
@@ -78,9 +85,6 @@ export const linkedInAdsSettingsManifest = defineModuleSettingsManifest({
     },
   ],
 });
-
-export const LINKEDIN_ADS_READ_PERMISSION = 'linkedin_ads:read';
-export const LINKEDIN_ADS_WRITE_PERMISSION = 'linkedin_ads:write';
 
 export const manifest = defineModuleManifest({
   id: 'linkedin_ads',
