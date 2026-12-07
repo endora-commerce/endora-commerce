@@ -95,7 +95,7 @@
     "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.0",
     "@fastify/rate-limit": "^10.3.0",
-    "@fastify/type-provider-zod": "^1.0.3",
+    "@fastify/type-provider-zod": "^1.0.4",
     "argon2": "^0.45.2",
     "awilix": "^13.0.5",
     "bullmq": "^5.76.1",
