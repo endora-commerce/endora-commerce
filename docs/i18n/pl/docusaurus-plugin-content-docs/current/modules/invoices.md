@@ -281,6 +281,10 @@ dołączany do e-maila z fakturą — powstaje z domyślnego szablonu faktury ka
 a w jego braku z domyślnego szablonu dla wszystkich kanałów, a w jego braku z wbudowanego układu
 faktury. PDF faktur jest drukowany po polsku.
 
+Blok logo drukuje obraz wybrany z biblioteki zasobów. PDF nie wczytuje niczego z adresu
+internetowego: szablon, który wskazuje logo adresem URL, jest odrzucany przy zapisie, a szablon
+zapisany wcześniej drukuje się bez logo, dopóki obraz nie zostanie wybrany z biblioteki.
+
 Numer KSeF jest drukowany dokładnie raz: przez umieszczony blok, który go drukuje, a w przeciwnym razie
 przez nagłówek.
 
