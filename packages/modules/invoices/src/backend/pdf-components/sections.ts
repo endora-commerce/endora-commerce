@@ -536,9 +536,10 @@ export function dividerSection(props: Props = {}): Content {
 
 export function logoSection(props: Props = {}): Content {
   const src = optStr(props, 'src');
-  // Absolute http(s) is legacy; preferred path is a data URI embedded by
-  // `embedInvoiceLogoImages` before render (avoids pdfmake self-HTTP).
-  if (!src || !/^(https?:\/\/|data:image\/)/i.test(src)) return { text: '' };
+  // Only a data URI, embedded from the assets library by
+  // `embedInvoiceLogoImages` before render: pdfmake fetches an `image` it is
+  // given as a web address, and a document fetches nothing.
+  if (!src || !/^data:image\//i.test(src)) return { text: '' };
   const width = num(props, 'width', 140);
   const maxHeight = num(props, 'maxHeight', 80);
   const align = alignOf(props, 'center');

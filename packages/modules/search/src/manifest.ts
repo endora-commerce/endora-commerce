@@ -110,6 +110,9 @@ const settings = defineModuleSettingsManifest({
     },
     {
       code: SEARCH_SETTING_CODES.LLM_ENABLED,
+      // `search:write` is the module's only code, and what `POST /search/llm/toggle` asks for;
+      // reading stays on `settings:read`.
+      writePermission: 'search:write',
       name: 'LLM-augmented search — enabled',
       description:
         'Adds meaning-based matches to search. Needs the embedder credentials setting below to name an LLM credential.',
@@ -119,6 +122,7 @@ const settings = defineModuleSettingsManifest({
     },
     {
       code: SEARCH_SETTING_CODES.LLM_EMBEDDER_CREDENTIALS,
+      writePermission: 'search:write',
       name: 'LLM-augmented search — embedder credentials',
       description:
         'The LLM configuration (Credentials screen) that provides the embedder. Required for LLM-augmented search.',

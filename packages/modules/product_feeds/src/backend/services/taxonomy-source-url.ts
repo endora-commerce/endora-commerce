@@ -1,3 +1,5 @@
+import { classifyOutboundAddress, type OutboundAddressClass } from '@endora-commerce/platform/http';
+
 /**
  * Egress URL guard — feature 067 / FR-091, research §R23.
  *
@@ -55,85 +57,18 @@ export function validateTaxonomySourceUrl(raw: string): TaxonomySourceUrlVerdict
   return { ok: true, url };
 }
 
-export type AddressClass =
-  | 'public'
-  | 'loopback'
-  | 'link_local'
-  | 'private'
-  | 'cgnat'
-  | 'unspecified'
-  | 'unknown';
-
-/** Strips an IPv6 zone id and the brackets a URL hostname may carry. */
-function normaliseAddress(address: string): string {
-  return address.trim().replace(/^\[/, '').replace(/\]$/, '').split('%')[0] ?? '';
-}
-
-function ipv4Octets(address: string): number[] | null {
-  const parts = address.split('.');
-  if (parts.length !== 4) return null;
-  const octets: number[] = [];
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return null;
-    const value = Number(part);
-    if (value > 255) return null;
-    octets.push(value);
-  }
-  return octets;
-}
-
 /**
- * The ranges that make SSRF worth attempting: the cloud metadata endpoint
- * (`169.254.169.254`), loopback, the RFC 1918 estate and carrier-grade NAT.
- *
- * IPv4-mapped IPv6 (`::ffff:10.0.0.1`) is unwrapped first — it is the standard
- * way a naive check is walked around.
+ * The address rule is the platform's — `classifyOutboundAddress`, the one
+ * classification every operator-configured destination is judged by — so this
+ * module keeps no copy of it. What stays here is the taxonomy fetcher's own
+ * strictness: it never consults the deployment's allow-list
+ * (`OUTBOUND_ALLOWED_CIDRS`), because its source is a public file and these
+ * limits are not operator policy (FR-091).
  */
-export function classifyAddress(rawAddress: string): AddressClass {
-  const address = normaliseAddress(rawAddress);
-  if (address === '') return 'unknown';
+export type AddressClass = OutboundAddressClass;
 
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
-  if (mapped?.[1]) return classifyAddress(mapped[1]);
-
-  // The same mapping in its **hex** form. `new URL()` normalises
-  // `[::ffff:169.254.169.254]` to `[::ffff:a9fe:a9fe]`, so a guard that knows
-  // only the dotted form above accepts the metadata endpoint the moment the
-  // address arrives through a URL rather than from a resolver.
-  const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(address);
-  if (mappedHex?.[1] && mappedHex[2]) {
-    const high = Number.parseInt(mappedHex[1], 16);
-    const low = Number.parseInt(mappedHex[2], 16);
-    return classifyAddress(
-      `${(high >> 8) & 0xff}.${high & 0xff}.${(low >> 8) & 0xff}.${low & 0xff}`,
-    );
-  }
-
-  const octets = ipv4Octets(address);
-  if (octets) {
-    const [a = 0, b = 0] = octets;
-    if (a === 0) return 'unspecified';
-    if (a === 127) return 'loopback';
-    if (a === 169 && b === 254) return 'link_local';
-    if (a === 10) return 'private';
-    if (a === 172 && b >= 16 && b <= 31) return 'private';
-    if (a === 192 && b === 168) return 'private';
-    if (a === 100 && b >= 64 && b <= 127) return 'cgnat';
-    return 'public';
-  }
-
-  if (!address.includes(':')) return 'unknown';
-  const lower = address.toLowerCase();
-  if (lower === '::' ) return 'unspecified';
-  if (lower === '::1') return 'loopback';
-  // fe80::/10 — the first hextet is fe80–febf.
-  if (/^fe[89ab][0-9a-f]:/.test(lower)) return 'link_local';
-  // fc00::/7 — unique local addresses.
-  if (/^f[cd][0-9a-f]{2}:/.test(lower)) return 'private';
-  return 'public';
-}
+export { classifyOutboundAddress as classifyAddress };
 
 export function isForbiddenAddress(address: string): boolean {
-  const verdict = classifyAddress(address);
-  return verdict !== 'public';
+  return classifyOutboundAddress(address) !== 'public';
 }

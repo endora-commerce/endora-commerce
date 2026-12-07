@@ -2606,6 +2606,7 @@ export async function setupBackendServer(
           return {
             customerAccountId: request.testActor.customerAccountId,
             organizationId: request.testActor.organizationId ?? null,
+            impersonatorAdminUserId: request.testActor.impersonatorAdminUserId ?? null,
           };
         },
         customerModerationActorResolver: async (request: FastifyRequest) => {

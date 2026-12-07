@@ -109,6 +109,10 @@ const settings = defineModuleSettingsManifest({
     },
     {
       code: CMS_PAGE_BUILDER_SETTING_CODES.COLOR_PALETTE,
+      // The owning module's codes, required by the generic Settings routes on top of
+      // `settings:read` / `settings:write` — the same codes its own screen asks for.
+      readPermission: 'cms.read',
+      writePermission: 'cms.write',
       name: 'Page Builder color palette',
       description:
         'Global named colors available in the CMS Page Builder color fields. Each entry has a display name and hex value.',
@@ -129,6 +133,8 @@ const settings = defineModuleSettingsManifest({
     },
     {
       code: CMS_PAGE_BUILDER_SETTING_CODES.TRANSLATION_LLM_CREDENTIALS,
+      readPermission: 'cms.read',
+      writePermission: 'cms.write',
       name: 'Translation credentials',
       description: 'LLM credential used by Translate. Required.',
       groupCode: 'cms_page_builder',

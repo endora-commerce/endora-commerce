@@ -11,6 +11,8 @@ import {
   type CustomerAuthPort,
   type CustomerPasswordStatePort,
   type CustomerPasswordVerificationPort,
+  type CustomerAuthenticationOrigin,
+  type CustomerAuthenticationThrottlePort,
   type CustomerAccountRoleCommandPort,
   type CustomerAccountMemberCommandPort,
   type CustomerAccountEmailVerifiedResult,
@@ -396,13 +398,36 @@ export class CustomerPasswordStateService implements CustomerPasswordStatePort {
  * reason the port exists.
  */
 export class CustomerPasswordVerificationService implements CustomerPasswordVerificationPort {
-  constructor(private readonly emFactory: () => EntityManager) {}
+  constructor(
+    private readonly emFactory: () => EntityManager,
+    /**
+     * Required, as the administrator twin's is: without it a password asked for
+     * on an account screen could be guessed with no limit, beside a sign-in
+     * form that has one.
+     */
+    private readonly throttle: CustomerAuthenticationThrottlePort,
+  ) {}
 
-  async verifyPassword(customerAccountId: string, password: string): Promise<boolean> {
+  async verifyPassword(
+    customerAccountId: string,
+    password: string,
+    context?: CustomerAuthenticationOrigin,
+  ): Promise<boolean> {
     const account = await this.emFactory().findOne(CustomerAccount, { id: customerAccountId });
-    // The bare call is the imported hasher: a class method is not in scope as
-    // an identifier, so it shadows nothing.
-    return account ? verifyPassword(account.passwordHash, password) : false;
+    if (!account) return false;
+    // Counted under the account's e-mail address, the key sign-in uses, so a
+    // password guessed here and one guessed at sign-in share one budget. While
+    // a wait runs this rejects with 429 before the password is compared.
+    return this.throttle.verify(
+      {
+        factor: 'password',
+        account: account.email,
+        ...(context?.knownDevice !== undefined ? { knownDevice: context.knownDevice } : {}),
+      },
+      // The bare call is the imported hasher: a class method is not in scope as
+      // an identifier, so it shadows nothing.
+      async () => ({ ok: await verifyPassword(account.passwordHash, password), customerAccountId: account.id }),
+    );
   }
 }
 

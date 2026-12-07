@@ -232,6 +232,9 @@ describe('endora new instance, as a process', () => {
     }
     const entries = readdirSync(target).sort();
     expect(entries.filter((entry) => !declared.includes(entry))).toEqual([
+      // §2.7 — what every image example's build context leaves out, at the
+      // root where they build from: the `.env` below first among it.
+      '.dockerignore',
       // §2.1 — the instance's own configuration, holding the secrets this run
       // generated (`specs/123-oss-install-experience/` T3-C). It is git-ignored
       // and it is written, which is why it is here and `.npmrc` is not.

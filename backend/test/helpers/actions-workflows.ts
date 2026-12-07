@@ -100,7 +100,9 @@ export function readWorkflowJobs(source: string): readonly WorkflowJob[] {
         id,
         name: name === null ? null : name[1]!.trim(),
         body: body.join('\n'),
-        uses: [...body.join('\n').matchAll(/^\s*(?:- )?uses:\s*(\S+)\s*$/gm)].map(
+        // The version comment a pin carries (`@<sha> # v7.0.1`) is not part of
+        // the reference.
+        uses: [...body.join('\n').matchAll(/^\s*(?:- )?uses:\s*(\S+)(?:\s+#.*)?\s*$/gm)].map(
           (match) => match[1]!,
         ),
         runLines: runLinesOf(body),
@@ -170,4 +172,105 @@ export function pullRequestPaths(source: string): readonly string[] {
     .split('\n')
     .map((line) => /^ {6}- '?([^']+?)'?\s*$/.exec(line)?.[1])
     .filter((entry): entry is string => entry !== undefined);
+}
+
+/** One step of a job: what it runs, what it uses and the environment it declares. */
+export interface WorkflowStep {
+  /** The step's `name:`, or `null`. */
+  readonly name: string | null;
+  /** The step's `uses:` reference, version comment dropped, or `null`. */
+  readonly uses: string | null;
+  /** Every command line of the step's `run:`, comments dropped. */
+  readonly runLines: readonly string[];
+  /** The step's own `env:` mapping, values as written. */
+  readonly env: Readonly<Record<string, string>>;
+}
+
+/**
+ * The entries of the `env:` mapping whose key sits at `column` in `lines`.
+ *
+ * Only the block form is read (`env:` on a line of its own, one `KEY: value`
+ * per line below it), which is the only form these workflows use; a flow
+ * mapping would read as empty, and the callers floor on finding the entries
+ * they expect, so a form this reader cannot see fails rather than passes.
+ */
+function envBlockAt(lines: readonly string[], column: number): Record<string, string> {
+  const env: Record<string, string> = {};
+  const opener = lines.findIndex(
+    (line) => indentOf(line) === column && /^\s*(?:- )?env:\s*$/.test(line),
+  );
+  if (opener === -1) return env;
+  for (let index = opener + 1; index < lines.length; index += 1) {
+    const line = lines[index]!;
+    if (isSkippable(line)) continue;
+    if (indentOf(line) <= column) break;
+    const entry = /^\s*([A-Za-z_][\w-]*):\s*(.*)$/.exec(line);
+    if (entry !== null) env[entry[1]!] = entry[2]!.trim();
+  }
+  return env;
+}
+
+/** A workflow's top-level `env:`, which every step of every job inherits. */
+export function readWorkflowEnv(source: string): Readonly<Record<string, string>> {
+  return envBlockAt(source.split('\n'), 0);
+}
+
+/** A job's own `env:`, which every step of the job inherits. */
+export function readJobEnv(job: WorkflowJob): Readonly<Record<string, string>> {
+  return envBlockAt(job.body.split('\n'), 4);
+}
+
+/**
+ * The steps of one job, in order.
+ *
+ * `steps:` sits at column 4 of the job block and each step opens with `- ` at
+ * column 6; a step's keys therefore sit at column 8 whether or not they share
+ * the opening line, which is why the opener's `- ` is read as two spaces.
+ */
+export function readJobSteps(job: WorkflowJob): readonly WorkflowStep[] {
+  const lines = job.body.split('\n');
+  const start = lines.findIndex((line) => /^ {4}steps:\s*$/.test(line));
+  if (start === -1) return [];
+
+  const blocks: string[][] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (!isSkippable(line) && indentOf(line) <= 4) break;
+    if (/^ {6}- /.test(line)) {
+      blocks.push([line.replace(/^ {6}- /, '        ')]);
+      continue;
+    }
+    blocks.at(-1)?.push(line);
+  }
+
+  return blocks.map((block) => {
+    const text = block.join('\n');
+    const name = /^ {8}name:\s*(.+)$/m.exec(text);
+    const uses = /^ {8}uses:\s*(\S+)(?:\s+#.*)?\s*$/m.exec(text);
+    return {
+      name: name === null ? null : name[1]!.trim(),
+      uses: uses === null ? null : uses[1]!,
+      runLines: runLinesOf(block),
+      env: envBlockAt(block, 8),
+    };
+  });
+}
+
+/**
+ * A workflow's top-level `permissions:` as written — the inline value
+ * (`{}`, `read-all`) or the block's lines joined with `,` — or `null` when the
+ * workflow declares none.
+ */
+export function readWorkflowPermissions(source: string): string | null {
+  const lines = source.split('\n');
+  const opener = lines.findIndex((line) => /^permissions:/.test(line));
+  if (opener === -1) return null;
+  const inline = lines[opener]!.replace(/^permissions:/, '').replace(/\s+#.*$/, '').trim();
+  if (inline !== '') return inline;
+  const entries: string[] = [];
+  for (const line of lines.slice(opener + 1)) {
+    if (isSkippable(line)) continue;
+    if (indentOf(line) === 0) break;
+    entries.push(line.trim());
+  }
+  return entries.join(',');
 }
