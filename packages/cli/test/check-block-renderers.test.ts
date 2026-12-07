@@ -143,6 +143,39 @@ describe('one red fixture per finding', () => {
     ).toEqual(['raw-html']);
   });
 
+  it('raw-html — an e-mail editor component injecting a prop as it is', () => {
+    expect(
+      kinds(
+        run({
+          'src/admin/badge-email.tsx':
+            "import type { EmailRichTextProps } from '@endora-commerce/email-components';\n" +
+            "export default function BadgeEmail(props: Partial<EmailRichTextProps>) { return <div dangerouslySetInnerHTML={{ __html: props.html ?? '' }} />; }\n",
+        }),
+      ),
+    ).toEqual(['raw-html']);
+  });
+
+  it('raw-html — an e-mail layer injecting a prop as it is', () => {
+    expect(
+      kinds(
+        run({
+          'src/email/preview.ts':
+            "export const preview = (props: { html: string }) => ({ dangerouslySetInnerHTML: { __html: props.html } });\n",
+        }),
+      ),
+    ).toEqual(['raw-html']);
+  });
+
+  it('an e-mail editor component that cleans its html the way the sent e-mail does is clean', () => {
+    expect(
+      run({
+        'src/admin/badge-email.tsx':
+          "import { sanitizeEmailHtml } from '@endora-commerce/email-components/render/sanitize-email-html';\n" +
+          "export default function BadgeEmail(props: { html?: string }) { return <div dangerouslySetInnerHTML={{ __html: sanitizeEmailHtml(props.html ?? '') }} />; }\n",
+      }).findings,
+    ).toEqual([]);
+  });
+
   it('email-layer-import', () => {
     expect(
       kinds(run({ 'src/email/react.ts': "import { createElement } from 'react';\nexport const h = createElement;\n" })),

@@ -154,9 +154,24 @@ describe('an unsafe URL renders no link (R18, T221)', () => {
     expect(markup).toContain(CONTENT[type]);
   });
 
-  it.each(UNSAFE)('cms.Map: a marker linked to %s shows its label unlinked (stored string and `url` link)', (href) => {
-    expect(markerPopup({ label: 'Office', link: href }, {})).toBe('Office');
-    expect(markerPopup({ label: 'Office', link: { kind: 'url', href } }, {})).toBe('Office');
+  it.each(UNSAFE)('cms.Map: a marker linked to %s shows its label unlinked, as a text node (stored string and `url` link)', (href) => {
+    for (const link of [href, { kind: 'url', href }]) {
+      const popup = markerPopup({ label: 'Office', link }, {});
+      expect(popup).toBeInstanceOf(HTMLSpanElement);
+      expect(popup.textContent).toBe('Office');
+      expect(popup.querySelector('a')).toBeNull();
+    }
+  });
+
+  it('cms.Map: a marker label holding markup shows as plain text, linked or not', () => {
+    const label = '<b>x</b><img src="y">';
+    for (const link of [undefined, 'javascript:alert(1)', '/contact']) {
+      const popup = markerPopup({ label, link }, {});
+      expect(popup.textContent).toBe(label);
+      expect(popup.querySelector('b')).toBeNull();
+      expect(popup.querySelector('img')).toBeNull();
+      expect(popup.innerHTML).toContain('&lt;b&gt;x&lt;/b&gt;');
+    }
   });
 
   it.each([

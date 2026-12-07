@@ -244,6 +244,16 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'the two-place sentence of `AMOUNT_PRECISION_EXCEEDED` would be false for it. One code for ' +
       'every module, raised by the error envelope from the Zod issue `money-input.ts` tags.',
   },
+  IMPERSONATION_NOT_PERMITTED: {
+    to: '_i18n',
+    reason:
+      'Minted for a change only the account holder may make — the password, two-step ' +
+      'verification, linked sign-in identities, an organization\'s two-step requirement — asked ' +
+      'from a session an administrator opened on the customer\'s behalf. Two modules raise it, ' +
+      '`organizations` for the password and `mfa` for the rest, so it sits in the platform block. ' +
+      '`FORBIDDEN` is not reused: its sentence is about permissions, and the reader has to be told ' +
+      'that the account holder can make the change.',
+  },
   LINE_QUANTITY_EXCEEDED: {
     to: '_i18n',
     reason:
@@ -3793,6 +3803,14 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'A typed unit price with more than four decimal places (owner ruling of 2026-10-25) — a ' +
       'quote\'s desired, agreed or proposed price. The noun is the request\'s unit price, which no ' +
       'one module owns, and the raiser is the error envelope reading the Zod issue `money-input.ts` tags.',
+  },
+  IMPERSONATION_NOT_PERMITTED: {
+    tier: 'T3',
+    reason:
+      'A change only the account holder may make, refused in a session an administrator opened on ' +
+      'a customer\'s behalf. The noun is that session, which no one module owns: `organizations` ' +
+      'raises it for the password and `mfa` for two-step verification, linked identities and an ' +
+      'organization\'s two-step requirement — D-122\'s identical-claimants proof.',
   },
   LINE_QUANTITY_EXCEEDED: {
     tier: 'T3',

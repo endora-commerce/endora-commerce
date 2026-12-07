@@ -421,6 +421,11 @@ export type CarouselEffect = 'slide' | 'fade';
 export type CarouselEasing = 'ease' | 'ease-in-out' | 'linear';
 /** Feature 199 (US3): what an arrow click moves the carousel by — the view (default) or one slide. */
 export type CarouselScrollBy = 'view' | 'slide';
+/**
+ * Feature 201: where the carousel stops scrolling — the last slide at the track's end edge
+ * (default) or at the N-th place from its start (`scrollEndSlot`), with empty space after it.
+ */
+export type CarouselScrollEnd = 'edge' | 'slot';
 /** R19B (T253): `slide` draws the controls inside each split slide, under its text. */
 export type CarouselControlsPlacement = 'header' | 'below' | 'overlay' | 'slide';
 export type CarouselBleed = 'none' | 'end' | 'both';
@@ -562,6 +567,10 @@ export interface ContentSliderProps extends HideOnProps, BoxStyleProps, BlockHea
   easing?: CarouselEasing;
   /** Feature 199 (US3): an arrow click moves the carousel by the view (unset) or by one slide, per breakpoint. */
   scrollBy?: CarouselScrollBy | ResponsiveProp<CarouselScrollBy>;
+  /** Feature 201: the scroll ends with the last slide at the edge (unset) or at a place, per breakpoint. */
+  scrollEnd?: CarouselScrollEnd | ResponsiveProp<CarouselScrollEnd>;
+  /** Feature 201: the place (1 = the start) the last slide stops at with `scrollEnd: 'slot'`, per breakpoint; unset, 1. */
+  scrollEndSlot?: number | ResponsiveProp<number>;
   controls?: CarouselControls;
   /** T129: where the arrows sit, per breakpoint. */
   controlsPlacement?: CarouselControlsPlacement | ResponsiveProp<CarouselControlsPlacement>;
@@ -991,6 +1000,10 @@ export interface CarouselTrackOptions {
   easing?: CarouselEasing;
   /** Feature 199 (US3): an arrow click moves the carousel by the view (unset) or by one slide, per breakpoint. */
   scrollBy?: CarouselScrollBy | ResponsiveProp<CarouselScrollBy>;
+  /** Feature 201: the scroll ends with the last slide at the edge (unset) or at a place, per breakpoint. */
+  scrollEnd?: CarouselScrollEnd | ResponsiveProp<CarouselScrollEnd>;
+  /** Feature 201: the place (1 = the start) the last slide stops at with `scrollEnd: 'slot'`, per breakpoint; unset, 1. */
+  scrollEndSlot?: number | ResponsiveProp<number>;
   controls?: CarouselControls;
   /** T129: where the arrows sit, per breakpoint. */
   controlsPlacement?: CarouselControlsPlacement | ResponsiveProp<CarouselControlsPlacement>;
