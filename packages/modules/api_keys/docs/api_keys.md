@@ -91,9 +91,16 @@ refusal as a revoked key.
 ## When the bound account is withdrawn {#when-the-bound-account-is-withdrawn}
 
 A bound key acts as its service account, so it works only while that account
-is active. `authenticate` reads the account on every request, and while it is
-blocked, deleted or anonymized the key is refused with `401 UNAUTHORIZED` —
+is active and belongs to the key's organization. `authenticate` reads the
+account on every request, and while it is blocked, deleted or anonymized, or
+belongs to another organization, the key is refused with `401 UNAUTHORIZED` —
 byte for byte the refusal a revoked key gets, so the answer does not say why.
+An Organization merge moves the accounts first and the keys after them, so a
+key is refused between those two steps and works again once its keys follow.
+
+This request-time check is what refuses the key; the revocation below is extra
+protection on top of it, which also covers a withdrawal made while this module
+was switched off.
 
 Withdrawing the account also revokes its keys. On
 `customer_account.blocked.v1`, `customer_account.deleted.v1` (a deletion, or

@@ -86,9 +86,14 @@ odrzuca klucz z `401 UNAUTHORIZED` — tak samo jak klucz unieważniony.
 ## Gdy powiązane konto zostaje wycofane {#when-the-bound-account-is-withdrawn}
 
 Klucz powiązany działa w imieniu swojego konta serwisowego, więc działa tylko wtedy, gdy to konto
-jest aktywne. `authenticate` czyta konto przy każdym żądaniu, a gdy jest ono zablokowane, usunięte
-albo zanonimizowane, klucz jest odrzucany z `401 UNAUTHORIZED` — bajt w bajt tak samo jak klucz
-unieważniony, więc odpowiedź nie mówi, dlaczego.
+jest aktywne i należy do organizacji klucza. `authenticate` czyta konto przy każdym żądaniu, a gdy
+jest ono zablokowane, usunięte albo zanonimizowane albo należy do innej organizacji, klucz jest
+odrzucany z `401 UNAUTHORIZED` — bajt w bajt tak samo jak klucz unieważniony, więc odpowiedź nie
+mówi, dlaczego. Scalanie organizacji przenosi najpierw konta, a po nich klucze, więc między tymi
+dwoma krokami klucz jest odrzucany i działa znowu, gdy klucze zostaną przeniesione.
+
+To sprawdzenie przy żądaniu odrzuca klucz; opisane niżej unieważnienie jest dodatkowym
+zabezpieczeniem ponad nim, które obejmuje też wycofanie konta, gdy ten moduł był wyłączony.
 
 Wycofanie konta unieważnia też jego klucze. Na `customer_account.blocked.v1`,
 `customer_account.deleted.v1` (usunięcie konta albo usunięcie członka z organizacji) i
