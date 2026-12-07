@@ -1,3 +1,4 @@
+import type { HiddenProducts } from '../services/admin-product-visibility.js';
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
@@ -24,6 +25,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { withProductStatusHookData } from './product-status-hook-data.js';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 
 import { globalScopeFields } from '../services/product-availability.service.js';
@@ -47,7 +49,8 @@ import { cellChanges } from '../services/scoped-values-import.js';
 import { productOutbox, scopedValuesHookScope } from './product-hook-data.js';
 import { assertGlobalOnlyFields, useTargetAttributeSet } from '../services/scoped-values-global-only.js';
 import type { LinkableAssetReader } from '../services/linkable-asset.js';
-import { loadScopedState, resolveRequestScope, type ScopedProductState } from '../services/scoped-values-state.js';
+import { loadScopedState, pendingScopeOptions, resolveRequestScope, type ScopedProductState } from '../services/scoped-values-state.js';
+import type { GovernedChannelsSource } from '../services/governed-pending.js';
 
 /**
  * Feature 174 (T038; `contracts/scoped-values-api.md` §3) — the Command `product.scoped_values.save`:
@@ -64,6 +67,11 @@ import { loadScopedState, resolveRequestScope, type ScopedProductState } from '.
 export interface ScopedValuesCommandDeps {
   membership: Pick<SalesChannelMembershipPort, 'listChannelsForEntity'>;
   listAttributes: () => Promise<CatalogAttributeView[]>;
+  /**
+   * Spec 202 T070 (FR-093) — the governed channels, presence-probed by the wiring; absent = none
+   * (a non-member channel is `SCOPE_INVALID`, as before).
+   */
+  governedChannels?: GovernedChannelsSource;
   gate?: ScopeCompletenessGate | undefined;
   /**
    * The URL-key step (T039): writes the key at the scope under the URL-key service's locks and
@@ -71,7 +79,14 @@ export interface ScopedValuesCommandDeps {
    */
   writeUrlKey?: (
     em: EntityManager,
-    input: { productId: string; scope: ScopeRef; cell: PlannedCell; confirmTakeover: readonly string[] },
+    input: {
+      productId: string;
+      scope: ScopeRef;
+      cell: PlannedCell;
+      confirmTakeover: readonly string[];
+      /** Spec 202 (FR-082) — the products hidden from the operator. */
+      hidden: HiddenProducts;
+    },
   ) => Promise<{ before: Record<string, unknown>; after: Record<string, unknown> }>;
   /** Step 3a (R21) — the organisations an audience names must exist. */
   organizations?: Pick<OrganizationDetailsPort, 'findByIds'> | undefined;
@@ -118,10 +133,12 @@ export function scopedValuesSaveCommand(
   productId: string,
   body: SaveScopedValuesRequest,
   completeness: ScopeCompletenessGateMode | undefined,
+  hidden: HiddenProducts,
 ): Command<ScopedValuesSaveResult> {
   // `specs/193-admin-form-extensions/` FR-112 — the one scope this save wrote, for the hook data.
   let hookScopes: ProductScopedValuesHookScope[] = [];
-  return {
+  // Spec 202 T049 — hookable (`CATALOG_HOOKABLE_ACTIONS.productScopedValuesSave`).
+  return withProductStatusHookData({
     action: 'product.scoped_values.save',
     objectType: 'product',
     objectId: productId,
@@ -130,7 +147,7 @@ export function scopedValuesSaveCommand(
       await bumpScopeVersion(em, productId, body.version);
       const state = await loadScopedState(em, productId, deps);
       const removalOnly = isRemovalOnly(body.changes);
-      const scope = resolveRequestScope(state.members, body.scope, { removalOnly });
+      const scope = resolveRequestScope(state.members, body.scope, { removalOnly, ...pendingScopeOptions(state) });
       // Step 3a (code review 1) — a set change plans the attribute cells against the new set.
       if (scope.level === 'global') await useTargetAttributeSet(em, deps, state, body.changes.product?.attributeSetId);
       const plan = planScopedSave(state, scope, body.changes);
@@ -160,6 +177,7 @@ export function scopedValuesSaveCommand(
           scope,
           cell: urlKeyCell,
           confirmTakeover: body.changes.confirmTakeover ?? [],
+          hidden,
         });
       }
 
@@ -201,7 +219,7 @@ export function scopedValuesSaveCommand(
     // FR-112 — `PRODUCT_HOOKABLE_ACTIONS.scopedValuesSave`.
     hookData: (): ProductScopedValuesHookData => ({ productId, scopes: hookScopes }),
     outboxData: ({ changedFields }) => productOutbox(productId, changedFields),
-  };
+  }, [productId]);
 }
 
 /** The SEO cells of a save as write ops; absent and `""` cells are no change. */
@@ -294,7 +312,7 @@ export interface CopyPlan {
  * empty value of a required field). `toChannelIds` deduplicated; the source channel skipped.
  */
 export function planCopy(state: ScopedProductState, body: CopyScopedValueRequest): CopyPlan {
-  const resolved = resolveRequestScope(state.members, body.from);
+  const resolved = resolveRequestScope(state.members, body.from, pendingScopeOptions(state));
   // The body names a channel and a language, so the scope is a C×L one.
   const from = resolved as Extract<ScopeRef, { level: 'channel_language' }>;
   const refuse = (reason: 'not_supported' | 'source_inherits') =>
@@ -308,7 +326,7 @@ export function planCopy(state: ScopedProductState, body: CopyScopedValueRequest
 
   const targets = [...new Set(body.toChannelIds)].filter((channelId) => channelId !== from.channelId);
   const plans = targets.map((channelId) => {
-    const scope = resolveRequestScope(state.members, { channelId, languageCode: body.from.languageCode });
+    const scope = resolveRequestScope(state.members, { channelId, languageCode: body.from.languageCode }, pendingScopeOptions(state));
     return { channelId, plan: planScopedSave(state, scope, changes) };
   });
   const overwrites: CopyPlan['overwrites'] = [];

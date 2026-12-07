@@ -13,7 +13,7 @@ import type {
 } from '@endora-commerce/contracts';
 import type { CartAuditService } from './cart-audit-service.js';
 import { assertCartMeetsMinimums, toCartMinimumItem } from './cart-minimums.js';
-import { availableRecords, basketNamesAt, basketScopeLanguage, withBasketOrderRules } from './cart-availability.js';
+import { availableRecords, basketNamesAt, basketScopeLanguage, quoteLineRecords, withBasketOrderRules } from './cart-availability.js';
 import { cartAudience } from './cart-service.js';
 import { readOrganizationCarts } from './organization-cart-reach.js';
 import { approvalSubmissionRequired } from './cart-approval-policy.js';
@@ -209,18 +209,26 @@ export class CartApprovalService {
       language: options.language,
       // Feature 163 — available at the basket's (channel, L), judged on that
       // channel's minimums (FR-006, FR-100).
-      availableOnly: async (products) =>
-        withBasketOrderRules(
-          this.availability,
-          await availableRecords(this.availability, products, {
-            channelId: cart.salesChannelId,
-            languageCode: cart.salesChannelId ? basketScopeLanguage(cart.salesChannelId, options.language) : null,
-            audience: cartAudience({
-              customer: { ...actor, salesChannelId: cart.salesChannelId ?? '' },
-            }),
+      availableOnly: async (products) => {
+        const scope = {
+          channelId: cart.salesChannelId,
+          languageCode: cart.salesChannelId ? basketScopeLanguage(cart.salesChannelId, options.language) : null,
+          audience: cartAudience({
+            customer: { ...actor, salesChannelId: cart.salesChannelId ?? '' },
           }),
-          cart.salesChannelId,
-        ),
+        };
+        const available = await availableRecords(this.availability, products, scope);
+        // Spec 202 FR-090 — a line an accepted quote keeps is judged as the cart view judges it.
+        const quoteLines = await quoteLineRecords(
+          this.availability,
+          products,
+          available,
+          items,
+          cart.sourceQuoteRequestId,
+          scope,
+        );
+        return withBasketOrderRules(this.availability, [...available, ...quoteLines], cart.salesChannelId);
+      },
       // Feature 174 (FR-030) — a refusal names the product as the basket shows it.
       namesAt: (productIds) =>
         basketNamesAt(

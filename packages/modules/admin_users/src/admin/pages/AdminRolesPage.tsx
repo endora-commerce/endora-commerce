@@ -30,6 +30,7 @@ import {
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { AdminZone } from '@endora-commerce/admin-kit/zones';
 import { resolvePermissionLabel } from '../permission-label.js';
 import {
   groupPermissions,
@@ -279,6 +280,9 @@ export default function AdminRolesPage(): ReactNode {
                       >
                         <span className="font-medium">{translateRoleName(t, r)}</span>
                         <span className="font-mono text-xs text-muted-foreground">{r.code}</span>
+                        {/* Spec 202 R-14 — read-only facts other modules add to the row (text only:
+                            this is inside the row's button). */}
+                        <AdminZone name="admin_users.roles.list.columns" props={{ roleId: r.id }} />
                       </button>
                     </li>
                   );
@@ -291,6 +295,13 @@ export default function AdminRolesPage(): ReactNode {
           </Card>
 
           {editing ? (
+            <div className="space-y-4">
+            {/* Spec 202 R-14 — read-only panels about the open, saved role that other modules own.
+                Above the editor, not under it: below a long permission tree and its Save nobody
+                scrolls to them (walk-through follow-up); the page has no side column to hold them. */}
+            {editingCode !== NEW_ROLE_KEY && editing.id ? (
+              <AdminZone name="admin_users.roles.editor.aside" props={{ roleId: editing.id }} chrome="card" />
+            ) : null}
             <RoleEditor
               key={editingCode}
               role={editing}
@@ -316,6 +327,7 @@ export default function AdminRolesPage(): ReactNode {
                   : null
               }
             />
+            </div>
           ) : (
             <Card>
               <CardContent className="text-sm text-muted-foreground">

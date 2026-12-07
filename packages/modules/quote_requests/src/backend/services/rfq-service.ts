@@ -314,6 +314,12 @@ export class RfqService {
      * so a buyer's lines are always asked about at a channel.
      */
     salesChannelId: string | undefined,
+    /**
+     * `specs/202-product-visibility-rules/` FR-091 — passed by the create path only, from
+     * `CreateForCustomerOptions.admitRuleExcluded` (the operator's clone of an order); the buyer's
+     * draft edit and resubmit never pass it.
+     */
+    admitRuleExcluded?: true,
   ): Promise<Map<string, CatalogProductRecord>> {
     // Feature 163, owner decision P-3 = A — an archived product is never a quote
     // line, at any channel or none. With a channel `filterAvailable` already says
@@ -330,7 +336,12 @@ export class RfqService {
     // every reason a line is not acquirable.
     const available = await this.deps.catalogAvailability.filterAvailable(
       records.map((p) => p.id),
-      { channelId, languageCode: raisedInScopeLanguage(languageTag, channelId), audience: rfqAudience(ctx) },
+      {
+        channelId,
+        languageCode: raisedInScopeLanguage(languageTag, channelId),
+        audience: rfqAudience(ctx),
+        ...(admitRuleExcluded ? { admitRuleExcluded } : {}),
+      },
     );
     return new Map(records.filter((p) => available.has(p.id)).map((p) => [p.id, p]));
   }
@@ -626,6 +637,7 @@ export class RfqService {
       ctx,
       options.languageTag,
       options.salesChannelId,
+      options.admitRuleExcluded === true ? true : undefined,
     );
     if (productById.size !== new Set(input.items.map((it) => it.productId)).size) {
       // Issues #227 and #259 — a line the buyer may not see, and a line the

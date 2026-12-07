@@ -1,3 +1,4 @@
+import type { HiddenProducts } from './admin-product-visibility.js';
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 
@@ -49,7 +50,8 @@ export class GroupedService {
     return w.result;
   }
 
-  async list(parentProductId: string): Promise<GroupedItemRow[]> {
+  /** Spec 202 (FR-080) — a child hidden from the caller (`hidden`) is left out. */
+  async list(parentProductId: string, hidden: HiddenProducts): Promise<GroupedItemRow[]> {
     const em = this.emFactory();
     await this.assertGroupedParent(em, parentProductId);
     const rows = await em.find(
@@ -57,12 +59,15 @@ export class GroupedService {
       { parentProductId },
       { orderBy: { position: 'asc', id: 'asc' } },
     );
-    return rows.map((r) => this.toRow(r));
+    const hiddenChildren = await hidden([...new Set(rows.map((r) => r.childProductId))]);
+    return rows.filter((r) => !hiddenChildren.has(r.childProductId)).map((r) => this.toRow(r));
   }
 
+  /** Spec 202 (FR-080) — a child hidden from the caller (`hidden`) is a child not found. */
   async addItem(
     parentProductId: string,
     input: { childProductId: string; quantity: number; position?: number | undefined },
+    hidden: HiddenProducts,
   ): Promise<GroupedItemRow> {
     const em = this.emFactory();
     await this.assertGroupedParent(em, parentProductId);
@@ -82,7 +87,7 @@ export class GroupedService {
       );
     }
     const child = await em.findOne(Product, { id: input.childProductId });
-    if (!child || child.deletedAt) {
+    if (!child || child.deletedAt || (await hidden([child.id])).has(child.id)) {
       throw new HttpError(
         404,
         ERROR_CODES.PRODUCT_NOT_FOUND,
@@ -149,6 +154,8 @@ export class GroupedService {
     parentProductId: string,
     itemId: string,
     input: { quantity?: number | undefined; position?: number | undefined },
+    /** Spec 202 (FR-080) — an item whose child is hidden from the caller is an item not found. */
+    hidden: HiddenProducts,
   ): Promise<GroupedItemRow> {
     const row = await this.#audited('grouped_item.update', itemId, async (em) => {
       await this.assertGroupedParent(em, parentProductId);
@@ -160,7 +167,7 @@ export class GroupedService {
         );
       }
       const r = await em.findOne(GroupedItem, { id: itemId, parentProductId });
-      if (!r) {
+      if (!r || (await hidden([r.childProductId])).has(r.childProductId)) {
         throw new HttpError(
           404,
           ERROR_CODES.GROUPED_ITEM_NOT_FOUND,
@@ -180,7 +187,8 @@ export class GroupedService {
     return this.toRow(row);
   }
 
-  async removeItem(parentProductId: string, itemId: string): Promise<void> {
+  /** Spec 202 (FR-080) — an item whose child is hidden from the caller is an item not found. */
+  async removeItem(parentProductId: string, itemId: string, hidden: HiddenProducts): Promise<void> {
     await this.#audited('grouped_item.delete', itemId, async (em) => {
       await this.assertGroupedParent(em, parentProductId);
       if (!isUuidShape(itemId) || !isUuidShape(parentProductId)) {
@@ -191,7 +199,7 @@ export class GroupedService {
         );
       }
       const row = await em.findOne(GroupedItem, { id: itemId, parentProductId });
-      if (!row) {
+      if (!row || (await hidden([row.childProductId])).has(row.childProductId)) {
         throw new HttpError(
           404,
           ERROR_CODES.GROUPED_ITEM_NOT_FOUND,

@@ -5,10 +5,11 @@ import { HttpError } from '@endora-commerce/platform/http';
 import {
   ApiKeyService,
   type ApiKeyBindingPorts,
+  type ApiKeyIssuerRestriction,
   type AuthenticatedApiKey,
 } from './services/api-key-service.js';
 import { registerApiKeysAdminRoutes } from './routes.js';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
 /**
@@ -38,6 +39,13 @@ export interface IntegrationsModuleOptions {
    * admin routes refuse to issue a key with a scope its issuer does not hold.
    */
   listAdminPermissions: (adminUserId: string) => Promise<readonly string[]>;
+  /**
+   * `specs/202-product-visibility-rules/` (FR-098) — whether an issuer's product visibility is
+   * restricted; such an administrator may not create a key. Required.
+   */
+  issuerRestriction: ApiKeyIssuerRestriction;
+  /** The module's logger. */
+  log: PlatformLogger;
 }
 
 /**
@@ -87,6 +95,8 @@ export function integrationsModule(options: IntegrationsModuleOptions): {
   const apiKeyService = new ApiKeyService(
     options.emFactory,
     options.bindingPorts,
+    options.issuerRestriction,
+    options.log,
     options.auditLogService,
   );
 

@@ -32,6 +32,7 @@ import { OrderCloneToQuoteService } from './services/order-clone-to-quote-servic
 import { OrderAccessService } from './services/order-access-service.js';
 import { OrderConfirmationService } from './services/order-confirmation-service.js';
 import { OrderCreationAdminService } from './services/order-creation-admin-service.js';
+import type { OrderLineVisibility } from './services/admin-product-visibility.js';
 import { CustomerOrderCancellationService } from './services/order-cancellation-service.js';
 import { OrderApiIntakeService } from './services/order-api-intake-service.js';
 import { registerOrdersExternalRoutes } from './routes.external.js';
@@ -103,6 +104,12 @@ export interface OrdersModuleOptions {
   auditLogService?: AuditPort;
   /** Feature 055 — validates + persists Order custom-field values on the admin edit path. */
   customFieldValues?: CustomFieldValuePort;
+  /**
+   * Spec 202 (T081, research R-23 decision 3) — the admin create, preview, reorder and
+   * clone-to-quote line check against the administrator's visibility category. Required: the
+   * module's presence is decided inside it (`degrades-without`), never by leaving it out.
+   */
+  productVisibility: OrderLineVisibility;
   /** Feature 157 — the admin list's custom-field filters (offered fields and one condition). */
   customFieldListFilter?: CustomFieldListFilterPort;
   /** Feature 034 — mailer for the order-confirmation e-mail (best-effort, post-commit). */
@@ -641,11 +648,13 @@ export function commerceModule(options: OrdersModuleOptions) {
       options.resolveReorderEnabled,
       options.mailer,
       options.getTransactionalEmailSender,
+      options.productVisibility,
     );
     const orderCloneToQuoteService = new OrderCloneToQuoteService(
       options.emFactory,
       () => options.getRfqService?.() ?? null,
       options.organizationPermissions,
+      options.productVisibility,
     );
     const orderCreationAdminService = new OrderCreationAdminService(
       options.emFactory,
@@ -658,6 +667,7 @@ export function commerceModule(options: OrdersModuleOptions) {
       options.mailer,
       options.getTransactionalEmailSender,
       options.customFieldValues,
+      options.productVisibility,
       options.log,
     );
 
@@ -675,6 +685,7 @@ export function commerceModule(options: OrdersModuleOptions) {
       orderReorderService,
       orderCloneToQuoteService,
       orderCreationAdminService,
+      productVisibility: options.productVisibility,
       customerOrderCancellation,
       purchaseConversion: options.purchaseConversion,
       ...(options.log ? { log: options.log } : {}),

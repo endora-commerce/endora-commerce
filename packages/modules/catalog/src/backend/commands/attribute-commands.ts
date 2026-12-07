@@ -469,6 +469,12 @@ export function deleteAttributeCommand(
     definitionId: string;
     key: string;
     legacyValueType: string;
+    /**
+     * Spec 202 (FR-031) — whether the "products still use it" refusal may say how many. `false` for
+     * a caller whose product scope is narrowed: the guard counts every product, hidden ones
+     * included, so the number would disclose them; the refusal is then given without it.
+     */
+    discloseProductCount: boolean;
   },
 ): Command<void> {
   return {
@@ -484,7 +490,8 @@ export function deleteAttributeCommand(
       // dialog shows (`GET …/attributes/:idOrKey/usage`), on this Command's
       // EntityManager so it sees the state of the transaction it guards
       // (issue #200).
-      const usage = await readAttributeUsage(em, target);
+      // The guard counts every product: a delete is refused while any product uses the attribute.
+      const usage = await readAttributeUsage(em, target, null);
       if (usage.attributeSetCount > 0) {
         throw new HttpError(
           409,
@@ -496,6 +503,14 @@ export function deleteAttributeCommand(
       // A baseline value, a per-channel override or a variant value on a
       // product that is not soft-deleted. Operator data is never erased by side
       // effect (feature 012 FR-006); a soft-deleted product no longer blocks.
+      if (usage.productValueCount > 0 && !target.discloseProductCount) {
+        throw new HttpError(
+          409,
+          ERROR_CODES.ATTRIBUTE_IN_USE,
+          'Attribute is still referenced by products; clear values first.',
+          { code: 'products_uncounted', attributeKey: target.key },
+        );
+      }
       if (usage.productValueCount > 0) {
         throw new HttpError(
           409,
@@ -761,6 +776,12 @@ export function deleteAttributeOptionCommand(
   deps: AttributeCommandDeps,
   attr: AttributeOptionCommandTarget,
   optionId: string,
+  /**
+   * Spec 202 (FR-031) — whether the "products still carry it" refusal may say how many. `false` for
+   * a caller whose product scope is narrowed: the guard counts every product, hidden ones included,
+   * so the number would disclose them; the refusal is then the token-less, count-free one.
+   */
+  options: { discloseProductCount: boolean },
 ): Command<void> {
   return {
     action: 'catalog.attribute_option.delete',
@@ -806,6 +827,14 @@ export function deleteAttributeOptionCommand(
           ],
         )) as Array<{ count: string }>;
       const productCount = Number(refs[0]?.count ?? '0');
+      if (productCount > 0 && !options.discloseProductCount) {
+        throw new HttpError(
+          409,
+          ERROR_CODES.ATTRIBUTE_OPTION_IN_USE,
+          `Products still carry the value '${existing.value}'.`,
+          { attributeKey: attr.key, value: existing.value },
+        );
+      }
       if (productCount > 0) {
         throw new HttpError(
           409,

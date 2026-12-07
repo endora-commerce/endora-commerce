@@ -1,3 +1,4 @@
+import { NO_PRODUCT_HIDDEN, type HiddenProducts } from './admin-product-visibility.js';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { randomUUID } from 'node:crypto';
 import {
@@ -28,6 +29,7 @@ import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
 import { channelUrlFactsOf } from './channel-url-facts.js';
 import { bumpScopeVersion } from './scoped-values-state.js';
+import { pendingChannelsFor, type GovernedChannelsSource } from './governed-pending.js';
 
 /**
  * Feature 174 (T039; `contracts/url-keys.md`, research R12) — URL keys at Global (`products.slug`),
@@ -65,6 +67,12 @@ export interface UrlKeyCheckOptions {
    */
   mode: 'interactive' | 'integration';
   confirmTakeover?: readonly string[];
+  /**
+   * Spec 202 (FR-082, TM-2) — for `interactive`: the products hidden from the operator. A refusal
+   * names such a holder by key and channel only, never by id or name. `integration` callers hold
+   * no admin scope and omit it.
+   */
+  hidden?: HiddenProducts;
 }
 
 export interface UrlRedirectAuditRow {
@@ -209,6 +217,8 @@ export class UrlKeyService {
     private readonly commandBus?: CommandBus,
     /** Whether `seo` is effectively present: it decides whether redirects are listed (Q-C). Writes never ask. */
     private readonly seoPresent: () => boolean = () => effectiveState.isPresent('seo'),
+    /** Spec 202 T070 (FR-093) — the governed channels, presence-probed by the wiring; absent = none. */
+    private readonly governedChannels?: GovernedChannelsSource,
   ) {}
 
   /**
@@ -231,7 +241,13 @@ export class UrlKeyService {
       em.find(ProductUrlKey, { productId }),
       em.find(ProductUrlRedirect, { productId }),
     ]);
-    const channels = new Map(members.map((channel) => [channel.id, toScopeChannel(channel)]));
+    // Spec 202 T070 (FR-093) — a governed channel the product is not on yet takes a key too
+    // (stored pending admission; the write adds no membership).
+    const pending = await pendingChannelsFor(this.governedChannels, members);
+    const channels = new Map<string, ScopeChannel>([
+      ...pending.map((channel) => [channel.id, channel] as const),
+      ...members.map((channel) => [channel.id, toScopeChannel(channel)] as const),
+    ]);
     const confirm = new Set(options.mode === 'interactive' ? (options.confirmTakeover ?? []).map(normaliseUrlKey) : []);
 
     // The planned state: own rows and slug after every write; languages in the channel's spelling.
@@ -324,31 +340,41 @@ export class UrlKeyService {
       const retried = await this.lockAndCheck(em, productId, kept, options);
       return { ...retried, issues: [...issues, ...retried.issues] };
     }
-    const current = conflicts.filter((conflict) => conflict.kind === 'current');
+    // Spec 202 (FR-082, owner ruling 2026-11-26) — to an operator who cannot see it, a key a hidden
+    // product's redirect holds is simply taken: answered with the current holders, never offered
+    // (or, confirmed, given) as a takeover, and named by key and channel only.
+    const redirectHolders = [...new Set(conflicts.filter((conflict) => conflict.kind === 'redirect').map((conflict) => conflict.holderId))];
+    const hiddenRedirectHolders =
+      redirectHolders.length > 0 ? await (options.hidden ?? NO_PRODUCT_HIDDEN)(redirectHolders) : new Set<string>();
+    const current = conflicts.filter((conflict) => conflict.kind === 'current' || hiddenRedirectHolders.has(conflict.holderId));
     if (current.length > 0) {
       const names = await this.#names(em, current.map((conflict) => conflict.holderId));
+      const hidden = await (options.hidden ?? NO_PRODUCT_HIDDEN)(current.map((conflict) => conflict.holderId));
       const details: UrlKeyTakenDetails = {
         conflicts: current.map((conflict) => ({
           channelId: conflict.channelId,
           languageCode: conflict.languageCode,
           key: conflict.key,
-          heldByProductId: conflict.holderId,
-          heldByProductName: names.get(conflict.holderId) ?? conflict.holderId,
+          ...(hidden.has(conflict.holderId)
+            ? {}
+            : { heldByProductId: conflict.holderId, heldByProductName: names.get(conflict.holderId) ?? conflict.holderId }),
         })),
       };
       throw new HttpError(409, ERROR_CODES.URL_KEY_TAKEN, 'This URL key is used by another product.', details);
     }
-    const redirectConflicts = conflicts.filter((conflict) => conflict.kind === 'redirect');
+    const redirectConflicts = conflicts.filter((conflict) => conflict.kind === 'redirect' && !hiddenRedirectHolders.has(conflict.holderId));
     const unconfirmed = redirectConflicts.filter((conflict) => !confirm.has(conflict.key));
     if (unconfirmed.length > 0) {
       const names = await this.#names(em, unconfirmed.map((conflict) => conflict.holderId));
+      const hidden = await (options.hidden ?? NO_PRODUCT_HIDDEN)(unconfirmed.map((conflict) => conflict.holderId));
       const details: UrlKeyRedirectTakeoverRequiredDetails = {
         takeovers: unconfirmed.map((conflict) => ({
           channelId: conflict.channelId,
           languageCode: conflict.languageCode,
           key: conflict.key,
-          losingProductId: conflict.holderId,
-          losingProductName: names.get(conflict.holderId) ?? conflict.holderId,
+          ...(hidden.has(conflict.holderId)
+            ? {}
+            : { losingProductId: conflict.holderId, losingProductName: names.get(conflict.holderId) ?? conflict.holderId }),
         })),
       };
       throw new HttpError(409, ERROR_CODES.URL_KEY_REDIRECT_TAKEOVER_REQUIRED, 'This URL key redirects to another product; confirm to take it over.', details);
@@ -557,7 +583,12 @@ export class UrlKeyService {
   }
 
   /** `PUT /admin/catalog/products/:id/url-keys` (API; §3) — interactive, takeover by confirmation. */
-  async update(productId: string, request: PutProductUrlKeysRequest): Promise<ProductUrlKeysResponse['data']> {
+  async update(
+    productId: string,
+    request: PutProductUrlKeysRequest,
+    /** Spec 202 (FR-082) — the products hidden from the operator, left unnamed in a refusal. */
+    hidden: HiddenProducts,
+  ): Promise<ProductUrlKeysResponse['data']> {
     if (!isUuidShape(productId)) throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
     const writes: UrlKeyWrite[] = [];
     if (request.globalKey !== undefined) writes.push({ scope: { level: 'global' }, op: { op: 'set', key: request.globalKey } });
@@ -567,7 +598,7 @@ export class UrlKeyService {
         : { level: 'channel', channelId: entry.channelId };
       writes.push({ scope, op: typeof entry.key === 'string' ? { op: 'set', key: entry.key } : { op: 'inherit' } });
     }
-    await this.#runWrite(this.#writeCommand(productId, writes, { mode: 'interactive', confirmTakeover: request.confirmTakeover ?? [] }));
+    await this.#runWrite(this.#writeCommand(productId, writes, { mode: 'interactive', confirmTakeover: request.confirmTakeover ?? [], hidden }));
     return this.read(productId);
   }
 

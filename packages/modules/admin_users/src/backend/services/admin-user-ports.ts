@@ -183,6 +183,8 @@ export function createImpersonationPort(
       };
     },
     end: (input) => getService().end(input),
+    // Spec 202 (FR-099, P2) — the refusal `start` raises, asked on its own.
+    assertMayStart: ({ adminUserId }) => getService().assertMayStart(adminUserId),
   };
 }
 

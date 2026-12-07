@@ -158,6 +158,8 @@
   "lineGroups.announce.atEnd": "{name}: to już ostatnie miejsce.",
   "lineGroups.announce.handle": "Przenieś pozycję {name}",
   "lineGroups.announce.groupHandle": "Przenieś grupę {name}",
+  "visibility.line.outside": "Poza Twoją kategorią widoczności. Usuń pozycję, aby kontynuować.",
+  "visibility.refused.hint": "Usuń oznaczone pozycje, aby kontynuować.",
   "lineGroups.otherItems": "Pozostałe pozycje",
   "orderDetail.comments.systemAuthor": "System",
   "orderDetail.comments.systemNote.customFieldCarrySkipped.quote_request": "Nie przeniesiono z zapytania ofertowego {reference}:",

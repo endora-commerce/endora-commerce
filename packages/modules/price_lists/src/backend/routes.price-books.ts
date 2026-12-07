@@ -31,6 +31,7 @@ import {
   type SettingsAdminPort,
   isUuidShape,
 } from '@endora-commerce/contracts';
+import type { AdminProductVisibilityScope, VisibilityPredicate } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -60,6 +61,15 @@ import { presetName, type PrecedenceConfig } from './services/precedence.js';
  */
 
 export interface PriceBookRoutesDeps {
+  /**
+   * Spec 202 (T044) — the caller's admin product visibility scope, per request (the system scope
+   * when `product_visibility_rules` is absent).
+   */
+  productScopeOf(request: FastifyRequest): Promise<AdminProductVisibilityScope>;
+  /** Spec 202 (T053) — the caller's product predicate over `column`, per request. */
+  productPredicateOf(request: FastifyRequest, column: string): Promise<VisibilityPredicate>;
+  /** Spec 202 (T053) — whether the scope does not let the product through (a missing one included). */
+  productHiddenFrom(scope: AdminProductVisibilityScope, productId: string): Promise<boolean>;
   priceBookService: PriceBookService;
   reads: PriceBookReads;
   /** Issue #470 stage 3 — the reader over a book's own price-change history. */
@@ -144,14 +154,14 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
 
   app.get(base, { preHandler: readGate }, async (request) => {
     const query = parseOr400(priceBookListQuerySchema, request.query);
-    return deps.reads.list(query, await currentPriceBookScope());
+    return deps.reads.list(query, await currentPriceBookScope(), await deps.productScopeOf(request));
   });
 
   app.post(base, { preHandler: writeGate }, async (request, reply) => {
     const body = parseOr400(priceBookCreateSchema, request.body);
     const created = await books.createBook(body, await currentPriceBookScope());
     reply.status(201);
-    return { data: await deps.reads.get(created.id, await currentPriceBookScope()) };
+    return { data: await deps.reads.get(created.id, await currentPriceBookScope(), await deps.productScopeOf(request)) };
   });
 
   // ---- Settings (G8) and precedence: fixed paths before `/:id` --------------------
@@ -446,7 +456,7 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
 
   app.get<{ Params: { id: string } }>(`${base}/:id`, { preHandler: readGate }, async (request) => {
     if (!isUuidShape(request.params.id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price book not found.');
-    return { data: await deps.reads.get(request.params.id, await currentPriceBookScope()) };
+    return { data: await deps.reads.get(request.params.id, await currentPriceBookScope(), await deps.productScopeOf(request)) };
   });
 
   app.patch<{ Params: { id: string } }>(`${base}/:id`, { preHandler: writeGate }, async (request) => {
@@ -466,21 +476,21 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
     }
     const body = parseOr400(priceBookPatchRequestSchema, raw);
     await books.patchBook(id, body, { expectedVersion: expectedVersionOf(request, body.expectedVersion), scope });
-    return { data: await deps.reads.get(id, scope) };
+    return { data: await deps.reads.get(id, scope, await deps.productScopeOf(request)) };
   });
 
   app.post<{ Params: { id: string } }>(`${base}/:id/activate`, { preHandler: writeGate }, async (request) => {
     if (!isUuidShape(request.params.id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price book not found.');
     const scope = await currentPriceBookScope();
     await books.activate(request.params.id, scope);
-    return { data: await deps.reads.get(request.params.id, scope) };
+    return { data: await deps.reads.get(request.params.id, scope, await deps.productScopeOf(request)) };
   });
 
   app.post<{ Params: { id: string } }>(`${base}/:id/draftify`, { preHandler: writeGate }, async (request) => {
     if (!isUuidShape(request.params.id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price book not found.');
     const scope = await currentPriceBookScope();
     await books.draftify(request.params.id, scope);
-    return { data: await deps.reads.get(request.params.id, scope) };
+    return { data: await deps.reads.get(request.params.id, scope, await deps.productScopeOf(request)) };
   });
 
   app.post<{ Params: { id: string } }>(`${base}/:id/duplicate`, { preHandler: writeGate }, async (request, reply) => {
@@ -490,7 +500,7 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
     const body = parseOr400(priceBookDuplicateSchema, request.body);
     const copy = await books.duplicate(request.params.id, body, scope);
     reply.status(201);
-    return { data: await deps.reads.get(copy.id, scope) };
+    return { data: await deps.reads.get(copy.id, scope, await deps.productScopeOf(request)) };
   });
 
   app.delete<{ Params: { id: string } }>(`${base}/:id`, { preHandler: writeGate }, async (request, reply) => {
@@ -504,14 +514,26 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
   app.get<{ Params: { id: string } }>(`${base}/:id/rows`, { preHandler: readGate }, async (request) => {
     if (!isUuidShape(request.params.id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price book not found.');
     const query = parseOr400(priceBookRowsQuerySchema, request.query);
-    return deps.reads.rows(request.params.id, query, await currentPriceBookScope(), await labelLanguage(request));
+    return deps.reads.rows(
+      request.params.id,
+      query,
+      await currentPriceBookScope(),
+      await labelLanguage(request),
+      await deps.productScopeOf(request),
+    );
   });
 
   // 161 G15 — the grid's pages: whole lines, at a cost that does not grow with the book.
   app.get<{ Params: { id: string } }>(`${base}/:id/lines`, { preHandler: readGate }, async (request) => {
     if (!isUuidShape(request.params.id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price book not found.');
     const query = parseOr400(priceBookLinesQuerySchema, request.query);
-    return deps.reads.lines(request.params.id, query, await currentPriceBookScope(), await labelLanguage(request));
+    return deps.reads.lines(
+      request.params.id,
+      query,
+      await currentPriceBookScope(),
+      await labelLanguage(request),
+      await deps.productScopeOf(request),
+    );
   });
 
   // 161 (Checkpoint 5 review) — which picked products already have a line, in one read.
@@ -529,7 +551,12 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
   app.get<{ Params: { id: string } }>(`${base}/:id/price-history`, { preHandler: readGate }, async (request) => {
     if (!isUuidShape(request.params.id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price book not found.');
     const query = parseOr400(priceBookHistoryQuerySchema, request.query);
-    return deps.history.changes(request.params.id, query, await currentPriceBookScope());
+    return deps.history.changes(
+      request.params.id,
+      query,
+      await currentPriceBookScope(),
+      await deps.productPredicateOf(request, '"l"."product_id"'),
+    );
   });
 
   app.get<{ Params: { id: string; productId: string } }>(
@@ -544,6 +571,12 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product not found.');
       }
       const query = parseOr400(priceBookHistoryQuerySchema, request.query);
+      // Spec 202 (T053, FR-084) — a product hidden from the caller has, to them, no history: the
+      // answer a product with none gets, after the book is read through its scope.
+      if (await deps.productHiddenFrom(await deps.productScopeOf(request), request.params.productId)) {
+        await deps.reads.header(request.params.id, scope);
+        return { data: [], pagination: { cursor: null, hasMore: false, limit: query.limit } };
+      }
       return deps.history.productLines(request.params.id, request.params.productId, query, scope);
     },
   );
@@ -559,7 +592,13 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price change not found.');
       }
       const query = parseOr400(priceBookHistoryQuerySchema, request.query);
-      return deps.history.lines(request.params.id, request.params.changeId, query, scope);
+      return deps.history.lines(
+        request.params.id,
+        request.params.changeId,
+        query,
+        scope,
+        await deps.productPredicateOf(request, '"l"."product_id"'),
+      );
     },
   );
 
@@ -576,7 +615,13 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
       const bodyVersion = typeof raw.expectedVersion === 'number' ? raw.expectedVersion : undefined;
       // A preview may be asked without a version; a write may not (G5).
       const expectedVersion = dryRun && bodyVersion === undefined && !request.headers['if-match'] ? null : expectedVersionOf(request, bodyVersion);
-      const result = await books.writeRows(id, request.body, { dryRun, expectedVersion, scope, language: await labelLanguage(request) });
+      const result = await books.writeRows(id, request.body, {
+        dryRun,
+        expectedVersion,
+        scope,
+        language: await labelLanguage(request),
+        productScope: await deps.productScopeOf(request),
+      });
       if (dryRun) return { data: result };
       const { stored: _stored, ...answer } = result as typeof result & { stored?: unknown };
       return { data: answer };

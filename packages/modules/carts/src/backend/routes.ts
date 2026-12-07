@@ -35,6 +35,7 @@ import {
 } from '@endora-commerce/contracts';
 import {
   availableRecords,
+  quoteLineRecords,
   basketScopeLanguage,
   effectiveKeysAt,
   withBasketOrderRules,
@@ -547,12 +548,20 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
         basketScopeLanguage(actor.salesChannelId, actor.languageTag),
       ),
     );
+    // Spec 202 FR-090 (D21) — a line an accepted quote keeps, whose product only the channel's
+    // website rule leaves out, reads available and is judged on its minimums; it is not in
+    // `products`, so `productMeta` above gives it no link (FR-051).
+    const quoteLineProducts = await quoteLineRecords(deps.catalogAvailability, records, products, items, cart.sourceQuoteRequestId, {
+      channelId: actor.salesChannelId,
+      languageCode: basketScopeLanguage(actor.salesChannelId, actor.languageTag),
+      audience: cartAudience(actor),
+    });
     // Feature 163 (FR-100) — the minimums of the basket's channel, flagged and reported.
     const minimumViews = await evaluateCartViewMinimums(
       deps.catalogProducts,
       { sourceQuoteRequestId: cart.sourceQuoteRequestId ?? null },
       items.map(toCartMinimumItem),
-      await withBasketOrderRules(deps.catalogAvailability, products, actor.salesChannelId),
+      await withBasketOrderRules(deps.catalogAvailability, [...products, ...quoteLineProducts], actor.salesChannelId),
     );
 
     // Feature 027 §R5 — re-pricing on read (FR-008), through the chain

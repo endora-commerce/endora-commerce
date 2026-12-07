@@ -6,6 +6,7 @@ import type { ChannelMemberEntityType } from '@endora-commerce/contracts';
 import {
   CATALOG_WEBHOOK_EVENT_TYPES,
   ERROR_CODES,
+  SEARCH_INDEX_PRODUCTS_SYNCED_EVENT,
   createProductTaxRateResolver,
   type ListingPriceOrderPort,
   type ListingPricePort,
@@ -13,6 +14,10 @@ import {
   type WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
+import type { AdminProductVisibilityPort, ProductRuleGovernancePort } from '@endora-commerce/contracts';
+import { createCatalogAdminProductVisibility, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
+import { toScopeChannel } from '@endora-commerce/contracts';
+import type { GovernedChannelsSource } from './services/governed-pending.js';
 import type {
   AdminI18nTranslatePort,
   AdminSearchProviderRegistryPort,
@@ -104,11 +109,13 @@ import { catalogModule, type CatalogModuleOptions } from './plugin.js';
 import type { CustomFieldDefinitionApplyApi } from './commands/attribute-commands.js';
 import { CatalogAdminService } from './services/catalog-admin.service.js';
 import { CatalogBulkImportService } from './services/catalog-bulk-import.service.js';
-import { ProductAvailabilityService } from './services/product-availability.service.js';
+import { ProductAvailabilityService, type RuleExcludedSource } from './services/product-availability.service.js';
 import { ProductUrlKeyReadService } from './services/url-key-resolution.service.js';
 import {
   PRODUCT_PAGE_CHANGE_EVENTS,
   ProductPageRevalidation,
+  governedChannelIdsSource,
+  indexSyncedHandler,
   productPageChangeHandler,
 } from './services/product-page-revalidation.js';
 import { UrlKeyService } from './services/url-key.service.js';
@@ -282,6 +289,8 @@ export interface CatalogCradle {
   readonly catalogRunBulkOperationWorker: boolean;
   /** Root-shaped: how this deployment names the acting admin on an audit record. */
   readonly catalogAdminAuditContext: NonNullable<CatalogModuleOptions['resolveAdminAuditContext']>;
+  /** The platform's acting-admin resolver (401 for a caller that is not an administrator). */
+  readonly adminContextResolver: (request: FastifyRequest) => { adminUserId: string };
   /**
    * How a stock availability band is resolved for the external catalog
    * namespace, the storefront image placeholder, and the full reindex an
@@ -474,6 +483,54 @@ export function registerModule(ctx: ModuleContext): void {
    * or the selection resolved from it, answers 503. Ignoring the filter instead
    * would let "select all matching" reach the whole catalogue.
    */
+  /**
+   * Spec 202 (T038, R-7, TM-3 (4)) — `product_visibility_rules`' admin scope. `catalog` declares
+   * `adminProductVisibilityPort` `degrades-without`: presence is decided here, in front of the
+   * resolution — absent, every admin read is the system scope and no predicate is asked for;
+   * present, a failing call is not caught, so a request whose scope cannot be read answers 5xx,
+   * never unfiltered.
+   */
+  const productVisibilityPort = lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort');
+  const adminProductVisibility = createCatalogAdminProductVisibility({
+    isPresent: () => effectiveState.isPresent('product_visibility_rules'),
+    port: () => productVisibilityPort,
+  });
+
+  /**
+   * Spec 202 T070 (FR-093, I-4, N6) — the governed channels a write may name for a product the
+   * rule has not admitted yet (values stored pending admission, no membership added). `catalog`
+   * declares `productRuleGovernancePort` `degrades-without`: presence is decided here, in front of
+   * the resolution — absent, nothing is governed and a non-member channel is `SCOPE_INVALID` as
+   * before (FR-073); present, a failing call is not caught. Languages are the channel's own.
+   */
+  const productRuleGovernance = lazyPort<ProductRuleGovernancePort>(ctx, 'productRuleGovernancePort');
+  const governedChannels: GovernedChannelsSource = async () => {
+    if (!effectiveState.isPresent('product_visibility_rules')) return [];
+    const governed = await productRuleGovernance.governedChannels();
+    if (governed.length === 0) return [];
+    const resolution = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
+    const channels = await Promise.all(governed.map((entry) => resolution.getById(entry.salesChannelId)));
+    return channels
+      .filter((channel): channel is NonNullable<typeof channel> => channel !== null)
+      .map((channel) => ({ ...toScopeChannel(channel), code: channel.code, name: channel.name }));
+  };
+
+  /**
+   * Spec 202 FR-090, FR-091 (`ProductAvailabilityScope.admitRuleExcluded`, research R-24) — the
+   * products a governed channel's website rule alone leaves out, for `filterAvailable`'s sales-team
+   * paths. The same presence probe as above: absent, nothing is governed, so nothing is admitted
+   * and the answer is today's (FR-073); present, a failing call is not caught, so the caller's read
+   * fails rather than admitting anything.
+   */
+  const ruleExcludedProducts: RuleExcludedSource = async (channelId, productIds) => {
+    if (!effectiveState.isPresent('product_visibility_rules')) return new Set();
+    const answers = await productRuleGovernance.excludedOnlyByRule(
+      channelId,
+      productIds.map((productId) => ({ productId })),
+    );
+    return new Set(productIds.filter((_, index) => answers[index] === true));
+  };
+
   const inventoryStockRead = lazyPort<InventoryStockReadPort>(ctx, 'inventoryStockReadPort');
   const stockFilter: CatalogStockFilterSource = {
     available: () => effectiveState.isPresent('inventory'),
@@ -711,6 +768,12 @@ export function registerModule(ctx: ModuleContext): void {
               ]);
               return [...products.map((p) => p.slug), ...keys.map((k) => k.key), ...redirects.map((r) => r.key)];
             },
+            // Spec 202 (FR-059, FR-061) — a membership change on a governed channel also drops the
+            // listing and search reads; with `product_visibility_rules` off nothing is governed (FR-073).
+            governedChannelIds: governedChannelIdsSource({
+              isPresent: () => effectiveState.isPresent('product_visibility_rules'),
+              port: () => productRuleGovernance,
+            }),
             log: { warn: (obj, msg) => ctx.log.warn(obj as object, msg) },
           }),
       )
@@ -877,6 +940,9 @@ export function registerModule(ctx: ModuleContext): void {
             copyWarehouseThresholds,
             copySeoProductMeta,
             stockFilter,
+            adminProductVisibility,
+            governedChannels,
+            resolveAdminUserId: (req: FastifyRequest) => cradle().adminContextResolver(req).adminUserId,
           }),
       )
       .singleton(),
@@ -912,8 +978,10 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<CatalogProductReadPort>(
     'catalogProductReadPort',
     ctx
+      // Spec 202 (T043) — the admin-name page narrows by the scope its caller passes.
       .asFunction(
-        ({ emFactory }: CatalogCradle) => new CatalogProductReadService(emFactory, { extensionReads: extensionReads() }),
+        ({ emFactory }: CatalogCradle) =>
+          new CatalogProductReadService(emFactory, { extensionReads: extensionReads(), visibility: adminProductVisibility }),
       )
       .singleton(),
   );
@@ -961,7 +1029,7 @@ export function registerModule(ctx: ModuleContext): void {
     ctx
       .asFunction(({ emFactory, commandBus }: CatalogCradle) => {
         const membership = lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort');
-        const urlKeys = new UrlKeyService(emFactory, membership, commandBus);
+        const urlKeys = new UrlKeyService(emFactory, membership, commandBus, undefined, governedChannels);
         const attributes = lazyPort<CatalogAttributeReadService>(ctx, 'catalogAttributeReadPort');
         return createCatalogProductCommandPort({
           admin: () => ctx.cradle<CatalogCradle>().catalogAdminService,
@@ -970,6 +1038,8 @@ export function registerModule(ctx: ModuleContext): void {
             membership,
             listAttributes: () => attributes.listAll(),
             urlKeys: () => urlKeys,
+            // Spec 202 (T070) — a governed channel's cells stay pending, as on the save.
+            governedChannels,
           }),
         });
       })
@@ -1030,7 +1100,7 @@ export function registerModule(ctx: ModuleContext): void {
         ({ commandBus, emFactory, eventBus, catalogTableMaintenance }: CatalogCradle) => {
           const membership = lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort');
           const attributes = lazyPort<CatalogAttributeReadService>(ctx, 'catalogAttributeReadPort');
-          const urlKeys = new UrlKeyService(emFactory, membership, commandBus);
+          const urlKeys = new UrlKeyService(emFactory, membership, commandBus, undefined, governedChannels);
           return new CatalogBulkImportService(
             commandBus,
             membership,
@@ -1038,7 +1108,7 @@ export function registerModule(ctx: ModuleContext): void {
               emFactory,
               eventBus,
               // Feature 174 (T084) — each product row through the scoped import's planner and writers.
-              importDeps: { membership, listAttributes: () => attributes.listAll(), urlKeys: () => urlKeys },
+              importDeps: { membership, listAttributes: () => attributes.listAll(), urlKeys: () => urlKeys, governedChannels },
               // Issue #409 — a products import that wrote asks for the vacuum of the tables it rewrote.
               requestTableMaintenance: () => catalogTableMaintenance.request(),
             },
@@ -1094,6 +1164,7 @@ export function registerModule(ctx: ModuleContext): void {
             emFactory,
             lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
             lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+            ruleExcludedProducts,
           ),
       )
       .singleton(),
@@ -1236,14 +1307,20 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<CatalogAttributeSetPort>(
     'attributeSetService',
     ctx
-      .asFunction(
-        ({ emFactory, commandBus }: CatalogCradle) =>
-          new AttributeSetService(
-            emFactory,
-            commandBus,
-            lazyPort<CatalogAttributeReadService>(ctx, 'catalogAttributeReadPort'),
-          ),
-      )
+      .asFunction(({ emFactory, commandBus }: CatalogCradle): CatalogAttributeSetPort => {
+        const sets = new AttributeSetService(
+          emFactory,
+          commandBus,
+          lazyPort<CatalogAttributeReadService>(ctx, 'catalogAttributeReadPort'),
+        );
+        // Spec 202 (FR-031) — the published port answers as the system: every product counts.
+        return {
+          listSets: () => sets.listSets(null),
+          getSetDetail: (id) => sets.getSetDetail(id, null),
+          createSet: (input) => sets.createSet(input),
+          assignAttributes: (id, input) => sets.assignAttributes(id, input, null),
+        };
+      })
       .singleton(),
   );
 
@@ -1280,35 +1357,58 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<CatalogProductLinkPort>(
     'productLinkService',
     ctx
-      .asFunction(
-        ({ emFactory, commandBus }: CatalogCradle) =>
-          new ProductLinkService(
-            emFactory,
-            commandBus,
-            lazyPort<ListingPricePort>(ctx, 'pricingService'),
-            lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
-            lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
-            lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
-          ),
-      )
+      .asFunction(({ emFactory, commandBus }: CatalogCradle): CatalogProductLinkPort => {
+        const links = new ProductLinkService(
+          emFactory,
+          commandBus,
+          lazyPort<ListingPricePort>(ctx, 'pricingService'),
+          lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
+          lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
+          lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+        );
+        // Spec 202 (FR-080) — the published port answers as the system: no administrator's
+        // visibility narrows a caller that holds no admin scope. The admin routes pass theirs.
+        return {
+          listForAdmin: (sourceProductId, kind) => links.listForAdmin(sourceProductId, kind, NO_PRODUCT_HIDDEN),
+          bulkCreate: (sourceProductId, inputs) => links.bulkCreate(sourceProductId, inputs, NO_PRODUCT_HIDDEN),
+          removeLink: (sourceProductId, linkId) => links.removeLink(sourceProductId, linkId, NO_PRODUCT_HIDDEN),
+        };
+      })
       .singleton(),
   );
 
   ctx.di.providePort<CatalogGroupedPort>(
     'groupedService',
     ctx
-      .asFunction(
-        ({ emFactory, commandBus }: CatalogCradle) => new GroupedService(emFactory, commandBus),
-      )
+      .asFunction(({ emFactory, commandBus }: CatalogCradle): CatalogGroupedPort => {
+        const grouped = new GroupedService(emFactory, commandBus);
+        // Spec 202 (FR-080) — the published port answers as the system (see `productLinkService`).
+        return {
+          list: (parentProductId) => grouped.list(parentProductId, NO_PRODUCT_HIDDEN),
+          addItem: (parentProductId, input) => grouped.addItem(parentProductId, input, NO_PRODUCT_HIDDEN),
+          updateItem: (parentProductId, itemId, input) => grouped.updateItem(parentProductId, itemId, input, NO_PRODUCT_HIDDEN),
+          removeItem: (parentProductId, itemId) => grouped.removeItem(parentProductId, itemId, NO_PRODUCT_HIDDEN),
+        };
+      })
       .singleton(),
   );
 
   ctx.di.providePort<CatalogBundlePort>(
     'bundleService',
     ctx
-      .asFunction(
-        ({ emFactory, commandBus }: CatalogCradle) => new BundleService(emFactory, commandBus),
-      )
+      .asFunction(({ emFactory, commandBus }: CatalogCradle): CatalogBundlePort => {
+        const bundles = new BundleService(emFactory, commandBus);
+        // Spec 202 (FR-080) — the published port answers as the system (see `productLinkService`).
+        return {
+          listSlots: (parentProductId) => bundles.listSlots(parentProductId, NO_PRODUCT_HIDDEN),
+          createSlot: (parentProductId, input) => bundles.createSlot(parentProductId, input),
+          updateSlot: (parentProductId, slotId, input) => bundles.updateSlot(parentProductId, slotId, input),
+          deleteSlot: (parentProductId, slotId) => bundles.deleteSlot(parentProductId, slotId),
+          addOption: (parentProductId, slotId, input) => bundles.addOption(parentProductId, slotId, input, NO_PRODUCT_HIDDEN),
+          removeOption: (parentProductId, slotId, optionId) =>
+            bundles.removeOption(parentProductId, slotId, optionId, NO_PRODUCT_HIDDEN),
+        };
+      })
       .singleton(),
   );
 
@@ -1390,6 +1490,8 @@ export function registerModule(ctx: ModuleContext): void {
       // audited through. Read only when registered: a composition without a bus (the
       // absent-owner harness) still boots, and no mutation tool is offered.
       ...('commandBus' in cradle() ? { commandBus: cradle().commandBus } : {}),
+      // Spec 202 (FR-081, TM-3 (2)) — each tool resolves the invoking admin's scope at execution.
+      adminProductVisibility,
     };
     const registry = cradle().promptActionToolRegistry;
     for (const tool of [
@@ -1411,12 +1513,14 @@ export function registerModule(ctx: ModuleContext): void {
     const service = new CatalogAdminSearchService(
       () => cradle().emFactory(),
       lazyPort<CatalogAttributeReadPort>(ctx, 'catalogAttributeReadPort'),
+      adminProductVisibility,
     );
     const i18n = lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService');
     const registry = lazyPort<AdminSearchProviderRegistryPort>(ctx, 'adminSearchProviderRegistry');
     registry.register(
       createProductAdminSearchProvider({
-        search: (query) => service.searchProducts(query),
+        // Spec 202 (T040, FR-034) — the searching admin's scope, per search.
+        search: async (query) => service.searchProducts(await adminProductVisibility.scopeFor(query.adminUserId), query),
         translate: (key, language) => i18n.translate('catalog', key, language),
       }),
     );
@@ -1458,6 +1562,10 @@ export function registerModule(ctx: ModuleContext): void {
    * product switched off went on showing. Coalesced and best-effort
    * (`ProductPageRevalidation`); `ctx.subscribe` stops it with the module.
    *
+   * Spec 202 (owner ruling 2026-11-30, FR-059, FR-061) — a membership change on a
+   * channel a website rule governs also drops the listing and search reads
+   * (`catalog:products`) once per batch; any other channel keeps their 60 s window.
+   *
    * Feature 172 (FR-035) — a saved content attribute value announces
    * `product.content.updated.v1`, which joins the list: the next product page
    * load shows the change, and nothing re-indexes.
@@ -1476,11 +1584,28 @@ export function registerModule(ctx: ModuleContext): void {
     cradle().catalogProductPageRevalidation.productRemoved(productId, formerKeys);
   });
   ctx.subscribe('sales_channels.membership_changed', (payload) => {
-    const change = payload as { entityType?: unknown; entityId?: unknown };
+    const change = payload as { entityType?: unknown; entityId?: unknown; channelId?: unknown };
     if (change.entityType === 'product' && typeof change.entityId === 'string') {
-      cradle().catalogProductPageRevalidation.productChanged(change.entityId);
+      const revalidation = cradle().catalogProductPageRevalidation;
+      if (typeof change.channelId === 'string') revalidation.membershipChanged(change.entityId, change.channelId);
+      else revalidation.productChanged(change.entityId);
     }
   });
+  /**
+   * Spec 202 (research R-21 as amended, R-22 item 8) — `search` queues its index updates, so the
+   * drop above lands before the index holds a governed channel's admitted products. Once the
+   * drain has caught up on the channels a membership change named, it announces
+   * `search.index.products_synced`, and a governed one among them drops the listing and search
+   * reads again. A hint: only the channel ids are read (`indexSyncedHandler`). Dispatched in the
+   * process that drains — a worker — so that process needs the storefront revalidation settings
+   * too.
+   */
+  ctx.subscribe(
+    SEARCH_INDEX_PRODUCTS_SYNCED_EVENT,
+    indexSyncedHandler(() => cradle().catalogProductPageRevalidation, {
+      warn: (obj, msg) => ctx.log.warn(obj as object, msg),
+    }),
+  );
 
   ctx.routes(async (app) => {
     await cradle().catalog(app);

@@ -67,7 +67,7 @@ export async function registerApiKeysAdminRoutes(
         ...(body.binding !== undefined ? { binding: body.binding } : {}),
         ...(body.expiresAt !== undefined ? { expiresAt: new Date(body.expiresAt) } : {}),
         createdByAdminUserId: adminUserId,
-        grantorPermissions: await listAdminPermissions(adminUserId),
+        grantorPermissions: () => listAdminPermissions(adminUserId),
       });
       reply.status(201);
       return {

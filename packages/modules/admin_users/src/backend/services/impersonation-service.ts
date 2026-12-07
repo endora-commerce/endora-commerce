@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  PRODUCT_VISIBILITY_RESTRICTED_REASON,
   type AuthSessionPort,
   type CustomerAccountReadPort,
   type CustomerAccountRecord,
@@ -9,7 +10,7 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import { AdminUser } from '../entities/admin-user.entity.js';
 import { ImpersonationReason } from '../entities/impersonation-reason.entity.js';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
 import { impersonationStartAuditState } from './impersonation-audit-state.js';
 
 /**
@@ -30,7 +31,26 @@ import { impersonationStartAuditState } from './impersonation-audit-state.js';
  * the reason's shape and whether the start named an Organization — never the
  * reason or the Organization. The reason goes to `admin_impersonation_reasons`
  * in the same transaction as the entry, so neither row lands without the other.
+ *
+ * `specs/202-product-visibility-rules/` (FR-099, FR-100, P2) — an administrator whose product
+ * visibility is restricted cannot start one: on the buyer routes the session
+ * acts as the customer, with no administrator line check. `start` refuses
+ * after its own checks of the caller and before the target is looked up;
+ * `assertMayStart` is the same check alone, for a route that has a target
+ * lookup of its own in front of `start` (`customers`' impersonate route).
  */
+
+/**
+ * `specs/202-product-visibility-rules/` (FR-099, FR-100, FR-102; research R-25 decisions 2, 3) —
+ * whether an administrator's product visibility is restricted (their role is
+ * mapped to a category, or fail-closed). The composition answers it from
+ * `product_visibility_rules` through the `degrades-without` shell: with that
+ * module absent, disabled or switched off nobody is restricted. Read per call;
+ * a failure is not caught.
+ */
+export interface AdminProductVisibilityRestriction {
+  isRestricted(adminUserId: string): Promise<boolean>;
+}
 
 export interface ImpersonationStartResult {
   impersonationSessionId: string;
@@ -53,7 +73,32 @@ export class ImpersonationService {
     /** `customer_accounts`' published read model — the impersonation target. */
     private readonly customerAccounts: CustomerAccountReadPort,
     private readonly auditLog: AuditPort,
+    /** Required: a composition without it refuses to construct rather than start sessions nobody checked. */
+    private readonly restriction: AdminProductVisibilityRestriction,
+    /** The module's logger — a refused start is reported on it. */
+    private readonly log: Pick<PlatformLogger, 'warn'>,
   ) {}
+
+  /**
+   * Spec 202 (FR-099, FR-100) — refuses an administrator whose product
+   * visibility is restricted with `403 FORBIDDEN` and `details = { reason,
+   * code }`, naming no category; resolves otherwise. Reads no customer,
+   * organisation or session. One `warn` line per refusal; nothing is audited
+   * (a refusal writes nothing). The restriction read is not caught.
+   */
+  async assertMayStart(adminUserId: string): Promise<void> {
+    if (!(await this.restriction.isRestricted(adminUserId))) return;
+    this.log.warn(
+      { adminUserId, action: 'impersonation.start', reason: PRODUCT_VISIBILITY_RESTRICTED_REASON },
+      'impersonation start refused: the administrator has restricted product visibility',
+    );
+    throw new HttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      'Your role has limited product visibility, so it cannot log in as a customer. Ask an administrator with full product visibility.',
+      { reason: PRODUCT_VISIBILITY_RESTRICTED_REASON, code: 'product_visibility_restricted_impersonation_start' },
+    );
+  }
 
   async start(input: {
     adminUserId: string;
@@ -80,6 +125,9 @@ export class ImpersonationService {
     if (!admin) {
       throw new HttpError(401, ERROR_CODES.UNAUTHORIZED, 'Admin session required.');
     }
+    // Spec 202 (FR-099, P2) — after the checks of the caller, before the
+    // target: a refused administrator learns nothing about the customer.
+    await this.assertMayStart(admin.id);
     // `findInOrganization` is the two-argument form of the same lookup: the
     // membership check and the identity read in one query, which is what stops
     // the check being forgotten. The read includes soft-deleted accounts so a

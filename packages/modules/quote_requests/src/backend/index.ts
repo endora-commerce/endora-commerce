@@ -14,6 +14,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import type {
   Actor,
   AdminI18nTranslatePort,
+  AdminProductVisibilityPort,
   AdminNotificationRecordPort,
   AdminSearchProviderRegistryPort,
   AdminRolePort,
@@ -87,6 +88,8 @@ import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kerne
 import type { SalesChannelResolutionPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { QUOTE_REQUESTS_SETTING_CODES } from '../manifest.js';
 import { quoteRequestsModule, type QuoteRequestsModuleOptions } from './plugin.js';
+import { createQuoteLineVisibility } from './services/admin-product-visibility.js';
+import { commandPortOperator } from './services/command-port-operator.js';
 import { QuoteRequest } from './entities/quote-request.entity.js';
 import { QuoteRequestEvent } from './entities/quote-request-event.entity.js';
 import { QuoteRequestItem } from './entities/quote-request-item.entity.js';
@@ -493,6 +496,12 @@ export function registerModule(ctx: ModuleContext): void {
             ctx,
             'customFieldValueService',
           ),
+          // Spec 202 (T084) — `product_visibility_rules` is `degrades-without`: presence is
+          // decided here, in front of the port; absent, no operator line is checked.
+          productVisibility: createQuoteLineVisibility({
+            isPresent: () => effectiveState.isPresent('product_visibility_rules'),
+            port: () => lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort'),
+          }),
           // Feature 157 — the admin list's custom-field filters.
           customFieldListFilter: lazyPort<CustomFieldListFilterPort>(ctx, 'customFieldListFilterPort'),
           requireAdmin: (permission) => async (req, reply) =>
@@ -734,12 +743,10 @@ export function registerModule(ctx: ModuleContext): void {
         return new QuoteRequestCommandService({
           admin: () => quoteRequests.handle().adminService,
           documents: () => ctx.cradle<QuoteRequestsCradle>().quoteRequestDocumentService,
-          operator: async () => {
-            const adminUserId = resolveCommandActor().actorAdminUserId;
-            if (adminUserId === null) return { adminUserId: null, roleLabel: 'System' };
-            const { roleLabel } = await rfqAdminContextFor(admins, roles, adminUserId);
-            return { adminUserId, roleLabel };
-          },
+          // Spec 202 (security review 3a) — an administrator's context without an id throws here
+          // rather than writing as the system, whose line check refuses nothing.
+          operator: () =>
+            commandPortOperator(resolveCommandActor(), async (adminUserId) => (await rfqAdminContextFor(admins, roles, adminUserId)).roleLabel),
         });
       })
       .singleton(),

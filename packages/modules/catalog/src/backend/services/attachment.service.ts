@@ -32,6 +32,7 @@ import { Product } from '../entities/product.entity.js';
 import { AttachmentType } from '../entities/attachment-type.entity.js';
 import { ProductAttachment } from '../entities/product-attachment.entity.js';
 import { requireLinkableAsset } from './linkable-asset.js';
+import type { ProductVisibilityClause } from './admin-product-visibility.js';
 
 const ASSET_KINDS_ATTACHMENT = new Set(['pdf', 'certificate', 'other']);
 
@@ -86,13 +87,24 @@ export class AttachmentService {
 
   // -- Attachment Types -----------------------------------------------------
 
+  /** `CatalogAttachmentPort.listTypes` — a server-side read: `usageCount` counts every product. */
   async listTypes(): Promise<AttachmentTypeDto[]> {
+    return this.listTypesCounting(null);
+  }
+
+  /**
+   * The admin list. Spec 202 (FR-031) — `usageCount` counts the attachments of the caller's visible
+   * products only (`visible`, a clause over `"pa"."product_id"`; `null` = every product, `false` =
+   * none).
+   */
+  async listTypesCounting(visible: ProductVisibilityClause): Promise<AttachmentTypeDto[]> {
     const em = this.emFactory();
     const rows = (await em.execute(
       `select t.id, t.code, t.name, t.position, t.created_at, t.updated_at,
-              (select count(*)::int from product_attachments pa where pa.attachment_type_id = t.id) as usage_count
+              ${visible === false ? '0' : `(select count(*)::int from product_attachments pa where pa.attachment_type_id = t.id${visible ? ` and ${visible.sql}` : ''})`} as usage_count
        from attachment_types t
        order by t.position asc, t.code asc`,
+      visible ? [...visible.params] : [],
     )) as Array<{
       id: string;
       code: string;
@@ -147,9 +159,11 @@ export class AttachmentService {
     };
   }
 
+  /** Spec 202 (FR-031) — the answer's `usageCount` is counted as {@link listTypesCounting} counts it. */
   async updateType(
     id: string,
     req: UpdateAttachmentTypeRequest,
+    visible: ProductVisibilityClause,
   ): Promise<AttachmentTypeDto> {
     const t = await this.#audited('attachment_type.update', 'attachment_type', id, async (em) => {
       if (!isUuidShape(id)) {
@@ -185,7 +199,7 @@ export class AttachmentService {
       }
       return { result: row, before, after: { code: row.code, name: row.name, position: row.position } };
     });
-    const usageCount = await this.#computeTypeUsage(this.emFactory(), id);
+    const usageCount = await this.#computeTypeUsage(this.emFactory(), id, visible);
     return {
       id: t.id,
       code: t.code,
@@ -197,7 +211,12 @@ export class AttachmentService {
     };
   }
 
-  async deleteType(id: string): Promise<void> {
+  /**
+   * Refused while any attachment uses the type, hidden products' included. Spec 202 (FR-031) — a
+   * caller whose product scope is narrowed (`discloseUsageCount` `false`) gets the refusal without a
+   * count, in neither the message nor the details: the number would disclose hidden products.
+   */
+  async deleteType(id: string, discloseUsageCount: boolean): Promise<void> {
     await this.#audited('attachment_type.delete', 'attachment_type', id, async (em) => {
       if (!isUuidShape(id)) {
         throw new HttpError(
@@ -214,7 +233,14 @@ export class AttachmentService {
           `AttachmentType ${id} not found.`,
         );
       }
-      const usageCount = await this.#computeTypeUsage(em, id);
+      const usageCount = await this.#computeTypeUsage(em, id, null);
+      if (usageCount > 0 && !discloseUsageCount) {
+        throw new HttpError(
+          409,
+          ERROR_CODES.ATTACHMENT_TYPE_IN_USE,
+          `AttachmentType "${t.code}" is still referenced by attachments; reassign them first.`,
+        );
+      }
       if (usageCount > 0) {
         throw new HttpError(
           409,
@@ -457,10 +483,11 @@ export class AttachmentService {
    * a pooled connection the guard answered from outside the transaction it is
    * guarding (issue #207).
    */
-  async #computeTypeUsage(em: EntityManager, typeId: string): Promise<number> {
+  async #computeTypeUsage(em: EntityManager, typeId: string, visible: ProductVisibilityClause): Promise<number> {
+    if (visible === false) return 0;
     const rows = (await em.execute(
-      `select count(*)::int as n from product_attachments where attachment_type_id = ?`,
-      [typeId],
+      `select count(*)::int as n from product_attachments pa where pa.attachment_type_id = ?${visible ? ` and ${visible.sql}` : ''}`,
+      [typeId, ...(visible ? visible.params : [])],
     )) as Array<{ n: number }>;
     return rows[0]?.n ?? 0;
   }

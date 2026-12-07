@@ -1,3 +1,4 @@
+import type { VisibilityPredicate } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { z } from 'zod';
 import {
@@ -136,6 +137,18 @@ function priceOf(type: string | null, amount: string | null, percent: string | n
   return null;
 }
 
+/** Spec 202 — a line naming no product is always kept; one naming a product, only when visible. */
+function lineVisibility(visible: VisibilityPredicate): { sql: string; params: unknown[] } {
+  switch (visible.kind) {
+    case 'none':
+      return { sql: '', params: [] };
+    case 'deny':
+      return { sql: ' and l."product_id" is null', params: [] };
+    case 'sql':
+      return { sql: ` and (l."product_id" is null or (${visible.fragment.sql}))`, params: [...visible.fragment.params] };
+  }
+}
+
 function lineOf(row: LineRow): PriceBookHistoryLine {
   return {
     seq: Number(row.seq),
@@ -192,7 +205,17 @@ export class PriceBookHistory {
   constructor(private readonly deps: PriceBookHistoryDeps) {}
 
   /** `GET …/:id/price-history` — the book's changes, `(at desc, id desc)`. */
-  async changes(bookId: string, query: PriceBookHistoryQuery, scope: PriceBookScope): Promise<PriceBookHistoryChangesResponse> {
+  async changes(
+    bookId: string,
+    query: PriceBookHistoryQuery,
+    scope: PriceBookScope,
+    /**
+     * Spec 202 (owner ruling 2026-11-26, FR-084) — the caller's predicate over `"l"."product_id"`,
+     * as {@link lines} takes it: a narrowed caller's `lineCount` is the count of the lines `lines`
+     * lists to them. `none` reads the stored count (SC-003).
+     */
+    visible: VisibilityPredicate,
+  ): Promise<PriceBookHistoryChangesResponse> {
     await this.deps.reads.header(bookId, scope);
     const after = readCursor(changeCursor, query.cursor);
     const params: unknown[] = [bookId];
@@ -202,14 +225,20 @@ export class PriceBookHistory {
       params.push(after.at, after.id);
     }
     params.push(query.limit + 1);
+    const counted = lineVisibility(visible);
+    const lineCount =
+      visible.kind === 'none'
+        ? '"line_count"'
+        : `(select count(*)::int from "price_list_row_value_changes" l
+             where l."change_id" = "price_list_value_changes"."id" and l."price_list_id" = "price_list_value_changes"."price_list_id"${counted.sql}) as "line_count"`;
     const rows = (await this.deps.emFactory().execute(
       `select "id", "action", "actor_kind", "actor_admin_user_id", ${AT_KEY('"at"')} as "at_key",
-              "header_before", "header_after", "line_count"
+              "header_before", "header_after", ${lineCount}
          from "price_list_value_changes"
         where "price_list_id" = ? ${keyset}
         order by "at" desc, "id" desc
         limit ?`,
-      params,
+      [...(visible.kind === 'none' ? [] : counted.params), ...params],
     )) as ChangeRow[];
     const page = rows.slice(0, query.limit);
     const actors = await this.#actors(page);
@@ -236,6 +265,12 @@ export class PriceBookHistory {
     changeId: string,
     query: PriceBookHistoryQuery,
     scope: PriceBookScope,
+    /**
+     * Spec 202 (T053, FR-084) — the caller's admin product visibility over `"l"."product_id"`: a
+     * line naming a product hidden from them is left out, in the statement that pages; a line
+     * naming no product (category, attribute, all) is kept.
+     */
+    visible: VisibilityPredicate,
   ): Promise<PriceBookHistoryLinesResponse> {
     await this.deps.reads.header(bookId, scope);
     const after = readCursor(lineCursor, query.cursor);
@@ -248,10 +283,10 @@ export class PriceBookHistory {
     const rows = (await em.execute(
       `select ${LINE_COLUMNS}
          from "price_list_row_value_changes" l
-        where l."change_id" = ? and l."price_list_id" = ? ${after ? 'and l."seq" > ?' : ''}
+        where l."change_id" = ? and l."price_list_id" = ? ${after ? 'and l."seq" > ?' : ''}${lineVisibility(visible).sql}
         order by l."seq"
         limit ?`,
-      [changeId, bookId, ...(after ? [after.seq] : []), query.limit + 1],
+      [changeId, bookId, ...(after ? [after.seq] : []), ...lineVisibility(visible).params, query.limit + 1],
     )) as LineRow[];
     const page = rows.slice(0, query.limit);
     const last = page[page.length - 1];

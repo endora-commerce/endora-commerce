@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Copy, Info, Split, Trash2 } from 'lucide-react';
+import { Copy, EyeOff, Info, Split, Trash2 } from 'lucide-react';
 import type {
   AdminOrderPreviewMessageCode,
   OrganizationSalesChannelOption,
@@ -9,6 +9,8 @@ import type {
 import {
   ApiError,
   apiClient,
+  productVisibilityLineRefusalOf,
+  refusedLineKeys,
   useAuth,
   useUnsavedChangesPrompt,
   formatMoney as formatMoneyShared,
@@ -806,6 +808,21 @@ export function OrderCreatePage(): ReactNode {
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  /**
+   * `specs/202-product-visibility-rules/` (FR-037, FR-039) — the lines the preview or the create
+   * was refused for (`PRODUCT_NOT_IN_VISIBILITY_CATEGORY`), by key, with the server's sentence.
+   * One state, so the sentence is said once: beside the summary for a preview, in the actions'
+   * bar for a create. The next preview answer replaces it.
+   */
+  const [visibilityRefusal, setVisibilityRefusal] = useState<{
+    source: 'preview' | 'create';
+    message: string;
+    keys: ReadonlySet<string>;
+  } | null>(null);
+  /** The line whose quantity field takes the focus once a refused create has settled. */
+  const [focusLineKey, setFocusLineKey] = useState<string | null>(null);
+  /** The keys of the lines the next preview sends, in the order it sends them. */
+  const pricedKeysRef = useRef<string[]>([]);
 
   useEffect(() => {
     let alive = true;
@@ -898,15 +915,23 @@ export function OrderCreatePage(): ReactNode {
     [pricingKey],
   );
 
+  // Runs before the preview's effect in the same commit, so the preview reads the keys of
+  // exactly the lines it sends.
+  useEffect(() => {
+    pricedKeysRef.current = pricedRows.map(({ row }) => row.key);
+  });
+
   // Live pricing preview — debounced; fires whenever the priced inputs change
   // (FR-023: lines, quantities, customer, channel, delivery and payment method).
   useEffect(() => {
     if (!customerAccountId || !salesChannelId || validItems.length === 0) {
       setPreview(null);
       setPreviewError(null);
+      setVisibilityRefusal(null);
       return;
     }
     let alive = true;
+    const sentKeys = pricedKeysRef.current;
     const handle = setTimeout(() => {
       setPreviewLoading(true);
       setPreviewError(null);
@@ -919,11 +944,22 @@ export function OrderCreatePage(): ReactNode {
           items: validItems,
         })
         .then((res) => {
-          if (alive) setPreview(res.data);
+          if (!alive) return;
+          setPreview(res.data);
+          setVisibilityRefusal(null);
         })
-        .catch(() => {
+        .catch((err: unknown) => {
           if (!alive) return;
           setPreview(null);
+          // A line outside the category (FR-039): the lines are marked and the form stays as it
+          // is — a background answer moves no focus.
+          const refusal = productVisibilityLineRefusalOf(err);
+          if (refusal !== null) {
+            setPreviewError(null);
+            setVisibilityRefusal({ source: 'preview', message: refusal.message, keys: refusedLineKeys(refusal, sentKeys) });
+            return;
+          }
+          setVisibilityRefusal(null);
           setPreviewError(t('orderCreate.preview.error'));
         })
         .finally(() => {
@@ -976,6 +1012,10 @@ export function OrderCreatePage(): ReactNode {
   // Only a message about a line still on the form blocks submit: a removed
   // line's message lingers until the next preview answers.
   const hasUnavailable = items.some((row) => messageByProduct.has(row.productId));
+  // A line refused for the visibility category still on the form holds the create back too.
+  const refusedOnForm = visibilityRefusal !== null && items.some((row) => visibilityRefusal.keys.has(row.key));
+  // What the preview's alert says: its failure, or the sentence of a refused preview.
+  const previewMessage = previewError ?? (visibilityRefusal?.source === 'preview' ? visibilityRefusal.message : null);
   const allQuantitiesValid = validItems.length === items.length;
 
   // Every group needs a name before the order can be created (FR-002).
@@ -991,7 +1031,8 @@ export function OrderCreatePage(): ReactNode {
     addressComplete(billingChoice) &&
     items.length > 0 &&
     allQuantitiesValid &&
-    !hasUnavailable;
+    !hasUnavailable &&
+    !refusedOnForm;
 
   const addressPayload = (
     c: AddressChoice,
@@ -1016,6 +1057,9 @@ export function OrderCreatePage(): ReactNode {
     setBusy(true);
     setError(null);
     setCustomFieldErrors({});
+    setVisibilityRefusal(null);
+    // The lines in the order `items` sends them: a refusal names them by that index.
+    const sentKeys = pricedRows.map(({ row }) => row.key);
     // Feature 159 — with groups, each line names its own group (the server
     // places the lines as sent, one order line each: each group's lines, then
     // the ungrouped ones); without, the request is the one it always was.
@@ -1049,11 +1093,26 @@ export function OrderCreatePage(): ReactNode {
       }
     } catch (err) {
       setCustomFieldErrors(customFieldErrorsOf(err) ?? {});
-      setError(err instanceof ApiError ? err.envelope.error.message : t('orderCreate.error'));
+      const refusal = productVisibilityLineRefusalOf(err);
+      if (refusal !== null) {
+        // FR-037 — the sentence in the bar (from `visibilityRefusal`, once), the lines marked,
+        // and the operator taken to the first of them.
+        const keys = refusedLineKeys(refusal, sentKeys);
+        setVisibilityRefusal({ source: 'create', message: refusal.message, keys });
+        setFocusLineKey(sentKeys.find((key) => keys.has(key)) ?? null);
+      } else {
+        setError(err instanceof ApiError ? err.envelope.error.message : t('orderCreate.error'));
+      }
     } finally {
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (focusLineKey === null || busy) return;
+    document.getElementById(`${itemsId}-${focusLineKey}-qty`)?.focus();
+    setFocusLineKey(null);
+  }, [focusLineKey, busy, itemsId]);
 
   const selectField = (
     id: string,
@@ -1346,10 +1405,15 @@ export function OrderCreatePage(): ReactNode {
                   const quantity = parsePositiveInt(row.quantityInput);
                   const line = previewLineOf(row, quantity);
                   const rowId = `${itemsId}-${row.key}`;
+                  // `specs/202-product-visibility-rules/` (FR-037, FR-039) — in words with an icon,
+                  // never by colour alone, and tied to the quantity field.
+                  const refused = visibilityRefusal?.keys.has(row.key) === true;
                   const reason =
                     quantity === null
                       ? t('orderCreate.line.quantityInvalid')
-                      : line?.unavailable
+                      : refused
+                        ? null
+                        : line?.unavailable
                         ? translateReason(unavailableReason(messageByProduct.get(row.productId)))
                         : null;
                   // Feature 159 (research N-33) — part of the line to a new line.
@@ -1388,15 +1452,29 @@ export function OrderCreatePage(): ReactNode {
                           {row.name}
                         </div>
                         <div className="font-mono text-xs text-muted-foreground">{row.sku}</div>
+                        {refused ? (
+                          <p
+                            id={`${rowId}-refused`}
+                            data-visibility-refused=""
+                            className="mt-1 flex items-start gap-1 text-xs font-medium text-destructive"
+                          >
+                            <EyeOff className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                            <span>{tGroups('visibility.line.outside')}</span>
+                          </p>
+                        ) : null}
                       </TableCell>
                       <TableCell>
                         <Input
                           id={`${rowId}-qty`}
+                          // A refused create focuses this field: it clears the sticky bar (WCAG 2.4.11).
+                          className="scroll-mb-32"
                           type="text"
                           inputMode="numeric"
                           aria-labelledby={`${itemsId}-qty ${rowId}-name`}
-                          aria-invalid={quantity === null || undefined}
-                          aria-describedby={reason !== null ? `${rowId}-reason` : undefined}
+                          aria-invalid={quantity === null || refused || undefined}
+                          aria-describedby={
+                            reason !== null ? `${rowId}-reason` : refused ? `${rowId}-refused` : undefined
+                          }
                           value={row.quantityInput}
                           onChange={(e): void => setQuantity(row.key, e.target.value)}
                         />
@@ -1504,11 +1582,16 @@ export function OrderCreatePage(): ReactNode {
         </Card>
       ) : null}
 
-      {previewError ? (
-        <Alert variant="destructive" className="mb-4">
-          <AlertDescription>{previewError}</AlertDescription>
-        </Alert>
-      ) : null}
+      {/* The preview answers in the background while the operator types: a polite region, mounted
+          empty from the first render so the text that arrives in it is announced (WCAG 4.1.3);
+          the banner inside it is not a live region of its own. */}
+      <div role="status" data-preview-message="">
+        {previewMessage !== null ? (
+          <Alert variant="destructive" live="off" className="mb-4">
+            <AlertDescription>{previewMessage}</AlertDescription>
+          </Alert>
+        ) : null}
+      </div>
 
       {canSeeCustomFields ? (
         <div className="mb-4">
@@ -1541,7 +1624,9 @@ export function OrderCreatePage(): ReactNode {
           said beside them rather than at the top of the page. */}
       <StickyFormActions
         desktop="sticky"
-        error={error}
+        error={error ?? (visibilityRefusal?.source === 'create' && refusedOnForm ? visibilityRefusal.message : null)}
+        // While a marked line holds Create back, the note says why (always visible, describes it).
+        note={refusedOnForm ? tGroups('visibility.refused.hint') : null}
         secondary={
           <Button asChild variant="outline" className="min-h-11 sm:min-h-9">
             <Link to={openedWith.returnTo ?? '/orders'}>{t('common.action.cancel')}</Link>
