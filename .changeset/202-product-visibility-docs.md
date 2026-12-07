@@ -1,0 +1,5 @@
+---
+"@endora-commerce/mod-product-visibility-rules": patch
+---
+
+`@endora-commerce/mod-product-visibility-rules`' documentation page (en and pl) is now the operator and integrator guide (`specs/202-product-visibility-rules/`): the module ships off and nothing changes until it is switched on; configure it right after the first enable, because an unmapped role holding `rfqs:handle` sees no products from then; switching it off lifts every restriction and keeps the configuration; a role holding `*`, `product_visibility:manage`, `platform.modules.activate` or `admin_users:manage` is always unrestricted and cannot be mapped; catalogue price books, visibility categories, role mappings and the configuration API; website rules, what a governed channel refuses and what a connector needs (nothing); when each change takes effect; every admin surface that returns product data with its treatment — narrowed, absent, refused `403` or accepted — and why; the accepted oracles; and that order and quote lines are not checked against a category in this release.
