@@ -8,6 +8,7 @@ import {
   Migration20261103T190132CustomerAccountsOrganizationRoleAssignment,
   Migration20261104T094540CustomerAccountsDropLegacyRoleColumn,
 } from '@endora-commerce/mod-customer-accounts/migrations';
+import { Migration20261207T023122CartsApprovedContentsFingerprint } from '@endora-commerce/mod-carts/migrations';
 import {
   Migration20261103T173304OrganizationsOrganizationRoles,
   Migration20261104T094535OrganizationsDropLegacyRoleColumns,
@@ -88,7 +89,16 @@ const UPGRADE = [
   Migration20261104T094540CustomerAccountsDropLegacyRoleColumn,
 ] as const;
 
-type MigrationClass = (typeof UPGRADE)[number];
+/**
+ * The migrations released after 170 that rewrite rows the population holds, in
+ * the order an upgrade applies them after the 170 ones. The clone ran them on
+ * empty tables, so their schema is in place: only their data statements run
+ * here, over the population, as they run over an operator's rows. Each moves
+ * the oracle rows `EXPECTED_DIFFERENCES` records as family F6.
+ */
+const LATER_UPGRADES = [Migration20261207T023122CartsApprovedContentsFingerprint] as const;
+
+type MigrationClass = (typeof UPGRADE)[number] | (typeof LATER_UPGRADES)[number];
 
 /** The statements a migration emits in one direction, as the migrator would run them. */
 async function statementsOf(migrationClass: MigrationClass, direction: 'up' | 'down'): Promise<string[]> {
@@ -142,6 +152,8 @@ describe('organization roles — the upgrade replay (170 WP-13a, WP-13)', () => 
   };
   /** The legacy columns left after the first `up()` — none, once M4 and M5 ran. */
   let legacyColumnsAfterUpgrade: string[];
+  /** Every population cart's approval state after the 170 `up()`, before the later upgrades. */
+  let approvalAfter170: Record<string, string>;
 
   const memberId = (key: OracleMemberKey): string => oracleMember(key).id;
   const addressIdOf = (key: string): string => POPULATION.addresses.find((a) => a.key === key)!.id;
@@ -154,6 +166,15 @@ describe('organization roles — the upgrade replay (170 WP-13a, WP-13)', () => 
     for (const migrationClass of order) {
       for (const sql of await statementsOf(migrationClass, direction)) await execute(sql);
     }
+  }
+
+  /** Every population cart's approval state, keyed by its oracle key. */
+  async function cartApprovalStates(): Promise<Record<string, string>> {
+    const carts = await execute<{ id: string; approval_status: string }>(
+      `select "id", "approval_status" from "carts" where "id" in (${POPULATION.carts.map(() => '?').join(', ')})`,
+      POPULATION.carts.map((c) => c.id),
+    );
+    return Object.fromEntries(carts.map((c) => [ORACLE_KEY_OF_ID.get(c.id)!, c.approval_status]));
   }
 
   async function snapshot(): Promise<MigrationSnapshot> {
@@ -459,6 +480,12 @@ describe('organization roles — the upgrade replay (170 WP-13a, WP-13)', () => 
     for (const row of upgraded.roles as Array<{ id: string; organization_id: string; kind: string }>) {
       roleIdOf.set(`${row.organization_id}:${row.kind}`, row.id);
     }
+    approvalAfter170 = await cartApprovalStates();
+    for (const migrationClass of LATER_UPGRADES) {
+      for (const sql of await statementsOf(migrationClass, 'up')) {
+        if (!/^\s*alter table/i.test(sql)) await execute(sql);
+      }
+    }
 
     // ── Operator state that is not role data, as the oracle set it ───────────
     await h.settings.adminService.setValueForSubset(
@@ -614,26 +641,16 @@ describe('organization roles — the upgrade replay (170 WP-13a, WP-13)', () => 
       expect([...(await effective('B.regular'))].sort()).toEqual(defaults.filter((c) => !withheld.has(c)).sort());
     });
 
-    it("leaves every cart's approval state as it was", async () => {
-      const carts = await execute<{ id: string; approval_status: string }>(
-        `select "id", "approval_status" from "carts" where "id" in (${POPULATION.carts.map(() => '?').join(', ')})`,
-        POPULATION.carts.map((c) => c.id),
-      );
-      expect(Object.fromEntries(carts.map((c) => [ORACLE_KEY_OF_ID.get(c.id), c.approval_status]))).toEqual(
-        Object.fromEntries(POPULATION.carts.map((c) => [c.key, c.approvalStatus])),
-      );
+    it("leaves every cart's approval state as it was", () => {
+      expect(approvalAfter170).toEqual(Object.fromEntries(POPULATION.carts.map((c) => [c.key, c.approvalStatus])));
     });
 
     it('sends an orderable cart approved with no recorded contents back to pending approval at the later upgrade', async () => {
-      const carts = await execute<{ id: string; approval_status: string }>(
-        `select "id", "approval_status" from "carts" where "id" in (${POPULATION.carts.map(() => '?').join(', ')})`,
-        POPULATION.carts.map((c) => c.id),
-      );
       const moved = new Set(
         POPULATION.carts.filter((c) => c.approvalStatus === 'approved' && c.status === 'active').map((c) => c.key),
       );
       expect([...moved]).toEqual(['B.cart.approved']);
-      expect(Object.fromEntries(carts.map((c) => [ORACLE_KEY_OF_ID.get(c.id), c.approval_status]))).toEqual(
+      expect(await cartApprovalStates()).toEqual(
         Object.fromEntries(POPULATION.carts.map((c) => [c.key, moved.has(c.key) ? 'pending' : c.approvalStatus])),
       );
     });
