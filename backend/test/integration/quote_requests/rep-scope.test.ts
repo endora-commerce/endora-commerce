@@ -5,6 +5,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
+import { withModulesDeactivated } from '../../helpers/modules-deactivated.js';
 import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
 import { bindOrganizationToDefaultChannel } from '../../helpers/sales-channel-access.js';
 import {
@@ -290,11 +291,14 @@ describe('146 — sales representative scope [integration]', () => {
       rows['document choices foreign'] = (
         await call('GET', `/api/v1/admin/quote-requests/${rfqForeign}/document-templates`, CUSTOM)
       ).statusCode;
-      const onBehalf = await call('POST', '/api/v1/admin/quote-requests', CUSTOM, {
-        organizationId: orgForeign,
-        customerAccountId: accountForeign,
-        items: [{ productId: SEED_PRODUCT_101_ID, quantity: 2, agreedUnitPrice: 10 }],
-      });
+      // FR-023: an unmapped rfqs:handle role is fail-closed while product_visibility_rules is on; the test server switches it on, the module ships off.
+      const onBehalf = await withModulesDeactivated(['product_visibility_rules'], () =>
+        call('POST', '/api/v1/admin/quote-requests', CUSTOM, {
+          organizationId: orgForeign,
+          customerAccountId: accountForeign,
+          items: [{ productId: SEED_PRODUCT_101_ID, quantity: 2, agreedUnitPrice: 10 }],
+        }),
+      );
       rows['create on behalf foreign'] = onBehalf.statusCode;
       expect(rows, `${assign.body.slice(0, 300)}\n${onBehalf.body.slice(0, 300)}`).toEqual({
         'detail own': 200,

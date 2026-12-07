@@ -6,6 +6,7 @@ import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { AdminRole, AdminUser, CustomerAccount, OrganizationSalesRepAssignment } from '../../helpers/package-entities.js';
 import { ADMIN_COOKIES, CUSTOMER_COOKIES } from '../../helpers/test-actors.js';
 import { makeOrganization } from '../related_payers/fixtures.js';
+import { withModulesDeactivated } from '../../helpers/modules-deactivated.js';
 
 const QR = '/api/v1/admin/quote-requests';
 const stamp = Date.now().toString().slice(-7);
@@ -30,8 +31,16 @@ describe('A representative scoped to the branch, and a head-office contact (199 
 
   const sql = <T>(query: string, params: unknown[] = []) => h.em().getConnection().execute<T[]>(query, params);
   const errorOf = (res: { json(): unknown }) => (res.json() as { error: { code: string; details?: { code?: string } } }).error;
+  /**
+   * The representative's role holds `rfqs:handle` and no product visibility mapping, so with
+   * `product_visibility_rules` on — the test server switches every composed module on, though the
+   * module ships off — it is fail-closed (`specs/202-product-visibility-rules/` FR-023) and its
+   * create answers 422 `PRODUCT_NOT_IN_VISIBILITY_CATEGORY`. This file is about parties, not
+   * visibility: the representative acts with the module off, as on an installation that never
+   * switched it on (FR-073, FR-076).
+   */
   const asRep = (method: 'POST' | 'PATCH', url: string, payload: Record<string, unknown> = {}) =>
-    h.app.inject({ method, url, cookies: REP, payload });
+    withModulesDeactivated(['product_visibility_rules'], () => h.app.inject({ method, url, cookies: REP, payload }));
 
   async function account(organizationId: string, label: string, extra: Record<string, unknown> = {}): Promise<string> {
     const em = h.em();

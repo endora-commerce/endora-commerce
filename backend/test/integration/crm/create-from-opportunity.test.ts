@@ -16,6 +16,7 @@ import {
   topUpStock,
 } from '../../helpers/seed-commerce.js';
 import { withModuleOff } from '../../helpers/off-state.js';
+import { withModulesDeactivated } from '../../helpers/modules-deactivated.js';
 import { TEST_ADMIN_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { CRM_SETTING_CODES } from '../../../../packages/modules/crm/src/manifest.js';
 import {
@@ -426,7 +427,10 @@ describe('crm — documents created from an Opportunity (US10)', () => {
       const rep = await seedCrmSalesRep(h.em(), [TEST_ORGANIZATION_ID], ['rfqs:handle', 'crm:read', 'crm:write']);
       try {
         const opportunity = await createCrmOpportunity(h);
-        const rfq = await createQuoteRequest({ type: ORIGIN_TYPE, id: opportunity.id }, rep.cookies);
+        // FR-023: an unmapped rfqs:handle role is fail-closed while product_visibility_rules is on; the test server switches it on, the module ships off.
+        const rfq = await withModulesDeactivated(['product_visibility_rules'], () =>
+          createQuoteRequest({ type: ORIGIN_TYPE, id: opportunity.id }, rep.cookies),
+        );
         expect((await detail(opportunity.id)).links).toEqual([
           expect.objectContaining({ documentId: rfq.id, linkSource: 'created_from_opportunity' }),
         ]);

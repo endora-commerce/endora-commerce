@@ -19,6 +19,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { SYSTEM_PRODUCT_SCOPE } from '../../../../packages/modules/catalog/dist/backend/services/admin-product-visibility.js';
 
 /**
  * Feature 163, Phase 10 (T073, US5, FR-050–FR-052, FR-053) — bulk scoped status on the
@@ -26,7 +27,8 @@ import {
  *
  * - a selection and one scope → only that scope's row changes on each product; every
  *   other scope row and the global status stay as they were (US5 #1);
- * - each product's change is one `product.scopes.update` audit entry naming the scope,
+ * - each product's change is one `product.bulk_update.scoped_status` audit entry naming the scope
+ *   (the scope write under the bulk edit's own unhookable action, spec 193 FR-113),
  *   and one `product.updated.v1` `['scopedStatus']` (SC-006, FR-082);
  * - a product not in the chosen channel, or a language the channel does not offer, is
  *   skipped as `scope_invalid` and never added to the channel (US5 #3, FR-051);
@@ -116,7 +118,7 @@ describe('POST /products/bulk-update — fields.scopedStatus (spec 163, T073)', 
   async function scopeAudits(productId: string): Promise<Array<{ state_before: unknown; state_after: unknown }>> {
     return conn().execute(
       `select state_before, state_after from audit_log_entries
-        where action = 'product.scopes.update' and object_type = 'product' and object_id = ?
+        where action = 'product.bulk_update.scoped_status' and object_type = 'product' and object_id = ?
         order by acted_at`,
       [productId],
     );
@@ -287,7 +289,7 @@ describe('POST /products/bulk-update — fields.scopedStatus (spec 163, T073)', 
 
       const { events, bulkOps, run } = chain();
       await run(() => bulkOps.processById(opId));
-      const op = await bulkOps.get(opId);
+      const op = await bulkOps.get(SYSTEM_PRODUCT_SCOPE, opId);
       expect(op?.status).toBe('completed');
       expect(op?.succeeded).toBe(60);
       expect(op?.reversible).toBe(true);
@@ -296,7 +298,7 @@ describe('POST /products/bulk-update — fields.scopedStatus (spec 163, T073)', 
       // S-W2 — each product's entry names the admin who queued the operation, not a null actor.
       const actorRows = await conn().execute<Array<{ actor_admin_user_id: string | null }>>(
         `select distinct actor_admin_user_id from audit_log_entries
-          where action = 'product.scopes.update' and object_id = any(?::text[])`,
+          where action = 'product.bulk_update.scoped_status' and object_id = any(?::text[])`,
         [`{${ids.join(',')}}`],
       );
       expect(actorRows.map((row) => row.actor_admin_user_id)).toEqual([op?.requestedByAdminUserId]);
@@ -310,7 +312,7 @@ describe('POST /products/bulk-update — fields.scopedStatus (spec 163, T073)', 
       ).toBe(200);
 
       const seen = capture(events, ids);
-      const undo = await run(() => bulkOps.undo(opId));
+      const undo = await run(() => bulkOps.undo(SYSTEM_PRODUCT_SCOPE, opId));
       seen.stop();
       expect(undo.ok).toBe(true);
       if (undo.ok) {
@@ -338,7 +340,7 @@ describe('POST /products/bulk-update — fields.scopedStatus (spec 163, T073)', 
       const opId = (res.json() as { data: { bulkOperationId: string } }).data.bulkOperationId;
       const { bulkOps, run } = chain();
       await run(() => bulkOps.processById(opId));
-      const undo = await run(() => bulkOps.undo(opId));
+      const undo = await run(() => bulkOps.undo(SYSTEM_PRODUCT_SCOPE, opId));
       expect(undo.ok && undo.conflicts).toEqual([]);
       expect(await channelStatus(ids[0]!, b2b)).toBeNull();
       const [kept] = await conn().execute<Array<{ min_order_quantity: number }>>(
@@ -356,8 +358,8 @@ describe('POST /products/bulk-update — fields.scopedStatus (spec 163, T073)', 
       const opId = (res.json() as { data: { bulkOperationId: string } }).data.bulkOperationId;
       const { bulkOps, run } = chain();
       await run(() => bulkOps.processById(opId));
-      expect((await bulkOps.get(opId))?.succeeded).toBe(1000);
-      const undo = await run(() => bulkOps.undo(opId));
+      expect((await bulkOps.get(SYSTEM_PRODUCT_SCOPE, opId))?.succeeded).toBe(1000);
+      const undo = await run(() => bulkOps.undo(SYSTEM_PRODUCT_SCOPE, opId));
       expect(undo.ok).toBe(true);
       if (undo.ok) {
         expect(undo.reverted).toHaveLength(1000);

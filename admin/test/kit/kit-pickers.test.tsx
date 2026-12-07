@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode, type ReactElement, type ReactNode } from 'react';
 import { AppLanguageContext } from '@endora-commerce/admin-kit/i18n';
@@ -525,5 +525,123 @@ describe('ProductPicker — preselected value under StrictMode', () => {
     rerender(<ProductPicker mode="select" value={PRODUCT.id} onChange={vi.fn()} />);
     await new Promise((r) => setTimeout(r, 20));
     expect(getSpy.mock.calls.length).toBe(asked);
+  });
+});
+
+/**
+ * `specs/202-product-visibility-rules/` T086 (FR-043, US3-3, OQ-12) — the "no fixed price"
+ * marker. The admin list answers `noFixedPrice: true` only to a restricted administrator; the
+ * picker shows it only when its host asks (`showNoFixedPriceMarker`, the quote screens), so a
+ * screen that must not show it (order create, RQ-2) renders exactly as before. The texts are the
+ * owner's fixed wording, read from the shipped bundles.
+ */
+describe('ProductPicker — the "no fixed price" marker', () => {
+  const ROWS = [
+    { id: 'p-zero', sku: 'ZERO-1', slug: 'zero', name: 'Zero-priced widget', status: 'active', type: 'simple', noFixedPrice: true },
+    { id: 'p-priced', sku: 'PRICED-1', slug: 'priced', name: 'Priced widget', status: 'active', type: 'simple' },
+  ];
+
+  async function openOptions(ui: ReactElement, language: 'en' | 'pl' = 'en'): Promise<void> {
+    getSpy.mockResolvedValue({ data: ROWS });
+    renderWithI18n(ui, shippedCoreBundle(language), { language });
+    await userEvent.setup().click(screen.getByRole('combobox'));
+    await screen.findByRole('option', { name: /Priced widget/ });
+  }
+
+  it('marks a row answered with noFixedPrice when the host asks, and no other row', async () => {
+    await openOptions(<ProductPicker mode="select" value={null} onChange={vi.fn()} showNoFixedPriceMarker />);
+    const zero = screen.getByRole('option', { name: /Zero-priced widget/ });
+    expect(within(zero).getByText('no fixed price')).toBeDefined();
+    // Text, not a colour: it is part of the option's accessible name.
+    expect(zero.textContent).toContain('no fixed price');
+    expect(within(screen.getByRole('option', { name: /^Priced widget/ })).queryByText('no fixed price')).toBeNull();
+    // Told apart from the plain outline badge (Inactive): a decorative icon, hidden from assistive technology.
+    const marker = within(zero).getByText('no fixed price').closest('[data-no-fixed-price]');
+    expect(marker?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  it('speaks the Polish fixed text to a Polish admin', async () => {
+    await openOptions(<ProductPicker mode="select" value={null} onChange={vi.fn()} showNoFixedPriceMarker />, 'pl');
+    expect(within(screen.getByRole('option', { name: /Zero-priced widget/ })).getByText('brak ustalonej ceny')).toBeDefined();
+  });
+
+  it('shows no marker when the host does not ask, whatever the row says (order create, RQ-2)', async () => {
+    await openOptions(<ProductPicker mode="select" value={null} onChange={vi.fn()} />);
+    expect(screen.queryByText('no fixed price')).toBeNull();
+    expect(screen.getByRole('option', { name: /Zero-priced widget/ }).textContent).toBe('Zero-priced widgetZERO-1');
+  });
+
+  it('keeps the marker beside a host rule and hands the flag over with the picked summary', async () => {
+    const onPickProduct = vi.fn();
+    getSpy.mockResolvedValue({ data: ROWS });
+    renderWithI18n(
+      <AuthProvider initial={adminSession({ permissions: ['catalog:read'] })}>
+        <ProductPicker
+          mode="select"
+          value={null}
+          onChange={vi.fn()}
+          rules={{ initialStatus: 'active' }}
+          onPickProduct={onPickProduct}
+          showNoFixedPriceMarker
+        />
+      </AuthProvider>,
+      shippedCoreBundle('en'),
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('combobox'));
+    const zero = await screen.findByRole('option', { name: /Zero-priced widget/ });
+    expect(within(zero).getByText('no fixed price')).toBeDefined();
+    await user.click(zero);
+    expect(onPickProduct).toHaveBeenCalledWith(expect.objectContaining({ id: 'p-zero', noFixedPrice: true }));
+  });
+
+  it('an unrestricted answer carries no flag, so nothing is marked even with the prop (OQ-12)', async () => {
+    getSpy.mockResolvedValue({ data: ROWS.map(({ noFixedPrice: _flag, ...row }) => row) });
+    renderWithI18n(
+      <ProductPicker mode="select" value={null} onChange={vi.fn()} showNoFixedPriceMarker />,
+      shippedCoreBundle('en'),
+    );
+    await userEvent.setup().click(screen.getByRole('combobox'));
+    await screen.findByRole('option', { name: /Zero-priced widget/ });
+    expect(screen.queryByText('no fixed price')).toBeNull();
+  });
+});
+
+/**
+ * `specs/202-product-visibility-rules/` T087a — a host that marks the line a picker belongs to
+ * (a refused quote line) ties the mark to the picker's field: `invalid` is `aria-invalid`,
+ * `ariaDescribedBy` names the mark, and the gate's own hint is kept beside it.
+ */
+describe('ProductPicker — invalid and ariaDescribedBy', () => {
+  it('forwards both to the field', () => {
+    renderWithI18n(
+      <>
+        <p id="line-note">Outside</p>
+        <ProductPicker mode="select" value={null} onChange={vi.fn()} invalid ariaDescribedBy="line-note" />
+      </>,
+      shippedCoreBundle('en'),
+    );
+    const input = screen.getByRole('combobox');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe('line-note');
+  });
+
+  it('keeps the permission hint beside the host description', () => {
+    renderWithI18n(
+      <AuthProvider initial={adminSession({ permissions: [] })}>
+        <ProductPicker mode="select" value={null} onChange={vi.fn()} rules={{ initialStatus: 'active' }} ariaDescribedBy="line-note" />
+      </AuthProvider>,
+      shippedCoreBundle('en'),
+    );
+    const ids = (screen.getByRole('combobox').getAttribute('aria-describedby') ?? '').split(' ');
+    expect(ids).toContain('line-note');
+    expect(ids).toHaveLength(2);
+  });
+
+  it('without them the field is as before', () => {
+    renderWithI18n(<ProductPicker mode="select" value={null} onChange={vi.fn()} />, shippedCoreBundle('en'));
+    const input = screen.getByRole('combobox');
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    expect(input.getAttribute('aria-describedby')).toBeNull();
   });
 });

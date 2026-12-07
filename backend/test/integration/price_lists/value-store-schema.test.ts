@@ -396,12 +396,23 @@ describe('price_lists — price-change history store (#470, Stage 1)', () => {
   describe('the migration', () => {
     const migration = migrations.find((candidate) => candidate.name.endsWith('PriceListsValueChanges'));
 
-    async function apply(direction: 'up' | 'down'): Promise<void> {
-      expect(migration, 'the price_lists value-changes migration').toBeDefined();
-      const instance = new migration!(db.orm.em.getDriver(), db.orm.config);
+    type MigrationClass = (typeof migrations)[number];
+
+    async function apply(target: MigrationClass | undefined, direction: 'up' | 'down'): Promise<void> {
+      expect(target, 'a price_lists migration').toBeDefined();
+      const instance = new target!(db.orm.em.getDriver(), db.orm.config);
       await instance[direction]();
       for (const query of instance.getQueries()) await sql(query as string);
       instance.reset();
+    }
+
+    async function watermarkSequencePresent(): Promise<boolean> {
+      const rows = await sql<{ present: boolean }>(
+        `select exists (select 1 from information_schema.sequences
+                         where sequence_schema = current_schema()
+                           and sequence_name = 'price_lists_catalogue_change_seq') as "present"`,
+      );
+      return rows[0]!.present;
     }
 
     async function tablesPresent(): Promise<string[]> {
@@ -415,14 +426,26 @@ describe('price_lists — price-change history store (#470, Stage 1)', () => {
       ).map((row) => row.table_name);
     }
 
-    it('is the newest price_lists migration, and down drops both tables and up recreates them', async () => {
-      expect(migrations.at(-1)).toBe(migration);
+    // The migrations recorded after this one are rolled back first, newest first, and
+    // re-applied after it, so its down/up runs from the point a rollback reaches it — and the
+    // later ones' own down/up runs on top (spec 202's catalogue change watermark among them).
+    it('down drops both tables and up recreates them, with every later migration rolled back first', async () => {
+      const position = migrations.indexOf(migration!);
+      expect(position, 'the value-changes migration is registered').toBeGreaterThanOrEqual(0);
+      const later = migrations.slice(position + 1);
       expect(await tablesPresent()).toEqual(['price_list_row_value_changes', 'price_list_value_changes']);
-      await apply('down');
+      expect(await watermarkSequencePresent()).toBe(true);
+
+      for (const newer of [...later].reverse()) await apply(newer, 'down');
+      expect(await watermarkSequencePresent()).toBe(false);
+      await apply(migration, 'down');
       expect(await tablesPresent()).toEqual([]);
-      await apply('up');
+
+      await apply(migration, 'up');
       expect(await tablesPresent()).toEqual(['price_list_row_value_changes', 'price_list_value_changes']);
       expect(await indexDefinitions('price_list_row_value_changes')).toHaveLength(2);
+      for (const newer of later) await apply(newer, 'up');
+      expect(await watermarkSequencePresent()).toBe(true);
     });
   });
 });

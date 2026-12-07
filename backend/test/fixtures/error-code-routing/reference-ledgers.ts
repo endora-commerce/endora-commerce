@@ -1539,6 +1539,94 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'The request is `related_payers`\' own row. `VERSION_CONFLICT` is not reused: re-reading does ' +
       'not help, the request is closed.',
   },
+  VISIBILITY_CATEGORY_IN_USE: {
+    to: 'product_visibility_rules',
+    reason:
+      'Minted by `specs/202-product-visibility-rules/` (FR-013) for deleting a visibility category a ' +
+      'role is mapped to; `details[].issue` names each role. The category is `product_visibility_rules`\' ' +
+      'own row; raised by the `product_visibility.category.delete` Command. `VALIDATION_FAILED` is not ' +
+      'reused: the request is well formed, and the sentence has to say the roles must be moved first.',
+  },
+  ROLE_NOT_MAPPABLE: {
+    to: 'product_visibility_rules',
+    reason:
+      'Minted by `specs/202-product-visibility-rules/` (FR-022, FR-026) for mapping `platform_admin` or a ' +
+      'role holding a self-lifting permission, which always sees every product. Raised by the ' +
+      'configuration service before the `product_visibility.role_mapping.set` Command. `FORBIDDEN` is not ' +
+      'reused: the caller may map roles, this role cannot be mapped.',
+  },
+  DESIGNATION_INVALID: {
+    to: 'product_visibility_rules',
+    reason:
+      'Minted by `specs/202-product-visibility-rules/` (FR-001, RQ-1 A) for a catalogue-price designation ' +
+      'naming a book that is missing, not regular, not for everyone, of another currency or not on the ' +
+      'channel; `details[].issue` is the reason. Raised by the configuration service before the ' +
+      '`product_visibility.designation.set` Command. `VALIDATION_FAILED` is not reused: the body is well ' +
+      'formed, and the sentence has to say what the book must be.',
+  },
+  PRODUCT_RULE_ATTACHED: {
+    to: 'product_visibility_rules',
+    reason:
+      'Minted by `specs/202-product-visibility-rules/` (contracts/events-and-errors.md §2) for deleting a ' +
+      'product rule that still governs a sales channel. The rule is `product_visibility_rules`\' own row; ' +
+      'raised by the `product_visibility.product_rule.delete` Command. `CONFLICT` is not reused: the ' +
+      'sentence has to say the rule must be detached first.',
+  },
+  WEBSITE_RULE_PREVIEW_REQUIRED: {
+    to: 'product_visibility_rules',
+    reason:
+      'Minted by `specs/202-product-visibility-rules/` (FR-053) for a definition change of an attached ' +
+      'product rule sent without a preview. Raised by the `product_visibility.product_rule.update` ' +
+      'Command. `VALIDATION_FAILED` is not reused: the body is well formed, the change has to go through ' +
+      'a preview.',
+  },
+  WEBSITE_RULE_PREVIEW_LIMIT: {
+    to: 'product_visibility_rules',
+    reason:
+      'Minted by `specs/202-product-visibility-rules/` (threat model TM-11) for a preview refused by the ' +
+      'per-administrator concurrent-preview cap or the snapshot-size cap. Raised by the website-rule ' +
+      'service. `TOO_MANY_REQUESTS`-style rate limiting does not fit: the cap is on standing previews, ' +
+      'not on request rate.',
+  },
+  WEBSITE_RULE_PREVIEW_STALE: {
+    to: 'product_visibility_rules',
+    reason:
+      'Minted by `specs/202-product-visibility-rules/` (FR-053, SC-004) for confirming a preview that ' +
+      'expired, is not ready, or whose rule moved since it was evaluated. Raised by the website-rule ' +
+      'service before the attach / change Command. `VERSION_CONFLICT` is not reused: the remedy is a new ' +
+      'preview, not a re-read.',
+  },
+  PRODUCT_REACTIVATION_GOVERNED: {
+    to: 'catalog',
+    reason:
+      'Minted by `specs/202-product-visibility-rules/` (FR-059, owner decision 2026-11-30) for one product of a ' +
+      'bulk edit that would switch it on (global status inactive \u2192 active, a Restore of an active product, ' +
+      'or its channel status on a governed channel) while it is on a sales channel a website rule governs. ' +
+      'The bulk writes (`product.bulk_update.item`, `.restore`, `.scoped_status`) are not hookable, so the ' +
+      'rule cannot act on them; the product fails per item and the operator uses the product editor. ' +
+      'Raised by `catalog`\'s bulk update; ' +
+      '`CHANNEL_MEMBERSHIP_GOVERNED` (the kernel\'s) is not reused: that one refuses a membership write.',
+  },
+  PRODUCT_NOT_IN_VISIBILITY_CATEGORY: {
+    to: 'product_visibility_rules',
+    reason:
+      'Minted by `specs/202-product-visibility-rules/` (FR-037, FR-039, FR-041; research R-23 decision 1) ' +
+      'for an order or quote line naming a product or variant outside a restricted administrator\'s ' +
+      'visibility category. One raise site, `adminProductVisibilityPort.assertLinesInCategory`, serves ' +
+      '`orders` (admin create, preview, reorder, clone-to-quote), `quote_requests` (the operator ' +
+      'create and modify Commands) and `quick_order` (the admin quick-order build, both targets, ' +
+      'FR-104), so the code has one owner and one `details` shape (`[{ path }]`, ' +
+      'TM-15). `VALIDATION_FAILED` is not reused: the body is well formed, the lines are refused for ' +
+      'the caller\'s role.',
+  },
+  CHANNEL_ALREADY_GOVERNED: {
+    to: 'product_visibility_rules',
+    reason:
+      'Minted by `specs/202-product-visibility-rules/` (FR-051) for a preview or confirm that would put a ' +
+      'second product rule on a sales channel. The attachment is `product_visibility_rules`\' own row. ' +
+      '`CHANNEL_MEMBERSHIP_GOVERNED` (the kernel\'s) is not reused: that one refuses a membership write, ' +
+      'this one an attachment.',
+  },
   RFQ_SAVED_VIEW_NAME_TAKEN: {
     to: 'quote_requests',
     reason:
@@ -1920,6 +2008,16 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'anonymous request earns on a sales channel closed to anonymous visitors. The thrower is the ' +
       'kernel\'s access step in the channel resolver; the noun is the sales channel, so it is ' +
       'declared by `sales_channels`, as `INACTIVE_SALES_CHANNEL` is for the same thrower (D-95.2).',
+  },
+  CHANNEL_MEMBERSHIP_GOVERNED: {
+    to: 'sales_channels',
+    reason:
+      'Minted by `specs/202-product-visibility-rules/` (FR-054, research R-10) for a manual membership ' +
+      'write — the channel-side routes, the catalog bulk update — on a sales channel whose membership a ' +
+      'governor (the website rule) decides; `details` carries `channelId` and the rule label as `rule`. ' +
+      'The thrower is the kernel\'s membership service; the noun is the sales channel, so it is declared ' +
+      'by `sales_channels`, as `ENTITY_WOULD_HAVE_ZERO_CHANNELS` is (D-95.2). `VALIDATION_FAILED` is not ' +
+      'reused: the request is well formed, and the sentence has to name the rule.',
   },
   SALES_CHANNEL_NOT_PERMITTED: {
     to: 'sales_channels',

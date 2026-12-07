@@ -20,7 +20,8 @@ import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kerne
  * `[]` on the Meilisearch backend while Postgres answered the product.
  *
  * The document is read off the one `addDocuments` call `upsertProduct` makes —
- * the client is replaced, nothing else of the indexer is.
+ * the client is replaced, nothing else of the indexer is. (Spec 202: `upsertProduct`
+ * is `syncProducts` of one id, so the fakes answer its batched reads.)
  */
 
 const added: unknown[][] = [];
@@ -31,7 +32,7 @@ vi.mock('meilisearch', () => {
       added.push(documents);
       return { taskUid: 1 };
     }
-    async deleteDocument() {
+    async deleteDocuments() {
       return { taskUid: 2 };
     }
   }
@@ -88,14 +89,14 @@ async function indexedAttributes(attributeValues: Record<string, unknown>): Prom
       listByFlag: async () => [],
     } as unknown as CatalogAttributeReadPort,
     products: {
-      findById: async () => productRecord(attributeValues),
+      findByIds: async () => [productRecord(attributeValues)],
       listValueOverridesByProductIds: async () => [],
     } as unknown as CatalogProductReadPort,
     categories: {
       listAssignmentsForProducts: async () => [],
     } as unknown as CatalogCategoryReadPort,
     channelMembership: {
-      listChannelsForEntity: async () => [{ id: CHANNEL.id }],
+      filterEntityIdsInChannel: async (_channelId: string, _type: string, ids: readonly string[]) => [...ids],
     } as unknown as SalesChannelMembershipPort,
     availability: {
       describeChannelAvailability: async () =>

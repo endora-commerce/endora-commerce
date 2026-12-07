@@ -14,6 +14,7 @@ import {
   makeCreateOnBehalfCommand,
   makeModifyQuoteRequestCommand,
   makeSetQuoteRequestCustomFieldValuesCommand,
+  planModifiedLines,
   type QuoteRequestAdminCommandDeps,
   type QuoteRequestOperator,
 } from './quote-request-admin-commands.js';
@@ -40,8 +41,8 @@ const INELIGIBLE = '00000000-0000-4000-8000-0000000004a3';
 const ORG = randomUUID();
 const CHANNEL = randomUUID();
 const PRODUCT = randomUUID();
-const OPERATOR: QuoteRequestOperator = { adminUserId: ADMIN, roleLabel: 'Platform administrator' };
-const SYSTEM: QuoteRequestOperator = { adminUserId: null, roleLabel: 'System' };
+const OPERATOR: QuoteRequestOperator = { kind: 'admin', adminUserId: ADMIN, roleLabel: 'Platform administrator' };
+const SYSTEM: QuoteRequestOperator = { kind: 'system', adminUserId: null, roleLabel: 'System' };
 
 type Row = Record<string, unknown>;
 
@@ -137,7 +138,9 @@ function harness() {
     catalogProducts: {
       findByIds: async (ids: string[]) => ids.map((id) => ({ id, name: 'Product', slug: 'product', archivedAt: null })),
     },
-    rfqService: { generateBusinessId: async () => 'QR-000192', lineNames: async () => new Map<string, string>() },
+    rfqService: { generateBusinessId: vi.fn(async () => 'QR-000192'), lineNames: async () => new Map<string, string>() },
+    // Spec 202 — the line check passes every line unless a case says otherwise.
+    productVisibility: { assertLinesInCategory: vi.fn(async () => {}) },
     revisionService: {
       byNumber: vi.fn(async () => null),
       record: vi.fn(async () => ({ id: randomUUID(), itemsSnapshot: [] })),
@@ -596,6 +599,119 @@ describe('quote_request.modify — validity and the revised notification (192)',
     expect(at).toBeGreaterThanOrEqual(before + 7 * 86_400_000);
     expect(at).toBeLessThanOrEqual(Date.now() + 7 * 86_400_000);
     expect(h.recorded.map((r) => r['change'])).toEqual(['revised']);
+  });
+});
+
+describe('spec 202 — the operator’s lines against the visibility category (T084, R-23 decision 2)', () => {
+  const V1 = '0e8a3b2c-1111-4222-8333-abcdefabcd01';
+  const V2 = '0e8a3b2c-1111-4222-8333-abcdefabcd02';
+  const P = '0e8a3b2c-1111-4222-8333-abcdefabcd0a';
+  const OTHER = '0e8a3b2c-1111-4222-8333-abcdefabcd0b';
+  const row = (id: string, productId: string, variantId: string | null) => ({ id, productId, variantId }) as never;
+  const stored = { plain: row('row-plain', P, null), v1: row('row-v1', P, V1) };
+
+  describe('modify: which lines are checked, and on which variant (Q2, Q4)', () => {
+    it('an unpaired line is checked on its own variant, or none', () => {
+      expect(
+        planModifiedLines([{ productId: P, variantId: V2 }, { productId: OTHER }], [P, OTHER], [null, null], []).map((l) => [l.checked, l.variantId]),
+      ).toEqual([
+        [true, V2],
+        [true, null],
+      ]);
+    });
+
+    it('a paired line with its variant key absent, or the same variant (any case), is not checked', () => {
+      const planned = planModifiedLines(
+        [{ productId: P }, { productId: P, variantId: V1.toUpperCase() }],
+        [P, P],
+        [stored.v1, stored.v1],
+        [stored.v1],
+      );
+      expect(planned.map((l) => [l.checked, l.variantId?.toLowerCase() ?? null])).toEqual([
+        [false, V1],
+        [false, V1],
+      ]);
+    });
+
+    it('a paired line whose variant changes is checked on the new variant', () => {
+      const planned = planModifiedLines([{ productId: P, variantId: V2 }], [P], [stored.v1], [stored.v1]);
+      expect(planned.map((l) => [l.checked, l.variantId])).toEqual([[true, V2]]);
+      // A variant named on a stored variant-less line is a change too.
+      expect(planModifiedLines([{ productId: P, variantId: V1 }], [P], [stored.plain], [stored.plain])[0]).toMatchObject({ checked: true, variantId: V1 });
+    });
+
+    it('a split-off line is new: checked, on the variant it inherits when it names none', () => {
+      const planned = planModifiedLines(
+        [{ productId: P }, { productId: P, splitFromId: 'row-v1' }, { productId: P, splitFromId: 'row-v1', variantId: V2 }],
+        [P, P, P],
+        [stored.v1, null, null],
+        [stored.v1],
+      );
+      expect(planned.map((l) => [l.checked, l.variantId, l.row === null ? null : (l.row as { id: string }).id])).toEqual([
+        [false, V1, 'row-v1'],
+        [true, V1, 'row-v1'],
+        [true, V2, 'row-v1'],
+      ]);
+    });
+
+    it('a split naming a row of another product is a plain new line', () => {
+      const planned = planModifiedLines([{ productId: OTHER, splitFromId: 'row-v1' }], [OTHER], [null], [stored.v1]);
+      expect(planned).toEqual([{ row: null, variantId: null, checked: true }]);
+    });
+  });
+
+  describe('create: every line, before anything is numbered or written', () => {
+    const body = {
+      organizationId: ORG,
+      customerAccountId: randomUUID(),
+      salesChannelId: CHANNEL,
+      items: [
+        { productId: PRODUCT, quantity: 2 },
+        { productId: PRODUCT, variantId: V1, quantity: 1 },
+      ],
+    } as never;
+
+    it('asks for the operator with items.<i>, and a refusal numbers and writes nothing', async () => {
+      const h = harness();
+      const refusal = Object.assign(new Error('refused'), { statusCode: 422, code: 'PRODUCT_NOT_IN_VISIBILITY_CATEGORY' });
+      const assertLinesInCategory = vi.fn(async () => {
+        throw refusal;
+      });
+      const deps = { ...h.deps, isPlatformAdmin: () => true, productVisibility: { assertLinesInCategory } } as QuoteRequestAdminCommandDeps;
+      await expect(asAdmin(() => h.commandBus.run(makeCreateOnBehalfCommand(deps, { operator: OPERATOR, body })))).rejects.toBe(refusal);
+      expect(assertLinesInCategory).toHaveBeenCalledWith(OPERATOR, [
+        { productId: PRODUCT, variantId: null, path: 'items.0' },
+        { productId: PRODUCT, variantId: V1, path: 'items.1' },
+      ]);
+      expect(h.deps.rfqService.generateBusinessId).not.toHaveBeenCalled();
+      expect(h.em.table(QuoteRequest.name)).toEqual([]);
+      expect(h.em.table(QuoteRequestItem.name)).toEqual([]);
+      expect(h.entries).toEqual([]);
+    });
+
+    it('refuses before the catalogue is read, so a missing or archived product is not told apart from a hidden one (FR-088)', async () => {
+      const h = harness();
+      const refusal = Object.assign(new Error('refused'), { statusCode: 422, code: 'PRODUCT_NOT_IN_VISIBILITY_CATEGORY' });
+      const findByIds = vi.fn(async () => []);
+      const deps = {
+        ...h.deps,
+        isPlatformAdmin: () => true,
+        catalogProducts: { findByIds },
+        productVisibility: { assertLinesInCategory: vi.fn(async () => { throw refusal; }) },
+      } as QuoteRequestAdminCommandDeps;
+      await expect(asAdmin(() => h.commandBus.run(makeCreateOnBehalfCommand(deps, { operator: OPERATOR, body })))).rejects.toBe(refusal);
+      expect(findByIds).not.toHaveBeenCalled();
+    });
+
+    it('with no administrator (a worker on the port) asks as the named system', async () => {
+      const h = harness();
+      const deps = { ...h.deps, isPlatformAdmin: () => true };
+      await asSystem(() => h.commandBus.run(makeCreateOnBehalfCommand(deps, { operator: SYSTEM, body })));
+      expect(h.deps.productVisibility.assertLinesInCategory).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'system' }),
+        expect.any(Array),
+      );
+    });
   });
 });
 

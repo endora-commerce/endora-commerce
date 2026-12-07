@@ -77,19 +77,19 @@ describe('#665 — OrderCloneToQuoteService resolves the order through the read 
 
   it('pins a member without orders.view_organization to the orders they placed', async () => {
     const { service, wheres } = rig('without');
-    await service.clone('00000000-0000-4000-8000-781000000011', CTX);
+    await service.clone('00000000-0000-4000-8000-781000000011', CTX, { lineCheck: { kind: 'buyer' } });
     expect(wheres[0]).toEqual({ id: '00000000-0000-4000-8000-781000000011', organizationId: 'org-1', placedByCustomerAccountId: 'member-b' });
   });
 
   it('asks the permission port for orders.view_organization, for the buyer', async () => {
     const { service, asked } = rig('without');
-    await service.clone('00000000-0000-4000-8000-781000000011', CTX);
+    await service.clone('00000000-0000-4000-8000-781000000011', CTX, { lineCheck: { kind: 'buyer' } });
     expect(asked).toEqual([[{ customerAccountId: 'member-b', organizationId: 'org-1' }, 'orders.view_organization']]);
   });
 
   it('answers 404 ORDER_NOT_FOUND for an order outside that scope, and creates nothing', async () => {
     const { service, createForCustomer } = rig('without', null);
-    await expect(service.clone('00000000-0000-4000-8000-781000000011', CTX)).rejects.toMatchObject({
+    await expect(service.clone('00000000-0000-4000-8000-781000000011', CTX, { lineCheck: { kind: 'buyer' } })).rejects.toMatchObject({
       statusCode: 404,
       code: ERROR_CODES.ORDER_NOT_FOUND,
     });
@@ -98,13 +98,13 @@ describe('#665 — OrderCloneToQuoteService resolves the order through the read 
 
   it('lets a holder of orders.view_organization reach any order of the Organization', async () => {
     const { service, wheres } = rig('with');
-    await service.clone('00000000-0000-4000-8000-781000000011', CTX);
+    await service.clone('00000000-0000-4000-8000-781000000011', CTX, { lineCheck: { kind: 'buyer' } });
     expect(wheres[0]).toEqual({ id: '00000000-0000-4000-8000-781000000011' });
   });
 
   it('never tells the quote module the caller is an organization admin', async () => {
     const { service, createForCustomer } = rig('with');
-    await service.clone('00000000-0000-4000-8000-781000000011', CTX);
+    await service.clone('00000000-0000-4000-8000-781000000011', CTX, { lineCheck: { kind: 'buyer' } });
     expect(createForCustomer.mock.calls[0]?.[0]).toEqual({
       customerAccountId: 'member-b',
       organizationId: 'org-1',
@@ -130,13 +130,13 @@ describe('#665 — OrderReorderService resolves the order through the read scope
 
   it('pins a member without orders.view_organization to the orders they placed, whatever the legacy role', async () => {
     const { service, wheres } = rig('without', ORDER);
-    await service.reorder('00000000-0000-4000-8000-781000000011', REORDER_CTX);
+    await service.reorder('00000000-0000-4000-8000-781000000011', REORDER_CTX, { lineCheck: { kind: 'buyer' } });
     expect(wheres[0]).toEqual({ id: '00000000-0000-4000-8000-781000000011', organizationId: 'org-1', placedByCustomerAccountId: 'member-b' });
   });
 
   it('answers 404 ORDER_NOT_FOUND for an order outside that scope, and seeds no cart', async () => {
     const { service, replaceItemsForCustomer } = rig('without', null);
-    await expect(service.reorder('00000000-0000-4000-8000-781000000011', REORDER_CTX)).rejects.toMatchObject({
+    await expect(service.reorder('00000000-0000-4000-8000-781000000011', REORDER_CTX, { lineCheck: { kind: 'buyer' } })).rejects.toMatchObject({
       statusCode: 404,
       code: ERROR_CODES.ORDER_NOT_FOUND,
     });
@@ -145,7 +145,7 @@ describe('#665 — OrderReorderService resolves the order through the read scope
 
   it('lets a holder of orders.view_organization reach any order of the Organization', async () => {
     const { service, wheres } = rig('with', ORDER);
-    await service.reorder('00000000-0000-4000-8000-781000000011', REORDER_CTX);
+    await service.reorder('00000000-0000-4000-8000-781000000011', REORDER_CTX, { lineCheck: { kind: 'buyer' } });
     expect(wheres[0]).toEqual({ id: '00000000-0000-4000-8000-781000000011' });
   });
 });

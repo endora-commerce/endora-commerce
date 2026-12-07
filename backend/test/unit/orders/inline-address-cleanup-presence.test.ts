@@ -103,6 +103,7 @@ describe('OrderCreationAdminService — inline-address cleanup', () => {
       flush: async () => undefined,
     }) as unknown as EntityManager;
 
+  const OPERATOR_ID = '00000000-0000-4000-8000-0000000000d1';
   const serviceWith = (cleanupError: unknown) =>
     new OrderCreationAdminService(
       emFactory,
@@ -114,6 +115,11 @@ describe('OrderCreationAdminService — inline-address cleanup', () => {
       { listChannelsForEntity: async () => [{ id: CHANNEL_ID, active: true }] },
       // Issue #829 — no line is archived.
       { findByIds: async () => [] },
+      undefined,
+      undefined,
+      undefined,
+      // Spec 202 — the operator may order every line.
+      { assertLinesInCategory: async () => undefined },
     );
 
   const input = {
@@ -127,13 +133,13 @@ describe('OrderCreationAdminService — inline-address cleanup', () => {
   };
 
   it('lets a switched-off `addresses` reach the caller instead of swallowing it', async () => {
-    await expect(serviceWith(new ModuleDisabledError('addresses')).create(null, input)).rejects.toBeInstanceOf(
+    await expect(serviceWith(new ModuleDisabledError('addresses')).create(OPERATOR_ID, input)).rejects.toBeInstanceOf(
       ModuleDisabledError,
     );
   });
 
   it('still tolerates an ordinary cleanup failure — the order is placed', async () => {
-    const order = await serviceWith(new Error('transient delete failure')).create(null, input);
+    const order = await serviceWith(new Error('transient delete failure')).create(OPERATOR_ID, input);
     expect(order.id).toBe(ORDER_ID);
   });
 });

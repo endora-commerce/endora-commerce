@@ -504,17 +504,21 @@ describe('the tree itself', () => {
     // five are D-68's population — three of them repaired in the MR that added
     // this ratchet, two of them (`blog`, `cms`) only after their mixed hook was
     // split, which is why the split is what this list is measuring.
-    for (const moduleId of [
-      'price_lists',
-      'search',
-      'blog',
-      'cms',
-      'inventory',
+    //
+    // A second marker names the site where a module has two (spec 202: `search`'s
+    // reindex sweep and its index-sync lease heartbeat), so each is proved alone.
+    for (const [moduleId, ...siteMarkers] of [
+      ['price_lists'],
+      ['search', 'periodic reindex sweep'],
+      ['search', 'const defaultHeartbeat'],
+      ['blog'],
+      ['cms'],
+      ['inventory'],
       // `pim_ergonode` was the ninth, and left for the paid repository with its
       // boot hook (feature 134); the eight that stay still exercise the rule.
-      'product_feeds',
+      ['product_feeds'],
     ] as const) {
-      const file = await fileOf(sources, moduleId, `effectiveState.isPresent('${moduleId}')`);
+      const file = await fileOf(sources, moduleId, `effectiveState.isPresent('${moduleId}')`, ...siteMarkers);
       const text = sources.get(file);
       expect(text, `${file} is not in the tree`).toBeDefined();
       const blanked = (text as string).replaceAll(

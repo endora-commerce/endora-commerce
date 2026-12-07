@@ -184,6 +184,7 @@ describe('comparisons — catalog rows arrive over catalogProductReadPort', () =
       listValueOverridesByProductIds: async () => [],
       listProductIdsByAttributeValue: async () => [],
       pageProductsByAdminName: async () => ({ ids: [], total: 0 }),
+      listChannelStatuses: async () => new Map(),
     };
 
     const service = new ComparisonService(
@@ -226,6 +227,7 @@ describe('comparisons — catalog rows arrive over catalogProductReadPort', () =
       listValueOverridesByProductIds: async () => [],
       listProductIdsByAttributeValue: async () => [],
       pageProductsByAdminName: async () => ({ ids: [], total: 0 }),
+      listChannelStatuses: async () => new Map(),
     };
 
     const service = new ComparisonService(
