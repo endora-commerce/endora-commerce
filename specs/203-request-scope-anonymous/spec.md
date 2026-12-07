@@ -99,12 +99,42 @@ message per recipient through the `email` module's mailer, whose delivery record
 is `@GlobalEntity`. It touches no tenant-scoped entity, so no B group owns it, and it is not part of
 B5. Its route stays in the pinned list, as every route reachable without authentication does.
 
-## Stage A: what the strict switch measured
+## Stage A measurements — the start of the B work list
 
-Recorded from the run of the guest-flow files with `TEST_ANONYMOUS_SCOPE=strict` on this branch;
-this is the start of the B work list, not a list of defects in stage A. See *Strict-mode sample*
-below.
+These are measurements of today's behaviour, not defects in stage A. With the switch off, every
+suite below passes unchanged (*FR-A5*).
 
-## Strict-mode sample
+### Strict-mode sample
 
-To be filled from the run.
+The guest-flow files the stage-A analysis names (43 contract files, 26 integration files) were run
+with `TEST_ANONYMOUS_SCOPE=strict` on this branch on 2026-12-07: **38 of 69 files fail, 139 of 479
+tests**. With the switch off, the same files pass. Failing files by B group:
+
+| Group | Failing files (tests) |
+| --- | --- |
+| B1 Identity | `contract/auth/customer-login-cart-merge` (6), `customer-login-invalid-credentials` (1); `contract/organizations/login-channel-access` (6), `login-cart-merge-skipped` (1), `login-comparisons-off` (2), `register` (3), `register-unchanged` (4), `register-custom-fields` (6), `register-join-request` (7), `register-registry-lookup` (13), `register-sends-verification-email` (1), `accept-invite` (1); `contract/customers/register-routes` (2), `register-channel` (2); `contract/mfa/federated-channel-access` (4); `integration/customer_accounts/mixed-case-email-login` (6); `integration/mfa/customer-oauth` (2), `customer-oauth-basket-carry-over` (2); `integration/carts/merge-on-login` (1), `merge-on-login-line-bound` (1), `merge-on-login-permission` (2) |
+| B2 Guest artefacts | `contract/carts/guest-basket-unchanged` (1); `contract/comparisons/public-crud` (5), `public-pdf` (2), `public-share` (3); `contract/catalog/storefront-minimum-dto` (1, its comparison case) |
+| B3 Guest returns | `contract/returns/guest-filing` (2), `guest-tracking` (6); `integration/returns/guest-submit` (7), `guest-tracking` (10), `guest-erasure` (7), `guest-erase-request` (5), `guest-settlement` (5), `guest-emails` (4), `guest-link-reissue` (4), `guest-notifications` (3), `guest-uploads` (2), `guest-admin-visibility` (1) |
+
+Passing under the switch: the public CMS, blog and asset files (global data, as expected), the CMS
+contact form (Q3), `contract/inventory/notify-when-available-anonymous-as-composed`,
+`contract/newsletter/routes.storefront`, `integration/newsletter/{subscribe,stats-tracking,cms-block-subscribe}`,
+`integration/related_payers/{invitations,no-account}` (already opted in), `contract/returns/guest-identity`,
+`integration/returns/guest-{availability,migration,verification}` and two `customer-oauth` files.
+
+**The newsletter and inventory files pass but the log names their routes** (below): their tests do
+not observe what an empty scope changes — a subscriber row written with no organization, for one.
+B4 and B5 start from the log, not from these green files.
+
+### Log sample from the contract suite
+
+`test/contract` in full (774 files, 2 workers) with the switch off wrote the new line for 34 routes
+and 11 entity classes (56 distinct route/entity/site combinations). The entities are `CustomerAccount`
+(15 combinations), `Cart` (11), `Comparison` (6), `ReturnCase` (5), `ReturnCaseAttachment` (5),
+`ShoppingList` (4), `NewsletterSubscriber` (4), `OrganizationInvitation` (2), `OrganizationJoinRequest`
+(2), `AvailabilityNotification` (1) and `EmailVerificationToken` (1). The routes are the cart and
+comparison `/me` routes, newsletter subscribe/confirm/unsubscribe, guest return filing and tracking,
+customer sign-in, MFA verify and setup, OAuth exchange, e-mail verification, registration (both
+routes), invitation accept and the availability notification. No line had reason `unbound-api-key`:
+the suite drives no unbound key through a tenant-scoped read. This is a sample; the soak's lines
+from a deployment are the measurement that decides when B is done.
