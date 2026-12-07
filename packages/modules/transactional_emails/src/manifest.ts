@@ -21,6 +21,10 @@ export const transactionalEmailsSettingsManifest = defineModuleSettingsManifest(
   settings: [
     {
       code: TRANSACTIONAL_EMAILS_SETTING_CODES.LOGO_ASSET_ID,
+      // The branding screen's codes, required by the generic Settings routes on top
+      // of `settings:read` / `settings:write`.
+      readPermission: 'transactional_emails:read',
+      writePermission: 'transactional_emails:write',
       name: 'Email header logo',
       description: 'Asset used as the header logo in transactional emails.',
       groupCode: 'transactional_emails',
@@ -29,6 +33,8 @@ export const transactionalEmailsSettingsManifest = defineModuleSettingsManifest(
     },
     {
       code: TRANSACTIONAL_EMAILS_SETTING_CODES.ACCENT_COLOR,
+      readPermission: 'transactional_emails:read',
+      writePermission: 'transactional_emails:write',
       name: 'Email accent color',
       description: 'Accent color applied by default email components (hex).',
       groupCode: 'transactional_emails',
@@ -37,6 +43,8 @@ export const transactionalEmailsSettingsManifest = defineModuleSettingsManifest(
     },
     {
       code: TRANSACTIONAL_EMAILS_SETTING_CODES.HEADER_BLOCK_CODE,
+      readPermission: 'transactional_emails:read',
+      writePermission: 'transactional_emails:write',
       name: 'Default header block',
       description: 'Email block auto-inserted as the header of new emails.',
       groupCode: 'transactional_emails',
@@ -45,6 +53,8 @@ export const transactionalEmailsSettingsManifest = defineModuleSettingsManifest(
     },
     {
       code: TRANSACTIONAL_EMAILS_SETTING_CODES.FOOTER_BLOCK_CODE,
+      readPermission: 'transactional_emails:read',
+      writePermission: 'transactional_emails:write',
       name: 'Default footer block',
       description: 'Email block auto-inserted as the footer of new emails.',
       groupCode: 'transactional_emails',
