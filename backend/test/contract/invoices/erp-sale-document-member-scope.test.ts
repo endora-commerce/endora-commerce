@@ -47,7 +47,7 @@ async function seedOrder(em: EntityManager, placedByCustomerAccountId: string, s
     deliveryMethodId: randomUUID(),
     deliveryMethodSnapshot: { code: 'dm', name: 'DM', cost: 0 },
     paymentMethodId: randomUUID(),
-    paymentMethodSnapshot: { code: 'bank_transfer', name: 'BT', kind: 'offline' },
+    paymentMethodSnapshot: { code: 'bank_transfer', name: 'BT', kind: 'bank_transfer' },
     subtotal: '100.00',
     taxTotal: '0.00',
     deliveryTotal: '0.00',

@@ -9,6 +9,7 @@ import {
   type InvoiceAttachmentFetchPort,
   type OrderInvoiceListResponse,
   type OrderReadPort,
+  type OrganizationPermissionPort,
   type OrderRecord,
   isUuidShape,
 } from '@endora-commerce/contracts';
@@ -30,10 +31,23 @@ export interface InvoicesCustomerDeps {
   saleDocumentAttachments: InvoiceAttachmentFetchPort;
   requireCustomer: (req: FastifyRequest, reply: unknown) => Promise<void>;
   resolveCustomerContext: (req: FastifyRequest) => { customerAccountId: string; organizationId: string };
+  /**
+   * `organizations`' permission port: whether the buyer holds
+   * `orders.view_organization`, which decides how many of the Organization's
+   * ERP-imported sale documents they read.
+   */
+  organizationPermissions: OrganizationPermissionPort;
   invoiceService: InvoiceService;
   /** `document_templates`' render port (`specs/152-compare-pdf-template/`). */
   documents: Pick<DocumentRenderPort, 'render'>;
 }
+
+/**
+ * The organization permission that widens a buyer's order scope from the
+ * orders they placed to every order of their Organization — declared by
+ * `orders` (`specs/170-organization-roles/` FR-049).
+ */
+const ORDERS_VIEW_ORGANIZATION = 'orders.view_organization';
 
 /**
  * Storefront customer invoice routes (feature 047, US4). A customer lists and
@@ -51,6 +65,7 @@ export async function registerInvoicesCustomerRoutes(
     saleDocumentAttachments,
     requireCustomer,
     resolveCustomerContext,
+    organizationPermissions,
     invoiceService,
     documents,
   } = deps;
@@ -65,6 +80,29 @@ export async function registerInvoicesCustomerRoutes(
     const order = await orderReadPort.findByIdForCustomer(orderId, resolveCustomerContext(req));
     if (!order) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Order not found.');
     return order;
+  }
+
+  /**
+   * The ERP-imported sale documents of `rows` the caller may read, under the
+   * rule an order's invoices follow: a holder of `orders.view_organization`
+   * (the *Administrator* implicitly) reads every document of the Organization;
+   * anyone else reads only a document of an order they may read — decided by
+   * `orders` itself through {@link ownedOrderOr404}'s port, so the two lists
+   * cannot disagree. A document tied to no order is the Organization's, and only
+   * a holder reads it.
+   */
+  async function readableSaleDocuments(
+    ctx: { customerAccountId: string; organizationId: string },
+    rows: readonly Invoice[],
+  ): Promise<Invoice[]> {
+    if (rows.length === 0) return [];
+    const subject = { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId };
+    if (await organizationPermissions.can(subject, ORDERS_VIEW_ORGANIZATION)) return [...rows];
+    const readableOrders = new Set<string>();
+    for (const orderId of new Set(rows.map((row) => row.orderId).filter((id): id is string => !!id))) {
+      if (await orderReadPort.findByIdForCustomer(orderId, subject)) readableOrders.add(orderId);
+    }
+    return rows.filter((row) => !!row.orderId && readableOrders.has(row.orderId));
   }
 
   app.get<{ Params: { id: string } }>(
@@ -119,10 +157,13 @@ export async function registerInvoicesCustomerRoutes(
     async (request): Promise<ErpSaleDocumentListResponse> => {
       const ctx = resolveCustomerContext(request);
       const em = emFactory();
-      const rows = await em.find(
-        Invoice,
-        { origin: 'erp_import', organizationId: ctx.organizationId, status: 'ready' },
-        { orderBy: { issuedAt: 'desc' } },
+      const rows = await readableSaleDocuments(
+        ctx,
+        await em.find(
+          Invoice,
+          { origin: 'erp_import', organizationId: ctx.organizationId, status: 'ready' },
+          { orderBy: { issuedAt: 'desc' } },
+        ),
       );
       const attachmentsByInvoice = new Map<string, InvoiceExternalAttachment[]>();
       if (rows.length > 0) {
@@ -171,7 +212,9 @@ export async function registerInvoicesCustomerRoutes(
         organizationId: ctx.organizationId,
         status: 'ready',
       });
-      if (!invoice) {
+      // A document the caller may not read is answered as one that does not
+      // exist, as an order invoice outside their reach is.
+      if (!invoice || (await readableSaleDocuments(ctx, [invoice])).length === 0) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Sale document not found.');
       }
       if (!isUuidShape(request.params.attachmentId)) {

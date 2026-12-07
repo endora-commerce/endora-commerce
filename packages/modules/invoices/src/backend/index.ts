@@ -20,6 +20,7 @@ import type {
   InvoicePdfPort,
   InvoiceReadPort,
   OrderReadPort,
+  OrganizationPermissionPort,
   PaymentAttemptStatus,
   PaymentReadPort,
   ReturnRefundReadPort,
@@ -226,6 +227,11 @@ export function registerModule(ctx: ModuleContext): void {
           // `orders` an operator had switched off. `orders` is already a
           // binding dependency of this manifest and the edge stays fail-closed.
           orderReadPort: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+          // Which of the Organization's ERP-imported sale documents a buyer
+          // reads: the order-invoice rule (`orders.view_organization`).
+          // `organizations` is already a binding dependency of this manifest
+          // and is non-deactivatable, so the edge adds no off-state.
+          organizationPermissions: lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort'),
           translate,
           assetReadPort: lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
           assetsLibrary: lazyPort<AssetsLibraryPort>(ctx, 'assetsLibraryPort'),
