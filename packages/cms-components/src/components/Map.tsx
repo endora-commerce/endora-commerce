@@ -37,11 +37,17 @@ function markerSummary(item: { label?: unknown; lat?: unknown; lng?: unknown } |
 /**
  * R17 (T212): a marker's popup — its label, and its link (any kind; a URL
  * stored before is a URL link) wrapping it, built as DOM nodes, never HTML.
+ * A label with no link is a `<span>` whose text is the label, so the popup
+ * always shows the label as plain text, as typed.
  */
-export function markerPopup(marker: { label?: string; link?: unknown }, env: LinkHrefEnv): HTMLElement | string {
+export function markerPopup(marker: { label?: string; link?: unknown }, env: LinkHrefEnv): HTMLElement {
   const label = marker.label ?? '';
   const link = blockLinkTarget(blockLink(marker.link, undefined), env);
-  if (!link || typeof document === 'undefined') return label;
+  if (!link) {
+    const span = document.createElement('span');
+    span.textContent = label;
+    return span;
+  }
   const anchor = document.createElement('a');
   anchor.href = link.href;
   if (link.target) anchor.target = link.target;

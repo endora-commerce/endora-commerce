@@ -12,6 +12,7 @@ import {
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { cleanEmailBuilderContent } from '@endora-commerce/email-components/tree/clean-stored-html';
 import { recordAuditFromContext } from '@endora-commerce/platform/commands';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { NewsletterAutomation } from '../entities/newsletter-automation.entity.js';
@@ -106,7 +107,8 @@ export class NewsletterAutomationService {
       salesChannelId: input.salesChannelId ?? null,
       language: input.language,
       reentryPolicy: input.reentryPolicy,
-      steps: input.steps as unknown as Array<Record<string, unknown>>,
+      // Stored as the sent e-mail renders it, so the builder canvas reads the same markup.
+      steps: cleanEmailBuilderContent(input.steps) as unknown as Array<Record<string, unknown>>,
     });
     em.persist(automation);
     this.#audit(em, 'newsletter_automation.create', automation.id, { name: automation.name });
@@ -132,7 +134,9 @@ export class NewsletterAutomationService {
     if (input.salesChannelId !== undefined) a.salesChannelId = input.salesChannelId ?? null;
     if (input.language !== undefined) a.language = input.language;
     if (input.reentryPolicy !== undefined) a.reentryPolicy = input.reentryPolicy;
-    if (input.steps !== undefined) a.steps = input.steps as unknown as Array<Record<string, unknown>>;
+    if (input.steps !== undefined) {
+      a.steps = cleanEmailBuilderContent(input.steps) as unknown as Array<Record<string, unknown>>;
+    }
     a.version += 1;
     this.#audit(em, 'newsletter_automation.update', a.id, { name: a.name });
     await em.persist(a).flush();
