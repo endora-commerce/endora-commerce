@@ -161,6 +161,15 @@ describe('request line masking', () => {
     expect(loggedUrls(text())).toEqual([`/api/v1/related-payers/invitations/${LOG_REDACT_CENSOR}`]);
   });
 
+  it('masks a token path parameter holding a literal plus sign', async () => {
+    const { app, text } = loggedApp();
+    app.get('/api/v1/comparisons/share/:token', async () => ({ data: {} }));
+    await app.inject({ method: 'GET', url: '/api/v1/comparisons/share/ab+cdSECRETpart' });
+    await app.close();
+    expect(text()).not.toContain('SECRETpart');
+    expect(loggedUrls(text())).toEqual([`/api/v1/comparisons/share/${LOG_REDACT_CENSOR}`]);
+  });
+
   it('masks token-like query parameters and keeps the others readable', async () => {
     const { app, text } = loggedApp();
     app.get('/api/v1/assets/file/:assetId', async () => ({ data: {} }));

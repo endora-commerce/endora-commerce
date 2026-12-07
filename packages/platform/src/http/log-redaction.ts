@@ -91,9 +91,10 @@ function isMaskedName(name: string, extra: readonly string[]): boolean {
   return false;
 }
 
-function safeDecode(value: string): string {
+/** Percent-decoding that never throws. A query string also reads `+` as a space; a path does not. */
+function safeDecode(value: string, plusIsSpace: boolean): string {
   try {
-    return decodeURIComponent(value.replace(/\+/g, ' '));
+    return decodeURIComponent(plusIsSpace ? value.replace(/\+/g, ' ') : value);
   } catch {
     return value;
   }
@@ -126,7 +127,11 @@ export function maskUrlForLog(url: string, options: MaskUrlOptions = {}): string
       ? path
       : path
           .split('/')
-          .map((segment) => (segment !== '' && maskedValues.has(safeDecode(segment)) ? LOG_REDACT_CENSOR : segment))
+          .map((segment) =>
+            segment !== '' && (maskedValues.has(segment) || maskedValues.has(safeDecode(segment, false)))
+              ? LOG_REDACT_CENSOR
+              : segment,
+          )
           .join('/');
 
   if (query === undefined) return maskedPath;
@@ -135,7 +140,7 @@ export function maskUrlForLog(url: string, options: MaskUrlOptions = {}): string
     .map((pair) => {
       const equals = pair.indexOf('=');
       if (equals === -1) return pair;
-      return isMaskedName(safeDecode(pair.slice(0, equals)), extra)
+      return isMaskedName(safeDecode(pair.slice(0, equals), true), extra)
         ? `${pair.slice(0, equals + 1)}${LOG_REDACT_CENSOR}`
         : pair;
     })
