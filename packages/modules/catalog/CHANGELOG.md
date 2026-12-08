@@ -3031,11 +3031,11 @@
 
 ### Patch Changes
 
-- b9c6686: These modules derive an attribute's API type from `@endora-commerce/contracts`' `apiAttributeTypeOf` instead of each carrying its own copy of the rule. `catalog`'s `dbToApiAttributeType` keeps its `numericKind`; `pim_ergonode` checks a binding candidate against the shared function (`pim_unopim` made the same move and has since left this repository; its version with the change is cut from the paid-modules repository). The internal `endoraApiAttributeTypeOf` helper is removed from `pim_unopim`, `pim_ergonode` and `pim_pimcore`; no published subpath exported it.
+- b9c6686: These modules derive an attribute's API type from `@endora-commerce/contracts`' `apiAttributeTypeOf` instead of each carrying its own copy of the rule. `catalog`'s `dbToApiAttributeType` keeps its `numericKind`; `pim_ergonode` checks a binding candidate against the shared function (`pim_unopim` made the same move and has since left this repository; its version with the change is released separately). The internal `endoraApiAttributeTypeOf` helper is removed from `pim_unopim`, `pim_ergonode` and `pim_pimcore`; no published subpath exported it.
 
   Behaviour is unchanged. The modules require a `@endora-commerce/contracts` release that exports `apiAttributeTypeOf`.
 
-  `@endora-commerce/mod-pim-pimcore` carries this change as well; it has left for the paid-modules repository, and its next version is cut there.
+  `@endora-commerce/mod-pim-pimcore` carries this change as well; it has left this repository, and its next version is released separately.
 
 - 32fdf20: The `LICENSE` file in each package now names the copyright holder as Endora sp. z o.o.
 

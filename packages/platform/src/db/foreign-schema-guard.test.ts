@@ -788,7 +788,7 @@ describe('guardExternalMigration — raw database handles (#1889)', () => {
     expect(outcome).toBeNull();
   });
 
-  it('keeps a probe of this.driver.execute working (paid-modules shape)', async () => {
+  it('keeps a probe of this.driver.execute working (the shape a separately released module uses)', async () => {
     const { outcome } = await attempt(async (self) => {
       expect(typeof (self.driver as { execute?: unknown }).execute).toBe('function');
     });
