@@ -2698,7 +2698,8 @@ function closing(input: {
         `rebuild, not a restart.${api ? '' : ` This run was given ${input.apiOrigin}.`}`,
       '  - the three public origins must be same-site — one registrable domain, as in ' +
         'api.example.com, admin.example.com and shop.example.com — because both session ' +
-        'cookies are host-only and SameSite=Lax. Nothing checks this for you.',
+        "cookies are host-only — the storefront's SameSite=Lax, the admin's SameSite=Strict. " +
+        'Nothing checks this for you.',
       adminHere
         ? '  - this admin shows the screens of the modules this tree installed, so this tree ' +
             'must declare the module set the API composes: the same release, and the same ' +

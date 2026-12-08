@@ -64,6 +64,7 @@ describe('admin sign-in honours the role two-factor requirement', () => {
     return {
       data: res.json().data as { status: string; setupTicket?: string; challengeId?: string },
       cookie: res.cookies.find((c) => c.name === ADMIN_SESSION_COOKIE_NAME)?.value,
+      sameSite: res.cookies.find((c) => c.name === ADMIN_SESSION_COOKIE_NAME)?.sameSite,
     };
   };
 
@@ -90,9 +91,12 @@ describe('admin sign-in honours the role two-factor requirement', () => {
   });
 
   it('signs a holder in on the password alone while the flag is off', async () => {
-    const { data, cookie } = await login(HOLDER);
+    const { data, cookie, sameSite } = await login(HOLDER);
     expect(data.status).toBe('authenticated');
     expect(cookie).toBeTruthy();
+    // The Admin UI is served from this deployment's own site, so the session
+    // never needs to travel on a navigation that started on another one.
+    expect(sameSite).toBe('Strict');
   });
 
   it('sends an unenrolled holder to enrol once the flag is on, and issues the session only after setup', async () => {
@@ -118,6 +122,7 @@ describe('admin sign-in honours the role two-factor requirement', () => {
     expect(complete.statusCode).toBe(200);
     expect(complete.json().data.status).toBe('authenticated');
     expect(complete.cookies.find((c) => c.name === ADMIN_SESSION_COOKIE_NAME)?.value).toBeTruthy();
+    expect(complete.cookies.find((c) => c.name === ADMIN_SESSION_COOKIE_NAME)?.sameSite).toBe('Strict');
   });
 
   it('challenges the holder once enrolled', async () => {

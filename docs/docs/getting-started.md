@@ -345,13 +345,14 @@ checked from one machine, because the other side of each is somewhere else.
    the admin's and the storefront's public origins exactly as a browser sends them: scheme, host,
    port, no trailing slash. `--admin-url` and `--storefront-url` on the API's run write it; an
    origin you do not give stays at its development address (`http://localhost:3002`,
-   `http://localhost:3000`).
+   `http://localhost:3000`). The same list decides which pages may send the API a write that
+   carries cookies; one from any other page is refused with `REQUEST_ORIGIN_NOT_ALLOWED`.
 2. **The API origin is fixed when the admin and the storefront are built.** `VITE_API_BASE_URL` and
    `NEXT_PUBLIC_API_BASE_URL` are written into the bundles, so a changed API origin means building
    both again, not restarting them.
 3. **The three public origins must be same-site** — one registrable domain, or one host with
-   paths. The session cookies are `SameSite=Lax`, so a browser does not send them from a page on
-   another site. Nothing checks this for you.
+   paths. The storefront's session cookie is `SameSite=Lax` and the admin's `SameSite=Strict`, so
+   a browser does not send them from a page on another site. Nothing checks this for you.
 4. **An admin shows the screens of the modules its own tree installed.** Build it from the same
    release as the API, with the same `--module` list if you gave the API one.
 5. **The API and the storefront hold one `REVALIDATE_SECRET`**, and the API's

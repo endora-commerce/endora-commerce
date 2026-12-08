@@ -264,6 +264,15 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'packaging unit would take past the bound. `VALIDATION_FAILED` is not reused: the envelope ' +
       'never translates that code.',
   },
+  REQUEST_ORIGIN_NOT_ALLOWED: {
+    to: '_i18n',
+    reason:
+      'Minted for a state-changing request that carries cookies and comes from a page outside the ' +
+      'deployment\'s configured origins (403). One code for every route, so it sits in the platform ' +
+      'block; its raiser is the platform HTTP layer\'s `onRequest` check (`request-origin.ts`), ' +
+      'before any module sees the request. `FORBIDDEN` is not reused: its sentence speaks of ' +
+      'permissions, and this answer is about where the request came from.',
+  },
   // `specs/176-command-hooks-outbox/` P2 — the Command Bus's three answers to a
   // misused command-hook seam. No module owns a Command's hook chain.
   COMMAND_EXTENSION_UNCLAIMED: {
@@ -3828,6 +3837,14 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'shopping lists, returns, external pricing and the promotion preview. The noun is the ' +
       'request\'s line quantity, which no one module owns; the raisers are the error envelope reading ' +
       'the Zod issue `line-bounds.ts` tags and `carts` for a merged or packaging-unit line.',
+  },
+  REQUEST_ORIGIN_NOT_ALLOWED: {
+    tier: 'T3',
+    reason:
+      'A state-changing, cookie-carrying request from a page outside the deployment\'s configured ' +
+      'origins. The noun is where a request comes from, which the platform\'s HTTP layer judges for ' +
+      'every route before any module sees it; no module owns it, and its raiser is that check ' +
+      '(`request-origin.ts`).',
   },
   // `specs/176-command-hooks-outbox/` P2 — a Command's hook chain is the
   // platform's Command Bus, which no module owns.
