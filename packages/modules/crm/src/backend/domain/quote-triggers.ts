@@ -113,14 +113,17 @@ export interface TriggerReason {
 /**
  * The reason of a trigger move (FR-044): the quote's cancellation text when non-empty, else the
  * trigger's sentence (`sentence`, resolved by the caller in the platform default language). The
- * customer's rejection text stays in CRM: no event carries it (SEC-1 = A).
+ * customer's rejection text stays in CRM: no event carries it (SEC-1 = A). A cancellation whose
+ * canceller is unknown (`canceledBy` null) is read as customer-caused: only an operator's own
+ * cancellation text is ever published.
  */
 export function triggerReason(trigger: string, quote: TriggerQuoteFacts, sentence: string | null): TriggerReason {
   const typed = quote.cancellationReason?.trim() ? quote.cancellationReason.trim() : null;
-  if (trigger === 'rejected') {
+  const cancellation = trigger === 'canceled' || trigger === 'draft_discarded';
+  if (trigger === 'rejected' || (cancellation && quote.canceledBy !== 'admin')) {
     return { stored: typed ?? sentence, published: null, kind: 'customer_rejection' };
   }
-  if ((trigger === 'canceled' || trigger === 'draft_discarded') && typed !== null) {
+  if (cancellation && typed !== null) {
     return { stored: typed, published: typed, kind: 'operator_cancellation' };
   }
   return { stored: sentence, published: sentence, kind: 'trigger' };

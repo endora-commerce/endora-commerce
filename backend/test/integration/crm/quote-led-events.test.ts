@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   CRM_EVENTS,
   CRM_WEBHOOK_EVENT_SCHEMAS,
+  CRM_WEBHOOK_EVENT_TYPES,
   OpportunityClosedEventV2Schema,
   OpportunityStatusChangedEventV2Schema,
 } from '@endora-commerce/contracts';
@@ -12,6 +14,8 @@ import {
 } from '../../helpers/test-server.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
+import { Webhook } from '../../helpers/package-entities.js';
+import type { WebhookJobData } from '../../../../packages/modules/webhooks/src/backend/services/webhook-queue.js';
 import { CRM_SETTING_CODES } from '../../../../packages/modules/crm/src/manifest.js';
 import {
   CRM_ADMIN,
@@ -36,6 +40,13 @@ type Emitted = { name: string; payload: Record<string, unknown> };
 describe('crm quote-led mode — the status events v1 and v2', () => {
   let h: BackendServerHandle;
   const emitted: Emitted[] = [];
+  /** What the webhook delivery bridge hands its queue: what a receiver would be posted. */
+  const jobs: WebhookJobData[] = [];
+  let restoreQueue: (() => void) | undefined;
+  const jobsOf = (opportunityId: string, eventType: string) =>
+    jobs.filter(
+      (job) => job.eventType === eventType && (job.payload as { opportunityId?: string }).opportunityId === opportunityId,
+    );
 
   const sql = <T>(statement: string, params: unknown[] = []) =>
     h.em().fork().getConnection().execute(statement, params) as Promise<T[]>;
@@ -87,13 +98,13 @@ describe('crm quote-led mode — the status events v1 and v2', () => {
     });
     expect(res.statusCode, res.body).toBe(200);
   }
-  async function cancel(id: string): Promise<void> {
+  async function cancel(id: string, reason?: string): Promise<void> {
     const res = await h.app.inject({
       method: 'POST',
       url: `/api/v1/admin/quote-requests/${id}/cancel`,
       cookies: CRM_ADMIN,
       headers: { 'if-match': `"${await adminVersion(id)}"` },
-      payload: {},
+      payload: reason === undefined ? {} : { reason },
     });
     expect(res.statusCode, res.body).toBe(200);
   }
@@ -122,9 +133,32 @@ describe('crm quote-led mode — the status events v1 and v2', () => {
       emitted.push({ name, payload: (payload ?? {}) as Record<string, unknown> });
       return dispatch(name, payload);
     });
+    // A receiver subscribed to every CRM event: the queue's `add` is replaced, so the job — what
+    // would be posted — is observed and nothing reaches Redis or the network.
+    const em = h.em();
+    em.create(Webhook, {
+      name: `CRM 203 ${randomUUID().slice(0, 8)}`,
+      url: `https://example.invalid/${randomUUID()}`,
+      secret: 'shhh',
+      eventTypes: [...CRM_WEBHOOK_EVENT_TYPES],
+      status: 'active',
+      organizationId: null,
+    });
+    await em.flush();
+    const queue = (h.container.cradle as unknown as { webhookQueue: { add: (...args: unknown[]) => Promise<unknown> } })
+      .webhookQueue;
+    const original = queue.add;
+    queue.add = async (_name: unknown, data: unknown) => {
+      jobs.push(data as WebhookJobData);
+      return undefined;
+    };
+    restoreQueue = () => {
+      queue.add = original;
+    };
   });
 
   afterAll(async () => {
+    restoreQueue?.();
     vi.restoreAllMocks();
     await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, false);
     await restoreDefaultCrmWorkflow(h.em());
@@ -187,6 +221,34 @@ describe('crm quote-led mode — the status events v1 and v2', () => {
     const crmEvents = emitted.filter((event) => event.name.startsWith('crm.'));
     expect(JSON.stringify(crmEvents)).not.toContain(words);
     expect(JSON.stringify(emitted.filter((event) => event.payload['opportunityId'] === opportunityId))).not.toContain(words);
+
+    // What a webhook receiver is posted: v1 and v2 of the move, neither with the words.
+    await settle(async () => expect(jobsOf(opportunityId, CRM_EVENTS.CLOSED_V2)).toHaveLength(1));
+    const hookV1 = jobsOf(opportunityId, CRM_EVENTS.STATUS_CHANGED).at(-1)?.payload;
+    const hookV2 = jobsOf(opportunityId, CRM_EVENTS.STATUS_CHANGED_V2).at(-1)?.payload;
+    expect(hookV1).toMatchObject({ to: 'lost', reason: null });
+    expect(hookV2).toMatchObject({ to: 'lost', reason: null, reasonKind: 'customer_rejection' });
+    expect(JSON.stringify(jobs)).not.toContain(words);
+  });
+
+  it('an operator’s cancellation text is posted to webhooks on v1 and v2 (operator_cancellation)', async () => {
+    const words = 'Duplicate of an earlier request';
+    const quote = await whenCrmEventSettled(h, 'rfq.created.v1', () => true, () => submitCrmQuoteRequest(h));
+    const opportunityId = await opportunityOf(quote.id);
+    await modify(quote.id);
+    await settle(async () => expect(await stageOf(opportunityId)).toBe('shared'));
+    await cancel(quote.id, words);
+    await settle(async () => expect(jobsOf(opportunityId, CRM_EVENTS.CLOSED_V2)).toHaveLength(1));
+
+    const hookV1 = jobsOf(opportunityId, CRM_EVENTS.STATUS_CHANGED).at(-1)?.payload;
+    const hookV2 = jobsOf(opportunityId, CRM_EVENTS.STATUS_CHANGED_V2).at(-1)?.payload;
+    expect(hookV1).toMatchObject({ reason: words, cause: 'system' });
+    expect(hookV2).toMatchObject({
+      reason: words,
+      cause: 'quote_trigger',
+      causeTrigger: 'canceled',
+      reasonKind: 'operator_cancellation',
+    });
   });
 
   it('an operator’s typed reason is still sent, on v1 and v2', async () => {

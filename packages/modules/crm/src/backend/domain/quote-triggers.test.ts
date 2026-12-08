@@ -105,11 +105,26 @@ describe('triggerReason — FR-044, SEC-1 = A', () => {
   });
 
   it('an operator’s cancellation text is stored and published', () => {
-    const reason = triggerReason('canceled', { ...operatorShared, cancellationReason: 'Duplicate' }, sentence);
+    const byAdmin = { ...operatorShared, canceledBy: 'admin' as const, cancellationReason: 'Duplicate' };
+    const reason = triggerReason('canceled', byAdmin, sentence);
     expect(reason).toEqual({ stored: 'Duplicate', published: 'Duplicate', kind: 'operator_cancellation' });
-    expect(triggerReason('draft_discarded', { ...draft, cancellationReason: 'Typo' }, sentence).kind).toBe(
-      'operator_cancellation',
-    );
+    expect(
+      triggerReason('draft_discarded', { ...draft, canceledBy: 'admin', cancellationReason: 'Typo' }, sentence).kind,
+    ).toBe('operator_cancellation');
+  });
+
+  it('a cancellation whose canceller is unknown is the customer’s: stored, never published (SEC-1)', () => {
+    const unknown = { ...operatorShared, canceledBy: null, cancellationReason: 'Words of someone' };
+    expect(triggerReason('canceled', unknown, sentence)).toEqual({
+      stored: 'Words of someone',
+      published: null,
+      kind: 'customer_rejection',
+    });
+    expect(triggerReason('draft_discarded', { ...draft, canceledBy: null }, sentence)).toEqual({
+      stored: sentence,
+      published: null,
+      kind: 'customer_rejection',
+    });
   });
 
   it('any other move carries the trigger’s sentence', () => {
@@ -118,6 +133,6 @@ describe('triggerReason — FR-044, SEC-1 = A', () => {
       published: sentence,
       kind: 'trigger',
     });
-    expect(triggerReason('canceled', operatorShared, sentence).kind).toBe('trigger');
+    expect(triggerReason('canceled', { ...operatorShared, canceledBy: 'admin' }, sentence).kind).toBe('trigger');
   });
 });
