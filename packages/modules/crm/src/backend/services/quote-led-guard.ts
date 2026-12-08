@@ -1,0 +1,70 @@
+import type { EntityManager } from '@mikro-orm/postgresql';
+import { ERROR_CODES } from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
+import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
+import { isQuoteLedMode } from '../domain/quote-led-mode.js';
+
+/** The acts quote-led mode refuses an operator (`specs/203-quote-led-crm/` research R-10). */
+export type QuoteLedManagedToken =
+  | 'create'
+  | 'link'
+  | 'owner'
+  | 'value'
+  | 'managed_field'
+  | 'closing_stage'
+  | 'delete';
+
+const SENTENCES: Readonly<Record<QuoteLedManagedToken, string>> = {
+  create: 'Sales records follow quotes in this installation. Create a quote instead.',
+  link: 'Sales records follow quotes in this installation. Create a quote instead.',
+  owner: "The owner follows the quote's assigned operator.",
+  value: 'The value is calculated from the quote and its order.',
+  managed_field: 'This is set from the quote.',
+  closing_stage: "The quote's progress sets this stage.",
+  delete: 'This sales record belongs to a quote and is removed only with the mode off.',
+};
+
+/** 409 `CRM_QUOTE_LED_MANAGED`, the act as the refusal token (contracts/admin-api.md §4). */
+export function quoteLedManaged(token: QuoteLedManagedToken, opportunityId?: string): HttpError {
+  return new HttpError(409, ERROR_CODES.CRM_QUOTE_LED_MANAGED, SENTENCES[token], {
+    code: token,
+    ...(opportunityId ? { opportunityId } : {}),
+  });
+}
+
+/**
+ * Whether quote-led mode is on and whether an Opportunity is a quote's (`specs/203-quote-led-crm/`
+ * research R-10). The refusals live in the services' operator methods, so the admin routes and
+ * `opportunityCommandPort` meet the same check; the system paths (creation for a document, the
+ * order joining its quote's Opportunity, trigger and order-status moves) are other methods and are
+ * never refused. Each check is asked inside the write's Command, before its first write: the
+ * pairing row is read there `for share`, so a pairing created meanwhile is seen.
+ */
+export class QuoteLedGuard {
+  constructor(private readonly settings: Pick<SettingsReadPort, 'get'>) {}
+
+  modeOn(): Promise<boolean> {
+    return isQuoteLedMode(this.settings);
+  }
+
+  /** The Opportunity was created for a quote (a pair in state `created`), read under `em`'s transaction. */
+  async isQuoteOpportunity(em: EntityManager, opportunityId: string): Promise<boolean> {
+    const rows = await em.execute<Array<{ id: string }>>(
+      `select "id" from "crm_quote_opportunities" where "opportunity_id" = ? and "state" = 'created' for share`,
+      [opportunityId],
+    );
+    return rows.length > 0;
+  }
+
+  /** Refuses `token` while the mode is on — for any Opportunity (`create`, `link`). */
+  async refuseInMode(token: 'create' | 'link', opportunityId?: string): Promise<void> {
+    if (await this.modeOn()) throw quoteLedManaged(token, opportunityId);
+  }
+
+  /** Refuses `token` while the mode is on and the Opportunity is a quote's. */
+  async refuseForQuote(em: EntityManager, opportunityId: string, token: QuoteLedManagedToken): Promise<void> {
+    if ((await this.modeOn()) && (await this.isQuoteOpportunity(em, opportunityId))) {
+      throw quoteLedManaged(token, opportunityId);
+    }
+  }
+}

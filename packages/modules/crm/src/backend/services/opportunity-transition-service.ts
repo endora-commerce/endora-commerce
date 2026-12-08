@@ -23,6 +23,7 @@ import {
 import { effectiveOpportunityValue } from '../domain/effective-value.js';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { loadOpportunity } from './opportunity-access.js';
+import type { QuoteLedGuard } from './quote-led-guard.js';
 import { QuoteTriggerAlreadySettled, writeQuoteTriggerOutcome } from './quote-trigger-outcomes.js';
 import { recordValueChange } from './opportunity-audit-state.js';
 import type { OpportunityTransitionGuardRegistry } from './opportunity-transition-guard-registry.js';
@@ -30,6 +31,11 @@ import type { OrderStatusPropagationService } from './order-status-propagation-s
 import type { WorkflowReadService } from './workflow-read-service.js';
 
 export interface OpportunityTransitionServiceDeps {
+  /**
+   * `specs/203-quote-led-crm/` research R-10 — a quote's progress sets its Opportunity's closing
+   * stages: any other move into or out of one is refused while the mode is on.
+   */
+  quoteLed?: Pick<QuoteLedGuard, 'refuseForQuote'>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;
   /**
@@ -210,6 +216,12 @@ export class OpportunityTransitionService {
         );
       }
 
+      const operatorMove = cause !== 'quote_trigger' && cause !== 'order_status';
+      const closingMove = (graph.kindOf(from) ?? 'open') !== 'open' || toKind !== 'open';
+      if (operatorMove && closingMove) {
+        await this.deps.quoteLed?.refuseForQuote(this.deps.emFactory(), opportunity.id, 'closing_stage');
+      }
+
       const event = buildOpportunityStatusEvent({
         opportunityId: opportunity.id,
         organizationId: opportunity.organizationId,
@@ -260,6 +272,8 @@ export class OpportunityTransitionService {
           if (cause === 'order_status' && (locked.closedKind || locked.closedAt)) {
             throw closedToOrderCausedMove(from, to);
           }
+          // Asked again under the lock: a pairing or the mode that appeared meanwhile.
+          if (operatorMove && closingMove) await this.deps.quoteLed?.refuseForQuote(em, locked.id, 'closing_stage');
           if (quoteTrigger) {
             if (locked.closedKind || locked.closedAt) throw closedToQuoteTriggerMove(from, to);
             // Settled with the move or not at all: a trigger handled meanwhile moves nothing.

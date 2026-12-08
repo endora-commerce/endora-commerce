@@ -181,6 +181,15 @@ export class OpportunityAutoCreateService {
   }
 
   async #placedOrder(order: OrderRecord, origin: OriginReference | null): Promise<AutoCreateOutcome> {
+    // `specs/203-quote-led-crm/` research R-10 — in quote-led mode nobody links by hand, so the
+    // origin is not followed: the Order joins its quote's Opportunity or meets today's rule.
+    if (origin && (await isQuoteLedMode(this.deps.settings))) {
+      this.deps.warn?.(
+        { orderId: order.id, origin },
+        'crm: quote-led mode is on; the order’s originating opportunity is not linked',
+      );
+      origin = null;
+    }
     // First, and before anything is created: an Order created from an
     // Opportunity must not get a second one. `order.created.v1` names no actor.
     const linked = await this.#linkToOrigin(origin, {

@@ -445,6 +445,7 @@ export const manifest = defineModuleManifest({
     { code: 'CRM_SAVED_VIEW_NAME_TAKEN' },
     { code: 'CRM_MESSAGE_IMMUTABLE' },
     // `specs/203-quote-led-crm/` contracts/admin-api.md §4.
+    { code: 'CRM_QUOTE_LED_MANAGED', tokens: ['create', 'link', 'owner', 'value', 'managed_field', 'closing_stage', 'delete'] },
     { code: 'CRM_QUOTE_LED_OFF' },
     { code: 'CRM_STATUS_IN_TRIGGER_MAPPING' },
     // One sentence per broken rule: the raise carries the rule as its refusal

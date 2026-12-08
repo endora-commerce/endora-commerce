@@ -310,6 +310,10 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
   quote's opportunity is refused for every role in the mode (A-5); with the mode off it sets the
   pairing `detached` before deleting. Enumerate every `commandBus.run` call site and Command
   factory under `CRM/backend/` into research R-10's table or its exempt list.
+  *Partial (block 2):* refusals built in `services/quote-led-guard.ts` and wired into the five
+  services, delete and the origin branch; the pairing is re-read `for share` inside the Command,
+  the mode through the settings port inside the Command (not in its DB transaction). Open: the
+  R-10 enumeration of every `commandBus.run` site.
 - [ ] T038 [A] Refusal tests, sent directly (FR-035), in `BT/contract/crm/quote-led-refusals.contract.test.ts`:
   every row of research R-10 through the route **and** through `OpportunityCommandPort` (also
   under `withSystemScope`), asserting no row, audit entry or event — including the board move
@@ -319,6 +323,10 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
   create and the order join still succeed (FR-011, US4 4–5); with `auto_create_from_orders` on, an
   order not placed from a quote still creates a classic opportunity (FR-033); a paired
   opportunity deleted with the mode off leaves its pairing `detached` and the quote never paired again.
+  *Partial (block 2):* 6 tests cover create, link (add/remove, paired and classic), owner/value/
+  managed fields and `closing_stage` through route and port, tags allowed, classic workable, delete
+  refused in the mode and `detached` with it off. Open: `withSystemScope`, the mode switch between
+  check and write, FR-033, "no audit entry/event" assertions.
 - [ ] T039 [A] `CRM/backend/services/quote-led-reconcile-service.ts` + Command
   `crm.opportunity.follow_quote` (org, contact, payer, owner; cleared assignee keeps owner;
   history entry per field; pairing `organization_id`, `reconciled_at`).

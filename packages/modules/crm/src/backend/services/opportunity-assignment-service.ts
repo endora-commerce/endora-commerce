@@ -17,9 +17,12 @@ import { pickDefaultAssignee } from '../domain/default-assignee.js';
 import type { AdminReach } from './admin-reach.js';
 import { crmNotificationText, tellAfterCommit, type CrmNotifier } from './crm-notifier.js';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
+import type { QuoteLedGuard } from './quote-led-guard.js';
 import { loadOpportunity } from './opportunity-access.js';
 
 export interface OpportunityAssignmentServiceDeps {
+  /** `specs/203-quote-led-crm/` research R-10 — a quote's owner follows the quote. */
+  quoteLed?: Pick<QuoteLedGuard, 'refuseForQuote'>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;
   /** Ports of other modules — lazy, resolved per call, never captured. */
@@ -122,6 +125,7 @@ export class OpportunityAssignmentService {
       objectType: 'crm_opportunity',
       objectId: opportunityId,
       run: async ({ em }) => {
+        await this.deps.quoteLed?.refuseForQuote(em, opportunityId, 'owner');
         const opportunity = await loadOpportunity(em, opportunityId, {
           lockMode: LockMode.PESSIMISTIC_WRITE,
         });

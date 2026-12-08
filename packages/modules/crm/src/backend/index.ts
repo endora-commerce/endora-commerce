@@ -135,6 +135,7 @@ interface QuoteLedCradle {
 }
 import { OpportunityTransitionService } from './services/opportunity-transition-service.js';
 import { QuoteTriggerService } from './services/quote-trigger-service.js';
+import { QuoteLedGuard } from './services/quote-led-guard.js';
 import { QuoteLedSeedService } from './services/quote-led-seed-service.js';
 import { CRM_SETTING_CODES } from '../manifest.js';
 import { isQuoteLedMode } from './domain/quote-led-mode.js';
@@ -225,6 +226,9 @@ interface CrmCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  // `specs/203-quote-led-crm/` research R-10 — the operator acts quote-led mode refuses, asked by
+  // the services' operator methods (the routes and `opportunityCommandPort` alike).
+  const crmQuoteLedGuard = new QuoteLedGuard(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'));
   // --- What another module owns (research N-R3, N-R13) ----------------------
   // A linked Order or Quote Request, and a mentioned Order or Product, are
   // their owners' data: each is rendered only for a caller who holds the code
@@ -277,6 +281,7 @@ export function registerModule(ctx: ModuleContext): void {
           crmOwnerReadChecks,
         }: CrmCradle & ValueCradle) =>
           new OpportunityLinkService({
+            quoteLed: crmQuoteLedGuard,
             emFactory,
             commandBus,
             orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
@@ -341,6 +346,7 @@ export function registerModule(ctx: ModuleContext): void {
           crmOrderStatusPropagationService,
         }: CrmCradle) =>
           new OpportunityTransitionService({
+            quoteLed: crmQuoteLedGuard,
             emFactory,
             commandBus,
             events: eventBus,
@@ -430,6 +436,7 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(
         ({ emFactory, commandBus, crmNotifier }: CrmCradle) =>
           new OpportunityAssignmentService({
+            quoteLed: crmQuoteLedGuard,
             emFactory,
             commandBus,
             salesReps: lazyPort<SalesRepAssignmentPort>(ctx, 'organizationSalesRepScopePort'),
@@ -555,6 +562,7 @@ export function registerModule(ctx: ModuleContext): void {
           crmMentionService,
         }: CrmCradle & ValueCradle & ReferencesCradle) =>
           new OpportunityService({
+            quoteLed: crmQuoteLedGuard,
             emFactory,
             commandBus,
             workflowRead: crmWorkflowReadService,

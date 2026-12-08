@@ -257,8 +257,22 @@ describe('OpportunityAutoCreateService — a document created from an Opportunit
       createdByAdminUserId: null,
     });
     expect(deps.links.linkOrderPlacedFromQuoteRequest).not.toHaveBeenCalled();
-    expect(deps.settings.get).not.toHaveBeenCalled();
+    // Only quote-led mode is asked (feature 203); no auto-create setting.
+    expect(deps.settings.get).not.toHaveBeenCalledWith('crm.auto_create_from_orders', expect.anything(), expect.anything());
     expect(deps.createForDocument).not.toHaveBeenCalled();
+  });
+
+  it('in quote-led mode the origin is not followed: logged, and the Order meets today’s rule (203 R-10)', async () => {
+    const linkByOrigin = vi.fn(async () => 'linked' as const);
+    const warn = vi.fn();
+    const { subject } = service({
+      linkByOrigin,
+      warn,
+      settings: { get: vi.fn(async () => true) } as never,
+    } as never);
+    await subject.onOrderCreated(ORDER_ID, origin);
+    expect(linkByOrigin).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ orderId: ORDER_ID }), expect.any(String));
   });
 
   it('creates nothing either when the Order is linked already', async () => {

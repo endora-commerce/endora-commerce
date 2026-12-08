@@ -20,12 +20,15 @@ import { CrmOpportunity } from '../entities/crm-opportunity.entity.js';
 import { CrmOpportunityLink } from '../entities/crm-opportunity-link.entity.js';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import type { CrmQuoteRequestDocument, CrmQuoteRequests } from './crm-quote-requests.js';
+import type { QuoteLedGuard } from './quote-led-guard.js';
 import { isUuid, loadOpportunity } from './opportunity-access.js';
 import { recordValueChange } from './opportunity-audit-state.js';
 import { carryIntoOpportunityBestEffort, type OpportunityCarrySource } from './opportunity-custom-field-carry.js';
 import { assertMayReadQuoteRequests, type OwnerReadChecks } from './owner-read-permissions.js';
 
 export interface OpportunityLinkServiceDeps {
+  /** `specs/203-quote-led-crm/` research R-10 — an operator's link acts are refused in the mode. */
+  quoteLed?: Pick<QuoteLedGuard, 'refuseInMode'>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;
   /** `orders`' read port — lazy, resolved per call. */
@@ -150,6 +153,7 @@ export class OpportunityLinkService {
   ): Promise<OpportunityLink> {
     const em = this.deps.emFactory();
     const opportunity = await loadOpportunity(em, opportunityId);
+    await this.deps.quoteLed?.refuseInMode('link', opportunity.id);
     const { document, organizationId } = await this.#resolve(input.documentKind, input.documentId);
     if (organizationId !== opportunity.organizationId) {
       throw new HttpError(
@@ -177,6 +181,7 @@ export class OpportunityLinkService {
         objectType: 'crm_opportunity',
         objectId: opportunity.id,
         run: async ({ em: tx, actor }) => {
+          await this.deps.quoteLed?.refuseInMode('link', opportunity.id);
           const parent = await loadOpportunity(tx, opportunityId);
           const created = tx.create(CrmOpportunityLink, {
             opportunityId: parent.id,
@@ -364,6 +369,7 @@ export class OpportunityLinkService {
       objectType: 'crm_opportunity',
       objectId: opportunityId,
       run: async ({ em }) => {
+        await this.deps.quoteLed?.refuseInMode('link', opportunityId);
         const found = await this.#load(em, opportunityId, linkId);
         const before = { linkId: found.id, documentId: found.documentId, syncStatus: found.syncStatus };
         found.syncStatus = syncStatus;
@@ -382,6 +388,7 @@ export class OpportunityLinkService {
       objectType: 'crm_opportunity',
       objectId: opportunityId,
       run: async ({ em }) => {
+        await this.deps.quoteLed?.refuseInMode('link', opportunityId);
         const found = await this.#load(em, opportunityId, linkId);
         const before = {
           linkId: found.id,

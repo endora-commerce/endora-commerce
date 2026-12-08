@@ -59,6 +59,7 @@ import { markPairCreated } from './quote-led-pairing-service.js';
 import { resolveQuoteLedOwner, type QuoteLedOwnerSource } from '../domain/quote-led-owner.js';
 import type { OpportunityAdminSearchQuery, OpportunityAdminSearchRow } from '../admin-search-provider.js';
 import { newlyMentioned, type MentionService, type SavedMentions } from './mention-service.js';
+import { quoteLedManaged, type QuoteLedGuard, type QuoteLedManagedToken } from './quote-led-guard.js';
 import { loadOpportunity } from './opportunity-access.js';
 import {
   actingAdminUserId,
@@ -76,6 +77,8 @@ import { withCallerOptions, type CallerOptions } from '../commands/caller-option
 import type { WorkflowReadService } from './workflow-read-service.js';
 
 export interface OpportunityServiceDeps {
+  /** `specs/203-quote-led-crm/` research R-10 — the operator acts quote-led mode refuses. */
+  quoteLed?: Pick<QuoteLedGuard, 'refuseInMode' | 'refuseForQuote' | 'modeOn' | 'isQuoteOpportunity'>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;
   workflowRead: WorkflowReadService;
@@ -324,6 +327,8 @@ export class OpportunityService {
    */
   async create(input: CreateOpportunityRequest, caller: CallerOptions = {}): Promise<string> {
     const { organizations, customerAccounts, assignment } = this.deps;
+    // Quote-led mode: Opportunities follow quotes; nobody creates one by hand (R-10).
+    await this.deps.quoteLed?.refuseInMode('create');
 
     // The Organization exists *and* the caller may see it. `organizations` is
     // not tenant-filtered (it is the tenant), so reach is asked separately —
@@ -551,6 +556,8 @@ export class OpportunityService {
       objectType: 'crm_opportunity',
       objectId: id,
       run: async ({ em, actor }) => {
+        // Asked again inside the write: the mode switched on since the method's own check.
+        if (options.source === 'manual') await this.deps.quoteLed?.refuseInMode('create');
         if (input.salesChannelId && (await em.count(SalesChannel, { id: input.salesChannelId })) === 0) {
           throw invalid('The sales channel does not exist.');
         }
@@ -1027,6 +1034,10 @@ export class OpportunityService {
         if (ifMatch !== null && ifMatch !== opportunity.version) {
           throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'The opportunity was updated concurrently.');
         }
+        // A quote's Opportunity in quote-led mode: the quote sets these (R-10); tags and
+        // custom fields stay the operator's.
+        const managed = quoteLedManagedToken(patch);
+        if (managed) await this.deps.quoteLed?.refuseForQuote(em, opportunity.id, managed);
         // What the hook data calls the status — an edit never moves it. A status
         // the workflow no longer holds closes nothing: `open`, as the read port says.
         const statusKind =
@@ -1145,6 +1156,15 @@ export class OpportunityService {
       objectId: id,
       run: async ({ em }) => {
         const opportunity = await loadOpportunity(em, id, { lockMode: LockMode.PESSIMISTIC_WRITE });
+        // A quote's Opportunity: refused for everyone in quote-led mode (A-5); with the mode
+        // off its pairing is `detached` first, so the quote is never paired again.
+        if (this.deps.quoteLed && (await this.deps.quoteLed.isQuoteOpportunity(em, opportunity.id))) {
+          if (await this.deps.quoteLed.modeOn()) throw quoteLedManaged('delete', opportunity.id);
+          await em.execute(
+            `update "crm_quote_opportunities" set "state" = 'detached', "updated_at" = now() where "opportunity_id" = ?`,
+            [opportunity.id],
+          );
+        }
         const before = auditSnapshot(opportunity);
         // Links, history, outcomes and the rest go with it — every child table
         // is `on delete cascade`.
@@ -1468,4 +1488,14 @@ export class OpportunityService {
       ...childCounts,
     };
   }
+}
+
+/** The quote-led refusal a PATCH meets on a quote's Opportunity, or none (research R-10). */
+function quoteLedManagedToken(patch: UpdateOpportunityRequest): QuoteLedManagedToken | null {
+  if (patch.assignedAdminUserId !== undefined) return 'owner';
+  if (patch.valueMode !== undefined || patch.manualValue !== undefined) return 'value';
+  for (const field of ['title', 'description', 'customerAccountId', 'salesChannelId', 'expectedCloseDate'] as const) {
+    if (patch[field] !== undefined) return 'managed_field';
+  }
+  return null;
 }
