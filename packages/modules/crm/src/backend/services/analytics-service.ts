@@ -143,9 +143,11 @@ export class AnalyticsService {
   async handlingTime(query: OpportunityAnalyticsQuery): Promise<AnalyticsAnswer<OpportunityHandlingTime>> {
     const timeZone = await this.deps.reportingTimeZone();
     const selection = this.#selection(query, timeZone);
-    const outcome = { won: { total: 0, count: 0 }, lost: { total: 0, count: 0 } };
+    // `specs/203-quote-led-crm/` FR-054 — a `closed` (not lost) Opportunity counts in the total
+    // only, in neither the won nor the lost split.
+    const outcome = { won: { total: 0, count: 0 }, lost: { total: 0, count: 0 }, closed: { total: 0, count: 0 } };
     if (selection) {
-      const rows = await this.#rows<{ closed_kind: 'won' | 'lost'; closed_count: number; total_seconds: number }>(
+      const rows = await this.#rows<{ closed_kind: 'won' | 'lost' | 'closed'; closed_count: number; total_seconds: number }>(
         `select o."closed_kind" as closed_kind,
                 count(*)::int as closed_count,
                 sum(extract(epoch from (o."closed_at" - o."created_at")))::float8 as total_seconds
@@ -162,11 +164,11 @@ export class AnalyticsService {
         bucket.count += Number(row.closed_count);
       }
     }
-    const closedCount = outcome.won.count + outcome.lost.count;
+    const closedCount = outcome.won.count + outcome.lost.count + outcome.closed.count;
     return {
       timeZone,
       data: {
-        averageSeconds: average(outcome.won.total + outcome.lost.total, closedCount),
+        averageSeconds: average(outcome.won.total + outcome.lost.total + outcome.closed.total, closedCount),
         closedCount,
         byOutcome: {
           won: { averageSeconds: average(outcome.won.total, outcome.won.count), closedCount: outcome.won.count },

@@ -414,7 +414,7 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
   registered in Phase 2. `quote-led-events.test.ts` spies the bus's dispatch, so SEC-1 is held for
   every event the process dispatched, not only the offered ones; `webhooks.test.ts` asserts v2/v1
   parity.
-- [ ] T047 [A] `analytics-service.ts`: `closed` out of won/lost splits and rep effectiveness,
+- [x] T047 [A] `analytics-service.ts`: `closed` out of won/lost splits and rep effectiveness,
   counted as closed (FR-054). Test in `BT/integration/crm/analytics.test.ts` (new cases).
 - [ ] T048 [A] Read port: `stageKind`, legacy `statusKind`, `quoteRequestId` (mode-aware),
   `payerOrganizationId`. Test in `BT/contract/crm/opportunity-read-port-extensions.test.ts`.
