@@ -89,14 +89,25 @@ durable outbox are not available: `afterCommit` exists on `quote_request.create`
    2^(attempts−1), 1 h)` — the command outbox's constants.
 4. A BullMQ job scheduler `crm.quote_led.sweep` (every 60 s, `event-reminder-worker` pattern,
    started through `ctx.worker`, so it stops with the module) picks `failed` rows due and `pending`
-   rows older than 5 minutes (a crash between claim and create), `for update skip locked`, and runs
-   step 2 again.
+   rows older than 5 minutes (a crash between claim and create). **One row at a time**: each claim
+   is `select … for update skip locked limit 1` in its own transaction, at most 50 rows per tick,
+   and the row's create runs with a 30 s timeout in a system scope **pinned to the row's
+   Organization**. Re-running a stale `pending` row counts as an attempt (`attempts + 1`), so a
+   row that crashes the process each time still reaches the stop condition.
 5. **Stop conditions.** After 10 attempts, or 24 h after the first failure, `state='abandoned'`
    with the reason logged at `error`. When the sweep finds the mode off it abandons the row with
-   reason `mode_off`; CRM off means the worker does not run at all (FR-004). The quote page shows
+   reason `mode_off` — also a row claimed while the mode was on and found with the mode off at
+   its retry (tested by toggling the mode between a failure and the next tick); CRM off means the
+   worker does not run at all (FR-004). The quote page shows
    "no sales record" for any row not `created` (FR-024).
 6. **Skips** (no currency, a deployment field rule) are `state='skipped'` with `skip_reason`,
    logged, never retried.
+
+**The error columns.** `last_error` is capped at 4 000 characters and `last_error_code` at 64;
+no route, port or admin payload returns either; they are nulled when the row reaches `created`,
+and nulled by the sweep 90 days after a row reaches `abandoned` or `skipped`. **The log keeps the
+full error** (owner rule: never reduce logged error detail). A driver error may carry personal
+data from a constraint message; the log's own retention governs it, and the column is capped.
 
 **Residual risk.** An event lost before step 1 (process crash between the quote's commit and the
 handler) leaves no row and is not recovered: a scan for unpaired quotes would be a backfill in
@@ -159,8 +170,9 @@ in the payload; `CT/settings.ts:749-768`).
    deleted seeded stage is never re-seeded (US5 scenario 5).
 5. **When it runs**: a `ctx.subscribe('settings.value_changed')` handler for `crm.quote_led_mode`
    re-reads the value and seeds when on; because that event is best-effort, the sweep tick
-   (R-03) and `GET /quote-trigger-mappings` call the same idempotent `ensureSeeded()` when the mode
-   is on.
+   (R-03) calls the same idempotent `ensureSeeded()` when the mode is on. No read route seeds.
+   Never in a migration. Every insert is `on conflict do nothing`, under
+   `pg_advisory_xact_lock`, so an operator-edited row is never overwritten.
 6. New stage positions: appended after the last stage, in the listed order; names en + pl from the
    CRM bundle (`seed.stage.<code>`), copied into the json at seed time.
 
@@ -203,48 +215,64 @@ Each outcome is a row of `crm_quote_trigger_outcomes` and is shown in the CRM hi
 scenario 8). The existing order-status closed rule (`opportunity-transition-service.ts:167, 224`)
 already stops an `order_status` move out of a closing stage (FR-046).
 
-**Rejected.** Changing `rfq.canceled.v1`'s payload (FR-003: events unchanged); emitting
+**Rejected.** Changing `rfq.canceled.v1`'s payload (an existing event's payload is not a signal
+the amended FR-003 admits; the record field is enough); emitting
 `rfq.shared.v1` on first response (FR-050 defines the event as a share; the first response is a
 CRM-side reading, Q9).
 
-## R-07 — Signals for follow-the-quote and the first response (decision 3, FR-019, FR-017)
+## R-07 — Signals for follow-the-quote, resubmit and the first response (decision 3, FR-010, FR-017, FR-019)
 
-**Facts.** `quote_request.change_parties`, `.fill_parties`, `.assign` and `.merge_reassign` emit
-no event and are not hookable (`QR/commands/party-commands.ts:80-85, 226`,
-`quote-request-admin-commands.ts:344-349`). Resubmit creates a new quote with no event
-(`quote-request-buyer-commands.ts:160-169`). FR-003 closes the new events at `rfq.shared.v1`.
+**Facts.** `quote_request.change_parties`, `.fill_parties` and `.assign` emit no event and are not
+hookable (`QR/commands/party-commands.ts:80-85, 226`, `quote-request-admin-commands.ts:344-349`).
+Resubmit creates a new quote with no event (`quote-request-buyer-commands.ts:160-169`). Analyze
+A-1 amended FR-003: an in-process quote event that nothing consumes while the mode is off and that
+is not offered to webhooks is allowed; resubmit MUST get its opportunity; parties and
+reassignment MUST be followed **within one minute**.
+
+**Decision — three new in-process events from `quote_requests`** (contracts/events-and-ports.md
+§1a), each emitted through its Command's `event:` property (after commit, dropped on rollback),
+none added to `QUOTE_REQUEST_WEBHOOK_EVENT_TYPES`:
+- `rfq.parties_changed.v1` from `change_parties` and `fill_parties`;
+- `rfq.assigned.v1` from `quote_request.assign` (also when a `beforeCommit` hook assigns inside a
+  buyer create, since that runs the same Command as a child);
+- `rfq.resubmitted.v1` from the buyer resubmit Command. The resubmit's announcement as
+  `rfq.created.v1` is **not** changed (spec note under A-1), so with the mode off the existing
+  auto-create setting still ignores resubmits, as today.
+
+CRM consumes them only while the mode is on: resubmit → the creation path of R-04; parties and
+assignment → `QuoteLedReconcileService.reconcile(pair)` at once.
+
+**Decision — the sweep stays as the safety net.** Up to 200 `created` pairs per tick, least
+recently reconciled first (`reconciled_at nulls first`), one `quoteRequestReadPort.findByIds`
+call; it catches a handler the best-effort bus dropped. The events meet the one-minute rule; the
+sweep bounds a lost event.
+
+**Reconcile rule.** One Command `crm.opportunity.follow_quote`, audited, one history entry per
+changed field: Organization (buyer), contact, payer, owner (only when the quote's assignee is set
+and differs — FR-017 "cleared keeps"). Values come **only** from the quote record read through the
+read port under the quote's Organization context — never from an event payload. The contact and
+payer are the quote's own, already validated by `quote_requests` (199: a head-office contact or a
+related payer may belong to another Organization, so CRM does not re-judge them). **Organization
+merge** needs no event: CRM's merge participant re-points opportunities, and is extended to
+`payerOrganizationId` and `crm_quote_opportunities.organization_id`.
 
 **Decision — first response (decision 3).** CRM-side, from existing events: `rfq.modified.v1`
-(operator modify) and `rfq.approved.v1` (operator approve) of a paired quote that **started shared**
-(`sharedWithCustomer = true` and `sharedAt IS NULL`: a customer request or a clone-to-quote) with
-`shared_trigger_at IS NULL` fire `shared`; an operator draft's edits never do — its `shared`
-comes only from `rfq.shared.v1`; the claim of `shared_trigger_at` in the transition
-Command makes it once. `rfq.shared.v1` is the operator-draft path. Nothing new is asked of QR.
-
-**Decision — follow.** A reconcile step, `QuoteLedReconcileService.reconcile(pair)`, reads the
-quote record and makes the opportunity match: Organization (buyer), contact, payer, owner (only
-when the quote's assignee is set and differs — FR-017 "cleared keeps"). One Command
-`crm.opportunity.follow_quote`, audited, one history entry per changed field. It runs:
-- on **every** quote event of a paired quote, before the trigger (events as wake-ups);
-- in the sweep: up to 200 `created` pairs per tick, least recently reconciled first
-  (`reconciled_at`), one `quoteRequestReadPort.findByIds` call.
-
-So owner and parties follow within ~60 s when no event accompanies the change.
+(operator modify) and `rfq.approved.v1` (operator approve) of a paired quote that **started
+shared** (`sharedWithCustomer = true` and `sharedAt IS NULL`: a customer request, a resubmit or a
+clone-to-quote) with `shared_trigger_at IS NULL` fire `shared`; an operator draft's edits never
+do — its `shared` comes only from `rfq.shared.v1`. The claim of `shared_trigger_at` in the
+transition Command makes it once.
 
 **Trigger catch-up.** The same sweep derives the trigger the quote's **record** owes — status
 `Approved` → `accepted`; `Canceled` → `rejected` / `canceled` / `draft_discarded` by `canceledBy`
 and `sharedWithCustomer`; `Expired` → `expired`; `Completed` → `converted`; `sharedAt` set or a
 first response seen (`payerFixedAt` set on a quote that started shared) → `shared` — and applies
-it when no `crm_quote_trigger_outcomes` row exists for that trigger. A trigger whose handler was
-dropped (bus best-effort) is thus applied at most one sweep late (SC-004's "same minute" holds
-for the common path; the catch-up is the bound). Application rules are R-06's, so a late trigger
-never reopens or double-moves. **Organization
-merge** needs no reconcile: CRM's own merge participant already re-points opportunities; it is
-extended to `payerOrganizationId` and to `crm_quote_opportunities.organization_id`.
+it when no `crm_quote_trigger_outcomes` row exists for that trigger. Application rules are R-06's,
+so a late trigger never reopens or double-moves.
 
-**Rejected.** New events `rfq.assigned.v1` / `rfq.parties_changed.v1` (cleaner, immediate) —
-FR-003 forbids; listed as hole H-2, and drop-in: they would only call `reconcile` sooner.
-Reconcile on the panel's GET (a write on a read).
+**Rejected.** Reconcile only (200 pairs / 60 s cannot promise one minute at scale — the database
+review's point); reconcile on the panel's GET (a write on a read); changing `rfq.created.v1` to
+also announce resubmits (changes today's mode-off auto-create, FR-003).
 
 ## R-08 — Project links follow (FR-015, FR-019, Q4)
 
@@ -263,7 +291,11 @@ method (a read belongs on the read port; the existing `unlink` Command is reused
 
 **Facts.** CRM reads are gated only by the tenant filter on `crm_opportunities.organization_id`
 (`@OrgScoped`, `CRM/backend/services/opportunity-access.ts:30-43`); no owner-based rule exists.
-`quote_requests.organization_id` is the buyer branch, under the same filter.
+`quote_requests.organization_id` is the buyer branch, under the same filter. **A quote's admin
+read reach is not narrower than its Organization**: every admin quote route is
+`requireAdmin('rfqs:handle')` (`QR/backend/routes.admin.ts:66`) over the `@OrgScoped` entity
+(`QR/backend/entities/quote-request.entity.ts:35`); no assignment or sales-channel narrowing exists
+(checked 2026-12-08). The Organization is the one boundary, plus the permission code.
 
 **Decision.** **No reach bypass is built.** The invariant *opportunity.organization_id =
 quote.organization_id* holds at creation (R-04) and is kept by the reconcile (branch change on a
@@ -271,7 +303,12 @@ draft) and the merge participant. The quote page's tabs call the existing
 `/api/v1/admin/crm/opportunities/:id/*` routes with the id from
 `GET /api/v1/admin/crm/quote-requests/:id/pairing` (new; quote visibility checked first through
 `quoteRequestReadPort.findById` under the caller's scope → 404). A contract test proves: operator
-inside the Organization sees both; outside gets 404 from both; after a branch change both follow.
+inside the Organization sees both; outside gets 404 from both; after a branch change both follow;
+an operator with `crm:read` and without `rfqs:handle` gets 404 from the pairing route (so no tab
+is drawn) while CRM's own routes answer as today (A-11); `crm:write` routes for a quote's
+opportunity accept notes, messages, events, attachments, tags and custom fields and refuse the
+R-10 acts. The redirect from `/crm/opportunities/:id` happens only after the detail read succeeded
+(the access check), so it reveals no quote id to an operator who could not read the opportunity.
 
 **Rejected.** A quote-scoped route family duplicating every tab route (twice the surface to
 secure); a reach override keyed on the quote (a new privilege path to review, for no case).
@@ -284,6 +321,18 @@ in-process caller meet the same check. A call is exempt **only** when it carries
 join code). Actor kind is not the key: another module calling the port under `withSystemScope`
 is refused like an operator.
 
+- **Type-level guard.** The capability is a branded `unique symbol` value declared in
+  `CRM/backend/services/quote-led-system.ts`, not exported from any package subpath, not
+  serialisable, and accepted only as a separate internal parameter of service methods — never a
+  field of a port input, a route body or a Zod schema. A unit test asserts that no exported
+  contracts type and no route schema can carry it (`check:module-boundary` keeps the file private).
+- **Re-checked in the write's transaction.** The mode and the pairing are read again inside the
+  Command (the pairing row `for share`), so a mode switch or a pairing that appears between the
+  route's check and the write cannot slip through.
+- **`applyQuoteTrigger`** accepts only a trigger code registered in `quoteTriggerRegistry`
+  (otherwise `422 VALIDATION_FAILED`), resolves the opportunity **only** through the pairing of
+  that quote id, and never takes a stage: the stage comes from the mapping.
+
 | Act | Refused when | Token |
 |---|---|---|
 | create (`crm.opportunity.create` from the create route and `OpportunityCommandPort.create`) | mode on | `create` |
@@ -293,7 +342,16 @@ is refused like an operator.
 | PATCH `valueMode` / `manualValue` | mode on and quote's opportunity | `value` |
 | PATCH `title`, `description`, `customerAccountId`, `salesChannelId`, `expectedCloseDate` | mode on and quote's opportunity (FR-025: no own screen; tags and custom fields stay) | `managed_field` |
 | transition into/out of a won/lost/closed stage | mode on, quote's opportunity, cause `manual` (route, board, port `transition`) | `closing_stage` |
-| delete (`crm:configure`) | mode on and quote's opportunity (hole H-6) | `delete` |
+| delete (`crm:configure`) | mode on and quote's opportunity (A-5: for everyone) | `delete` |
+| tags, custom fields, notes, messages, events, attachments | never (FR-023, FR-020) | — |
+
+**Every write path is enumerated by the builder** (T037): each `commandBus.run` call site and each
+Command factory under `CRM/backend/` gets a row here or in the exempt list, each refused row a
+"send it, assert nothing written" test (T038). Known: the create, update, assign, link add /
+remove / sync-flag routes and port methods; the transition route, which the **board move** uses
+(`OpportunityBoard.tsx` `onMove`); port `transition`, `setTags`, `addComment`, `delete`; the merge
+participants (exempt); the demo seed (exempt, system, its own pipeline). CRM has no bulk or import
+path today; one added later must join this table.
 
 **Exempt paths, named** (never refused): `createForDocument` for orders (FR-033, `auto_create_from_orders`)
 and for quotes (FR-011); the order joining its quote's opportunity (`linkOrderPlacedFromQuoteRequest`,
@@ -321,7 +379,10 @@ page's props are `{ quoteRequestId }`; a contributed `opportunity.detail.tabs` t
    record-tab contributions). The setting must be a boolean declared `surfaceFlag: true` in its
    module's settings manifest; the effective-state payload the shell already reads for presence
    gains `surfaceFlags: Record<code, boolean>` (global values only). Evaluated in
-   `useSurfaceVisibility`, the one predicate — so sidebar, palette and quick actions agree.
+   `useSurfaceVisibility`, the one predicate — so sidebar, palette and quick actions agree. The
+   payload is served only on the authenticated admin endpoint. `whenSetting` is a **display** rule:
+   every CRM route enforces the mode itself (R-10), so a stale or forged flag changes no server
+   answer.
 2. **Record-tab `available`**: an optional chunk `(props, signal) => Promise<boolean>`. The tab is
    not drawn until it resolves `true`; `false`, pending or failure → not drawn; `?tab=` to it opens
    the default tab, address unchanged (RT12). Loaded once per props value, like counts.
@@ -367,51 +428,44 @@ opportunity in the mode → `/quote-requests/:quoteId` (`?tab=crm.events&event=�
 summaries/board/calendar payloads carry `quoteRequest?: { id, businessId }` (omitted when absent).
 `/crm/opportunities/:id` of such an opportunity redirects to the quote page.
 
-**Risk (hole H-5).** An operator with `crm:read` but not the quote permission follows a link to a
-page they cannot open. The plan does not invent a fallback.
+**A-4.** For an operator without `rfqs:handle`, each of these places shows the quote's number as
+plain text, with no link and nothing else opened (the admin helper asks the session's
+permissions; the backend link paths in the bell and e-mail are built per recipient the same way).
+No new access is granted. **Naming**: the CRM's internal messages are labelled *Internal
+messages* on the quote page, so they are not mistaken for the customer's quote messages.
 
-## R-14 — Spec holes found while planning (for `speckit.analyze`)
+## R-14 — Spec holes and their rulings
 
-- **H-1 Resubmit.** *Submit again* creates a new quote with no event (`quote-request-buyer-commands.ts:160-169`);
-  FR-010 says "every quote", SC-001 "100 %". Covering it needs a new QR event (FR-003 closes the
-  list) or a scan. The plan leaves resubmitted quotes **without** an opportunity until ruled; the
-  pairing code takes an extra event without redesign.
-- **H-2 Party/owner change signals.** No event for parties, fill, assign; FR-003 forbids new ones.
-  The plan reconciles within ~60 s (R-07). Owner may allow two in-process events for immediacy.
-- **H-3 Stage delete premise.** The spec says deleting a stage a mapping uses is "refused …, as for
-  the order-status mapping today". Today it **cascades** (`workflow-config-service.ts:270-283`).
-  The plan refuses for the trigger mapping (`CRM_STATUS_IN_TRIGGER_MAPPING`) and leaves the
-  order-status mapping unchanged (FR-003).
-- **H-4 Edges.** FR-049 seeds stages and mappings but no transitions; without them every trigger
-  is skipped. The plan seeds the missing edges (R-05 rule 3).
-- **H-5** Links to the quote page for an operator without the quote permission (R-13).
-- **H-6 Delete.** The spec does not say whether `crm:configure` may delete a quote's opportunity in
-  the mode. The plan refuses (it would break 1:1 into "no sales record").
-- **H-7 Tab placement.** "After the quote's own tabs" vs RT11 (before *History*). Convention wins.
-- **H-8 Unanswered customer request cancelled by an operator** is neither "seen" nor "draft". The
-  plan maps it to `canceled` (the customer wrote it; it was never a draft).
-- **H-9 FR-054 names reports that do not exist.** CRM analytics has no win rate, lost value or
-  lost-reason report (`analytics-service.ts`); the closed-kind rule is applied to the two that
-  split by outcome (handling time, rep effectiveness), R-15.
-- **H-11 v2 events are unconditional.** `status_changed.v2` / `closed.v2` are emitted whatever the
-  mode (Scope 7, FR-055: the kind exists in the contracts unconditionally) — an FR-003 exception
-  beside `rfq.shared.v1` that the off-state test asserts explicitly.
-- **H-12 v1 projection is visible.** Every discarded draft (`closed` kind) emits `closed.v1` with
-  `outcome: 'lost'` to v1 subscribers (R-01). The owner should see this at the T002 gate.
-- **H-13 Pairs changed while the mode was off** (Q7 makes them ordinary): a second link, a manual
-  value or a manual close made while off stays when the mode is switched on again; the pair is
-  quote-led again (FR-005) but may then hold two documents (FR-012). The plan does not undo it;
-  the tabs still show (the pairing row decides), the limits apply from then on.
-- **H-14 FR-026's permission half.** The tab routes are CRM's (`crm:read`/`crm:write`) and do not
-  ask the quote permission; the new pairing route does, through `crmOwnerReadChecks.quoteRequests`
-  (the code `quote_requests` gates its detail with), so the tabs are drawn only for an operator who
-  can open the quote. A direct call to an opportunity route still needs only CRM's codes, as today.
-- **H-15 US4 6** "refused if sent directly": the origin claim rides on another module's create, so
-  CRM cannot refuse the create; it ignores the claim and logs it (the document gets its own pair,
-  or today's order rule).
-- **H-10 Pre-mode 1:1 pairs.** *Edge Cases* shows tabs for a pre-mode 1:1 classic pair but keeps it
-  classic for triggers. The plan shows tabs (`available` resolves for a legacy 1:1 link while the
-  mode is on) and applies no quote-led limit to it (Q13).
+The planner's holes H-1 … H-15 were ruled at analyze (spec *Clarifications*, session analyze,
+A-1 … A-12, `636863edbb`). Recorded here (T002):
+
+| Hole | Ruling | Effect on the plan |
+|---|---|---|
+| H-1 resubmit | A-1: a creation path; MUST get its opportunity | `rfq.resubmitted.v1` (R-07), T024a |
+| H-2 parties/owner signals | A-1: follow within one minute; in-process events allowed | `rfq.parties_changed.v1`, `rfq.assigned.v1` (R-07), T039a; sweep is the net |
+| H-3 stage delete premise | A-2: deleting a stage used by the **trigger** mapping is refused; order-status mapping unchanged | service refusal `CRM_STATUS_IN_TRIGGER_MAPPING` + FK `on delete restrict` backstop (data-model §2) — stricter than the order mapping on purpose |
+| H-4 edges | A-3: the seed adds the missing transitions, never removes or changes one | R-05 rule 3 |
+| H-5 links for operators without quote access | A-4: the quote number as plain text, no link | T069a |
+| H-6 delete | A-5: refused for everyone in the mode, `crm:configure` included; classic as today | R-10 `delete` |
+| H-7 tab placement | A-6: RT11 (before the quote's *History*) | as planned |
+| H-8 unanswered request cancelled | **AQ-2, pending owner** — rec: `canceled` (as built) | T028, T035 parameterised |
+| H-9 FR-054 reports | A-7: every existing outcome split counts `closed` as neither | R-15 |
+| H-10 pre-mode 1:1 pairs | A-8: tabs shown, otherwise classic | as planned |
+| H-11, H-12 v2 events | A-9: with AQ-1 = A the new versions are unconditional; off they never carry the new kind or cause | **AQ-1, pending owner** — T005, T046, T074 parameterised |
+| H-13 pairs changed while off | A-10: kept; limits apply from switch-on | as planned |
+| H-14 FR-026 permission half | A-11: CRM routes keep CRM codes + Organization reach; FR-026 is about the quote page | R-09 |
+| H-15 origin claim in the mode | A-12: the document is created, the claim ignored and logged, a quote so created gets its own pair | R-04, T037 |
+
+**Pending owner answers** (do not build the variant until answered; tasks name both branches):
+- **AQ-1** — `.v2` events beside v1 (rec, R-01) vs an in-place v1 widening under a ruled break.
+- **AQ-2** — an operator cancels an unanswered customer request: `canceled`/lost (rec, as built)
+  vs `draft_discarded` vs a new trigger left unmapped by default.
+- **SEC-1** — `status_changed.v2.reason` carrying the customer's rejection text: send only a
+  code, e.g. `reasonKind: 'customer_rejection'` and `reason: null` for trigger moves caused by the
+  customer (rec) vs truncated text vs accept as v1 does.
+
+Also noted (not a feature decision): resubmit has never announced `rfq.created.v1`, so webhooks and
+the classic auto-create miss resubmits today (spec note under A-1).
 
 ## R-15 — Effects of the `closed` kind inside CRM (FR-053, FR-054, FR-056)
 

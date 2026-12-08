@@ -21,8 +21,11 @@ One new CRM setting, `crm.quote_led_mode` (boolean, platform-wide, off). While i
   owner and project (FR-015, FR-017). A failure is recorded on the pairing row and retried by a
   BullMQ job scheduler with backoff (R-03).
 - **Follow the quote.** A reconcile-from-the-quote-record step (owner, contact, buyer, payer,
-  title untouched) runs on every quote event of a paired quote and on a 60 s sweep; project links
-  follow `projects.record.linked/unlinked.v1` (R-08).
+  title untouched) runs at once on new in-process quote events `rfq.parties_changed.v1` and
+  `rfq.assigned.v1` (amended FR-003, analyze A-1), on every other quote event of a paired quote,
+  and on a 60 s sweep that is the safety net; project links follow
+  `projects.record.linked/unlinked.v1` (R-07, R-08). *Submit again* is a creation path through
+  `rfq.resubmitted.v1`.
 - **Triggers.** A trigger mapping (`crm_quote_trigger_mappings`, built like the order-status
   mapping) moves the opportunity with a new cause `quote_trigger`. The seven built-in triggers
   are derived from quote events plus the quote record (R-06); another module adds one through a
@@ -35,7 +38,8 @@ One new CRM setting, `crm.quote_led_mode` (boolean, platform-wide, off). While i
   `whenSetting` condition so the list, *New opportunity* and the *Quotes board* entry follow the
   mode (R-11).
 
-Unconditional (Scope 6–8): `rfq.shared.v1` from the share Command; a fourth stage kind `closed`
+Unconditional (Scope 6–10): `rfq.shared.v1` and the three signal events above from their
+Commands; a fourth stage kind `closed`
 published through a new `@extensible` type and `.v2` successors of two webhook events, the v1
 events keeping their vocabulary (R-01); `crm_opportunities.payer_organization_id`.
 
@@ -46,7 +50,7 @@ events keeping their vocabulary (R-01); `crm_opportunities.payer_organization_id
 **Primary Dependencies**: existing only (Fastify, MikroORM, Zod, BullMQ, the Command Bus, React 19
 with `@endora-commerce/admin-kit`). **No new dependency.**
 
-**Storage**: PostgreSQL. One CRM migration (data-model.md §4): 1 column on `crm_opportunities`,
+**Storage**: PostgreSQL. Two CRM migrations (data-model.md §4: the change, then a non-transactional validate): 1 column on `crm_opportunities`,
 3 widened check constraints, 2 new columns on `crm_opportunity_status_history`, 4 new tables
 (`crm_quote_opportunities`, `crm_quote_trigger_mappings`, `crm_quote_trigger_outcomes`,
 `crm_seed_marks`). No migration in another module.
@@ -129,7 +133,7 @@ packages/contracts/src/
 
 packages/modules/crm/
 ├── src/manifest.ts           # setting, error codes, edges, palette, merge participation
-├── src/migrations/<stamp>_crm_quote_led_mode.ts
+├── src/migrations/<stamp>_crm_quote_led_mode.ts, <stamp>_crm_quote_led_mode_validate.ts
 ├── src/backend/entities/{crm-quote-opportunity,crm-quote-trigger-mapping,
 │                         crm-quote-trigger-outcome,crm-seed-mark}.entity.ts      # new
 ├── src/backend/entities/{crm-opportunity,crm-opportunity-status,crm-opportunity-status-history}.entity.ts
@@ -153,7 +157,8 @@ packages/modules/crm/
 ├── i18n/{en,pl}.json
 └── docs/crm.md (+ pl)
 
-packages/modules/quote_requests/src/backend/{commands/share-command.ts,services/quote-request-read-port.ts}
+packages/modules/quote_requests/src/backend/{commands/{share-command,party-commands,quote-request-admin-commands,
+                                            quote-request-buyer-commands}.ts,services/quote-request-read-port.ts}
 packages/modules/projects/src/backend/{services/link-service.ts,services/linked-records.ts,…read-port}
 packages/modules/settings/src/backend/…        # surfaceFlags in the effective-state payload (R-11)
 packages/platform/src/…                        # only if the effective-state payload is served there (T052 locates it)
@@ -180,11 +185,15 @@ specs/197-universal-record-tabs/contracts/record-tab-hosts.md (dated amendment R
   (route **and** `OpportunityCommandPort`) and asserts nothing was written (FR-035).
 - **Off-state** (FR-003): one integration file runs every creation path, the workflow read, the
   board, the opportunity detail and the webhook payload collector with the mode off and asserts
-  today's answers (no pairing row, no new key, v1 payloads unchanged; the unconditional v2 events
-  are present beside them, research R-14 H-11), plus the CRM-off file (FR-004).
-- **Privacy** (FR-021, SC-006): the customer serializer, the customer events projection and the
-  PDF data builder are run for a quote whose opportunity holds a note and an attachment; neither
-  name appears.
+  today's answers: no pairing row, no new response key, no CRM reaction to any quote event; the
+  new in-process quote events are emitted and consumed by nothing (A-1); v1 webhook payloads
+  unchanged; with AQ-1 = A the unconditional v2 events are present and never carry `closed` or
+  `quote_trigger` (A-9). Plus the CRM-off file (FR-004).
+- **Privacy** (FR-021, SC-006): for a quote whose opportunity holds a note, a message and an
+  attachment, none of them (nor the file name) appears in the storefront quote routes, the
+  customer events projection, the customer quote e-mails, the quote PDF, the quote export (if the
+  quote list offers one), or the `rfq.*` webhook payloads; the CRM attachment download route is
+  `crm:read`-gated and no quote-side file URL reaches it.
 - Builders run only the files named in each Verification line (`specs/conventions/backend-test-suite.md`);
   contract/integration files locally against `pnpm run dev:infra:test` — D-198: PRs do not run them.
 
@@ -212,17 +221,22 @@ specs/197-universal-record-tabs/contracts/record-tab-hosts.md (dated amendment R
 4. **Permissions**: no new code. Tabs `crm:read`/`crm:write`; trigger mapping `crm:configure`;
    the mode setting under the settings screen's own gate. Links that now open the quote page
    reach operators who may lack `rfqs:handle` (research R-13, a spec hole).
-5. **Disclosure to webhooks**: `status_changed.v2.reason` may carry the **customer's** rejection
-   text (FR-044) to an outbound endpoint; v1 carried only operator-typed text (R-01).
+5. **Disclosure to webhooks**: `status_changed.v2.reason` would carry the **customer's** rejection
+   text (FR-044) to an outbound endpoint — **pending owner, SEC-1** (rec: a code only).
 6. **Setting flags exposed to every admin session**: `surfaceFlags` publishes the value of each
-   boolean setting declared `surfaceFlag: true` to any authenticated admin; only booleans, only
-   declared ones (R-11).
-7. **Rejection reason and error text in logs**: FR-014 asks for full detail; the pairing row's
-   `last_error` holds the error message and code, never a payload with personal data (R-03).
+   boolean setting declared `surfaceFlag: true`, only on the authenticated admin endpoint; only
+   booleans, only declared ones. `whenSetting` is display only — routes enforce the mode (R-11).
+7. **Error text**: logs keep the **full** error (owner rule). The pairing row's `last_error` is
+   capped, never returned by a route, and nulled after 90 days; a driver error may carry personal
+   data, governed by log retention (R-03).
+8. **The internal capability** `quoteLedSystem` cannot be a port input, route body or schema
+   field (type-level guard + test); mode and pairing are re-checked inside the write's
+   transaction; `applyQuoteTrigger` takes only a registered trigger code and never a stage (R-10).
+9. **Sweep**: one row at a time with `skip locked`, ≤ 50 per tick, 30 s per row, each in its
+   quote's Organization context; a stale `pending` re-run counts as an attempt (R-03).
 
-**`database-engineer` review: warranted.** Three widened check constraints on populated tables,
-a unique nullable FK, an `@OrgScoped` table with a merge participation, a partial index for the
-sweep (data-model.md §4).
+**`database-engineer` review: done 2026-12-08** and folded into data-model.md §2 and §4 (two
+migrations: `not valid` under `lock_timeout`, then a non-transactional `validate`).
 
 ## Risks and collision points
 
@@ -236,11 +250,14 @@ sweep (data-model.md §4).
    edited** — the tabs arrive through the zone), `projects/.../link-service.ts`,
    `admin-kit/src/zones/use-record-tab-zone.tsx`, `AppShell.tsx`. T001 and T079 re-run drift.
 3. **Contract versioning of the kind** (R-01): the default is new names plus legacy projection;
-   the owner may prefer a ruled in-place break (D-293.7). Either way the v2 events are built.
-4. **Signals the spec does not grant** (R-07): parties change, reassignment and resubmit emit
-   nothing today. The plan follows them by reconcile (≤ 60 s lag) and leaves resubmit uncovered
-   until the PO rules (spec holes H-1, H-2).
-5. **Seeded edges** (R-05): the seed adds workflow transitions; FR-049 is silent on them (H-4).
+   the owner may prefer a ruled in-place break (D-293.7) — **AQ-1, pending**.
+4. **New quote events** (R-07, A-1): `rfq.parties_changed.v1`, `rfq.assigned.v1` and
+   `rfq.resubmitted.v1` are added to three `quote_requests` Commands (`party-commands.ts`,
+   `quote-request-admin-commands.ts`, `quote-request-buyer-commands.ts`) — collision-prone files.
+   The one-minute rule (FR-019) rests on them; the sweep only bounds a lost event.
+5. **Seeded edges** (R-05): the seed adds workflow transitions only, as A-3 ruled.
+6. **Pending owner answers** AQ-1, AQ-2, SEC-1 (research R-14): the affected tasks name both
+   branches and wait at T002.
 
 ## Complexity Tracking
 
@@ -249,11 +266,10 @@ sweep (data-model.md §4).
 | Three additive kit/platform capabilities (`whenSetting`, record-tab `available`, record-tab `forward`) | FR-024, FR-030, FR-032 and Q11 need surfaces conditioned on a setting and on a per-record answer; no such mechanism exists (R-11) | CRM-only tricks (one nav entry whose page swaps; a single "Sales" tab with a sub-strip) contradict FR-020 and FR-032 wording |
 | A pairing table instead of a column on the opportunity | It must exist before the opportunity (failure, retry) and hold retry state (R-03) | A column cannot record a failed create; a separate retry table would duplicate the quote → opportunity key |
 | `.v2` successors of two webhook events | A fourth kind and a fourth cause are closed-set widenings in read positions (D-302) | In-place widening needs an owner-ruled break (D-293.7) — left as the owner's alternative |
-| A periodic reconcile instead of new quote events | FR-003 closes the list of new events at `rfq.shared.v1` | New `rfq.assigned.v1` / `rfq.parties_changed.v1` would be cleaner; listed as hole H-1 and drop-in compatible |
+| Three new in-process quote events plus a reconcile sweep | FR-019's one minute (A-1) and resubmit as a creation path need signals that do not exist; the bus is best-effort, so a sweep bounds a lost event | Reconcile only: 200 pairs per 60 s cannot promise one minute at scale; command hooks need `quote_requests` in CRM's `dependencies` (R-03) |
 
 ## Handoff
 
-Next step: **`speckit.analyze` (product-owner)** — not implement. The analyze pass should rule on
-the spec holes listed in research R-14 (H-1 … H-7), especially H-1 (resubmit) and H-3 (the
-stage-delete premise). Then build by stream: A from Phase 1; B after Phase 2; C after checkpoint A
-and Phase 9.
+Analyze is done (A-1 … A-12, recorded in research R-14). Implementation waits on the owner's
+AQ-1, AQ-2 and SEC-1 (T002 gate). Then build by stream: A from Phase 1; B after Phase 2; C after
+checkpoint A and Phase 9.

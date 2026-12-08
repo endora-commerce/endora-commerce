@@ -36,6 +36,41 @@ export type RfqSharedEvent = z.infer<typeof RfqSharedEventV1Schema>;
 - Emitted whatever CRM's presence and mode (FR-050).
 - Domain-event rule: adding a field later is a reviewed change; removing one is `rfq.shared.v2`.
 
+## 1a. Three more in-process quote events (owner `quote_requests`, analyze A-1)
+
+Allowed by amended FR-003 (*Scope* 9): nothing consumes them while the mode is off, none is offered
+to webhooks. Each is emitted through its Command's `event:` property (after commit, dropped on
+rollback). Ids only; CRM re-reads the record (research R-07).
+
+```ts
+export const RFQ_PARTIES_CHANGED_EVENT = 'rfq.parties_changed.v1' as const;
+export const RfqPartiesChangedEventV1Schema = z.object({
+  eventId: z.string().min(1), occurredAt: isoDateTimeSchema,
+  rfqId: z.string().uuid(),
+  organizationId: z.string().uuid(),            // after the change
+  previousOrganizationId: z.string().uuid(),    // equal when the branch did not change
+  changed: z.array(z.enum(['contact', 'branch', 'payer'])).min(1),
+}).strict();   // from quote_request.change_parties and quote_request.fill_parties
+
+export const RFQ_ASSIGNED_EVENT = 'rfq.assigned.v1' as const;
+export const RfqAssignedEventV1Schema = z.object({
+  eventId: z.string().min(1), occurredAt: isoDateTimeSchema,
+  rfqId: z.string().uuid(), organizationId: z.string().uuid(),
+  assignedAdminUserId: z.string().uuid().nullable(),
+  previousAdminUserId: z.string().uuid().nullable(),
+}).strict();   // from quote_request.assign, also as a child of a buyer create
+
+export const RFQ_RESUBMITTED_EVENT = 'rfq.resubmitted.v1' as const;
+export const RfqResubmittedEventV1Schema = z.object({
+  eventId: z.string().min(1), occurredAt: isoDateTimeSchema,
+  rfqId: z.string().uuid(),                     // the new request
+  sourceRfqId: z.string().uuid(),               // the one submitted again from
+  organizationId: z.string().uuid(),
+}).strict();   // from the buyer resubmit Command; rfq.created.v1 is still not emitted for it
+```
+
+A no-op write (same assignee, no party changed) emits nothing.
+
 ## 2. `QuoteRequestRecord` additions (read port, additive, read direction)
 
 ```ts
@@ -121,7 +156,15 @@ export const OpportunityClosedEventV2Schema = OpportunityClosedEventV1Schema
   .strict();
 ```
 
-`reason` may now carry a customer's rejection text (FR-044) — named in the threat model.
+**Pending owner (SEC-1).** `reason` would carry a customer's rejection text (FR-044) to an
+outbound endpoint. Recommended: for a `quote_trigger` move caused by the customer, v2 sends
+`reason: null` and a code `reasonKind: 'customer_rejection' | 'operator_cancellation' | 'trigger'`
+(an added optional field); the text stays in CRM. Alternatives: truncated text; accept as v1.
+T005 and T046 build whichever is answered.
+
+**Pending owner (AQ-1).** Everything in this section is the recommended answer (`.v2` beside v1).
+If the owner rules an in-place widening instead, §3's legacy projection and §5's v2 schemas are
+dropped and the v1 schemas widen under a D-293.7 break (T005, T046, T074 name both branches).
 Emitted from `CRM/backend/events/opportunity-status-events.ts` beside v1; the test that holds
 every emitted payload to its schema covers both.
 
@@ -196,6 +239,8 @@ findLinkByRecord(kind: ProjectRecordKind, id: string): Promise<{ projectId: stri
 | `rfq.shared.v1` | quote_requests | `shared` trigger |
 | `rfq.approved.v1`, `rfq.canceled.v1`, `rfq.modified.v1`, `rfq.expired.v1` | quote_requests | already subscribed for the value; now also reconcile + trigger (one handler, value first, as the order-status handler) |
 | `rfq.created.v1`, `rfq.created_by_admin.v1` | quote_requests | already subscribed; mode branch (research R-04) |
+| `rfq.resubmitted.v1` | quote_requests | mode on only: the creation path (A-1) |
+| `rfq.parties_changed.v1`, `rfq.assigned.v1` | quote_requests | mode on only: reconcile at once (FR-019, FR-017) |
 | `order.created.v1` | orders | already subscribed; `joined` branch fires `converted` |
 | `projects.record.linked.v1`, `.unlinked.v1` | projects | project follow (R-08) |
 | `settings.value_changed` | settings | seed on switch-on (R-05) |

@@ -108,3 +108,9 @@ render the existing tab components (`pages/opportunity-detail/tabs/*`) with the 
   (keeping `?tab=` mapped: `events` → `crm.events`, …).
 - Stage dialog offers the `closed` kind only in the mode (FR-056); a stage that has it shows it.
 - `CreateFromOpportunity` actions hidden in the mode (FR-030).
+- **A-4**: wherever a quote's opportunity would link to the quote page (board card, Organization
+  and order panels, calendar, analytics drill-down, mentions, search), an operator without
+  `rfqs:handle` sees the quote number as plain text, no link, nothing opened. One helper,
+  `opportunityHref(summary, can)`, returns `null` then and the caller renders text.
+- The quote page's CRM messages tab is labelled **Internal messages** (`crm.messages`), distinct
+  from the customer's quote messages.
