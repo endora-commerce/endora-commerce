@@ -35,6 +35,9 @@ export const SILENT_HISTORY_FIELDS: ReadonlySet<string> = new Set([
   'valueChangeId',
   'changedFields',
   'changedCustomFields',
+  // Feature 203 — the Quote Request a quote-led Opportunity was created for is its linked
+  // document, shown as such.
+  'quoteRequestId',
 ]);
 
 /** The fields with a label under `history.field.<field>` in both bundles. */
@@ -49,6 +52,8 @@ export const LABELLED_HISTORY_FIELDS: ReadonlySet<string> = new Set([
   'expectedCloseDate',
   'currency',
   'organizationId',
+  // Feature 203 — who pays on a quote-led Opportunity.
+  'payerOrganizationId',
   'number',
   'source',
   'tags',

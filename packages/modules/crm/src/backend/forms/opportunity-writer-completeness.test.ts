@@ -105,6 +105,11 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'crm.event_reminder.expire': 'An Event reminder’s delivery state.',
   'crm.event_reminder.claim': 'An Event reminder’s delivery state.',
   'crm.event_reminder.record': 'An Event reminder’s delivery state.',
+  // Feature 203 — the quote-led pairing row: which Opportunity a quote has, and its retries.
+  'crm.quote_opportunity.claim': 'A quote’s pairing row, no field of the set.',
+  'crm.quote_opportunity.record_failure': 'A quote’s pairing row, no field of the set.',
+  'crm.quote_opportunity.settle': 'A quote’s pairing row, no field of the set.',
+  'crm.quote_opportunity.sweep_claim': 'A quote’s pairing row, no field of the set.',
 };
 
 /** Port methods on the caller's `EntityManager`, outside any Command (`foreign`). */

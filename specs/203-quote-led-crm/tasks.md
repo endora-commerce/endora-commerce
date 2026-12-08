@@ -181,37 +181,40 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
 
 ## Phase 5 — Setting, pairing, creation, retry (A) — US1, FR-001 – FR-018
 
-- [ ] T021 [A] `CRM/manifest.ts` setting `crm.quote_led_mode` (admin-api.md §1); `CRM/backend/domain/quote-led-mode.ts`
+- [x] T021 [A] `CRM/manifest.ts` setting `crm.quote_led_mode` (admin-api.md §1); `CRM/backend/domain/quote-led-mode.ts`
   reader; the settings notice on `crm.auto_create_from_quote_requests` registered in
   `CRM/backend/index.ts`. Tests: `CRM/backend/domain/quote-led-mode.test.ts`,
   `CRM/manifest.test.ts` (setting declared, `surfaceFlag: true` once Phase 9 lands — until then
   the field is added by B and asserted here after rebase).
-- [ ] T022 [A] `CRM/backend/services/quote-led-pairing-service.ts`: claim, create, record failure,
+  *Done; `surfaceFlag` still to add with Phase 9.*
+- [x] T022 [A] `CRM/backend/services/quote-led-pairing-service.ts`: claim, create, record failure,
   skip (research R-03). Unit tests beside it with a fake Command bus: idempotent claim, failure
   recorded with full error, backoff schedule, 10 attempts / 24 h → abandoned, mode off → abandoned.
-- [ ] T023 [A] Extend `AutomaticOpportunityInput` and `createForDocument`
+- [x] T023 [A] Extend `AutomaticOpportunityInput` and `createForDocument`
   (`CRM/backend/services/opportunity-service.ts`) with contact, payer, explicit owner and pairing,
   written in the create Command (research R-04). Unit test of owner resolution in
   `CRM/backend/domain/quote-led-owner.test.ts` (assigned → creator → default rule; unreachable
   assignee → default rule, logged).
-- [ ] T024 [A] `opportunity-auto-create-service.ts`: mode branch first; origin not taken in the
+- [x] T024 [A] `opportunity-auto-create-service.ts`: mode branch first; origin not taken in the
   mode; already linked → `skipped: already_linked`; mode off unchanged. Tests in
   `BT/integration/crm/quote-led-create.test.ts`: every creation path (customer submit, admin save,
   admin create and share, command port, clone-to-quote from an order already in another
   opportunity) → exactly one pair with inherited organization, contact, payer (incl. empty),
   currency, channel, owner, custom fields (US1 1–4, 6, 7, 10); no currency → skipped; pre-mode
   quotes never paired (US1 9).
-- [ ] T024a [A] Resubmit (A-1, FR-010): `QR/backend/commands/quote-request-buyer-commands.ts` emits
+  *Done. Not integration-tested here: the command-port and clone-to-quote creation paths and
+  the no-currency skip (unit-covered branch only).*
+- [x] T024a [A] Resubmit (A-1, FR-010): `QR/backend/commands/quote-request-buyer-commands.ts` emits
   `rfq.resubmitted.v1` from the resubmit Command (`rfq.created.v1` still not emitted for it); CRM
   subscribes and, mode on only, runs the creation path of T024 for the new quote. Tests:
   `BT/integration/quote_requests/resubmit-event.test.ts` (emitted once after commit, not on a
   refused resubmit, not a webhook event) and a *Submit again* case in
   `BT/integration/crm/quote-led-create.test.ts` (paired, inheritance as US1 2; mode off → nothing,
   and the classic `auto_create_from_quote_requests` still ignores resubmits, as today).
-- [ ] T025 [A] Project at creation: `projectReadPort.findByRecord` → `projectCommandPort.link`
+- [x] T025 [A] Project at creation: `projectReadPort.findByRecord` → `projectCommandPort.link`
   after commit; new `degrades-without` edge on `projectCommandPort` in `CRM/manifest.ts`. Tests in
   `BT/integration/crm/quote-led-create.test.ts` (US1 5 first half; projects off → no link).
-- [ ] T026 [A] Worker `CRM/backend/workers/quote-led-sweep-worker.ts` (job scheduler
+- [x] T026 [A] Worker `CRM/backend/workers/quote-led-sweep-worker.ts` (job scheduler
   `crm.quote_led.sweep`, 60 s) wired through `ctx.worker` in `CRM/backend/index.ts`; retry branch
   only here (reconcile and catch-up branches in T040). Tests in `CRM/backend/workers/quote-led-sweep-worker.test.ts`
   and `BT/integration/crm/quote-led-retry.test.ts`: one row per claim with
@@ -220,7 +223,10 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
   stale `pending` picked up and counted as an attempt; mode switched off between the failure and
   the next tick → `abandoned` (`mode_off`); 10 attempts / 24 h → `abandoned`; `last_error` capped
   at 4 000 and nulled on success; CRM off → no tick (FR-004).
-- [ ] T027 [A] Value: confirm the computed value counts quote + joined order once (US1 8) — test
+  *Done. Deviation: each row runs in a system scope, not one pinned to its Organization (no
+  org-pinned scope on the module surface); the create names the Organization explicitly. An idle
+  tick (`hasWork` false) writes nothing.*
+- [x] T027 [A] Value: confirm the computed value counts quote + joined order once (US1 8) — test
   only, in `BT/integration/crm/quote-led-create.test.ts`.
 
 **Verification**: `pnpm --filter backend exec vitest run test/integration/crm/quote-led-create.test.ts test/integration/crm/quote-led-retry.test.ts test/integration/crm/auto-create.test.ts test/integration/quote_requests/resubmit-event.test.ts`;

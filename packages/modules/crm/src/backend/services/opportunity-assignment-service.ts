@@ -83,6 +83,12 @@ export class OpportunityAssignmentService {
     });
   }
 
+  /** {@link assertAssignable} as an answer, for a caller that falls back rather than refuses. */
+  async isAssignable(adminUserId: string, organizationId: string): Promise<boolean> {
+    const admin = await this.deps.adminUsers.findById(adminUserId);
+    return isActiveAdministrator(admin) && (await this.deps.canReach(adminUserId, organizationId));
+  }
+
   /**
    * 422 `CRM_ASSIGNEE_INVALID` unless `adminUserId` names an active
    * administrator who may reach `organizationId` — an Opportunity is not given

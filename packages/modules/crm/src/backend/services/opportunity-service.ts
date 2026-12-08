@@ -55,6 +55,8 @@ import { CrmOpportunityTag } from '../entities/crm-opportunity-tag.entity.js';
 import { boardFieldFilterConditions, salesChannelName } from '../domain/board-card-fields.js';
 import { effectiveOpportunityValue, effectiveOpportunityValueSql } from '../domain/effective-value.js';
 import { tellAfterCommit } from './crm-notifier.js';
+import { markPairCreated } from './quote-led-pairing-service.js';
+import { resolveQuoteLedOwner, type QuoteLedOwnerSource } from '../domain/quote-led-owner.js';
 import type { OpportunityAdminSearchQuery, OpportunityAdminSearchRow } from '../admin-search-provider.js';
 import { newlyMentioned, type MentionService, type SavedMentions } from './mention-service.js';
 import { loadOpportunity } from './opportunity-access.js';
@@ -167,11 +169,25 @@ export interface AutomaticOpportunityInput {
    * carry goes the other way.
    */
   carry?: OpportunityCarrySource;
+  /**
+   * `specs/203-quote-led-crm/` research R-04 — a quote's Opportunity in quote-led mode: the
+   * quote's contact and payer, the owner it names (resolved by `resolveQuoteLedOwner`, the
+   * default rule otherwise), and the pairing row the create marks `created` in its own
+   * transaction. Absent for every other automatic creation.
+   */
+  quoteLed?: {
+    customerAccountId: string | null;
+    payerOrganizationId: string | null;
+    owner: QuoteLedOwnerSource;
+    quoteRequestId: string;
+  };
 }
 
 /** What the create Command writes beside the request's own fields. */
 interface CreateOptions {
   source: OpportunitySource;
+  /** `specs/203-quote-led-crm/` — the payer, and the pairing row marked `created` in this transaction. */
+  quoteLed?: { payerOrganizationId: string | null; quoteRequestId: string };
   /** A document linked to the Opportunity in the same transaction (`link_source = 'auto'`). */
   document?: { kind: OpportunityDocumentKind; id: string };
   /** Feature 162 — what the custom-field carry adds to the audit entry (`customFieldCarry`). */
@@ -395,7 +411,13 @@ export class OpportunityService {
   async createForDocument(
     input: AutomaticOpportunityInput,
   ): Promise<{ id: string; number: string } | 'already-linked' | 'refused-by-field-rule'> {
-    const assignedAdminUserId = await this.deps.assignment.resolveDefault(input.organizationId, null);
+    const assignedAdminUserId = input.quoteLed
+      ? await resolveQuoteLedOwner(input.organizationId, input.quoteLed.owner, {
+          isAssignable: (adminUserId, organizationId) => this.deps.assignment.isAssignable(adminUserId, organizationId),
+          resolveDefault: (organizationId) => this.deps.assignment.resolveDefault(organizationId, null),
+          warn: (fields, message) => this.deps.warn(fields, message),
+        })
+      : await this.deps.assignment.resolveDefault(input.organizationId, null);
     const salesChannelId =
       input.salesChannelId !== null &&
       (await this.deps.emFactory().count(SalesChannel, { id: input.salesChannelId })) > 0
@@ -439,11 +461,20 @@ export class OpportunityService {
               salesChannelId,
               assignedAdminUserId,
               valueMode: 'computed',
+              ...(input.quoteLed?.customerAccountId ? { customerAccountId: input.quoteLed.customerAccountId } : {}),
               ...(carry && carry.carried.length > 0 ? { customFieldValues: carry.values } : {}),
             },
             initial.code,
             {
               source: input.source,
+              ...(input.quoteLed
+                ? {
+                    quoteLed: {
+                      payerOrganizationId: input.quoteLed.payerOrganizationId,
+                      quoteRequestId: input.quoteLed.quoteRequestId,
+                    },
+                  }
+                : {}),
               document: { kind: input.document.kind, id: input.document.id },
               ...(carry ? { carryAfter: carry.after } : {}),
             },
@@ -552,6 +583,7 @@ export class OpportunityService {
           source: options.source,
           createdByAdminUserId: actor.actorAdminUserId,
           customFieldValues,
+          ...(options.quoteLed ? { payerOrganizationId: options.quoteLed.payerOrganizationId } : {}),
         });
         // Written now, not at commit: the history row below names this one
         // through a foreign key the unit of work knows nothing about (the
@@ -581,6 +613,16 @@ export class OpportunityService {
             linkedByAdminUserId: null,
           });
         }
+        // Quote-led mode: the pairing becomes `created` with this Opportunity, or nothing is
+        // created — a row abandoned meanwhile (the mode switched off) gets no Opportunity.
+        if (options.quoteLed) {
+          await em.flush();
+          if (!(await markPairCreated(em, options.quoteLed.quoteRequestId, id))) {
+            throw new Error(
+              `crm: the pairing of quote ${options.quoteLed.quoteRequestId} is no longer waiting for an opportunity`,
+            );
+          }
+        }
         // The values go to the Opportunity's own store; the entry names them (#470).
         const values = recordValueChange(em, id, {
           before: null,
@@ -597,6 +639,9 @@ export class OpportunityService {
           after: {
             ...auditSnapshot(opportunity),
             source: options.source,
+            ...(options.quoteLed
+              ? { payerOrganizationId: options.quoteLed.payerOrganizationId, quoteRequestId: options.quoteLed.quoteRequestId }
+              : {}),
             ...(options.document
               ? { linkedDocument: { documentKind: options.document.kind, documentId: options.document.id } }
               : {}),

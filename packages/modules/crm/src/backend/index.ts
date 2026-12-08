@@ -9,6 +9,8 @@ import type {
   AssetsLibraryPort,
   AuditReferenceRegistryPort,
   AuthSessionReadPort,
+  SettingNoticeRegistryPort,
+  ProjectCommandPort,
   CatalogProductReadPort,
   CustomerAccountReadPort,
   CustomFieldCarryPort,
@@ -33,7 +35,7 @@ import type {
   TaskReadPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { CRM_WEBHOOK_EVENT_TYPES, type WebhookEventRegistryPort } from '@endora-commerce/contracts';
+import { CRM_WEBHOOK_EVENT_TYPES, RFQ_RESUBMITTED_EVENT, type WebhookEventRegistryPort } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { Redis } from 'ioredis';
@@ -108,6 +110,19 @@ import { OpportunityReadPortService } from './services/opportunity-read-port.js'
 import { OpportunityService } from './services/opportunity-service.js';
 import { OpportunityTransitionGuardRegistry } from './services/opportunity-transition-guard-registry.js';
 import { QuoteTriggerRegistry } from './services/quote-trigger-registry.js';
+import { createQuoteLedAutoCreateNotice } from './domain/quote-led-mode.js';
+import { QuoteLedPairingService } from './services/quote-led-pairing-service.js';
+import { createCrmProjectLinks, type CrmProjectLinks } from './services/crm-project-links.js';
+import { QuoteLedSweepService } from './services/quote-led-sweep-service.js';
+import { quoteLedSweepTick, startQuoteLedSweep } from './workers/quote-led-sweep-worker.js';
+
+/** `specs/203-quote-led-crm/` — the quote-led services. */
+interface QuoteLedCradle {
+  readonly crmQuoteLedPairingService: QuoteLedPairingService;
+  readonly crmProjectLinks: CrmProjectLinks;
+  readonly crmQuoteLedSweepService: QuoteLedSweepService;
+  readonly crmQuoteLedSweepTick: () => Promise<void>;
+}
 import { OpportunityTransitionService } from './services/opportunity-transition-service.js';
 import { OpportunityValueService } from './services/opportunity-value-service.js';
 import { ReferenceService } from './services/reference-service.js';
@@ -778,7 +793,48 @@ export function registerModule(ctx: ModuleContext): void {
                 );
               }),
             stillPresent: () => effectiveState.isPresent('crm'),
+            pairing: ctx.cradle<QuoteLedCradle>().crmQuoteLedPairingService,
+            projectLinks: ctx.cradle<QuoteLedCradle>().crmProjectLinks,
+            warn: (fields, message) => ctx.log.warn(fields, message),
           }),
+      )
+      .singleton(),
+    // `specs/203-quote-led-crm/` research R-03, R-08.
+    crmQuoteLedPairingService: ctx
+      .asFunction(
+        ({ commandBus }: CrmCradle) =>
+          new QuoteLedPairingService({ commandBus, error: (fields, message) => ctx.log.error(fields, message) }),
+      )
+      .singleton(),
+    crmQuoteLedSweepService: ctx
+      .asFunction(
+        ({ commandBus, emFactory }: CrmCradle) =>
+          new QuoteLedSweepService({
+            commandBus,
+            emFactory,
+            settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+            pairing: ctx.cradle<QuoteLedCradle>().crmQuoteLedPairingService,
+            retry: (quoteRequestId) =>
+              ctx.cradle<PlacedDocumentsCradle>().crmOpportunityAutoCreateService.retryQuoteLed(quoteRequestId),
+          }),
+      )
+      .singleton(),
+    // What one tick of the sweep runs — registered, so a test drives what the consumer runs.
+    crmQuoteLedSweepTick: ctx
+      .asFunction(() =>
+        quoteLedSweepTick({
+          branches: [() => ctx.cradle<QuoteLedCradle>().crmQuoteLedSweepService.retryDue()],
+          isPresent: () => effectiveState.isPresent('crm'),
+          log: ctx.log,
+        }),
+      )
+      .singleton(),
+    crmProjectLinks: ctx
+      .asFunction(() =>
+        createCrmProjectLinks(
+          lazyPort<ProjectReadPort>(ctx, 'projectReadPort'),
+          lazyPort<ProjectCommandPort>(ctx, 'projectCommandPort'),
+        ),
       )
       .singleton(),
   });
@@ -798,6 +854,14 @@ export function registerModule(ctx: ModuleContext): void {
     if (!quoteRequestId) return;
     await enterSystemScope('crm: a quote request was submitted', () =>
       ctx.cradle<PlacedDocumentsCradle>().crmOpportunityAutoCreateService.onQuoteRequestCreated(quoteRequestId),
+    );
+  });
+  // `specs/203-quote-led-crm/` T024a — a quote submitted again is a new quote; quote-led only.
+  ctx.subscribe(RFQ_RESUBMITTED_EVENT, async (payload) => {
+    const quoteRequestId = readEventId(payload, 'rfqId');
+    if (!quoteRequestId) return;
+    await enterSystemScope('crm: a quote request was submitted again', () =>
+      ctx.cradle<PlacedDocumentsCradle>().crmOpportunityAutoCreateService.onQuoteRequestResubmitted(quoteRequestId),
     );
   });
   // --- end of Placed documents ---------------------------------------------------
@@ -960,6 +1024,15 @@ export function registerModule(ctx: ModuleContext): void {
     for (const eventType of CRM_WEBHOOK_EVENT_TYPES) registry.register({ ownerModuleId: 'crm', eventType });
   });
   // --- end of Outbound webhooks --------------------------------------------------
+
+  // --- Quote-led mode (`specs/203-quote-led-crm/`) ------------------------------
+  // FR-002, research R-02 — while the mode is on, the Settings screen shows the old
+  // per-quote auto-create setting as included in it.
+  ctx.onBoot(() => {
+    lazyPort<SettingNoticeRegistryPort>(ctx, 'settingNoticeRegistry').register(
+      createQuoteLedAutoCreateNotice(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort')),
+    );
+  });
 
   // --- Lookups (research N-D4) -------------------------------------------------
   // What the screens' pickers choose from — Organizations, Sales Channels,
@@ -1322,6 +1395,16 @@ export function registerModule(ctx: ModuleContext): void {
       tick: cradle.crmEventReminderTick,
       isPresent: () => effectiveState.isPresent('crm'),
       hasWork: () => cradle.crmEventReminderService.hasSweepWork(),
+      processRunsWorkers: cradle.processRunsWorkers,
+      moduleQueueRedis: cradle.moduleQueueRedis,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => app.addHook('onClose', close),
+    });
+    // `specs/203-quote-led-crm/` T026 — quote-led mode's sweep, on the same terms.
+    await startQuoteLedSweep({
+      tick: ctx.cradle<QuoteLedCradle>().crmQuoteLedSweepTick,
+      isPresent: () => effectiveState.isPresent('crm'),
+      hasWork: () => ctx.cradle<QuoteLedCradle>().crmQuoteLedSweepService.hasWork(),
       processRunsWorkers: cradle.processRunsWorkers,
       moduleQueueRedis: cradle.moduleQueueRedis,
       attach: (worker) => ctx.worker(worker, { logger: app.log }),

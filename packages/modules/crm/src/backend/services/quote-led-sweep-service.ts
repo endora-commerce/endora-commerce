@@ -1,0 +1,146 @@
+import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
+import { isQuoteLedMode } from '../domain/quote-led-mode.js';
+import type { AutoCreateOutcome } from './opportunity-auto-create-service.js';
+import {
+  PAIRING_MAX_ATTEMPTS,
+  type PairingQuote,
+  type QuoteLedPairingService,
+} from './quote-led-pairing-service.js';
+
+/**
+ * The retry branch of quote-led mode's sweep (`specs/203-quote-led-crm/` research R-03 §4–5):
+ * the `failed` rows that are due and the `pending` rows older than five minutes (a crash between
+ * the claim and the create), **one row at a time** — each claimed by `for update skip locked
+ * limit 1` in a Command of its own, which leases it and counts the run as an attempt — at most
+ * {@link SWEEP_MAX_ROWS} a tick, each create bounded by {@link SWEEP_ROW_TIMEOUT_MS}.
+ *
+ * The mode is read once per tick: found off, every claimed row is `abandoned` (`mode_off`).
+ * A row that has used its attempts is `abandoned` (`attempts_exhausted`) without another run.
+ */
+export const SWEEP_MAX_ROWS = 50;
+export const SWEEP_ROW_TIMEOUT_MS = 30_000;
+/** How long a claimed row is hidden from the next claim while its create runs. */
+export const SWEEP_LEASE_SECONDS = 120;
+
+export interface ClaimedPairing extends PairingQuote {
+  readonly state: 'pending' | 'failed';
+  /** After this run was counted. */
+  readonly attempts: number;
+}
+
+export interface QuoteLedSweepDeps {
+  readonly commandBus: Pick<CommandBus, 'run'>;
+  readonly settings: Pick<SettingsReadPort, 'get'>;
+  readonly pairing: Pick<QuoteLedPairingService, 'settle' | 'recordFailure'>;
+  readonly retry: (quoteRequestId: string) => Promise<AutoCreateOutcome>;
+  readonly timeoutMs?: number;
+  readonly maxRows?: number;
+  /** For {@link QuoteLedSweepService.hasWork}; absent, every tick is a pass. */
+  readonly emFactory?: () => EntityManager;
+}
+
+export interface SweepReport {
+  readonly retried: number;
+  readonly abandoned: number;
+}
+
+/** The claim: the next due row, leased and counted, or nothing. */
+export function claimNextPairingCommand(): Command<ClaimedPairing | null> {
+  return {
+    action: 'crm.quote_opportunity.sweep_claim',
+    objectType: 'crm_quote_opportunity',
+    objectId: 'sweep',
+    run: async ({ em }) => {
+      const rows = await em.execute<
+        Array<{ quote_request_id: string; quote_business_id: string; organization_id: string; state: 'pending' | 'failed'; attempts: number }>
+      >(
+        `update "crm_quote_opportunities" q
+            set "attempts" = q."attempts" + 1,
+                "next_attempt_at" = now() + interval '${SWEEP_LEASE_SECONDS} seconds',
+                "first_failed_at" = coalesce(q."first_failed_at", now()),
+                "updated_at" = now()
+          where q."id" = (
+            select "id" from "crm_quote_opportunities"
+             where "state" in ('pending', 'failed') and "next_attempt_at" <= now()
+             order by "next_attempt_at", "id"
+             for update skip locked
+             limit 1)
+          returning q."quote_request_id", q."quote_business_id", q."organization_id", q."state", q."attempts"`,
+      );
+      const row = rows[0];
+      // Bookkeeping of the retry queue: what the run did is audited by its own Command.
+      if (!row) return { result: null, skipAudit: true };
+      return {
+        result: {
+          id: row.quote_request_id,
+          businessId: row.quote_business_id,
+          organizationId: row.organization_id,
+          state: row.state,
+          attempts: row.attempts,
+        },
+        skipAudit: true,
+      };
+    },
+  };
+}
+
+export class QuoteLedSweepService {
+  constructor(private readonly deps: QuoteLedSweepDeps) {}
+
+  /** Whether a row is due — yes or no, read without a tenant scope (raw SQL, no filter). */
+  async hasWork(): Promise<boolean> {
+    if (!this.deps.emFactory) return true;
+    const rows = await this.deps.emFactory().execute<Array<{ due: boolean }>>(
+      `select exists(select 1 from "crm_quote_opportunities"
+                      where "state" in ('pending', 'failed') and "next_attempt_at" <= now()) as "due"`,
+    );
+    return rows[0]?.due === true;
+  }
+
+  async retryDue(): Promise<SweepReport> {
+    const modeOn = await isQuoteLedMode(this.deps.settings);
+    let retried = 0;
+    let abandoned = 0;
+    for (let n = 0; n < (this.deps.maxRows ?? SWEEP_MAX_ROWS); n += 1) {
+      const row = await this.deps.commandBus.run(claimNextPairingCommand());
+      if (!row) break;
+      if (!modeOn) {
+        await this.deps.pairing.settle(row, 'abandoned', 'mode_off');
+        abandoned += 1;
+        continue;
+      }
+      // The run just counted is one more than the stop allows: a row that crashed the process
+      // on each of its attempts is given up here rather than run again.
+      if (row.attempts > PAIRING_MAX_ATTEMPTS) {
+        await this.deps.pairing.settle(row, 'abandoned', 'attempts_exhausted');
+        abandoned += 1;
+        continue;
+      }
+      await this.#runBounded(row);
+      retried += 1;
+    }
+    return { retried, abandoned };
+  }
+
+  async #runBounded(row: ClaimedPairing): Promise<void> {
+    const timeoutMs = this.deps.timeoutMs ?? SWEEP_ROW_TIMEOUT_MS;
+    let timer: NodeJS.Timeout | undefined;
+    const timedOut = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), timeoutMs);
+    });
+    try {
+      const outcome = await Promise.race([this.deps.retry(row.id), timedOut]);
+      if (outcome === 'timeout') {
+        await this.deps.pairing.recordFailure(
+          row.id,
+          new Error(`crm: creating the opportunity of quote ${row.id} took longer than ${timeoutMs} ms`),
+          { attemptCounted: true },
+        );
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}

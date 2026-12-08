@@ -6,6 +6,8 @@ import {
   type QuoteRequestAssignInWrite,
   type QuoteRequestCreateHookData,
   type QuoteRequestCreateOutbox,
+  RFQ_RESUBMITTED_EVENT,
+  type RfqResubmittedEvent,
   type QuoteRequestResubmitHookData,
   type QuoteRequestResubmitOutbox,
 } from '@endora-commerce/contracts';
@@ -162,7 +164,9 @@ export function makeBuyerCreateQuoteRequestCommand(
  * from the lines of `sourceQuoteRequestId` (copied by `RfqService.resubmit`,
  * which refuses before building this), with the `created` entry naming its
  * source, the `re-submitted` entry and the `resubmitted` notification records.
- * It announces no domain event — it never has. Hookable as
+ * It announces `rfq.resubmitted.v1` after commit (`specs/203-quote-led-crm/` A-1, FR-010) —
+ * not `rfq.created.v1`, which it never sent, so the classic auto-create still ignores it; not
+ * offered to webhooks. Hookable as
  * `QUOTE_REQUEST_HOOKABLE_ACTIONS.resubmit`, with the same `assign` as the
  * create; the source request is not written.
  */
@@ -180,7 +184,16 @@ export function makeBuyerResubmitQuoteRequestCommand(
       payload: { type: 're-submitted', sourceRfqId: source, newRfqId: rfq.id },
     }),
     change: 'resubmitted',
-    event: null,
+    event: (rfq) => {
+      const payload: RfqResubmittedEvent = {
+        eventId: randomUUID(),
+        occurredAt: new Date().toISOString(),
+        rfqId: rfq.id,
+        sourceRfqId: source,
+        organizationId: rfq.organizationId,
+      };
+      return { eventName: RFQ_RESUBMITTED_EVENT, payload: payload as EventBase };
+    },
   });
 }
 

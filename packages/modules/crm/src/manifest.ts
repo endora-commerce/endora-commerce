@@ -28,6 +28,7 @@ export const CRM_SETTING_CODES = {
   AUTO_CREATE_FROM_ORDERS: 'crm.auto_create_from_orders',
   AUTO_CREATE_FROM_QUOTE_REQUESTS: 'crm.auto_create_from_quote_requests',
   BOARD_CARD_FIELDS: 'crm.board_card_fields',
+  QUOTE_LED_MODE: 'crm.quote_led_mode',
 } as const;
 
 const settings = defineModuleSettingsManifest({
@@ -67,6 +68,17 @@ const settings = defineModuleSettingsManifest({
       name: 'Create an opportunity for every new quote request',
       description:
         'When on, a quote request created after this is switched on — submitted by a customer, or prepared by an administrator on a customer\'s behalf — gets a sales opportunity of its own, linked to it: for the quote request\'s organization, in the start status, assigned by the default rule, with a value calculated from the quote request. Never for a quote request that is already linked to an opportunity, which includes one created from within an opportunity. Needs the Quote Requests module to be on. Off by default.',
+      groupCode: 'crm',
+      valueType: 'boolean',
+      defaultValue: false,
+    },
+    {
+      // `specs/203-quote-led-crm/` FR-001, research R-02 — platform-wide, read per use through
+      // `backend/domain/quote-led-mode.ts`, never cached.
+      code: CRM_SETTING_CODES.QUOTE_LED_MODE,
+      name: 'One opportunity per quote (quote-led mode)',
+      description:
+        "When on, every quote created after this is switched on gets its own sales opportunity, created and moved by the system: its stages follow the quote, its notes, messages, events and attachments are on the quote's page, and nobody creates or links an opportunity by hand. Quotes that already exist get none. Switching it off keeps every opportunity and its history. Off by default.",
       groupCode: 'crm',
       valueType: 'boolean',
       defaultValue: false,
@@ -307,6 +319,19 @@ export const manifest = defineModuleManifest({
         'in front of the gate: a referenced Project renders as unavailable and the `@@` list offers ' +
         'none. A reference holds its Project by value, so no table of that owner is referenced from ' +
         "this module's schema.",
+    },
+    // `specs/203-quote-led-crm/` research R-08 — in quote-led mode a quote's Opportunity joins
+    // and leaves the quote's Project through `projects`' command port.
+    {
+      moduleId: 'projects',
+      name: 'projectCommandPort',
+      kind: 'degrades-without',
+      whenAbsent: "A quote's Opportunity is not added to the quote's Project, nor removed from it.",
+      reason:
+        'Every call into this owner goes through `crm-project-links.ts`, whose callers ask ' +
+        '`isPresent()` in front of the gate: with Projects off the link is not written, from that ' +
+        'decision rather than from a caught refusal. A link is that owner\'s row; no table of it is ' +
+        "referenced from this module's schema.",
     },
     // Issue #474 (owner ruling of 2026-10-27) — the reporting time zone CRM
     // analytics count days in, owned by `analytics` so no single reporting

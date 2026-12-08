@@ -24,7 +24,8 @@ function service(overrides: Partial<OpportunityAutoCreateServiceDeps> = {}) {
   const deps = {
     orders: { findById: vi.fn(async () => order) },
     organizations: { findById: vi.fn(async () => ({ id: ORGANIZATION_ID, name: 'Acme' })) },
-    settings: { get: vi.fn(async () => true) },
+    // Every switch on except quote-led mode (feature 203), which has its own tests.
+    settings: { get: vi.fn(async (code: string) => code !== 'crm.quote_led_mode') },
     quoteRequests: {
       isPresent: vi.fn(() => true),
       load: vi.fn(async () => ({
@@ -302,7 +303,8 @@ describe('OpportunityAutoCreateService — a document created from an Opportunit
       organizationId: ORGANIZATION_ID,
       createdByAdminUserId: ADMIN_ID,
     });
-    expect(deps.settings.get).not.toHaveBeenCalled();
+    // Quote-led mode (feature 203) is asked first; the classic setting is not.
+    expect(deps.settings.get).not.toHaveBeenCalledWith('crm.auto_create_from_quote_requests', null, expect.anything());
     expect(deps.createForDocument).not.toHaveBeenCalled();
   });
 
