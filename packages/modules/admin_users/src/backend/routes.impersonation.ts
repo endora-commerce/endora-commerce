@@ -10,6 +10,7 @@ import type {} from '@fastify/cookie';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   ADMIN_SESSION_COOKIE_NAME,
+  ADMIN_SESSION_COOKIE_SAME_SITE,
   ERROR_CODES,
   SESSION_COOKIE_NAME,
   impersonationRequestSchema,
@@ -170,14 +171,20 @@ function setSessionCookie(reply: FastifyReply, value: string, expiresAt: Date): 
 
 /** Set the admin session in the dedicated admin cookie. */
 function setAdminSessionCookie(reply: FastifyReply, value: string, expiresAt: Date): void {
-  setCookie(reply, ADMIN_SESSION_COOKIE_NAME, value, expiresAt);
+  setCookie(reply, ADMIN_SESSION_COOKIE_NAME, value, expiresAt, ADMIN_SESSION_COOKIE_SAME_SITE);
 }
 
-function setCookie(reply: FastifyReply, name: string, value: string, expiresAt: Date): void {
+function setCookie(
+  reply: FastifyReply,
+  name: string,
+  value: string,
+  expiresAt: Date,
+  sameSite: 'lax' | 'strict' = 'lax',
+): void {
   reply.setCookie(name, value, {
     path: '/',
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite,
     secure: process.env['NODE_ENV'] === 'production',
     expires: expiresAt,
     signed: false,

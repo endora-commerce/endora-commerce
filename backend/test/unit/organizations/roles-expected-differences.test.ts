@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   EXPECTED_DIFFERENCES,
   type ExpectedDifferenceFamily,
+  type LaterUpgrade,
 } from '../../fixtures/organization-roles/expected-differences.js';
 import {
   ORACLE_REQUESTS,
@@ -27,8 +28,11 @@ import {
  * in the fixture alone is an allocation nobody wrote into the contract.
  */
 
-/** §6.1's *Lands in* column, row by row (rows 1–26, in the contract's order). */
-const LANDS_IN: Readonly<Record<string, 'WP-03' | 'WP-04' | 'WP-06'>> = {
+/**
+ * §6.1's *Lands in* column, row by row (rows 1–26, in the contract's order),
+ * then the F6 rows, each landed by the later upgrade that moves it.
+ */
+const LANDS_IN: Readonly<Record<string, 'WP-03' | 'WP-04' | 'WP-06' | LaterUpgrade>> = {
   'members.list:P.owner': 'WP-03',
   'invitations.list:P.owner': 'WP-03',
   'orgCarts.list:P.owner': 'WP-04',
@@ -55,22 +59,25 @@ const LANDS_IN: Readonly<Record<string, 'WP-03' | 'WP-04' | 'WP-06'>> = {
   'oneClick.place:B.regular': 'WP-06',
   'invitations.list:A.admin': 'WP-03',
   'invitations.list:B.admin': 'WP-03',
+  'cart.read:B.regular': 'carts-approved-contents',
+  'order.place:B.regular': 'carts-approved-contents',
 };
 
-/** §6.1 *Families*: how many rows each holds. */
+/** §6.1 *Families*: how many rows each holds; F6, the later upgrades' rows. */
 const FAMILY_SIZES: Readonly<Record<ExpectedDifferenceFamily, number>> = {
   F1: 13,
   F2: 8,
   F3: 1,
   F4: 2,
   F5: 2,
+  F6: 2,
 };
 
 const entries = Object.entries(EXPECTED_DIFFERENCES);
 
 describe('170 — the expected differences of the roles upgrade (§6.1)', () => {
-  it('holds 26 rows in the five families §6.1 counts', () => {
-    expect(entries).toHaveLength(26);
+  it('holds the 26 rows of the five families §6.1 counts, and the later upgrades\' rows', () => {
+    expect(entries.filter(([, row]) => row.family !== 'F6')).toHaveLength(26);
     const sizes: Record<string, number> = {};
     for (const [, row] of entries) sizes[row.family] = (sizes[row.family] ?? 0) + 1;
     expect(sizes).toEqual(FAMILY_SIZES);

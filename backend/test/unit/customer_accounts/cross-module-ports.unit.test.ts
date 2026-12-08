@@ -173,6 +173,23 @@ describe('customer_accounts — sessions over a port, MFA over a contract, crypt
     expect(destroyed()).toEqual(['s-1']);
   });
 
+  it('signs out by cookie only the session the cookie resolves to', async () => {
+    const account = await makeAccount('a-very-strong-pass');
+    const { em } = ownTablesOnly(account);
+    const { port, destroyed } = sessionPort({ cookieValue: 'cookie-value', expiresAt: new Date() });
+    const proven = await port.createSession({ kind: 'customer', customerAccountId: 'c-1' });
+    port.loadSession = async (cookieValue) =>
+      cookieValue === 's-1.right-token' ? { kind: 'customer', session: proven.session } : null;
+    const service = new CustomerAuthService(em, port);
+
+    await service.logoutByCookie('s-1.wrong-token');
+    await service.logoutByCookie('s-1.');
+    expect(destroyed()).toEqual([]);
+
+    await service.logoutByCookie('s-1.right-token');
+    expect(destroyed()).toEqual(['s-1']);
+  });
+
   it('rehashes a changed password with the kernel hasher', async () => {
     const account = await makeAccount('a-very-strong-pass');
     const { em } = ownTablesOnly(account);

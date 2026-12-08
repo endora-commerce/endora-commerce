@@ -11,5 +11,6 @@
   "settingGroups.payments.name": "Płatności",
   "settingLabels.payments.enabled.name": "Płatności włączone",
   "transactionalEmails.payment_status_changed.name": "Zmiana statusu płatności",
-  "module.description": "Obsługa płatności na platformie: wbudowane adaptery (przelew, płatność przy odbiorze osobistym, limit kredytowy, bramka), zapis płatności przy każdym zamówieniu i proces rozliczenia, do którego podłączają się integracje z operatorami płatności. Po wyłączeniu zamówienie nie oferuje żadnej metody płatności, a sklep nie przyjmuje zamówień."
+  "module.description": "Obsługa płatności na platformie: wbudowane adaptery (przelew, płatność przy odbiorze osobistym, limit kredytowy, bramka), zapis płatności przy każdym zamówieniu i proces rozliczenia, do którego podłączają się integracje z operatorami płatności. Po wyłączeniu zamówienie nie oferuje żadnej metody płatności, a sklep nie przyjmuje zamówień.",
+  "orderPayments.settlementMismatch": "Nie zaksięgowano: rozliczenie na {notified} różni się od należnej kwoty {expected}. Płatność pozostaje oczekująca do wyjaśnienia."
 }

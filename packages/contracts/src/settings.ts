@@ -137,6 +137,26 @@ export const SettingManifestEntrySchema = z
      * single-line field every `string` setting had before the flag existed.
      */
     multiline: z.boolean().optional(),
+    /**
+     * A permission code the generic Settings routes require, **in addition to**
+     * `settings:read`, to read this setting: `GET /api/v1/admin/settings/:code`
+     * answers 403 without it, and the list leaves the setting out. Name a code
+     * the owning module already enforces on its own surface for the same
+     * setting. Nothing is inferred: absent, `settings:read` alone is enough.
+     *
+     * A code the permission catalogue does not know refuses the boot.
+     */
+    readPermission: z.string().min(1).optional(),
+    /**
+     * A permission code the generic Settings routes require, **in addition to**
+     * `settings:write`, to change this setting: `PUT …/:code/value` and
+     * `DELETE …/:code/values` answer 403 without it, and the list returns the
+     * setting with `editable: false`. Reading it is decided by
+     * {@link readPermission} alone. Absent, `settings:write` alone is enough.
+     *
+     * A code the permission catalogue does not know refuses the boot.
+     */
+    writePermission: z.string().min(1).optional(),
   })
   .refine((s) => s.valueType !== 'secret' || s.defaultValue === '', {
     message:
@@ -298,6 +318,13 @@ export const SettingDtoSchema = z.object({
    * setting the ordinary write path refuses (the audited Command owns it).
    */
   activationControl: z.boolean().optional(),
+  /**
+   * The owning module's permission code the caller lacks to change this
+   * setting (its manifest's `writePermission`). Present only then, and
+   * `editable` is `false` with it; the Settings screen names the code so the
+   * operator knows what to grant.
+   */
+  missingWritePermission: z.string().optional(),
   /**
    * Issue #930 — present only while the owning module says the stored value is
    * not in force (see {@link SettingNoticeSchema}). Absent otherwise.

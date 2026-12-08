@@ -47,8 +47,11 @@ export async function approvalSubmissionRequired(
 
 /**
  * Issue #648 — whether a basket still awaits approval and so may not be placed:
- * the rule applies to its owner and it is not `approved`. A basket with no
- * owner (an anonymous one) is never placed and is not this rule's to refuse.
+ * the rule applies to its owner and it is not approved **as it stands** — it
+ * is `approved` and its lines and payer are still those the approval covered
+ * (`approvedContentsCurrent`). An `approved` basket whose contents moved is
+ * judged as one that was never approved. A basket with no owner (an anonymous
+ * one) is never placed and is not this rule's to refuse.
  *
  * Judged on the owner's permission **now**, never on the stored approval state
  * alone (research R-25): a `pending` basket whose owner has since gained the
@@ -62,9 +65,14 @@ export async function basketAwaitsApproval(
     organizationId: string;
     /** The owner's role, when the caller knows it (FR-080; see `CartApprovalBuyer`). */
     organizationRoleId?: string | null;
+    /**
+     * Whether the basket still answers the fingerprint its approval stored
+     * (`cart-approval-contents.ts`). Read only for an `approved` basket.
+     */
+    approvedContentsCurrent: boolean;
   },
 ): Promise<boolean> {
-  if (input.cart.approvalStatus === 'approved') return false;
+  if (input.cart.approvalStatus === 'approved' && input.approvedContentsCurrent) return false;
   if (input.cart.customerAccountId === null) return false;
   return approvalSubmissionRequired(reads, {
     customerAccountId: input.cart.customerAccountId,

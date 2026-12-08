@@ -292,6 +292,8 @@ export const manifest = defineModuleManifest({
     { code: 'MFA_NO_PENDING_ENROLMENT' },
     { code: 'MFA_REAUTH_REQUIRED' },
     { code: 'MFA_SOCIAL_LAST_CREDENTIAL' },
+    // A link asked for a provider the account already has an identity of.
+    { code: 'MFA_SOCIAL_PROVIDER_ALREADY_LINKED' },
     { code: 'MFA_TOO_MANY_ATTEMPTS' },
     { code: 'MFA_WRONG_SURFACE' },
     { code: 'TWO_FACTOR_REQUIRED' },

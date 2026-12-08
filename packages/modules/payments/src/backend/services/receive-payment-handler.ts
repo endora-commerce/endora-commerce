@@ -3,10 +3,12 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   ORDER_STATUS_ON_HOLD,
+  compareDecimals,
   decimalText,
   hasAtMostTwoDecimals,
   roundHalfUp,
   type ReceivePayment,
+  type ReceivePaymentSettlementMismatch,
 } from '@endora-commerce/contracts';
 import type {
   OrderCommandPort,
@@ -112,6 +114,58 @@ export interface ReceivePaymentResult {
    */
   orderStatus: string | null;
   idempotent: boolean;
+  /**
+   * Present only when a success was not applied because its reported amount or
+   * currency differs from what the attempt was owed (see
+   * `ReceivePaymentSettlementMismatch` in `@endora-commerce/contracts`).
+   */
+  settlementMismatch?: ReceivePaymentSettlementMismatch;
+}
+
+/** Where a differing settlement is kept on the attempt, beside `refundAnomaly`. */
+export const SETTLEMENT_MISMATCH_KEY = 'settlementMismatch';
+
+/**
+ * Compare what a provider reported settling with what the attempt was owed.
+ *
+ * Only what was reported is compared, so a gateway that reports neither field
+ * is applied as before. The amount is compared exactly on its decimal digits
+ * and never rounded (`specs/conventions/pricing.md`: an amount an integration
+ * reports with more than two places is not rounded), so `100.004` does not
+ * equal the stored `100.00`; trailing zeros are not significant. A currency
+ * code is compared case-insensitively, since providers differ in case.
+ *
+ * Answers `null` on a match.
+ */
+function settlementDifference(
+  payment: Payment,
+  input: ReceivePayment,
+): Omit<ReceivePaymentSettlementMismatch, 'recordedAt'> | null {
+  const notifiedAmount = input.amount === undefined ? null : decimalText(input.amount);
+  const notifiedCurrency = input.currency === undefined ? null : input.currency;
+  const amountDiffers = notifiedAmount !== null && compareDecimals(notifiedAmount, payment.amount) !== 0;
+  const currencyDiffers =
+    notifiedCurrency !== null && notifiedCurrency.toUpperCase() !== payment.currency.toUpperCase();
+  if (!amountDiffers && !currencyDiffers) return null;
+  return {
+    amountDiffers,
+    currencyDiffers,
+    expectedAmount: payment.amount,
+    expectedCurrency: payment.currency,
+    notifiedAmount,
+    notifiedCurrency,
+    externalReference: input.externalReference ?? null,
+  };
+}
+
+/** Whether the attempt already carries this very difference (a repeated notification). */
+function sameDifference(
+  recorded: unknown,
+  difference: Omit<ReceivePaymentSettlementMismatch, 'recordedAt'>,
+): recorded is ReceivePaymentSettlementMismatch {
+  if (!recorded || typeof recorded !== 'object') return false;
+  const r = recorded as Record<string, unknown>;
+  return (Object.keys(difference) as Array<keyof typeof difference>).every((key) => r[key] === difference[key]);
 }
 
 /**
@@ -224,7 +278,10 @@ export class ReceivePaymentHandler {
     // write it performs. The reason on this marker used to claim that audit
     // while the handler assigned `order.status` itself and reached the orders
     // flow at no point (feature 085, R3); Phase D made the claim true by
-    // routing the move through the seam that carries it.
+    // routing the move through the seam that carries it. A success whose
+    // amount or currency differs from what was owed moves no status at all: it
+    // only records the difference on the attempt's own `providerDetails`, as
+    // `reflectRefund` records a refund it could not apply.
     const em = this.emFactory();
     const result = await em.transactional(async (tx) => {
       const payment = await this.resolvePayment(tx, input);
@@ -251,6 +308,54 @@ export class ReceivePaymentHandler {
           transition: null as { to: string; setting: TransitionTrigger } | null,
           refused: null as { from: string; to: string } | null,
           owesEffects: false,
+          mismatch: null as ReceivePaymentSettlementMismatch | null,
+        };
+      }
+
+      // A success is applied only when what the provider reports settling is
+      // what the attempt was owed. A differing one changes nothing about the
+      // payment's status or the order: it is kept on the attempt, beside the
+      // provider's own details, for an operator to follow up, and the call
+      // answers normally so the gateway acknowledges the provider — a throw
+      // would be redelivered and differ again on every delivery. A repeat of
+      // the same notification finds it already recorded and writes nothing.
+      // A success that reports no amount or no currency is still applied, but
+      // that is deprecated since 0.115.0: both become required on a success in
+      // a later minor release (contract-surface.md § Deprecation). The warning
+      // is how a gateway module learns it a release ahead.
+      if (input.outcome === 'success') {
+        const missing = [
+          ...(input.amount === undefined ? ['amount'] : []),
+          ...(input.currency === undefined ? ['currency'] : []),
+        ];
+        if (missing.length > 0) {
+          this.log.warn(
+            { paymentId: payment.id, orderId: payment.orderId, missing },
+            'payments: a successful settlement reported no ' + missing.join(' or ') + '; it was applied ' +
+              'unchecked, and both will be required in a later minor release',
+          );
+        }
+      }
+      const difference = input.outcome === 'success' ? settlementDifference(payment, input) : null;
+      if (difference) {
+        const recorded = payment.providerDetails?.[SETTLEMENT_MISMATCH_KEY];
+        const repeat = sameDifference(recorded, difference);
+        const mismatch: ReceivePaymentSettlementMismatch = repeat
+          ? recorded
+          : { ...difference, recordedAt: new Date().toISOString() };
+        if (!repeat) {
+          payment.providerDetails = { ...(payment.providerDetails ?? {}), [SETTLEMENT_MISMATCH_KEY]: mismatch };
+          await tx.flush();
+        }
+        return {
+          payment,
+          orderStatus: null as string | null,
+          idempotent: repeat,
+          emit: false,
+          transition: null as { to: string; setting: TransitionTrigger } | null,
+          refused: null as { from: string; to: string } | null,
+          owesEffects: false,
+          mismatch: mismatch as ReceivePaymentSettlementMismatch | null,
         };
       }
 
@@ -317,8 +422,35 @@ export class ReceivePaymentHandler {
         transition,
         refused,
         owesEffects: applied?.owesEffects ?? false,
+        mismatch: null as ReceivePaymentSettlementMismatch | null,
       };
     });
+
+    if (result.mismatch) {
+      if (!result.idempotent) {
+        this.log.warn(
+          {
+            paymentId: result.payment.id,
+            orderId: result.payment.orderId,
+            expectedAmount: result.mismatch.expectedAmount,
+            expectedCurrency: result.mismatch.expectedCurrency,
+            notifiedAmount: result.mismatch.notifiedAmount,
+            notifiedCurrency: result.mismatch.notifiedCurrency,
+            externalReference: result.mismatch.externalReference,
+          },
+          'payments: a settlement was reported with an amount or currency that differs from what the payment ' +
+            'was owed; it was not applied, the payment stays pending, and the difference is recorded for ' +
+            'follow-up (providerDetails.settlementMismatch)',
+        );
+      }
+      return {
+        paymentId: result.payment.id,
+        status: result.payment.status,
+        orderStatus: null,
+        idempotent: result.idempotent,
+        settlementMismatch: result.mismatch,
+      };
+    }
 
     if (result.refused) {
       this.log.warn(
