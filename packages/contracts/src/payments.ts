@@ -236,11 +236,43 @@ export interface PaymentReferencePort {
   mergeProviderDetails(paymentId: string, patch: Record<string, unknown>): Promise<boolean>;
 }
 
+/**
+ * A settlement whose amount or currency differs from what the payment attempt
+ * was owed. It is not applied: the attempt keeps its status, the order is not
+ * moved, and no `payment.received.v1` is emitted. The same record is kept on
+ * the attempt as `providerDetails.settlementMismatch` for follow-up, and the
+ * admin payment history shows it.
+ */
+export interface ReceivePaymentSettlementMismatch {
+  amountDiffers: boolean;
+  currencyDiffers: boolean;
+  /** The attempt's own amount, as stored (two places). */
+  expectedAmount: string;
+  expectedCurrency: string;
+  /** The amount the provider reported, as its decimal text; `null` when it reported none. */
+  notifiedAmount: string | null;
+  /** The currency the provider reported, as reported; `null` when it reported none. */
+  notifiedCurrency: string | null;
+  /** The provider's reference for the settlement, when it gave one. */
+  externalReference: string | null;
+  /** ISO timestamp of when the difference was first recorded. */
+  recordedAt: string;
+}
+
 export interface ReceivePaymentResult {
   paymentId: string;
   status: PaymentAttemptStatus;
   orderStatus: string | null;
   idempotent: boolean;
+  /**
+   * Present only when a `success` was not applied because its reported amount
+   * or currency differs from what the attempt was owed. `status` is then the
+   * attempt's unchanged status and `orderStatus` is `null`. The call does not
+   * throw, so a gateway acknowledges the provider and is not sent the same
+   * notification again; a repeat of the same notification answers
+   * `idempotent: true` and records nothing new.
+   */
+  settlementMismatch?: ReceivePaymentSettlementMismatch;
 }
 
 /** What a gateway reports when a provider reflects a refund back to us. */

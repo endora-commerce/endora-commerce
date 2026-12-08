@@ -2159,17 +2159,22 @@ export class OrderService {
         // approval state); a refusal lands here, before anything is reserved or
         // written, so the basket survives as it was. A working basket is exempt:
         // its lines are an administrator's, an API client's or a one-click buy's,
-        // never the member's basket the approval was asked for.
+        // never the member's basket the approval was asked for. An approval covers
+        // the lines and the payer it was given for, so `carts` compares them on
+        // this transaction — the basket this placement holds.
         if (
           !workingBasketId &&
-          (await this.neighbours.cartPlacementApply.awaitsApproval({
-            cart,
-            organizationId: ctx.organizationId,
-            // The placer's own role, only for the placer's own basket (FR-080).
-            ...(ctx.organizationRoleId && cart.customerAccountId === ctx.customerAccountId
-              ? { organizationRoleId: ctx.organizationRoleId }
-              : {}),
-          }))
+          (await this.neighbours.cartPlacementApply.awaitsApproval(
+            {
+              cart,
+              organizationId: ctx.organizationId,
+              // The placer's own role, only for the placer's own basket (FR-080).
+              ...(ctx.organizationRoleId && cart.customerAccountId === ctx.customerAccountId
+                ? { organizationRoleId: ctx.organizationRoleId }
+                : {}),
+            },
+            tx,
+          ))
         ) {
           throw cartApprovalRequired(cart);
         }

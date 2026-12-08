@@ -32,6 +32,41 @@ modułów, które mogą mieć nazwę w liczbie pojedynczej (obok `example`).
   administratora oraz rozpoczęte przez niego sesje logowania jako klient, opcjonalnie
   pozostawiając jedną.
 
+## Czas życia sesji
+
+O tym, jak długo żyje sesja, decyduje serwer, zależnie od jej rodzaju:
+
+| Rodzaj | Kończy się po | Okno bezczynności |
+| --- | --- | --- |
+| Administrator | 12 godzinach od zalogowania | ustawienie `admin.idle_logout_minutes` |
+| Logowanie jako klient | 1 godzinie od rozpoczęcia | ustawienie `admin.idle_logout_minutes` |
+| Klient | 30 dniach | brak |
+
+- **Sprawdzane przy każdym odczycie.** `SessionService.loadSession` sprawdza sesję administratora
+  albo sesję logowania jako klient pod kątem obu limitów za każdym razem, gdy ją rozpoznaje. Limit
+  liczony od zalogowania jest liczony także od `created_at`, więc obowiązuje również sesję wydaną z
+  dłuższym terminem ważności.
+- **Okno bezczynności** jest liczone od `last_seen_at`, które odczyt sesji odświeża. Ustawienie
+  jest odczytywane przy każdym sprawdzeniu, więc zmieniona wartość obowiązuje od następnego
+  żądania. Gdy nie ma ono dodatniej wartości albo nie da się go odczytać, okno wynosi 60 minut —
+  tyle, ile domyślna wartość ustawienia i ile w tej samej sytuacji stosuje licznik bezczynności
+  samego Admin UI. Ponieważ `last_seen_at` jest zapisywane najwyżej raz na minutę, sesja kończy się
+  nie wcześniej niż po upływie okna od ostatniego żądania i nie później niż minutę po tym czasie.
+- **Zakończona sesja jest usuwana** — jej wiersz i wpis w pamięci podręcznej — i dostaje dokładnie
+  taką odpowiedź jak sesja, która nie istnieje: `loadSession` zwraca `null`, a chroniona trasa
+  odpowiada 401.
+- **Admin UI informuje serwer o aktywności.** Sam wylogowuje bezczynnego administratora po tym
+  samym oknie, licząc aktywność myszy i klawiatury; gdy administrator jest aktywny, odczytuje
+  `GET /api/v1/admin/me` najwyżej co pięć minut (co pół okna, gdy to krócej), aby serwer nie
+  zakończył sesji, która jest używana, ale sama nie wysyła żądań.
+
+## Wylogowanie
+
+Wylogowanie (`POST /api/v1/auth/admin/logout`, `POST /api/v1/auth/customer/logout`) najpierw
+rozpoznaje ciasteczko przez `loadSession` i kończy wyłącznie sesję, którą potwierdza jego token.
+Ciasteczko, którego token się nie zgadza — albo które wskazuje zakończoną sesję — niczego nie
+kończy; trasa odpowiada 204 i czyści ciasteczko, tak jak przy żądaniu bez ciasteczka.
+
 ## Ostatnia aktywność
 
 Każdy wiersz sesji ma pole `last_seen_at`: kiedy ostatnio przyszło żądanie z ciasteczkiem tej
@@ -41,8 +76,11 @@ przechowywał czas zalogowania i nic poza nim.
 
 - **Z ograniczeniem częstotliwości.** `SessionService.touchLastSeen` zapisuje najwyżej raz na
   minutę dla jednej sesji: każde uwierzytelnione żądanie kosztuje jedno polecenie Redis
-  `SET NX EX 60`, a wiersz aktualizuje tylko pierwsze żądanie w danej minucie. Zapis nie jest
-  oczekiwany, więc nigdy nie opóźnia żądania ani nie powoduje jego błędu.
+  `SET NX EX 60`, a wiersz i kopię sesji w pamięci podręcznej aktualizuje tylko pierwsze żądanie w
+  danej minucie. Dla klienta wywołuje je hak żądania, nie czekając na wynik; dla administratora i
+  logowania jako klient wywołuje je `loadSession`, bo od tego zapisu liczone jest okno
+  bezczynności. Żadne z nich nie opóźnia żądania o więcej niż ten zapis i żadne nie powoduje jego
+  błędu.
 - **Odczyt przez port** `AuthSessionReadPort` (nazwa w kontenerze: `authSessionReadPort`):
   `lastSeenByCustomerAccount(ids, since)` i `lastSeenByAdminUser(ids, since)` zwracają najnowsze
   `lastSeenAt` każdej osoby spośród sesji widzianych w chwili `since` albo później. Osoby, która
@@ -60,8 +98,9 @@ krok logowania dwuetapowego — `mfa`.
 
 ## Punkty rozszerzenia
 
-- **Przechowywanie sesji** — `session-service` jest tworzony z `(emFactory, redis)`; tu podłącza się
-  alternatywną pamięć podręczną.
+- **Przechowywanie sesji** — `session-service` jest tworzony z
+  `(emFactory, redis, { idleTimeoutMinutes?, now? })`; tu podłącza się alternatywną pamięć
+  podręczną.
 - **Własne rodzaje użytkowników** — rozszerz unię rozłączną `request.actor` i zaktualizuj
   pre-handlery `requireX`; istniejący kod nadal działa, bo trasy korzystają tylko z fabryk
   `requireX`, których już używają.

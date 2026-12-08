@@ -5,10 +5,10 @@
 // `X-Forwarded-For` header, and an injected request has no connection.
 
 import type { FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { buildServer } from '../composition/index.js';
-import type { TrustedProxy } from './trusted-proxy.js';
+import { TrustedProxyConfigError, type TrustedProxy } from './trusted-proxy.js';
 
 const FORWARDED_CLIENT_IP = '203.0.113.7';
 
@@ -54,6 +54,7 @@ async function observedClientIp(baseUrl: string): Promise<string> {
 afterEach(async () => {
   await app?.close();
   app = undefined;
+  vi.unstubAllEnvs();
 });
 
 describe('buildServer trusted-proxy option', () => {
@@ -134,5 +135,44 @@ describe('buildServer trusted-proxy option', () => {
       'x-forwarded-for': `${spoofed}, ${FORWARDED_CLIENT_IP}`,
     });
     expect(seen.ip).toBe(FORWARDED_CLIENT_IP);
+  });
+});
+
+// Every entry point gets the deployment's setting without passing it: the
+// variables are read where the server is built, so an entry that omits them
+// (a generated instance's did) cannot leave the proxy as every request's client.
+describe('buildServer reads the trusted-proxy setting from the environment', () => {
+  it('with TRUSTED_PROXY_HOPS set and no option, the forwarded client is the client', async () => {
+    vi.stubEnv('TRUSTED_PROXY_HOPS', '1');
+    vi.stubEnv('TRUSTED_PROXY_ADDRESSES', '');
+    const baseUrl = await startServer();
+    expect(await observedClientIp(baseUrl)).toBe(FORWARDED_CLIENT_IP);
+  });
+
+  it('with TRUSTED_PROXY_ADDRESSES naming the proxy and no option, the forwarded client is the client', async () => {
+    vi.stubEnv('TRUSTED_PROXY_HOPS', '');
+    vi.stubEnv('TRUSTED_PROXY_ADDRESSES', '127.0.0.1');
+    const baseUrl = await startServer();
+    expect(await observedClientIp(baseUrl)).toBe(FORWARDED_CLIENT_IP);
+  });
+
+  it('with neither variable set, no proxy is trusted', async () => {
+    vi.stubEnv('TRUSTED_PROXY_HOPS', '');
+    vi.stubEnv('TRUSTED_PROXY_ADDRESSES', '');
+    const baseUrl = await startServer();
+    expect(await observedClientIp(baseUrl)).toBe('127.0.0.1');
+  });
+
+  it('an explicit option still wins over the environment', async () => {
+    vi.stubEnv('TRUSTED_PROXY_HOPS', '1');
+    vi.stubEnv('TRUSTED_PROXY_ADDRESSES', '');
+    const baseUrl = await startServer(['10.9.9.9']);
+    expect(await observedClientIp(baseUrl)).toBe('127.0.0.1');
+  });
+
+  it('refuses to build a server over a value it cannot parse', async () => {
+    vi.stubEnv('TRUSTED_PROXY_HOPS', 'yes');
+    vi.stubEnv('TRUSTED_PROXY_ADDRESSES', '');
+    await expect(startServer()).rejects.toBeInstanceOf(TrustedProxyConfigError);
   });
 });

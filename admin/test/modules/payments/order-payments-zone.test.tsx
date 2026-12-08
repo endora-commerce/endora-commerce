@@ -69,14 +69,17 @@ const ORDER_ID = '00000000-0000-4000-8000-0000000000f1';
 
 const REGISTRY = [{ moduleId: 'payments', contributions: payments.contributions }];
 
-const BUNDLE = passthroughBundle('core', [
-  'common.state.loading',
-  'common.state.error',
-  'orderDetail.payments.title',
-  'orderDetail.payments.empty',
-  'orderDetail.invoices.title',
-  'orderDetail.invoices.empty',
-]);
+const BUNDLE = {
+  ...passthroughBundle('core', [
+    'common.state.loading',
+    'common.state.error',
+    'orderDetail.payments.title',
+    'orderDetail.payments.empty',
+    'orderDetail.invoices.title',
+    'orderDetail.invoices.empty',
+  ]),
+  payments: { 'orderPayments.settlementMismatch': 'differs: {notified} vs {expected}' },
+};
 
 function renderZone(options: {
   readonly permissions?: readonly string[];
@@ -167,6 +170,52 @@ describe('payments contributes the order detail payment zone', () => {
     // `/api/v1/orders/:id/invoice` refuses it, and it may not be this row.
     expect(href.endsWith(`/api/v1/admin/invoices/${INVOICE_ID}/pdf`)).toBe(true);
     expect(href).not.toContain(`/api/v1/orders/${ORDER_ID}/invoice`);
+  });
+
+  /**
+   * A settlement whose amount or currency differs from what was owed leaves the
+   * attempt pending; the ledger says so on that attempt, with both amounts as
+   * their exact decimal text (a reported 100.004 must not read as 100.00).
+   */
+  it('shows a settlement difference on a pending attempt, and not once the attempt is paid', async () => {
+    const row = {
+      id: 'pay-1',
+      status: 'awaiting_payment',
+      amount: 100,
+      refundedAmount: 0,
+      currency: 'PLN',
+      paidAt: null,
+      refundedAt: null,
+      updatedAt: null,
+      externalReference: null,
+      refundReference: null,
+      failureReason: null,
+      attemptNo: 1,
+      settlementMismatch: {
+        expectedAmount: '100.00',
+        expectedCurrency: 'PLN',
+        notifiedAmount: '100.004',
+        notifiedCurrency: 'PLN',
+      },
+    };
+    getSpy.mockImplementation(async (url: string) => {
+      if (url.startsWith(`/api/v1/admin/orders/${ORDER_ID}/payments`)) return { data: [row] };
+      if (url.startsWith('/api/v1/admin/invoices')) return { data: [] };
+      throw new Error(`unexpected url ${url}`);
+    });
+    const container = renderZone({});
+    await waitFor(() => expect(container.textContent).toContain('differs: 100.004 PLN vs 100.00 PLN'));
+
+    getSpy.mockImplementation(async (url: string) => {
+      if (url.startsWith(`/api/v1/admin/orders/${ORDER_ID}/payments`)) {
+        return { data: [{ ...row, status: 'paid', paidAt: '2026-12-07T10:00:00.000Z' }] };
+      }
+      if (url.startsWith('/api/v1/admin/invoices')) return { data: [] };
+      throw new Error(`unexpected url ${url}`);
+    });
+    const paid = renderZone({});
+    await waitFor(() => expect(paid.textContent).toContain('orderDetail.payments.title'));
+    expect(paid.textContent).not.toContain('differs:');
   });
 
   it('renders nothing while the module is switched off, and fetches no chunk', async () => {

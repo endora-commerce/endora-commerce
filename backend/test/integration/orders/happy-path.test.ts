@@ -55,7 +55,7 @@ describe('orders happy path — register to admin visibility', () => {
         acceptedTermsVersion: '1.0.0',
       },
     });
-    expect(register.statusCode).toBe(201);
+    expect(register.statusCode).toBe(202);
 
     const tokenProbe = await h.app.inject({
       method: 'GET',
@@ -70,7 +70,7 @@ describe('orders happy path — register to admin visibility', () => {
       payload: { token },
     });
     expect(verify.statusCode).toBe(200);
-    await approveRegisteredOrganization(h, registeredOrganizationId(register));
+    await approveRegisteredOrganization(h, await registeredOrganizationId(h, 'happy@example.com'));
 
     // 2. Log in — sets b2b_session cookie.
     const login = await h.app.inject({

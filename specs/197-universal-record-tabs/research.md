@@ -20,7 +20,7 @@ Code read for this document (all on `origin/master`, 2026-12-04):
 - `specs/183-record-tab-contributions/`, `specs/193-admin-form-extensions/contracts/field-slots.md`,
   `form-field-declaration.md`, `product-editor-adoption.md`,
   `specs/180-one-save-zone-editors/contracts/save-participation.md`
-- `../paid-modules/modules/*/src/admin/index.ts` and their `zones/` (read-only)
+- `<commercial modules' checkout>/modules/*/src/admin/index.ts` and their `zones/` (read-only)
 
 ## R0 — Two layers *(OQ-1 = C, owner 2026-12-04: all layers in 0.115.0)*
 
@@ -364,7 +364,7 @@ No method, type or literal is removed or narrowed, so no deprecation release, sa
 owner D-number is needed. admin-kit components are outside the list
 (`contract-surface.md`, *Not on the list*).
 
-**Consumers checked.** `../paid-modules` (2026-12-04): no use of record-tab zones, `RecordTabs`,
+**Consumers checked.** The commercial modules' checkout (2026-12-04): no use of record-tab zones, `RecordTabs`,
 `recordTabComponent` or `RECORD_TAB_ZONE_NAMES`. Paid modules call `zoneComponent` on stack and
 route-tab zones and read `AdminZoneProps` of three product-editor zones; none changes. The PIM
 admin layers must still build after the product editor adoption (193 P-3,

@@ -364,7 +364,11 @@ export function registerModule(ctx: ModuleContext): void {
     'cartWritePort',
     ctx
       .asFunction(({ emFactory }: CartsCradle) =>
-        createCartWritePort(emFactory, () => ctx.cradle<CartsCradle>().cartService),
+        createCartWritePort(
+          emFactory,
+          () => ctx.cradle<CartsCradle>().cartService,
+          () => ctx.cradle<CartsCradle>().cartApprovalService,
+        ),
       )
       .singleton(),
   );
@@ -392,7 +396,7 @@ export function registerModule(ctx: ModuleContext): void {
     'cartPlacementApplyPort',
     ctx
       .asFunction(
-        ({ emFactory }: CartsCradle) =>
+        ({ emFactory, cartApprovalService }: CartsCradle) =>
           new CartPlacementApplyService(
             emFactory,
             new CartLinePricing(
@@ -404,6 +408,8 @@ export function registerModule(ctx: ModuleContext): void {
             // Issue #648 — placement refuses a basket that awaits approval,
             // judged by the owner's `carts.order_without_approval` (R-25).
             { permissions: lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort') },
+            // A stored price brought up to date is a change an approval covers.
+            cartApprovalService,
           ),
       )
       .singleton(),
@@ -673,6 +679,7 @@ function buyingForRoutes(
     ),
     catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
     invalidate: (cartId) => cache.invalidate(cartId),
+    approval: { reArmWithin: (em, cart, actor) => ctx.cradle<CartsCradle>().cartApprovalService.reArmWithin(em, cart, actor) },
   });
   return {
     set: service.set.bind(service),

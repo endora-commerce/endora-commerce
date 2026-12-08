@@ -27,8 +27,9 @@ import { HttpError } from './error-envelope.js';
  *    and for an integration's API key;
  *  - `GET /api/v1/_docs` — the interactive reference page (Swagger UI) that
  *    renders it, opened from the Admin UI's *API description* screen. The
- *    admin session cookie is the backend's own and `SameSite=Lax`, so a
- *    top-level navigation from the Admin UI to this page carries it;
+ *    admin session cookie is the backend's own and `SameSite=Strict`; the
+ *    Admin UI is on the same site, so a top-level navigation from it to this
+ *    page carries the cookie (a link followed from another site does not);
  *  - `GET /api/v1/admin/api-description` — the same document on the admin
  *    namespace, which the Admin UI fetches with its ordinary client and which
  *    the command-palette entry's permission is checked against. Administrators

@@ -14,6 +14,7 @@ import {
   mfaSetupTicketCompleteSchema,
   SESSION_COOKIE_NAME,
   ADMIN_SESSION_COOKIE_NAME,
+  ADMIN_SESSION_COOKIE_SAME_SITE,
 } from '@endora-commerce/contracts';
 import type {
   AdminAuthenticationThrottlePort,
@@ -299,7 +300,7 @@ function setSessionCookie(
   reply.setCookie(cookieName, value, {
     path: '/',
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite: cookieName === ADMIN_SESSION_COOKIE_NAME ? ADMIN_SESSION_COOKIE_SAME_SITE : 'lax',
     secure: process.env['NODE_ENV'] === 'production',
     expires: expiresAt,
     signed: false,

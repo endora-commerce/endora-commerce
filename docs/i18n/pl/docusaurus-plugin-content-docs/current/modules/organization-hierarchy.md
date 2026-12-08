@@ -62,7 +62,9 @@ korzeniem:
 - **Tworzenie.** Oddział utworzony pod centralą albo pod którymkolwiek z jej potomków może mieć
   NIP drzewa; zamówienia, faktury i dokumenty ofert oddziału drukują wtedy ten numer. Nowa
   organizacja główna (utworzenie w panelu bez organizacji nadrzędnej albo każda samodzielna
-  rejestracja) nie może mieć NIP, który ma jakiekolwiek drzewo: `409 ORGANIZATION_TAX_ID_EXISTS`.
+  rejestracja) nie może mieć NIP, który ma jakiekolwiek drzewo: tworzenie w panelu jest odrzucane
+  `409 ORGANIZATION_TAX_ID_EXISTS`, a samodzielna rejestracja niczego nie tworzy i odpowiada tak jak
+  dla każdego NIP-u (zob. *Organizacje*).
 - **Przenoszenie.** Przypisanie, przeniesienie albo odłączenie organizacji nadrzędnej jest
   odrzucane `409 ORGANIZATION_TREE_INVALID` z `details.code = 'tax_id_shared_across_trees'` i
   `details.taxIds`, gdy w wyniku ten sam NIP znalazłby się w dwóch drzewach — na przykład po

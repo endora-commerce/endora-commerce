@@ -197,7 +197,7 @@ describe('command hooks on organizations’ hookable actions (176 T029)', () => 
     it("commits the hook's entry with the registration", async () => {
       const payload = registerBody(`CMDHOOK Registered ${stamp}`);
       const res = await withFixture(true, () => register(payload));
-      expect(res.statusCode).toBe(201);
+      expect(res.statusCode).toBe(202);
       const org = await organizationWithTaxId((payload['organization'] as { taxId: string }).taxId);
       expect(org).not.toBeNull();
       const actions = (await entriesFor(org!.id)).map((entry) => entry.action);
@@ -225,7 +225,7 @@ describe('command hooks on organizations’ hookable actions (176 T029)', () => 
     it('switched off, registers as if the hook module were not installed', async () => {
       const payload = registerBody(`CMDHOOK VETO Registered off ${stamp}`);
       const res = await withFixture(false, () => register(payload));
-      expect(res.statusCode).toBe(201);
+      expect(res.statusCode).toBe(202);
       const org = await organizationWithTaxId((payload['organization'] as { taxId: string }).taxId);
       const actions = (await entriesFor(org!.id)).map((entry) => entry.action);
       expect(actions).toContain('organization.register');

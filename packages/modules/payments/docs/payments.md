@@ -93,6 +93,34 @@ because they describe the payment. The buyer's payment-status e-mail is sent
 only when it matches the order: "paid" while the order is paid, "failed" while
 it is failed.
 
+## When the settled amount differs from what was owed
+
+A settlement is applied only when its amount and currency match what the payment
+attempt was owed. A gateway reports both with the settlement (`amount` and
+`currency` on `receivePaymentPort.receive`, or in the body of
+`POST /api/v1/payments/receive`), and they are compared with the attempt's own
+amount and currency. The amount is compared exactly and **never rounded**: a
+reported `100.004` does not match `100.00`, while `100` and `100.00` are the same
+amount. The currency code is compared without regard to case.
+
+A settlement whose amount or currency differs is not applied. The payment stays
+pending, the order keeps its payment status and its status, no
+`payment.received.v1` is emitted and no "paid" e-mail is sent. The difference is
+recorded on the attempt for follow-up — the amount and currency owed, the amount
+and currency reported, the gateway's reference and when it was recorded — as
+`providerDetails.settlementMismatch`, which the payment history serves as
+`settlementMismatch` and the order's **Payment & invoices** tab shows on the attempt while it
+is unsettled. It is also logged. An operator checks the payment with the gateway
+and settles it by hand, or waits for a matching settlement, which is applied as
+usual.
+
+The call answers normally, with the attempt's unchanged status and a
+`settlementMismatch` field in the result, so a gateway's webhook acknowledges the
+provider and is not sent the same notification again. A repeat of the same
+notification answers `idempotent: true` and records nothing new; a different one
+replaces the record. A settlement that reports neither the amount nor the
+currency is applied as before, so a gateway module should pass both.
+
 ## Gateway refunds
 
 A gateway reports each refund — made from its dashboard or by a return

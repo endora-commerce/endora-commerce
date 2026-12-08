@@ -160,22 +160,35 @@ export interface CartPlacementApplyPort {
    * Issue #648 — whether the basket still awaits its Organization's approval,
    * so it may not be ordered yet: `organizationId` requires cart approval, the
    * basket's owner is not that Organization's administrator (the self-approval
-   * exemption) and the basket is not `approved`. The rule
+   * exemption) and the basket is not approved as it stands. The rule
    * `POST /api/v1/cart/submit-for-approval` applies, read for placement, which
    * asks it about the basket {@link readActiveForPlacement} returned before
    * anything is reserved or written.
+   *
+   * "Approved as it stands": the basket is `approved` **and** its lines
+   * (product, variant, quantity, unit price) and its payer are those the
+   * approval covered. An `approved` basket whose contents moved is judged as
+   * one that was never approved. That needs the basket's id, which
+   * `readActiveForPlacement`'s record carries; an `approved` basket named
+   * without one cannot be matched to its approval and is judged the same way.
+   * Pass `em` — the transaction the basket was read on — so the comparison
+   * reads the basket placement holds; without it the basket is read on this
+   * module's own `EntityManager`.
    */
-  awaitsApproval(input: {
-    cart: Pick<CartRecord, 'customerAccountId' | 'approvalStatus'>;
-    organizationId: string;
-    /**
-     * The basket owner's organization role, when the caller knows it — the
-     * placer's own, off the request's actor, when they place their own basket
-     * (`specs/170-organization-roles/` R-15, FR-080). The rule is then judged
-     * from the role cache alone; absent, the owner's account is read for it.
-     */
-    organizationRoleId?: string | null;
-  }): Promise<boolean>;
+  awaitsApproval(
+    input: {
+      cart: Pick<CartRecord, 'customerAccountId' | 'approvalStatus'> & Partial<Pick<CartRecord, 'id'>>;
+      organizationId: string;
+      /**
+       * The basket owner's organization role, when the caller knows it — the
+       * placer's own, off the request's actor, when they place their own basket
+       * (`specs/170-organization-roles/` R-15, FR-080). The rule is then judged
+       * from the role cache alone; absent, the owner's account is read for it.
+       */
+      organizationRoleId?: string | null;
+    },
+    em?: EntityManager,
+  ): Promise<boolean>;
 }
 
 /** One line {@link CartPlacementApplyPort.findPriceDrift} reports. */

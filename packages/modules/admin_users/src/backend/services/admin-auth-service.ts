@@ -129,7 +129,14 @@ export class AdminAuthService {
    * `PATCH /api/v1/admin/me`.
    */
 
-  async logout(sessionId: string): Promise<void> {
-    await this.sessionPort.destroySession(sessionId);
+  /**
+   * Sign out the session `cookieValue` proves. A value that resolves to no
+   * session — a token that does not match, an ended session, a bare id — ends
+   * nothing.
+   */
+  async logout(cookieValue: string): Promise<void> {
+    const resolved = await this.sessionPort.loadSession(cookieValue);
+    if (!resolved) return;
+    await this.sessionPort.destroySession(resolved.session.id);
   }
 }

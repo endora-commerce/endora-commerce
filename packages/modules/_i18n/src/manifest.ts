@@ -220,6 +220,11 @@ export const manifest = defineModuleManifest({
     // it `core-block-home.md` §1.3's counter-example: an explicit T3 with one
     // raiser today. The noun is a request budget, which the platform imposes.
     { code: 'RATE_LIMITED' },
+    // T3 by noun (1). The noun is where a request comes from, which the
+    // platform's HTTP layer judges for every route before any module sees it:
+    // a state-changing, cookie-carrying request from a page outside the
+    // deployment's configured origins (403).
+    { code: 'REQUEST_ORIGIN_NOT_ALLOWED' },
 
     // T3 by noun (3) — `specs/176-command-hooks-outbox/` P2. The noun is a
     // Command's hook chain, which the platform's Command Bus runs: no module

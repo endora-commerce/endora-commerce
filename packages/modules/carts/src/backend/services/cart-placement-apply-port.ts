@@ -13,6 +13,8 @@ import { toCartItemRecord, toCartRecord } from './cart-read-port.js';
 import { agreementOf, storedPriceDiffers, type CartLinePricing } from './cart-line-pricing.js';
 import { discardWorkingBasketOn } from './working-basket.js';
 import { basketAwaitsApproval, type CartApprovalPolicyReads } from './cart-approval-policy.js';
+import { approvedContentsFingerprint } from './cart-approval-contents.js';
+import type { CartApprovalService } from './cart-approval-service.js';
 
 /**
  * `cartPlacementApplyPort` — the basket half of order placement, run on the
@@ -49,14 +51,45 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     private readonly catalogProducts: CatalogProductReadPort,
     /** Issue #648 — the reads the cart-approval policy is judged from. */
     private readonly approvalPolicy: CartApprovalPolicyReads,
+    /**
+     * The approval re-arm a stored price brought up to date stages beside the
+     * price ({@link refreshLinePrices}): the price is part of what an approval
+     * covers.
+     */
+    private readonly approval?: Pick<CartApprovalService, 'reArmWithin'>,
   ) {}
 
-  awaitsApproval(input: {
-    cart: Pick<CartRecord, 'customerAccountId' | 'approvalStatus'>;
-    organizationId: string;
-    organizationRoleId?: string | null;
-  }): Promise<boolean> {
-    return basketAwaitsApproval(this.approvalPolicy, input);
+  async awaitsApproval(
+    input: {
+      cart: Pick<CartRecord, 'customerAccountId' | 'approvalStatus'> & Partial<Pick<CartRecord, 'id'>>;
+      organizationId: string;
+      organizationRoleId?: string | null;
+    },
+    em?: EntityManager,
+  ): Promise<boolean> {
+    const approvedContentsCurrent =
+      input.cart.approvalStatus === 'approved' &&
+      (await this.#approvedContentsCurrent(em ?? this.emFactory(), input.cart.id));
+    return basketAwaitsApproval(this.approvalPolicy, {
+      cart: { customerAccountId: input.cart.customerAccountId, approvalStatus: input.cart.approvalStatus },
+      organizationId: input.organizationId,
+      ...(input.organizationRoleId !== undefined ? { organizationRoleId: input.organizationRoleId } : {}),
+      approvedContentsCurrent,
+    });
+  }
+
+  /**
+   * Whether the basket is `approved` and still answers the fingerprint its
+   * approval stored. A basket with no fingerprint — approved before the
+   * fingerprint was recorded — answers `false`, as does an id that names no
+   * basket: neither can be matched to what was approved.
+   */
+  async #approvedContentsCurrent(em: EntityManager, cartId: string | undefined): Promise<boolean> {
+    if (!cartId || !isUuidShape(cartId)) return false;
+    const cart = await em.findOne(Cart, { id: cartId });
+    if (!cart || cart.approvalStatus !== 'approved' || !cart.approvedContentsFingerprint) return false;
+    const items = await em.find(CartItem, { cartId: cart.id });
+    return approvedContentsFingerprint(cart, items) === cart.approvedContentsFingerprint;
   }
 
   async readActiveForPlacement(
@@ -162,7 +195,20 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
       item.priceSource = drift.currentPriceSource ?? null;
       changed = true;
     }
-    if (changed) await em.flush();
+    if (!changed) return;
+    // The approval covered the old prices: an approved basket goes back to its
+    // approver, a submitted one to its buyer, in the flush that writes the new
+    // prices. The basket is read whole here — `#currentPrices` loads a few
+    // columns only — so the approval columns are written from a full row.
+    if (this.approval) {
+      const cart = await em.findOne(Cart, { id: input.cartId }, { refresh: true });
+      if (cart) {
+        this.approval.reArmWithin(em, cart, {
+          ...(cart.customerAccountId ? { customerAccountId: cart.customerAccountId } : {}),
+        });
+      }
+    }
+    await em.flush();
   }
 
   async #currentPrices(

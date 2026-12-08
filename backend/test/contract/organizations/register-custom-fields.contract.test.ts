@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
+import { registeredOrganizationId } from '../../helpers/approve-registered-organization.js';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -155,7 +156,7 @@ describe('POST /api/v1/organizations/register — custom-field values (feature 1
   // Before any definition of this file exists — nothing is open (US1-7).
   it('registers exactly as before when no field is open and no value is sent (US1-7, FR-026)', async () => {
     const { res, taxId, email } = await register(undefined, undefined);
-    expect(res.statusCode, res.body).toBe(201);
+    expect(res.statusCode, res.body).toBe(202);
     expect(await traces(taxId, email)).toMatchObject({ organizations: 1, accounts: 1 });
   });
 
@@ -193,9 +194,9 @@ describe('POST /api/v1/organizations/register — custom-field values (feature 1
     });
 
     it('stores an Organization choice on the Organization, and the admin reads it (US1-1)', async () => {
-      const { res, taxId } = await register({ cf175r_source: 'fair' }, undefined);
-      expect(res.statusCode, res.body).toBe(201);
-      const organizationId = (res.json().data as { organization: { id: string } }).organization.id;
+      const { res, taxId, email } = await register({ cf175r_source: 'fair' }, undefined);
+      expect(res.statusCode, res.body).toBe(202);
+      const organizationId = await registeredOrganizationId(h, email);
 
       const [row] = await h.em().execute<Array<{ custom_field_values: unknown }>>(
         `select "custom_field_values" from "organizations" where "tax_id" = ?`,
@@ -211,7 +212,7 @@ describe('POST /api/v1/organizations/register — custom-field values (feature 1
 
     it('stores a person text value on the account, trimmed (US1-2)', async () => {
       const { res, email } = await register(undefined, { cf175r_phone: '  +48 600 175 042 ' });
-      expect(res.statusCode, res.body).toBe(201);
+      expect(res.statusCode, res.body).toBe(202);
       const [row] = await h.em().execute<Array<{ custom_field_values: unknown }>>(
         `select "custom_field_values" from "customer_accounts" where "email" = ?`,
         [email],
@@ -221,9 +222,9 @@ describe('POST /api/v1/organizations/register — custom-field values (feature 1
 
     it('names the supplied fields in the registration audit row and records no value (FR-028, D-288)', async () => {
       // `specs/conventions/audit-state.md` §6 — sentinel values, then the keys only.
-      const { res } = await register({ cf175r_employees: 470470, cf175r_source: 'web' }, { cf175r_phone: 'S470-CF' });
-      expect(res.statusCode, res.body).toBe(201);
-      const organizationId = (res.json().data as { organization: { id: string } }).organization.id;
+      const { res, email } = await register({ cf175r_employees: 470470, cf175r_source: 'web' }, { cf175r_phone: 'S470-CF' });
+      expect(res.statusCode, res.body).toBe(202);
+      const organizationId = await registeredOrganizationId(h, email);
 
       h.em().clear();
       const entries = await h.em().find(AuditLogEntry, { action: 'organization.register', objectId: organizationId });
@@ -250,7 +251,7 @@ describe('POST /api/v1/organizations/register — custom-field values (feature 1
 
     it('registers with an optional open field left empty, storing no value for it (US1-5)', async () => {
       const { res, taxId } = await register({ cf175r_source: '' }, {});
-      expect(res.statusCode, res.body).toBe(201);
+      expect(res.statusCode, res.body).toBe(202);
       const [row] = await h.em().execute<Array<{ custom_field_values: unknown }>>(
         `select "custom_field_values" from "organizations" where "tax_id" = ?`,
         [taxId],
@@ -294,7 +295,7 @@ describe('POST /api/v1/organizations/register — custom-field values (feature 1
 
     it('is not refused because of a required field that is not open (US3-5)', async () => {
       const { res } = await register({ cf175r_source: 'web' }, { cf175r_phone: '+48 1' });
-      expect(res.statusCode, res.body).toBe(201);
+      expect(res.statusCode, res.body).toBe(202);
     });
 
     it('refuses a hidden field like any closed one — admin access never opens a field (US3-7)', async () => {

@@ -143,7 +143,7 @@ describe('organization responses parse with the published schemas', () => {
         acceptedTermsVersion: '1.0.0',
       },
     });
-    expect(res.statusCode, res.body).toBe(201);
+    expect(res.statusCode, res.body).toBe(202);
     expect(
       disagreements(deepStrict(registerOrganizationResponseSchema), (res.json() as { data: unknown }).data),
     ).toEqual([]);

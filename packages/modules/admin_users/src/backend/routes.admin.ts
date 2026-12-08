@@ -421,7 +421,9 @@ export async function registerAdminUsersAdminRoutes(
     '/api/v1/admin/admin-roles/:id',
     { preHandler: requireAdmin('admin_users:manage') },
     async (request, reply) => {
-      await adminRolePort.remove(request.params.id);
+      // An operator deletion: held to the actor's own permissions, as a write
+      // of the same role would be.
+      await adminRolePort.remove(request.params.id, { grantor: await actorAuthority(request) });
       return reply.status(204).send();
     },
   );

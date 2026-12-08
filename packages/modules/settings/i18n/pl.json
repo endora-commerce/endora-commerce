@@ -170,6 +170,7 @@
   "activation.managedOnPlatformScreen": "Włącza się go i wyłącza na ekranie Moduły.",
   "activation.openPlatformScreen": "Otwórz Moduły",
   "editor.readOnlyReason": "Moduł, do którego należą te ustawienia, jest wyłączony. Zapisane wartości są zachowane i będą ponownie edytowalne po jego włączeniu.",
+  "editor.missingWritePermission": "Możesz zobaczyć to ustawienie, ale nie możesz go zmienić: wymaga to uprawnienia {permission}, którego Twoja rola nie ma.",
   "nav.settings.label": "Ustawienia",
   "tabs.settings": "Ustawienia",
   "tabs.groups": "Grupy",

@@ -498,6 +498,9 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
         buyingForReset = { reason: reset.reason };
         cart.buyingForOrganizationId = null;
         cart.buyingForTerms = null;
+        // The reset is a change of payer, which an approval covers (`resetIfUnusable`).
+        cart.approvalStatus = reset.approvalStatus;
+        cart.submittedForApprovalAt = reset.submittedForApprovalAt;
       }
     }
     const items = await cartService.getItems(cart.id);
