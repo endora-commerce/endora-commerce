@@ -420,8 +420,10 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
   `payerOrganizationId`. Test in `BT/contract/crm/opportunity-read-port-extensions.test.ts`.
   Built: the quote-led cases live in `BT/contract/crm/opportunity-read-port-quote-led.test.ts`
   (the extensions file stays about extensions).
-- [ ] T049 [A] US6 3: a test-only module registers a trigger, it is listed by the mapping GET and
+- [x] T049 [A] US6 3: a test-only module registers a trigger, it is listed by the mapping GET and
   applied via `applyQuoteTrigger` — `BT/integration/crm/quote-led-registered-trigger.test.ts`.
+  Built: the contributor is `blog` registering through the `quoteTriggerRegistry` container
+  seam from the test (as `transition-hooks.test.ts` does for guards), not a separate test module.
 - [x] T050 [A] Changesets for `crm` (setting, events v2, deprecations, refusals).
   *Built (block 2):* `.changeset/203-crm-quote-led-mode.md`, `.changeset/203-contracts-crm-error-codes.md`;
   `203-crm-stage-kind-groundwork.md` corrected (closed kind now mode-aware, `applyQuoteTrigger` no
