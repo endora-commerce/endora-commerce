@@ -35,9 +35,7 @@ import { MODULES } from '../../src/composition.generated.js';
 // `composeTestServer`, never through `composeModules`.
 import {
   platformLogger,
-  adminScopeOrUnresolved,
-  resolveTenantContext,
-  systemTenantContext,
+  tenantContextMappingFor,
   type DecorationRecord,
   type KernelContainer,
 } from '@endora-commerce/platform/composition';
@@ -83,8 +81,6 @@ import type {
   AssetReadPort,
   CustomerAccountReadPort,
   CustomerPasswordVerificationPort,
-  AdminTenantScopePort,
-  CustomerRollupScopePort,
   SettingsManifestCollectionPort,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -206,6 +202,7 @@ import {
   TEST_CUSTOMER_ID,
   TEST_ORGANIZATION_ID,
 } from './test-actors.js';
+import { strictAnonymousScope } from './anonymous-scope.js';
 import {
   collectVolatileTables,
   type TestSupportContribution,
@@ -1212,14 +1209,12 @@ export async function setupBackendServer(
   // getter on the handle below is a different thing and stays: it is what a
   // fixture resolves to read the port directly.
 
-  // Feature 080 (T040b) — the roll-up and settings-collection ports, again
-  // mirroring `composition.ts` name for name. Both roots imported the two
-  // derivations out of a module's own sources, which is the spelling that ends
-  // the day the owner becomes a package (D-160.6.1).
-  const customerRollupScopePort = (): CustomerRollupScopePort =>
-    (container.cradle as never as { customerRollupScopePort: CustomerRollupScopePort })
-      .customerRollupScopePort;
-
+  // Feature 080 (T040b) — the settings-collection port, again mirroring
+  // `composition.ts` name for name; the roots imported the derivation out of a
+  // module's own sources, which is the spelling that ends the day the owner
+  // becomes a package (D-160.6.1). The roll-up port read beside it went with the
+  // harness's own tenant mapping (`specs/203-request-scope-anonymous/`): the
+  // platform's mapping reads it.
   const settingsManifestCollectionPort = (): SettingsManifestCollectionPort =>
     (
       container.cradle as never as {
@@ -1347,73 +1342,32 @@ export async function setupBackendServer(
    * there is no path through `composeTestServer` that leaves the hook off: a
    * server composed without it is one under which every tenant-scope assertion
    * passes for the wrong reason (Principle XI).
+   *
+   * **The mapping is the platform's** (`specs/203-request-scope-anonymous/`,
+   * stage A): `tenantContextMappingFor`, the one `composeApp` calls, over this
+   * container and wrapped in the same refusal of a context wider than the actor
+   * may hold. This harness used to carry an arm per actor kind written a second
+   * time, and its last line answered every unrecognised request a `system`
+   * context of its own. The day the platform changes what an unauthenticated
+   * request may reach, a copy would have kept every contract and integration
+   * file testing the old answer. `registerTestAuth` mirrors every resolved actor
+   * onto `request.actor`, which is what the platform's mapping reads.
+   *
+   * It is assembled in `beforeBoot`, past the contribution window, where
+   * `composeApp` assembles it too; the mapping reads every port off the
+   * container per request.
+   *
+   * `TEST_ANONYMOUS_SCOPE=strict` answers an unauthenticated request ahead of
+   * the platform's mapping — see {@link strictAnonymousScope}.
    */
+  let platformTenantMapping: ((request: FastifyRequest) => Promise<TenantContext>) | undefined;
   const buildTestTenantContext = async (request: FastifyRequest): Promise<TenantContext> => {
-    const actor = request.testActor;
-    if (actor?.kind === 'customer') {
-      const orgId =
-        actor.organizationId && actor.organizationId.length > 0 ? actor.organizationId : null;
-      // Feature 056 (T032) — mirror production: a roll-up-enabled customer
-      // widens to its org subtree (server-derived from the account flag).
-      // T143c — the module's one tree service, resolved per request as
-      // production resolves it. This harness built a **second** one here,
-      // per request, and being its own it walked the subtree with
-      // `organizations` switched off — the roll-up rule answering out of a
-      // module the platform was refusing to serve.
-      const rollupSubtree = await customerRollupScopePort().resolveSubtreeIds(
-        actor.customerAccountId,
-        orgId,
-        (id) =>
-          (
-            container.cradle as never as {
-              organizationTreeService: { subtreeIds(id: string): Promise<string[]> };
-            }
-          ).organizationTreeService.subtreeIds(id),
-      );
-      return resolveTenantContext({
-        kind: 'customer',
-        customerAccountId: actor.customerAccountId,
-        organizationId: orgId,
-        impersonatorAdminUserId:
-          (actor as { impersonatorAdminUserId?: string | null }).impersonatorAdminUserId ?? null,
-        ...(rollupSubtree && rollupSubtree.length > 0
-          ? { rollupSubtreeOrganizationIds: rollupSubtree }
-          : {}),
-      });
+    const strict = strictAnonymousScope(request.testActor);
+    if (strict !== undefined) return strict;
+    if (platformTenantMapping === undefined) {
+      throw new Error('test harness: a request arrived before the tenant-context mapping was assembled');
     }
-    if (actor?.kind === 'admin') {
-      // `organizations`' port — the one the platform's own mapping asks, so the
-      // admin arm here is decided by the code production runs rather than by a
-      // copy of it.
-      //
-      // And the same degrade the platform's mapping makes when an owner behind
-      // the port is absent — the platform's own function, not a copy of its
-      // `catch` (`kernel/actor-tenant-context.ts`, `adminScopeOrUnresolved`):
-      // no organization, and the refusal deferred to the first tenant-scoped
-      // read rather than raised here. This hook runs before every route, so
-      // refusing here would take down the module-presence projection and the
-      // palette registry in exactly the off-state the off-state tests put the
-      // platform in. It is the confined end, so nothing widens; any other
-      // failure still fails the request. The cradle read is inside the
-      // callback because a gated port refuses at resolution.
-      const scope = await adminScopeOrUnresolved(() =>
-        (
-          container.cradle as never as { adminTenantScopePort: AdminTenantScopePort }
-        ).adminTenantScopePort.resolveForAdmin(actor.adminUserId),
-      );
-      return resolveTenantContext({ kind: 'admin', adminUserId: actor.adminUserId }, scope);
-    }
-    // Feature 062 — mirror production: a bound api key derives single-org
-    // scope from its binding; an unbound key keeps trusted system scope.
-    if (actor?.kind === 'api_key') {
-      return resolveTenantContext({
-        kind: 'api_key',
-        apiKeyId: actor.apiKeyId,
-        organizationId: actor.organizationId ?? null,
-        customerAccountId: actor.customerAccountId ?? null,
-      });
-    }
-    return systemTenantContext(`test-actor:${actor?.kind ?? 'anonymous'}`);
+    return platformTenantMapping(request);
   };
 
   const handle = await composeTestServer({
@@ -2796,6 +2750,9 @@ export async function setupBackendServer(
     scopedPlugins: harnessScopedPlugins,
     buildTenantContext: buildTestTenantContext,
     beforeBoot: async () => {
+      // `specs/203-request-scope-anonymous/` — the platform's actor → context
+      // mapping, over the finished composition (see `buildTestTenantContext`).
+      platformTenantMapping = tenantContextMappingFor(container);
       // Feature 004 — boot-time manifest reconciliation. Runs before
       // app.ready() so contract tests start from a consistent settings
       // catalog.

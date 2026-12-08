@@ -7,6 +7,7 @@ import {
   customerFilterCond,
   type CustomerOrganizationColumn,
 } from './filters.js';
+import { entityNameOf } from './unscoped-request-access.js';
 
 /**
  * Per-entity tenant-scope classification (feature 050, FR-006).
@@ -50,7 +51,8 @@ export function tenantClassifications(): readonly ClassificationMeta[] {
 /**
  * The `cond` shape MikroORM invokes (`EntityManager.ts`,
  * `filter.cond(args, type, this, findOptions, entityName)`). Only the third and
- * fifth arguments are used here, and only by `@CustomerScoped`.
+ * fifth arguments are used here: the third by `@CustomerScoped` alone, the
+ * fifth by both, to name the class in the unscoped-request observation.
  */
 type FilterCond = (
   args: Record<string, unknown>,
@@ -103,7 +105,9 @@ function customerOrganizationColumn(em: unknown, entityName: unknown): CustomerO
 export function OrgScoped(): (target: EntityClass) => void {
   return (target) => {
     registry.push({ target, className: target.name, scope: 'org', key: 'organizationId' });
-    applyMikroFilter(target, ORG_FILTER, () => orgFilterCond());
+    applyMikroFilter(target, ORG_FILTER, (_args, _type, _em, _options, entityName) =>
+      orgFilterCond(entityNameOf(entityName, target)),
+    );
   };
 }
 
@@ -119,7 +123,7 @@ export function CustomerScoped(): (target: EntityClass) => void {
   return (target) => {
     registry.push({ target, className: target.name, scope: 'customer', key: 'customerAccountId' });
     applyMikroFilter(target, CUSTOMER_FILTER, (_args, _type, em, _options, entityName) =>
-      customerFilterCond(customerOrganizationColumn(em, entityName ?? target)),
+      customerFilterCond(customerOrganizationColumn(em, entityName ?? target), entityNameOf(entityName, target)),
     );
   };
 }
