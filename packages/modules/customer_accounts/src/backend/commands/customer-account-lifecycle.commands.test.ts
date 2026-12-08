@@ -231,7 +231,7 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
   });
   /** What `customers`' `ctx.buyerSelfServiceCallGrant('customer_account.register_standalone')` answers. */
   const registration = calls.grantOf('customers', 'customer_account.register_standalone');
-  return { em, entries, handAudits, ended, steps, port, provisioned, commandBus, facts, registration };
+  return { em, entries, handAudits, ended, steps, port, provisioned, commandBus, facts, registration, events };
 }
 
 function seed(em: FakeEm, overrides: Partial<CustomerAccount> = {}): CustomerAccount {
@@ -521,6 +521,87 @@ describe('customer_account.deleted / .restored', () => {
     expect(h.entries.map((e) => [e.action, e.stateBefore, e.stateAfter])).toEqual([
       ['customer_account.restored', { deletedAt: 'set' }, { deletedAt: null }],
     ]);
+  });
+});
+
+describe('the withdrawal of an account is announced after its commit', () => {
+  /** Every announcement of `names`, in order, recorded beside the harness's own steps. */
+  function announcements(h: ReturnType<typeof harness>, ...names: string[]): Array<{ name: string; payload: Row }> {
+    const seen: Array<{ name: string; payload: Row }> = [];
+    for (const name of names) {
+      h.events.on(name, (payload) => {
+        h.steps.push(`event:${name}`);
+        seen.push({ name, payload: payload as unknown as Row });
+      });
+    }
+    return seen;
+  }
+
+  it('announces customer_account.blocked.v1 once, after the commit and the end of the sessions', async () => {
+    const h = harness();
+    const account = seed(h.em);
+    const seen = announcements(h, 'customer_account.blocked.v1');
+
+    await asAdmin(() => h.port.block(account.id, { reason: null }));
+
+    expect(seen).toEqual([
+      {
+        name: 'customer_account.blocked.v1',
+        payload: {
+          eventId: expect.any(String),
+          occurredAt: expect.any(String),
+          customerAccountId: account.id,
+          organizationId: ORG,
+        },
+      },
+    ]);
+    expect(h.steps).toEqual(['audit:customer_account.blocked', 'sessions-ended', 'event:customer_account.blocked.v1']);
+  });
+
+  it('announces nothing for an account already blocked, for an unblock or for a refused block', async () => {
+    const h = harness();
+    const blocked = seed(h.em, { blockedAt: new Date(), blockSource: 'staff' });
+    const administrator = seed(h.em, { organizationRoleId: ADMINISTRATOR });
+    const seen = announcements(h, 'customer_account.blocked.v1', 'customer_account.deleted.v1');
+
+    await asAdmin(() => h.port.block(blocked.id, { reason: null }));
+    await asAdmin(() => h.port.unblock(blocked.id));
+    await refusal(asAdmin(() => h.port.block(administrator.id, { reason: null })));
+
+    expect(seen).toEqual([]);
+  });
+
+  it('announces customer_account.deleted.v1 once a soft delete commits, and nothing for a restore', async () => {
+    const h = harness();
+    const account = seed(h.em);
+    const seen = announcements(h, 'customer_account.deleted.v1');
+
+    await asAdmin(() => h.port.softDelete(account.id));
+    await asAdmin(() => h.port.restore(account.id));
+
+    expect(seen).toEqual([
+      {
+        name: 'customer_account.deleted.v1',
+        payload: {
+          eventId: expect.any(String),
+          occurredAt: expect.any(String),
+          customerAccountId: account.id,
+          organizationId: ORG,
+        },
+      },
+    ]);
+  });
+
+  it('announces nothing when the write does not commit', async () => {
+    const h = harness();
+    const account = seed(h.em);
+    const seen = announcements(h, 'customer_account.blocked.v1', 'customer_account.deleted.v1');
+    h.em.failCommit = true;
+
+    await expect(asAdmin(() => h.port.block(account.id, { reason: null }))).rejects.toThrow('commit failed');
+    await expect(asAdmin(() => h.port.softDelete(account.id))).rejects.toThrow('commit failed');
+
+    expect(seen).toEqual([]);
   });
 });
 

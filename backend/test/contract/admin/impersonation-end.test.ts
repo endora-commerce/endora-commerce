@@ -94,5 +94,7 @@ describe('POST /api/v1/admin/impersonation/end', () => {
     const endCookies = parseCookies(end.headers['set-cookie']);
     expect(endCookies.b2b_admin_session).toBeDefined();
     expect(endCookies.b2b_admin_session).not.toBe(impersonationCookie);
+    // The restored admin session keeps the admin cookie's same-site rule.
+    expect(end.cookies.find((c) => c.name === 'b2b_admin_session')?.sameSite).toBe('Strict');
   });
 });

@@ -19,9 +19,14 @@ function reads(): CartApprovalPolicyReads & { can: ReturnType<typeof vi.fn> } {
   return { permissions: { can }, can };
 }
 
-const basket = (customerAccountId: string | null, approvalStatus: CartApprovalStatus) => ({
+const basket = (
+  customerAccountId: string | null,
+  approvalStatus: CartApprovalStatus,
+  approvedContentsCurrent = true,
+) => ({
   cart: { customerAccountId, approvalStatus },
   organizationId: ORG,
+  approvedContentsCurrent,
 });
 
 /**
@@ -41,6 +46,14 @@ describe('basketAwaitsApproval', () => {
     const policy = reads();
     expect(await basketAwaitsApproval(policy, basket(MEMBER, 'approved'))).toBe(false);
     expect(policy.can).not.toHaveBeenCalled();
+  });
+
+  it("such a member's approved basket whose lines or payer are not those approved does", async () => {
+    expect(await basketAwaitsApproval(reads(), basket(MEMBER, 'approved', false))).toBe(true);
+  });
+
+  it("a holder of carts.order_without_approval orders an approved basket whose contents changed", async () => {
+    expect(await basketAwaitsApproval(reads(), basket(TRUSTED, 'approved', false))).toBe(false);
   });
 
   it('no basket of a holder of carts.order_without_approval does, pending included (R-25)', async () => {

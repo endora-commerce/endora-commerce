@@ -5,7 +5,7 @@ import type {
   FederatedSignInOptionsResponse,
 } from '@endora-commerce/contracts';
 import type { FederatedProvider } from '../federated-sign-in';
-import { rememberKnownDevice, signInCookieHeader } from '../session';
+import { linkCookieHeader, rememberKnownDevice, signInCookieHeader } from '../session';
 import { apiGet, type RequestContext } from './client';
 import { apiMutate, extractSessionCookieValue } from './mutations';
 
@@ -65,11 +65,22 @@ export type FederatedSignInExchangeResult =
       sessionCookieValue: string | null;
       cartMerge: CartMergeOutcomePublic | null;
     }
-  | { status: 'mfaRequired'; redirectPath: string; challengeId: string };
+  | { status: 'mfaRequired'; redirectPath: string; challengeId: string }
+  | { status: 'linked'; redirectPath: string; provider: FederatedProvider };
 
+/**
+ * `intent: 'link'` redeems a provider link started from account settings: the
+ * browser's own session travels instead of the sign-in cookies, because the
+ * backend links the provider only to the account that session belongs to.
+ */
 export async function exchangeFederatedSignIn(
   input: FederatedSignInExchangeRequest,
-  forwarded: { salesChannelCode?: string | undefined; forwardedFor?: string | null; userAgent?: string | null },
+  forwarded: {
+    salesChannelCode?: string | undefined;
+    forwardedFor?: string | null;
+    userAgent?: string | null;
+    intent?: 'link';
+  },
 ): Promise<FederatedSignInExchangeResult> {
   const headers: Record<string, string> = {};
   if (forwarded.forwardedFor) headers['x-forwarded-for'] = forwarded.forwardedFor;
@@ -78,12 +89,15 @@ export async function exchangeFederatedSignIn(
     method: 'POST',
     path: '/api/v1/auth/customer/oauth/exchange',
     body: input,
-    rawCookieHeader: await signInCookieHeader(),
+    rawCookieHeader: forwarded.intent === 'link' ? await linkCookieHeader() : await signInCookieHeader(),
     headers,
     ...(forwarded.salesChannelCode ? { ctx: { salesChannelCode: forwarded.salesChannelCode } } : {}),
   });
   await rememberKnownDevice(result.setCookie);
   const data = result.data!;
+  if (data.status === 'linked') {
+    return { status: 'linked', redirectPath: data.redirectPath, provider: data.provider };
+  }
   if (data.status === 'mfaRequired') {
     return { status: 'mfaRequired', redirectPath: data.redirectPath, challengeId: data.challengeId };
   }

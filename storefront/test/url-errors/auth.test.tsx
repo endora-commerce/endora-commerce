@@ -190,6 +190,11 @@ describe('the federated callback’s codes read in English and Polish', () => {
       'Ten sklep jest dostępny dla zalogowanych klientów biznesowych. Zaloguj się lub złóż wniosek o konto firmowe.',
     ],
     ['sales_channel_not_permitted', 'This account does not have access to this store.', 'To konto nie ma dostępu do tego sklepu.'],
+    [
+      'account_link_required',
+      'An account with this email address already exists. Sign in with your password, then link this provider in your account settings.',
+      'Konto z tym adresem e-mail już istnieje. Zaloguj się hasłem, a następnie powiąż tego dostawcę w ustawieniach konta.',
+    ],
   ] as const)('%s', async (code, en, pl) => {
     expect(await text('login', { error: code })).toContain(en);
     locale = 'pl-PL';

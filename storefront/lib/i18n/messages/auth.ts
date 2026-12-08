@@ -234,6 +234,8 @@ export const auth = defineMessages({
       'This store does not offer personal accounts, so no account was created. Sign in with an existing account, or register your organization.',
     'auth.federated.error.setupRequired':
       'Two-step verification is required for your account. Sign in with your email and password to set it up.',
+    'auth.federated.error.accountLinkRequired':
+      'An account with this email address already exists. Sign in with your password, then link this provider in your account settings.',
     'auth.passwordReset.request.failed': 'Could not send the reset link. Please try again.',
     'auth.passwordReset.sent.body': 'If the address you entered matches an account, we just emailed a reset link.',
   },
@@ -436,6 +438,8 @@ export const auth = defineMessages({
       'Ten sklep nie oferuje kont osobistych, więc konto nie zostało utworzone. Zaloguj się na istniejące konto albo zarejestruj swoją organizację.',
     'auth.federated.error.setupRequired':
       'Twoje konto wymaga weryfikacji dwuetapowej. Zaloguj się e-mailem i hasłem, aby ją skonfigurować.',
+    'auth.federated.error.accountLinkRequired':
+      'Konto z tym adresem e-mail już istnieje. Zaloguj się hasłem, a następnie powiąż tego dostawcę w ustawieniach konta.',
     'auth.passwordReset.request.failed': 'Nie udało się wysłać linku do zresetowania hasła. Spróbuj ponownie.',
     'auth.passwordReset.sent.body': 'Jeśli podany adres należy do konta, właśnie wysłaliśmy na niego link do zresetowania hasła.',
   },
