@@ -387,7 +387,10 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
   `payerOrganizationId`. Test in `BT/contract/crm/opportunity-read-port-extensions.test.ts`.
 - [ ] T049 [A] US6 3: a test-only module registers a trigger, it is listed by the mapping GET and
   applied via `applyQuoteTrigger` — `BT/integration/crm/quote-led-registered-trigger.test.ts`.
-- [ ] T050 [A] Changesets for `crm` (setting, events v2, deprecations, refusals).
+- [x] T050 [A] Changesets for `crm` (setting, events v2, deprecations, refusals).
+  *Built (block 2):* `.changeset/203-crm-quote-led-mode.md`, `.changeset/203-contracts-crm-error-codes.md`;
+  `203-crm-stage-kind-groundwork.md` corrected (closed kind now mode-aware, `applyQuoteTrigger` no
+  longer a stub). Deprecations are in `203-contracts-crm-stage-kind.md`.
 
 **Verification**: `pnpm --filter backend exec vitest run test/integration/crm/quote-led-events.test.ts test/integration/crm/analytics.test.ts test/contract/crm/opportunity-read-port-extensions.test.ts test/integration/crm/quote-led-registered-trigger.test.ts test/contract/crm/workflow.contract.test.ts`;
 `pnpm --filter backend run check:release-intent` (changesets present).
