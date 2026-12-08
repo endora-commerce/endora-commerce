@@ -7,8 +7,9 @@
 # the product editor's adoption (WP-P1 to WP-P7) must keep `pim_akeneo`,
 # `pim_ergonode`, `pim_pimcore` and `pim_unopim` compiling. Their admin layers
 # mount `product.editor.field.after` and consume `@endora-commerce/admin-kit`
-# and `@endora-commerce/contracts`, and they live in a private sibling checkout,
-# `../paid-modules`, which no CI runner of this repository has.
+# and `@endora-commerce/contracts`, and they live in the commercial modules'
+# checkout, which no CI runner of this repository has. Its location is
+# `COMMERCIAL_MODULES_DIR`; nothing here assumes one (D-305).
 #
 # What it does, for each module: copy the module's `package.json`,
 # `tsconfig*.json`, `src/` and `i18n/` (and the repository's
@@ -19,31 +20,36 @@
 # admin-layer program, `tsc -p tsconfig.ui.json`. That program has `noEmitOnError`, so one run is the
 # typecheck and the build: it emits only when it type-checks.
 #
-# **Read-only.** Nothing is ever written under `../paid-modules`: the copy, the
+# **Read-only.** Nothing is ever written under the checkout: the copy, the
 # links and the emitted `dist` are in a `mktemp -d` directory removed on exit.
 #
 # Exit codes:
-#   0 — every layer type-checks and builds; or `../paid-modules` is absent, in
-#       which case a notice says so and nothing was checked (local and
-#       in no CI job, D-300.39: the merge request records the run).
+#   0 — every layer type-checks and builds; or `COMMERCIAL_MODULES_DIR` is
+#       unset or names no directory, in which case a notice says so and
+#       nothing was checked (local and in no CI job, D-300.39: the merge
+#       request records the run).
 #   1 — at least one layer does not type-check or build.
 #   2 — the run could not see what it judges (a vacuous pass refused): the
 #       checkout is present and a PIM module, its admin layer or its program is
 #       missing; or a package a layer depends on is not built here; or no `tsc`.
 #
 # Usage: bash scripts/check-paid-admin-layers.sh
-#   PAID_MODULES_DIR       the paid-modules checkout (default: <repo>/../paid-modules)
+#   COMMERCIAL_MODULES_DIR the commercial modules' checkout (no default)
 #   ENDORA_PACKAGES_ROOT   the checkout whose built packages are linked (default: <repo>)
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PACKAGES_ROOT="${ENDORA_PACKAGES_ROOT:-$REPO_ROOT}"
-PAID_DIR="${PAID_MODULES_DIR:-$REPO_ROOT/../paid-modules}"
+PAID_DIR="${COMMERCIAL_MODULES_DIR:-}"
 MODULES=(pim_akeneo pim_ergonode pim_pimcore pim_unopim)
 PREFIX='[paid-admin-layers]'
 
+if [ -z "$PAID_DIR" ]; then
+  echo "$PREFIX notice: COMMERCIAL_MODULES_DIR is not set — nothing checked (FR-126 is local: set it to the commercial modules' checkout where you have one, and record the run in the merge request)."
+  exit 0
+fi
 if [ ! -d "$PAID_DIR" ]; then
-  echo "$PREFIX notice: no paid-modules checkout at $PAID_DIR — nothing checked (FR-126 is local: run it where the checkout is, and record the run in the merge request)."
+  echo "$PREFIX notice: no commercial modules' checkout at $PAID_DIR — nothing checked (FR-126 is local: run it where the checkout is, and record the run in the merge request)."
   exit 0
 fi
 PAID_DIR="$(cd "$PAID_DIR" && pwd)"
@@ -56,7 +62,7 @@ refuse() {
 
 TSC="$PACKAGES_ROOT/node_modules/.bin/tsc"
 [ -x "$TSC" ] || refuse "no tsc at $TSC — run pnpm install in $PACKAGES_ROOT."
-[ -f "$PAID_DIR/tsconfig.base.json" ] || refuse "$PAID_DIR has no tsconfig.base.json — not a paid-modules checkout."
+[ -f "$PAID_DIR/tsconfig.base.json" ] || refuse "$PAID_DIR has no tsconfig.base.json — not the commercial modules' checkout."
 for module in "${MODULES[@]}"; do
   dir="$PAID_DIR/modules/$module"
   [ -f "$dir/package.json" ] || refuse "$module: no package at $dir."
@@ -67,16 +73,16 @@ done
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/paid-admin-layers.XXXXXX")"
 trap 'rm -rf "$SCRATCH"' EXIT
 
-# The copy's `node_modules`: the module's own install in the paid-modules
-# checkout — the versions of zod, React and every type package it is built
+# The copy's `node_modules`: the module's own install in the commercial
+# modules' checkout — the versions of zod, React and every type package it is built
 # with, and the dependencies its installed `@endora-commerce/*` packages carry
 # beside them, all linked — with each `@endora-commerce/*` package replaced by
 # this checkout's: its `package.json` (the `exports` map) and the declarations
 # of its `dist`, copied in place. A copy rather than a link, so a declaration
 # in it resolves its own imports from the copy's `node_modules`, as it would in
-# a paid-modules install of the next release, while the linked third-party
+# an install of the next release from that checkout, while the linked third-party
 # packages keep resolving theirs in pnpm's store. A dependency this checkout's
-# packages gained since the paid-modules install is not there; `skipLibCheck`
+# packages gained since that install is not there; `skipLibCheck`
 # reads its types as `any` rather than failing on it.
 #
 # Writes only under the copy. Prints a refusal and exits 2 when a package the
@@ -200,7 +206,7 @@ for module in "${MODULES[@]}"; do
     echo "$PREFIX $module: admin layer type-checks and builds ($files files emitted)."
   else
     echo "$PREFIX $module: admin layer does not type-check or build against $PACKAGES_ROOT:" >&2
-    sed "s|$SCRATCH/modules/|../paid-modules/modules/|g" "$SCRATCH/$module.log" >&2
+    sed "s|$SCRATCH/modules/|$PAID_DIR/modules/|g" "$SCRATCH/$module.log" >&2
     failed+=("$module")
   fi
 done
@@ -209,4 +215,4 @@ if [ "${#failed[@]}" -gt 0 ]; then
   echo "$PREFIX FAIL: ${failed[*]} — ${#failed[@]} of ${#MODULES[@]} PIM admin layers (FR-126)." >&2
   exit 1
 fi
-echo "$PREFIX OK: ${#MODULES[@]} of ${#MODULES[@]} PIM admin layers type-check and build against the built packages (paid-modules $(git -C "$PAID_DIR" rev-parse --short HEAD 2>/dev/null || echo 'not a git checkout'))."
+echo "$PREFIX OK: ${#MODULES[@]} of ${#MODULES[@]} PIM admin layers type-check and build against the built packages."
