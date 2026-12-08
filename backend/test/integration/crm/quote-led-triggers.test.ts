@@ -13,8 +13,10 @@ import {
   CRM_API,
   CRM_CUSTOMER,
   assignCrmSalesRep,
+  changeOrderStatusAsOperator,
   restoreDefaultCrmWorkflow,
   seedCrmAdmin,
+  setCrmMappings,
   setCrmSetting,
   submitCrmQuoteRequest,
   whenCrmEventSettled,
@@ -367,6 +369,51 @@ describe('crm quote-led mode — the quote’s progress moves its opportunity (U
     );
     expect(await stageOf(refusedOpportunity)).toBe('new');
     await setMappings(SEEDED_MAPPINGS);
+  });
+
+  it('the order-status mapping moves an open quote’s opportunity into a closing stage; once closed it is final (US3 10, Q2)', async () => {
+    // Acceptance and conversion unmapped, so the opportunity is still open when its order arrives.
+    const { accepted: _accepted, converted: _converted, ...openOnAcceptance } = SEEDED_MAPPINGS;
+    await setMappings(openOnAcceptance);
+    const mapped = await setCrmMappings(h, [
+      { direction: 'order_to_opportunity', orderStatusCode: 'paid', opportunityStatusCode: 'won' },
+      { direction: 'order_to_opportunity', orderStatusCode: 'cancelled', opportunityStatusCode: 'lost' },
+    ]);
+    expect(mapped.statusCode, mapped.body).toBe(200);
+    try {
+      const id = await customerRequest();
+      const opportunityId = (await opportunityOf(id))!;
+      await modify(id);
+      await settle(async () => expect(await stageOf(opportunityId)).toBe('shared'));
+      await customerAct(id, 'accept-revision');
+      await convertQuoteRequestToCart(h, id);
+      const placed = await whenCrmEventSettled(h, 'order.created.v1', () => true, () => checkOutBasket(h));
+      await settle(async () =>
+        expect(
+          await sql(`select "opportunity_id" from "crm_opportunity_links" where "document_kind" = 'order' and "document_id" = ?`, [
+            placed.id,
+          ]),
+        ).toEqual([{ opportunity_id: opportunityId }]),
+      );
+      expect(await stageOf(opportunityId)).toBe('shared');
+
+      // Not refused as `closing_stage`: the order-status mapping moves it, as today.
+      await changeOrderStatusAsOperator(h, placed.id, 'paid');
+      await settle(async () => expect(await stageOf(opportunityId)).toBe('won'));
+      const [move] = await sql<{ cause: string }>(
+        `select "cause" from "crm_opportunity_status_history" where "opportunity_id" = ? and "to_status_code" = 'won'`,
+        [opportunityId],
+      );
+      expect(move?.cause).toBe('order_status');
+
+      // Q2: the first closing stage reached by either mapping is final.
+      await changeOrderStatusAsOperator(h, placed.id, 'cancelled');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(await stageOf(opportunityId)).toBe('won');
+    } finally {
+      await setCrmMappings(h, []);
+      await setMappings(SEEDED_MAPPINGS);
+    }
   });
 
   it('with the mode off nothing moves', async () => {

@@ -285,16 +285,15 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
   six stages, seven mappings, edges; existing `won`/`lost` untouched; kind mismatch unmapped; off →
   on → nothing re-seeded after a seeded stage was deleted; start stage unchanged; en + pl names).
   *Done. The sweep seeds as one more branch, and its `hasWork` asks `needsSeed()`.*
-- [ ] T035 [A] Trigger integration test `BT/integration/crm/quote-led-triggers.test.ts`: US3
+- [x] T035 [A] Trigger integration test `BT/integration/crm/quote-led-triggers.test.ts`: US3
   scenarios 1–12 (share, approve by customer and operator, conversion, reject with/without reason,
   cancel shared, discard draft, expiry, unmapped, not permitted → recorded, closed not reopened,
   order-status after closed (Q2), an `order_status` move **into** a closing stage of an open
   quote's opportunity applied (US3 10, not refused as `closing_stage`), first response once);
   FR-048 classic opportunity linked pre-mode not moved; mode off → nothing moves; a dropped
   handler's trigger applied by the next sweep's catch-up.
-  *Partial (box open): written and green except order-status after closed (Q2) and the `order_status` move into a closing stage
-  (US3 10) — the order-status path is unchanged and covered by its existing tests; the catch-up
-  case waits for T040. Scenario 3 (operator approve as first response) prices the quote with the
+  *Built: US3 10 and Q2 in one case (acceptance and conversion unmapped, so the opportunity is
+  open when its order arrives); the catch-up case is in `quote-led-follow.test.ts` (T040). Scenario 3 (operator approve as first response) prices the quote with the
   mode off, as an approve needs agreed prices.*
 
 **Verification**: `pnpm --filter backend exec vitest run test/integration/crm/quote-led-triggers.test.ts test/integration/crm/quote-led-seed.test.ts test/contract/crm/quote-trigger-mappings.contract.test.ts test/contract/crm/workflow.contract.test.ts test/contract/crm/opportunity-command-port.test.ts test/integration/crm/reverse-mapping.test.ts`;
