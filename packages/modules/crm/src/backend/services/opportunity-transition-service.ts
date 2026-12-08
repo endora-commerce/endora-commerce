@@ -384,7 +384,7 @@ export class OpportunityTransitionService {
           .catch(() => null);
         const announced = committed ? { ...applied, value: effectiveOpportunityValue(committed) } : applied;
         await this.deps.events.run(async () => {
-          emitOpportunityStatusAfter(this.deps.events, event, announced);
+          emitOpportunityStatusAfter(this.deps.events, event, announced, quoteTrigger?.reasonKind);
         });
       }
 

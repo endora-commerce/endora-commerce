@@ -368,7 +368,7 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
   *Built (block 2):* `WorkflowConfigService` asks `QuoteLedGuard.modeOn()`; the refusal holds only
   with the mode off, an existing `closed` stage keeps working. Test: last case of
   `workflow.contract.test.ts`.
-- [ ] T046 [A] `CRM/backend/events/opportunity-status-events.ts`: v1 with legacy projection, v2
+- [x] T046 [A] `CRM/backend/events/opportunity-status-events.ts`: v1 with legacy projection, v2
   with true kind/cause/trigger, `reason: null` + `reasonKind` for customer-caused moves (SEC-1 = A;
   v1 `status_changed` of the same transition also sends `reason: null` (FR-044); test: the
   customer's rejection text appears in **no** v1 or v2 payload, while an operator-typed reason
@@ -376,6 +376,11 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
   existing emitted-payload schema test plus `BT/integration/crm/quote-led-events.test.ts` (move to
   `closed` → v1 `toKind:'lost'`, `closed.v1 outcome:'lost'`, v2 `closed`; trigger move → v1 cause
   `system`, v2 `quote_trigger` + trigger).
+  *Built (block 2):* v2 `status_changed` and `closed` emitted beside v1 (own `eventId`); v2 carries
+  `reasonKind` on every `quote_trigger` move (all three codes), none otherwise. The v2 offer was
+  registered in Phase 2. `quote-led-events.test.ts` spies the bus's dispatch, so SEC-1 is held for
+  every event the process dispatched, not only the offered ones; `webhooks.test.ts` asserts v2/v1
+  parity.
 - [ ] T047 [A] `analytics-service.ts`: `closed` out of won/lost splits and rep effectiveness,
   counted as closed (FR-054). Test in `BT/integration/crm/analytics.test.ts` (new cases).
 - [ ] T048 [A] Read port: `stageKind`, legacy `statusKind`, `quoteRequestId` (mode-aware),

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   CRM_EVENTS,
   OpportunityClosedEventV1Schema,
+  OpportunityClosedEventV2Schema,
   OpportunityStatusChangedEventV1Schema,
+  OpportunityStatusChangedEventV2Schema,
   type OpportunityStatusEvent,
 } from '@endora-commerce/contracts';
 import {
@@ -89,22 +91,27 @@ describe('opportunity status events', () => {
     expect(bus.emitted.every((e) => e.payload === (event as unknown))).toBe(true);
   });
 
-  it('emits the coarse event with the number, then the two templated after-events', () => {
+  it('emits the coarse events v1 and v2 with the number, the two templated after-events, then closed v1 and v2', () => {
     const bus = recordingBus();
     const event = buildOpportunityStatusEvent(INPUT);
     emitOpportunityStatusAfter(bus, event, { number: 'OPP-000007', value: '120.00', currency: 'PLN' });
     expect(bus.emitted.map((e) => e.name)).toEqual([
       CRM_EVENTS.STATUS_CHANGED,
+      CRM_EVENTS.STATUS_CHANGED_V2,
       'crm.opportunity.status.from_negotiation_to_won.after',
       'crm.opportunity.status.to_won.after',
       CRM_EVENTS.CLOSED,
+      CRM_EVENTS.CLOSED_V2,
     ]);
     expect(bus.emitted[0]?.payload).toMatchObject({ ...INPUT, number: 'OPP-000007' });
     // The v1 payload is strict: the guard event's 203 stage fields stay out of it.
     expect(OpportunityStatusChangedEventV1Schema.safeParse(bus.emitted[0]?.payload).success).toBe(true);
     expect('fromStageKind' in (bus.emitted[0]?.payload ?? {})).toBe(false);
-    expect('number' in (bus.emitted[1]?.payload ?? {})).toBe(false);
-    expect(bus.emitted[3]?.payload).toMatchObject({
+    expect(OpportunityStatusChangedEventV2Schema.safeParse(bus.emitted[1]?.payload).success).toBe(true);
+    expect(bus.emitted[1]?.payload.eventId).not.toBe(bus.emitted[0]?.payload.eventId);
+    expect('number' in (bus.emitted[2]?.payload ?? {})).toBe(false);
+    expect(OpportunityClosedEventV2Schema.safeParse(bus.emitted[5]?.payload).success).toBe(true);
+    expect(bus.emitted[4]?.payload).toMatchObject({
       opportunityId: INPUT.opportunityId,
       organizationId: INPUT.organizationId,
       outcome: 'won',
@@ -143,12 +150,52 @@ describe('opportunity status events', () => {
     expect(closed).toMatchObject({ outcome: 'lost' });
   });
 
+  // `specs/203-quote-led-crm/` T046 — v2 carries the true kind, cause and trigger.
+  it('sends the true kind, cause and trigger on v2, and closed v2 says closed', () => {
+    const bus = recordingBus();
+    const event = buildOpportunityStatusEvent({
+      ...INPUT,
+      to: 'quote_closed',
+      toKind: 'closed',
+      actor: { kind: 'system' },
+      cause: 'quote_trigger',
+      causeQuoteRequestId: '44444444-4444-4444-8444-444444444444',
+      causeTrigger: 'canceled',
+      reason: 'The operator withdrew the offer',
+    });
+    emitOpportunityStatusAfter(bus, event, { number: 'OPP-000009', value: null, currency: 'PLN' }, 'operator_cancellation');
+    const changed = bus.emitted.find((e) => e.name === CRM_EVENTS.STATUS_CHANGED_V2)?.payload;
+    expect(OpportunityStatusChangedEventV2Schema.safeParse(changed).success).toBe(true);
+    expect(changed).toMatchObject({
+      toKind: 'closed',
+      cause: 'quote_trigger',
+      causeQuoteRequestId: '44444444-4444-4444-8444-444444444444',
+      causeTrigger: 'canceled',
+      reason: 'The operator withdrew the offer',
+      reasonKind: 'operator_cancellation',
+      number: 'OPP-000009',
+    });
+    const closed = bus.emitted.find((e) => e.name === CRM_EVENTS.CLOSED_V2)?.payload;
+    expect(OpportunityClosedEventV2Schema.safeParse(closed).success).toBe(true);
+    expect(closed).toMatchObject({ outcome: 'closed' });
+  });
+
+  it('sends no reasonKind for a move no quote trigger caused', () => {
+    const bus = recordingBus();
+    emitOpportunityStatusAfter(bus, buildOpportunityStatusEvent(INPUT), { number: 'OPP-000010', value: null, currency: 'PLN' });
+    const changed = bus.emitted.find((e) => e.name === CRM_EVENTS.STATUS_CHANGED_V2)?.payload;
+    expect(changed).toMatchObject({ cause: 'manual', fromKind: 'open', toKind: 'won' });
+    expect('reasonKind' in (changed ?? {})).toBe(false);
+    expect('causeTrigger' in (changed ?? {})).toBe(false);
+  });
+
   it('announces no closing when the target status is open', () => {
     const bus = recordingBus();
     const event = buildOpportunityStatusEvent({ ...INPUT, from: 'lost', to: 'new', fromKind: 'lost', toKind: 'open' });
     emitOpportunityStatusAfter(bus, event, { number: 'OPP-000007', value: null, currency: 'PLN' });
     expect(bus.emitted.map((e) => e.name)).toEqual([
       CRM_EVENTS.STATUS_CHANGED,
+      CRM_EVENTS.STATUS_CHANGED_V2,
       'crm.opportunity.status.from_lost_to_new.after',
       'crm.opportunity.status.to_new.after',
     ]);
