@@ -1,0 +1,433 @@
+# Tasks: Quote-led CRM — one opportunity per quote
+
+**Input**: `specs/203-quote-led-crm/` — `spec.md`, `plan.md`, `research.md` (R-n),
+`data-model.md`, `contracts/events-and-ports.md`, `contracts/admin-api.md`,
+`contracts/admin-surfaces.md`.
+
+**Measured against**: `origin/master` `6b6ca49826`.
+
+**Tests are required** (Constitution III, NN). Each task writes its failing tests first; each phase
+ends with a **Verification** line naming them.
+
+**Test budget** (`specs/conventions/backend-test-suite.md`): run only the files named;
+`pnpm run build:packages` once after a package edit; contract and integration files locally
+against `pnpm run dev:infra:test`, one path at a time (D-198: PRs do not run them); the builder
+reports which ran.
+
+**Gate**: do not start Phase 3 before `speckit.analyze` has ruled on research R-14 H-1, H-3 and
+R-01's alternative (T002).
+
+## Format: `[ID] [P?] [Stream] Description`
+
+- **[P]**: can run in parallel (different files, no dependency on an unfinished task).
+- **Stream**: `A` backend, `B` platform/kit surfaces, `C` CRM admin UI.
+
+## Path conventions
+
+| Shorthand | Path |
+|---|---|
+| `CRM/` | `packages/modules/crm/src/` |
+| `CRMI` | `packages/modules/crm/i18n/{en,pl}.json` |
+| `QR/` | `packages/modules/quote_requests/src/` |
+| `PRJ/` | `packages/modules/projects/src/` |
+| `SET/` | `packages/modules/settings/src/` |
+| `CT/` | `packages/contracts/src/` |
+| `KIT/` | `packages/admin-kit/src/` |
+| `SHELL/` | `packages/admin-shell/src/` |
+| `BT/` | `backend/test/` |
+
+## Streams and file ownership
+
+| Stream | Owns | Starts |
+|---|---|---|
+| **A** backend | `CT/{crm,quote-requests,projects,errors}.ts` (+ tests), `CRM/manifest.ts`, `CRM/backend/**`, `CRM/migrations/**`, `QR/backend/**`, `PRJ/backend/**`, `BT/**`, CRMI error/history/seed keys, `backend/src/db/migrations-registry.generated.ts`, `.changeset/**` (A's packages) | now |
+| **B** surfaces | `CT/{settings,admin-contributions,admin-actions}.ts` (+ tests), `SET/**`, `KIT/**`, `SHELL/**`, `admin/test/kit/**`, `admin/test/components/AppShell.*`, the effective-state payload's server file (T057 locates it), `specs/197-universal-record-tabs/contracts/record-tab-hosts.md` (one dated line), `.changeset/**` (B's packages) | when Phase 2 is committed |
+| **C** CRM admin UI | `CRM/admin/**`, `admin/test/modules/crm/**`, CRMI UI keys | when checkpoint A and Phase 9 are both done |
+
+**Shared files**: `CRMI` — A adds `errors.*`, `history.*`, `seed.*`, `quoteLed.trigger.*`; C adds
+UI keys only, in its own commits, rebased onto A before checkpoint B. `CRM/manifest.ts` — A writes
+the setting, codes, edges and merge entries; C writes only the `actions` `whenSetting` fields and
+the new palette action (T076), after checkpoint A. `CT/crm.ts` is A's; B never edits it.
+
+---
+
+## Phase 1 — Setup and gates (A)
+
+- [ ] T001 [A] Worktree is `~/dev/endora/wt-203-quote-led-crm` on `feat/203-quote-led-crm`. Run
+  `bash scripts/setup-worktree.sh` if `node_modules` is absent, then `pnpm run build:packages`.
+  Re-run research R-16's drift command; record the result in R-16; rebase if it prints anything
+  in the listed paths. Confirm `specs/203*` is still free on `origin/master`.
+- [ ] T002 [A] **Gate.** Read the `speckit.analyze` outcome. Record in research R-14 the rulings on
+  H-1 (resubmit), H-3 (stage delete), H-6 (delete) and in R-01 whether the owner ruled an in-place
+  break. If H-1 is ruled "cover", add a task after T024 for the ruled signal; if R-01's break is
+  ruled, strike the v2 parts of T005 and T046 and widen the legacy sets in place instead.
+- [ ] T003 [A] Confirm no spike file is left (research R-01 spike, reverted 2026-12-08):
+  `git status --short` is clean.
+
+**Verification**: `pnpm run build:packages` exit 0; research R-14/R-16 updated; `git status` clean.
+
+---
+
+## Phase 2 — Contracts (A): Zod first
+
+- [ ] T004 [A] Tests first in `CT/crm.test.ts`: `opportunityStageKindSchema`,
+  `opportunityStageTransitionCauseSchema`, `legacyStatusKind` (`closed`→`lost`),
+  `legacyTransitionCause` (`quote_trigger`→`system`), the `@extensible` markers parse, v1 schemas
+  unchanged (old fixtures still parse). Then implement per contracts/events-and-ports.md §3, with
+  the `@deprecated since <next>` markers on the three legacy sets.
+- [ ] T005 [A] `CT/crm.ts`: `OpportunityStatusChangedEventV2Schema`, `OpportunityClosedEventV2Schema`,
+  `CRM_EVENTS.*_V2`, both added to `CRM_WEBHOOK_EVENT_TYPES`/`_SCHEMAS` (§5); guard event fields
+  (§4). Tests in `CT/crm.test.ts` (v2 accepts `closed`/`quote_trigger`, rejects unknown keys).
+- [ ] T006 [A] `CT/crm.ts`: `OpportunityRecord.stageKind?`, `.quoteRequestId?`,
+  `.payerOrganizationId?` (§6); `OpportunityCommandPort.applyQuoteTrigger` + `QuoteTriggerOutcome`
+  (§7); `QuoteTriggerRegistryPort`, `BUILT_IN_QUOTE_TRIGGERS`, trigger-code schema (§8). Admin
+  schemas: pairing response, trigger-mapping GET/PUT, additive `payerOrganization?`,
+  `quoteRequest?`, `quoteLed?` on detail/summary/board card (admin-api.md §2–3). Strict schemas;
+  old replies still parse.
+- [ ] T007 [P] [A] `CT/quote-requests.ts`: `RFQ_SHARED_EVENT`, `RfqSharedEventV1Schema` (§1);
+  `QuoteRequestRecord.sharedAt?`, `.canceledBy?` (§2). Tests in `CT/quote-requests.test.ts`.
+- [ ] T008 [P] [A] `CT/projects.ts`: `ProjectReadPort.findLinkByRecord` (§9); test of the type in
+  `CT/projects.test.ts` (if the file holds port type tests; else a `.test-d.ts` beside it per
+  house practice).
+- [ ] T009 [A] `CT/errors.ts`: `CRM_QUOTE_LED_MANAGED`, `CRM_QUOTE_LED_OFF`,
+  `CRM_STATUS_IN_TRIGGER_MAPPING`; declare them with tokens in `CRM/manifest.ts` `errorCodes`, the
+  four new `CRM_WORKFLOW_INVALID` tokens; sentences in CRMI (en, pl).
+- [ ] T010 [A] Changesets for `@endora-commerce/contracts` naming each new type, the deprecations
+  and the v2 events (`specs/conventions/release-intent.md`).
+
+**Verification**: `pnpm --filter @endora-commerce/contracts exec vitest run src/crm.test.ts src/quote-requests.test.ts`;
+`pnpm --filter backend exec vitest run test/unit/_i18n` (error-code sentences);
+`pnpm -r run typecheck`.
+
+---
+
+## Phase 3 — Schema (A)
+
+- [ ] T011 [A] Scaffold `pnpm --filter backend run migration:new -- --module crm --name quote_led_mode`;
+  write data-model.md §4 steps 1–5; `composer:generate`; commit the registry.
+- [ ] T012 [A] Entities: `CrmOpportunity.payerOrganizationId`, widened `closedKind`;
+  `CrmOpportunityStatus.kind: OpportunityStageKind`; status history `causeQuoteRequestId`,
+  `causeTrigger`, widened `cause`.
+- [ ] T013 [P] [A] New entities `CRM/backend/entities/{crm-quote-opportunity,crm-quote-trigger-mapping,crm-quote-trigger-outcome,crm-seed-mark}.entity.ts`
+  with their scope decorators (data-model.md §2); add to the `entities` array of `CRM/backend/index.ts`
+  and its doc comment's count.
+- [ ] T014 [A] Merge: `CRM/manifest.ts` `merge.participates` gains `CrmOpportunity.payerOrganizationId`
+  and `CrmQuoteOpportunity.organizationId` (`re_point`); extend
+  `CRM/backend/merge/organization-merge-participant.ts` and `crm-opportunity-merge-reassign.command.ts`.
+- [ ] T015 [A] Migration test: extend `BT/integration/crm/migration.test.ts` — up on a populated
+  schema keeps rows, the checks accept the new values, `down()` refuses while a `closed` row exists.
+
+**Verification**: `pnpm --filter backend exec vitest run test/integration/crm/migration.test.ts test/integration/crm/organization-merge-participant.test.ts test/unit/db/migrations-registry.test.ts test/unit/db/fk-dependency-drift.test.ts test/unit/db/module-graph.test.ts`;
+`pnpm run check:merge-participation` (or its `pnpm --filter backend run` form).
+
+---
+
+## Phase 4 — Owner-module changes: quote requests and projects (A)
+
+- [ ] T016 [A] `QR/backend/commands/share-command.ts`: `event:` emitting `rfq.shared.v1` (§1).
+  Tests first in `BT/integration/quote_requests/share-event.test.ts`: share and *create then share*
+  emit once after commit with the schema; a built-in refusal and a `beforeCommit` veto emit nothing;
+  emitted with CRM switched off.
+- [ ] T017 [A] `QR/backend/services/quote-request-read-port.ts`: `sharedAt`, `canceledBy` (from the
+  `canceled` history row). Tests in `BT/integration/quote_requests/read-port-share-cancel.test.ts`
+  (customer reject → `customer`; operator cancel of shared and of unshared → `admin`; not cancelled
+  → `null`).
+- [ ] T018 [P] [A] `PRJ/backend/…read-port`: `findLinkByRecord`. Test in
+  `BT/contract/projects/project-read-port.contract.test.ts` (visible, hidden, none).
+- [ ] T019 [P] [A] `PRJ/backend/services/link-service.ts` + `linked-records.ts`: drop an
+  `opportunity` row whose `OpportunityRecord.quoteRequestId` is non-null (FR-032a). Test in
+  `BT/integration/projects/linked-records-quote-led.test.ts` with a stubbed read port: mode-on pair
+  hidden, classic shown, CRM absent shown nothing new.
+- [ ] T020 [A] Changesets for `quote_requests` and `projects`.
+
+**Verification**: `pnpm --filter backend exec vitest run test/integration/quote_requests/share-event.test.ts test/integration/quote_requests/read-port-share-cancel.test.ts test/contract/projects/project-read-port.contract.test.ts test/integration/projects/linked-records-quote-led.test.ts`.
+
+---
+
+## Phase 5 — Setting, pairing, creation, retry (A) — US1, FR-001 – FR-018
+
+- [ ] T021 [A] `CRM/manifest.ts` setting `crm.quote_led_mode` (admin-api.md §1); `CRM/backend/domain/quote-led-mode.ts`
+  reader; the settings notice on `crm.auto_create_from_quote_requests` registered in
+  `CRM/backend/index.ts`. Tests: `CRM/backend/domain/quote-led-mode.test.ts`,
+  `CRM/manifest.test.ts` (setting declared, `surfaceFlag: true` once Phase 9 lands — until then
+  the field is added by B and asserted here after rebase).
+- [ ] T022 [A] `CRM/backend/services/quote-led-pairing-service.ts`: claim, create, record failure,
+  skip (research R-03). Unit tests beside it with a fake Command bus: idempotent claim, failure
+  recorded with full error, backoff schedule, 10 attempts / 24 h → abandoned, mode off → abandoned.
+- [ ] T023 [A] Extend `AutomaticOpportunityInput` and `createForDocument`
+  (`CRM/backend/services/opportunity-service.ts`) with contact, payer, explicit owner and pairing,
+  written in the create Command (research R-04). Unit test of owner resolution in
+  `CRM/backend/domain/quote-led-owner.test.ts` (assigned → creator → default rule; unreachable
+  assignee → default rule, logged).
+- [ ] T024 [A] `opportunity-auto-create-service.ts`: mode branch first; origin not taken in the
+  mode; already linked → `skipped: already_linked`; mode off unchanged. Tests in
+  `BT/integration/crm/quote-led-create.test.ts`: every creation path (customer submit, admin save,
+  admin create and share, command port, clone-to-quote from an order already in another
+  opportunity) → exactly one pair with inherited organization, contact, payer (incl. empty),
+  currency, channel, owner, custom fields (US1 1–4, 6, 7, 10); no currency → skipped; pre-mode
+  quotes never paired (US1 9).
+- [ ] T025 [A] Project at creation: `projectReadPort.findByRecord` → `projectCommandPort.link`
+  after commit; new `degrades-without` edge on `projectCommandPort` in `CRM/manifest.ts`. Tests in
+  `BT/integration/crm/quote-led-create.test.ts` (US1 5 first half; projects off → no link).
+- [ ] T026 [A] Worker `CRM/backend/workers/quote-led-sweep-worker.ts` (job scheduler
+  `crm.quote_led.sweep`, 60 s) wired through `ctx.worker` in `CRM/backend/index.ts`; retry branch
+  only here (reconcile branch in T042). Tests in `CRM/backend/workers/quote-led-sweep-worker.test.ts`
+  and `BT/integration/crm/quote-led-retry.test.ts`: a create that throws once is created by the
+  next tick; stale `pending` picked up; CRM off → no tick (FR-004).
+- [ ] T027 [A] Value: confirm the computed value counts quote + joined order once (US1 8) — test
+  only, in `BT/integration/crm/quote-led-create.test.ts`.
+
+**Verification**: `pnpm --filter backend exec vitest run test/integration/crm/quote-led-create.test.ts test/integration/crm/quote-led-retry.test.ts test/integration/crm/auto-create.test.ts`;
+`pnpm --filter @endora-commerce/mod-crm exec vitest run src/backend/domain src/backend/services/quote-led-pairing-service.test.ts src/backend/workers/quote-led-sweep-worker.test.ts`
+.
+
+---
+
+## Phase 6 — Triggers, mapping, seeding (A) — US3, US5 5, FR-040 – FR-049
+
+- [ ] T028 [A] Pure `CRM/backend/domain/quote-triggers.ts` (research R-06 table, first-response
+  rule, lost-reason rule). Exhaustive unit test `quote-triggers.test.ts`, one case per row plus
+  H-8 (unanswered customer request cancelled → `canceled`).
+- [ ] T029 [A] `CRM/backend/services/quote-trigger-registry.ts` (built-ins + `register`, absent
+  owners skipped) registered ungated as `quoteTriggerRegistry` in `CRM/backend/index.ts`. Unit test.
+- [ ] T030 [A] `CRM/backend/services/quote-trigger-service.ts`: apply rules (mode, pair `created`,
+  closed → `ignored_closed`, unmapped, graph/guard refusal → `skipped`), transition with cause
+  `quote_trigger` + trigger columns + lost reason, `shared_trigger_at` claim, outcome rows.
+  Transition service accepts the new cause and records the two columns.
+- [ ] T031 [A] Subscribers in `CRM/backend/index.ts`: `rfq.shared.v1`; extend the
+  `QUOTE_REQUEST_VALUE_EVENTS` handler (value first, then reconcile hook (no-op until T041), then
+  trigger, from a `finally`, as the order-status handler); `converted` from the `joined` branch of
+  `opportunity-auto-create-service.ts`.
+- [ ] T032 [A] `OpportunityCommandPort.applyQuoteTrigger` in `opportunity-command-port.ts`.
+  Tests in `BT/contract/crm/opportunity-command-port.test.ts` (each outcome).
+- [ ] T033 [A] Trigger mapping: `workflow-config-service.ts` `setQuoteTriggerMappings` (Command
+  `crm.quote_trigger_mapping.set`, validation tokens), routes in new `CRM/backend/routes/routes.quote-led.ts`
+  (GET/PUT, 409 off, quote_requests absent); `deleteStatus` refuses a mapped stage
+  (`CRM_STATUS_IN_TRIGGER_MAPPING`); `closed` kind refused while off. Tests in
+  `BT/contract/crm/quote-trigger-mappings.contract.test.ts` and `BT/contract/crm/workflow.contract.test.ts`.
+- [ ] T034 [A] Seeding: pure `CRM/backend/domain/quote-led-seed.ts` (recognition, kind mismatch,
+  mappings, edges) + `quote-led-seed-service.ts` (Command, advisory lock, `crm_seed_marks`),
+  `settings.value_changed` subscriber, `ensureSeeded()` in the sweep and the GET. Tests:
+  `quote-led-seed.test.ts` (pure) and `BT/integration/crm/quote-led-seed.test.ts` (stock workflow →
+  six stages, seven mappings, edges; existing `won`/`lost` untouched; kind mismatch unmapped; off →
+  on → nothing re-seeded after a seeded stage was deleted; start stage unchanged; en + pl names).
+- [ ] T035 [A] Trigger integration test `BT/integration/crm/quote-led-triggers.test.ts`: US3
+  scenarios 1–12 (share, approve by customer and operator, conversion, reject with/without reason,
+  cancel shared, discard draft, expiry, unmapped, not permitted → recorded, closed not reopened,
+  order-status after closed (Q2), first response once); FR-048 classic opportunity linked
+  pre-mode not moved; mode off → nothing moves.
+
+**Verification**: `pnpm --filter backend exec vitest run test/integration/crm/quote-led-triggers.test.ts test/integration/crm/quote-led-seed.test.ts test/contract/crm/quote-trigger-mappings.contract.test.ts test/contract/crm/workflow.contract.test.ts test/contract/crm/opportunity-command-port.test.ts test/integration/crm/reverse-mapping.test.ts`;
+module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote-led-seed.test.ts src/backend/services/quote-trigger-registry.test.ts`.
+
+---
+
+## Phase 7 — Refusals, follow-the-quote, links (A) — US4, US1 11–12, FR-017, FR-019, FR-031 – FR-036
+
+- [ ] T036 [A] Internal `quoteLedSystem` capability (module-private symbol) threaded through the
+  pairing, reconcile, trigger and join paths (research R-10).
+- [ ] T037 [A] Refusals in `opportunity-service.ts` (create, PATCH fields), `opportunity-link-service.ts`
+  (add, remove, sync flag), `opportunity-assignment-service.ts`, `opportunity-transition-service.ts`
+  (`closing_stage` for non-trigger moves of a quote's opportunity), delete; origin-link branch
+  ignored and logged in the mode. All raise `CRM_QUOTE_LED_MANAGED` with the token before the first write.
+- [ ] T038 [A] Refusal tests, sent directly (FR-035), in `BT/contract/crm/quote-led-refusals.contract.test.ts`:
+  every row of research R-10 through the route **and** through `OpportunityCommandPort` (also
+  under `withSystemScope`), asserting no row, audit entry or event; classic opportunity in the
+  mode: workable (move, close, edit, owner) but `create`/`link` refused (US4 7, Q13); system
+  create and the order join still succeed (FR-011, US4 4–5).
+- [ ] T039 [A] `CRM/backend/services/quote-led-reconcile-service.ts` + Command
+  `crm.opportunity.follow_quote` (org, contact, payer, owner; cleared assignee keeps owner;
+  history entry per field; pairing `organization_id`, `reconciled_at`).
+- [ ] T040 [A] Reconcile wake-ups: the quote-event handler (T031 hook) and the sweep's reconcile
+  branch (200 pairs, one `findByIds`); project links compared there too.
+- [ ] T041 [A] Project follow: subscribers on `projects.record.linked.v1` / `.unlinked.v1`
+  (`findLinkByRecord` → `unlink`).
+- [ ] T042 [A] Follow tests `BT/integration/crm/quote-led-follow.test.ts`: contact change, branch
+  change on a draft, payer re-pick and one-time fill, assignment and clearing, Organization merge
+  (payer and buyer), project link added/removed (US1 5, 11, 12) — each followed and in history.
+- [ ] T043 [A] FR-026 invariant test `BT/contract/crm/quote-led-reach.contract.test.ts`: pairing
+  route 404 for an unseen quote; operator in scope reads/writes tabs; out of scope 404 on quote
+  and opportunity routes; after a branch change both follow.
+- [ ] T044 [A] Links helper: backend `opportunityLinkPath` (notifier, mentions, reminder e-mail,
+  admin search provider, reference service) → quote page for an active quote's opportunity;
+  summaries/board/calendar/documents payloads gain `quoteRequest?`, `payerOrganization?`,
+  `quoteLed?`. Tests in `BT/integration/crm/quote-led-links.test.ts` and the existing
+  `BT/contract/crm/{board,document-opportunity}.contract.test.ts` (fields omitted when empty).
+
+**Verification**: `pnpm --filter backend exec vitest run test/contract/crm/quote-led-refusals.contract.test.ts test/integration/crm/quote-led-follow.test.ts test/contract/crm/quote-led-reach.contract.test.ts test/integration/crm/quote-led-links.test.ts test/contract/crm/board.contract.test.ts test/contract/crm/document-opportunity.contract.test.ts test/contract/crm/links-and-transition.contract.test.ts test/integration/crm/create-from-opportunity.test.ts`.
+
+---
+
+## Phase 8 — The `closed` kind, v2 events, analytics (A) — US6, FR-053 – FR-056
+
+- [ ] T045 [A] `opportunity-status-graph.ts` and the transition service: `closed` closes
+  (`closedAt`, `closedKind='closed'`); `closed_kind_not_offered` rule.
+- [ ] T046 [A] `CRM/backend/events/opportunity-status-events.ts`: v1 with legacy projection, v2
+  with true kind/cause/trigger; register v2 in the webhook offer; guard event fields. Tests: the
+  existing emitted-payload schema test plus `BT/integration/crm/quote-led-events.test.ts` (move to
+  `closed` → v1 `toKind:'lost'`, `closed.v1 outcome:'lost'`, v2 `closed`; trigger move → v1 cause
+  `system`, v2 `quote_trigger` + trigger).
+- [ ] T047 [A] `analytics-service.ts`: `closed` out of won/lost splits and rep effectiveness,
+  counted as closed (FR-054). Test in `BT/integration/crm/analytics.test.ts` (new cases).
+- [ ] T048 [A] Read port: `stageKind`, legacy `statusKind`, `quoteRequestId` (mode-aware),
+  `payerOrganizationId`. Test in `BT/contract/crm/opportunity-read-port-extensions.test.ts`.
+- [ ] T049 [A] US6 3: a test-only module registers a trigger, it is listed by the mapping GET and
+  applied via `applyQuoteTrigger` — `BT/integration/crm/quote-led-registered-trigger.test.ts`.
+- [ ] T050 [A] Changesets for `crm` (setting, events v2, deprecations, refusals).
+
+**Verification**: `pnpm --filter backend exec vitest run test/integration/crm/quote-led-events.test.ts test/integration/crm/analytics.test.ts test/contract/crm/opportunity-read-port-extensions.test.ts test/integration/crm/quote-led-registered-trigger.test.ts test/contract/crm/workflow.contract.test.ts`;
+`pnpm --filter backend run check:release-intent` (changesets present).
+
+---
+
+## Checkpoint A — backend review (after Phase 8)
+
+- [ ] T051 Parallel review on a different model than the author: `qa-engineer`, `code-reviewer`,
+  `security-engineer` (plan § *Threat-model surface* items 1–3, 5, 7), `database-engineer` (the
+  migration, data-model.md §4). Findings fixed before stream C starts.
+
+**Verification**: review reports attached to the PR; every Phase 2–8 Verification command re-run
+green by the reviewer, not the author.
+
+---
+
+## Phase 9 — Surfaces in the kit and shell (B) — R-11; starts after Phase 2
+
+- [ ] T052 [B] Locate the server file that builds the effective-state payload the shell reads for
+  presence (`useModulePresence` in `KIT/lib/module-presence/`); record it in research R-11.
+- [ ] T053 [B] `CT/settings.ts` `surfaceFlag`; payload `surfaceFlags` (declared booleans, global
+  value); composer refusal `whenSetting-undeclared`. Tests beside the payload builder and in
+  `CT/settings.test.ts`.
+- [ ] T054 [B] `CT/admin-contributions.ts` / `CT/admin-actions.ts`: `SurfaceSettingConditionSchema`,
+  optional `whenSetting` on nav, actions, zone and record-tab contributions; `available`;
+  `recordTabForward` declaration type. Tests in `CT/admin-contributions.test.ts`.
+- [ ] T055 [B] `KIT/lib/surface-visibility.ts` evaluates `whenSetting` (fail closed); module
+  presence context carries `surfaceFlags`. Tests `admin/test/kit/kit-surface-visibility.test.tsx` (new).
+- [ ] T056 [B] `KIT/zones/use-record-tab-zone.tsx` + `KIT/contributions/zone-component.ts`:
+  `available` and `forward` (admin-surfaces.md §2–3). Tests `admin/test/kit/kit-record-tab-zone-available.test.tsx` and `admin/test/kit/kit-record-tab-zone-forward.test.tsx` (new; admin-surfaces.md §4 list), existing `admin/test/kit/kit-record-tab-zone.test.tsx` unchanged and green.
+- [ ] T057 [B] `SHELL/components/AppShell.tsx`: sidebar, palette and quick actions pass through
+  the updated predicate; re-read flags after a settings write. Tests in
+  `admin/test/components/AppShell.surface-flags.test.tsx` (new) beside `AppShell.palette.test.tsx`.
+- [ ] T058 [B] `check:admin-zones` lists forwards; `check:release-intent` derivation of the new
+  declaration fields if the comparison needs it (`backend/scripts/lib/contract-surface.ts`). Tests
+  beside the scripts.
+- [ ] T059 [B] Dated amendment RT16/RT17 in `specs/197-universal-record-tabs/contracts/record-tab-hosts.md`;
+  changesets for contracts (B's types), admin-kit, admin-shell, settings.
+
+**Verification**: `pnpm --filter admin exec vitest run test/kit/kit-surface-visibility.test.tsx test/kit/kit-record-tab-zone-available.test.tsx test/kit/kit-record-tab-zone-forward.test.tsx test/kit/kit-record-tab-zone.test.tsx test/components/AppShell.surface-flags.test.tsx test/components/AppShell.palette.test.tsx test/modules/crm/OpportunityDetail.tabs-zone.test.tsx`;
+`pnpm --filter @endora-commerce/contracts exec vitest run src/admin-contributions.test.ts src/settings.test.ts`;
+`pnpm --filter admin exec vitest run test/unit/palette-coverage.test.ts`; `pnpm run check:admin-zones`.
+
+---
+
+## Phase 10 — The quote page (C) — US2, FR-020 – FR-026
+
+- [ ] T060 [C] `CRM/admin/zones/quote-pairing.ts` (one request per quote id) + api client for
+  `GET quote-requests/:id/pairing`. Test `CRM/admin/zones/quote-pairing.test.ts` (co-located, like `CRM/admin/lib/*.test.ts`).
+- [ ] T061 [C] `CRM/admin/zones/QuoteRequestCrmTab.tsx`: loads the opportunity detail, renders the
+  existing tab component by id; five `recordTabComponent` declarations + `recordTabForward` in
+  `CRM/admin/index.ts` (admin-surfaces.md §5). Tests `admin/test/modules/crm/quote-page-tabs.test.tsx` (new): tabs drawn
+  with a pair; none without; none with mode off; none without `crm:read`; read-only without
+  `crm:write`; tasks tab forwarded (US2 1, 2, 4–6).
+- [ ] T062 [C] `HistoryTab`: trigger outcomes (skipped/ignored) and the trigger as cause. Test in `admin/test/modules/crm/history.test.tsx`.
+- [ ] T063 [C] `QuoteRequestOpportunity.tsx` / `LinkedOpportunityPanel.tsx`: mode-aware panel —
+  stage, owner, value, payer, editable tags and custom fields with `crm:write`; no link/create/open;
+  "no sales record" (US2 5, 7, 8). Tests in `admin/test/modules/crm/linked-opportunity-panel.test.tsx`.
+- [ ] T064 [C] Payer shown where Organization and contact are shown (overview, panels), only
+  when set (FR-016). Tests in the touched components' tests.
+- [ ] T065 [C] Privacy check from the UI side: the quote page's own customer preview/PDF
+  buttons are QR's and untouched — assert in `admin/test/modules/crm/quote-page-tabs.test.tsx` that the CRM panels
+  are mounted only inside the zone (no portal into QR's document preview).
+
+**Verification**: `pnpm --filter admin exec vitest run test/modules/crm/quote-page-tabs.test.tsx test/modules/crm/history.test.tsx test/modules/crm/linked-opportunity-panel.test.tsx test/modules/crm/OpportunityDetail.test.tsx`;
+`pnpm --filter @endora-commerce/mod-crm exec vitest run src/admin/zones/quote-pairing.test.ts`;
+`pnpm --filter admin run typecheck`.
+
+---
+
+## Phase 11 — Navigation, board, configuration (C) — US3 11/13, US4, US6 1, FR-030, FR-032, FR-040, FR-056
+
+- [ ] T066 [C] Nav and palette per admin-surfaces.md §5 (`whenSetting`; new *Quotes board* nav and
+  `open-quotes-board` action with i18n `actions.openQuotesBoard.*`, `nav.quotesBoard.label`).
+  Test: `CRM/admin/index.test.ts` declarations; `admin/test/unit/palette-coverage.test.ts`.
+- [ ] T067 [C] Redirects: list → board view, `/new` → board with notice, `/crm/opportunities/:id`
+  of a quote's opportunity → quote page with tab mapping. Tests in `admin/test/modules/crm/quote-led-redirects.test.tsx` (new).
+- [ ] T068 [C] Board: *Quotes board* header in the mode; quote cards (number, buyer, value) open
+  the quote; closing columns not drop targets for quote cards; server refusal message shown.
+  Tests in `admin/test/modules/crm/board.test.tsx`.
+- [ ] T069 [C] `opportunityHref` helper used by Organization and order panels, calendar, analytics
+  drill-down, events tab, list (research R-13). Tests `CRM/admin/lib/opportunity-address.test.ts` and `admin/test/modules/crm/{analytics,CalendarPage}.test.tsx`.
+- [ ] T070 [C] Hide `CreateFromOpportunity` actions in the mode; owner/value/title editors hidden
+  for a quote's opportunity wherever still reachable. Tests in `admin/test/modules/crm/create-from-opportunity.test.tsx`.
+- [ ] T071 [C] Workflow: *Quote triggers* section (`QuoteTriggerMappings.tsx`, the
+  `OrderStatusMappings` pattern), shown only in the mode; "needs Quote Requests" state. Stage
+  dialog offers `closed` only in the mode; stage bar/icons for `closed`. Tests in `admin/test/modules/crm/WorkflowConfigPage.test.tsx` and `CRM/admin/lib/workflow-sections.test.ts`.
+- [ ] T072 [C] UI i18n keys en + pl (CRMI), rebased onto A's keys; `check:language`.
+
+**Verification**: `pnpm --filter admin exec vitest run test/modules/crm/quote-led-redirects.test.tsx test/modules/crm/board.test.tsx test/modules/crm/analytics.test.tsx test/modules/crm/CalendarPage.test.tsx test/modules/crm/create-from-opportunity.test.tsx test/modules/crm/WorkflowConfigPage.test.tsx`;
+`pnpm --filter @endora-commerce/mod-crm exec vitest run src/admin/index.test.ts src/admin/lib`;
+`pnpm --filter admin exec vitest run test/unit/palette-coverage.test.ts`;
+`pnpm --filter backend exec vitest run test/unit/_i18n`; `pnpm run check:naming && pnpm run check:language`.
+
+---
+
+## Checkpoint B — UI review (after Phase 11)
+
+- [ ] T073 Parallel review on a different model than the author: `designer` (UX laws, the quote
+  page strip, board), `qa-engineer`, `code-reviewer`, `security-engineer` (threat-model items 4, 6).
+
+**Verification**: review reports on the PR; Phase 9–11 Verification commands re-run by the reviewer.
+
+---
+
+## Phase 12 — Off state, privacy, docs, release (A, then C for docs screenshots if any)
+
+- [ ] T074 [A] Off-state (FR-003, US5 1, SC-005): `BT/integration/crm/quote-led-off-state.test.ts`
+  — mode off: every creation path behaves as `auto-create.test.ts` expects; responses carry no new
+  key; v1 events only; no pairing rows; trigger routes 409; `closed` not offered; nav/palette
+  declarations evaluate to today's set. Extend `BT/integration/crm/off-state.test.ts` for CRM off
+  with the mode on (FR-004, US5 2).
+- [ ] T075 [A] Switching (US5 3–5, FR-005): `BT/integration/crm/quote-led-switching.test.ts` — on,
+  pair, off (pairs kept, ordinary: listed, owner change and linking back allowed, triggers ignored),
+  on again (old pairs quote-led again, new quotes paired, quotes created while off not paired).
+- [ ] T076 [A] Privacy (FR-021, SC-006): `BT/integration/quote_requests/crm-privacy.test.ts` — a
+  paired quote with a note, a message and an attachment named `source-inquiry.pdf`: customer GET,
+  customer events projection and the PDF data builder contain none of them.
+- [ ] T077 [A] Docs: `packages/modules/crm/docs/` (en + pl) quote-led mode section; upgrade note
+  `docs/docs/upgrading-an-instance/<next>.md` (+ pl): the setting, the v2 events and legacy
+  projection, the deprecations, admin kind widening, the seeded stages and edges.
+- [ ] T078 [A] Regenerate: `composer:generate`, `manifests:generate`, `pnpm install --lockfile-only`;
+  `.specify/scripts/bash/update-agent-context.sh` (no new dependency; recent changes only).
+- [ ] T079 [A] Re-run drift (research R-16); rebase; run the checks of plan § *Checks the merge
+  request must pass*.
+- [ ] T080 [PO] At acceptance: dated amendment lines in `specs/143-crm-sales-opportunities/spec.md`
+  per spec § *Amendment of 143*.
+
+**Verification**: `pnpm --filter backend exec vitest run test/integration/crm/quote-led-off-state.test.ts test/integration/crm/off-state.test.ts test/integration/crm/quote-led-switching.test.ts test/integration/quote_requests/crm-privacy.test.ts test/unit/docs/agents-router.test.ts`;
+`pnpm --filter backend run test:unit:fast`; `pnpm -r run typecheck && pnpm -r run lint`.
+
+---
+
+## FR → test
+
+| FR | Test (task) |
+|---|---|
+| FR-001, FR-002 | `quote-led-mode.test.ts`, `manifest.test.ts`, `quote-led-create.test.ts` (T021, T024) |
+| FR-003, FR-004, FR-005 | `quote-led-off-state`, `off-state`, `quote-led-switching` (T074, T075) |
+| FR-010 – FR-015, FR-017, FR-018 | `quote-led-create`, `quote-led-owner.test.ts`, `quote-led-refusals` (T023–T027, T038) |
+| FR-014 | `quote-led-retry`, `quote-led-pairing-service.test.ts` (T022, T026) |
+| FR-016 | read port + components (T048, T064) |
+| FR-019 | `quote-led-follow` (T042) |
+| FR-020 – FR-025 | `QuoteRequestCrmTab.test.tsx`, panel tests (T061–T064) |
+| FR-021 | `crm-privacy` (T076) |
+| FR-026 | `quote-led-reach` (T043) |
+| FR-030, FR-032 | nav/palette/redirect/board tests (T066–T069), `quote-led-links` (T044) |
+| FR-031, FR-035, FR-036 | `quote-led-refusals` (T038) |
+| FR-032a | `linked-records-quote-led` (T019), read port (T048) |
+| FR-033 | `quote-led-create` (order not from a quote with `auto_create_from_orders`) (T024) |
+| FR-034 | `quote-trigger-mappings`, `workflow` contract (T033) |
+| FR-040 – FR-046, FR-048 | `quote-triggers.test.ts`, `quote-led-triggers` (T028, T035) |
+| FR-047 | `quote-led-registered-trigger`, command-port (T032, T049) |
+| FR-049 | `quote-led-seed` (T034) |
+| FR-050 – FR-052 | `share-event` (T016) |
+| FR-053 – FR-056 | `quote-led-events`, `analytics`, `workflow` contract, StatusDialog test (T045–T047, T071) |

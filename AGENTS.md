@@ -293,6 +293,7 @@ never a copy — `.agents/skills/ux-laws/SKILL.md` is one. Update it in place.
 See "Repo map" above.
 
 ## Recent Changes
+- 203-quote-led-crm
 - 205-quote-conversion-line-consolidation
 - 195-page-builder-styling-gaps
 - 196-newsletter-consents
