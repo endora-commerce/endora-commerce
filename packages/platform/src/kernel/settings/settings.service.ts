@@ -299,7 +299,8 @@ export class SettingsService {
    * plaintext (issue #700). A secret is cached as an envelope sealed for its
    * cache entry (the code and the channel of this read), not as the stored
    * envelope: the stored one is bound to the tier it came from, and an entry
-   * moved to another cache key must not open there. A legacy secret stored as
+   * moved to another cache key must not open there. That holds for an
+   * envelope of the empty string too. A legacy secret stored as
    * a plain string (one the boot backfill has not reached, for want of a key)
    * is cached the same way when a key is configured, and not cached at all
    * otherwise: Redis and the per-process LRU outlive the request, and a
@@ -314,8 +315,12 @@ export class SettingsService {
   ): Promise<void> {
     if (!this.cache) return;
     let cacheable = resolved;
-    const secret = isSecretEnvelope(resolved) || setting.valueType === 'secret';
-    if (secret && typeof plain === 'string' && plain.length > 0) {
+    // An empty legacy string holds nothing and is cached as it is; an envelope
+    // is always re-sealed, whatever its plaintext.
+    const reseal =
+      typeof plain === 'string' &&
+      (isSecretEnvelope(resolved) || (setting.valueType === 'secret' && plain.length > 0));
+    if (reseal) {
       const seal = this.sealerForCache();
       if (!seal) return;
       cacheable = seal(plain, cacheLocation(setting.code, salesChannelId));
