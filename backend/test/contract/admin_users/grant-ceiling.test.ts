@@ -125,6 +125,53 @@ describe('the Users & Roles screens are held to the actor\'s own permissions', (
       expect(body.error.details).toMatchObject({ role: 'platform_admin', code: 'modify' });
     });
 
+    it('refuses to delete a role holding a permission the actor lacks, and keeps the role', async () => {
+      const created = await h.app.inject({
+        method: 'PUT',
+        url: '/api/v1/admin/admin-roles/catalog_editor',
+        cookies: as('stub-admin-session'),
+        payload: { code: 'catalog_editor', name: 'Catalog editor', permissions: ['catalog:write'] },
+      });
+      expect(created.statusCode).toBe(200);
+      const catalogEditorId = (created.json() as { data: { id: string } }).data.id;
+
+      const res = await h.app.inject({
+        method: 'DELETE',
+        url: `/api/v1/admin/admin-roles/${catalogEditorId}`,
+        cookies: as(MANAGER_COOKIE),
+      });
+      expect(res.statusCode).toBe(403);
+      const body = res.json() as ErrorBody;
+      expect(body.error.code).toBe(ERROR_CODES.ADMIN_ROLE_GRANT_EXCEEDED);
+      expect(body.error.details).toMatchObject({ permissions: 'catalog:write' });
+
+      const roles = await h.app.inject({
+        method: 'GET',
+        url: '/api/v1/admin/admin-roles',
+        cookies: as('stub-admin-session'),
+      });
+      const codes = (roles.json() as { data: Array<{ code: string }> }).data.map((r) => r.code);
+      expect(codes).toContain('catalog_editor');
+    });
+
+    it('still deletes an unassigned role within the actor\'s permissions', async () => {
+      const created = await h.app.inject({
+        method: 'PUT',
+        url: '/api/v1/admin/admin-roles/order_glance',
+        cookies: as(MANAGER_COOKIE),
+        payload: { code: 'order_glance', name: 'Order glance', permissions: ['orders:read'] },
+      });
+      expect(created.statusCode).toBe(200);
+      const id = (created.json() as { data: { id: string } }).data.id;
+
+      const res = await h.app.inject({
+        method: 'DELETE',
+        url: `/api/v1/admin/admin-roles/${id}`,
+        cookies: as(MANAGER_COOKIE),
+      });
+      expect(res.statusCode).toBe(204);
+    });
+
     it('still lets a full-access administrator change the platform-administrator role', async () => {
       const res = await h.app.inject({
         method: 'PUT',

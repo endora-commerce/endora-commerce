@@ -7,7 +7,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { customerOAuthStartUrl, oauthBinding, storefrontBinding } from '../../helpers/oauth-binding.js';
-import { CustomerAccount } from '../../helpers/package-entities.js';
+import { CustomerAccount, MfaSocialIdentity } from '../../helpers/package-entities.js';
 
 /**
  * Issue #652 (D-292) — where a customer account's preferred language comes from.
@@ -253,6 +253,18 @@ describe('customer preferred language — capture (#652)', () => {
     it('fills an unknown language at a federated sign-in to an existing account, and never overwrites it', async () => {
       const { organizationId } = await registerOrganization('pl-PL');
       const email = await operatorCreatedMember(organizationId);
+      // The holder linked the provider from account settings; that link is
+      // what signs the existing account in.
+      const account = await h.em().findOneOrFail(CustomerAccount, { email });
+      const em = h.em();
+      em.create(MfaSocialIdentity, {
+        subjectType: 'customer',
+        subjectId: account.id,
+        provider: 'google',
+        providerSubject: `sub-${email}`,
+        email,
+      });
+      await em.flush();
 
       const first = await federatedSignIn(email, 'en-US');
       expect(first.statusCode).toBe(302);

@@ -44,6 +44,40 @@ export const CustomerAccountAnonymizedEventV1Schema = z
   .strict();
 export type CustomerAccountAnonymizedEventV1 = z.infer<typeof CustomerAccountAnonymizedEventV1Schema>;
 
+// --- the withdrawal events -----------------------------------------------------
+//
+// An account stops acting when it is blocked or deleted. Each write announces it
+// once it has committed, and only when it changed the account, so a module
+// holding something that acts as the account (an API key bound to it) can stop
+// it. Ids only, the same shape as the anonymisation event. Unblocking and
+// restoring announce nothing: what a module withdrew stays withdrawn.
+
+/** `customer_account.blocked` committed and blocked the account (a staff block). */
+export const CUSTOMER_ACCOUNT_BLOCKED_EVENT = 'customer_account.blocked.v1';
+
+export const CustomerAccountBlockedEventV1Schema = z
+  .object({
+    eventId: z.string().min(1),
+    occurredAt: isoDateTimeSchema,
+    customerAccountId: z.string().uuid(),
+    organizationId: z.string().uuid(),
+  })
+  .strict();
+export type CustomerAccountBlockedEventV1 = z.infer<typeof CustomerAccountBlockedEventV1Schema>;
+
+/** `customer_account.deleted` or `customer_account.remove_member` committed: the account is soft-deleted. */
+export const CUSTOMER_ACCOUNT_DELETED_EVENT = 'customer_account.deleted.v1';
+
+export const CustomerAccountDeletedEventV1Schema = z
+  .object({
+    eventId: z.string().min(1),
+    occurredAt: isoDateTimeSchema,
+    customerAccountId: z.string().uuid(),
+    organizationId: z.string().uuid(),
+  })
+  .strict();
+export type CustomerAccountDeletedEventV1 = z.infer<typeof CustomerAccountDeletedEventV1Schema>;
+
 // --- customer groups ---------------------------------------------------------
 //
 // Feature 076, D-79 — the segmentation bucket a customer belongs to. It used to

@@ -79,6 +79,59 @@ export class SocialLinkService {
   }
 
   /**
+   * The subject an identity (`provider`, `sub`) is linked to, or `null` for an
+   * identity nobody linked. One row per identity across both surfaces.
+   */
+  async holderOf(provider: MfaSocialProvider, providerSubject: string): Promise<MfaSubjectRef | null> {
+    const row = await this.emFactory().findOne(MfaSocialIdentity, { provider, providerSubject });
+    if (!row) return null;
+    return { subjectType: row.subjectType as MfaSubjectRef['subjectType'], subjectId: row.subjectId };
+  }
+
+  /**
+   * Link a provider identity to this subject, at its holder's request: the
+   * customer OAuth exchange of a link hand-off, after the holder confirmed
+   * their presence for the link ticket and completed the provider's sign-in.
+   *
+   * Runs through the Command Bus (Constitution XIII), so the history entry
+   * names the account holder who linked it. Refused with `409
+   * MFA_SOCIAL_PROVIDER_ALREADY_LINKED` when the subject already holds an
+   * identity of this provider; an identity another account holds is refused by
+   * the caller before it gets here, and the unique index stays the last word.
+   */
+  async link(
+    subject: MfaSubjectRef,
+    identity: { provider: MfaSocialProvider; providerSubject: string; email: string },
+  ): Promise<void> {
+    await this.commandBus.run<void>({
+      action: 'mfa.social_link',
+      objectType: subject.subjectType === 'admin' ? 'admin_user' : 'customer_account',
+      objectId: subject.subjectId,
+      run: async ({ em }) => {
+        const held = await em.findOne(MfaSocialIdentity, {
+          subjectType: subject.subjectType,
+          subjectId: subject.subjectId,
+          provider: identity.provider,
+        });
+        if (held) throw providerAlreadyLinked(identity.provider);
+        const row = em.create(MfaSocialIdentity, {
+          subjectType: subject.subjectType,
+          subjectId: subject.subjectId,
+          provider: identity.provider,
+          providerSubject: identity.providerSubject,
+          email: identity.email,
+        });
+        em.persist(row);
+        return {
+          result: undefined,
+          before: null,
+          after: { provider: identity.provider, email: identity.email, linkedAt: row.linkedAt.toISOString() },
+        };
+      },
+    });
+  }
+
+  /**
    * Remove one provider link from this subject.
    *
    * Runs through the Command Bus (Constitution XIII): a security-relevant
@@ -124,6 +177,19 @@ export class SocialLinkService {
   }
 
   /**
+   * Refuse a link for a provider the subject already holds an identity of,
+   * before the holder is sent to the provider at all.
+   */
+  async assertProviderFree(subject: MfaSubjectRef, provider: MfaSocialProvider): Promise<void> {
+    const held = await this.emFactory().findOne(MfaSocialIdentity, {
+      subjectType: subject.subjectType,
+      subjectId: subject.subjectId,
+      provider,
+    });
+    if (held) throw providerAlreadyLinked(provider);
+  }
+
+  /**
    * Whether the subject has a password its holder can use.
    *
    * Deliberately not wrapped in a `catch`. `customer_accounts` declares itself
@@ -138,4 +204,12 @@ export class SocialLinkService {
     if (subject.subjectType === 'admin') return true;
     return (await this.passwordState.passwordSetAt(subject.subjectId)) !== null;
   }
+}
+
+function providerAlreadyLinked(provider: MfaSocialProvider): HttpError {
+  return new HttpError(
+    409,
+    ERROR_CODES.MFA_SOCIAL_PROVIDER_ALREADY_LINKED,
+    `A ${provider} identity is already linked to this account. Remove it first to link a different one.`,
+  );
 }
