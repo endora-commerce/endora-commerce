@@ -51,6 +51,10 @@
   "errors.CRM_TAG_NAME_TAKEN": "Etykieta o nazwie „{name}” już istnieje.",
   "errors.CRM_SAVED_VIEW_NAME_TAKEN": "Masz już zapisany widok o tej nazwie na liście szans sprzedażowych. Wybierz inną nazwę.",
   "errors.CRM_MESSAGE_IMMUTABLE": "Wiadomości nie można zmienić ani usunąć po wysłaniu.",
+  "errors.CRM_WORKFLOW_INVALID.trigger_mapping_unknown_status": "Wyzwalacz oferty jest zmapowany na etap, który nie istnieje.",
+  "errors.CRM_WORKFLOW_INVALID.trigger_mapping_unknown_trigger": "Mapowanie wskazuje wyzwalacz oferty, który nie jest dostępny.",
+  "errors.CRM_WORKFLOW_INVALID.trigger_mapping_duplicate": "Wyzwalacz oferty może przenosić szansę tylko do jednego etapu.",
+  "errors.CRM_WORKFLOW_INVALID.closed_kind_not_offered": "Etap zamykający szansę ani jako wygraną, ani jako przegraną jest dostępny tylko w trybie prowadzenia przez oferty.",
   "auditLog.crm.opportunity.create": "Utworzono szansę sprzedażową",
   "auditLog.crm.opportunity.update": "Zaktualizowano szansę sprzedażową",
   "auditLog.crm.opportunity.delete": "Usunięto szansę sprzedażową",
@@ -813,5 +817,12 @@
   "settingLabels.crm.board_card_fields.description": "Pola pokazywane na karcie tablicy szans sprzedaży, najwyżej sześć. Edytowane na ekranie procesu CRM.",
   "transactionalEmails.crm_event_reminder.name": "Przypomnienie o wydarzeniu",
   "transactionalEmails.crm_event_reminder.description": "Wysyłany do opiekuna szansy sprzedaży, gdy nadchodzi przypomnienie o jednym z jej wydarzeń, a nie ma go w panelu, by zobaczyć powiadomienie.",
-  "module.description": "Szanse sprzedaży z konfigurowalnym procesem statusów, za którym podążają powiązane zamówienia."
+  "module.description": "Szanse sprzedaży z konfigurowalnym procesem statusów, za którym podążają powiązane zamówienia.",
+  "quoteLed.trigger.shared.label": "Udostępniona klientowi lub pierwsza odpowiedź",
+  "quoteLed.trigger.accepted.label": "Zaakceptowana przez klienta",
+  "quoteLed.trigger.converted.label": "Przekształcona w zamówienie",
+  "quoteLed.trigger.rejected.label": "Odrzucona przez klienta",
+  "quoteLed.trigger.canceled.label": "Anulowana przez operatora",
+  "quoteLed.trigger.draft_discarded.label": "Nieudostępniony szkic odrzucony",
+  "quoteLed.trigger.expired.label": "Wygasła"
 }

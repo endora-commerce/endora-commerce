@@ -108,7 +108,7 @@ describe('webhooks — the bridged set equals the offered set', () => {
     }
   });
 
-  it('with every contributing module present the bridged set and the offered set are the same thirteen names', () => {
+  it('with every contributing module present the bridged set and the offered set are the same fifteen names', () => {
     const { subscribed, registry } = compose();
     const contributions: Array<[string, readonly string[]]> = [
       ['crm', CRM_WEBHOOK_EVENT_TYPES],
@@ -135,6 +135,9 @@ describe('webhooks — the bridged set equals the offered set', () => {
       'crm.opportunity.status_changed.v1',
       'crm.opportunity.created.v1',
       'crm.opportunity.closed.v1',
+      // `specs/203-quote-led-crm/` (AQ-1 = A) — the v2 successors, beside v1.
+      'crm.opportunity.status_changed.v2',
+      'crm.opportunity.closed.v2',
       'product.created.v1',
       'product.updated.v1',
       'product.archived.v1',

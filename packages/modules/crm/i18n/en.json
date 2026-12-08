@@ -51,6 +51,10 @@
   "errors.CRM_TAG_NAME_TAKEN": "A tag named \"{name}\" already exists.",
   "errors.CRM_SAVED_VIEW_NAME_TAKEN": "You already have a saved view with this name on the opportunity list. Choose a different name.",
   "errors.CRM_MESSAGE_IMMUTABLE": "A message cannot be changed or deleted once it is sent.",
+  "errors.CRM_WORKFLOW_INVALID.trigger_mapping_unknown_status": "A quote trigger is mapped to a stage that does not exist.",
+  "errors.CRM_WORKFLOW_INVALID.trigger_mapping_unknown_trigger": "A mapping names a quote trigger that is not offered.",
+  "errors.CRM_WORKFLOW_INVALID.trigger_mapping_duplicate": "A quote trigger can move an opportunity to one stage only.",
+  "errors.CRM_WORKFLOW_INVALID.closed_kind_not_offered": "A stage that closes an opportunity neither won nor lost is offered only in quote-led mode.",
   "auditLog.crm.opportunity.create": "Opportunity created",
   "auditLog.crm.opportunity.update": "Opportunity updated",
   "auditLog.crm.opportunity.delete": "Opportunity deleted",
@@ -813,5 +817,12 @@
   "settingLabels.crm.board_card_fields.description": "Fields a card on the opportunity board shows, at most six. Edited on the CRM workflow screen.",
   "transactionalEmails.crm_event_reminder.name": "Event reminder",
   "transactionalEmails.crm_event_reminder.description": "Sent to the person a sales opportunity is assigned to when the reminder of one of its events is due and they are not in the admin panel to see the notification.",
-  "module.description": "Sales opportunities with a configurable status workflow that linked orders follow."
+  "module.description": "Sales opportunities with a configurable status workflow that linked orders follow.",
+  "quoteLed.trigger.shared.label": "Shared with the customer, or first answered",
+  "quoteLed.trigger.accepted.label": "Accepted by the customer",
+  "quoteLed.trigger.converted.label": "Converted to an order",
+  "quoteLed.trigger.rejected.label": "Rejected by the customer",
+  "quoteLed.trigger.canceled.label": "Canceled by an operator",
+  "quoteLed.trigger.draft_discarded.label": "Unshared draft discarded",
+  "quoteLed.trigger.expired.label": "Expired"
 }

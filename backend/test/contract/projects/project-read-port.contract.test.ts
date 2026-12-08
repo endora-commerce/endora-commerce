@@ -39,6 +39,7 @@ describe('projects (contract) — projectReadPort', () => {
   let hidden: ProjectDetail;
   let order = '';
   let unlinkedOrder = '';
+  let linkId = '';
   const created: string[] = [];
 
   const port = () => h.container.resolve<ProjectReadPort>('projectReadPort');
@@ -78,6 +79,7 @@ describe('projects (contract) — projectReadPort', () => {
     unlinkedOrder = (await seedCrmOrder(h.em(), { organizationId: organizationA })).id;
     const link = await callProjects(h, 'POST', `/${hidden.id}/links`, { payload: { kind: 'order', recordId: order } });
     expect(link.statusCode, link.body).toBe(201);
+    linkId = (JSON.parse(link.body) as { data: { id: string } }).data.id;
   });
 
   afterAll(async () => {
@@ -130,6 +132,21 @@ describe('projects (contract) — projectReadPort', () => {
     // The same id under another kind is another record.
     expect(await as(member.adminUserId, () => port().findByRecord('quote_request', order))).toBeNull();
     expect(await as(member.adminUserId, () => port().findByRecord('order', 'not-an-id'))).toBeNull();
+  });
+
+  // `specs/203-quote-led-crm/` research R-08 — the link a record is held by, so a module that
+  // linked it (CRM following a quote's Project) can unlink it again through the command port.
+  it('finds the link holding a record, only for a reader who may see its Project', async () => {
+    expect(await as(member.adminUserId, () => port().findLinkByRecord('order', order))).toEqual({
+      projectId: hidden.id,
+      linkId,
+    });
+    // Hidden: the Project is out of the reader's visibility.
+    expect(await as(other.adminUserId, () => port().findLinkByRecord('order', order))).toBeNull();
+    // None: a record in no Project, the same id under another kind, a non-id.
+    expect(await as(member.adminUserId, () => port().findLinkByRecord('order', unlinkedOrder))).toBeNull();
+    expect(await as(member.adminUserId, () => port().findLinkByRecord('quote_request', order))).toBeNull();
+    expect(await as(member.adminUserId, () => port().findLinkByRecord('order', 'not-an-id'))).toBeNull();
   });
 
   it('fails closed while projects is off', async () => {

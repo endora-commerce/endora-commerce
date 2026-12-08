@@ -76,12 +76,29 @@ export class RecordProjectService {
     return projectId === null ? null : this.deps.access.findVisible(projectId);
   }
 
+  /**
+   * `projectReadPort.findLinkByRecord` (`specs/203-quote-led-crm/` research R-08): the link
+   * holding a record, under the same reach as {@link findByRecord} — `null` for a record in no
+   * Project and for one in a Project out of sight alike.
+   */
+  async findLinkByRecord(kind: ProjectRecordKind, recordId: string): Promise<{ projectId: string; linkId: string } | null> {
+    if (!isUuid(recordId)) return null;
+    const link = await this.#link(kind, recordId);
+    if (link === null) return null;
+    return (await this.deps.access.findVisible(link.projectId)) === null ? null : link;
+  }
+
   async #linkedProjectId(kind: ProjectRecordKind, recordId: string): Promise<string | null> {
+    return (await this.#link(kind, recordId))?.projectId ?? null;
+  }
+
+  async #link(kind: ProjectRecordKind, recordId: string): Promise<{ projectId: string; linkId: string } | null> {
     const rows = (await this.deps.emFactory().execute(
-      `select l."project_id" from "project_links" l where l."record_kind" = ? and l."record_id" = ?`,
+      `select l."id", l."project_id" from "project_links" l where l."record_kind" = ? and l."record_id" = ?`,
       [kind, recordId],
-    )) as Array<{ project_id: string }>;
-    return rows[0]?.project_id ?? null;
+    )) as Array<{ id: string; project_id: string }>;
+    const row = rows[0];
+    return row === undefined ? null : { projectId: row.project_id, linkId: row.id };
   }
 
   async #ofTask(taskId: string): Promise<string | null> {

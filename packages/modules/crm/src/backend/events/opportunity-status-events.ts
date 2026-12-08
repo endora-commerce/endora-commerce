@@ -81,6 +81,12 @@ export function buildOpportunityStatusEvent(input: OpportunityStatusEventInput):
     cause: input.cause,
     ...(input.causeOrderId ? { causeOrderId: input.causeOrderId } : {}),
     reason: input.reason,
+    // `specs/203-quote-led-crm/` §4 — the true kinds and cause beside the legacy projection.
+    // Until the `closed` kind and the `quote_trigger` cause can occur (T045, T046) they equal
+    // the legacy values.
+    fromStageKind: input.fromKind,
+    toStageKind: input.toKind,
+    stageCause: input.cause,
   };
 }
 
@@ -105,7 +111,17 @@ export function emitOpportunityStatusAfter(
   event: OpportunityStatusEvent,
   opportunity: { number: string; value: string | null; currency: string },
 ): void {
-  const changed: OpportunityStatusChangedEvent = { ...event, number: opportunity.number };
+  // The v1 payload is strict and keeps its fields (`specs/203-quote-led-crm/` AQ-1 = A): the
+  // guard event's stage fields are not part of it.
+  const {
+    fromStageKind: _fromStageKind,
+    toStageKind: _toStageKind,
+    stageCause: _stageCause,
+    causeQuoteRequestId: _causeQuoteRequestId,
+    causeTrigger: _causeTrigger,
+    ...legacy
+  } = event;
+  const changed: OpportunityStatusChangedEvent = { ...legacy, number: opportunity.number };
   emit(events, CRM_EVENTS.STATUS_CHANGED, changed);
   for (const name of opportunityStatusAfterEventNames(event.from, event.to)) {
     emit(events, name, event);

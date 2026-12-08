@@ -51,6 +51,7 @@ import {
   adminQuoteRequestBranchSearchResponseSchema,
   quoteRequestPartiesSchema,
 } from './quote-requests.js';
+import * as qr from './quote-requests.js';
 import { ERROR_CODES } from './errors.js';
 
 /**
@@ -1374,5 +1375,92 @@ describe('199 — quote request parties (contracts/admin-api.md §1–§6, §10)
     ]) {
       expect((ERROR_CODES as Record<string, string>)[code]).toBe(code);
     }
+  });
+});
+
+describe('203 — in-process quote events for quote-led CRM (contracts/events-and-ports.md §1, §1a, §2)', () => {
+  const UUID_1 = '0b8f5f0e-2a0e-4f55-8a53-0f3f7cbe0a01';
+  const UUID_2 = '6a3b1e9d-0c1f-4a8e-9a2d-4b7f0c5d2e02';
+  const envelope = { eventId: 'evt-1', occurredAt: '2026-12-08T12:00:00.000Z' };
+
+  const shared = {
+    ...envelope,
+    rfqId: UUID_1,
+    organizationId: UUID_2,
+    sharedByAdminUserId: UUID_1,
+    sharedAt: '2026-12-08T12:00:00.000Z',
+    expiresAt: null,
+    currentRevisionNumber: 1,
+  };
+  const partiesChanged = {
+    ...envelope,
+    rfqId: UUID_1,
+    organizationId: UUID_2,
+    previousOrganizationId: UUID_2,
+    changed: ['contact'],
+  };
+  const assigned = {
+    ...envelope,
+    rfqId: UUID_1,
+    organizationId: UUID_2,
+    assignedAdminUserId: UUID_1,
+    previousAdminUserId: null,
+  };
+  const resubmitted = { ...envelope, rfqId: UUID_1, sourceRfqId: UUID_2, organizationId: UUID_2 };
+
+  const events = [
+    ['rfq.shared.v1', qr.RFQ_SHARED_EVENT, qr.RfqSharedEventV1Schema, shared],
+    ['rfq.parties_changed.v1', qr.RFQ_PARTIES_CHANGED_EVENT, qr.RfqPartiesChangedEventV1Schema, partiesChanged],
+    ['rfq.assigned.v1', qr.RFQ_ASSIGNED_EVENT, qr.RfqAssignedEventV1Schema, assigned],
+    ['rfq.resubmitted.v1', qr.RFQ_RESUBMITTED_EVENT, qr.RfqResubmittedEventV1Schema, resubmitted],
+  ] as const;
+
+  it.each(events)('%s: the constant names it and its payload parses', (name, constant, schema, payload) => {
+    expect(constant).toBe(name);
+    expect(schema.parse(payload)).toEqual(payload);
+  });
+
+  it.each(events)('%s is strict and carries its envelope', (_name, _constant, schema, payload) => {
+    expect(schema.safeParse({ ...payload, headerNote: 'leak' }).success).toBe(false);
+    const { eventId: _dropped, ...withoutId } = payload;
+    expect(schema.safeParse(withoutId).success).toBe(false);
+  });
+
+  it.each(events)('%s is not offered to webhooks (FR-052)', (name) => {
+    expect(qr.QUOTE_REQUEST_WEBHOOK_EVENT_TYPES as readonly string[]).not.toContain(name);
+    expect(Object.keys(qr.QUOTE_REQUEST_WEBHOOK_EVENT_SCHEMAS)).not.toContain(name);
+  });
+
+  it('rfq.shared.v1: a system share has no administrator; dates are ISO; the revision is at least 1', () => {
+    const schema = qr.RfqSharedEventV1Schema;
+    expect(schema.safeParse({ ...shared, sharedByAdminUserId: null, expiresAt: '2026-12-22T12:00:00.000Z' }).success).toBe(true);
+    expect(schema.safeParse({ ...shared, sharedAt: 'today' }).success).toBe(false);
+    expect(schema.safeParse({ ...shared, currentRevisionNumber: 0 }).success).toBe(false);
+  });
+
+  it('rfq.parties_changed.v1: names at least one of contact, branch, payer', () => {
+    const schema = qr.RfqPartiesChangedEventV1Schema;
+    expect(schema.safeParse({ ...partiesChanged, changed: ['contact', 'branch', 'payer'] }).success).toBe(true);
+    expect(schema.safeParse({ ...partiesChanged, changed: [] }).success).toBe(false);
+    expect(schema.safeParse({ ...partiesChanged, changed: ['owner'] }).success).toBe(false);
+  });
+
+  it('rfq.assigned.v1: either side may be nobody', () => {
+    const schema = qr.RfqAssignedEventV1Schema;
+    expect(schema.safeParse({ ...assigned, assignedAdminUserId: null, previousAdminUserId: UUID_2 }).success).toBe(true);
+    expect(schema.safeParse({ ...assigned, assignedAdminUserId: 'someone' }).success).toBe(false);
+  });
+
+  it('rfq.resubmitted.v1: names the new request and the one submitted again from', () => {
+    const schema = qr.RfqResubmittedEventV1Schema;
+    const { sourceRfqId: _dropped, ...withoutSource } = resubmitted;
+    expect(schema.safeParse(withoutSource).success).toBe(false);
+  });
+
+  it('the read-port record carries when it was shared and who cancelled it (optional on the type)', () => {
+    const record = { sharedAt: null, canceledBy: 'customer' } satisfies Pick<QuoteRequestRecord, 'sharedAt' | 'canceledBy'>;
+    const absent: Pick<QuoteRequestRecord, 'sharedAt' | 'canceledBy'> = {};
+    expect(record.canceledBy).toBe('customer');
+    expect(absent.sharedAt).toBeUndefined();
   });
 });

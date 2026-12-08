@@ -95,6 +95,7 @@ describe('opportunityCommandPort — the extensions pre-check on the other metho
     ['unlink', (port) => port.unlink(ID, ID, { extensions: { nobody: {} } })],
     ['addComment', (port) => port.addComment(ID, { body: 'x' } as never, { extensions: { nobody: {} } })],
     ['delete', (port) => port.delete(ID, { extensions: { nobody: {} } })],
+    ['applyQuoteTrigger', (port) => port.applyQuoteTrigger(ID, 'shared', { extensions: { nobody: {} } })],
   ];
 
   it.each(calls)('%s refuses a key with the bus’s code and details shape before any dependency is touched', async (_name, call) => {
@@ -104,6 +105,14 @@ describe('opportunityCommandPort — the extensions pre-check on the other metho
       code: ERROR_CODES.COMMAND_EXTENSION_UNCLAIMED,
       details: [{ path: 'extensions.nobody', issue: expect.any(String) }],
     });
+    expect(untouched).not.toHaveBeenCalled();
+  });
+});
+
+describe('opportunityCommandPort.applyQuoteTrigger before quote-led mode exists (203 FR-047)', () => {
+  it('answers mode_off and touches nothing', async () => {
+    const { port, untouched } = portWith();
+    await expect(port.applyQuoteTrigger(ID, 'shared')).resolves.toEqual({ outcome: 'mode_off' });
     expect(untouched).not.toHaveBeenCalled();
   });
 });

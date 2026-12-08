@@ -45,7 +45,8 @@ describe('§1 opportunities', () => {
   });
 
   it('list query: rejects an unknown state, sort and assignee token', () => {
-    rejects(crm.OpportunityListQuerySchema, { state: 'closed' });
+    // `closed` is a stage kind since 203 (FR-053) and filters like the others.
+    rejects(crm.OpportunityListQuerySchema, { state: 'archived' });
     rejects(crm.OpportunityListQuerySchema, { sort: 'title' });
     rejects(crm.OpportunityListQuerySchema, { assignedAdminUserId: 'nobody' });
   });
@@ -155,10 +156,12 @@ describe('§4 workflow configuration', () => {
       defaultName: 'In delivery',
       kind: 'open',
     });
+    // `closed` is a stage kind since 203 (FR-053); the service refuses it while
+    // quote-led mode is off (`closed_kind_not_offered`), not the schema.
     rejects(crm.CreateOpportunityStatusRequestSchema, {
       code: 'in_delivery',
       defaultName: 'In delivery',
-      kind: 'closed',
+      kind: 'archived',
     });
     rejects(crm.CreateOpportunityStatusRequestSchema, {
       code: 'in_delivery',
@@ -476,6 +479,8 @@ describe('opportunityStatusEventName', () => {
       CLOSED: 'crm.opportunity.closed.v1',
       ASSIGNED: 'crm.opportunity.assigned.v1',
       DOCUMENT_LINKED: 'crm.opportunity.document_linked.v1',
+      STATUS_CHANGED_V2: 'crm.opportunity.status_changed.v2',
+      CLOSED_V2: 'crm.opportunity.closed.v2',
     });
   });
 });
@@ -563,15 +568,20 @@ describe('outbound webhook event schemas (events-and-ports.md §6)', () => {
     ['crm.opportunity.status_changed.v1', crm.OpportunityStatusChangedEventV1Schema, statusChanged],
     ['crm.opportunity.created.v1', crm.OpportunityCreatedEventV1Schema, created],
     ['crm.opportunity.closed.v1', crm.OpportunityClosedEventV1Schema, closed],
+    // `specs/203-quote-led-crm/` (AQ-1 = A) — the v2 successors, offered beside v1.
+    ['crm.opportunity.status_changed.v2', crm.OpportunityStatusChangedEventV2Schema, statusChanged],
+    ['crm.opportunity.closed.v2', crm.OpportunityClosedEventV2Schema, closed],
   ] as const;
 
-  it('names exactly the three offered event types, each with its schema', () => {
+  it('names exactly the five offered event types, each with its schema', () => {
     expect(Object.keys(crm.CRM_WEBHOOK_EVENT_SCHEMAS).sort()).toEqual(offered.map(([name]) => name).sort());
     for (const [name, schema] of offered) expect(crm.CRM_WEBHOOK_EVENT_SCHEMAS[name]).toBe(schema);
     expect(crm.CRM_WEBHOOK_EVENT_TYPES).toEqual([
       crm.CRM_EVENTS.STATUS_CHANGED,
       crm.CRM_EVENTS.CREATED,
       crm.CRM_EVENTS.CLOSED,
+      crm.CRM_EVENTS.STATUS_CHANGED_V2,
+      crm.CRM_EVENTS.CLOSED_V2,
     ]);
   });
 
@@ -621,7 +631,7 @@ describe('outbound webhook event schemas (events-and-ports.md §6)', () => {
     );
   });
 
-  it('holds no free text: no title, description, note or message body in any of the three', () => {
+  it('holds no free text: no title, description, note or message body in any of the five', () => {
     const FREE_TEXT = ['title', 'description', 'body', 'note', 'message', 'comment', 'name'];
     for (const [name, schema] of offered) {
       for (const field of FREE_TEXT) {
@@ -1066,5 +1076,228 @@ describe('§3 links — issue #456, how far a Quote Request is agreed', () => {
     // An Order link, and an unavailable one, carry none.
     expect(crm.OpportunityLinkSchema.parse(link).agreement).toBeUndefined();
     rejects(crm.OpportunityLinkSchema, { ...link, agreement: 'some' });
+  });
+});
+
+describe('203 — stage kind and cause (events-and-ports.md §3, research R-01)', () => {
+  it('the stage kind has four members; the legacy kind keeps three', () => {
+    for (const kind of ['open', 'won', 'lost', 'closed']) accepts(crm.opportunityStageKindSchema, kind);
+    rejects(crm.opportunityStageKindSchema, 'archived');
+    expect(crm.opportunityStatusKindSchema.options).toEqual(['open', 'won', 'lost']);
+    rejects(crm.opportunityStatusKindSchema, 'closed');
+    expect(crm.opportunityClosedKindSchema.options).toEqual(['won', 'lost']);
+  });
+
+  it('the stage transition cause has four members', () => {
+    for (const cause of ['manual', 'order_status', 'system', 'quote_trigger']) {
+      accepts(crm.opportunityStageTransitionCauseSchema, cause);
+    }
+    rejects(crm.opportunityStageTransitionCauseSchema, 'webhook');
+  });
+
+  it('the legacy projection reads closed as lost and quote_trigger as system', () => {
+    expect(crm.legacyStatusKind('open')).toBe('open');
+    expect(crm.legacyStatusKind('won')).toBe('won');
+    expect(crm.legacyStatusKind('lost')).toBe('lost');
+    expect(crm.legacyStatusKind('closed')).toBe('lost');
+    expect(crm.legacyTransitionCause('manual')).toBe('manual');
+    expect(crm.legacyTransitionCause('order_status')).toBe('order_status');
+    expect(crm.legacyTransitionCause('system')).toBe('system');
+    expect(crm.legacyTransitionCause('quote_trigger')).toBe('system');
+  });
+
+  it('the admin shapes carry the stage kind: a stage, a summary closed as closed, the list state filter', () => {
+    accepts(crm.OpportunityStatusRefSchema, { code: 'done', name: 'Done', color: '#000000', kind: 'closed' });
+    accepts(crm.CreateOpportunityStatusRequestSchema, { code: 'done', defaultName: 'Done', kind: 'closed' });
+    rejects(crm.CreateOpportunityStatusRequestSchema, { code: 'done', defaultName: 'Done', kind: 'archived' });
+    accepts(crm.UpdateOpportunityStatusRequestSchema, { kind: 'closed' });
+    expect(crm.opportunityStateSchema.options).toEqual(['open', 'won', 'lost', 'closed']);
+    expect(crm.OpportunityWorkflowStatusSchema.shape.kind.options).toEqual(['open', 'won', 'lost', 'closed']);
+    expect(crm.OpportunitySummarySchema.shape.closedKind.unwrap().options).toEqual(['won', 'lost', 'closed']);
+  });
+});
+
+describe('203 — webhook events v2 (events-and-ports.md §5; AQ-1 = A, SEC-1 = A)', () => {
+  const envelope = { eventId: 'evt-1', occurredAt: '2026-12-08T12:00:00.000Z' };
+  const statusChangedV1 = {
+    ...envelope,
+    opportunityId: UUID_A,
+    number: 'OPP-000123',
+    organizationId: UUID_B,
+    salesChannelId: null,
+    from: 'new',
+    to: 'won',
+    fromKind: 'open',
+    toKind: 'won',
+    actor: { kind: 'admin', adminUserId: UUID_A },
+    cause: 'manual',
+    reason: null,
+  };
+  const closedV1 = { ...envelope, opportunityId: UUID_A, organizationId: UUID_B, outcome: 'won', value: null, currency: 'PLN' };
+
+  it('names the two v2 events beside v1 and offers all five to webhooks', () => {
+    expect(crm.CRM_EVENTS.STATUS_CHANGED_V2).toBe('crm.opportunity.status_changed.v2');
+    expect(crm.CRM_EVENTS.CLOSED_V2).toBe('crm.opportunity.closed.v2');
+    expect(crm.CRM_WEBHOOK_EVENT_TYPES).toEqual([
+      crm.CRM_EVENTS.STATUS_CHANGED,
+      crm.CRM_EVENTS.CREATED,
+      crm.CRM_EVENTS.CLOSED,
+      crm.CRM_EVENTS.STATUS_CHANGED_V2,
+      crm.CRM_EVENTS.CLOSED_V2,
+    ]);
+    expect(crm.CRM_WEBHOOK_EVENT_SCHEMAS[crm.CRM_EVENTS.STATUS_CHANGED_V2]).toBe(crm.OpportunityStatusChangedEventV2Schema);
+    expect(crm.CRM_WEBHOOK_EVENT_SCHEMAS[crm.CRM_EVENTS.CLOSED_V2]).toBe(crm.OpportunityClosedEventV2Schema);
+  });
+
+  it('v1 is unchanged: three kinds, three causes, won/lost outcome (old fixtures still parse)', () => {
+    accepts(crm.OpportunityStatusChangedEventV1Schema, statusChangedV1);
+    rejects(crm.OpportunityStatusChangedEventV1Schema, { ...statusChangedV1, toKind: 'closed' });
+    rejects(crm.OpportunityStatusChangedEventV1Schema, { ...statusChangedV1, cause: 'quote_trigger' });
+    rejects(crm.OpportunityStatusChangedEventV1Schema, { ...statusChangedV1, reasonKind: 'trigger' });
+    accepts(crm.OpportunityClosedEventV1Schema, closedV1);
+    rejects(crm.OpportunityClosedEventV1Schema, { ...closedV1, outcome: 'closed' });
+  });
+
+  it('status_changed.v2 accepts the true kind, cause and trigger', () => {
+    const schema = crm.OpportunityStatusChangedEventV2Schema;
+    accepts(schema, statusChangedV1);
+    accepts(schema, {
+      ...statusChangedV1,
+      toKind: 'closed',
+      actor: { kind: 'system' },
+      cause: 'quote_trigger',
+      causeQuoteRequestId: UUID_B,
+      causeTrigger: 'draft_discarded',
+    });
+    rejects(schema, { ...statusChangedV1, toKind: 'archived' });
+    rejects(schema, { ...statusChangedV1, cause: 'webhook' });
+    rejects(schema, { ...statusChangedV1, causeQuoteRequestId: 'not-a-uuid' });
+    rejects(schema, { ...statusChangedV1, causeTrigger: 'x'.repeat(65) });
+    rejects(schema, { ...statusChangedV1, causeTrigger: '' });
+  });
+
+  it('status_changed.v2: a customer-caused move carries reason null and a reasonKind code (SEC-1 = A)', () => {
+    const schema = crm.OpportunityStatusChangedEventV2Schema;
+    for (const reasonKind of ['customer_rejection', 'operator_cancellation', 'trigger']) {
+      accepts(schema, { ...statusChangedV1, cause: 'quote_trigger', causeTrigger: 'rejected', reason: null, reasonKind });
+    }
+    rejects(schema, { ...statusChangedV1, reasonKind: 'customer_text' });
+    expect(Object.keys(crm.OpportunityStatusChangedEventV1Schema.shape)).not.toContain('reasonKind');
+  });
+
+  it('closed.v2 accepts closed beside won and lost', () => {
+    const schema = crm.OpportunityClosedEventV2Schema;
+    for (const outcome of ['won', 'lost', 'closed']) accepts(schema, { ...closedV1, outcome });
+    rejects(schema, { ...closedV1, outcome: 'open' });
+  });
+
+  it('both v2 events are strict and hold no free text', () => {
+    for (const [schema, payload] of [
+      [crm.OpportunityStatusChangedEventV2Schema, statusChangedV1],
+      [crm.OpportunityClosedEventV2Schema, closedV1],
+    ] as const) {
+      rejects(schema, { ...payload, title: 'Leaked' });
+      rejects(schema, { ...payload, anythingElse: 1 });
+      for (const field of ['title', 'description', 'body', 'note', 'message', 'comment', 'name']) {
+        expect(Object.keys(schema.shape)).not.toContain(field);
+      }
+    }
+  });
+});
+
+describe('203 — quote triggers (events-and-ports.md §7–§8)', () => {
+  it('names the seven built-in triggers', () => {
+    expect(crm.BUILT_IN_QUOTE_TRIGGERS).toEqual([
+      'shared',
+      'accepted',
+      'converted',
+      'rejected',
+      'canceled',
+      'draft_discarded',
+      'expired',
+    ]);
+    for (const code of crm.BUILT_IN_QUOTE_TRIGGERS) accepts(crm.quoteTriggerCodeSchema, code);
+  });
+
+  it('a trigger code is a snake_case string, not an enum, at most 64 characters', () => {
+    accepts(crm.quoteTriggerCodeSchema, 'acme_signed_off');
+    accepts(crm.quoteTriggerCodeSchema, 'a'.repeat(64));
+    rejects(crm.quoteTriggerCodeSchema, 'a'.repeat(65));
+    rejects(crm.quoteTriggerCodeSchema, 'Signed');
+    rejects(crm.quoteTriggerCodeSchema, '1st');
+    rejects(crm.quoteTriggerCodeSchema, 'signed-off');
+  });
+});
+
+describe('203 — admin shapes of quote-led mode (admin-api.md §2–§3, data-model.md §6)', () => {
+  const summary = {
+    id: UUID_A,
+    number: 'OPP-000123',
+    title: 'Quote Q-1',
+    organization: { id: UUID_B, name: 'Acme' },
+    status: { code: 'new', name: 'New', color: '#000000', kind: 'open' },
+    assignee: null,
+    value: null,
+    valueMode: 'computed',
+    currency: 'PLN',
+    salesChannelId: null,
+    expectedCloseDate: null,
+    tags: [],
+    closedAt: null,
+    closedKind: null,
+    createdAt: '2026-12-08T12:00:00.000Z',
+    updatedAt: '2026-12-08T12:00:00.000Z',
+  };
+
+  it('an old summary still parses, and the three additive fields are accepted', () => {
+    accepts(crm.OpportunitySummarySchema, summary);
+    accepts(crm.OpportunitySummarySchema, {
+      ...summary,
+      closedKind: 'closed',
+      payerOrganization: { id: UUID_A, name: 'Acme HQ' },
+      quoteRequest: { id: UUID_B, businessId: 'Q-2026-0001' },
+      quoteLed: true,
+    });
+    rejects(crm.OpportunitySummarySchema, { ...summary, quoteLed: false });
+    rejects(crm.OpportunitySummarySchema, { ...summary, quoteRequest: { id: 'x', businessId: 'Q-1' } });
+    for (const field of ['payerOrganization', 'quoteRequest', 'quoteLed']) {
+      expect(crm.OpportunityDetailSchema.shape).toHaveProperty(field);
+    }
+  });
+
+  it('pairing: every state, the opportunity id and the legacy flag; strict', () => {
+    for (const state of ['off', 'none', 'created', 'pending', 'failed', 'skipped', 'abandoned', 'detached']) {
+      accepts(crm.QuoteLedPairingResponseSchema, { data: { state } });
+    }
+    accepts(crm.QuoteLedPairingResponseSchema, { data: { state: 'created', opportunityId: UUID_A } });
+    accepts(crm.QuoteLedPairingResponseSchema, { data: { state: 'none', opportunityId: UUID_A, legacy: true } });
+    rejects(crm.QuoteLedPairingResponseSchema, { data: { state: 'unknown' } });
+    rejects(crm.QuoteLedPairingResponseSchema, { data: { state: 'none', legacy: false } });
+    // No pairing reply ever carries the stored error (admin-api.md §5).
+    rejects(crm.QuoteLedPairingResponseSchema, { data: { state: 'failed', lastError: 'boom' } });
+    rejects(crm.QuoteLedPairingResponseSchema, { data: { state: 'failed', lastErrorCode: 'X' } });
+  });
+
+  it('trigger mapping: GET lists triggers and mappings; PUT replaces the set', () => {
+    accepts(crm.QuoteTriggerMappingsResponseSchema, {
+      data: {
+        triggers: [
+          { code: 'shared', label: 'Shared with the customer', owner: 'crm', builtIn: true },
+          { code: 'acme_signed_off', label: 'Signed off', owner: 'acme', builtIn: false },
+        ],
+        mappings: [{ triggerCode: 'shared', opportunityStatusCode: 'proposal' }],
+      },
+    });
+    accepts(crm.SetQuoteTriggerMappingsRequestSchema, { mappings: [] });
+    accepts(crm.SetQuoteTriggerMappingsRequestSchema, {
+      mappings: [{ triggerCode: 'accepted', opportunityStatusCode: 'won' }],
+    });
+    rejects(crm.SetQuoteTriggerMappingsRequestSchema, {});
+    rejects(crm.SetQuoteTriggerMappingsRequestSchema, {
+      mappings: [{ triggerCode: 'Accepted', opportunityStatusCode: 'won' }],
+    });
+    rejects(crm.SetQuoteTriggerMappingsRequestSchema, {
+      mappings: [{ triggerCode: 'accepted', opportunityStatusCode: 'won', extra: 1 }],
+    });
   });
 });

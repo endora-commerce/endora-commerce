@@ -10,6 +10,7 @@ import type {
   OpportunityRecord,
   OpportunityTransitionInput,
   OpportunityTransitionOutcome,
+  QuoteTriggerOutcome,
   UpdateOpportunityRequest,
 } from './crm.js';
 
@@ -22,7 +23,7 @@ import type {
  * writes (R-8).
  */
 describe('OpportunityCommandPort (186 US9)', () => {
-  it('publishes exactly the ten operations of the Opportunity aggregate', () => {
+  it('publishes exactly the ten operations of the Opportunity aggregate, and the quote trigger (203 FR-047)', () => {
     expectTypeOf<keyof OpportunityCommandPort>().toEqualTypeOf<
       | 'create'
       | 'update'
@@ -34,6 +35,17 @@ describe('OpportunityCommandPort (186 US9)', () => {
       | 'unlink'
       | 'addComment'
       | 'delete'
+      | 'applyQuoteTrigger'
+    >();
+  });
+
+  it('fires a quote trigger by code and answers its outcome (203 FR-047)', () => {
+    expectTypeOf<OpportunityCommandPort['applyQuoteTrigger']>().toEqualTypeOf<
+      (
+        quoteRequestId: string,
+        trigger: string,
+        options?: AggregateCommandOptions & { reason?: string | null },
+      ) => Promise<QuoteTriggerOutcome>
     >();
   });
 

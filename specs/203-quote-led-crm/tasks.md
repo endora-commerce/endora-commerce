@@ -74,34 +74,40 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
 
 ## Phase 2 — Contracts (A): Zod first
 
-- [ ] T004 [A] Tests first in `CT/crm.test.ts`: `opportunityStageKindSchema`,
+- [x] T004 [A] Tests first in `CT/crm.test.ts`: `opportunityStageKindSchema`,
   `opportunityStageTransitionCauseSchema`, `legacyStatusKind` (`closed`→`lost`),
   `legacyTransitionCause` (`quote_trigger`→`system`), the `@extensible` markers parse, v1 schemas
   unchanged (old fixtures still parse). Then implement per contracts/events-and-ports.md §3, with
   the `@deprecated since <next>` markers on the three legacy sets.
-- [ ] T005 [A] `CT/crm.ts`: `OpportunityStatusChangedEventV2Schema`, `OpportunityClosedEventV2Schema`,
+- [x] T005 [A] `CT/crm.ts`: `OpportunityStatusChangedEventV2Schema`, `OpportunityClosedEventV2Schema`,
   `CRM_EVENTS.*_V2`, both added to `CRM_WEBHOOK_EVENT_TYPES`/`_SCHEMAS` (§5); guard event fields
   (§4). Tests in `CT/crm.test.ts` (v2 accepts `closed`/`quote_trigger`, rejects unknown keys).
   v1 schemas unchanged (AQ-1 = A). v2 status_changed gains optional `reasonKind`
   (`customer_rejection | operator_cancellation | trigger`) and carries `reason: null` for
   customer-caused trigger moves (SEC-1 = A); tests for both.
-- [ ] T006 [A] `CT/crm.ts`: `OpportunityRecord.stageKind?`, `.quoteRequestId?`,
+- [x] T006 [A] `CT/crm.ts`: `OpportunityRecord.stageKind?`, `.quoteRequestId?`,
   `.payerOrganizationId?` (§6); `OpportunityCommandPort.applyQuoteTrigger` + `QuoteTriggerOutcome`
   (§7); `QuoteTriggerRegistryPort`, `BUILT_IN_QUOTE_TRIGGERS`, trigger-code schema (§8). Admin
   schemas: pairing response, trigger-mapping GET/PUT, additive `payerOrganization?`,
   `quoteRequest?`, `quoteLed?` on detail/summary/board card (admin-api.md §2–3). Strict schemas;
   old replies still parse.
-- [ ] T007 [P] [A] `CT/quote-requests.ts`: `RFQ_SHARED_EVENT`, `RfqSharedEventV1Schema` (§1);
+- [x] T007 [P] [A] `CT/quote-requests.ts`: `RFQ_SHARED_EVENT`, `RfqSharedEventV1Schema` (§1);
   `RfqPartiesChangedEventV1Schema`, `RfqAssignedEventV1Schema`, `RfqResubmittedEventV1Schema` and
   their constants (§1a), none in `QUOTE_REQUEST_WEBHOOK_EVENT_TYPES`;
   `QuoteRequestRecord.sharedAt?`, `.canceledBy?` (§2). Tests in `CT/quote-requests.test.ts`.
-- [ ] T008 [P] [A] `CT/projects.ts`: `ProjectReadPort.findLinkByRecord` (§9); test of the type in
+- [x] T008 [P] [A] `CT/projects.ts`: `ProjectReadPort.findLinkByRecord` (§9); test of the type in
   `CT/projects.test.ts` (if the file holds port type tests; else a `.test-d.ts` beside it per
   house practice).
-- [ ] T009 [A] `CT/errors.ts`: `CRM_QUOTE_LED_MANAGED`, `CRM_QUOTE_LED_OFF`,
+- [x] T009 [A] `CT/errors.ts`: `CRM_QUOTE_LED_MANAGED`, `CRM_QUOTE_LED_OFF`,
   `CRM_STATUS_IN_TRIGGER_MAPPING`; declare them with tokens in `CRM/manifest.ts` `errorCodes`, the
   four new `CRM_WORKFLOW_INVALID` tokens; sentences in CRMI (en, pl).
-- [ ] T010 [A] Changesets for `@endora-commerce/contracts` naming each new type, the deprecations
+  *Built (2026-12-08):* the four `CRM_WORKFLOW_INVALID` tokens with sentences; `closed_kind_not_offered`
+  is raised now, unconditionally (the mode has no setting yet; T045 makes it mode-aware).
+  **Deferred:** the three new codes — `check:error-translations` P7 refuses a declared code nothing
+  raises and forbids ledgering it, so each joins `CT/errors.ts`, the manifest and CRMI (sentences of
+  admin-api.md §4) in the task that adds its first raise site: `CRM_QUOTE_LED_OFF` (T033 routes),
+  `CRM_QUOTE_LED_MANAGED` (refusals, T037, R-10), `CRM_STATUS_IN_TRIGGER_MAPPING` (T033).
+- [x] T010 [A] Changesets for `@endora-commerce/contracts` naming each new type, the deprecations
   and the v2 events (`specs/conventions/release-intent.md`).
 
 **Verification**: `pnpm --filter @endora-commerce/contracts exec vitest run src/crm.test.ts src/quote-requests.test.ts`;
@@ -151,8 +157,9 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
   `canceled` history row). Tests in `BT/integration/quote_requests/read-port-share-cancel.test.ts`
   (customer reject → `customer`; operator cancel of shared and of unshared → `admin`; not cancelled
   → `null`).
-- [ ] T018 [P] [A] `PRJ/backend/…read-port`: `findLinkByRecord`. Test in
+- [x] T018 [P] [A] `PRJ/backend/…read-port`: `findLinkByRecord`. Test in
   `BT/contract/projects/project-read-port.contract.test.ts` (visible, hidden, none).
+  *Built with Phase 2* (T008 makes the method required, so `projects` would not compile without it).
 - [ ] T019 [P] [A] `PRJ/backend/services/link-service.ts` + `linked-records.ts`: drop an
   `opportunity` row whose `OpportunityRecord.quoteRequestId` is non-null (FR-032a). Test in
   `BT/integration/projects/linked-records-quote-led.test.ts` with a stubbed read port: mode-on pair
@@ -219,8 +226,10 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
   H-8 (unanswered customer request cancelled → `canceled`) and an operator draft's
   `rfq.modified.v1` that must **not** fire `shared`.
   The H-8 case is `canceled` (AQ-2 = A).
-- [ ] T029 [A] `CRM/backend/services/quote-trigger-registry.ts` (built-ins + `register`, absent
+- [x] T029 [A] `CRM/backend/services/quote-trigger-registry.ts` (built-ins + `register`, absent
   owners skipped) registered ungated as `quoteTriggerRegistry` in `CRM/backend/index.ts`. Unit test.
+  *Built with Phase 2* (`check:port-shape` refuses the published `Container name:` of T006 while
+  nothing registers it).
 - [ ] T030 [A] `CRM/backend/services/quote-trigger-service.ts`: apply rules (mode, pair `created`,
   closed → `ignored_closed`, unmapped, graph/guard refusal → `skipped`), transition with cause
   `quote_trigger` + trigger columns + lost reason, `shared_trigger_at` claim, outcome rows.

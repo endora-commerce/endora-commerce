@@ -20,6 +20,7 @@ import {
   type OpportunityRecord,
   type OpportunityTransitionInput,
   type OpportunityTransitionOutcome,
+  type QuoteTriggerOutcome,
   type UpdateOpportunityRequest,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -257,6 +258,20 @@ export class OpportunityCommandService implements OpportunityCommandPort {
   async delete(id: string, options: AggregateCommandOptions = {}): Promise<void> {
     const caller = callerOf(options);
     await this.deps.opportunities().delete(id, caller);
+  }
+
+  /**
+   * `specs/203-quote-led-crm/` FR-047. Quote-led mode has no setting yet (T021), so it is off
+   * and no trigger moves anything: the answer is `mode_off`, as the port documents for that
+   * state. T032 replaces this with the trigger service.
+   */
+  async applyQuoteTrigger(
+    _quoteRequestId: string,
+    _trigger: string,
+    options: AggregateCommandOptions & { reason?: string | null } = {},
+  ): Promise<QuoteTriggerOutcome> {
+    callerOf(options);
+    return { outcome: 'mode_off' };
   }
 
   /** The written Opportunity as the published record, read after the commit in the caller's scope. */

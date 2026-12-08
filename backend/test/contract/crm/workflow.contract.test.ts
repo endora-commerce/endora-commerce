@@ -228,6 +228,18 @@ describe('crm workflow configuration (contract)', () => {
       });
       expect((await workflow()).statuses.map((status) => status.code)).not.toContain('closed_start');
     });
+
+    // `specs/203-quote-led-crm/` FR-056 — the `closed` kind is offered only in quote-led mode,
+    // which is off (it has no setting yet), so creating such a stage writes nothing.
+    it('refuses a stage of kind closed while quote-led mode is off — 422 closed_kind_not_offered', async () => {
+      const response = await call('POST', '/statuses', { code: 'parked', defaultName: 'Parked', kind: 'closed' });
+      expect(response.statusCode, response.body).toBe(422);
+      expect(response.json().error).toMatchObject({
+        code: 'CRM_WORKFLOW_INVALID',
+        details: { rule: 'closed_kind_not_offered', code: 'closed_kind_not_offered' },
+      });
+      expect((await workflow()).statuses.map((status) => status.code)).not.toContain('parked');
+    });
   });
 
   describe('PATCH /statuses/:code', () => {
@@ -280,6 +292,16 @@ describe('crm workflow configuration (contract)', () => {
         details: { rule: 'won_status_required' },
       });
       expect((await workflow()).statuses.find((status) => status.code === 'won')?.kind).toBe('won');
+    });
+
+    it('refuses to change a kind to closed while quote-led mode is off — 422 closed_kind_not_offered', async () => {
+      const response = await call('PATCH', '/statuses/in_delivery', { kind: 'closed' });
+      expect(response.statusCode, response.body).toBe(422);
+      expect(response.json().error).toMatchObject({
+        code: 'CRM_WORKFLOW_INVALID',
+        details: { rule: 'closed_kind_not_offered' },
+      });
+      expect((await workflow()).statuses.find((status) => status.code === 'in_delivery')?.kind).toBe('open');
     });
   });
 

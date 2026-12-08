@@ -1266,6 +1266,13 @@ export interface ProjectReadPort {
     options?: EntityExtensionReadOptions,
   ): Promise<WithEntityExtensions<ProjectRecord> | null>;
   /**
+   * `specs/203-quote-led-crm/` research R-08 — the link holding record `kind`/`id`, if the
+   * caller may see its Project; `null` for a record in no Project and for one in a Project out
+   * of sight alike, as {@link findByRecord}. What a module that linked a record needs to unlink
+   * it through `projectCommandPort.unlink`.
+   */
+  findLinkByRecord(kind: ProjectRecordKind, id: string): Promise<{ projectId: string; linkId: string } | null>;
+  /**
    * The Projects of `ids` the caller may see, in no particular order — a
    * hidden, missing or malformed id is simply absent. One query for a page of
    * references (`specs/165-task-management/` R-5).

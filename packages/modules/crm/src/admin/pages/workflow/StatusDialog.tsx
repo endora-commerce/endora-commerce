@@ -3,7 +3,7 @@ import {
   ERROR_CODES,
   opportunityStatusCodeSchema,
   type CreateOpportunityStatusRequest,
-  type OpportunityStatusKind,
+  type OpportunityStageKind,
   type OpportunityWorkflowStatus,
   type UpdateOpportunityStatusRequest,
 } from '@endora-commerce/contracts';
@@ -29,7 +29,7 @@ import { errorMessage, workflowStatusLabel } from '../../lib/labels.js';
  */
 const NAME_LANGUAGES = ['en', 'pl'] as const;
 
-const KINDS: readonly OpportunityStatusKind[] = ['open', 'won', 'lost'];
+const KINDS: readonly OpportunityStageKind[] = ['open', 'won', 'lost'];
 
 const DEFAULT_COLOR = '#64748b';
 
@@ -94,7 +94,7 @@ export function StatusDialog(props: StatusDialogProps): ReactNode {
   const [code, setCode] = useState(status?.code ?? '');
   const [defaultName, setDefaultName] = useState(status?.defaultName ?? '');
   const [names, setNames] = useState<Record<string, string>>({ ...(status?.name ?? {}) });
-  const [kind, setKind] = useState<OpportunityStatusKind>(status?.kind ?? 'open');
+  const [kind, setKind] = useState<OpportunityStageKind>(status?.kind ?? 'open');
   const [isInitial, setIsInitial] = useState(status?.isInitial ?? false);
   const [color, setColor] = useState(status?.color ?? DEFAULT_COLOR);
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -263,7 +263,7 @@ export function StatusDialog(props: StatusDialogProps): ReactNode {
             id={`${fieldId}-kind`}
             value={kind}
             aria-describedby={`${fieldId}-kind-hint`}
-            onChange={(event): void => setKind(event.target.value as OpportunityStatusKind)}
+            onChange={(event): void => setKind(event.target.value as OpportunityStageKind)}
           >
             {KINDS.map((option) => (
               <option key={option} value={option}>

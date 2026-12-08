@@ -56,15 +56,16 @@ describe('events offered to outbound webhooks by catalog, quote_requests and cre
     for (const [name] of offered) expect(contracts.WEBHOOK_BUILT_IN_EVENT_TYPES).not.toContain(name);
   });
 
-  it('together with the built-in and CRM types they are eleven distinct names', () => {
+  it('together with the built-in and CRM types they are thirteen distinct names', () => {
     const all = contracts.deliverableWebhookEventTypes([
       ...contracts.CRM_WEBHOOK_EVENT_TYPES,
       ...contracts.CATALOG_WEBHOOK_EVENT_TYPES,
       ...contracts.QUOTE_REQUEST_WEBHOOK_EVENT_TYPES,
       ...contracts.CREDIT_LIMIT_WEBHOOK_EVENT_TYPES,
     ]);
-    expect(all).toHaveLength(11);
-    expect(new Set(all).size).toBe(11);
+    // 203 (AQ-1 = A) added the two CRM v2 events.
+    expect(all).toHaveLength(13);
+    expect(new Set(all).size).toBe(13);
   });
 
   it.each(offered)('%s accepts its payload', (_name, schema, payload) => {

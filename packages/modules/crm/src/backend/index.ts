@@ -107,6 +107,7 @@ import { OpportunityOriginLinkService, readEventOrigin } from './services/opport
 import { OpportunityReadPortService } from './services/opportunity-read-port.js';
 import { OpportunityService } from './services/opportunity-service.js';
 import { OpportunityTransitionGuardRegistry } from './services/opportunity-transition-guard-registry.js';
+import { QuoteTriggerRegistry } from './services/quote-trigger-registry.js';
 import { OpportunityTransitionService } from './services/opportunity-transition-service.js';
 import { OpportunityValueService } from './services/opportunity-value-service.js';
 import { ReferenceService } from './services/reference-service.js';
@@ -273,6 +274,12 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(
         () => new OpportunityTransitionGuardRegistry((moduleId) => effectiveState.isPresent(moduleId)),
       )
+      .singleton(),
+    // `specs/203-quote-led-crm/` FR-047 — the quote triggers the trigger mapping offers: a
+    // contribution seam like the guard registry, so registered ungated. A trigger whose owner is
+    // not effectively present is not listed.
+    quoteTriggerRegistry: ctx
+      .asFunction(() => new QuoteTriggerRegistry((moduleId) => effectiveState.isPresent(moduleId)))
       .singleton(),
     // Forward propagation: what an Opportunity's transition asks of its linked
     // Orders, through `orders`' own transition port — after the Opportunity's

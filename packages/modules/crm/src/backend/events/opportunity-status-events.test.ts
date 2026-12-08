@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CRM_EVENTS, type OpportunityStatusEvent } from '@endora-commerce/contracts';
+import { CRM_EVENTS, OpportunityStatusChangedEventV1Schema, type OpportunityStatusEvent } from '@endora-commerce/contracts';
 import {
   buildOpportunityStatusEvent,
   emitOpportunityStatusAfter,
@@ -55,6 +55,15 @@ describe('opportunity status events', () => {
     expect('causeOrderId' in event).toBe(false);
   });
 
+  // `specs/203-quote-led-crm/` §4 — the true kinds and cause beside the legacy fields; until
+  // the `closed` kind and the `quote_trigger` cause exist they are the same values.
+  it('carries the stage kinds and the stage cause beside the legacy fields', () => {
+    const event = buildOpportunityStatusEvent(INPUT);
+    expect(event).toMatchObject({ fromStageKind: 'open', toStageKind: 'won', stageCause: 'manual' });
+    expect('causeQuoteRequestId' in event).toBe(false);
+    expect('causeTrigger' in event).toBe(false);
+  });
+
   it('carries the cause Order only when there is one', () => {
     const event = buildOpportunityStatusEvent({
       ...INPUT,
@@ -86,6 +95,9 @@ describe('opportunity status events', () => {
       CRM_EVENTS.CLOSED,
     ]);
     expect(bus.emitted[0]?.payload).toMatchObject({ ...INPUT, number: 'OPP-000007' });
+    // The v1 payload is strict: the guard event's 203 stage fields stay out of it.
+    expect(OpportunityStatusChangedEventV1Schema.safeParse(bus.emitted[0]?.payload).success).toBe(true);
+    expect('fromStageKind' in (bus.emitted[0]?.payload ?? {})).toBe(false);
     expect('number' in (bus.emitted[1]?.payload ?? {})).toBe(false);
     expect(bus.emitted[3]?.payload).toMatchObject({
       opportunityId: INPUT.opportunityId,

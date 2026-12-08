@@ -425,6 +425,12 @@ export const manifest = defineModuleManifest({
         'mapping_unknown_status',
         'mapping_duplicate',
         'mapping_duplicate_order_status',
+        // `specs/203-quote-led-crm/` — the quote trigger mapping, and the `closed` kind
+        // offered only in quote-led mode (FR-056).
+        'trigger_mapping_unknown_status',
+        'trigger_mapping_unknown_trigger',
+        'trigger_mapping_duplicate',
+        'closed_kind_not_offered',
       ],
     },
   ],

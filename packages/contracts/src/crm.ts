@@ -41,12 +41,52 @@ export const opportunityStatusCodeSchema = z
   .max(64)
   .regex(/^[a-z][a-z0-9_]*$/, 'Status code must be snake_case and start with a letter');
 
-/** What a status means for the Opportunity: still worked, or closed as won / lost. */
+/**
+ * What a status means for the Opportunity: still worked, or closed as won / lost.
+ *
+ * @deprecated since 0.115.0; use {@link OpportunityStageKind} instead.
+ */
 export const opportunityStatusKindSchema = z.enum(['open', 'won', 'lost']);
+/** @deprecated since 0.115.0; use {@link OpportunityStageKind} instead. */
 export type OpportunityStatusKind = z.infer<typeof opportunityStatusKindSchema>;
 
+/** @deprecated since 0.115.0; use {@link OpportunityStageKind} instead. */
 export const opportunityClosedKindSchema = z.enum(['won', 'lost']);
+/** @deprecated since 0.115.0; use {@link OpportunityStageKind} instead. */
 export type OpportunityClosedKind = z.infer<typeof opportunityClosedKindSchema>;
+
+/** The values of {@link OpportunityStageKind}. */
+export const opportunityStageKindSchema = z.enum(['open', 'won', 'lost', 'closed']);
+/**
+ * What a stage means for the Opportunity: still worked, or closed — won, lost, or closed
+ * neither won nor lost (`specs/203-quote-led-crm/` FR-053). The successor of
+ * {@link OpportunityStatusKind}, whose three members a pre-203 consumer reads through
+ * {@link legacyStatusKind}.
+ *
+ * @extensible unknown values: treat it as closed, neither won nor lost.
+ */
+export type OpportunityStageKind = z.infer<typeof opportunityStageKindSchema>;
+
+/** The values of {@link OpportunityStageTransitionCause}. */
+export const opportunityStageTransitionCauseSchema = z.enum(['manual', 'order_status', 'system', 'quote_trigger']);
+/**
+ * What moved an Opportunity from one stage to another. The successor of
+ * {@link OpportunityTransitionCause}; `quote_trigger` is a quote's progress in quote-led
+ * mode (`specs/203-quote-led-crm/` FR-042).
+ *
+ * @extensible unknown values: treat it as system.
+ */
+export type OpportunityStageTransitionCause = z.infer<typeof opportunityStageTransitionCauseSchema>;
+
+/** The three-member reading a pre-203 consumer understands: `closed` reads as `lost`. */
+export function legacyStatusKind(kind: OpportunityStageKind): OpportunityStatusKind {
+  return kind === 'closed' ? 'lost' : kind;
+}
+
+/** The three-member reading a pre-203 consumer understands: `quote_trigger` reads as `system`. */
+export function legacyTransitionCause(cause: OpportunityStageTransitionCause): OpportunityTransitionCause {
+  return cause === 'quote_trigger' ? 'system' : cause;
+}
 
 export const opportunityValueModeSchema = z.enum(['manual', 'computed']);
 export type OpportunityValueMode = z.infer<typeof opportunityValueModeSchema>;
@@ -182,7 +222,8 @@ export {
 // §1 Opportunities
 // ---------------------------------------------------------------------------
 
-export const opportunityStateSchema = opportunityStatusKindSchema;
+/** The list's `state` filter: a stage kind (`closed` since 203, FR-053). */
+export const opportunityStateSchema = opportunityStageKindSchema;
 
 export const opportunitySortSchema = z.enum([
   'createdAt',
@@ -444,7 +485,7 @@ export const OpportunityStatusRefSchema = z.object({
   code: z.string(),
   name: z.string(),
   color: z.string(),
-  kind: opportunityStatusKindSchema,
+  kind: opportunityStageKindSchema,
 });
 export type OpportunityStatusRef = z.infer<typeof OpportunityStatusRefSchema>;
 
@@ -470,9 +511,22 @@ export const OpportunitySummarySchema = z.object({
   expectedCloseDate: z.string().nullable(),
   tags: z.array(OpportunityTagRefSchema),
   closedAt: isoTimestampSchema.nullable(),
-  closedKind: opportunityClosedKindSchema.nullable(),
+  /** A stage kind other than `open` (`closed` since 203, FR-053). */
+  closedKind: z.enum(['won', 'lost', 'closed']).nullable(),
   createdAt: isoTimestampSchema,
   updatedAt: isoTimestampSchema,
+  /**
+   * `specs/203-quote-led-crm/` FR-016 — the Organization that pays, for an Opportunity created
+   * in quote-led mode with a payer; omitted otherwise (FR-003).
+   */
+  payerOrganization: z.object({ id: z.string().uuid(), name: z.string() }).optional(),
+  /**
+   * `specs/203-quote-led-crm/` FR-048 — the quote this Opportunity belongs to, only while
+   * quote-led mode is on and the Opportunity was created for it; omitted otherwise.
+   */
+  quoteRequest: z.object({ id: z.string().uuid(), businessId: z.string() }).optional(),
+  /** `specs/203-quote-led-crm/` — `true` for an active quote's Opportunity; omitted otherwise. */
+  quoteLed: z.literal(true).optional(),
   /**
    * §12c — the values of the board card's chosen fields this summary does not
    * carry as a member of its own, keyed by field reference. Present only where
@@ -620,7 +674,8 @@ export const CreateOpportunityStatusRequestSchema = z.object({
   code: opportunityStatusCodeSchema,
   name: statusNameSchema.optional(),
   defaultName: z.string().trim().min(1).max(120),
-  kind: opportunityStatusKindSchema,
+  /** `closed` is refused while quote-led mode is off (`closed_kind_not_offered`, FR-056). */
+  kind: opportunityStageKindSchema,
   isInitial: z.boolean().optional(),
   weight: z.number().int().min(0).max(100_000).optional(),
   color: colorSchema.optional(),
@@ -689,7 +744,7 @@ export const OpportunityWorkflowStatusSchema = z.object({
   code: z.string(),
   name: z.record(z.string(), z.string()),
   defaultName: z.string(),
-  kind: opportunityStatusKindSchema,
+  kind: opportunityStageKindSchema,
   isInitial: z.boolean(),
   weight: z.number().int(),
   color: z.string(),
@@ -1422,6 +1477,86 @@ export const CalendarEventsResponseSchema = z.object({
 export type CalendarEventsResponse = z.infer<typeof CalendarEventsResponseSchema>;
 
 // ---------------------------------------------------------------------------
+// §14 Quote-led mode (`specs/203-quote-led-crm/` contracts/admin-api.md §2)
+// ---------------------------------------------------------------------------
+
+/**
+ * A quote trigger's code: a string, not an enum, so another module mints one without a
+ * contracts change (the capability-key precedent).
+ */
+export const quoteTriggerCodeSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,63}$/, 'Trigger code must be snake_case, start with a letter, at most 64 characters');
+
+/**
+ * Where a quote stands with its Opportunity: `off` while quote-led mode is off; `none` for a
+ * quote with no pairing (one created before the mode); otherwise the pairing's state.
+ */
+export const quoteLedPairingStateSchema = z.enum([
+  'off',
+  'none',
+  'created',
+  'pending',
+  'failed',
+  'skipped',
+  'abandoned',
+  'detached',
+]);
+export type QuoteLedPairingState = z.infer<typeof quoteLedPairingStateSchema>;
+
+/**
+ * `GET /crm/quote-requests/:quoteRequestId/pairing`. `legacy` marks a pre-mode 1:1 link
+ * (research R-14, H-10). Strict: no reply ever carries the pairing's stored error.
+ */
+export const QuoteLedPairingSchema = z
+  .object({
+    state: quoteLedPairingStateSchema,
+    opportunityId: z.string().uuid().optional(),
+    legacy: z.literal(true).optional(),
+  })
+  .strict();
+export type QuoteLedPairing = z.infer<typeof QuoteLedPairingSchema>;
+export const QuoteLedPairingResponseSchema = dataEnvelope(QuoteLedPairingSchema);
+
+/** One trigger the mapping screen offers: a built-in one, or one another module registered. */
+export const QuoteTriggerSchema = z
+  .object({
+    code: quoteTriggerCodeSchema,
+    /** In the reader's language. */
+    label: z.string(),
+    /** The module that registered it. */
+    owner: z.string(),
+    builtIn: z.boolean(),
+  })
+  .strict();
+export type QuoteTrigger = z.infer<typeof QuoteTriggerSchema>;
+
+/** One trigger → stage row. A trigger mapped to nothing has no row (FR-040). */
+export const QuoteTriggerMappingSchema = z
+  .object({
+    triggerCode: quoteTriggerCodeSchema,
+    opportunityStatusCode: opportunityStatusCodeSchema,
+  })
+  .strict();
+export type QuoteTriggerMapping = z.infer<typeof QuoteTriggerMappingSchema>;
+
+/** `GET /crm/quote-trigger-mappings` (and the `PUT`'s reply). */
+export const QuoteTriggerMappingsSchema = z
+  .object({
+    triggers: z.array(QuoteTriggerSchema),
+    mappings: z.array(QuoteTriggerMappingSchema),
+  })
+  .strict();
+export type QuoteTriggerMappings = z.infer<typeof QuoteTriggerMappingsSchema>;
+export const QuoteTriggerMappingsResponseSchema = dataEnvelope(QuoteTriggerMappingsSchema);
+
+/** `PUT /crm/quote-trigger-mappings` — replaces the whole set. */
+export const SetQuoteTriggerMappingsRequestSchema = z
+  .object({ mappings: z.array(QuoteTriggerMappingSchema).max(500) })
+  .strict();
+export type SetQuoteTriggerMappingsRequest = z.infer<typeof SetQuoteTriggerMappingsRequestSchema>;
+
+// ---------------------------------------------------------------------------
 // Events (`contracts/events-and-ports.md` §1)
 // ---------------------------------------------------------------------------
 
@@ -1465,6 +1600,10 @@ export const CRM_EVENTS = {
   CLOSED: 'crm.opportunity.closed.v1',
   ASSIGNED: 'crm.opportunity.assigned.v1',
   DOCUMENT_LINKED: 'crm.opportunity.document_linked.v1',
+  /** `specs/203-quote-led-crm/` (AQ-1 = A) — the true stage kind and cause, beside v1. */
+  STATUS_CHANGED_V2: 'crm.opportunity.status_changed.v2',
+  /** `specs/203-quote-led-crm/` (AQ-1 = A) — `outcome` may be `closed`, beside v1. */
+  CLOSED_V2: 'crm.opportunity.closed.v2',
 } as const;
 
 export interface OpportunityStatusActor {
@@ -1472,6 +1611,7 @@ export interface OpportunityStatusActor {
   adminUserId?: string;
 }
 
+/** @deprecated since 0.115.0; use {@link OpportunityStageTransitionCause} instead. */
 export type OpportunityTransitionCause = 'manual' | 'order_status' | 'system';
 
 /** Payload of the four templated status events, and what a guard is handed. */
@@ -1481,12 +1621,25 @@ export interface OpportunityStatusEvent extends CrmEventEnvelope {
   salesChannelId: string | null;
   from: string;
   to: string;
+  /** The legacy projection of {@link fromStageKind} (`closed` reads as `lost`). */
   fromKind: OpportunityStatusKind;
+  /** The legacy projection of {@link toStageKind} (`closed` reads as `lost`). */
   toKind: OpportunityStatusKind;
   actor: OpportunityStatusActor;
+  /** The legacy projection of {@link stageCause} (`quote_trigger` reads as `system`). */
   cause: OpportunityTransitionCause;
   causeOrderId?: string;
   reason: string | null;
+  /** `specs/203-quote-led-crm/` — the true kind of the stage left. */
+  fromStageKind: OpportunityStageKind;
+  /** `specs/203-quote-led-crm/` — the true kind of the stage entered. */
+  toStageKind: OpportunityStageKind;
+  /** `specs/203-quote-led-crm/` — the true cause. */
+  stageCause: OpportunityStageTransitionCause;
+  /** The quote whose progress moved the Opportunity, with `stageCause` `quote_trigger`. */
+  causeQuoteRequestId?: string;
+  /** The trigger code that moved it, with `stageCause` `quote_trigger`. */
+  causeTrigger?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -1559,11 +1712,46 @@ export const OpportunityClosedEventV1Schema = z
   .strict();
 export type OpportunityClosedEvent = z.infer<typeof OpportunityClosedEventV1Schema>;
 
+/**
+ * Payload of `crm.opportunity.status_changed.v2` (`specs/203-quote-led-crm/` AQ-1 = A) — v1 with
+ * the true stage kinds and cause. Emitted for every transition beside v1, whatever the mode.
+ */
+export const OpportunityStatusChangedEventV2Schema = OpportunityStatusChangedEventV1Schema.omit({
+  fromKind: true,
+  toKind: true,
+  cause: true,
+})
+  .extend({
+    fromKind: opportunityStageKindSchema,
+    toKind: opportunityStageKindSchema,
+    cause: opportunityStageTransitionCauseSchema,
+    /** The quote whose progress caused the move, when `cause` is `quote_trigger`. */
+    causeQuoteRequestId: z.string().uuid().optional(),
+    /** The trigger code, when `cause` is `quote_trigger`. */
+    causeTrigger: z.string().min(1).max(64).optional(),
+    /**
+     * Set when `reason` is withheld (`specs/203-quote-led-crm/` SEC-1 = A): a customer-caused
+     * move carries `reason: null` and this code instead of the customer's text, which stays in
+     * CRM.
+     */
+    reasonKind: z.enum(['customer_rejection', 'operator_cancellation', 'trigger']).optional(),
+  })
+  .strict();
+export type OpportunityStatusChangedEventV2 = z.infer<typeof OpportunityStatusChangedEventV2Schema>;
+
+/** Payload of `crm.opportunity.closed.v2` — v1 whose `outcome` may also be `closed`. */
+export const OpportunityClosedEventV2Schema = OpportunityClosedEventV1Schema.omit({ outcome: true })
+  .extend({ outcome: z.enum(['won', 'lost', 'closed']) })
+  .strict();
+export type OpportunityClosedEventV2 = z.infer<typeof OpportunityClosedEventV2Schema>;
+
 /** The event types CRM offers to outbound webhooks, in the order they are offered. */
 export const CRM_WEBHOOK_EVENT_TYPES = [
   CRM_EVENTS.STATUS_CHANGED,
   CRM_EVENTS.CREATED,
   CRM_EVENTS.CLOSED,
+  CRM_EVENTS.STATUS_CHANGED_V2,
+  CRM_EVENTS.CLOSED_V2,
 ] as const;
 
 /** The strict schema of each offered event's payload, by event type. */
@@ -1571,6 +1759,8 @@ export const CRM_WEBHOOK_EVENT_SCHEMAS = {
   [CRM_EVENTS.STATUS_CHANGED]: OpportunityStatusChangedEventV1Schema,
   [CRM_EVENTS.CREATED]: OpportunityCreatedEventV1Schema,
   [CRM_EVENTS.CLOSED]: OpportunityClosedEventV1Schema,
+  [CRM_EVENTS.STATUS_CHANGED_V2]: OpportunityStatusChangedEventV2Schema,
+  [CRM_EVENTS.CLOSED_V2]: OpportunityClosedEventV2Schema,
 } as const;
 
 /** Payload of `crm.opportunity.assigned.v1`. */
@@ -1650,7 +1840,21 @@ export interface OpportunityRecord {
   customerAccountId: string | null;
   salesChannelId: string | null;
   statusCode: string;
+  /** The legacy projection of {@link stageKind} (`closed` reads as `lost`). */
   statusKind: OpportunityStatusKind;
+  /**
+   * `specs/203-quote-led-crm/` — the stage's true kind. Always filled by `crm`; optional on the
+   * type so a consumer's test double still compiles (the R-21.4 precedent).
+   */
+  stageKind?: OpportunityStageKind;
+  /**
+   * The quote this Opportunity belongs to in quote-led mode (`specs/203-quote-led-crm/`
+   * FR-032a): set only while the mode is on and the Opportunity was created for that quote;
+   * `null` otherwise. A consumer listing records beside the quote shows the quote only.
+   */
+  quoteRequestId?: string | null;
+  /** The payer Organization (FR-016); `null` for every Opportunity not created in quote-led mode. */
+  payerOrganizationId?: string | null;
   assignedAdminUserId: string | null;
   value: string | null;
   valueMode: OpportunityValueMode;
@@ -1938,4 +2142,67 @@ export interface OpportunityCommandPort {
   ): Promise<OpportunityComment>;
   /** `crm.opportunity.delete` — `DELETE /opportunities/:id`, its children with it. */
   delete(id: string, options?: AggregateCommandOptions): Promise<void>;
+  /**
+   * `specs/203-quote-led-crm/` FR-047 — fire quote trigger `trigger` for the quote's
+   * Opportunity: runs `crm.opportunity.transition` with cause `quote_trigger` when the trigger
+   * is mapped, the mode is on, the Opportunity was created for the quote and is open; otherwise
+   * records the outcome and moves nothing. Never refused for an unknown pairing: answers
+   * `{ outcome: 'no_pairing' }`. `trigger` is a registered trigger code, never a stage.
+   * **Owner off:** the seam fails closed (503 `MODULE_DISABLED`).
+   */
+  applyQuoteTrigger(
+    quoteRequestId: string,
+    trigger: string,
+    options?: AggregateCommandOptions & { reason?: string | null },
+  ): Promise<QuoteTriggerOutcome>;
+}
+
+/** What became of one {@link OpportunityCommandPort.applyQuoteTrigger} call. */
+export type QuoteTriggerOutcome =
+  | { outcome: 'applied'; opportunityId: string; to: string }
+  | { outcome: 'unmapped' | 'ignored_closed' | 'mode_off' | 'no_pairing' }
+  | { outcome: 'skipped'; opportunityId: string; code: string };
+
+// ---------------------------------------------------------------------------
+// Quote triggers (`specs/203-quote-led-crm/` contracts/events-and-ports.md §8)
+// ---------------------------------------------------------------------------
+
+/** Codes: {@link quoteTriggerCodeSchema} (§14). */
+/** The triggers CRM derives from the quote's own events and record (research R-06). */
+export const BUILT_IN_QUOTE_TRIGGERS = [
+  'shared',
+  'accepted',
+  'converted',
+  'rejected',
+  'canceled',
+  'draft_discarded',
+  'expired',
+] as const;
+
+/**
+ * One trigger a module offered to the trigger mapping: its owner (a trigger whose owner is
+ * absent is not listed), its code ({@link quoteTriggerCodeSchema}) and the i18n keys of its
+ * name and description in the owner's bundle.
+ */
+export type RegisteredQuoteTrigger = Readonly<{
+  ownerModuleId: string;
+  code: string;
+  labelKey: string;
+  descriptionKey?: string;
+}>;
+
+/**
+ * Container name: `quoteTriggerRegistry`. Owner: `crm`.
+ *
+ * A **contribution seam**, registered ungated, pushed into from a contribution-only boot hook
+ * (as {@link OpportunityTransitionGuardRegistryPort}). A module fires its trigger through
+ * {@link OpportunityCommandPort.applyQuoteTrigger}.
+ *
+ * **Enumeration policy: skipped while the contributing module is absent** — its stored mapping
+ * row is kept.
+ */
+export interface QuoteTriggerRegistryPort {
+  register(trigger: { ownerModuleId: string; code: string; labelKey: string; descriptionKey?: string }): void;
+  /** The triggers whose owner is effectively present, in registration order. */
+  list(): readonly RegisteredQuoteTrigger[];
 }

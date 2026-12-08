@@ -46,7 +46,9 @@ export type OpportunityWorkflowRule =
   | 'transition_unknown_status'
   | 'mapping_unknown_status'
   | 'mapping_duplicate'
-  | 'mapping_duplicate_order_status';
+  | 'mapping_duplicate_order_status'
+  // `specs/203-quote-led-crm/` FR-056 — a `closed` stage is offered only in quote-led mode.
+  | 'closed_kind_not_offered';
 
 export class OpportunityWorkflowConfigError extends Error {
   constructor(

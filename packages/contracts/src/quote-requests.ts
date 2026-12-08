@@ -1447,6 +1447,17 @@ export interface QuoteRequestRecord {
   payerOrganizationId: string | null;
   /** When the payer was fixed (the share, or the first operator response); `null` = still open. */
   payerFixedAt: Date | null;
+  /**
+   * `specs/203-quote-led-crm/` — when an operator shared this quote (192); `null` for a
+   * customer request or an unshared draft. Optional on the type so a test double still
+   * compiles; always filled by `quote_requests`.
+   */
+  sharedAt?: Date | null;
+  /**
+   * `specs/203-quote-led-crm/` — who cancelled it, from the cancellation's history entry;
+   * `null` while not cancelled. Optional on the type; always filled by `quote_requests`.
+   */
+  canceledBy?: 'customer' | 'admin' | null;
   /** The document currency (ISO 4217), decided at creation and never changed. */
   currency: string;
   version: number;
@@ -1903,6 +1914,91 @@ export const QUOTE_REQUEST_WEBHOOK_EVENT_SCHEMAS = {
   [QUOTE_REQUEST_WEBHOOK_EVENTS.CREATED]: RfqCreatedEventV1Schema,
   [QUOTE_REQUEST_WEBHOOK_EVENTS.EXPIRED]: RfqExpiredEventV1Schema,
 } as const;
+
+// ---------------------------------------------------------------------------
+// In-process quote events for quote-led CRM (`specs/203-quote-led-crm/`
+// contracts/events-and-ports.md §1, §1a)
+// ---------------------------------------------------------------------------
+//
+// Each is emitted through its Command's `event:` property, so the bus
+// dispatches it after the commit and drops it on rollback. None is offered to
+// outbound webhooks (FR-052): ids and dates only, and a consumer re-reads the
+// record through `quoteRequestReadPort`. Adding a field later is a reviewed
+// change; removing one is a `.v2` event.
+
+const quoteRequestDomainEventEnvelopeShape = {
+  eventId: z.string().min(1),
+  occurredAt: isoDateTimeSchema,
+};
+
+/** An operator shared an unshared quote (*Share*, *Create and share*). */
+export const RFQ_SHARED_EVENT = 'rfq.shared.v1' as const;
+
+/** Payload of `rfq.shared.v1`. */
+export const RfqSharedEventV1Schema = z
+  .object({
+    ...quoteRequestDomainEventEnvelopeShape,
+    rfqId: uuidSchema,
+    organizationId: uuidSchema,
+    /** The sharing administrator; `null` only if a future system path shares. */
+    sharedByAdminUserId: uuidSchema.nullable(),
+    sharedAt: isoDateTimeSchema,
+    expiresAt: isoDateTimeSchema.nullable(),
+    currentRevisionNumber: z.number().int().min(1),
+  })
+  .strict();
+export type RfqSharedEvent = z.infer<typeof RfqSharedEventV1Schema>;
+
+/** The contact, the branch or the payer of a quote changed (`change_parties`, `fill_parties`). */
+export const RFQ_PARTIES_CHANGED_EVENT = 'rfq.parties_changed.v1' as const;
+
+/** Payload of `rfq.parties_changed.v1`. */
+export const RfqPartiesChangedEventV1Schema = z
+  .object({
+    ...quoteRequestDomainEventEnvelopeShape,
+    rfqId: uuidSchema,
+    /** After the change. */
+    organizationId: uuidSchema,
+    /** Equal to `organizationId` when the branch did not change. */
+    previousOrganizationId: uuidSchema,
+    changed: z.array(z.enum(['contact', 'branch', 'payer'])).min(1),
+  })
+  .strict();
+export type RfqPartiesChangedEvent = z.infer<typeof RfqPartiesChangedEventV1Schema>;
+
+/** A quote's assigned operator changed (`quote_request.assign`, also as a child of a buyer create). */
+export const RFQ_ASSIGNED_EVENT = 'rfq.assigned.v1' as const;
+
+/** Payload of `rfq.assigned.v1`. */
+export const RfqAssignedEventV1Schema = z
+  .object({
+    ...quoteRequestDomainEventEnvelopeShape,
+    rfqId: uuidSchema,
+    organizationId: uuidSchema,
+    assignedAdminUserId: uuidSchema.nullable(),
+    previousAdminUserId: uuidSchema.nullable(),
+  })
+  .strict();
+export type RfqAssignedEvent = z.infer<typeof RfqAssignedEventV1Schema>;
+
+/**
+ * A customer submitted a quote again (*Submit again*): a new request. `rfq.created.v1` is
+ * still not emitted for it.
+ */
+export const RFQ_RESUBMITTED_EVENT = 'rfq.resubmitted.v1' as const;
+
+/** Payload of `rfq.resubmitted.v1`. */
+export const RfqResubmittedEventV1Schema = z
+  .object({
+    ...quoteRequestDomainEventEnvelopeShape,
+    /** The new request. */
+    rfqId: uuidSchema,
+    /** The one submitted again from. */
+    sourceRfqId: uuidSchema,
+    organizationId: uuidSchema,
+  })
+  .strict();
+export type RfqResubmittedEvent = z.infer<typeof RfqResubmittedEventV1Schema>;
 
 // ---------------------------------------------------------------------------
 // Feature 153 — the quote PDF (`specs/153-quote-request-pdf-template/`)

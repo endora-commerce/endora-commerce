@@ -34,6 +34,19 @@ function workflowInvalid(rule: OpportunityWorkflowRule, message: string): HttpEr
   return new HttpError(422, ERROR_CODES.CRM_WORKFLOW_INVALID, message, { rule, code: rule });
 }
 
+/**
+ * `specs/203-quote-led-crm/` FR-056, research R-15 — a stage of kind `closed` (neither won nor
+ * lost) is offered only in quote-led mode; an existing one keeps working. Until the mode's
+ * setting lands (T021, then T045 makes this mode-aware) the mode is off, so creating such a stage
+ * or changing a kind to it is refused here.
+ */
+function closedKindNotOffered(code: string): HttpError {
+  return workflowInvalid(
+    'closed_kind_not_offered',
+    `The status "${code}" cannot close an opportunity neither won nor lost while quote-led mode is off.`,
+  );
+}
+
 function statusNotFound(code: string): HttpError {
   return new HttpError(404, ERROR_CODES.NOT_FOUND, `Opportunity status "${code}" not found.`);
 }
@@ -148,6 +161,7 @@ export class WorkflowConfigService {
             { statusCode: input.code },
           );
         }
+        if (input.kind === 'closed') throw closedKindNotOffered(input.code);
         if (input.isInitial && input.kind !== 'open') {
           throw workflowInvalid(
             'initial_must_be_open',
@@ -201,6 +215,7 @@ export class WorkflowConfigService {
         if (patch.weight !== undefined) status.weight = patch.weight;
         if (patch.color !== undefined) status.color = patch.color;
 
+        if (patch.kind === 'closed') throw closedKindNotOffered(code);
         if (patch.kind !== undefined && patch.kind !== status.kind) {
           // What a status means is stamped on the Opportunities in it
           // (`closedAt`, `closedKind`), so it changes only while none is.
