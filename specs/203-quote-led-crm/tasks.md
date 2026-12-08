@@ -192,15 +192,15 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
   written in the create Command (research R-04). Unit test of owner resolution in
   `CRM/backend/domain/quote-led-owner.test.ts` (assigned → creator → default rule; unreachable
   assignee → default rule, logged).
-- [ ] T024 [A] `opportunity-auto-create-service.ts`: mode branch first; origin not taken in the
+- [x] T024 [A] `opportunity-auto-create-service.ts`: mode branch first; origin not taken in the
   mode; already linked → `skipped: already_linked`; mode off unchanged. Tests in
   `BT/integration/crm/quote-led-create.test.ts`: every creation path (customer submit, admin save,
   admin create and share, command port, clone-to-quote from an order already in another
   opportunity) → exactly one pair with inherited organization, contact, payer (incl. empty),
   currency, channel, owner, custom fields (US1 1–4, 6, 7, 10); no currency → skipped; pre-mode
   quotes never paired (US1 9).
-  *Built (box open): not integration-tested yet — the command-port and clone-to-quote creation paths and
-  the no-currency skip (unit-covered branch only).*
+  *Built: every path integration-tested. No route makes a line-less quote, so the no-currency case
+  deletes a fresh quote's lines and redelivers its creation to the service.*
 - [x] T024a [A] Resubmit (A-1, FR-010): `QR/backend/commands/quote-request-buyer-commands.ts` emits
   `rfq.resubmitted.v1` from the resubmit Command (`rfq.created.v1` still not emitted for it); CRM
   subscribes and, mode on only, runs the creation path of T024 for the new quote. Tests:

@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { QuoteRequestCommandPort } from '@endora-commerce/contracts';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -124,6 +126,7 @@ describe('crm quote-led mode — one opportunity per quote (US1)', () => {
 
   describe('with the mode on', () => {
     let preMode: string;
+    let placedFromQuote: { orderId: string; opportunityId: string } | undefined;
 
     beforeAll(async () => {
       preMode = (await submit()).id;
@@ -269,6 +272,7 @@ describe('crm quote-led mode — one opportunity per quote (US1)', () => {
       const placed = await whenCrmEventSettled(h, 'order.created.v1', () => true, () => checkOutBasket(h));
       const order = await h.em().findOneOrFail(Order, { id: placed.id }, { filters: false });
       expect(order.sourceQuoteRequestId).toBe(rfq.id);
+      placedFromQuote = { orderId: placed.id, opportunityId };
       const detail = await h.app.inject({ method: 'GET', url: `${CRM_API}/opportunities/${opportunityId}`, cookies: CRM_ADMIN });
       const read = (detail.json() as { data: { value: string; links: Array<{ documentKind: string }> } }).data;
       expect(read.links.filter((link) => link.documentKind === 'order')).toHaveLength(1);
@@ -277,6 +281,89 @@ describe('crm quote-led mode — one opportunity per quote (US1)', () => {
       expect(
         await sql(`select count(*)::int as n from "crm_opportunity_links" where "document_kind" = 'order' and "document_id" = ?`, [placed.id]),
       ).toEqual([{ n: 1 }]);
+    });
+
+    it('*Clone to quote* of an order already in an opportunity: the new quote gets its own, the order stays (US1 3)', async () => {
+      expect(placedFromQuote, 'the T027 case placed an order from a quote').toBeDefined();
+      const { orderId, opportunityId: holder } = placedFromQuote!;
+      const linksOf = (id: string) =>
+        sql<{ document_kind: string; document_id: string }>(
+          `select "document_kind", "document_id" from "crm_opportunity_links" where "opportunity_id" = ? order by "document_kind", "document_id"`,
+          [id],
+        );
+      const before = await linksOf(holder);
+
+      const quoteRequestId = await whenCrmEventSettled(h, 'rfq.created.v1', () => true, async () => {
+        const res = await h.app.inject({ method: 'POST', url: `/api/v1/admin/orders/${orderId}/clone-to-quote`, cookies: CRM_ADMIN });
+        expect(res.statusCode, res.body).toBe(200);
+        return (res.json() as { data: { quoteRequestId: string } }).data.quoteRequestId;
+      });
+      const pair = await pairing(quoteRequestId);
+      expect(pair).toMatchObject({ state: 'created', organization_id: TEST_ORGANIZATION_ID });
+      expect(pair!.opportunity_id).not.toBe(holder);
+      expect(await opportunity(pair!.opportunity_id!)).toMatchObject({
+        organization_id: TEST_ORGANIZATION_ID,
+        customer_account_id: TEST_CUSTOMER_ID,
+        currency: 'PLN',
+        // No operator on a cloned quote: the default assignment rule.
+        assigned_admin_user_id: rep.adminUserId,
+        source: 'quote_request',
+      });
+      // The order stays where it was, and its opportunity is not changed.
+      expect(await linksOf(holder)).toEqual(before);
+      expect(
+        await sql(`select "opportunity_id" from "crm_opportunity_links" where "document_kind" = 'order' and "document_id" = ?`, [orderId]),
+      ).toEqual([{ opportunity_id: holder }]);
+    });
+
+    it('a quote another module creates through the command port gets one, with the default owner (US1 4)', async () => {
+      const probe = await submit();
+      const [{ sales_channel_id: salesChannelId }] = (await sql<{ sales_channel_id: string }>(
+        `select "sales_channel_id" from "quote_requests" where "id" = ?`,
+        [probe.id],
+      )) as [{ sales_channel_id: string }];
+      const port = h.container.resolve<QuoteRequestCommandPort>('quoteRequestCommandPort');
+      const created = await whenCrmEventSettled(h, 'rfq.created_by_admin.v1', () => true, () =>
+        withSystemScope('test: an integration creates a quote', () =>
+          port.create(
+            {
+              organizationId: TEST_ORGANIZATION_ID,
+              customerAccountId: TEST_CUSTOMER_ID,
+              salesChannelId,
+              items: [{ productId: SEED_PRODUCT_101_ID, quantity: 3, agreedUnitPrice: 10 }],
+            },
+            { source: 'erp' },
+          ),
+        ),
+      );
+      const pair = await pairing(created.id);
+      expect(pair).toMatchObject({ state: 'created', organization_id: TEST_ORGANIZATION_ID });
+      expect(await opportunity(pair!.opportunity_id!)).toMatchObject({
+        organization_id: TEST_ORGANIZATION_ID,
+        customer_account_id: TEST_CUSTOMER_ID,
+        currency: 'PLN',
+        // `adminUserId` is null on a worker's create: no operator to inherit.
+        assigned_admin_user_id: rep.adminUserId,
+        source: 'quote_request',
+      });
+    });
+
+    it('a quote with nothing to give a currency is settled skipped (no_currency), and no opportunity is made', async () => {
+      // No route makes a quote without lines; this one loses them before CRM reads it — the
+      // event redelivered for a quote whose lines are gone, as the sweep's retry would see it.
+      await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, false);
+      let quoteRequestId: string;
+      try {
+        quoteRequestId = (await submit()).id;
+      } finally {
+        await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, true);
+      }
+      await sql(`delete from "quote_request_items" where "quote_request_id" = ?`, [quoteRequestId]);
+      const opportunitiesBefore = await sql<{ n: number }>(`select count(*)::int as n from "crm_opportunities"`);
+
+      expect(await autoCreate().onQuoteRequestCreated(quoteRequestId)).toBe('skipped');
+      expect(await pairing(quoteRequestId)).toMatchObject({ state: 'skipped', skip_reason: 'no_currency', opportunity_id: null });
+      expect(await sql(`select count(*)::int as n from "crm_opportunities"`)).toEqual(opportunitiesBefore);
     });
   });
 });
