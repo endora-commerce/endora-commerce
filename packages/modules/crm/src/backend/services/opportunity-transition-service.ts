@@ -24,6 +24,7 @@ import { effectiveOpportunityValue } from '../domain/effective-value.js';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { loadOpportunity } from './opportunity-access.js';
 import type { QuoteLedGuard } from './quote-led-guard.js';
+import { isQuoteLedSystem, type QuoteLedSystem } from './quote-led-system.js';
 import { QuoteTriggerAlreadySettled, writeQuoteTriggerOutcome } from './quote-trigger-outcomes.js';
 import { recordValueChange } from './opportunity-audit-state.js';
 import type { OpportunityTransitionGuardRegistry } from './opportunity-transition-guard-registry.js';
@@ -173,9 +174,17 @@ export class OpportunityTransitionService {
     opportunityId: string,
     to: string,
     request: OpportunityTransitionRequest = {},
+    /**
+     * CRM's capability (research R-10): a quote trigger's or an order status's move carries it
+     * and is never refused by quote-led mode; without it every move is an operator's.
+     */
+    system?: QuoteLedSystem,
   ): Promise<AppliedOpportunityTransition> {
     const actor = request.actor ?? ambientActor();
     const cause = request.cause ?? 'manual';
+    if (cause === 'quote_trigger' && !isQuoteLedSystem(system)) {
+      throw new Error('A quote_trigger transition is CRM’s own: it carries the quoteLedSystem capability.');
+    }
     const reason = request.reason?.trim() ? request.reason.trim() : null;
     const quoteTrigger = cause === 'quote_trigger' ? request.quoteTrigger : undefined;
     if (cause === 'quote_trigger' && !quoteTrigger) {
@@ -216,7 +225,7 @@ export class OpportunityTransitionService {
         );
       }
 
-      const operatorMove = cause !== 'quote_trigger' && cause !== 'order_status';
+      const operatorMove = !isQuoteLedSystem(system) || (cause !== 'quote_trigger' && cause !== 'order_status');
       const closingMove = (graph.kindOf(from) ?? 'open') !== 'open' || toKind !== 'open';
       if (operatorMove && closingMove) {
         await this.deps.quoteLed?.refuseForQuote(this.deps.emFactory(), opportunity.id, 'closing_stage');

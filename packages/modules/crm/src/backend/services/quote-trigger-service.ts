@@ -23,6 +23,7 @@ import {
   settledQuoteTriggerOutcome,
   type QuoteTriggerOutcomeRow,
 } from './quote-trigger-outcomes.js';
+import { quoteLedSystem } from './quote-led-system.js';
 
 export interface QuoteTriggerServiceDeps {
   emFactory: () => EntityManager;
@@ -114,12 +115,17 @@ export class QuoteTriggerService {
 
     const reason = await this.#reason(trigger, options);
     try {
-      await this.deps.transitions.apply(opportunityId, to, {
-        cause: 'quote_trigger',
-        reason: reason.published,
-        quoteTrigger: { quoteRequestId, trigger, storedReason: reason.stored, reasonKind: reason.kind },
-        caller: options.caller,
-      });
+      await this.deps.transitions.apply(
+        opportunityId,
+        to,
+        {
+          cause: 'quote_trigger',
+          reason: reason.published,
+          quoteTrigger: { quoteRequestId, trigger, storedReason: reason.stored, reasonKind: reason.kind },
+          caller: options.caller,
+        },
+        quoteLedSystem,
+      );
       return { outcome: 'applied', opportunityId, to };
     } catch (error) {
       if (error instanceof QuoteTriggerAlreadySettled) {

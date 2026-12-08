@@ -304,11 +304,16 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
 
 ## Phase 7 — Refusals, follow-the-quote, links (A) — US4, US1 11–12, FR-017, FR-019, FR-031 – FR-036
 
-- [ ] T036 [A] Internal `quoteLedSystem` capability (branded `unique symbol`, in
+- [x] T036 [A] Internal `quoteLedSystem` capability (branded `unique symbol`, in
   `CRM/backend/services/quote-led-system.ts`, exported from no package subpath) threaded through
   the pairing, reconcile, trigger and join paths as a separate internal parameter (research
   R-10). Test `CRM/backend/services/quote-led-system.test.ts`: no contracts type, port input or
   route schema can carry it (type-level assertion + a scan of the route schemas).
+  *Done (block 2b):* carried as a trailing parameter by `createForDocument` (both document kinds),
+  `linkAutomatically` / `linkOrderPlacedFromQuoteRequest` (the join), and
+  `OpportunityTransitionService.apply` (trigger and order-status moves); a `quote_trigger` move
+  without it throws, an `order_status` move without it is an operator's. The reconcile (T039)
+  takes it as a required parameter.
 - [ ] T037 [A] Refusals in `opportunity-service.ts` (create, PATCH fields), `opportunity-link-service.ts`
   (add, remove, sync flag), `opportunity-assignment-service.ts`, `opportunity-transition-service.ts`
   (`closing_stage` for non-trigger moves of a quote's opportunity), delete; origin-link branch

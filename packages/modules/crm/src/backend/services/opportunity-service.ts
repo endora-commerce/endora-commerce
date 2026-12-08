@@ -60,6 +60,7 @@ import { resolveQuoteLedOwner, type QuoteLedOwnerSource } from '../domain/quote-
 import type { OpportunityAdminSearchQuery, OpportunityAdminSearchRow } from '../admin-search-provider.js';
 import { newlyMentioned, type MentionService, type SavedMentions } from './mention-service.js';
 import { quoteLedManaged, type QuoteLedGuard, type QuoteLedManagedToken } from './quote-led-guard.js';
+import { isQuoteLedSystem, type QuoteLedSystem } from './quote-led-system.js';
 import { loadOpportunity } from './opportunity-access.js';
 import {
   actingAdminUserId,
@@ -189,6 +190,8 @@ export interface AutomaticOpportunityInput {
 /** What the create Command writes beside the request's own fields. */
 interface CreateOptions {
   source: OpportunitySource;
+  /** CRM's capability (research R-10): the creation for a document; absent, quote-led mode refuses. */
+  system?: QuoteLedSystem;
   /** `specs/203-quote-led-crm/` — the payer, and the pairing row marked `created` in this transaction. */
   quoteLed?: { payerOrganizationId: string | null; quoteRequestId: string };
   /** A document linked to the Opportunity in the same transaction (`link_source = 'auto'`). */
@@ -415,6 +418,8 @@ export class OpportunityService {
    */
   async createForDocument(
     input: AutomaticOpportunityInput,
+    /** CRM's capability: without it quote-led mode refuses the creation like an operator's. */
+    system?: QuoteLedSystem,
   ): Promise<{ id: string; number: string } | 'already-linked' | 'refused-by-field-rule'> {
     const assignedAdminUserId = input.quoteLed
       ? await resolveQuoteLedOwner(input.organizationId, input.quoteLed.owner, {
@@ -472,6 +477,7 @@ export class OpportunityService {
             initial.code,
             {
               source: input.source,
+              ...(system ? { system } : {}),
               ...(input.quoteLed
                 ? {
                     quoteLed: {
@@ -557,7 +563,7 @@ export class OpportunityService {
       objectId: id,
       run: async ({ em, actor }) => {
         // Asked again inside the write: the mode switched on since the method's own check.
-        if (options.source === 'manual') await this.deps.quoteLed?.refuseInMode('create');
+        if (!isQuoteLedSystem(options.system)) await this.deps.quoteLed?.refuseInMode('create');
         if (input.salesChannelId && (await em.count(SalesChannel, { id: input.salesChannelId })) === 0) {
           throw invalid('The sales channel does not exist.');
         }

@@ -1,3 +1,4 @@
+import { quoteLedSystem } from './quote-led-system.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { OrderRecord } from '@endora-commerce/contracts';
 import {
@@ -69,9 +70,9 @@ describe('OpportunityAutoCreateService — a placed Order', () => {
       document: { kind: 'order', id: ORDER_ID, number: 'ORD-1' },
       // Feature 162 — the Order's values, for the carry into the Opportunity.
       carry: { sourceType: 'order', recordId: ORDER_ID, sourceValues: { order_source: 'fair' } },
-    });
+    }, quoteLedSystem);
     // The join hands on the Order exactly as it was read (feature 162).
-    expect(deps.links.linkOrderPlacedFromQuoteRequest).toHaveBeenCalledWith(order);
+    expect(deps.links.linkOrderPlacedFromQuoteRequest).toHaveBeenCalledWith(order, quoteLedSystem);
     expect(deps.events.emit).toHaveBeenCalledWith(
       'crm.opportunity.document_linked.v1',
       expect.objectContaining({ opportunityId: 'opp', documentKind: 'order', documentId: ORDER_ID, linkSource: 'auto' }),
@@ -199,7 +200,7 @@ describe('OpportunityAutoCreateService — a submitted Quote Request', () => {
       document: { kind: 'quote_request', id: QUOTE_ID, number: 'QR-1' },
       // Feature 162 — the Quote Request's values, for the carry into the Opportunity.
       carry: { sourceType: 'quote_request', recordId: QUOTE_ID, sourceValues: { order_source: 'web' } },
-    });
+    }, quoteLedSystem);
   });
 
   it('decides the owner’s presence before asking its port', async () => {

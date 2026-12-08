@@ -19,6 +19,7 @@ import { isQuoteLedMode } from '../domain/quote-led-mode.js';
 import type { QuoteTriggerService } from './quote-trigger-service.js';
 import type { CrmProjectLinks } from './crm-project-links.js';
 import type { PairingQuote, QuoteLedPairingService } from './quote-led-pairing-service.js';
+import { quoteLedSystem, type QuoteLedSystem } from './quote-led-system.js';
 
 export interface OpportunityAutoCreateServiceDeps {
   /** Ports of other modules — lazy, resolved per call, never captured. */
@@ -36,6 +37,7 @@ export interface OpportunityAutoCreateServiceDeps {
   /** Creates the Opportunity and links the document in one Command. */
   createForDocument: (
     input: AutomaticOpportunityInput,
+    system: QuoteLedSystem,
   ) => Promise<{ id: string; number: string } | 'already-linked' | 'refused-by-field-rule'>;
   /** Announces the link — the creating Command has declared its one event already. */
   events: { emit(eventName: string, payload: OpportunityDocumentLinkedEvent): void };
@@ -199,7 +201,7 @@ export class OpportunityAutoCreateService {
       createdByAdminUserId: null,
     });
     if (linked) return linked;
-    if (await this.deps.links.linkOrderPlacedFromQuoteRequest(order)) {
+    if (await this.deps.links.linkOrderPlacedFromQuoteRequest(order, quoteLedSystem)) {
       await this.#converted(order);
       return 'joined';
     }
@@ -366,7 +368,7 @@ export class OpportunityAutoCreateService {
           owner: { assignedAdminUserId: record.assignedAdminUserId, createdByAdminUserId: record.createdByAdminUserId },
           quoteRequestId: record.id,
         },
-      });
+      }, quoteLedSystem);
     } catch (error) {
       // The one catch of this path, around CRM's own Command (research R-03 §3).
       await pairing.recordFailure(record.id, error, { attemptCounted: step === 'retry' });
@@ -410,7 +412,7 @@ export class OpportunityAutoCreateService {
   }
 
   async #create(input: AutomaticOpportunityInput): Promise<AutoCreateOutcome> {
-    const created = await this.deps.createForDocument(input);
+    const created = await this.deps.createForDocument(input, quoteLedSystem);
     if (created === 'already-linked' || created === 'refused-by-field-rule') return created;
     this.#announceLink(created.id, input.organizationId, input.document.kind, input.document.id);
     return 'created';

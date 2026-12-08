@@ -122,6 +122,7 @@ import { createQuoteLedAutoCreateNotice } from './domain/quote-led-mode.js';
 import { QuoteLedPairingService } from './services/quote-led-pairing-service.js';
 import { createCrmProjectLinks, type CrmProjectLinks } from './services/crm-project-links.js';
 import { QuoteLedSweepService } from './services/quote-led-sweep-service.js';
+import { quoteLedSystem } from './services/quote-led-system.js';
 import { quoteLedSweepTick, startQuoteLedSweep } from './workers/quote-led-sweep-worker.js';
 
 /** `specs/203-quote-led-crm/` — the quote-led services. */
@@ -393,11 +394,12 @@ export function registerModule(ctx: ModuleContext): void {
           await cradle.crmOrderStatusPropagationService.onOrderStatusChanged(
             change,
             (opportunityId, to, causeOrderId) =>
-              cradle.crmOpportunityTransitionService.apply(opportunityId, to, {
-                actor: { kind: 'system' },
-                cause: 'order_status',
-                causeOrderId,
-              }),
+              cradle.crmOpportunityTransitionService.apply(
+                opportunityId,
+                to,
+                { actor: { kind: 'system' }, cause: 'order_status', causeOrderId },
+                quoteLedSystem,
+              ),
           );
         });
       }
@@ -836,7 +838,7 @@ export function registerModule(ctx: ModuleContext): void {
             settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
             quoteRequests: crmQuoteRequests,
             links: crmOpportunityLinkService,
-            createForDocument: (input) => crmOpportunityService.createForDocument(input),
+            createForDocument: (input, system) => crmOpportunityService.createForDocument(input, system),
             linkByOrigin: (origin, document) =>
               ctx.cradle<OriginCradle>().crmOpportunityOriginLinkService.link(origin, document),
             events: eventBus,
