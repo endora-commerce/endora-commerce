@@ -416,8 +416,10 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
   parity.
 - [x] T047 [A] `analytics-service.ts`: `closed` out of won/lost splits and rep effectiveness,
   counted as closed (FR-054). Test in `BT/integration/crm/analytics.test.ts` (new cases).
-- [ ] T048 [A] Read port: `stageKind`, legacy `statusKind`, `quoteRequestId` (mode-aware),
+- [x] T048 [A] Read port: `stageKind`, legacy `statusKind`, `quoteRequestId` (mode-aware),
   `payerOrganizationId`. Test in `BT/contract/crm/opportunity-read-port-extensions.test.ts`.
+  Built: the quote-led cases live in `BT/contract/crm/opportunity-read-port-quote-led.test.ts`
+  (the extensions file stays about extensions).
 - [ ] T049 [A] US6 3: a test-only module registers a trigger, it is listed by the mapping GET and
   applied via `applyQuoteTrigger` — `BT/integration/crm/quote-led-registered-trigger.test.ts`.
 - [x] T050 [A] Changesets for `crm` (setting, events v2, deprecations, refusals).

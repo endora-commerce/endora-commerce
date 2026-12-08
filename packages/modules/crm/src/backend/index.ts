@@ -1354,6 +1354,7 @@ export function registerModule(ctx: ModuleContext): void {
             // `specs/187-side-table-extensions/` FR-058 — `include` on the
             // record reads; resolved only for a read that names one.
             lazyEntityExtensionReads(() => ctx.cradle<{ entityExtensionReads: EntityExtensionReads }>().entityExtensionReads),
+            () => isQuoteLedMode(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort')),
           ),
       )
       .singleton(),

@@ -58,6 +58,8 @@ export class OpportunityReadPortService implements OpportunityReadPort {
     private readonly comments: () => Pick<OpportunityCommentService, 'listNotes'>,
     /** The kernel's `entityExtensionReads`; absent in a hand-built service, which has no loader to offer. */
     private readonly extensionReads: EntityExtensionReads = lazyEntityExtensionReads(() => undefined),
+    /** `specs/203-quote-led-crm/` FR-032a — whether quote-led mode is on; absent reads as off. */
+    private readonly quoteLedMode: () => Promise<boolean> = async () => false,
   ) {}
 
   /** The notes of the Opportunities in the caller's tenant scope, a keyset page at a time (issue #1905). */
@@ -149,8 +151,29 @@ export class OpportunityReadPortService implements OpportunityReadPort {
   ): Promise<Extended[]> {
     if (rows.length === 0) return [];
     const graph = await this.workflowRead.loadGraph(em);
-    // A status the workflow no longer holds closes nothing: `open`.
-    const records = rows.map((row) => opportunityRecordOf(row, graph.kindOf(row.statusCode) ?? 'open'));
+    const quotes = await this.#quotesOf(em, rows);
+    const records = rows.map((row) => {
+      // A status the workflow no longer holds closes nothing: `open`.
+      const stageKind = graph.kindOf(row.statusCode) ?? 'open';
+      return {
+        ...opportunityRecordOf(row, stageKind),
+        // `specs/203-quote-led-crm/` contracts/events-and-ports.md §6.
+        stageKind,
+        quoteRequestId: quotes.get(row.id) ?? null,
+        payerOrganizationId: row.payerOrganizationId ?? null,
+      };
+    });
     return [...(await this.extensionReads.attach(HOST, records, options, em))];
+  }
+
+  /** The quote each Opportunity was created for — only while quote-led mode is on (FR-032a). */
+  async #quotesOf(em: EntityManager, rows: readonly CrmOpportunity[]): Promise<Map<string, string>> {
+    if (!(await this.quoteLedMode())) return new Map();
+    const pairs = await em.execute<Array<{ opportunity_id: string; quote_request_id: string }>>(
+      `select "opportunity_id", "quote_request_id" from "crm_quote_opportunities"
+        where "state" = 'created' and "opportunity_id" = any(?::uuid[])`,
+      [`{${rows.map((row) => row.id).join(',')}}`],
+    );
+    return new Map(pairs.map((pair) => [pair.opportunity_id, pair.quote_request_id]));
   }
 }
