@@ -5,7 +5,10 @@
 **Status**: Draft. The owner's decisions of 2026-12-08 are carried in *Clarifications*. Clarify
 round 1 (Q1 – Q12) was answered by the owner on 2026-12-08 and is folded into the requirements.
 Clarify round 2 (R-4, Q13, Q14) was answered on 2026-12-08 and is folded in. Round 3 found
-nothing further: clarify is exhausted.
+nothing further: clarify is exhausted. Analyze (2026-12-08, against plan and tasks at
+`7818f604ed`) amended the spec for the plan's holes H-1 – H-15 (*Clarifications*, session
+analyze) and left two owner questions, AQ-1 and AQ-2 (*Open Questions*). Implementation waits on
+them.
 **Input**: Some B2B sellers sell only through quotes. Their operators know one sales object, the
 quote (the offer), and never think of a separate "opportunity" record. Today the CRM keeps
 opportunities as a separate entity, which an operator creates, links and moves on its own screens.
@@ -123,6 +126,9 @@ exactly, FR-003):
    It is offered to operators only while the mode is on (Q12).
 8. A payer on the opportunity record (FR-016). It is empty on every opportunity not created in
    quote-led mode.
+9. In-process quote events that CRM needs as signals (FR-003, amended at analyze A-1). Nothing
+   consumes them while the mode is off, and none is offered to outbound webhooks.
+10. Whatever the versioning of the new stage kind in published CRM events needs (FR-055, AQ-1).
 
 ## Clarifications
 
@@ -224,6 +230,62 @@ A coverage pass over the spec as amended by round 2. No question that changes th
 tests remains. Every taxonomy category is Clear, or left to the plan: the retry of a failed
 auto-create, how seeding recognises an existing stage, how the CRM learns of the first response,
 and how the projects module tells a quote's opportunity from a classic one. **Clarify exhausted.**
+
+### Session 2026-12-08 (analyze)
+
+`speckit.analyze` over `spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/` and
+`tasks.md` at `7818f604ed`. The planner's spec holes (research R-14) are ruled here. A-n are
+product-owner rulings derived from the owner's decisions and house rules, not owner answers. FRs
+cited by tasks keep their numbers; each amended FR says "amended at analyze".
+
+- A-1 (H-1, H-2): FR-003 listed `rfq.shared.v1` as the only new event, and the plan read that as a
+  ban on signals it needs. The intent of D-1 is that the off state behaves as today. An in-process
+  event that nothing consumes while the mode is off, and that is not offered to webhooks, does not
+  change that. FR-003 is amended to allow such quote events.
+  - Resubmit ("Submit again", 199 hole 4: a new quote) is a creation path under D-2 and FR-010. It
+    MUST get its opportunity.
+  - Following parties and reassignment (FR-019, FR-017) MUST be done within one minute.
+  - Whether these use new events or the plan's reconcile is the plan's choice.
+- A-2 (H-3): the edge case "refused …, as for the order-status mapping today" had a wrong premise:
+  today, deleting a mapped stage removes its order-status mapping rows. Ruled: deleting a stage
+  used by the **trigger** mapping is refused. The order-status mapping keeps today's behaviour
+  (FR-003). The edge case is corrected.
+- A-3 (H-4): FR-049 also seeds the missing transitions without which a seeded mapping could never
+  apply. Q6 = B meant the defaults work once switched on. Seeding adds transitions only; it never
+  removes or changes one.
+- A-4 (H-5): when an operator lacks the permission to open quotes, a place that would lead to the
+  quote's page shows the quote's number as plain text, without a link, and opens nothing else
+  (FR-032). This grants no new access (FR-022, FR-026) and avoids a dead end.
+- A-5 (H-6): in quote-led mode, deleting a quote's opportunity is refused for everyone, including
+  `crm:configure` (FR-031). It would break 1:1 (FR-012, D-5). A classic opportunity is deleted as
+  today (Q13).
+- A-6 (H-7): the CRM tabs follow the platform's record-tab placement rule
+  (`specs/197-universal-record-tabs/` RT11: after the host's content tabs, before its *History*).
+  The words "after the quote's own" in FR-020 are replaced.
+- A-7 (H-9): FR-054 named reports CRM analytics does not have. Ruled: every existing analytics
+  figure that splits by outcome counts *closed (not lost)* as neither won nor lost. No new report is
+  added.
+- A-8 (H-10): a pre-mode classic opportunity linked 1:1 to a quote shows its tabs on the quote page
+  (*Edge Cases*). It stays classic in every other respect (Q13, FR-048). The plan agrees.
+- A-9 (H-11, H-12): with AQ-1 = A, the new webhook event versions are an unconditional addition
+  (*Scope* 10). They are emitted whatever the mode. With the mode off they never carry the new kind
+  or cause, because no stage of that kind is offered (FR-056).
+- A-10 (H-13): a pair that gained another document, a manual value or a manual close while the mode
+  was off keeps it when the mode is switched on again; nothing is undone (FR-005). From then on the
+  quote-led limits apply to it. FR-012 governs links made while the mode is on.
+- A-11 (H-14): FR-026 is about what the quote page shows. The CRM's own routes keep today's checks
+  (CRM permissions and the Organization's reach). Since a quote's opportunity always has the quote's
+  Organization (FR-015, FR-019), both reach the same operators. FR-026 is clarified.
+- A-12 (H-15): "create an order or a quote from within an opportunity" sent directly in the mode is
+  another module's create, which CRM cannot refuse. Ruled: the document is created, the claim to
+  link it to the opportunity is ignored and logged, and a quote so created gets its own opportunity
+  (FR-010). User Story 4, scenario 6 is amended.
+- Open for the owner: H-8 (an unanswered customer request cancelled by an operator) is AQ-2. The
+  versioning choice of plan research R-01 is AQ-1.
+- Note for the coordinator, not this feature: resubmit has never announced `rfq.created.v1`
+  (`quote-request-buyer-commands.ts`, "It announces no domain event — it never has"), so webhooks
+  and the existing `crm.auto_create_from_quote_requests` miss resubmitted requests today. A-1 does
+  not change that announcement (FR-003). Whether it is a defect is a separate decision.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -424,8 +486,15 @@ opportunity.
    move it between any stages the workflow permits, close it as won or lost, and edit it as today.
    They cannot link new documents to it (FR-031) (Q13).
 6. **Given** quote-led mode is on, **When** an operator uses "create an order (or a quote) from
-   within an opportunity" (143 User Story 10), **Then** it is not offered, and refused if sent
-   directly.
+   within an opportunity" (143 User Story 10), **Then** it is not offered. If sent directly, the
+   document is created by its own module, the claim to link it to the opportunity is ignored and
+   logged, and a quote so created gets its own opportunity (amended at analyze, A-12).
+8. **Given** quote-led mode is on, **When** an operator with `crm:configure` deletes a quote's
+   opportunity, directly or through the API, **Then** it is refused and nothing is written. A
+   classic opportunity is deleted as today (A-5).
+9. **Given** quote-led mode is on and an operator with `crm:read` who may not open quotes, **When**
+   they meet a quote's opportunity on the board, in analytics, in the calendar or in a mention,
+   **Then** they see the quote's number as plain text without a link (A-4).
 
 ---
 
@@ -533,8 +602,13 @@ analytics, and reports `closed` in the status events.
 - **Projects module switched off.** The project link is not inherited. Nothing else changes.
 - **A project's linked records.** A quote and its opportunity are both linked to the project
   (FR-015, Q4). In quote-led mode the project lists the quote only (Q14).
-- **A stage used by the trigger mapping is deleted.** It is refused while a mapping uses it, as
-  for the order-status mapping today.
+- **A stage used by the trigger mapping is deleted.** It is refused while a trigger mapping row
+  uses it. The order-status mapping keeps today's behaviour, where deleting a stage removes its
+  rows (corrected at analyze, A-2).
+- **Customer resubmits a request ("Submit again").** The new quote gets its own opportunity, as a
+  customer submission (FR-010, A-1).
+- **A pair changed while the mode was off.** Another document, a manual value or a manual close
+  added while off stays when the mode is switched on again. The limits apply from then on (A-10).
 - **Analytics and currencies.** Totals never add amounts in different currencies (as 199 FR-022
   for the quote list).
 
@@ -554,8 +628,11 @@ analytics, and reports `closed` in the status events.
   (Q1).
 - **FR-003**: While quote-led mode is off, the CRM, the quote-requests module, the orders module
   and the projects module MUST behave exactly as before this feature: screens, menus, actions,
-  API responses, events (except the new `rfq.shared.v1`, which nothing consumes while the mode is
-  off), stored data and the existing auto-create rules. The new stage kind is not offered (FR-056),
+  API responses, events, stored data and the existing auto-create rules. Two exceptions are
+  allowed. New in-process quote events (`rfq.shared.v1`, and any signal CRM needs for FR-010 and
+  FR-019) are allowed when nothing consumes them while the mode is off and none is offered to
+  outbound webhooks. Unconditional event versions are allowed as AQ-1 decides (amended at analyze,
+  A-1, A-9). The new stage kind is not offered (FR-056),
   the trigger mapping is not shown (FR-040), and an empty payer is not shown (FR-016). An
   off-state test MUST prove it, as for a switched-off module (Principle XVII).
 - **FR-004**: While the CRM module is switched off, quote-led mode MUST have no effect. No
@@ -566,14 +643,17 @@ analytics, and reports `closed` in the status events.
   opportunities. They are listed, worked by hand like any other, and no longer moved by trigger
   mappings. The quote page shows today's sidebar panel and no CRM tabs. When it is switched on
   again, only quotes created afterwards get opportunities. Pairs made earlier are again treated as
-  quotes' opportunities (FR-048) (Q7).
+  quotes' opportunities (FR-048) (Q7). What was added to such a pair while the mode was off
+  (another document, a manual value, a manual close) is kept, and the limits apply from then on
+  (amended at analyze, A-10).
 
 **Automatic opportunity per quote**
 
 - **FR-010**: While quote-led mode is on, every quote created afterwards MUST get exactly one
   opportunity, created by the system and linked to that quote only. This covers every creation
   path: customer submission, an operator in the Admin UI (*Save without sharing* and *Create and
-  share*), the cross-module command port, and an order's *Clone to quote*.
+  share*), the cross-module command port, an order's *Clone to quote*, and a customer's *Submit
+  again* (resubmit) (amended at analyze, A-1).
 - **FR-011**: Creation MUST run as the system, whatever the role of the person or module that
   created the quote. It MUST NOT be refused by the operator-facing refusals of FR-030 – FR-036.
 - **FR-012**: A quote MUST never get a second opportunity, and a quote's opportunity MUST never be
@@ -607,11 +687,14 @@ analytics, and reports `closed` in the status events.
   (FR-009), a payer re-pick or the one-time fill of an empty payer (FR-009, FR-011, FR-013), and
   an Organization merge (FR-015). The opportunity's project links MUST follow the quote's,
   added and removed alike. Its owner follows FR-017 (Q4, Q5). The title keeps its creation text.
+  Each change, and each reassignment under FR-017, MUST reach the opportunity within one minute
+  (amended at analyze, A-1).
 
 **One screen**
 
-- **FR-020**: While quote-led mode is on, the quote's admin page MUST show, as record tabs after
-  the quote's own, the opportunity's Events (with reminders), Notes, Messages, Attachments and CRM
+- **FR-020**: While quote-led mode is on, the quote's admin page MUST show, as record tabs placed by
+  the platform's record-tab rule (after the quote's content tabs, before its *History*; amended at
+  analyze, A-6), the opportunity's Events (with reminders), Notes, Messages, Attachments and CRM
   history, and every other tab contributed to the opportunity's screen (for example the tasks
   module's) (Q11). The CRM history uses a tab id other than the quote's reserved `history`. Each tab
   behaves as on the opportunity's own screen: the same content, the same permissions (`crm:read`
@@ -635,7 +718,10 @@ analytics, and reports `closed` in the status events.
 - **FR-026**: Every operator who can open the quote and holds `crm:read` MUST see its CRM tabs and
   panel. Every such operator with `crm:write` may add or change their content, whatever the CRM's
   own reach rule says about that opportunity. The server MUST enforce the same rule for these
-  reads and writes, so the quote's visibility is the gate (Q8).
+  reads and writes, so the quote's visibility is the gate (Q8). The CRM's own routes keep today's
+  checks: CRM permissions and Organization reach. A quote's opportunity always has the quote's
+  Organization, so both reach the same operators. The tabs are drawn only for an operator who can
+  open the quote (amended at analyze, A-11).
 
 **No manual opportunity**
 
@@ -646,7 +732,9 @@ analytics, and reports `closed` in the status events.
 - **FR-031** *(derived, R-3)*: While quote-led mode is on, the server MUST refuse an operator's request to create
   an opportunity, to link an order or a quote to one, or to unlink one, with a message that sales
   records follow quotes in this installation. Nothing is written. System creation (FR-011) and the
-  automatic join of an order placed from the quote are not refused.
+  automatic join of an order placed from the quote are not refused. Deleting a quote's opportunity
+  MUST be refused too, whatever the permission. A classic opportunity is deleted as today (amended
+  at analyze, A-5).
 - **FR-032**: While quote-led mode is on, the separate *Opportunities* list MUST NOT be in the
   menu or the command palette. The board MUST stay, in the menu and the palette, as *Quotes
   board*. Analytics and the calendar stay. Every place that shows a quote's opportunity MUST name
@@ -655,7 +743,9 @@ analytics, and reports `closed` in the status events.
   deep links `/opportunities/:id` and mentions (Q3). A classic opportunity (not created in
   quote-led mode) MUST stay workable as today. It is shown on the board, its places lead to its
   own screen, and it may be moved, closed and edited by hand. FR-045 and FR-025 do not apply to it
-  (Q13). It may not be created or linked anew (FR-030, FR-031).
+  (Q13). It may not be created or linked anew (FR-030, FR-031). For an operator who may not open
+  quotes, a place that would lead to a quote's page shows the quote's number as plain text,
+  without a link (amended at analyze, A-4).
 - **FR-032a**: In quote-led mode, a project's linked records MUST list a quote's opportunity only
   as its quote, with no separate row. A classic opportunity linked to the project is listed as
   today (Q14).
@@ -682,6 +772,8 @@ analytics, and reports `closed` in the status events.
   - *converted to an order*: an order is placed from the quote.
   - *rejected by the customer*.
   - *cancelled by an operator*: a quote the customer has seen (shared, or with a first response).
+    An operator's cancel of a customer request that has had no first response is [NEEDS
+    CLARIFICATION: AQ-2].
   - *draft discarded*: an operator cancels a draft that was never shared (Q10).
   - *expired*.
 
@@ -719,7 +811,9 @@ analytics, and reports `closed` in the status events.
     Lost, cancelled → Lost, draft discarded → Discarded, expired → Expired.
 
   Seeding MUST NOT rename, re-kind, reorder or delete an existing stage, MUST NOT overwrite an
-  existing mapping row, and MUST leave the start stage as it is. *Superseded* is seeded unmapped,
+  existing mapping row, and MUST leave the start stage as it is. It MUST also add each missing
+  workflow transition from every open stage to each mapped target and to *Superseded*, so that the
+  seeded mapping can apply. It never removes or changes a transition (amended at analyze, A-3). *Superseded* is seeded unmapped,
   for the later trigger of FR-047. Switching the mode off and on again MUST NOT seed again. Stage
   names are seeded in English and Polish (Q6).
 
@@ -739,11 +833,11 @@ analytics, and reports `closed` in the status events.
   closes the opportunity, as won and lost do (it leaves the open pipeline, records the closing time,
   pauses reminders).
 - **FR-054**: CRM analytics MUST count an opportunity in a *closed (not lost)* stage neither as won
-  nor as lost: it is left out of win rate, lost value and lost-reason reports, and counted only as
-  closed.
+  nor as lost, in every existing figure that splits by outcome. It is counted only as closed. No new
+  report is added (amended at analyze, A-7; the earlier text named reports CRM does not have).
 - **FR-055**: The CRM's published status events and APIs MUST be able to report the new kind in
-  `fromKind` / `toKind`. How this is versioned for existing consumers is the plan's, under the
-  contract-surface rules.
+  `fromKind` / `toKind`. How this is versioned for existing consumers is [NEEDS CLARIFICATION:
+  AQ-1].
 - **FR-056**: The stage editor MUST offer the kind *closed (not lost)* only while quote-led mode is
   on. A stage that already has the kind keeps it, and still behaves as FR-053 – FR-054 say, after
   the mode is switched off (Q12).
@@ -835,7 +929,25 @@ Round 2, answered by the owner on 2026-12-08: R-4 → **A** (the mode does not t
 `crm.auto_create_from_orders`), Q13 → **A** (classic opportunities stay workable as today), Q14 →
 **A** (a project lists the quote only).
 
-No question is open.
+Analyze, 2026-12-08, open for the owner:
+
+- **AQ-1 — How the new stage kind reaches webhook subscribers** (FR-055, plan research R-01).
+  Existing webhook events (`crm.opportunity.status_changed.v1`, `crm.opportunity.closed.v1`) know
+  only open, won and lost.
+  A: Add new versions (`.v2`) that carry the new kind and the new cause, emitted beside v1 whatever
+  the mode. v1 keeps its vocabulary, so a closed (not lost) deal appears to v1 subscribers as
+  *lost*, for example a discarded draft. This is additive: no subscriber breaks, and a subscriber
+  opts into v2.
+  B: Change v1 in place, ruled as a breaking change with an upgrade note. There is one vocabulary,
+  but every existing subscriber must accept the new value.
+  *Recommendation: A.* Also note: v2's reason can carry the customer's own rejection text to the
+  seller's webhook endpoint (FR-044). v1 carried only operator text.
+- **AQ-2 — An operator cancels a customer request that was never answered** (FR-041). It is not a
+  draft (drafts are operator quotes), and the customer never saw an offer.
+  A: The *cancelled* trigger, so lost. The customer asked and the seller declined.
+  B: The *draft discarded* trigger, so closed (not lost), and kept out of loss figures.
+  C: A trigger of its own, *request declined*, mapped by the administrator, unmapped by default.
+  *Recommendation: A* (it is what the plan built).
 
 ### Derived rules
 
