@@ -363,8 +363,11 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
 
 ## Phase 8 — The `closed` kind, v2 events, analytics (A) — US6, FR-053 – FR-056
 
-- [ ] T045 [A] `opportunity-status-graph.ts` and the transition service: `closed` closes
+- [x] T045 [A] `opportunity-status-graph.ts` and the transition service: `closed` closes
   (`closedAt`, `closedKind='closed'`); `closed_kind_not_offered` rule.
+  *Built (block 2):* `WorkflowConfigService` asks `QuoteLedGuard.modeOn()`; the refusal holds only
+  with the mode off, an existing `closed` stage keeps working. Test: last case of
+  `workflow.contract.test.ts`.
 - [ ] T046 [A] `CRM/backend/events/opportunity-status-events.ts`: v1 with legacy projection, v2
   with true kind/cause/trigger, `reason: null` + `reasonKind` for customer-caused moves (SEC-1 = A;
   v1 `status_changed` of the same transition also sends `reason: null` (FR-044); test: the

@@ -261,6 +261,7 @@ export function registerModule(ctx: ModuleContext): void {
               );
               return false;
             }),
+            crmQuoteLedGuard,
           ),
       )
       .singleton(),

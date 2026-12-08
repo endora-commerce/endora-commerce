@@ -38,9 +38,8 @@ function workflowInvalid(rule: OpportunityWorkflowRule, message: string): HttpEr
 
 /**
  * `specs/203-quote-led-crm/` FR-056, research R-15 — a stage of kind `closed` (neither won nor
- * lost) is offered only in quote-led mode; an existing one keeps working. Until the mode's
- * setting lands (T021, then T045 makes this mode-aware) the mode is off, so creating such a stage
- * or changing a kind to it is refused here.
+ * lost) is offered only in quote-led mode; an existing one keeps working. With the mode off,
+ * creating such a stage or changing a kind to it is refused.
  */
 function closedKindNotOffered(code: string): HttpError {
   return workflowInvalid(
@@ -87,7 +86,14 @@ export class WorkflowConfigService {
      * request's.
      */
     private readonly requestValueRecalculation: () => Promise<unknown> = async () => undefined,
+    /** Whether quote-led mode is on (`specs/203-quote-led-crm/` FR-056); absent means off. */
+    private readonly quoteLed: { modeOn(): Promise<boolean> } | null = null,
   ) {}
+
+  /** Refuses a move into the `closed` kind unless quote-led mode is on. */
+  async #offerClosedKind(code: string): Promise<void> {
+    if (!(await this.quoteLed?.modeOn())) throw closedKindNotOffered(code);
+  }
 
   /**
    * One audited configuration write. `write` performs the change on the
@@ -163,7 +169,7 @@ export class WorkflowConfigService {
             { statusCode: input.code },
           );
         }
-        if (input.kind === 'closed') throw closedKindNotOffered(input.code);
+        if (input.kind === 'closed') await this.#offerClosedKind(input.code);
         if (input.isInitial && input.kind !== 'open') {
           throw workflowInvalid(
             'initial_must_be_open',
@@ -217,8 +223,8 @@ export class WorkflowConfigService {
         if (patch.weight !== undefined) status.weight = patch.weight;
         if (patch.color !== undefined) status.color = patch.color;
 
-        // A status already `closed` may keep its kind; only moving into it is refused (T045 makes it mode-aware).
-        if (patch.kind === 'closed' && status.kind !== 'closed') throw closedKindNotOffered(code);
+        // A status already `closed` may keep its kind; only moving into it is refused, and only with the mode off.
+        if (patch.kind === 'closed' && status.kind !== 'closed') await this.#offerClosedKind(code);
         if (patch.kind !== undefined && patch.kind !== status.kind) {
           // What a status means is stamped on the Opportunities in it
           // (`closedAt`, `closedKind`), so it changes only while none is.
