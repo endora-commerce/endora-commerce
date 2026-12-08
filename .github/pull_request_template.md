@@ -59,9 +59,10 @@ _None._
 
 <!--
 Catalog: a merge request of the product editor's adoption (spec 193 WP-P1 – WP-P7, FR-126) runs
-`pnpm run build:packages && bash scripts/check-paid-admin-layers.sh` with `../paid-modules`
-checked out, and pastes the script's last line here. It is local only: no CI runner has that
-checkout, and without it the script prints a notice and checks nothing.
+`pnpm run build:packages && COMMERCIAL_MODULES_DIR=<the commercial modules' checkout> bash
+scripts/check-paid-admin-layers.sh` and pastes the script's last line here. It is local only: no
+CI runner has that checkout, and with the variable unset the script prints a notice and checks
+nothing.
 -->
 
 ## Risks / out-of-scope

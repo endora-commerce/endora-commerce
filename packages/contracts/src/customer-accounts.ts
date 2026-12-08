@@ -671,7 +671,19 @@ export interface CustomerAuthPort {
     newPassword: string,
     context?: CustomerChangePasswordContext,
   ): Promise<void>;
+  /**
+   * Ends the session with this id, whoever holds it.
+   *
+   * @deprecated since 0.115.0; use {@link CustomerAuthPort.logoutByCookie} instead.
+   */
   logout(sessionId: string): Promise<void>;
+  /**
+   * Ends the session the raw session cookie proves — its id and its token
+   * both. A value that resolves to no session (a token that does not match, an
+   * ended session, a bare id) ends nothing, so a sign-out route answers it as
+   * it answers a request with no cookie.
+   */
+  logoutByCookie(sessionCookieValue: string): Promise<void>;
 }
 
 /**

@@ -1,0 +1,5 @@
+---
+"@endora-commerce/mod-auth": minor
+---
+
+`SessionService` holds administrator and impersonation sessions to a lifetime on the server. An administrator session ends twelve hours after sign-in and after the idle window the `admin.idle_logout_minutes` setting names (60 minutes when the setting has no positive value or cannot be read); an impersonation ends one hour after it started, and after the same idle window. `loadSession` checks both limits each time it resolves such a session, counting the limit from sign-in from `created_at` too, so sessions minted before this release are held to it. A session past either limit is removed, row and cache entry, and `loadSession` answers `null`, exactly as for a session that does not exist. Reading an administrator or impersonation session refreshes `last_seen_at`, throttled to once a minute; the request hook no longer stamps the admin cookie's session itself. Customer sessions are unchanged: thirty days, no idle window. `createSession` now returns `expiresAt` per kind (12 h, 1 h, 30 days), and the constructor takes an optional third argument, `{ idleTimeoutMinutes?, now? }`.

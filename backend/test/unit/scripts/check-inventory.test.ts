@@ -11950,8 +11950,8 @@ const CHECKS: readonly CheckEntry[] = [
     // `specs/193-admin-form-extensions/` FR-126, P-3 — the four paid PIM
     // modules' admin layers type-check and build against this checkout's built
     // packages, read-only. **In no job, and that is the rule's own statement**:
-    // its population is a private sibling checkout (`../paid-modules`) that no
-    // runner of this repository has, so the contract makes its absence a notice
+    // its population is the commercial modules' checkout (`COMMERCIAL_MODULES_DIR`,
+    // no default) that no runner of this repository has, so the contract makes its absence a notice
     // and exit 0, and each catalog merge request of the product editor's
     // adoption records a local run in its description (T064). A checkout that
     // is there and lacks a PIM layer, or a dependency this checkout has not
@@ -13496,13 +13496,13 @@ describe('a check whose population is the module tree proves it read the tree', 
  */
 const READ_SIZE_DEFERRED: Readonly<Record<string, string>> = {
   // Not a member of #244's family by omission but by subject: its population is
-  // a private sibling checkout no CI runner has, which the contract (193 P-3)
+  // the commercial modules' checkout, which no CI runner has, which the contract (193 P-3)
   // makes a notice and exit 0 when absent, so no spawn in this suite could
   // record a size to hold it to. What it would take: a runner with the
-  // paid-modules checkout, where its per-module emitted-file counts are the
+  // commercial modules' checkout, where its per-module emitted-file counts are the
   // read line. Locally it prints, per layer, how many files it emitted.
   'scripts/check-paid-admin-layers.sh':
-    'its population is ../paid-modules, a private checkout no runner has (193 P-3: absent = notice, exit 0); a runner with that checkout is what it would take',
+    "its population is the commercial modules' checkout named by COMMERCIAL_MODULES_DIR, which no runner has (193 P-3: absent = notice, exit 0); a runner with that checkout is what it would take",
 };
 
 describe('every check says how much it read (issue #244)', () => {
@@ -13586,7 +13586,7 @@ describe('every check says how much it read (issue #244)', () => {
 describe('an absent population is a notice only where nothing could run it (D-300.39)', () => {
   const noticing = CHECKS.filter((check) => check.absentPopulation === 'notice');
 
-  it('is declared on the paid-modules check, and on nothing else', () => {
+  it('is declared on the paid admin-layers check, and on nothing else', () => {
     expect(noticing.map((check) => check.script)).toEqual(['scripts/check-paid-admin-layers.sh']);
   });
 

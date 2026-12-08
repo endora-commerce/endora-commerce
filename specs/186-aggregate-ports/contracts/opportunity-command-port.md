@@ -91,7 +91,7 @@ unaffected.
 ## Deprecated by this port
 
 `opportunityTransitionPort.applyStatus` → `transition`. It delegates; no caller in this repository or
-in `../paid-modules` (read 2026-11-26).
+in the commercial modules' checkout (read 2026-11-26).
 
 ## Tests
 

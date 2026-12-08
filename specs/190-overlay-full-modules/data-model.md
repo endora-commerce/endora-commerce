@@ -39,7 +39,7 @@ options?): Promise<OverlaySchemaContribution[]>`; `null` root → `[]` (bare cor
 | `ComposeAppOptions` | `@endora-commerce/platform/composition` | `+ deploymentSourceRoot?: string` | platform `minor` |
 | `DivergenceKind`, `DivergenceDetail` | `@endora-commerce/contracts` | `+ 'column-extension'` | contracts `minor` |
 
-`../paid-modules` was searched for exhaustive use of `MigrationOrigin` and `DivergenceKind`: none.
+The commercial modules' checkout was searched for exhaustive use of `MigrationOrigin` and `DivergenceKind`: none.
 
 ## 3. Refusals (error classes, platform `overlay/`)
 

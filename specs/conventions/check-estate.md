@@ -258,8 +258,8 @@ inventory's `residueGuard` field is the two-way link to it.
 **An absent population outside the repository is a notice, not exit 2, only under four
 conditions** (`specs/193-admin-form-extensions/` D-300.39). The first user,
 `scripts/check-paid-admin-layers.sh`, is added by that feature's WP-P1. All four must hold:
-- the population lives outside this repository, as that script reads the private
-  `../paid-modules` checkout;
+- the population lives outside this repository, as that script reads the commercial modules'
+  checkout named by `COMMERCIAL_MODULES_DIR`;
 - the check's own contract says absence is a notice;
 - the inventory gives it `job: 'none'` with the reason;
 - its read size is `deferred` in `READ_SIZE_DEFERRED`, saying what it would take.

@@ -444,15 +444,10 @@ export async function registerOrganizationsPublicRoutes(
     async (request, reply) => {
       const cookies = (request as { cookies?: Record<string, string | undefined> }).cookies;
       const raw = cookies?.[SESSION_COOKIE_NAME];
-      if (raw) {
-        const dot = raw.indexOf('.');
-        if (dot !== -1) {
-          const sessionId = raw.slice(0, dot);
-          if (sessionId) {
-            await customerAuthService.logout(sessionId);
-          }
-        }
-      }
+      // Ends the session the cookie's token proves and no other. A cookie
+      // whose token does not match ends nothing and is answered as an absent
+      // one is.
+      if (raw) await customerAuthService.logoutByCookie(raw);
       reply.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
       return reply.status(204).send();
     },

@@ -517,7 +517,7 @@ describe('ReceivePaymentHandler cross-module ports (feature 075 C-W3, feature 08
       log,
     );
 
-    const res = await handler.receive({ paymentId: 'pay-1', outcome: 'success' });
+    const res = await handler.receive({ paymentId: 'pay-1', outcome: 'success', amount: 123, currency: 'PLN' });
 
     // The payment settled — that half is not in question and must not be undone.
     expect(res.status).toBe('paid');
