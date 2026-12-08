@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  RFQ_ASSIGNED_EVENT,
   RFQ_CREATED_BY_ADMIN_EVENT,
   isCustomFieldValidationFailure,
   isUuidShape,
@@ -11,6 +12,7 @@ import {
   type CustomerAccountReadPort,
   type CustomFieldMerge,
   type CustomFieldValuePort,
+  type RfqAssignedEvent,
   type RfqCreatedByAdminEventPayload,
   type SalesRepAssignmentPort,
 } from '@endora-commerce/contracts';
@@ -341,15 +343,35 @@ export function makeCancelQuoteRequestCommand(
  * `422 RFQ_ASSIGNEE_NOT_ELIGIBLE` before the row is taken or anything written.
  * Clearing is always allowed.
  */
+/**
+ * `rfq.assigned.v1` (`specs/203-quote-led-crm/` A-1, FR-017) — ids only, in-process, not offered
+ * to webhooks; `undefined` for a no-op (the assignee did not change), so nothing is sent.
+ */
+export function rfqAssignedEvent(rfq: QuoteRequest, previousAdminUserId: string | null): CommandEvent | undefined {
+  const assignedAdminUserId = rfq.assignedAdminUserId ?? null;
+  if (assignedAdminUserId === previousAdminUserId) return undefined;
+  const payload: RfqAssignedEvent = {
+    eventId: randomUUID(),
+    occurredAt: new Date().toISOString(),
+    rfqId: rfq.id,
+    organizationId: rfq.organizationId,
+    assignedAdminUserId,
+    previousAdminUserId,
+  };
+  return { eventName: RFQ_ASSIGNED_EVENT, payload: payload as EventBase };
+}
+
 export function makeAssignQuoteRequestCommand(
   deps: QuoteRequestAdminCommandDeps,
   input: QuoteRequestWriteOptions & { quoteRequestId: string; adminUserId: string | null },
 ): Command<QuoteRequest> {
+  let previous: string | null = null;
   return {
     action: 'quote_request.assign',
     objectType: 'quote_request',
     objectId: input.quoteRequestId,
     ...extensionsOf(input),
+    event: (rfq) => rfqAssignedEvent(rfq, previous),
     run: async ({ em }) => {
       const rfq = await findVisible(em, deps, input.operator, input.quoteRequestId);
       assertVersion(rfq, input.expectedVersion);
@@ -358,6 +380,7 @@ export function makeAssignQuoteRequestCommand(
       }
       await lockUnchangedRow(em, rfq);
       const previousAssignee = rfq.assignedAdminUserId ?? null;
+      previous = previousAssignee;
       rfq.assignedAdminUserId = input.adminUserId;
       rfq.version += 1;
       await em.flush();

@@ -1,5 +1,13 @@
-import { ERROR_CODES, isUuidShape, type AdminChangeQuoteRequestParties } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import { randomUUID } from 'node:crypto';
+import {
+  ERROR_CODES,
+  isUuidShape,
+  RFQ_PARTIES_CHANGED_EVENT,
+  type AdminChangeQuoteRequestParties,
+  type RfqPartiesChangedEvent,
+} from '@endora-commerce/contracts';
+import type { Command, CommandEvent } from '@endora-commerce/platform/commands';
+import type { EventBase } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { adminCanSeeOrganization, isPlatformWideScope } from '../services/admin-org-visibility.js';
@@ -77,15 +85,39 @@ function auditState(row: PartyRow, version: number): Record<string, unknown> {
   };
 }
 
+/**
+ * `rfq.parties_changed.v1` (`specs/203-quote-led-crm/` A-1, FR-019) — ids only, in-process, not
+ * offered to webhooks; sent after commit by the Command that wrote the change, never for a no-op.
+ */
+function partiesChanged(
+  quoteRequestId: string,
+  organizationId: string,
+  previousOrganizationId: string,
+  changed: RfqPartiesChangedEvent['changed'],
+): CommandEvent {
+  const payload: RfqPartiesChangedEvent = {
+    eventId: randomUUID(),
+    occurredAt: new Date().toISOString(),
+    rfqId: quoteRequestId,
+    organizationId,
+    previousOrganizationId,
+    changed,
+  };
+  return { eventName: RFQ_PARTIES_CHANGED_EVENT, payload: payload as EventBase };
+}
+
 export function makeChangeQuoteRequestPartiesCommand(
   deps: ChangePartiesDeps,
   input: ChangeQuoteRequestPartiesInput,
 ): Command<QuoteRequest> {
+  // Set only when the Command wrote a change; read by `event` after the commit.
+  let announced: CommandEvent | undefined;
   return {
     action: 'quote_request.change_parties',
     objectType: 'quote_request',
     objectId: input.quoteRequestId,
     ...(input.extensions ? { extensions: input.extensions } : {}),
+    event: () => announced,
     run: async ({ em }) => {
       const reaches = (organizationId: string) =>
         adminCanSeeOrganization(
@@ -182,6 +214,11 @@ export function makeChangeQuoteRequestPartiesCommand(
       }
       await em.flush();
 
+      const changed: RfqPartiesChangedEvent['changed'] = [];
+      if (payload['contact'] !== undefined) changed.push('contact');
+      if (payload['branch'] !== undefined) changed.push('branch');
+      if (payload['payer'] !== undefined) changed.push('payer');
+      if (changed.length > 0) announced = partiesChanged(quote.id, quote.organizationId, row.organizationId, changed);
       const after = auditState(partyRow(quote), quote.version);
       return {
         result: quote,
@@ -228,10 +265,12 @@ export function makeFillQuoteRequestPartiesCommand(
   input: { readonly quoteRequestId: string },
 ): Command<FillPartiesResult> {
   const nothing = (skipped: FillPartiesSkip): FillPartiesResult => ({ quoteRequestId: input.quoteRequestId, payerOrganizationId: null, skipped });
+  let announced: CommandEvent | undefined;
   return {
     action: 'quote_request.fill_parties',
     objectType: 'quote_request',
     objectId: input.quoteRequestId,
+    event: () => announced,
     run: async ({ em }) => {
       if (!isUuidShape(input.quoteRequestId)) throw notFound();
       const quote = await em.findOne(QuoteRequest, { id: input.quoteRequestId });
@@ -258,6 +297,7 @@ export function makeFillQuoteRequestPartiesCommand(
         em,
       );
       await em.flush();
+      announced = partiesChanged(quote.id, quote.organizationId, quote.organizationId, ['payer']);
       return {
         result: { quoteRequestId: quote.id, payerOrganizationId: preset, skipped: null },
         before,

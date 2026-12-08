@@ -23,6 +23,7 @@ import { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
 import { assertLineCurrencies } from '../services/line-currency.js';
 import type { PartyCandidatesService } from '../services/party-candidates-service.js';
 import { createPayer } from '../services/party-rules.js';
+import { rfqAssignedEvent } from './quote-request-admin-commands.js';
 import type { QuoteRequestEventType } from '../entities/quote-request-event.entity.js';
 
 /** A history entry's payload, as `RfqEventService.append` takes it. */
@@ -344,12 +345,16 @@ function runChild<T>(ctx: CommandContext, child: Command<T>): Promise<T> {
  * stays the creation's.
  */
 function makeAssignWithinCreateCommand(rfq: QuoteRequest, adminUserId: string, source: string): Command<QuoteRequest> {
+  let before: string | null = null;
   return {
     action: 'quote_request.assign',
     objectType: 'quote_request',
     objectId: rfq.id,
+    // Buffered with the parent's events: sent once, on the create's commit.
+    event: (assigned) => rfqAssignedEvent(assigned, before),
     run: async ({ em }) => {
       const previous = rfq.assignedAdminUserId ?? null;
+      before = previous;
       rfq.assignedAdminUserId = adminUserId;
       await em.flush();
       return {

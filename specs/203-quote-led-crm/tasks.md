@@ -353,6 +353,8 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
   Tests: `BT/integration/quote_requests/party-assign-events.test.ts` (emitted once after commit;
   none on refusal or no-op; not webhook events) and in `BT/integration/crm/quote-led-follow.test.ts`
   the opportunity follows **in the event's own dispatch**, without a sweep tick.
+  *QR side done (block 2b):* events emitted and tested (`party-assign-events.test.ts`); the
+  `fill_parties` emission is covered by type and code review only (it runs from the CLI pass).
 - [ ] T040 [A] Reconcile wake-ups: the quote-event handler (T031 hook) and the sweep's reconcile
   branch (200 pairs, one `findByIds`); project links compared there too; the trigger catch-up
   from the quote record (research R-07). Tests in `BT/integration/crm/quote-led-follow.test.ts`

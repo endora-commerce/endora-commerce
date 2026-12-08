@@ -316,7 +316,7 @@ describe('quote_request.cancel', () => {
 });
 
 describe('quote_request.assign', () => {
-  it('records the assignee before and after, and notifies nobody', async () => {
+  it('records the assignee before and after, notifies nobody and announces rfq.assigned.v1', async () => {
     const h = harness();
     const quote = seedQuote(h.em);
 
@@ -333,7 +333,8 @@ describe('quote_request.assign', () => {
       stateAfter: { assignedAdminUserId: ADMIN },
     });
     expect(h.recorded).toEqual([]);
-    expect(h.emitted).toEqual([]);
+    // `specs/203-quote-led-crm/` T039a — the one event is the in-process `rfq.assigned.v1`.
+    expect(h.emitted.map((event: { name: string }) => event.name)).toEqual(['rfq.assigned.v1']);
   });
 
   it('clears the assignee with null', async () => {
