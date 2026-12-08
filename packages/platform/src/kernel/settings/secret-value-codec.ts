@@ -282,7 +282,9 @@ export type SecretValueReencryption =
  * current format under the current key, produce its re-encryption bound to
  * `location`. A non-empty plain string is encrypted; an empty string, `null`
  * and any other shape are `skipped`. A `v: 1` envelope is re-encrypted even
- * under the current key, so it moves to the current format.
+ * under the current key, so it moves to the current format. A re-encryption
+ * that does not open at `location` to the same plaintext is `unreadable`, so
+ * the caller keeps the stored value.
  */
 export function reencryptSecretValue(
   stored: unknown,
@@ -290,9 +292,7 @@ export function reencryptSecretValue(
   ring: EncryptionKeyRing,
 ): SecretValueReencryption {
   if (typeof stored === 'string') {
-    return stored.length === 0
-      ? { verdict: 'skipped' }
-      : { verdict: 'reencrypted', value: sealWith(ring, stored, location) };
+    return stored.length === 0 ? { verdict: 'skipped' } : sealChecked(ring, stored, location);
   }
   if (!isSecretEnvelope(stored)) return { verdict: 'skipped' };
   if (stored.v === 2 && ring.isCurrent(stored.kid)) return { verdict: 'already-current' };
@@ -302,7 +302,29 @@ export function reencryptSecretValue(
   } catch (err) {
     return { verdict: 'unreadable', reason: unreadableReason(err, stored.kid) };
   }
-  return { verdict: 'reencrypted', value: sealWith(ring, plaintext, location) };
+  return sealChecked(ring, plaintext, location);
+}
+
+/** Seal for `location`, and hand the value out only if it opens there again to the same plaintext. */
+function sealChecked(
+  ring: EncryptionKeyRing,
+  plaintext: string,
+  location: SecretValueLocation,
+): SecretValueReencryption {
+  const value = sealWith(ring, plaintext, location);
+  let readBack: string | null;
+  try {
+    readBack = openWith(ring, value, location);
+  } catch {
+    readBack = null;
+  }
+  if (readBack !== plaintext) {
+    return {
+      verdict: 'unreadable',
+      reason: `its re-encryption under the key with id "${value.kid}" does not read back`,
+    };
+  }
+  return { verdict: 'reencrypted', value };
 }
 
 /** A secret counts as "set" when it is an envelope or a non-empty legacy string. */

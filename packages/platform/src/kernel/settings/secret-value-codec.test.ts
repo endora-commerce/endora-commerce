@@ -13,7 +13,7 @@ import {
   settingsSecretKeyRing,
   type SecretValueLocation,
 } from './secret-value-codec.js';
-import { EncryptionKeyRing, EncryptionKeyUnknown } from '../crypto/encryption-key-ring.js';
+import { EncryptionKeyUnknown, type EncryptionKeyRing } from '../crypto/encryption-key-ring.js';
 
 /**
  * T004 — unit tests for the settings secret-value codec (feature 043, FR-021).
