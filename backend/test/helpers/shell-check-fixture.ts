@@ -201,7 +201,7 @@ export interface ShellCheckFixture {
    */
   installPdfmake: (bytes: number, layout?: PdfmakeLayout) => void;
   /**
-   * A paid-modules checkout for `check-paid-admin-layers.sh`
+   * A commercial modules' checkout for `check-paid-admin-layers.sh`
    * (`specs/193-admin-form-extensions/` FR-126): the four PIM modules, each an
    * admin layer of one `src/admin/index.ts` and the two-config programme their
    * packages use, over the checkout's `tsconfig.base.json`. A module given no
@@ -329,7 +329,7 @@ export function createShellCheckFixture(): ShellCheckFixture {
   };
 
   const installPaidModules = (modules: Readonly<Record<string, PaidModuleFixture | null>>): Record<string, string> => {
-    const base = 'paid-modules';
+    const base = 'commercial-modules';
     write(
       `${base}/tsconfig.base.json`,
       `${JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', strict: true, skipLibCheck: true } })}\n`,
@@ -350,7 +350,7 @@ export function createShellCheckFixture(): ShellCheckFixture {
       );
       write(`${dir}/src/admin/index.ts`, module.admin);
     }
-    return { PAID_MODULES_DIR: join(root, base), ENDORA_PACKAGES_ROOT: dirname(SCRIPTS_DIR) };
+    return { COMMERCIAL_MODULES_DIR: join(root, base), ENDORA_PACKAGES_ROOT: dirname(SCRIPTS_DIR) };
   };
 
   return {
