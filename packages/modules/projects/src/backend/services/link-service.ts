@@ -109,7 +109,7 @@ export class LinkService {
       `select ${LINK_COLUMNS} from "project_links" l where l."project_id" = ? order by l."linked_at", l."id"`,
       [project.id],
     )) as LinkRow[];
-    return this.#render(rows, language);
+    return this.#render(rows, language, { listing: true });
   }
 
   /** `POST /projects/:id/links`. */
@@ -283,7 +283,11 @@ export class LinkService {
    * owner off, code not held, record gone or out of reach — is unavailable,
    * without number, status, amount or address.
    */
-  async #render(rows: readonly LinkRow[], language: SupportedLanguage): Promise<ProjectLink[]> {
+  async #render(
+    rows: readonly LinkRow[],
+    language: SupportedLanguage,
+    options: { listing?: boolean } = {},
+  ): Promise<ProjectLink[]> {
     const views = new Map<string, LinkedRecordView>();
     for (const kind of ['order', 'quote_request', 'opportunity'] as const) {
       const ids = rows.filter((row) => row.record_kind === kind).map((row) => row.record_id);
@@ -295,7 +299,14 @@ export class LinkService {
     const linkers = new Map(
       (linkerIds.length > 0 ? await this.deps.adminUsers.findByIds(linkerIds) : []).map((admin) => [admin.id, admin]),
     );
-    return rows.map((row) => {
+    // `specs/203-quote-led-crm/` FR-032a — in the list, a quote's Opportunity in quote-led mode
+    // is shown as its quote: its own row is not. Only an Opportunity the owner answered is
+    // dropped, so with CRM absent (or the mode off, where `quoteRequestId` is `null`) nothing
+    // changes. The answer to the link write itself still renders the row it wrote.
+    const listed = options.listing
+      ? rows.filter((row) => views.get(`${row.record_kind}:${row.record_id}`)?.quoteLed !== true)
+      : rows;
+    return listed.map((row) => {
       const view = views.get(`${row.record_kind}:${row.record_id}`);
       const linker = row.linked_by_admin_user_id ? linkers.get(row.linked_by_admin_user_id) : undefined;
       return {

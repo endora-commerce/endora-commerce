@@ -12,6 +12,7 @@ import { OPEN_QUOTE_REQUEST_STATUSES, isUuidShape } from '@endora-commerce/contr
 import { lazyEntityExtensionReads, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
+import { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
 import { loadArrangedQuoteLines, toLineGroup } from './line-order.js';
 import { quoteRequestAmount } from './quote-amount.js';
 import { quoteRequestStatusName, type QuoteRequestsTranslate } from './quote-request-status-name.js';
@@ -55,7 +56,7 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
     if (!isUuidShape(id)) return null;
     const em = this.emFactory();
     const quote = await em.findOne(QuoteRequest, { id });
-    return quote ? this.#attachOne(toQuoteRequestRecord(quote), options, em) : null;
+    return quote ? this.#attachOne((await this.#records(em, [quote]))[0]!, options, em) : null;
   }
 
   /**
@@ -69,7 +70,7 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
   ): Promise<WithEntityExtensions<QuoteRequestRecord> | null> {
     const em = this.emFactory();
     const quote = await em.findOne(QuoteRequest, { businessId });
-    return quote ? this.#attachOne(toQuoteRequestRecord(quote), options, em) : null;
+    return quote ? this.#attachOne((await this.#records(em, [quote]))[0]!, options, em) : null;
   }
 
   async listOpenForOrganizations(
@@ -83,7 +84,8 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
       organizationId: { $in: [...organizationIds] },
       status: { $in: [...OPEN_QUOTE_REQUEST_STATUSES] },
     });
-    return quotes.map(toQuoteRequestRecord);
+    // Open quotes are never cancelled: `canceledBy` is `null` without a read.
+    return quotes.map((quote) => toQuoteRequestRecord(quote, null));
   }
 
   /**
@@ -151,7 +153,33 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
     if (candidates.length === 0) return [];
     const em = this.emFactory();
     const quotes = await em.find(QuoteRequest, { id: { $in: candidates } });
-    return [...(await this.extensionReads.attach(HOST, quotes.map(toQuoteRequestRecord), options, em))];
+    return [...(await this.extensionReads.attach(HOST, await this.#records(em, quotes), options, em))];
+  }
+
+  /**
+   * `specs/203-quote-led-crm/` T017 — the records, with who cancelled each cancelled one, read
+   * from its `canceled` history entry in one statement. Both cancel paths write the entry with
+   * `canceledBy` in its payload (the customer's rejection, the operator's cancel — of a shared
+   * quote or an unshared draft alike); an entry without it falls back to its actor.
+   */
+  async #records(em: EntityManager, quotes: readonly QuoteRequest[]): Promise<QuoteRequestRecord[]> {
+    const canceled = quotes.filter((quote) => quote.canceledAt != null).map((quote) => quote.id);
+    const by = new Map<string, 'customer' | 'admin'>();
+    if (canceled.length > 0) {
+      const entries = await em.find(
+        QuoteRequestEvent,
+        { quoteRequestId: { $in: canceled }, eventType: 'canceled' },
+        { orderBy: { createdAt: 'asc' } },
+      );
+      for (const entry of entries) {
+        const declared = entry.payload['canceledBy'];
+        by.set(
+          entry.quoteRequestId,
+          declared === 'customer' || declared === 'admin' ? declared : entry.actorCustomerAccountId ? 'customer' : 'admin',
+        );
+      }
+    }
+    return quotes.map((quote) => toQuoteRequestRecord(quote, quote.canceledAt != null ? (by.get(quote.id) ?? null) : null));
   }
 
   async #attachOne(
@@ -185,7 +213,14 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
   }
 }
 
-export function toQuoteRequestRecord(quote: QuoteRequest): QuoteRequestRecord {
+/**
+ * The published row. `canceledBy` is the caller's to resolve (it lives on the history entry);
+ * a caller that did not resolve it leaves it out rather than answering a wrong `null`.
+ */
+export function toQuoteRequestRecord(
+  quote: QuoteRequest,
+  canceledBy?: 'customer' | 'admin' | null,
+): QuoteRequestRecord {
   return {
     id: quote.id,
     businessId: quote.businessId,
@@ -211,6 +246,8 @@ export function toQuoteRequestRecord(quote: QuoteRequest): QuoteRequestRecord {
     sharedWithCustomer: quote.sharedWithCustomer,
     payerOrganizationId: quote.payerOrganizationId ?? null,
     payerFixedAt: quote.payerFixedAt ?? null,
+    sharedAt: quote.sharedAt ?? null,
+    ...(canceledBy !== undefined ? { canceledBy } : quote.canceledAt == null ? { canceledBy: null } : {}),
     currency: quote.currency,
     version: quote.version,
     createdAt: quote.createdAt,

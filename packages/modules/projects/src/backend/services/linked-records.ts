@@ -40,6 +40,11 @@ export interface LinkedRecordView {
   agreement?: QuoteRequestAgreement;
   /** The record's own admin screen. */
   href: string;
+  /**
+   * An Opportunity only: it is a quote's Opportunity in quote-led mode (`specs/203-quote-led-crm/`
+   * FR-032a, research R-12) — the Project lists it as its quote, so its own row is dropped.
+   */
+  quoteLed?: true;
 }
 
 /** The module that owns each kind of record. */
@@ -116,6 +121,7 @@ export function createLinkedRecordOwners(ports: LinkedRecordPorts): LinkedRecord
       amount: record.value,
       currency: record.currency,
       href: `/crm/opportunities/${record.id}`,
+      ...(record.quoteRequestId ? { quoteLed: true as const } : {}),
     }));
 
   const orders = async (ids: readonly string[]): Promise<LinkedRecordView[]> =>

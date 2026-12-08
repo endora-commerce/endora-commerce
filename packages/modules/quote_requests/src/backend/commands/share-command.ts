@@ -1,12 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import { LockMode } from '@mikro-orm/core';
 import {
   ERROR_CODES,
   QUOTE_REQUEST_HOOKABLE_ACTIONS,
+  RFQ_SHARED_EVENT,
   type QuoteRequestShareHookData,
+  type RfqSharedEvent,
   type SalesRepAssignmentPort,
   isUuidShape,
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
+import type { EventBase } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { adminCanSeeOrganization, isPlatformWideScope } from '../services/admin-org-visibility.js';
@@ -40,6 +44,9 @@ import { payerFreezeRefusal } from '../services/party-rules.js';
  * and still one of the branch's candidates, and the share fixes it (research
  * R-03); the customer may be a head-office account holding roll-up (R-05). The row is read `for update`, so concurrent shares serialise and
  * the second reads it shared (FR-024, R-6).
+ *
+ * `specs/203-quote-led-crm/` T016 — the share announces `rfq.shared.v1` once it committed;
+ * a refusal or a hook's veto rolls back and announces nothing. Not offered to webhooks.
  */
 
 export interface ShareCommandDeps extends ApplyShareDeps {
@@ -129,6 +136,19 @@ export function makeShareQuoteRequestCommand(
         before,
         after: { sharedWithCustomer: true, expiresAt: quote.expiresAt?.toISOString() ?? null, version: quote.version },
       };
+    },
+    event: ({ quote }) => {
+      const payload: RfqSharedEvent = {
+        eventId: randomUUID(),
+        occurredAt: new Date().toISOString(),
+        rfqId: quote.id,
+        organizationId: quote.organizationId,
+        sharedByAdminUserId: quote.sharedByAdminUserId ?? null,
+        sharedAt: (quote.sharedAt ?? new Date()).toISOString(),
+        expiresAt: quote.expiresAt?.toISOString() ?? null,
+        currentRevisionNumber: quote.currentRevisionNumber,
+      };
+      return { eventName: RFQ_SHARED_EVENT, payload: payload as EventBase };
     },
     hookData: ({ quote }): QuoteRequestShareHookData => ({
       quoteRequestId: quote.id,

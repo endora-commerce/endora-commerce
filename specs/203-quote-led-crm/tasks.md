@@ -155,22 +155,25 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
 
 ## Phase 4 — Owner-module changes: quote requests and projects (A)
 
-- [ ] T016 [A] `QR/backend/commands/share-command.ts`: `event:` emitting `rfq.shared.v1` (§1).
+- [x] T016 [A] `QR/backend/commands/share-command.ts`: `event:` emitting `rfq.shared.v1` (§1).
   Tests first in `BT/integration/quote_requests/share-event.test.ts`: share and *create then share*
   emit once after commit with the schema; a built-in refusal and a `beforeCommit` veto emit nothing;
   emitted with CRM switched off.
-- [ ] T017 [A] `QR/backend/services/quote-request-read-port.ts`: `sharedAt`, `canceledBy` (from the
+- [x] T017 [A] `QR/backend/services/quote-request-read-port.ts`: `sharedAt`, `canceledBy` (from the
   `canceled` history row). Tests in `BT/integration/quote_requests/read-port-share-cancel.test.ts`
   (customer reject → `customer`; operator cancel of shared and of unshared → `admin`; not cancelled
   → `null`).
 - [x] T018 [P] [A] `PRJ/backend/…read-port`: `findLinkByRecord`. Test in
   `BT/contract/projects/project-read-port.contract.test.ts` (visible, hidden, none).
   *Built with Phase 2* (T008 makes the method required, so `projects` would not compile without it).
-- [ ] T019 [P] [A] `PRJ/backend/services/link-service.ts` + `linked-records.ts`: drop an
+- [x] T019 [P] [A] `PRJ/backend/services/link-service.ts` + `linked-records.ts`: drop an
   `opportunity` row whose `OpportunityRecord.quoteRequestId` is non-null (FR-032a). Test in
   `BT/integration/projects/linked-records-quote-led.test.ts` with a stubbed read port: mode-on pair
   hidden, classic shown, CRM absent shown nothing new.
-- [ ] T020 [A] Changesets for `quote_requests` and `projects`.
+- [x] T020 [A] Changesets for `quote_requests` and `projects`.
+  *Notes:* T019 drops the row in the list only; the answer to `POST /projects/:id/links` still
+  renders the row it wrote. T017's `toQuoteRequestRecord` leaves `canceledBy` out when a caller
+  did not resolve it (the command port's records), rather than answering a wrong `null`.
 
 **Verification**: `pnpm --filter backend exec vitest run test/integration/quote_requests/share-event.test.ts test/integration/quote_requests/read-port-share-cancel.test.ts test/contract/projects/project-read-port.contract.test.ts test/integration/projects/linked-records-quote-led.test.ts`.
 
