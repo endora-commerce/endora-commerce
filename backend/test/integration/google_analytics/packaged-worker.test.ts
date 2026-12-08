@@ -120,6 +120,7 @@ describe('google_analytics — the packaged BullMQ consumer (Principle X)', () =
   let deliverySink: Server;
   let sinkUrl = '';
   const completed: string[] = [];
+  const previousAllowList = process.env['OUTBOUND_ALLOWED_CIDRS'];
 
   beforeAll(async () => {
     // This file boots no server, so nothing has loaded module presence; seeding
@@ -140,6 +141,9 @@ describe('google_analytics — the packaged BullMQ consumer (Principle X)', () =
     });
     await new Promise<void>((resolve) => deliverySink.listen(0, '127.0.0.1', resolve));
     sinkUrl = `http://127.0.0.1:${(deliverySink.address() as AddressInfo).port}/mp/collect`;
+    // A server-side endpoint must be a public address unless the deployment
+    // allow-lists its network; the sink's loopback address is allow-listed here.
+    process.env['OUTBOUND_ALLOWED_CIDRS'] = '127.0.0.1/32';
 
     const scratchQueue = createGaDeliveryQueue(redis);
     await scratchQueue.obliterate({ force: true });
@@ -191,6 +195,8 @@ describe('google_analytics — the packaged BullMQ consumer (Principle X)', () =
   }, 60_000);
 
   afterAll(async () => {
+    if (previousAllowList === undefined) delete process.env['OUTBOUND_ALLOWED_CIDRS'];
+    else process.env['OUTBOUND_ALLOWED_CIDRS'] = previousAllowList;
     registryCache.__setEnabledForTesting([]);
     for (const unsubscribe of sink?.unsubscribes ?? []) unsubscribe();
     // Every worker the module registered: since issue #1248 that is the

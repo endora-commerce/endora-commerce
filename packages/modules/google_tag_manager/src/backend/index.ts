@@ -3,7 +3,11 @@ import type { Redis } from 'ioredis';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
-import { StorefrontRevalidator } from '@endora-commerce/platform/http';
+import { StorefrontRevalidator, outboundDestinationSettingValidator } from '@endora-commerce/platform/http';
+import {
+  GOOGLE_TAG_MANAGER_SETTING_CODES,
+  type SettingWriteValidatorRegistryPort,
+} from '@endora-commerce/contracts';
 import { GtmConfigService } from './services/gtm-config.service.js';
 import { createGtmRelayQueue, createGtmRelayWorker, type GtmRelayJobData } from './services/ss-relay-queue.js';
 import { startGtmRelaySweep } from './services/ss-relay-sweep.js';
@@ -58,6 +62,16 @@ export interface GoogleTagManagerCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  // The server-side address is where events are sent: a save is refused unless
+  // it points at a public (or allow-listed) address.
+  ctx.onBoot(() => {
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
+      outboundDestinationSettingValidator({
+        contributorModuleId: 'google_tag_manager',
+        codes: [GOOGLE_TAG_MANAGER_SETTING_CODES.SERVER_CONTAINER_URL],
+      }),
+    );
+  });
   ctx.di.register({
     googleTagManagerServices: ctx
       .asFunction(

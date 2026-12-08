@@ -2873,6 +2873,7 @@
   "errors.COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND": "Ta zmiana została odrzucona, ponieważ zainstalowany moduł zażądał jej w imieniu kupującego bez zezwolenia platformy. Nic nie zostało zapisane; skontaktuj się z administratorem zainstalowanych rozszerzeń.",
   "errors.ENTITY_EXTENSION_UNCLAIMED": "Żaden zainstalowany moduł nie udostępnia „{path}” dla tego typu rekordu.",
   "errors.COMMAND_OUTBOX_NOT_DEAD": "Ponowić można tylko nieudane dostarczenie. To już oczekuje, jest w toku lub zostało dostarczone.",
+  "errors.OUTBOUND_DESTINATION_NOT_ALLOWED": "Ten adres jest niedozwolony: musi wskazywać adres publiczny. Wybierz adres spoza sieci wewnętrznej; osoba utrzymująca platformę może dopisać sieć wewnętrzną do OUTBOUND_ALLOWED_CIDRS.",
   "pageBuilder.emailPreview.title": "Podgląd e-maila",
   "pageBuilder.emailPreview.desktop": "Poczta na komputerze (600 px)",
   "pageBuilder.emailPreview.narrow": "Wąski ekran (320 px)",
