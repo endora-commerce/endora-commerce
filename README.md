@@ -280,7 +280,7 @@ safe defaults for the Docker stack. The variables you are most likely to set:
 | --- | --- | --- |
 | `DATABASE_URL`, `REDIS_URL`, `MEILISEARCH_URL`, `MEILISEARCH_API_KEY` | backend | The three services. |
 | `SMTP_URL`, `MAIL_FROM` | backend | Outgoing e-mail (`smtp://localhost:1025` is Mailpit). Unset in development, e-mail is written to the console. |
-| `SETTINGS_SECRET_ENCRYPTION_KEY` | backend | Base64 32-byte key (`openssl rand -base64 32`) encrypting secret settings and stored credentials at rest. Writing a secret without it fails; rotating it invalidates stored secrets. |
+| `SETTINGS_SECRET_ENCRYPTION_KEY` | backend | Base64 32-byte key (`openssl rand -base64 32`) encrypting secret settings and stored credentials at rest. Writing a secret without it fails. To change it, move the old key to `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS` and run each module's `reencrypt-secrets` command (*Rotating the encryption keys* in the 0.115.0 upgrade notes). |
 | `ASSETS_LIBRARY_HMAC_KEY` | backend | Signs short-lived URLs for private assets on local storage (`openssl rand -hex 32`). |
 | `DEFAULT_SALES_CHANNEL_CODE`, `SALES_CHANNEL_HOST_MAP` | backend | Which sales channel is the default, and which request host maps to which channel (`shop-a.example=channel-a,…`). |
 | `PWA_VAPID_SUBJECT` | backend | The `mailto:` contact sent with Web Push messages. |

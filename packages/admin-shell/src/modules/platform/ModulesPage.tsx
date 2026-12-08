@@ -115,7 +115,8 @@ const OTHER_GROUP_LABEL_KEY = 'platform.modules.group.other';
 
 export function ModulesPage(): ReactNode {
   const t = useTranslation('core');
-  const { presenceOf, degraded } = useModulePresence();
+  const { presenceOf, degraded, isLoading: presenceLoading, refresh: refreshPresence } =
+    useModulePresence();
   const registry = useAdminRegistry();
   const [items, setItems] = useState<ModuleListItem[]>([]);
   const [activityVisibility, setActivityVisibility] = useState<
@@ -248,8 +249,22 @@ export function ModulesPage(): ReactNode {
       <>
         {degraded && (
           <Alert variant="warning">
-            <AlertTriangle className="size-4" />
-            <AlertDescription>{t('platform.modules.degraded')}</AlertDescription>
+            <AlertTriangle className="size-4" aria-hidden="true" />
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+              <span>{t('platform.modules.degraded')}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={presenceLoading}
+                onClick={() => {
+                  if (presenceLoading) return;
+                  void refreshPresence();
+                }}
+              >
+                {t('platform.modules.retry')}
+              </Button>
+            </AlertDescription>
           </Alert>
         )}
         {actionError && (

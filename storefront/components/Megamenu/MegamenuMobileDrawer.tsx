@@ -47,6 +47,12 @@ interface MegamenuMobileDrawerProps {
    * (`specs/179-rfq-and-customer-notifications/` FR-051). The burger carries no dot.
    */
   account?: { initials: string; name: string; subtitle: string; notifications?: string | null } | null;
+  /**
+   * Language and currency switchers for viewports that hide the topbar
+   * (issue #2144). Rendered only at the drawer root while open — reuse the
+   * same `LocaleSwitcher` / `CurrencySwitcher` the desktop strip uses.
+   */
+  preferences?: ReactNode;
 }
 
 /**
@@ -54,8 +60,9 @@ interface MegamenuMobileDrawerProps {
  * 044 to the Industria Mobile design §02 — `.mm*` in globals.css). The trigger
  * is an icon-button in the header; the panel slides in, each level animates,
  * and rows render as icon + name + chevron. A drilled-in level shows a
- * breadcrumb and a featured "All <item>" shortcut; the root shows an account
- * footer.
+ * breadcrumb and a featured "All <item>" shortcut; the root shows optional
+ * language/currency preferences (issue #2144 — the topbar is hidden below
+ * 877px) and an account footer.
  *
  * Feature 168 (US6, FR-026): the root lists the navigation bar's tabs — a
  * `link` tab navigates, any other drills into its panel — and a group renders
@@ -63,7 +70,12 @@ interface MegamenuMobileDrawerProps {
  * The root's Quick Order promo is gone with the hard-coded chrome: it is a tab
  * an operator configures.
  */
-export function MegamenuMobileDrawer({ megamenu, labels, account }: MegamenuMobileDrawerProps): ReactNode {
+export function MegamenuMobileDrawer({
+  megamenu,
+  labels,
+  account,
+  preferences,
+}: MegamenuMobileDrawerProps): ReactNode {
   const [open, setOpen] = useState(false);
   const [stack, setStack] = useState<ResolvedMenuItem[]>([]);
 
@@ -136,6 +148,7 @@ export function MegamenuMobileDrawer({ megamenu, labels, account }: MegamenuMobi
 
           {atRoot ? (
             <div className="mm__foot flex-wrap">
+              {preferences ? <div className="mm__prefs basis-full">{preferences}</div> : null}
               {account ? (
                 <>
                   <LocalizedLink href="/account" className="mm__login" onClick={reset}>

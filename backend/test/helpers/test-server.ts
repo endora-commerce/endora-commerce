@@ -1232,6 +1232,7 @@ export async function setupBackendServer(
     resolveByEmail(
       email: string,
     ): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
+    resolveById(id: string): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
     autoCreate(
       email: string,
       context: { salesChannelId: string | null; preferredLanguage?: string | null },
@@ -1243,6 +1244,7 @@ export async function setupBackendServer(
           resolveByEmail(
             email: string,
           ): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
+          resolveById(id: string): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
           autoCreate(
             email: string,
             context: { salesChannelId: string | null; preferredLanguage?: string | null },
@@ -1958,6 +1960,7 @@ export async function setupBackendServer(
         // had configured), and one fixed password hash for every account it made.
         mfaSocialAccountResolvers: {
           resolveCustomerByEmail: (email: string) => customerSocialLogin().resolveByEmail(email),
+          resolveCustomerById: (id: string) => customerSocialLogin().resolveById(id),
           autoCreateCustomer: (email: string, context: { salesChannelId: string; preferredLanguage?: string | null }) =>
             customerSocialLogin().autoCreate(email, context),
           resolveAdminByEmail: async (email: string) => {

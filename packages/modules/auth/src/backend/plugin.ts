@@ -185,14 +185,12 @@ async function authPluginImpl(app: FastifyInstance, opts: AuthPluginOptions): Pr
           // sessions, reached through an event, can spare this one.
           sessionId: resolvedAdmin.session.id,
         };
-        // An administrator's presence, kept as a customer's is below: until
-        // this line `lastSeenAt` held an administrator's sign-in time and
-        // nothing after, so nothing could say whether one is in the Admin UI
-        // (`AuthSessionReadPort.lastSeenByAdminUser`). The same call, with the
-        // same throttle inside the service — one Redis `SET NX` per request,
-        // one row update per session per minute — and fire-and-forget for the
-        // same reason: a presence write never blocks or fails a request.
-        void opts.sessionService.touchLastSeen(resolvedAdmin.session.id).catch(() => undefined);
+        // An administrator's presence (`AuthSessionReadPort.lastSeenByAdminUser`)
+        // needs no call here: `loadSession` refreshes `lastSeenAt` for every
+        // administrator session it admits, with the same throttle as the
+        // customer stamp below — one Redis `SET NX` per request, one row
+        // update per session per minute — because the idle window is measured
+        // from it. A failed refresh does not fail the request.
       }
     }
 

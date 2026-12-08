@@ -190,6 +190,11 @@ describe('the federated callback’s codes read in English and Polish', () => {
       'Ten sklep jest dostępny dla zalogowanych klientów biznesowych. Zaloguj się lub złóż wniosek o konto firmowe.',
     ],
     ['sales_channel_not_permitted', 'This account does not have access to this store.', 'To konto nie ma dostępu do tego sklepu.'],
+    [
+      'account_link_required',
+      'An account with this email address already exists. Sign in with your password, then link this provider in your account settings.',
+      'Konto z tym adresem e-mail już istnieje. Zaloguj się hasłem, a następnie powiąż tego dostawcę w ustawieniach konta.',
+    ],
   ] as const)('%s', async (code, en, pl) => {
     expect(await text('login', { error: code })).toContain(en);
     locale = 'pl-PL';
@@ -268,8 +273,8 @@ describe('no e-mail address travels in a URL', () => {
     ['resetRequest', { status: 'sent' }, 'If the address you entered matches an account, we just emailed a reset link.'],
     [
       'register',
-      { status: 'pending' },
-      'We sent a verification email to the address you entered. Click the link in that email to activate your account.',
+      { status: 'submitted' },
+      'We have sent a message to the address you entered. It tells you what happens next with your registration.',
     ],
   ] as const)('%s prints no ?email=, whatever it carries', async (name, sp, sentence) => {
     const out = await text(name, { ...sp, email: 'Zadzwoń pod 555 000 111' });

@@ -98,6 +98,14 @@ however obliquely it is phrased.
     capability on the presence of a paid module or a licence: a licence key, an entitlement check,
     a tier gate. None exists; this makes its absence a condition of the announcement.
 
+  **Describe the module, never point at where it is developed (D-305, 2026-12-08).** A public
+  changeset, commit message, CHANGELOG entry, document, spec, test or script may say what a paid
+  module does and that it is released separately. It must not reference the repository the paid
+  modules live in: not its name, not a link to it, not a commit hash, merge-request or pipeline
+  number from it, and not a default path to its checkout. Prose calls it *the commercial modules'
+  checkout*; a tool that needs it reads its location from a variable the operator sets
+  (`COMMERCIAL_MODULES_DIR` for `scripts/check-paid-admin-layers.sh`) and assumes none.
+
   C1–C3 are untouched by it — a paid module's price, who bought it and on what terms stay
   commercial — and so is accuracy: a status statement must be true at the tip.
 
@@ -194,6 +202,7 @@ scratch. Record that as a disposition with its reason; do not argue it back into
 | This document's path and its public disposition | **ruled** | D-239, amendment |
 | §7.4's annotation reach: its own block, not the document | **ruled** | D-277 |
 | §2 C4's first sub-class announced for the paid tier's population; §3 N4 applied to `README.md` § Overview, with the *inform, never press* condition | **ruled by the owner, 2026-09-26** — option A, *"not a problem if it not forced people to buy them"* | D-265 (amends D-253) |
+| §3 N4: a paid module may be described, but the repository it lives in is never referenced — no name, link, commit hash, merge-request or pipeline number, or default checkout path | **ruled by the owner, 2026-12-08** | D-305 |
 
 **Nothing below the line is unruled**, and that matters: an earlier statement of this relocation
 expected §4(d) to arrive here as *an architect's recommendation awaiting a ruling*. It was ruled

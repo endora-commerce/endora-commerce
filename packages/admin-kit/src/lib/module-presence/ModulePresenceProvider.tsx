@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -66,8 +67,14 @@ export function ModulePresenceProvider(props: ModulePresenceProviderProps): Reac
   const [isLoading, setIsLoading] = useState(initial == null);
   const [error, setError] = useState<Error | null>(null);
   const [tick, setTick] = useState(0);
+  // Sync guard so a double-click before React re-disables the button still
+  // collapses to one in-flight refresh.
+  const refreshInFlight = useRef(false);
 
   const refresh = useCallback(async (): Promise<void> => {
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
+    setIsLoading(true);
     setTick((n) => n + 1);
   }, []);
 
@@ -88,7 +95,10 @@ export function ModulePresenceProvider(props: ModulePresenceProviderProps): Reac
           console.warn('[module-presence] fetch failed', err);
         }
       } finally {
-        if (!cancelled) setIsLoading(false);
+        if (!cancelled) {
+          setIsLoading(false);
+          refreshInFlight.current = false;
+        }
       }
     })();
     return () => {

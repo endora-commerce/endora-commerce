@@ -35,9 +35,10 @@ import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
  *    the module is off is a device enrolled into notifications the operator
  *    withdrew — the same class of defect the worker gate was repaired for,
  *    one surface over;
- *  * **non-editable configuration** — the theme colour, an ordinary setting.
- *    `pwa.enabled` is deliberately *not* the code written here: it is the
- *    module's activation control, the single exception item 6 names;
+ *  * **non-editable configuration** — the `PUT /api/v1/admin/pwa/config` probe
+ *    above. Every `pwa.*` setting is `hidden`, managed on this module's own
+ *    screen and not served by the generic settings routes at all, so the
+ *    harness is given no `settingWrite`: there is no generic write to refuse;
  *  * **admin absence** — the presence projection both frontends gate on, plus
  *    the `/admin-roles` permission catalogue the harness sweeps unasked;
  *  * **restoration** — asserted by the harness after both axes. Off is
@@ -95,11 +96,6 @@ describe('pwa off-state (Constitution XVII)', () => {
         },
       ],
       adminPresence: { cookies: admin },
-      settingWrite: {
-        code: PWA_SETTING_CODES.THEME_COLOR,
-        value: '#123456',
-        cookies: admin,
-      },
     });
   });
 

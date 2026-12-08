@@ -250,6 +250,16 @@ buyer is signed out at once; if the session store cannot be reached the write
 stands and the failure is logged. Blocking an account that is already blocked,
 or unblocking one that is not, changes and records nothing.
 
+**Announcing the withdrawal.** Once a block has committed, after the sessions
+have ended, `customer_account.blocked.v1` (`CUSTOMER_ACCOUNT_BLOCKED_EVENT`) is
+announced; once a deletion or a member's removal has committed,
+`customer_account.deleted.v1` (`CUSTOMER_ACCOUNT_DELETED_EVENT`). Each carries
+`eventId`, `occurredAt`, `customerAccountId` and `organizationId`, and its
+schema is in `@endora-commerce/contracts`. A block that changes nothing, an
+unblock, a restore and a write that does not commit announce nothing. The
+anonymisation keeps its own `customer_account.anonymized.v1`. `api_keys`
+revokes the account's keys on all three.
+
 **Who wrote it.** The actor is the ambient one, never a parameter: an
 administrator inside an admin request, or under `withSystemScopeActingFor`; the
 **system** actor under `withSystemScope` in a worker, which records no

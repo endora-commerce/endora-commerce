@@ -785,7 +785,7 @@ reader, the handler shape and the preview already reviewed, and adds no new seam
   is the result. `plan.md` named some test files that were never written under that name; the
   table names the file that holds the requirement today.*
 - [x] T102 Hand `research.md` R11's file list to whoever maintains the paid repository's demo
-  storefront copy (GitLab `endora-commerce/paid-modules`); this task does not touch that
+  storefront copy (the commercial modules' checkout); this task does not touch that
   repository. Configuring the demos is the operational follow-up the spec places out of scope.
   *The list is in the slice 5 report, taken from `git diff --name-status v0.105.0..HEAD -- storefront/`
   rather than from R11, which is short of it by six files. Not handed to anyone by this task: the

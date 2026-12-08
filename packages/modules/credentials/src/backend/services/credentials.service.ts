@@ -46,6 +46,11 @@ export interface CredentialsServiceDeps {
   commandBus: CommandBus;
   registry: ConfigurationTypeRegistry;
   secretEncryptionKey: string | undefined;
+  /**
+   * The keys of `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`: a field written
+   * under one of them still reads after the key has been changed.
+   */
+  previousSecretEncryptionKeys?: readonly string[];
   /** Wired in US2 — backs the delete-integrity guard (FR-012). */
   settings?: CredentialsSettingsPort;
 }
@@ -139,7 +144,13 @@ export class CredentialsService {
       if (stored === undefined) continue;
       if (field.secret) {
         values[field.key] = secretValueIsSet(stored)
-          ? withSecretKeyRefusal(() => decryptSecretValue(stored, this.deps.secretEncryptionKey))
+          ? withSecretKeyRefusal(() =>
+              decryptSecretValue(
+                stored,
+                this.deps.secretEncryptionKey,
+                this.deps.previousSecretEncryptionKeys ?? [],
+              ),
+            )
           : stored;
       } else {
         values[field.key] = stored;

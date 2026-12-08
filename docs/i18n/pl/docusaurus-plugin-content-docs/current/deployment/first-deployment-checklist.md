@@ -129,9 +129,13 @@ znaki szesnastkowe dekodują się do 48 bajtów, a nie 32).
 | `POSTGRES_PASSWORD` | `openssl rand -hex 32` (szesnastkowo, nie base64: wartość trafia bez kodowania do `DATABASE_URL`, gdzie `/` albo `+` psuje adres) | `deploy/compose.prod.yml` przyjmuje wtedy `b2b` (`${POSTGRES_PASSWORD:-b2b}`). | Wartość zastępcza działa i jest publicznie znana. |
 | `REVALIDATE_SECRET` | `openssl rand -hex 32` | Zobacz B2. | Zobacz B2. |
 
-**Wygeneruj klucze szyfrujące raz i je zachowaj.** Zastąpienie działającego
+**Wygeneruj klucze szyfrujące raz i je zachowaj.** Samo zastąpienie działającego
 `SETTINGS_SECRET_ENCRYPTION_KEY` albo `MFA_SECRET_ENCRYPTION_KEY` niczego nie szyfruje ponownie:
-sekretów zapisanych starym kluczem nie da się już odszyfrować. To samo dotyczy `POSTGRES_PASSWORD`:
+sekretów zapisanych starym kluczem nie da się już odszyfrować. Aby zmienić klucz, przenieś stary do
+`SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS` albo `MFA_SECRET_ENCRYPTION_KEY_PREVIOUS` i zaszyfruj
+ponownie zapisane wartości, jak opisuje sekcja
+[Rotacja kluczy szyfrowania](../upgrading-an-instance/0.115.0.md#after-0-115-0-rotating-encryption-keys);
+poza tym zostaw obie zmienne `_PREVIOUS` puste. To samo dotyczy `POSTGRES_PASSWORD`:
 obraz bazy danych odczytuje go tylko przy pierwszej inicjalizacji wolumenu, więc późniejsza zmiana
 wymaga zmiany hasła roli również w PostgreSQL.
 

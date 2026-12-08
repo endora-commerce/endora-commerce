@@ -6,7 +6,9 @@ import {
 } from '../../helpers/test-server.js';
 
 /**
- * Integration — registration returns honest emailVerificationSent with default test mailer.
+ * Integration — registration with the default test mailer answers the one
+ * reply every registration gets, whether or not the transport sent the mail:
+ * the outcome reaches the registrant by e-mail, never in the reply.
  */
 
 describe('POST /api/v1/organizations/register — integration', () => {
@@ -20,7 +22,7 @@ describe('POST /api/v1/organizations/register — integration', () => {
     await teardownBackendServer(h);
   });
 
-  it('returns 201 with emailVerificationSent true when ConsoleMailer succeeds', async () => {
+  it('answers 202 registration_received with the ConsoleMailer', async () => {
     const payload = {
       organization: {
         name: 'Integration Reg Co',
@@ -46,8 +48,7 @@ describe('POST /api/v1/organizations/register — integration', () => {
       url: '/api/v1/organizations/register',
       payload,
     });
-    expect(res.statusCode).toBe(201);
-    const body = res.json() as { data: { emailVerificationSent: boolean } };
-    expect(body.data.emailVerificationSent).toBe(true);
+    expect(res.statusCode).toBe(202);
+    expect(res.json()).toEqual({ data: { outcome: 'registration_received' } });
   });
 });

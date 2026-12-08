@@ -19,6 +19,7 @@
   "platform.formExtensions.operatorLayer.link": "Open Form layout",
   "platform.formExtensions.loading": "Loading form extensions…",
   "platform.formExtensions.tryAgain": "Try again",
+  "platform.formExtensions.retry": "Retry",
   "platform.formExtensions.empty": "No module declares an admin form.",
   "platform.formExtensions.mode.create": "Create form",
   "platform.formExtensions.mode.edit": "Edit form",

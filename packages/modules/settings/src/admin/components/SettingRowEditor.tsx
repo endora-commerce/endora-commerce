@@ -157,7 +157,10 @@ export function SettingRowEditor({
     preview,
     t,
   });
-  const hasDetails = Boolean(description) || Boolean(notice);
+  // The owning module's permission for changing this setting, which the caller
+  // lacks: the row is read-only and says what to ask for.
+  const missingWritePermission = readOnly ? setting.missingWritePermission : undefined;
+  const hasDetails = Boolean(description) || Boolean(notice) || missingWritePermission !== undefined;
 
   return (
     <div
@@ -248,6 +251,11 @@ export function SettingRowEditor({
                 >
                   <AlertTriangle aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
                   <span>{notice}</span>
+                </p>
+              ) : null}
+              {missingWritePermission !== undefined ? (
+                <p data-missing-write-permission="">
+                  {t('editor.missingWritePermission', { permission: missingWritePermission })}
                 </p>
               ) : null}
             </>

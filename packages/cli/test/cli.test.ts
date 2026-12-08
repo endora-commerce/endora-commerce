@@ -63,6 +63,39 @@ describe('the program', () => {
     expect(listed).toEqual([...AdminNavSectionNameSchema.options]);
   });
 
+  it('describes overlay new-module capabilities after spec 190 (issue #2011)', async () => {
+    // The help once said an overlay refuses an admin screen and a published
+    // port, and described `--ports` only as a package `./ports` subpath. Spec
+    // 190 / #1854 / #1855 let overlays take `--ports`, `--admin`, `--action`
+    // and `--entities`; the docs already say so. This snapshot is the usage
+    // paragraph that must not drift behind them again.
+    const { stdout } = await run(['--help']);
+    const compact = stdout.replace(/\s+/g, ' ');
+
+    expect(compact).not.toContain(
+      'refuses the flags that ask for what an overlay module cannot be (an admin screen, a published port)',
+    );
+    expect(compact).toContain('--ports');
+    expect(compact).toContain('--admin');
+    expect(compact).toContain('--action');
+    expect(compact).toContain('--entities');
+
+    const overlay = /Inside an instance[\s\S]*?Options for `new module`:/.exec(stdout)?.[0];
+    expect(overlay).toBeDefined();
+    expect(overlay!.replace(/\s+/g, ' ').trim()).toMatchInlineSnapshot(
+      `"Inside an instance — the tree \`endora new instance\` wrote — it writes an overlay module instead: apps/<deployment>/modules/<id>/, which the instance composes from its deployment tree. It takes --name, --description, --depends, --permission, --entities, --tenant-scope, --ports, --admin, --action, --activation-setting, --non-deactivatable and --dry-run there, and refuses the flags an overlay cannot take (--worker, --subscriber, --dir, --scope), naming why. Options for \`new module\`:"`,
+    );
+
+    const portsLine = stdout
+      .split('\n')
+      .map((line) => line.trim())
+      .find((line) => line.startsWith('--ports'));
+    expect(portsLine).toBeDefined();
+    expect(portsLine).toMatchInlineSnapshot(
+      `"--ports                       publish a type-only port other modules import (package: ./ports; overlay: ports.ts + providePort)"`,
+    );
+  });
+
   it('exits 1 with the usage when given nothing to do', async () => {
     expect((await run([])).code).toBe(1);
   });

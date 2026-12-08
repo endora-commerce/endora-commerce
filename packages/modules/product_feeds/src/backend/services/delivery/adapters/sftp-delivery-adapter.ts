@@ -1,5 +1,7 @@
 import SftpClient from 'ssh2-sftp-client';
 import { FEED_DELIVERY_LIMITS, type FeedDeliveryProtocol } from '@endora-commerce/contracts';
+import type { OutboundGuardOptions } from '@endora-commerce/platform/http';
+import { resolveDeliveryHost } from '../delivery-destination.js';
 import {
   FeedDeliveryError,
   normalisePath,
@@ -32,6 +34,13 @@ import {
  * that is the classic way a feed integration ingests half a catalogue and
  * disables the products that "disappeared". The rename is the one operation SFTP
  * gives us that the partner's poller cannot observe mid-flight.
+ *
+ * ## Only to a public address
+ *
+ * The host is resolved before connecting and refused unless every address is
+ * public or allow-listed (`delivery-destination.ts`), and the connection goes
+ * to the checked address. The partner's host key is unaffected: SSH does not
+ * bind it to the name.
  */
 
 /** `ssh2` reports a failed password/key with these in the message. */
@@ -46,6 +55,8 @@ export interface SftpDeliveryAdapterOptions {
   /** Injected so a test can drive the adapter without a container. */
   createClient?: () => SftpClient;
   connectTimeoutMs?: number;
+  /** How the host is judged; the deployment's resolver and allow-list unless given. */
+  destination?: Omit<OutboundGuardOptions, 'schemes'>;
 }
 
 export class SftpDeliveryAdapter implements FeedDeliveryAdapter {
@@ -53,10 +64,12 @@ export class SftpDeliveryAdapter implements FeedDeliveryAdapter {
 
   private readonly createClient: () => SftpClient;
   private readonly connectTimeoutMs: number;
+  private readonly destination: Omit<OutboundGuardOptions, 'schemes'>;
 
   constructor(options: SftpDeliveryAdapterOptions = {}) {
     this.createClient = options.createClient ?? ((): SftpClient => new SftpClient());
     this.connectTimeoutMs = options.connectTimeoutMs ?? FEED_DELIVERY_LIMITS.CONNECT_TIMEOUT_MS;
+    this.destination = options.destination ?? {};
   }
 
   async send(input: FeedDeliverySendInput): Promise<void> {
@@ -134,11 +147,12 @@ export class SftpDeliveryAdapter implements FeedDeliveryAdapter {
     target: FeedDeliveryTarget,
     body: (client: SftpClient) => Promise<void>,
   ): Promise<void> {
+    const resolved = await resolveDeliveryHost(target.host ?? '', this.destination);
     const client = this.createClient();
     try {
       try {
         await client.connect({
-          host: target.host ?? '',
+          host: resolved.address,
           port: target.port ?? 22,
           username: target.username ?? '',
           ...(target.password ? { password: target.password } : {}),

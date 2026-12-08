@@ -1,6 +1,8 @@
 import { Client as FtpClient } from 'basic-ftp';
 import { Readable } from 'node:stream';
 import { FEED_DELIVERY_LIMITS, type FeedDeliveryProtocol } from '@endora-commerce/contracts';
+import type { OutboundGuardOptions } from '@endora-commerce/platform/http';
+import { isAddressLiteral, resolveDeliveryHost } from '../delivery-destination.js';
 import {
   FeedDeliveryError,
   normalisePath,
@@ -34,6 +36,14 @@ import {
  *
  * As with SFTP: written to `<name>.part`, then renamed. A poller must never pick
  * up a half-written feed.
+ *
+ * ## Only to a public address
+ *
+ * The host is resolved before connecting and refused unless every address is
+ * public or allow-listed (`delivery-destination.ts`); the control connection
+ * goes to the checked address, with the name kept for TLS. Data connections
+ * follow it: `basic-ftp` connects a passive transfer to the control
+ * connection's address, not to the one a `PASV` answer names.
  */
 
 const AUTH_MARKERS = ['530', 'login incorrect', 'not logged in', 'authentication failed'];
@@ -42,6 +52,8 @@ export interface FtpDeliveryAdapterOptions {
   /** Injected so a test can drive the adapter without a container. */
   createClient?: (timeoutMs: number) => FtpClient;
   connectTimeoutMs?: number;
+  /** How the host is judged; the deployment's resolver and allow-list unless given. */
+  destination?: Omit<OutboundGuardOptions, 'schemes'>;
 }
 
 export class FtpDeliveryAdapter implements FeedDeliveryAdapter {
@@ -49,10 +61,12 @@ export class FtpDeliveryAdapter implements FeedDeliveryAdapter {
 
   private readonly createClient: (timeoutMs: number) => FtpClient;
   private readonly connectTimeoutMs: number;
+  private readonly destination: Omit<OutboundGuardOptions, 'schemes'>;
 
   constructor(options: FtpDeliveryAdapterOptions = {}) {
     this.createClient = options.createClient ?? ((timeoutMs): FtpClient => new FtpClient(timeoutMs));
     this.connectTimeoutMs = options.connectTimeoutMs ?? FEED_DELIVERY_LIMITS.CONNECT_TIMEOUT_MS;
+    this.destination = options.destination ?? {};
   }
 
   async send(input: FeedDeliverySendInput): Promise<void> {
@@ -142,9 +156,11 @@ export class FtpDeliveryAdapter implements FeedDeliveryAdapter {
     target: FeedDeliveryTarget,
     body: (client: FtpClient) => Promise<void>,
   ): Promise<void> {
+    const host = target.host ?? '';
+    const resolved = await resolveDeliveryHost(host, this.destination);
     const client = this.createClient(this.connectTimeoutMs);
     try {
-      await this.access(client, target);
+      await this.access(client, target, resolved.address, isAddressLiteral(host, resolved) ? null : host);
       await body(client);
     } finally {
       // `close()` is synchronous and never throws for an already-closed client.
@@ -158,12 +174,18 @@ export class FtpDeliveryAdapter implements FeedDeliveryAdapter {
    * operator chose, and refusing it here would mean the platform supports
    * "FTP" in name only.
    */
-  private async access(client: FtpClient, target: FeedDeliveryTarget): Promise<void> {
+  private async access(
+    client: FtpClient,
+    target: FeedDeliveryTarget,
+    address: string,
+    serverName: string | null,
+  ): Promise<void> {
     const options = {
-      host: target.host ?? '',
+      host: address,
       port: target.port ?? 21,
       user: target.username ?? '',
       password: target.password ?? '',
+      ...(serverName !== null ? { secureOptions: { servername: serverName } } : {}),
     };
     try {
       await client.access({ ...options, secure: true });
@@ -183,7 +205,7 @@ export class FtpDeliveryAdapter implements FeedDeliveryAdapter {
           isAuthFailure(plainError) ? 'authentication_failed' : 'connection_failed',
           isAuthFailure(plainError)
             ? 'The target refused the username or password.'
-            : `The target could not be reached at ${options.host}:${options.port}.`,
+            : `The target could not be reached at ${target.host ?? ''}:${options.port}.`,
           plainError,
         );
       }

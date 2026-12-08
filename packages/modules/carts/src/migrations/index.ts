@@ -34,6 +34,7 @@ import { Migration20261025T031727CartsUnitPriceFourPlaces } from './20261025T031
 import { Migration20261102T121950CartsCartItemQuoteRequest } from './20261102T121950_carts_cart_item_quote_request.js';
 import { Migration20261102T122014CartsCartStatusWorking } from './20261102T122014_carts_cart_status_working.js';
 import { Migration20261119T090000CartsBuyingFor } from './20261119T090000_carts_buying_for.js';
+import { Migration20261207T023122CartsApprovedContentsFingerprint } from './20261207T023122_carts_approved_contents_fingerprint.js';
 
 export const migrations = [
   Migration20260611T140352CartsConsolidation,
@@ -48,6 +49,7 @@ export const migrations = [
   Migration20261102T121950CartsCartItemQuoteRequest,
   Migration20261102T122014CartsCartStatusWorking,
   Migration20261119T090000CartsBuyingFor,
+  Migration20261207T023122CartsApprovedContentsFingerprint,
 ];
 
 export {
@@ -63,4 +65,5 @@ export {
   Migration20261102T121950CartsCartItemQuoteRequest,
   Migration20261102T122014CartsCartStatusWorking,
   Migration20261119T090000CartsBuyingFor,
+  Migration20261207T023122CartsApprovedContentsFingerprint,
 };

@@ -141,7 +141,7 @@ describe('account pill indicator', () => {
   });
 
   it('has no indicator in the minimal checkout header', () => {
-    const html = renderToString(<CheckoutHeaderView locale="en-US" />);
+    const html = renderToString(<CheckoutHeaderView locale="en-US" brandName="Industria" />);
     expect(html).not.toContain('Unread notifications');
     expect(html).not.toContain('icon-btn__count');
   });

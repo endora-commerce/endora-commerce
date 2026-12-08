@@ -629,10 +629,16 @@ describe('check-paid-admin-layers.sh', () => {
       .sort();
   }
 
-  it('passes with a notice when there is no paid-modules checkout', () => {
-    const result = fixture.run('check-paid-admin-layers.sh', [], { PAID_MODULES_DIR: join(fixture.root, 'nowhere') });
+  it('passes with a notice when COMMERCIAL_MODULES_DIR is not set, and looks in no default place', () => {
+    const result = fixture.run('check-paid-admin-layers.sh', [], { COMMERCIAL_MODULES_DIR: '' });
     expect(result.status).toBe(0);
-    expect(result.output).toContain('notice: no paid-modules checkout');
+    expect(result.output).toContain('notice: COMMERCIAL_MODULES_DIR is not set');
+  });
+
+  it('passes with a notice when COMMERCIAL_MODULES_DIR names no directory', () => {
+    const result = fixture.run('check-paid-admin-layers.sh', [], { COMMERCIAL_MODULES_DIR: join(fixture.root, 'nowhere') });
+    expect(result.status).toBe(0);
+    expect(result.output).toContain("notice: no commercial modules' checkout at");
   });
 
   it('exits 2 when the checkout is there and a PIM admin layer is not', () => {
@@ -655,11 +661,12 @@ describe('check-paid-admin-layers.sh', () => {
         dependencies: ['@endora-commerce/contracts'],
       },
     });
-    const before = snapshotOf(env['PAID_MODULES_DIR']!);
+    const before = snapshotOf(env['COMMERCIAL_MODULES_DIR']!);
     const result = fixture.run('check-paid-admin-layers.sh', [], env);
     expect(result.status, result.output).toBe(0);
-    expect(result.output).toContain('OK: 4 of 4 PIM admin layers');
-    expect(snapshotOf(env['PAID_MODULES_DIR']!)).toEqual(before);
+    // The verdict names no commit of the checkout it read.
+    expect(result.output).toContain('OK: 4 of 4 PIM admin layers type-check and build against the built packages.\n');
+    expect(snapshotOf(env['COMMERCIAL_MODULES_DIR']!)).toEqual(before);
   }, COMPILES);
 
   it('goes red on a layer that does not type-check, and names it', () => {

@@ -95,7 +95,7 @@ describe('afterCommit delivery restores the row’s tenant context (176 T044)', 
       headers: { 'x-request-id': requestId },
       payload,
     });
-    expect(res.statusCode).toBe(201);
+    expect(res.statusCode).toBe(202);
     const org = await h.em().fork().findOneOrFail(Organization, { taxId: payload.organization.taxId });
 
     // Scenario 1: one row for the handler, written in the registration's
@@ -162,7 +162,7 @@ describe('afterCommit delivery restores the row’s tenant context (176 T044)', 
       acceptedTermsVersion: '1.0.0',
     };
     const res = await h.app.inject({ method: 'POST', url: '/api/v1/organizations/register', payload });
-    expect(res.statusCode).toBe(201);
+    expect(res.statusCode).toBe(202);
     const org = await h.em().fork().findOneOrFail(Organization, { taxId: payload.organization.taxId });
     expect(await outboxRowsFor(org.id)).toEqual([expect.objectContaining({ hook_id: 'deliver-register', status: 'pending' })]);
     await drain();

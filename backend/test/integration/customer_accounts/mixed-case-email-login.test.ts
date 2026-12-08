@@ -108,7 +108,7 @@ describe('customer_accounts — a mixed-case e-mail can log in', () => {
         acceptedTermsVersion: '1.0.0',
       },
     });
-    expect(registered.statusCode, registered.body).toBe(201);
+    expect(registered.statusCode, registered.body).toBe(202);
 
     const signedIn = await login(typed);
     expect(signedIn.statusCode, signedIn.body).toBe(200);

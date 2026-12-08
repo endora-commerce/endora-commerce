@@ -68,7 +68,9 @@ they are in one tree** — the same root:
   descendants, may carry the tree's tax ID; the branch's orders, invoices and
   quote documents then print it. A new root organization (an admin create
   without a parent, or any self-registration) may not use a tax ID that any
-  tree holds: `409 ORGANIZATION_TAX_ID_EXISTS`.
+  tree holds: the admin create is refused `409 ORGANIZATION_TAX_ID_EXISTS`, and
+  a self-registration creates nothing and answers as it does for every tax ID
+  (see *Organizations*).
 - **Moving.** Assigning, moving or detaching a parent is refused
   `409 ORGANIZATION_TREE_INVALID` with `details.code =
   'tax_id_shared_across_trees'` and `details.taxIds` when the result would put

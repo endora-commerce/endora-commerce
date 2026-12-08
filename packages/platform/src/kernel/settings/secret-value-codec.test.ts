@@ -7,7 +7,9 @@ import {
   encryptSecretValue,
   isSecretEnvelope,
   secretValueIsSet,
+  secretValueKeyId,
 } from './secret-value-codec.js';
+import { EncryptionKeyUnknown } from '../crypto/encryption-key-ring.js';
 
 /**
  * T004 — unit tests for the settings secret-value codec (feature 043, FR-021).
@@ -85,6 +87,36 @@ describe('secret-value codec (T004)', () => {
     expect(isSecretEnvelope(null)).toBe(false);
     expect(isSecretEnvelope({ v: 2, alg: 'aes-256-gcm', iv: '', ct: '', tag: '' })).toBe(false);
     expect(isSecretEnvelope({ v: 1, alg: 'aes-256-gcm' })).toBe(false);
+  });
+
+  it('the envelope carries the id of the key it was written under', () => {
+    const envelope = encryptSecretValue('payload', KEY);
+    expect(envelope.kid).toMatch(/^[0-9a-f]{8}$/);
+    expect(secretValueKeyId(envelope)).toBe(envelope.kid);
+    expect(encryptSecretValue('other', KEY).kid).toBe(envelope.kid);
+    expect(encryptSecretValue('payload', OTHER_KEY).kid).not.toBe(envelope.kid);
+  });
+
+  it('the reader accepts a value written under the previous key after rotation', () => {
+    const envelope = encryptSecretValue('payload', KEY);
+    expect(decryptSecretValue(envelope, OTHER_KEY, [KEY])).toBe('payload');
+  });
+
+  it('reads an envelope with no key id under the current key or a previous key', () => {
+    const { kid: _dropped, ...legacy } = encryptSecretValue('legacy', KEY);
+    expect(isSecretEnvelope(legacy)).toBe(true);
+    expect(secretValueKeyId(legacy)).toBeNull();
+    expect(decryptSecretValue(legacy, KEY)).toBe('legacy');
+    expect(decryptSecretValue(legacy, OTHER_KEY, [KEY])).toBe('legacy');
+  });
+
+  it('names the key id when a value was written under a key that is not configured', () => {
+    const envelope = encryptSecretValue('payload', KEY);
+    expect(() => decryptSecretValue(envelope, OTHER_KEY)).toThrow(EncryptionKeyUnknown);
+    expect(() => decryptSecretValue(envelope, OTHER_KEY)).toThrow(envelope.kid!);
+    expect(() => decryptSecretValue(envelope, OTHER_KEY)).toThrow(
+      'SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS',
+    );
   });
 
   it('secretValueIsSet: envelope or non-empty string ⇒ set; empty/null ⇒ unset', () => {

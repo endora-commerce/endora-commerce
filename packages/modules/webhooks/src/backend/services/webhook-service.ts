@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, WEBHOOK_BUILT_IN_EVENT_TYPES, isUuidShape } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, assertOutboundDestination, type OutboundGuardOptions } from '@endora-commerce/platform/http';
 import { Webhook } from '../entities/webhook.entity.js';
 import { recordAuditFromContext } from '@endora-commerce/platform/commands';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
@@ -27,7 +27,23 @@ export class WebhookService {
      * less, never more.
      */
     private readonly deliverableEventTypes: () => readonly string[] = () => WEBHOOK_BUILT_IN_EVENT_TYPES,
+    /**
+     * How a target URL is judged on save: resolved, and refused unless every
+     * address is public or allow-listed. Injected so a test resolves from a
+     * table; the default is the deployment's resolver and allow-list.
+     */
+    private readonly destination: OutboundGuardOptions = {},
   ) {}
+
+  /**
+   * A target URL must be a public address. Judged on create and when an update
+   * changes it — a URL the row already carries is not judged again, so a
+   * webhook saved before the rule can still be renamed or paused; its
+   * deliveries are refused at send time all the same.
+   */
+  async #assertDestination(url: string): Promise<void> {
+    await assertOutboundDestination(url, { ...this.destination, field: 'url' });
+  }
 
   /**
    * Refuse event types nothing delivers (issue #173).
@@ -83,6 +99,7 @@ export class WebhookService {
     createdByAdminUserId?: string;
   }): Promise<Webhook> {
     this.#assertDeliverable(input.eventTypes);
+    await this.#assertDestination(input.url);
     const em = this.emFactory();
     const webhook = em.create(Webhook, {
       name: input.name,
@@ -120,6 +137,7 @@ export class WebhookService {
     const webhook = await em.findOne(Webhook, { id });
     if (!webhook) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Webhook not found.');
     if (patch.eventTypes !== undefined) this.#assertDeliverable(patch.eventTypes, webhook.eventTypes);
+    if (patch.url !== undefined && patch.url !== webhook.url) await this.#assertDestination(patch.url);
     if (patch.name !== undefined) webhook.name = patch.name;
     if (patch.url !== undefined) webhook.url = patch.url;
     if (patch.eventTypes !== undefined) webhook.eventTypes = patch.eventTypes;

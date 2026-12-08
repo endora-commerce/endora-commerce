@@ -1,17 +1,20 @@
-import { isForbiddenAddress } from '../taxonomy-source-url.js';
+import {
+  isOutboundAddressAllowed,
+  outboundAllowListFromEnv,
+  type OutboundAllowList,
+} from '@endora-commerce/platform/http';
 
 /**
  * Egress guard for an HTTP delivery target — feature 070 / SR-2, SR-4.
  *
  * This feature deliberately does what FR-091 forbids elsewhere: it sends
- * credentials to an operator-nominated host. The address rules therefore have to
- * be stated here rather than inherited, and they are the same rules the taxonomy
- * fetcher applies — `classifyAddress` / `isForbiddenAddress` are imported from
- * `taxonomy-source-url.ts` rather than copied, because two SSRF guards in one
- * module is one guard that will be fixed and one that will not. (Principle I
- * governs imports *between* modules; within one, sharing the rule is the point.)
+ * credentials to an operator-nominated host. Which addresses it may reach is
+ * the platform's outbound-destination rule (`@endora-commerce/platform/http`),
+ * the one every configured destination follows, including the deployment's
+ * `OUTBOUND_ALLOWED_CIDRS`; this file adds the shape rules a feed target has on
+ * top of it.
  *
- * Pure and I/O-free, exactly like the file it borrows from: a URL string goes
+ * Pure and I/O-free: a URL string goes
  * in, a verdict comes out. DNS resolution belongs to the caller, which is what
  * lets every rule below be exercised without a network or a fixture host.
  *
@@ -44,7 +47,10 @@ export type DeliveryTargetVerdict =
  * immediately before every request — including after a redirect — because a
  * configuration can also be written by a seed, a migration or an overlay.
  */
-export function validateDeliveryTargetUrl(raw: string): DeliveryTargetVerdict {
+export function validateDeliveryTargetUrl(
+  raw: string,
+  allowList: OutboundAllowList = outboundAllowListFromEnv(),
+): DeliveryTargetVerdict {
   let url: URL;
   try {
     url = new URL(raw.trim());
@@ -81,7 +87,7 @@ export function validateDeliveryTargetUrl(raw: string): DeliveryTargetVerdict {
   // `https://169.254.169.254/latest/meta-data/` — is refused at write time with
   // a sentence rather than at send time as a failed delivery.
   const literal = url.hostname.replace(/^\[/, '').replace(/\]$/, '');
-  if (looksLikeIpAddress(literal) && isForbiddenAddress(literal)) {
+  if (looksLikeIpAddress(literal) && !isOutboundAddressAllowed(literal, allowList)) {
     return {
       ok: false,
       reason: 'address',
@@ -105,11 +111,12 @@ function looksLikeIpAddress(host: string): boolean {
 export function refuseForbiddenAddresses(
   hostname: string,
   addresses: string[],
+  allowList: OutboundAllowList = outboundAllowListFromEnv(),
 ): { ok: true } | { ok: false; detail: string } {
   if (addresses.length === 0) {
     return { ok: false, detail: `The host "${hostname}" resolved to no address.` };
   }
-  const forbidden = addresses.find((address) => isForbiddenAddress(address));
+  const forbidden = addresses.find((address) => !isOutboundAddressAllowed(address, allowList));
   if (forbidden !== undefined) {
     return {
       ok: false,

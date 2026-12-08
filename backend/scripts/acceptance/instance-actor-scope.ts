@@ -239,6 +239,7 @@ export async function measureActorScope(
     // Two organizations, each with a member who administers it.
     const tenants: { organizationId: string; customerAccountId: string; email: string }[] = [];
     for (const label of ['one', 'two']) {
+      const firstUserEmail = `a17-first-${label}-${run}@instance.acceptance.invalid`;
       const registered = await call(base, 'POST', REGISTER_PATH, {
         body: {
           organization: {
@@ -247,7 +248,7 @@ export async function measureActorScope(
             registeredAddress: { street: 'A17', city: 'A17', postalCode: '00-001', country: 'PL' },
           },
           firstUser: {
-            email: `a17-first-${label}-${run}@instance.acceptance.invalid`,
+            email: firstUserEmail,
             password: MEMBER_PASSWORD,
             firstName: 'Acceptance',
             lastName: label,
@@ -255,8 +256,14 @@ export async function measureActorScope(
           acceptedTermsVersion: '1',
         },
       });
-      expectStatus(registered, 201, `POST ${REGISTER_PATH}`);
-      const organizationId = stringAt(dataOf(registered), ['organization', 'id'], 'the registration');
+      expectStatus(registered, 202, `POST ${REGISTER_PATH}`);
+      // The reply is the same for every tax ID and names no Organization; the
+      // first user's account row does.
+      const { rows: registeredRows } = await client.query<{ organization_id: string }>(
+        'select "organization_id" from "customer_accounts" where "email" = $1',
+        [firstUserEmail],
+      );
+      const organizationId = stringAt(registeredRows[0] ?? {}, ['organization_id'], 'the registered account');
       const email = `a17-member-${label}-${run}@instance.acceptance.invalid`;
       // The role whose order list is scoped by the ambient tenant filter alone
       // (see `evaluateA17`): the Organization's predefined Administrator, by id

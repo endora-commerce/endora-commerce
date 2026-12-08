@@ -1,14 +1,18 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import {
   activateMfa,
   disableMfa,
   getMfaStatus,
   regenerateMfaRecoveryCodes,
+  requestMfaSocialLinkTicket,
   startMfaSetup,
   unlinkMfaSocialIdentity,
 } from '../../../lib/api/mfa';
+import { getFederatedSignInProviders } from '../../../lib/api/federated-sign-in';
+import { FEDERATED_SIGN_IN_START_PATH } from '../../../lib/auth/federated-sign-in-start-path';
 import { SocialLinksPanel } from '../../../components/account/SocialLinksPanel';
+import { LinkProviderPanel, providerLabel } from '../../../components/account/LinkProviderPanel';
 import { getServerContext } from '../../../lib/server-context';
 import {
   clearMfaSetupCookie,
@@ -19,7 +23,7 @@ import {
   setMfaSetupCookie,
 } from '../../../lib/session';
 import type { Metadata } from 'next';
-import { localeRedirect } from '../../../lib/i18n/navigation';
+import { localeRedirect, localizedPath } from '../../../lib/i18n/navigation';
 import { SECURITY_ERRORS } from '../../../lib/auth/mfa-errors';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { format } from '../../../lib/i18n/format';
@@ -43,7 +47,7 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 export default async function SecurityPage({
   searchParams,
 }: {
-  searchParams: Promise<{ step?: string; error?: string }>;
+  searchParams: Promise<{ step?: string; error?: string; linked?: string }>;
 }): Promise<ReactNode> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login?next=/account/security');
@@ -53,7 +57,7 @@ export default async function SecurityPage({
   // "Turn on two-step verification" for a capability that was switched off, and every server
   // action below answered 503 on the click. Absence is projected rather than
   // inferred from that 503: the page is not rendered at all.
-  const { modules, locale } = await getServerContext();
+  const { modules, locale, ctx } = await getServerContext();
   if (!modules.isPresent('mfa')) notFound();
   const t = tForLocale(locale);
 
@@ -61,12 +65,20 @@ export default async function SecurityPage({
 
   const status = await getMfaStatus(session);
   const recoveryFlash = await readAndClearMfaRecoveryFlash();
+  const availableProviders = await getFederatedSignInProviders(ctx);
+  // `?linked=` is a provider name the page knows, or nothing.
+  const linked = params.linked === 'google' || params.linked === 'microsoft' ? params.linked : null;
 
   return (
     <div className="b2b-auth">
       <h1>{t('auth.security.heading')}</h1>
       {/* Issue #745 — `?error=` is a code; one this page does not know reads as its generic failure. */}
       {params.error ? <div className="b2b-auth__error">{t(SECURITY_ERRORS.errorKey(params.error)!)}</div> : null}
+      {linked ? (
+        <p className="b2b-auth__notice" role="status">
+          {format(t('account.socialLinks.linked'), { provider: providerLabel(linked) })}
+        </p>
+      ) : null}
 
       {recoveryFlash ? <RecoveryCodes codes={recoveryFlash} t={t} /> : null}
 
@@ -88,6 +100,14 @@ export default async function SecurityPage({
         links={status.socialLinks}
         locale={locale}
         unlinkAction={unlinkSocialAction}
+      />
+
+      <LinkProviderPanel
+        available={availableProviders}
+        linked={status.socialLinks}
+        totpActive={status.totpActive}
+        locale={locale}
+        linkAction={linkProviderAction}
       />
     </div>
   );
@@ -269,4 +289,32 @@ async function unlinkSocialAction(formData: FormData): Promise<void> {
     return await localeRedirect(`/account/security?error=${SECURITY_ERRORS.failureCode(err, 'FAILED')}`);
   }
   return await localeRedirect('/account/security');
+}
+
+/**
+ * Link a sign-in provider: the backend checks the current password (or the
+ * authenticator code) and answers a single-use ticket, and the browser goes to
+ * the federated start with it. The provider brings it back to this page, with
+ * `?linked=` or a refusal code.
+ */
+async function linkProviderAction(formData: FormData): Promise<void> {
+  'use server';
+  const session = await getSessionCookie();
+  if (!session) return await localeRedirect('/login?next=/account/security');
+  const provider = (formData.get('provider') as string) ?? '';
+  if (provider !== 'google' && provider !== 'microsoft') return await localeRedirect('/account/security');
+  const code = ((formData.get('code') as string | null) ?? '').trim();
+  const password = (formData.get('password') as string | null) ?? '';
+  let ticket: string;
+  try {
+    ticket = await requestMfaSocialLinkTicket(session, provider, code ? { code } : { password });
+  } catch (err) {
+    return await localeRedirect(`/account/security?error=${SECURITY_ERRORS.failureCode(err, 'FAILED')}`);
+  }
+  const query = new URLSearchParams({
+    provider,
+    next: await localizedPath('/account/security'),
+    linkTicket: ticket,
+  });
+  redirect(`${FEDERATED_SIGN_IN_START_PATH}?${query.toString()}`);
 }
