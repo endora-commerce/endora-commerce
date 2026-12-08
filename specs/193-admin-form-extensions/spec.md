@@ -47,7 +47,7 @@ Measured on `origin/master` at `419ffad74` (2026-11-27):
   editable product field (`DetailsTab.tsx`, `ProductEditor.tsx` and `ProductAttributesTab.tsx` under
   `packages/modules/catalog/src/admin/`). The `fieldPath` prop names the field, with one of `name`,
   `description`, `categories`, `gallery`, `attachments` or `attributeValues.<key>`. It adorns a field
-  and writes nothing. Four paid PIM modules in `../paid-modules`
+  and writes nothing. Four paid PIM modules in the commercial modules' checkout
   (`pim_akeneo`, `pim_ergonode`, `pim_pimcore`, `pim_unopim`) contribute a protection toggle to it
   and read `fieldPath`. Those strings are therefore field keys already, but no declaration says so.
 - **Core forms are hand-written JSX.** `OrganizationCreate.tsx`, for example, holds a
@@ -377,7 +377,7 @@ The reasoning and the rejected alternatives are in R-27.
     a field core requires (R-27.4).
 - **D-300.39** *(architect ruling, raised by WP-P1; amended after review)*: The treatment of
   `check-paid-admin-layers.sh` is accepted. It is in no CI job (`job: 'none'`), its read size is
-  `READ_SIZE_DEFERRED`, an absent `../paid-modules` is a notice with exit 0, and a checkout that is
+  `READ_SIZE_DEFERRED`, an absent commercial modules' checkout is a notice with exit 0, and a checkout that is
   present but short stays exit 2.
   - The rule has one home, `specs/conventions/check-estate.md`.
   - The inventory states it as data: a new field, `absentPopulation: 'notice'`, which a test holds
@@ -1668,7 +1668,7 @@ they are, with the same props. The four PIM modules render their protection togg
   channel and locale scope, MUST equal the adopted editor with no override, after every section's
   merge request.
 - **FR-126**: Each catalog merge request MUST typecheck and build the four paid PIM modules' admin
-  layers against the built packages (read-only, `../paid-modules`). A failure blocks the merge.
+  layers against the built packages (read-only, the commercial modules' checkout). A failure blocks the merge.
 - **FR-127**: The product slot-field write path MUST be `product.update` and `product.create`. Slot
   fields are global-scope only in this feature.
 - **FR-128**: A product field's effective `position` MUST apply only within the editor tab of its

@@ -450,7 +450,7 @@ record's own audit entry records.
 - The quote request's *Modify* tab keeps its own draft and guard.
 - With layer 2b, the operator form-layout screen (193) lists tab-anchored slot fields under the
   contributed tab's label; positions apply within that tab only (193 FR-128).
-- `../paid-modules` was read on 2026-12-04: no paid module uses `RecordTabs`, `useRecordTabZone`,
+- The commercial modules' checkout was read on 2026-12-04: no paid module uses `RecordTabs`, `useRecordTabZone`,
   `recordTabComponent`, `RECORD_TAB_ZONE_NAMES` or a record-tab zone. They contribute to stack and
   route-tab zones and read `AdminZoneProps` of `product.editor.details.before`,
   `product.editor.pricing.before` and `product.editor.field.after`, none of which changes.

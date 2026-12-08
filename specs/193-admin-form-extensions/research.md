@@ -383,7 +383,7 @@ and the projection keeps core features working.
   possible, but it is eventual and produces a second audit entry. The guide names it as the fallback
   when the form cannot compute the projection.
 
-## R-16: Which core forms first, what adoption costs, and what `../paid-modules` needs
+## R-16: Which core forms first, what adoption costs, and what the commercial modules' checkout needs
 
 **Findings.**
 
@@ -413,7 +413,7 @@ last, section by section (R-23). Its field set keeps the existing `fieldPath` st
    wire (D-300.1).
 5. Its keys becoming contract surface (R-2).
 
-**`../paid-modules`, read-only.** Fifteen modules were read: `autopay`, `comarch_xl`, `dhl_parcel`,
+**The commercial modules' checkout, read-only.** Fifteen modules were read: `autopay`, `comarch_xl`, `dhl_parcel`,
 `infakt`, `inpost`, `ksef`, `paypal`, `payu`, `pim_akeneo`, `pim_ergonode`, `pim_pimcore`,
 `pim_unopim`, `stripe`, `tpay` and `wfirma`.
 - None ships a field into a core form, and none would need form keys to keep working.
@@ -673,7 +673,7 @@ edit touches. The undo is unchanged.
   not by action, so a product's history still lists the write, labelled as a bulk edit. Recent
   Activity lists `product.update` and `product.bulk_update` (`catalog/src/manifest.ts`
   `recentActivity`). Per-product bulk rows stop flooding the card, and the summary row stands for
-  the run, as it was meant to. No reader in this repository or in `../paid-modules` filters on the
+  the run, as it was meant to. No reader in this repository or in the commercial modules' checkout filters on the
   `product.update` string for anything other than a label or that card.
 
 **Costs accepted.**
@@ -907,7 +907,7 @@ carries a **Breaking change** paragraph worded as #1835's (`.changeset/1835-plat
 
 **Rationale.** `entityExtensionLoaders` set the precedent, and the owner prefers making breaks early
 while adoption is low. The break reaches only a hand-written `ModuleContext` double, and there is
-none in this repository or in `../paid-modules`. `major` is refused in `0.x`
+none in this repository or in the commercial modules' checkout. `major` is refused in `0.x`
 (`specs/conventions/release-intent.md`).
 
 **Rejected.** *Optional members.* Every caller would write `ctx.fieldSets?.(…)`, which silently
@@ -1457,7 +1457,7 @@ prop that throws when its id differs from `declared.formId`.
 `field-slots.md` §3 now shows the kit's real shape: renderers are given once to
 `useDeclaredForm`, and the provider takes `form` and `declared`. The kit's own tests and its header
 example pass `form`. The prop is unreleased API (WP-C merged after 0.112.0), and no consumer in
-`../paid-modules` renders it yet, so requiring it breaks nothing published.
+the commercial modules' checkout renders it yet, so requiring it breaks nothing published.
 
 **Rationale.** The check reads JSX in source and in compiled packages alike, and the prop is the one
 place both forms of a screen show. An optional prop would leave a host that forgot it to
@@ -1839,7 +1839,7 @@ operator data, so the composition would depend on the database.
 ### R-27.5: `check-paid-admin-layers.sh` (D-300.39)
 
 **Measured.** It is the estate's first `job: 'none'` entry and its only `READ_SIZE_DEFERRED`
-entry. When `../paid-modules` is absent it prints a notice and exits 0. When the checkout is present
+entry. When the commercial modules' checkout is absent it prints a notice and exits 0. When the checkout is present
 but lacks a PIM layer, or a dependency this checkout has not built, it exits 2.
 
 **Decision.** Accepted, as `product-editor-adoption.md` P-3 grants it. The rule has one home:
