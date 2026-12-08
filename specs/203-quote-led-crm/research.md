@@ -353,6 +353,38 @@ remove / sync-flag routes and port methods; the transition route, which the **bo
 participants (exempt); the demo seed (exempt, system, its own pipeline). CRM has no bulk or import
 path today; one added later must join this table.
 
+**Enumeration (T037, block 2b — every `commandBus.run` site and Command factory under
+`CRM/backend/`, 2026-12-08).** Refused rows are tested "send it, assert no row, audit entry or
+event" in `BT/contract/crm/quote-led-refusals.contract.test.ts`.
+
+| Command (`action`) | Site | Callers | Rule |
+|---|---|---|---|
+| `crm.opportunity.create` | `opportunity-service.ts` `#createCommand` | create route, port `create` | refused `create` (method and in-Command); `createForDocument` exempt only with `quoteLedSystem` |
+| `crm.opportunity.update` | `opportunity-service.ts` `update` | PATCH route, port `update` | refused `owner` / `value` / `managed_field` on a quote's Opportunity (in-Command, pairing `for share`); tags and custom fields pass |
+| `crm.opportunity.assign` | `opportunity-assignment-service.ts` | assign route, port `assign` | refused `owner` on a quote's Opportunity |
+| `crm.opportunity.link_add` | `opportunity-link-service.ts` `add` | link route, port `link` | refused `link` (any Opportunity) |
+| `crm.opportunity.link_add` | `opportunity-link-service.ts` `linkAutomatically` | the order joining its quote's Opportunity; origin link | refused `link` without `quoteLedSystem`; the join carries it; the origin branch is ignored and logged in the mode before it is reached |
+| `crm.opportunity.link_remove` | `opportunity-link-service.ts` `remove` | unlink route, port `unlink` | refused `link` |
+| `crm.opportunity.link_sync_set` | `opportunity-link-service.ts` `setSyncStatus` | PATCH link route | refused `link` |
+| `crm.opportunity.transition` | `opportunity-transition-service.ts` `apply` | route (the board's move), port `transition`, trigger, order status | refused `closing_stage` (pre-check and under the lock) unless `quoteLedSystem` + cause `quote_trigger`/`order_status`; `quote_trigger` without it throws |
+| `crm.opportunity.delete` | `opportunity-service.ts` `delete` | delete route (`crm:configure`), port `delete` | refused `delete` on a quote's Opportunity for everyone (A-5); mode off → pairing `detached` |
+| `crm.opportunity.follow_quote` | `quote-led-reconcile-service.ts` | quote events, sweep | system only: requires `quoteLedSystem` |
+
+**Exempt list** (never refused; not an R-10 act): `crm.opportunity.tag_set` (port `setTags`),
+`note_add` / `message_add` / `note_update` / `note_delete` (port `addComment`), `event_add` /
+`event_update` / `event_remove`, `attachment_add` / `attachment_remove` (FR-020, FR-023);
+`crm.opportunity.value_recalculate` (system value); `propagation_echo` / `_skip` / `_retry` /
+`_dismiss` / `_record` (order-status propagation bookkeeping, the Order's side);
+`crm.opportunity.merge_reassign` and `crm.opportunity_reference.merge_reassign` (merge
+participants); `crm.quote_opportunity.claim` / `record_failure` / `settle` / `sweep_claim` and
+`crm.quote_trigger.outcome` (pairing and trigger bookkeeping); `crm.event_reminder.claim` /
+`expire` / `record` (worker); workflow configuration — `crm.status.create` / `update` /
+`set_initial` / `delete` (refused `CRM_STATUS_IN_TRIGGER_MAPPING` when mapped, A-2) / `reorder` /
+`set_transitions`, `crm.mapping.set`, `crm.quote_trigger_mapping.set`, `crm.value_counting.set`,
+`crm.workflow.seed_quote_led`; the tag catalogue `crm.tag.create` / `update` / `delete`; the demo
+`seed.ts` / `reset.ts` (system, own pipeline); saved list views (an operator's own view rows, no
+Command, not an Opportunity write).
+
 **Exempt paths, named** (never refused): `createForDocument` for orders (FR-033, `auto_create_from_orders`)
 and for quotes (FR-011); the order joining its quote's opportunity (`linkOrderPlacedFromQuoteRequest`,
 `quote_conversion`); transitions with cause `order_status` (FR-046, US3 10 — the existing closed rule

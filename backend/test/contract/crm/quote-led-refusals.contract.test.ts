@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { OpportunityCommandPort } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import {
@@ -8,11 +8,13 @@ import {
 } from '../../helpers/test-server.js';
 import { TEST_ADMIN_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
+import { topUpStock } from '../../helpers/seed-commerce.js';
 import { CRM_SETTING_CODES } from '../../../../packages/modules/crm/src/manifest.js';
 import {
   CRM_ADMIN,
   CRM_API,
   createCrmOpportunity,
+  placeCrmOrder,
   restoreDefaultCrmWorkflow,
   seedCrmAdmin,
   seedCrmOrder,
@@ -36,6 +38,37 @@ describe('crm quote-led mode — what an operator may not do (US4)', () => {
   let quoteRequestId: string;
   let paired: string;
   let classic: string;
+  /** Every event the bus dispatched: a refused act announces nothing. */
+  const emitted: Array<{ name: string; payload: Record<string, unknown> }> = [];
+  const eventsAbout = (opportunityId: string) =>
+    emitted.filter((event) => event.name.startsWith('crm.') && event.payload['opportunityId'] === opportunityId).length;
+  /** Runs a refused act and proves it wrote no row, no audit entry and no event. */
+  async function writesNothing(
+    opportunityId: string,
+    act: () => Promise<void>,
+    options: { passiveBeforeEvents?: boolean } = {},
+  ): Promise<void> {
+    const row = await snapshot(opportunityId);
+    const links = await sql(`select "id", "sync_status" from "crm_opportunity_links" where "opportunity_id" = ? order by "id"`, [opportunityId]);
+    const audited = await audits(opportunityId);
+    const announced = eventsAbout(opportunityId);
+    await act();
+    expect(await snapshot(opportunityId)).toEqual(row);
+    expect(
+      await sql(`select "id", "sync_status" from "crm_opportunity_links" where "opportunity_id" = ? order by "id"`, [opportunityId]),
+    ).toEqual(links);
+    expect(await audits(opportunityId)).toBe(audited);
+    expect(
+      emitted
+        .filter((event) => event.name.startsWith('crm.') && event.payload['opportunityId'] === opportunityId)
+        .slice(announced)
+        .map((event) => event.name)
+        // A move refused under the lock has already sent its passive `.before` events (they
+        // announce an attempt, before the write, as for any move refused there); nothing that
+        // reports a change is sent.
+        .filter((name) => !(options.passiveBeforeEvents && name.endsWith('.before'))),
+    ).toEqual([]);
+  }
 
   const sql = <T>(statement: string, params: unknown[] = []) =>
     h.em().fork().getConnection().execute(statement, params) as Promise<T[]>;
@@ -57,16 +90,33 @@ describe('crm quote-led mode — what an operator may not do (US4)', () => {
     expect(res.statusCode, res.body).toBe(409);
     expect(res.json()).toMatchObject({ error: { code: 'CRM_QUOTE_LED_MANAGED', details: { code: token } } });
   }
+  let modeReads: { mockRestore(): void } | undefined;
+  /** How many times the mode was read since the seam was set. */
+  let modeLooks = 0;
+  /**
+   * The seam for the in-transaction re-check (research R-10): the mode's **first** read answers
+   * `off` — the method's own look — and every later one the stored value (on), as if the mode had
+   * been switched on between the check and the write.
+   */
+  function modeSwitchedOnAfterFirstLook(): void {
+    const settings = h.container.resolve('settingsReadPort') as { get: (...args: unknown[]) => Promise<unknown> };
+    const original = settings.get.bind(settings);
+    let first = true;
+    modeLooks = 0;
+    modeReads = vi.spyOn(settings, 'get').mockImplementation(async (...args: unknown[]) => {
+      if (args[0] === CRM_SETTING_CODES.QUOTE_LED_MODE) modeLooks += 1;
+      if (args[0] === CRM_SETTING_CODES.QUOTE_LED_MODE && first) {
+        first = false;
+        return false;
+      }
+      return original(...args);
+    });
+  }
   const managed = (token: string) => expect.objectContaining({ code: 'CRM_QUOTE_LED_MANAGED', details: expect.objectContaining({ code: token }) });
 
-  beforeAll(async () => {
-    h = await setupBackendServer();
-    await restoreDefaultCrmWorkflow(h.em());
-    configurer = await seedCrmAdmin(h.em(), 'quote-led-configurer', ['crm:read', 'crm:write', 'crm:configure']);
-    classic = (await createCrmOpportunity(h, { assignedAdminUserId: null })).id;
-    await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, true);
-    await (h.container.resolve('crmQuoteLedSeedService') as { ensureSeeded(): Promise<string> }).ensureSeeded();
-    quoteRequestId = await whenCrmEventSettled(h, 'rfq.created_by_admin.v1', () => true, async () => {
+  /** A new admin quote in the mode, and the Opportunity it was paired with. */
+  async function quoteOpportunity(): Promise<{ quoteRequestId: string; opportunityId: string }> {
+    const id = await whenCrmEventSettled(h, 'rfq.created_by_admin.v1', () => true, async () => {
       const res = await h.app.inject({
         method: 'POST',
         url: '/api/v1/admin/quote-requests',
@@ -82,12 +132,34 @@ describe('crm quote-led mode — what an operator may not do (US4)', () => {
     });
     const [pair] = await sql<{ opportunity_id: string }>(
       `select "opportunity_id" from "crm_quote_opportunities" where "quote_request_id" = ? and "state" = 'created'`,
-      [quoteRequestId],
+      [id],
     );
-    paired = pair!.opportunity_id;
+    return { quoteRequestId: id, opportunityId: pair!.opportunity_id };
+  }
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    await restoreDefaultCrmWorkflow(h.em());
+    configurer = await seedCrmAdmin(h.em(), 'quote-led-configurer', ['crm:read', 'crm:write', 'crm:configure']);
+    classic = (await createCrmOpportunity(h, { assignedAdminUserId: null })).id;
+    await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, true);
+    await (h.container.resolve('crmQuoteLedSeedService') as { ensureSeeded(): Promise<string> }).ensureSeeded();
+    ({ quoteRequestId, opportunityId: paired } = await quoteOpportunity());
+    const bus = h.eventBus as unknown as { dispatch(name: string, payload: unknown): Promise<void> };
+    const dispatch = bus.dispatch.bind(bus);
+    vi.spyOn(bus, 'dispatch').mockImplementation((name: string, payload: unknown) => {
+      emitted.push({ name, payload: (payload ?? {}) as Record<string, unknown> });
+      return dispatch(name, payload);
+    });
+  });
+
+  afterEach(() => {
+    modeReads?.mockRestore();
+    modeReads = undefined;
   });
 
   afterAll(async () => {
+    vi.restoreAllMocks();
     configurer.undo();
     await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, false);
     await restoreDefaultCrmWorkflow(h.em());
@@ -225,5 +297,95 @@ describe('crm quote-led mode — what an operator may not do (US4)', () => {
     expect(
       await sql(`select "state" from "crm_quote_opportunities" where "quote_request_id" = ?`, [quoteRequestId]),
     ).toEqual([{ state: 'detached' }]);
+  });
+  it('every refused act — route, board move, port under withSystemScope — writes no row, audit entry or event', async () => {
+    const { opportunityId: paired } = await quoteOpportunity();
+    const order = await seedCrmOrder(h.em());
+    const [link] = await sql<{ id: string }>(`select "id" from "crm_opportunity_links" where "opportunity_id" = ?`, [paired]);
+    const acts: Array<[string, string, () => Promise<unknown>]> = [
+      ['route link add', 'link', () => h.app.inject({ method: 'POST', url: `${OPPORTUNITIES}/${paired}/links`, cookies: CRM_ADMIN, payload: { documentKind: 'order', documentId: order.id } })],
+      ['route link remove', 'link', () => h.app.inject({ method: 'DELETE', url: `${OPPORTUNITIES}/${paired}/links/${link!.id}`, cookies: CRM_ADMIN })],
+      ['route link_sync_set', 'link', () => h.app.inject({ method: 'PATCH', url: `${OPPORTUNITIES}/${paired}/links/${link!.id}`, cookies: CRM_ADMIN, payload: { syncStatus: false } })],
+      ['route PATCH owner', 'owner', () => h.app.inject({ method: 'PATCH', url: `${OPPORTUNITIES}/${paired}`, cookies: CRM_ADMIN, payload: { assignedAdminUserId: TEST_ADMIN_ID } })],
+      ['route assign', 'owner', () => h.app.inject({ method: 'POST', url: `${OPPORTUNITIES}/${paired}/assign`, cookies: CRM_ADMIN, payload: { adminUserId: TEST_ADMIN_ID } })],
+      ['route PATCH value', 'value', () => h.app.inject({ method: 'PATCH', url: `${OPPORTUNITIES}/${paired}`, cookies: CRM_ADMIN, payload: { valueMode: 'manual', manualValue: '5.00' } })],
+      ['route PATCH description', 'managed_field', () => h.app.inject({ method: 'PATCH', url: `${OPPORTUNITIES}/${paired}`, cookies: CRM_ADMIN, payload: { description: 'Mine' } })],
+      // The board's drag-and-drop sends this same route (`OpportunityBoard.tsx` `onMove`).
+      ['board move / route transition', 'closing_stage', () => h.app.inject({ method: 'POST', url: `${OPPORTUNITIES}/${paired}/transition`, cookies: CRM_ADMIN, payload: { to: 'won' } })],
+      ['route delete by crm:configure', 'delete', () => h.app.inject({ method: 'DELETE', url: `${OPPORTUNITIES}/${paired}`, cookies: configurer.cookies })],
+    ];
+    for (const [name, token, act] of acts) {
+      await writesNothing(paired, async () => {
+        const res = (await act()) as { statusCode: number; body: string; json: () => unknown };
+        expect(res.statusCode, `${name}: ${res.body}`).toBe(409);
+        expect(res.json(), name).toMatchObject({ error: { code: 'CRM_QUOTE_LED_MANAGED', details: { code: token } } });
+      });
+    }
+    const portActs: Array<[string, string, () => Promise<unknown>]> = [
+      ['port link', 'link', () => port().link(paired, { documentKind: 'order', documentId: order.id })],
+      ['port unlink', 'link', () => port().unlink(paired, link!.id)],
+      ['port update', 'managed_field', () => port().update(paired, { title: 'By port' })],
+      ['port assign', 'owner', () => port().assign(paired, { adminUserId: TEST_ADMIN_ID })],
+      ['port transition', 'closing_stage', () => port().transition(paired, { to: 'won' })],
+      ['port delete', 'delete', () => port().delete(paired)],
+    ];
+    for (const [name, token, act] of portActs) {
+      await writesNothing(paired, async () => {
+        await expect(asSystem(act), name).rejects.toEqual(managed(token));
+      });
+    }
+  });
+
+  it('a mode switched on between the method’s check and the write is refused by the in-transaction re-check', async () => {
+    const count = async () => Number((await sql<{ n: number }>(`select count(*)::int as n from "crm_opportunities"`))[0]?.n);
+    const before = await count();
+    modeSwitchedOnAfterFirstLook();
+    expectManaged(
+      await h.app.inject({
+        method: 'POST',
+        url: OPPORTUNITIES,
+        cookies: CRM_ADMIN,
+        payload: { title: 'Raced', organizationId: TEST_ORGANIZATION_ID, currency: 'PLN' },
+      }),
+      'create',
+    );
+    expect(await count()).toBe(before);
+    // Refused by the second look — the one inside the Command — not the first.
+    expect(modeLooks).toBeGreaterThanOrEqual(2);
+    modeReads?.mockRestore();
+
+    const { opportunityId: paired } = await quoteOpportunity();
+    modeSwitchedOnAfterFirstLook();
+    await writesNothing(paired, async () => {
+      expectManaged(
+        await h.app.inject({ method: 'POST', url: `${OPPORTUNITIES}/${paired}/transition`, cookies: CRM_ADMIN, payload: { to: 'lost' } }),
+        'closing_stage',
+      );
+    }, { passiveBeforeEvents: true });
+    expect(modeLooks).toBeGreaterThanOrEqual(2);
+  });
+
+  it('with auto_create_from_orders on, an order not placed from a quote still gets a classic opportunity (FR-033)', async () => {
+    await topUpStock(h.em(), [SEED_PRODUCT_101_ID], 1_000);
+    await setCrmSetting(h, CRM_SETTING_CODES.AUTO_CREATE_FROM_ORDERS, true);
+    try {
+      const order = await whenCrmEventSettled(h, 'order.created.v1', () => true, () => placeCrmOrder(h));
+      await vi.waitFor(
+        async () => {
+          const rows = await sql<{ opportunity_id: string }>(
+            `select "opportunity_id" from "crm_opportunity_links" where "document_kind" = 'order' and "document_id" = ?`,
+            [order.id],
+          );
+          expect(rows).toHaveLength(1);
+          // Classic: no pairing names it.
+          expect(
+            await sql(`select 1 from "crm_quote_opportunities" where "opportunity_id" = ?`, [rows[0]!.opportunity_id]),
+          ).toEqual([]);
+        },
+        { timeout: 10_000, interval: 50 },
+      );
+    } finally {
+      await setCrmSetting(h, CRM_SETTING_CODES.AUTO_CREATE_FROM_ORDERS, false);
+    }
   });
 });
