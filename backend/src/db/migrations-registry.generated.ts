@@ -194,7 +194,6 @@ import { Migration20261109T163616CrmOpportunityValueChanges } from '@endora-comm
 import { Migration20261122T074243CrmOpportunityListSavedViews } from '@endora-commerce/mod-crm/migrations';
 import { Migration20261127T091624CrmOpportunityCommentCustomFieldValues } from '@endora-commerce/mod-crm/migrations';
 import { Migration20261208T130308CrmQuoteLedMode } from '@endora-commerce/mod-crm/migrations';
-import { Migration20261208T130313CrmQuoteLedModeValidate } from '@endora-commerce/mod-crm/migrations';
 
 // ── currencies ──────────────────────────────────────────────────────────────
 import { Migration20261117T065542CurrenciesTable } from '@endora-commerce/mod-currencies/migrations';
@@ -669,7 +668,6 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('crm', Migration20261122T074243CrmOpportunityListSavedViews),
   migration('crm', Migration20261127T091624CrmOpportunityCommentCustomFieldValues),
   migration('crm', Migration20261208T130308CrmQuoteLedMode),
-  migration('crm', Migration20261208T130313CrmQuoteLedModeValidate),
 
   // ── currencies ──────────────────────────────────────────────────────────────
   migration('currencies', Migration20261117T065542CurrenciesTable),

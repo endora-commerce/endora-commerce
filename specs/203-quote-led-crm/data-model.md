@@ -121,29 +121,27 @@ per opportunity beyond retries of `skipped`, so it grows with quotes, not with t
 
 ## 4. Migrations (database-engineer review, 2026-12-08)
 
-MikroORM runs a migration's `up()` in one transaction, so a constraint dropped and re-added
-**valid** keeps `ACCESS EXCLUSIVE` through the whole validation scan. Hence two files.
+**Single migration** (ruling of 2026-12-08, replacing the two-file plan): the migrator runs all
+pending migrations in one `allOrNothing` transaction, so a separate `VALIDATE` step gains nothing
+— it would scan under the same lock in the same transaction. The checks are added validated under
+`lock_timeout`; no `NOT VALID` constraint is left behind.
 
-**Migration 1 — `crm_quote_led_mode` (transactional).**
+**`crm_quote_led_mode` (transactional).**
 1. `set local lock_timeout = '3s'` first: a busy table fails the migration fast instead of
    queueing every reader behind it.
 2. `alter table crm_opportunities add column payer_organization_id … on delete restrict`; the
    partial index.
 3. For each widened check — `crm_opportunities_closed_kind_check`,
    `crm_opportunity_statuses_kind_check`, `crm_opportunity_status_history_cause_check`:
-   `drop constraint` then `add constraint … check (…) not valid`. Status history: the two columns
-   and `crm_opportunity_status_history_trigger_check … not valid`.
+   `drop constraint` then `add constraint … check (…)`, validated (every existing row holds the
+   wider set). Status history: the two columns and `crm_opportunity_status_history_trigger_check`,
+   validated.
 4. Create the four tables with their checks, uniques, partial indexes and FKs (new and empty, so
    their constraints are created valid).
 5. `down()`: **first** `await this.execute(...)` counting rows that use a new value (`kind`,
    `closed_kind`, `cause` = the new members; any pairing row); throw naming the counts before any
    `addSql`. Then drop the tables and columns and restore the narrower checks. State in the
    tables is lost on `down()` (documented in the migration's doc comment).
-
-**Migration 2 — `crm_quote_led_mode_validate` (non-transactional: the class overrides
-`isTransactional()` to `false`).** `alter table … validate constraint …` for the four `not valid`
-constraints. `VALIDATE` takes `SHARE UPDATE EXCLUSIVE`, so reads and writes continue during the
-scan. Its `down()` is a no-op.
 
 **Seeding is never a migration** (research R-05): it runs as a Command on the settings change and
 in the sweep, inserts `on conflict do nothing` under `pg_advisory_xact_lock`.

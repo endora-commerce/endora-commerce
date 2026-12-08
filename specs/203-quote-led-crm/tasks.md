@@ -118,13 +118,13 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
 
 ## Phase 3 — Schema (A)
 
-- [x] T011 [A] Scaffold two migrations (`--name quote_led_mode`, then `--name quote_led_mode_validate`)
-  with `pnpm --filter backend run migration:new -- --module crm --name <slug>`. Migration 1 per
-  data-model.md §4: `set local lock_timeout = '3s'`; each widened check dropped and re-added
-  `not valid`; the trigger check `not valid`; new tables valid; `down()` counts rows using a new
-  value through `await this.execute(...)` and throws **before** any `addSql`. Migration 2 overrides
-  `isTransactional()` → `false` and only `validate constraint`s the four. `composer:generate`;
-  commit the registry.
+- [x] T011 [A] Scaffold one migration (`--name quote_led_mode`) with
+  `pnpm --filter backend run migration:new -- --module crm --name <slug>`, per data-model.md §4:
+  `set local lock_timeout = '3s'`; each widened check dropped and re-added validated; the trigger
+  check validated; new tables valid; `down()` counts rows using a new value through
+  `await this.execute(...)` and throws **before** any `addSql`. Single migration (ruling of
+  2026-12-08): the migrator runs all pending migrations in one `allOrNothing` transaction, so a
+  separate `VALIDATE` step gains nothing. `composer:generate`; commit the registry.
 - [x] T012 [A] Entities: `CrmOpportunity.payerOrganizationId`, widened `closedKind`;
   `CrmOpportunityStatus.kind: OpportunityStageKind`; status history `causeQuoteRequestId`,
   `causeTrigger`, widened `cause`.
@@ -137,15 +137,12 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
   and `CrmQuoteOpportunity.organizationId` (`re_point`); extend
   `CRM/backend/merge/organization-merge-participant.ts` and `crm-opportunity-merge-reassign.command.ts`.
 - [x] T015 [A] Migration test: extend `BT/integration/crm/migration.test.ts` — up on a populated
-  schema keeps rows, the checks accept the new values and are `not valid` after migration 1 and
-  valid after migration 2; migration 2 runs outside a transaction; `down()` refuses (with counts,
+  schema keeps rows, the checks accept the new values and are validated after the one migration
+  (none `not valid`, added under the 3 s `lock_timeout`), and a violating row is refused; `down()` refuses (with counts,
   nothing changed) while a `closed` row or a pairing row exists; every new check refuses a bad row
   (state/next_attempt_at, state/skip_reason, outcome/detail).
-  *Deviation (T011/T015):* migration 2 is **transactional** — the migrator runs all pending
-  migrations in one `allOrNothing` transaction and a non-transactional one runs on another
-  pooled connection (fresh DB: tables missing; upgrade: waits on its own locks). The test runs
-  both in one transaction instead of "outside a transaction". data-model §4 to be re-ruled by
-  database-engineer. T014 also seeds the payer and a pairing in `organization-merge.e2e.test.ts`
+  *Ruling (T011/T015, 2026-12-08):* collapsed to one migration — the separate `_validate`
+  migration is removed. T014 also seeds the payer and a pairing in `organization-merge.e2e.test.ts`
   (it refuses a declared reference with no seeded row).
 
 **Verification**: `pnpm --filter backend exec vitest run test/integration/crm/migration.test.ts test/integration/crm/organization-merge-participant.test.ts test/unit/db/migrations-registry.test.ts test/unit/db/fk-dependency-drift.test.ts test/unit/db/module-graph.test.ts`;

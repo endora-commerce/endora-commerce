@@ -5,7 +5,6 @@ import {
   Migration20261007T180600CrmOpportunityReferenceAdminUser,
   Migration20261027T020030CrmOpportunityReferenceDocuments,
   Migration20261208T130308CrmQuoteLedMode,
-  Migration20261208T130313CrmQuoteLedModeValidate,
 } from '@endora-commerce/mod-crm/migrations';
 import {
   setupBackendServer,
@@ -737,7 +736,7 @@ describe('crm migration — quote-led mode, up and down', () => {
 
   async function inTransaction(body: (tx: {
     run: <T>(sql: string, params?: unknown[]) => Promise<T[]>;
-    migrate: (which: 'mode' | 'validate', direction: 'up' | 'down') => Promise<void>;
+    migrate: (direction: 'up' | 'down') => Promise<void>;
     refused: (sql: string, params?: unknown[]) => Promise<string | null>;
     validated: () => Promise<Record<string, boolean>>;
   }) => Promise<void>): Promise<void> {
@@ -745,11 +744,8 @@ describe('crm migration — quote-led mode, up and down', () => {
     await em.begin();
     const run = <T>(sql: string, params: unknown[] = []): Promise<T[]> =>
       em.getConnection().execute(sql, params, 'all', em.getTransactionContext()) as Promise<T[]>;
-    const migrate = async (which: 'mode' | 'validate', direction: 'up' | 'down'): Promise<void> => {
-      const migration =
-        which === 'mode'
-          ? new Migration20261208T130308CrmQuoteLedMode(em.getDriver(), em.config)
-          : new Migration20261208T130313CrmQuoteLedModeValidate(em.getDriver(), em.config);
+    const migrate = async (direction: 'up' | 'down'): Promise<void> => {
+      const migration = new Migration20261208T130308CrmQuoteLedMode(em.getDriver(), em.config);
       migration.setTransactionContext(em.getTransactionContext());
       await migration[direction]();
       for (const query of migration.getQueries()) await run(query as string);
@@ -788,14 +784,13 @@ describe('crm migration — quote-led mode, up and down', () => {
     });
   });
 
-  it('keeps the rows down and up; the checks are `not valid` after the first step and valid after the second', async () => {
+  it('keeps the rows down and up; the one migration leaves the four checks validated, none `not valid`', async () => {
     const created = await createCrmOpportunity(h, { assignedAdminUserId: null });
     await inTransaction(async ({ run, migrate, validated }) => {
       const count = async (): Promise<number> =>
         Number((await run<{ n: number }>(`select count(*)::int as n from "crm_opportunities"`))[0]?.n);
       const before = await count();
-      await migrate('validate', 'down');
-      await migrate('mode', 'down');
+      await migrate('down');
       expect(await count()).toBe(before);
       const left = await run<{ table_name: string }>(
         `select table_name from information_schema.tables where table_schema = current_schema()
@@ -803,10 +798,9 @@ describe('crm migration — quote-led mode, up and down', () => {
       );
       expect(left).toEqual([]);
 
-      await migrate('mode', 'up');
-      expect(await validated()).toEqual(Object.fromEntries(CHECKS.map((name) => [name, false])));
-      await migrate('validate', 'up');
+      await migrate('up');
       expect(await validated()).toEqual(Object.fromEntries(CHECKS.map((name) => [name, true])));
+
       expect(await count()).toBe(before);
       expect(
         await run(`select "payer_organization_id" from "crm_opportunities" where "id" = ?`, [created.id]),
@@ -829,7 +823,7 @@ describe('crm migration — quote-led mode, up and down', () => {
          values (gen_random_uuid(), gen_random_uuid(), 'Q-1', ?, 'skipped', 'mode_off', now(), now())`,
         [organizationId],
       );
-      await expect(migrate('mode', 'down')).rejects.toThrow(/closedStages: 1.*pairings: 1/);
+      await expect(migrate('down')).rejects.toThrow(/closedStages: 1.*pairings: 1/);
       // Nothing was changed: the table and the column are still there.
       expect(await run(`select count(*)::int as n from "crm_quote_opportunities"`)).toEqual([{ n: 1 }]);
       expect(
@@ -905,6 +899,22 @@ describe('crm migration — quote-led mode, up and down', () => {
       expect(await refused(`update "crm_opportunities" set "closed_kind" = 'bogus' where "id" = ?`, [created.id])).toMatch(
         /crm_opportunities_closed_kind_check/,
       );
+      expect(await refused(`update "crm_opportunity_statuses" set "kind" = 'bogus' where "code" = 'won'`)).toMatch(
+        /crm_opportunity_statuses_kind_check/,
+      );
+      expect(
+        await refused(`update "crm_opportunity_status_history" set "cause" = 'bogus' where "opportunity_id" = ?`, [created.id]),
+      ).toMatch(/crm_opportunity_status_history_cause_check/);
     });
+  });
+
+  it('adds the checks under a short lock timeout, so a busy table fails fast instead of queueing', async () => {
+    const migration = new Migration20261208T130308CrmQuoteLedMode(h.em().getDriver(), h.em().config);
+    await migration.up();
+    const queries = migration.getQueries().map(String);
+    const first = queries.findIndex((query) => /add constraint "crm_opportunities_closed_kind_check"/.test(query));
+    expect(queries[0]).toMatch(/set local lock_timeout = '3s'/);
+    expect(first).toBeGreaterThan(0);
+    expect(queries.join('\n')).not.toMatch(/not valid/);
   });
 });

@@ -50,7 +50,7 @@ events keeping their vocabulary (R-01); `crm_opportunities.payer_organization_id
 **Primary Dependencies**: existing only (Fastify, MikroORM, Zod, BullMQ, the Command Bus, React 19
 with `@endora-commerce/admin-kit`). **No new dependency.**
 
-**Storage**: PostgreSQL. Two CRM migrations (data-model.md §4: the change, then a non-transactional validate): 1 column on `crm_opportunities`,
+**Storage**: PostgreSQL. One CRM migration (data-model.md §4: checks added validated under `lock_timeout`): 1 column on `crm_opportunities`,
 3 widened check constraints, 2 new columns on `crm_opportunity_status_history`, 4 new tables
 (`crm_quote_opportunities`, `crm_quote_trigger_mappings`, `crm_quote_trigger_outcomes`,
 `crm_seed_marks`). No migration in another module.
@@ -133,7 +133,7 @@ packages/contracts/src/
 
 packages/modules/crm/
 ├── src/manifest.ts           # setting, error codes, edges, palette, merge participation
-├── src/migrations/<stamp>_crm_quote_led_mode.ts, <stamp>_crm_quote_led_mode_validate.ts
+├── src/migrations/<stamp>_crm_quote_led_mode.ts
 ├── src/backend/entities/{crm-quote-opportunity,crm-quote-trigger-mapping,
 │                         crm-quote-trigger-outcome,crm-seed-mark}.entity.ts      # new
 ├── src/backend/entities/{crm-opportunity,crm-opportunity-status,crm-opportunity-status-history}.entity.ts
@@ -237,7 +237,7 @@ specs/197-universal-record-tabs/contracts/record-tab-hosts.md (dated amendment R
    quote's Organization context; a stale `pending` re-run counts as an attempt (R-03).
 
 **`database-engineer` review: done 2026-12-08** and folded into data-model.md §2 and §4 (two
-migrations: `not valid` under `lock_timeout`, then a non-transactional `validate`).
+migration: checks added validated under `lock_timeout`, one transaction).
 
 ## Risks and collision points
 

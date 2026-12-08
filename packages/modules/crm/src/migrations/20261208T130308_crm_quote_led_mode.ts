@@ -8,9 +8,10 @@ import { Migration } from '@mikro-orm/migrations';
  *    archived and a merge re-points first.
  * 2. A fourth stage kind and closing kind, `closed` (FR-053), and a fourth transition cause,
  *    `quote_trigger` (FR-042), with the trigger and the quote that caused the move on the
- *    status history row. Each widened check is dropped and re-added `not valid`, so this step
- *    does not scan the tables; every row written from now on is checked, and the next migration
- *    (`crm_quote_led_mode_validate`) validates the existing ones.
+ *    status history row. Each widened check is dropped and re-added **validated** in this one
+ *    migration: the migrator runs every pending migration in one `allOrNothing` transaction,
+ *    so a separate `VALIDATE` step would gain nothing — it would scan under the same lock.
+ *    Every existing row already holds the wider sets.
  * 3. Four new tables, empty, so their constraints are created valid: the quote ↔ Opportunity
  *    pairing (`crm_quote_opportunities`), the trigger → stage mapping
  *    (`crm_quote_trigger_mappings`, `on delete restrict` to the stage — stricter than the
@@ -44,18 +45,18 @@ export class Migration20261208T130308CrmQuoteLedMode extends Migration {
       `create index "crm_opportunities_payer_organization_id_index" on "crm_opportunities" ("payer_organization_id") where "payer_organization_id" is not null;`,
     );
 
-    // --- 2. The `closed` kind and the `quote_trigger` cause, `not valid` --------
+    // --- 2. The `closed` kind and the `quote_trigger` cause, validated -----------
     this.addSql(`
       alter table "crm_opportunities"
         drop constraint "crm_opportunities_closed_kind_check",
         add constraint "crm_opportunities_closed_kind_check"
-          check ("closed_kind" is null or "closed_kind" in ('won', 'lost', 'closed')) not valid;
+          check ("closed_kind" is null or "closed_kind" in ('won', 'lost', 'closed'));
     `);
     this.addSql(`
       alter table "crm_opportunity_statuses"
         drop constraint "crm_opportunity_statuses_kind_check",
         add constraint "crm_opportunity_statuses_kind_check"
-          check ("kind" in ('open', 'won', 'lost', 'closed')) not valid;
+          check ("kind" in ('open', 'won', 'lost', 'closed'));
     `);
     this.addSql(`
       alter table "crm_opportunity_status_history"
@@ -63,9 +64,9 @@ export class Migration20261208T130308CrmQuoteLedMode extends Migration {
         add column "cause_trigger" varchar(64) null,
         drop constraint "crm_opportunity_status_history_cause_check",
         add constraint "crm_opportunity_status_history_cause_check"
-          check ("cause" in ('manual', 'order_status', 'system', 'created', 'quote_trigger')) not valid,
+          check ("cause" in ('manual', 'order_status', 'system', 'created', 'quote_trigger')),
         add constraint "crm_opportunity_status_history_trigger_check"
-          check (("cause" = 'quote_trigger') = ("cause_trigger" is not null)) not valid;
+          check (("cause" = 'quote_trigger') = ("cause_trigger" is not null));
     `);
 
     // --- 3. New tables -----------------------------------------------------
