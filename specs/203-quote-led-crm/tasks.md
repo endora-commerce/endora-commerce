@@ -53,7 +53,7 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
 
 ## Phase 1 — Setup and gates (A)
 
-- [ ] T001 [A] Worktree is `~/dev/endora/wt-203-quote-led-crm` on `feat/203-quote-led-crm`. Run
+- [x] T001 [A] Worktree is `~/dev/endora/wt-203-quote-led-crm` on `feat/203-quote-led-crm`. Run
   `bash scripts/setup-worktree.sh` if `node_modules` is absent, then `pnpm run build:packages`.
   Re-run research R-16's drift command; record the result in R-16; rebase if it prints anything
   in the listed paths. Confirm `specs/203*` is still free on `origin/master`.
@@ -65,7 +65,7 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
   v1 keeps three kinds, `closed` reads as `lost` on v1); **AQ-2 = A** (operator cancels an
   unanswered customer request → `canceled` → lost); **SEC-1 = A** (v1 and v2 `reason: null`, v2 +
   `reasonKind` for customer-caused moves).
-- [ ] T003 [A] Confirm no spike file is left (research R-01 spike, reverted 2026-12-08):
+- [x] T003 [A] Confirm no spike file is left (research R-01 spike, reverted 2026-12-08):
   `git status --short` is clean.
 
 **Verification**: `pnpm run build:packages` exit 0; research R-14/R-16 updated; `git status` clean.

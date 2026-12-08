@@ -491,3 +491,6 @@ the classic auto-create miss resubmits today (spec note under A-1).
   and records the result here.
 - Spec number 203: `ls -d specs/203*` on `origin/master` printed nothing at plan time.
 - Spike R-01: done and reverted (no file left).
+- **T001 re-run (2026-12-08)** against `origin/master` `e1520f8937`: the drift command printed
+  nothing (5 commits since the base, none in the listed paths); no rebase. `specs/203*` still free
+  on `origin/master`. `pnpm run build:packages` exit 0.
