@@ -1,0 +1,952 @@
+import type { EntityManager } from '@mikro-orm/postgresql';
+import {
+  ERROR_CODES,
+  PRODUCT_VISIBILITY_ERROR_CODES as E,
+  isUuidShape,
+  websiteRuleAuditSource,
+  type CatalogAttributeReadPort,
+  type CatalogProductReadPort,
+  type CatalogueReferencePricePort,
+  type ProductRuleAttributesResponse,
+  type ProductRuleCreateBody,
+  type ProductRuleDefinition,
+  type ProductRuleDetail,
+  type ProductRuleUpdateBody,
+  type ProductRuleView,
+  type ProductGlobalStatus,
+  type ProductStatusHookData,
+  type WebsiteRulePreviewCreateBody,
+  type WebsiteRulePreviewResponse,
+} from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { EventBus } from '@endora-commerce/platform/events';
+import { HttpError } from '@endora-commerce/platform/http';
+import type { SalesChannelMembershipPort, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
+import {
+  productRuleCreateCommand,
+  productRuleDeleteCommand,
+  productRuleUpdateCommand,
+  websiteRuleAttachCommand,
+  websiteRuleChangeCommand,
+  websiteRuleDetachCommand,
+  websiteRuleSweepDeletedChannelsCommand,
+  type WebsiteRuleConfirmed,
+} from '../commands/website-rule-commands.js';
+import { ProductRule } from '../entities/product-rule.entity.js';
+import { WebsiteRuleAttachment } from '../entities/website-rule-attachment.entity.js';
+import { WebsiteRulePreview } from '../entities/website-rule-preview.entity.js';
+import type { WebsiteRuleGovernorHandle } from './membership-governor.js';
+import {
+  isLive,
+  isRuleMember,
+  ruleAttributeIndex,
+  ruleCurrencies,
+  validateRuleDefinition,
+  type CataloguePriceFact,
+  type ProductRuleFacts,
+  type RuleAttributeIndex,
+} from './product-rule-evaluator.js';
+import { uuidArray } from '../sql-arrays.js';
+
+/**
+ * The website rule (research R-9 – R-11; FR-050 – FR-061,
+ * FR-072, FR-079; threat model TM-10, TM-11).
+ *
+ * A named product rule governs the product membership of the sales channels it is attached to.
+ * Attaching it or changing an attached rule's definition goes through a **preview**: a job
+ * evaluates the draft over every product and stores the join / leave snapshot; the creator
+ * confirms it (a Command), and the apply job writes **exactly** that snapshot (SC-004) with the
+ * governor's write token, in transactions of {@link WebsiteRuleLimits.applyBatch}. From then on the
+ * **steady state** keeps the channel in step: products marked by catalogue events and flag
+ * refreshes are re-evaluated by a debounced job, window boundaries of a designated book schedule a
+ * reconcile, and every governed channel is reconciled hourly.
+ *
+ * Every membership write is the kernel's (`SalesChannelMembershipPort`) with the governor token
+ * and `source: website_rule:<id>` (FR-072); each runs inside an EventBus scope around its
+ * transaction, so the audit rows, the events and the cache drops follow the commit (#1926). The
+ * admissions ledger (`website_rule_admissions`) gains a row with each token add and loses it with
+ * each token remove, in the same transaction (data-model N2).
+ *
+ * A channel that no longer exists is ignored everywhere: a preview does not evaluate it, a confirm
+ * does not attach it, and the apply and steady-state jobs skip an attachment whose channel is gone.
+ */
+
+export interface WebsiteRuleLimits {
+  /** TM-11: standing (pending or ready, unexpired) previews per administrator. */
+  maxConcurrentPreviewsPerAdmin: number;
+  /** TM-11: rows `website_rule_preview_changes` may hold in all. */
+  maxPreviewChanges: number;
+  /** Membership changes per apply transaction (R-11). */
+  applyBatch: number;
+}
+
+export const DEFAULT_WEBSITE_RULE_LIMITS: Readonly<WebsiteRuleLimits> = Object.freeze({
+  maxConcurrentPreviewsPerAdmin: 3,
+  maxPreviewChanges: 2_000_000,
+  applyBatch: 500,
+});
+
+/** A preview lives 15 minutes (data-model §3). */
+export const PREVIEW_TTL_MS = 15 * 60_000;
+/** Products read per evaluation batch (R-11 cost estimate). */
+export const EVALUATION_BATCH = 1_000;
+/** Marks taken per steady-state evaluation run. */
+export const MARK_BATCH = 1_000;
+
+/** Where the service asks for its jobs; the worker file implements it over BullMQ. */
+export interface WebsiteRuleJobs {
+  enqueuePreview(previewId: string): Promise<void>;
+  enqueueApply(previewId: string): Promise<void>;
+  enqueueEvaluate(): Promise<void>;
+  /** A reconcile of every governed channel at `at` (a designated book's window boundary). */
+  enqueueReconcileAt(at: Date, key: string): Promise<void>;
+}
+
+export interface WebsiteRuleServiceDeps {
+  readonly emFactory: () => EntityManager;
+  readonly commandBus: CommandBus;
+  readonly eventBus: Pick<EventBus, 'run'>;
+  readonly membership: () => Pick<SalesChannelMembershipPort, 'addManyToChannel' | 'removeManyFromChannel' | 'removeFromChannel' | 'filterEntityIdsInChannel'>;
+  readonly channels: () => Pick<SalesChannelResolutionPort, 'getById' | 'listAll'>;
+  readonly products: () => Pick<CatalogProductReadPort, 'findByIds' | 'listPricingRefs' | 'listChannelStatuses'>;
+  readonly attributes: () => Pick<CatalogAttributeReadPort, 'listAll'>;
+  readonly prices: () => Pick<CatalogueReferencePricePort, 'designationStatuses'>;
+  /** Holds the write token; kept in the module's closure, never the container (TM-10). */
+  readonly governor: WebsiteRuleGovernorHandle;
+  readonly jobs: WebsiteRuleJobs;
+  readonly now?: () => Date;
+  readonly limits?: Partial<WebsiteRuleLimits>;
+}
+
+/** A governed channel: an attachment whose channel still exists, with its rule. */
+export interface GovernedChannel {
+  readonly salesChannelId: string;
+  readonly productRuleId: string;
+  readonly productRuleName: string;
+  readonly definition: ProductRuleDefinition;
+}
+
+/** One attachment row with its rule, as the governed-channel reads select it. */
+interface GovernedRow {
+  readonly sales_channel_id: string;
+  readonly product_rule_id: string;
+  readonly name: string;
+  readonly definition: ProductRuleDefinition;
+}
+
+function toGovernedChannel(r: GovernedRow): GovernedChannel {
+  return { salesChannelId: r.sales_channel_id, productRuleId: r.product_rule_id, productRuleName: r.name, definition: r.definition };
+}
+
+/** What the facts of one evaluation read: the attribute catalogue and the usable price flags. */
+interface EvaluationContext {
+  readonly attributes: RuleAttributeIndex;
+  /** Currency → served generation, for the currencies whose flags a rule may read now. */
+  readonly generations: ReadonlyMap<string, number>;
+}
+
+function chunks<T>(values: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < values.length; i += size) out.push(values.slice(i, i + size));
+  return out;
+}
+
+function previewNotFound(): HttpError {
+  return new HttpError(404, ERROR_CODES.NOT_FOUND, 'Website rule preview not found.');
+}
+
+export class WebsiteRuleService {
+  readonly limits: Readonly<WebsiteRuleLimits>;
+
+  constructor(private readonly deps: WebsiteRuleServiceDeps) {
+    this.limits = Object.freeze({ ...DEFAULT_WEBSITE_RULE_LIMITS, ...deps.limits });
+  }
+
+  /** The same service on the same deps with some limits replaced; this one is left as it is. */
+  withLimits(limits: Partial<WebsiteRuleLimits>): WebsiteRuleService {
+    return new WebsiteRuleService({ ...this.deps, limits: { ...this.limits, ...limits } });
+  }
+
+  #now(): Date {
+    return this.deps.now?.() ?? new Date();
+  }
+
+  #em(): EntityManager {
+    return this.deps.emFactory().fork();
+  }
+
+  // ── Product rules (FR-050, FR-056) ──────────────────────────────────────────────
+
+  /** FR-050 — the attributes a rule may name, for the rule editor. */
+  async listAttributes(): Promise<ProductRuleAttributesResponse> {
+    const all = await this.deps.attributes().listAll();
+    const index = ruleAttributeIndex(all);
+    return {
+      items: all
+        .filter((a) => index.has(a.key))
+        .map((a) => {
+          const kind = index.get(a.key)!;
+          return {
+            key: a.key,
+            labelDefault: a.labelDefault,
+            label: a.label,
+            kind: kind.kind,
+            options: kind.kind === 'choice' ? a.options.map((o) => ({ key: o.value, labelDefault: o.labelDefault, label: o.label })) : [],
+          };
+        })
+        .sort((a, b) => a.key.localeCompare(b.key)),
+    };
+  }
+
+  async #assertDefinitionValid(definition: ProductRuleDefinition): Promise<void> {
+    const issues = validateRuleDefinition(definition, ruleAttributeIndex(await this.deps.attributes().listAll()));
+    if (issues.length > 0) {
+      throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'The rule names an attribute or option it cannot use.', [...issues]);
+    }
+  }
+
+  /**
+   * T103 — a saved rule with the channels it governs, for the rule editor. A channel deleted while
+   * governed is left out, as a change preview leaves it out.
+   */
+  async getRule(id: string): Promise<ProductRuleDetail> {
+    const em = this.#em();
+    const rule = await em.findOne(ProductRule, { id });
+    if (!rule) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product rule not found.');
+    const dead = new Set(await this.#deadAttachments(id));
+    const attachments = (await em.find(WebsiteRuleAttachment, { productRuleId: id }, { orderBy: { salesChannelId: 'asc' } }))
+      .filter((a) => !dead.has(a.salesChannelId))
+      .map((a) => ({ salesChannelId: a.salesChannelId, attachedAt: a.attachedAt.toISOString() }));
+    return { ...view(rule), attachments };
+  }
+
+  async createRule(body: ProductRuleCreateBody): Promise<ProductRuleView> {
+    await this.#assertDefinitionValid(body.definition);
+    return view(await this.deps.commandBus.run(productRuleCreateCommand(body)));
+  }
+
+  async updateRule(id: string, body: ProductRuleUpdateBody, expectedVersion: number | undefined): Promise<ProductRuleView> {
+    if (body.definition !== undefined) await this.#assertDefinitionValid(body.definition);
+    return view(await this.deps.commandBus.run(productRuleUpdateCommand(id, body, expectedVersion, await this.#deadAttachments(id))));
+  }
+
+  async deleteRule(id: string, expectedVersion: number | undefined): Promise<void> {
+    await this.deps.commandBus.run(productRuleDeleteCommand(id, expectedVersion, await this.#deadAttachments(id)));
+  }
+
+  /** Channels attached to `ruleId` that no longer exist (deleted while governed). */
+  async #deadAttachments(ruleId: string): Promise<string[]> {
+    const rows = await this.#em().find(WebsiteRuleAttachment, { productRuleId: ruleId });
+    const dead: string[] = [];
+    for (const r of rows) if ((await this.deps.channels().getById(r.salesChannelId)) === null) dead.push(r.salesChannelId);
+    return dead;
+  }
+
+  // ── Previews (FR-053, TM-11) ─────────────────────────────────────────────────────
+
+  /**
+   * Enqueue a preview of attaching or changing a rule; the job evaluates it. With
+   * `expectedVersion` (the `If-Match` of the version the administrator read) a rule that moved
+   * since is refused, so a change drafted on an older definition cannot replace a newer one (T103).
+   */
+  async createPreview(
+    adminUserId: string,
+    body: WebsiteRulePreviewCreateBody,
+    expectedVersion?: number,
+  ): Promise<{ previewId: string }> {
+    const em = this.#em();
+    const rule = await em.findOne(ProductRule, { id: body.productRuleId });
+    if (!rule) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product rule not found.');
+    if (expectedVersion !== undefined && rule.version !== expectedVersion) {
+      throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'The product rule changed since it was read.', { currentVersion: rule.version });
+    }
+    const now = this.#now();
+
+    let salesChannelIds: string[];
+    let definition: ProductRuleDefinition;
+    if (body.kind === 'attach') {
+      salesChannelIds = [...new Set(body.salesChannelIds)].sort();
+      definition = rule.definition;
+      const held = await em.find(WebsiteRuleAttachment, { salesChannelId: { $in: salesChannelIds } });
+      if (held.length > 0) {
+        throw new HttpError(409, E.CHANNEL_ALREADY_GOVERNED, 'A sales channel of this preview already follows a product rule.', {
+          channelCount: held.length,
+        });
+      }
+      for (const id of salesChannelIds) {
+        if ((await this.deps.channels().getById(id)) === null) {
+          throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'A sales channel of this preview does not exist.', [
+            { path: 'salesChannelIds', issue: 'unknown sales channel' },
+          ]);
+        }
+      }
+    } else {
+      await this.#assertDefinitionValid(body.definition);
+      definition = body.definition;
+      const dead = new Set(await this.#deadAttachments(rule.id));
+      salesChannelIds = (await em.find(WebsiteRuleAttachment, { productRuleId: rule.id }))
+        .map((a) => a.salesChannelId)
+        .filter((id) => !dead.has(id))
+        .sort();
+    }
+
+    // TM-11 — standing previews of this administrator, and the snapshot table as a whole.
+    const [standing] = await em.getConnection().execute<Array<{ n: number }>>(
+      `select count(*)::int as n from "website_rule_previews"
+        where "created_by_admin_user_id" = ? and "status" in ('pending', 'ready') and "expires_at" > ?`,
+      [adminUserId, now],
+    );
+    if (standing!.n >= this.limits.maxConcurrentPreviewsPerAdmin) {
+      throw new HttpError(409, E.WEBSITE_RULE_PREVIEW_LIMIT, 'Too many previews are waiting; confirm one or let it expire.', {
+        limit: this.limits.maxConcurrentPreviewsPerAdmin,
+      });
+    }
+    if ((await this.#previewChangeRows(em)) >= this.limits.maxPreviewChanges) {
+      throw new HttpError(409, E.WEBSITE_RULE_PREVIEW_LIMIT, 'The preview store is full; try again when earlier previews expired.');
+    }
+
+    // command-coverage-ignore: a preview is a short-lived, per-administrator scratch snapshot (TTL,
+    // swept on expiry) that changes no domain state; its confirm is the audited Command.
+    const preview = em.create(WebsiteRulePreview, {
+      kind: body.kind,
+      productRuleId: rule.id,
+      definition,
+      ruleVersion: rule.version,
+      salesChannelIds,
+      createdByAdminUserId: adminUserId,
+      expiresAt: new Date(now.getTime() + PREVIEW_TTL_MS),
+    });
+    await em.persist(preview).flush();
+    await this.deps.jobs.enqueuePreview(preview.id);
+    return { previewId: preview.id };
+  }
+
+  async #previewChangeRows(em: EntityManager): Promise<number> {
+    const [row] = await em.getConnection().execute<Array<{ n: number }>>(`select count(*)::int as n from "website_rule_preview_changes"`);
+    return row!.n;
+  }
+
+  /** The preview, to its creator only (TM-11: anyone else gets not found). */
+  async getPreview(adminUserId: string, previewId: string): Promise<WebsiteRulePreviewResponse> {
+    if (!isUuidShape(previewId)) throw previewNotFound();
+    const preview = await this.#em().findOne(WebsiteRulePreview, { id: previewId });
+    if (!preview || preview.createdByAdminUserId !== adminUserId) throw previewNotFound();
+    const expired = (preview.status === 'pending' || preview.status === 'ready') && preview.expiresAt.getTime() <= this.#now().getTime();
+    return { status: expired ? 'expired' : preview.status, counts: preview.counts ?? {}, expiresAt: preview.expiresAt.toISOString() };
+  }
+
+  /**
+   * The preview job: evaluate the definition over every product for every channel the preview
+   * names that still exists, and store the join / leave snapshot. A snapshot that would pass the
+   * table cap fails the preview and keeps nothing (TM-11).
+   */
+  async runPreview(previewId: string): Promise<void> {
+    const em = this.#em();
+    const preview = await em.findOne(WebsiteRulePreview, { id: previewId });
+    if (!preview || preview.status !== 'pending') return;
+    const channelIds: string[] = [];
+    for (const id of preview.salesChannelIds) if ((await this.deps.channels().getById(id)) !== null) channelIds.push(id);
+
+    const counts: Record<string, { join: number; leave: number }> = Object.fromEntries(channelIds.map((id) => [id, { join: 0, leave: 0 }]));
+    const budget = this.limits.maxPreviewChanges - (await this.#previewChangeRows(em));
+    let written = 0;
+    const fail = async (): Promise<void> => {
+      await em.getConnection().execute(`delete from "website_rule_preview_changes" where "preview_id" = ?`, [previewId]);
+      await em.getConnection().execute(`update "website_rule_previews" set "status" = 'failed' where "id" = ?`, [previewId]);
+    };
+
+    const context = await this.#context([preview.definition]);
+    const ids = (await this.deps.products().listPricingRefs()).map((p) => p.id);
+    for (const batch of chunks(ids, EVALUATION_BATCH)) {
+      const facts = await this.#facts(batch, context);
+      for (const channelId of channelIds) {
+        const { joins, leaves } = await this.#diff(channelId, preview.definition, batch, facts, context);
+        if (written + joins.length + leaves.length > budget) {
+          await fail();
+          return;
+        }
+        await this.#insertChanges(em, previewId, channelId, joins, 'join');
+        await this.#insertChanges(em, previewId, channelId, leaves, 'leave');
+        written += joins.length + leaves.length;
+        counts[channelId]!.join += joins.length;
+        counts[channelId]!.leave += leaves.length;
+      }
+    }
+    await em
+      .getConnection()
+      .execute(`update "website_rule_previews" set "status" = 'ready', "counts" = ?::jsonb where "id" = ? and "status" = 'pending'`, [
+        JSON.stringify(counts),
+        previewId,
+      ]);
+  }
+
+  async #insertChanges(em: EntityManager, previewId: string, channelId: string, productIds: readonly string[], op: 'join' | 'leave'): Promise<void> {
+    if (productIds.length === 0) return;
+    await em.getConnection().execute(
+      `insert into "website_rule_preview_changes" ("preview_id", "sales_channel_id", "product_id", "op")
+       select ?, ?, p, ? from unnest(?::uuid[]) as t(p) on conflict do nothing`,
+      [previewId, channelId, op, uuidArray(productIds)],
+    );
+  }
+
+  /** Confirm a ready preview: the attach / change Command, then the apply job (SC-004). */
+  async confirmPreview(adminUserId: string, previewId: string): Promise<WebsiteRuleConfirmed> {
+    if (!isUuidShape(previewId)) throw previewNotFound();
+    const preview = await this.#em().findOne(WebsiteRulePreview, { id: previewId });
+    if (!preview || preview.createdByAdminUserId !== adminUserId) throw previewNotFound();
+    // A channel deleted since the preview ran is not attached (and its snapshot rows are skipped).
+    const existing = new Set<string>();
+    for (const id of Object.keys(preview.counts ?? {})) if ((await this.deps.channels().getById(id)) !== null) existing.add(id);
+    const now = this.#now();
+    const command =
+      preview.kind === 'attach'
+        ? websiteRuleAttachCommand(previewId, adminUserId, now, existing)
+        : websiteRuleChangeCommand(previewId, adminUserId, now, preview.productRuleId ? await this.#deadAttachments(preview.productRuleId) : []);
+    const confirmed = await this.deps.commandBus.run(command);
+    await this.deps.jobs.enqueueApply(previewId);
+    await this.scheduleWindowBoundaries();
+    return confirmed;
+  }
+
+  /**
+   * The apply job: write the confirmed preview's snapshot with the governor token, a batch per
+   * transaction; each processed row is deleted with its batch, so a retried job continues where it
+   * stopped. A join for a product no longer live is skipped (FR-079); a row whose channel is no
+   * longer governed by this rule (detached, channel deleted) is skipped.
+   */
+  async applyPreview(previewId: string): Promise<{ applied: number }> {
+    const em = this.#em();
+    const preview = await em.findOne(WebsiteRulePreview, { id: previewId });
+    if (!preview || preview.status !== 'applied' || !preview.productRuleId) return { applied: 0 };
+    const ruleId = preview.productRuleId;
+    let applied = 0;
+    for (;;) {
+      const rows = await em.getConnection().execute<Array<{ sales_channel_id: string; product_id: string; op: 'join' | 'leave' }>>(
+        `select "sales_channel_id", "product_id", "op" from "website_rule_preview_changes" where "preview_id" = ?
+          order by "sales_channel_id", "op", "product_id" limit ?`,
+        [previewId, this.limits.applyBatch],
+      );
+      if (rows.length === 0) break;
+      const live = await this.#liveIds(rows.filter((r) => r.op === 'join').map((r) => r.product_id));
+      applied += await this.#inTransaction(async (tx) => {
+        // The batch is ordered by channel, then joins before leaves: one set-based write per group.
+        const groups = new Map<string, { join: string[]; leave: string[] }>();
+        for (const row of rows) {
+          if (row.op === 'join' && !live.has(row.product_id)) continue;
+          let group = groups.get(row.sales_channel_id);
+          if (!group) groups.set(row.sales_channel_id, (group = { join: [], leave: [] }));
+          group[row.op].push(row.product_id);
+        }
+        let changed = 0;
+        for (const [channelId, group] of groups) {
+          if (!(await this.#governedBy(tx, channelId, ruleId))) continue;
+          changed += await this.#writeMany(tx, channelId, group.join, 'join', ruleId);
+          changed += await this.#writeMany(tx, channelId, group.leave, 'leave', ruleId);
+        }
+        await tx.getConnection().execute(
+          `delete from "website_rule_preview_changes" where "preview_id" = ? and ("sales_channel_id", "product_id", "op") in
+             (select * from unnest(?::uuid[], ?::uuid[], ?::varchar[]))`,
+          [
+            previewId,
+            uuidArray(rows.map((r) => r.sales_channel_id)),
+            uuidArray(rows.map((r) => r.product_id)),
+            `{${rows.map((r) => r.op).join(',')}}`,
+          ],
+          'run',
+          tx.getTransactionContext(),
+        );
+        return changed;
+      });
+    }
+    return { applied };
+  }
+
+  /** Detach (FR-058). */
+  async detach(salesChannelId: string): Promise<void> {
+    if (!isUuidShape(salesChannelId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'No product rule governs this sales channel.');
+    await this.deps.commandBus.run(websiteRuleDetachCommand(salesChannelId));
+  }
+
+  // ── Steady state (R-11, SC-005, Q2 A) ───────────────────────────────────────────
+
+  /** Mark products for re-evaluation on every governed channel; durable before it returns. */
+  async markProducts(productIds: readonly string[]): Promise<void> {
+    const ids = [...new Set(productIds.filter(isUuidShape))];
+    if (ids.length === 0) return;
+    await this.#em().getConnection().execute(
+      `insert into "website_rule_stale_products" ("product_id", "marked_at")
+       select p, clock_timestamp() from unnest(?::uuid[]) as t(p)
+       on conflict ("product_id") do update set "marked_at" = excluded."marked_at"`,
+      [uuidArray(ids)],
+    );
+  }
+
+  // ── Reactivation (FR-092, FR-093, H2 A, Q1 A, N2, N3) ─────────────────────────
+
+  /**
+   * The `beforeCommit` hook of every catalog status writer (`CATALOG_HOOKABLE_ACTIONS`), on the
+   * writing Command's transaction. A product that becomes live again — its global status to
+   * active, or un-archived, while not deleted — leaves every governed channel; a **channel** status
+   * (scope level `channel`; a per-language status never counts) whose effective value moves to
+   * active — a stored `null` reads the global status — leaves that governed channel. Except the
+   * first channel-status write on a channel after the product's admission (Q1 A), which only sets
+   * `post_admission_status_seen` — and only while the effective status it starts from is the one
+   * admission recorded (`admitted_channel_status`, R-11): a write the hook never saw in between (a
+   * bulk channel status, FR-113) makes the next one an ordinary write
+   * ({@link channelStatusWriteOutcome}). Each removal is the governor token's, deletes the admissions row
+   * (N2) and marks the product, so the rule re-admits it on its next evaluation (SC-005).
+   */
+  async applyStatusWrite(tx: EntityManager, data: ProductStatusHookData): Promise<void> {
+    const changes = data.products.filter(
+      (p): p is typeof p & { before: ProductGlobalStatus; after: ProductGlobalStatus } => p.before !== null && p.after !== null,
+    );
+    if (changes.length === 0) return;
+    const conn = tx.getConnection();
+    const trx = tx.getTransactionContext();
+    const attached = await conn.execute<Array<{ sales_channel_id: string; product_rule_id: string }>>(
+      `select "sales_channel_id", "product_rule_id" from "website_rule_attachments"`,
+      [],
+      'all',
+      trx,
+    );
+    if (attached.length === 0) return;
+    const ruleOf = new Map(attached.map((a) => [a.sales_channel_id, a.product_rule_id]));
+    const ids = changes.map((p) => p.productId);
+    const ledger = await conn.execute<Array<{ sales_channel_id: string; product_id: string; seen: boolean; admitted: ChannelStatus | null }>>(
+      `select "sales_channel_id", "product_id", "post_admission_status_seen" as "seen", "admitted_channel_status" as "admitted"
+         from "website_rule_admissions" where "product_id" = any(?::uuid[]) for update`,
+      [uuidArray(ids)],
+      'all',
+      trx,
+    );
+    const key = (channelId: string, productId: string) => `${channelId}|${productId}`;
+    const admissions = new Map(ledger.map((r) => [key(r.sales_channel_id, r.product_id), { seen: r.seen, admittedStatus: r.admitted }]));
+    const live = (g: ProductGlobalStatus) => g.status === 'active' && !g.archived && !g.deleted;
+
+    const removals: Array<{ channelId: string; productId: string }> = [];
+    const firstWrites: Array<{ channelId: string; productId: string }> = [];
+    for (const p of changes) {
+      if (!live(p.before) && live(p.after)) {
+        for (const channelId of ruleOf.keys()) removals.push({ channelId, productId: p.productId });
+        continue;
+      }
+      for (const cell of p.channelStatuses) {
+        if (cell.languageCode !== null || !ruleOf.has(cell.salesChannelId)) continue;
+        const admission = admissions.get(key(cell.salesChannelId, p.productId));
+        const outcome = channelStatusWriteOutcome(admission, cell.before ?? p.before.status, cell.after ?? p.after.status);
+        if (outcome === 'reactivation') removals.push({ channelId: cell.salesChannelId, productId: p.productId });
+        else if (admission?.seen === false) firstWrites.push({ channelId: cell.salesChannelId, productId: p.productId });
+      }
+    }
+
+    for (const w of firstWrites) {
+      await conn.execute(
+        `update "website_rule_admissions" set "post_admission_status_seen" = true where "sales_channel_id" = ? and "product_id" = ?`,
+        [w.channelId, w.productId],
+        'run',
+        trx,
+      );
+    }
+    for (const r of removals) {
+      const options = { em: tx, governorToken: this.deps.governor.token(), source: websiteRuleAuditSource(ruleOf.get(r.channelId)!) };
+      await this.deps.membership().removeFromChannel(r.channelId, 'product', r.productId, options);
+      await conn.execute(
+        `delete from "website_rule_admissions" where "sales_channel_id" = ? and "product_id" = ?`,
+        [r.channelId, r.productId],
+        'run',
+        trx,
+      );
+    }
+    const reactivated = [...new Set(removals.map((r) => r.productId))];
+    if (reactivated.length > 0) {
+      await conn.execute(
+        `insert into "website_rule_stale_products" ("product_id", "marked_at")
+         select p, clock_timestamp() from unnest(?::uuid[]) as t(p)
+         on conflict ("product_id") do update set "marked_at" = excluded."marked_at"`,
+        [uuidArray(reactivated)],
+        'run',
+        trx,
+      );
+    }
+  }
+
+  /**
+   * The debounced job: evaluate marked products on every governed channel and apply the
+   * difference. Only marks older than the read's start are cleared, so a mark taken meanwhile is
+   * evaluated by the next run. With no governed channel the marks are simply cleared.
+   */
+  async evaluateMarked(): Promise<{ evaluated: number; changed: number }> {
+    const em = this.#em();
+    let evaluated = 0;
+    let changed = 0;
+    for (;;) {
+      const [clock] = await em.getConnection().execute<Array<{ at: Date }>>(`select clock_timestamp() as "at"`);
+      const marks = await em.getConnection().execute<Array<{ product_id: string }>>(
+        `select "product_id" from "website_rule_stale_products" where "marked_at" < ? order by "marked_at" limit ?`,
+        [clock!.at, MARK_BATCH],
+      );
+      if (marks.length === 0) break;
+      const ids = marks.map((m) => m.product_id);
+      const governed = await this.governedChannels();
+      if (governed.length > 0) {
+        changed += await this.#reconcile(governed, ids);
+        evaluated += ids.length;
+      }
+      await em.getConnection().execute(
+        `delete from "website_rule_stale_products" where "product_id" = any(?::uuid[]) and "marked_at" < ?`,
+        [uuidArray(ids), clock!.at],
+      );
+    }
+    return { evaluated, changed };
+  }
+
+  /**
+   * The hourly reconcile (and a window boundary's): every governed channel against every product;
+   * then any confirmed preview whose snapshot is still unapplied, and expired previews are swept.
+   */
+  async reconcileAll(): Promise<{ changed: number }> {
+    // First the rows of channels deleted while the module was off (no event reached it).
+    await this.sweepDeletedChannels();
+    const governed = await this.governedChannels();
+    let changed = 0;
+    if (governed.length > 0) {
+      const ids = (await this.deps.products().listPricingRefs()).map((p) => p.id);
+      for (const batch of chunks(ids, EVALUATION_BATCH)) changed += await this.#reconcile(governed, batch);
+    }
+    const em = this.#em();
+    const unapplied = await em.getConnection().execute<Array<{ id: string }>>(
+      `select distinct "preview_id" as id from "website_rule_preview_changes" c
+         join "website_rule_previews" p on p."id" = c."preview_id" where p."status" = 'applied'`,
+    );
+    for (const { id } of unapplied) changed += (await this.applyPreview(id)).applied;
+    await em.getConnection().execute(
+      `delete from "website_rule_previews" where ("status" in ('pending', 'ready', 'failed', 'expired') and "expires_at" < ?)
+          or ("status" = 'applied' and "expires_at" < ? and not exists (select 1 from "website_rule_preview_changes" c where c."preview_id" = "website_rule_previews"."id"))`,
+      [this.#now(), this.#now()],
+    );
+    await this.scheduleWindowBoundaries();
+    return { changed };
+  }
+
+  /**
+   * Delete the attachment and admissions rows of every channel that no longer resolves. A
+   * sales channel deleted while governed leaves them (no foreign key leaves this module,
+   * data-model §0). Run on every `sales_channels.lifecycle_changed` — a delete emits it, and there
+   * is no dedicated delete event — and at the start of the hourly reconcile. Idempotent; a
+   * deactivated channel still resolves and keeps its rows. Answers the channels swept.
+   *
+   * The rows are operator configuration, so the delete is one Command with one audit entry
+   * ({@link websiteRuleSweepDeletedChannelsCommand}, Constitution XIII); both callers run in the
+   * system scope (the lifecycle subscriber and the reconcile worker), which the Command Bus needs.
+   * Nothing gone: no Command, no entry.
+   */
+  async sweepDeletedChannels(): Promise<string[]> {
+    const conn = this.#em().getConnection();
+    const rows = await conn.execute<Array<{ sales_channel_id: string }>>(
+      `select "sales_channel_id" from "website_rule_attachments"
+       union select "sales_channel_id" from "website_rule_admissions"`,
+    );
+    if (rows.length === 0) return [];
+    const live = await this.#liveChannelIds();
+    const gone = rows.map((r) => r.sales_channel_id).filter((id) => !live.has(id));
+    if (gone.length === 0) return [];
+    return this.deps.commandBus.run(websiteRuleSweepDeletedChannelsCommand(gone));
+  }
+
+  /**
+   * Window boundaries (R-11): a designated book entering or leaving its window changes whether a
+   * price condition on its currency can be met, with no event to say so. Each future boundary of
+   * a currency an attached rule names schedules a reconcile at that instant (one job per boundary).
+   */
+  async scheduleWindowBoundaries(): Promise<number> {
+    const governed = await this.governedChannels();
+    const currencies = [...new Set(governed.flatMap((g) => ruleCurrencies(g.definition)))];
+    if (currencies.length === 0) return 0;
+    const rows = await this.#em().getConnection().execute<Array<{ currency_code: string; price_list_id: string; sales_channel_id: string }>>(
+      `select "currency_code", "price_list_id", "sales_channel_id" from "catalogue_price_designations" where "currency_code" = any(?::text[])`,
+      [`{${currencies.join(',')}}`],
+    );
+    if (rows.length === 0) return 0;
+    const designated = rows.map((r) => ({ currencyCode: r.currency_code.trim(), priceListId: r.price_list_id, salesChannelId: r.sales_channel_id }));
+    const statuses = await this.deps.prices().designationStatuses(designated);
+    const now = this.#now().getTime();
+    let scheduled = 0;
+    for (const [i, status] of statuses.entries()) {
+      for (const boundary of [status.window?.startsAt, status.window?.endsAt]) {
+        if (!boundary) continue;
+        const at = new Date(boundary);
+        if (at.getTime() <= now) continue;
+        await this.deps.jobs.enqueueReconcileAt(at, `${designated[i]!.currencyCode}:${at.toISOString()}`);
+        scheduled += 1;
+      }
+    }
+    return scheduled;
+  }
+
+  // ── Port (FR-055) ───────────────────────────────────────────────────────────────
+
+  /**
+   * Every attachment whose channel still exists, with its rule: the attachments in one statement
+   * and their channels resolved in one batch, not one lookup per attachment.
+   */
+  async governedChannels(): Promise<GovernedChannel[]> {
+    const rows = await this.#em().getConnection().execute<GovernedRow[]>(
+      `select a."sales_channel_id", a."product_rule_id", r."name", r."definition"
+         from "website_rule_attachments" a join "product_rules" r on r."id" = a."product_rule_id"
+        order by a."sales_channel_id"`,
+    );
+    if (rows.length === 0) return [];
+    const live = await this.#liveChannelIds();
+    return rows.filter((r) => live.has(r.sales_channel_id)).map(toGovernedChannel);
+  }
+
+  /** The rule governing `salesChannelId`, or `null` (not governed, or the channel is gone). */
+  async governingFor(salesChannelId: string): Promise<GovernedChannel | null> {
+    if (!isUuidShape(salesChannelId)) return null;
+    const [row] = await this.#em().getConnection().execute<GovernedRow[]>(
+      `select a."sales_channel_id", a."product_rule_id", r."name", r."definition"
+         from "website_rule_attachments" a join "product_rules" r on r."id" = a."product_rule_id"
+        where a."sales_channel_id" = ?`,
+      [salesChannelId],
+    );
+    if (row === undefined || (await this.deps.channels().getById(salesChannelId)) === null) return null;
+    return toGovernedChannel(row);
+  }
+
+  /** The ids of every channel that still exists, in one read. */
+  async #liveChannelIds(): Promise<ReadonlySet<string>> {
+    return new Set((await this.deps.channels().listAll()).map((c) => c.id));
+  }
+
+  /** Whether each product meets the rule governing the channel now; `null` ⇒ not governed. */
+  async meetsRule(salesChannelId: string, productIds: readonly string[]): Promise<ReadonlyMap<string, boolean> | null> {
+    if (!isUuidShape(salesChannelId)) return null;
+    const governed = await this.governingFor(salesChannelId);
+    if (!governed) return null;
+    const ids = [...new Set(productIds)].filter(isUuidShape);
+    const context = await this.#context([governed.definition]);
+    const out = new Map<string, boolean>(productIds.map((id) => [id, false]));
+    for (const batch of chunks(ids, EVALUATION_BATCH)) {
+      const facts = await this.#facts(batch, context);
+      for (const id of batch) {
+        const f = facts.get(id);
+        out.set(id, f !== undefined && isRuleMember(governed.definition, f, context.attributes));
+      }
+    }
+    return out;
+  }
+
+  // ── Internals ─────────────────────────────────────────────────────────────────────────
+
+  /** Re-evaluate `productIds` on every governed channel and apply the difference. */
+  async #reconcile(governed: readonly GovernedChannel[], productIds: readonly string[]): Promise<number> {
+    const context = await this.#context(governed.map((g) => g.definition));
+    const facts = await this.#facts(productIds, context);
+    let changed = 0;
+    for (const g of governed) {
+      const { joins, leaves } = await this.#diff(g.salesChannelId, g.definition, productIds, facts, context);
+      const writes = [...joins.map((p) => [p, 'join'] as const), ...leaves.map((p) => [p, 'leave'] as const)];
+      for (const batch of chunks(writes, this.limits.applyBatch)) {
+        changed += await this.#inTransaction(async (tx) => {
+          if (!(await this.#governedBy(tx, g.salesChannelId, g.productRuleId))) return 0;
+          const ids = (op: 'join' | 'leave') => batch.filter(([, o]) => o === op).map(([productId]) => productId);
+          return (
+            (await this.#writeMany(tx, g.salesChannelId, ids('join'), 'join', g.productRuleId)) +
+            (await this.#writeMany(tx, g.salesChannelId, ids('leave'), 'leave', g.productRuleId))
+          );
+        });
+      }
+    }
+    return changed;
+  }
+
+  /**
+   * The governor-token membership writes of one channel and one direction, set-based through the
+   * kernel's batch mutator (R-11: a rule attach moves tens of thousands), and their
+   * admissions-ledger rows (N2): a join records each admitted product's effective channel status
+   * (read for the whole batch, on the admitting transaction), a leave deletes the rows. Answers
+   * how many memberships changed.
+   */
+  async #writeMany(tx: EntityManager, channelId: string, productIds: readonly string[], op: 'join' | 'leave', ruleId: string): Promise<number> {
+    if (productIds.length === 0) return 0;
+    const options = { em: tx, governorToken: this.deps.governor.token(), source: websiteRuleAuditSource(ruleId) };
+    const conn = tx.getConnection();
+    if (op === 'join') {
+      const { changedIds } = await this.deps.membership().addManyToChannel(channelId, 'product', productIds, options);
+      if (changedIds.length === 0) return 0;
+      const statuses = await this.#effectiveChannelStatuses(tx, channelId, changedIds);
+      await conn.execute(
+        `insert into "website_rule_admissions" ("sales_channel_id", "product_id", "admitted_at", "post_admission_status_seen", "admitted_channel_status")
+         select ?, t.p, now(), false, t.s from unnest(?::uuid[], ?::varchar[]) as t(p, s)
+         on conflict ("sales_channel_id", "product_id") do update set "admitted_at" = excluded."admitted_at",
+           "post_admission_status_seen" = false, "admitted_channel_status" = excluded."admitted_channel_status"`,
+        [channelId, uuidArray(changedIds), `{${changedIds.map((id) => statuses.get(id) ?? 'NULL').join(',')}}`],
+        'run',
+        tx.getTransactionContext(),
+      );
+      return changedIds.length;
+    }
+    const { changedIds } = await this.deps.membership().removeManyFromChannel(channelId, 'product', productIds, options);
+    if (changedIds.length > 0) {
+      await conn.execute(
+        `delete from "website_rule_admissions" where "sales_channel_id" = ? and "product_id" = any(?::uuid[])`,
+        [channelId, uuidArray(changedIds)],
+        'run',
+        tx.getTransactionContext(),
+      );
+    }
+    return changedIds.length;
+  }
+
+  /**
+   * Each product's effective channel status on the channel (R-11): the stored channel cell, read
+   * on the admitting transaction, else the global status; absent when the product cannot be read.
+   * Two reads for the whole batch.
+   */
+  async #effectiveChannelStatuses(tx: EntityManager, channelId: string, productIds: readonly string[]): Promise<Map<string, ChannelStatus>> {
+    const stored = await this.deps.products().listChannelStatuses(channelId, productIds, { em: tx });
+    const out = new Map<string, ChannelStatus>();
+    const inherit: string[] = [];
+    for (const id of productIds) {
+      const status = stored.get(id) ?? null;
+      if (status !== null) out.set(id, status);
+      else inherit.push(id);
+    }
+    if (inherit.length > 0) {
+      for (const product of await this.deps.products().findByIds(inherit)) out.set(product.id, product.status);
+    }
+    return out;
+  }
+
+  /** One transaction inside an EventBus scope: audit, events and cache drops follow the commit (#1926). */
+  #inTransaction<T>(work: (tx: EntityManager) => Promise<T>): Promise<T> {
+    return this.deps.eventBus.run(() => this.#em().transactional((tx) => work(tx as EntityManager)));
+  }
+
+  /** Whether `channelId` is still governed by `ruleId`, read in the writing transaction. */
+  async #governedBy(tx: EntityManager, channelId: string, ruleId: string): Promise<boolean> {
+    const rows = await tx
+      .getConnection()
+      .execute<Array<{ product_rule_id: string }>>(
+        `select "product_rule_id" from "website_rule_attachments" where "sales_channel_id" = ? for share`,
+        [channelId],
+        'all',
+        tx.getTransactionContext(),
+      );
+    return rows[0]?.product_rule_id === ruleId && (await this.deps.channels().getById(channelId)) !== null;
+  }
+
+  /** The joins and leaves of `productIds` on `channelId` under `definition`. */
+  async #diff(
+    channelId: string,
+    definition: ProductRuleDefinition,
+    productIds: readonly string[],
+    facts: ReadonlyMap<string, ProductRuleFacts>,
+    context: EvaluationContext,
+  ): Promise<{ joins: string[]; leaves: string[] }> {
+    const members = new Set(await this.deps.membership().filterEntityIdsInChannel(channelId, 'product', productIds));
+    const joins: string[] = [];
+    const leaves: string[] = [];
+    for (const id of productIds) {
+      const f = facts.get(id);
+      const wanted = f !== undefined && isRuleMember(definition, f, context.attributes);
+      if (wanted && !members.has(id)) joins.push(id);
+      else if (!wanted && members.has(id) && f !== undefined) leaves.push(id);
+    }
+    return { joins, leaves };
+  }
+
+  async #liveIds(productIds: readonly string[]): Promise<Set<string>> {
+    if (productIds.length === 0) return new Set();
+    const products = await this.deps.products().findByIds([...new Set(productIds)]);
+    return new Set(
+      products.filter((p) => isLive({ status: p.status, archived: p.archivedAt !== null, deleted: p.deletedAt !== null })).map((p) => p.id),
+    );
+  }
+
+  /**
+   * The attribute catalogue as it is now (TM-11), and the flag generation each currency a rule
+   * names may be read at: the **served** one (Q2 A — a rebuild in progress changes nothing until
+   * its swap), and only while the currency's designated book, if any, is in force.
+   */
+  async #context(definitions: readonly ProductRuleDefinition[]): Promise<EvaluationContext> {
+    const attributes = ruleAttributeIndex(await this.deps.attributes().listAll());
+    const currencies = [...new Set(definitions.flatMap(ruleCurrencies))];
+    const generations = new Map<string, number>();
+    if (currencies.length === 0) return { attributes, generations };
+    const conn = this.#em().getConnection();
+    const served = await conn.execute<Array<{ currency_code: string; served_generation: number }>>(
+      `select "currency_code", "served_generation" from "catalogue_price_generations" where "currency_code" = any(?::text[]) and "served_generation" > 0`,
+      [`{${currencies.join(',')}}`],
+    );
+    const designations = await conn.execute<Array<{ currency_code: string; price_list_id: string; sales_channel_id: string }>>(
+      `select "currency_code", "price_list_id", "sales_channel_id" from "catalogue_price_designations" where "currency_code" = any(?::text[])`,
+      [`{${currencies.join(',')}}`],
+    );
+    const designated = designations.map((d) => ({ currencyCode: d.currency_code.trim(), priceListId: d.price_list_id, salesChannelId: d.sales_channel_id }));
+    const statuses = designated.length > 0 ? await this.deps.prices().designationStatuses(designated) : [];
+    const notInForce = new Set(designated.filter((_, i) => statuses[i]?.inForce !== true).map((d) => d.currencyCode));
+    for (const row of served) {
+      const code = row.currency_code.trim();
+      if (!notInForce.has(code)) generations.set(code, row.served_generation);
+    }
+    return { attributes, generations };
+  }
+
+  /** Facts of `productIds` (those that exist), with their price flags at the context's generations. */
+  async #facts(productIds: readonly string[], context: EvaluationContext): Promise<Map<string, ProductRuleFacts>> {
+    if (productIds.length === 0) return new Map();
+    const products = await this.deps.products().findByIds(productIds);
+    const prices = new Map<string, Map<string, CataloguePriceFact>>();
+    for (const [code, generation] of context.generations) {
+      const rows = await this.#em().getConnection().execute<Array<{ product_id: string; has_positive: boolean }>>(
+        `select "product_id", "has_positive" from "product_catalogue_prices"
+          where "currency_code" = ? and "generation" = ? and "product_id" = any(?::uuid[])`,
+        [code, generation, uuidArray(productIds)],
+      );
+      for (const r of rows) {
+        let map = prices.get(r.product_id);
+        if (!map) prices.set(r.product_id, (map = new Map()));
+        map.set(code, { hasPositive: r.has_positive });
+      }
+    }
+    const out = new Map<string, ProductRuleFacts>();
+    for (const p of products) {
+      out.set(p.id, {
+        status: p.status,
+        archived: p.archivedAt !== null,
+        deleted: p.deletedAt !== null,
+        attributeValues: p.attributeValues ?? {},
+        prices: prices.get(p.id) ?? new Map(),
+      });
+    }
+    return out;
+  }
+}
+
+type ChannelStatus = 'active' | 'inactive';
+
+/**
+ * What one channel-status write (scope level `channel`, effective values either side) on a
+ * governed channel means for the product's membership (FR-092, FR-093 Q1 A, R-11):
+ *
+ * - `exempt` — the first write after admission (`seen` false) starting from the effective status
+ *   admission recorded: nobody changed it since, so it is the connector's first sync, not a
+ *   reactivation, even inactive → active;
+ * - `reactivation` — otherwise, the effective status moving to active: the membership leaves;
+ * - `none` — anything else.
+ *
+ * A recorded status of `null` (unknown: a row from before R-11) never exempts.
+ */
+export function channelStatusWriteOutcome(
+  admission: { readonly seen: boolean; readonly admittedStatus: ChannelStatus | null } | undefined,
+  before: ChannelStatus,
+  after: ChannelStatus,
+): 'exempt' | 'reactivation' | 'none' {
+  if (admission !== undefined && !admission.seen && admission.admittedStatus !== null && admission.admittedStatus === before) return 'exempt';
+  return before !== 'active' && after === 'active' ? 'reactivation' : 'none';
+}
+
+function view(rule: ProductRule): ProductRuleView {
+  return { id: rule.id, name: rule.name, version: rule.version, definition: rule.definition };
+}

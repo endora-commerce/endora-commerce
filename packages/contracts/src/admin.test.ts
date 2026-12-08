@@ -115,6 +115,14 @@ describe('adminMeResponseSchema — preferences', () => {
   it('refuses a response without the key', () => {
     expect(adminMeResponseSchema.safeParse(me).success).toBe(false);
   });
+
+  /** Spec 202 T121 (FR-102, research R-25 decision 6) — present only as `true`; absent otherwise. */
+  it('carries productVisibilityRestricted only as true', () => {
+    const base = { ...me, preferences: null };
+    expect(adminMeResponseSchema.parse({ ...base, productVisibilityRestricted: true }).productVisibilityRestricted).toBe(true);
+    expect('productVisibilityRestricted' in adminMeResponseSchema.parse(base)).toBe(false);
+    expect(adminMeResponseSchema.safeParse({ ...base, productVisibilityRestricted: false }).success).toBe(false);
+  });
 });
 
 /**

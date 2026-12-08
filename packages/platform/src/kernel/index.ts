@@ -247,12 +247,22 @@ export {
 export { NoSystemDefaultChannel } from './sales-channels/no-system-default-channel.error.js';
 // `SalesChannelMembershipService` itself is **not** published (§1.4e): a
 // consumer resolves `salesChannelMembershipPort` and types on
-// `SalesChannelMembershipPort`. The two mutation types stay — they are
+// `SalesChannelMembershipPort`. The mutation types stay — they are
 // parameter and return shapes of that port's own methods.
 export {
   type MembershipMutationOptions,
   type MembershipMutationResult,
+  type MembershipBatchResult,
 } from './sales-channels/sales-channel-membership.service.js';
+// The governor contribution: types only. The registry class is the
+// host's; the write token is opaque and nothing published constructs one. A module resolves the
+// registry as `salesChannelMembershipGovernors` from a boot hook.
+export {
+  type ChannelMembershipGovernance,
+  type ChannelMembershipGovernor,
+  type ChannelMembershipGovernorRegistryPort,
+  type GovernorWriteToken,
+} from './sales-channels/membership-governors.js';
 // `registerSalesChannelResolverMiddleware` is the host's: the root registers
 // the middleware, a module reads the channel it resolved.
 export {

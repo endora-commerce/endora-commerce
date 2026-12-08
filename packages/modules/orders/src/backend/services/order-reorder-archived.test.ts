@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   CartWritePort,
@@ -80,16 +80,65 @@ describe('OrderReorderService — archived is archivedAt (spec 163)', () => {
       { can: async () => false } as unknown as OrganizationPermissionPort,
     );
 
-    const result = await service.reorder(ORDER.id, {
-      customerAccountId: 'cust-1',
-      organizationId: 'org-1',
-      salesChannelId: 'channel-1',
-    });
+    const result = await service.reorder(
+      ORDER.id,
+      { customerAccountId: 'cust-1', organizationId: 'org-1', salesChannelId: 'channel-1' },
+      { lineCheck: { kind: 'buyer' } },
+    );
 
     expect(seeded).toEqual(['p-live', 'p-off']);
     expect(result.unavailableItems).toEqual([
       { productId: 'p-archived-on', variantId: null, reason: 'discontinued' },
       { productId: 'p-archived-off', variantId: null, reason: 'discontinued' },
     ]);
+  });
+});
+
+describe('OrderReorderService — the operator’s reorder (spec 202, security review 3a)', () => {
+  const rig = () => {
+    const replaceItemsForCustomer = vi.fn(async () => ({ cart: { id: 'cart-1' }, items: [], unorderable: [] }));
+    const assertLinesInCategory = vi.fn(async () => {});
+    const service = new OrderReorderService(
+      fakeEm(),
+      { replaceItemsForCustomer } as unknown as CartWritePort,
+      { findByIds: async (ids: readonly string[]) => ids.map((id) => PRODUCTS[id]).filter(Boolean) } as unknown as CatalogProductReadPort,
+      { findById: async () => null } as unknown as CustomerAccountReadPort,
+      { can: async () => false } as unknown as OrganizationPermissionPort,
+      undefined,
+      undefined,
+      undefined,
+      { assertLinesInCategory },
+    );
+    return { service, replaceItemsForCustomer, assertLinesInCategory };
+  };
+  const CTX = { customerAccountId: 'cust-1', organizationId: 'org-1', salesChannelId: 'channel-1' };
+
+  it('checks the lines for the administrator the route names', async () => {
+    const { service, assertLinesInCategory } = rig();
+    await service.reorder(ORDER.id, CTX, { notifyCustomer: true, lineCheck: { kind: 'admin', adminUserId: 'admin-1' } });
+    expect(assertLinesInCategory).toHaveBeenCalledWith({ kind: 'admin', adminUserId: 'admin-1' }, expect.any(Array));
+  });
+
+  it('an administrator’s refusal seeds nothing, with or without the e-mail', async () => {
+    const { service, replaceItemsForCustomer, assertLinesInCategory } = rig();
+    const refusal = new Error('PRODUCT_NOT_IN_VISIBILITY_CATEGORY');
+    assertLinesInCategory.mockRejectedValue(refusal);
+    await expect(service.reorder(ORDER.id, CTX, { lineCheck: { kind: 'admin', adminUserId: 'admin-1' } })).rejects.toBe(refusal);
+    expect(replaceItemsForCustomer).not.toHaveBeenCalled();
+  });
+
+  it('the buyer’s reorder asks nothing — notifyCustomer is not what decides it', async () => {
+    const { service, assertLinesInCategory } = rig();
+    await service.reorder(ORDER.id, CTX, { lineCheck: { kind: 'buyer' } });
+    await service.reorder(ORDER.id, CTX, { lineCheck: { kind: 'buyer' }, notifyCustomer: true });
+    expect(assertLinesInCategory).not.toHaveBeenCalled();
+  });
+
+  it('the choice is mandatory: a reorder that names no line check does not compile', () => {
+    const { service } = rig();
+    // @ts-expect-error — `lineCheck` is required.
+    void (() => service.reorder(ORDER.id, CTX, { notifyCustomer: true }));
+    // @ts-expect-error — and so are the options.
+    void (() => service.reorder(ORDER.id, CTX));
   });
 });

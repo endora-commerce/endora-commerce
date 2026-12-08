@@ -2078,6 +2078,21 @@ on to it; the request cannot be sent a second time from there. The quote is
 unshared, also after **Create and share**: nothing is shared, and the screen
 offers **Share with customer** beside **Open quote**.
 
+**Product visibility rules.** While that module is on, a restricted
+administrator's line whose product they do not see is refused with
+`422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY` on this screen and, for a new line or
+a changed variant, on **Modify**: the line is marked *Outside your visibility
+category. Remove this line to continue.*, the message is shown once, and both
+create buttons (on **Modify**, **Save revision**) stay disabled, with the reason
+*Remove the marked lines to continue.* under them, while the marked line would
+still be sent; nothing is saved. A product such an administrator sees only at
+price 0 carries the marker *no fixed price* in the product picker and the
+browser, and on the line while it has no agreed price above 0 (the customer's
+desired price that **Modify**'s field opens with is not agreed — the product
+visibility rules module's page says exactly when the marker goes). The marker
+is information only: it blocks no save, share or approval and does not affect
+`QUOTE_INCOMPLETE`. The module's own page describes both.
+
 ## Panels on the quote request screen
 
 The admin zone `quote_request.detail.after` is mounted once at the end of a

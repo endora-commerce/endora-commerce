@@ -1,0 +1,17 @@
+---
+"@endora-commerce/mod-api-keys": minor
+"@endora-commerce/contracts": minor
+---
+
+`@endora-commerce/mod-api-keys` refuses to create an API key for an administrator whose product visibility is restricted — their role is mapped to a visibility category, or fail-closed (`specs/202-product-visibility-rules/` FR-098, FR-100). A key acts with the system scope, which the order and quote line checks do not narrow. `POST /api/v1/admin/api-keys` answers such an administrator `403 FORBIDDEN` with `details: { reason: 'product_visibility_restricted', code: 'product_visibility_restricted_api_key_create' }`, a message that names no category, and writes and audits nothing. The refusal comes after the route's permission and body checks and before the issuer's permissions, the scope ceiling and the binding are read, so the answer is the same whatever scopes and binding were sent. With `product_visibility_rules` absent, disabled or switched off nobody is refused. Keys created earlier by an administrator who is now restricted keep working.
+
+For a caller of `apiKeyService` (`ApiKeysCradle['apiKeyService']`) and a composition that builds the module itself:
+
+- `ApiKeyService.create(input)`: `createdByAdminUserId` is now **required** (`string`, it was optional). A key with no named issuer cannot be judged, and the system is never inferred from a missing id.
+- `ApiKeyService.create(input)`: `grantorPermissions` is now a reader, read only once the issuer is not refused. Before: `grantorPermissions: await listAdminPermissions(adminUserId)`. Now: `grantorPermissions: () => listAdminPermissions(adminUserId)`.
+- The `ApiKeyService` constructor takes two new required parameters before the optional `auditLog`. Before: `new ApiKeyService(emFactory, bindingPorts, auditLog?)`. Now: `new ApiKeyService(emFactory, bindingPorts, issuerRestriction, log, auditLog?)`. `issuerRestriction` is an `ApiKeyIssuerRestriction` (`{ isRestricted(adminUserId): Promise<boolean> }`); `log` is the module logger, where each refusal is reported.
+- `IntegrationsModuleOptions` gains the required `issuerRestriction` and `log`. The module's own composition answers `issuerRestriction` from `adminProductVisibilityPort`, through the `degrades-without` shell, and declares that edge in its manifest. A failure to read the scope while the module is present is not caught, so no key is issued.
+
+`@endora-commerce/contracts` adds `PRODUCT_VISIBILITY_RESTRICTED_REASON` (`'product_visibility_restricted'`), which is the `details.reason` of both refusals. It also adds `isRestrictedAdmin(shell, adminUserId)`: `true` when the administrator's scope through `createDegradingAdminProductVisibility` narrows products (`restricted` or `no_category`), and `false` when the owner is absent, without resolving the port.
+
+The module's Admin UI does not offer the create to such an administrator (FR-102): on the API keys screen *New API key* is an `aria-disabled` button, still focusable, described by a short reason shown under it (`core` key `apiKeys.create.restricted.hint`, en "Limited product visibility: this role cannot create API keys."; the refusal's full sentence stays the server's message), and the empty list offers no create; on the create form opened by URL the reason stands above the form, the fields are disabled, and the submit is `aria-disabled` and sends nothing. Listing and revoking keys are unchanged. It reads `useAuth().productVisibilityRestricted`, so both screens now need an `AuthProvider` above them, as every screen mounted by the admin shell has.

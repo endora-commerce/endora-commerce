@@ -1,4 +1,5 @@
 import {
+  CATALOG_HOOKABLE_ACTIONS,
   PRODUCT_FIELD_SET,
   PRODUCT_FORMS,
   PRODUCT_HOOKABLE_ACTIONS,
@@ -465,6 +466,37 @@ export const manifest = defineModuleManifest({
         'The organization-bound half of the gate above — same namespace, same cycle, same ' +
         '401, and it drains with it.',
     },
+    {
+      moduleId: 'product_visibility_rules',
+      name: 'adminProductVisibilityPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'admin product reads and writes are not narrowed by role: every administrator sees and ' +
+        'edits every product, exactly as before the feature',
+      reason:
+        'Spec 202 (R-7). The admin list, selection, batch read, variants, search, assistant tools ' +
+        'and every by-id route ask the caller\'s scope per request. `product_visibility_rules` ' +
+        'depends on this module (a `dependencies` edge back would close a cycle) and is ' +
+        'deactivatable and off by default, so its absence is a normal state: presence is probed ' +
+        'in front of the port (`index.ts`), absent reads as the system scope, and a call made ' +
+        'while present is never caught (TM-3 (4)).',
+    },
+    {
+      moduleId: 'product_visibility_rules',
+      name: 'productRuleGovernancePort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'no sales channel is governed by a website rule: a scoped value for a non-member channel ' +
+        'is refused (`SCOPE_INVALID`) and `admitRuleExcluded` admits nothing, as before the feature',
+      reason:
+        'Spec 202 T070 (FR-093, I-4). Scoped-value writers (the admin save, copy to channels, the ' +
+        'scopes update, URL keys, the CSV import and a connector through `catalogProductCommandPort.applyScopedValues`) store values for a ' +
+        'governed channel the rule has not admitted the product to yet. Spec 202 T091a (FR-090, ' +
+        'FR-091): `catalogProductAvailabilityPort.filterAvailable` with `admitRuleExcluded` asks ' +
+        '`excludedOnlyByRule` which products only the rule leaves out. Presence is probed in front ' +
+        'of the port (`index.ts`), absent reads as "nothing governed", and a call made while ' +
+        'present is never caught.',
+    },
   ],
   // Feature 074 (Constitution XVII), test C2 — functional base. This module had
   // no activation declaration at all, which resolved as "always activated" and
@@ -616,7 +648,8 @@ export const manifest = defineModuleManifest({
     // makes, which were `VALIDATION_FAILED`. The in-use refusals name what
     // still uses the attribute or option through their tokens.
     { code: 'ATTRIBUTE_DEFAULT_OPTION_TAKEN' },
-    { code: 'ATTRIBUTE_IN_USE', tokens: ['attribute_sets', 'products'] },
+    // Spec 202 (FR-031) — `products_uncounted`: the products refusal for a restricted caller, without a count.
+    { code: 'ATTRIBUTE_IN_USE', tokens: ['attribute_sets', 'products', 'products_uncounted'] },
     { code: 'ATTRIBUTE_KEY_TAKEN' },
     { code: 'ATTRIBUTE_NOT_FOUND' },
     { code: 'ATTRIBUTE_NOT_MASS_EDITABLE' },
@@ -687,6 +720,10 @@ export const manifest = defineModuleManifest({
     { code: 'PRODUCT_LINK_NOT_FOUND' },
     { code: 'PRODUCT_NOT_FOUND' },
     { code: 'PRODUCT_NOT_IN_COMPARISON' },
+    // Spec 202 (FR-059) — a bulk edit refusing to switch on a product on a governed sales channel.
+    // Raised with `{ channelId, rule }` (`governedMemberChannel`) as `details`, which carries no
+    // `code`, so no raise selects a token: the base sentence (with `{rule}`) is the one read.
+    { code: 'PRODUCT_REACTIVATION_GOVERNED', tokens: [] },
     { code: 'PRODUCT_SAVED_VIEW_NAME_TAKEN' },
     // Issue #624 (#86) — a variant for a product that is not configurable is
     // refused under this code, its token choosing the sentence.
@@ -1043,12 +1080,36 @@ export const manifest = defineModuleManifest({
    * `product.update` hook never sees a bulk edit (D-300.8,
    * `specs/193-admin-form-extensions/contracts/hookable-writers.md` §3.1).
    */
-  hookableActions: Object.values(PRODUCT_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
+  /*
+   * `specs/202-product-visibility-rules/` T049 (research R-11) adds every other Command that can
+   * move a product's status (global, archive, or a channel-scoped status cell), hookable
+   * `beforeCommit` with `ProductStatusHookData` (`CATALOG_HOOKABLE_ACTIONS`;
+   * `hookable-status-writers.test.ts` holds the list). Three actions are in both lists, with one
+   * declaration each — the registry refuses an action declared twice: their hook data is both
+   * shapes at once.
+   */
+  hookableActions: [
+    ...new Map(
+      [...Object.values(PRODUCT_HOOKABLE_ACTIONS), ...Object.values(CATALOG_HOOKABLE_ACTIONS)].map((ref) => [
+        ref.action,
+        toHookableActionDeclaration(ref),
+      ]),
+    ).values(),
+  ],
   // `specs/193-admin-form-extensions/` field-rules.md §2 (issue #2030) — the
   // rule-check-only writers of the product set: the bulk edit's per-product
-  // write, the duplicate, the copy of scoped values to channels and the URL
-  // key update.
-  ruleCheckActions: ['product.bulk_update.item', 'product.duplicate', 'product.scoped_values.copy_to_channels', 'product.scopes.update', 'product.url_keys.update'],
+  // write and its per-product channel status, the duplicate, the copy of scoped
+  // values to channels and the URL key update. `product.scopes.update` is not
+  // listed: `specs/202-product-visibility-rules/` T049 declares it hookable
+  // (above), and the bulk edit's reversible channel status runs under
+  // `product.bulk_update.scoped_status` instead (FR-113).
+  ruleCheckActions: [
+    'product.bulk_update.item',
+    'product.bulk_update.scoped_status',
+    'product.duplicate',
+    'product.scoped_values.copy_to_channels',
+    'product.url_keys.update',
+  ],
   /**
    * `specs/193-admin-form-extensions/` WP-P1 (FR-120, R-23) — the product field
    * set: the backend registers its writers with `ctx.fieldSets` (the four

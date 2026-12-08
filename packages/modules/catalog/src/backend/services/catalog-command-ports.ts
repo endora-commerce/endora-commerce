@@ -9,6 +9,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
 import { assertCallerSource, type CallerOptions } from '../commands/caller-options.js';
 import type { CatalogAdminService } from './catalog-admin.service.js';
+import { SYSTEM_PRODUCT_SCOPE } from './admin-product-visibility.js';
 import { toCatalogProductRecord, toCatalogProductVariantRecord } from './catalog-product-read.service.js';
 import { assertIntegrationCells, runScopedImport, type ScopedImportDeps } from './scoped-values-import.js';
 
@@ -142,7 +143,8 @@ export function createCatalogAttributeCommandPort(deps: {
     },
     async delete(idOrKey, options = {}) {
       const caller = callerOf(options);
-      await deps.admin().deleteAttribute(idOrKey, caller);
+      // A server-side caller has no narrowed product scope: the refusal keeps its count.
+      await deps.admin().deleteAttribute(SYSTEM_PRODUCT_SCOPE, idOrKey, caller);
     },
     async addOption(attributeIdOrKey, input, options = {}) {
       const caller = callerOf(options);
@@ -154,7 +156,8 @@ export function createCatalogAttributeCommandPort(deps: {
     },
     async deleteOption(optionId, options = {}) {
       const caller = callerOf(options);
-      await deps.admin().removeAttributeOption(optionId, caller);
+      // A server-side caller has no narrowed product scope: the refusal keeps its count.
+      await deps.admin().removeAttributeOption(SYSTEM_PRODUCT_SCOPE, optionId, caller);
     },
   };
 }

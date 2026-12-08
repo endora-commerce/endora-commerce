@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { SupportedLanguage } from './platform-language.js';
 import {
   addressSnapshotSchema,
+  canonicalUuidSchema,
   isoDateTimeSchema,
   OriginReferenceSchema,
   uuidSchema,
@@ -114,6 +115,16 @@ export const quoteRequestItemSchema = z.object({
   groupId: uuidSchema.nullable().default(null),
   /** Feature 159 — 0-based order within the line's section (its group, or the ungrouped lines). */
   position: z.number().int().nonnegative().default(0),
+  /**
+   * `specs/202-product-visibility-rules/` (FR-043, OQ-12) — **admin replies only**, and only to an
+   * administrator restricted to a visibility category: `true` when the line's product (or its
+   * variant) is visible to them only through a "≥ 0" condition at price 0, read live. It is the
+   * product fact whatever the line's agreed price; the screen shows the marker only while the line
+   * has no agreed price above 0. It never decides `QUOTE_INCOMPLETE` or the share. Absent
+   * otherwise — for an unrestricted administrator, with `product_visibility_rules` off, and in
+   * every customer reply.
+   */
+  noFixedPrice: z.literal(true).optional(),
 });
 export type QuoteRequestItem = z.infer<typeof quoteRequestItemSchema>;
 
@@ -983,9 +994,14 @@ export type ResubmitQuoteRequest = z.infer<typeof resubmitQuoteRequestSchema>;
 // Admin-facing request schemas
 // ---------------------------------------------------------------------------
 
+/**
+ * Spec 202 — the operator's line ids are lower-cased at parse (`canonicalUuidSchema`): the write
+ * reads its products and stored lines by the database's lower-case id, and an id named in upper
+ * case answered 500.
+ */
 export const adminCreateQuoteRequestLineSchema = z.object({
-  productId: uuidSchema,
-  variantId: uuidSchema.optional(),
+  productId: canonicalUuidSchema,
+  variantId: canonicalUuidSchema.optional(),
   quantity: lineQuantitySchema,
   /**
    * `specs/192-quote-request-draft-share/` (FR-013) — absent or `null`: a line
@@ -1210,7 +1226,9 @@ export const RFQ_CREATED_BY_ADMIN_EVENT = 'rfq.created_by_admin.v1';
  *
  * `adminUserId` is the administrator who created it — `null` since issue #1824
  * when `quoteRequestCommandPort.create` ran with no administrator present (a
- * worker under `withSystemScope`).
+ * worker under `withSystemScope`, or an API key). Under an impersonation it is
+ * the real administrator; a customer context is refused before anything is
+ * created (spec 202 FR-095).
  */
 export interface RfqCreatedByAdminEventPayload {
   rfqId: string;
@@ -1219,10 +1237,11 @@ export interface RfqCreatedByAdminEventPayload {
   origin: OriginReference | null;
 }
 
+/** Spec 202 — every id lower-cased at parse, as on {@link adminCreateQuoteRequestLineSchema}. */
 export const adminPatchQuoteRequestLineSchema = z.object({
-  id: uuidSchema.optional(),
-  productId: uuidSchema,
-  variantId: uuidSchema.optional(),
+  id: canonicalUuidSchema.optional(),
+  productId: canonicalUuidSchema,
+  variantId: canonicalUuidSchema.optional(),
   quantity: lineQuantitySchema,
   agreedUnitPrice: fourDecimalUnitPrice(z.number().finite().nonnegative()).nullable().optional(),
   lineNote: z.string().max(2000).nullable().optional(),
@@ -1235,7 +1254,7 @@ export const adminPatchQuoteRequestLineSchema = z.object({
    * line it was split from keeps them. A value naming no line of this quote is
    * ignored — the line is a plain new line.
    */
-  splitFromId: uuidSchema.optional(),
+  splitFromId: canonicalUuidSchema.optional(),
 });
 export type AdminPatchQuoteRequestLine = z.infer<typeof adminPatchQuoteRequestLineSchema>;
 
@@ -1623,6 +1642,21 @@ export interface QuoteRequestReadPort {
  * an operator shares the quote in the Admin UI, and only then is the customer
  * notified.
  *
+ * **Who may call it** (spec 202 FR-095, FR-096; D2, D3, P3). The caller is
+ * decided from the ambient actor as the **first** step of every method, before
+ * its input is parsed:
+ *
+ * | Ambient actor | Acts as | Product visibility line check |
+ * | --- | --- | --- |
+ * | administrator | that administrator | the administrator's scope |
+ * | administrator impersonating a customer | the real administrator | the real administrator's scope, never the customer's |
+ * | administrator context with no id | — | throws (never the system) |
+ * | API key, worker, other system context | the named system | none |
+ * | customer, not an impersonation | — | `403 FORBIDDEN`, no `details`, nothing read or written |
+ *
+ * The customer refusal is the port's own authorisation, not a visibility rule:
+ * it holds whatever the state of `product_visibility_rules`.
+ *
  * **Inputs and refusals are the admin route's.** Each input is the body the
  * route validates, parsed here with the same schema — an invalid one throws
  * the validation error the route answers `400 VALIDATION_FAILED` with — and
@@ -1665,6 +1699,11 @@ export interface QuoteRequestCommandPort {
    * `422 RFQ_SALES_CHANNEL_NOT_ALLOWED` (`no_channel`), so a server-side caller
    * names the channel. Emits `rfq.created_by_admin.v1`, whose `adminUserId` is
    * `null` when no administrator was present.
+   *
+   * Spec 202 — its lines are checked against the caller's product visibility
+   * category as the table above says: an administrator's (an impersonating
+   * one's real) scope, none for the system; a customer context is refused
+   * before anything else.
    *
    * The quote starts **unshared** (`sharedWithCustomer: false`, `expiresAt`
    * `null`): `expiresInDays`, else the `quote_requests.default_validity_days`
@@ -1825,6 +1864,16 @@ export interface CreateForCustomerOptions {
    * rule. In-process only, like `minimums`.
    */
   salesChannelId?: string;
+  /**
+   * `specs/202-product-visibility-rules/` FR-091 — the operator's clone of an order to a quote
+   * request (`orders`' `OrderCloneToQuoteService`): a line whose product is absent from the
+   * channel only because the channel's website rule leaves it out is accepted, judged as if it were
+   * on the channel (`ProductAvailabilityScope.admitRuleExcluded`). Reaches the create's
+   * availability read only. **Explicit, never derived** from `minimums: 'warn'` or from who is
+   * acting: the admin quick-order build creates with `minimums: 'warn'` and does not set it.
+   * In-process only: no HTTP body can carry it.
+   */
+  admitRuleExcluded?: true;
 }
 
 export interface RfqCustomerPort {

@@ -23,7 +23,12 @@ export type { CursorPaginationFooterProps, PaginationFooterProps } from './Pagin
 export { ResponsiveTable } from './ResponsiveTable.js';
 export type { ResponsiveColumn, ResponsiveTableProps } from './ResponsiveTable.js';
 export { RowActionMenu, RowActionMenuItem, RowActionMenuSeparator } from './RowActionMenu.js';
-export type { RowActionMenuItemProps, RowActionMenuProps } from './RowActionMenu.js';
+export type {
+  RowActionMenuActionItemProps,
+  RowActionMenuItemProps,
+  RowActionMenuProps,
+  RowActionMenuUnavailableItemProps,
+} from './RowActionMenu.js';
 // Issue #1441 (DS-07) — one primary action per view: a detail header's primary, secondary and "More" menu.
 export { DetailHeaderActions } from './DetailHeaderActions.js';
 export type { DetailHeaderActionsProps } from './DetailHeaderActions.js';
@@ -186,6 +191,8 @@ export { RuleBuilder } from './rule-builder/RuleBuilder.js';
 export { ProductBrowserDialog } from './product-browser/ProductBrowserDialog.js';
 export type { ProductBrowserDialogProps } from './product-browser/ProductBrowserDialog.js';
 export { ProductBrowserTrigger } from './product-browser/ProductBrowserTrigger.js';
+export { NoFixedPriceMarker } from './product-browser/NoFixedPriceMarker.js';
+export type { NoFixedPriceMarkerProps } from './product-browser/NoFixedPriceMarker.js';
 export type { ProductBrowserTriggerProps } from './product-browser/ProductBrowserTrigger.js';
 export { parsePositiveInt, productDisplayName } from './product-browser/product-line.js';
 export { isProductArchived, productSelectability, productSelectabilityReasonKey } from './product-browser/selectability.js';

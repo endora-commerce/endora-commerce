@@ -485,6 +485,36 @@ modules are present. The payload is sent whole; the strict schemas are
 - **Slug uniqueness** — the slug is unique across all Sales Channels by
   default; override the slugifier in `catalog-admin.service.ts` if locale
   collisions become a concern.
+- **Availability for the sales team's purchase paths** — `catalogProductAvailabilityPort.filterAvailable`
+  answers which products are available at a sales channel and language to an audience now. With
+  `admitRuleExcluded: true` in its scope it also answers a product that is off the channel only
+  because a website rule leaves it out (the product visibility rules module's
+  `productRuleGovernancePort.excludedOnlyByRule`). Such a product is judged as if it were on the
+  channel: not archived or deleted, its channel status active (the channel's value, else the
+  product's own; a status set for one of the channel's languages is not read), inside its
+  publication window and admitted by its audience. Only the paths that keep an accepted quote's
+  lines and an administrator's order paths set it. Without the flag, with that module off, or on a
+  channel no rule governs, the answer is unchanged.
+- **Hookable status writes** — another module may take part, in the same transaction, in every
+  catalog write that can make a product active again, through a `beforeCommit` command hook on the
+  refs in `CATALOG_HOOKABLE_ACTIONS` (`@endora-commerce/contracts`), listing `catalog` in its
+  manifest `dependencies`: `product.update`, `product.restore`, `product.bulk_update.undo`,
+  `product.scopes.update`, `product.scoped_values.save` and `product.scoped_values.import` (the
+  connector and CSV path). A bulk edit is not hookable: each product's field write runs as
+  `product.bulk_update.item`, its restore from the archive as `product.bulk_update.restore` and its
+  channel status as `product.bulk_update.scoped_status`, which no module hook sees (its undo,
+  `product.bulk_update.undo`, is hookable); a bulk archive runs `product.archive`. The product
+  editor's and the API's single restore and scope write stay the hookable `product.restore` and
+  `product.scopes.update`. So that no product is switched on where a hook could not act, a bulk
+  edit that would switch on a product on a sales channel a website rule governs — global status
+  inactive → active, a restore of a product whose status is active, or the channel status → active
+  on that channel — fails that product (`governed_reactivation`, `PRODUCT_REACTIVATION_GOVERNED`)
+  and changes the others; the operator changes it in the product editor. With no governing module on, nothing is refused. The
+  hook data
+  (`ProductStatusHookData`) holds, per addressed product, its global status, archive and deletion
+  flags before and after the write, and every channel-scoped status cell the write moved — the
+  channel row (`languageCode: null`) or one language — with `null` for a cell that inherits. It
+  carries ids, status codes and booleans only.
 
 ## Server-side writes
 
@@ -620,11 +650,13 @@ product belongs to no Organization, so its handler runs in system scope.
   `afterCommit` handler gets a row with `changedFields: []`. The two scoped
   writes roll a write that changes nothing back, and their hooks do not run.
 - **A bulk edit is not hookable.** Each product a bulk edit writes, on the
-  inline and the queued path, runs as `product.bulk_update.item`, which is never
-  declared hookable, and its undo writes no product action at all. A
-  `product.update` hook therefore never sees a bulk edit or its undo, and the
-  bulk edit's per-product audit entries are recorded under
-  `product.bulk_update.item` beside its `product.bulk_update` summary. To react
+  inline and the queued path, runs as `product.bulk_update.item` (a restore from
+  the archive as `product.bulk_update.restore`, a channel status as
+  `product.bulk_update.scoped_status`), none of which is ever declared hookable,
+  and its undo writes no product action at all. A `product.update` hook
+  therefore never sees a bulk edit or its undo, and the bulk edit's per-product
+  audit entries are recorded under those actions beside its
+  `product.bulk_update` summary. To react
   to bulk edits, listen to `product.updated.v1`, which both the bulk edit and
   its undo emit for every product they change.
 - **Every other product write is not hookable** — archive and restore,

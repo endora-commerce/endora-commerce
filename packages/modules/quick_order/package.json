@@ -64,11 +64,15 @@
     "exceljs": "^4",
     "fastify": "^5.11.0",
     "ioredis": "^5",
+    "lucide-react": "^1",
     "react": "^19",
     "zod": "^4"
   },
   "peerDependenciesMeta": {
     "@endora-commerce/admin-kit": {
+      "optional": true
+    },
+    "lucide-react": {
       "optional": true
     },
     "react": {
@@ -89,6 +93,7 @@
     "exceljs": "^4.4.0",
     "fastify": "^5.12.8",
     "ioredis": "^5.10.1",
+    "lucide-react": "^1.82.0",
     "react": "^19.3.1",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12",

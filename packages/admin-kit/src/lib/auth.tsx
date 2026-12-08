@@ -90,6 +90,13 @@ export interface AdminMe {
    * that seeded it chose it.
    */
   preferences?: AdminPreferences | null;
+  /**
+   * `specs/202-product-visibility-rules/` FR-102 — present, and only ever `true`, when the
+   * administrator's role is mapped to a visibility category or fail-closed while
+   * `product_visibility_rules` is present. Absent otherwise, and from a backend that predates it.
+   * Read it through `useAuth().productVisibilityRestricted`.
+   */
+  productVisibilityRestricted?: true;
 }
 
 interface AuthState {
@@ -142,6 +149,15 @@ interface AuthContextValue extends AuthState {
    * sweep — `codes.some((code) => hasPermission(code))` hides all of them.
    */
   hasAnyPermission(codes: readonly string[]): boolean;
+  /**
+   * `specs/202-product-visibility-rules/` FR-102 — whether the server refuses this administrator
+   * the actions a restricted product visibility rules out (creating an API key, starting an
+   * impersonation). `false` while signed out, for an unrestricted role, and whenever
+   * `product_visibility_rules` is absent or off — so a screen gates on this alone, never on the
+   * module's presence. A courtesy: the server still refuses (FR-098, FR-099), and a mapping made
+   * after sign-in shows from the next `refresh()`.
+   */
+  productVisibilityRestricted: boolean;
   refresh(): Promise<void>;
 }
 
@@ -432,6 +448,7 @@ export function AuthProvider({ initial, children }: AuthProviderProps): ReactNod
         if (codes.length === 0) return false;
         return perms.includes('*') || codes.some((code) => perms.includes(code));
       },
+      productVisibilityRestricted: state.me?.productVisibilityRestricted === true,
     }),
     [state, login, verifyMfa, cancelMfa, logout, refresh],
   );

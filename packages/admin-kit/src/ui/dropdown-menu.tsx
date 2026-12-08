@@ -61,6 +61,9 @@ const ITEM_CLASSES =
   'focus:bg-accent focus:text-accent-foreground ' +
   'data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground ' +
   'data-[disabled]:pointer-events-none data-[disabled]:opacity-50 ' +
+  // An entry that is `aria-disabled` but still reachable (`RowActionMenuItem`'s `disabledReason`)
+  // keeps the pointer, to show its reason; it says it is unavailable without dimming the reason.
+  'aria-[disabled=true]:cursor-not-allowed ' +
   '[&_svg]:size-4 [&_svg]:shrink-0';
 
 export const DropdownMenuItem = forwardRef<

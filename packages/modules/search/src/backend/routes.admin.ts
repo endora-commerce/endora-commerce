@@ -8,6 +8,7 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import type { LlmToggleService } from './services/llm-toggle.service.js';
 import type { SearchReindexWorker } from './services/search-reindex-worker.js';
+import { SearchIndexBusy } from './services/search-index-sync.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
 /**
@@ -59,6 +60,22 @@ export async function registerSearchAdminRoutes(
         // or the refusal. Every error the Meilisearch client raises derives
         // from this one class; anything else (the database, a defect here)
         // is not this condition and stays a 500.
+        // Spec 202 (review checkpoint 4, W3): the index-sync drain held the index lease for the
+        // whole wait. Nothing was written; the same "try again" a buyer's search gets.
+        if (err instanceof SearchIndexBusy) {
+          throw new HttpError(
+            503,
+            ERROR_CODES.SEARCH_BACKEND_UNAVAILABLE,
+            'The search index is being updated; nothing was reindexed. Try again in a minute.',
+          );
+        }
+        if (err instanceof Error && err.name === 'SearchIndexLeaseLost') {
+          throw new HttpError(
+            503,
+            ERROR_CODES.SEARCH_BACKEND_UNAVAILABLE,
+            'The reindex stopped part-way because the search index was being updated at the same time. Run it again.',
+          );
+        }
         if (err instanceof MeilisearchError) {
           throw new HttpError(
             503,

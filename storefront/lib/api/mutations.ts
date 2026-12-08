@@ -34,21 +34,28 @@ import { activeChannelHeaders } from './channel-headers';
  */
 
 
+/**
+ * The first three detail entries as a hint after a refusal's message. An entry may name its
+ * `path` alone (`issue` is optional — spec 202's line refusal names only `items.<i>`).
+ */
+export function errorDetailsHint(details: ReadonlyArray<{ path: string; issue?: string }>): string {
+  return details
+    .slice(0, 3)
+    .map((d) => (typeof d.issue === 'string' ? `${d.path || '(root)'}: ${d.issue}` : d.path || '(root)'))
+    .join('; ');
+}
+
 function throwFromErrorEnvelope(status: number, envelope: unknown): never {
   const err = (envelope as { error?: {
     code: string;
     message: string;
     requestId?: string;
-    details?: Array<{ path: string; issue: string }> | Record<string, unknown>;
+    details?: Array<{ path: string; issue?: string }> | Record<string, unknown>;
   } } | null)?.error;
   if (err) {
     let message = err.message;
     if (Array.isArray(err.details) && err.details.length > 0) {
-      const hint = err.details
-        .slice(0, 3)
-        .map((d) => `${d.path || '(root)'}: ${d.issue}`)
-        .join('; ');
-      message = `${message} (${hint})`;
+      message = `${message} (${errorDetailsHint(err.details)})`;
     }
     throw new StorefrontApiError(status, err.code, message, err.requestId, err.details);
   }

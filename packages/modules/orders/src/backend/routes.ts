@@ -74,6 +74,8 @@ import type { OrderComment as OrderCommentView } from '@endora-commerce/contract
 import type { OrderReorderService } from './services/order-reorder-service.js';
 import type { OrderCloneToQuoteService } from './services/order-clone-to-quote-service.js';
 import type { OrderCreationAdminService } from './services/order-creation-admin-service.js';
+import { orderLineRefs, type OrderLineVisibility } from './services/admin-product-visibility.js';
+import { operatorAdminUserIdOf, resolveAdminUserId } from './admin-operator.js';
 import { assertChannelAllowedForOrganization } from './services/organization-channel-gate.js';
 import type { CustomerOrderCancellationService } from './services/order-cancellation-service.js';
 import type { PurchaseConversionService } from './services/purchase-conversion-service.js';
@@ -106,6 +108,8 @@ export interface OrdersDeps {
   orderCloneToQuoteService: OrderCloneToQuoteService;
   /** Feature 038 US3 — create an order on behalf of a customer. */
   orderCreationAdminService: OrderCreationAdminService;
+  /** Spec 202 (FR-039) — the preview's line check against the administrator's visibility category. */
+  productVisibility: OrderLineVisibility;
   /**
    * Feature 085 (US3) — the buyer cancelling an order they placed, and the
    * capability the buyer's surface renders that control from.
@@ -861,7 +865,7 @@ export async function registerOrderRoutes(
       // to read: the row this route writes carries its organization inward, and
       // an INSERT passes through no filter on the way.
       await assertCustomerInScope(request, body.customerAccountId);
-      const order = await deps.orderCreationAdminService.create(resolveAdminUserId(request), body, {
+      const order = await deps.orderCreationAdminService.create(operatorAdminUserIdOf(request), body, {
         language: await request.responseLanguage(),
       });
       reply.code(201);
@@ -884,6 +888,12 @@ export async function registerOrderRoutes(
       // negotiated terms and persists nothing, which makes it the cheapest read
       // of a price list the caller may not read.
       await assertCustomerInScope(request, body.customerAccountId);
+      // Spec 202 (FR-039, research R-23 decision 3) — the refusal create answers, not a per-line
+      // message, before any price or membership is read.
+      await deps.productVisibility.assertLinesInCategory(
+        { kind: 'admin', adminUserId: operatorAdminUserIdOf(request) },
+        orderLineRefs(body.items),
+      );
       const em = emFactory();
 
       const customer = await deps.customerAccountRead.findById(body.customerAccountId);
@@ -1008,7 +1018,25 @@ export async function registerOrderRoutes(
               audience: customerAudience(organizationId),
             })
           : new Set<string>();
-      const inChannel = new Set(members.filter((id) => availableHere.has(id)));
+      // Spec 202 FR-091 (Q3 a) — a product absent from the channel only because its website rule
+      // leaves it out is offered here, as admin order create accepts it: judged as if it were a
+      // member (window, audience and channel status still apply). Every other non-member is
+      // reported as not offered, as today.
+      const memberSet = new Set(members);
+      const nonMembers = idsToCheck.filter((id) => !memberSet.has(id));
+      const admittedHere =
+        nonMembers.length > 0
+          ? await deps.catalogProductAvailability.filterAvailable(nonMembers, {
+              channelId: body.salesChannelId,
+              languageCode: null,
+              audience: customerAudience(organizationId),
+              admitRuleExcluded: true,
+            })
+          : new Set<string>();
+      const inChannel = new Set([
+        ...members.filter((id) => availableHere.has(id)),
+        ...nonMembers.filter((id) => admittedHere.has(id)),
+      ]);
 
       // Steps 1–4 per line, first match wins; an orderable line keeps its price.
       type EvaluatedLine =
@@ -1469,12 +1497,17 @@ export async function registerOrderRoutes(
       const ctx = resolveCustomerContext(request);
       // Issue #665 — the service resolves the order through the read scope and
       // answers 404 for one outside it.
-      const result = await deps.orderReorderService.reorder(request.params.id, {
-        customerAccountId: ctx.customerAccountId,
-        organizationId: ctx.organizationId,
-        // The basket of the storefront the buyer reorders on.
-        salesChannelId: getResolvedChannel(request).id,
-      });
+      const result = await deps.orderReorderService.reorder(
+        request.params.id,
+        {
+          customerAccountId: ctx.customerAccountId,
+          organizationId: ctx.organizationId,
+          // The basket of the storefront the buyer reorders on.
+          salesChannelId: getResolvedChannel(request).id,
+        },
+        // Spec 202 — the buyer's own lines: no visibility category narrows them.
+        { lineCheck: { kind: 'buyer' } },
+      );
       return { data: result };
     },
   );
@@ -1496,7 +1529,8 @@ export async function registerOrderRoutes(
           // customer the e-mail invites back will find it.
           salesChannelId: order.salesChannelId,
         },
-        { notifyCustomer: true },
+        // Spec 202 (FR-039) — the operator's lines are checked against their visibility category.
+        { notifyCustomer: true, lineCheck: { kind: 'admin', adminUserId: operatorAdminUserIdOf(request) } },
       );
       return { data: { cartId: result.cartId, unavailableItems: result.unavailableItems } };
     },
@@ -1514,7 +1548,7 @@ export async function registerOrderRoutes(
       const result = await deps.orderCloneToQuoteService.clone(
         request.params.id,
         { customerAccountId: order.placedByCustomerAccountId, organizationId: order.organizationId },
-        { actor: 'operator' },
+        { actor: 'operator', lineCheck: { kind: 'admin', adminUserId: operatorAdminUserIdOf(request) } },
       );
       return { data: result };
     },
@@ -1543,6 +1577,8 @@ export async function registerOrderRoutes(
         request.params.id,
         { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId },
         {
+          // Spec 202 — the buyer's own lines: no visibility category narrows them.
+          lineCheck: { kind: 'buyer' },
           language: await request.responseLanguage(),
           ...(languageTag ? { languageTag } : {}),
           salesChannelId: getResolvedChannel(request).id,
@@ -1566,14 +1602,6 @@ function serializeCommentForCustomer(c: OrderComment): OrderCommentView {
   return serialized;
 }
 
-/** Resolve the acting admin user id from the production or test actor. */
-function resolveAdminUserId(req: FastifyRequest): string | null {
-  const prodActor = (req as { actor?: { kind?: string; adminUserId?: string } }).actor;
-  if (prodActor?.kind === 'admin' && prodActor.adminUserId) return prodActor.adminUserId;
-  const testActor = (req as { testActor?: { kind?: string; adminUserId?: string } }).testActor;
-  if (testActor?.kind === 'admin' && testActor.adminUserId) return testActor.adminUserId;
-  return null;
-}
 
 /**
  * The admin order response: the order, plus the follow-ups it still owes

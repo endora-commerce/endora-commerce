@@ -483,6 +483,19 @@ leaves neither and signs nobody in. When the customer account is anonymised,
 its reasons are erased (`impersonation.reasons_erase`, recording how many). No
 screen shows a stored reason yet.
 
+**Restricted product visibility.** With the `product_visibility_rules` module on, an
+administrator whose role has limited product visibility cannot start an impersonation: the start
+answers `403 FORBIDDEN` with
+`details: { reason: "product_visibility_restricted", code: "product_visibility_restricted_impersonation_start" }`,
+after the `customers:impersonate` check and before the customer or organisation is looked up. The
+same refusal guards the `customers` module's start route, through `ImpersonationPort.assertMayStart`.
+An impersonation already running is not ended: it lasts until it is ended or expires, at most 30
+days from its start, and neither a role change nor signing out of the Admin UI ends it.
+Deactivating the administrator or resetting their password does. `GET /api/v1/admin/me` answers
+`productVisibilityRestricted: true` for such an administrator and leaves the field out otherwise,
+so the Admin UI can disable the actions the server refuses. With the module absent or off nobody is
+refused and the field is absent. The *Product visibility rules* page describes the rule.
+
 ## Entities
 
 `AdminUser` (email, passwordHash, two-step verification state, single `adminRoleId`,

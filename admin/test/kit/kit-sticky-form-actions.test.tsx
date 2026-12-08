@@ -85,6 +85,43 @@ describe('StickyFormActions — messages beside the Save', () => {
     expect(save).toHaveAccessibleDescription('The customer is notified.');
   });
 
+  it('describes no secondary by default, even a disabled one', () => {
+    renderWithI18n(
+      <StickyFormActions
+        primary={<Button disabled>Create and share</Button>}
+        secondary={<Button disabled>Save without sharing</Button>}
+        note="Remove the marked lines to continue."
+      />,
+      EN,
+    );
+    expect(screen.getByRole('button', { name: 'Save without sharing' })).not.toHaveAccessibleDescription();
+  });
+
+  it('with noteDescribes="primary-and-disabled", the note also describes each disabled secondary, never Cancel', () => {
+    renderWithI18n(
+      <StickyFormActions
+        noteDescribes="primary-and-disabled"
+        primary={<Button disabled>Create and share</Button>}
+        secondary={
+          <>
+            <Button variant="outline">Cancel</Button>
+            <Button variant="outline" disabled aria-describedby="own">
+              Save without sharing
+            </Button>
+          </>
+        }
+        note="Remove the marked lines to continue."
+      />,
+      EN,
+    );
+    const reason = 'Remove the marked lines to continue.';
+    expect(screen.getByRole('button', { name: 'Create and share' })).toHaveAccessibleDescription(reason);
+    const save = screen.getByRole('button', { name: 'Save without sharing' });
+    expect(save.getAttribute('aria-describedby')?.split(' ')[0]).toBe('own');
+    expect(save).toHaveAccessibleDescription(reason);
+    expect(screen.getByRole('button', { name: 'Cancel' })).not.toHaveAccessibleDescription();
+  });
+
   it('keeps a description the primary already had and adds the note to it', () => {
     renderWithI18n(
       <>

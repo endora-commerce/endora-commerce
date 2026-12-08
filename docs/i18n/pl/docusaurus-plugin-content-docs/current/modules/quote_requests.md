@@ -1937,6 +1937,23 @@ ofertę** przechodzi do niej; z tego miejsca zapytania nie da się wysłać drug
 nieudostępniona, także po **Utwórz i udostępnij**: nic nie zostaje udostępnione, a ekran proponuje
 **Udostępnij klientowi** obok **Otwórz ofertę**.
 
+**Reguły widoczności produktów.** Gdy ten moduł jest włączony, pozycja
+ograniczonego administratora, której produktu on nie widzi, jest odrzucana kodem
+`422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY` na tym ekranie oraz — dla nowej pozycji
+lub zmienionego wariantu — na zakładce **Modyfikacja**: pozycja jest oznaczona
+*Poza Twoją kategorią widoczności. Usuń pozycję, aby kontynuować.*, komunikat
+jest pokazywany raz, a oba przyciski tworzenia (na zakładce **Modyfikacja** —
+**Zapisz rewizję**) pozostają nieaktywne, z powodem *Usuń oznaczone pozycje,
+aby kontynuować.* pod nimi, dopóki oznaczona pozycja byłaby nadal wysłana; nic
+nie jest zapisywane.
+Produkt, który taki administrator widzi tylko przy cenie 0, ma oznaczenie
+*brak ustalonej ceny* w polu wyboru produktu i w przeglądarce oraz przy pozycji,
+dopóki nie ma ona uzgodnionej ceny powyżej 0 (cena oczekiwana przez klienta, od
+której zaczyna pole na zakładce **Modyfikacja**, nie jest uzgodniona — kiedy
+dokładnie oznaczenie znika, opisuje strona modułu reguł widoczności produktów).
+Oznaczenie jest tylko informacją: nie blokuje zapisu, udostępnienia ani
+akceptacji i nie wpływa na `QUOTE_INCOMPLETE`. Oba opisuje strona tego modułu.
+
 ## Panele na ekranie zapytania ofertowego
 
 Strefa panelu administracyjnego `quote_request.detail.after` jest osadzona raz, na końcu ekranu

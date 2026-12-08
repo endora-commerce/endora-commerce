@@ -194,6 +194,8 @@ interface HarnessProps {
   onConfirm?: (items: Item[]) => void | Promise<void>;
   onCancel?: () => void;
   confirmErrorMessage?: (error: unknown) => string;
+  /** `specs/202-product-visibility-rules/` — the quote screens ask for the marker. */
+  showNoFixedPriceMarker?: boolean;
 }
 
 /** A host as the three screens will be: it owns `open`, the trigger and the close. */
@@ -224,6 +226,7 @@ function Harness(props: HarnessProps): ReactNode {
           setOpen(false);
         }}
         {...(props.confirmErrorMessage ? { confirmErrorMessage: props.confirmErrorMessage } : {})}
+        {...(props.showNoFixedPriceMarker ? { showNoFixedPriceMarker: true } : {})}
       />
     </>
   );
@@ -964,5 +967,66 @@ describe('empty states (issue #1448, DS-15)', () => {
     await openPicker(user, 'Przeglądaj produkty');
     expect(screen.getByText('Katalog nie ma jeszcze produktów')).toBeTruthy();
     expectNoRawKeys(container);
+  });
+});
+
+/**
+ * `specs/202-product-visibility-rules/` T086 (FR-043, US3-3, OQ-12) — the "no fixed price"
+ * marker in the browser. The list answers `noFixedPrice: true` only to a restricted
+ * administrator, and the browser shows it only when the host asks (the quote screens). It is
+ * a neutral badge in the product cell, worded, never a colour alone.
+ */
+describe('the "no fixed price" marker (FR-043)', () => {
+  const MARKED: Row[] = CATALOG.map((row) => (row.id === 'a02' ? { ...row, noFixedPrice: true } : row));
+
+  it('marks the row the list answers with noFixedPrice, in the product cell, when the host asks', async () => {
+    useCatalog(MARKED);
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    const { container } = renderHarness(<Harness showNoFixedPriceMarker onConfirm={onConfirm} />);
+    const dialog = await openPicker(user);
+
+    const marked = screen.getByText('Widget 02').closest('tr')!;
+    const productCell = screen.getByText('Widget 02').closest('td')!;
+    expect(within(productCell).getByText('no fixed price')).toBeTruthy();
+    expect(within(dialog).getAllByText('no fixed price')).toHaveLength(1);
+    expect(within(screen.getByText('Widget 01').closest('tr')!).queryByText('no fixed price')).toBeNull();
+    // The marker never refuses a row.
+    expect(rowCheckbox('Widget 02').disabled).toBe(false);
+    expect(marked).toBeTruthy();
+
+    await user.click(rowCheckbox('Widget 02'));
+    await user.click(within(dialog).getByRole('button', { name: 'Add 1' }));
+    expect(onConfirm).toHaveBeenCalledWith([expect.objectContaining({ id: 'a02', noFixedPrice: true })]);
+    expectNoRawKeys(container);
+  });
+
+  it('says it in Polish from the shipped bundle', async () => {
+    useCatalog(MARKED);
+    const user = userEvent.setup();
+    renderHarness(<Harness showNoFixedPriceMarker />, { language: 'pl' });
+    await openPicker(user, 'Przeglądaj produkty');
+    expect(within(screen.getByText('Widget 02').closest('td')!).getByText('brak ustalonej ceny')).toBeTruthy();
+  });
+
+  it('shows nothing without the prop, whatever the row says (order create, RQ-2)', async () => {
+    useCatalog(MARKED);
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    renderHarness(<Harness onConfirm={onConfirm} />);
+    await openPicker(user);
+    expect(screen.queryByText('no fixed price')).toBeNull();
+  });
+
+  it('an unrestricted answer carries no flag: nothing is marked and no flag is invented (OQ-12)', async () => {
+    useCatalog();
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    renderHarness(<Harness showNoFixedPriceMarker onConfirm={onConfirm} />);
+    const dialog = await openPicker(user);
+    expect(screen.queryByText('no fixed price')).toBeNull();
+    await user.click(rowCheckbox('Widget 02'));
+    await user.click(within(dialog).getByRole('button', { name: 'Add 1' }));
+    expect(onConfirm.mock.calls[0]?.[0]?.[0]).not.toHaveProperty('noFixedPrice');
   });
 });

@@ -197,6 +197,8 @@
   "lineGroups.announce.atEnd": "{name}: to już ostatnie miejsce.",
   "lineGroups.announce.handle": "Przenieś pozycję {name}",
   "lineGroups.announce.groupHandle": "Przenieś grupę {name}",
+  "visibility.line.outside": "Poza Twoją kategorią widoczności. Usuń pozycję, aby kontynuować.",
+  "visibility.refused.hint": "Usuń oznaczone pozycje, aby kontynuować.",
   "history.carrySource": "Szansa sprzedażowa {reference}",
   "history.carryLine": "{field} — {reason}",
   "history.carryReason.target_missing": "zapytanie ofertowe nie ma pola o tym kluczu",

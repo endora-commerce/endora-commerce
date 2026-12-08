@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type {
   CatalogAttributeReadPort,
   CatalogCategoryAssignmentRecord,
@@ -10,6 +10,30 @@ import type {
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannel } from '@endora-commerce/platform/kernel';
 import { SearchIndexer } from '../../../../packages/modules/search/src/backend/services/search-indexer.js';
+
+/**
+ * A Meilisearch that answers every write with a succeeded task. The membership read is per
+ * channel (spec 202, R-22 item 5: `syncProducts` reads one channel's members of the whole batch at
+ * once), so the case that proves it needs a channel, and a channel means an index to write to —
+ * this keeps that write off the network. What it was asked is not what these cases are about.
+ */
+vi.mock('meilisearch', () => {
+  class FakeIndex {
+    async addDocuments() {
+      return { taskUid: 1 };
+    }
+    async deleteDocuments() {
+      return { taskUid: 2 };
+    }
+  }
+  class Meilisearch {
+    tasks = { waitForTask: async (uid: number) => ({ uid, status: 'succeeded', error: null }) };
+    async getIndex() {
+      return new FakeIndex();
+    }
+  }
+  return { Meilisearch };
+});
 
 /**
  * Feature 075 / D-87 — the indexer's four raw-SQL reaches across the boundary.
@@ -64,10 +88,10 @@ function productRecord(id: string): CatalogProductRecord {
 /**
  * Serves the kernel entity this module is allowed to read and nothing else.
  *
- * The channel list is deliberately empty in every case here: `upsertProduct`
- * reads the memberships and the category assignments *before* it walks the
- * channels, so zero channels means the reads under test all happen and no
- * Meilisearch client is ever reached.
+ * The channel list is empty unless a case passes one: `upsertProduct` reads the
+ * category assignments *before* it walks the channels, so zero channels is
+ * enough for that read. The membership read happens per channel, so its case
+ * passes one (and the Meilisearch client above answers its writes).
  */
 function boundaryRefusingEm(channels: SalesChannel[] = []): EntityManager {
   const refuseEntity = (entity: { name?: string }): never => {
@@ -99,7 +123,10 @@ const attributeRead = {
 interface Recorder {
   assignmentsFor: string[][];
   subtreesFor: string[];
+  /** Per-entity reads — the shape the batched indexer must not fall back to. */
   membershipsFor: string[];
+  /** The batched sanctioned read: one per channel, every id of the batch. */
+  channelMembershipsFor: Array<{ channelId: string; entityType: string; ids: string[] }>;
 }
 
 function ports(recorder: Recorder, product: CatalogProductRecord | null): {
@@ -135,6 +162,10 @@ function ports(recorder: Recorder, product: CatalogProductRecord | null): {
         return [];
       },
       listEntityIdsForChannel: async () => ({ entityIds: [], total: 0 }),
+      filterEntityIdsInChannel: async (channelId: string, entityType: string, ids: readonly string[]) => {
+        recorder.channelMembershipsFor.push({ channelId, entityType, ids: [...ids] });
+        return [];
+      },
     } as unknown as SalesChannelMembershipPort,
     // Feature 163 — no channel is linked here, so it is never asked.
     availability: { describeChannelAvailability: async () => new Map<string, never>() },
@@ -142,18 +173,23 @@ function ports(recorder: Recorder, product: CatalogProductRecord | null): {
 }
 
 function recorder(): Recorder {
-  return { assignmentsFor: [], subtreesFor: [], membershipsFor: [] };
+  return { assignmentsFor: [], subtreesFor: [], membershipsFor: [], channelMembershipsFor: [] };
 }
 
 describe('search indexer — the raw-SQL reaches cross no module boundary', () => {
   it('reads the channel memberships of a product through the sanctioned bridge accessor', async () => {
     const seen = recorder();
     const indexer = new SearchIndexer({ attributeRead, ...ports(seen, productRecord('p1')) });
+    const channel = { id: 'ch-1', code: 'web', defaultLanguage: 'pl-PL', languages: ['pl-PL'] } as unknown as SalesChannel;
 
-    const touched = await indexer.upsertProduct(boundaryRefusingEm(), 'p1');
+    const touched = await indexer.upsertProduct(boundaryRefusingEm([channel]), 'p1');
 
-    expect(touched).toEqual([]);
-    expect(seen.membershipsFor).toEqual(['p1']);
+    expect(touched).toEqual(['web']);
+    // Spec 202 (R-22 item 5): one batched read per channel through the membership port — the
+    // accessor Principle XII sanctions for `sales_channel_products` — and no raw statement (the
+    // EntityManager above throws on one).
+    expect(seen.channelMembershipsFor).toEqual([{ channelId: 'ch-1', entityType: 'product', ids: ['p1'] }]);
+    expect(seen.membershipsFor).toEqual([]);
   });
 
   it('reads the category assignments of a product through catalogCategoryReadPort', async () => {

@@ -613,6 +613,13 @@ export class CartService {
       workingBasket?: boolean;
       keepRepeatedLines?: boolean;
       language?: string;
+      /**
+       * `specs/202-product-visibility-rules/` FR-091 — accept a line whose product only the
+       * channel's website rule leaves out (`ProductAvailabilityScope.admitRuleExcluded`). Reaches
+       * the one availability read of the batch, {@link #resolveLine}. `orders`' admin order create
+       * only.
+       */
+      admitRuleExcluded?: true;
     },
   ): Promise<{ cart: Cart; items: CartItem[]; outcomes: CartBatchLineOutcome[] }> {
     if (options.keepRepeatedLines && !options.workingBasket) {
@@ -638,7 +645,11 @@ export class CartService {
     const resolvedLines: Array<{ index: number; input: CartBatchLineInput; resolved: ResolvedCartLine }> = [];
     for (const [index, input] of lines.entries()) {
       try {
-        resolvedLines.push({ index, input, resolved: await this.#resolveLine(actor, input) });
+        resolvedLines.push({
+          index,
+          input,
+          resolved: await this.#resolveLine(actor, input, options.admitRuleExcluded ? { admitRuleExcluded: true } : {}),
+        });
       } catch (err) {
         // A presence answer is about the whole batch, never one line (issue #124).
         rethrowIfModuleDisabled(err);
@@ -1013,6 +1024,8 @@ export class CartService {
   async #resolveLine(
     actor: CartActor,
     input: CartLineInput,
+    /** Spec 202 FR-091 — `addItems`' `admitRuleExcluded`; never set by the single add. */
+    judge: { admitRuleExcluded?: true } = {},
   ): Promise<ResolvedCartLine> {
     // Issue #86 — a refusal of its own, not `VALIDATION_FAILED`: the envelope
     // never replaces that code's message, so the sentence below was answered in
@@ -1058,6 +1071,7 @@ export class CartService {
       channelId,
       languageCode: scopeLanguage,
       audience: cartAudience(actor),
+      ...(judge.admitRuleExcluded ? { admitRuleExcluded: true as const } : {}),
     });
     if (!available.has(product.id)) throw notFound();
 

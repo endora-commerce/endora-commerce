@@ -21,7 +21,12 @@ import type { AdminUserService } from './services/admin-user-service.js';
 import type { AdminUser } from './entities/admin-user.entity.js';
 import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.js';
 import { roleTwoFactorRefusal, turnsTwoFactorOn } from './services/role-two-factor.js';
-import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
+import {
+  type PlatformLogger,
+  type RequireAdminFactory,
+  type SettingsReadPort,
+} from '@endora-commerce/platform/kernel';
+import type { AdminProductVisibilityRestriction } from './services/impersonation-service.js';
 import { readIdleLogoutMinutes } from './services/idle-logout-policy.js';
 import type { AdminPreferenceService } from './services/admin-preference-service.js';
 
@@ -62,6 +67,14 @@ export interface AdminUsersAdminDeps {
    * shell's first paint is already pinned, folded and railed (FR-016).
    */
   adminPreferenceService: AdminPreferenceService;
+  /**
+   * `specs/202-product-visibility-rules/` (FR-102) — whether the admin's product visibility is
+   * restricted; `GET /admin/me` says so, so the Admin UI can disable what the
+   * server refuses them.
+   */
+  productVisibilityRestriction: AdminProductVisibilityRestriction;
+  /** The module's logger. */
+  log: PlatformLogger;
 }
 
 export async function registerAdminUsersAdminRoutes(
@@ -134,6 +147,25 @@ export async function registerAdminUsersAdminRoutes(
         );
         preferences = null;
       }
+      // `specs/202-product-visibility-rules/` (FR-102; research R-25 decision 6) — a courtesy
+      // flag for the Admin UI, present only when the admin is restricted, so
+      // an unrestricted answer is the one it was before. Sign-in never depends
+      // on `product_visibility_rules`, an optional module that is off by
+      // default: a failure of this one read — a `ModuleDisabledError`
+      // included — is logged in full and the flag omitted. That fails open
+      // only for the flag — the refusals themselves (API key create,
+      // impersonation start) never catch, so an admin whose scope cannot be
+      // read gets no key and no session. `deps.log` is the module logger,
+      // which names the request (`reqId`) on every line.
+      let productVisibilityRestricted = false;
+      try {
+        productVisibilityRestricted = await deps.productVisibilityRestriction.isRestricted(adminUser.id);
+      } catch (error) {
+        deps.log.error(
+          { err: error, adminUserId: adminUser.id },
+          'product visibility restriction unreadable; /admin/me served without it',
+        );
+      }
       return {
         data: {
           adminUser: await serializeOneAdminUser(adminUser),
@@ -141,6 +173,7 @@ export async function registerAdminUsersAdminRoutes(
           permissions,
           idleLogoutMinutes: await readIdleLogoutMinutes(settingsReadPort),
           preferences,
+          ...(productVisibilityRestricted ? { productVisibilityRestricted: true as const } : {}),
         },
       };
     },

@@ -9,6 +9,7 @@
 //       LLM's arguments and generates the provider-facing JSON Schema).
 
 import { z } from 'zod';
+import { canonicalUuidSchema } from './common.js';
 
 // ---------------------------------------------------------------------------
 // (1) Lifecycle
@@ -228,7 +229,7 @@ export const PROMPT_PRODUCT_IDS_MAX = 10_000;
 
 export const AssignProductsToCategoryParamsSchema = z.object({
   productIds: z
-    .array(z.uuid())
+    .array(canonicalUuidSchema)
     .min(1)
     .max(PROMPT_PRODUCT_IDS_MAX)
     .describe('IDs of the products to assign, resolved via catalog.search_products.'),
@@ -238,7 +239,7 @@ export type AssignProductsToCategoryParams = z.infer<typeof AssignProductsToCate
 
 export const RemoveProductsFromCategoryParamsSchema = z.object({
   productIds: z
-    .array(z.uuid())
+    .array(canonicalUuidSchema)
     .min(1)
     .max(PROMPT_PRODUCT_IDS_MAX)
     .describe('IDs of the products to remove from the category, resolved via catalog.search_products.'),
@@ -259,7 +260,7 @@ export type SearchOrdersParams = z.infer<typeof SearchOrdersParamsSchema>;
 
 export const SetProductStatusParamsSchema = z.object({
   productIds: z
-    .array(z.uuid())
+    .array(canonicalUuidSchema)
     .min(1)
     .max(PROMPT_PRODUCT_IDS_MAX)
     .describe('IDs of the products to update, resolved via catalog.search_products.'),
@@ -278,7 +279,7 @@ export type SetProductStatusParams = z.infer<typeof SetProductStatusParamsSchema
  */
 export const ArchiveProductsParamsSchema = z.object({
   productIds: z
-    .array(z.uuid())
+    .array(canonicalUuidSchema)
     .min(1)
     .max(PROMPT_PRODUCT_IDS_MAX)
     .describe('IDs of the products to archive, resolved via catalog.search_products.'),
@@ -287,7 +288,7 @@ export type ArchiveProductsParams = z.infer<typeof ArchiveProductsParamsSchema>;
 
 export const RestoreProductsParamsSchema = z.object({
   productIds: z
-    .array(z.uuid())
+    .array(canonicalUuidSchema)
     .min(1)
     .max(PROMPT_PRODUCT_IDS_MAX)
     .describe('IDs of the archived products to restore, resolved via catalog.search_products.'),
@@ -296,7 +297,7 @@ export type RestoreProductsParams = z.infer<typeof RestoreProductsParamsSchema>;
 
 export const SetProductsVisibilityParamsSchema = z.object({
   productIds: z
-    .array(z.uuid())
+    .array(canonicalUuidSchema)
     .min(1)
     .max(PROMPT_PRODUCT_IDS_MAX)
     .describe('IDs of the products to update, resolved via catalog.search_products.'),

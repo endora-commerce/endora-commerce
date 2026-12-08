@@ -4,10 +4,13 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
+  createDegradingAdminProductVisibility,
+  isRestrictedAdmin,
   type CustomerAccountAnonymizedEventV1,
 } from '@endora-commerce/contracts';
 import type {
   AdminAuthenticationThrottlePort,
+  AdminProductVisibilityPort,
   AdminPasswordVerificationPort,
   AdminRolePort,
   AdminUserPreferencePort,
@@ -128,6 +131,17 @@ export function registerModule(ctx: ModuleContext): void {
     return new Set(await mfaEnrolmentStatePort.activeSubjectIds('admin', adminUserIds));
   };
 
+  // `specs/202-product-visibility-rules/` (FR-099, FR-102; research R-25 decision 3) — the
+  // administrator's product visibility, through the `degrades-without` shell
+  // the manifest declares: the presence probe answers first, so with
+  // `product_visibility_rules` absent, disabled or switched off nobody is
+  // restricted and the port is never resolved. A failure while present is not
+  // caught. Read per call: a mapping change applies on the next request.
+  const productVisibility = createDegradingAdminProductVisibility({
+    isPresent: () => effectiveState.isPresent('product_visibility_rules'),
+    port: () => lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort'),
+  });
+
   ctx.di.register({
     admin: ctx
       .asFunction(({ emFactory, redis, auditLogService }: AdminUsersCradle) =>
@@ -179,6 +193,9 @@ export function registerModule(ctx: ModuleContext): void {
           // registration is a singleton, and a cradle parameter would resolve
           // the reader once, at composition.
           settingsReadPort: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+          productVisibilityRestriction: {
+            isRestricted: (adminUserId) => isRestrictedAdmin(productVisibility, adminUserId),
+          },
         }),
       )
       .singleton(),

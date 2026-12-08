@@ -1727,7 +1727,9 @@ registers its remaining writers.
     rule-check-only writers, projected like the scoped save: one entry per target scope.
   - `name`, `description` and `urlKey` then accept `validation` and `writePermission`.
   - US10 scenario 3 is met here, with the P-5 parity test.
-- **WP-P3, Availability.** `product.scopes.update` becomes a scoped rule-check-only writer, and
+- **WP-P3, Availability.** `product.scopes.update` becomes a scoped writer (hookable since the
+  D-300.36 amendment, R-27.2; the bulk edit's channel status is the rule-check-only
+  `product.bulk_update.scoped_status`), and
   `status` accepts `validation` (`options`) and `writePermission`.
 - **Composites stay presentation only.** These are `audience`, `window`, `gallery` and
   `attachments`. A composite admits no tightening, and no case asks for a `writePermission` on one,
@@ -1795,6 +1797,20 @@ editor's Channel and Channel × language `status` (`product-scopes.service.ts`) 
 `audience` and `window`, so it is a writer of those keys. It is
 not hookable, because the bulk edit's queued path is reversible (D-300.8). It becomes a
 rule-check-only scoped writer in WP-P3, where `status` widens. The table now has a row of its own.
+
+**Amended (2026-12-02, with spec `202-product-visibility-rules`; supersedes the "not hookable"
+decision above).** The bulk path was the only reason for "not hookable". On the merged tree the bulk
+edit's channel status runs as its own action, `product.bulk_update.scoped_status`
+(`catalog-bulk-update.service.ts` into `product-scopes.service.ts` `writeStatusForBulkEdit`),
+registered as a scoped rule-check-only writer of `status` (`product-field-set.ts`) and listed in
+`catalog`'s `ruleCheckActions` (manifest). That is FR-113 and the seal's own fix hint ("run the write
+under an action of its own"), the same pattern as `product.bulk_update.item` against `product.update`.
+`product.scopes.update` (PATCH scopes) is now a hookable scoped writer of `status`, `audience` and
+`window`, because `202-product-visibility-rules` T049 attaches a `beforeCommit` reactivation hook to
+it. Hook data is `ProductStatusHookData & ProductScopedValuesHookData`. Hookable writers are still
+rule-checked (`platform/kernel/forms` `types.ts`, `seal.ts`), so no field rule is bypassable through
+PATCH scopes, and the original intent (rules enforced on the bulk channel status inside the undoable
+run) is preserved. Superseded, not rewritten: the decision text above stays as the record.
 
 ### R-27.3: When `product.edit` is listed (D-300.37)
 

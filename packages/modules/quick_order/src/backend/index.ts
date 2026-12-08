@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type {
   AddressReadPort,
+  AdminProductVisibilityPort,
   CartWritePort,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
@@ -20,7 +21,7 @@ import type {
   RfqCustomerPort,
 } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyPort } from '@endora-commerce/platform/kernel';
+import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { SettingNotRegistered, SettingOutOfScopeForChannel } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
@@ -36,6 +37,7 @@ import {
   clampImportMaxRows,
 } from './services/import-pipeline.js';
 import { QuickOrderBuildService } from './services/quick-order-build-service.js';
+import { createQuickOrderProductVisibility } from './services/admin-product-visibility.js';
 import { DefaultPreferenceService } from './services/default-preference-service.js';
 import { OneClickService } from './services/one-click-service.js';
 import { QuickOrderPreviewStore } from './services/preview-store.js';
@@ -139,6 +141,15 @@ export function registerModule(ctx: ModuleContext): void {
 
   const cradle = (): QuickOrderCradle => ctx.cradle<QuickOrderCradle>();
 
+  // Spec `product-visibility-rules` FR-104 (D19) — `product_visibility_rules` is `degrades-without`:
+  // its presence is decided here, in front of the port, on every call. Absent or off, the operator's
+  // build and import are checked for nobody's category and behave as before; present, a failure is
+  // never caught (TM-3 (4)).
+  const productVisibility = createQuickOrderProductVisibility({
+    isPresent: () => effectiveState.isPresent('product_visibility_rules'),
+    port: () => lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort'),
+  });
+
   /**
    * Feature 075, Phase P — the buyer's one-click defaults.
    *
@@ -193,6 +204,9 @@ export function registerModule(ctx: ModuleContext): void {
             // the target's create permission. `organizations` is a binding
             // dependency already, and non-deactivatable.
             lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort'),
+            undefined,
+            // FR-104 — the operator's line check; the buyer's build never asks it.
+            productVisibility,
           ),
       )
       .singleton(),
@@ -378,6 +392,8 @@ export function registerModule(ctx: ModuleContext): void {
       requireAdmin,
       resolveImportMaxRows,
       customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+      productVisibility,
+      resolveAdminContext: (req: FastifyRequest) => cradle().adminContextResolver(req),
     });
 
     await registerQuickOrderPreferenceRoutes(app, {

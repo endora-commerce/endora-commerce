@@ -197,6 +197,7 @@ const catalogProductsStub: CatalogProductReadPort = {
   listValueOverridesByProductIds: async () => [],
   listProductIdsByAttributeValue: async () => [],
   pageProductsByAdminName: async () => ({ ids: [], total: 0 }),
+  listChannelStatuses: async () => new Map(),
 };
 
 /**

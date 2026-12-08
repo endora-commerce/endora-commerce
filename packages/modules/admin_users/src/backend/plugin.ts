@@ -17,7 +17,10 @@ import {
   type AttemptCounterStore,
   accountWideLimitFromEnvironment,
 } from './services/authentication-throttle.js';
-import { ImpersonationService } from './services/impersonation-service.js';
+import {
+  ImpersonationService,
+  type AdminProductVisibilityRestriction,
+} from './services/impersonation-service.js';
 import { AdminUserService } from './services/admin-user-service.js';
 import { AdminPreferenceService } from './services/admin-preference-service.js';
 import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
@@ -85,6 +88,12 @@ export interface AdminModuleOptions {
   twoFactorEnrolments: TwoFactorEnrolmentReader;
   /** The kernel's settings reader — the idle-logout policy on `GET /admin/me`. */
   settingsReadPort: SettingsReadPort;
+  /**
+   * `specs/202-product-visibility-rules/` (FR-099, FR-102) — whether an administrator's product
+   * visibility is restricted: such an administrator cannot start an
+   * impersonation, and `GET /admin/me` says so. Required.
+   */
+  productVisibilityRestriction: AdminProductVisibilityRestriction;
 }
 
 export interface AdminModuleHandle {
@@ -154,6 +163,8 @@ export function adminModule(
     options.authSessionPort,
     options.customerAccountReadPort,
     options.auditLogService,
+    options.productVisibilityRestriction,
+    options.log,
   );
   const adminUserService = new AdminUserService(
     options.emFactory,
@@ -204,6 +215,8 @@ export function adminModule(
         twoFactorEnrolments: options.twoFactorEnrolments,
         settingsReadPort: options.settingsReadPort,
         adminPreferenceService,
+        productVisibilityRestriction: options.productVisibilityRestriction,
+        log: options.log,
       });
       await registerAdminPreferenceRoutes(app, {
         adminPreferenceService,

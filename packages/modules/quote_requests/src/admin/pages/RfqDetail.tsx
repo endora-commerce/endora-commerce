@@ -20,13 +20,25 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { AdminPrepareCustomerBasketResponse, QuoteRequest } from '@endora-commerce/contracts';
-import { apiClient, ApiError, cn, formatDateTime, isDraftEqual, readReturnTo, useDetailResource, useModulePresence } from '@endora-commerce/admin-kit/lib';
+import {
+  apiClient,
+  ApiError,
+  cn,
+  formatDateTime,
+  isDraftEqual,
+  productVisibilityLineRefusalOf,
+  readReturnTo,
+  refusedLineKeys,
+  useDetailResource,
+  useModulePresence,
+} from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, EditorSection, Input, Label, PageHeader, RecordTabs, Section, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import {
   CustomFieldValuesPanel,
   DetailHeaderActions,
   LineGroupsEditor,
   ModalDialog,
+  NoFixedPriceMarker,
   ProductPicker,
   RowActionMenuItem,
   RowActionMenuSeparator,
@@ -150,6 +162,38 @@ interface AdminRfqItem {
   groupId?: string | null;
   /** Feature 159 — order within the line's section. */
   position?: number;
+  /**
+   * `specs/202-product-visibility-rules/` (FR-043) — admin replies only, for an administrator
+   * restricted to a visibility category: the line's product (or variant) is visible to them only
+   * through a "≥ 0" condition met at price 0. The product fact, whatever the agreed price; the
+   * screen shows the marker only while the line has no agreed price above 0 (Q3).
+   */
+  noFixedPrice?: true;
+}
+
+/** Whether Modify's save sends this line in `items`: it names a product and a quantity above 0. */
+function sendsLine(l: { productId: string; quantity: string }): boolean {
+  return l.productId.trim().length > 0 && Number(l.quantity) > 0;
+}
+
+/** `specs/202-product-visibility-rules/` Q3 — a marked line with no agreed price above 0. */
+function showsNoFixedPrice(marked: boolean, agreed: number | null): boolean {
+  return marked && !(agreed !== null && agreed > 0);
+}
+
+/**
+ * Q3 under Modify for a kept or split line. The field opens with the agreed price or, without one,
+ * the customer's desired price (or their current price), and neither of the latter is agreed: the
+ * stored agreed price decides until the operator edits the field (its text differs from the one
+ * the card opened with), and from then on the typed price does.
+ */
+function showsNoFixedPriceOnStoredLine(
+  marked: boolean,
+  storedAgreed: number | null,
+  edited: boolean,
+  typedAgreed: number | null,
+): boolean {
+  return showsNoFixedPrice(marked, edited ? typedAgreed : storedAgreed);
 }
 
 interface MinimumWarning {
@@ -1104,6 +1148,11 @@ export function RfqDetail(): ReactNode {
                             <TableCell>
                               <strong>{it.productName}</strong>
                               {it.variantLabel ? <small> ({it.variantLabel})</small> : null}
+                              {showsNoFixedPrice(it.noFixedPrice === true, it.agreedUnitPrice) ? (
+                                <div className="mt-1">
+                                  <NoFixedPriceMarker />
+                                </div>
+                              ) : null}
                               {it.lineNote ? (
                                 <div className="text-xs text-muted-foreground">{it.lineNote}</div>
                               ) : null}
@@ -1477,6 +1526,12 @@ interface ModifyLineDraft {
    * `undefined` until it answers, `null` = no price.
    */
   currentPrice?: ReferenceAmount | null | undefined;
+  /**
+   * `specs/202-product-visibility-rules/` (FR-043) — the marker of a product picked on this
+   * line (an added or switched line), as the picker's row carried it. A kept or split line reads
+   * the stored line's instead.
+   */
+  noFixedPrice?: boolean | undefined;
 }
 
 function ModifyCard({
@@ -1523,6 +1578,20 @@ function ModifyCard({
   // Issue #1449 (DS-19) — a refused save is said in the save bar, beside "Save revision",
   // not in the page-top alert the operator has scrolled away from.
   const [saveError, setSaveError] = useState<string | null>(null);
+  /**
+   * `specs/202-product-visibility-rules/` (FR-041) — the lines the last save was refused for
+   * (`PRODUCT_NOT_IN_VISIBILITY_CATEGORY`), by key; the sentence is `saveError`'s. A line
+   * switched to another product or removed is no longer marked, and while a marked one stays
+   * the save is not offered again.
+   */
+  const [refusedKeys, setRefusedKeys] = useState<ReadonlySet<string>>(() => new Set());
+  /**
+   * The server's sentence of that refusal, kept apart from `saveError` so it goes as soon as no
+   * marked line would still be sent, while any other refusal stays where it is.
+   */
+  const [refusalMessage, setRefusalMessage] = useState<string | null>(null);
+  /** The line whose product field takes the focus once the refused save has settled. */
+  const [focusLineKey, setFocusLineKey] = useState<string | null>(null);
   // Feature 159 (research N-33) — the line whose *Split line* dialog is open.
   const [splitting, setSplitting] = useState<string | null>(null);
   // Feature 159 — the grouping draft. A stored group's key is its id (a valid
@@ -1649,10 +1718,22 @@ function ModifyCard({
   const saveStatus = statusReady && !dirty ? savedMessage : null;
   useEffect(() => (): void => onDirtyChange?.(false), [onDirtyChange]);
 
+  // A marked line holds the save back only while the save would still send it: a line whose
+  // quantity is set to 0 leaves the request, so it no longer stands in the way.
+  const isRefused = (l: ModifyLineDraft): boolean => refusedKeys.has(l.key) && sendsLine(l);
+  const refusedOnForm = lines.some(isRefused);
+
   const save = async (): Promise<boolean> => {
+    // The button is disabled while a marked line remains; an outer flow (the leave dialog's
+    // *Save and continue*, through `saveRef`) is held back the same way, marks kept.
+    if (refusedOnForm) return false;
     setBusy(true);
     setError(null);
     setSaveError(null);
+    setRefusedKeys(new Set());
+    setRefusalMessage(null);
+    // The lines in the order `items` sends them: a refusal names them by that index.
+    let sentKeys: string[] = [];
     try {
       // Feature 159 — a group needs a name; the field says so too.
       if (groups.some((group) => group.name.trim() === '')) {
@@ -1669,9 +1750,9 @@ function ModifyCard({
         ...groups.flatMap((group) => lines.filter((l) => l.groupKey === group.key)),
         ...lines.filter((l) => l.groupKey === null || !known.has(l.groupKey)),
       ];
-      const items = ordered
-        .filter((l) => l.productId.trim().length > 0 && Number(l.quantity) > 0)
-        .map((l) => ({
+      const sent = ordered.filter(sendsLine);
+      sentKeys = sent.map((l) => l.key);
+      const items = sent.map((l) => ({
           // A kept line names its stored row and restates its variant and note,
           // so the revision keeps them (FR-034). `variantId` is not nullable in
           // the contract: a line without a variant omits the key.
@@ -1731,7 +1812,16 @@ function ModifyCard({
       await onSaved();
       return true;
     } catch (err) {
-      setSaveError(err instanceof ApiError ? err.envelope.error.message : t('rfq.detail.modify.error.save'));
+      const refusal = productVisibilityLineRefusalOf(err);
+      const keys = refusal === null ? new Set<string>() : refusedLineKeys(refusal, sentKeys);
+      if (refusal !== null && keys.size > 0) {
+        setRefusalMessage(refusal.message);
+        setRefusedKeys(keys);
+        setFocusLineKey(sentKeys.find((key) => keys.has(key)) ?? null);
+      } else {
+        // Any other refusal — or one naming no line this screen sent — is said as it is.
+        setSaveError(err instanceof ApiError ? err.envelope.error.message : t('rfq.detail.modify.error.save'));
+      }
       return false;
     } finally {
       setBusy(false);
@@ -1740,6 +1830,19 @@ function ModifyCard({
   useEffect(() => {
     if (saveRef) saveRef.current = save;
   });
+  // A refused save takes the operator to the first marked line's product, once the card is usable.
+  useEffect(() => {
+    if (focusLineKey === null || busy) return;
+    document.getElementById(`rfq-modify-${focusLineKey}-product`)?.focus();
+    setFocusLineKey(null);
+  }, [focusLineKey, busy]);
+  const unmark = (key: string): void =>
+    setRefusedKeys((prev) => {
+      if (!prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
 
   const updateLine = (key: string, patch: Partial<ModifyLineDraft>): void => {
     setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -1801,6 +1904,8 @@ function ModifyCard({
   };
 
   // One line's derived figures, shared by its row and its section's summary.
+  // Q3 — each stored line's agreed-price field as the card opened it (the on-open price fill included).
+  const baselineAgreedByKey = new Map(baselineLines.map((line) => [line.key, line.agreedUnitPrice]));
   const modifyLineView = (l: ModifyLineDraft) => {
     // A split-off line reads its proposal and reference from the line it came from.
     const storedId = l.id ?? l.splitFromId;
@@ -1979,6 +2084,23 @@ function ModifyCard({
             renderLine={(l, slots): ReactNode => {
               const i = lines.indexOf(l);
               const { orig, desired, reference, qtyNum, typedAgreed, lineTotal } = modifyLineView(l);
+              // `specs/202-product-visibility-rules/` — a kept or split line is marked as its
+              // stored line is (same product only), a picked one as the picker's row was (FR-043);
+              // shown while the field holds no price above 0 (Q3). Refused: words and an icon,
+              // tied to the product field (FR-041).
+              const marked = orig ? orig.noFixedPrice === true : l.noFixedPrice === true;
+              // A split line opened with its source line's field, so both compare to that text.
+              const openedWith = baselineAgreedByKey.get(l.id ?? l.splitFromId ?? '');
+              const showsMarker = orig
+                ? showsNoFixedPriceOnStoredLine(
+                    marked,
+                    orig.agreedUnitPrice,
+                    l.agreedUnitPrice.trim() !== (openedWith ?? '').trim(),
+                    typedAgreed,
+                  )
+                : showsNoFixedPrice(marked, typedAgreed);
+              const refused = isRefused(l);
+              const refusedId = `rfq-modify-${l.key}-refused`;
               return (
                 <div
                   role="group"
@@ -1994,28 +2116,49 @@ function ModifyCard({
                     gridCols,
                   )}
                 >
-                  <div className="min-w-0 @min-[30rem]:col-span-2 @min-[64rem]:col-span-1">
-                  <ModifyCellLabel>{t('rfq.detail.modify.product')}</ModifyCellLabel>
-                  <ProductPicker
-                    mode="select"
-                    ariaLabel={t('rfq.detail.modify.product')}
-                    value={l.productId || null}
-                    onChange={(v): void => {
-                      // Switching products invalidates any prior agreed price; clear
-                      // it and let the price-list value prefill for the new product.
-                      // The line is no longer the stored row it was: drop its id
-                      // and variant so the server treats it as a new line.
-                      updateLine(l.key, {
-                        id: undefined,
-                        splitFromId: undefined,
-                        productId: v ?? '',
-                        variantId: null,
-                        agreedUnitPrice: '',
-                        currentPrice: undefined,
-                      });
-                      if (v) prefillAgreed(l.key, { productId: v, variantId: null, quantity: qtyNum });
-                    }}
-                  />
+                  {/* The focused product field of a refused line clears the sticky save bar (WCAG 2.4.11). */}
+                  <div className="min-w-0 space-y-1 [&_input]:scroll-mb-32 @min-[30rem]:col-span-2 @min-[64rem]:col-span-1">
+                    <ModifyCellLabel>{t('rfq.detail.modify.product')}</ModifyCellLabel>
+                    <ProductPicker
+                      mode="select"
+                      id={`rfq-modify-${l.key}-product`}
+                      ariaLabel={t('rfq.detail.modify.product')}
+                      value={l.productId || null}
+                      showNoFixedPriceMarker
+                      invalid={refused}
+                      ariaDescribedBy={refused ? refusedId : undefined}
+                      onPickProduct={(item): void => {
+                        if (item.noFixedPrice === true) updateLine(l.key, { noFixedPrice: true });
+                      }}
+                      onChange={(v): void => {
+                        // Switching products invalidates any prior agreed price; clear
+                        // it and let the price-list value prefill for the new product.
+                        // The line is no longer the stored row it was: drop its id
+                        // and variant so the server treats it as a new line.
+                        updateLine(l.key, {
+                          id: undefined,
+                          splitFromId: undefined,
+                          productId: v ?? '',
+                          variantId: null,
+                          agreedUnitPrice: '',
+                          currentPrice: undefined,
+                          noFixedPrice: undefined,
+                        });
+                        unmark(l.key);
+                        if (v) prefillAgreed(l.key, { productId: v, variantId: null, quantity: qtyNum });
+                      }}
+                    />
+                    {showsMarker ? <NoFixedPriceMarker /> : null}
+                    {refused ? (
+                      <p
+                        id={refusedId}
+                        data-visibility-refused=""
+                        className="flex items-start gap-1 text-xs font-medium text-destructive"
+                      >
+                        <EyeOff className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                        <span>{tGroups('visibility.line.outside')}</span>
+                      </p>
+                    ) : null}
                   </div>
                   <div className="min-w-0 space-y-1">
                     <ModifyCellLabel>{t('rfq.detail.modify.quantity')}</ModifyCellLabel>
@@ -2131,11 +2274,18 @@ function ModifyCard({
       <StickyFormActions
         desktop="sticky"
         dirty={dirty}
-        error={saveError}
+        error={saveError ?? (refusedOnForm ? refusalMessage : null)}
         status={saveStatus}
-        note={unshared ? tGroups('share.modify.note') : t('rfq.detail.modify.notifiesCustomer')}
+        // While a marked line holds Save back, the note says why (always visible, describes Save).
+        note={
+          refusedOnForm
+            ? tGroups('visibility.refused.hint')
+            : unshared
+              ? tGroups('share.modify.note')
+              : t('rfq.detail.modify.notifiesCustomer')
+        }
         primary={
-          <Button onClick={(): void => void save()} disabled={busy} aria-busy={busy || undefined}>
+          <Button onClick={(): void => void save()} disabled={busy || refusedOnForm} aria-busy={busy || undefined}>
             {t('rfq.detail.modify.saveRevision')}
           </Button>
         }

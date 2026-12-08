@@ -118,6 +118,49 @@ before anything else, for both targets and for buyer and operator alike.
   is written with the lines flagged for the sales team (the Quote Requests
   module's page). It is still refused as a whole, as is one-click buy (§5).
 
+**Under limited product visibility (the operator's screen).** With
+`product_visibility_rules` on, an administrator whose role is mapped to a
+visibility category, or whose role has none and so sees no products, is
+answered for that category on the two admin routes. The administrator is the
+one who makes the request; nothing is inferred from the kind of call.
+
+- The **import** (`/api/v1/admin/quick-order/import`) answers a row whose
+  product or variant the administrator cannot see — named by its SKU or by a
+  variant SKU — exactly as a row whose SKU is unknown: rejected as
+  `product_not_found`, in its place, counted as an unknown SKU is. Nothing in
+  the answer tells a hidden SKU from an unknown one. Attribute columns are
+  matched against the variants the administrator can see only: columns that
+  name a hidden variant of a visible product answer `variant_not_resolved`, as
+  a combination no variant has, and a hidden variant never makes a row
+  `variant_ambiguous`. A product whose variants are all hidden answers
+  `variant_not_resolved`. An administrator who sees no products gets every row with a SKU
+  back as unknown.
+- The **build** (`/api/v1/admin/quick-order/build`) checks every line, for both
+  targets, after the 200-item bound and before the basket or the quote request
+  is asked. When any line is outside the category the whole build is refused
+  with `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`, each refused line named
+  `{ path: 'items.<i>' }` by its index in `items`, and nothing is written: the
+  customer's basket is unchanged and no quote request is created or numbered. A
+  line naming a product or variant that does not exist is refused the same way,
+  so the answer never tells a hidden product from a missing one. The refusal
+  names no category, price or product.
+- The **"Quick order on behalf" screen** shows the server's sentence once,
+  marks each refused preview row "Outside your visibility category. Remove this
+  row from the file or the pasted CSV and preview again.", with an icon, moves
+  the focus to the first marked row, and keeps **Build cart**
+  and **Build quote request** disabled — with the reason shown beside them —
+  until a new preview replaces the rows. A row the import answered as unknown
+  reads like any unknown SKU's row.
+
+An unrestricted administrator, and everyone while `product_visibility_rules`
+is absent, disabled or switched off, keeps the behaviour the paragraphs before
+this one describe, and a
+line the order's channel leaves out only because of a website rule is reported
+by the basket as before. The buyer's own import and build — also when an
+administrator impersonating the buyer uses them — check no category. The
+Product visibility rules module's page (`product_visibility_rules`) lists every
+surface it touches.
+
 **The preview between the import and the build.** The storefront keeps the
 buyer's preview here while the buyer reviews and edits it:
 `GET /api/v1/quick-order/preview` answers `{ data: preview | null }`, `PUT`
@@ -300,7 +343,9 @@ Builds on `orders` (Core ordering engine), `carts`, `quote_requests`,
 `organizations`, `payment_methods`, `delivery_methods`, `catalog`, `addresses`,
 and `settings`. The `orders` module does **not** depend on `quick_order`; the
 one-click flow receives `OrderService` through a lazy getter wired in
-composition.
+composition. It reads the administrator's visibility category from
+`product_visibility_rules` (`adminProductVisibilityPort`) and degrades without
+it: absent or off, the operator's build and import narrow and refuse nothing.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

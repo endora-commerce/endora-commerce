@@ -85,6 +85,15 @@ switched off by a special case.
   the customer in the same browser, and offers *End support session*; the
   storefront's banner ends it too. While that session is open the screen offers
   no second start. A refused start is shown in the dialog.
+  With the `product_visibility_rules` module on, an administrator whose role has
+  limited product visibility cannot start one: *Impersonate* stays in the menu,
+  disabled, with a short reason as its second line, and
+  `POST /api/v1/admin/customers/:id/impersonate` answers `403 FORBIDDEN` with
+  `details.reason: "product_visibility_restricted"` after the
+  `customers:impersonate` check and before the customer id is checked or looked
+  up, so the answer is the same whether the customer exists. With the module
+  absent or off the action works as before. The *Product visibility rules* page
+  describes the rule.
 - Admin-triggered password reset (emails a set-password link). The e-mail is the
   `customer_password_reset_by_admin` transactional e-mail, which a store edits under
   **Transactional emails** like any other; it is sent in the language of the default sales

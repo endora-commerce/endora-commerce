@@ -144,3 +144,42 @@ describe('163 — a buyer’s quote line is asked about at the request’s scope
     expect(filterAvailable).toHaveBeenCalledWith([PRODUCT_ID], expect.objectContaining({ channelId: B2C, languageCode: 'de-DE' }));
   });
 });
+
+/**
+ * `specs/202-product-visibility-rules/` T093c (FR-091; contracts/ports.md §6) — the operator's
+ * clone of an order to a quote request admits a product the website rule alone leaves out of the
+ * channel. That is the explicit option `CreateForCustomerOptions.admitRuleExcluded`, reaching only
+ * the create path's availability read; it is **never** derived from `minimums: 'warn'`, which the
+ * admin quick-order build also passes and which must keep today's answer.
+ */
+describe('202 — admitRuleExcluded on createForCustomer is explicit', () => {
+  const asked = (filterAvailable: ReturnType<typeof vi.fn>) => filterAvailable.mock.calls[0]?.[1] as Record<string, unknown>;
+
+  it("minimums 'warn' alone does not admit a rule-excluded product", async () => {
+    const { service, filterAvailable } = serviceAskingAt();
+    const code = await refusalOf(service.createForCustomer(ctx, { items: [{ productId: PRODUCT_ID, quantity: 1 }] } as never, { minimums: 'warn' }));
+    expect(code).toBe(ERROR_CODES.PRODUCT_NOT_FOUND);
+    expect(asked(filterAvailable)).not.toHaveProperty('admitRuleExcluded');
+  });
+
+  it('the explicit option reaches the create path’s availability read', async () => {
+    const { service, filterAvailable } = serviceAskingAt();
+    await refusalOf(
+      service.createForCustomer(ctx, { items: [{ productId: PRODUCT_ID, quantity: 1 }] } as never, { minimums: 'warn', admitRuleExcluded: true }),
+    );
+    expect(asked(filterAvailable)).toEqual(expect.objectContaining({ channelId: B2C, admitRuleExcluded: true }));
+  });
+
+  it('a buyer’s create, draft edit and resubmit never ask with it', async () => {
+    for (const run of [
+      (s: InstanceType<typeof RfqService>) =>
+        s.createForCustomer(ctx, { items: [{ productId: PRODUCT_ID, quantity: 1 }] } as never, { languageTag: 'de-DE', salesChannelId: B2C }),
+      (s: InstanceType<typeof RfqService>) =>
+        s.patchDraft(RFQ_ID, ctx, { items: [{ productId: PRODUCT_ID, quantity: 2 }] } as never, null, { languageTag: 'de-DE', salesChannelId: B2C }),
+    ]) {
+      const { service, filterAvailable } = serviceAskingAt();
+      await refusalOf(run(service));
+      expect(asked(filterAvailable)).not.toHaveProperty('admitRuleExcluded');
+    }
+  });
+});

@@ -432,6 +432,18 @@ export const manifest = defineModuleManifest({
         '(`specs/179-rfq-and-customer-notifications/` FR-012, FR-060). Nothing in this module fails closed on it, ' +
         'and no table of that owner is referenced from this module’s schema.',
     },
+    {
+      moduleId: 'product_visibility_rules',
+      name: 'adminProductVisibilityPort',
+      kind: 'degrades-without',
+      whenAbsent: 'quote lines are not checked against a visibility category',
+      reason:
+        'Spec 202 (T084, FR-041, FR-042; research R-23 decision 2). The operator create and modify ' +
+        'Commands ask the port whether the administrator may quote each new or variant-changed line, ' +
+        'and the port raises the refusal. `product_visibility_rules` is deactivatable and off by ' +
+        'default: presence is probed in front of the port (`index.ts`), absent reads as the system ' +
+        'scope, and a call made while present is never caught. No command hook is involved.',
+    },
   ],
   settings,
   // Feature 073 (Constitution XVII) — the operator's activation control.

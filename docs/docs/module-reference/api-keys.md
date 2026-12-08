@@ -34,6 +34,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `customer_accounts` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `organizations` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `sales_channels` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `product_visibility_rules` | no | degrades-without `adminProductVisibilityPort` — API keys are created as today; no administrator is refused for their product visibility |
 
 ## Permissions
 

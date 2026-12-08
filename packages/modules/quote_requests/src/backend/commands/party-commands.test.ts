@@ -98,7 +98,7 @@ function rig(
   };
   const command = makeChangeQuoteRequestPartiesCommand(deps as never, {
     quoteRequestId: QUOTE,
-    operator: { adminUserId: ADMIN, roleLabel: 'Sales representative' },
+    operator: { kind: 'admin', adminUserId: ADMIN, roleLabel: 'Sales representative' },
     expectedVersion: options.expectedVersion ?? null,
     body: (options.body ?? { customerAccountId: OTHER_MEMBER }) as never,
   });

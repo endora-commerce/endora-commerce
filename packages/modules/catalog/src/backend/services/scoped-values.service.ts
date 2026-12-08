@@ -1,3 +1,5 @@
+import type { HiddenProducts } from './admin-product-visibility.js';
+import { governedPendingOf, pendingChannelsFor } from './governed-pending.js';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
@@ -47,7 +49,9 @@ export class ScopedValuesService {
     const product = await em.findOne(Product, { id: productId, deletedAt: null }, { fields: ['id'] });
     if (!product) throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
     const members = (await this.deps.membership.listChannelsForEntity('product', productId)).map((channel) => toScopeChannel(channel));
-    return resolveRequestScope(members, request);
+    // Spec 202 T070 (FR-093) — a governed channel the product is not on yet resolves too.
+    const pending = await pendingChannelsFor(this.deps.governedChannels, members);
+    return resolveRequestScope(members, request, { governedPending: governedPendingOf(pending) });
   }
 
   completenessMode() {
@@ -58,10 +62,11 @@ export class ScopedValuesService {
     return this.#read.read(productId, request);
   }
 
-  async save(productId: string, body: SaveScopedValuesRequest): Promise<SaveScopedValuesResponse> {
+  /** `hidden` (spec 202, FR-082): the products hidden from the operator, left unnamed in a URL-key refusal. */
+  async save(productId: string, body: SaveScopedValuesRequest, hidden: HiddenProducts): Promise<SaveScopedValuesResponse> {
     const touchesStatus = body.changes.status !== undefined;
     const completeness = touchesStatus ? await this.deps.gate?.mode() : undefined;
-    const command = scopedValuesSaveCommand(this.deps, productId, body, completeness);
+    const command = scopedValuesSaveCommand(this.deps, productId, body, completeness, hidden);
     // Constitution XIII — the editor's main write is audited or refused, never run bare.
     if (!this.commandBus) throw new Error('ScopedValuesService: the save needs the command bus.');
     let result: ScopedValuesSaveResult;

@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from 'react';
+import { Children, Fragment, cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { cn } from '../lib/utils.js';
 import { UnsavedChangesHint } from './unsaved-changes/UnsavedChangesGuard.js';
@@ -24,7 +24,9 @@ import { UnsavedChangesHint } from './unsaved-changes/UnsavedChangesGuard.js';
  * - **`primary`** — the one filled action, drawn **last** (Von Restorff, Jakob). The bar adds
  *   the `note` to its `aria-describedby`, keeping whatever description it already had.
  * - **`secondary`** — Cancel, Discard, Save draft: `outline` or `ghost`, before the primary.
- * - **`note`** — one muted line on what Save does ("The customer is notified").
+ * - **`note`** — one muted line on what Save does ("The customer is notified"). With
+ *   `noteDescribes="primary-and-disabled"` it also describes each **disabled** secondary — for a
+ *   note that says why the actions are held back. An enabled secondary (Cancel) is never described.
  * - **`dirty`** — given, the kit's `UnsavedChangesHint` sits in the bar (Zeigarnik).
  * - **`error`** / **`status`** — the last save's refusal and outcome, beside the button that
  *   caused them (Proximity) rather than at the top of the page, out of view. A region exists
@@ -44,6 +46,11 @@ export interface StickyFormActionsProps {
   secondary?: ReactNode;
   /** One muted line on what the primary does; it also describes the primary. */
   note?: ReactNode;
+  /**
+   * Which actions the `note` describes: the primary (the default), or the primary and every
+   * secondary that is `disabled` — when the note is the reason they are held back.
+   */
+  noteDescribes?: 'primary' | 'primary-and-disabled';
   /** Shows "Unsaved changes" while true; leave it out where the screen shows no such hint. */
   dirty?: boolean;
   /** The last save's refusal, in an alert region inside the bar; pass `null` while there is none. */
@@ -62,7 +69,18 @@ function isFilled(node: ReactNode): boolean {
 }
 
 export function StickyFormActions(props: StickyFormActionsProps): ReactNode {
-  const { primary, secondary, note, dirty, error, status, desktop = 'inline', children, className } = props;
+  const {
+    primary,
+    secondary,
+    note,
+    noteDescribes = 'primary',
+    dirty,
+    error,
+    status,
+    desktop = 'inline',
+    children,
+    className,
+  } = props;
   const noteId = useId();
   const structured =
     primary !== undefined ||
@@ -74,13 +92,28 @@ export function StickyFormActions(props: StickyFormActionsProps): ReactNode {
   const hasNote = isFilled(note);
   const hasError = isFilled(error);
 
-  let primaryNode: ReactNode = primary;
-  if (hasNote && isValidElement(primary)) {
-    const element = primary as ReactElement<{ 'aria-describedby'?: string }>;
+  const describedByNote = (element: ReactElement<{ 'aria-describedby'?: string }>): ReactElement => {
     const own = element.props['aria-describedby'];
-    primaryNode = cloneElement(element, {
+    return cloneElement(element, {
       'aria-describedby': own === undefined || own === '' ? noteId : `${own} ${noteId}`,
     });
+  };
+  let primaryNode: ReactNode = primary;
+  if (hasNote && isValidElement(primary)) {
+    primaryNode = describedByNote(primary as ReactElement<{ 'aria-describedby'?: string }>);
+  }
+  let secondaryNode: ReactNode = secondary;
+  if (hasNote && noteDescribes === 'primary-and-disabled') {
+    // A fragment of secondaries (Cancel and Save draft) is looked into.
+    const describeDisabled = (node: ReactNode): ReactNode =>
+      Children.map(node, (child) => {
+        if (!isValidElement<{ disabled?: boolean; children?: ReactNode }>(child)) return child;
+        if (child.type === Fragment) return describeDisabled(child.props.children);
+        return child.props.disabled === true
+          ? describedByNote(child as ReactElement<{ 'aria-describedby'?: string }>)
+          : child;
+      });
+    secondaryNode = describeDisabled(secondary);
   }
 
   return (
@@ -116,7 +149,7 @@ export function StickyFormActions(props: StickyFormActionsProps): ReactNode {
           </div>
           {/* Full-width, 44 px targets in the phone bar (Fitts); a right-aligned row on desktop. */}
           <div className="flex flex-wrap items-center gap-2 max-lg:*:min-h-11 max-lg:*:flex-1">
-            {secondary}
+            {secondaryNode}
             {primaryNode}
           </div>
         </div>

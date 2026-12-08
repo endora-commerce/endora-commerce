@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Trash2 } from 'lucide-react';
-import { ApiError, apiClient, useAuth, withReturnTo } from '@endora-commerce/admin-kit/lib';
+import { EyeOff, Trash2 } from 'lucide-react';
+import {
+  ApiError,
+  apiClient,
+  productVisibilityLineRefusalOf,
+  refusedLineKeys,
+  useAuth,
+  withReturnTo,
+} from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -29,6 +36,7 @@ import {
   pickCategoryDisplayName,
   ProductBrowserDialog,
   ProductBrowserTrigger,
+  NoFixedPriceMarker,
   ProductPicker,
   parsePositiveInt,
   productDisplayName,
@@ -103,6 +111,11 @@ interface LineRow {
   quantityInput: string;
   agreedUnitPrice: string;
   priceSource: 'resolved' | 'manual' | 'none';
+  /**
+   * `specs/202-product-visibility-rules/` (FR-043) — the product came with `noFixedPrice`: the
+   * line shows the "no fixed price" marker while it has no agreed price above 0 (Q3).
+   */
+  noFixedPrice: boolean;
 }
 
 
@@ -197,7 +210,17 @@ function productLine(item: ProductBrowserItem, groupKey: string | null, key: str
     quantityInput: '1',
     agreedUnitPrice: '',
     priceSource: 'none',
+    noFixedPrice: item.noFixedPrice === true,
   };
+}
+
+/**
+ * `specs/202-product-visibility-rules/` Q3 — a marked line shows the marker only while it has no
+ * agreed price above 0: none yet, 0, or a value that is not a price. Never anything else: the
+ * marker decides no action (the share is `allPriced`'s alone).
+ */
+function showsNoFixedPrice(row: Pick<LineRow, 'noFixedPrice'>, price: number | null): boolean {
+  return row.noFixedPrice && !(price !== null && price > 0);
 }
 
 /** The panel's starting bag: a new quote request has none. */
@@ -488,6 +511,19 @@ export function RfqCreatePage(): ReactNode {
    */
   const started = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * `specs/202-product-visibility-rules/` (FR-041) — the lines the last create was refused for
+   * (`PRODUCT_NOT_IN_VISIBILITY_CATEGORY`), by key. The sentence is `error`'s; these mark the
+   * rows, and while one is still on the form the request is not offered again.
+   */
+  const [refusedKeys, setRefusedKeys] = useState<ReadonlySet<string>>(() => new Set());
+  /**
+   * The server's sentence of that refusal, apart from `error`: it goes once no marked line is on
+   * the form, while any other refusal stays.
+   */
+  const [refusalMessage, setRefusalMessage] = useState<string | null>(null);
+  /** The line whose quantity field takes the focus once the refused create has settled. */
+  const [focusLineKey, setFocusLineKey] = useState<string | null>(null);
   const { confirm, confirmDialog } = useConfirmDialog();
 
   // ---- agreed-price prefill (FR-031…FR-033, research R-11)
@@ -687,8 +723,17 @@ export function RfqCreatePage(): ReactNode {
   const daysInvalid = validity.input.kind === 'invalid';
   // Until the default is known the question could not name the validity the share writes.
   const defaultPending = defaultDays.status === 'loading' && !validityTouched;
+  const refusedOnForm = lines.some((row) => refusedKeys.has(row.key));
   const canSave =
-    partiesChosen && lines.length > 0 && linesSavable && groupsNamed && channelChosen && !daysInvalid && busy === null && !created;
+    partiesChosen &&
+    lines.length > 0 &&
+    linesSavable &&
+    groupsNamed &&
+    channelChosen &&
+    !daysInvalid &&
+    !refusedOnForm &&
+    busy === null &&
+    !created;
   const canShare = canSave && allPriced && !defaultPending;
   /** What the create sends as `expiresInDays`; absent = the store's default, applied by the server. */
   const daysPayload = validity.payload;
@@ -775,6 +820,10 @@ export function RfqCreatePage(): ReactNode {
     setBusy(mode);
     setError(null);
     setCustomFieldErrors({});
+    setRefusedKeys(new Set());
+    setRefusalMessage(null);
+    // The lines in the order `items` sends them: a refusal names them by that index.
+    const sentKeys = orderedLines.map((l) => l.row.key);
     try {
       const res = await apiClient.post<{ data: { id: string; businessId?: string; version: number }; warnings?: AdminQuoteRequestWarning[] }>('/api/v1/admin/quote-requests', {
         organizationId: customer.organizationId,
@@ -812,7 +861,16 @@ export function RfqCreatePage(): ReactNode {
     } catch (err) {
       // Only the create can land here: a refused share leaves for the quote.
       setCustomFieldErrors(customFieldErrorsOf(err) ?? {});
-      setError(err instanceof ApiError ? err.envelope.error.message : t('rfqCreate.error'));
+      const refusal = productVisibilityLineRefusalOf(err);
+      const keys = refusal === null ? new Set<string>() : refusedLineKeys(refusal, sentKeys);
+      if (refusal !== null && keys.size > 0) {
+        setRefusalMessage(refusal.message);
+        setRefusedKeys(keys);
+        setFocusLineKey(sentKeys.find((key) => keys.has(key)) ?? null);
+      } else {
+        // Any other refusal — or one naming no line this screen sent — is said as it is.
+        setError(err instanceof ApiError ? err.envelope.error.message : t('rfqCreate.error'));
+      }
       // Follow-up to #2291 — the payer list went stale between the read and the save (a link
       // revoked meanwhile): read it again, so the operator picks from what is true now. A payer
       // the new answer drops is reset and said to be, as on a channel change.
@@ -821,6 +879,13 @@ export function RfqCreatePage(): ReactNode {
       setBusy(null);
     }
   };
+
+  // A refused create takes the operator to the first marked line, once the form is usable again.
+  useEffect(() => {
+    if (focusLineKey === null || busy !== null) return;
+    document.getElementById(`${itemsId}-${focusLineKey}-qty`)?.focus();
+    setFocusLineKey(null);
+  }, [focusLineKey, busy, itemsId]);
 
   /** *Share with customer* after a create that warned (US2 #8). */
   const shareAfterWarnings = (): Promise<void> => once(shareAfterWarningsNow);
@@ -1003,6 +1068,7 @@ export function RfqCreatePage(): ReactNode {
                 rules={RFQ_PRODUCT_RULES}
                 includeArchived
                 placeholder={t('rfqCreate.placeholder.product')}
+                showNoFixedPriceMarker
               />
             </div>
           </div>
@@ -1011,6 +1077,7 @@ export function RfqCreatePage(): ReactNode {
             title={t('rfqCreate.items.browse')}
             rules={RFQ_PRODUCT_RULES}
             alreadyAddedIds={NO_IDS}
+            showNoFixedPriceMarker
             onConfirm={(picked): void => {
               if (browserConfirmed.current) return;
               browserConfirmed.current = true;
@@ -1091,6 +1158,12 @@ export function RfqCreatePage(): ReactNode {
                   // No price yet is allowed on an unshared quote (FR-013): said, not flagged as an error.
                   const priceMissing = price === null && !priceInvalid && !isResolving;
                   const priceNoteShown = priceMissing || priceInvalid;
+                  // `specs/202-product-visibility-rules/` (FR-041) — refused: said in words with an
+                  // icon, never by colour alone, and tied to the line's first field.
+                  const refused = refusedKeys.has(row.key);
+                  const qtyDescribedBy = [quantity === null ? `${rowId}-qty-reason` : null, refused ? `${rowId}-refused` : null]
+                    .filter((id): id is string => id !== null)
+                    .join(' ');
                   return (
                     <>
                       <TableCell>
@@ -1098,15 +1171,28 @@ export function RfqCreatePage(): ReactNode {
                           {row.name}
                         </div>
                         <div className="font-mono text-xs text-muted-foreground">{row.sku}</div>
+                        {showsNoFixedPrice(row, price) ? <NoFixedPriceMarker className="mt-1" /> : null}
+                        {refused ? (
+                          <p
+                            id={`${rowId}-refused`}
+                            data-visibility-refused=""
+                            className="mt-1 flex items-start gap-1 text-xs font-medium text-destructive"
+                          >
+                            <EyeOff className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                            <span>{tGroups('visibility.line.outside')}</span>
+                          </p>
+                        ) : null}
                       </TableCell>
                       <TableCell className="align-top">
                         <Input
                           id={`${rowId}-qty`}
+                          // A refused create focuses this field: it clears the sticky bar (WCAG 2.4.11).
+                          className="scroll-mb-32"
                           type="text"
                           inputMode="numeric"
                           aria-labelledby={`${itemsId}-qty ${rowId}-name`}
-                          aria-invalid={quantity === null || undefined}
-                          aria-describedby={quantity === null ? `${rowId}-qty-reason` : undefined}
+                          aria-invalid={quantity === null || refused || undefined}
+                          aria-describedby={qtyDescribedBy === '' ? undefined : qtyDescribedBy}
                           value={row.quantityInput}
                           onChange={(e): void => setQuantity(row.key, e.target.value)}
                         />
@@ -1265,27 +1351,32 @@ export function RfqCreatePage(): ReactNode {
           tells the customer, so it is asked first. */}
       <StickyFormActions
         desktop="sticky"
-        error={error}
+        error={error ?? (refusedOnForm ? refusalMessage : null)}
+        // The refusal's reason holds both create buttons back, so it describes *Save without
+        // sharing* too (never a Cancel).
+        noteDescribes={refusedOnForm ? 'primary-and-disabled' : 'primary'}
         note={
           created
             ? null
-            : // Checkpoint B nit: before any branch, the gate says what comes first.
-              branch === null
-              ? tGroups('parties.branch.required')
-              : !channelChosen && (channelOptions?.length ?? 0) > 0
-              ? t('rfqCreate.gate.missingChannel')
-              : // `specs/199-quote-request-parties/` — why Save waits on the parties, beside it too.
-                candidates.status === 'failed'
-                ? tGroups('parties.candidates.error')
-                : ready !== null && chosenContact === null
-                  ? tGroups(contactMissingText)
-                  : ready !== null && chosenPayer === null
-                    ? tGroups('parties.payer.required')
-                    : canSave && !allPriced
-                ? tGroups('create.gate.prices')
-                : canSave && defaultPending
-                  ? tGroups('create.gate.defaults')
-                  : null
+            : refusedOnForm
+              ? tGroups('visibility.refused.hint')
+              : // Checkpoint B nit: before any branch, the gate says what comes first.
+                branch === null
+                ? tGroups('parties.branch.required')
+                : !channelChosen && (channelOptions?.length ?? 0) > 0
+                  ? t('rfqCreate.gate.missingChannel')
+                  : // `specs/199-quote-request-parties/` — why Save waits on the parties, beside it too.
+                    candidates.status === 'failed'
+                    ? tGroups('parties.candidates.error')
+                    : ready !== null && chosenContact === null
+                      ? tGroups(contactMissingText)
+                      : ready !== null && chosenPayer === null
+                        ? tGroups('parties.payer.required')
+                        : canSave && !allPriced
+                          ? tGroups('create.gate.prices')
+                          : canSave && defaultPending
+                            ? tGroups('create.gate.defaults')
+                            : null
         }
         secondary={
           created ? (

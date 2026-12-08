@@ -31,7 +31,7 @@ import type {
 import { Product } from '../entities/product.entity.js';
 import { ProductChannelScope } from '../entities/product-channel-scope.entity.js';
 import { ProductChannelLanguageScope } from '../entities/product-channel-language-scope.entity.js';
-import { availabilityCondition } from './product-availability.sql.js';
+import { availabilityCondition, ruleExcludedAvailabilityCondition, type AvailabilitySqlScope } from './product-availability.sql.js';
 import { loadChannelOverridesByProduct } from './storefront-value-overrides.js';
 import { inIdChunks, uuidArrayLiteral } from './sql-id-arrays.js';
 
@@ -211,12 +211,22 @@ const SCOPED_PRODUCT_FIELDS = [
   'returnable',
 ] as const;
 
+/**
+ * Spec 202 FR-090, FR-091 (`ProductAvailabilityScope.admitRuleExcluded`, contracts/ports.md §6) —
+ * the ids among `productIds` that are absent from `channelId` **only** because its website rule
+ * leaves them out: `product_visibility_rules`' `productRuleGovernancePort.excludedOnlyByRule`. The
+ * wiring (`index.ts`) probes the module's presence in front of the port: absent ⇒ none, which is
+ * today's answer. A call made while present is never caught.
+ */
+export type RuleExcludedSource = (channelId: string, productIds: readonly string[]) => Promise<ReadonlySet<string>>;
 
 export class ProductAvailabilityService implements CatalogProductAvailabilityPort {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly membership: SalesChannelMembershipPort,
     private readonly channels: Pick<SalesChannelResolutionPort, 'getById'>,
+    /** Absent ⇒ `admitRuleExcluded` admits nothing (today's answer). */
+    private readonly ruleExcluded?: RuleExcludedSource,
   ) {}
 
   /** The channel as the rule needs it, or `null` for an id no channel has (FR-007: matches nothing). */
@@ -233,16 +243,29 @@ export class ProductAvailabilityService implements CatalogProductAvailabilityPor
     if (ids.length === 0) return new Set();
     const channel = await this.scopeChannel(scope.channelId);
     if (!channel) return new Set();
-    const condition = availabilityCondition(
-      {
-        channelId: channel.id,
-        languageCode: scope.languageCode ?? channel.defaultLanguage,
-        channelLanguages: channel.languages,
-        audience: scope.audience,
-        now: scope.now ?? new Date(),
-      },
-      this.membership,
-    );
+    const sqlScope: AvailabilitySqlScope = {
+      channelId: channel.id,
+      languageCode: scope.languageCode ?? channel.defaultLanguage,
+      channelLanguages: channel.languages,
+      audience: scope.audience,
+      now: scope.now ?? new Date(),
+    };
+    const available = await this.#idsMeeting(ids, availabilityCondition(sqlScope, this.membership));
+    if (scope.admitRuleExcluded !== true || this.ruleExcluded === undefined) return available;
+    // Spec 202 FR-090, FR-091 — a sales-team path: the ids today's answer dropped are asked once
+    // whether only the website rule left them out, and those are re-judged as if they were on the
+    // channel (`ruleExcludedAvailabilityCondition`). Every other id keeps today's answer.
+    const dropped = ids.filter((id) => !available.has(id));
+    if (dropped.length === 0) return available;
+    const droppedIds = new Set(dropped);
+    const excluded = [...(await this.ruleExcluded(channel.id, dropped))].filter((id) => droppedIds.has(id));
+    if (excluded.length === 0) return available;
+    for (const id of await this.#idsMeeting(excluded, ruleExcludedAvailabilityCondition(sqlScope))) available.add(id);
+    return available;
+  }
+
+  /** The ids among `ids` meeting `condition`, in one statement. */
+  async #idsMeeting(ids: readonly string[], condition: ReturnType<typeof availabilityCondition>): Promise<Set<string>> {
     // One array parameter whatever the size of the set — the sitemap, a
     // reindex and a feed's count hand a whole channel (code review W2).
     const rows = await this.emFactory().execute<Array<{ id: string }>>(

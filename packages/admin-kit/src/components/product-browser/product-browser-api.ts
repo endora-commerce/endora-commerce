@@ -72,6 +72,8 @@ export async function fetchProductBrowserPage(query: ProductBrowserQuery): Promi
       status: p.status,
       type: p.type,
       archivedAt: p.archivedAt ?? null,
+      // Carried only when the list says so, so an unrestricted answer projects as before.
+      ...(p.noFixedPrice === true ? { noFixedPrice: true } : {}),
     })),
     total: res.pagination.total,
     counts: res.counts,

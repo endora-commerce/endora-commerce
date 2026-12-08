@@ -33,6 +33,9 @@ import { ProductChannelScope } from '../entities/product-channel-scope.entity.js
 import { globalScopeFields } from './product-availability.service.js';
 import type { ScopeCompletenessGate } from './scope-completeness.js';
 import { bumpScopeVersion } from './scoped-values-state.js';
+import { withProductStatusHookData } from '../commands/product-status-hook-data.js';
+import { PRODUCT_BULK_UPDATE_SCOPED_STATUS_ACTION } from '../commands/product-hook-data.js';
+import { governedPendingOf, pendingChannelsFor, type GovernedChannelsSource } from './governed-pending.js';
 
 /**
  * Feature 163 (`specs/163-product-data-scopes/`) — a product's scoped values per
@@ -63,7 +66,10 @@ export interface ProductScopeWriteState {
   globalWindow: PublicationWindow;
   channelRows: readonly ProductChannelScopeRecord[];
   languageRows: readonly ProductChannelLanguageScopeRecord[];
-  /** The product's member channels → their current content languages. */
+  /**
+   * The product's member channels → their current content languages; with spec 202 T070
+   * (FR-093) also the governed channels it is not on yet (values stored pending admission).
+   */
   memberChannels: ReadonlyMap<string, readonly string[]>;
 }
 
@@ -748,6 +754,8 @@ export class ProductScopesService {
      * connector is never gated (A-6), whatever it passes.
      */
     private readonly gate?: ScopeCompletenessGate,
+    /** Spec 202 T070 (FR-093) — the governed channels, presence-probed by the wiring; absent = none. */
+    private readonly governedChannels?: GovernedChannelsSource,
   ) {}
 
   /** The gate's mode for an operator's write, read once per request; `undefined` where no gate is composed. */
@@ -857,20 +865,38 @@ export class ProductScopesService {
     request: PatchProductScopesRequest,
     options: ScopeWriteOptions = {},
   ): Promise<{ changedFields: ScopeChangedField[]; warnings: ScopeWarning[] }> {
-    const command = this.#command(productId, request, options.completeness);
-    let result: ScopeCommandResult;
-    if (this.commandBus) {
-      result = await this.commandBus.run(command);
-    } else {
-      result = await this.emFactory().transactional(async (em) => {
-        const outcome = await command.run({
-          em,
-          actor: { actorAdminUserId: null, impersonatedCustomerAccountId: null, kind: 'system' },
-        });
-        return outcome.result;
+    // Spec 202 T049 — hookable (`CATALOG_HOOKABLE_ACTIONS.productScopesUpdate`).
+    return this.#runScopeCommand(
+      withProductStatusHookData(this.#command(productId, request, options.completeness), [productId]),
+    );
+  }
+
+  async #runScopeCommand(command: Command<ScopeCommandResult>): Promise<ScopeCommandResult> {
+    if (this.commandBus) return this.commandBus.run(command);
+    return this.emFactory().transactional(async (em) => {
+      const outcome = await command.run({
+        em,
+        actor: { actorAdminUserId: null, impersonatedCustomerAccountId: null, kind: 'system' },
       });
-    }
-    return result;
+      return outcome.result;
+    });
+  }
+
+  /**
+   * Spec 202 (FR-059) and `specs/193-admin-form-extensions/` FR-113 — the bulk scoped-status edit's
+   * write of one product, inline and queued: the {@link writeStatus} Command under its own action,
+   * `product.bulk_update.scoped_status`, which is not hookable (the bulk run is reversible, so no
+   * module hook may act on it) and carries no status hook data. `beforeWrite` is asked on the
+   * Command's em after the product row is locked and before anything is written; it throws to
+   * refuse, and the Command then writes nothing.
+   */
+  async writeStatusForBulkEdit(
+    productId: string,
+    request: PatchProductScopesRequest,
+    options: ScopeWriteOptions & { beforeWrite?: ((em: EntityManager) => Promise<void>) | undefined } = {},
+  ): Promise<{ changedFields: ScopeChangedField[]; warnings: ScopeWarning[] }> {
+    const scoped = this.#command(productId, request, options.completeness, options.beforeWrite);
+    return this.#runScopeCommand({ ...scoped, action: PRODUCT_BULK_UPDATE_SCOPED_STATUS_ACTION, run: (ctx) => scoped.run(ctx) });
   }
 
   /** `PATCH /admin/catalog/products/:id/scopes`. */
@@ -897,6 +923,8 @@ export class ProductScopesService {
     productId: string,
     request: PatchProductScopesRequest,
     completeness: ScopeCompletenessGateMode | undefined,
+    /** The bulk edit's refusal ({@link writeStatusForBulkEdit}), after the row lock. */
+    beforeWrite?: (em: EntityManager) => Promise<void>,
   ): Command<ScopeCommandResult> {
     // `specs/193-admin-form-extensions/` T112 (D-300.36) — each scope the write changes, for the
     // field-rule check: the scopes write is a scoped rule-check-only writer of the product field set.
@@ -917,6 +945,7 @@ export class ProductScopesService {
           { lockMode: LockMode.PESSIMISTIC_WRITE },
         );
         if (!product) throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
+        if (beforeWrite) await beforeWrite(em);
         const [members, channelRows, languageRows] = await Promise.all([
           this.membership.listChannelsForEntity('product', productId),
           em.find(ProductChannelScope, { productId }),
@@ -929,7 +958,10 @@ export class ProductScopesService {
             globalWindow: { from: product.publishFrom ?? null, until: product.publishUntil ?? null },
             channelRows: channelRows.map(toChannelRecord),
             languageRows: languageRows.map(toLanguageRecord),
-            memberChannels: new Map(members.map((channel) => [channel.id, toScopeChannel(channel).languages])),
+            memberChannels: new Map([
+              ...governedPendingOf(await pendingChannelsFor(this.governedChannels, members)),
+              ...members.map((channel) => [channel.id, toScopeChannel(channel).languages] as const),
+            ]),
           },
           request,
         );

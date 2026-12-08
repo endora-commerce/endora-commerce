@@ -277,6 +277,18 @@ export async function registerCustomersAdminRoutes(
       throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
     }
   };
+  /**
+   * `specs/202-product-visibility-rules/` (FR-099, FR-100, P2; research R-25 decision 4, D15) —
+   * an administrator whose product visibility is restricted cannot start an
+   * impersonation. `admin_users` owns the refusal; it is asked here, after the
+   * permission and **before** the customer id's shape and existence, so a
+   * refused administrator gets the same answer whether the customer exists, is
+   * deleted, unknown or not an id at all. `start` asks again (defence in depth).
+   */
+  const refuseRestrictedImpersonationStart = async (request: FastifyRequest): Promise<void> => {
+    const actor = await resolveModerationActor(request);
+    await impersonationService.assertMayStart({ adminUserId: actor.adminUserId });
+  };
   const forCustomer = (permission: string) => [requireAdmin(permission), requireCustomerId];
   const forCustomerSubResource = (permission: string) => [
     requireAdmin(permission),
@@ -460,7 +472,12 @@ export async function registerCustomersAdminRoutes(
   app.post<{ Params: { id: string } }>(
     '/api/v1/admin/customers/:id/impersonate',
     {
-      preHandler: forCustomerSubResource('customers:impersonate'),
+      preHandler: [
+        requireAdmin('customers:impersonate'),
+        refuseRestrictedImpersonationStart,
+        requireCustomerId,
+        requireCustomerExists,
+      ],
       schema: { body: startImpersonationRequestSchema },
     },
     async (request, reply) => {

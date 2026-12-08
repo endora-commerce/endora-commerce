@@ -33,6 +33,25 @@ import { opValue, type ScopedSavePlan } from '../services/scoped-values-save.ser
 export const PRODUCT_BULK_UPDATE_ITEM_ACTION = 'product.bulk_update.item';
 
 /**
+ * Spec 202 (FR-059) and `specs/193-admin-form-extensions/` FR-113 — the bulk edit's Restore of one
+ * product, inline and queued: the `product.restore` write under an action of its own, which is
+ * **never** declared hookable. The bulk run is reversible (its undo archives the product again),
+ * so no module hook may act on it; `catalog` refuses, per product, a restore that would switch on
+ * a product on a governed sales channel instead (`PRODUCT_REACTIVATION_GOVERNED`). The product
+ * editor's and the API's single Restore stay the hookable `product.restore`.
+ */
+export const PRODUCT_BULK_UPDATE_RESTORE_ACTION = 'product.bulk_update.restore';
+
+/**
+ * The same for the bulk edit's channel / channel × language status of one product: the
+ * `product.scopes.update` write under an action of its own, never hookable (its undo restores the
+ * stored cell). The refusal of a channel status that would switch the product on at a governed
+ * channel it is on runs inside it. The product editor's and the API's scope write stay the
+ * hookable `product.scopes.update`.
+ */
+export const PRODUCT_BULK_UPDATE_SCOPED_STATUS_ACTION = 'product.bulk_update.scoped_status';
+
+/**
  * `specs/193-admin-form-extensions/` WP-P2, T110 (D-300.35, D-300.50, R-27.1) — the hook data
  * of `product.duplicate`, a **scoped rule-check-only** `create` writer of the product field set.
  * Module-local: the action is not hookable, so no module hook ever sees it; the platform's

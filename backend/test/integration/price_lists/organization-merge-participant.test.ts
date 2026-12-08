@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { CATALOGUE_PRICES_CHANGED_EVENT } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import {
   composedOrganizationParticipant,
@@ -50,14 +51,29 @@ describe('price_lists — Organization merge participant', () => {
     const loserOnly = randomUUID();
     // R-17: every committed batch bumps the pricing generation with what it changed.
     const generation = (
-      h as unknown as { container: { cradle: { priceLists: { handle: { pricingGeneration: { bump(change?: unknown): Promise<void> } } } } } }
+      h as unknown as { container: { cradle: { priceLists: { handle: { pricingGeneration: { bump(change?: unknown, ...rest: unknown[]): Promise<void> } } } } } }
     ).container.cradle.priceLists.handle.pricingGeneration;
     const bump = generation.bump;
     const changes: Array<{ kind: string; books?: Array<{ facts: Array<{ bookId: string }> }> }> = [];
-    generation.bump = (change?: unknown) => {
+    const bumpOptions: unknown[] = [];
+    // Transparent: the step's bump options reach the generation as the step passed them.
+    generation.bump = (change?: unknown, ...rest: unknown[]) => {
       changes.push(change as (typeof changes)[number]);
-      return bump.call(generation, change);
+      bumpOptions.push(rest[0]);
+      return bump.call(generation, change, ...rest);
     };
+    // R-13: a merge step publishes no event — recorded at emission, as
+    // `catalogue-prices-changed-event.test.ts` does, so a handler's delay hides nothing.
+    const announced: unknown[] = [];
+    const bus = h.eventBus as unknown as { emit(name: string, payload: unknown): void };
+    const emit = bus.emit.bind(bus);
+    const spy = vi.spyOn(bus, 'emit').mockImplementation((name: string, payload: unknown) => {
+      if (name === CATALOGUE_PRICES_CHANGED_EVENT) announced.push(payload);
+      emit(name, payload);
+    });
+    const watermark = async () =>
+      (await mergeSql<Array<{ last_value: string; is_called: boolean }>>(h, `select "last_value", "is_called" from "price_lists_catalogue_change_seq"`))[0];
+    const watermarkBefore = await watermark();
     const outcome = await expectComposedOrganizationParticipant(h, {
       moduleId: 'price_lists',
       key: 'price-audiences',
@@ -85,9 +101,16 @@ describe('price_lists — Organization merge participant', () => {
       failOn: { table: 'price_list_audience_members', on: 'DELETE', when: (loserId) => `OLD."organization_id" = '${loserId}'` },
     });
     generation.bump = bump;
+    spy.mockRestore();
     expect(outcome.moved).toBe(3);
     const bumpedBooks = new Set(changes.flatMap((change) => (change.books ?? []).flatMap((entry) => entry.facts.map((f) => f.bookId))));
     expect([...bumpedBooks].sort()).toEqual([both, loserOnly].sort());
+    // R-13 (fb8287a218): every batch that moved rows bumped quietly — no
+    // `price_lists.catalogue_prices_changed`, and the change watermark stands still.
+    expect(bumpOptions.length).toBeGreaterThan(0);
+    expect(bumpOptions.every((options) => (options as { announceCataloguePrices?: unknown } | undefined)?.announceCataloguePrices === false)).toBe(true);
+    expect(announced).toEqual([]);
+    expect(await watermark()).toEqual(watermarkBefore);
 
     const members = await mergeSql<Array<{ price_list_id: string; organization_id: string }>>(
       h,

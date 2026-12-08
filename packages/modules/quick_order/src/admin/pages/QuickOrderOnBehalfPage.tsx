@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react';
-import { ApiError } from '@endora-commerce/admin-kit/lib';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { EyeOff } from 'lucide-react';
+import { ApiError, productVisibilityLineRefusalOf, refusedLineKeys } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, CardHeader, CardTitle, Label, Textarea, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, PageHeader } from '@endora-commerce/admin-kit/ui';
 import { CustomerPicker, OrganizationPicker, FileDropzone } from '@endora-commerce/admin-kit/components';
 import { RouteTabsZone } from '@endora-commerce/admin-kit/zones';
@@ -96,10 +97,32 @@ export function QuickOrderOnBehalfPage(): ReactNode {
   const [builtSkus, setBuiltSkus] = useState<readonly string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * Spec `product-visibility-rules` FR-104 (US5-14, US5-15) — the preview rows a build was refused
+   * for (`PRODUCT_NOT_IN_VISIBILITY_CATEGORY`), by their file line: the refusal's `items.<i>` is the
+   * index in the rows the build sent. The server's sentence is said once, in the page's alert
+   * (`error`). The rows can be changed only in the file, so the builds wait for a new preview.
+   */
+  const [refusedLines, setRefusedLines] = useState<ReadonlySet<string> | null>(null);
+  const refusedHintId = useId();
+  /**
+   * The clicked build button is disabled by the refusal, so the keyboard focus would fall to the
+   * page: it moves to the first marked row's note instead, which says what to do. A one-shot flag
+   * set by the refusal, so nothing else ever pulls the focus back to it.
+   */
+  const firstRefusedRef = useRef<HTMLParagraphElement | null>(null);
+  const [focusRefused, setFocusRefused] = useState(false);
+  useEffect(() => {
+    if (!focusRefused || busy) return;
+    firstRefusedRef.current?.focus();
+    setFocusRefused(false);
+  }, [focusRefused, busy]);
 
   // Counted off the rows rather than read from `summary.warningCount`, which is
   // optional: the note then cannot disagree with the badges below it.
   const warnedCount = preview?.recognized.filter((r) => r.warning).length ?? 0;
+  // FR-104 — a marked row still on the preview holds both builds back: the same lines would be refused again.
+  const heldBack = refusedLines !== null && (preview?.recognized.some((r) => refusedLines.has(String(r.line))) ?? false);
 
   async function runImport(input: {
     csv?: string;
@@ -108,6 +131,7 @@ export function QuickOrderOnBehalfPage(): ReactNode {
     setBusy(true);
     setError(null);
     setResult(null);
+    setRefusedLines(null);
     try {
       setPreview(await adminQuickOrderImport(input));
     } catch (err) {
@@ -125,6 +149,7 @@ export function QuickOrderOnBehalfPage(): ReactNode {
     }
     setBusy(true);
     setError(null);
+    setRefusedLines(null);
     const sent = preview.recognized;
     try {
       const res = await adminQuickOrderBuild({
@@ -142,7 +167,15 @@ export function QuickOrderOnBehalfPage(): ReactNode {
       setBuiltSkus(sent.map((r) => r.sku));
       setResult(res);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('onBehalf.error.build'));
+      const refusal = productVisibilityLineRefusalOf(err);
+      if (refusal !== null) {
+        // The server's sentence as it is, once: it names no product, category or price (TM-15).
+        setRefusedLines(refusedLineKeys(refusal, sent.map((r) => String(r.line))));
+        setError(refusal.message);
+        setFocusRefused(true);
+      } else {
+        setError(err instanceof ApiError ? err.message : t('onBehalf.error.build'));
+      }
     } finally {
       setBusy(false);
     }
@@ -156,11 +189,21 @@ export function QuickOrderOnBehalfPage(): ReactNode {
 
       <RouteTabsZone name="order.entry.tabs" props={{}} className="mb-4" />
 
-      {error ? (
+      {error && refusedLines === null ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
+      {/* The visibility refusal moves the focus to the first marked row, whose note is read then:
+          its sentence is announced politely, once, by a region mounted empty from the first render
+          (WCAG 4.1.3); the banner inside it is not a live region of its own. */}
+      <div role="status" data-visibility-refusal-message="">
+        {error && refusedLines !== null ? (
+          <Alert variant="destructive" live="off">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        ) : null}
+      </div>
 
       {/* Feature 194 — a cart build that added nothing is not a success to
           announce: only the list of lines not added below is shown. */}
@@ -278,10 +321,34 @@ export function QuickOrderOnBehalfPage(): ReactNode {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {preview.recognized.map((r) => (
+                  {preview.recognized.map((r, index) => (
                     <TableRow key={r.line}>
                       <TableCell>{r.line}</TableCell>
-                      <TableCell>{r.sku}</TableCell>
+                      <TableCell className={refusedLines?.has(String(r.line)) ? 'min-w-48' : undefined}>
+                        <div>{r.sku}</div>
+                        {/* FR-104 — in words with an icon, never by colour alone. */}
+                        {refusedLines?.has(String(r.line)) ? (
+                          <p
+                            data-visibility-refused=""
+                            ref={
+                              preview.recognized.findIndex((row) => refusedLines.has(String(row.line))) === index
+                                ? firstRefusedRef
+                                : undefined
+                            }
+                            tabIndex={-1}
+                            className="mt-1 flex items-start gap-1 text-xs font-medium text-destructive focus:outline-none focus:ring-2 focus:ring-ring"
+                          >
+                            <EyeOff className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                            <span>
+                              {/* The row's context, read with the note when the focus lands on it. */}
+                              <span className="sr-only">
+                                {t('onBehalf.visibility.line.context', { line: r.line, sku: r.sku })}
+                              </span>
+                              {t('onBehalf.visibility.line.outside')}
+                            </span>
+                          </p>
+                        ) : null}
+                      </TableCell>
                       <TableCell>{r.resolvedVariantSku ?? '—'}</TableCell>
                       <TableCell>
                         <div className="tabular-nums">{r.quantity}</div>
@@ -330,13 +397,31 @@ export function QuickOrderOnBehalfPage(): ReactNode {
             ) : null}
 
             {preview.recognized.length > 0 ? (
-              <div className="flex gap-2">
-                <Button disabled={busy} onClick={() => void build('cart')}>
-                  {t('onBehalf.action.buildCart')}
-                </Button>
-                <Button variant="outline" disabled={busy} onClick={() => void build('quote_request')}>
-                  {t('onBehalf.action.buildQuoteRequest')}
-                </Button>
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    disabled={busy || heldBack}
+                    aria-describedby={heldBack ? refusedHintId : undefined}
+                    onClick={() => void build('cart')}
+                  >
+                    {t('onBehalf.action.buildCart')}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={busy || heldBack}
+                    aria-describedby={heldBack ? refusedHintId : undefined}
+                    onClick={() => void build('quote_request')}
+                  >
+                    {t('onBehalf.action.buildQuoteRequest')}
+                  </Button>
+                </div>
+                {/* FR-104 — while marked rows are on the preview, why the builds wait: always
+                    visible beside them, and describing them. */}
+                {heldBack ? (
+                  <p id={refusedHintId} className="text-sm text-muted-foreground">
+                    {t('onBehalf.visibility.refused.hint')}
+                  </p>
+                ) : null}
               </div>
             ) : null}
           </CardContent>

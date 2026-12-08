@@ -27,11 +27,14 @@ import {
   PricingGeneration,
   type PricingGenerationPublisher,
 } from './services/pricing-generation.js';
+import type { SurfaceChange } from './services/surface-change.js';
 import { BuyerLinePriceService } from './services/buyer-line-price-service.js';
 import { registerPricingRoutes } from './routes.js';
 import { registerStorefrontPricingRoutes } from './routes.storefront.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
+import { SYSTEM_PRODUCT_SCOPE, type PriceBookProductVisibility } from './services/admin-product-visibility.js';
+import type { AdminProductVisibilityScope } from '@endora-commerce/contracts';
 import {
   effectiveState,
   enterSystemScope,
@@ -111,6 +114,13 @@ export interface PriceListsModuleOptions {
   pricingGenerationPublisher?: PricingGenerationPublisher;
   /** Feature 054 — audits `patch` co-transactionally when provided. */
   commandBus?: CommandBus;
+  /**
+   * Spec 202 (T044) — `product_visibility_rules`' admin scope for the price book grid, presence-
+   * decided by the wiring, and the acting administrator's id. Both or neither: without them the
+   * grid reads with the system scope (fixtures).
+   */
+  productVisibility?: PriceBookProductVisibility;
+  resolveAdminUserId?: (req: FastifyRequest) => string;
   /** Feature 024 — resolves the admin actor identity for audit entries. */
   resolveAdminAuditContext?: (req: FastifyRequest) => {
     actorAdminUserId: string;
@@ -171,6 +181,12 @@ export interface PriceListsModuleOptions {
   requestSurfaceRebuild?: () => Promise<void>;
   /** Issue #409 — ask for `VACUUM (ANALYZE)` of the row tables after a bulk row write (best effort). */
   requestTableMaintenance?: () => Promise<unknown>;
+  /**
+   * Spec 202 (R-6) — what the writer does once per bump, after commit and after the price
+   * surface's marking: announce `price_lists.catalogue_prices_changed` and move the change
+   * watermark. Best effort, like the bump.
+   */
+  announceCataloguePricesChanged?: (change: SurfaceChange) => Promise<void>;
 }
 
 export interface PriceListsModuleHandle {
@@ -224,8 +240,14 @@ export function priceListsModule(options: PriceListsModuleOptions): {
     options.pricingGenerationPublisher,
     // Feature 160 — the writer marks what its change moved on the price
     // surface after its commit (`contracts/price-surface.md` §4).
-    async (change) => {
-      await pricingEngine?.priceSurface.markChanged(change);
+    async (change, bumpOptions) => {
+      try {
+        await pricingEngine?.priceSurface.markChanged(change);
+      } finally {
+        // Spec 202 (R-6) — and announces it, names only, whatever the marking did — unless
+        // the writer said the bump publishes nothing (an Organization merge step, spec 192 R-13).
+        if (bumpOptions.announceCataloguePrices) await options.announceCataloguePricesChanged?.(change);
+      }
     },
   );
   const priceListService = new PriceListService(options.emFactory, pricingGeneration, options.targetReads);
@@ -270,6 +292,7 @@ export function priceListsModule(options: PriceListsModuleOptions): {
     catalogProductRead: options.targetReads.catalogProductRead,
     catalogCategoryRead: options.targetReads.catalogCategoryRead,
     catalogAttributeRead: options.targetReads.catalogAttributeRead,
+    ...(options.productVisibility ? { productVisibility: options.productVisibility } : {}),
   });
   const priceBookService = new PriceBookService({
     emFactory: options.emFactory,
@@ -279,6 +302,7 @@ export function priceListsModule(options: PriceListsModuleOptions): {
     targetReads: options.targetReads,
     reads: priceBookReads,
     ...(options.requestTableMaintenance ? { requestTableMaintenance: options.requestTableMaintenance } : {}),
+    ...(options.productVisibility ? { productVisibility: options.productVisibility } : {}),
   });
   const priceBookHistory = new PriceBookHistory({
     emFactory: options.emFactory,
@@ -312,7 +336,19 @@ export function priceListsModule(options: PriceListsModuleOptions): {
     },
     plugin: async (app: FastifyInstance) => {
       await registerPricingRoutes(app, { priceListService, requireAdmin: options.requireAdmin });
+      // Spec 202 — the caller's admin product visibility, per request (system without the wiring).
+      const productScopeOf = async (request: FastifyRequest): Promise<AdminProductVisibilityScope> =>
+        options.productVisibility && options.resolveAdminUserId
+          ? options.productVisibility.scopeFor(options.resolveAdminUserId(request))
+          : SYSTEM_PRODUCT_SCOPE;
       await registerPriceBookRoutes(app, {
+        productScopeOf,
+        productPredicateOf: async (request, column) =>
+          options.productVisibility
+            ? options.productVisibility.productPredicate(await productScopeOf(request), column)
+            : { kind: 'none' },
+        productHiddenFrom: async (scope, productId) =>
+          options.productVisibility ? options.productVisibility.productHidden(scope, productId) : false,
         priceBookService,
         reads: priceBookReads,
         history: priceBookHistory,

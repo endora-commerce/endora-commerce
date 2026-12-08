@@ -1,4 +1,5 @@
 import {
+  CATALOG_HOOKABLE_ACTIONS,
   PRODUCT_FIELD_SET,
   PRODUCT_HOOKABLE_ACTIONS,
   hookableAction,
@@ -10,7 +11,10 @@ import {
   type ScopeRef,
 } from '@endora-commerce/contracts';
 import type { FieldScopedProjection, FieldSetRegistration } from '@endora-commerce/platform/kernel';
-import { PRODUCT_BULK_UPDATE_ITEM_ACTION, type ProductDuplicateHookData, type ProductUrlKeysHookData } from '../commands/product-hook-data.js';
+import {
+  PRODUCT_BULK_UPDATE_ITEM_ACTION,
+  PRODUCT_BULK_UPDATE_SCOPED_STATUS_ACTION,
+  type ProductDuplicateHookData, type ProductUrlKeysHookData } from '../commands/product-hook-data.js';
 
 /**
  * The writers of the product field set (`specs/193-admin-form-extensions/`
@@ -47,8 +51,14 @@ import { PRODUCT_BULK_UPDATE_ITEM_ACTION, type ProductDuplicateHookData, type Pr
  *   section's per-channel write (`PATCH …/scopes`, and per product the bulk
  *   scoped-status edit), a scoped **rule-check-only** writer of `status`,
  *   `audience` and `window`: one entry per scope it changes — the Global
- *   window, each Channel, each Channel × language status. It is not hookable:
- *   the bulk edit that runs it is reversible (D-300.8).
+ *   window, each Channel, each Channel × language status. D-300.36 made it
+ *   rule-check-only because the bulk edit ran it, and that run is reversible
+ *   (D-300.8). `specs/202-product-visibility-rules/` T049 declares
+ *   `product.scopes.update` hookable (`CATALOG_HOOKABLE_ACTIONS.productScopesUpdate`,
+ *   the website rule's reactivation hook), so it is registered on that ref, and
+ *   the bulk edit's per-product channel status runs under its own unhookable
+ *   action, `product.bulk_update.scoped_status` (FR-113), registered here as a
+ *   scoped rule-check-only writer of `status`.
  *
  * - WP-P7b (T113, D-300.35, D-300.88) — the attribute family: the update and
  *   the bulk edit's item list it, and name as changed exactly the members
@@ -216,6 +226,8 @@ const COPY_WRITES = ['name', 'description', ATTRIBUTE_FAMILY] as const satisfies
 const URL_KEYS_WRITES = ['urlKey'] as const satisfies readonly ProductFieldKey[];
 /** What the scopes write changes of the set: the Channel and Channel × language status, the channel audience and window, the Global window. */
 const SCOPES_WRITES = ['status', 'audience', 'window'] as const satisfies readonly ProductFieldKey[];
+/** What the bulk edit's channel status changes: one Channel or Channel × language status. */
+const BULK_SCOPED_STATUS_WRITES = ['status'] as const satisfies readonly ProductFieldKey[];
 
 /**
  * The field set's keys an update's `changedFields` names, among what this writer writes, and — for
@@ -314,8 +326,15 @@ export const PRODUCT_SCOPED_VALUES_COPY_RULE_CHECK = hookableAction<ProductScope
   ['beforeCommit'],
 );
 export const PRODUCT_URL_KEYS_UPDATE_RULE_CHECK = hookableAction<ProductUrlKeysHookData>('product.url_keys.update', 'product', ['beforeCommit']);
-/** WP-P3 (T112, D-300.36): `product.scopes.update`, module-local likewise. */
-export const PRODUCT_SCOPES_UPDATE_RULE_CHECK = hookableAction<ProductScopedValuesHookData>('product.scopes.update', 'product', ['beforeCommit']);
+/**
+ * WP-P3 (T112, D-300.36): the bulk edit's per-product channel status, module-local likewise
+ * (`specs/202-product-visibility-rules/` FR-113 — the scopes Command under an unhookable action).
+ */
+export const PRODUCT_BULK_UPDATE_SCOPED_STATUS_RULE_CHECK = hookableAction<ProductScopedValuesHookData>(
+  PRODUCT_BULK_UPDATE_SCOPED_STATUS_ACTION,
+  'product',
+  ['beforeCommit'],
+);
 
 /** What `registerModule` hands `ctx.fieldSets`. */
 export const productFieldSetRegistration: FieldSetRegistration = {
@@ -356,13 +375,14 @@ export const productFieldSetRegistration: FieldSetRegistration = {
     },
     { on: PRODUCT_URL_KEYS_UPDATE_RULE_CHECK, ruleCheckOnly: true, scoped: true, mode: 'update', writes: URL_KEYS_WRITES, project: urlKeysProjection },
     // WP-P3 (T112, D-300.36): the remaining bus writer of status (and of the composites audience and window).
+    { on: CATALOG_HOOKABLE_ACTIONS.productScopesUpdate, scoped: true, mode: 'update', writes: SCOPES_WRITES, project: scopedProjectionOf(SCOPES_WRITES) },
     {
-      on: PRODUCT_SCOPES_UPDATE_RULE_CHECK,
+      on: PRODUCT_BULK_UPDATE_SCOPED_STATUS_RULE_CHECK,
       ruleCheckOnly: true,
       scoped: true,
       mode: 'update',
-      writes: SCOPES_WRITES,
-      project: scopedProjectionOf(SCOPES_WRITES),
+      writes: BULK_SCOPED_STATUS_WRITES,
+      project: scopedProjectionOf(BULK_SCOPED_STATUS_WRITES),
     },
   ],
 };

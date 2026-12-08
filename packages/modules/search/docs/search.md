@@ -12,9 +12,12 @@ and the LLM-augmented-search opt-in.
 
 The module composition root subscribes to Catalog events
 (`product.created.v1`, `product.updated.v1`, `product.archived.v1`,
-`attribute.updated.v1`) and to Settings events
+`product.deleted.v1`, `category.updated.v1`, `attribute.updated.v1`), to
+the kernel's `sales_channels.membership_changed` and to Settings events
 (`settings.value_changed`) without imports into either module's
-internals.
+internals. Where the deployment has a queue connection (Redis), the
+per-product updates are queued and a search worker process writes them —
+see *Index updates are queued*.
 
 ## Public surface
 
@@ -23,7 +26,7 @@ internals.
 | `GET /api/v1/search/suggest?q=…&limit=N` | storefront (no auth) | Typeahead popup feed; returns up to `limit` `ProductSummary` rows ordered by Meilisearch relevance, searched and named in the request language: the `Accept-Language` tags heaviest `q` first, each matched to the channel's languages (exactly, then by base language), else the channel's default |
 | `POST /api/v1/search/record` | storefront (no auth) | Fire-and-forget analytics ingest; persists one verbatim row in `search_phrase_records` per committed search |
 | `POST /api/v1/admin/search/llm/toggle` | admin (`search:write`) | Cross-setting-validating wrapper around `search.llm.enabled`; refuses to enable with `400 LLM_CONFIG_INCOMPLETE` when the embedder credential does not supply a Base URL, API key and model for every targeted channel |
-| `POST /api/v1/admin/search/reindex` | admin (`search:write`) | The admin **Reindex products** action: rebuilds every sales-channel index now and answers a per-run summary; `503 SEARCH_BACKEND_UNAVAILABLE` when Meilisearch is down or refuses the call |
+| `POST /api/v1/admin/search/reindex` | admin (`search:write`) | The admin **Reindex products** action: rebuilds every sales-channel index now and answers a per-run summary; `503 SEARCH_BACKEND_UNAVAILABLE` when Meilisearch is down or refuses the call, when a drain pass holds the index for the whole 30 s the action waits (nothing was reindexed — try again), or when the reindex lost the index lease part-way (run it again; see *Index updates are queued*) |
 
 The full search results page reuses `GET /api/v1/catalog/products?q=…` —
 catalog owns that contract, and the storefront `/search` route just
@@ -41,7 +44,7 @@ Seven settings live under the `search` group, registered by
 | `search.popup.minimum_query_length` | `number` | `3` | Minimum characters before the storefront fires a suggest request and before the recorder persists a row |
 | `search.llm.enabled` | `boolean` | `false` | Enables Meilisearch's hybrid lexical + semantic search on this channel |
 | `search.llm.embedder_credentials` | `credential_ref` (`llm`) | `""` | A reusable LLM credential configuration (Credentials screen); its Base URL, API key and model are the embedder's OpenAI-compatible endpoint, key and model (e.g. `text-embedding-3-small`). Required to enable LLM-augmented search |
-| `search.reindex_interval_minutes` | `number` | `10` | How often the worker rebuilds every channel index; `0` disables the periodic sweep (manual reindex stays available) |
+| `search.reindex_interval_minutes` | `number` | `10` | How often the worker rebuilds every channel index; `0` disables the periodic sweep (manual reindex stays available, but nothing then repairs the index after a loss of Redis data — see *If Redis loses its data*) |
 | `search.index_task_timeout_seconds` | `number` | `120` | How long to wait for one Meilisearch indexing task before reporting it as still running; giving up does not cancel the task |
 
 The popup and LLM settings are sales-channel-scoped via the existing Settings model. The
@@ -269,6 +272,150 @@ live indexes: every sorted listing was falling back to Postgres, and
 the only trace of it was a line reading `meilisearch unavailable`
 about an engine that was up and healthy.
 
+## Index updates are queued {#queued-index-updates}
+
+Where the deployment has a queue connection (Redis), a change to a product does not write the
+search index while the change is being saved. It **marks** the product in a Redis sorted set, and a
+**drain** in a search worker process reads the product's current state and writes every channel
+index that should (or should no longer) hold it, up to 500 products per batch. This covers every
+per-product change: create, edit, archive, delete, a renamed or deactivated category's products, a
+product joining or leaving a sales channel, an organisation merge's products, and the products a
+caller asks to have reindexed (`searchReindexPort.reindexProducts`). A website rule admitting
+34 000 products therefore commits in seconds instead of waiting for Meilisearch once per product.
+
+Without a queue connection (a composition that has none, such as the shared test server) the index
+is written at once, as before.
+
+**A search worker process must run.** The drain runs only in a process in the worker role. A
+process that has a queue connection but runs no workers (an API-only process) marks products and
+never drains them; it says so once at boot with a `warn` carrying `searchIndexSyncNoWorker: true`.
+If no process runs a search worker, the storefront search index stops following the catalogue.
+
+### How quickly the index follows {#index-catch-up}
+
+- **One product** (an edit, a channel change): a mark wakes the drain after about 1 s; a 10 s
+  scheduler tick is the backstop when a wake is lost. Indexed within a few seconds.
+- **A large change** (a website rule admitting tens of thousands of products, a category rename
+  over a big subtree): the drain works through the set batch by batch. Measured for `specs/202-product-visibility-rules/` at
+  34 289 products and four channels: see *Measured catch-up* below.
+- **A product leaving a channel is never shown meanwhile.** Every search and type-ahead hit is
+  checked against the live channel membership before it is returned, so a product that left the
+  channel does not appear in storefront search or type-ahead at any point after its membership
+  change is saved, even while the index still holds its document. Only Meilisearch's counts —
+  facet counts and the estimated total — may include it until its batch is written.
+- **A product joining a channel** appears in search and type-ahead once its batch is written.
+  On a channel a website rule governs, the storefront's cached listing and search answers are
+  dropped again at that moment (the `search.index.products_synced` announcement below), so the
+  next request shows it.
+
+`search.index.products_synced` is announced by the drain (at most once per 30 s while it works, and
+once when the set is empty) with the channel ids a membership change named. It carries ids and a
+count only, and its consumers treat it as a hint. It is dispatched in the worker process, so a
+consumer there — `catalog`'s storefront cache drop — needs the storefront revalidation settings
+(`STOREFRONT_BASE_URL`, `REVALIDATE_SECRET`) in that process too.
+
+### Measured catch-up {#measured-catch-up}
+
+Measured for `specs/202-product-visibility-rules/` (2026-12-01, one development machine with 20 cores, Meilisearch 1.11): a
+website rule admitting 34 289 of 50 003 products on a deployment with four sales channels, one
+drain.
+
+| Products also on the other three channels | Memberships committed (from the confirm) | Index caught up (after the commit) | Confirm → every admitted product searchable |
+| --- | --- | --- | --- |
+| no (the other indexes only delete) | 20.5 s | 14.9 s (2 300 products/s) | 35.4 s |
+| yes (each document re-written to four indexes) | 16.2 s | 19.8 s (1 700 products/s) | 36.0 s |
+
+Every Meilisearch task succeeded and no product was quarantined. The catch-up depends on the
+engine's resources; the drain's `warn` above 4 minutes of lag is the signal that it no longer keeps
+up.
+
+### Requirements {#queue-requirements}
+
+- **One Redis database per deployment.** The keys `search:index_sync:*` carry no deployment
+  prefix (the same as the platform's command outbox), so two deployments must never share a Redis
+  database: one would drain — or clear — the other's set.
+- **Standalone Redis 6.2 or later.** The store uses multi-key Lua scripts and `ZADD … LT`; Redis
+  Cluster is not supported.
+- **Protect the Redis instance with auth and a private network.** The queue and the poison set are
+  trusted input: anyone with write access can enqueue or poison product ids.
+
+### What to watch {#index-sync-logs}
+
+Each pass that had work logs one `info` line with `drained`, `batches`, `poisoned`, `pending`,
+`oldestPendingAgeMs` (the age of the oldest product still waiting — the index's lag),
+`durationMs` and `channelIds`; when `oldestPendingAgeMs` is above 4 minutes a second line with the
+same fields is logged at `warn`. An idle tick logs nothing.
+
+Fields worth an alert:
+
+| Field | Level | Meaning |
+| --- | --- | --- |
+| `searchIndexSyncStuck` | `error` | The same oldest product failed five passes in a row (`headProductId`, `headFailures`, `headAgeMs`); the drain backs off between attempts (2 s doubling to 60 s) |
+| `searchIndexPoisoned` | `error` | Meilisearch refused one product's document on its own; it was set aside (see *Poisoned products*) |
+| `searchIndexSyncPoisonBackstop` | `error` | Two or more products, and more than half of a batch, were refused on their own — something about every document, not a few bad ones; nothing was set aside and the batch waits out a back-off |
+| `searchIndexMarkFailed` | `error` | A mark could not be written (Redis unreachable); the line names the event, the product ids and the channel. Those updates are lost until the products change again or a full reindex runs |
+| `searchIndexSyncLeaseLost` | `error` | A pass lost the index lease part-way; it stopped writing, and the next pass re-reads its batch |
+| `searchIndexReindexLeaseLost` | `error` | A full reindex lost the index lease part-way; it stopped writing and failed — run it again |
+| `searchIndexSettingsDeferred` | `warn` / `error` | An attribute's index-settings rewrite was deferred to the next pass (`warn`), or that rewrite failed and is deferred again (`error`) |
+| `searchIndexInvalidProductIds` | `error` | Ids that are not UUIDs were dropped from a mark or a pass |
+
+Failure lines keep Meilisearch's whole error (`meilisearchError`: the task's error object or the
+HTTP response body) and the whole error under `error`; only credentials and tokens are redacted.
+An engine fault (unreachable, timed out, an internal or authentication error, a 5xx) puts the batch
+back with its original age and backs off; nothing is lost.
+
+### Poisoned products {#poisoned-products}
+
+A product whose document Meilisearch refuses on its own (a document-level error such as an invalid
+field, a payload too large, or a document that could not be built) is **quarantined** so it does
+not block the products behind it: it moves to the sorted set `search:index_sync:poison` (member =
+product id, score = when it was set aside, in milliseconds), and an `error` line with
+`searchIndexPoisoned: true` carries the full Meilisearch error.
+
+- **Inspect:** `ZRANGE search:index_sync:poison 0 -1 WITHSCORES`.
+- **Retry one:** fix the product and save it — the save queues it again, and a successful write
+  removes it from the set — or queue it by hand with
+  `ZADD search:index_sync:pending <now in ms> <product id>`. The periodic full reindex also retries
+  it.
+- **Clear:** `DEL search:index_sync:poison`. The set is a list for operators; nothing reads it back.
+
+### The full reindex and the drain never write together {#reindex-under-lease}
+
+A full reindex writes the live indexes in place, so it takes the drain's index lease first, and what
+was queued meanwhile drains after it. If a drain pass holds the lease:
+
+| Started by | Waits | Then |
+| --- | --- | --- |
+| The periodic sweep (`search.reindex_interval_minutes`) | does not wait | skips, and retries at its next 60 s poll |
+| The admin **Reindex products** action | 30 s | answers `503`: nothing was reindexed, try again |
+| `pnpm run cli search reindex` | 10 min | exits `1` with a message |
+| The `search_reindex` bulk operation | 5 min | the operation is marked failed with the reason; run it again |
+| An attribute's index-settings rewrite (`attribute.updated.v1`) | 10 s | deferred: the flag `search:index_sync:settings_dirty` is set, a `warn` with `searchIndexSettingsDeferred: true` says so, and the next drain pass rewrites the settings before draining products |
+
+A reindex that loses the lease part-way (a stalled process, Redis unreachable for more than 45 s)
+stops writing and fails (`searchIndexReindexLeaseLost: true`): the admin action answers `503`, the
+CLI exits `1`, the bulk operation is marked failed, the sweep logs an `error` and retries in 60 s.
+Run it again.
+
+### While `search` is off {#index-sync-module-off}
+
+Nothing is marked while the module is off (its subscriptions are gated), the worker pauses, and
+products already queued stay in Redis and drain when it is switched back on. Changes made while it
+was off are repaired by the periodic full reindex: its timer keeps polling every 60 s while the
+module is off and runs the sweep on its first tick after it is switched back on, as long as
+**Product reindex interval (minutes)** (`search.reindex_interval_minutes`) is above 0 (a drain pass
+holding the lease defers it by 60 s). With the interval at 0 nothing repairs them until each product
+changes again or an operator runs **Reindex products**.
+
+### If Redis loses its data {#redis-loss}
+
+The queue of products waiting to be indexed lives in Redis. If Redis loses its data (a flush, a
+restart without persistence, a failover to an empty replica), the products that were waiting are
+not indexed by the drain. The periodic full reindex repairs the index within
+**Product reindex interval (minutes)** (default 10). **If you set that interval to 0, the index
+stays stale until each product changes again or someone runs Reindex products** — keep the periodic
+reindex on, or run **Reindex products** after any loss of Redis data.
+
 ## Storefront integration
 
 The page header (`storefront/components/Header.tsx`) renders a
@@ -311,6 +458,9 @@ pnpm --filter backend run search:reindex
 # or, addressing the host binary directly:
 pnpm --filter backend exec tsx src/cli.ts search reindex
 ```
+
+It takes the index lease first (see *The full reindex and the drain never write together*):
+when a drain pass holds it, the command waits up to 10 minutes, then exits `1` with a message.
 
 The body is `packages/modules/search/src/backend/cli/reindex.ts`.
 
