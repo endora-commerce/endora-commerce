@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import type { CrmQuoteOpportunitySkipReason, CrmQuoteOpportunityState } from '../entities/crm-quote-opportunity.entity.js';
 
 /**
@@ -102,6 +103,8 @@ export class QuoteLedPairingService {
       objectType: 'crm_quote_opportunity',
       objectId: quote.id,
       run: async ({ em }) => {
+        // The Organization is written in SQL: a merge's freeze is asked first (FR-047).
+        assertMergeWritable('organization', quote.organizationId);
         const rows = await em.execute<Array<{ id: string }>>(
           `insert into "crm_quote_opportunities"
              ("id", "quote_request_id", "quote_business_id", "organization_id", "state", "attempts",
@@ -198,6 +201,8 @@ export class QuoteLedPairingService {
       objectType: 'crm_quote_opportunity',
       objectId: quote.id,
       run: async ({ em }) => {
+        // The Organization is written in SQL: a merge's freeze is asked first (FR-047).
+        assertMergeWritable('organization', quote.organizationId);
         const rows = await em.execute<Array<{ id: string }>>(
           `insert into "crm_quote_opportunities"
              ("id", "quote_request_id", "quote_business_id", "organization_id", "state", "skip_reason",

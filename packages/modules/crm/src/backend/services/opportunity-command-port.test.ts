@@ -109,10 +109,28 @@ describe('opportunityCommandPort — the extensions pre-check on the other metho
   });
 });
 
-describe('opportunityCommandPort.applyQuoteTrigger before quote-led mode exists (203 FR-047)', () => {
-  it('answers mode_off and touches nothing', async () => {
-    const { port, untouched } = portWith();
-    await expect(port.applyQuoteTrigger(ID, 'shared')).resolves.toEqual({ outcome: 'mode_off' });
+describe('opportunityCommandPort.applyQuoteTrigger (203 FR-047)', () => {
+  it('refuses a code no present module registered, before it reads anything', async () => {
+    const fire = vi.fn();
+    const { port, untouched } = portWith({ quoteTriggerRegistry: { has: () => false }, quoteTriggers: () => ({ fire }) });
+    await expect(port.applyQuoteTrigger(ID, 'won')).rejects.toMatchObject({ statusCode: 422, code: 'VALIDATION_FAILED' });
+    expect(fire).not.toHaveBeenCalled();
     expect(untouched).not.toHaveBeenCalled();
+  });
+
+  it('hands a registered trigger to the trigger service, with the caller’s reason, never a stage', async () => {
+    const fire = vi.fn(async () => ({ outcome: 'unmapped' as const }));
+    const { port } = portWith({ quoteTriggerRegistry: { has: () => true }, quoteTriggers: () => ({ fire }) });
+    await expect(port.applyQuoteTrigger(ID, 'shared', { reason: 'Sent by fax' })).resolves.toEqual({
+      outcome: 'unmapped',
+    });
+    expect(fire).toHaveBeenCalledWith(ID, 'shared', expect.objectContaining({ reason: 'Sent by fax' }));
+  });
+
+  it('answers no_pairing for an id that is no quote’s', async () => {
+    const fire = vi.fn();
+    const { port } = portWith({ quoteTriggerRegistry: { has: () => true }, quoteTriggers: () => ({ fire }) });
+    await expect(port.applyQuoteTrigger('not-a-uuid', 'shared')).resolves.toEqual({ outcome: 'no_pairing' });
+    expect(fire).not.toHaveBeenCalled();
   });
 });

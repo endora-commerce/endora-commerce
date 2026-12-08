@@ -34,6 +34,8 @@ import type { OpportunityCommentService } from './opportunity-comment-service.js
 import type { OpportunityLinkService } from './opportunity-link-service.js';
 import type { OpportunityService } from './opportunity-service.js';
 import { ambientActor, type OpportunityTransitionService } from './opportunity-transition-service.js';
+import type { QuoteTriggerRegistry } from './quote-trigger-registry.js';
+import type { QuoteTriggerService } from './quote-trigger-service.js';
 import type { WorkflowReadService } from './workflow-read-service.js';
 
 /**
@@ -69,6 +71,9 @@ export interface OpportunityCommandServiceDeps {
   readonly comments: () => Pick<OpportunityCommentService, 'add'>;
   /** `opportunityReadPort`, whose mapper answers the record. */
   readonly records: Pick<OpportunityReadPort, 'findById'>;
+  /** `specs/203-quote-led-crm/` FR-047 — the trigger codes a fired trigger is held to. */
+  readonly quoteTriggerRegistry: Pick<QuoteTriggerRegistry, 'has'>;
+  readonly quoteTriggers: () => Pick<QuoteTriggerService, 'fire'>;
 }
 
 /** The transition route's body as the published port takes it: `to` any string, an unknown one an outcome. */
@@ -261,17 +266,24 @@ export class OpportunityCommandService implements OpportunityCommandPort {
   }
 
   /**
-   * `specs/203-quote-led-crm/` FR-047. Quote-led mode has no setting yet (T021), so it is off
-   * and no trigger moves anything: the answer is `mode_off`, as the port documents for that
-   * state. T032 replaces this with the trigger service.
+   * `specs/203-quote-led-crm/` FR-047 — the trigger service's rules, for a trigger a module
+   * registered. The Opportunity is the one the quote's pairing names; the caller never names a
+   * stage, so this cannot move an Opportunity anywhere the trigger mapping does not say.
    */
   async applyQuoteTrigger(
-    _quoteRequestId: string,
-    _trigger: string,
+    quoteRequestId: string,
+    trigger: string,
     options: AggregateCommandOptions & { reason?: string | null } = {},
   ): Promise<QuoteTriggerOutcome> {
-    callerOf(options);
-    return { outcome: 'mode_off' };
+    const caller = callerOf(options);
+    const reason = parseOrRefuse(z.string().max(2000).nullable().optional(), options.reason);
+    if (!this.deps.quoteTriggerRegistry.has(trigger)) {
+      throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, `"${trigger}" is not a registered quote trigger.`, [
+        { path: 'trigger', issue: 'not a registered quote trigger' },
+      ]);
+    }
+    if (!isUuid(quoteRequestId)) return { outcome: 'no_pairing' };
+    return this.deps.quoteTriggers().fire(quoteRequestId, trigger, { reason: reason ?? null, caller });
   }
 
   /** The written Opportunity as the published record, read after the commit in the caller's scope. */

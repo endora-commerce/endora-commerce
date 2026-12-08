@@ -6,6 +6,7 @@ import {
   type ReorderOpportunityStatusesRequest,
   type SetOpportunityTransitionsRequest,
   type SetOrderStatusMappingsRequest,
+  type SetQuoteTriggerMappingsRequest,
   type SetValueCountingStatusesRequest,
   type UpdateOpportunityStatusRequest,
 } from '@endora-commerce/contracts';
@@ -18,6 +19,7 @@ import {
 import { CrmOpportunityStatus } from '../entities/crm-opportunity-status.entity.js';
 import { CrmOpportunityStatusTransition } from '../entities/crm-opportunity-status-transition.entity.js';
 import { CrmOrderStatusMapping } from '../entities/crm-order-status-mapping.entity.js';
+import { CrmQuoteTriggerMapping } from '../entities/crm-quote-trigger-mapping.entity.js';
 import { CrmValueCountingStatus } from '../entities/crm-value-counting-status.entity.js';
 import { REORDER_WEIGHT_STEP, assertCompleteOrder } from './status-reorder.js';
 import type { WorkflowReadService } from './workflow-read-service.js';
@@ -283,6 +285,19 @@ export class WorkflowConfigService {
             { statusCode: code, count: inUse },
           );
         }
+        // `specs/203-quote-led-crm/` A-2, hole H-3 — a stage a quote trigger moves to is
+        // refused before anything cascades, mode on or off; the foreign key's `restrict` is the
+        // backstop. The order-status mappings still go with the stage (FR-003).
+        const triggerMappings = await em.find(CrmQuoteTriggerMapping, { opportunityStatusCode: code });
+        if (triggerMappings.length > 0) {
+          const triggerCodes = triggerMappings.map((mapping) => mapping.triggerCode).sort();
+          throw new HttpError(
+            409,
+            ERROR_CODES.CRM_STATUS_IN_TRIGGER_MAPPING,
+            `The status "${code}" is the target of the quote triggers ${triggerCodes.join(', ')} and cannot be deleted.`,
+            { statusCode: code, triggerCodes },
+          );
+        }
         // A status takes its transitions and its mappings with it, and nothing else.
         const [transitions, mappings] = await Promise.all([
           em.find(CrmOpportunityStatusTransition, {
@@ -430,6 +445,60 @@ export class WorkflowConfigService {
             orderStatusCode: mapping.orderStatusCode,
             // The "every Order" rule is a property of the reverse direction only.
             requireAllOrders: mapping.direction === 'order_to_opportunity' && (mapping.requireAllOrders ?? false),
+          });
+        }
+        return { before, after: { mappings: describe(input.mappings) } };
+      },
+    );
+  }
+
+  /**
+   * `PUT /crm/quote-trigger-mappings` (`specs/203-quote-led-crm/` FR-040): replaces the whole
+   * set, one Command `crm.quote_trigger_mapping.set`. A trigger maps to one stage at most; a
+   * trigger mapped to nothing has no row. `isOffered` is the trigger registry's `has`: a code no
+   * present module offers is refused. Whether the mode is on is the route's to ask.
+   */
+  async setQuoteTriggerMappings(
+    input: SetQuoteTriggerMappingsRequest,
+    isOffered: (triggerCode: string) => boolean,
+  ): Promise<void> {
+    await this.#configure(
+      { action: 'crm.quote_trigger_mapping.set', objectType: 'crm_quote_trigger_mapping', objectId: 'mappings' },
+      async (em) => {
+        const codes = new Set((await em.find(CrmOpportunityStatus, {})).map((status) => status.code));
+        const seen = new Set<string>();
+        for (const mapping of input.mappings) {
+          if (!isOffered(mapping.triggerCode)) {
+            throw workflowInvalid(
+              'trigger_mapping_unknown_trigger',
+              `A mapping names a quote trigger that is not offered: ${mapping.triggerCode}.`,
+            );
+          }
+          if (!codes.has(mapping.opportunityStatusCode)) {
+            throw workflowInvalid(
+              'trigger_mapping_unknown_status',
+              `A quote trigger is mapped to an opportunity status that is not configured: ${mapping.opportunityStatusCode}.`,
+            );
+          }
+          if (seen.has(mapping.triggerCode)) {
+            throw workflowInvalid(
+              'trigger_mapping_duplicate',
+              `The quote trigger "${mapping.triggerCode}" is mapped more than once.`,
+            );
+          }
+          seen.add(mapping.triggerCode);
+        }
+        const existing = await em.find(CrmQuoteTriggerMapping, {});
+        const describe = (rows: ReadonlyArray<{ triggerCode: string; opportunityStatusCode: string }>) =>
+          rows.map((row) => `${row.triggerCode}>${row.opportunityStatusCode}`).sort();
+        const before = { mappings: describe(existing) };
+        em.remove(existing);
+        // Flushed before the inserts: the unique trigger key would see the old and the new row.
+        await em.flush();
+        for (const mapping of input.mappings) {
+          em.create(CrmQuoteTriggerMapping, {
+            triggerCode: mapping.triggerCode,
+            opportunityStatusCode: mapping.opportunityStatusCode,
           });
         }
         return { before, after: { mappings: describe(input.mappings) } };

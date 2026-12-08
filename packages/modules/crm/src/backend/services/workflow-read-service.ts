@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { OpportunityWorkflow } from '@endora-commerce/contracts';
 import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
 import { OpportunityStatusGraph } from '../domain/opportunity-status-graph.js';
+import { CrmQuoteTriggerMapping } from '../entities/crm-quote-trigger-mapping.entity.js';
 import { CrmOpportunityStatus } from '../entities/crm-opportunity-status.entity.js';
 import { CrmOpportunityStatusTransition } from '../entities/crm-opportunity-status-transition.entity.js';
 import { CrmOrderStatusMapping } from '../entities/crm-order-status-mapping.entity.js';
@@ -20,6 +21,12 @@ export class WorkflowReadService {
   constructor(private readonly emFactory: () => EntityManager) {}
 
   /** The configured statuses and transitions, as the pure graph. */
+  /** `specs/203-quote-led-crm/` FR-040 — the quote trigger mapping as it stands; reads only, seeds nothing. */
+  async quoteTriggerMappings(): Promise<Array<{ triggerCode: string; opportunityStatusCode: string }>> {
+    const rows = await this.emFactory().find(CrmQuoteTriggerMapping, {}, { orderBy: { triggerCode: 'asc' } });
+    return rows.map((row) => ({ triggerCode: row.triggerCode, opportunityStatusCode: row.opportunityStatusCode }));
+  }
+
   async loadGraph(em: EntityManager = this.emFactory()): Promise<OpportunityStatusGraph> {
     const [statuses, transitions] = await Promise.all([
       em.find(CrmOpportunityStatus, {}, { orderBy: { weight: 'asc', code: 'asc' } }),

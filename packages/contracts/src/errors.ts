@@ -1475,6 +1475,13 @@ export const ERROR_CODES = {
   CRM_SAVED_VIEW_NAME_TAKEN: 'CRM_SAVED_VIEW_NAME_TAKEN',
   /** A message on an Opportunity cannot be edited or deleted once sent. */
   CRM_MESSAGE_IMMUTABLE: 'CRM_MESSAGE_IMMUTABLE',
+  /**
+   * 409 — `specs/203-quote-led-crm/`: quote-led mode is off, or `quote_requests` is absent
+   * (`details.reason = 'quote_requests_absent'`), so the quote trigger mapping is not offered.
+   */
+  CRM_QUOTE_LED_OFF: 'CRM_QUOTE_LED_OFF',
+  /** 409 — the stage is the target of a quote trigger mapping; unmap it first (`details.triggerCodes`). */
+  CRM_STATUS_IN_TRIGGER_MAPPING: 'CRM_STATUS_IN_TRIGGER_MAPPING',
 
   // Tasks (`specs/163-projects-and-tasks/`, `contracts/admin-api.md` §1) — the
   // spellings of `TASKS_ERROR_CODES`. Each is declared by the `tasks` module's

@@ -35,7 +35,13 @@ import type {
   TaskReadPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { CRM_WEBHOOK_EVENT_TYPES, RFQ_RESUBMITTED_EVENT, type WebhookEventRegistryPort } from '@endora-commerce/contracts';
+import {
+  CRM_WEBHOOK_EVENT_TYPES,
+  RFQ_RESUBMITTED_EVENT,
+  type AdminI18nTranslatePort,
+  type LanguageReadPort,
+  type WebhookEventRegistryPort,
+} from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { Redis } from 'ioredis';
@@ -44,6 +50,7 @@ import {
   enterSystemScope,
   lazyEntityExtensionReads,
   lazyPort,
+  rethrowIfModuleDisabled,
   type EntityExtensionReads,
   type ModuleContext,
   type AuditPort,
@@ -71,6 +78,7 @@ import { registerCrmTagRoutes } from './routes/routes.tags.js';
 import { registerCrmListViewRoutes } from './routes/routes.list-views.js';
 import { registerCrmTransitionRoutes } from './routes/routes.transitions.js';
 import { registerCrmWorkflowRoutes } from './routes/routes.workflow.js';
+import { registerCrmQuoteLedRoutes } from './routes/routes.quote-led.js';
 import { AnalyticsService } from './services/analytics-service.js';
 import { reportingTimeZoneOf } from './services/reporting-time-zone.js';
 import { BoardCardFieldService } from './services/board-card-field-service.js';
@@ -122,8 +130,15 @@ interface QuoteLedCradle {
   readonly crmProjectLinks: CrmProjectLinks;
   readonly crmQuoteLedSweepService: QuoteLedSweepService;
   readonly crmQuoteLedSweepTick: () => Promise<void>;
+  readonly crmQuoteTriggerService: QuoteTriggerService;
+  readonly crmQuoteLedSeedService: QuoteLedSeedService;
 }
 import { OpportunityTransitionService } from './services/opportunity-transition-service.js';
+import { QuoteTriggerService } from './services/quote-trigger-service.js';
+import { QuoteLedSeedService } from './services/quote-led-seed-service.js';
+import { CRM_SETTING_CODES } from '../manifest.js';
+import { isQuoteLedMode } from './domain/quote-led-mode.js';
+import type { QuoteEventKind } from './domain/quote-triggers.js';
 import { OpportunityValueService } from './services/opportunity-value-service.js';
 import { ReferenceService } from './services/reference-service.js';
 import {
@@ -715,20 +730,60 @@ export function registerModule(ctx: ModuleContext): void {
   //
   // An Order's status is followed by the handler of the reverse-mapping
   // section above, which recalculates before it moves the Opportunity.
+  // `specs/203-quote-led-crm/` research R-06 — a quote event's triggers, in a system scope. A
+  // failure is logged in full and not rethrown: the sweep's catch-up applies what it owed.
+  async function quoteTrigger(kind: QuoteEventKind, quoteRequestId: string): Promise<void> {
+    try {
+      await enterSystemScope('crm: a quote trigger', async () => {
+        const cradle = ctx.cradle<CrmCradle & ValueCradle & QuoteLedCradle>();
+        await cradle.crmQuoteTriggerService.onQuoteEvent(kind, quoteRequestId, async () =>
+          cradle.crmQuoteRequests.isPresent() ? cradle.crmQuoteRequests.findRecord(quoteRequestId) : null,
+        );
+      });
+    } catch (error) {
+      // `quote_requests` switched off under the read is not a trigger to catch up on.
+      rethrowIfModuleDisabled(error);
+      ctx.log.error({ err: error, quoteRequestId, kind }, 'crm: a quote trigger failed; the sweep catches it up');
+    }
+  }
   // A Quote Request approved, canceled, modified (its prices) or expired.
   // `quote_requests` emits none of these while it is off.
   for (const eventName of QUOTE_REQUEST_VALUE_EVENTS) {
     ctx.subscribe(eventName, async (payload) => {
       const quoteRequestId = readEventId(payload, 'rfqId');
       if (!quoteRequestId) return;
-      await enterSystemScope('crm: value follows a quote request', () =>
-        ctx.cradle<ValueCradle>().crmOpportunityValueService.recalculateForDocument(
-          'quote_request',
-          quoteRequestId,
-        ),
-      );
+      try {
+        await enterSystemScope('crm: value follows a quote request', () =>
+          ctx.cradle<ValueCradle>().crmOpportunityValueService.recalculateForDocument(
+            'quote_request',
+            quoteRequestId,
+          ),
+        );
+      } finally {
+        // `specs/203-quote-led-crm/` research R-06 — the value first, then the quote's
+        // trigger, as the order-status handler moves after it recalculates. Reconcile joins
+        // here with the follow-the-quote branch.
+        await quoteTrigger(QUOTE_REQUEST_TRIGGER_EVENTS[eventName], quoteRequestId);
+      }
     });
   }
+  // `specs/203-quote-led-crm/` research R-05 — the mode switched on seeds the defaults (once).
+  ctx.subscribe('settings.value_changed', async (payload) => {
+    const settingCode = (payload as { settingCode?: unknown } | null)?.settingCode;
+    if (settingCode !== CRM_SETTING_CODES.QUOTE_LED_MODE) return;
+    try {
+      await enterSystemScope('crm: quote-led defaults', () =>
+        ctx.cradle<QuoteLedCradle>().crmQuoteLedSeedService.ensureSeeded(),
+      );
+    } catch (error) {
+      ctx.log.error({ err: error }, 'crm: seeding the quote-led defaults failed; the sweep retries');
+    }
+  });
+  // `specs/203-quote-led-crm/` FR-050 — a quote shared with its customer: the `shared` trigger.
+  ctx.subscribe('rfq.shared.v1', async (payload) => {
+    const quoteRequestId = readEventId(payload, 'rfqId');
+    if (quoteRequestId) await quoteTrigger('shared', quoteRequestId);
+  });
   // `order.created.v1` — an Order placed from a linked Quote Request joining
   // that Opportunity (FR-027) — is one branch of the placed-document
   // subscriber in the next section; the link service recalculates the value
@@ -796,6 +851,8 @@ export function registerModule(ctx: ModuleContext): void {
             pairing: ctx.cradle<QuoteLedCradle>().crmQuoteLedPairingService,
             projectLinks: ctx.cradle<QuoteLedCradle>().crmProjectLinks,
             warn: (fields, message) => ctx.log.warn(fields, message),
+            quoteTriggers: ctx.cradle<QuoteLedCradle>().crmQuoteTriggerService,
+            logError: (fields, message) => ctx.log.error(fields, message),
           }),
       )
       .singleton(),
@@ -823,10 +880,40 @@ export function registerModule(ctx: ModuleContext): void {
     crmQuoteLedSweepTick: ctx
       .asFunction(() =>
         quoteLedSweepTick({
-          branches: [() => ctx.cradle<QuoteLedCradle>().crmQuoteLedSweepService.retryDue()],
+          branches: [
+            // R-05 — the settings event is best-effort; the sweep seeds what it missed.
+            () => ctx.cradle<QuoteLedCradle>().crmQuoteLedSeedService.ensureSeeded(),
+            () => ctx.cradle<QuoteLedCradle>().crmQuoteLedSweepService.retryDue(),
+          ],
           isPresent: () => effectiveState.isPresent('crm'),
           log: ctx.log,
         }),
+      )
+      .singleton(),
+    // `specs/203-quote-led-crm/` research R-05 — the defaults, seeded once.
+    crmQuoteLedSeedService: ctx
+      .asFunction(
+        ({ commandBus, emFactory }: CrmCradle) =>
+          new QuoteLedSeedService({
+            commandBus,
+            emFactory,
+            settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+          }),
+      )
+      .singleton(),
+    // `specs/203-quote-led-crm/` research R-06 — quote triggers onto the quote's Opportunity.
+    crmQuoteTriggerService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, crmOpportunityTransitionService }: CrmCradle) =>
+          new QuoteTriggerService({
+            emFactory,
+            commandBus,
+            settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+            transitions: crmOpportunityTransitionService,
+            defaultLanguage: async () =>
+              (await lazyPort<LanguageReadPort>(ctx, 'languageReadPort').getDefault())?.code ?? null,
+            log: ctx.log,
+          }),
       )
       .singleton(),
     crmProjectLinks: ctx
@@ -1219,6 +1306,8 @@ export function registerModule(ctx: ModuleContext): void {
             links: () => ctx.cradle<CrmCradle>().crmOpportunityLinkService,
             comments: () => ctx.cradle<CrmCradle>().crmOpportunityCommentService,
             records: lazyPort<OpportunityReadPort>(ctx, 'opportunityReadPort'),
+            quoteTriggerRegistry: ctx.cradle<{ quoteTriggerRegistry: QuoteTriggerRegistry }>().quoteTriggerRegistry,
+            quoteTriggers: () => ctx.cradle<QuoteLedCradle>().crmQuoteTriggerService,
           }),
       )
       .singleton(),
@@ -1404,7 +1493,9 @@ export function registerModule(ctx: ModuleContext): void {
     await startQuoteLedSweep({
       tick: ctx.cradle<QuoteLedCradle>().crmQuoteLedSweepTick,
       isPresent: () => effectiveState.isPresent('crm'),
-      hasWork: () => ctx.cradle<QuoteLedCradle>().crmQuoteLedSweepService.hasWork(),
+      hasWork: async () =>
+        (await ctx.cradle<QuoteLedCradle>().crmQuoteLedSweepService.hasWork()) ||
+        (await ctx.cradle<QuoteLedCradle>().crmQuoteLedSeedService.needsSeed()),
       processRunsWorkers: cradle.processRunsWorkers,
       moduleQueueRedis: cradle.moduleQueueRedis,
       attach: (worker) => ctx.worker(worker, { logger: app.log }),
@@ -1439,6 +1530,17 @@ export function registerModule(ctx: ModuleContext): void {
       workflowReadService: cradle.crmWorkflowReadService,
       workflowConfigService: cradle.crmWorkflowConfigService,
       requireAdmin,
+    });
+    // `specs/203-quote-led-crm/` contracts/admin-api.md §2 — the quote trigger mapping.
+    await registerCrmQuoteLedRoutes(app, {
+      requireAdmin,
+      workflowReadService: cradle.crmWorkflowReadService,
+      workflowConfigService: cradle.crmWorkflowConfigService,
+      registry: ctx.cradle<{ quoteTriggerRegistry: QuoteTriggerRegistry }>().quoteTriggerRegistry,
+      isQuoteLedMode: () => isQuoteLedMode(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort')),
+      quoteRequestsPresent: () => effectiveState.isPresent('quote_requests'),
+      translate: (moduleId, key, language) =>
+        lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(moduleId, key, language),
     });
     await registerCrmOpportunityRoutes(app, {
       opportunityService: cradle.crmOpportunityService,
@@ -1574,6 +1676,14 @@ const QUOTE_REQUEST_VALUE_EVENTS = [
   'rfq.modified.v1',
   'rfq.expired.v1',
 ] as const;
+
+/** `specs/203-quote-led-crm/` research R-06 — the quote event each value event also is. */
+const QUOTE_REQUEST_TRIGGER_EVENTS: Readonly<Record<(typeof QUOTE_REQUEST_VALUE_EVENTS)[number], QuoteEventKind>> = {
+  'rfq.approved.v1': 'approved',
+  'rfq.canceled.v1': 'canceled',
+  'rfq.modified.v1': 'modified',
+  'rfq.expired.v1': 'expired',
+};
 
 /** One uuid-shaped field of a payload the bus hands over untyped, or `null`. */
 function readEventId(payload: unknown, field: string): string | null {

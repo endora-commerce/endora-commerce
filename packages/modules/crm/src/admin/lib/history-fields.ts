@@ -28,6 +28,9 @@ export const SILENT_HISTORY_FIELDS: ReadonlySet<string> = new Set([
   // A status change says its status and its cause as a sentence of its own.
   'cause',
   'causeOrderId',
+  // Feature 203 — a quote trigger's move: its sentence names the quote and the trigger.
+  'causeQuoteRequestId',
+  'causeTrigger',
   'status',
   // Issue #470 — what an entry says in place of the values the Opportunity's
   // own store keeps. The history serves those values instead; the names reach

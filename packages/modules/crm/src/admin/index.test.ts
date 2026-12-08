@@ -286,9 +286,12 @@ describe('crm admin copy', () => {
     // `quoteLed.trigger` is the eleventh: a quote trigger's label, which the
     // trigger registry names as `quoteLed.trigger.<code>.label`
     // (`backend/services/quote-trigger-registry.ts`, `specs/203-quote-led-crm/`), held below.
+    // Its `.reason` sentences are the backend's (`backend/domain/quote-trigger-sentences.ts`). And
+    // `seed.stage` is the twelfth: the names of the stages quote-led mode seeds, copied into the
+    // stage by the backend (`backend/domain/quote-led-seed.ts`); both are held by their tests.
     const own = Object.keys(en).filter(
       (key) =>
-        !/^(nav|actions|adminRoles|errors|auditLog|notifications|adminSearch|settingGroups|settingLabels|transactionalEmails|quoteLed\.trigger)\./.test(
+        !/^(nav|actions|adminRoles|errors|auditLog|notifications|adminSearch|settingGroups|settingLabels|transactionalEmails|quoteLed\.trigger|seed\.stage)\./.test(
           key,
         ),
     );

@@ -23,6 +23,8 @@ const NEVER_AUDITED = new Set([
   'crm.event_reminder.record',
   // Feature 203 — the retry sweep taking a due pairing row.
   'crm.quote_opportunity.sweep_claim',
+  // A quote trigger's outcome row is the trigger's own history.
+  'crm.quote_trigger.outcome',
 ]);
 
 /** Bell-entry kinds of `crm-notifier.ts`: the same three-part shape, and not Commands. */

@@ -237,15 +237,17 @@ const COMPOSERS: Readonly<
       settingWriteValidatorRegistry: { register: () => {} },
     }),
   // `crm` offers three of its events to `webhooks`' registry
-  // (`specs/143-crm-sales-opportunities/`, User Story 16). Its four other boot
+  // (`specs/143-crm-sales-opportunities/`, User Story 16). Its five other boot
   // hooks push into registries of modules it declares in `dependencies` — the
-  // fourth is the Event reminder e-mail's defaults (User Story 21).
+  // fourth is the Event reminder e-mail's defaults (User Story 21), the fifth the
+  // quote-led mode's notice in `settings`' registry (`specs/203-quote-led-crm/` FR-002).
   crm: (withOwner, ownerNames) =>
     compose('crm', registerCrm, ownerNames, withOwner, {
       assetReferenceRegistry: { register: () => {} },
       salesChannelAttributionRegistry: { register: () => {} },
       auditReferenceRegistry: { register: () => {} },
       emailDefaultsPort: { register: () => {} },
+      settingNoticeRegistry: { register: () => {} },
     }),
   // `credit_limits` offers `credit_limit.adjusted.v1` to `webhooks`' registry.
   // It has no other boot hook.

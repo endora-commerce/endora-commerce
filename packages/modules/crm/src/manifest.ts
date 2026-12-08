@@ -210,7 +210,13 @@ export const manifest = defineModuleManifest({
   // through, and `emailDefaultsPort`, the registry this module pushes that
   // e-mail's default subject and body into (User Story 21). `auth`, already
   // here, also answers whether the reminder's recipient is in the Admin UI.
+  //
+  // `languages` (`specs/203-quote-led-crm/` FR-044) answers the platform default language a quote
+  // trigger's reason sentence is written in, and `_i18n` the trigger labels of the mapping
+  // screen, in the bundle of the module that offers each; both declare `nonDeactivatable`, so the
+  // edges cost no operator an activation control.
   dependencies: [
+    '_i18n',
     'admin_users',
     'assets_library',
     'audit_logs',
@@ -218,6 +224,7 @@ export const manifest = defineModuleManifest({
     'catalog',
     'custom_fields',
     'customer_accounts',
+    'languages',
     'orders',
     'organizations',
     'sales_channels',
@@ -437,6 +444,9 @@ export const manifest = defineModuleManifest({
     // Issue #1734 — a saved view of the Opportunities page named as one its owner has.
     { code: 'CRM_SAVED_VIEW_NAME_TAKEN' },
     { code: 'CRM_MESSAGE_IMMUTABLE' },
+    // `specs/203-quote-led-crm/` contracts/admin-api.md §4.
+    { code: 'CRM_QUOTE_LED_OFF' },
+    { code: 'CRM_STATUS_IN_TRIGGER_MAPPING' },
     // One sentence per broken rule: the raise carries the rule as its refusal
     // token (`details.code`) beside `details.rule`, which the contract names.
     {
@@ -616,6 +626,9 @@ export const manifest = defineModuleManifest({
       {
         host: 'organization',
         key: 'organization-opportunities',
+        // FR-047: the pairing row's Organization is also set in SQL (`quote-led-pairing-service.ts`),
+        // each site asking the freeze first.
+        freeze: 'guarded',
         phase: 'records',
         // `specs/203-quote-led-crm/` T014 — the payer Organization and the quote-led pairings follow too.
         references: [

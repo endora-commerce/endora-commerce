@@ -16,6 +16,7 @@ import type { OpportunityLinkService } from './opportunity-link-service.js';
 import type { OriginatedDocument, OriginLinkOutcome } from './opportunity-origin-link-service.js';
 import type { AutomaticOpportunityInput } from './opportunity-service.js';
 import { isQuoteLedMode } from '../domain/quote-led-mode.js';
+import type { QuoteTriggerService } from './quote-trigger-service.js';
 import type { CrmProjectLinks } from './crm-project-links.js';
 import type { PairingQuote, QuoteLedPairingService } from './quote-led-pairing-service.js';
 
@@ -59,6 +60,13 @@ export interface OpportunityAutoCreateServiceDeps {
   projectLinks?: CrmProjectLinks;
   /** Logged, never thrown: a Project link that could not be written. */
   warn?: (fields: Record<string, unknown>, message: string) => void;
+  /**
+   * `specs/203-quote-led-crm/` research R-06 — the `converted` trigger, fired when an Order
+   * placed from a paired quote joins its Opportunity. Asked after the join; it applies only in
+   * quote-led mode, and a failure is logged without undoing the join.
+   */
+  quoteTriggers?: Pick<QuoteTriggerService, 'fire'>;
+  logError?: (fields: Record<string, unknown>, message: string) => void;
 }
 
 /** What became of one placed document — for the tests and for whoever reads a log. */
@@ -159,6 +167,19 @@ export class OpportunityAutoCreateService {
       : this.#lookAgain(read, (late) => this.#placedOrder(late, origin));
   }
 
+  async #converted(order: OrderRecord): Promise<void> {
+    const quoteRequestId = order.sourceQuoteRequestId;
+    if (!quoteRequestId || !this.deps.quoteTriggers) return;
+    try {
+      await this.deps.quoteTriggers.fire(quoteRequestId, 'converted');
+    } catch (error) {
+      this.deps.logError?.(
+        { err: error, orderId: order.id, quoteRequestId },
+        'crm: the converted quote trigger failed; the next sweep catches it up',
+      );
+    }
+  }
+
   async #placedOrder(order: OrderRecord, origin: OriginReference | null): Promise<AutoCreateOutcome> {
     // First, and before anything is created: an Order created from an
     // Opportunity must not get a second one. `order.created.v1` names no actor.
@@ -169,7 +190,10 @@ export class OpportunityAutoCreateService {
       createdByAdminUserId: null,
     });
     if (linked) return linked;
-    if (await this.deps.links.linkOrderPlacedFromQuoteRequest(order)) return 'joined';
+    if (await this.deps.links.linkOrderPlacedFromQuoteRequest(order)) {
+      await this.#converted(order);
+      return 'joined';
+    }
     if (await this.deps.links.opportunityIdOf('order', order.id)) return 'already-linked';
 
     const enabled = await this.deps.settings.get(

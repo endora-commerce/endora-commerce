@@ -195,14 +195,14 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
   written in the create Command (research R-04). Unit test of owner resolution in
   `CRM/backend/domain/quote-led-owner.test.ts` (assigned → creator → default rule; unreachable
   assignee → default rule, logged).
-- [x] T024 [A] `opportunity-auto-create-service.ts`: mode branch first; origin not taken in the
+- [ ] T024 [A] `opportunity-auto-create-service.ts`: mode branch first; origin not taken in the
   mode; already linked → `skipped: already_linked`; mode off unchanged. Tests in
   `BT/integration/crm/quote-led-create.test.ts`: every creation path (customer submit, admin save,
   admin create and share, command port, clone-to-quote from an order already in another
   opportunity) → exactly one pair with inherited organization, contact, payer (incl. empty),
   currency, channel, owner, custom fields (US1 1–4, 6, 7, 10); no currency → skipped; pre-mode
   quotes never paired (US1 9).
-  *Done. Not integration-tested here: the command-port and clone-to-quote creation paths and
+  *Built (box open): not integration-tested yet — the command-port and clone-to-quote creation paths and
   the no-currency skip (unit-covered branch only).*
 - [x] T024a [A] Resubmit (A-1, FR-010): `QR/backend/commands/quote-request-buyer-commands.ts` emits
   `rfq.resubmitted.v1` from the resubmit Command (`rfq.created.v1` still not emitted for it); CRM
@@ -236,7 +236,7 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
 
 ## Phase 6 — Triggers, mapping, seeding (A) — US3, US5 5, FR-040 – FR-049
 
-- [ ] T028 [A] Pure `CRM/backend/domain/quote-triggers.ts` (research R-06 table, first-response
+- [x] T028 [A] Pure `CRM/backend/domain/quote-triggers.ts` (research R-06 table, first-response
   rule, lost-reason rule). Exhaustive unit test `quote-triggers.test.ts`, one case per row plus
   H-8 (unanswered customer request cancelled → `canceled`) and an operator draft's
   `rfq.modified.v1` that must **not** fire `shared`.
@@ -245,32 +245,42 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
   owners skipped) registered ungated as `quoteTriggerRegistry` in `CRM/backend/index.ts`. Unit test.
   *Built with Phase 2* (`check:port-shape` refuses the published `Container name:` of T006 while
   nothing registers it).
-- [ ] T030 [A] `CRM/backend/services/quote-trigger-service.ts`: apply rules (mode, pair `created`,
+- [x] T030 [A] `CRM/backend/services/quote-trigger-service.ts`: apply rules (mode, pair `created`,
   closed → `ignored_closed`, unmapped, graph/guard refusal → `skipped`), transition with cause
   `quote_trigger` + trigger columns + lost reason, `shared_trigger_at` claim, outcome rows.
   Transition service accepts the new cause and records the two columns.
-- [ ] T031 [A] Subscribers in `CRM/backend/index.ts`: `rfq.shared.v1`; extend the
+  *Done. Outcomes other than `applied` are written by `crm.quote_trigger.outcome` (not audited:
+  the row is the history); `applied` is written inside the transition Command. The reason
+  sentence is `quoteLed.trigger.<code>.reason`, resolved in the platform default language
+  (`languages` added to `dependencies`).*
+- [x] T031 [A] Subscribers in `CRM/backend/index.ts`: `rfq.shared.v1`; extend the
   `QUOTE_REQUEST_VALUE_EVENTS` handler (value first, then reconcile hook (no-op until T039), then
   trigger, from a `finally`, as the order-status handler); `converted` from the `joined` branch of
   `opportunity-auto-create-service.ts`.
-- [ ] T032 [A] `OpportunityCommandPort.applyQuoteTrigger` in `opportunity-command-port.ts`: only a
+- [x] T032 [A] `OpportunityCommandPort.applyQuoteTrigger` in `opportunity-command-port.ts`: only a
   trigger code registered in `quoteTriggerRegistry` (else 422), the opportunity resolved only
   through that quote's pairing, never a stage in the input.
   Tests in `BT/contract/crm/opportunity-command-port.test.ts` (each outcome).
-- [ ] T033 [A] Trigger mapping: `workflow-config-service.ts` `setQuoteTriggerMappings` (Command
+  *Done. The port outcomes are tested in `BT/contract/crm/quote-trigger-mappings.contract.test.ts`
+  (with the mapping routes) and unit-tested in `CRM/backend/services/opportunity-command-port.test.ts`.*
+- [x] T033 [A] Trigger mapping: `workflow-config-service.ts` `setQuoteTriggerMappings` (Command
   `crm.quote_trigger_mapping.set`, validation tokens), routes in new `CRM/backend/routes/routes.quote-led.ts`
   (GET/PUT, 409 off, quote_requests absent; the GET seeds nothing); `deleteStatus` refuses a stage
   used by the trigger mapping (`CRM_STATUS_IN_TRIGGER_MAPPING`, A-2) **before** its cascade of
   transitions and order-status mappings, the FK `restrict` as backstop; order-status mapping rows
   still cascade (FR-003); `closed` kind refused while off. Tests in
   `BT/contract/crm/quote-trigger-mappings.contract.test.ts` and `BT/contract/crm/workflow.contract.test.ts`.
-- [ ] T034 [A] Seeding: pure `CRM/backend/domain/quote-led-seed.ts` (recognition, kind mismatch,
+  *Done. The delete refusal is tested in `quote-trigger-mappings.contract.test.ts`, not
+  `workflow.contract.test.ts`. Labels are resolved through `_i18n` (`?language=`, default `en`);
+  `_i18n` added to `dependencies`.*
+- [x] T034 [A] Seeding: pure `CRM/backend/domain/quote-led-seed.ts` (recognition, kind mismatch,
   mappings, edges) + `quote-led-seed-service.ts` (Command, advisory lock, `crm_seed_marks`),
   `settings.value_changed` subscriber and `ensureSeeded()` in the sweep — never in a migration
   or a read route; every insert `on conflict do nothing` under `pg_advisory_xact_lock`. Tests:
   `quote-led-seed.test.ts` (pure) and `BT/integration/crm/quote-led-seed.test.ts` (stock workflow →
   six stages, seven mappings, edges; existing `won`/`lost` untouched; kind mismatch unmapped; off →
   on → nothing re-seeded after a seeded stage was deleted; start stage unchanged; en + pl names).
+  *Done. The sweep seeds as one more branch, and its `hasWork` asks `needsSeed()`.*
 - [ ] T035 [A] Trigger integration test `BT/integration/crm/quote-led-triggers.test.ts`: US3
   scenarios 1–12 (share, approve by customer and operator, conversion, reject with/without reason,
   cancel shared, discard draft, expiry, unmapped, not permitted → recorded, closed not reopened,
@@ -278,6 +288,10 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
   quote's opportunity applied (US3 10, not refused as `closing_stage`), first response once);
   FR-048 classic opportunity linked pre-mode not moved; mode off → nothing moves; a dropped
   handler's trigger applied by the next sweep's catch-up.
+  *Partial (box open): written and green except order-status after closed (Q2) and the `order_status` move into a closing stage
+  (US3 10) — the order-status path is unchanged and covered by its existing tests; the catch-up
+  case waits for T040. Scenario 3 (operator approve as first response) prices the quote with the
+  mode off, as an approve needs agreed prices.*
 
 **Verification**: `pnpm --filter backend exec vitest run test/integration/crm/quote-led-triggers.test.ts test/integration/crm/quote-led-seed.test.ts test/contract/crm/quote-trigger-mappings.contract.test.ts test/contract/crm/workflow.contract.test.ts test/contract/crm/opportunity-command-port.test.ts test/integration/crm/reverse-mapping.test.ts`;
 module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote-led-seed.test.ts src/backend/services/quote-trigger-registry.test.ts`.
