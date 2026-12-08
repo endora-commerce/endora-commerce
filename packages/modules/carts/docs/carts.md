@@ -76,9 +76,12 @@ writing it and placing the order; the abandonment sweep deletes every working
 basket created more than an hour ago, with its lines, and touches no other
 basket. It does so even when the abandonment threshold is `0`.
 
-Re-arm rule: any buyer-driven content change (a line added or removed, a
-quantity changed, a coupon applied or removed) on a cart that is in approval
-moves it back one step, in the same transaction as the change and with an
+Re-arm rule: any change to what a cart holds (a line added or removed, a
+quantity changed, a coupon applied or removed, the lines replaced by a reorder
+or an accepted quote, guest lines merged in at sign-in, the payer chosen or
+reset, a line's price brought up to date after a placement refused it) on a
+cart that is in approval moves it back one step, in the same transaction as
+the change and with an
 `approval_resubmission_required` audit entry:
 
 - an `approved` cart drops back to `pending`, so the changed basket is approved
@@ -191,6 +194,14 @@ read when the order is placed: the basket's owner lacks *Place orders without
 approval*. This holds whatever the storefront shows, for
 `POST /api/v1/orders` and the checkout page alike. The Orders module page,
 under *Cart approval at placement*, lists the sentences.
+
+An approval covers the basket as it was approved: its lines — product, variant,
+quantity and unit price — and its payer. The approval records them, and
+placement orders an `approved` basket only while it still holds exactly those;
+one whose lines or payer differ is refused in the same way, with
+`409 ORDER_CART_APPROVAL_REQUIRED`. A basket approved before release 0.115.0
+recorded none of this, so the upgrade sent every such basket that could still be
+ordered back to `pending`, for its approver to approve again.
 
 ### Approval e-mails
 

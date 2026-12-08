@@ -11,6 +11,9 @@ logowanie federacyjne przez konto Google lub Microsoft. Oba włącza się osobno
 każdej powierzchni — sklepu i Admin UI — a w sklepie także osobno dla każdego
 kanału sprzedaży. Organizacja może wymagać drugiego składnika od swoich członków,
 a administrator platformy może zresetować drugi składnik wybranej osoby.
+Administrator, którego zasięg obejmuje tylko niektóre organizacje, resetuje drugi
+składnik wyłącznie ich kupującym; dla kupującego spoza nich odpowiedź to 404, jak
+dla konta, które nie istnieje.
 
 Administrator konfiguruje własny drugi składnik na karcie **Bezpieczeństwo**
 w **Moim profilu** — otworzysz ją z awatara albo przez ⌘K / CTRL+K,
