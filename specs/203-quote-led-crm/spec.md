@@ -4,8 +4,8 @@
 **Created**: 2026-12-08
 **Status**: Draft. The owner's decisions of 2026-12-08 are carried in *Clarifications*. Clarify
 round 1 (Q1 – Q12) was answered by the owner on 2026-12-08 and is folded into the requirements.
-Clarify round 2 left R-4, Q13 and Q14 open (*Open Questions*); each remaining `[NEEDS
-CLARIFICATION]` marker names one of them.
+Clarify round 2 (R-4, Q13, Q14) was answered on 2026-12-08 and is folded in. Round 3 found
+nothing further: clarify is exhausted.
 **Input**: Some B2B sellers sell only through quotes. Their operators know one sales object, the
 quote (the offer), and never think of a separate "opportunity" record. Today the CRM keeps
 opportunities as a separate entity, which an operator creates, links and moves on its own screens.
@@ -194,7 +194,7 @@ Every answer is the recommended option.
 - Q12 → **A**: the *closed (not lost)* kind is offered in the stage editor only while the mode is
   on (FR-056).
 - Derived rules R-1, R-2, R-3, R-5, R-6 and R-7 stand: the owner raised no objection. R-4 stays open
-  (*Open Questions*).
+  (answered in round 2).
 
 ### Session 2026-12-08 (clarify round 2)
 
@@ -202,6 +202,28 @@ A coverage pass over the spec as amended by round 1. Two new questions affect th
 tests: Q13 and Q14 (*Open Questions*). Everything else is Clear, or left to the plan: the retry
 of a failed auto-create, how seeding recognises an existing stage, and how the CRM learns of the
 first response.
+
+### Session 2026-12-08 (clarify round 2, owner answers)
+
+- R-4 → **A**: quote-led mode does not touch `crm.auto_create_from_orders`. That setting keeps
+  working as configured (off by default). A deployment that wants quote-only CRM leaves it off
+  (FR-033).
+- Q13 → **A**: classic opportunities (not created in quote-led mode) stay workable as today. They
+  are shown on the board, open their own screen, and may be moved, closed and edited by hand. The
+  quote-led limits apply only to quotes' opportunities. No new classic opportunity can be created
+  and no new link can be made while the mode is on (FR-030, FR-031) (FR-032, FR-045, FR-048).
+- Q14 → **A**: in quote-led mode a project's linked records list the quote only. A quote's
+  opportunity is not listed separately (FR-015, FR-019).
+- The *Discarded* stage in the Q6 seed set: the owner raised no objection, and it stays (FR-049).
+- Owner, 2026-12-08: renaming "Opportunity" in UI strings is a separate public feature (instance
+  translation overrides), not numbered yet. It stays out of scope here (D-10).
+
+### Session 2026-12-08 (clarify round 3)
+
+A coverage pass over the spec as amended by round 2. No question that changes the plan or the
+tests remains. Every taxonomy category is Clear, or left to the plan: the retry of a failed
+auto-create, how seeding recognises an existing stage, how the CRM learns of the first response,
+and how the projects module tells a quote's opportunity from a classic one. **Clarify exhausted.**
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -395,8 +417,12 @@ opportunity.
 4. **Given** quote-led mode is on, **When** a customer submits a request or *Clone to quote* runs,
    **Then** the quote's opportunity is still created (system actor).
 5. **Given** quote-led mode is on and `crm.auto_create_from_orders` is on, **When** an order is
-   placed that was not made from a quote, **Then** [NEEDS CLARIFICATION: R-4 — an opportunity is
-   created as today, or none is].
+   placed that was not made from a quote, **Then** an opportunity is created for it as today: the
+   mode does not touch that setting (R-4). It is a classic opportunity (Q13).
+7. **Given** quote-led mode is on and an open classic opportunity, **When** an operator opens it
+   from the board, a deep link or the Organization card, **Then** its own screen opens. They may
+   move it between any stages the workflow permits, close it as won or lost, and edit it as today.
+   They cannot link new documents to it (FR-031) (Q13).
 6. **Given** quote-led mode is on, **When** an operator uses "create an order (or a quote) from
    within an opportunity" (143 User Story 10), **Then** it is not offered, and refused if sent
    directly.
@@ -485,8 +511,8 @@ analytics, and reports `closed` in the status events.
 - **Mode switched off later with existing pairs.** The pairs stay, and their opportunities become
   ordinary ones (Q7, User Story 5, scenario 3).
 - **Classic opportunities that are open when the mode is switched on** (made by hand or by the old
-  auto-create before the switch). With the list withdrawn (Q3) and manual moves limited (FR-045),
-  how operators finish them is [NEEDS CLARIFICATION: Q13].
+  auto-create before the switch). They stay workable as today: on the board, on their own screen,
+  moved and closed by hand. The quote-led limits apply only to quotes' opportunities (Q13).
 - **Operator without `crm:read` opens the quote.** The quote page is as without the CRM (User
   Story 2, scenario 4). The CRM still creates and moves the opportunity in the background.
 - **Operator sees the quote but not its opportunity.** Quote visibility follows the buyer (199
@@ -506,7 +532,7 @@ analytics, and reports `closed` in the status events.
   mapping screen says it needs the Quote Requests module.
 - **Projects module switched off.** The project link is not inherited. Nothing else changes.
 - **A project's linked records.** A quote and its opportunity are both linked to the project
-  (FR-015, Q4). Whether the project lists both is [NEEDS CLARIFICATION: Q14].
+  (FR-015, Q4). In quote-led mode the project lists the quote only (Q14).
 - **A stage used by the trigger mapping is deleted.** It is refused while a mapping uses it, as
   for the order-status mapping today.
 - **Analytics and currencies.** Totals never add amounts in different currencies (as 199 FR-022
@@ -626,11 +652,16 @@ analytics, and reports `closed` in the status events.
   board*. Analytics and the calendar stay. Every place that shows a quote's opportunity MUST name
   the quote (number, buyer) and lead to the quote's page. This covers board cards, analytics
   drill-downs, calendar events, the opportunity panels on the Organization card and the order,
-  deep links `/opportunities/:id` and mentions (Q3). Classic opportunities that are open when the
-  mode is switched on are [NEEDS CLARIFICATION: Q13].
-- **FR-033**: The interaction with `crm.auto_create_from_orders` (an order not placed from a quote,
-  while quote-led mode is on) MUST be [NEEDS CLARIFICATION: R-4 — the mode does not touch the
-  setting, or the mode overrides it and orders not from a quote never create an opportunity].
+  deep links `/opportunities/:id` and mentions (Q3). A classic opportunity (not created in
+  quote-led mode) MUST stay workable as today. It is shown on the board, its places lead to its
+  own screen, and it may be moved, closed and edited by hand. FR-045 and FR-025 do not apply to it
+  (Q13). It may not be created or linked anew (FR-030, FR-031).
+- **FR-032a**: In quote-led mode, a project's linked records MUST list a quote's opportunity only
+  as its quote, with no separate row. A classic opportunity linked to the project is listed as
+  today (Q14).
+- **FR-033**: Quote-led mode MUST NOT change `crm.auto_create_from_orders` or how it is applied.
+  When a deployment has it on, an order not placed from a quote creates a classic opportunity as
+  today (Q13). An order placed from a quote joins the quote's opportunity, as today (R-4).
 - **FR-034**: The CRM workflow configuration (stages, order-status mapping, trigger mapping, tags,
   board card) MUST stay available to `crm:configure` in quote-led mode.
 - **FR-035**: Every refusal of FR-031 MUST be covered by a test that sends the request directly,
@@ -755,7 +786,7 @@ analytics, and reports `closed` in the status events.
 - The "source file" is an ordinary private CRM attachment. No special attachment type, label or
   limit is introduced. The owner may still ask for one.
 - The UI keeps the word "Opportunity" (pl "Szansa sprzedażowa") wherever it still appears. Renaming
-  is a separate decision (D-10).
+  it is a separate public feature, instance translation overrides (D-10).
 - The customer-facing quote, its e-mails and its PDF are unchanged by this feature.
 - A failed or skipped auto-create is logged with its full detail.
 
@@ -776,14 +807,15 @@ line under each affected statement in 143's spec records the change. Nothing els
 
 ## Out of Scope
 
-- Renaming "Opportunity" to "Quote" in UI strings, including an instance translation-override
-  feature (D-10).
+- Renaming "Opportunity" to "Quote" in UI strings. This is a separate public feature, instance
+  translation overrides (D-10).
 - A quote change-request status, and a dictionary of lost or cancellation reasons. FR-044 leaves
   the hook.
 - The "superseded by a new quote derived from this one" trigger, and the "new quote based on this
   one" feature it belongs to. FR-047 and FR-053 leave room for both.
 - Creating quotes from a project or a customer card.
-- Opportunities for orders without a quote, beyond what R-4 decides (FR-033).
+- Any change to opportunities for orders without a quote. `crm.auto_create_from_orders` is
+  untouched (FR-033).
 - Backfilling opportunities for existing quotes (D-3).
 - Migration from external CRM or quoting systems.
 - Offering `rfq.shared.v1` to outbound webhooks (FR-052).
@@ -799,37 +831,18 @@ recommended option. They are kept here for traceability, with the answer.
   switched off → **A**. Q8 who sees the tabs → **A**. Q9 first response → **A**. Q10 draft
   cancelled → **B**. Q11 content without a tab → **A**. Q12 new kind while off → **A**.
 
-Open, for the owner:
+Round 2, answered by the owner on 2026-12-08: R-4 → **A** (the mode does not touch
+`crm.auto_create_from_orders`), Q13 → **A** (classic opportunities stay workable as today), Q14 →
+**A** (a project lists the quote only).
 
-- **R-4 — Quote-led mode and `crm.auto_create_from_orders`** (FR-033, User Story 4, scenario 5).
-  The owner said that orders without a quote never create opportunities. It is open whether the
-  mode enforces that.
-  A: The mode does not touch the setting. It stays as configured, off by default, and a deployment
-  that wants quote-only CRM leaves it off.
-  B: The mode overrides it. While the mode is on, orders not placed from a quote never create an
-  opportunity, and the settings screen says so.
-  *Recommendation (coordinator): A.*
-- **Q13 — Classic opportunities that are open when the mode is switched on** (FR-032, FR-045,
-  FR-048). With the list withdrawn and closing stages set only by the system, an operator could
-  not finish an open classic opportunity.
-  A: Classic opportunities stay workable as today: shown on the board beside quotes, they open
-  their own screen, and they may be moved and closed by hand. The quote-led limits apply only to
-  quotes' opportunities.
-  B: They are hidden from operators while the mode is on, and the administrator closes them before
-  switching.
-  C: Switching the mode on is refused while any classic opportunity is open.
-  *Recommendation: A.*
-- **Q14 — A project's linked records in quote-led mode** (FR-015, FR-019). A quote and its
-  opportunity are both linked to the project, so the project's list shows two rows for one sale.
-  A: The project lists the quote only, and a quote's opportunity is not listed separately.
-  B: Both are listed, and the opportunity row leads to the quote (FR-032).
-  *Recommendation: A.*
+No question is open.
 
 ### Derived rules
 
 These rules are not owner decisions. The product owner derived them from the decisions above and
 from the code. R-1, R-2, R-3, R-5, R-6 and R-7 were put to the owner on 2026-12-08, who raised no
-objection, and they stand. R-4 is open (above).
+objection, and they stand. R-4 was answered as an owner question: the mode does not touch
+`crm.auto_create_from_orders` (FR-033).
 
 - R-1: the cross-module command port is a creation path (FR-010). The port runs the operator's
   create Command (192 FR-036).
