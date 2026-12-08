@@ -122,10 +122,16 @@ export function LocaleSwitcher({ label }: { label: string }): ReactNode {
 export function CurrencySwitcher({
   currency,
   label,
+  id = 'b2b-currency',
 }: {
   currency?: string | undefined;
   /** The switcher's caption, in the page's language ("Currency:"). */
   label: string;
+  /**
+   * Control id. The desktop topbar keeps the default; the mobile drawer (issue
+   * #2144) passes its own so both can sit in the DOM without colliding.
+   */
+  id?: string;
 }): ReactNode {
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -135,11 +141,11 @@ export function CurrencySwitcher({
   };
   return (
     <div className="industria-topbar__switcher">
-      <label htmlFor="b2b-currency">{label}</label>
+      <label htmlFor={id}>{label}</label>
       {currency ? (
-        <CurrencyPicker id="b2b-currency" name="currency" value={currency} onChange={onChange} />
+        <CurrencyPicker id={id} name="currency" value={currency} onChange={onChange} />
       ) : (
-        <CurrencyPicker id="b2b-currency" name="currency" onChange={onChange} />
+        <CurrencyPicker id={id} name="currency" onChange={onChange} />
       )}
     </div>
   );
