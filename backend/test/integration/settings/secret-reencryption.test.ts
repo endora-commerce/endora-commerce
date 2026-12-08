@@ -18,6 +18,7 @@ import {
   decryptSecretValue,
   encryptSecretValue,
   secretValueKeyId,
+  settingsSecretKeyRing,
 } from '../../../src/kernel/settings/secret-value-codec.js';
 // The two re-encryption passes are taken from the packages' `dist`, the module
 // instance the composed platform already holds: each queries its own entity
@@ -50,6 +51,10 @@ describe('re-encrypting stored values under the current key', () => {
   let mfaKey: string;
   const credentialCode = `reencrypt-it-${randomUUID().slice(0, 8)}`;
   const enrolmentSubject = randomUUID();
+  const enrolmentId = randomUUID();
+  let channelId: string;
+  const globalAt = { tier: 'global', settingCode: CODE } as const;
+  const rowAt = () => ({ tier: 'channel', settingCode: CODE, salesChannelId: channelId }) as const;
 
   async function storedSettingValues(): Promise<unknown[]> {
     const em = h.em();
@@ -80,16 +85,21 @@ describe('re-encrypting stored values under the current key', () => {
     ]);
     const em = h.em();
     const channel = await em.findOneOrFail(SalesChannel, { code: 'pl_retail' });
+    channelId = channel.id;
     const setting = await em.findOneOrFail(Setting, { code: CODE });
     await em.nativeUpdate(
       Setting,
       { id: setting.id },
-      { globalValue: encryptSecretValue('global-under-old', OLD_KEY) },
+      { globalValue: encryptSecretValue('global-under-old', globalAt, OLD_KEY) },
     );
     await em.execute(
       'insert into setting_values (id, setting_id, sales_channel_id, value, created_at, updated_at) ' +
         'values (gen_random_uuid(), ?, ?, ?::jsonb, now(), now())',
-      [setting.id, channel.id, JSON.stringify(encryptSecretValue('channel-under-old', OLD_KEY))],
+      [
+        setting.id,
+        channel.id,
+        JSON.stringify(encryptSecretValue('channel-under-old', rowAt(), OLD_KEY)),
+      ],
     );
 
     em.persist(
@@ -101,9 +111,10 @@ describe('re-encrypting stored values under the current key', () => {
         values: { apiKey: encryptCredentialValue('sk-under-old', OLD_KEY), model: 'm' },
       }),
     );
-    const enc = new SecretCipher(OLD_KEY).encrypt('JBSWY3DPEHPK3PXP');
+    const enc = new SecretCipher(OLD_KEY).encrypt('JBSWY3DPEHPK3PXP', { enrolmentId });
     em.persist(
       em.create(MfaEnrolment, {
+        id: enrolmentId,
         subjectType: 'admin',
         subjectId: enrolmentSubject,
         status: 'pending',
@@ -150,10 +161,9 @@ describe('re-encrypting stored values under the current key', () => {
     const stored = await storedSettingValues();
     expect(stored).toHaveLength(2);
     for (const value of stored) expect(secretValueKeyId(value)).toBe(first.keyId);
-    expect(stored.map((value) => decryptSecretValue(value, settingsKey, [])).sort()).toEqual([
-      'channel-under-old',
-      'global-under-old',
-    ]);
+    expect(decryptSecretValue(stored[0], globalAt, settingsKey, [])).toBe('global-under-old');
+    expect(decryptSecretValue(stored[1], rowAt(), settingsKey, [])).toBe('channel-under-old');
+    expect(() => decryptSecretValue(stored[0], rowAt(), settingsKey, [])).toThrow();
 
     const second = await reencryptSecretSettings(h.em(), {
       secretEncryptionKey: settingsKey,
@@ -161,6 +171,33 @@ describe('re-encrypting stored values under the current key', () => {
     });
     expect(second.counts.reencrypted).toBe(0);
     expect(await storedSettingValues()).toEqual(stored);
+  });
+
+  it('secret settings in the previous format under the current key move to the new one', async () => {
+    const em = h.em();
+    const setting = await em.findOneOrFail(Setting, { code: CODE });
+    const sealed = settingsSecretKeyRing(settingsKey).encrypt('global-previous-format');
+    const previous = {
+      v: 1,
+      alg: 'aes-256-gcm',
+      kid: sealed.keyId,
+      iv: sealed.iv.toString('base64'),
+      ct: sealed.ct.toString('base64'),
+      tag: sealed.tag.toString('base64'),
+    };
+    await em.nativeUpdate(Setting, { id: setting.id }, { globalValue: previous });
+
+    const first = await reencryptSecretSettings(h.em(), {
+      secretEncryptionKey: settingsKey,
+      cache: h.settings.cache,
+    });
+    expect(first.unreadable.filter((line) => line.includes(CODE))).toEqual([]);
+    const [globalValue] = await storedSettingValues();
+    expect(globalValue).toMatchObject({ v: 2, kid: first.keyId });
+    expect(decryptSecretValue(globalValue, globalAt, settingsKey)).toBe('global-previous-format');
+
+    const second = await reencryptSecretSettings(h.em(), { secretEncryptionKey: settingsKey });
+    expect(second.counts.reencrypted).toBe(0);
   });
 
   it('credential secret fields move to the current key and the JSON column is written', async () => {
@@ -191,7 +228,10 @@ describe('re-encrypting stored values under the current key', () => {
     const row = await h.em().findOneOrFail(MfaEnrolment, { subjectId: enrolmentSubject });
     const stored = { ciphertext: row.secretCiphertext, iv: row.secretIv, authTag: row.secretAuthTag };
     expect(new SecretCipher(mfaKey).isCurrent(stored)).toBe(true);
-    expect(new SecretCipher(mfaKey).decrypt(stored)).toBe('JBSWY3DPEHPK3PXP');
+    expect(new SecretCipher(mfaKey).decrypt(stored, { enrolmentId: id })).toBe('JBSWY3DPEHPK3PXP');
+    expect(() =>
+      new SecretCipher(mfaKey).decrypt(stored, { enrolmentId: randomUUID() }),
+    ).toThrow();
 
     const second = await reencryptMfaSecrets(h.em(), cipher, { dryRun: false });
     expect(second.counts.reencrypted).toBe(0);

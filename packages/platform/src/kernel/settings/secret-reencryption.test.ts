@@ -2,7 +2,13 @@ import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { reencryptSecretSettings } from './secret-reencryption.js';
-import { decryptSecretValue, encryptSecretValue, secretValueKeyId } from './secret-value-codec.js';
+import {
+  decryptSecretValue,
+  encryptSecretValue,
+  secretValueKeyId,
+  settingsSecretKeyRing,
+  type SecretValueLocation,
+} from './secret-value-codec.js';
 import { Setting } from './setting.entity.js';
 import { SettingValue } from './setting-value.entity.js';
 import type { SettingsCacheInvalidation } from './settings-cache.js';
@@ -15,6 +21,28 @@ import type { SettingsCacheInvalidation } from './settings-cache.js';
 const OLD_KEY = randomBytes(32).toString('base64');
 const NEW_KEY = randomBytes(32).toString('base64');
 const STRAY_KEY = randomBytes(32).toString('base64');
+const CH1 = '7d1f2c4e-1b9a-4c3e-9f7a-2d8e6b5a4c31';
+const CH2 = '0b6f4b1e-5c2d-4f8a-9e3b-1a2c3d4e5f60';
+
+const global = (settingCode: string): SecretValueLocation => ({ tier: 'global', settingCode });
+const row = (settingCode: string, salesChannelId: string): SecretValueLocation => ({
+  tier: 'channel',
+  settingCode,
+  salesChannelId,
+});
+
+/** An envelope as the writer before 0.115.0 produced it: v1, bound to no location. */
+function previousFormat(plaintext: string, key: string, withKid = true): Record<string, unknown> {
+  const sealed = settingsSecretKeyRing(key).encrypt(plaintext);
+  return {
+    v: 1,
+    alg: 'aes-256-gcm',
+    ...(withKid ? { kid: sealed.keyId } : {}),
+    iv: sealed.iv.toString('base64'),
+    ct: sealed.ct.toString('base64'),
+    tag: sealed.tag.toString('base64'),
+  };
+}
 
 type Row = Record<string, unknown>;
 
@@ -37,6 +65,7 @@ function fakeDb(seed: { settings: Row[]; values: Row[] }) {
   const values: Row[] = seed.values.map((v) => ({
     ...v,
     setting: settings.find((s) => s['code'] === v['settingCode']),
+    salesChannel: { id: v['channel'] },
   }));
   let flushes = 0;
   const em = {
@@ -69,20 +98,49 @@ function fakeInvalidation(): SettingsCacheInvalidation & { dropped: string[] } {
 }
 
 function seed() {
-  const { kid: _dropped, ...legacy } = encryptSecretValue('legacy-envelope', OLD_KEY);
   return {
     settings: [
-      { id: 's1', code: 'a.api_key', valueType: 'secret', globalValue: encryptSecretValue('global-old', OLD_KEY) },
-      { id: 's2', code: 'b.api_key', valueType: 'secret', globalValue: encryptSecretValue('global-new', NEW_KEY) },
+      {
+        id: 's1',
+        code: 'a.api_key',
+        valueType: 'secret',
+        globalValue: encryptSecretValue('global-old', global('a.api_key'), OLD_KEY),
+      },
+      {
+        id: 's2',
+        code: 'b.api_key',
+        valueType: 'secret',
+        globalValue: encryptSecretValue('global-new', global('b.api_key'), NEW_KEY),
+      },
       { id: 's3', code: 'c.api_key', valueType: 'secret', globalValue: null },
       { id: 's4', code: 'd.title', valueType: 'string', globalValue: 'not a secret' },
     ],
     values: [
-      { id: 'v1', settingCode: 'a.api_key', value: encryptSecretValue('channel-old', OLD_KEY) },
-      { id: 'v2', settingCode: 'c.api_key', value: legacy },
-      { id: 'v3', settingCode: 'c.api_key', value: encryptSecretValue('stray', STRAY_KEY) },
-      { id: 'v4', settingCode: 'b.api_key', value: encryptSecretValue('channel-new', NEW_KEY) },
-      { id: 'v5', settingCode: 'a.api_key', value: '' },
+      {
+        id: 'v1',
+        settingCode: 'a.api_key',
+        channel: CH1,
+        value: encryptSecretValue('channel-old', row('a.api_key', CH1), OLD_KEY),
+      },
+      {
+        id: 'v2',
+        settingCode: 'c.api_key',
+        channel: CH1,
+        value: previousFormat('legacy-envelope', OLD_KEY, false),
+      },
+      {
+        id: 'v3',
+        settingCode: 'c.api_key',
+        channel: CH2,
+        value: encryptSecretValue('stray', row('c.api_key', CH2), STRAY_KEY),
+      },
+      {
+        id: 'v4',
+        settingCode: 'b.api_key',
+        channel: CH1,
+        value: encryptSecretValue('channel-new', row('b.api_key', CH1), NEW_KEY),
+      },
+      { id: 'v5', settingCode: 'a.api_key', channel: CH2, value: '' },
     ],
   };
 }
@@ -96,11 +154,17 @@ describe('reencryptSecretSettings', () => {
     const outcome = await reencryptSecretSettings(db.em, { ...OPTIONS, batchSize: 2, cache });
 
     expect(outcome.counts).toEqual({ reencrypted: 3, alreadyCurrent: 2, unreadable: 1 });
-    const newKid = secretValueKeyId(encryptSecretValue('x', NEW_KEY));
+    const newKid = settingsSecretKeyRing(NEW_KEY).currentKeyId;
     expect(secretValueKeyId(db.settings[0]!['globalValue'])).toBe(newKid);
-    expect(decryptSecretValue(db.settings[0]!['globalValue'], NEW_KEY)).toBe('global-old');
-    expect(decryptSecretValue(db.values[0]!['value'], NEW_KEY)).toBe('channel-old');
-    expect(decryptSecretValue(db.values[1]!['value'], NEW_KEY)).toBe('legacy-envelope');
+    expect(decryptSecretValue(db.settings[0]!['globalValue'], global('a.api_key'), NEW_KEY)).toBe(
+      'global-old',
+    );
+    expect(decryptSecretValue(db.values[0]!['value'], row('a.api_key', CH1), NEW_KEY)).toBe(
+      'channel-old',
+    );
+    expect(decryptSecretValue(db.values[1]!['value'], row('c.api_key', CH1), NEW_KEY)).toBe(
+      'legacy-envelope',
+    );
     expect(secretValueKeyId(db.values[2]!['value'])).not.toBe(newKid);
     expect(db.values[4]!['value']).toBe('');
     expect(db.settings[3]!['globalValue']).toBe('not a secret');
@@ -124,8 +188,12 @@ describe('reencryptSecretSettings', () => {
   it('after re-encryption the values read without the previous key', async () => {
     const db = fakeDb(seed());
     await reencryptSecretSettings(db.em, OPTIONS);
-    expect(decryptSecretValue(db.settings[0]!['globalValue'], NEW_KEY, [])).toBe('global-old');
-    expect(decryptSecretValue(db.values[0]!['value'], NEW_KEY, [])).toBe('channel-old');
+    expect(
+      decryptSecretValue(db.settings[0]!['globalValue'], global('a.api_key'), NEW_KEY, []),
+    ).toBe('global-old');
+    expect(
+      decryptSecretValue(db.values[0]!['value'], row('a.api_key', CH1), NEW_KEY, []),
+    ).toBe('channel-old');
   });
 
   it('a dry run reports the same counts and writes nothing', async () => {
@@ -146,6 +214,46 @@ describe('reencryptSecretSettings', () => {
     });
     const outcome = await reencryptSecretSettings(db.em, OPTIONS);
     expect(outcome.counts.reencrypted).toBe(1);
-    expect(decryptSecretValue(db.settings[0]!['globalValue'], NEW_KEY, [])).toBe('plain');
+    expect(
+      decryptSecretValue(db.settings[0]!['globalValue'], global('a.api_key'), NEW_KEY, []),
+    ).toBe('plain');
+  });
+
+  it('moves values in the previous format under the current key to the new format, once', async () => {
+    const db = fakeDb({
+      settings: [
+        {
+          id: 's1',
+          code: 'a.api_key',
+          valueType: 'secret',
+          globalValue: previousFormat('global-v1', NEW_KEY),
+        },
+      ],
+      values: [
+        { id: 'v1', settingCode: 'a.api_key', channel: CH1, value: previousFormat('one', NEW_KEY) },
+        { id: 'v2', settingCode: 'a.api_key', channel: CH2, value: previousFormat('two', NEW_KEY) },
+      ],
+    });
+    const cache = fakeInvalidation();
+
+    const dry = await reencryptSecretSettings(db.em, { ...OPTIONS, dryRun: true });
+    expect(dry.counts).toEqual({ reencrypted: 3, alreadyCurrent: 0, unreadable: 0 });
+    expect(db.settings[0]!['globalValue']).toMatchObject({ v: 1 });
+
+    const first = await reencryptSecretSettings(db.em, { ...OPTIONS, cache });
+    expect(first.counts).toEqual({ reencrypted: 3, alreadyCurrent: 0, unreadable: 0 });
+    expect(db.settings[0]!['globalValue']).toMatchObject({ v: 2 });
+    expect(db.values.map((v) => (v['value'] as { v: number }).v)).toEqual([2, 2]);
+    expect(cache.dropped).toEqual(['a.api_key']);
+    expect(decryptSecretValue(db.values[0]!['value'], row('a.api_key', CH1), NEW_KEY)).toBe('one');
+    expect(() =>
+      decryptSecretValue(db.values[0]!['value'], row('a.api_key', CH2), NEW_KEY),
+    ).toThrow();
+    expect(
+      decryptSecretValue(db.settings[0]!['globalValue'], global('a.api_key'), NEW_KEY),
+    ).toBe('global-v1');
+
+    const second = await reencryptSecretSettings(db.em, OPTIONS);
+    expect(second.counts).toEqual({ reencrypted: 0, alreadyCurrent: 3, unreadable: 0 });
   });
 });

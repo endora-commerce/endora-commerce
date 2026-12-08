@@ -286,8 +286,11 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
   ],
   /** Row 39. */
   'settings/secret-value-codec.js': [
+    'createSecretValueSealer',
     'encryptSecretValue',
     'secretValueIsSet',
+    'SecretValueLocation',
+    'SecretValueSealer',
     'SecretKeyMissing',
     'SecretKeyInvalid',
   ],

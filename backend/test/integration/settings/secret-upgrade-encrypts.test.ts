@@ -162,7 +162,16 @@ describe('a setting that becomes secret keeps no plaintext (issue #700)', () => 
     for (const value of stored) expect(isSecretEnvelope(value)).toBe(true);
     assertNoPlaintext(stored);
     expect(await redisValues(BACKFILLED)).toEqual([]);
-    expect(decryptSecretValue(stored[0], KEY)).toBe(GLOBAL_PLAINTEXT);
+    expect(
+      decryptSecretValue(stored[0], { tier: 'global', settingCode: BACKFILLED }, KEY),
+    ).toBe(GLOBAL_PLAINTEXT);
+    expect(() =>
+      decryptSecretValue(
+        stored[0],
+        { tier: 'channel', settingCode: BACKFILLED, salesChannelId: channel.id },
+        KEY,
+      ),
+    ).toThrow();
 
     // Idempotent: the second boot re-encrypts nothing.
     const second = await backfillPlaintextSecrets(h.em(), {
