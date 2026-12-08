@@ -27,6 +27,18 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
  * Previous keys come from `<VARIABLE>_PREVIOUS`, comma-separated, each one the
  * same base64 32-byte form as the current key.
  *
+ * ## Additional authenticated data
+ *
+ * `encrypt` and `decrypt` take optional additional authenticated data: bytes
+ * that are not stored in the ciphertext but must be supplied again to open it.
+ * A codec passes the place a value is stored, so a value copied to another
+ * place does not open there. A value opened with different data fails exactly
+ * as a damaged one does. What the bytes mean, and whether a value carries any,
+ * is the codec's; the ring only threads them through.
+ *
+ * The GCM tag is always 16 bytes: the ring writes 16 and refuses any other
+ * length on read.
+ *
  * It reads no environment and holds no state beyond the keys it was given, so
  * each codec that stores ciphertext builds one from whatever its composition
  * already reads.
@@ -36,6 +48,7 @@ const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12;
 const KEY_LENGTH = 32;
 const KEY_ID_LENGTH = 8;
+const TAG_LENGTH = 16;
 
 /** The shape a key id has: 8 lowercase hex characters. */
 export const ENCRYPTION_KEY_ID_RE = /^[0-9a-f]{8}$/;
@@ -121,9 +134,10 @@ function decodeKey(base64: string, variable: string): RingKey {
   return { id: encryptionKeyId(key), key };
 }
 
-function open(key: Buffer, sealed: AesGcmCiphertext): string {
-  const decipher = createDecipheriv(ALGORITHM, key, sealed.iv);
+function open(key: Buffer, sealed: AesGcmCiphertext, aad: Buffer | undefined): string {
+  const decipher = createDecipheriv(ALGORITHM, key, sealed.iv, { authTagLength: TAG_LENGTH });
   decipher.setAuthTag(sealed.tag);
+  if (aad) decipher.setAAD(aad);
   return Buffer.concat([decipher.update(sealed.ct), decipher.final()]).toString('utf8');
 }
 
@@ -186,10 +200,11 @@ export class EncryptionKeyRing {
     return keyId === this.current.id || this.previous.some((k) => k.id === keyId);
   }
 
-  /** Encrypt under the current key. */
-  encrypt(plaintext: string): KeyedCiphertext {
+  /** Encrypt under the current key, binding the optional additional authenticated data. */
+  encrypt(plaintext: string, aad?: Buffer): KeyedCiphertext {
     const iv = randomBytes(IV_LENGTH);
-    const cipher = createCipheriv(ALGORITHM, this.current.key, iv);
+    const cipher = createCipheriv(ALGORITHM, this.current.key, iv, { authTagLength: TAG_LENGTH });
+    if (aad) cipher.setAAD(aad);
     const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
     return { keyId: this.current.id, iv, ct, tag: cipher.getAuthTag() };
   }
@@ -198,20 +213,27 @@ export class EncryptionKeyRing {
    * Decrypt a stored value. With a key id, under exactly that key or an
    * {@link EncryptionKeyUnknown}; without one, under the current key and then
    * each previous key, throwing the current key's failure if none opens it.
+   * A value sealed with additional authenticated data opens only with the same
+   * `aad`.
    */
-  decrypt(sealed: AesGcmCiphertext & { readonly keyId?: string | null | undefined }): string {
+  decrypt(
+    sealed: AesGcmCiphertext & {
+      readonly keyId?: string | null | undefined;
+      readonly aad?: Buffer | undefined;
+    },
+  ): string {
     if (sealed.keyId) {
       const key =
         sealed.keyId === this.current.id
           ? this.current
           : this.previous.find((k) => k.id === sealed.keyId);
       if (!key) throw new EncryptionKeyUnknown(sealed.keyId, this.variable);
-      return open(key.key, sealed);
+      return open(key.key, sealed, sealed.aad);
     }
     let firstFailure: unknown;
     for (const key of [this.current, ...this.previous]) {
       try {
-        return open(key.key, sealed);
+        return open(key.key, sealed, sealed.aad);
       } catch (err) {
         firstFailure ??= err;
       }

@@ -2,7 +2,12 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { Setting } from './setting.entity.js';
 import { SettingValue } from './setting-value.entity.js';
 import type { SettingsCacheInvalidation } from './settings-cache.js';
-import { SecretKeyInvalid, SecretKeyMissing, encryptSecretValue } from './secret-value-codec.js';
+import {
+  SecretKeyInvalid,
+  SecretKeyMissing,
+  createSecretValueSealer,
+  type SecretValueSealer,
+} from './secret-value-codec.js';
 import { platformLogger } from '../logging.js';
 
 /**
@@ -31,6 +36,9 @@ import { platformLogger } from '../logging.js';
  * until the key is fixed. A secret **write** without a key is refused
  * (`SecretKeyMissing`), but a boot is not a write an operator can retry, and a
  * keyless instance is valid (issue #700).
+ *
+ * Each value is encrypted for the place it is stored — the setting's global
+ * value, or its row for one sales channel — so it opens only there.
  *
  * When values are encrypted, one info line lists the codes — never the values —
  * so the operator knows which credentials to consider rotating: a backup or a
@@ -68,7 +76,7 @@ function defaultInfo(message: string): void {
 /** Why no value can be encrypted with this key, or `null` when it is usable. */
 export function secretKeyProblem(key: string | undefined): string | null {
   try {
-    encryptSecretValue('', key);
+    createSecretValueSealer(key);
     return null;
   } catch (err) {
     if (err instanceof SecretKeyMissing) return 'SETTINGS_SECRET_ENCRYPTION_KEY is absent';
@@ -94,6 +102,7 @@ export async function encryptPlaintextSecretValues(
   const info = options.info ?? defaultInfo;
   const key = options.secretEncryptionKey;
   const problem = secretKeyProblem(key);
+  const seal: SecretValueSealer | null = problem === null ? createSecretValueSealer(key) : null;
 
   const values = await em.find(SettingValue, {
     setting: { $in: settings.map((s) => s.id) },
@@ -112,7 +121,7 @@ export async function encryptPlaintextSecretValues(
     const count = rows.length + (isPlaintext(globalValue) ? 1 : 0);
     if (count === 0) continue;
 
-    if (problem !== null) {
+    if (seal === null) {
       plaintextCodes.push(setting.code);
       warn(
         `[settings] secret setting "${setting.code}" stores ${count} plaintext value(s), left ` +
@@ -123,8 +132,16 @@ export async function encryptPlaintextSecretValues(
       continue;
     }
 
-    if (isPlaintext(globalValue)) setting.globalValue = encryptSecretValue(globalValue, key);
-    for (const row of rows) row.value = encryptSecretValue(row.value as string, key);
+    if (isPlaintext(globalValue)) {
+      setting.globalValue = seal(globalValue, { tier: 'global', settingCode: setting.code });
+    }
+    for (const row of rows) {
+      row.value = seal(row.value as string, {
+        tier: 'channel',
+        settingCode: setting.code,
+        salesChannelId: row.salesChannel.id,
+      });
+    }
     encryptedCodes.push(setting.code);
   }
   if (encryptedCodes.length > 0) {

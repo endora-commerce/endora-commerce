@@ -13,26 +13,47 @@ import {
  * its own random 12-byte IV and the GCM auth tag, so a copy of the database
  * does not yield working TOTP secrets.
  *
- * ## Key id
+ * ## Key id and enrolment binding
  *
- * The stored ciphertext starts with `v2:<key id>:` (12 ASCII bytes), naming the
+ * The stored ciphertext starts with `v3:<key id>:` (12 ASCII bytes), naming the
  * key it was written under — the first 8 hex characters of the key's SHA-256.
+ * A `v3` secret is bound to its enrolment: the AES-GCM additional
+ * authenticated data is `mfa_enrolments:<enrolment id>:secret_ciphertext`, so a
+ * secret copied into another enrolment row does not open there and fails as a
+ * damaged one does. A row written before 0.115.0 (`v2:<key id>:`, or no
+ * prefix) is bound to nothing and keeps reading; `mfa reencrypt-secrets`
+ * moves it to `v3`.
+ *
  * The reader accepts the current key and every key in
  * `MFA_SECRET_ENCRYPTION_KEY_PREVIOUS`, so the key can be changed without
  * making enrolled second factors unusable; `mfa reencrypt-secrets` then moves
- * every row onto the current key. A row written before key ids has no prefix
- * and is tried under the current key, then each previous one. The prefix lives
+ * every row onto the current key and format. A row written before key ids has
+ * no prefix and is tried under the current key, then each previous one. The prefix lives
  * in the ciphertext column rather than a column of its own so that no
  * migration is needed and a row stays one self-describing value.
  */
 const VARIABLE = 'MFA_SECRET_ENCRYPTION_KEY';
 const HEADER_LENGTH = 12;
-const HEADER_RE = /^v2:([0-9a-f]{8}):$/;
+const HEADER_RE = /^v([23]):([0-9a-f]{8}):$/;
+const CURRENT_VERSION = 3;
 
 export interface EncryptedSecret {
   ciphertext: Buffer;
   iv: Buffer;
   authTag: Buffer;
+}
+
+/** The enrolment a secret is stored for, which a `v3` secret is bound to. */
+export interface MfaSecretLocation {
+  readonly enrolmentId: string;
+}
+
+function mfaSecretAad(location: MfaSecretLocation): Buffer {
+  const id = location.enrolmentId;
+  if (id.length === 0 || id.includes(':')) {
+    throw new Error(`An enrolment id must be non-empty and hold no ':' (got "${id}").`);
+  }
+  return Buffer.from(`mfa_enrolments:${id}:secret_ciphertext`, 'utf8');
 }
 
 /** The current and previous keys as the environment holds them. */
@@ -48,12 +69,22 @@ export function mfaKeysFromEnvironment(env: NodeJS.ProcessEnv = process.env): Mf
   };
 }
 
-function split(secret: EncryptedSecret): { keyId: string | null; ct: Buffer } {
+function split(secret: EncryptedSecret): {
+  version: 1 | 2 | 3;
+  keyId: string | null;
+  ct: Buffer;
+} {
   if (secret.ciphertext.length >= HEADER_LENGTH) {
     const match = HEADER_RE.exec(secret.ciphertext.subarray(0, HEADER_LENGTH).toString('latin1'));
-    if (match) return { keyId: match[1]!, ct: secret.ciphertext.subarray(HEADER_LENGTH) };
+    if (match) {
+      return {
+        version: match[1] === '3' ? 3 : 2,
+        keyId: match[2]!,
+        ct: secret.ciphertext.subarray(HEADER_LENGTH),
+      };
+    }
   }
-  return { keyId: null, ct: secret.ciphertext };
+  return { version: 1, keyId: null, ct: secret.ciphertext };
 }
 
 export class SecretCipher {
@@ -81,23 +112,36 @@ export class SecretCipher {
     return this.ring.currentKeyId;
   }
 
-  /** Encrypt a plaintext secret (the base32 TOTP secret) under the current key. */
-  encrypt(plaintext: string): EncryptedSecret {
-    const sealed = this.ring.encrypt(plaintext);
+  /**
+   * Encrypt a plaintext secret (the base32 TOTP secret) under the current key,
+   * bound to the enrolment it is stored for.
+   */
+  encrypt(plaintext: string, location: MfaSecretLocation): EncryptedSecret {
+    const sealed = this.ring.encrypt(plaintext, mfaSecretAad(location));
     return {
-      ciphertext: Buffer.concat([Buffer.from(`v2:${sealed.keyId}:`, 'latin1'), sealed.ct]),
+      ciphertext: Buffer.concat([
+        Buffer.from(`v${CURRENT_VERSION}:${sealed.keyId}:`, 'latin1'),
+        sealed.ct,
+      ]),
       iv: sealed.iv,
       authTag: sealed.tag,
     };
   }
 
   /**
-   * Decrypt; throws if the ciphertext or tag has been tampered with, and
-   * `EncryptionKeyUnknown` (naming the id) for a key that is not configured.
+   * Decrypt; throws if the ciphertext or tag has been altered or a `v3` secret
+   * is read for another enrolment, and `EncryptionKeyUnknown` (naming the id)
+   * for a key that is not configured.
    */
-  decrypt(secret: EncryptedSecret): string {
-    const { keyId, ct } = split(secret);
-    return this.ring.decrypt({ keyId, iv: secret.iv, ct, tag: secret.authTag });
+  decrypt(secret: EncryptedSecret, location: MfaSecretLocation): string {
+    const { version, keyId, ct } = split(secret);
+    return this.ring.decrypt({
+      keyId,
+      iv: secret.iv,
+      ct,
+      tag: secret.authTag,
+      ...(version === CURRENT_VERSION ? { aad: mfaSecretAad(location) } : {}),
+    });
   }
 
   /** The key id a stored secret records, or `null` for one written before key ids. */
@@ -105,9 +149,10 @@ export class SecretCipher {
     return split(secret).keyId;
   }
 
-  /** Whether a stored secret is already under the current key. */
+  /** Whether a stored secret is already in the current format under the current key. */
   isCurrent(secret: EncryptedSecret): boolean {
-    return this.ring.isCurrent(this.keyIdOf(secret));
+    const { version, keyId } = split(secret);
+    return version === CURRENT_VERSION && this.ring.isCurrent(keyId);
   }
 }
 

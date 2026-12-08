@@ -348,12 +348,14 @@ export const manifest = defineModuleManifest({
 export const cliCommands: ReadonlyArray<ModuleCliCommand<ModuleContext>> = [
   {
     name: 'reencrypt-secrets',
-    summary: 'Re-encrypt every stored second-factor secret under the current key.',
+    summary: 'Re-encrypt stored second-factor secrets into the current format under the current key.',
     help: `usage: mfa reencrypt-secrets [--dry-run] [--batch-size=<n>]
 
 Re-encrypts every stored second-factor secret under the current MFA_SECRET_ENCRYPTION_KEY,
-reading values written under a key listed in MFA_SECRET_ENCRYPTION_KEY_PREVIOUS.
-Idempotent: a value already under the current key is left alone.
+reading values written under a key listed in MFA_SECRET_ENCRYPTION_KEY_PREVIOUS, and writes
+each in the current format, bound to its enrolment. A value in an earlier format is
+re-encrypted even under the current key. Idempotent: a value already in the current format
+under the current key is left alone.
 
   --dry-run         count what would be re-encrypted and write nothing
   --batch-size=<n>  rows per batch (default 500)

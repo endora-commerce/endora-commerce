@@ -42,7 +42,7 @@ function open(stored: unknown, aad: string): string {
   });
 }
 
-function world(secretEncryptionKey: string | undefined = KEY) {
+function world(options: { secretEncryptionKey?: string } = { secretEncryptionKey: KEY }) {
   const stamp = new Date('2026-12-01T00:00:00.000Z');
   const setting = {
     id: 'setting-1',
@@ -79,7 +79,7 @@ function world(secretEncryptionKey: string | undefined = KEY) {
     eventBus,
     cache as never,
     undefined,
-    secretEncryptionKey,
+    options.secretEncryptionKey,
   );
   return { service, setting, rows, pl, de, em };
 }
@@ -92,7 +92,9 @@ describe('SettingsAdminService — secret values are bound to their location', (
     await service.setValueForSubset(CODE, ['b2b-pl', 'b2b-de'], 'sk-live', null, ACTOR);
 
     expect(rows).toHaveLength(2);
-    const [plRow, deRow] = [pl, de].map((c) => rows.find((r) => r.salesChannel.id === c.id)!);
+    const rowOf = (channel: SalesChannel) => rows.find((r) => r.salesChannel.id === channel.id)!;
+    const plRow = rowOf(pl);
+    const deRow = rowOf(de);
     expect(plRow.value).toMatchObject({ v: 2 });
     expect(plRow.value).not.toEqual(deRow.value);
     expect(open(plRow.value, `setting_values:${CODE}:${pl.id}:value`)).toBe('sk-live');
@@ -116,7 +118,7 @@ describe('SettingsAdminService — secret values are bound to their location', (
   });
 
   it('without a key, refuses with 500 before the version check', async () => {
-    const { service, em } = world(undefined);
+    const { service, em } = world({});
     const error = await service
       .setValueForAllChannels(CODE, 'sk-global', 'stale-version', ACTOR)
       .catch((e: unknown) => e);

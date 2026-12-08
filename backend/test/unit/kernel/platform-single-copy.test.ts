@@ -476,6 +476,11 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // `formatReencryptionReport`, `reencryptionHelp` and
     // `reencryptSecretSettings`; the ciphertext, counts, report and option
     // shapes are types and carry no identity.
+    // **128 -> 129 is the same event, on `./kernel`:** a secret setting value is
+    // bound to where it is stored, so the barrel published
+    // `createSecretValueSealer`, which seals several locations under one key
+    // check; `SecretValueLocation` and `SecretValueSealer` are types and carry
+    // no identity.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -486,7 +491,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(128);
+    expect(total).toBe(129);
   });
 
   /**

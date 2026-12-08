@@ -5,9 +5,11 @@ import { SettingValue } from './setting-value.entity.js';
 import type { SalesChannel } from '../sales-channels/sales-channel.entity.js';
 import type { SettingsCache } from './settings-cache.js';
 import {
+  createSecretValueSealer,
   decryptSecretValue,
-  encryptSecretValue,
   isSecretEnvelope,
+  type SecretValueLocation,
+  type SecretValueSealer,
 } from './secret-value-codec.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 
@@ -124,6 +126,9 @@ export type SettingsReadResult<T> =
     };
 
 export class SettingsService {
+  /** Built on the first secret cached; `null` when the key is absent or malformed. */
+  private cacheSealer: SecretValueSealer | null | undefined;
+
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly cache?: SettingsCache,
@@ -153,7 +158,11 @@ export class SettingsService {
       const cached = await this.cache.get(code, salesChannelId);
       if (cached.hit) {
         if (cached.notRegistered) throw new SettingNotRegistered(code);
-        return this.validate(code, this.maybeDecrypt(cached.value), schema);
+        return this.validate(
+          code,
+          this.maybeDecrypt(cached.value, cacheLocation(code, salesChannelId)),
+          schema,
+        );
       }
     }
 
@@ -184,8 +193,10 @@ export class SettingsService {
           });
 
     const resolved = resolveEffectiveValue(setting, value);
-    await this.cacheResolved(setting, salesChannelId, resolved);
-    return this.validate(code, this.maybeDecrypt(resolved), schema);
+    // Opened before it is cached, so a value that does not open is never cached.
+    const plain = this.maybeDecrypt(resolved.value, resolved.location);
+    await this.cacheResolved(setting, salesChannelId, resolved.value, plain);
+    return this.validate(code, plain, schema);
   }
 
   /**
@@ -232,7 +243,7 @@ export class SettingsService {
       const cached = await this.cache.get(code, salesChannelId);
       if (cached.hit) {
         if (cached.notRegistered) throw new SettingNotRegistered(code);
-        return this.maybeDecrypt(cached.value);
+        return this.maybeDecrypt(cached.value, cacheLocation(code, salesChannelId));
       }
     }
 
@@ -260,8 +271,9 @@ export class SettingsService {
             salesChannel: { id: salesChannelId } as Partial<SalesChannel>,
           });
     const resolved = resolveEffectiveValue(setting, value);
-    await this.cacheResolved(setting, salesChannelId, resolved);
-    return this.maybeDecrypt(resolved);
+    const plain = this.maybeDecrypt(resolved.value, resolved.location);
+    await this.cacheResolved(setting, salesChannelId, resolved.value, plain);
+    return plain;
   }
 
   /**
@@ -284,39 +296,59 @@ export class SettingsService {
 
   /**
    * Cache what was resolved — except that a `secret` is never cached as
-   * plaintext (issue #700). A legacy secret stored as a plain string (one the
-   * boot backfill has not reached, for want of a key) is cached as the envelope
-   * of its value when a key is configured, and not cached at all otherwise:
-   * Redis and the per-process LRU outlive the request, and a plaintext entry
-   * there is a copy no re-save of the setting would ever have removed.
+   * plaintext (issue #700). A secret is cached as an envelope sealed for its
+   * cache entry (the code and the channel of this read), not as the stored
+   * envelope: the stored one is bound to the tier it came from, and an entry
+   * moved to another cache key must not open there. A legacy secret stored as
+   * a plain string (one the boot backfill has not reached, for want of a key)
+   * is cached the same way when a key is configured, and not cached at all
+   * otherwise: Redis and the per-process LRU outlive the request, and a
+   * plaintext entry there is a copy no re-save of the setting would ever have
+   * removed.
    */
   private async cacheResolved(
     setting: Setting,
     salesChannelId: string | null,
     resolved: unknown,
+    plain: unknown,
   ): Promise<void> {
     if (!this.cache) return;
     let cacheable = resolved;
-    if (setting.valueType === 'secret' && typeof resolved === 'string' && resolved.length > 0) {
-      if (!this.secretEncryptionKey) return;
-      try {
-        cacheable = encryptSecretValue(resolved, this.secretEncryptionKey);
-      } catch {
-        // A malformed key: the read still answers, it just is not cached.
-        return;
-      }
+    const secret = isSecretEnvelope(resolved) || setting.valueType === 'secret';
+    if (secret && typeof plain === 'string' && plain.length > 0) {
+      const seal = this.sealerForCache();
+      if (!seal) return;
+      cacheable = seal(plain, cacheLocation(setting.code, salesChannelId));
     }
     await this.cache.set(setting.code, salesChannelId, cacheable);
+  }
+
+  private sealerForCache(): SecretValueSealer | null {
+    if (this.cacheSealer === undefined) {
+      try {
+        this.cacheSealer = createSecretValueSealer(this.secretEncryptionKey);
+      } catch {
+        // No key or a malformed one: the read still answers, it just is not cached.
+        this.cacheSealer = null;
+      }
+    }
+    return this.cacheSealer;
   }
 
   /**
    * Secret settings (feature 043) resolve to a ciphertext envelope; backend
    * consumers receive the plaintext. Non-envelope values (every other value
-   * type, plus legacy plaintext secrets) pass through untouched.
+   * type, plus legacy plaintext secrets) pass through untouched. An envelope
+   * opens only at the location it was read from.
    */
-  private maybeDecrypt(value: unknown): unknown {
+  private maybeDecrypt(value: unknown, location: SecretValueLocation): unknown {
     if (!isSecretEnvelope(value)) return value;
-    return decryptSecretValue(value, this.secretEncryptionKey, this.previousSecretEncryptionKeys);
+    return decryptSecretValue(
+      value,
+      location,
+      this.secretEncryptionKey,
+      this.previousSecretEncryptionKeys,
+    );
   }
 
   /**
@@ -363,10 +395,24 @@ export class SettingsService {
 function resolveEffectiveValue(
   setting: Setting,
   perChannel: SettingValue | null,
-): unknown {
-  if (perChannel) return perChannel.value;
-  if (setting.globalValue !== null && setting.globalValue !== undefined) {
-    return setting.globalValue;
+): { value: unknown; location: SecretValueLocation } {
+  if (perChannel) {
+    return {
+      value: perChannel.value,
+      location: {
+        tier: 'channel',
+        settingCode: setting.code,
+        salesChannelId: perChannel.salesChannel.id,
+      },
+    };
   }
-  return setting.defaultValue;
+  if (setting.globalValue !== null && setting.globalValue !== undefined) {
+    return { value: setting.globalValue, location: { tier: 'global', settingCode: setting.code } };
+  }
+  return { value: setting.defaultValue, location: { tier: 'default', settingCode: setting.code } };
+}
+
+/** The cache entry a read of `code` for `salesChannelId` is stored under. */
+function cacheLocation(code: string, salesChannelId: string | null): SecretValueLocation {
+  return { tier: 'cache', settingCode: code, salesChannelId };
 }

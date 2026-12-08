@@ -468,12 +468,14 @@ export const cliCommands: ReadonlyArray<ModuleCliCommand<ModuleContext>> = [
   },
   {
     name: 'reencrypt-secrets',
-    summary: 'Re-encrypt every stored secret setting value under the current key.',
+    summary: 'Re-encrypt stored secret setting values into the current format under the current key.',
     help: `usage: settings reencrypt-secrets [--dry-run] [--batch-size=<n>]
 
 Re-encrypts every stored secret setting value under the current SETTINGS_SECRET_ENCRYPTION_KEY,
-reading values written under a key listed in SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS.
-Idempotent: a value already under the current key is left alone.
+reading values written under a key listed in SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS, and
+writes each in the current format, bound to where it is stored. A value in an earlier format is
+re-encrypted even under the current key. Idempotent: a value already in the current format
+under the current key is left alone.
 
   --dry-run         count what would be re-encrypted and write nothing
   --batch-size=<n>  rows per batch (default 500)
