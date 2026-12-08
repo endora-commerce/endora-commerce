@@ -29,6 +29,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Moduł | Wiążąca | Co to oznacza |
 | --- | --- | --- |
+| `_i18n` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `admin_users` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `assets_library` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `audit_logs` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
@@ -36,6 +37,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `catalog` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `custom_fields` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `customer_accounts` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `languages` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `orders` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `organizations` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `sales_channels` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
@@ -44,6 +46,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `admin_notifications` | nie | degrades-without `adminNotificationRecordPort` — CRM przestaje powiadamiać o przypisaniach i wiadomościach; wszystko inne w CRM działa dalej |
 | `admin_search` | nie | contributes-to `adminSearchProviderRegistry` |
 | `analytics` | nie | degrades-without `reportingTimeZonePort` — analityka CRM liczy dni w UTC zamiast w strefie czasowej raportów. |
+| `projects` | nie | degrades-without `projectCommandPort` — szansa sprzedażowa zapytania ofertowego nie jest dodawana do jego projektu ani z niego usuwana. |
 | `projects` | nie | degrades-without `projectReadPort` — odwołania do projektów są pokazywane jako niedostępne, a po @@ nie są proponowane projekty. |
 | `quote_requests` | nie | degrades-without `quoteRequestCustomFieldCarryPort` — wartości szans sprzedażowych nie są przenoszone do zapytań ofertowych utworzonych z tych szans |
 | `quote_requests` | nie | degrades-without `quoteRequestReadPort` — zapytania ofertowe powiązane z szansami sprzedażowymi są pokazywane jako niedostępne, przestają liczyć się do wartości wyliczanych i nie można ich już wiązać ani tworzyć z szansy. Szanse i ich zamówienia działają dalej |
@@ -79,6 +82,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `crm.auto_create_from_quote_requests` | Create an opportunity for every new quote request | `boolean` |
 | `crm.board_card_fields` | Fields shown on a board card | `json` |
 | `crm.enabled` | CRM enabled | `boolean` |
+| `crm.quote_led_mode` | One opportunity per quote (quote-led mode) | `boolean` |
 
 ## Tłumaczenia
 
