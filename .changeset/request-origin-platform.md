@@ -1,0 +1,5 @@
+---
+"@endora-commerce/platform": minor
+---
+
+`buildServer` now refuses a state-changing request (`POST`, `PUT`, `PATCH`, `DELETE`) that carries cookies and was sent from a page outside the deployment: it is answered `403 REQUEST_ORIGIN_NOT_ALLOWED` before any route, guard or body parser runs. Such a request is answered when the browser marks it `Sec-Fetch-Site: same-origin` or `none`, or when its `Origin` is one of the origins in `CORS_ALLOWED_ORIGINS` (compared by scheme, host and port; case and a trailing slash in the setting do not matter), or — from a browser that sends no `Sec-Fetch-Site` — names the API's own host. Not affected: requests with `Authorization: Bearer …` (API keys), requests without a `Cookie` header (webhooks and other server-to-server calls), requests that send neither `Origin` nor `Sec-Fetch-Site` (the storefront's server forwarding a buyer's session), and `GET`/`HEAD`/`OPTIONS`. A module needs no change: the check is installed on the root instance before any module's routes.

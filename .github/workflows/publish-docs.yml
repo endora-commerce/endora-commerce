@@ -106,8 +106,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      # actions/checkout v7.0.1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # `origin/master`, so the next step can ask whether it holds the tag.
           fetch-depth: 0
@@ -125,15 +124,13 @@ jobs:
             echo "::error::$GITHUB_REF_NAME ($(git rev-parse HEAD)) is not on master; a tag on an unmerged commit does not publish"
             exit 1
           fi
-      # actions/setup-node v7.0.0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '22.22.2'
       - run: corepack enable && corepack prepare pnpm@9.15.0 --activate
       - id: pnpm-store
         run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-      # actions/cache v6.1.0
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
@@ -142,8 +139,7 @@ jobs:
       - run: pnpm run build:packages
       - run: pnpm --filter docs run build
       - run: pnpm --filter backend run verify:docs-build
-      # actions/upload-artifact v7.0.2
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-build
           path: docs/build/
@@ -167,13 +163,11 @@ jobs:
       DOCS_DEPLOY_PATH: ${{ secrets.DOCS_DEPLOY_PATH }}
       RELEASE: ${{ github.sha }}
     steps:
-      # actions/checkout v7.0.1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: deploy
           persist-credentials: false
-      # actions/download-artifact v8.0.2
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: docs-build
           path: docs/build

@@ -148,7 +148,7 @@ describe('settlement respects the payment-status graph (issue #1574)', () => {
   it('P3 — a late success on a refunded order records the payment and does not mark the order paid', async () => {
     const { order, payment } = await seed(h.em(), 'refunded', 'on_hold');
 
-    const res = await handler().receive({ paymentId: payment.id, outcome: 'success' });
+    const res = await handler().receive({ paymentId: payment.id, outcome: 'success', amount: 123, currency: 'PLN' });
 
     expect(res.status).toBe('paid');
     expect((await reloadPayment(payment.id)).status).toBe('paid');
@@ -171,7 +171,7 @@ describe('settlement respects the payment-status graph (issue #1574)', () => {
     expect(after.paymentStatus).toBe('failed');
     expect(after.status).toBe('on_hold');
 
-    await settle.receive({ paymentId: payment.id, outcome: 'success' });
+    await settle.receive({ paymentId: payment.id, outcome: 'success', amount: 123, currency: 'PLN' });
     after = await reload(order.id);
     expect(after.paymentStatus).toBe('paid');
     expect(after.status).toBe('paid');

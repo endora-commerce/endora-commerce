@@ -81,6 +81,25 @@ export function createOrganizationCustomerIdsResolver(
 }
 
 /**
+ * The Organization of a buyer an administrator addressed by id, or `null` when
+ * the account does not resolve — a second-factor reset asks it before it
+ * removes anything.
+ *
+ * `findById` reads `customer_accounts` under the request's tenant context, so
+ * an account outside the administrator's reach does not resolve either; the
+ * route then checks the Organization against that reach as well, and answers
+ * both with the same 404.
+ */
+export function createCustomerOrganizationResolver(
+  accounts: Pick<CustomerAccountReadPort, 'findById'>,
+): (customerAccountId: string) => Promise<{ organizationId: string | null } | null> {
+  return async (customerAccountId) => {
+    const account = await accounts.findById(customerAccountId);
+    return account ? { organizationId: account.organizationId } : null;
+  };
+}
+
+/**
  * The address that labels an authenticator entry.
  *
  * **This is one of the two members no test in the tree could see.** Production
@@ -124,10 +143,15 @@ export function createAccountPasswordVerifier(
   password: string,
   context?: AdminAuthenticationOrigin,
 ) => Promise<boolean> {
-  // `context` reaches the administrator port only: it counts the attempt in
-  // the account's authentication throttle, which also counts per address.
+  // Both ports count the attempt in the account's sign-in attempt limit. The
+  // customer one keeps no address counter (the storefront's server is every
+  // shopper's address), so only the verified known device travels to it.
   return async (subjectType, subjectId, password, context) =>
     subjectType === 'admin'
       ? admins.verifyPassword(subjectId, password, context)
-      : customers.verifyPassword(subjectId, password);
+      : customers.verifyPassword(
+          subjectId,
+          password,
+          context?.knownDevice !== undefined ? { knownDevice: context.knownDevice } : undefined,
+        );
 }

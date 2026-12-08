@@ -11,6 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -433,6 +434,31 @@ export interface MovedModuleTreeFixture {
    */
   prefetch: (requests: readonly CheckRequest[], concurrency?: number) => Promise<void>;
   cleanup: () => void;
+}
+
+/**
+ * The budget of a hook that disposes split or moved trees. A split tree is a
+ * few hundred megabytes of copied packages, and removing two of them can
+ * outlast the 30 s default hook timeout on a loaded disk; a hook that times
+ * out fails the file with every test green and leaves its trees behind in the
+ * temp directory.
+ */
+export const FIXTURE_DISPOSAL_BUDGET = 300_000;
+
+/**
+ * Removes the trees of every fixture given, side by side and off the event
+ * loop. A fixture that was never built (its `beforeAll` failed first) is
+ * skipped, and a tree that is already gone resolves. Await it from an
+ * `afterAll` that passes {@link FIXTURE_DISPOSAL_BUDGET}.
+ */
+export async function disposeFixtures(
+  ...fixtures: readonly (Pick<MovedModuleTreeFixture, 'root'> | undefined)[]
+): Promise<void> {
+  await Promise.all(
+    fixtures
+      .filter((fixture) => fixture !== undefined)
+      .map((fixture) => rm(fixture.root, { recursive: true, force: true, maxRetries: 3 })),
+  );
 }
 
 /**

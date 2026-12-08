@@ -484,7 +484,7 @@ export const defaultPageBuilderConfig: Config = {
       ...(ProductSlider as unknown as ComponentConfig),
       contexts: ['cms'],
       // Feature 198: the product card's look per breakpoint.
-      responsiveFields: ['headingSize', 'headingSizePx', 'headingMaxWidth', 'headingMaxWidthPx', 'slidesPerView', 'scrollBy', 'gap', 'gapPx', 'controlsPlacement', 'controlsAlign', 'margin', 'padding', 'border', 'headingWeight', 'leadSize', 'leadSizePx', 'headingLineHeight', 'cardTitleSize', 'cardTitleSizePx', 'cardTitleLineHeight', 'imageRatio', 'cardPadding', 'cardPaddingPx', 'cardTextPadding', 'cardTextPaddingPx'],
+      responsiveFields: ['headingSize', 'headingSizePx', 'headingMaxWidth', 'headingMaxWidthPx', 'slidesPerView', 'scrollBy', 'scrollEnd', 'scrollEndSlot', 'gap', 'gapPx', 'controlsPlacement', 'controlsAlign', 'margin', 'padding', 'border', 'headingWeight', 'leadSize', 'leadSizePx', 'headingLineHeight', 'cardTitleSize', 'cardTitleSizePx', 'cardTitleLineHeight', 'imageRatio', 'cardPadding', 'cardPaddingPx', 'cardTextPadding', 'cardTextPaddingPx'],
     }),
     'catalog.CategoryList': definePageBuilderComponent({
       ...(CategoryList as unknown as ComponentConfig),
@@ -508,7 +508,7 @@ export const defaultPageBuilderConfig: Config = {
       ...(LatestPosts as unknown as ComponentConfig),
       contexts: ['cms'],
       responsiveFields: [
-        'headingSize', 'headingSizePx', 'headingMaxWidth', 'headingMaxWidthPx', 'columns', 'slidesPerView', 'scrollBy', 'gap', 'gapPx', 'controlsPlacement', 'controlsAlign',
+        'headingSize', 'headingSizePx', 'headingMaxWidth', 'headingMaxWidthPx', 'columns', 'slidesPerView', 'scrollBy', 'scrollEnd', 'scrollEndSlot', 'gap', 'gapPx', 'controlsPlacement', 'controlsAlign',
         // T189: the post card's look, the lead's size and the header button's place and width, per breakpoint.
         'cardPadding', 'cardPaddingPx', 'cardTextPadding', 'cardTextPaddingPx', 'imageRatio', 'cardTitleSize', 'cardTitleSizePx', 'cardTitleWeight',
         'leadSize', 'leadSizePx', 'headerButtonPlacement', 'headerButtonFullWidth',
@@ -544,6 +544,9 @@ export const defaultPageBuilderConfig: Config = {
         'alignCaptions',
         // Feature 199 (US3): what an arrow click moves the carousel by, per breakpoint.
         'scrollBy',
+        // Feature 201: where the scroll ends, per breakpoint.
+        'scrollEnd',
+        'scrollEndSlot',
       ],
     }),
     'cms.Slide': definePageBuilderComponent({

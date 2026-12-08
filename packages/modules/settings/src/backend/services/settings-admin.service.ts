@@ -247,6 +247,16 @@ export class SettingsAdminService {
     return { groups: out };
   }
 
+  /**
+   * Whether a setting exists and whether it is `hidden` — what the generic
+   * routes need to know before they serve a code, and nothing else, so the
+   * check costs one row. `null` when no setting has the code.
+   */
+  async findSettingVisibility(code: string): Promise<{ hidden: boolean } | null> {
+    const setting = await this.emFactory().findOne(Setting, { code });
+    return setting ? { hidden: setting.hidden } : null;
+  }
+
   async getSettingByCode(code: string): Promise<{
     setting: Setting;
     values: SettingValue[];

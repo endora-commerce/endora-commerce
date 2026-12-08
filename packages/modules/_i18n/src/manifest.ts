@@ -197,13 +197,18 @@ export const manifest = defineModuleManifest({
     { code: 'VALIDATION_FAILED' },
     { code: 'VERSION_CONFLICT', tokens: ['organization_version_mismatch'] },
 
-    // T3 by D-122 — a noun with two claimants or none (7). Identical claimants
+    // T3 by D-122 — a noun with two claimants or none (8). Identical claimants
     // are the proof: `admin_users` and `customer_accounts` each own an account
     // with a password, `orders` and `returns` each own a state machine, and
     // `catalog` and `price_lists` both claim the noun "price".
     // `INVALID_TRANSITION` is the code D-122 was written about.
     { code: 'CURRENT_PASSWORD_INVALID' },
     { code: 'EMAIL_ALREADY_REGISTERED' },
+    // A change only the account holder may make, refused in a session an
+    // administrator opened on a customer's behalf. Raised by `organizations`
+    // (the password) and `mfa` (two-step verification, linked identities, an
+    // organization's two-step requirement): two claimants, so it is homed here.
+    { code: 'IMPERSONATION_NOT_PERMITTED' },
     { code: 'INVALID_CREDENTIALS' },
     { code: 'INVALID_TRANSITION' },
     { code: 'PRICE_UNAVAILABLE' },
@@ -215,6 +220,11 @@ export const manifest = defineModuleManifest({
     // it `core-block-home.md` §1.3's counter-example: an explicit T3 with one
     // raiser today. The noun is a request budget, which the platform imposes.
     { code: 'RATE_LIMITED' },
+    // T3 by noun (1). The noun is where a request comes from, which the
+    // platform's HTTP layer judges for every route before any module sees it:
+    // a state-changing, cookie-carrying request from a page outside the
+    // deployment's configured origins (403).
+    { code: 'REQUEST_ORIGIN_NOT_ALLOWED' },
 
     // T3 by noun (3) — `specs/176-command-hooks-outbox/` P2. The noun is a
     // Command's hook chain, which the platform's Command Bus runs: no module

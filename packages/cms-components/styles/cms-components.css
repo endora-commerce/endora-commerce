@@ -1118,6 +1118,15 @@
 .cmsc-pb-carousel__slide:empty {
   display: none;
 }
+/*
+ * Feature 201: the empty space after the last slide, so the scroll ends with that slide at a chosen
+ * place. CarouselShell sizes it and sets the attribute; a pseudo-element, so it is neither focusable
+ * nor announced, and the track's snap positions are the slides' own.
+ */
+.cmsc-pb-carousel__slides[data-end-space]::after {
+  content: '';
+  flex: 0 0 var(--cmsc-carousel-end-space, 0px);
+}
 
 /* Bleed: the track runs past the content edge to the viewport edge; the slides keep the content width. */
 .cmsc-pb-carousel--bleed-end .cmsc-pb-carousel__track {

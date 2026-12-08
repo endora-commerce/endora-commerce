@@ -5,9 +5,10 @@ import { randomUUID } from 'crypto';
 
 /**
  * Link between a platform account and an external provider identity
- * (Google / Microsoft) — feature 042. Resolution is by the provider's
- * verified primary email; the `providerSubject` (`sub` claim) is the stable
- * provider-side id. Uniqueness constraints (declared in migration 067):
+ * (Google / Microsoft) — feature 042. A customer sign-in resolves by
+ * (`provider`, `providerSubject`): the `sub` claim is the stable provider-side
+ * id, and the e-mail address is only recorded. Uniqueness constraints
+ * (declared in migration 067):
  *   - (provider, provider_subject): one platform account per IdP identity;
  *   - (subject_type, subject_id, provider): one link per provider per account.
  */
@@ -34,7 +35,7 @@ export class MfaSocialIdentity {
   @Property({ type: 'string', length: 255 })
   providerSubject!: string;
 
-  /** Verified email at link time (used for resolution). */
+  /** The e-mail address the provider reported at the last link or sign-in. */
   @Property({ type: 'string', length: 320 })
   @Index()
   email!: string;

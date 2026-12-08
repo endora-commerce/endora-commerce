@@ -26,9 +26,11 @@ Dockerfile*
 docker-compose*.yml
 
 *.log
-.env
-.env.*
-!.env.example
+# Every `.env` at any depth, for the reason at the top of this file: `.env` alone matched the
+# root's, and `COPY backend/ backend/` carried `backend/.env` into the image.
+**/.env
+**/.env.*
+!**/.env.example
 
 .DS_Store
 Thumbs.db

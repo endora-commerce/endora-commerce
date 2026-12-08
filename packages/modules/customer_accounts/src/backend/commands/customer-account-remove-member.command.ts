@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import { CUSTOMER_ACCOUNT_DELETED_EVENT, ERROR_CODES } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import {
@@ -8,6 +8,7 @@ import {
   roleSnapshot,
   type CustomerAccountRoleCommandDeps,
 } from './customer-account-role-rules.js';
+import { accountWithdrawnEvent } from './customer-account-lifecycle.commands.js';
 
 export interface RemoveMemberInput {
   readonly organizationId: string;
@@ -25,6 +26,7 @@ export interface RemoveMemberInput {
  * role reference — the foreign key counts removed accounts as holders.
  *
  * Audited against the Organization (R-32): `{ customerAccountId, role }` → `null`.
+ * Announces `customer_account.deleted.v1` once it has committed, as a deletion does.
  */
 export function makeRemoveMemberCommand(
   deps: CustomerAccountRoleCommandDeps,
@@ -34,6 +36,13 @@ export function makeRemoveMemberCommand(
     action: 'customer_account.remove_member',
     objectType: 'organization',
     objectId: input.organizationId,
+    // A removal is the member's soft delete, announced as a deletion: `run`
+    // either removes the member or throws.
+    event: () =>
+      accountWithdrawnEvent(CUSTOMER_ACCOUNT_DELETED_EVENT, {
+        id: input.customerAccountId,
+        organizationId: input.organizationId,
+      }),
     run: async ({ em }) => {
       const store = deps.store(em);
       const facts = deps.organizationFacts(em);

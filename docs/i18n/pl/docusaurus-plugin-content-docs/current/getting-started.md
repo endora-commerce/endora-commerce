@@ -355,13 +355,15 @@ z nich nie da się sprawdzić z jednej maszyny, bo druga strona każdego jest gd
    zawierać publiczne adresy panelu i sklepu dokładnie tak, jak wysyła je przeglądarka: schemat,
    host, port, bez końcowego ukośnika. Zapisują to `--admin-url` i `--storefront-url` podane przy
    instalacji API; adres, którego nie podasz, zostaje przy wartości deweloperskiej
-   (`http://localhost:3002`, `http://localhost:3000`).
+   (`http://localhost:3002`, `http://localhost:3000`). Ta sama lista decyduje, które strony mogą
+   wysyłać do API zapis z ciasteczkami; zapis z każdej innej strony jest odrzucany z kodem
+   `REQUEST_ORIGIN_NOT_ALLOWED`.
 2. **Adres API jest ustalany w chwili budowania panelu i sklepu.** `VITE_API_BASE_URL`
    i `NEXT_PUBLIC_API_BASE_URL` trafiają do zbudowanych plików, więc zmiana adresu API oznacza
    ponowne zbudowanie obu, a nie restart.
 3. **Trzy publiczne adresy muszą być same-site** — w jednej rejestrowalnej domenie albo na jednym
-   hoście ze ścieżkami. Ciasteczka sesji mają `SameSite=Lax`, więc przeglądarka nie wysyła ich ze
-   strony w innej witrynie. Nic tego za Ciebie nie sprawdza.
+   hoście ze ścieżkami. Ciasteczko sesji sklepu ma `SameSite=Lax`, a panelu `SameSite=Strict`, więc
+   przeglądarka nie wysyła ich ze strony w innej witrynie. Nic tego za Ciebie nie sprawdza.
 4. **Panel pokazuje ekrany modułów zainstalowanych w jego własnym drzewie.** Zbuduj go z tego
    samego wydania co API i z tą samą listą `--module`, jeśli API ją dostało.
 5. **API i sklep mają jeden `REVALIDATE_SECRET`**, a `STOREFRONT_BASE_URL` w API to adres sklepu:

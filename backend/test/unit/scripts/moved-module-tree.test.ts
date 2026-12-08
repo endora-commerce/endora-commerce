@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createMovedModuleTreeFixture,
   createSplitModuleTreeFixture,
+  disposeFixtures,
+  FIXTURE_DISPOSAL_BUDGET,
   endoraSpecifierResolutions,
   KEPT_MODULE,
   keptModuleSpecifier,
@@ -266,10 +268,7 @@ beforeAll(async () => {
   );
 }, prefetchBudget(MOVED_REQUESTS.length + CHECK_REQUESTS.length));
 
-afterAll(() => {
-  moved?.cleanup();
-  agreeing?.cleanup();
-});
+afterAll(() => disposeFixtures(moved, agreeing), FIXTURE_DISPOSAL_BUDGET);
 
 describe('a moved module tree is refused, not reported clean (issue #215)', () => {
   for (const check of CHECKS) {
@@ -592,10 +591,7 @@ describe('a split module tree is read in full, not in half (feature 080, T040a)'
     );
   }, prefetchBudget(SPLIT_REQUESTS.length + HALF_MOVED_REQUESTS.length));
 
-  afterAll(() => {
-    split?.cleanup();
-    halfMoved?.cleanup();
-  });
+  afterAll(() => disposeFixtures(split, halfMoved), FIXTURE_DISPOSAL_BUDGET);
 
   it('resolves every first-party specifier both split trees name inside themselves', () => {
     // The tree this matters most for. It holds 75 of the 76 members of this

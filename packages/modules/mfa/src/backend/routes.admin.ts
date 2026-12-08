@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   ERROR_CODES,
+  isUuidShape,
   mfaResetBulkRequestSchema,
   mfaOrgPolicyRequestSchema,
 } from '@endora-commerce/contracts';
@@ -27,6 +28,13 @@ export interface MfaAdminDeps {
   withdrawFactorGrants: FactorWithdrawal;
   /** Lists the customer-account ids belonging to an organization (US6 bulk). */
   resolveOrganizationCustomerIds: (organizationId: string) => Promise<string[]>;
+  /**
+   * The Organization of a buyer addressed by id, read under the request's
+   * tenant context; `null` when the account does not resolve.
+   */
+  resolveCustomerOrganization: (
+    customerAccountId: string,
+  ) => Promise<{ organizationId: string | null } | null>;
 }
 
 export async function registerMfaAdminRoutes(
@@ -35,12 +43,32 @@ export async function registerMfaAdminRoutes(
 ): Promise<void> {
   const { enrolmentService, auditLogService, requireAdmin, resolveAdminActor } = deps;
 
+  /**
+   * Whether the acting administrator reaches this buyer: the account resolves
+   * through the tenant-scoped read, and its Organization is in the
+   * administrator's reach — the same reach the organization policy route
+   * below checks. An administrator limited to their own organizations
+   * (`sales_representative`) resets a second factor only there.
+   */
+  async function customerInReach(customerId: string): Promise<boolean> {
+    if (!isUuidShape(customerId)) return false;
+    const account = await deps.resolveCustomerOrganization(customerId);
+    if (!account) return false;
+    return orgInScope(account.organizationId ?? '');
+  }
+
   // Single-account reset (FR-025).
   app.post<{ Params: { customerId: string } }>(
     '/api/v1/admin/customers/:customerId/mfa/reset',
     { preHandler: requireAdmin('mfa:reset') },
     async (request) => {
       const { customerId } = request.params;
+      // Asked before anything is removed. 404 rather than 403: the id addresses
+      // the account, so a buyer out of reach is answered exactly as one that
+      // does not exist, and their enrolment is left as it was.
+      if (!(await customerInReach(customerId))) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Customer account not found.');
+      }
       const affected = await enrolmentService.reset({
         subjectType: 'customer',
         subjectId: customerId,
@@ -69,6 +97,11 @@ export async function registerMfaAdminRoutes(
     async (request) => {
       const body = mfaResetBulkRequestSchema.parse(request.body);
       const actorAdminUserId = resolveAdminActor(request).adminUserId;
+      // An organization out of the administrator's reach is answered as the
+      // policy route below answers it: 404, before anything is removed.
+      if ('organizationId' in body && !(await orgInScope(body.organizationId))) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
+      }
       const customerIds =
         'customerIds' in body
           ? body.customerIds
@@ -76,6 +109,9 @@ export async function registerMfaAdminRoutes(
 
       let affected = 0;
       for (const customerId of customerIds) {
+        // A buyer out of reach is skipped, and counted as a buyer with nothing
+        // to reset is: the summary does not tell the two apart.
+        if (!(await customerInReach(customerId))) continue;
         const did = await enrolmentService.reset({
           subjectType: 'customer',
           subjectId: customerId,

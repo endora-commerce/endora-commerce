@@ -144,6 +144,14 @@ ENV DEPLOYMENT=$DEPLOYMENT
 ENV NODE_ENV=production
 ENV PORT=3001
 WORKDIR /app/backend
+
+# The process runs as `node`, the unprivileged user the base image ships, and owns nothing it
+# was built from. What it writes at run time is the local-filesystem assets adapter's
+# `var/`, which `deploy/compose.prod.yml` mounts the `backend-assets` volume over: created
+# here and owned by that user, a new volume takes its owner from it. A volume created by an
+# earlier image is root's and needs one `chown` — the 0.115.0 upgrade notes say how.
+RUN mkdir -p /app/backend/var && chown node:node /app/backend/var
+USER node
 EXPOSE 3001
 
 # Default process: HTTP API + co-located workers, from the built tree (D-165), run as the

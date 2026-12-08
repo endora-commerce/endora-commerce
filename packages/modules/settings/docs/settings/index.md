@@ -165,6 +165,50 @@ keeps its asset or image editor. And removing the flag does not rewrite
 anything: a stored value keeps its line breaks until an operator next edits it
 in the single-line field, which cannot hold them.
 
+### Who may read and change a setting through the generic routes
+
+The generic Settings routes — `GET /api/v1/admin/settings`, `GET …/:code`,
+`PUT …/:code/value` and `DELETE …/:code/values`, which the Settings screen uses —
+need `settings:read` to read and `settings:write` to change. Two manifest fields
+let the module that owns a setting ask for more.
+
+**`hidden: true`** — the setting is managed only on your module's own screen.
+The generic list leaves it out, and the three per-setting routes answer `404
+SETTING_NOT_REGISTERED` for it, reads and writes alike. Your own surface reads
+and writes it through `settingsReadPort` and `settingsAdminService`, which do not
+look at the flag.
+
+**`readPermission` / `writePermission`** — a permission code required **in
+addition to** `settings:read` / `settings:write`:
+
+```ts
+{
+  code: 'your_module.board_fields',
+  name: 'Board fields',
+  groupCode: 'your_section',
+  valueType: 'json',
+  defaultValue: [],
+  readPermission: 'your_module:read',
+  writePermission: 'your_module:configure',
+},
+```
+
+| Route | Without the declared code |
+|-------|---------------------------|
+| `GET /api/v1/admin/settings` | Without `readPermission`: the setting is left out. Without `writePermission`: it is returned with `editable: false` and `missingWritePermission` naming the code, and the screen shows it read-only with a line saying which permission to ask for. |
+| `GET …/:code` | `403` without `readPermission`. Without `writePermission`: `200`, `editable: false`, `missingWritePermission`. |
+| `PUT …/:code/value`, `DELETE …/:code/values` | `403` without `writePermission`. |
+
+Each field stands on its own: a setting that declares only `writePermission` is
+still read on `settings:read` alone. Nothing is inferred from your module's
+other codes, so an undeclared setting behaves exactly as before. Name codes your
+module already enforces on its own screen for the same setting, so that a role
+allowed to change it there is not refused here. A code that neither the core
+permission catalogue nor any module manifest declares stops the backend at boot,
+naming the setting and the code.
+
+A `hidden` setting needs neither field: the generic routes do not serve it.
+
 ### Validating writes, and saying a value is not in force
 
 Two contribution registries let the module that declared a setting answer for

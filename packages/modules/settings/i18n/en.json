@@ -170,6 +170,7 @@
   "activation.managedOnPlatformScreen": "Switched on and off on the Modules screen.",
   "activation.openPlatformScreen": "Open Modules",
   "editor.readOnlyReason": "The module that owns these settings is switched off. Their stored values are kept and become editable again when it is switched on.",
+  "editor.missingWritePermission": "You can see this setting but not change it: that needs the {permission} permission, which your role does not have.",
   "nav.settings.label": "Settings",
   "tabs.settings": "Settings",
   "tabs.groups": "Groups",
