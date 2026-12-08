@@ -12,6 +12,7 @@ import type {
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import type { CartService } from './cart-service.js';
+import type { CartApprovalService } from './cart-approval-service.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 
 /**
@@ -72,6 +73,11 @@ export class CartReadService implements CartReadPort {
 export function createCartWritePort(
   emFactory: () => EntityManager,
   getService: () => CartService,
+  /**
+   * The approval re-arm a replaced basket stages beside its new lines
+   * (`replaceItemsForCustomer`); absent, the seed touches no approval.
+   */
+  getApproval?: () => Pick<CartApprovalService, 'reArmWithin'>,
 ): CartWritePort {
   const read = new CartReadService(emFactory);
 
@@ -182,6 +188,10 @@ export function createCartWritePort(
       // what an earlier seed said about their origin is no longer true of it.
       seededCart.sourceQuoteRequestId = options?.sourceQuoteRequestId ?? null;
       seededCart.lastActivityAt = new Date();
+      // The basket now holds other lines than any approval covered: an approved
+      // basket goes back to its approver and a submitted one to its buyer, as a
+      // line edited by hand sends it, in the flush that writes the seed.
+      getApproval?.().reArmWithin(em, seededCart, { customerAccountId: ctx.customerAccountId });
       await em.flush();
 
       const seeded = await read.findById(cart.id);

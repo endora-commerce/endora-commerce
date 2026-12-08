@@ -167,7 +167,9 @@ describe('admin global search — configuration API (spec 150)', () => {
     expect(await searchIds(h, GS_COOKIES.restricted, `CFG${T}`, 'orders.order')).toEqual([orderId]);
   });
 
-  it('holds a write through the generic Settings API to the same allow-list', async () => {
+  it('is not served by the generic Settings API, which writes nothing', async () => {
+    // `admin_search.entity_fields` is hidden: this screen is its only surface,
+    // so the generic routes answer it as they answer an unregistered code.
     const before = await getView();
     const res = await h.app.inject({
       method: 'PUT',
@@ -175,8 +177,8 @@ describe('admin global search — configuration API (spec 150)', () => {
       cookies: GS_COOKIES.admin,
       payload: { scope: 'all', value: { version: 1, entities: { 'orders.order': { enabled: true, fields: ['password'] } } } },
     });
-    expect(res.statusCode).toBe(422);
-    expect((res.json() as { error: { code: string } }).error.code).toBe('VALIDATION_FAILED');
+    expect(res.statusCode).toBe(404);
+    expect((res.json() as { error: { code: string } }).error.code).toBe('SETTING_NOT_REGISTERED');
     expect((await getView()).version).toBe(before.version);
   });
 

@@ -42,38 +42,23 @@ export default async function RegisterPage({
   const { locale } = await getServerContext();
   const t = tForLocale(locale);
 
-  // `specs/191-membership-join-requests/` FR-050 — the registrant asked to join
-  // an existing company; the page names neither the company nor the tax ID.
-  if (params.status === 'join-requested') {
+  // One acknowledgement after every registration: the backend answers every
+  // tax ID the same way and tells the registrant by e-mail whether a company
+  // was registered, a request to join one was sent, or the tax ID already has
+  // an account. The page names no company, tax ID or address. `pending` and
+  // `join-requested` are the earlier acknowledgement links, kept working.
+  if (params.status === 'submitted' || params.status === 'pending' || params.status === 'join-requested') {
     return (
       <>
         <Hook code="register.top" />
         <div className="b2b-auth">
-          <h1>{t('auth.register.joinRequested.heading')}</h1>
+          <h1>{t('auth.register.submitted.heading')}</h1>
           <p className="b2b-auth__success" role="status">
-            {t('auth.register.joinRequested.sent')}
+            {t('auth.register.submitted.body')}
           </p>
+          <p className="b2b-auth__hint">{t('auth.register.submitted.spamHint')}</p>
           <p className="b2b-auth__hint">
-            {t('auth.register.pending.verifiedPrompt')}{' '}
-            <LocalizedLink href="/login">{t('nav.login')}</LocalizedLink>.
-          </p>
-        </div>
-        <Hook code="register.bottom" />
-      </>
-    );
-  }
-
-  if (params.status === 'pending') {
-    return (
-      <>
-        <Hook code="register.top" />
-        <div className="b2b-auth">
-          <h1>{t('auth.register.pending.heading')}</h1>
-          <p className="b2b-auth__success">
-            {t('auth.register.pending.sent')}
-          </p>
-          <p className="b2b-auth__hint">
-            {t('auth.register.pending.verifiedPrompt')}{' '}
+            {t('auth.common.haveAccountPrompt')}{' '}
             <LocalizedLink href="/login">{t('nav.login')}</LocalizedLink>.
           </p>
         </div>

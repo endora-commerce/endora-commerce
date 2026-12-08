@@ -1175,6 +1175,8 @@ export async function registerOrganizationsAdminRoutes(
       const result = await invitationService.invite(
         { organizationId: org.id, customerAccountId: null },
         { email: body.email, ...(body.roleId ? { roleId: body.roleId } : {}) },
+        // The operator sees every Organization: an address already in use elsewhere is refused.
+        { refuseAddressOfAnotherOrganization: true },
       );
       reply.status(201);
       return {

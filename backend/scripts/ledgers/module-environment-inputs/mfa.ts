@@ -15,4 +15,11 @@ export const entries = {
       'itself. The store cannot be the home of the key that opens the store. Nothing to ' +
       'drain — this entry is here to say so, not to schedule anything.',
   },
+  MFA_SECRET_ENCRYPTION_KEY_PREVIOUS: {
+    classification: 'bootstrap' as const,
+    reason:
+      'The keys MFA_SECRET_ENCRYPTION_KEY held before it was changed, so the store can still ' +
+      'open what was written under them. For the reason above it cannot live in the store it ' +
+      'opens. Nothing to drain.',
+  },
 };

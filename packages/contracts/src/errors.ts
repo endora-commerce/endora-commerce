@@ -14,6 +14,9 @@ export const ERROR_CODES = {
   UNAUTHORIZED: 'UNAUTHORIZED',
   FORBIDDEN: 'FORBIDDEN',
   RATE_LIMITED: 'RATE_LIMITED',
+  // 403 — a state-changing request that carries cookies, sent from a page
+  // outside this deployment's own origins (`platform/src/http/request-origin.ts`).
+  REQUEST_ORIGIN_NOT_ALLOWED: 'REQUEST_ORIGIN_NOT_ALLOWED',
   VERSION_CONFLICT: 'VERSION_CONFLICT',
   // Issue #417 — a typed money amount with more than two decimal places
   // (`money-input.ts`). Refused, never rounded.
@@ -999,6 +1002,16 @@ export const ERROR_CODES = {
   // decision was invalid or refused by its owner), so nothing was applied.
   POLICY_EVALUATION_FAILED: 'POLICY_EVALUATION_FAILED',
 
+  /**
+   * 422 — an operator-configured destination (a webhook target, a feed
+   * delivery host, a relay or container URL, a credential's endpoint) does not
+   * point at a public address, and the deployment's `OUTBOUND_ALLOWED_CIDRS`
+   * does not list it. `details.field` names the field, `details.reason` why.
+   * Raised by the platform's outbound-destination guard for every module that
+   * stores a destination. Nothing was saved.
+   */
+  OUTBOUND_DESTINATION_NOT_ALLOWED: 'OUTBOUND_DESTINATION_NOT_ALLOWED',
+
   // Record merge (`specs/192-organization-merge/` data-model §6) — the
   // platform's merge mechanism, shared by every host type; `record-merge.ts`
   // documents each.
@@ -1175,6 +1188,12 @@ export const ERROR_CODES = {
    * withdrawn with the account's pending sign-ins.
    */
   MFA_FEDERATED_HANDOFF_INVALID: 'MFA_FEDERATED_HANDOFF_INVALID',
+  /**
+   * A customer asked to link a sign-in provider the account already has an
+   * identity of (`POST /api/v1/account/mfa/social-links/:provider/link`): one
+   * link per provider per account, so the existing one is removed first.
+   */
+  MFA_SOCIAL_PROVIDER_ALREADY_LINKED: 'MFA_SOCIAL_PROVIDER_ALREADY_LINKED',
   // Feature 055 — Custom Fields Layer.
   CUSTOM_FIELD_NOT_FOUND: 'CUSTOM_FIELD_NOT_FOUND',
   CUSTOM_FIELD_KEY_CONFLICT: 'CUSTOM_FIELD_KEY_CONFLICT',

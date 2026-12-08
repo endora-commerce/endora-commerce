@@ -79,3 +79,4 @@ polecenia mają postać `pnpm --filter backend run cli -- settings <command>`.
 | Polecenie | Działanie |
 | --- | --- |
 | `pnpm run cli settings cache-clear` | Czyści wybrane (albo wszystkie) przestrzenie nazw pamięci podręcznej w Redis. |
+| `pnpm run cli settings reencrypt-secrets` | Ponownie szyfruje bieżącym kluczem każdą zapisaną wartość ustawienia sekretnego. |

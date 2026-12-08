@@ -34,10 +34,14 @@ import {
  * Rules:
  *   - An Organization's administrator invites by email and, optionally, a role
  *     **id** of that Organization — its *Member* role when none is named
- *     (`specs/170-organization-roles/` WP-03, FR-005). Existing
- *     CustomerAccount with that email rejects with
- *     EMAIL_ALREADY_IN_ORGANIZATION (same org) or
- *     EMAIL_BELONGS_TO_ANOTHER_ORGANIZATION (different org).
+ *     (`specs/170-organization-roles/` WP-03, FR-005). An address of an
+ *     account of the inviting Organization is refused
+ *     EMAIL_ALREADY_IN_ORGANIZATION. Any other address is invited, an
+ *     account of another Organization included, so the storefront answer is
+ *     the same for every address outside the Organization; such an
+ *     invitation cannot be accepted, because the accept refuses an address
+ *     that already has an account. Only an operator's caller asks for
+ *     EMAIL_BELONGS_TO_ANOTHER_ORGANIZATION instead.
  *   - A personal Organization cannot invite (feature 051) — refused first,
  *     before the role is resolved (owner ruling PR-3, R-34).
  *   - One pending invitation per (org, email) — partial unique index in
@@ -61,6 +65,17 @@ const PREDEFINED_ROLE_ENGLISH_NAMES: Readonly<Record<'administrator' | 'member',
 export interface InvitationResult {
   invitation: OrganizationInvitation;
   rawToken: string;
+}
+
+export interface InviteOptions {
+  /**
+   * Refuse an address that already belongs to an account of another
+   * Organization with `409 EMAIL_BELONGS_TO_ANOTHER_ORGANIZATION`. For the
+   * operator's Admin UI, which sees every Organization anyway; a storefront
+   * administrator's invitation leaves it off and gets the same answer for every
+   * address outside their Organization.
+   */
+  readonly refuseAddressOfAnotherOrganization?: boolean;
 }
 
 /**
@@ -127,6 +142,7 @@ export class InvitationService {
   async invite(
     actor: { organizationId: string; customerAccountId?: string | null },
     input: { email: string; roleId?: string },
+    options: InviteOptions = {},
   ): Promise<InvitationResult> {
     const em = this.deps.emFactory();
     // This module keeps a row of its own on the same address, so it folds it
@@ -149,7 +165,10 @@ export class InvitationService {
       );
     }
 
-    // Pre-check existing membership.
+    // Pre-check existing membership. The inviting Organization's own member
+    // is refused: its administrator reads that member in the members list
+    // anyway. An account of another Organization is refused only when the
+    // caller asks — otherwise the address is invited like any other.
     const existingByEmail = await this.deps.accounts.read.findByEmail(invitedEmail);
     if (existingByEmail) {
       if (existingByEmail.organizationId === actor.organizationId) {
@@ -159,11 +178,13 @@ export class InvitationService {
           'This email already belongs to a member of your organization.',
         );
       }
-      throw new HttpError(
-        409,
-        ERROR_CODES.EMAIL_BELONGS_TO_ANOTHER_ORGANIZATION,
-        'This email belongs to a member of another organization.',
-      );
+      if (options.refuseAddressOfAnotherOrganization) {
+        throw new HttpError(
+          409,
+          ERROR_CODES.EMAIL_BELONGS_TO_ANOTHER_ORGANIZATION,
+          'This email belongs to a member of another organization.',
+        );
+      }
     }
 
     const rawToken = randomBytes(32).toString('base64url');

@@ -72,6 +72,11 @@ x-backend-env: &backend-env
   NEWSLETTER_TOKEN_SECRET: ${NEWSLETTER_TOKEN_SECRET}
   SETTINGS_SECRET_ENCRYPTION_KEY: ${SETTINGS_SECRET_ENCRYPTION_KEY}
   MFA_SECRET_ENCRYPTION_KEY: ${MFA_SECRET_ENCRYPTION_KEY}
+  # The keys the two above held before they were changed, comma-separated.
+  # Empty except while values are re-encrypted under the current key — see
+  # "Rotating the encryption keys" in the 0.115.0 upgrade notes.
+  SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS: ${SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS:-}
+  MFA_SECRET_ENCRYPTION_KEY_PREVIOUS: ${MFA_SECRET_ENCRYPTION_KEY_PREVIOUS:-}
   # Federated sign-in (Google / Microsoft, issue #1279). A provider is offered
   # only when both its id and secret are set AND its `mfa.*_enabled` setting is
   # on. Register `https://${API_DOMAIN}/api/v1/auth/{customer|admin}/oauth/

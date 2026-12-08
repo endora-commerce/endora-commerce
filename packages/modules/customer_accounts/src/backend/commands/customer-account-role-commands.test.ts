@@ -312,6 +312,23 @@ describe('customer_account.remove_member', () => {
     expect(outcome.after).toBeNull();
   });
 
+  it('announces the member’s removal as customer_account.deleted.v1', async () => {
+    const { accounts, deps, admin, member } = fixture();
+    accounts.seed(ORG, admin.id);
+    const target = accounts.seed(ORG, member.id);
+    const command = makeRemoveMemberCommand(deps, { organizationId: ORG, customerAccountId: target.id });
+    const outcome = await run(command);
+    expect(command.event?.(outcome.result)).toEqual({
+      eventName: 'customer_account.deleted.v1',
+      payload: {
+        eventId: expect.any(String),
+        occurredAt: expect.any(String),
+        customerAccountId: target.id,
+        organizationId: ORG,
+      },
+    });
+  });
+
   it('refuses removing the last active administrator under a lock (R-29)', async () => {
     const { accounts, deps, admin } = fixture();
     const only = accounts.seed(ORG, admin.id);

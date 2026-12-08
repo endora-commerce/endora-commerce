@@ -1,15 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import {
   ERROR_CODES,
   permissionsNotHeld,
   type AdminUserReadPort,
+  type RemoveAdminRoleOptions,
   type UpsertAdminRoleOptions,
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { Command, CommandActor, CommandBus } from '@endora-commerce/platform/commands';
 import { AdminRole } from '../entities/admin-role.entity.js';
 import { PLATFORM_ADMINISTRATOR_ROLE_CODE } from './platform-administrator-role.js';
 import type { PermissionCatalogueService } from './permission-catalogue.service.js';
@@ -27,11 +28,14 @@ import type { PermissionCatalogueService } from './permission-catalogue.service.
  *     it is the role installation guarantees.
  *   - a write made on an administrator's behalf (`options.grantor`) is held to
  *     that administrator's own permissions: a grantor without `*` may neither
- *     write a role holding a code they lack nor change a role that already
- *     holds one, and may not change a role the platform or a module seeds
- *     (`platform_admin` included). A write with no grantor — a module seeding
- *     its roles, the bootstrap CLI, an upgrade step — is a platform write and
- *     is not held to any ceiling.
+ *     write a role holding a code they lack nor change or delete a role that
+ *     already holds one, and may not change a role the platform or a module
+ *     seeds (`platform_admin` included). A write with no grantor — a module
+ *     seeding its roles, the bootstrap CLI, an upgrade step — is a platform
+ *     write and is not held to any ceiling.
+ *   - every write is one Command (`admin_role.upsert`, `admin_role.delete`),
+ *     and its history entry carries the role's whole grant before and after —
+ *     see {@link adminRoleHistoryState}.
  *   - a Role with assigned AdminUsers cannot be deleted (409); reassign or
  *     deactivate the users first. A **soft-deleted** admin still counts
  *     (issue #168): restoring the account restores its role, so the assignment
@@ -182,19 +186,47 @@ export function grantExceededRefusal(missing: readonly string[]): HttpError {
   );
 }
 
+/**
+ * What a role's history entry records: the role's code and name, its whole
+ * permission set and its two-factor flag. A role is a platform-global record,
+ * so its values may be recorded (`specs/conventions/audit-state.md` §5), and
+ * the grant is the point — the history shows exactly which codes and flags a
+ * write changed.
+ */
+export function adminRoleHistoryState(role: Pick<AdminRole, 'code' | 'name' | 'permissions' | 'requiresTwoFactor'>): Record<string, unknown> {
+  return {
+    code: role.code,
+    name: role.name,
+    permissions: [...(role.permissions ?? [])],
+    requiresTwoFactor: role.requiresTwoFactor,
+  };
+}
+
+/** The actor a run without a bus hands its Command; nothing is recorded on that path. */
+const NO_BUS_ACTOR: CommandActor = {
+  actorAdminUserId: null,
+  impersonatedCustomerAccountId: null,
+  kind: 'system',
+};
+
 export class AdminRoleService {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly permissionCatalogue: PermissionCatalogueService,
     /** `adminUserReadPort` — who still holds a role (feature 075, Phase C). */
     private readonly adminUsers: AdminUserReadPort,
-    private readonly auditLog?: AuditPort,
+    /**
+     * The Command Bus every role write runs through (Constitution XIII). Absent
+     * only in a unit test that composes nothing, where the Command runs on the
+     * factory's EntityManager and records no history entry.
+     */
+    private readonly commandBus?: Pick<CommandBus, 'run'>,
   ) {}
 
-  #audit(em: EntityManager, action: string, objectId: string, stateBefore: Record<string, unknown> | null, stateAfter: Record<string, unknown> | null): void {
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, { action, objectType: 'admin_role', objectId, stateBefore, stateAfter });
-    }
+  async #run<T>(command: Command<T>): Promise<T> {
+    if (this.commandBus) return this.commandBus.run(command);
+    const outcome = await command.run({ em: this.emFactory(), actor: NO_BUS_ACTOR });
+    return outcome.result;
   }
 
   /**
@@ -218,6 +250,11 @@ export class AdminRoleService {
     return row;
   }
 
+  /**
+   * `admin_role.upsert`. The entry's `before` is the stored role's grant, or
+   * `null` for a role this write creates; its `after` is the grant written.
+   * The Command is not reversible, as the write it replaced was not.
+   */
   async upsertByCode(
     input: UpsertAdminRoleInput,
     options: UpsertAdminRoleOptions = {},
@@ -229,39 +266,49 @@ export class AdminRoleService {
       input.code === PLATFORM_ADMIN_CODE
         ? [WILDCARD]
         : this.#normalizePermissions(input.permissions);
-    const em = this.emFactory();
-    let role = await em.findOne(AdminRole, { code: input.code });
-    if (options.grantor) {
-      this.#assertWithinGrantorCeiling(options.grantor.permissions, input.code, role, permissions);
-    }
-    if (role) {
-      role.name = input.name;
-      role.permissions = permissions;
-      role.requiresTwoFactor = input.requiresTwoFactor ?? role.requiresTwoFactor;
-      this.#audit(em, 'admin_role.upsert', role.id, null, { code: role.code, name: role.name });
-      await em.flush();
-      return role;
-    }
-    role = em.create(AdminRole, {
-      code: input.code,
-      name: input.name,
-      permissions,
-      requiresTwoFactor: input.requiresTwoFactor ?? false,
+    // The entry names the role by id, so a role this write creates is given
+    // its id before the Command runs.
+    const known = await this.emFactory().findOne(AdminRole, { code: input.code });
+    const objectId = known?.id ?? randomUUID();
+    return this.#run<AdminRole>({
+      action: 'admin_role.upsert',
+      objectType: 'admin_role',
+      objectId,
+      run: async ({ em }) => {
+        const role = await em.findOne(AdminRole, { code: input.code });
+        if (options.grantor) {
+          this.#assertWithinGrantorCeiling(options.grantor.permissions, input.code, role, permissions);
+        }
+        if (role) {
+          const before = adminRoleHistoryState(role);
+          role.name = input.name;
+          role.permissions = permissions;
+          role.requiresTwoFactor = input.requiresTwoFactor ?? role.requiresTwoFactor;
+          await em.flush();
+          return { result: role, before, after: adminRoleHistoryState(role) };
+        }
+        const created = em.create(AdminRole, {
+          id: objectId,
+          code: input.code,
+          name: input.name,
+          permissions,
+          requiresTwoFactor: input.requiresTwoFactor ?? false,
+        });
+        try {
+          await em.persist(created).flush();
+        } catch (err) {
+          if (err instanceof UniqueConstraintViolationException) {
+            throw new HttpError(
+              409,
+              ERROR_CODES.ADMIN_ROLE_CODE_TAKEN,
+              'A role with that code already exists.',
+            );
+          }
+          throw err;
+        }
+        return { result: created, before: null, after: adminRoleHistoryState(created) };
+      },
     });
-    this.#audit(em, 'admin_role.upsert', role.id, null, { code: role.code, name: role.name });
-    try {
-      await em.persist(role).flush();
-    } catch (err) {
-      if (err instanceof UniqueConstraintViolationException) {
-        throw new HttpError(
-          409,
-          ERROR_CODES.ADMIN_ROLE_CODE_TAKEN,
-          'A role with that code already exists.',
-        );
-      }
-      throw err;
-    }
-    return role;
   }
 
   /**
@@ -291,36 +338,56 @@ export class AdminRoleService {
     if (missing.length > 0) throw grantExceededRefusal(missing);
   }
 
-  async remove(id: string): Promise<void> {
-    const em = this.emFactory();
+  /**
+   * `admin_role.delete`. The entry's `before` is the deleted role's grant.
+   *
+   * Given a grantor, the deletion is held to the same ceiling as a write: a
+   * grantor without `*` may not delete a role holding a code their own role
+   * lacks (`ADMIN_ROLE_GRANT_EXCEEDED`), assigned or not.
+   */
+  async remove(id: string, options: RemoveAdminRoleOptions = {}): Promise<void> {
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Admin role not found.');
-    const role = await em.findOne(AdminRole, { id });
-    if (!role) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Admin role not found.');
-    // The platform-administrator role is protected by its code, not by the
-    // registry: that set is filled at boot by the modules that seed a role, and
-    // the role installation guarantees must not depend on a hook having run.
-    if (role.code === PLATFORM_ADMIN_CODE || SYSTEM_ROLE_CODES.has(role.code)) {
-      throw protectedRoleRefusal(role.code);
-    }
-    // Every assignee a restore returns, live or binned (issue #168).
-    //
-    // A soft delete does not release the assignment: the row keeps its
-    // `admin_role_id`, and restoring the account restores the role with it. So
-    // counting live assignees only made the guard pass on a role that was still
-    // held — and the delete it let through hit `admin_users_admin_role_fk`
-    // (`on delete restrict`) and answered 500. The operator was told the role
-    // was unused, confirmed, and got a server error.
-    //
-    // The two populations are still counted apart, because the remedy differs:
-    // reassign a live admin, purge or restore-and-reassign a deleted one. Each
-    // refusal carries its token in `details.code` — that is what keys the
-    // sentence — and its count, which the sentence interpolates.
-    const assignees = await this.adminUsers.listByRoleId(role.id);
-    const live = assignees.filter((admin) => admin.deletedAt === null).length;
-    const refusal = roleInUseRefusal(live, assignees.length - live);
-    if (refusal) throw refusal;
-    this.#audit(em, 'admin_role.delete', role.id, { code: role.code }, null);
-    await em.remove(role).flush();
+    await this.#run<void>({
+      action: 'admin_role.delete',
+      objectType: 'admin_role',
+      objectId: id,
+      run: async ({ em }) => {
+        const role = await em.findOne(AdminRole, { id });
+        if (!role) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Admin role not found.');
+        // The platform-administrator role is protected by its code, not by the
+        // registry: that set is filled at boot by the modules that seed a role, and
+        // the role installation guarantees must not depend on a hook having run.
+        if (role.code === PLATFORM_ADMIN_CODE || SYSTEM_ROLE_CODES.has(role.code)) {
+          throw protectedRoleRefusal(role.code);
+        }
+        // A role above the grantor is not theirs to delete, as it is not theirs
+        // to change. Seeded roles were refused above for everyone, so only the
+        // codes the role holds are compared.
+        if (options.grantor) {
+          this.#assertWithinGrantorCeiling(options.grantor.permissions, role.code, role, []);
+        }
+        // Every assignee a restore returns, live or binned (issue #168).
+        //
+        // A soft delete does not release the assignment: the row keeps its
+        // `admin_role_id`, and restoring the account restores the role with it. So
+        // counting live assignees only made the guard pass on a role that was still
+        // held — and the delete it let through hit `admin_users_admin_role_fk`
+        // (`on delete restrict`) and answered 500. The operator was told the role
+        // was unused, confirmed, and got a server error.
+        //
+        // The two populations are still counted apart, because the remedy differs:
+        // reassign a live admin, purge or restore-and-reassign a deleted one. Each
+        // refusal carries its token in `details.code` — that is what keys the
+        // sentence — and its count, which the sentence interpolates.
+        const assignees = await this.adminUsers.listByRoleId(role.id);
+        const live = assignees.filter((admin) => admin.deletedAt === null).length;
+        const refusal = roleInUseRefusal(live, assignees.length - live);
+        if (refusal) throw refusal;
+        const before = adminRoleHistoryState(role);
+        await em.remove(role).flush();
+        return { result: undefined, before, after: null };
+      },
+    });
   }
 
   /**

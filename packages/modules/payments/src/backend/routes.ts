@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { receivePaymentRequestSchema } from '@endora-commerce/contracts';
-import type { ReceivePaymentHandler } from './services/receive-payment-handler.js';
+import { SETTLEMENT_MISMATCH_KEY, type ReceivePaymentHandler } from './services/receive-payment-handler.js';
 import type { PaymentService } from './services/payment-service.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
@@ -100,6 +100,9 @@ function serializePayment(p: {
     refundedAmount: Number(p.refundedAmount ?? '0'),
     refundedAt: (p.providerDetails?.['refundedAt'] as string | undefined) ?? null,
     refundReference: (p.providerDetails?.['refundReference'] as string | undefined) ?? null,
+    // A settlement that was not applied because its amount or currency differs
+    // from what the attempt was owed (`ReceivePaymentHandler.receive`).
+    settlementMismatch: p.providerDetails?.[SETTLEMENT_MISMATCH_KEY] ?? null,
     updatedAt: p.updatedAt ? p.updatedAt.toISOString() : null,
     currency: p.currency,
     paidAt: p.paidAt ? p.paidAt.toISOString() : null,

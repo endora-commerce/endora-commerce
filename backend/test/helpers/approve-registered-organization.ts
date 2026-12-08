@@ -22,7 +22,19 @@ export async function approveRegisteredOrganization(
   );
 }
 
-/** The Organization id out of a `POST /api/v1/organizations/register` response body. */
-export function registeredOrganizationId(register: { json(): unknown }): string {
-  return (register.json() as { data: { organization: { id: string } } }).data.organization.id;
+/**
+ * The Organization a `POST /api/v1/organizations/register` created, read by its
+ * first user's e-mail address: the reply is the same for every tax ID and names
+ * no Organization.
+ */
+export async function registeredOrganizationId(h: BackendServerHandle, email: string): Promise<string> {
+  const [row] = (await h
+    .em()
+    .fork()
+    .getConnection()
+    .execute(`select "organization_id" from "customer_accounts" where "email" = ?`, [email.toLowerCase()])) as Array<{
+    organization_id: string;
+  }>;
+  if (!row) throw new Error(`No account was registered for ${email}`);
+  return row.organization_id;
 }

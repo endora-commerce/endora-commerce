@@ -734,7 +734,7 @@ No persistent entity. This feature adds no table and no migration.
   `example_overlay` decorates `pricingService` and `acceptance_overlay` decorates its own
   registration. Measured with a grep over `backend/src/apps/` at `ff7efc3e8`, and unchanged at
   `babfae111` (0.112.0). The warning therefore lands on fixtures and on client instances only.
-- Paid modules from `../paid-modules` are not in this workspace (D-265), so they have origin
+- Paid modules from the commercial modules' checkout are not in this workspace (D-265), so they have origin
   `package` and get `observe` only until a signed first-party list exists (D-296.8).
 - Time budgets are platform constants plus an optional per-declaration value under the cap. They are
   not operator Settings. No secret is involved.

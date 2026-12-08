@@ -956,6 +956,18 @@ export const manifest = defineModuleManifest({
         { key: 'requestedName', label: 'Company name as typed', sampleValue: 'Acme Sp. z o.o.' },
       ],
     },
+    // The registration reply is the same for every tax ID; a tax ID that
+    // already has a business account the registrant cannot ask to join is
+    // told by this e-mail, and nothing is written.
+    {
+      code: 'organization_registration_tax_id_registered',
+      name: 'Registration — business already has an account (customer)',
+      group: 'organizations',
+      variables: [
+        { key: 'requestedName', label: 'Company name as typed', sampleValue: 'Acme Sp. z o.o.' },
+        { key: 'taxId', label: 'Tax ID', sampleValue: 'PL5260001246' },
+      ],
+    },
   ],
   /**
    * What a member's organization role may do with the Organization itself.

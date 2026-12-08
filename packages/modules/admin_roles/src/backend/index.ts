@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type {
   AdminRolePort,
   AdminUserReadPort,
@@ -44,7 +44,8 @@ import { AdminRole } from './entities/admin-role.entity.js';
 
 export interface AdminRolesCradle {
   readonly emFactory: () => EntityManager;
-  readonly auditLogService: AuditPort;
+  /** Every role write runs through it (Constitution XIII). */
+  readonly commandBus: CommandBus;
   /**
    * Core manifests + this deployment's overlay modules (feature 057).
    *
@@ -95,12 +96,14 @@ export function registerModule(ctx: ModuleContext): void {
 
     adminRoleService: ctx
       .asFunction(
-        ({ emFactory, permissionCatalogueService, auditLogService }: AdminRolesCradle) =>
+        ({ emFactory, permissionCatalogueService }: AdminRolesCradle) =>
           new AdminRoleService(
             emFactory,
             permissionCatalogueService,
             adminUsers,
-            auditLogService,
+            // Read per call, as every input here is: role writes run as
+            // Commands, and the bus is the platform's to compose.
+            { run: (command) => ctx.cradle<AdminRolesCradle>().commandBus.run(command) },
           ),
       )
       .singleton(),

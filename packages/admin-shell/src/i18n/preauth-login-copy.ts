@@ -62,7 +62,7 @@ export const loginCopy = {
  * with a crafted link; the screen words it here and reads any other value as
  * {@link loginCopy}`.failed` (`federatedSignInErrorLine`). The contract's type
  * makes a code added to `federatedSignInErrorCodeSchema` a compile error here
- * until it has a line. The last three are customer-only refusals the admin
+ * until it has a line. The last four are customer-only refusals the admin
  * surface never produces; they still have a line, so no code goes unworded.
  */
 export const federatedSignInErrorCopy = {
@@ -79,6 +79,7 @@ export const federatedSignInErrorCopy = {
   registration_disabled_in_channel: 'Sign-in failed. Please try again.',
   sales_channel_sign_in_required: 'Sign-in failed. Please try again.',
   sales_channel_not_permitted: 'Sign-in failed. Please try again.',
+  account_link_required: 'Sign-in failed. Please try again.',
 } as const satisfies Record<FederatedSignInErrorCode, string>;
 
 /**

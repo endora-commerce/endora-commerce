@@ -50,7 +50,7 @@ describe('email verification flow', () => {
         acceptedTermsVersion: '1.0.0',
       },
     });
-    expect(register.statusCode).toBe(201);
+    expect(register.statusCode).toBe(202);
 
     // Fixture path: the test fetches the token synthesised by the registration
     // service from Mailhog or from a `/test-hooks` probe endpoint exposed only

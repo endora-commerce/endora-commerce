@@ -2796,7 +2796,7 @@ reload }` from one `GET` of a list's offered-fields endpoint; `reload()` reads i
 - 170cd2f: The invoice PDF and the admin invoice screen print the invoice's KSeF number whatever any module's state
   - **PDF.** `invoices.InvoiceHeader` prints `<labelKsefNumber>: <number>` directly under the title row when the invoice has a KSeF number. The label defaults to `Numer w KSeF` and can be changed in the template builder. There is no prop to hide the row. The row is left out only while a block that prints the number itself (a registration with `printsKsefReferenceNumber: true`) is present and placed in the template. For the built-in layout, present is enough. The number is printed exactly once, including for a number an accounting vendor recorded while the KSeF module is off or absent.
   - **Admin.** The invoice detail screen shows a _KSeF number_ row whenever the invoice has one. The `invoice.detail.after` zone is unchanged.
-  - The KSeF module sets `printsKsefReferenceNumber: true` on `ksef.InvoiceSection`, so an invoice that places that section prints its number once, from the section, as before. That module has since left this repository; its release with the change is cut from the paid-modules repository.
+  - The KSeF module sets `printsKsefReferenceNumber: true` on `ksef.InvoiceSection`, so an invoice that places that section prints its number once, from the section, as before. That module has since left this repository; its release with the change is cut separately.
   - `mod-i18n` adds `invoiceDetail.field.ksefNumber` in English and Polish.
 
 - 2584b73: The KSeF module's two permission labels move into its own bundle
@@ -2808,8 +2808,8 @@ reload }` from one `GET` of a list's offered-fields endpoint; `reload()` reads i
   both packages are upgraded together; with the new `mod-i18n` and an older `mod-ksef`, the two
   permissions show their codes until the module is upgraded too.
 
-  The `mod-ksef` half of this change is released from the paid-modules repository, which the module left for
-  (feature 134); this repository no longer versions `@endora-commerce/mod-ksef`.
+  The `mod-ksef` half of this change is released separately; the module left this repository
+  (feature 134), which no longer versions `@endora-commerce/mod-ksef`.
 
 - Updated dependencies [0af8db8]
 - Updated dependencies [7b1f09e]
@@ -2830,8 +2830,8 @@ reload }` from one `GET` of a list's offered-fields endpoint; `reload()` reads i
   `adminRoles.permission.pim_ergonode:read` and `adminRoles.permission.pim_ergonode:write` ("View
   Ergonode integration", "Manage Ergonode integration", with their Polish translations) leave
   `@endora-commerce/mod-i18n`'s shared bundle. `@endora-commerce/mod-pim-ergonode` ships them in its
-  own `i18n/` bundle from its next release, which is cut from the paid-modules repository now that the
-  connector has left this one; until an instance runs that release beside this `mod-i18n`, the two
+  own `i18n/` bundle from its next release, which is cut separately now that the
+  connector has left this repository; until an instance runs that release beside this `mod-i18n`, the two
   permissions show their codes in the role editor.
 
 - Updated dependencies [8a88460]

@@ -264,6 +264,15 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'packaging unit would take past the bound. `VALIDATION_FAILED` is not reused: the envelope ' +
       'never translates that code.',
   },
+  REQUEST_ORIGIN_NOT_ALLOWED: {
+    to: '_i18n',
+    reason:
+      'Minted for a state-changing request that carries cookies and comes from a page outside the ' +
+      'deployment\'s configured origins (403). One code for every route, so it sits in the platform ' +
+      'block; its raiser is the platform HTTP layer\'s `onRequest` check (`request-origin.ts`), ' +
+      'before any module sees the request. `FORBIDDEN` is not reused: its sentence speaks of ' +
+      'permissions, and this answer is about where the request came from.',
+  },
   // `specs/176-command-hooks-outbox/` P2 — the Command Bus's three answers to a
   // misused command-hook seam. No module owns a Command's hook chain.
   COMMAND_EXTENSION_UNCLAIMED: {
@@ -445,6 +454,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'dead: only a failed delivery can be retried. A 409. The raiser is the platform\'s ' +
       '`command_outbox.retry` Command.',
   },
+  OUTBOUND_DESTINATION_NOT_ALLOWED: {
+    to: '_i18n',
+    reason:
+      'Minted for an operator-configured destination that is not a public address and that the ' +
+      'deployment\'s OUTBOUND_ALLOWED_CIDRS does not list: a webhook target, a feed delivery host, a ' +
+      'relay or tag-container URL, a credential\'s endpoint. A 422, nothing saved. The raiser is the ' +
+      'platform\'s outbound-destination guard in `@endora-commerce/platform/http`.',
+  },
   POLICY_EVALUATION_FAILED: {
     to: '_i18n',
     reason:
@@ -606,6 +623,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'storefront tries to redeem: unknown, expired, already used, bound to another browser, ' +
       'asked on another sales channel or withdrawn. The noun is the federated sign-in, which ' +
       'this module owns; the one raise site is `mfa`\'s `POST /api/v1/auth/customer/oauth/exchange`.',
+  },
+  MFA_SOCIAL_PROVIDER_ALREADY_LINKED: {
+    to: 'mfa',
+    reason:
+      'Minted for the refusal of a link ticket for a sign-in provider the customer account ' +
+      'already has an identity of: one link per provider per account. The noun is the linked ' +
+      'sign-in identity, which this module owns; the one raise site is `mfa`\'s ' +
+      '`POST /api/v1/account/mfa/social-links/:provider/link`.',
   },
   MFA_DEACTIVATION_BLOCKED: {
     to: 'mfa',
@@ -3830,6 +3855,14 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'request\'s line quantity, which no one module owns; the raisers are the error envelope reading ' +
       'the Zod issue `line-bounds.ts` tags and `carts` for a merged or packaging-unit line.',
   },
+  REQUEST_ORIGIN_NOT_ALLOWED: {
+    tier: 'T3',
+    reason:
+      'A state-changing, cookie-carrying request from a page outside the deployment\'s configured ' +
+      'origins. The noun is where a request comes from, which the platform\'s HTTP layer judges for ' +
+      'every route before any module sees it; no module owns it, and its raiser is that check ' +
+      '(`request-origin.ts`).',
+  },
   // `specs/176-command-hooks-outbox/` P2 — a Command's hook chain is the
   // platform's Command Bus, which no module owns.
   COMMAND_EXTENSION_UNCLAIMED: {
@@ -3978,6 +4011,13 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'A retry of a command outbox row that is not dead. The noun is the command outbox, the ' +
       'platform\'s own table of afterCommit deliveries for every module; the hook module a row ' +
       'is for is a column of the row, not the owner of the refusal.',
+  },
+  OUTBOUND_DESTINATION_NOT_ALLOWED: {
+    tier: 'T3',
+    reason:
+      'A destination that is not a public address. The noun is an outbound destination, which the ' +
+      'platform\'s guard judges for every module that stores one at once; the field is in the ' +
+      'details, and the module that owns the field does not own the refusal.',
   },
   POLICY_EVALUATION_FAILED: {
     tier: 'T3',

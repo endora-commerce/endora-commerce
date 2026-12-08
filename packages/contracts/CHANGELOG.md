@@ -6226,8 +6226,8 @@ maxFields }`; `PUT` on the same path (`crm:configure`) takes `{ fields: string[]
   (`erp-connector`) and the vendor-neutral imported-invoice seam stay in the free contracts.
 
   `@endora-commerce/mod-comarch-xl`'s half of this change — the `./contracts` export and the module
-  owning its ten error codes as `comarchXlErrorCodes` — is released from the paid repository, which
-  the module has moved to.
+  owning its ten error codes as `comarchXlErrorCodes` — is released separately, now that the module has
+  left this repository.
 
 - 7b1f09e: `@endora-commerce/contracts` no longer exports the Infakt connector's schemas; the connector publishes its own
 
@@ -6253,8 +6253,8 @@ maxFields }`; `PUT` on the same path (`crm:configure`) takes `{ fields: string[]
   `infaktErrorCodes`, declared with `defineModuleErrorCodes`, and the webhook's raise site uses it
   instead of `ERROR_CODES.INFAKT_WEBHOOK_UNAUTHORIZED`. The codes' values on the wire do not change.
 
-  The `mod-infakt` half of this change is released from the paid-modules repository, which the module left for
-  (feature 134); this repository no longer versions `@endora-commerce/mod-infakt`.
+  The `mod-infakt` half of this change is released separately; the module left this repository
+  (feature 134), which no longer versions `@endora-commerce/mod-infakt`.
 
 - 8418b7d: `invoiceIssuedEventSchema`, `invoiceCorrectedEventSchema`, `InvoiceIssuedEvent` and `InvoiceCorrectedEvent` are declared in the invoices contract
 
@@ -6364,8 +6364,8 @@ maxFields }`; `PUT` on the same path (`crm:configure`) takes `{ fields: string[]
   `ksefErrorCodes`, declared with `defineModuleErrorCodes`, and every raise site in the module uses it
   instead of `ERROR_CODES.KSEF_*`. The codes' values on the wire do not change.
 
-  The `mod-ksef` half of this change is released from the paid-modules repository, which the module left for
-  (feature 134); this repository no longer versions `@endora-commerce/mod-ksef`.
+  The `mod-ksef` half of this change is released separately; the module left this repository
+  (feature 134), which no longer versions `@endora-commerce/mod-ksef`.
 
 ## 0.16.0
 
@@ -6402,9 +6402,9 @@ maxFields }`; `PUT` on the same path (`crm:configure`) takes `{ fields: string[]
   them takes `pimErgonodeErrorCodes` from `@endora-commerce/mod-pim-ergonode` instead.
   `PRICE_LIST_NOT_FOUND`, which the connector raises and `price_lists` owns, stays.
 
-  `@endora-commerce/mod-pim-ergonode` itself is no longer released from this repository: it leaves for
-  the paid-modules repository in the same change, and its next version — with the `./contracts`
-  export and a root `pimErgonodeErrorCodes`, declared with `defineModuleErrorCodes` — is cut there.
+  `@endora-commerce/mod-pim-ergonode` itself is no longer released from this repository: it is released
+  separately from the same change on, and its next version carries the `./contracts`
+  export and a root `pimErgonodeErrorCodes`, declared with `defineModuleErrorCodes`.
   It already declared `zod` as a peer dependency, so installing it pulls in nothing new.
 
 ## 0.15.0
@@ -6472,9 +6472,9 @@ maxFields }`; `PUT` on the same path (`crm:configure`) takes `{ fields: string[]
   compose — `apiAttributeTypeSchema` and `productLinkKindSchema` — stay where they are, and the
   module now imports them from there.
 
-  `@endora-commerce/mod-pim-pimcore` itself is no longer released from this repository: it leaves for
-  the paid-modules repository in the same change, and its next version — with the `./contracts`
-  export and a root `pimPimcoreErrorCodes`, declared with `defineModuleErrorCodes` — is cut there.
+  `@endora-commerce/mod-pim-pimcore` itself is no longer released from this repository: it is released
+  separately from the same change on, and its next version carries the `./contracts`
+  export and a root `pimPimcoreErrorCodes`, declared with `defineModuleErrorCodes`.
   It already declared `zod` as a peer dependency, so installing it pulls in nothing new.
 
 - 7392332: `@endora-commerce/contracts` no longer exports the UnoPim PIM connector's schemas; the connector publishes its own
@@ -6506,9 +6506,9 @@ maxFields }`; `PUT` on the same path (`crm:configure`) takes `{ fields: string[]
   unchanged; code that compared against them takes `pimUnopimErrorCodes` from
   `@endora-commerce/mod-pim-unopim` instead.
 
-  `@endora-commerce/mod-pim-unopim` itself is no longer released from this repository: it leaves for
-  the paid-modules repository in the same change, and its next version — with the `./contracts`
-  export and a root `pimUnopimErrorCodes`, declared with `defineModuleErrorCodes` — is cut there.
+  `@endora-commerce/mod-pim-unopim` itself is no longer released from this repository: it is released
+  separately from the same change on, and its next version carries the `./contracts`
+  export and a root `pimUnopimErrorCodes`, declared with `defineModuleErrorCodes`.
   It already declared `zod` as a peer dependency, so installing it pulls in nothing new.
 
 ### Patch Changes

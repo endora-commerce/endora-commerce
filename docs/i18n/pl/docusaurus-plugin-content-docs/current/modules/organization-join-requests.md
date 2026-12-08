@@ -6,8 +6,9 @@ description: Jak osoba rejestrująca się z NIP-em istniejącej firmy prosi o do
 # Prośby o dołączenie
 
 Zdarza się, że ktoś rejestruje się z NIP-em firmy, która ma już konto w sklepie, na przykład
-nowy pracownik istniejącego klienta. Domyślnie rejestracja odrzuca taki NIP. Gdy sklep na to
-pozwala, osoba może zamiast tego **poprosić o dołączenie** do firmy. Decyzję podejmują wtedy
+nowy pracownik istniejącego klienta. Domyślnie rejestracja nie tworzy drugiego konta dla takiego
+NIP-u: osoba dostaje e-mail, że firma ma już konto, z prośbą o zaproszenie od jej administratora.
+Gdy sklep na to pozwala, osoba może zamiast tego **poprosić o dołączenie** do firmy. Decyzję podejmują wtedy
 administratorzy firmy albo operator. Zatwierdzenie przenosi osobę do firmy lub do jednego z
 jej oddziałów, z rolą wybraną przez decydującego.
 
@@ -17,10 +18,10 @@ Na ekranie **Ustawienia**, grupa *Organizacje*:
 
 | Ustawienie | Domyślnie | Znaczenie |
 | --- | --- | --- |
-| `organizations.registration.conflict_policy` | `refuse` | `refuse`: rejestracja odrzuca istniejący NIP, jak dotąd. `join_request`: rejestrujący może poprosić o dołączenie do firmy, która ma ten NIP. |
+| `organizations.registration.conflict_policy` | `refuse` | `refuse`: dla istniejącego NIP-u nie powstaje żadne konto, a rejestrujący dostaje o tym e-mail. `join_request`: rejestrujący może poprosić o dołączenie do firmy, która ma ten NIP. |
 | `organizations.join_requests.decided_by` | `organization_administrators` | Kto decyduje: administratorzy firmy albo zawsze operator (`operator`). |
 | `organizations.join_requests.expiry_days` | `14` | Prośba, o której nikt nie zdecydował, wygasa po tylu dniach (1 – 90). |
-| `organizations.join_requests.daily_limit_per_organization` | `20` | Najwięcej próśb, jakie jedna firma otrzymuje w ciągu dnia sklepu (1 – 1000). Powyżej rejestracja odpowiada *spróbuj jutro*. |
+| `organizations.join_requests.daily_limit_per_organization` | `20` | Najwięcej próśb, jakie jedna firma otrzymuje w ciągu dnia sklepu (1 – 1000). Powyżej tego dnia nie powstaje żadna prośba, a rejestrujący dostaje e-mail, jak przy `refuse`. |
 | `organizations.join_requests.time_zone` | `Europe/Warsaw` | Kiedy zaczyna się dzień sklepu dla limitu dziennego. Podaj strefę czasową IANA. |
 
 Gdy polityka ma wartość `join_request`, formularz rejestracji w sklepie pokazuje opcjonalną
@@ -30,8 +31,9 @@ Gdy polityka ma wartość `join_request`, formularz rejestracji w sklepie pokazu
 
 1. Osoba rejestruje się z NIP-em firmy. Dostaje własne konto w organizacji prywatnej, prośba
    zostaje zapisana, a na adres e-mail przychodzi wiadomość z prośbą o jego potwierdzenie.
-   Sklep pokazuje *Prośba wysłana* i nie podaje nazwy firmy. Nic w odpowiedzi nie zdradza, do
-   jakiej firmy należy NIP ani jak się ona nazywa.
+   Sklep pokazuje *Sprawdź skrzynkę e-mail*, jak po każdej rejestracji, i nie podaje nazwy
+   firmy. Nic w odpowiedzi nie zdradza, czy NIP ma konto, do jakiej firmy należy ani jak się ona
+   nazywa.
 2. Potwierdzenie adresu wysyła prośbę. Od tej chwili jest **oczekująca**.
 3. Na stronie konta osoba widzi *Oczekiwanie na dołączenie do …* z nazwą firmy i NIP-em w
    brzmieniu, w jakim je wpisała. Dopóki prośba jest otwarta, może ją **wycofać**. Decyzja jest
@@ -141,19 +143,20 @@ kolejki.
 
 ## Dla programistów {#for-developers}
 
-**Odpowiedź rejestracji jest unią.** `POST /api/v1/organizations/register` odpowiada jak dotąd
-`201 { outcome: 'organization_registered', organization, customerAccount, emailVerificationSent }`
-albo, przy `join_request`,
-`202 { outcome: 'join_request_sent', customerAccount, emailConfirmationSent }`, bez klucza
-`organization`. Zawęź po `outcome`, zanim odczytasz `organization`. Nowe odmowy:
-`429 ORGANIZATION_JOIN_REQUEST_LIMIT` i `409 REGISTRATION_CONFLICT_CHANGED`.
+**Odpowiedź rejestracji jest taka sama dla każdego NIP-u.** `POST /api/v1/organizations/register`
+odpowiada `202 { outcome: 'registration_received' }` niezależnie od tego, czy zarejestrowała firmę,
+utworzyła prośbę o dołączenie, czy nie zrobiła żadnej z tych rzeczy; rejestrujący dowiaduje się
+o tym e-mailem (*Jedna odpowiedź dla każdego NIP-u* na stronie Organizacji). Firma, która wyczerpała
+dzienny limit albo zmieniła się w trakcie rejestracji, jest zgłaszana w ten sam sposób, a nie przez
+`429 ORGANIZATION_JOIN_REQUEST_LIMIT` czy `409 REGISTRATION_CONFLICT_CHANGED`. Kod limitu pozostaje
+odpowiedzią metody `requestToJoin` portu, którą wywołuje kod serwera dla istniejącego konta.
 
 **Punkt polityki.** Wybór między `refuse` a `join_request` to punkt polityki
 `organizations.registrationConflict` (`REGISTRATION_CONFLICT_POLICY_POINT` w
 `@endora-commerce/contracts`). Ustawienie jest jego wartością domyślną. Wdrożenie może dodać
 uczestnika przez `ctx.policyParticipants`, na przykład by odmawiać próśb o dołączenie w jednym
 kanale sprzedaży. Uczestnik, który rzuci wyjątek, przekroczy czas albo odpowie spoza schematu,
-powoduje odmowę rejestracji. Dane wejściowe nie zawierają ani nazwy firmy, ani NIP-u.
+jest traktowany jak `refuse`. Dane wejściowe nie zawierają ani nazwy firmy, ani NIP-u.
 
 **Hooki.** Rejestracja, która staje się prośbą o dołączenie, **nie** uruchamia Commandu
 `organization.register`, więc hook na `organization.register` jej nie zobaczy. Użyj

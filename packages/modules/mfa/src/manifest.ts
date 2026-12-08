@@ -2,7 +2,9 @@ import {
   defineModuleManifest,
   defineModuleSettingsManifest,
   MFA_SETTING_CODES,
+  type ModuleCliCommand,
 } from '@endora-commerce/contracts';
+import type { ModuleContext } from '@endora-commerce/platform/kernel';
 
 /**
  * MFA module — feature 042.
@@ -144,6 +146,25 @@ export const manifest = defineModuleManifest({
       consumers: ['backend'],
       addressOf: null,
     },
+    {
+      name: 'MFA_SECRET_ENCRYPTION_KEY_PREVIOUS',
+      describes: {
+        en: 'Keys MFA_SECRET_ENCRYPTION_KEY held before it was changed, comma-separated. Second-factor secrets stored under one of them keep working until they are re-encrypted under the current key.',
+        pl: 'Klucze, które MFA_SECRET_ENCRYPTION_KEY miał przed zmianą, rozdzielone przecinkami. Sekrety drugiego składnika zapisane pod którymś z nich działają, dopóki nie zostaną ponownie zaszyfrowane bieżącym kluczem.',
+      },
+      requirement: {
+        kind: 'optional',
+        without: {
+          en: 'only the current key decrypts; leave it empty unless the key has just been changed.',
+          pl: 'odszyfrowuje tylko bieżący klucz; zostaw puste, chyba że klucz został właśnie zmieniony.',
+        },
+      },
+      secret: true,
+      generable: false,
+      owner: { kind: 'module', moduleId: 'mfa' },
+      consumers: ['backend'],
+      addressOf: null,
+    },
   ],
   // `auth` owns `authSessionPort`, `requireAdmin` and the customer guard this
   // module resolves; feature 072 made those container resolutions rather than
@@ -271,6 +292,8 @@ export const manifest = defineModuleManifest({
     { code: 'MFA_NO_PENDING_ENROLMENT' },
     { code: 'MFA_REAUTH_REQUIRED' },
     { code: 'MFA_SOCIAL_LAST_CREDENTIAL' },
+    // A link asked for a provider the account already has an identity of.
+    { code: 'MFA_SOCIAL_PROVIDER_ALREADY_LINKED' },
     { code: 'MFA_TOO_MANY_ATTEMPTS' },
     { code: 'MFA_WRONG_SURFACE' },
     { code: 'TWO_FACTOR_REQUIRED' },
@@ -317,3 +340,28 @@ export const manifest = defineModuleManifest({
     ],
   },
 });
+
+/**
+ * The operator command this module declares: after `MFA_SECRET_ENCRYPTION_KEY`
+ * changes, it moves every stored TOTP secret onto the current key.
+ */
+export const cliCommands: ReadonlyArray<ModuleCliCommand<ModuleContext>> = [
+  {
+    name: 'reencrypt-secrets',
+    summary: 'Re-encrypt every stored second-factor secret under the current key.',
+    help: `usage: mfa reencrypt-secrets [--dry-run] [--batch-size=<n>]
+
+Re-encrypts every stored second-factor secret under the current MFA_SECRET_ENCRYPTION_KEY,
+reading values written under a key listed in MFA_SECRET_ENCRYPTION_KEY_PREVIOUS.
+Idempotent: a value already under the current key is left alone.
+
+  --dry-run         count what would be re-encrypted and write nothing
+  --batch-size=<n>  rows per batch (default 500)
+
+Prints how many values were re-encrypted, already current and unreadable, and
+exits 1 when any is unreadable: add the key it names to MFA_SECRET_ENCRYPTION_KEY_PREVIOUS before
+removing anything.`,
+    run: async (context) =>
+      (await import('./backend/cli/reencrypt-secrets.js')).reencryptSecrets(context),
+  },
+];

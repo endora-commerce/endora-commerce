@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   decryptFeedToken,
   encryptFeedToken,
+  feedTokenKeyId,
   isFeedTokenEnvelope,
 } from './token-secret-codec.js';
 
@@ -73,6 +74,23 @@ describe('feed token secret codec', () => {
   it('returns null when a readable envelope meets a missing key', () => {
     const envelope = encryptFeedToken('token', KEY);
     expect(decryptFeedToken(envelope, undefined)).toBeNull();
+  });
+
+  it('the envelope carries the id of the key it was written under', () => {
+    const envelope = encryptFeedToken('token', KEY)!;
+    expect(envelope.kid).toMatch(/^[0-9a-f]{8}$/);
+    expect(feedTokenKeyId(envelope)).toBe(envelope.kid);
+  });
+
+  it('the reader accepts a token written under the previous key after rotation', () => {
+    const envelope = encryptFeedToken('token', KEY);
+    expect(decryptFeedToken(envelope, OTHER_KEY, [KEY])).toBe('token');
+  });
+
+  it('reads an envelope with no key id under the current key or a previous key', () => {
+    const { kid: _dropped, ...legacy } = encryptFeedToken('token', KEY)!;
+    expect(decryptFeedToken(legacy, KEY)).toBe('token');
+    expect(decryptFeedToken(legacy, OTHER_KEY, [KEY])).toBe('token');
   });
 });
 

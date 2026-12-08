@@ -158,6 +158,48 @@ się na `_asset_id` albo wskazuje obraz i kończy się na `_url`, zachowuje edyt
 Usunięcie flagi niczego też nie przepisuje: zapisana wartość zachowuje podziały wierszy do chwili,
 gdy operator następnym razem zmieni ją w polu jednowierszowym, które ich nie pomieści.
 
+### Kto może odczytać i zmienić ustawienie przez ogólne trasy
+
+Ogólne trasy ustawień — `GET /api/v1/admin/settings`, `GET …/:code`, `PUT …/:code/value` i
+`DELETE …/:code/values`, z których korzysta ekran ustawień — wymagają `settings:read` do odczytu i
+`settings:write` do zmiany. Dwa pola manifestu pozwalają modułowi, do którego należy ustawienie,
+wymagać więcej.
+
+**`hidden: true`** — ustawieniem zarządza się wyłącznie na własnym ekranie Twojego modułu. Ogólna
+lista je pomija, a trzy trasy pojedynczego ustawienia odpowiadają na nie `404
+SETTING_NOT_REGISTERED`, zarówno przy odczycie, jak i przy zapisie. Twój własny ekran odczytuje je
+i zapisuje przez `settingsReadPort` i `settingsAdminService`, które tej flagi nie sprawdzają.
+
+**`readPermission` / `writePermission`** — kod uprawnienia wymagany **dodatkowo** do
+`settings:read` / `settings:write`:
+
+```ts
+{
+  code: 'your_module.board_fields',
+  name: 'Board fields',
+  groupCode: 'your_section',
+  valueType: 'json',
+  defaultValue: [],
+  readPermission: 'your_module:read',
+  writePermission: 'your_module:configure',
+},
+```
+
+| Trasa | Bez zadeklarowanego kodu |
+|-------|--------------------------|
+| `GET /api/v1/admin/settings` | Bez `readPermission`: ustawienie jest pomijane. Bez `writePermission`: jest zwracane z `editable: false` i `missingWritePermission` wskazującym kod, a ekran pokazuje je tylko do odczytu, z wierszem mówiącym, o jakie uprawnienie poprosić. |
+| `GET …/:code` | `403` bez `readPermission`. Bez `writePermission`: `200`, `editable: false`, `missingWritePermission`. |
+| `PUT …/:code/value`, `DELETE …/:code/values` | `403` bez `writePermission`. |
+
+Każde z pól działa samodzielnie: ustawienie, które deklaruje tylko `writePermission`, nadal można
+odczytać z samym `settings:read`. Nic nie jest wywnioskowywane z innych kodów Twojego modułu, więc
+ustawienie bez tych pól zachowuje się dokładnie jak dotąd. Wskaż kody, które Twój moduł już
+egzekwuje na własnym ekranie dla tego samego ustawienia, żeby rola, która może je tam zmienić, nie
+dostała tu odmowy. Kod, którego nie deklaruje ani główny katalog uprawnień, ani żaden manifest
+modułu, zatrzymuje backend przy starcie, ze wskazaniem ustawienia i kodu.
+
+Ustawienie `hidden` nie potrzebuje żadnego z tych pól: ogólne trasy go nie obsługują.
+
 ### Walidacja zapisów i informacja, że wartość nie obowiązuje
 
 Dwa rejestry wkładów pozwalają modułowi, który zadeklarował ustawienie,

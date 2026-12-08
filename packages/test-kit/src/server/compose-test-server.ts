@@ -116,7 +116,7 @@ import {
 } from '@endora-commerce/platform/db';
 import { EventBus } from '@endora-commerce/platform/events';
 import { columnsOfComposedModules } from './composed-column-extensions.js';
-import { effectiveState } from '@endora-commerce/platform/kernel';
+import { effectiveState, parseEncryptionKeyList } from '@endora-commerce/platform/kernel';
 import type { TenantContext } from '@endora-commerce/platform/tenancy';
 
 import { mergeTestSupportRegistrations } from '../support/index.js';
@@ -552,6 +552,9 @@ export async function composeTestServer(
       ...(process.env['SETTINGS_SECRET_ENCRYPTION_KEY']
         ? { secretEncryptionKey: process.env['SETTINGS_SECRET_ENCRYPTION_KEY'] }
         : {}),
+      previousSecretEncryptionKeys: parseEncryptionKeyList(
+        process.env['SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS'],
+      ),
     });
 
     const platform: TestPlatformContext = {

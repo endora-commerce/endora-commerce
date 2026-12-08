@@ -291,6 +291,36 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
     'SecretKeyMissing',
     'SecretKeyInvalid',
   ],
+  /** The body of `settings reencrypt-secrets`; the values sit in kernel tables. */
+  'settings/secret-reencryption.js': [
+    'reencryptSecretSettings',
+    'SecretSettingsReencryptionOptions',
+    'SecretSettingsReencryptionOutcome',
+  ],
+  /** Current + previous keys for every module that stores ciphertext. */
+  'crypto/encryption-key-ring.js': [
+    'ENCRYPTION_KEY_ID_RE',
+    'EncryptionKeyInvalid',
+    'EncryptionKeyRing',
+    'EncryptionKeyUnknown',
+    'parseEncryptionKeyList',
+    'unreadableReason',
+    'AesGcmCiphertext',
+    'EncryptionKeyRingInput',
+    'KeyedCiphertext',
+  ],
+  /** The shared half of every module's `reencrypt-secrets` command. */
+  'crypto/reencryption.js': [
+    'formatReencryptionReport',
+    'parseReencryptionArgs',
+    'reencryptInBatches',
+    'reencryptionHelp',
+    'ReencryptionArgs',
+    'ReencryptionCounts',
+    'ReencryptionReport',
+    'ReencryptionVerdict',
+    'ReencryptInBatchesOptions',
+  ],
   /** Rows 3, 27, 53, 8-as-a-port, 16 — the port types themselves. */
   'ports/require-admin.js': [
     'AdminPermissionChecker',
@@ -627,6 +657,10 @@ const PUBLISHED_HTTP_SURFACE: readonly string[] = [
   'checkOutboundDestination',
   'resolveOutboundHost',
   'outboundFetch',
+  'outboundFetchLike',
+  'assertOutboundDestination',
+  'assertOutboundHost',
+  'outboundDestinationSettingValidator',
   'OutboundDestinationRefusedError',
   'OutboundTransferError',
   'OutboundAddressClass',
@@ -638,6 +672,7 @@ const PUBLISHED_HTTP_SURFACE: readonly string[] = [
   'OutboundGuardOptions',
   'OutboundRequestInit',
   'OutboundFetchOptions',
+  'OutboundFieldOptions',
 ];
 
 /** `src/events/index.ts` — the `./events` subpath, as MR !880 built it. */
@@ -885,7 +920,9 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   // T119b. `./http` carries `HttpError` — what a module *raises* — and not the
   // registration that attaches the envelope to an app, because a module owns no
   // app to attach one to. Same reasoning one line down: the proxy trust level is
-  // a deployment input the root reads and hands to `buildServer`.
+  // a deployment input, which `buildServer` now reads itself; the parser stays
+  // here for an entry written against an earlier release that still calls it
+  // (`test/unit/scripts/check-trusted-proxy-entries.test.ts`).
   'http/error-envelope.ts': ['registerErrorEnvelope'],
   'http/trusted-proxy.ts': ['parseTrustedProxy', 'TrustedProxy'],
   // D-229. The liveness probe is the platform's own surface, so a *root* mounts
