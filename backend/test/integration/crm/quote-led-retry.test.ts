@@ -4,6 +4,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { CRM_SETTING_CODES } from '../../../../packages/modules/crm/src/manifest.js';
 import {
   restoreDefaultCrmWorkflow,
+  seedCrmOrganization,
   setCrmSetting,
   submitCrmQuoteRequest,
   whenCrmEventSettled,
@@ -100,6 +101,47 @@ describe('crm quote-led mode — retry of a failed creation', () => {
     );
     await tick();
     expect(await pairing(quote.id)).toMatchObject({ state: 'created', attempts: 1 });
+  });
+
+  it('creates the opportunity in the Organization the row is pinned to', async () => {
+    const id = await failedOnce();
+    await due(id);
+    await tick();
+    const [row] = await sql<{ pairing_org: string; opportunity_org: string }>(
+      `select p."organization_id" as "pairing_org", o."organization_id" as "opportunity_org"
+         from "crm_quote_opportunities" p join "crm_opportunities" o on o."id" = p."opportunity_id"
+        where p."quote_request_id" = ?`,
+      [id],
+    );
+    expect(row?.opportunity_org).toBe(row?.pairing_org);
+  });
+
+  it('writes nothing for a row whose Organization is not its quote’s (R-03, pinned per row)', async () => {
+    const id = await failedOnce();
+    const elsewhere = await seedCrmOrganization(h.em(), `Retry elsewhere ${id.slice(0, 8)}`);
+    await sql(`update "crm_quote_opportunities" set "organization_id" = ? where "quote_request_id" = ?`, [elsewhere, id]);
+    await due(id);
+    const opportunitiesBefore = await sql<{ n: number }>(`select count(*)::int as "n" from "crm_opportunities"`);
+    await tick();
+    const after = await pairing(id);
+    expect(after).toMatchObject({ state: 'failed', attempts: 2, opportunity_id: null });
+    expect(after?.last_error).toContain('Organization');
+    const opportunitiesAfter = await sql<{ n: number }>(`select count(*)::int as "n" from "crm_opportunities"`);
+    expect(opportunitiesAfter[0]?.n).toBe(opportunitiesBefore[0]?.n);
+  });
+
+  it('skips a row another worker holds (skip locked) and takes it on a later tick', async () => {
+    const id = await failedOnce();
+    await due(id);
+    const em = h.em().fork();
+    await em.transactional(async (tx) => {
+      await tx.execute(`select "id" from "crm_quote_opportunities" where "quote_request_id" = ? for update`, [id]);
+      await tick();
+      // Read on another connection: the held row is untouched.
+      expect(await pairing(id)).toMatchObject({ state: 'failed', attempts: 1 });
+    });
+    await tick();
+    expect((await pairing(id))?.state).toBe('created');
   });
 
   it('abandons the row with mode_off when the mode was switched off before the retry', async () => {

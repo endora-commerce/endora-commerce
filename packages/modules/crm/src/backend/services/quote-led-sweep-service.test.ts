@@ -30,6 +30,27 @@ describe('quote-led sweep — retry branch', () => {
     expect(sql).toMatch(/"state" in \('pending', 'failed'\) and "next_attempt_at" <= now\(\)/);
   });
 
+  it('hands each row’s create the Organization the row is pinned to', async () => {
+    const { service, retry } = sweep({ mode: true, rows: [row()] });
+    await service.retryDue();
+    expect(retry).toHaveBeenCalledWith('q', 'o');
+  });
+
+  it('honours a smaller batch limit', async () => {
+    const rows = Array.from({ length: 5 }, () => row());
+    const pairing = { settle: vi.fn(async () => true), recordFailure: vi.fn(async () => null) };
+    const run = vi.fn(async () => (rows.length > 0 ? rows.shift() : null));
+    const service = new QuoteLedSweepService({
+      commandBus: { run } as never,
+      settings: { get: vi.fn(async () => true) } as never,
+      pairing,
+      retry: vi.fn(async () => 'created' as const),
+      maxRows: 2,
+    });
+    expect(await service.retryDue()).toEqual({ retried: 2, abandoned: 0 });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it('takes at most fifty rows a tick', async () => {
     const { service, retry } = sweep({ mode: true, rows: Array.from({ length: 60 }, () => row()) });
     expect(await service.retryDue()).toEqual({ retried: SWEEP_MAX_ROWS, abandoned: 0 });

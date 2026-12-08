@@ -16,6 +16,10 @@ import {
  * limit 1` in a Command of its own, which leases it and counts the run as an attempt — at most
  * {@link SWEEP_MAX_ROWS} a tick, each create bounded by {@link SWEEP_ROW_TIMEOUT_MS}.
  *
+ * Each create is constrained to the row's own Organization (the quote read again must belong to
+ * it, and the create names it), under the tick's system scope: ruling D-285 keeps an
+ * Organization-pinned context off the module surface.
+ *
  * The mode is read once per tick: found off, every claimed row is `abandoned` (`mode_off`).
  * A row that has used its attempts is `abandoned` (`attempts_exhausted`) without another run.
  */
@@ -34,7 +38,12 @@ export interface QuoteLedSweepDeps {
   readonly commandBus: Pick<CommandBus, 'run'>;
   readonly settings: Pick<SettingsReadPort, 'get'>;
   readonly pairing: Pick<QuoteLedPairingService, 'settle' | 'recordFailure'>;
-  readonly retry: (quoteRequestId: string) => Promise<AutoCreateOutcome>;
+  /**
+   * The create of one row, constrained to the Organization the row is pinned to: a quote found
+   * in another Organization is not written (ruling D-285 keeps an Organization-pinned tenant
+   * context host-only, so the row's Organization is passed and checked explicitly).
+   */
+  readonly retry: (quoteRequestId: string, organizationId: string) => Promise<AutoCreateOutcome>;
   readonly timeoutMs?: number;
   readonly maxRows?: number;
   /** For {@link QuoteLedSweepService.hasWork}; absent, every tick is a pass. */
@@ -131,7 +140,7 @@ export class QuoteLedSweepService {
       timer = setTimeout(() => resolve('timeout'), timeoutMs);
     });
     try {
-      const outcome = await Promise.race([this.deps.retry(row.id), timedOut]);
+      const outcome = await Promise.race([this.deps.retry(row.id, row.organizationId), timedOut]);
       if (outcome === 'timeout') {
         await this.deps.pairing.recordFailure(
           row.id,

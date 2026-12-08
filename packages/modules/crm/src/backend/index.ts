@@ -880,8 +880,10 @@ export function registerModule(ctx: ModuleContext): void {
             emFactory,
             settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
             pairing: ctx.cradle<QuoteLedCradle>().crmQuoteLedPairingService,
-            retry: (quoteRequestId) =>
-              ctx.cradle<PlacedDocumentsCradle>().crmOpportunityAutoCreateService.retryQuoteLed(quoteRequestId),
+            retry: (quoteRequestId, organizationId) =>
+              ctx
+                .cradle<PlacedDocumentsCradle>()
+                .crmOpportunityAutoCreateService.retryQuoteLed(quoteRequestId, organizationId),
           }),
       )
       .singleton(),

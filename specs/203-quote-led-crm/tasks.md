@@ -220,9 +220,16 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
   stale `pending` picked up and counted as an attempt; mode switched off between the failure and
   the next tick → `abandoned` (`mode_off`); 10 attempts / 24 h → `abandoned`; `last_error` capped
   at 4 000 and nulled on success; CRM off → no tick (FR-004).
-  *Done. Deviation: each row runs in a system scope, not one pinned to its Organization (no
-  org-pinned scope on the module surface); the create names the Organization explicitly. An idle
-  tick (`hasWork` false) writes nothing.*
+  *Done. Deviation (open, needs an owner ruling): each row runs in the tick's system scope, not
+  in a tenant context pinned to its Organization — ruling D-285 keeps `withOrgScope` host-only
+  (`specs/conventions/module-composition.md` 10a). Constrained instead: the row's Organization is
+  passed to the create, the quote read again must belong to it (else nothing is written and a
+  failed attempt is recorded), and the create names it. Tests: row created in its pinned
+  Organization; Organization mismatch writes nothing; a row held by another transaction is
+  skipped (`skip locked`) and taken later; batch limit; stale `pending` counted. Ambient-filter
+  calls on the path that take no Organization id: `quoteRequests.load` (checked after),
+  `links.opportunityIdOf`, `projectLinks.projectOfQuote`. An idle tick (`hasWork` false) writes
+  nothing.*
 - [x] T027 [A] Value: confirm the computed value counts quote + joined order once (US1 8) — test
   only, in `BT/integration/crm/quote-led-create.test.ts`.
 

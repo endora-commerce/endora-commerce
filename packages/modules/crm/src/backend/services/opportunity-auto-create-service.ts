@@ -307,12 +307,25 @@ export class OpportunityAutoCreateService {
 
   /**
    * The sweep's retry of a `failed` or stale `pending` pairing (research R-03 §4): the quote is
-   * read again and created as at first, without a second claim.
+   * read again and created as at first, without a second claim. The row is pinned to
+   * `organizationId`: a quote that is no longer in it is not written, and the run is recorded as
+   * a failed attempt (the sweep gives the row up at its stop condition).
    */
-  async retryQuoteLed(quoteRequestId: string): Promise<AutoCreateOutcome> {
+  async retryQuoteLed(quoteRequestId: string, organizationId: string): Promise<AutoCreateOutcome> {
     if (!this.deps.quoteRequests.isPresent()) return 'owner-absent';
     const quoteRequest = await this.deps.quoteRequests.load(quoteRequestId);
     if (!quoteRequest) return 'document-not-found';
+    if (quoteRequest.record.organizationId !== organizationId) {
+      await this.deps.pairing?.recordFailure(
+        quoteRequestId,
+        new Error(
+          `crm: quote ${quoteRequestId} is in Organization ${quoteRequest.record.organizationId}, not in ` +
+            `Organization ${organizationId} its pairing is pinned to; nothing was written`,
+        ),
+        { attemptCounted: true },
+      );
+      return 'failed';
+    }
     return this.#quoteLed(quoteRequest, 'retry');
   }
 
