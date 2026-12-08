@@ -7,8 +7,9 @@ round 1 (Q1 – Q12) was answered by the owner on 2026-12-08 and is folded into 
 Clarify round 2 (R-4, Q13, Q14) was answered on 2026-12-08 and is folded in. Round 3 found
 nothing further: clarify is exhausted. Analyze (2026-12-08, against plan and tasks at
 `7818f604ed`) amended the spec for the plan's holes H-1 – H-15 (*Clarifications*, session
-analyze) and left two owner questions, AQ-1 and AQ-2 (*Open Questions*). Implementation waits on
-them.
+analyze) and left two owner questions, AQ-1 and AQ-2. The owner answered them on 2026-12-08, with
+security ruling SEC-1 (*Clarifications*, session owner answers after analyze). No question is
+open.
 **Input**: Some B2B sellers sell only through quotes. Their operators know one sales object, the
 quote (the offer), and never think of a separate "opportunity" record. Today the CRM keeps
 opportunities as a separate entity, which an operator creates, links and moves on its own screens.
@@ -128,7 +129,8 @@ exactly, FR-003):
    quote-led mode.
 9. In-process quote events that CRM needs as signals (FR-003, amended at analyze A-1). Nothing
    consumes them while the mode is off, and none is offered to outbound webhooks.
-10. Whatever the versioning of the new stage kind in published CRM events needs (FR-055, AQ-1).
+10. The `.v2` webhook events `crm.opportunity.status_changed.v2` and `crm.opportunity.closed.v2`,
+    emitted beside v1 whatever the mode (FR-055, AQ-1 = A).
 
 ## Clarifications
 
@@ -286,6 +288,24 @@ cited by tasks keep their numbers; each amended FR says "amended at analyze".
   (`quote-request-buyer-commands.ts`, "It announces no domain event — it never has"), so webhooks
   and the existing `crm.auto_create_from_quote_requests` miss resubmitted requests today. A-1 does
   not change that announcement (FR-003). Whether it is a defect is a separate decision.
+
+### Session 2026-12-08 (owner answers after analyze)
+
+- AQ-1 → **A**: the new kind and the new cause reach webhook subscribers through new versions,
+  `crm.opportunity.status_changed.v2` and `crm.opportunity.closed.v2`. They are emitted beside v1
+  whatever the mode. v1 keeps its vocabulary, so a closed (not lost) deal reads as *lost* to a v1
+  subscriber. There is no in-place break (FR-055).
+- AQ-2 → **A**: an operator cancelling a customer request that has had no first response is the
+  *cancelled* trigger, so lost (FR-041).
+- SEC-1 → **A** (security review, owner): for a trigger move caused by the customer, the v2
+  status event carries no customer free text. Its reason is empty, and a code says what kind of
+  reason it was. The customer's text stays inside the CRM (FR-044).
+- Derived from SEC-1 (product owner): the same transition is also announced on v1, so v1 MUST NOT
+  carry the customer's text either. Its reason is empty for such a move. Otherwise SEC-1 would
+  protect nothing (FR-044).
+- Not adopted, coordinator's acceptance of the architect's position: refusing a contact or payer
+  from another Organization during follow-the-quote. Spec 199 allows a head-office contact and a
+  linked payer from other Organizations, so FR-019 follows them as they are.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -772,8 +792,8 @@ analytics, and reports `closed` in the status events.
   - *converted to an order*: an order is placed from the quote.
   - *rejected by the customer*.
   - *cancelled by an operator*: a quote the customer has seen (shared, or with a first response).
-    An operator's cancel of a customer request that has had no first response is [NEEDS
-    CLARIFICATION: AQ-2].
+    An operator's cancel of a customer request that has had no first response is also this
+    trigger (AQ-2 = A).
   - *draft discarded*: an operator cancels a draft that was never shared (Q10).
   - *expired*.
 
@@ -790,6 +810,9 @@ analytics, and reports `closed` in the status events.
   quote's rejection or cancellation reason text as the lost reason. With no reason given, the lost
   reason names the trigger. The transition MUST also record which trigger caused it, so that a
   later reason dictionary can classify past and future lost reasons without changing their history.
+  The customer's text stays inside the CRM. For a trigger move caused by the customer, no outbound
+  event carries it: v2 sends an empty reason and a reason code, and v1 sends an empty reason
+  (SEC-1 = A; the v1 half derived). Operator-entered reasons are sent as today.
 - **FR-045**: While quote-led mode is on, an operator MAY move a quote's opportunity only between
   open stages (board drag, "move to", the sidebar). Moving into or out of a won, lost or *closed
   (not lost)* stage MUST be refused for operators, with a message that the quote's progress sets
@@ -836,8 +859,8 @@ analytics, and reports `closed` in the status events.
   nor as lost, in every existing figure that splits by outcome. It is counted only as closed. No new
   report is added (amended at analyze, A-7; the earlier text named reports CRM does not have).
 - **FR-055**: The CRM's published status events and APIs MUST be able to report the new kind in
-  `fromKind` / `toKind`. How this is versioned for existing consumers is [NEEDS CLARIFICATION:
-  AQ-1].
+  `fromKind` / `toKind`. This is done through new event versions `.v2`, emitted beside v1 whatever
+  the mode. v1 keeps open, won and lost, and reports a *closed (not lost)* stage as lost (AQ-1 = A).
 - **FR-056**: The stage editor MUST offer the kind *closed (not lost)* only while quote-led mode is
   on. A stage that already has the kind keeps it, and still behaves as FR-053 – FR-054 say, after
   the mode is switched off (Q12).
@@ -929,7 +952,8 @@ Round 2, answered by the owner on 2026-12-08: R-4 → **A** (the mode does not t
 `crm.auto_create_from_orders`), Q13 → **A** (classic opportunities stay workable as today), Q14 →
 **A** (a project lists the quote only).
 
-Analyze, 2026-12-08, open for the owner:
+Analyze questions, answered by the owner on 2026-12-08 (AQ-1 → A, AQ-2 → A, with SEC-1 → A). No
+question is open.
 
 - **AQ-1 — How the new stage kind reaches webhook subscribers** (FR-055, plan research R-01).
   Existing webhook events (`crm.opportunity.status_changed.v1`, `crm.opportunity.closed.v1`) know
