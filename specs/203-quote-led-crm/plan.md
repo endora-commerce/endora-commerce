@@ -223,7 +223,7 @@ specs/197-universal-record-tabs/contracts/record-tab-hosts.md (dated amendment R
    reach operators who may lack `rfqs:handle` (research R-13, a spec hole).
 5. **Disclosure to webhooks**: `status_changed.v2.reason` would carry the **customer's** rejection
    text (FR-044) to an outbound endpoint — **SEC-1 = A (owner, 2026-12-08)**: for customer-caused
-   moves v2 sends `reason: null` and a `reasonKind` code; the text stays in CRM.
+   moves v1 and v2 both send `reason: null` (v2 adds a `reasonKind` code); the text stays in CRM.
 6. **Setting flags exposed to every admin session**: `surfaceFlags` publishes the value of each
    boolean setting declared `surfaceFlag: true`, only on the authenticated admin endpoint; only
    booleans, only declared ones. `whenSetting` is display only — routes enforce the mode (R-11).

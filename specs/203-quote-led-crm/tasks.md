@@ -63,7 +63,7 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
   plain-text quote number (T069a).
 - [x] T002 [A] Owner answers recorded in research R-14 (2026-12-08): **AQ-1 = A** (`.v2` beside v1,
   v1 keeps three kinds, `closed` reads as `lost` on v1); **AQ-2 = A** (operator cancels an
-  unanswered customer request → `canceled` → lost); **SEC-1 = A** (v2 `reason: null` +
+  unanswered customer request → `canceled` → lost); **SEC-1 = A** (v1 and v2 `reason: null`, v2 +
   `reasonKind` for customer-caused moves).
 - [ ] T003 [A] Confirm no spike file is left (research R-01 spike, reverted 2026-12-08):
   `git status --short` is clean.
@@ -324,7 +324,9 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
   (`closedAt`, `closedKind='closed'`); `closed_kind_not_offered` rule.
 - [ ] T046 [A] `CRM/backend/events/opportunity-status-events.ts`: v1 with legacy projection, v2
   with true kind/cause/trigger, `reason: null` + `reasonKind` for customer-caused moves (SEC-1 = A;
-  test: the customer's rejection text appears in no v2 payload); register v2 in the webhook offer; guard event fields. Tests: the
+  v1 `status_changed` of the same transition also sends `reason: null` (FR-044); test: the
+  customer's rejection text appears in **no** v1 or v2 payload, while an operator-typed reason
+  still does); register v2 in the webhook offer; guard event fields. Tests: the
   existing emitted-payload schema test plus `BT/integration/crm/quote-led-events.test.ts` (move to
   `closed` → v1 `toKind:'lost'`, `closed.v1 outcome:'lost'`, v2 `closed`; trigger move → v1 cause
   `system`, v2 `quote_trigger` + trigger).

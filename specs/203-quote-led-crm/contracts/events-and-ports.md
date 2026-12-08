@@ -158,8 +158,10 @@ export const OpportunityClosedEventV2Schema = OpportunityClosedEventV1Schema
 
 **SEC-1 = A (owner, 2026-12-08).** For a `quote_trigger` move caused by the customer, v2 sends
 `reason: null` and a code `reasonKind: 'customer_rejection' | 'operator_cancellation' | 'trigger'`
-(an added optional field); the customer's text (FR-044) stays in CRM. Operator-entered reasons
-are sent as v1 sends them.
+(an added optional field); the customer's text (FR-044) stays in CRM. **v1 too**: the same
+transition's `status_changed.v1` sends `reason: null` (already nullable, no schema change; FR-044
+as amended at re-analyze), or SEC-1 would protect nothing. `closed.v1`/`.v2` carry no reason.
+Operator-entered reasons are sent on v1 and v2 as v1 sends them today.
 
 **AQ-1 = A (owner, 2026-12-08).** `.v2` beside v1, as this section describes; v1 keeps its three
 kinds with §3's legacy projection. No in-place widening.

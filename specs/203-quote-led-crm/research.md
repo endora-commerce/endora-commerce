@@ -48,8 +48,8 @@ measure"). Reverted at once; `git status` clean. The rule text decides, not the 
 
 **Alternatives rejected.**
 - *Widen in place under an owner-ruled break* (D-293.7). Simplest code, one vocabulary. Needs a
-  `D-nnn` ruling this plan cannot issue, an upgrade-note anchor and a ledger entry. **Left to the
-  owner as an alternative** at analyze; if ruled, Phase 8 drops the v2 events and the projection.
+  `D-nnn` ruling this plan cannot issue, an upgrade-note anchor and a ledger entry. **Rejected by
+  the owner** (AQ-1 = A, 2026-12-08).
 - *Do not emit v1 for transitions touching `closed`.* A v1 mirror would keep the deal open forever.
 - *Mark the legacy sets `@extensible` now and add members next release.* Defers FR-053 a release.
 
@@ -462,7 +462,8 @@ A-1 … A-12, `636863edbb`). Recorded here (T002):
 - **AQ-2 = A** — an operator cancels an unanswered customer request: the `canceled` trigger →
   lost, as built. Rejected: `draft_discarded`; a new trigger left unmapped.
 - **SEC-1 = A** — for customer-caused transitions `status_changed.v2` sends `reason: null` and a
-  `reasonKind` code (e.g. `'customer_rejection'`); no customer free text leaves CRM. Rejected:
+  `reasonKind` code (e.g. `'customer_rejection'`), and the same transition's `status_changed.v1`
+  sends `reason: null` too (FR-044 as amended); no customer free text leaves CRM. Rejected:
   truncated text; the text as v1 sends it.
 
 Also noted (not a feature decision): resubmit has never announced `rfq.created.v1`, so webhooks and
