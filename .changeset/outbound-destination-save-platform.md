@@ -1,0 +1,5 @@
+---
+'@endora-commerce/platform': minor
+---
+
+**`@endora-commerce/platform/http` gains the save-time and fetch-shaped halves of the outbound-destination guard.** `assertOutboundDestination(url, { field })` and `assertOutboundHost(host, { field })` are what a save of a destination URL or a bare host (FTP, SFTP, SMTP) runs: they refuse with `422 OUTBOUND_DESTINATION_NOT_ALLOWED`, `details.field` naming the field and `details.reason` the cause, and accept a name that does not resolve yet (a 3 s resolution bound). The message never names an address the host resolved to. `outboundDestinationSettingValidator({ contributorModuleId, codes })` is a setting write validator for settings that hold a destination URL; a blank value is accepted. `outboundFetchLike(options)` is `outboundFetch` in the shape of `fetch`, for a library that takes one. `outboundFetch` now also sends a stream body (a Node `Readable` or a web `ReadableStream`, chunked, never re-sent after a redirect) and honours `redirect: 'manual'`.

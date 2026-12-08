@@ -17,6 +17,7 @@ import {
   registryFakes,
   resetRegistryLookup,
 } from '../../helpers/registry-lookup.js';
+import { registeredOrganizationId } from '../../helpers/approve-registered-organization.js';
 
 /**
  * `specs/176-command-hooks-outbox/` T007 (FR-001, FR-003, FR-006, SC-001; US1
@@ -228,8 +229,8 @@ describe('registration is one transaction (176 T007)', () => {
 
   it('a clean registration writes every row, two entries under one request id, and each event once', async () => {
     const { status, body, probe } = await register('CLEAN');
-    expect(status, body).toBe(201);
-    const organizationId = (JSON.parse(body) as { data: { organization: { id: string } } }).data.organization.id;
+    expect(status, body).toBe(202);
+    const organizationId = await registeredOrganizationId(h, probe.email);
     expect(await residue(probe)).toEqual({
       organizations: 1,
       salesChannelBindings: 1,

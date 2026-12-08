@@ -189,6 +189,7 @@ describe('organization.register — one Command, one transaction (176 T004)', ()
     ]);
     expect(h.childEm.value).toBe(h.txEm);
     expect(h.audits.map((entry) => entry.action)).toEqual(['customer_account.create', 'organization.register']);
+    if (result.outcome !== 'organization_registered') throw new Error(`expected a registered organization, got ${result.outcome}`);
     expect(result.customerAccount.id).toBe(ACCOUNT_ID);
     expect(result.verificationToken).toEqual(expect.any(String));
   });
@@ -229,7 +230,7 @@ describe('organization.register — one Command, one transaction (176 T004)', ()
     expect(h.audits).toEqual([]);
   });
 
-  it('refuses a tax ID held inside the transaction with 409 ORGANIZATION_TAX_ID_EXISTS, before any write', async () => {
+  it('a tax ID held inside the transaction writes nothing and resolves to tax_id_registered', async () => {
     const h = harness();
     // The in-transaction lookup sees a live organization holding the tax ID.
     let calls = 0;
@@ -240,9 +241,9 @@ describe('organization.register — one Command, one transaction (176 T004)', ()
     };
     (h.txEm as unknown as Record<string, unknown>)['find'] = async () => [{ id: 'other' }];
 
-    await expect(asSystem(() => h.service.registerOrganization(request()))).rejects.toMatchObject({
-      statusCode: 409,
-      code: ERROR_CODES.ORGANIZATION_TAX_ID_EXISTS,
+    // The Command refuses `ORGANIZATION_TAX_ID_EXISTS`; the registration tells it by e-mail.
+    await expect(asSystem(() => h.service.registerOrganization(request()))).resolves.toMatchObject({
+      outcome: 'tax_id_registered',
     });
     expect(h.steps).not.toContain('create:organization');
     expect(h.audits).toEqual([]);

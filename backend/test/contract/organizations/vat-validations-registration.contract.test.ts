@@ -13,6 +13,7 @@ import {
 import { AdminRole, AdminUser, Organization, OrganizationSalesRepAssignment } from '../../helpers/package-entities.js';
 import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
 import { fakeNip } from '../../helpers/fake-registry-clients.js';
+import { registeredOrganizationId } from '../../helpers/approve-registered-organization.js';
 import {
   REGISTER_URL,
   configureGusCredential,
@@ -57,8 +58,8 @@ describe('VAT validation history with registration rows (feature 173)', () => {
       .toLowerCase()
       .replace('spółka z ograniczoną odpowiedzialnością', 'sp. z o.o.');
     const res = await h.app.inject({ method: 'POST', url: REGISTER_URL, payload: body });
-    expect(res.statusCode, res.body).toBe(201);
-    organizationId = (res.json() as { data: { organization: { id: string } } }).data.organization.id;
+    expect(res.statusCode, res.body).toBe(202);
+    organizationId = await registeredOrganizationId(h, (body['firstUser'] as { email: string }).email);
   }, 120_000);
 
   afterAll(async () => {

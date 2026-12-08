@@ -996,6 +996,16 @@ export const ERROR_CODES = {
   // decision was invalid or refused by its owner), so nothing was applied.
   POLICY_EVALUATION_FAILED: 'POLICY_EVALUATION_FAILED',
 
+  /**
+   * 422 — an operator-configured destination (a webhook target, a feed
+   * delivery host, a relay or container URL, a credential's endpoint) does not
+   * point at a public address, and the deployment's `OUTBOUND_ALLOWED_CIDRS`
+   * does not list it. `details.field` names the field, `details.reason` why.
+   * Raised by the platform's outbound-destination guard for every module that
+   * stores a destination. Nothing was saved.
+   */
+  OUTBOUND_DESTINATION_NOT_ALLOWED: 'OUTBOUND_DESTINATION_NOT_ALLOWED',
+
   // Record merge (`specs/192-organization-merge/` data-model §6) — the
   // platform's merge mechanism, shared by every host type; `record-merge.ts`
   // documents each.

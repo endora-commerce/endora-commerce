@@ -6,9 +6,11 @@ description: How a person who registers with an existing company's tax ID asks t
 # Join requests
 
 A person sometimes registers with the tax ID of a company that already has an account in the
-store, for example a new employee of an existing customer. By default, registration refuses
-that tax ID. When the store allows it, the person can instead **ask to join** the company. The
-company's administrators or an operator then decide. An approval moves the person into the
+store, for example a new employee of an existing customer. By default, registration does not
+create a second account for that tax ID: the person is told by e-mail that the business already
+has an account and to ask its administrator for an invitation. When the store allows it, the
+person can instead **ask to join** the company. The company's administrators or an operator then
+decide. An approval moves the person into the
 company, or into one of its branches, with the role the decider chooses.
 
 ## Switching it on {#switching-it-on}
@@ -17,10 +19,10 @@ On the **Settings** screen, group *Organizations*:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `organizations.registration.conflict_policy` | `refuse` | `refuse`: an existing tax ID is refused at registration, as before. `join_request`: the registrant can ask to join the company that holds it. |
+| `organizations.registration.conflict_policy` | `refuse` | `refuse`: no account is created for an existing tax ID, and the registrant is told so by e-mail. `join_request`: the registrant can ask to join the company that holds it. |
 | `organizations.join_requests.decided_by` | `organization_administrators` | Who decides: the company's administrators, or always an operator (`operator`). |
 | `organizations.join_requests.expiry_days` | `14` | A request nobody decides expires after this many days (1 – 90). |
-| `organizations.join_requests.daily_limit_per_organization` | `20` | The most requests one company receives per store day (1 – 1000). Beyond it, registration answers *try again tomorrow*. |
+| `organizations.join_requests.daily_limit_per_organization` | `20` | The most requests one company receives per store day (1 – 1000). Beyond it, no request is created that day, and the registrant is told by e-mail, as under `refuse`. |
 | `organizations.join_requests.time_zone` | `Europe/Warsaw` | When the store day starts for the daily limit. Use an IANA time zone. |
 
 While the policy is `join_request`, the storefront's registration form offers an optional
@@ -30,8 +32,9 @@ While the policy is `join_request`, the storefront's registration form offers an
 
 1. The person registers with the company's tax ID. They get their own account in a personal
    organization, the request is recorded, and they receive an e-mail to confirm their address.
-   The storefront says *Request sent* and does not name the company. Nothing in the reply shows
-   which company holds the tax ID or what it is called.
+   The storefront says *Check your e-mail*, as it does after every registration, and does not name
+   the company. Nothing in the reply shows whether the tax ID has an account, which company holds
+   it or what it is called.
 2. Confirming the address sends the request. It is now **pending**.
 3. On their account page, the person sees *Waiting to join …* with the company name and tax ID
    as they typed them. They can **withdraw** the request while it is open. A decision is shown
@@ -138,19 +141,20 @@ the processes that consume queues.
 
 ## For developers {#for-developers}
 
-**The registration reply is a union.** `POST /api/v1/organizations/register` answers
-`201 { outcome: 'organization_registered', organization, customerAccount, emailVerificationSent }`
-as before, or, under `join_request`,
-`202 { outcome: 'join_request_sent', customerAccount, emailConfirmationSent }`, which has no
-`organization` key. Narrow on `outcome` before you read `organization`. New refusals:
-`429 ORGANIZATION_JOIN_REQUEST_LIMIT` and `409 REGISTRATION_CONFLICT_CHANGED`.
+**The registration reply is the same for every tax ID.** `POST /api/v1/organizations/register`
+answers `202 { outcome: 'registration_received' }` whether it registered a company, created a join
+request or did neither; the registrant learns which by e-mail (*One reply for every tax ID* on the
+Organizations page). A company at its daily limit, or one that changed while the registration ran,
+is told the same way rather than with `429 ORGANIZATION_JOIN_REQUEST_LIMIT` or
+`409 REGISTRATION_CONFLICT_CHANGED`. The limit's code remains the answer of the port's
+`requestToJoin`, which a server-side caller runs for an existing account.
 
 **The policy point.** The decision between `refuse` and `join_request` is the policy point
 `organizations.registrationConflict` (`REGISTRATION_CONFLICT_POLICY_POINT` in
 `@endora-commerce/contracts`). The setting is its default. A deployment can contribute a
 participant with `ctx.policyParticipants`, for example to refuse join requests on one sales
-channel. A participant that throws, times out or answers outside the schema makes the
-registration refuse. The input carries neither the company's name nor the tax ID.
+channel. A participant that throws, times out or answers outside the schema counts as
+`refuse`. The input carries neither the company's name nor the tax ID.
 
 **Hooks.** A registration that becomes a join request does **not** run the
 `organization.register` Command, so a hook on `organization.register` does not see it. Hook

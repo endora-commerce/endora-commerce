@@ -87,7 +87,9 @@ describe('US4 — capability and governance (T054)', () => {
       enabled: true,
       provider: 'openai_compatible',
       model: 'llama-3',
-      baseUrl: 'http://localhost:11434/v1',
+      // A Base URL must be a public address; a `.invalid` name never resolves,
+      // which a save accepts, so the test needs no network.
+      baseUrl: 'https://llm.partner.invalid/v1',
     });
     expect((await capability()).status).toBe('ready');
   });

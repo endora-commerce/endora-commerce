@@ -6,6 +6,7 @@ import {
   type FieldDefinition,
   type ProviderVariant,
 } from '@endora-commerce/contracts';
+import { assertOutboundDestination, assertOutboundHost } from '@endora-commerce/platform/http';
 import { ConfigurationTypeUnknown } from './configuration-type-registry.js';
 import { encryptSecretValue, secretValueIsSet } from './secret-value-codec.js';
 
@@ -187,6 +188,29 @@ export function buildPersistableValues(opts: {
   }
 
   return { values, errors, secretsToReenter };
+}
+
+/**
+ * An endpoint is where the record's secrets are sent, so it must be a public
+ * address (or one the deployment allow-lists): a `url` endpoint is judged as a
+ * URL, any other text endpoint as a bare host. Only an endpoint the write sets
+ * or changes is judged — a stored one stays editable around it, and every
+ * consumer checks it again before connecting. Refuses with the platform's
+ * `422 OUTBOUND_DESTINATION_NOT_ALLOWED`, naming the field's key.
+ */
+export async function assertEndpointDestinations(opts: {
+  fields: FieldDefinition[];
+  values: Record<string, unknown>;
+  existing: Record<string, unknown>;
+}): Promise<void> {
+  for (const field of opts.fields) {
+    if (field.secret || field.kind !== 'string' || !isCredentialEndpointField(field)) continue;
+    const value = opts.values[field.key];
+    if (typeof value !== 'string' || value.trim() === '') continue;
+    if (endpointValue(value) === endpointValue(opts.existing[field.key])) continue;
+    if (field.format === 'url') await assertOutboundDestination(value.trim(), { field: field.key });
+    else await assertOutboundHost(value, { field: field.key });
+  }
 }
 
 function validateNonSecretValue(field: FieldDefinition, value: unknown): string | null {

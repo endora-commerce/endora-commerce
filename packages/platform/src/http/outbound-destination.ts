@@ -2,6 +2,9 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { request as httpRequest, type IncomingHttpHeaders, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { LookupAddress, LookupOneOptions } from 'node:dns';
+import { Readable } from 'node:stream';
+import { ERROR_CODES, type SettingWriteValidationInput, type SettingWriteValidator } from '@endora-commerce/contracts';
+import { HttpError } from './error-envelope.js';
 
 /**
  * The outbound-destination guard: one rule for every address an operator
@@ -465,8 +468,14 @@ export async function checkOutboundDestination(
 export interface OutboundRequestInit {
   readonly method?: string;
   readonly headers?: Readonly<Record<string, string>>;
-  readonly body?: string | Uint8Array | null;
+  /**
+   * A stream is sent as it is read, chunked, and only once: a request with a
+   * stream body never follows a redirect.
+   */
+  readonly body?: string | Uint8Array | Readable | ReadableStream<Uint8Array> | null;
   readonly signal?: AbortSignal;
+  /** `manual` (or `error`) answers a redirect instead of following it. Default `follow`. */
+  readonly redirect?: 'follow' | 'manual' | 'error';
 }
 
 export interface OutboundFetchOptions extends OutboundGuardOptions {
@@ -494,7 +503,9 @@ export async function outboundFetch(
   const allowList = options.allowList ?? outboundAllowListFromEnv();
   const guard: OutboundGuardOptions = { ...options, allowList };
   const method = (init.method ?? 'GET').toUpperCase();
-  const followsRedirects = method === 'GET' || method === 'HEAD';
+  const streamed = isStreamBody(init.body);
+  const followsRedirects =
+    (method === 'GET' || method === 'HEAD') && !streamed && (init.redirect ?? 'follow') === 'follow';
   const deadline = Date.now() + (options.timeoutMs ?? OUTBOUND_LIMITS.timeoutMs);
 
   let target = String(input);
@@ -588,12 +599,13 @@ function requestOnce(
       else reject(refusal ?? error);
     };
 
+    const stream = isStreamBody(init.body) ? toNodeReadable(init.body) : null;
     const body =
-      init.body === undefined || init.body === null
+      stream !== null || init.body === undefined || init.body === null
         ? null
         : typeof init.body === 'string'
           ? Buffer.from(init.body, 'utf8')
-          : Buffer.from(init.body);
+          : Buffer.from(init.body as Uint8Array);
     const headers: Record<string, string> = { ...init.headers };
     if (body !== null && !Object.keys(headers).some((name) => name.toLowerCase() === 'content-length')) {
       headers['content-length'] = String(body.length);
@@ -658,6 +670,183 @@ function requestOnce(
         finish(null, new Response(payload, { status, statusText: res.statusMessage ?? '', headers: toHeaders(res.headers) }));
       });
     });
-    req.end(body ?? undefined);
+    if (stream !== null) {
+      stream.on('error', (error) => {
+        req.destroy(error);
+        finish(error);
+      });
+      stream.pipe(req);
+    } else {
+      req.end(body ?? undefined);
+    }
   });
+}
+
+function isStreamBody(body: OutboundRequestInit['body']): body is Readable | ReadableStream<Uint8Array> {
+  return body instanceof Readable || (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream);
+}
+
+function toNodeReadable(body: Readable | ReadableStream<Uint8Array>): Readable {
+  return body instanceof Readable ? body : Readable.fromWeb(body as never);
+}
+
+// ---------------------------------------------------------------------------
+// A library that takes a `fetch`
+// ---------------------------------------------------------------------------
+
+function headerRecord(raw: ConstructorParameters<typeof Headers>[0]): Record<string, string> {
+  const record: Record<string, string> = {};
+  if (raw === undefined) return record;
+  new Headers(raw).forEach((value, name) => {
+    record[name] = value;
+  });
+  return record;
+}
+
+function requestBody(raw: unknown): Exclude<OutboundRequestInit['body'], undefined> {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw === 'string' || raw instanceof Uint8Array || raw instanceof Readable) return raw;
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  if (ArrayBuffer.isView(raw)) return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  if (raw instanceof URLSearchParams) return raw.toString();
+  if (typeof ReadableStream !== 'undefined' && raw instanceof ReadableStream) return raw as ReadableStream<Uint8Array>;
+  throw new TypeError('This request body is not supported for an outbound destination.');
+}
+
+/**
+ * {@link outboundFetch} in the shape of `fetch`, for a library or a
+ * dependency that takes one: every request it makes passes the same guard.
+ */
+export function outboundFetchLike(options: OutboundFetchOptions = {}): typeof fetch {
+  const fetchLike = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
+    const request = typeof input === 'string' || input instanceof URL ? null : input;
+    const url = request ? request.url : String(input);
+    const signal = init.signal ?? request?.signal ?? undefined;
+    const redirect = init.redirect ?? request?.redirect;
+    return outboundFetch(
+      url,
+      {
+        method: init.method ?? request?.method ?? 'GET',
+        headers: headerRecord(init.headers ?? request?.headers),
+        body: requestBody(init.body),
+        ...(signal ? { signal } : {}),
+        ...(redirect ? { redirect } : {}),
+      },
+      options,
+    );
+  };
+  return fetchLike as typeof fetch;
+}
+
+// ---------------------------------------------------------------------------
+// On save
+// ---------------------------------------------------------------------------
+
+/** How long a save waits for a name to resolve before accepting it unresolved. */
+const SAVE_RESOLVE_TIMEOUT_MS = 3_000;
+
+export interface OutboundFieldOptions extends OutboundGuardOptions {
+  /** The field the destination was submitted in — `details.field` of the refusal. */
+  readonly field: string;
+}
+
+const SAVE_REFUSALS: Readonly<Record<OutboundRefusalReason, string>> = {
+  malformed: 'is not a valid address.',
+  scheme: 'uses a scheme this destination does not take.',
+  credentials: 'may not carry a user name or a password.',
+  host: 'is not a host name.',
+  address: 'must point at a public address; this one is on an internal network.',
+  unresolved: 'could not be resolved.',
+  redirects: 'redirects too many times.',
+};
+
+function refusedOnSave(field: string, reason: OutboundRefusalReason): HttpError {
+  // The message names the field and the reason, never an address the name
+  // resolved to: what an internal name resolves to is not the operator's to read.
+  return new HttpError(
+    422,
+    ERROR_CODES.OUTBOUND_DESTINATION_NOT_ALLOWED,
+    `"${field}" ${SAVE_REFUSALS[reason]} A destination must be a public address unless the deployment lists its network in ${OUTBOUND_ALLOW_LIST_ENV}.`,
+    { field, reason },
+  );
+}
+
+function withResolveTimeout(resolve: OutboundResolver | undefined): OutboundResolver {
+  const inner = resolve ?? defaultResolve;
+  return (hostname) =>
+    new Promise((settle, fail) => {
+      const timer = setTimeout(
+        () => fail(Object.assign(new Error(`Resolving ${hostname} took too long.`), { code: 'ETIMEOUT' })),
+        SAVE_RESOLVE_TIMEOUT_MS,
+      );
+      inner(hostname).then(
+        (answers) => {
+          clearTimeout(timer);
+          settle(answers);
+        },
+        (error: unknown) => {
+          clearTimeout(timer);
+          fail(error);
+        },
+      );
+    });
+}
+
+async function judgeHostOnSave(host: string, options: OutboundFieldOptions, allowList: OutboundAllowList): Promise<void> {
+  try {
+    await resolveOutboundHost(host, { allowList, resolve: withResolveTimeout(options.resolve) });
+  } catch (error) {
+    if (!(error instanceof OutboundDestinationRefusedError)) throw error;
+    // A name that does not resolve yet is accepted: the partner may not have
+    // published it, and every request checks it again before connecting.
+    if (error.reason === 'unresolved') return;
+    throw refusedOnSave(options.field, error.reason);
+  }
+}
+
+/**
+ * What a save of a destination URL runs: the shape, then the host resolved
+ * and every address checked. Refuses with a 422
+ * `OUTBOUND_DESTINATION_NOT_ALLOWED` naming `field`; answers the parsed URL.
+ */
+export async function assertOutboundDestination(raw: string, options: OutboundFieldOptions): Promise<URL> {
+  const allowList = options.allowList ?? outboundAllowListFromEnv();
+  const shape = validateOutboundUrl(raw, { ...options, allowList });
+  if (!shape.ok) throw refusedOnSave(options.field, shape.reason);
+  await judgeHostOnSave(shape.url.hostname, options, allowList);
+  return shape.url;
+}
+
+const HOST_NAME = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$/;
+
+/**
+ * The same for a bare host — an FTP, SFTP or SMTP server — which is a name or
+ * a literal address, never a URL.
+ */
+export async function assertOutboundHost(raw: string, options: OutboundFieldOptions): Promise<void> {
+  const allowList = options.allowList ?? outboundAllowListFromEnv();
+  const host = normaliseAddress(raw.trim());
+  if (!isIpLiteral(host) && !HOST_NAME.test(host)) throw refusedOnSave(options.field, 'host');
+  await judgeHostOnSave(host, options, allowList);
+}
+
+/**
+ * A setting write validator for settings that hold a destination URL. A blank
+ * value is accepted — it is how an operator switches the destination off.
+ * Register it on the settings module's `settingWriteValidatorRegistry`.
+ */
+export function outboundDestinationSettingValidator(input: {
+  readonly contributorModuleId: string;
+  readonly codes: readonly string[];
+  readonly destination?: OutboundGuardOptions;
+}): SettingWriteValidator {
+  return {
+    contributorModuleId: input.contributorModuleId,
+    codes: input.codes,
+    async validate(write: SettingWriteValidationInput): Promise<void> {
+      const value = write.proposedValue;
+      if (typeof value !== 'string' || value.trim() === '') return;
+      await assertOutboundDestination(value, { ...input.destination, field: write.code });
+    },
+  };
 }

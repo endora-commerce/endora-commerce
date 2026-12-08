@@ -51,22 +51,11 @@ export interface RegisterOrganizationPayload {
 }
 
 /**
- * `specs/191-membership-join-requests/` R-16 — `201 organization_registered`
- * as before, or `202 join_request_sent` when the tax ID belongs to a company
- * and the store lets the registrant ask to join it. Nothing names the company.
+ * `202 { outcome: 'registration_received' }`, the same for every tax ID: whether
+ * the company was registered, a request to join an existing one was sent, or
+ * the tax ID already has an account is told to the registrant by e-mail.
  */
-export type RegisterOrganizationResult =
-  | {
-      outcome: 'organization_registered';
-      organization: { id: string; name: string };
-      customerAccount: { id: string; email: string; emailVerifiedAt: string | null };
-      emailVerificationSent: boolean;
-    }
-  | {
-      outcome: 'join_request_sent';
-      customerAccount: { id: string; email: string; emailVerifiedAt: string | null };
-      emailConfirmationSent: boolean;
-    };
+export type RegisterOrganizationResult = { outcome: 'registration_received' };
 
 export async function registerOrganization(
   payload: RegisterOrganizationPayload,

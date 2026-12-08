@@ -4,8 +4,8 @@
  *
  * Everything that does not write and may be slow or remote runs **before** the
  * Command, so no dependency holds its transaction open: the country dictionary,
- * the fast tax-ID and e-mail pre-checks, the registry ticket read, the
- * custom-field validation — and the password hash. The ticket is deleted only
+ * the fast e-mail pre-check, the custom-field validation, the tax-ID
+ * pre-check, the registry ticket read — and the password hash. The ticket is deleted only
  * after the Command committed, best effort. The service records no audit entry
  * of its own: the bus writes the Command's.
  */
@@ -133,10 +133,10 @@ describe('RegistrationService — validations first, one Command, cleanup after 
 
     expect(h.steps).toEqual([
       'country',
-      'taxId pre-check',
       'email pre-check',
       'custom fields',
       'custom fields',
+      'taxId pre-check',
       'hash',
       'run:organization.register',
     ]);

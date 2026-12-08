@@ -19,7 +19,7 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 
 | Metoda i ścieżka | Kto | Przeznaczenie |
 | --- | --- | --- |
-| `POST /api/v1/organizations/register` | anonimowy | Rejestracja organizacji i jej pierwszego członka, wysłanie e-maila weryfikacyjnego; przenosi pola niestandardowe otwarte przy rejestracji (zob. *Pola niestandardowe przy rejestracji* niżej) |
+| `POST /api/v1/organizations/register` | anonimowy | Rejestracja organizacji i jej pierwszego członka; przenosi pola niestandardowe otwarte przy rejestracji (zob. *Pola niestandardowe przy rejestracji* niżej). Zawsze `202 { outcome: 'registration_received' }`, jakikolwiek jest NIP; wynik trafia e-mailem na podany adres (zob. *Jedna odpowiedź dla każdego NIP-u* niżej) |
 | `POST /api/v1/auth/email-verification/verify` | anonimowy | Użycie tokenu weryfikacyjnego |
 | `POST /api/v1/auth/customer/login` | anonimowy | Logowanie klienta → ustawia ciasteczko `b2b_session`; łączy koszyk anonimowy |
 | `POST /api/v1/auth/customer/logout` | klient | Zakończenie sesji |
@@ -31,7 +31,7 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `DELETE /api/v1/organizations/mine/members/:id` | administrator organizacji | Usunięcie członka (z ochroną ostatniego administratora) |
 | `PATCH /api/v1/organizations/mine/members/:id/role` | administrator organizacji | Przypisanie roli (`{ roleId }`; z ochroną ostatniego administratora) |
 | `GET /api/v1/organizations/mine/invitations` | administrator organizacji | Lista oczekujących zaproszeń (nieprzyjętych, nieunieważnionych i niewygasłych), każde z `organizationRole` |
-| `POST /api/v1/organizations/mine/invitations` | administrator organizacji | Zaproszenie nowego użytkownika (`{ email, roleId? }`, domyślnie rola Członek); e-mail z linkiem wysyła wstrzyknięty mechanizm poczty |
+| `POST /api/v1/organizations/mine/invitations` | administrator organizacji | Zaproszenie nowego użytkownika (`{ email, roleId? }`, domyślnie rola Członek); e-mail z linkiem wysyła wstrzyknięty mechanizm poczty. `201` dla każdego adresu, który nie ma konta w tej organizacji (zob. *Członkowie, zaproszenia i sesja* niżej); najwyżej 30 na godzinę na organizację, potem `429 RATE_LIMITED` |
 | `DELETE /api/v1/organizations/mine/invitations/:id` | administrator organizacji | Unieważnienie oczekującego zaproszenia |
 | `POST /api/v1/organizations/invitations/:token/accept` | anonimowy | Przyjęcie zaproszenia, utworzenie konta klienta z rolą wskazaną w zaproszeniu |
 | `GET /api/v1/organizations/mine/addresses` | klient | Lista adresów dostawy i do faktury |
@@ -727,8 +727,9 @@ nie zostaje po niej Organizacja bez administratora, więc kupujący może po pro
 spróbować ponownie z tym samym NIP-em.
 
 Sprawdzenia, które niczego nie zapisują, odbywają się najpierw, zanim cokolwiek
-zostanie zapisane: kraj, to, czy NIP albo adres e-mail są już zarejestrowane,
-dane z rejestru i wartości pól niestandardowych. Hasło również jest haszowane
+zostanie zapisane: kraj, to, czy adres e-mail jest już zarejestrowany, wartości
+pól niestandardowych, to, czy NIP jest już zarejestrowany, i dane z rejestru.
+Hasło również jest haszowane
 przed transakcją. `organization.registered.v1` i `customer_account.created.v1`
 są wysyłane po jednym razie, po zatwierdzeniu rejestracji.
 
@@ -736,8 +737,35 @@ Dla programisty: zapis to polecenie `organization.register`
 (`commands/register-organization.command.ts`) uruchamiane przez Command Bus.
 Pierwsze konto tworzy polecenie `customer_account.create` modułu
 `customer_accounts`, przygotowane przez `customerAccountMemberCommandPort`
-i uruchomione jako polecenie **podrzędne** przez `ctx.run`. Publiczny endpoint,
-jego treść żądania, odpowiedzi i kody błędów pozostają bez zmian.
+i uruchomione jako polecenie **podrzędne** przez `ctx.run`.
+
+### Jedna odpowiedź dla każdego NIP-u {#one-reply-for-every-tax-id}
+
+`POST /api/v1/organizations/register` odpowiada **`202 { outcome: 'registration_received' }`**
+bez względu na NIP: nowy, należący do firmy, do której sklep pozwala zarejestrowanemu poprosić
+o dołączenie, albo należący do konta firmowego, do którego dołączyć nie może. Status, treść
+i nagłówki są w tych trzech przypadkach takie same, więc odpowiedź nigdy nie mówi, czy NIP ma konto
+w sklepie. To, co się stało, trafia na podany adres e-mail:
+
+| NIP | Co zostaje zapisane | E-mail (kod) |
+| --- | --- | --- |
+| Nie ma konta | Organizacja i jej pierwszy użytkownik | *Zweryfikuj swój adres e-mail — …* (`email_verification`) |
+| Należy do firmy, a `organizations.registration.conflict_policy` to `join_request` | Własne konto zarejestrowanego i prośba o dołączenie (zob. *Prośby o dołączenie*) | *Potwierdź adres e-mail, aby wysłać prośbę o dołączenie do …* (`organization_join_request_email_confirmation`) |
+| Należy do firmy, do której zarejestrowany nie może poprosić o dołączenie — polityka to `refuse`, NIP pasuje do więcej niż jednej firmy, firma wyczerpała dzienny limit próśb o dołączenie albo zmieniła się w trakcie rejestracji | Nic | *Twoja rejestracja firmy …* (`organization_registration_tax_id_registered`), który mówi, że firma ma już konto, i prosi o kontakt z administratorem firmy |
+
+Wszystkie trzy to e-maile transakcyjne, które operator edytuje na ekranie **E-maile transakcyjne**,
+po angielsku i po polsku, i żadnego nie można wyłączyć: każdy jest jedyną odpowiedzią dla
+zarejestrowanego. Storefront po każdej rejestracji pokazuje jedną stronę *Sprawdź skrzynkę e-mail*.
+
+Odmowy, które nie zależą od NIP-u, się nie zmieniły i są sprawdzane najpierw, w tej samej
+kolejności dla każdego NIP-u: `422` dla nieprawidłowego żądania albo wartości pola
+niestandardowego (sprawdzane są pola i organizacji, i pierwszego użytkownika, także gdy żadna firma
+nie powstaje) oraz `409 EMAIL_ALREADY_REGISTERED` dla adresu e-mail, który ma już konto. Odpowiedź
+nie zawiera już `organization`, `customerAccount`, `emailVerificationSent` ani
+`emailConfirmationSent` i nigdy nie jest `201`, `409 ORGANIZATION_TAX_ID_EXISTS`,
+`429 ORGANIZATION_JOIN_REQUEST_LIMIT` ani `409 REGISTRATION_CONFLICT_CHANGED`. Klient API, który
+potrzebuje nowej Organizacji, odczytuje ją z `GET /api/v1/me`, gdy zarejestrowany potwierdzi adres
+i się zaloguje.
 
 ### Pobieranie danych firmy z rejestru przy rejestracji
 
@@ -809,8 +837,8 @@ by nadal im ufało.
   zawodzi, wyszukiwanie odpowiada „rejestr niedostępny” zamiast działać bez limitów; rejestracja działa
   normalnie.
 
-Odpowiedź nigdy nie zdradza, czy dany numer należy już do organizacji na tej platformie; rejestracja
-odrzuca duplikat istniejącym kodem 409.
+Odpowiedź nigdy nie zdradza, czy dany numer należy już do organizacji na tej platformie, i nie
+zdradza tego też odpowiedź rejestracji (zob. *Jedna odpowiedź dla każdego NIP-u*).
 
 **Co widzą moderatorzy.** Rejestracja poprzedzona wyszukiwaniem zapisuje jeden wpis w historii
 walidacji VAT, oznaczony jako *Rejestracja*, z odpowiedzią rejestru (źródło, pełna nazwa, adres, REGON,
@@ -1491,12 +1519,13 @@ współdzielonych numerów. Wybierz drugi zakres, kliknij **Zastosuj** i potwier
 
 **Na co wpływa zakres.**
 
-- **Tworzenie.** Rejestracja i tworzenie w panelu są odrzucane `409 ORGANIZATION_TAX_ID_EXISTS`,
-  gdy NIP istnieje tam, gdzie zakres tego zabrania. W `per-tree-root` oznacza to, że nowa
+- **Tworzenie.** Tworzenie w panelu jest odrzucane `409 ORGANIZATION_TAX_ID_EXISTS`, gdy NIP
+  istnieje tam, gdzie zakres tego zabrania; rejestracja nie tworzy wtedy organizacji i odpowiada
+  tak jak dla każdego NIP-u (zob. *Jedna odpowiedź dla każdego NIP-u*). W `per-tree-root` oznacza to, że nowa
   organizacja **główna** — każda samodzielna rejestracja i utworzenie w panelu bez organizacji
   nadrzędnej — nie może mieć NIP, który ma jakiekolwiek drzewo, a organizacja tworzona w panelu
   **pod** centralą (albo pod którymkolwiek z jej potomków) może mieć NIP tego drzewa. Rejestracja z
-  NIP, który ma oddział, też jest odrzucana; dołączenie do istniejącej firmy przy rejestracji nie
+  NIP, który ma oddział, też niczego nie tworzy; dołączenie do istniejącej firmy przy rejestracji nie
   jest oferowane.
 - **Przenoszenie.** W `per-tree-root` przypisanie, przeniesienie albo odłączenie organizacji, po
   którym jeden NIP znalazłby się w dwóch drzewach, jest odrzucane (zob. *Hierarchia organizacji*).
@@ -1685,6 +1714,19 @@ faktycznie ma — aby sklep mógł ukryć to, czego członek nie może zrobić. 
   z zaproszeniem pokazuje etykietę roli w języku e-maila (rola własna — swoją
   nazwę). Lista oczekujących pomija zaproszenia przyjęte, unieważnione
   i wygasłe.
+- **Zaproszenia na adres, który jest już w użyciu.** Adres należący do członka
+  tej organizacji jest odrzucany `409 EMAIL_ALREADY_IN_ORGANIZATION`, jak
+  dotąd: administrator i tak widzi tego członka na liście członków. Każdy inny
+  adres dostaje `201` z identyfikatorem i terminem ważności zaproszenia oraz
+  zwykłe zaproszenie, także adres należący już do konta **innej** organizacji:
+  storefront odczytuje konta tylko w obrębie zapraszającej organizacji, więc
+  nie odróżni takiego adresu od nowego. Przyjęcie takiego zaproszenia jest
+  odrzucane `409 EMAIL_ALREADY_REGISTERED`, bo konto należy do jednej
+  organizacji. Operator zapraszający z panelu administracyjnego nadal dostaje
+  tam `409 EMAIL_BELONGS_TO_ANOTHER_ORGANIZATION`.
+- **Limit zaproszeń.** Organizacja tworzy w storefroncie najwyżej 30 zaproszeń
+  na godzinę; 31. dostaje platformowe `429 RATE_LIMITED` z nagłówkiem
+  `Retry-After`. Licznik jest liczony na organizację i na proces serwera.
 - **Adresy.** Tworzenie, edycja i usuwanie wspólnych adresów organizacji wymaga
   uprawnienia `addresses.manage` (deklarowanego przez `addresses`, domyślnie
   w roli Członek); ich odczyt — nie.

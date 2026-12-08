@@ -6,7 +6,7 @@ import {
   type AdminFeedbackRequest,
   type AdminUserReadPort,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, OutboundDestinationRefusedError, OutboundTransferError } from '@endora-commerce/platform/http';
 import type { PlatformLogger, SettingsReadPort } from '@endora-commerce/platform/kernel';
 
 /** The slice of `fetch` the sender uses — injected so a test answers for the relay. */
@@ -82,7 +82,18 @@ export class AdminFeedbackSender {
         signal: AbortSignal.timeout(this.deps.timeoutMs ?? ADMIN_FEEDBACK_RELAY_TIMEOUT_MS),
       });
     } catch (error) {
-      const timedOut = error instanceof Error && error.name === 'TimeoutError';
+      if (error instanceof OutboundDestinationRefusedError) {
+        // The relay address is not a public one. The refusal's own message may
+        // name what the host resolved to, so it is not logged.
+        logger.warn(
+          { relayHost: relay.host, reason: 'destination_not_allowed' },
+          '[admin_feedback] the feedback relay address is not allowed',
+        );
+        throw deliveryFailed();
+      }
+      const timedOut =
+        (error instanceof Error && error.name === 'TimeoutError') ||
+        (error instanceof OutboundTransferError && error.kind === 'timeout');
       logger.warn(
         {
           relayHost: relay.host,

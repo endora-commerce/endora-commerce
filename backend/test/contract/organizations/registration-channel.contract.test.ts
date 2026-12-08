@@ -6,6 +6,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { registeredOrganizationId } from '../../helpers/approve-registered-organization.js';
 import { assignOrganizationChannels } from '../../helpers/sales-channel-access.js';
 
 /**
@@ -58,17 +59,16 @@ describe('business registration — the registering store becomes the channel (T
   }
 
   async function register(channel: string | null): Promise<string> {
+    const payload = registration();
     const res = await h.app.inject({
       method: 'POST',
       url: '/api/v1/organizations/register',
       headers: channel === null ? {} : { 'x-sales-channel': channel },
-      payload: registration(),
+      payload,
     });
-    expect(res.statusCode, res.body).toBe(201);
-    const body = res.json() as { data: { organization?: { id: string }; organizationId?: string } };
-    const id = body.data.organization?.id ?? body.data.organizationId;
-    expect(id).toEqual(expect.any(String));
-    return id!;
+    expect(res.statusCode, res.body).toBe(202);
+    // The reply names no Organization: read it by its first user's address.
+    return registeredOrganizationId(h, (payload['firstUser'] as { email: string }).email);
   }
 
   beforeAll(async () => {

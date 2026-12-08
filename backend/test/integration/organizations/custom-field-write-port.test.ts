@@ -106,7 +106,7 @@ describe('organizationCommandPort.setCustomFieldValues — a registration subscr
           acceptedTermsVersion: '1.0.0',
         },
       });
-      expect(res.statusCode, res.body).toBe(201);
+      expect(res.statusCode, res.body).toBe(202);
       const outcome = await settled;
       const organizationId = outcome.status === 'fulfilled' ? outcome.value.id : await idOf(`PL177W${suffix}`);
       return { organizationId, outcome };

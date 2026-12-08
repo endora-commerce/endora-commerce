@@ -12,9 +12,15 @@
  * client THROWS on a non-2xx response or a transport error so the BullMQ worker
  * retries (Principle X / FR-027). `fetchFn` is injectable, so no test touches
  * the network.
+ *
+ * The container URL is an operator-configured destination: by default the
+ * request goes through the platform's outbound guard, which sends only to a
+ * public (or allow-listed) address and refuses with
+ * `OutboundDestinationRefusedError` before anything is sent.
  */
 
 import type { GtmPageContext } from '@endora-commerce/contracts';
+import { outboundFetchLike, type OutboundGuardOptions } from '@endora-commerce/platform/http';
 
 export interface SgtmDestination {
   /** Base URL of the server container, e.g. `https://sgtm.example.com`. */
@@ -38,6 +44,8 @@ export interface SgtmEvent {
 export interface SgtmClientOptions {
   fetchFn?: typeof fetch;
   timeoutMs?: number;
+  /** How the default request judges the destination; the deployment's resolver and allow-list unless given. */
+  destination?: OutboundGuardOptions;
 }
 
 const DEFAULT_INGEST_PATH = '/data';
@@ -74,7 +82,8 @@ export class SgtmClient {
   }
 
   async send(dest: SgtmDestination, event: SgtmEvent): Promise<void> {
-    const fetchFn = this.options.fetchFn ?? globalThis.fetch;
+    const fetchFn =
+      this.options.fetchFn ?? outboundFetchLike({ ...this.options.destination, timeoutMs: this.timeoutMs });
     const base = dest.baseUrl.trim().replace(/\/+$/, '');
     const rawPath = dest.ingestPath.trim() || DEFAULT_INGEST_PATH;
     const path = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;

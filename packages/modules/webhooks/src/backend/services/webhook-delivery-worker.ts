@@ -1,11 +1,26 @@
 import { createHmac } from 'crypto';
-import type { Job } from 'bullmq';
+import { UnrecoverableError, type Job } from 'bullmq';
+import {
+  OutboundDestinationRefusedError,
+  outboundFetchLike,
+  type OutboundGuardOptions,
+} from '@endora-commerce/platform/http';
 import type { WebhookJobData } from './webhook-queue.js';
 
 /**
  * Worker-side processor: signs the payload with HMAC-SHA-256, POSTs it to the
  * receiver URL, and throws on non-2xx so BullMQ retries (R-13).
+ *
+ * The POST goes through the platform's outbound guard: the receiver's host is
+ * resolved and every address checked when the connection is made, and the
+ * connection goes to the address that was checked. A refused destination is
+ * recorded with the neutral reason {@link DESTINATION_NOT_ALLOWED} — never the
+ * address the name resolved to — and is not retried, because a retry would be
+ * refused the same way.
  */
+
+/** The `lastError` of a delivery whose destination was refused. */
+export const DESTINATION_NOT_ALLOWED = 'destination not allowed';
 
 export interface DeliveryRecordInput {
   webhookId: string;
@@ -19,8 +34,10 @@ export interface DeliveryRecordInput {
 }
 
 export interface ProcessorDependencies {
-  /** Injectable for tests; defaults to globalThis.fetch at call time. */
+  /** Injectable for tests; defaults to the guarded outbound request. */
   fetchFn?: typeof fetch;
+  /** How the default request judges a destination; the deployment's resolver and allow-list unless given. */
+  destination?: OutboundGuardOptions;
   /** Per-attempt timeout in ms. */
   timeoutMs?: number;
   /** Logger for failed deliveries (pino.Logger compatible). */
@@ -36,7 +53,8 @@ export interface ProcessorDependencies {
 }
 
 export function createDeliveryProcessor(deps: ProcessorDependencies = {}) {
-  const { fetchFn, timeoutMs = 10_000, onFailure, recordDelivery } = deps;
+  const { fetchFn, timeoutMs = 10_000, onFailure, recordDelivery, destination } = deps;
+  const guardedFetch = outboundFetchLike({ ...destination, timeoutMs });
 
   const record = async (input: DeliveryRecordInput): Promise<void> => {
     if (!recordDelivery) return;
@@ -48,7 +66,7 @@ export function createDeliveryProcessor(deps: ProcessorDependencies = {}) {
   };
 
   return async function process(job: Job<WebhookJobData>): Promise<void> {
-    const doFetch = fetchFn ?? globalThis.fetch;
+    const doFetch = fetchFn ?? guardedFetch;
     const { webhookId, url, secret, payload, eventId, eventType } = job.data;
     const body = JSON.stringify(payload);
     const signature = createHmac('sha256', secret).update(body, 'utf8').digest('hex');
@@ -85,17 +103,19 @@ export function createDeliveryProcessor(deps: ProcessorDependencies = {}) {
         lastResponseStatus: response.status,
       });
     } catch (err) {
-      onFailure?.(err, job);
+      const refused = err instanceof OutboundDestinationRefusedError;
+      onFailure?.(refused ? new Error(DESTINATION_NOT_ALLOWED) : err, job);
       await record({
         webhookId,
         eventId,
         eventType,
         payload,
-        status: attemptCount >= maxAttempts ? 'dead_lettered' : 'failed',
+        status: refused || attemptCount >= maxAttempts ? 'dead_lettered' : 'failed',
         attemptCount,
-        lastError: err instanceof Error ? err.message : String(err),
+        lastError: refused ? DESTINATION_NOT_ALLOWED : err instanceof Error ? err.message : String(err),
         ...(responseStatus !== undefined ? { lastResponseStatus: responseStatus } : {}),
       });
+      if (refused) throw new UnrecoverableError(DESTINATION_NOT_ALLOWED);
       throw err;
     } finally {
       clearTimeout(timer);

@@ -1,8 +1,9 @@
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
-import type { Processor } from 'bullmq';
+import { UnrecoverableError, type Processor } from 'bullmq';
 import type { Queue } from 'bullmq';
 import { GOOGLE_ANALYTICS_SETTING_CODES, type GaCollectRequest } from '@endora-commerce/contracts';
+import { OutboundDestinationRefusedError } from '@endora-commerce/platform/http';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import type { GaDeliveryJobData } from './ss-delivery-queue.js';
 import type { Ga4MpClient } from './ga4-mp-client.js';
@@ -89,14 +90,21 @@ export function makeProcessor(deps: ProcessorDeps): Processor<GaDeliveryJobData>
       z.string(),
     );
 
-    await deps.client.send(
-      { endpoint, measurementId, apiSecret },
-      {
-        clientId: job.data.clientId,
-        name: job.data.event.name,
-        params: job.data.event.params,
-        consent: job.data.consent,
-      },
-    );
+    try {
+      await deps.client.send(
+        { endpoint, measurementId, apiSecret },
+        {
+          clientId: job.data.clientId,
+          name: job.data.event.name,
+          params: job.data.event.params,
+          consent: job.data.consent,
+        },
+      );
+    } catch (err) {
+      // A refused destination is a fact about the configuration: every retry
+      // would be refused the same way, so the event is dropped.
+      if (err instanceof OutboundDestinationRefusedError) throw new UnrecoverableError('destination not allowed');
+      throw err;
+    }
   };
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { outboundFetchLike, type OutboundGuardOptions } from '@endora-commerce/platform/http';
 import {
   PromptActionsProviderSchema,
   type PromptActionsCapability,
@@ -58,10 +59,19 @@ export interface LlmProviderFactoryDeps {
   settings: SettingsReadPort;
   /** Channel used to resolve the (global-scope) assistant settings. */
   resolveChannelId: () => Promise<string>;
+  /** Injected by tests; the default is the platform's guarded outbound request. */
   fetchImpl?: FetchLike;
   /** Feature 058 — resolves the `prompt_actions.llm_credentials` reference. */
   credentials?: CredentialResolvePort;
+  /** How the default request judges the provider's address; the deployment's resolver and allow-list unless given. */
+  destination?: OutboundGuardOptions;
 }
+
+/**
+ * Bounds of one provider call through the guarded request: a model can take
+ * a while to answer a long prompt, but not forever, and its answer is text.
+ */
+const LLM_OUTBOUND_LIMITS = { timeoutMs: 120_000, maxResponseBytes: 8 * 1024 * 1024 } as const;
 
 export interface ResolvedAssistant {
   adapter: LlmProviderAdapter;
@@ -71,7 +81,16 @@ export interface ResolvedAssistant {
 }
 
 export class LlmProviderFactory {
-  constructor(private readonly deps: LlmProviderFactoryDeps) {}
+  /**
+   * The provider is called at the credential's Base URL, and the API key
+   * travels with the call: unless a test injects a transport, the call goes
+   * only to a public (or allow-listed) address, checked as it connects.
+   */
+  private readonly fetchImpl: FetchLike;
+
+  constructor(private readonly deps: LlmProviderFactoryDeps) {
+    this.fetchImpl = deps.fetchImpl ?? outboundFetchLike({ ...deps.destination, ...LLM_OUTBOUND_LIMITS });
+  }
 
   /** Status surface for the palette — never exposes the key (US4/AC2). */
   async capability(): Promise<PromptActionsCapability> {
@@ -111,7 +130,7 @@ export class LlmProviderFactory {
       return createLlmAdapter(cfg.provider, {
         apiKey: cfg.apiKey,
         baseUrl: cfg.baseUrl,
-        ...(this.deps.fetchImpl ? { fetchImpl: this.deps.fetchImpl } : {}),
+        fetchImpl: this.fetchImpl,
       });
     } catch (error) {
       if (error instanceof LlmConfigurationError) return null;
