@@ -102,7 +102,12 @@ export function FormExtensionsPage(): ReactNode {
   const { hasPermission } = useAuth();
   // Refetched whenever the presence projection refreshes, so the server's
   // `moduleEnabled` and the slot fields' presence describe the same snapshot.
-  const { modules, error: presenceError } = useModulePresence();
+  const {
+    modules,
+    error: presenceError,
+    isLoading: presenceLoading,
+    refresh: refreshPresence,
+  } = useModulePresence();
   const [data, setData] = useState<FormExtensionsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -163,7 +168,21 @@ export function FormExtensionsPage(): ReactNode {
           {presenceError !== null && (
             <Alert variant="warning">
               <AlertTriangle className="size-4" aria-hidden="true" />
-              <AlertDescription>{t('platform.formExtensions.presenceUnknown')}</AlertDescription>
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                <span>{t('platform.formExtensions.presenceUnknown')}</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={presenceLoading}
+                  onClick={() => {
+                    if (presenceLoading) return;
+                    void refreshPresence();
+                  }}
+                >
+                  {t('platform.formExtensions.retry')}
+                </Button>
+              </AlertDescription>
             </Alert>
           )}
           <FormList forms={data.forms} t={t} />
