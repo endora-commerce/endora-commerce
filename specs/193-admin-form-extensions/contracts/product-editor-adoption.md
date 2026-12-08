@@ -38,7 +38,7 @@ derive (D-300.35).
 | --- | --- | --- |
 | P-1 | The accessible structure with no override equals the pre-adoption snapshot at global, channel and locale scope | `ProductEditor.adoption-snapshot.test.tsx` (recorded in WP-P1) |
 | P-2 | The `product.editor.field.after` mount counts stay at `DetailsTab` 3, `ProductEditor` 2 and `ProductAttributesTab` 1 (plus one per attribute row), with the same props | the existing `batch-fifteen-surfaces.module-owned-surface.test.tsx`, unedited |
-| P-3 | The four PIM admin layers typecheck and build | `scripts/check-paid-admin-layers.sh` (read-only and in no CI job; it skips with exit 0 and a notice when `../paid-modules` is absent, and the MR description records the run; `specs/conventions/check-estate.md`, D-300.39) |
+| P-3 | The four PIM admin layers typecheck and build | `scripts/check-paid-admin-layers.sh` (read-only and in no CI job; it skips with exit 0 and a notice when the commercial modules' checkout is absent, and the MR description records the run; `specs/conventions/check-estate.md`, D-300.39) |
 | P-4 | The existing catalog editor tests pass unedited | the existing suite |
 | P-5 | Rules apply per scope; `required` applies to the global value only | the field-rule check unit tests, and the parity test that refuses each widened field's tightened rule on **every** registered writer of it at every scope it writes (create, update, both scoped writers, the bulk item, the duplicate, the copy to channels, the URL-key and scope writes, each from the WP that registers it; `renameValueKey` is not a writer, D-300.50; D-300.35) |
 | P-6 | The fixture overlay switched off gives P-1 | the off-state integration test |

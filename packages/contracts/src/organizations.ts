@@ -595,28 +595,18 @@ export const adminPatchMemberProfileRequestSchema = z
 // --- Responses (convenience) ------------------------------------------------
 
 /**
- * The registration reply, a union on `outcome` (`specs/191-membership-join-requests/`
- * research R-16): `201 organization_registered` is the company the registrant
- * created; `202 join_request_sent` — only under the non-default conflict policy
- * `join_request` — is the registrant's own account, in their personal
- * Organization, with a join request awaiting their e-mail confirmation. The
- * `202` names no Organization: neither the target nor anything about it.
+ * The registration reply: `202 { outcome: 'registration_received' }`, one body
+ * for every tax ID. Whether the company was registered, a request to join an
+ * existing one was created, or the tax ID already belongs to a business account
+ * the registrant cannot join is told to the submitted address by e-mail, never
+ * in the reply — so the reply names no Organization and no account. Strict, so
+ * a key added to it is a decision here rather than an accident.
  */
-export const registerOrganizationRegisteredResponseSchema = z.object({
-  outcome: z.literal('organization_registered'),
-  organization: organizationSchema,
-  customerAccount: customerAccountSchema,
-  emailVerificationSent: z.boolean(),
-});
-export const registerOrganizationJoinRequestResponseSchema = z.object({
-  outcome: z.literal('join_request_sent'),
-  customerAccount: customerAccountSchema,
-  emailConfirmationSent: z.boolean(),
-});
-export const registerOrganizationResponseSchema = z.discriminatedUnion('outcome', [
-  registerOrganizationRegisteredResponseSchema,
-  registerOrganizationJoinRequestResponseSchema,
-]);
+export const registerOrganizationResponseSchema = z
+  .object({
+    outcome: z.literal('registration_received'),
+  })
+  .strict();
 export type RegisterOrganizationResponse = z.infer<typeof registerOrganizationResponseSchema>;
 
 /**

@@ -89,7 +89,7 @@ the merge request that changes their inputs.
   Done in #2032.
 - [x] T039 [T] Accessibility (axe) check of a declared form with slots. Done in #2032.
 - [x] T040 Implement `lib/forms/`, `components/declared-form/` and `components/controls/` (platform controls wrapping the existing kit inputs, labels from the `core` bundle), and the effective-forms provider beside `getModulePresence`. Done in #2032.
-- [x] T041 Run a read-only check of the paid-modules consumers of the kit and the contracts (`grep ../paid-modules`). This feature only adds API, and nothing is tightened. Done in #2032.
+- [x] T041 Run a read-only check of the commercial modules' consumers of the kit and the contracts (a grep of the commercial modules' checkout). This feature only adds API, and nothing is tightened. Done in #2032.
 
 ## Phase 4: First adopter
 
@@ -129,7 +129,7 @@ of its bullets are open and are T144 to T146:
 ### WP-P1 product editor, declare first (FR-120, FR-125, FR-126, `contracts/product-editor-adoption.md`)
 - [x] T052 [T] Record `ProductEditor.adoption-snapshot.test.tsx`: the accessible structure at global, channel and locale scope, recorded against the current editor (green now, held from here on).
 - [x] T053 [T] `expectFieldSetMatchesSchemas(PRODUCT_FIELD_SET)`, plus `expectFieldSetWriters` for the four hookable writers (scoped) and `product.bulk_update.item` as rule-check-only.
-- [x] T054 Add `scripts/check-paid-admin-layers.sh` (read-only typecheck and build of `../paid-modules` PIM admin layers against the built packages; exit 0 with a notice when they are absent). Document running it in the catalog MR template note.
+- [x] T054 Add `scripts/check-paid-admin-layers.sh` (read-only typecheck and build of the PIM admin layers in the commercial modules' checkout against the built packages; exit 0 with a notice when they are absent). Document running it in the catalog MR template note.
 - [x] T055 Add `product-form.ts` (the keys from §1), the manifest, `ctx.fieldSets`, and the module-local key-to-`fieldPath` map. Make no render change.
 
 ### WP-L1 custom_fields operator layer, backend (FR-090 – FR-095, FR-097 – FR-100)
@@ -287,7 +287,7 @@ Notes on T065 to T066, as built:
   laid out by the server.
 - T064 gate: the T052 snapshots, `batch-fifteen-surfaces.module-owned-surface.test.tsx` and the
   existing catalog editor tests pass unedited. `check-paid-admin-layers.sh` exited 0 with its notice
-  (`../paid-modules` absent).
+  (the commercial modules' checkout absent).
 
 ### WP-L2 operator screen (FR-096; US8)
 - [x] T067 [T] Screen tests:
@@ -434,7 +434,7 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
     test on a real database, `backend/test/contract/catalog/attribute-field-rules.test.ts`, holds
     the update and the bulk item; the editor maps a `422 FIELD_RULE_VIOLATION` from the scoped save
     onto any field it shows, `name` included. `check-paid-admin-layers.sh` ran with no
-    `../paid-modules` checkout (notice, exit 0).
+    the commercial modules' checkout (notice, exit 0).
 - [x] T114 [T] (WP-E1, #2037) #2037 implements the `form`/`declared` mismatch behaviour (throw when `import.meta.env.DEV`, `console.error` naming both ids otherwise) and tests the throw; it adds a test for the production branch with `import.meta.env.DEV` stubbed false (D-300.41). Done in #2073.
 - [x] T115 `check-estate.md` paragraph on an absent out-of-repository population (D-300.39); `product-editor-adoption.md` §1 and `form-field-declaration.md` §1 aligned (D-300.38, D-300.40). Done in `spec/193-p1-rulings`.
 - [x] T120 [T] (WP-P1) `CREATE_WRITES` lists `urlKey`, projected from the created record and kept out of `changed`; `attributeValues.*` accepts `label`, `help` and `position` only. The derived writer test per R-27.8: it collects every action `catalog`'s backend sources hand the bus, whatever the `objectType` (Command object literals, the first argument of `#auditedWrite`, parameter-borne actions through their call sites and defaults, both ternary branches, resolved constants), excludes `auditEmit` and `recordAuditFromContext`, fails on an unresolvable action, and collects the published port methods whose first parameter is an `EntityManager`. Three lists with reasons: registered writers; ledgered (`product.duplicate`, `product.scoped_values.copy_to_channels`, `product.url_keys.update` until WP-P2, `product.scopes.update` until WP-P3; `catalog.product.merge_reassign`, `product.media.update`, `gallery_item.*` and `product_attachment.*` as composite writes — `gallery.create` is the route's `auditEmit` row, which the walk excludes; `renameValueKey` `foreign`, 134 D12); not a write of the set (`product.delete`, `product.archive`, `product.restore`, `product.url_redirect.delete`, `product.content.update`, and every other product Command, each with its reason). It fails on an action in no list, on a stale entry against the full set, and on zero collected (D-300.35, D-300.38, D-300.49).

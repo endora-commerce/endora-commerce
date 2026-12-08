@@ -61,8 +61,12 @@ ENV DEPLOYMENT=$DEPLOYMENT
 COPY backend/src/apps/ backend/src/apps/
 RUN pnpm --filter admin run build
 
+# The content policy in `admin/nginx.conf` admits the API origin this bundle was just built
+# against. Unset, the bundle falls back to http://localhost:3001, and so does the policy.
+RUN origin="${VITE_API_BASE_URL:-http://localhost:3001}" && sed "s|\${ADMIN_API_ORIGIN}|${origin%/}|g" admin/nginx.conf > /tmp/admin-nginx.conf
+
 # --- Runtime: static files behind nginx ---
 FROM nginx:1.27-alpine AS run
-COPY admin/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /tmp/admin-nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/admin/dist /usr/share/nginx/html
 EXPOSE 80

@@ -114,8 +114,11 @@ export function emitCustomerAccountCreated(
 
 /**
  * What a registration did (`specs/191-membership-join-requests/` R-16): it
- * created the company, or — the policy at `join_request` — it created the
- * registrant's account and a request to join the company that holds the tax ID.
+ * created the company; or — the policy at `join_request` — it created the
+ * registrant's account and a request to join the company that holds the tax ID;
+ * or it wrote nothing, because the tax ID belongs to a company the registrant
+ * cannot ask to join. The route answers all three with one reply and tells the
+ * registrant which by e-mail, so none of them is a refusal here.
  */
 export type RegistrationResult =
   | ({ readonly outcome: 'organization_registered' } & RegisterOrganizationResult)
@@ -125,7 +128,32 @@ export type RegistrationResult =
       /** Raw, for the confirmation e-mail; shown once, never stored or audited. */
       readonly verificationToken: string;
       readonly joinRequest: OrganizationJoinRequestView;
+    }
+  | {
+      readonly outcome: 'tax_id_registered';
+      /** The address the registrant submitted, which the outcome e-mail goes to. */
+      readonly email: string;
+      /** The company name as typed. */
+      readonly requestedName: string;
+      /** The tax ID in its stored, canonical form. */
+      readonly taxId: string;
     };
+
+/**
+ * The refusals of a taken tax ID that the registration turns into the
+ * `tax_id_registered` outcome: the pre-check's and the Command's
+ * `ORGANIZATION_TAX_ID_EXISTS`, a company at its daily limit of join requests,
+ * and a company that changed while the join request was being written.
+ */
+const TAX_ID_DEPENDENT_REFUSALS: ReadonlySet<string> = new Set([
+  ERROR_CODES.ORGANIZATION_TAX_ID_EXISTS,
+  ERROR_CODES.ORGANIZATION_JOIN_REQUEST_LIMIT,
+  ERROR_CODES.REGISTRATION_CONFLICT_CHANGED,
+]);
+
+function isTaxIdDependentRefusal(err: unknown): boolean {
+  return err instanceof HttpError && TAX_ID_DEPENDENT_REFUSALS.has(err.code);
+}
 
 /**
  * `specs/191-membership-join-requests/` WP-3 — what the join path needs.
@@ -229,16 +257,21 @@ export interface RegistrationServiceDeps {
  *
  * Everything that does not write runs first, outside any transaction, so no
  * slow or remote dependency holds one open (FR-009): the country dictionary,
- * the fast tax-ID and e-mail pre-checks — which also answer the common
- * duplicate before the password is hashed — the registry ticket read, the
- * custom-field validation of both groups, and the hash itself (FR-005). Then
- * one `organization.register` Command writes the whole registration on one
- * transaction (FR-001), and the bus records its audit entry. The ticket is
+ * the fast e-mail pre-check, the custom-field validation of both groups, the
+ * tax-ID pre-check, the registry ticket read and the hash itself (FR-005).
+ * Then one `organization.register` Command writes the whole registration on
+ * one transaction (FR-001), recorded by the Command Bus. The ticket is
  * deleted after the commit, best effort.
  *
- * Uniqueness conflicts raise:
- *   409 ORGANIZATION_TAX_ID_EXISTS if the taxId is taken — the pre-check, the
- *       Command's own check, or either scope's constraint (FR-008).
+ * One answer for every tax ID: every refusal that does not depend on the tax
+ * ID — the country, the e-mail, both custom-field groups — is asked first, in
+ * the same order whatever the tax ID matches. A tax ID that cannot be
+ * registered or joined is not a refusal: it resolves to `tax_id_registered`,
+ * which the route tells the registrant by e-mail.
+ *
+ * Uniqueness conflicts:
+ *   `tax_id_registered` if the taxId is taken — the pre-check, the Command's
+ *       own check, or either scope's constraint (FR-008).
  *   409 EMAIL_ALREADY_REGISTERED if the email is taken by another account —
  *       the pre-check, or the account Command's check and unique index.
  */
@@ -266,35 +299,48 @@ export class RegistrationService {
   ): Promise<RegistrationResult> {
     await this.validateCountry(req.organization.registeredAddress.country);
 
-    // The fast pre-checks: the right code for the common duplicate, in the
-    // order the endpoint has always answered them, before the ~50 ms of argon2.
-    // The Command checks the tax ID again on its transaction, and the
-    // constraints and the account's unique index answer the race.
+    // The refusals that do not depend on the tax ID come first, in one order
+    // for every tax ID, so what the registrant is refused never says what the
+    // tax ID matched: the e-mail pre-check (before the ~50 ms of argon2; the
+    // account's unique index answers the race), then both custom-field groups
+    // (feature 175, research R-5, FR-024) — the organization group too when
+    // no company will be created from it.
+    if (await this.deps.accounts.read.findByEmail(req.firstUser.email)) {
+      throw new HttpError(409, ERROR_CODES.EMAIL_ALREADY_REGISTERED, 'An account with this email already exists.');
+    }
+    const customFieldValues = await this.validateCustomFieldGroups(req, context.language);
+
     // `specs/177-tax-id-scope/` FR-024 — through the one tax-ID lookup, which
     // normalises the input; D-290 / OD-11 — stored, checked and echoed in the
-    // canonical form.
+    // canonical form. The Command checks the tax ID again on its transaction,
+    // and the constraints answer the race.
     const taxId = normalizeTaxId(req.organization.taxId);
+    const taken: RegistrationResult = {
+      outcome: 'tax_id_registered',
+      email: req.firstUser.email,
+      requestedName: req.organization.name,
+      taxId,
+    };
     const existingByTaxId = await new TaxIdLookupService(this.deps.emFactory).resolveByTaxId(taxId, {
       em: this.deps.emFactory(),
     });
     // `specs/191-membership-join-requests/` research R-9 — a live match asks
-    // the conflict policy, here, before anything else costs: `refuse` is
-    // today's answer at today's cost (SC-001).
+    // the conflict policy; `refuse`, an ambiguous match and a composition
+    // without join requests write nothing.
     if (existingByTaxId.kind !== 'none') {
       const target = await this.#conflictTarget(existingByTaxId, context.salesChannelId);
-      return this.#requestToJoin(req, taxId, target, context);
-    }
-    if (await this.deps.accounts.read.findByEmail(req.firstUser.email)) {
-      throw new HttpError(409, ERROR_CODES.EMAIL_ALREADY_REGISTERED, 'An account with this email already exists.');
+      if (target === null) return taken;
+      try {
+        return await this.#requestToJoin(req, taxId, target, customFieldValues.customer, context);
+      } catch (err) {
+        if (isTaxIdDependentRefusal(err)) return taken;
+        throw err;
+      }
     }
 
     // Feature 173 — the ticket is read before anything is written, so a slow or
     // failing Redis costs the registration nothing but this one read (FR-021).
     const ticket = await this.readRegistryTicket(req.registryLookupId);
-
-    // Feature 175 (research R-5, FR-024) — both custom-field groups are
-    // validated here, before the Command, so a refusal of theirs writes nothing.
-    const customFieldValues = await this.validateCustomFieldGroups(req, context.language);
 
     // Feature 173 — the validation row for the lookup this registration carried,
     // when the ticket was issued for the same normalised tax ID and country
@@ -325,18 +371,26 @@ export class RegistrationService {
       preferredLanguage: context.preferredLanguage ?? null,
     });
 
-    const result = await runOrganizationWrite(
-      this.deps.commandBus,
-      makeRegisterOrganizationCommand(
-        {
-          events: this.deps.events,
-          buyerSelfService: this.deps.buyerSelfServiceGrants.register,
-          ...(this.deps.channelMembership ? { channelMembership: this.deps.channelMembership } : {}),
-        },
-        { request: req, taxId, salesChannelId: context.salesChannelId, customFieldValues, lookupRow, account },
-      ),
-      () => taxIdExistsRefusal(),
-    );
+    let result: RegisterOrganizationResult;
+    try {
+      result = await runOrganizationWrite(
+        this.deps.commandBus,
+        makeRegisterOrganizationCommand(
+          {
+            events: this.deps.events,
+            buyerSelfService: this.deps.buyerSelfServiceGrants.register,
+            ...(this.deps.channelMembership ? { channelMembership: this.deps.channelMembership } : {}),
+          },
+          { request: req, taxId, salesChannelId: context.salesChannelId, customFieldValues, lookupRow, account },
+        ),
+        () => taxIdExistsRefusal(),
+      );
+    } catch (err) {
+      // The tax ID was taken between the pre-check and the commit: told by
+      // e-mail like any taken tax ID. Nothing was written.
+      if (isTaxIdDependentRefusal(err)) return taken;
+      throw err;
+    }
 
     // After the commit, best effort: the ticket expires on its own anyway. A
     // refused registration never reaches this line, so its ticket stays usable
@@ -349,16 +403,17 @@ export class RegistrationService {
 
   /**
    * The policy's verdict on a live match (`contracts/registration-conflict-policy.md`
-   * §5): the company a join request would be addressed to, or today's `409
-   * ORGANIZATION_TAX_ID_EXISTS`. The input names the target by id and status
-   * only; an ambiguous match is asked too, and the owner's validation refuses it.
+   * §5): the company a join request would be addressed to, or `null` — the
+   * registration writes nothing and the registrant is told by e-mail. The
+   * input names the target by id and status only; an ambiguous match is asked
+   * too, and the owner's validation refuses it.
    */
   async #conflictTarget(
     resolution: Exclude<TaxIdLookupResolution, { kind: 'none' }>,
     salesChannelId: string | null,
-  ): Promise<Organization> {
+  ): Promise<Organization | null> {
     const joins = this.deps.joinRequests;
-    if (!joins) throw taxIdExistsRefusal();
+    if (!joins) return null;
     const target = resolution.kind === 'one' ? resolution.organization : null;
     const decision = await joins.decide({
       salesChannelId,
@@ -366,23 +421,26 @@ export class RegistrationService {
       match: resolution.kind,
       target: target ? { organizationId: target.id, isRoot: !target.parentId, status: target.status } : null,
     });
-    if (decision !== 'join_request' || target === null) throw taxIdExistsRefusal();
+    if (decision !== 'join_request' || target === null) return null;
     return target;
   }
 
   /**
-   * The join path (research R-10, FR-030, FR-043, FR-044). The target's daily
-   * limit, then the e-mail pre-check, the account's custom-field group — the
+   * The join path (research R-10, FR-030, FR-043, FR-044). The e-mail and both
+   * custom-field groups were checked before the tax ID was looked at — the
    * organization group's values are dropped with the company that is not
-   * created — the channel's private-registration gate and the hash, all before
-   * one `organization.join_request.create` writes the account, its personal
-   * Organization, the request and the confirmation token. The registry
-   * ticket, if any, is left to expire: no company is registered from it.
+   * created. Then the target's daily limit, the channel's private-registration
+   * gate and the hash, all before one `organization.join_request.create`
+   * writes the account, its personal Organization, the request and the
+   * confirmation token. The daily limit's and the Command's refusals reach the
+   * caller, which tells them by e-mail. The registry ticket, if any, is left to
+   * expire: no company is registered from it.
    */
   async #requestToJoin(
     req: RegisterOrganizationRequest,
     taxId: string,
     target: Organization,
+    customerValues: Record<string, unknown>,
     context: { salesChannelId: string | null; language?: SupportedLanguage; preferredLanguage?: string | null },
   ): Promise<RegistrationResult> {
     const joins = this.deps.joinRequests!;
@@ -393,17 +451,13 @@ export class RegistrationService {
       createdAt: { $gte: dailyWindowStart(new Date(), settings.timeZone) },
     });
     assertWithinJoinRequestLimit(today, settings.dailyLimit);
-    if (await this.deps.accounts.read.findByEmail(req.firstUser.email)) {
-      throw new HttpError(409, ERROR_CODES.EMAIL_ALREADY_REGISTERED, 'An account with this email already exists.');
-    }
-    const customFieldValues = await this.validateCustomFieldGroups(req, context.language, ['firstUser']);
     const personalStatus = (await joins.allowsPrivateRegistration(context.salesChannelId)) ? 'active' : 'pending_verification';
     const account = await this.deps.accounts.commands.prepareCreate({
       email: req.firstUser.email,
       password: req.firstUser.password,
       firstName: req.firstUser.firstName,
       lastName: req.firstUser.lastName,
-      customFieldValues: customFieldValues.customer,
+      customFieldValues: customerValues,
       preferredLanguage: context.preferredLanguage ?? null,
     });
     const result = await this.deps.commandBus.run(
@@ -445,14 +499,11 @@ export class RegistrationService {
   private async validateCustomFieldGroups(
     req: RegisterOrganizationRequest,
     language: SupportedLanguage | undefined,
-    only: ReadonlyArray<'organization' | 'firstUser'> = ['organization', 'firstUser'],
   ): Promise<{ organization: Record<string, unknown>; customer: Record<string, unknown> }> {
-    const groups = (
-      [
-        { prefix: 'organization', entityType: 'organization', values: req.organization.customFieldValues },
-        { prefix: 'firstUser', entityType: 'customer', values: req.firstUser.customFieldValues },
-      ] as const
-    ).filter((group) => only.includes(group.prefix));
+    const groups = [
+      { prefix: 'organization', entityType: 'organization', values: req.organization.customFieldValues },
+      { prefix: 'firstUser', entityType: 'customer', values: req.firstUser.customFieldValues },
+    ] as const;
     const refusals: RegistrationValueRefusal[] = [];
     const refuse = (field: string, code: RegistrationValueRefusal['code'], message: string): void => {
       refusals.push({ field, code, message, path: field, issue: message });

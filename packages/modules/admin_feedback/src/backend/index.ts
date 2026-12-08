@@ -1,5 +1,10 @@
 import type { FastifyRequest } from 'fastify';
-import type { AdminUserReadPort } from '@endora-commerce/contracts';
+import {
+  ADMIN_FEEDBACK_SETTING_CODES,
+  type AdminUserReadPort,
+  type SettingWriteValidatorRegistryPort,
+} from '@endora-commerce/contracts';
+import { outboundDestinationSettingValidator, outboundFetchLike } from '@endora-commerce/platform/http';
 import {
   configuredPublicApiBaseUrl,
   lazyPort,
@@ -23,6 +28,16 @@ export interface AdminFeedbackCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  // The relay address is where feedback is sent: a save is refused unless
+  // it points at a public (or allow-listed) address.
+  ctx.onBoot(() => {
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
+      outboundDestinationSettingValidator({
+        contributorModuleId: 'admin_feedback',
+        codes: [ADMIN_FEEDBACK_SETTING_CODES.RELAY_URL],
+      }),
+    );
+  });
   ctx.di.register({
     adminFeedbackSender: ctx
       .asFunction(
@@ -31,9 +46,9 @@ export function registerModule(ctx: ModuleContext): void {
             // Ports of other modules — lazy, resolved per call, never captured.
             settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
             adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
-            // Looked up per call rather than captured, so a test stubbing the
-            // global reaches the sender it already composed.
-            fetch: (url, init) => globalThis.fetch(url, init),
+            // The relay is an operator-configured destination: sent only to a
+            // public (or allow-listed) address, checked as the request connects.
+            fetch: outboundFetchLike(),
             platformVersion: readPlatformRelease(),
             apiUrl: () => configuredPublicApiBaseUrl(),
             logger: ctx.log,

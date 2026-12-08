@@ -1,9 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  ERROR_CODES,
-  OrganizationCannotTransactError,
-  registerOrganizationResponseSchema,
-} from '@endora-commerce/contracts';
+import { ERROR_CODES, OrganizationCannotTransactError } from '@endora-commerce/contracts';
 import { SalesChannel, type OrganizationReadPort } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
@@ -14,12 +10,12 @@ import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/s
  * SC-006), T040a's contract half (FR-048, research R-26), T033 (FR-091) and the
  * confirmation that submits (FR-032, R-11):
  *
- * - under the default `refuse` an existing tax ID still answers `409
- *   ORGANIZATION_TAX_ID_EXISTS`, and a new one `201` with today's body plus
- *   `outcome` (SC-001);
- * - under `join_request` the reply is `202 { outcome: 'join_request_sent',
- *   customerAccount, emailConfirmationSent }` — no Organization, nothing that
- *   names the target, its stored name or its status;
+ * - every registration answers `202 { outcome: 'registration_received' }`,
+ *   whatever the tax ID and the policy — no Organization, no account, nothing
+ *   that names the target, its stored name or its status; the outcome is
+ *   e-mailed (`register-uniform-reply.contract.test.ts`);
+ * - under `join_request` an existing tax ID creates the registrant's account
+ *   and the request, and the confirmation is e-mailed;
  * - on a channel closed to private registration the registrant's personal
  *   Organization awaits verification and cannot transact; on an open one it is
  *   active;
@@ -68,6 +64,16 @@ describe('POST /api/v1/organizations/register — the join path (191 WP-3)', () 
     h.app.inject({ method: 'POST', url: REGISTER, payload, ...(channel ? { headers: { 'x-sales-channel': channel } } : {}) });
 
   const company = (name = `Existing Company ${stamp} ${seq++}`) => seedAdHocOrganization(h.em().fork(), name);
+  /** The account a registration created, read by its address: the reply names none. */
+  const accountOf = async (email: string): Promise<{ id: string; organizationId: string }> => {
+    const [row] = await sql<Array<{ id: string; organization_id: string }>>(
+      `select "id", "organization_id" from "customer_accounts" where "email" = ?`,
+      [email],
+    );
+    if (!row) throw new Error(`no account for ${email}`);
+    return { id: row.id, organizationId: row.organization_id };
+  };
+  const RECEIVED = { data: { outcome: 'registration_received' } };
 
   beforeAll(async () => {
     mailer = new InMemoryMailer();
@@ -96,17 +102,17 @@ describe('POST /api/v1/organizations/register — the join path (191 WP-3)', () 
     await teardownBackendServer(h);
   });
 
-  it('under the default refuse: 409 for an existing tax ID, 201 with outcome for a new one (SC-001)', async () => {
+  it('under the default refuse: the same 202 for an existing and a new tax ID, and no account for the existing one (SC-001)', async () => {
     const existing = await company();
-    const refused = await register(body(existing.taxId!, { note: 'ignored' }));
-    expect(refused.statusCode, refused.body).toBe(409);
-    expect(refused.json()).toMatchObject({ error: { code: ERROR_CODES.ORGANIZATION_TAX_ID_EXISTS } });
+    const refusedPayload = body(existing.taxId!, { note: 'ignored' });
+    const refused = await register(refusedPayload);
+    expect(refused.statusCode, refused.body).toBe(202);
+    expect(refused.json()).toEqual(RECEIVED);
+    await expect(accountOf(refusedPayload.firstUser.email)).rejects.toThrow('no account');
 
     const created = await register(body(`PL7${stamp}${seq++}`.slice(0, 12)));
-    expect(created.statusCode, created.body).toBe(201);
-    const parsed = registerOrganizationResponseSchema.parse(created.json().data);
-    expect(parsed.outcome).toBe('organization_registered');
-    expect(Object.keys(created.json().data).sort()).toEqual(['customerAccount', 'emailVerificationSent', 'organization', 'outcome']);
+    expect(created.statusCode, created.body).toBe(202);
+    expect(created.json()).toEqual(RECEIVED);
   });
 
   it('serves joinRequestsOffered from the setting (FR-091)', async () => {
@@ -126,7 +132,7 @@ describe('POST /api/v1/organizations/register — the join path (191 WP-3)', () 
     beforeAll(async () => setPolicy('join_request'));
     afterAll(async () => setPolicy('refuse'));
 
-    it('answers 202 join_request_sent with no Organization and nothing that names the target (SC-006)', async () => {
+    it('answers the one 202 with nothing that names the target, and records the request (SC-006)', async () => {
       const existing = await company(`S191-STORED-NAME ${stamp}`);
       const payload = body(existing.taxId!, { note: 'S191 please let me in', name: 'S191-TYPED' });
       mailer.sent.length = 0;
@@ -134,15 +140,11 @@ describe('POST /api/v1/organizations/register — the join path (191 WP-3)', () 
       const res = await register(payload, OPEN);
 
       expect(res.statusCode, res.body).toBe(202);
-      const json = res.json() as { data: Record<string, unknown> };
-      expect(registerOrganizationResponseSchema.parse(json.data).outcome).toBe('join_request_sent');
-      expect(Object.keys(json.data).sort()).toEqual(['customerAccount', 'emailConfirmationSent', 'outcome']);
-      expect(json.data['emailConfirmationSent']).toBe(true);
+      expect(res.json()).toEqual(RECEIVED);
       for (const sentinel of [existing.id, 'S191-STORED-NAME', existing.taxId!, '"status":"active"', 'S191-TYPED']) {
         expect(res.body).not.toContain(sentinel);
       }
-      const account = json.data['customerAccount'] as { id: string; email: string; organizationId: string };
-      expect(account.email).toBe(payload.firstUser.email);
+      const account = await accountOf(payload.firstUser.email);
       expect(account.organizationId).not.toBe(existing.id);
 
       const [request] = await sql<Array<{ state: string; organization_id: string; note: string; requested_name: string }>>(
@@ -155,9 +157,10 @@ describe('POST /api/v1/organizations/register — the join path (191 WP-3)', () 
 
     it('keeps the account\'s custom-field group and creates no company with the organization group', async () => {
       const existing = await company();
-      const res = await register(body(existing.taxId!), OPEN);
+      const payload = body(existing.taxId!);
+      const res = await register(payload, OPEN);
       expect(res.statusCode, res.body).toBe(202);
-      const { customerAccount } = res.json().data as { customerAccount: { organizationId: string } };
+      const customerAccount = await accountOf(payload.firstUser.email);
       const [personal] = await sql<Array<{ is_personal: boolean; tax_id: string | null }>>(
         `select "is_personal", "tax_id" from "organizations" where "id" = ?`,
         [customerAccount.organizationId],
@@ -167,9 +170,10 @@ describe('POST /api/v1/organizations/register — the join path (191 WP-3)', () 
 
     it('on a channel closed to private registration the personal Organization awaits verification and cannot transact (FR-048)', async () => {
       const existing = await company();
-      const res = await register(body(existing.taxId!), CLOSED);
+      const payload = body(existing.taxId!);
+      const res = await register(payload, CLOSED);
       expect(res.statusCode, res.body).toBe(202);
-      const { customerAccount } = res.json().data as { customerAccount: { organizationId: string } };
+      const customerAccount = await accountOf(payload.firstUser.email);
       const [personal] = await sql<Array<{ status: string }>>(`select "status" from "organizations" where "id" = ?`, [customerAccount.organizationId]);
       expect(personal!.status).toBe('pending_verification');
       // The check every basket mutation runs (`assertOrganizationCanTransact`).
@@ -179,18 +183,20 @@ describe('POST /api/v1/organizations/register — the join path (191 WP-3)', () 
 
     it('on a channel open to private registration the personal Organization is active', async () => {
       const existing = await company();
-      const res = await register(body(existing.taxId!), OPEN);
+      const payload = body(existing.taxId!);
+      const res = await register(payload, OPEN);
       expect(res.statusCode, res.body).toBe(202);
-      const { customerAccount } = res.json().data as { customerAccount: { organizationId: string } };
+      const customerAccount = await accountOf(payload.firstUser.email);
       const [personal] = await sql<Array<{ status: string }>>(`select "status" from "organizations" where "id" = ?`, [customerAccount.organizationId]);
       expect(personal!.status).toBe('active');
     });
 
     it('confirming the address submits the request: pending and routed (FR-032)', async () => {
       const existing = await company();
-      const res = await register(body(existing.taxId!), CLOSED);
+      const payload = body(existing.taxId!);
+      const res = await register(payload, CLOSED);
       expect(res.statusCode, res.body).toBe(202);
-      const { customerAccount } = res.json().data as { customerAccount: { id: string; organizationId: string } };
+      const customerAccount = await accountOf(payload.firstUser.email);
       const probe = await h.app.inject({ method: 'GET', url: '/api/v1/_test/latest-verification-token' });
       const token = (probe.json() as { token: string }).token;
 

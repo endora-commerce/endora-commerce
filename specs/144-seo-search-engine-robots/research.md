@@ -539,8 +539,8 @@ says `storefront-outdated` in the preview (R2). **It also means the default-robo
 nothing on that instance**, and nothing but the preview's state says so. The documentation states
 it; a louder signal is an open point for the owner (`plan.md` § *Decisions for the owner*).
 
-**The paid repository's demo storefront** (a copy of `storefront/` in GitLab
-`endora-commerce/paid-modules`, not touched here) needs exactly the files in the table. It is
+**The paid repository's demo storefront** (a copy of `storefront/` in
+the commercial modules' checkout, not touched here) needs exactly the files in the table. It is
 what `demo-pro` is built from, so until that copy is updated the feature is released but one of
 the two motivating instances cannot use it.
 

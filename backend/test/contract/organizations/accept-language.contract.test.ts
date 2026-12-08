@@ -68,7 +68,7 @@ describe('Registration e-mail language from Accept-Language (issue #1011)', () =
         acceptedTermsVersion: '1.0.0',
       },
     });
-    expect(res.statusCode, res.body).toBe(201);
+    expect(res.statusCode, res.body).toBe(202);
     const message = mailer.sent.find((m) => m.to === email);
     const verifyUrl = (message?.meta as { verifyUrl?: string } | undefined)?.verifyUrl;
     expect(verifyUrl, 'the verification e-mail carries its link').toEqual(expect.any(String));

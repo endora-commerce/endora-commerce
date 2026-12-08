@@ -37,8 +37,10 @@ export const auth = defineMessages({
     'auth.login.failed': 'Sign-in failed. Please try again.',
     'auth.login.setupStartFailed': 'Could not start two-step verification setup. Please try again.',
     // Business (Organization) registration.
-    'auth.register.pending.heading': 'Almost there',
-    'auth.register.pending.verifiedPrompt': 'Already verified?',
+    'auth.register.submitted.heading': 'Check your e-mail',
+    'auth.register.submitted.body':
+      'We have sent a message to the address you entered. It tells you what happens next with your registration.',
+    'auth.register.submitted.spamHint': 'No message within a few minutes? Check your spam folder.',
     'auth.register.heading': 'Create your business account',
     'auth.register.intro':
       'Tell us about your organization. We use this to set up invoicing and tax handling.',
@@ -49,15 +51,10 @@ export const auth = defineMessages({
     'auth.register.country': 'Country',
     'auth.register.ownerLegend': 'Account owner',
     'auth.register.failed': 'Registration failed. Please try again.',
-    // `specs/191-membership-join-requests/` — the join path: the note, the acknowledgement, two refusals.
+    // `specs/191-membership-join-requests/` — the join path's note.
     'auth.register.joinRequestNote.label': 'Message to the company (optional)',
     'auth.register.joinRequestNote.hint':
       'If your company already has an account with us, we send it your request to join, with this message.',
-    'auth.register.joinRequested.heading': 'Request sent',
-    'auth.register.joinRequested.sent': 'Request sent. Confirm your e-mail address, then sign in to follow your request.',
-    'auth.register.error.joinRequestLimit': 'This company has received too many requests to join today. Try again tomorrow.',
-    'auth.register.error.registrationConflictChanged':
-      'The company with this tax ID has just changed. Check the details and send the form again.',
     // Feature 173 — the company registry lookup on the registration form.
     'auth.register.lookup.button': 'Fetch company data',
     'auth.register.lookup.hint':
@@ -240,8 +237,6 @@ export const auth = defineMessages({
     'auth.federated.error.accountLinkRequired':
       'An account with this email address already exists. Sign in with your password, then link this provider in your account settings.',
     'auth.passwordReset.request.failed': 'Could not send the reset link. Please try again.',
-    'auth.register.pending.sent':
-      'We sent a verification email to the address you entered. Click the link in that email to activate your account.',
     'auth.passwordReset.sent.body': 'If the address you entered matches an account, we just emailed a reset link.',
   },
   'pl-PL': {
@@ -263,8 +258,10 @@ export const auth = defineMessages({
     'auth.login.failed': 'Logowanie nie powiodło się. Spróbuj ponownie.',
     'auth.login.setupStartFailed':
       'Nie udało się rozpocząć konfiguracji weryfikacji dwuetapowej. Spróbuj ponownie.',
-    'auth.register.pending.heading': 'Jeszcze tylko jeden krok',
-    'auth.register.pending.verifiedPrompt': 'Adres jest już potwierdzony?',
+    'auth.register.submitted.heading': 'Sprawdź skrzynkę e-mail',
+    'auth.register.submitted.body':
+      'Wysłaliśmy wiadomość na podany adres. Znajdziesz w niej informację, co dalej z Twoją rejestracją.',
+    'auth.register.submitted.spamHint': 'Wiadomość nie dotarła w ciągu kilku minut? Sprawdź folder spam.',
     'auth.register.heading': 'Załóż konto firmowe',
     'auth.register.intro':
       'Podaj dane swojej organizacji. Wykorzystamy je do wystawiania faktur i rozliczeń podatkowych.',
@@ -278,11 +275,6 @@ export const auth = defineMessages({
     'auth.register.joinRequestNote.label': 'Wiadomość do firmy (opcjonalnie)',
     'auth.register.joinRequestNote.hint':
       'Jeśli Twoja firma ma już u nas konto, wyślemy jej Twoją prośbę o dołączenie razem z tą wiadomością.',
-    'auth.register.joinRequested.heading': 'Prośba wysłana',
-    'auth.register.joinRequested.sent': 'Prośba wysłana. Potwierdź adres e-mail, a potem zaloguj się, aby śledzić swoją prośbę.',
-    'auth.register.error.joinRequestLimit': 'Ta firma otrzymała dziś zbyt wiele próśb o dołączenie. Spróbuj ponownie jutro.',
-    'auth.register.error.registrationConflictChanged':
-      'Firma z tym NIP-em właśnie się zmieniła. Sprawdź dane i wyślij formularz ponownie.',
     'auth.register.lookup.button': 'Pobierz dane firmy',
     'auth.register.lookup.hint':
       'Wpisz NIP lub unijny numer VAT i wybierz kraj, a uzupełnimy dane firmy z publicznego rejestru. Przed założeniem konta możesz je zmienić.',
@@ -449,8 +441,6 @@ export const auth = defineMessages({
     'auth.federated.error.accountLinkRequired':
       'Konto z tym adresem e-mail już istnieje. Zaloguj się hasłem, a następnie powiąż tego dostawcę w ustawieniach konta.',
     'auth.passwordReset.request.failed': 'Nie udało się wysłać linku do zresetowania hasła. Spróbuj ponownie.',
-    'auth.register.pending.sent':
-      'Wysłaliśmy wiadomość weryfikacyjną na podany adres. Kliknij link w tej wiadomości, aby aktywować konto.',
     'auth.passwordReset.sent.body': 'Jeśli podany adres należy do konta, właśnie wysłaliśmy na niego link do zresetowania hasła.',
   },
 });

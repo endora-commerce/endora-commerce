@@ -8,6 +8,7 @@ import {
 } from '../../helpers/test-server.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { fakeNip } from '../../helpers/fake-registry-clients.js';
+import { registeredOrganizationId } from '../../helpers/approve-registered-organization.js';
 import {
   GUS_TEST_KEY,
   LOOKUP_URL,
@@ -103,13 +104,10 @@ describe('registry lookup — the operator controls it (feature 173, US3)', () =
       const options = await h.app.inject({ method: 'GET', url: OPTIONS_URL });
       expect(options.json()).toEqual({ data: { registryLookup: { enabled: false, countries: [] }, joinRequestsOffered: false } });
 
-      const ignored = await h.app.inject({
-        method: 'POST',
-        url: REGISTER_URL,
-        payload: registrationBody(taxId, { registryLookupId: ticket }),
-      });
-      expect(ignored.statusCode, ignored.body).toBe(201);
-      const ignoredId = (ignored.json() as { data: { organization: { id: string } } }).data.organization.id;
+      const ignoredBody = registrationBody(taxId, { registryLookupId: ticket });
+      const ignored = await h.app.inject({ method: 'POST', url: REGISTER_URL, payload: ignoredBody });
+      expect(ignored.statusCode, ignored.body).toBe(202);
+      const ignoredId = await registeredOrganizationId(h, (ignoredBody['firstUser'] as { email: string }).email);
       const rows = await h.em().execute(
         `select count(*)::int as n from "organization_tax_id_validations" where "organization_id" = ?`,
         [ignoredId],
@@ -120,13 +118,10 @@ describe('registry lookup — the operator controls it (feature 173, US3)', () =
       const again = nip();
       const restored = await data(again);
       expect(restored.status).toBe('found');
-      const registered = await h.app.inject({
-        method: 'POST',
-        url: REGISTER_URL,
-        payload: registrationBody(again, { registryLookupId: restored.lookupId! }),
-      });
-      expect(registered.statusCode, registered.body).toBe(201);
-      const restoredId = (registered.json() as { data: { organization: { id: string } } }).data.organization.id;
+      const registeredBody = registrationBody(again, { registryLookupId: restored.lookupId! });
+      const registered = await h.app.inject({ method: 'POST', url: REGISTER_URL, payload: registeredBody });
+      expect(registered.statusCode, registered.body).toBe(202);
+      const restoredId = await registeredOrganizationId(h, (registeredBody['firstUser'] as { email: string }).email);
       const restoredRows = await h.em().execute(
         `select count(*)::int as n from "organization_tax_id_validations" where "organization_id" = ? and "origin" = 'registration'`,
         [restoredId],
