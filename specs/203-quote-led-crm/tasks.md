@@ -145,8 +145,8 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
   migrations in one `allOrNothing` transaction and a non-transactional one runs on another
   pooled connection (fresh DB: tables missing; upgrade: waits on its own locks). The test runs
   both in one transaction instead of "outside a transaction". data-model §4 to be re-ruled by
-  database-engineer. Seven `quoteLed.trigger.*.label` keys left the bundle until the screen that
-  reads them lands (crm admin-copy test refuses unread keys).
+  database-engineer. T014 also seeds the payer and a pairing in `organization-merge.e2e.test.ts`
+  (it refuses a declared reference with no seeded row).
 
 **Verification**: `pnpm --filter backend exec vitest run test/integration/crm/migration.test.ts test/integration/crm/organization-merge-participant.test.ts test/unit/db/migrations-registry.test.ts test/unit/db/fk-dependency-drift.test.ts test/unit/db/module-graph.test.ts`;
 `pnpm --filter backend run check:merge-participation`.

@@ -541,6 +541,18 @@ describe('Organization merge — end to end (T072)', () => {
     for (let n = 0; n < 2; n += 1) {
       await seedAnalyticsOpportunity(h.em().fork(), { organizationId: loserId, statuses: [['new', new Date().toISOString()]] });
     }
+    // crm, `specs/203-quote-led-crm/`: the loser as an Opportunity's payer, and a quote-led pairing
+    const paid = await seedAnalyticsOpportunity(h.em().fork(), {
+      organizationId: loserId,
+      statuses: [['new', new Date().toISOString()]],
+    });
+    await seedRows(h, [
+      [`update "crm_opportunities" set "payer_organization_id" = ? where "id" = ?`, [loserId, paid.id]],
+      [
+        `insert into "crm_quote_opportunities" ("id","quote_request_id","quote_business_id","organization_id","state","skip_reason","created_at","updated_at") values (?, ?, 'QR-E2E-PAIR', ?, 'skipped', 'mode_off', now(), now())`,
+        [id(), id(), loserId],
+      ],
+    ]);
     return { loserMembers: [loserAdmin, loserMember] };
   }
 

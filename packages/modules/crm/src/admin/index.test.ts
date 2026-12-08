@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  BUILT_IN_QUOTE_TRIGGERS,
   OPPORTUNITY_BOARD_BUILTIN_FIELD_KEYS,
   calendarScopeSchema,
   customFieldCarrySkipReasonSchema,
@@ -282,9 +283,12 @@ describe('crm admin copy', () => {
     // `transactionalEmails.<code>.name|description` from the sending module's
     // bundle (issue #1809), held repo-wide by
     // `backend/test/unit/_i18n/manifest-prose-bundles.test.ts`.
+    // `quoteLed.trigger` is the eleventh: a quote trigger's label, which the
+    // trigger registry names as `quoteLed.trigger.<code>.label`
+    // (`backend/services/quote-trigger-registry.ts`, `specs/203-quote-led-crm/`), held below.
     const own = Object.keys(en).filter(
       (key) =>
-        !/^(nav|actions|adminRoles|errors|auditLog|notifications|adminSearch|settingGroups|settingLabels|transactionalEmails)\./.test(
+        !/^(nav|actions|adminRoles|errors|auditLog|notifications|adminSearch|settingGroups|settingLabels|transactionalEmails|quoteLed\.trigger)\./.test(
           key,
         ),
     );
@@ -297,6 +301,13 @@ describe('crm admin copy', () => {
       return !text.includes(`\`${prefix}\${`) && !text.includes(`\`${grandPrefix}\${`);
     });
     expect(unused).toEqual([]);
+  });
+
+  it('names every built-in quote trigger in both languages (`specs/203-quote-led-crm/`)', () => {
+    for (const code of BUILT_IN_QUOTE_TRIGGERS) {
+      expect(en[`quoteLed.trigger.${code}.label`], `en ${code}`).toEqual(expect.any(String));
+      expect(pl[`quoteLed.trigger.${code}.label`], `pl ${code}`).toEqual(expect.any(String));
+    }
   });
 
   it('carries the same keys in both languages, each with the same placeholders', () => {

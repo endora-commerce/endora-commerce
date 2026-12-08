@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { CRM_EVENTS, OpportunityStatusChangedEventV1Schema, type OpportunityStatusEvent } from '@endora-commerce/contracts';
+import {
+  CRM_EVENTS,
+  OpportunityClosedEventV1Schema,
+  OpportunityStatusChangedEventV1Schema,
+  type OpportunityStatusEvent,
+} from '@endora-commerce/contracts';
 import {
   buildOpportunityStatusEvent,
   emitOpportunityStatusAfter,
@@ -106,6 +111,36 @@ describe('opportunity status events', () => {
       value: '120.00',
       currency: 'PLN',
     });
+  });
+
+  // `specs/203-quote-led-crm/` — what a pre-203 consumer reads: `closed` as `lost`, `quote_trigger` as `system`.
+  it('projects a closed stage and a quote-trigger cause onto the legacy fields; the v1 payloads still parse', () => {
+    const bus = recordingBus();
+    const event = buildOpportunityStatusEvent({
+      ...INPUT,
+      to: 'quote_closed',
+      toKind: 'closed',
+      actor: { kind: 'system' },
+      cause: 'quote_trigger',
+      causeQuoteRequestId: '44444444-4444-4444-8444-444444444444',
+      causeTrigger: 'canceled',
+    });
+    expect(event).toMatchObject({
+      toKind: 'lost',
+      cause: 'system',
+      toStageKind: 'closed',
+      stageCause: 'quote_trigger',
+      causeQuoteRequestId: '44444444-4444-4444-8444-444444444444',
+      causeTrigger: 'canceled',
+    });
+    emitOpportunityStatusAfter(bus, event, { number: 'OPP-000008', value: null, currency: 'PLN' });
+    const changed = bus.emitted.find((e) => e.name === CRM_EVENTS.STATUS_CHANGED)?.payload;
+    expect(OpportunityStatusChangedEventV1Schema.safeParse(changed).success).toBe(true);
+    expect(changed).toMatchObject({ toKind: 'lost', cause: 'system' });
+    expect('causeTrigger' in (changed ?? {})).toBe(false);
+    const closed = bus.emitted.find((e) => e.name === CRM_EVENTS.CLOSED)?.payload;
+    expect(OpportunityClosedEventV1Schema.safeParse(closed).success).toBe(true);
+    expect(closed).toMatchObject({ outcome: 'lost' });
   });
 
   it('announces no closing when the target status is open', () => {
