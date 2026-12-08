@@ -492,6 +492,43 @@ describe('FormExtensionsPage when module presence cannot be read', () => {
     expect(within(overrideEntry('acme_off')).getByText(SWITCHED_OFF())).toBeTruthy();
   });
 
+  it('offers Retry that asks the presence projection again (issue #2255)', async () => {
+    presenceNet.reply = presenceReply({ error: { code: 'INTERNAL', message: 'boom' } }, 503);
+    renderUnderOwnProvider();
+    expect(await screen.findByText(PRESENCE_UNKNOWN())).toBeTruthy();
+    const retry = screen.getByRole('button', { name: lc('en', 'platform.formExtensions.retry') });
+    expect(retry).toBeEnabled();
+
+    presenceNet.reply = presenceReply(PRESENCE);
+    await userEvent.click(retry);
+    await waitFor(() => expect(presenceNet.calls).toBe(2));
+    await waitFor(() => expect(screen.queryByText(PRESENCE_UNKNOWN())).toBeNull());
+  });
+
+  it('disables Retry while presence is loading (issue #2255)', async () => {
+    presenceNet.reply = presenceReply({ error: { code: 'INTERNAL', message: 'boom' } }, 503);
+    renderUnderOwnProvider();
+    const retry = await screen.findByRole('button', { name: lc('en', 'platform.formExtensions.retry') });
+    expect(retry).toBeEnabled();
+
+    let release!: (value: Response) => void;
+    presenceNet.reply = () =>
+      new Promise<Response>((resolve) => {
+        release = resolve;
+      });
+
+    await userEvent.click(retry);
+    await waitFor(() => expect(retry).toBeDisabled());
+
+    release(
+      new Response(JSON.stringify(PRESENCE), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    await waitFor(() => expect(screen.queryByText(PRESENCE_UNKNOWN())).toBeNull());
+  });
+
   it('shows no such note when presence was read', async () => {
     renderUnderOwnProvider(PRESENCE);
     await formRegion('organization.edit');

@@ -1728,6 +1728,7 @@
   "platform.modules.column.platform": "Deployment",
   "platform.modules.column.version": "Version",
   "platform.modules.degraded": "This list may be a few seconds out of date — the server lost its live update channel and is re-reading on a timer.",
+  "platform.modules.retry": "Retry",
   "platform.modules.empty": "No modules to show.",
   "platform.modules.error.dependenciesAbsent": "\"{name}\" cannot be switched on while everything it needs is not: {modules}. Switch those on first.",
   "platform.modules.error.dependentsPresent": "\"{name}\" cannot be switched off while these modules need it: {modules}. Switch them off first.",
