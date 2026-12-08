@@ -29,6 +29,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Module | Binding | What it means |
 | --- | --- | --- |
+| `_i18n` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `admin_users` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `assets_library` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `audit_logs` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
@@ -36,6 +37,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `catalog` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `custom_fields` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `customer_accounts` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `languages` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `orders` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `organizations` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `sales_channels` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
@@ -44,6 +46,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `admin_notifications` | no | degrades-without `adminNotificationRecordPort` — CRM stops notifying people about assignments and messages; everything else in CRM keeps working |
 | `admin_search` | no | contributes-to `adminSearchProviderRegistry` |
 | `analytics` | no | degrades-without `reportingTimeZonePort` — CRM analytics count days in UTC instead of the reporting time zone. |
+| `projects` | no | degrades-without `projectCommandPort` — A quote's Opportunity is not added to the quote's Project, nor removed from it. |
 | `projects` | no | degrades-without `projectReadPort` — References to Projects show as unavailable and Projects are not offered after @@. |
 | `quote_requests` | no | degrades-without `quoteRequestCustomFieldCarryPort` — Values of Sales Opportunities are not carried into Quote Requests created from them |
 | `quote_requests` | no | degrades-without `quoteRequestReadPort` — Quote Requests linked to Opportunities show as unavailable, stop counting toward computed values, and can no longer be linked or created from one. Opportunities and their Orders keep working |
@@ -79,6 +82,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `crm.auto_create_from_quote_requests` | Create an opportunity for every new quote request | `boolean` |
 | `crm.board_card_fields` | Fields shown on a board card | `json` |
 | `crm.enabled` | CRM enabled | `boolean` |
+| `crm.quote_led_mode` | One opportunity per quote (quote-led mode) | `boolean` |
 
 ## Translations
 
