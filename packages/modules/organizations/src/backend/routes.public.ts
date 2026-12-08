@@ -7,6 +7,7 @@
 // type-only, so it loads the declarations and emits nothing: registering the
 // plugin stays the host's job, exactly as before.
 import type {} from '@fastify/cookie';
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   SESSION_COOKIE_NAME,
@@ -17,6 +18,7 @@ import {
   passwordResetRequestSchema,
   registerOrganizationRequestSchema,
   type CartMergeOutcome,
+  type RegisterOrganizationRequest,
   type CartMergeOutcomePublic,
   type CustomerAccountRecord,
   type CustomerAuthPort,
@@ -28,7 +30,6 @@ import {
   type OrganizationRoleReadPort,
   type CustomerAccount,
   type CustomerSignInResponse,
-  type Organization as OrganizationView,
   type RegisterOrganizationResponse,
 } from '@endora-commerce/contracts';
 import { currentSalesChannel } from '@endora-commerce/platform/kernel';
@@ -45,6 +46,10 @@ import type { OrgTemplateEmail } from './services/org-template-email.js';
 import { memberSessionRole } from './services/member-role-views.js';
 import { requestAccountLanguage } from './services/request-account-language.js';
 import { sendPasswordResetEmail } from './services/password-reset-email.js';
+import {
+  REGISTRATION_TAX_ID_REGISTERED_EMAIL_CODE,
+  buildTaxIdRegisteredEmail,
+} from './email-templates/registration-outcome-defaults.js';
 
 /**
  * Anonymous endpoints: registration, email verification, customer login /
@@ -132,7 +137,7 @@ export async function registerOrganizationsPublicRoutes(
       });
       // Stash the raw token for the test-only probe so integration tests can
       // complete the verify step without reading the mail.
-      if (deps.latestTokenByEmail) {
+      if (deps.latestTokenByEmail && result.outcome !== 'tax_id_registered') {
         deps.latestTokenByEmail.set(result.customerAccount.email, result.verificationToken);
         deps.latestTokenByEmail.set('__latest__', result.verificationToken);
       }
@@ -153,88 +158,101 @@ export async function registerOrganizationsPublicRoutes(
         });
       };
 
-      // `specs/191-membership-join-requests/` R-16, R-17 — the join path: the
-      // registrant's own account and a request awaiting their confirmation. The
-      // reply names no Organization; the confirmation carries the raw token, so
-      // it is sent here, after the commit, and never from an outbox row.
-      if (result.outcome === 'join_request_sent') {
-        let emailConfirmationSent = false;
-        try {
-          const message = buildJoinRequestConfirmationEmail({
-            customerAccountId: result.customerAccount.id,
-            rawToken: result.verificationToken,
-            recipientEmail: result.customerAccount.email,
-            requestedName: body.organization.name,
-            taxId: body.organization.taxId,
-            storefrontBaseUrl: deps.storefrontBaseUrl,
-            pagePath,
-          });
-          const confirmUrl = (message.meta as { confirmUrl?: string } | undefined)?.confirmUrl ?? '';
-          const sentViaTemplate = deps.templateEmail
-            ? await deps.templateEmail.trySend({
-                code: JOIN_REQUEST_EMAIL_CONFIRMATION_CODE,
-                to: result.customerAccount.email,
-                messageId: message.messageId,
-                variables: { requestedName: body.organization.name, taxId: body.organization.taxId, confirmUrl },
-                meta: message.meta,
-              })
-            : false;
-          const outcome = sentViaTemplate ? ({ status: 'sent' } as const) : await deps.mailer.send(message);
-          emailConfirmationSent = outcome.status === 'sent';
-        } catch (err) {
-          request.log.error({ err }, 'Failed to send the join-request confirmation email');
-        }
-        reply.status(202);
-        return {
-          data: {
-            outcome: 'join_request_sent',
-            customerAccount: await accountView(result.customerAccount, await request.responseLanguage()),
-            emailConfirmationSent,
-          },
-        };
-      }
-
-      let emailVerificationSent = false;
+      // What happened is told to the submitted address, never in the reply: a
+      // failed send is logged and the reply stays the same.
       try {
-        const message = buildVerificationEmail({
-          customerAccountId: result.customerAccount.id,
-          rawToken: result.verificationToken,
-          recipientEmail: result.customerAccount.email,
-          organizationName: result.organization.name,
-          storefrontBaseUrl: deps.storefrontBaseUrl,
-          pagePath,
-        });
-        const verifyUrl = (message.meta as { verifyUrl?: string } | undefined)?.verifyUrl ?? '';
-        const sentViaTemplate = deps.templateEmail
-          ? await deps.templateEmail.trySend({
-              code: 'email_verification',
-              to: result.customerAccount.email,
-              messageId: message.messageId,
-              variables: { organizationName: result.organization.name, verifyUrl },
-              meta: message.meta,
-            })
-          : false;
-        // The flag is in the response body, so it answers what the transport
-        // answered rather than "we reached this line" (D-59).
-        const outcome = sentViaTemplate
-          ? ({ status: 'sent' } as const)
-          : await deps.mailer.send(message);
-        emailVerificationSent = outcome.status === 'sent';
+        await sendRegistrationOutcome(result, body, pagePath);
       } catch (err) {
-        request.log.error({ err }, 'Failed to send verification email');
+        request.log.error({ err, outcome: result.outcome }, 'Failed to send the registration outcome email');
       }
-      reply.status(201);
-      return {
-        data: {
-          // `specs/191-membership-join-requests/` R-16 — the reply is a union on `outcome`.
-          outcome: 'organization_registered',
-          organization: serializeOrganization(result.organization),
-          customerAccount: await accountView(result.customerAccount, await request.responseLanguage()),
-          emailVerificationSent,
-        },
-      };
+      // One reply for every tax ID: the same status, body and headers whether
+      // the company was registered, a join request was created or nothing was.
+      reply.status(202);
+      return { data: { outcome: 'registration_received' } };
     },
   );
+
+  /**
+   * The registration's outcome e-mail, through the admin-editable template
+   * when one answers, else the in-code fallback:
+   *
+   * - `organization_registered` — `email_verification`, the link to verify the
+   *   address of the new company's first user;
+   * - `join_request_sent` (`specs/191-membership-join-requests/` R-16, R-17) —
+   *   the confirmation that submits the request. It carries the raw token, so
+   *   it is sent here, after the commit, and never from an outbox row;
+   * - `tax_id_registered` — the tax ID already has a business account the
+   *   registrant cannot ask to join; nothing was written.
+   */
+  async function sendRegistrationOutcome(
+    result: Awaited<ReturnType<RegistrationService['registerOrganization']>>,
+    body: RegisterOrganizationRequest,
+    pagePath: (path: string) => string,
+  ): Promise<void> {
+    if (result.outcome === 'tax_id_registered') {
+      const message = buildTaxIdRegisteredEmail({
+        messageKey: randomUUID(),
+        recipientEmail: result.email,
+        requestedName: result.requestedName,
+        taxId: result.taxId,
+      });
+      const sentViaTemplate = deps.templateEmail
+        ? await deps.templateEmail.trySend({
+            code: REGISTRATION_TAX_ID_REGISTERED_EMAIL_CODE,
+            to: result.email,
+            messageId: message.messageId,
+            variables: { requestedName: result.requestedName, taxId: result.taxId },
+            meta: message.meta,
+          })
+        : false;
+      if (!sentViaTemplate) await deps.mailer.send(message);
+      return;
+    }
+
+    if (result.outcome === 'join_request_sent') {
+      const message = buildJoinRequestConfirmationEmail({
+        customerAccountId: result.customerAccount.id,
+        rawToken: result.verificationToken,
+        recipientEmail: result.customerAccount.email,
+        requestedName: body.organization.name,
+        taxId: body.organization.taxId,
+        storefrontBaseUrl: deps.storefrontBaseUrl,
+        pagePath,
+      });
+      const confirmUrl = (message.meta as { confirmUrl?: string } | undefined)?.confirmUrl ?? '';
+      const sentViaTemplate = deps.templateEmail
+        ? await deps.templateEmail.trySend({
+            code: JOIN_REQUEST_EMAIL_CONFIRMATION_CODE,
+            to: result.customerAccount.email,
+            messageId: message.messageId,
+            variables: { requestedName: body.organization.name, taxId: body.organization.taxId, confirmUrl },
+            meta: message.meta,
+          })
+        : false;
+      if (!sentViaTemplate) await deps.mailer.send(message);
+      return;
+    }
+
+    const message = buildVerificationEmail({
+      customerAccountId: result.customerAccount.id,
+      rawToken: result.verificationToken,
+      recipientEmail: result.customerAccount.email,
+      organizationName: result.organization.name,
+      storefrontBaseUrl: deps.storefrontBaseUrl,
+      pagePath,
+    });
+    const verifyUrl = (message.meta as { verifyUrl?: string } | undefined)?.verifyUrl ?? '';
+    const sentViaTemplate = deps.templateEmail
+      ? await deps.templateEmail.trySend({
+          code: 'email_verification',
+          to: result.customerAccount.email,
+          messageId: message.messageId,
+          variables: { organizationName: result.organization.name, verifyUrl },
+          meta: message.meta,
+        })
+      : false;
+    if (!sentViaTemplate) await deps.mailer.send(message);
+  }
 
   app.post(
     '/api/v1/auth/email-verification/verify',
@@ -454,29 +472,6 @@ function setSessionCookie(reply: FastifyReply, value: string, expiresAt: Date): 
     expires: expiresAt,
     signed: false,
   });
-}
-
-function serializeOrganization(o: {
-  id: string;
-  name: string;
-  /** `null` for a personal organization (`specs/177-tax-id-scope/`); registration creates companies. */
-  taxId?: string | null;
-  status: OrganizationView['status'];
-  vatStatus: OrganizationView['vatStatus'];
-  registeredAddress: { street: string; city: string; postalCode: string; country: string };
-  createdAt: Date;
-  updatedAt: Date;
-}): OrganizationView {
-  return {
-    id: o.id,
-    name: o.name,
-    taxId: o.taxId ?? null,
-    status: o.status,
-    vatStatus: o.vatStatus,
-    registeredAddress: o.registeredAddress,
-    createdAt: o.createdAt.toISOString(),
-    updatedAt: o.updatedAt.toISOString(),
-  };
 }
 
 /** The merge outcomes after which the guest basket still exists, so its cookie is kept. */

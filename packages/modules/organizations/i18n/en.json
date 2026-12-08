@@ -411,6 +411,8 @@
   "transactionalEmails.organization_join_request_approved.name": "Join request approved (customer)",
   "transactionalEmails.organization_join_request_rejected.name": "Join request rejected (customer)",
   "transactionalEmails.organization_join_request_expired.name": "Join request expired (customer)",
+  "transactionalEmails.organization_registration_tax_id_registered.name": "Registration — business already has an account (customer)",
+  "transactionalEmails.organization_registration_tax_id_registered.reason": "Required to tell a registrant what happened to their registration — the storefront asks them to check their e-mail, so switching it off leaves them with no answer, and no fallback email is sent.",
   "module.description": "B2B organization records, members, addresses, sales-rep assignment, moderation lifecycle, and per-org commercial scoping.",
   "module.nonDeactivatableReason": "The single unit of tenancy — every organization-scoped entity, membership and transacting customer resolves through it; switched off, the platform has no tenant.",
   "adminRoles.permission.organizations:merge": "Merge duplicate organizations",

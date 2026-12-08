@@ -169,16 +169,10 @@ inBoth('the business registration form', () => render(RegisterPage), {
 inBoth(
   'the registration acknowledgement',
   // Issue #745 — no address: none travels in the URL, so the page has none to print.
-  () => render(RegisterPage, { status: 'pending', email: 'buyer@example.com' }),
+  () => render(RegisterPage, { status: 'submitted', email: 'buyer@example.com' }),
   {
-    'en-US': [
-      'Almost there',
-      'We sent a verification email to the address you entered. Click the link',
-    ],
-    'pl-PL': [
-      'Jeszcze tylko jeden krok',
-      'Wysłaliśmy wiadomość weryfikacyjną na podany adres. Kliknij link',
-    ],
+    'en-US': ['Check your e-mail', 'We have sent a message to the address you entered.', 'Check your spam folder.'],
+    'pl-PL': ['Sprawdź skrzynkę e-mail', 'Wysłaliśmy wiadomość na podany adres.', 'Sprawdź folder spam.'],
   },
 );
 

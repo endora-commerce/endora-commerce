@@ -693,7 +693,7 @@ async function phaseCommandHook(): Promise<AssertionResult[]> {
       });
       const vetoState = await rowsFor(vetoTaxId);
 
-      const ran = kept.statusCode === 201 && keptState.organizations === 1 && keptState.rows === 1;
+      const ran = kept.statusCode === 202 && keptState.organizations === 1 && keptState.rows === 1;
       const vetoWorked =
         vetoed.statusCode === 409 &&
         vetoed.body.includes(HOOK_REFUSAL) &&
@@ -710,7 +710,7 @@ async function phaseCommandHook(): Promise<AssertionResult[]> {
             `organization(s) and ${keptState.rows} package row(s); a vetoed one answered ` +
             `${vetoed.statusCode} (${vetoed.body.slice(0, 160)}) and left ${vetoState.organizations} ` +
             `organization(s) and ${vetoState.rows} package row(s)` +
-            (kept.statusCode === 201 ? '' : `; the first answer was ${kept.body.slice(0, 200)}`),
+            (kept.statusCode === 202 ? '' : `; the first answer was ${kept.body.slice(0, 200)}`),
         },
       ];
     } finally {

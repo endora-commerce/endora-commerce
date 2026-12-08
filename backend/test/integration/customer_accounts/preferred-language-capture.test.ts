@@ -8,6 +8,7 @@ import {
 } from '../../helpers/test-server.js';
 import { customerOAuthStartUrl, oauthBinding, storefrontBinding } from '../../helpers/oauth-binding.js';
 import { CustomerAccount, MfaSocialIdentity } from '../../helpers/package-entities.js';
+import { registeredOrganizationId } from '../../helpers/approve-registered-organization.js';
 
 /**
  * Issue #652 (D-292) — where a customer account's preferred language comes from.
@@ -67,9 +68,8 @@ describe('customer preferred language — capture (#652)', () => {
         acceptedTermsVersion: '1.0.0',
       },
     });
-    expect(res.statusCode, res.body).toBe(201);
-    const body = res.json() as { data: { organization: { id: string } } };
-    return { email, organizationId: body.data.organization.id };
+    expect(res.statusCode, res.body).toBe(202);
+    return { email, organizationId: await registeredOrganizationId(h, email) };
   }
 
   /** An account an operator created on the organisation panel: no language yet. */
