@@ -375,12 +375,15 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
   quote row directly and followed by the sweep (the quote desk's own branch rules are its tests');
   the one-time payer fill runs from a CLI pass and is not driven here; the Organization merge is
   `organization-merge-participant.test.ts`'s (payer and pairing re-pointed by the participant).
-- [ ] T043 [A] FR-026 / A-11 test `BT/contract/crm/quote-led-reach.contract.test.ts`: pairing
+- [x] T043 [A] FR-026 / A-11 test `BT/contract/crm/quote-led-reach.contract.test.ts`: pairing
   route 404 for an unseen quote and for a caller without `rfqs:handle`; operator in scope reads
   and writes the tabs (`crm:write`: notes, messages, events, attachments, tags, custom fields) and
   is refused the R-10 acts; out of scope 404 on quote and opportunity routes; `crm:read` without
   `rfqs:handle` keeps today's answers on CRM's own routes; after a branch change both follow. The
   Organization (plus `rfqs:handle`) is the quote's only read boundary (research R-09).
+  *Done (block 2b):* the pairing route (`GET …/crm/quote-requests/:quoteRequestId/pairing`,
+  admin-api.md §1) had no task line and was built here, with its off-state probe; the branch
+  change is set on the quote row and followed by the sweep.
 - [ ] T044 [A] Links helper: backend `opportunityLinkPath` (notifier, mentions, reminder e-mail,
   admin search provider, reference service) → quote page for an active quote's opportunity;
   summaries/board/calendar/documents payloads gain `quoteRequest?`, `payerOrganization?`,

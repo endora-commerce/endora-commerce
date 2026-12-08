@@ -3,7 +3,9 @@ import { z } from 'zod';
 import {
   BUILT_IN_QUOTE_TRIGGERS,
   ERROR_CODES,
+  isUuidShape,
   SetQuoteTriggerMappingsRequestSchema,
+  type QuoteLedPairing,
   SupportedAdminLanguageSchema,
   type QuoteTriggerMappings,
   type SupportedAdminLanguage,
@@ -23,6 +25,15 @@ export interface QuoteLedRoutesDeps {
   isQuoteLedMode: () => Promise<boolean>;
   /** Whether `quote_requests` is effectively present. */
   quoteRequestsPresent: () => boolean;
+  /** Whether the caller may read Quote Requests (`rfqs:handle`, research R-14 H-14). */
+  mayReadQuoteRequests: () => Promise<boolean>;
+  /** Whether the caller sees the quote — `quoteRequestReadPort.findById` under their scope. */
+  seesQuoteRequest: (quoteRequestId: string) => Promise<boolean>;
+  /** The quote's pairing row, and a classic link to it (pre-mode, hole H-10). */
+  pairingOf: (
+    quoteRequestId: string,
+  ) => Promise<{ state: Exclude<QuoteLedPairing['state'], 'off' | 'none'>; opportunityId: string | null } | null>;
+  classicOpportunityOf: (quoteRequestId: string) => Promise<string | null>;
   /** `adminI18nService.translate`; a label it cannot answer reads as the trigger's code. */
   translate: (moduleId: string, key: string, language: SupportedAdminLanguage) => Promise<string>;
 }
@@ -65,6 +76,28 @@ export async function registerCrmQuoteLedRoutes(app: FastifyInstance, deps: Quot
     }
     return { data: { triggers, mappings: await deps.workflowReadService.quoteTriggerMappings() } };
   };
+
+  // `specs/203-quote-led-crm/` contracts/admin-api.md §1 (research R-09) — what the quote page
+  // asks before it draws its CRM tabs. The quote is read first under the caller's own scope; a
+  // quote they cannot see, or a caller without the quote desk's read code, is 404 — the same as
+  // one that does not exist.
+  app.get<{ Params: { quoteRequestId: string } }>(
+    '/api/v1/admin/crm/quote-requests/:quoteRequestId/pairing',
+    { preHandler: deps.requireAdmin('crm:read') },
+    async (request): Promise<{ data: QuoteLedPairing }> => {
+      const { quoteRequestId } = request.params;
+      if (!deps.quoteRequestsPresent() || !(await deps.isQuoteLedMode())) return { data: { state: 'off' } };
+      const notFound = () => new HttpError(404, ERROR_CODES.CRM_DOCUMENT_NOT_FOUND, 'Quote request not found.');
+      if (!isUuidShape(quoteRequestId) || !(await deps.mayReadQuoteRequests())) throw notFound();
+      if (!(await deps.seesQuoteRequest(quoteRequestId))) throw notFound();
+      const pairing = await deps.pairingOf(quoteRequestId);
+      if (pairing) {
+        return { data: { state: pairing.state, ...(pairing.opportunityId ? { opportunityId: pairing.opportunityId } : {}) } };
+      }
+      const classic = await deps.classicOpportunityOf(quoteRequestId);
+      return { data: classic ? { state: 'none', opportunityId: classic, legacy: true } : { state: 'none' } };
+    },
+  );
 
   app.get(
     '/api/v1/admin/crm/quote-trigger-mappings',

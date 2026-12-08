@@ -1612,6 +1612,17 @@ export function registerModule(ctx: ModuleContext): void {
       registry: ctx.cradle<{ quoteTriggerRegistry: QuoteTriggerRegistry }>().quoteTriggerRegistry,
       isQuoteLedMode: () => isQuoteLedMode(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort')),
       quoteRequestsPresent: () => effectiveState.isPresent('quote_requests'),
+      mayReadQuoteRequests: () => cradle.crmOwnerReadChecks.quoteRequests(),
+      seesQuoteRequest: async (quoteRequestId) =>
+        (await ctx.cradle<CrmCradle & ValueCradle>().crmQuoteRequests.findRecord(quoteRequestId)) !== null,
+      pairingOf: async (quoteRequestId) => {
+        const [row] = await cradle.emFactory().execute<
+          Array<{ state: 'created' | 'pending' | 'failed' | 'skipped' | 'abandoned' | 'detached'; opportunity_id: string | null }>
+        >(`select "state", "opportunity_id" from "crm_quote_opportunities" where "quote_request_id" = ?`, [quoteRequestId]);
+        return row ? { state: row.state, opportunityId: row.opportunity_id } : null;
+      },
+      classicOpportunityOf: (quoteRequestId) =>
+        cradle.crmOpportunityLinkService.opportunityIdOf('quote_request', quoteRequestId),
       translate: (moduleId, key, language) =>
         lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(moduleId, key, language),
     });
