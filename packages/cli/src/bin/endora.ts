@@ -68,9 +68,10 @@ rendered by the platform's own manifest generator, so the two cannot disagree.
 Inside an instance — the tree \`endora new instance\` wrote — it writes an
 overlay module instead: apps/<deployment>/modules/<id>/, which the instance
 composes from its deployment tree. It takes --name, --description, --depends,
---permission, --entities, --tenant-scope, --activation-setting,
---non-deactivatable and --dry-run there, and refuses the flags that ask for what
-an overlay module cannot be (an admin screen, a published port), naming why.
+--permission, --entities, --tenant-scope, --ports, --admin, --action,
+--activation-setting, --non-deactivatable and --dry-run there, and refuses the
+flags an overlay cannot take (--worker, --subscriber, --dir, --scope), naming
+why.
 
 Options for \`new module\`:
   --name <text>                 the module's human-readable name (required)
@@ -84,7 +85,7 @@ Options for \`new module\`:
 \${adminOption}
   --entities                    own a table: an entity, a migration and the ./migrations subpath
   --tenant-scope <scope>        org-scoped | customer-scoped | global (default: org-scoped)
-  --ports                       publish a type-only ./ports subpath other modules resolve
+  --ports                       publish a type-only port other modules import (package: ./ports; overlay: ports.ts + providePort)
   --worker                      register a queue consumer through the module seam
   --subscriber                  register an event subscription through the module seam
   --activation-setting <code>   the Setting holding the operator's on/off choice
