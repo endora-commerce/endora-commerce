@@ -97,7 +97,8 @@ Guards run for trigger moves as for any move; a veto is a `skipped` outcome (res
 ## 5. Webhook events (offered; payload = webhook payload)
 
 v1 (`status_changed.v1`, `closed.v1`) are emitted **unchanged in shape**, with the legacy
-projection, for every transition. New, offered beside them and added to
+projection, for every transition. The v2 events are emitted **for every transition too, whatever
+the mode** (unconditional, Scope 7 — an FR-003 exception, research R-14 H-11). New, offered beside them and added to
 `CRM_WEBHOOK_EVENT_TYPES` / `CRM_WEBHOOK_EVENT_SCHEMAS`:
 
 ```ts

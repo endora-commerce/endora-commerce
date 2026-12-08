@@ -41,13 +41,13 @@ R-01's alternative (T002).
 | Stream | Owns | Starts |
 |---|---|---|
 | **A** backend | `CT/{crm,quote-requests,projects,errors}.ts` (+ tests), `CRM/manifest.ts`, `CRM/backend/**`, `CRM/migrations/**`, `QR/backend/**`, `PRJ/backend/**`, `BT/**`, CRMI error/history/seed keys, `backend/src/db/migrations-registry.generated.ts`, `.changeset/**` (A's packages) | now |
-| **B** surfaces | `CT/{settings,admin-contributions,admin-actions}.ts` (+ tests), `SET/**`, `KIT/**`, `SHELL/**`, `admin/test/kit/**`, `admin/test/components/AppShell.*`, the effective-state payload's server file (T057 locates it), `specs/197-universal-record-tabs/contracts/record-tab-hosts.md` (one dated line), `.changeset/**` (B's packages) | when Phase 2 is committed |
+| **B** surfaces | `CT/{settings,admin-contributions,admin-actions}.ts` (+ tests), `SET/**`, `KIT/**`, `SHELL/**`, `admin/test/kit/**`, `admin/test/components/AppShell.*`, the effective-state payload's server file (T052 locates it), `specs/197-universal-record-tabs/contracts/record-tab-hosts.md` (one dated line), `.changeset/**` (B's packages) | when Phase 2 is committed |
 | **C** CRM admin UI | `CRM/admin/**`, `admin/test/modules/crm/**`, CRMI UI keys | when checkpoint A and Phase 9 are both done |
 
 **Shared files**: `CRMI` — A adds `errors.*`, `history.*`, `seed.*`, `quoteLed.trigger.*`; C adds
 UI keys only, in its own commits, rebased onto A before checkpoint B. `CRM/manifest.ts` — A writes
 the setting, codes, edges and merge entries; C writes only the `actions` `whenSetting` fields and
-the new palette action (T076), after checkpoint A. `CT/crm.ts` is A's; B never edits it.
+the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never edits it.
 
 ---
 
@@ -58,8 +58,8 @@ the new palette action (T076), after checkpoint A. `CT/crm.ts` is A's; B never e
   Re-run research R-16's drift command; record the result in R-16; rebase if it prints anything
   in the listed paths. Confirm `specs/203*` is still free on `origin/master`.
 - [ ] T002 [A] **Gate.** Read the `speckit.analyze` outcome. Record in research R-14 the rulings on
-  H-1 (resubmit), H-3 (stage delete), H-6 (delete) and in R-01 whether the owner ruled an in-place
-  break. If H-1 is ruled "cover", add a task after T024 for the ruled signal; if R-01's break is
+  H-1 (resubmit), H-3 (stage delete), H-6 (delete), H-11 (v2 unconditional), H-12 (a discarded
+  draft reads as `lost` on v1) and in R-01 whether the owner ruled an in-place break. If H-1 is ruled "cover", add a task after T024 for the ruled signal; if R-01's break is
   ruled, strike the v2 parts of T005 and T046 and widen the legacy sets in place instead.
 - [ ] T003 [A] Confirm no spike file is left (research R-01 spike, reverted 2026-12-08):
   `git status --short` is clean.
@@ -96,7 +96,7 @@ the new palette action (T076), after checkpoint A. `CT/crm.ts` is A's; B never e
   and the v2 events (`specs/conventions/release-intent.md`).
 
 **Verification**: `pnpm --filter @endora-commerce/contracts exec vitest run src/crm.test.ts src/quote-requests.test.ts`;
-`pnpm --filter backend exec vitest run test/unit/_i18n` (error-code sentences);
+`pnpm --filter backend exec vitest run --config vitest.unit.config.ts test/unit/_i18n` (error-code sentences);
 `pnpm -r run typecheck`.
 
 ---
@@ -118,7 +118,7 @@ the new palette action (T076), after checkpoint A. `CT/crm.ts` is A's; B never e
   schema keeps rows, the checks accept the new values, `down()` refuses while a `closed` row exists.
 
 **Verification**: `pnpm --filter backend exec vitest run test/integration/crm/migration.test.ts test/integration/crm/organization-merge-participant.test.ts test/unit/db/migrations-registry.test.ts test/unit/db/fk-dependency-drift.test.ts test/unit/db/module-graph.test.ts`;
-`pnpm run check:merge-participation` (or its `pnpm --filter backend run` form).
+`pnpm --filter backend run check:merge-participation`.
 
 ---
 
@@ -171,7 +171,7 @@ the new palette action (T076), after checkpoint A. `CT/crm.ts` is A's; B never e
   `BT/integration/crm/quote-led-create.test.ts` (US1 5 first half; projects off → no link).
 - [ ] T026 [A] Worker `CRM/backend/workers/quote-led-sweep-worker.ts` (job scheduler
   `crm.quote_led.sweep`, 60 s) wired through `ctx.worker` in `CRM/backend/index.ts`; retry branch
-  only here (reconcile branch in T042). Tests in `CRM/backend/workers/quote-led-sweep-worker.test.ts`
+  only here (reconcile and catch-up branches in T040). Tests in `CRM/backend/workers/quote-led-sweep-worker.test.ts`
   and `BT/integration/crm/quote-led-retry.test.ts`: a create that throws once is created by the
   next tick; stale `pending` picked up; CRM off → no tick (FR-004).
 - [ ] T027 [A] Value: confirm the computed value counts quote + joined order once (US1 8) — test
@@ -187,7 +187,8 @@ the new palette action (T076), after checkpoint A. `CT/crm.ts` is A's; B never e
 
 - [ ] T028 [A] Pure `CRM/backend/domain/quote-triggers.ts` (research R-06 table, first-response
   rule, lost-reason rule). Exhaustive unit test `quote-triggers.test.ts`, one case per row plus
-  H-8 (unanswered customer request cancelled → `canceled`).
+  H-8 (unanswered customer request cancelled → `canceled`) and an operator draft's
+  `rfq.modified.v1` that must **not** fire `shared`.
 - [ ] T029 [A] `CRM/backend/services/quote-trigger-registry.ts` (built-ins + `register`, absent
   owners skipped) registered ungated as `quoteTriggerRegistry` in `CRM/backend/index.ts`. Unit test.
 - [ ] T030 [A] `CRM/backend/services/quote-trigger-service.ts`: apply rules (mode, pair `created`,
@@ -195,7 +196,7 @@ the new palette action (T076), after checkpoint A. `CT/crm.ts` is A's; B never e
   `quote_trigger` + trigger columns + lost reason, `shared_trigger_at` claim, outcome rows.
   Transition service accepts the new cause and records the two columns.
 - [ ] T031 [A] Subscribers in `CRM/backend/index.ts`: `rfq.shared.v1`; extend the
-  `QUOTE_REQUEST_VALUE_EVENTS` handler (value first, then reconcile hook (no-op until T041), then
+  `QUOTE_REQUEST_VALUE_EVENTS` handler (value first, then reconcile hook (no-op until T039), then
   trigger, from a `finally`, as the order-status handler); `converted` from the `joined` branch of
   `opportunity-auto-create-service.ts`.
 - [ ] T032 [A] `OpportunityCommandPort.applyQuoteTrigger` in `opportunity-command-port.ts`.
@@ -214,8 +215,10 @@ the new palette action (T076), after checkpoint A. `CT/crm.ts` is A's; B never e
 - [ ] T035 [A] Trigger integration test `BT/integration/crm/quote-led-triggers.test.ts`: US3
   scenarios 1–12 (share, approve by customer and operator, conversion, reject with/without reason,
   cancel shared, discard draft, expiry, unmapped, not permitted → recorded, closed not reopened,
-  order-status after closed (Q2), first response once); FR-048 classic opportunity linked
-  pre-mode not moved; mode off → nothing moves.
+  order-status after closed (Q2), an `order_status` move **into** a closing stage of an open
+  quote's opportunity applied (US3 10, not refused as `closing_stage`), first response once);
+  FR-048 classic opportunity linked pre-mode not moved; mode off → nothing moves; a dropped
+  handler's trigger applied by the next sweep's catch-up.
 
 **Verification**: `pnpm --filter backend exec vitest run test/integration/crm/quote-led-triggers.test.ts test/integration/crm/quote-led-seed.test.ts test/contract/crm/quote-trigger-mappings.contract.test.ts test/contract/crm/workflow.contract.test.ts test/contract/crm/opportunity-command-port.test.ts test/integration/crm/reverse-mapping.test.ts`;
 module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote-led-seed.test.ts src/backend/services/quote-trigger-registry.test.ts`.
@@ -234,12 +237,16 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
   every row of research R-10 through the route **and** through `OpportunityCommandPort` (also
   under `withSystemScope`), asserting no row, audit entry or event; classic opportunity in the
   mode: workable (move, close, edit, owner) but `create`/`link` refused (US4 7, Q13); system
-  create and the order join still succeed (FR-011, US4 4–5).
+  create and the order join still succeed (FR-011, US4 4–5); with `auto_create_from_orders` on, an
+  order not placed from a quote still creates a classic opportunity (FR-033); a paired
+  opportunity deleted with the mode off leaves its pairing `detached` and the quote never paired again.
 - [ ] T039 [A] `CRM/backend/services/quote-led-reconcile-service.ts` + Command
   `crm.opportunity.follow_quote` (org, contact, payer, owner; cleared assignee keeps owner;
   history entry per field; pairing `organization_id`, `reconciled_at`).
 - [ ] T040 [A] Reconcile wake-ups: the quote-event handler (T031 hook) and the sweep's reconcile
-  branch (200 pairs, one `findByIds`); project links compared there too.
+  branch (200 pairs, one `findByIds`); project links compared there too; the trigger catch-up
+  from the quote record (research R-07). Tests in `BT/integration/crm/quote-led-follow.test.ts`
+  and `quote-led-triggers.test.ts`.
 - [ ] T041 [A] Project follow: subscribers on `projects.record.linked.v1` / `.unlinked.v1`
   (`findLinkByRecord` → `unlink`).
 - [ ] T042 [A] Follow tests `BT/integration/crm/quote-led-follow.test.ts`: contact change, branch
@@ -316,7 +323,7 @@ green by the reviewer, not the author.
 
 **Verification**: `pnpm --filter admin exec vitest run test/kit/kit-surface-visibility.test.tsx test/kit/kit-record-tab-zone-available.test.tsx test/kit/kit-record-tab-zone-forward.test.tsx test/kit/kit-record-tab-zone.test.tsx test/components/AppShell.surface-flags.test.tsx test/components/AppShell.palette.test.tsx test/modules/crm/OpportunityDetail.tabs-zone.test.tsx`;
 `pnpm --filter @endora-commerce/contracts exec vitest run src/admin-contributions.test.ts src/settings.test.ts`;
-`pnpm --filter admin exec vitest run test/unit/palette-coverage.test.ts`; `pnpm run check:admin-zones`.
+`pnpm --filter admin exec vitest run test/unit/palette-coverage.test.ts`; `pnpm --filter backend run check:admin-zones`.
 
 ---
 
@@ -367,7 +374,7 @@ green by the reviewer, not the author.
 **Verification**: `pnpm --filter admin exec vitest run test/modules/crm/quote-led-redirects.test.tsx test/modules/crm/board.test.tsx test/modules/crm/analytics.test.tsx test/modules/crm/CalendarPage.test.tsx test/modules/crm/create-from-opportunity.test.tsx test/modules/crm/WorkflowConfigPage.test.tsx`;
 `pnpm --filter @endora-commerce/mod-crm exec vitest run src/admin/index.test.ts src/admin/lib`;
 `pnpm --filter admin exec vitest run test/unit/palette-coverage.test.ts`;
-`pnpm --filter backend exec vitest run test/unit/_i18n`; `pnpm run check:naming && pnpm run check:language`.
+`pnpm --filter backend exec vitest run --config vitest.unit.config.ts test/unit/_i18n`; `pnpm run check:naming && pnpm run check:language`.
 
 ---
 
@@ -384,7 +391,7 @@ green by the reviewer, not the author.
 
 - [ ] T074 [A] Off-state (FR-003, US5 1, SC-005): `BT/integration/crm/quote-led-off-state.test.ts`
   — mode off: every creation path behaves as `auto-create.test.ts` expects; responses carry no new
-  key; v1 events only; no pairing rows; trigger routes 409; `closed` not offered; nav/palette
+  key; v1 payloads unchanged and the v2 events present beside them (H-11); no pairing rows; trigger routes 409; `closed` not offered; nav/palette
   declarations evaluate to today's set. Extend `BT/integration/crm/off-state.test.ts` for CRM off
   with the mode on (FR-004, US5 2).
 - [ ] T075 [A] Switching (US5 3–5, FR-005): `BT/integration/crm/quote-led-switching.test.ts` — on,
@@ -403,7 +410,8 @@ green by the reviewer, not the author.
 - [ ] T080 [PO] At acceptance: dated amendment lines in `specs/143-crm-sales-opportunities/spec.md`
   per spec § *Amendment of 143*.
 
-**Verification**: `pnpm --filter backend exec vitest run test/integration/crm/quote-led-off-state.test.ts test/integration/crm/off-state.test.ts test/integration/crm/quote-led-switching.test.ts test/integration/quote_requests/crm-privacy.test.ts test/unit/docs/agents-router.test.ts`;
+**Verification**: `pnpm --filter backend exec vitest run test/integration/crm/quote-led-off-state.test.ts test/integration/crm/off-state.test.ts test/integration/crm/quote-led-switching.test.ts test/integration/quote_requests/crm-privacy.test.ts`;
+`pnpm --filter backend exec vitest run --config vitest.unit.config.ts test/unit/docs/agents-router.test.ts`;
 `pnpm --filter backend run test:unit:fast`; `pnpm -r run typecheck && pnpm -r run lint`.
 
 ---

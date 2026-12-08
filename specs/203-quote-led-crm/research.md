@@ -215,8 +215,10 @@ no event and are not hookable (`QR/commands/party-commands.ts:80-85, 226`,
 (`quote-request-buyer-commands.ts:160-169`). FR-003 closes the new events at `rfq.shared.v1`.
 
 **Decision — first response (decision 3).** CRM-side, from existing events: `rfq.modified.v1`
-(operator modify) and `rfq.approved.v1` (operator approve) of a paired quote with
-`shared_trigger_at IS NULL` fire `shared`; the claim of `shared_trigger_at` in the transition
+(operator modify) and `rfq.approved.v1` (operator approve) of a paired quote that **started shared**
+(`sharedWithCustomer = true` and `sharedAt IS NULL`: a customer request or a clone-to-quote) with
+`shared_trigger_at IS NULL` fire `shared`; an operator draft's edits never do — its `shared`
+comes only from `rfq.shared.v1`; the claim of `shared_trigger_at` in the transition
 Command makes it once. `rfq.shared.v1` is the operator-draft path. Nothing new is asked of QR.
 
 **Decision — follow.** A reconcile step, `QuoteLedReconcileService.reconcile(pair)`, reads the
@@ -227,7 +229,16 @@ when the quote's assignee is set and differs — FR-017 "cleared keeps"). One Co
 - in the sweep: up to 200 `created` pairs per tick, least recently reconciled first
   (`reconciled_at`), one `quoteRequestReadPort.findByIds` call.
 
-So owner and parties follow within ~60 s when no event accompanies the change. **Organization
+So owner and parties follow within ~60 s when no event accompanies the change.
+
+**Trigger catch-up.** The same sweep derives the trigger the quote's **record** owes — status
+`Approved` → `accepted`; `Canceled` → `rejected` / `canceled` / `draft_discarded` by `canceledBy`
+and `sharedWithCustomer`; `Expired` → `expired`; `Completed` → `converted`; `sharedAt` set or a
+first response seen (`payerFixedAt` set on a quote that started shared) → `shared` — and applies
+it when no `crm_quote_trigger_outcomes` row exists for that trigger. A trigger whose handler was
+dropped (bus best-effort) is thus applied at most one sweep late (SC-004's "same minute" holds
+for the common path; the catch-up is the bound). Application rules are R-06's, so a late trigger
+never reopens or double-moves. **Organization
 merge** needs no reconcile: CRM's own merge participant already re-points opportunities; it is
 extended to `payerOrganizationId` and to `crm_quote_opportunities.organization_id`.
 
@@ -275,14 +286,20 @@ is refused like an operator.
 
 | Act | Refused when | Token |
 |---|---|---|
-| create (`crm.opportunity.create`, route + port) | mode on | `create` |
+| create (`crm.opportunity.create` from the create route and `OpportunityCommandPort.create`) | mode on | `create` |
 | link / unlink / link_sync_set (route + port) | mode on (any opportunity) | `link` |
 | origin link (`created_from_opportunity`) | mode on — logged, the document gets its own pair (quote) or today's order rule | — (no caller to answer) |
 | assign; PATCH `assignedAdminUserId` | mode on and quote's opportunity | `owner` |
 | PATCH `valueMode` / `manualValue` | mode on and quote's opportunity | `value` |
 | PATCH `title`, `description`, `customerAccountId`, `salesChannelId`, `expectedCloseDate` | mode on and quote's opportunity (FR-025: no own screen; tags and custom fields stay) | `managed_field` |
-| transition into/out of a won/lost/closed stage | mode on, quote's opportunity, not a trigger | `closing_stage` |
+| transition into/out of a won/lost/closed stage | mode on, quote's opportunity, cause `manual` (route, board, port `transition`) | `closing_stage` |
 | delete (`crm:configure`) | mode on and quote's opportunity (hole H-6) | `delete` |
+
+**Exempt paths, named** (never refused): `createForDocument` for orders (FR-033, `auto_create_from_orders`)
+and for quotes (FR-011); the order joining its quote's opportunity (`linkOrderPlacedFromQuoteRequest`,
+`quote_conversion`); transitions with cause `order_status` (FR-046, US3 10 — the existing closed rule
+still applies) and `quote_trigger`; the reconcile's owner/party writes; the merge participant;
+the seed. Everything else that writes is an operator act.
 
 One code `CRM_QUOTE_LED_MANAGED` (409) with `tokens`, sentence per token in en/pl. Classic
 opportunities are refused only `create` and `link` (Q13, FR-036).
@@ -376,6 +393,22 @@ page they cannot open. The plan does not invent a fallback.
 - **H-9 FR-054 names reports that do not exist.** CRM analytics has no win rate, lost value or
   lost-reason report (`analytics-service.ts`); the closed-kind rule is applied to the two that
   split by outcome (handling time, rep effectiveness), R-15.
+- **H-11 v2 events are unconditional.** `status_changed.v2` / `closed.v2` are emitted whatever the
+  mode (Scope 7, FR-055: the kind exists in the contracts unconditionally) — an FR-003 exception
+  beside `rfq.shared.v1` that the off-state test asserts explicitly.
+- **H-12 v1 projection is visible.** Every discarded draft (`closed` kind) emits `closed.v1` with
+  `outcome: 'lost'` to v1 subscribers (R-01). The owner should see this at the T002 gate.
+- **H-13 Pairs changed while the mode was off** (Q7 makes them ordinary): a second link, a manual
+  value or a manual close made while off stays when the mode is switched on again; the pair is
+  quote-led again (FR-005) but may then hold two documents (FR-012). The plan does not undo it;
+  the tabs still show (the pairing row decides), the limits apply from then on.
+- **H-14 FR-026's permission half.** The tab routes are CRM's (`crm:read`/`crm:write`) and do not
+  ask the quote permission; the new pairing route does, through `crmOwnerReadChecks.quoteRequests`
+  (the code `quote_requests` gates its detail with), so the tabs are drawn only for an operator who
+  can open the quote. A direct call to an opportunity route still needs only CRM's codes, as today.
+- **H-15 US4 6** "refused if sent directly": the origin claim rides on another module's create, so
+  CRM cannot refuse the create; it ignores the claim and logs it (the document gets its own pair,
+  or today's order rule).
 - **H-10 Pre-mode 1:1 pairs.** *Edge Cases* shows tabs for a pre-mode 1:1 classic pair but keeps it
   classic for triggers. The plan shows tabs (`available` resolves for a legacy 1:1 link while the
   mode is on) and applies no quote-led limit to it (Q13).

@@ -156,7 +156,7 @@ packages/modules/crm/
 packages/modules/quote_requests/src/backend/{commands/share-command.ts,services/quote-request-read-port.ts}
 packages/modules/projects/src/backend/{services/link-service.ts,services/linked-records.ts,…read-port}
 packages/modules/settings/src/backend/…        # surfaceFlags in the effective-state payload (R-11)
-packages/platform/src/…                        # only if the effective-state payload is served there (T062 locates it)
+packages/platform/src/…                        # only if the effective-state payload is served there (T052 locates it)
 packages/admin-kit/src/{lib/surface-visibility.ts,zones/use-record-tab-zone.tsx,contributions/zone-component.ts,lib/module-presence/*}
 packages/admin-shell/src/components/AppShell.tsx
 docs/docs/upgrading-an-instance/<next>.md (+ pl), specs/143-crm-sales-opportunities/spec.md (dated lines, at acceptance)
@@ -180,7 +180,8 @@ specs/197-universal-record-tabs/contracts/record-tab-hosts.md (dated amendment R
   (route **and** `OpportunityCommandPort`) and asserts nothing was written (FR-035).
 - **Off-state** (FR-003): one integration file runs every creation path, the workflow read, the
   board, the opportunity detail and the webhook payload collector with the mode off and asserts
-  today's answers (no pairing row, no new key, v1 events only), plus the CRM-off file (FR-004).
+  today's answers (no pairing row, no new key, v1 payloads unchanged; the unconditional v2 events
+  are present beside them, research R-14 H-11), plus the CRM-off file (FR-004).
 - **Privacy** (FR-021, SC-006): the customer serializer, the customer events projection and the
   PDF data builder are run for a quote whose opportunity holds a note and an attachment; neither
   name appears.
@@ -190,7 +191,7 @@ specs/197-universal-record-tabs/contracts/record-tab-hosts.md (dated amendment R
 ## Checks the merge request must pass
 
 - `pnpm -r run typecheck`, `pnpm -r run lint`, `pnpm run check:naming && pnpm run check:language`
-- `check:module-boundary`, `check:port-dependencies`, `check:port-shape`, `check:admin-zones`,
+- `pnpm --filter backend run` each of: `check:module-boundary`, `check:port-dependencies`, `check:port-shape`, `check:admin-zones`,
   `check:merge-participation`, `check:custom-field-writes`, `check:release-intent` (with changesets)
 - `backend/test/unit/db/{module-graph,fk-dependency-drift,migrations-registry}.test.ts`
 - `backend/test/unit/docs/agents-router.test.ts` (appendix regenerated)
@@ -233,7 +234,7 @@ sweep (data-model.md §4).
    `crm/src/admin/index.ts`, `crm/src/manifest.ts`, `contracts/src/crm.ts`,
    `quote_requests/.../share-command.ts`, `quote_requests/src/admin/pages/RfqDetail.tsx` (**not
    edited** — the tabs arrive through the zone), `projects/.../link-service.ts`,
-   `admin-kit/src/zones/use-record-tab-zone.tsx`, `AppShell.tsx`. T001 and T090 re-run drift.
+   `admin-kit/src/zones/use-record-tab-zone.tsx`, `AppShell.tsx`. T001 and T079 re-run drift.
 3. **Contract versioning of the kind** (R-01): the default is new names plus legacy projection;
    the owner may prefer a ruled in-place break (D-293.7). Either way the v2 events are built.
 4. **Signals the spec does not grant** (R-07): parties change, reassignment and resubmit emit

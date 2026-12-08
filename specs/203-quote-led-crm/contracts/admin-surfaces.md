@@ -2,7 +2,7 @@
 
 Research R-11. Kit and contracts changes are **stream B**; CRM's use of them is **stream C**.
 This file amends `specs/197-universal-record-tabs/contracts/record-tab-hosts.md` with RT16 and
-RT17 (a dated amendment line is added there in T069).
+RT17 (a dated amendment line is added there in T059).
 
 ## 1. `whenSetting` on gated surfaces (contracts + admin-kit + admin-shell + settings)
 

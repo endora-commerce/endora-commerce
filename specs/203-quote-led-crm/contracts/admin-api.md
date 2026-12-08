@@ -25,7 +25,7 @@ Notice on `crm.auto_create_from_quote_requests` while the mode is on (setting no
 
 | Method, path | Gate | Mode off | Answer |
 |---|---|---|---|
-| `GET quote-requests/:quoteRequestId/pairing` | `crm:read` | `200 { state: 'off' }` | `{ state: 'off' \| 'none' \| 'created' \| 'pending' \| 'failed' \| 'skipped' \| 'abandoned', opportunityId?, legacy?: true }` — the quote is read first through `quoteRequestReadPort.findById` under the caller's scope; unseen → 404 `CRM_DOCUMENT_NOT_FOUND`. `legacy` for a pre-mode 1:1 link (hole H-10). |
+| `GET quote-requests/:quoteRequestId/pairing` | `crm:read` | `200 { state: 'off' }` | `{ state: 'off' \| 'none' \| 'created' \| 'pending' \| 'failed' \| 'skipped' \| 'abandoned' \| 'detached', opportunityId?, legacy?: true }` — the caller must also hold the quote's read code (`crmOwnerReadChecks.quoteRequests`, else 404, research R-14 H-14); the quote is read first through `quoteRequestReadPort.findById` under the caller's scope; unseen → 404 `CRM_DOCUMENT_NOT_FOUND`. `legacy` for a pre-mode 1:1 link (hole H-10). |
 | `GET quote-trigger-mappings` | `crm:configure` | 409 `CRM_QUOTE_LED_OFF` | `{ triggers: [{ code, label, owner, builtIn }], mappings: [{ triggerCode, opportunityStatusCode }] }`; calls `ensureSeeded()` first |
 | `PUT quote-trigger-mappings` | `crm:configure` | 409 `CRM_QUOTE_LED_OFF` | replaces the set; refusals `CRM_WORKFLOW_INVALID` tokens `trigger_mapping_unknown_status`, `trigger_mapping_unknown_trigger`, `trigger_mapping_duplicate` |
 

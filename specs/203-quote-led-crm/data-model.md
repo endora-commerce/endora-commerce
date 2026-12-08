@@ -42,8 +42,8 @@ Check `crm_opportunity_status_history_trigger_check`: `(cause = 'quote_trigger')
 | `quote_request_id` | `uuid not null` | **unique** `crm_quote_opportunities_quote_request_unique`; by value |
 | `quote_business_id` | `varchar(64) not null` | the quote's number, immutable — shown on board cards without a port call |
 | `organization_id` | `uuid not null` | FK `organizations`; the quote's buyer; tenant column; follows a branch change; merge `re_point` |
-| `opportunity_id` | `uuid null` | FK `crm_opportunities(id) on delete set null`; **unique** where not null |
-| `state` | `varchar(16) not null` | `pending` \| `created` \| `failed` \| `skipped` \| `abandoned` (check) |
+| `opportunity_id` | `uuid null` | FK `crm_opportunities(id) on delete set null`; **unique** where not null. CRM's delete Command (allowed only with the mode off, research R-10) sets `state = 'detached'` in the same transaction before the delete; the row is kept, so the quote never gets a second opportunity (FR-012) |
+| `state` | `varchar(16) not null` | `pending` \| `created` \| `failed` \| `skipped` \| `abandoned` \| `detached` (check) |
 | `skip_reason` | `varchar(32) null` | `no_currency` \| `already_linked` \| `field_rule` \| `mode_off` \| `attempts_exhausted` |
 | `attempts` | `int not null default 0` | |
 | `last_error_code` | `varchar(64) null` | |
@@ -54,7 +54,7 @@ Check `crm_opportunity_status_history_trigger_check`: `(cause = 'quote_trigger')
 | `reconciled_at` | `timestamptz null` | index for the sweep's round-robin `(reconciled_at) where state = 'created'` |
 | `created_at`, `updated_at` | `timestamptz` | |
 
-Check: `(state = 'created') = (opportunity_id is not null)`.
+Check: `state <> 'created' or opportunity_id is not null` (a `detached` row has lost its opportunity; any other non-created row never had one).
 
 Invariants: one row per quote (FR-012); one quote per opportunity (unique `opportunity_id`);
 `organization_id` = opportunity's `organization_id` while `created` (research R-09).
