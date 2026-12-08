@@ -1,0 +1,277 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ERROR_CODES } from '@endora-commerce/contracts';
+import { SalesChannel } from '@endora-commerce/platform/kernel';
+import {
+  setupBackendServer,
+  teardownBackendServer,
+  type BackendServerHandle,
+} from '../../helpers/test-server.js';
+import { CustomerAccount, Organization } from '../../helpers/package-entities.js';
+import { CUSTOMER_COOKIES } from '../../helpers/test-actors.js';
+import { addOrganizationChannels } from '../../helpers/sales-channel-access.js';
+import { requireCartApprovalForMembers } from '../../helpers/cart-approval-roles.js';
+import { emptyCustomerBasket } from '../../helpers/customer-basket.js';
+import { cartWritePortOf } from '../../helpers/orders-neighbour-ports.js';
+import { SEED_DELIVERY_METHOD_ID, SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
+import { SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID } from '../../helpers/seed-catalog.js';
+import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
+
+/**
+ * An organization cart's approval follows its contents: an approval covers the
+ * lines and the payer it was given for, and nothing else.
+ *
+ * Every path that replaces or merges a basket's lines sends an approved basket
+ * back to pending approval, as a buyer's own line edit already does
+ * (`cart-approval-pending-edit.test.ts`): the lines a reorder or an accepted
+ * quote seeds, and the guest lines merged in at sign-in. Placement then orders
+ * an approved basket only while its lines and its payer are those approved; a
+ * basket whose contents moved under a stored `approved` is refused as one that
+ * awaits approval, and nothing is written.
+ *
+ * Every assertion about a write reads the stored row.
+ */
+
+const CHANNEL = { 'x-sales-channel': 'pl_retail' };
+
+interface Actor {
+  id: string;
+  cookie: string;
+}
+
+describe('carts — an approved cart returns to pending approval when its contents change', () => {
+  let h: BackendServerHandle;
+  const RUN = randomUUID().slice(0, 8);
+  const ORG = randomUUID();
+  const OTHER_ORG = randomUUID();
+  const MEMBER: Actor = { id: randomUUID(), cookie: `stub-approval-contents-member-${RUN}` };
+  const ADMIN: Actor = { id: randomUUID(), cookie: `stub-approval-contents-admin-${RUN}` };
+  let channelId: string;
+  let addressId: string;
+  /** The stock this file draws on, put back in `afterAll`: the database is shared. */
+  let savedStock: Array<{ id: string; on_hand: number; reserved: number }> = [];
+
+  function call(actor: Actor, method: 'GET' | 'POST', url: string, payload?: Record<string, unknown>) {
+    return h.app.inject({
+      method,
+      url,
+      cookies: { b2b_session: actor.cookie },
+      headers: { ...CHANNEL, 'accept-language': 'en', ...(payload ? { 'content-type': 'application/json' } : {}) },
+      ...(payload ? { payload } : {}),
+    });
+  }
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    const em = h.em();
+    channelId = (await em.findOneOrFail(SalesChannel, { code: 'pl_retail' })).id;
+    for (const [id, suffix] of [
+      [ORG, 'A'],
+      [OTHER_ORG, 'B'],
+    ] as const) {
+      em.create(Organization, {
+        id,
+        name: `Approval contents ${suffix} ${RUN}`,
+        taxId: `PL77${suffix}${id.replace(/\D/g, '').slice(0, 7).padEnd(7, '0')}`,
+        status: 'active',
+        vatStatus: 'vat_payer',
+        registeredAddress: { street: 'ul. Zgody 3', city: 'Warszawa', postalCode: '00-773', country: 'PL' },
+      });
+    }
+    await em.flush();
+    await requireCartApprovalForMembers(em, ORG);
+    const accounts = [
+      { ...MEMBER, role: 'member' as const, label: 'member' },
+      { ...ADMIN, role: 'administrator' as const, label: 'admin' },
+    ];
+    for (const account of accounts) {
+      em.create(CustomerAccount, {
+        id: account.id,
+        organizationId: ORG,
+        email: `approval-contents-${account.label}-${RUN}@example.com`,
+        passwordHash: 'not-a-real-hash',
+        firstName: 'Approval',
+        lastName: account.label,
+        organizationRoleId: await predefinedRoleIdOf(em, ORG, account.role),
+        emailVerifiedAt: new Date(),
+      });
+    }
+    await em.flush();
+    await addOrganizationChannels(h, ORG, ['pl_retail']);
+    for (const account of accounts) {
+      CUSTOMER_COOKIES[account.cookie] = { customerAccountId: account.id, organizationId: ORG };
+    }
+    const address = await call(ADMIN, 'POST', '/api/v1/organizations/mine/addresses', {
+      kind: 'delivery',
+      recipientName: 'Approval contents',
+      street: 'ul. Odbioru 3',
+      city: 'Warszawa',
+      postalCode: '00-773',
+      country: 'PL',
+      isDefault: true,
+    });
+    expect(address.statusCode, address.body).toBe(201);
+    addressId = (address.json() as { data: { id: string } }).data.id;
+
+    const connection = h.em().getConnection();
+    savedStock = await connection.execute(
+      `select "id", "on_hand", "reserved" from "stock_levels" where "product_id" in (?, ?)`,
+      [SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID],
+    );
+    await connection.execute(`update "stock_levels" set "on_hand" = 100000 where "product_id" in (?, ?)`, [
+      SEED_PRODUCT_101_ID,
+      SEED_PRODUCT_102_ID,
+    ]);
+  }, 60_000);
+
+  afterAll(async () => {
+    const connection = h.em().getConnection();
+    for (const row of savedStock) {
+      await connection.execute(`update "stock_levels" set "on_hand" = ?, "reserved" = ? where "id" = ?`, [
+        row.on_hand,
+        row.reserved,
+        row.id,
+      ]);
+    }
+    for (const actor of [MEMBER, ADMIN]) delete CUSTOMER_COOKIES[actor.cookie];
+    await teardownBackendServer(h);
+  });
+
+  const basketCtx = () => ({ customerAccountId: MEMBER.id, organizationId: ORG, salesChannelId: channelId });
+
+  /** A fresh member basket holding one line, submitted and approved by the administrator. */
+  async function approvedBasket(): Promise<string> {
+    await emptyCustomerBasket(h, { customerAccountId: MEMBER.id, salesChannelId: channelId });
+    const add = await call(MEMBER, 'POST', '/api/v1/cart/items', { productId: SEED_PRODUCT_101_ID, quantity: 1 });
+    expect(add.statusCode, add.body).toBe(200);
+    const read = await call(MEMBER, 'GET', '/api/v1/cart');
+    expect(read.statusCode, read.body).toBe(200);
+    const cartId = (read.json() as { data: { id: string } }).data.id;
+    const submit = await call(MEMBER, 'POST', '/api/v1/cart/submit-for-approval');
+    expect(submit.statusCode, submit.body).toBe(200);
+    const approve = await call(ADMIN, 'POST', `/api/v1/organization/carts/${cartId}/approve`, {});
+    expect(approve.statusCode, approve.body).toBe(200);
+    expect((await stored(cartId)).approval_status).toBe('approved');
+    return cartId;
+  }
+
+  async function stored(cartId: string): Promise<{ status: string; approval_status: string; lines: number }> {
+    const rows = (await h
+      .em()
+      .getConnection()
+      .execute(
+        `select c."status", c."approval_status",
+                (select count(*)::int from "cart_items" i where i."cart_id" = c."id") as "lines"
+           from "carts" c where c."id" = ?`,
+        [cartId],
+      )) as Array<{ status: string; approval_status: string; lines: number }>;
+    expect(rows, `cart ${cartId} is stored`).toHaveLength(1);
+    return rows[0]!;
+  }
+
+  async function resubmissions(cartId: string): Promise<Array<{ from_state: string; to_state: string }>> {
+    return (await h
+      .em()
+      .getConnection()
+      .execute(
+        `select "from_state", "to_state" from "cart_audit_entries"
+          where "cart_id" = ? and "action" = 'approval_resubmission_required'
+          order by "occurred_at", "id"`,
+        [cartId],
+      )) as Array<{ from_state: string; to_state: string }>;
+  }
+
+  async function orderCount(): Promise<number> {
+    const rows = (await h
+      .em()
+      .getConnection()
+      .execute(`select count(*)::int as "n" from "orders" where "organization_id" = ?`, [ORG])) as Array<{
+      n: number;
+    }>;
+    return rows[0]!.n;
+  }
+
+  function place() {
+    return call(MEMBER, 'POST', '/api/v1/orders', {
+      deliveryAddressId: addressId,
+      billingAddressId: addressId,
+      deliveryMethodId: SEED_DELIVERY_METHOD_ID,
+      paymentMethodId: SEED_PAYMENT_METHOD_ID,
+    });
+  }
+
+  async function expectRefusedAsNotApproved(cartId: string): Promise<void> {
+    const before = await orderCount();
+    const res = await place();
+    expect(res.statusCode, res.body).toBe(409);
+    expect((res.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.ORDER_CART_APPROVAL_REQUIRED);
+    expect(await orderCount()).toBe(before);
+    expect((await stored(cartId)).status).toBe('active');
+  }
+
+  it('an approved cart returns to pending approval when a reorder replaces its lines', async () => {
+    const cartId = await approvedBasket();
+    await cartWritePortOf(h).replaceItemsForCustomer(basketCtx(), [
+      { productId: SEED_PRODUCT_102_ID, quantity: 3, unitPrice: '10.00', currency: 'PLN' },
+    ]);
+    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'pending', lines: 1 });
+    expect(await resubmissions(cartId)).toEqual([{ from_state: 'approved', to_state: 'pending' }]);
+  });
+
+  it('an approved cart returns to pending approval when an accepted quote replaces its lines', async () => {
+    const cartId = await approvedBasket();
+    await cartWritePortOf(h).replaceItemsForCustomer(
+      basketCtx(),
+      [{ productId: SEED_PRODUCT_101_ID, quantity: 4, unitPrice: '9.00', currency: 'PLN' }],
+      { sourceQuoteRequestId: randomUUID() },
+    );
+    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'pending' });
+    expect(await resubmissions(cartId)).toEqual([{ from_state: 'approved', to_state: 'pending' }]);
+  });
+
+  it('an approved cart returns to pending approval when guest lines are merged into it at sign-in', async () => {
+    const cartId = await approvedBasket();
+    const token = `anon-approval-contents-${randomUUID()}`;
+    const guest = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/cart/items',
+      cookies: { b2b_cart_anon: token },
+      headers: { ...CHANNEL, 'content-type': 'application/json' },
+      payload: { productId: SEED_PRODUCT_102_ID, quantity: 2 },
+    });
+    expect(guest.statusCode, guest.body).toBe(200);
+
+    const outcome = await h.cartService()!.mergeAnonymousIntoCustomer(token, basketCtx() as never);
+    expect(outcome).toMatchObject({ outcome: 'merged', destinationCartId: cartId });
+    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'pending', lines: 2 });
+    expect(await resubmissions(cartId)).toEqual([{ from_state: 'approved', to_state: 'pending' }]);
+  });
+
+  it('placement refuses an approved basket whose lines differ from those approved, writing nothing', async () => {
+    const cartId = await approvedBasket();
+    await h
+      .em()
+      .getConnection()
+      .execute(`update "cart_items" set "quantity" = "quantity" + 2 where "cart_id" = ?`, [cartId]);
+    await expectRefusedAsNotApproved(cartId);
+  });
+
+  it('placement refuses an approved basket whose payer differs from the one approved, writing nothing', async () => {
+    const cartId = await approvedBasket();
+    await h
+      .em()
+      .getConnection()
+      .execute(
+        `update "carts" set "buying_for_organization_id" = ?, "buying_for_terms" = 'buyer' where "id" = ?`,
+        [OTHER_ORG, cartId],
+      );
+    await expectRefusedAsNotApproved(cartId);
+  });
+
+  it('placement orders an approved basket whose lines and payer are those approved', async () => {
+    const cartId = await approvedBasket();
+    const res = await place();
+    expect(res.statusCode, res.body).toBe(201);
+    expect((await stored(cartId)).status).toBe('completed');
+  });
+});

@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { CartBuyingForService } from './cart-buying-for.js';
+import { CartApprovalService } from './cart-approval-service.js';
+import type { CartAuditService } from './cart-audit-service.js';
+import type { CartApprovalStatus } from '../entities/cart.entity.js';
 
 /**
  * `specs/182-related-payers/` T054 (FR-110 to FR-114, FR-116, A-18) — *Buying for* on a cart:
@@ -14,8 +18,17 @@ const X = 'org-x';
 const Y = 'org-y';
 const SUBJECT = { buyerOrganizationId: X, customerAccountId: 'acc-1', salesChannelId: 'ch-1' };
 
-function harness(opts: { terms?: 'buyer' | 'payer'; usable?: boolean } = {}) {
-  const cart = { id: 'cart-1', organizationId: X, customerAccountId: 'acc-1', salesChannelId: 'ch-1', buyingForOrganizationId: null as string | null, buyingForTerms: null as 'buyer' | 'payer' | null };
+function harness(opts: { terms?: 'buyer' | 'payer'; usable?: boolean; approvalStatus?: CartApprovalStatus } = {}) {
+  const cart = {
+    id: 'cart-1',
+    organizationId: X,
+    customerAccountId: 'acc-1',
+    salesChannelId: 'ch-1',
+    buyingForOrganizationId: null as string | null,
+    buyingForTerms: null as 'buyer' | 'payer' | null,
+    approvalStatus: opts.approvalStatus ?? ('not_required' as CartApprovalStatus),
+    submittedForApprovalAt: null as Date | null,
+  };
   const items = [
     { id: 'i1', cartId: 'cart-1', productId: 'p1', variantId: null, quantity: 2, unitPrice: '100.0000', currency: 'PLN', priceSource: 'buyer' },
     { id: 'i2', cartId: 'cart-1', productId: 'p2', variantId: null, quantity: 1, unitPrice: '50.0000', currency: 'PLN', priceSource: 'buyer' },
@@ -59,8 +72,16 @@ function harness(opts: { terms?: 'buyer' | 'payer'; usable?: boolean } = {}) {
       return out;
     },
   };
+  // The approval re-arm a content change stages beside it, with the rows it records observed.
+  const recorded: Array<Record<string, unknown>> = [];
+  const approval = new CartApprovalService(
+    (() => em) as unknown as () => EntityManager,
+    { recordWithin: (_em: unknown, rows: Array<Record<string, unknown>>) => recorded.push(...rows) } as unknown as CartAuditService,
+    ...([{}, {}, {}, {}, {}] as unknown as [never, never, never, never, never]),
+  );
   const service = new CartBuyingForService({
     emFactory: () => em as never,
+    approval,
     policy: () => policy as never,
     linePricing: linePricing as never,
     catalogProducts: { findByIds: async (ids: readonly string[]) => ids.map((id) => ({ id })) } as never,
@@ -68,7 +89,7 @@ function harness(opts: { terms?: 'buyer' | 'payer'; usable?: boolean } = {}) {
       invalidated.push(cartId);
     },
   });
-  return { service, cart, items, contexts, invalidated, flushed: () => flushed };
+  return { service, cart, items, contexts, invalidated, recorded, flushed: () => flushed };
 }
 
 describe('CartBuyingForService', () => {
@@ -121,7 +142,7 @@ describe('CartBuyingForService', () => {
     Object.assign(broken.cart, h.cart);
     Object.assign(broken.items, h.items);
     const reset = await broken.service.resetIfUnusable({ cartId: 'cart-1', subject: SUBJECT });
-    expect(reset).toEqual({ reason: 'link_not_usable', previousOrganizationId: Y });
+    expect(reset).toMatchObject({ reason: 'link_not_usable', previousOrganizationId: Y });
     expect(broken.cart).toMatchObject({ buyingForOrganizationId: null, buyingForTerms: null });
     expect(broken.items.map((i) => i.unitPrice)).toEqual(['100.0000', '50.0000']);
   });
@@ -132,7 +153,7 @@ describe('CartBuyingForService', () => {
     const turned = harness({ terms: 'buyer' });
     Object.assign(turned.cart, h.cart);
     Object.assign(turned.items, h.items);
-    expect(await turned.service.resetIfUnusable({ cartId: 'cart-1', subject: SUBJECT })).toEqual({
+    expect(await turned.service.resetIfUnusable({ cartId: 'cart-1', subject: SUBJECT })).toMatchObject({
       reason: 'terms_changed',
       previousOrganizationId: Y,
     });
@@ -142,5 +163,58 @@ describe('CartBuyingForService', () => {
   it('a cart in the buyer\'s own context is never reset', async () => {
     const { service } = harness({ usable: false });
     expect(await service.resetIfUnusable({ cartId: 'cart-1', subject: SUBJECT })).toBeNull();
+  });
+
+  it('an approved cart returns to pending approval when a payer is chosen for it', async () => {
+    const { service, cart, recorded, flushed } = harness({ approvalStatus: 'approved' });
+    await service.set({ cartId: 'cart-1', subject: SUBJECT, payerOrganizationId: Y });
+    expect(cart.approvalStatus).toBe('pending');
+    expect(recorded).toEqual([
+      expect.objectContaining({
+        cartId: 'cart-1',
+        actorId: 'acc-1',
+        action: 'approval_resubmission_required',
+        fromState: 'approved',
+        toState: 'pending',
+      }),
+    ]);
+    // The transition is written by the flush that writes the new payer.
+    expect(flushed()).toBe(1);
+  });
+
+  it('an approved cart returns to pending approval when its payer is cleared', async () => {
+    const h = harness();
+    await h.service.set({ cartId: 'cart-1', subject: SUBJECT, payerOrganizationId: Y });
+    h.cart.approvalStatus = 'approved';
+    await h.service.set({ cartId: 'cart-1', subject: SUBJECT, payerOrganizationId: null });
+    expect(h.cart.approvalStatus).toBe('pending');
+    expect(h.recorded).toEqual([expect.objectContaining({ fromState: 'approved', toState: 'pending' })]);
+  });
+
+  it('an approved cart returns to pending approval when a read resets its payer', async () => {
+    const h = harness();
+    await h.service.set({ cartId: 'cart-1', subject: SUBJECT, payerOrganizationId: Y });
+    const broken = harness({ usable: false, approvalStatus: 'approved' });
+    Object.assign(broken.cart, { ...h.cart, approvalStatus: 'approved' });
+    Object.assign(broken.items, h.items);
+    const reset = await broken.service.resetIfUnusable({ cartId: 'cart-1', subject: SUBJECT });
+    expect(reset).toMatchObject({ reason: 'link_not_usable', previousOrganizationId: Y, approvalStatus: 'pending' });
+    expect(broken.cart.approvalStatus).toBe('pending');
+    expect(broken.recorded).toEqual([
+      expect.objectContaining({ action: 'approval_resubmission_required', fromState: 'approved', toState: 'pending' }),
+    ]);
+  });
+
+  it('a cart awaiting approval is withdrawn when its payer changes, as a line edit withdraws it', async () => {
+    const { service, cart } = harness({ approvalStatus: 'pending' });
+    await service.set({ cartId: 'cart-1', subject: SUBJECT, payerOrganizationId: Y });
+    expect(cart.approvalStatus).toBe('not_required');
+  });
+
+  it('a cart outside approval records no approval transition when its payer changes', async () => {
+    const { service, cart, recorded } = harness();
+    await service.set({ cartId: 'cart-1', subject: SUBJECT, payerOrganizationId: Y });
+    expect(cart.approvalStatus).toBe('not_required');
+    expect(recorded).toEqual([]);
   });
 });

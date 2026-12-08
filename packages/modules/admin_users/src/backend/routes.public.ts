@@ -10,6 +10,7 @@ import type {} from '@fastify/cookie';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
   ADMIN_SESSION_COOKIE_NAME,
+  ADMIN_SESSION_COOKIE_SAME_SITE,
   adminLoginRequestSchema,
   type AdminAuthenticationThrottlePort,
   type AdminLoginResponse,
@@ -107,7 +108,7 @@ function setSessionCookie(reply: FastifyReply, value: string, expiresAt: Date): 
   reply.setCookie(ADMIN_SESSION_COOKIE_NAME, value, {
     path: '/',
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite: ADMIN_SESSION_COOKIE_SAME_SITE,
     secure: process.env['NODE_ENV'] === 'production',
     expires: expiresAt,
     signed: false,

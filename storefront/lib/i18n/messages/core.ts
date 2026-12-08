@@ -413,6 +413,17 @@ export const core = defineMessages({
     'account.socialLinks.lastCredential':
       'This is the last sign-in identity linked to your account, and your account has no password on record — removing it now could lock you out for good. Set a password first, then you can remove it.',
     'account.socialLinks.setPassword': 'Set a password',
+    // Linking a sign-in provider from the account settings page.
+    'account.socialLinks.link.heading': 'Link a sign-in provider',
+    'account.socialLinks.link.intro':
+      'Link a Google or Microsoft account to sign in with it. Confirm with your current password, or with a code from your authenticator app if you use two-step verification.',
+    'account.socialLinks.link.password': 'Current password',
+    'account.socialLinks.link.code': 'Or a code from your authenticator app',
+    'account.socialLinks.link.submit': 'Link',
+    'account.socialLinks.linked': 'Your {provider} account is linked. You can now sign in with it.',
+    'account.socialLinks.error.linkedElsewhere': 'This provider account is already linked to another account in this store.',
+    'account.socialLinks.error.providerAlreadyLinked':
+      'An account from this provider is already linked. Remove it first to link a different one.',
     // `specs/149-pwa-order-status-push/` — the account profile's push section:
     // the per-browser control (issue #258, its copy moved here) and the
     // account-wide choices that apply to every subscribed device.
@@ -961,6 +972,16 @@ export const core = defineMessages({
     'account.socialLinks.lastCredential':
       'To ostatnia tożsamość logowania powiązana z Twoim kontem, a konto nie ma zapisanego hasła — usunięcie jej teraz mogłoby trwale odciąć Ci dostęp. Najpierw ustaw hasło, a potem będziesz móc usunąć to powiązanie.',
     'account.socialLinks.setPassword': 'Ustaw hasło',
+    'account.socialLinks.link.heading': 'Powiąż dostawcę logowania',
+    'account.socialLinks.link.intro':
+      'Powiąż konto Google lub Microsoft, aby logować się za jego pomocą. Potwierdź to obecnym hasłem albo kodem z aplikacji uwierzytelniającej, jeśli używasz weryfikacji dwuetapowej.',
+    'account.socialLinks.link.password': 'Obecne hasło',
+    'account.socialLinks.link.code': 'Albo kod z aplikacji uwierzytelniającej',
+    'account.socialLinks.link.submit': 'Powiąż',
+    'account.socialLinks.linked': 'Konto {provider} zostało powiązane. Możesz teraz logować się za jego pomocą.',
+    'account.socialLinks.error.linkedElsewhere': 'To konto u dostawcy jest już powiązane z innym kontem w tym sklepie.',
+    'account.socialLinks.error.providerAlreadyLinked':
+      'Konto u tego dostawcy jest już powiązane. Aby powiązać inne, najpierw usuń obecne.',
     'account.push.heading': 'Powiadomienia push',
     'account.push.device.heading': 'Powiadomienia na tym urządzeniu',
     'account.push.device.on':

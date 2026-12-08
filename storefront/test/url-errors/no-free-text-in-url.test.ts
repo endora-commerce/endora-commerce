@@ -74,6 +74,10 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
     why: 'the SHA-256 digest of the federated sign-in binding secret, sent to the API’s OAuth start and never printed (#1279)',
   },
   provider: { kind: 'code', why: 'a federated sign-in provider, `google` or `microsoft` (`mfaSocialProviderSchema`)' },
+  linkTicket: {
+    kind: 'id',
+    why: 'the single-use ticket for linking a sign-in provider, 43 base64url characters, sent to the API’s OAuth start and never printed',
+  },
   v: { kind: 'id', why: 'the build version the service-worker URL is keyed by, never printed' },
   l: { kind: 'id', why: 'the GTM snippet’s own dataLayer name (`dataLayer`)' },
   token: { kind: 'id', why: 'an opaque verification or reset token, never printed' },
@@ -234,6 +238,7 @@ const CODE_THROUGH_SEARCH_PARAMS = new Set<string>([
   'app/forms/submit/route.ts:formsReason', // `outcome.reason`, a submission outcome code
   'lib/cartMinimum.ts:error', // `code`, a `CART_ERRORS` code (`cartLineEditErrorHref`)
   'app/auth/federated/start/route.ts:salesChannel', // the channel code the middleware or a proxy stamped (#1279)
+  'app/account/security/page.tsx:provider', // narrowed to `'google' | 'microsoft'` before the link starts
 ]);
 
 /**

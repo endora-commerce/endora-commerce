@@ -86,8 +86,37 @@ export const federatedSignInErrorCodeSchema = z.enum([
   'mfa_setup_required',
   'sales_channel_sign_in_required',
   'sales_channel_not_permitted',
+  // An identity no account has linked, whose e-mail address belongs to an
+  // existing account. Nothing is written: the account holder signs in with
+  // their password and links the provider from account settings.
+  'account_link_required',
 ]);
 export type FederatedSignInErrorCode = z.infer<typeof federatedSignInErrorCodeSchema>;
+
+/**
+ * The `?error=` a refused **link** is sent back to the account settings page
+ * with: a code, never a sentence. The provider's own refusals keep their
+ * sign-in spelling; `identity_linked_elsewhere` is a provider identity another
+ * account has already linked.
+ */
+export const federatedLinkErrorCodeSchema = z.enum([
+  'unknown_provider',
+  'provider_unavailable',
+  'sign_in_cancelled',
+  'sign_in_expired',
+  'sign_in_failed',
+  'identity_linked_elsewhere',
+]);
+export type FederatedLinkErrorCode = z.infer<typeof federatedLinkErrorCodeSchema>;
+
+/**
+ * The query parameter the customer callback adds to the storefront's
+ * `/auth/federated/complete` for a **link** hand-off, so the storefront sends a
+ * refused redemption back to the account settings page rather than to the
+ * sign-in page — the browser is already signed in.
+ */
+export const FEDERATED_LINK_INTENT_PARAM = 'intent';
+export const FEDERATED_LINK_INTENT_VALUE = 'link';
 
 // ---------------------------------------------------------------------------
 // Federated customer sign-in hand-off (issue #1279)
@@ -114,15 +143,22 @@ export const FEDERATED_SIGN_IN_HANDOFF_TTL_SECONDS = 60;
  * redeemed from another browser (login CSRF, history replay). Required on the
  * customer surface: a start without it is sent back to `/login?error=sign_in_failed`.
  */
+/** 32 random bytes, base64url without padding. */
+const handoffTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+
 export const customerFederatedSignInStartQuerySchema = z.object({
   next: z.string().max(2048).optional(),
   salesChannel: z.string().optional(),
   binding: z.string().regex(/^[0-9a-f]{64}$/),
+  /**
+   * A link ticket (`POST /api/v1/account/mfa/social-links/:provider/link`):
+   * this start links the provider identity to the account that asked for the
+   * ticket instead of signing anybody in. Single-use; an unknown, expired or
+   * used one is sent back to the account settings page with `sign_in_expired`.
+   */
+  linkTicket: handoffTokenSchema.optional(),
 });
 export type CustomerFederatedSignInStartQuery = z.infer<typeof customerFederatedSignInStartQuerySchema>;
-
-/** 32 random bytes, base64url without padding. */
-const handoffTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
 /**
  * `POST /api/v1/auth/customer/oauth/exchange` body: the hand-off `code` from the
@@ -164,6 +200,14 @@ export const federatedSignInExchangeResponseSchema = z.object({
     z.object({
       status: z.literal('mfaRequired'),
       challengeId: z.string().min(1),
+      redirectPath: storefrontRedirectPathSchema,
+    }),
+    // A link hand-off: the identity is now linked to the account whose own
+    // session the storefront forwarded. No session is issued; the browser
+    // already has one.
+    z.object({
+      status: z.literal('linked'),
+      provider: mfaSocialProviderSchema,
       redirectPath: storefrontRedirectPathSchema,
     }),
   ]),
@@ -324,6 +368,32 @@ export const mfaSocialUnlinkResponseSchema = z.object({
   provider: mfaSocialProviderSchema,
 });
 export type MfaSocialUnlinkResponse = z.infer<typeof mfaSocialUnlinkResponseSchema>;
+
+/**
+ * `POST /api/v1/account/mfa/social-links/:provider/link` — a fresh proof that
+ * the account holder is present: the account password, or a current
+ * second-factor code (a TOTP or a recovery code). Exactly as switching two-step
+ * verification off asks for one.
+ */
+export const mfaSocialLinkTicketRequestSchema = z
+  .object({
+    password: z.string().min(1).optional(),
+    code: z.string().min(6).max(20).optional(),
+  })
+  .refine((v) => Boolean(v.password) || Boolean(v.code), {
+    message: 'Either password or code is required to link a sign-in provider.',
+  });
+export type MfaSocialLinkTicketRequest = z.infer<typeof mfaSocialLinkTicketRequestSchema>;
+
+/**
+ * The single-use ticket the storefront sends the browser to the customer OAuth
+ * `start` with (`?linkTicket=`). Lives five minutes, and links only to the
+ * account that asked for it, redeemed only with that account's own session.
+ */
+export const mfaSocialLinkTicketResponseSchema = z.object({
+  data: z.object({ ticket: handoffTokenSchema }),
+});
+export type MfaSocialLinkTicketResponse = z.infer<typeof mfaSocialLinkTicketResponseSchema>;
 
 /**
  * Why the account may not switch its second factor off (issue #935).

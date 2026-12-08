@@ -26,7 +26,7 @@ User + role CRUD is gated by the `admin_users:manage` permission.
 | `GET /api/v1/admin/admin-roles` | List roles with their permission arrays |
 | `PUT /api/v1/admin/admin-roles/:code` | Upsert role by code; unknown permissions return 400 `VALIDATION_FAILED`. Turning `requiresTwoFactor` on is refused with 409 `MFA_REQUIRED_FOR_ROLE_TWO_FACTOR` while MFA is off or has no encryption key; the answer carries `signedOutAdministrators` (see *Roles that require two-step verification*) |
 | `GET /api/v1/admin/admin-roles/:code/two-factor-impact` | How many holders of the role have no second factor and would be signed out by turning its requirement on (`unprotectedAdministrators`; `null` while MFA is off) |
-| `DELETE /api/v1/admin/admin-roles/:id` | Delete; refuses with 409 `ADMIN_ROLE_IN_USE` if any user is still assigned — **including a soft-deleted one**, whose assignment comes back when the account is restored. The refusal names which population holds the role (`details.code` is `assigned` or `assigned_to_deleted`) and how many there are |
+| `DELETE /api/v1/admin/admin-roles/:id` | Delete; refuses with 403 `ADMIN_ROLE_GRANT_EXCEEDED` a role holding a permission the actor lacks, and with 409 `ADMIN_ROLE_IN_USE` if any user is still assigned — **including a soft-deleted one**, whose assignment comes back when the account is restored. The refusal names which population holds the role (`details.code` is `assigned` or `assigned_to_deleted`) and how many there are |
 | `GET /api/v1/admin/permissions` | Canonical permission catalogue (module / code / label) used by the matrix UI |
 | `GET /api/v1/admin/me/preferences` | The signed-in administrator's own Admin UI preferences; no permission code is needed (see *Admin UI preferences*) |
 | `PATCH /api/v1/admin/me/preferences` | Change one or more of them; an invalid body is refused with 400 `VALIDATION_FAILED` and nothing is written |
@@ -41,7 +41,7 @@ holder a full-access administrator. Every write there is held to the acting
 administrator's own permissions, unless their role holds the wildcard `*`:
 
 - A role is written only with permissions the actor holds, and a role that
-  already holds a permission the actor lacks is not changed: 403
+  already holds a permission the actor lacks is not changed or deleted: 403
   `ADMIN_ROLE_GRANT_EXCEEDED`, with the missing codes in `details.permissions`.
 - A role the platform or a module seeds (`platform_admin`, `blog_manager`,
   `content_manager`) is changed — renamed, given other permissions or another

@@ -7,7 +7,13 @@ import {
 } from '../../helpers/test-server.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
-import { customerOAuthStartUrl, oauthBinding, storefrontBinding } from '../../helpers/oauth-binding.js';
+import {
+  customerOAuthStartUrl,
+  exchangeHandoff,
+  oauthBinding,
+  storefrontBinding,
+} from '../../helpers/oauth-binding.js';
+import { STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
 
 /**
  * Feature 042 — audit coverage (FR-031). Exercises the security-relevant MFA
@@ -141,7 +147,7 @@ describe('MFA — audit coverage', () => {
     }
   });
 
-  it('records mfa.disabled and mfa.social_linked', async () => {
+  it('records mfa.disabled and mfa.social_link', async () => {
     // Re-enrol, disable.
     const setup = await h.app.inject({ method: 'POST', url: '/api/v1/account/mfa/setup', cookies: CUSTOMER });
     const { secret } = setup.json().data as { secret: string };
@@ -167,18 +173,31 @@ describe('MFA — audit coverage', () => {
       payload: { code: totp(secret, 30_000) },
     });
 
-    // social_linked — existing customer signs in via Google.
-    const start = await h.app.inject({ method: 'GET', url: customerOAuthStartUrl(storefrontBinding()) });
+    // social_link — the customer links Google from account settings.
+    const ticket = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/account/mfa/social-links/google/link',
+      cookies: CUSTOMER,
+      payload: { password: STUB_CUSTOMER_PASSWORD },
+    });
+    expect(ticket.statusCode, ticket.body).toBe(200);
+    const binding = storefrontBinding();
+    const start = await h.app.inject({
+      method: 'GET',
+      url: `${customerOAuthStartUrl(binding, { next: '/account/security' })}&linkTicket=${(ticket.json().data as { ticket: string }).ticket}`,
+    });
     const state = new URL(start.headers['location'] as string).searchParams.get('state')!;
-    await h.app.inject({
+    const back = await h.app.inject({
       method: 'GET',
       url: `/api/v1/auth/customer/oauth/google/callback?code=${encodeURIComponent('stub-customer@example.com')}&state=${encodeURIComponent(state)}`,
       // The browser that started the transaction presents its binding cookie.
       cookies: oauthBinding(start),
     });
+    const linked = await exchangeHandoff(h.app, back, binding, { cookies: CUSTOMER });
+    expect(linked.statusCode, linked.body).toBe(200);
 
     const recorded = await actions();
     expect(recorded.has('mfa.disabled')).toBe(true);
-    expect(recorded.has('mfa.social_linked')).toBe(true);
+    expect(recorded.has('mfa.social_link')).toBe(true);
   });
 });
