@@ -10,14 +10,20 @@ import { act, render } from '@testing-library/react';
  * which requires `settings:read`: an administrator whose role lacks it was
  * refused there on every sign-in and held to the default whatever the operator
  * had configured.
+ *
+ * The server ends an idle administrator session on the same window, and it
+ * can only see requests. So while the administrator is active in the page and
+ * the page makes no request of its own, the component tells the server, at
+ * most once per keepalive interval: five minutes, or half the window when that
+ * is shorter.
  */
 
 const logoutSpy = vi.fn();
 let sessionIdleLogoutMinutes: number | null | undefined;
 // The session and the transport live in one kit barrel, so one factory
 // replaces both. The transport is replaced so that any request the component
-// makes is seen. It must make none: the settings endpoint is the read this
-// component gave up.
+// makes is seen. It never reads the settings endpoint, the read this component
+// gave up; the one request it makes is the activity keepalive below.
 const requestSpy = vi.fn();
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
@@ -130,5 +136,65 @@ describe('IdleLogout', () => {
     });
     expect(logoutSpy).toHaveBeenCalledTimes(1);
     expect(requestSpy).not.toHaveBeenCalled();
+  });
+
+  it('tells the server the administrator is active, at most once per keepalive interval', async () => {
+    await act(async () => {
+      render(<IdleLogout />);
+    });
+    await flushMicrotasks();
+
+    // Window 2 minutes, so the keepalive interval is half of it.
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+      window.dispatchEvent(new Event('mousedown'));
+    });
+    await flushMicrotasks();
+    expect(requestSpy).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(31_000);
+      window.dispatchEvent(new Event('keydown'));
+    });
+    await flushMicrotasks();
+    expect(requestSpy).toHaveBeenCalledTimes(1);
+    expect(requestSpy.mock.calls[0]?.[0]).toBe('/api/v1/admin/me');
+
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+      window.dispatchEvent(new Event('keydown'));
+    });
+    await flushMicrotasks();
+    expect(requestSpy).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+      window.dispatchEvent(new Event('click'));
+    });
+    await flushMicrotasks();
+    expect(requestSpy).toHaveBeenCalledTimes(2);
+    expect(logoutSpy).not.toHaveBeenCalled();
+  });
+
+  it('caps the keepalive interval at five minutes for a long window', async () => {
+    sessionIdleLogoutMinutes = 60;
+    await act(async () => {
+      render(<IdleLogout />);
+    });
+    await flushMicrotasks();
+
+    act(() => {
+      vi.advanceTimersByTime(5 * 60_000 - 1_000);
+      window.dispatchEvent(new Event('keydown'));
+    });
+    await flushMicrotasks();
+    expect(requestSpy).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+      window.dispatchEvent(new Event('keydown'));
+    });
+    await flushMicrotasks();
+    expect(requestSpy).toHaveBeenCalledTimes(1);
   });
 });
