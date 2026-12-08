@@ -233,6 +233,26 @@ describe('secret-value codec — a value opens only where it is stored', () => {
     }
   });
 
+  it.each([
+    ['keeping its key id', true],
+    ['dropping its key id', false],
+  ])(
+    'refuses a current-format value relabelled as the previous format, %s, the same way as a damaged value',
+    (_label, keepKid) => {
+      const envelope = encryptSecretValue('payload', ROW_A, KEY);
+      const { kid, ...rest } = envelope;
+      const relabelled = { ...rest, v: 1, ...(keepKid ? { kid } : {}) };
+      expect(isSecretEnvelope(relabelled)).toBe(true);
+      const flipped = Buffer.from(envelope.tag, 'base64');
+      flipped[0] = flipped[0]! ^ 0x01;
+      const damaged = { ...envelope, tag: flipped.toString('base64') };
+      const relabelledFailure = failureOf(() =>
+        decryptSecretValue(relabelled, ROW_A, KEY, [OTHER_KEY]),
+      );
+      expect(relabelledFailure).toBe(failureOf(() => decryptSecretValue(damaged, ROW_A, KEY)));
+    },
+  );
+
   it('refuses a location component that holds a colon', () => {
     expect(() =>
       encryptSecretValue('payload', { tier: 'global', settingCode: 'a:b' }, KEY),

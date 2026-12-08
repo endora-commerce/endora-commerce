@@ -121,6 +121,32 @@ describe('SecretCipher — AES-256-GCM at rest', () => {
     expect(moved).toBe(failureOf(() => cipher.decrypt({ ...enc, authTag: flipped }, HERE)));
   });
 
+  it('refuses a current-format secret relabelled as the previous format, failing as a damaged one does', () => {
+    const cipher = new SecretCipher(KEY, [OLD_KEY]);
+    const enc = cipher.encrypt('JBSWY3DPEHPK3PXP', HERE);
+    const header = enc.ciphertext.subarray(0, 12).toString('latin1');
+    const relabelled = Buffer.concat([
+      Buffer.from(header.replace(/^v3:/, 'v2:'), 'latin1'),
+      enc.ciphertext.subarray(12),
+    ]);
+    expect(cipher.keyIdOf({ ...enc, ciphertext: relabelled })).toBe(cipher.currentKeyId);
+    const flipped = Buffer.from(enc.authTag);
+    flipped[0] = flipped[0]! ^ 0x01;
+    const damaged = failureOf(() => cipher.decrypt({ ...enc, authTag: flipped }, HERE));
+    expect(failureOf(() => cipher.decrypt({ ...enc, ciphertext: relabelled }, HERE))).toBe(damaged);
+  });
+
+  it('refuses a current-format secret with its prefix stripped, failing as a damaged one does', () => {
+    const cipher = new SecretCipher(KEY, [OLD_KEY]);
+    const enc = cipher.encrypt('JBSWY3DPEHPK3PXP', HERE);
+    const bare = Buffer.from(enc.ciphertext.subarray(12));
+    expect(cipher.keyIdOf({ ...enc, ciphertext: bare })).toBeNull();
+    const flipped = Buffer.from(enc.authTag);
+    flipped[0] = flipped[0]! ^ 0x01;
+    const damaged = failureOf(() => cipher.decrypt({ ...enc, authTag: flipped }, HERE));
+    expect(failureOf(() => cipher.decrypt({ ...enc, ciphertext: bare }, HERE))).toBe(damaged);
+  });
+
   it('reads secrets in the previous formats for any enrolment', () => {
     const cipher = new SecretCipher(KEY, [OLD_KEY]);
     for (const location of [HERE, THERE]) {
