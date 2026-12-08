@@ -136,6 +136,29 @@ describe('reencryptMfaSecrets', () => {
     expect(second.counts).toEqual({ reencrypted: 0, alreadyCurrent: 2, unreadable: 0 });
   });
 
+  it('reports a secret whose re-encryption does not read back as unreadable, and keeps it', async () => {
+    /** Writes a value whose tag does not match, as a damaged write would. */
+    class DamagingCipher extends SecretCipher {
+      override encrypt(...args: Parameters<SecretCipher['encrypt']>) {
+        const written = super.encrypt(...args);
+        const authTag = Buffer.from(written.authTag);
+        authTag[0] = authTag[0]! ^ 0x01;
+        return { ...written, authTag };
+      }
+    }
+    const damaging = new DamagingCipher(NEW_KEY, [OLD_KEY]);
+    for (const dryRun of [true, false]) {
+      const rows = [row('e1', 'SECRETUNDEROLDKE', OLD_KEY)];
+      const before = rows[0]!.secretAuthTag.toString('hex');
+      const { em } = fakeEm(rows);
+      const outcome = await reencryptMfaSecrets(em, damaging, { dryRun });
+      expect(outcome.counts).toEqual({ reencrypted: 0, alreadyCurrent: 0, unreadable: 1 });
+      expect(outcome.unreadable).toEqual([expect.stringContaining('e1')]);
+      expect(rows[0]!.secretAuthTag.toString('hex')).toBe(before);
+      expect(plaintextOf(rows[0]!, cipher)).toBe('SECRETUNDEROLDKE');
+    }
+  });
+
   it('leaves a current secret copied from another row as it is', async () => {
     const source = row('e1', 'COPIEDFROMROWONE', NEW_KEY);
     const copy = { ...source, id: 'e2' };

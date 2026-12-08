@@ -13,7 +13,7 @@ import {
   settingsSecretKeyRing,
   type SecretValueLocation,
 } from './secret-value-codec.js';
-import { EncryptionKeyUnknown } from '../crypto/encryption-key-ring.js';
+import { EncryptionKeyRing, EncryptionKeyUnknown } from '../crypto/encryption-key-ring.js';
 
 /**
  * T004 — unit tests for the settings secret-value codec (feature 043, FR-021).
@@ -307,6 +307,28 @@ describe('reencryptSecretValue — moving values to the current format', () => {
   it('reports a previous-key value read at the wrong location as unreadable', () => {
     const old = encryptSecretValue('payload', ROW_A, OTHER_KEY);
     expect(reencryptSecretValue(old, ROW_B, ring).verdict).toBe('unreadable');
+  });
+
+  it('reports a value whose re-encryption does not read back as unreadable', () => {
+    /** A ring writing values whose tag does not match, as a damaged write would. */
+    const damaging = Object.assign(Object.create(ring) as EncryptionKeyRing, {
+      encrypt(plaintext: string, aad?: Buffer) {
+        const written = ring.encrypt(plaintext, aad);
+        const tag = Buffer.from(written.tag);
+        tag[0] = tag[0]! ^ 0x01;
+        return { ...written, tag };
+      },
+    });
+    for (const stored of [
+      'plain',
+      previousFormat('payload', KEY),
+      encryptSecretValue('payload', ROW_A, OTHER_KEY),
+    ]) {
+      const result = reencryptSecretValue(stored, ROW_A, damaging);
+      expect(result.verdict).toBe('unreadable');
+      if (result.verdict !== 'unreadable') return;
+      expect(result.reason).toContain(ring.currentKeyId);
+    }
   });
 
   it('encrypts a stored plaintext bound to its location', () => {
