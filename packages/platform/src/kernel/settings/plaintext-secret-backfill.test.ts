@@ -571,6 +571,28 @@ describe('SettingsService — a secret opens only where it is stored', () => {
     expect(await service.get(CODE, CHANNEL_ID, z.string())).toBe('from-before');
   });
 
+  it('caches an encrypted empty value sealed for its cache entry, and keeps serving it', async () => {
+    const db = world(encryptSecretValue('', row(CODE), KEY), encryptSecretValue('', global(CODE), KEY));
+    const memory = memoryCache();
+    const service = new SettingsService(() => db.em, memory.cache, KEY);
+
+    expect(await service.get(CODE, CHANNEL_ID, z.string())).toBe('');
+    expect(await service.get(CODE, OTHER_CHANNEL_ID, z.string())).toBe('');
+    expect(await service.get(CODE, null, z.string())).toBe('');
+    for (const channel of [CHANNEL_ID, OTHER_CHANNEL_ID, null]) {
+      const entry = memory.at(channel);
+      expect(entry).toMatchObject({ v: 2 });
+      expect(decryptSecretValue(entry, cached(CODE, channel), KEY)).toBe('');
+    }
+
+    db.values.length = 0;
+    expect(await service.get(CODE, CHANNEL_ID, z.string())).toBe('');
+    expect(await service.get(CODE, OTHER_CHANNEL_ID, z.string())).toBe('');
+    expect(await service.get(CODE, null, z.string())).toBe('');
+    const many = await service.getMany([CODE], CHANNEL_ID);
+    expect(many.get(CODE)).toEqual({ ok: true, value: '' });
+  });
+
   it('does not cache a value that does not open', async () => {
     const db = world(encryptSecretValue('elsewhere', row(CODE, OTHER_CHANNEL_ID), KEY));
     const memory = memoryCache();
