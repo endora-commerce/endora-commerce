@@ -1,0 +1,7 @@
+---
+"@endora-commerce/contracts": patch
+"@endora-commerce/mod-mfa": patch
+"@endora-commerce/mod-customer-accounts": patch
+---
+
+A Google or Microsoft sign-in on the storefront now signs into the account the provider account is linked to, and into no other, whatever e-mail address the provider reports and whether or not it marks it verified. An unlinked provider account whose e-mail address belongs to an existing account is refused with the new `account_link_required` sign-in error, and nothing is written; an address nobody holds still creates a new account, only when the provider has verified it. A signed-in customer links a provider from account settings: `POST /api/v1/account/mfa/social-links/:provider/link` checks the current password or a second-factor code and answers a single-use ticket for the customer OAuth `start` (`?linkTicket=`), and the exchange writes the link, with an `mfa.social_link` history entry, only for a request carrying that customer's own session (`{ status: 'linked' }`). A provider account linked to another account is refused, a second account of an already linked provider answers `409 MFA_SOCIAL_PROVIDER_ALREADY_LINKED`, and a session opened on the customer's behalf answers `403 IMPERSONATION_NOT_PERMITTED`. `customerSocialLoginPort` gains `resolveById`, and the contracts gain `federatedLinkErrorCodeSchema`, the link ticket schemas and the `linked` exchange answer.

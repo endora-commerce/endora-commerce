@@ -7,7 +7,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import { CustomerAccount, Organization, Session } from '../../helpers/package-entities.js';
+import { CustomerAccount, MfaSocialIdentity, Organization, Session } from '../../helpers/package-entities.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
 import {
@@ -164,6 +164,15 @@ describe('mfa sign-in paths — sales-channel access (T045)', () => {
         anonymousAccess,
       });
     }
+    // The account holder linked Google from account settings: what signs the
+    // existing account in below is that link.
+    em.create(MfaSocialIdentity, {
+      subjectType: 'customer',
+      subjectId: TEST_CUSTOMER_ID,
+      provider: 'google',
+      providerSubject: `sub-${EMAIL}`,
+      email: EMAIL,
+    });
     await em.flush();
     await h.salesChannels.cache.invalidateAll();
   });

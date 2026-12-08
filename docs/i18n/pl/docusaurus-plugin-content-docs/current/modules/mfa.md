@@ -24,19 +24,62 @@ jego wygenerowana strona referencyjna.
 
 ## Logowanie federacyjne
 
-Kupujący albo administrator może zalogować się kontem Google lub Microsoft,
-którego adres e-mail dostawca zweryfikował. Istniejące konto jest dopasowywane po
-tym adresie; w sklepie nowe konto powstaje w organizacji prywatnej, jeśli kanał
-sprzedaży pozwala na rejestrację bez organizacji. Potem zapada ta sama decyzja o
-drugim składniku co przy logowaniu hasłem: konto z aktywnym drugim składnikiem
-jest proszone o kod, a konto, które musi go najpierw skonfigurować, wraca do
-logowania hasłem.
+Kupujący albo administrator może zalogować się kontem Google lub Microsoft.
+Potem zapada ta sama decyzja o drugim składniku co przy logowaniu hasłem: konto
+z aktywnym drugim składnikiem jest proszone o kod, a konto, które musi go
+najpierw skonfigurować, wraca do logowania hasłem.
+
+W **sklepie** o tym, do którego konta loguje konto dostawcy, decyduje jego
+własna tożsamość, nigdy adres e-mail, który dostawca podaje:
+
+- Konto dostawcy **powiązane** z kontem kupującego loguje do tego konta. Adres
+  e-mail podany przez dostawcę nie ma znaczenia, podobnie jak to, czy dostawca
+  oznacza go jako zweryfikowany. Logowanie Microsoft często w ogóle nie podaje
+  weryfikacji, a powiązane konto Microsoft i tak loguje.
+- Konto dostawcy, **którego nikt nie powiązał**, a którego adres e-mail należy
+  do istniejącego konta, jest odrzucane komunikatem strony logowania
+  *Konto z tym adresem e-mail już istnieje* i nic nie jest zapisywane.
+  Właściciel konta loguje się hasłem i wiąże dostawcę w ustawieniach konta;
+  zobacz [Wiązanie dostawcy](#linking-a-provider).
+- Konto dostawcy, którego nikt nie powiązał, a którego adres nie należy do
+  żadnego konta, tworzy nowe konto w organizacji prywatnej, jeśli kanał
+  sprzedaży pozwala na rejestrację bez organizacji, i zostaje z nim powiązane.
+  Konto może utworzyć tylko adres, który dostawca zweryfikował.
+
+W **Admin UI** administrator jest dopasowywany po adresie e-mail zweryfikowanym
+przez dostawcę; nowy administrator nigdy nie powstaje.
 
 Dostawca jest proponowany tylko wtedy, gdy jest **skonfigurowany** (jego dane
 klienta są w środowisku backendu) **i** **włączony** w ustawieniach danej
 powierzchni — `mfa.storefront.google_enabled`, `mfa.storefront.microsoft_enabled`
 dla każdego kanału sprzedaży, `mfa.admin.google_enabled`,
 `mfa.admin.microsoft_enabled` dla Admin UI.
+
+### Wiązanie dostawcy {#linking-a-provider}
+
+Zalogowany kupujący wiąże Google lub Microsoft na stronie ustawień konta, na
+której zarządza weryfikacją dwuetapową. Strona proponuje każdego dostawcę
+włączonego w sklepie, którego konto jeszcze nie powiązało:
+
+1. Kupujący potwierdza, że to on, obecnym hasłem albo kodem z aplikacji
+   uwierzytelniającej, jeśli używa weryfikacji dwuetapowej. Ta próba liczy się
+   do tego samego limitu prób co formularz logowania.
+2. Sklep wysyła przeglądarkę do dostawcy z jednorazowym biletem
+   (`POST /api/v1/account/mfa/social-links/:provider/link`), ważnym pięć minut i
+   tylko dla tego konta.
+3. Po logowaniu u dostawcy powiązanie jest zapisywane dla konta, którego własna
+   sesja je kończy, z wpisem w historii wskazującym kupującego. Strona
+   potwierdza wtedy powiązanie.
+
+Konto dostawcy powiązane już z innym kontem jest odrzucane, tak samo jak drugie
+konto dostawcy, którego kupujący już powiązał (`409
+MFA_SOCIAL_PROVIDER_ALREADY_LINKED`): najpierw usuń istniejące powiązanie. Sesja
+otwarta przez administratora w imieniu kupującego nie może powiązać dostawcy
+(`403 IMPERSONATION_NOT_PERMITTED`).
+
+Usunięcie powiązania kasuje je. Ostatniego powiązania konta bez zapisanego hasła
+nie można usunąć, dopóki hasło nie zostanie ustawione, więc konto zawsze ma
+sposób logowania.
 
 ### Konfiguracja dostawcy
 
