@@ -60,4 +60,8 @@ Bundles at `i18n` inside the module, one file per shipped language.
 
 ## Operator commands
 
-_None._
+Run these in the root of an instance. In a checkout of the Endora Commerce repository the same commands are `pnpm --filter backend run cli -- credentials <command>`.
+
+| Command | What it does |
+| --- | --- |
+| `pnpm run cli credentials reencrypt-secrets` | Re-encrypt every stored secret credential field under the current key. |

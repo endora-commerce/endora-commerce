@@ -1,5 +1,6 @@
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { EncryptionKeyInvalid, EncryptionKeyUnknown } from '@endora-commerce/platform/kernel';
 import { SecretKeyInvalid, SecretKeyMissing } from './secret-value-codec.js';
 
 /**
@@ -17,6 +18,10 @@ import { SecretKeyInvalid, SecretKeyMissing } from './secret-value-codec.js';
  * `settings`' — the same one that module raises for the same key, read from the
  * same variable — rather than a second name for one fault.
  *
+ * The same holds for the two faults of a key change: a previous key that does
+ * not decode (`EncryptionKeyInvalid`) and a stored value naming a key id no
+ * configured key has (`EncryptionKeyUnknown`, whose message names the id).
+ *
  * Anything else the codec throws (a tampered envelope, a stored value of an
  * unknown shape) is not the operator's missing variable and passes through.
  */
@@ -24,7 +29,12 @@ export function withSecretKeyRefusal<T>(run: () => T): T {
   try {
     return run();
   } catch (err) {
-    if (err instanceof SecretKeyMissing || err instanceof SecretKeyInvalid) {
+    if (
+      err instanceof SecretKeyMissing ||
+      err instanceof SecretKeyInvalid ||
+      err instanceof EncryptionKeyInvalid ||
+      err instanceof EncryptionKeyUnknown
+    ) {
       throw new HttpError(500, ERROR_CODES.SETTING_SECRET_KEY_MISSING, err.message);
     }
     throw err;

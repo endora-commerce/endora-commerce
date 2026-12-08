@@ -132,10 +132,14 @@ describe('collectModuleCommands — the declaration is enumerable', () => {
       'audit_logs read',
       'carts abandonment-sweep',
       'cms block-names',
+      'credentials reencrypt-secrets',
+      'mfa reencrypt-secrets',
       'orders transition-effects-repair',
+      'product_feeds reencrypt-secrets',
       'quote_requests parties-fill',
       'search reindex',
       'settings cache-clear',
+      'settings reencrypt-secrets',
     ]);
   });
 

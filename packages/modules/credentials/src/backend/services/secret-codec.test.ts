@@ -7,7 +7,9 @@ import {
   encryptSecretValue,
   isSecretEnvelope,
   secretValueIsSet,
+  secretValueKeyId,
 } from './secret-value-codec.js';
+import { EncryptionKeyUnknown } from '@endora-commerce/platform/kernel';
 
 /**
  * Feature 058 US1 (T018) — the duplicated AES-256-GCM secret codec.
@@ -41,5 +43,31 @@ describe('credentials secret-value-codec [unit]', () => {
 
   it('passes legacy plaintext through decrypt unchanged', () => {
     expect(decryptSecretValue('legacy-plain', key)).toBe('legacy-plain');
+  });
+
+  it('the envelope carries the id of the key it was written under', () => {
+    const envelope = encryptSecretValue('sk-live', key);
+    expect(envelope.kid).toMatch(/^[0-9a-f]{8}$/);
+    expect(secretValueKeyId(envelope)).toBe(envelope.kid);
+  });
+
+  it('the reader accepts a value written under the previous key after rotation', () => {
+    const next = randomBytes(32).toString('base64');
+    const envelope = encryptSecretValue('sk-live', key);
+    expect(decryptSecretValue(envelope, next, [key])).toBe('sk-live');
+  });
+
+  it('reads an envelope with no key id under the current key or a previous key', () => {
+    const next = randomBytes(32).toString('base64');
+    const { kid: _dropped, ...legacy } = encryptSecretValue('sk-legacy', key);
+    expect(decryptSecretValue(legacy, key)).toBe('sk-legacy');
+    expect(decryptSecretValue(legacy, next, [key])).toBe('sk-legacy');
+  });
+
+  it('names the key id when a value was written under a key that is not configured', () => {
+    const next = randomBytes(32).toString('base64');
+    const envelope = encryptSecretValue('sk-live', key);
+    expect(() => decryptSecretValue(envelope, next)).toThrow(EncryptionKeyUnknown);
+    expect(() => decryptSecretValue(envelope, next)).toThrow(envelope.kid!);
   });
 });

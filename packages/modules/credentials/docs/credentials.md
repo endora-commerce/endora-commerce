@@ -229,6 +229,11 @@ existing **`SETTINGS_SECRET_ENCRYPTION_KEY`** env var — no new secret to
 provision. Writing a secret without the key fails closed
 (`SETTING_SECRET_KEY_MISSING`); boot warns if the key is unset.
 
+Each envelope records the id of the key it was written under. The reader also accepts the keys
+listed in `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`, so the key can be changed;
+`credentials reencrypt-secrets` then re-encrypts every stored secret field under the current key.
+The procedure is *Rotating the encryption keys* in the 0.115.0 upgrade notes.
+
 ### Permissions
 
 - `credentials:read` — view configurations and the type catalogue (secrets

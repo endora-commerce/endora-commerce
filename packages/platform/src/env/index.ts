@@ -249,6 +249,25 @@ export const PLATFORM_ENVIRONMENT_INPUTS: readonly EnvironmentInput[] = [
     addressOf: null,
   },
   {
+    name: 'SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS',
+    describes: {
+      en: 'Keys SETTINGS_SECRET_ENCRYPTION_KEY held before it was changed, comma-separated. Values written under one of them stay readable until they are re-encrypted under the current key.',
+      pl: 'Klucze, które SETTINGS_SECRET_ENCRYPTION_KEY miał przed zmianą, rozdzielone przecinkami. Wartości zapisane pod którymś z nich pozostają czytelne, dopóki nie zostaną ponownie zaszyfrowane bieżącym kluczem.',
+    },
+    requirement: {
+      kind: 'optional',
+      without: {
+        en: 'only the current key decrypts; leave it empty unless the key has just been changed.',
+        pl: 'odszyfrowuje tylko bieżący klucz; zostaw puste, chyba że klucz został właśnie zmieniony.',
+      },
+    },
+    secret: true,
+    generable: false,
+    owner: { kind: 'platform' },
+    consumers: ['backend'],
+    addressOf: null,
+  },
+  {
     name: 'NEWSLETTER_TOKEN_SECRET',
     describes: {
       en: 'The key newsletter confirmation and unsubscribe links are signed with.',

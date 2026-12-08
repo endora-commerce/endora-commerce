@@ -94,6 +94,11 @@ export interface MfaModuleOptions {
   resolveDefaultChannelId?: () => Promise<string | null>;
   /** base64 32-byte AES key for TOTP secrets at rest. */
   secretEncryptionKey?: string | undefined;
+  /**
+   * `MFA_SECRET_ENCRYPTION_KEY_PREVIOUS`: keys a stored TOTP secret may still
+   * be under after the key has been changed. New secrets use the current key.
+   */
+  previousSecretEncryptionKeys?: readonly string[] | undefined;
   /** Storefront customer guard + actor resolver (for self-service routes). */
   requireCustomer: (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
   resolveCustomerActor: (req: FastifyRequest) => {
@@ -211,7 +216,7 @@ export function mfaModule(options: MfaModuleOptions): {
 } {
   const challengeStore = new ChallengeStore(options.redis);
   const cipher = options.secretEncryptionKey
-    ? new SecretCipher(options.secretEncryptionKey)
+    ? new SecretCipher(options.secretEncryptionKey, options.previousSecretEncryptionKeys ?? [])
     : null;
   const policyResolver = new MfaPolicyResolver(
     options.settingsService,

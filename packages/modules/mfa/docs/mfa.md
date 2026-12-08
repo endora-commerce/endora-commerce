@@ -163,6 +163,12 @@ requirement the same way.
   `409 MFA_ENFORCEMENT_UNAVAILABLE`; turning one off is always accepted. A setting that is on
   while the key is missing shows *Not in force: no encryption key*, and every boot logs it at
   error level.
+- **Changing the key.** Each stored secret records the id of the key it was written under, and the
+  module also reads under the keys listed in `MFA_SECRET_ENCRYPTION_KEY_PREVIOUS`. To change
+  `MFA_SECRET_ENCRYPTION_KEY`, move the old key there, restart, run `mfa reencrypt-secrets`, and
+  empty the list once it reports nothing unreadable — *Rotating the encryption keys* in the 0.115.0
+  upgrade notes. A secret under a key in neither variable cannot be checked, and the error names its
+  key id.
 
 ## When organizations are merged {#when-organizations-are-merged}
 
