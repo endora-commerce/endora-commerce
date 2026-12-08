@@ -46,6 +46,7 @@ import {
   createAccountPasswordVerifier,
   createOrganizationAdminResolver,
   createOrganizationCustomerIdsResolver,
+  createCustomerOrganizationResolver,
 } from './services/account-identity.js';
 import { MfaEnrolmentCountService } from './services/mfa-enrolment-count.service.js';
 import { MfaDeactivationGuardService } from './services/mfa-deactivation-guard.service.js';
@@ -339,6 +340,7 @@ export function registerModule(ctx: ModuleContext): void {
               ),
             resolveOrganizationCustomerIds:
               createOrganizationCustomerIdsResolver(customerAccounts),
+            resolveCustomerOrganization: createCustomerOrganizationResolver(customerAccounts),
             resolveAccountEmail: createAccountEmailResolver(customerAccounts, adminUsers),
             verifyAccountPassword: createAccountPasswordVerifier(
               lazyPort<CustomerPasswordVerificationPort>(

@@ -12,7 +12,10 @@ import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import {
   SESSION_COOKIE_NAME,
   ADMIN_SESSION_COOKIE_NAME,
+  ADMIN_SESSION_COOKIE_SAME_SITE,
   ERROR_CODES,
+  FEDERATED_LINK_INTENT_PARAM,
+  FEDERATED_LINK_INTENT_VALUE,
   FEDERATED_SIGN_IN_COMPLETE_PATH,
   channelUrlLanguages,
   customerFederatedSignInStartQuerySchema,
@@ -27,6 +30,7 @@ import type {
   ChannelUrlFacts,
   CustomerAccountPreferencePort,
   CustomerSignInCompletionPort,
+  FederatedLinkErrorCode,
   FederatedSignInErrorCode,
   FederatedSignInExchangeResponse,
   FederatedSignInOptionsResponse,
@@ -37,6 +41,7 @@ import { currentSalesChannel } from '@endora-commerce/platform/kernel';
 import type { ChallengeStore, FederatedHandoffInput } from './services/challenge-store.js';
 import type { MfaPolicyResolver } from './services/mfa-policy-resolver.js';
 import type { SocialIdentityService, SocialSignInResult } from './services/social-identity-service.js';
+import type { SocialLinkService } from './services/social-link-service.js';
 import type { CustomerChannelAccess } from './services/customer-channel-access.js';
 import type {
   OAuthProviderName,
@@ -82,6 +87,15 @@ import type {
  * this module the digest of that secret, so a code is redeemable only by the
  * browser that began the sign-in. The admin surface is unchanged: the Admin UI
  * calls the API host with credentials, so its session belongs there.
+ *
+ * **Linking a provider from account settings.** A customer `start` that
+ * carries a link ticket (`?linkTicket=`, issued by `POST
+ * /api/v1/account/mfa/social-links/:provider/link` to the signed-in account
+ * holder) links rather than signs in: the callback refuses an identity another
+ * account already holds and otherwise leaves a hand-off of kind `link`, and the
+ * exchange writes the link only for a request carrying that account's own
+ * session. Every refusal of a link goes back to the account settings page
+ * rather than to the sign-in page: the browser is already signed in.
  */
 export interface MfaOAuthDeps {
   oauthProvider: OAuthProviderPort;
@@ -128,7 +142,18 @@ export interface MfaOAuthDeps {
    * none. Absent, nothing is captured.
    */
   customerLanguageCapture?: Pick<CustomerAccountPreferencePort, 'captureIfUnset'>;
+  /** The links a customer holds: who holds an identity, and the link write. */
+  socialLinkService: Pick<SocialLinkService, 'holderOf' | 'link'>;
+  /**
+   * The customer the request's own session belongs to — `onBehalf` when an
+   * administrator opened it on the holder's behalf — or `null` without a
+   * customer session. What a link hand-off is redeemed against.
+   */
+  customerSessionOf: (request: FastifyRequest) => { customerAccountId: string; onBehalf: boolean } | null;
 }
+
+/** The storefront page a link is started from and returns to. */
+const ACCOUNT_SETTINGS_PATH = '/account/security';
 
 /** The channel language whose path prefix `next` starts with, or null. */
 function languageOfPath(next: string, channel: ChannelUrlFacts | null): string | null {
@@ -178,6 +203,8 @@ const SIGN_IN_REFUSAL_CODE: Record<Extract<SocialSignInResult, { ok: false }>['r
   blocked: 'account_blocked',
   registration_disabled_in_channel: 'registration_disabled_in_channel',
   sales_channel_sign_in_required: SALES_CHANNEL_SIGN_IN_REQUIRED_LOGIN_ERROR,
+  link_required: 'account_link_required',
+  linked_elsewhere: 'sign_in_failed',
 };
 
 /**
@@ -260,6 +287,27 @@ function sanitiseNext(input: string | undefined): string {
   return input;
 }
 
+/** `path` with one more query parameter, before any fragment. */
+function withQueryParameter(path: string, name: string, value: string): string {
+  const hashAt = path.indexOf('#');
+  const head = hashAt === -1 ? path : path.slice(0, hashAt);
+  const tail = hashAt === -1 ? '' : path.slice(hashAt);
+  return `${head}${head.includes('?') ? '&' : '?'}${name}=${encodeURIComponent(value)}${tail}`;
+}
+
+/**
+ * The account settings page a refused **link** is sent back to, carrying the
+ * code (`federatedLinkErrorCodeSchema`): the browser is signed in, so the
+ * sign-in page is the wrong place for it.
+ */
+function accountSettingsRedirect(
+  base: string,
+  code: FederatedLinkErrorCode,
+  pagePath: (path: string) => string,
+): string {
+  return `${base}${pagePath(`${ACCOUNT_SETTINGS_PATH}?error=${code}`)}`;
+}
+
 /**
  * The sign-in page a refused attempt is sent back to, carrying the code itself
  * (`federatedSignInErrorCodeSchema`) on both surfaces — a fixed ASCII token, so it
@@ -327,8 +375,33 @@ function registerStart(app: FastifyInstance, deps: MfaOAuthDeps, surface: Surfac
     async (request, reply) => {
       const salesChannelId = surface === 'customer' ? (currentSalesChannel()?.id ?? null) : null;
       const base = await frontendBase(deps, surface, salesChannelId);
+      const next = sanitiseNext(request.query.next);
+      // Feature 167 — the starting page's language: the prefix of the `next` the
+      // storefront sent (its browser path), else the browser's language.
+      const channelFacts =
+        surface === 'customer' && deps.channelUrlFactsFor ? await deps.channelUrlFactsFor(salesChannelId) : null;
+      const language =
+        surface === 'customer' ? (languageOfPath(next, channelFacts) ?? browserChannelLanguage(request)) : null;
+
+      // Issue #1279 — a customer sign-in is started by the storefront, which
+      // binds it to the browser on its own host and sends the digest here. A
+      // start without one (an old link, a storefront not yet upgraded) cannot be
+      // completed, so it is refused before the provider is involved.
+      const query = surface === 'customer' ? customerFederatedSignInStartQuerySchema.safeParse(request.query) : null;
+      // A start with a link ticket links a provider to a signed-in account, so
+      // its refusals go back to the account settings page.
+      const linkTicket = query?.success ? query.data.linkTicket : undefined;
+      const refuse = (code: FederatedSignInErrorCode & FederatedLinkErrorCode) =>
+        reply.redirect(
+          linkTicket
+            ? accountSettingsRedirect(base, code, (path) =>
+                storefrontPagePathFor({ path, channel: channelFacts, requestedLanguage: language }),
+              )
+            : loginRedirect(base, surface, code),
+        );
+
       const provider = parseProvider(request.params.provider);
-      if (!provider) return reply.redirect(loginRedirect(base, surface, 'unknown_provider'));
+      if (!provider) return refuse('unknown_provider');
 
       const policy = await deps.policyResolver.resolve(
         { subjectType: surface, subjectId: '' },
@@ -336,16 +409,12 @@ function registerStart(app: FastifyInstance, deps: MfaOAuthDeps, surface: Surfac
       );
       const settingEnabled = provider === 'google' ? policy.googleEnabled : policy.microsoftEnabled;
       if (!settingEnabled || !deps.oauthProvider.isEnabled(provider)) {
-        return reply.redirect(loginRedirect(base, surface, 'provider_unavailable'));
+        return refuse('provider_unavailable');
       }
 
-      // Issue #1279 — a customer sign-in is started by the storefront, which
-      // binds it to the browser on its own host and sends the digest here. A
-      // start without one (an old link, a storefront not yet upgraded) cannot be
-      // completed, so it is refused before the provider is involved.
       let storefrontBindingDigest: string | undefined;
-      if (surface === 'customer') {
-        const query = customerFederatedSignInStartQuerySchema.safeParse(request.query);
+      let link: { customerAccountId: string } | undefined;
+      if (query) {
         if (!query.success) {
           const parameters = [...new Set(query.error.issues.map((issue) => String(issue.path[0] ?? 'query')))];
           request.log.warn(
@@ -355,15 +424,15 @@ function registerStart(app: FastifyInstance, deps: MfaOAuthDeps, surface: Surfac
           return reply.redirect(loginRedirect(base, surface, 'sign_in_failed'));
         }
         storefrontBindingDigest = query.data.binding;
+        if (linkTicket) {
+          // Single-use: taken here whatever happens next, so a start can be
+          // made with it once.
+          const ticket = await deps.challengeStore.takeLinkTicket(linkTicket);
+          if (!ticket || ticket.provider !== provider) return refuse('sign_in_expired');
+          link = { customerAccountId: ticket.subjectId };
+        }
       }
 
-      const next = sanitiseNext(request.query.next);
-      // Feature 167 — the starting page's language: the prefix of the `next` the
-      // storefront sent (its browser path), else the browser's language.
-      const channelFacts =
-        surface === 'customer' && deps.channelUrlFactsFor ? await deps.channelUrlFactsFor(salesChannelId) : null;
-      const language =
-        surface === 'customer' ? (languageOfPath(next, channelFacts) ?? browserChannelLanguage(request)) : null;
       const codeVerifier = randomBytes(32).toString('base64url');
       const nonce = randomBytes(16).toString('base64url');
       const binding = randomBytes(32).toString('base64url');
@@ -377,6 +446,7 @@ function registerStart(app: FastifyInstance, deps: MfaOAuthDeps, surface: Surfac
         language,
         browserBinding: digest(binding),
         ...(storefrontBindingDigest ? { storefrontBindingDigest } : {}),
+        ...(link ? { link } : {}),
       });
       reply.setCookie(OAUTH_BINDING_COOKIE_NAME, binding, {
         path: oauthCookiePath(surface),
@@ -419,8 +489,13 @@ function registerCallback(app: FastifyInstance, deps: MfaOAuthDeps, surface: Sur
       surface,
       surface === 'customer' && tx?.surface === surface ? tx.salesChannelId : null,
     );
+    // A link transaction's refusals go back to the account settings page; the
+    // language there is the starting page's, once the transaction is known.
+    const linking = surface === 'customer' && tx?.surface === surface && tx.link !== undefined;
+    const refuseBefore = (code: FederatedSignInErrorCode & FederatedLinkErrorCode) =>
+      reply.redirect(linking ? accountSettingsRedirect(base, code, (path) => path) : loginRedirect(base, surface, code));
     if (!provider || error || !code || !state) {
-      return reply.redirect(loginRedirect(base, surface, 'sign_in_cancelled'));
+      return refuseBefore('sign_in_cancelled');
     }
     // A callback from a browser that did not start this transaction is refused
     // without consuming it, so it cannot use up the attempt of the one that did.
@@ -433,7 +508,7 @@ function registerCallback(app: FastifyInstance, deps: MfaOAuthDeps, surface: Sur
       !presentsBinding(request, tx.browserBinding) ||
       (surface === 'customer' && !tx.storefrontBindingDigest)
     ) {
-      return reply.redirect(loginRedirect(base, surface, 'sign_in_expired'));
+      return refuseBefore('sign_in_expired');
     }
     await deps.challengeStore.consumeOAuthTransaction(state);
     // Feature 167 — from here on the transaction is this browser's: the pages it
@@ -454,7 +529,44 @@ function registerCallback(app: FastifyInstance, deps: MfaOAuthDeps, surface: Sur
         redirectUri,
       });
     } catch {
-      return reply.redirect(loginRedirect(base, surface, 'sign_in_failed', pagePath));
+      return reply.redirect(
+        tx.link
+          ? accountSettingsRedirect(base, 'sign_in_failed', pagePath)
+          : loginRedirect(base, surface, 'sign_in_failed', pagePath),
+      );
+    }
+
+    if (surface === 'customer' && tx.link) {
+      // A link: nobody is signed in. An identity another account holds stays
+      // with it; the holder of this one removes it there first.
+      const holder = await deps.socialLinkService.holderOf(provider, identity.sub);
+      if (holder && !(holder.subjectType === 'customer' && holder.subjectId === tx.link.customerAccountId)) {
+        return reply.redirect(accountSettingsRedirect(base, 'identity_linked_elsewhere', pagePath));
+      }
+      const issued = await deps.challengeStore.issueFederatedHandoff({
+        kind: 'link',
+        customerAccountId: tx.link.customerAccountId,
+        salesChannelId: tx.salesChannelId,
+        storefrontBindingDigest: tx.storefrontBindingDigest!,
+        redirectPath: withQueryParameter(sanitiseNext(tx.next), 'linked', provider),
+        provider,
+        providerSubject: identity.sub,
+        email: identity.email ?? '',
+      });
+      request.log.info(
+        {
+          outcome: 'handoff_issued',
+          kind: 'link',
+          codeDigestPrefix: issued.codeDigest.slice(0, 8),
+          salesChannelId: tx.salesChannelId,
+        },
+        'federated sign-in hand-off issued',
+      );
+      reply.header('Referrer-Policy', 'no-referrer');
+      return reply.redirect(
+        `${base}${FEDERATED_SIGN_IN_COMPLETE_PATH}?code=${encodeURIComponent(issued.code)}` +
+          `&${FEDERATED_LINK_INTENT_PARAM}=${FEDERATED_LINK_INTENT_VALUE}`,
+      );
     }
 
     // Issue #652 (D-292) — the language of the page the sign-in was started on,
@@ -638,6 +750,22 @@ function registerExchange(app: FastifyInstance, deps: MfaOAuthDeps): void {
           { outcome: 'redeemed', kind: handoff.kind, codeDigestPrefix, salesChannelId: handoff.salesChannelId },
           'federated sign-in hand-off redeemed',
         );
+      if (handoff.kind === 'link') {
+        // Redeemed only with the asking account's own session: a link hand-off
+        // presented by any other browser state writes nothing.
+        const own = deps.customerSessionOf(request);
+        if (!own || own.onBehalf || own.customerAccountId !== handoff.customerAccountId) {
+          return refuse('not_the_linking_session');
+        }
+        const holder = await deps.socialLinkService.holderOf(handoff.provider, handoff.providerSubject);
+        if (holder) return refuse('identity_already_linked');
+        await deps.socialLinkService.link(
+          { subjectType: 'customer', subjectId: handoff.customerAccountId },
+          { provider: handoff.provider, providerSubject: handoff.providerSubject, email: handoff.email },
+        );
+        logRedeemed();
+        return { data: { status: 'linked', provider: handoff.provider, redirectPath: handoff.redirectPath } };
+      }
       if (handoff.kind === 'mfaChallenge') {
         logRedeemed();
         return {
@@ -719,7 +847,7 @@ function setSessionCookie(
   reply.setCookie(cookieName, value, {
     path: '/',
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite: cookieName === ADMIN_SESSION_COOKIE_NAME ? ADMIN_SESSION_COOKIE_SAME_SITE : 'lax',
     secure: process.env['NODE_ENV'] === 'production',
     expires: expiresAt,
     signed: false,

@@ -934,6 +934,7 @@
   "errors.ORDER_STALE": "Lista została zmieniona przez kogoś innego od czasu jej wczytania. Wczytaj ją ponownie i zmień kolejność jeszcze raz.",
   "errors.PAGE_BUILDER_BLOCK_CSS_INVALID": "Nie można zapisać własnego CSS bloku {blockType} — wiersz {line}, kolumna {column}: {construct}.",
   "errors.RATE_LIMITED": "Za dużo żądań.",
+  "errors.REQUEST_ORIGIN_NOT_ALLOWED": "To żądanie zostało wysłane ze strony spoza tego sklepu lub jego panelu administracyjnego i nie zostało przetworzone. Otwórz stronę pod własnym adresem sklepu i spróbuj ponownie.",
   "errors.TERMS_VERSION_STALE": "Zaakceptowana wersja regulaminu jest już nieaktualna. Odśwież stronę i zaakceptuj aktualną wersję.",
   "errors.TOKEN_INVALID_OR_EXPIRED": "Ten link jest nieprawidłowy lub wygasł.",
   "errors.UNAUTHORIZED": "Wymagane jest uwierzytelnienie.",

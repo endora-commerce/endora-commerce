@@ -59,6 +59,10 @@ const settings = defineModuleSettingsManifest({
       // show the catalogue price beside a buyer's lower price on the product
       // page and listing cards. Platform-wide; never in the basket or checkout.
       code: SHOW_LIST_PRICE_SETTING_CODE,
+      // The owning module's codes, required by the generic Settings routes on top of
+      // `settings:read` / `settings:write` — the same codes its own screen asks for.
+      readPermission: PRICE_LIST_PERMISSIONS.READ,
+      writePermission: PRICE_LIST_PERMISSIONS.WRITE,
       name: 'Show list price beside the buyer price',
       description:
         "When on, a buyer whose price is below the catalogue price sees both on the product page and listing cards (never in the basket or checkout). Off by default.",

@@ -140,6 +140,20 @@ describe('GET /auth/federated/start', () => {
     expect(target.searchParams.get('next')).toBe('/account');
   });
 
+  it('forwards a link ticket from account settings', async () => {
+    const ticket = 'L'.repeat(43);
+    const target = new URL(
+      locationOf(await start(get(`/auth/federated/start?provider=google&next=%2Faccount%2Fsecurity&linkTicket=${ticket}`))),
+    );
+    expect(target.searchParams.get('linkTicket')).toBe(ticket);
+    expect(target.searchParams.get('next')).toBe('/account/security');
+  });
+
+  it('forwards no malformed link ticket', async () => {
+    const target = new URL(locationOf(await start(get('/auth/federated/start?provider=google&linkTicket=abc'))));
+    expect(target.searchParams.has('linkTicket')).toBe(false);
+  });
+
   it('refuses a provider the platform does not support, without a cookie', async () => {
     const res = await start(get('/auth/federated/start?provider=yahoo'));
     expect(new URL(locationOf(res)).pathname + new URL(locationOf(res)).search).toBe('/login?error=unknown_provider');
@@ -269,6 +283,61 @@ describe('GET /auth/federated/complete', () => {
     expect(locationOf(res)).toBe('https://shop.example.com/login?error=sign_in_failed');
     expect(jar.has('b2b_session')).toBe(false);
     expect(bindingDeleted()).toBe(true);
+  });
+});
+
+describe('GET /auth/federated/complete?intent=link — linking from account settings', () => {
+  beforeEach(() => {
+    jar.set(BINDING, { value: SECRET, options: {} });
+    jar.set('b2b_session', { value: 'own-session', options: {} });
+    jar.set('b2b_cart_anon', { value: 'anon-1', options: {} });
+  });
+
+  const linkUrl = `/auth/federated/complete?code=${CODE}&intent=link`;
+
+  it('redeems the code with the browser’s own session and nothing else', async () => {
+    const seen = stubFetch({
+      body: { data: { status: 'linked', provider: 'google', redirectPath: '/account/security?linked=google' } },
+    });
+    const res = await complete(get(linkUrl));
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.body).toEqual({ code: CODE, binding: SECRET });
+    expect(seen[0]!.headers.get('cookie')).toBe('b2b_session=own-session');
+    expect(locationOf(res)).toBe('https://shop.example.com/account/security?linked=google');
+    // The browser keeps the session it had: a link signs nobody in.
+    expect(jar.get('b2b_session')?.value).toBe('own-session');
+    expectPrivate(res);
+  });
+
+  it('a refused code returns to the account settings page as an expired attempt', async () => {
+    stubFetch({ status: 400, body: { error: { code: 'MFA_FEDERATED_HANDOFF_INVALID', message: 'x' } } });
+    const res = await complete(get(linkUrl));
+    expect(locationOf(res)).toBe('https://shop.example.com/account/security?error=sign_in_expired');
+    expect(jar.get('b2b_session')?.value).toBe('own-session');
+  });
+
+  it('any other failure returns to the account settings page as a failed attempt', async () => {
+    stubFetch({ status: 503, body: { error: { code: 'MODULE_DISABLED', message: 'x' } } });
+    expect(locationOf(await complete(get(linkUrl)))).toBe('https://shop.example.com/account/security?error=sign_in_failed');
+  });
+
+  it('a browser without the binding cookie returns to the account settings page', async () => {
+    jar.delete(BINDING);
+    const seen = stubFetch({ body: {} });
+    expect(locationOf(await complete(get(linkUrl)))).toBe(
+      'https://shop.example.com/account/security?error=sign_in_expired',
+    );
+    expect(seen).toEqual([]);
+  });
+
+  it('a sign-in never forwards the session cookie', async () => {
+    const seen = stubFetch({
+      body: { data: { status: 'authenticated', redirectPath: '/account', cartMerge: null } },
+      setCookie: ['b2b_session=sess-1; Path=/; HttpOnly'],
+    });
+    await complete(get(`/auth/federated/complete?code=${CODE}`));
+    expect(seen[0]!.headers.get('cookie')).toBe('b2b_cart_anon=anon-1');
   });
 });
 

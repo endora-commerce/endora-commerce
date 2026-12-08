@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
   createDegradingAdminProductVisibility,
@@ -85,6 +86,7 @@ export interface AdminUsersCradle {
   /** The host's Redis client, as far as this module uses it. */
   readonly redis: AttemptCounterStore;
   readonly auditLogService: AuditPort;
+  readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
   /** Who the acting admin is — production reads `actor`, the harness `testActor`. */
   readonly adminContextResolver: (req: FastifyRequest) => { adminUserId: string };
@@ -148,6 +150,9 @@ export function registerModule(ctx: ModuleContext): void {
           redis,
           log: ctx.log,
           auditLogService,
+          // Read per call: an account's create and update run as Commands, and
+          // the bus is the platform's to compose.
+          commandBus: { run: (command) => ctx.cradle<AdminUsersCradle>().commandBus.run(command) },
           // Feature 075, Phase C — every collaborator below is another
           // module's published port, resolved lazily by a string literal so
           // the gate answers per call and nothing captures it.

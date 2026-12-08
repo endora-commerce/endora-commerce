@@ -31,7 +31,22 @@ vi.mock('../../lib/i18n/navigation', () => ({
   localeRedirect: async (to: string) => {
     throw new Error(`redirect ${to}`);
   },
+  localizedPath: async (path: string) => path,
 }));
+vi.mock('next/navigation', () => ({
+  notFound: () => {
+    throw new Error('not found');
+  },
+  redirect: (to: string) => {
+    throw new Error(`redirect ${to}`);
+  },
+}));
+vi.mock('../../lib/api/federated-sign-in', () => ({
+  getFederatedSignInProviders: async () => ['google', 'microsoft'],
+}));
+const LINK_TICKET = 'T'.repeat(43);
+let ticketFor: (provider: string, proof: { password?: string; code?: string }) => Promise<string> = async () =>
+  LINK_TICKET;
 const refuse = async (): Promise<never> => {
   throw failure ?? new Error('fetch failed');
 };
@@ -56,6 +71,11 @@ vi.mock('../../lib/api/mfa', () => ({
   disableMfa: refuse,
   regenerateMfaRecoveryCodes: refuse,
   unlinkMfaSocialIdentity: refuse,
+  requestMfaSocialLinkTicket: async (
+    _session: string,
+    provider: string,
+    proof: { password?: string; code?: string },
+  ) => (failure ? refuse() : ticketFor(provider, proof)),
 }));
 
 const { default: PreferencesPage } = await import('../../app/(account)/preferences/page');
@@ -79,6 +99,7 @@ async function text(page: string, sp: Record<string, string>): Promise<string> {
 beforeEach(() => {
   locale = 'en-US';
   failure = null;
+  ticketFor = async () => LINK_TICKET;
 });
 
 describe('a crafted ?error= never reaches the page', () => {
@@ -135,6 +156,21 @@ describe('each known code reads in English and Polish', () => {
       'Only the account holder can change this. It cannot be changed from a session opened on their behalf.',
       'Tę zmianę może wprowadzić tylko właściciel konta. Nie można jej wprowadzić w sesji otwartej w jego imieniu.',
     ],
+    [
+      'security',
+      'identity_linked_elsewhere',
+      'This provider account is already linked to another account in this store.',
+      'To konto u dostawcy jest już powiązane z innym kontem w tym sklepie.',
+    ],
+    [
+      'security',
+      'MFA_SOCIAL_PROVIDER_ALREADY_LINKED',
+      'An account from this provider is already linked. Remove it first to link a different one.',
+      'Konto u tego dostawcy jest już powiązane. Aby powiązać inne, najpierw usuń obecne.',
+    ],
+    ['security', 'CURRENT_PASSWORD_INVALID', 'The current password is incorrect.', 'Obecne hasło jest nieprawidłowe.'],
+    ['security', 'sign_in_expired', 'This sign-in attempt has expired.', 'Ta próba logowania wygasła.'],
+    ['security', 'sign_in_cancelled', 'Sign-in was cancelled or failed.', 'Logowanie zostało anulowane albo się nie powiodło.'],
   ])('%s %s', async (page, code, en, pl) => {
     expect(await text(page, { error: code })).toContain(en);
     locale = 'pl-PL';
@@ -186,5 +222,72 @@ describe('the actions redirect with a code, never a sentence', () => {
     );
     failure = new StorefrontApiError(500, 'INTERNAL', 'Database exploded.');
     expect(await redirectOf(() => action(form({ provider: 'google' }) as never))).toBe('/account/security?error=FAILED');
+  });
+});
+
+describe('linking a sign-in provider from account settings', () => {
+  it('offers each available provider, in English and Polish', async () => {
+    const en = await text('security', {});
+    expect(en).toContain('Link a sign-in provider');
+    expect(en).toContain('Link Google');
+    expect(en).toContain('Link Microsoft');
+    locale = 'pl-PL';
+    const pl = await text('security', {});
+    expect(pl).toContain('Powiąż dostawcę logowania');
+  });
+
+  it('confirms a completed link in English and Polish', async () => {
+    expect(await text('security', { linked: 'google' })).toContain('Your Google account is linked. You can now sign in with it.');
+    locale = 'pl-PL';
+    expect(await text('security', { linked: 'google' })).toContain(
+      'Konto Google zostało powiązane. Możesz teraz logować się za jego pomocą.',
+    );
+  });
+
+  it('ignores a crafted ?linked=', async () => {
+    expect(await text('security', { linked: 'Konto przejęte' })).not.toContain('Konto przejęte');
+  });
+
+  it('sends the browser to the federated start with the ticket', async () => {
+    const seen: Array<[string, { password?: string; code?: string }]> = [];
+    ticketFor = async (provider, proof) => {
+      seen.push([provider, proof]);
+      return LINK_TICKET;
+    };
+    const action = actionsOf(await tree('security')).get('linkProviderAction')!;
+    const to = await redirectOf(() => action(form({ provider: 'google', password: 'current-password' }) as never));
+    expect(seen).toEqual([['google', { password: 'current-password' }]]);
+    const url = new URL(to, 'https://shop.example.com');
+    expect(url.pathname).toBe('/auth/federated/start');
+    expect(url.searchParams.get('provider')).toBe('google');
+    expect(url.searchParams.get('next')).toBe('/account/security');
+    expect(url.searchParams.get('linkTicket')).toBe(LINK_TICKET);
+  });
+
+  it('carries the refusal code back to the page', async () => {
+    const action = actionsOf(await tree('security')).get('linkProviderAction')!;
+    failure = new StorefrontApiError(403, 'CURRENT_PASSWORD_INVALID', 'The current password is incorrect.');
+    expect(await redirectOf(() => action(form({ provider: 'google', password: 'wrong' }) as never))).toBe(
+      '/account/security?error=CURRENT_PASSWORD_INVALID',
+    );
+    failure = new StorefrontApiError(403, 'IMPERSONATION_NOT_PERMITTED', 'Only the account holder can change this.');
+    expect(await redirectOf(() => action(form({ provider: 'google', password: 'x' }) as never))).toBe(
+      '/account/security?error=IMPERSONATION_NOT_PERMITTED',
+    );
+    failure = new StorefrontApiError(500, 'INTERNAL', 'Database exploded.');
+    expect(await redirectOf(() => action(form({ provider: 'google', password: 'x' }) as never))).toBe(
+      '/account/security?error=FAILED',
+    );
+  });
+
+  it('refuses an unknown provider without asking for a ticket', async () => {
+    let asked = false;
+    ticketFor = async () => {
+      asked = true;
+      return LINK_TICKET;
+    };
+    const action = actionsOf(await tree('security')).get('linkProviderAction')!;
+    expect(await redirectOf(() => action(form({ provider: 'yahoo', password: 'x' }) as never))).toBe('/account/security');
+    expect(asked).toBe(false);
   });
 });

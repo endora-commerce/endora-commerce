@@ -17,7 +17,10 @@ import { FEDERATED_SIGN_IN_HANDOFF_TTL_SECONDS } from '@endora-commerce/contract
  *   - federated sign-in hand-off (`mfa:oauth:handoff:<sha256 of the code>`,
  *     issue #1279) — what a customer callback leaves for the storefront to
  *     redeem. A `state` is base64url and never contains `:`, so the two key
- *     spaces cannot meet.
+ *     spaces cannot meet;
+ *   - link ticket (`mfa:link:<sha256 of the ticket>`) — a signed-in customer's
+ *     fresh proof of presence, which one customer OAuth `start` turns into a
+ *     link transaction for that account.
  */
 const CHAL_PREFIX = 'mfa:chal:';
 const ATTEMPTS_PREFIX = 'mfa:chal-attempts:';
@@ -25,10 +28,13 @@ const SETUP_PREFIX = 'mfa:setup:';
 const OAUTH_PREFIX = 'mfa:oauth:';
 const GENERATION_PREFIX = 'mfa:gen:';
 const HANDOFF_PREFIX = 'mfa:oauth:handoff:';
+const LINK_TICKET_PREFIX = 'mfa:link:';
 
 const CHALLENGE_TTL_SECONDS = 5 * 60;
 const SETUP_TTL_SECONDS = 10 * 60;
 const OAUTH_TTL_SECONDS = 10 * 60;
+/** Long enough to reach the provider's consent screen, short enough to be fresh. */
+const LINK_TICKET_TTL_SECONDS = 5 * 60;
 const DEFAULT_ATTEMPT_BUDGET = 5;
 
 export interface PendingChallenge {
@@ -75,6 +81,24 @@ export interface OAuthTransaction {
    * secret. Customer surface only; absent on the admin surface.
    */
   storefrontBindingDigest?: string;
+  /**
+   * Set when this transaction **links** the provider identity to an account
+   * rather than signing anybody in: the account whose holder asked for the
+   * link ticket it was started with. Customer surface only.
+   */
+  link?: { customerAccountId: string };
+}
+
+/**
+ * A signed-in customer's fresh proof of presence, for linking one provider.
+ * Taken (read and deleted) by the customer OAuth `start` it was issued for.
+ */
+export interface LinkTicket {
+  subjectType: 'customer';
+  subjectId: string;
+  provider: 'google' | 'microsoft';
+  /** The subject's generation when this was issued — see `invalidateSubject`. */
+  generation?: number;
 }
 
 /**
@@ -101,12 +125,20 @@ interface FederatedHandoffCommon {
 
 export type FederatedHandoff =
   | (FederatedHandoffCommon & { kind: 'session'; organizationId: string | null })
-  | (FederatedHandoffCommon & { kind: 'mfaChallenge'; challengeId: string });
+  | (FederatedHandoffCommon & { kind: 'mfaChallenge'; challengeId: string })
+  | (FederatedHandoffCommon & {
+      /** Link the identity below to `customerAccountId`; sign nobody in. */
+      kind: 'link';
+      provider: 'google' | 'microsoft';
+      providerSubject: string;
+      email: string;
+    });
 
 /** `FederatedHandoff` as issued: the store stamps the generation itself. */
 export type FederatedHandoffInput =
   | Omit<Extract<FederatedHandoff, { kind: 'session' }>, 'generation'>
-  | Omit<Extract<FederatedHandoff, { kind: 'mfaChallenge' }>, 'generation'>;
+  | Omit<Extract<FederatedHandoff, { kind: 'mfaChallenge' }>, 'generation'>
+  | Omit<Extract<FederatedHandoff, { kind: 'link' }>, 'generation'>;
 
 /**
  * Count one attempt and (re)arm the counter's expiry in the same step, so the
@@ -309,6 +341,37 @@ export class ChallengeStore {
   async takeFederatedHandoff(code: string): Promise<FederatedHandoff | null> {
     const raw = await this.redis.getdel(HANDOFF_PREFIX + sha256Hex(code));
     return raw ? (JSON.parse(raw) as FederatedHandoff) : null;
+  }
+
+  // --- link ticket -----------------------------------------------------------
+
+  /**
+   * Store a link ticket and answer it. Only its digest is stored, so the
+   * ticket is not readable from the store.
+   */
+  async issueLinkTicket(input: Omit<LinkTicket, 'generation'>): Promise<string> {
+    const ticket = newToken();
+    const payload: LinkTicket = {
+      ...input,
+      generation: await this.generationOf(input.subjectType, input.subjectId),
+    };
+    await this.redis.set(
+      LINK_TICKET_PREFIX + sha256Hex(ticket),
+      JSON.stringify(payload),
+      'EX',
+      LINK_TICKET_TTL_SECONDS,
+    );
+    return ticket;
+  }
+
+  /**
+   * Read and delete a link ticket in one step: of any number of starts made
+   * with it, exactly one gets it. `null` for a ticket never issued, expired,
+   * already taken, or issued before the account's sessions were withdrawn.
+   */
+  async takeLinkTicket(ticket: string): Promise<LinkTicket | null> {
+    const raw = await this.redis.getdel(LINK_TICKET_PREFIX + sha256Hex(ticket));
+    return this.current(raw ? (JSON.parse(raw) as LinkTicket) : null);
   }
 
   /** Whether an artefact stamped with `generation` survived every invalidation since. */

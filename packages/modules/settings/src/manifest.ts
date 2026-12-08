@@ -54,7 +54,8 @@ const settings = defineModuleSettingsManifest({
     },
     {
       // Minutes of inactivity after which an admin is signed out of the Admin
-      // UI. Enforced client-side by an idle timer in the admin app.
+      // UI. Enforced by an idle timer in the admin app, and on the server by
+      // `auth`, which ends an administrator session idle for this long.
       code: 'admin.idle_logout_minutes',
       name: 'Admin idle logout (minutes)',
       description:

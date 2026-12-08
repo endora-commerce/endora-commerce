@@ -17,6 +17,7 @@ import { availableRecords, basketNamesAt, basketScopeLanguage, quoteLineRecords,
 import { cartAudience } from './cart-service.js';
 import { readOrganizationCarts } from './organization-cart-reach.js';
 import { approvalSubmissionRequired } from './cart-approval-policy.js';
+import { approvedContentsFingerprint } from './cart-approval-contents.js';
 
 /**
  * Approval-workflow state machine (feature 027 US4).
@@ -276,6 +277,10 @@ export class CartApprovalService {
    * PR-9, R-36): a cart that is not pending is `CART_APPROVAL_NOT_PENDING`
    * whoever owns it, and only one's own **pending** cart is
    * `CART_APPROVAL_SELF_APPROVE`.
+   *
+   * The approval covers the basket as the approver finds it: its lines and its
+   * payer are fingerprinted beside the `approved` state, and placement orders
+   * the basket as approved only while it still answers that fingerprint.
    */
   async approve(cartId: string, actor: ApproveActor): Promise<Cart> {
     const em = this.emFactory();
@@ -284,9 +289,11 @@ export class CartApprovalService {
       throw notPending(cart);
     }
     refuseOwnCart(cart, actor);
+    const items = await em.find(CartItem, { cartId: cart.id });
     cart.approvalStatus = 'approved';
     cart.approvedAt = new Date();
     cart.approvedByCustomerAccountId = actor.customerAccountId;
+    cart.approvedContentsFingerprint = approvedContentsFingerprint(cart, items);
     this.cartAuditService.recordWithin(em, [
       {
         cartId: cart.id,
@@ -431,10 +438,15 @@ export class CartApprovalService {
   }
 
   /**
-   * Re-arm hook: a buyer's content change — a line added, a quantity changed, a
-   * line removed, a coupon applied or removed — on a cart that is in, or past,
-   * approval. Called by CartService.{addItem,addItems,updateItem,removeItem}
-   * and by CartCouponService.{apply,clear}, on the caller's own entity manager
+   * Re-arm hook: a content change — a line added, a quantity changed, a line
+   * removed, a coupon applied or removed, the lines replaced by a reorder or an
+   * accepted quote, guest lines merged in at sign-in, the payer chosen or reset,
+   * a line's stored price brought up to date — on a cart that is in, or past,
+   * approval. Called by CartService.{addItem,addItems,updateItem,removeItem,
+   * mergeAnonymousIntoCustomer}, CartCouponService.{apply,clear},
+   * `cartWritePort.replaceItemsForCustomer`, CartBuyingForService.{set,
+   * resetIfUnusable} and `cartPlacementApplyPort.refreshLinePrices`, on the
+   * caller's own entity manager
    * and its managed `cart`, **before** the flush that writes the change, so the
    * change, the transition and its audit row land in one transaction (the
    * `Within` convention: nothing here flushes).
@@ -457,6 +469,8 @@ export class CartApprovalService {
     if (from === 'approved') {
       to = 'pending';
       cart.submittedForApprovalAt = new Date();
+      // What the approval covered no longer describes the basket.
+      cart.approvedContentsFingerprint = null;
     } else if (from === 'pending') {
       to = 'not_required';
       cart.submittedForApprovalAt = null;

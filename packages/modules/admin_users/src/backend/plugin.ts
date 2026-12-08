@@ -24,6 +24,7 @@ import {
 import { AdminUserService } from './services/admin-user-service.js';
 import { AdminPreferenceService } from './services/admin-preference-service.js';
 import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { registerAdminPublicRoutes } from './routes.public.js';
 import { registerImpersonationRoutes } from './routes.impersonation.js';
 import { registerAdminUsersAdminRoutes } from './routes.admin.js';
@@ -46,6 +47,11 @@ export interface AdminModuleOptions {
   /** `auth`'s session surface — mints, loads and destroys the session rows. */
   authSessionPort: AuthSessionPort;
   auditLogService: AuditPort;
+  /**
+   * What an account's create and update run through, so their history entry
+   * records the role assigned before and after (Constitution XIII).
+   */
+  commandBus: Pick<CommandBus, 'run'>;
   /** `admin_roles` — the effective permission codes of one admin user. */
   permissionService: PermissionReadPort;
   /** `admin_roles` — the codes an operator may actually grant. */
@@ -168,6 +174,7 @@ export function adminModule(
     options.getMfaLoginPort,
     options.assetExists,
     options.getMfaAdminEnforcementPort,
+    options.commandBus,
   );
   const adminPreferenceService = new AdminPreferenceService(options.emFactory, options.log);
   const handle: AdminModuleHandle = {

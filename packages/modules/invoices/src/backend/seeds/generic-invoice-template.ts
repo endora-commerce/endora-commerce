@@ -38,7 +38,7 @@ function genericTree() {
         type: 'invoices.InvoiceLogo',
         props: {
           id: 'inv-logo',
-          imageSource: 'url',
+          imageSource: 'library',
           src: '',
           assetId: '',
           width: 140,

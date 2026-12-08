@@ -934,6 +934,7 @@
   "errors.ORDER_STALE": "The list was changed by someone else since you loaded it. Reload it and change the order again.",
   "errors.PAGE_BUILDER_BLOCK_CSS_INVALID": "The custom CSS of a {blockType} block cannot be saved — line {line}, column {column}: {construct}.",
   "errors.RATE_LIMITED": "Too many requests.",
+  "errors.REQUEST_ORIGIN_NOT_ALLOWED": "This request came from a page outside this store or its administration panel and was not processed. Open the page from the store's own address and try again.",
   "errors.TERMS_VERSION_STALE": "The version of the terms you accepted is out of date. Refresh the page and accept the current version.",
   "errors.TOKEN_INVALID_OR_EXPIRED": "This link is invalid or has expired.",
   "errors.UNAUTHORIZED": "Authentication is required.",

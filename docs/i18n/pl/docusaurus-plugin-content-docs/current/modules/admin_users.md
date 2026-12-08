@@ -26,7 +26,7 @@ Zarządzanie użytkownikami i rolami wymaga uprawnienia `admin_users:manage`.
 | `GET /api/v1/admin/admin-roles` | Lista ról z tablicami uprawnień |
 | `PUT /api/v1/admin/admin-roles/:code` | Utworzenie lub aktualizacja roli według kodu; nieznane uprawnienia zwracają 400 `VALIDATION_FAILED`. Włączenie `requiresTwoFactor` jest odrzucane z 409 `MFA_REQUIRED_FOR_ROLE_TWO_FACTOR`, gdy MFA jest wyłączone albo nie ma klucza szyfrowania; odpowiedź zawiera `signedOutAdministrators` (zob. *Role wymagające weryfikacji dwuetapowej*) |
 | `GET /api/v1/admin/admin-roles/:code/two-factor-impact` | Ilu posiadaczy roli nie ma drugiego składnika i zostałoby wylogowanych po włączeniu jej wymogu (`unprotectedAdministrators`; `null`, gdy MFA jest wyłączone) |
-| `DELETE /api/v1/admin/admin-roles/:id` | Usunięcie; odrzucane z 409 `ADMIN_ROLE_IN_USE`, gdy rola jest nadal przypisana do jakiegokolwiek użytkownika — **także usuniętego miękko**, bo jego przypisanie wraca po przywróceniu konta. Odpowiedź wskazuje, która grupa ma tę rolę (`details.code` to `assigned` albo `assigned_to_deleted`) i ilu jest takich użytkowników |
+| `DELETE /api/v1/admin/admin-roles/:id` | Usunięcie; odrzucane z 403 `ADMIN_ROLE_GRANT_EXCEEDED` dla roli, która ma uprawnienie, którego działający administrator nie ma, oraz z 409 `ADMIN_ROLE_IN_USE`, gdy rola jest nadal przypisana do jakiegokolwiek użytkownika — **także usuniętego miękko**, bo jego przypisanie wraca po przywróceniu konta. Odpowiedź wskazuje, która grupa ma tę rolę (`details.code` to `assigned` albo `assigned_to_deleted`) i ilu jest takich użytkowników |
 | `GET /api/v1/admin/permissions` | Kanoniczny katalog uprawnień (moduł / kod / etykieta), z którego korzysta macierz uprawnień w panelu |
 | `GET /api/v1/admin/me/preferences` | Własne preferencje panelu administracyjnego zalogowanego administratora; kod uprawnienia nie jest potrzebny (zob. *Preferencje panelu administracyjnego*) |
 | `PATCH /api/v1/admin/me/preferences` | Zmiana jednej lub kilku z nich; niepoprawne żądanie jest odrzucane z 400 `VALIDATION_FAILED` i nic nie zostaje zapisane |
@@ -41,8 +41,8 @@ pełnym dostępem. Każdy zapis na tych ekranach jest ograniczony do uprawnień,
 administratora, chyba że jego rola ma symbol wieloznaczny `*`:
 
 - Rolę można zapisać tylko z uprawnieniami, które ma działający administrator, a roli, która ma już
-  uprawnienie, którego on nie ma, nie można zmienić: 403 `ADMIN_ROLE_GRANT_EXCEEDED`, z brakującymi
-  kodami w `details.permissions`.
+  uprawnienie, którego on nie ma, nie można zmienić ani usunąć: 403 `ADMIN_ROLE_GRANT_EXCEEDED`, z
+  brakującymi kodami w `details.permissions`.
 - Rolę tworzoną przez platformę lub moduł (`platform_admin`, `blog_manager`, `content_manager`) może
   zmienić — zmienić jej nazwę, uprawnienia albo ustawienie weryfikacji dwuetapowej — tylko posiadacz `*`:
   409 `ADMIN_ROLE_PROTECTED` z `details.code: 'modify'`.
@@ -93,7 +93,7 @@ jej nie ma, zostaje przeprowadzony przez konfigurację i dostaje sesję dopiero
 po jej zakończeniu. Ekran weryfikacji dwuetapowej posiadacza pokazuje ten wymóg
 (`totpEnforcedForScope`).
 
-**Kto zostaje wylogowany.** Sesja administratora trwa trzydzieści dni, więc
+**Kto zostaje wylogowany.** Sesja administratora trwa do dwunastu godzin, więc
 wymóg nie czeka na następne logowanie:
 
 - gdy rola zaczyna wymagać weryfikacji dwuetapowej, od razu zostają wylogowani

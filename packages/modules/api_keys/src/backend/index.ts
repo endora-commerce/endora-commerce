@@ -2,12 +2,17 @@ import type { FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   createDegradingAdminProductVisibility,
+  CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
+  CUSTOMER_ACCOUNT_BLOCKED_EVENT,
+  CUSTOMER_ACCOUNT_DELETED_EVENT,
   isRestrictedAdmin,
   type AdminProductVisibilityPort,
   type CustomerAccountReadPort,
   type OrganizationDetailsPort,
   type PermissionReadPort,
 } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
@@ -16,6 +21,11 @@ import type { ApiKeyService } from './services/api-key-service.js';
 import { integrationsModule } from './plugin.js';
 import { ApiKey } from './entities/api-key.entity.js';
 import { ApiKeyOrganizationMergeParticipant, type ApiKeyMergeParticipantDeps } from './merge/organization-merge-participant.js';
+import {
+  activeKeyIdsBoundTo,
+  makeRevokeKeyForWithdrawnAccountCommand,
+  type ApiKeyWithdrawalReason,
+} from './commands/api-key-revoke-for-withdrawn-account.command.js';
 
 /**
  * `api_keys` — the module `auth` reads at every request (feature 072, wave 2,
@@ -53,6 +63,8 @@ import { ApiKeyOrganizationMergeParticipant, type ApiKeyMergeParticipantDeps } f
 export interface ApiKeysCradle {
   readonly emFactory: () => EntityManager;
   readonly auditLogService: AuditPort;
+  /** Runs the revocation of a withdrawn service account's keys. */
+  readonly commandBus: Pick<CommandBus, 'run'>;
   readonly requireAdmin: RequireAdminFactory;
   /**
    * Who the acting admin is, from the production actor (feature 080, T051).
@@ -158,6 +170,34 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
   );
+
+  /**
+   * A bound key acts as its service account, so withdrawing the account
+   * revokes the key. `authenticate` already refuses a key whose account is
+   * blocked, deleted or anonymized; revoking it as well is what keeps an
+   * unblock or a restore from bringing it back. One Command per key, so each
+   * key's history names its own revocation.
+   *
+   * Subscribed through `ctx.subscribe`, so while this module is off nothing is
+   * revoked and the owner's write is untouched — the module behaves as if it
+   * were not installed. Run under a system scope: the announcement can come
+   * from an administrator's request, a buyer administrator's member removal or
+   * the retention sweep, and the revocation is the same consequence of each.
+   */
+  const revokeKeysOf = async (payload: unknown, reason: ApiKeyWithdrawalReason): Promise<void> => {
+    const { customerAccountId } = payload as { customerAccountId?: unknown };
+    if (typeof customerAccountId !== 'string') return;
+    const { emFactory, commandBus } = ctx.cradle<ApiKeysCradle>();
+    await withSystemScope('api_keys: revoke the keys of a withdrawn service account', async () => {
+      const ids = await activeKeyIdsBoundTo(emFactory().fork(), customerAccountId);
+      for (const apiKeyId of ids) {
+        await commandBus.run(makeRevokeKeyForWithdrawnAccountCommand({ apiKeyId, reason }));
+      }
+    });
+  };
+  ctx.subscribe(CUSTOMER_ACCOUNT_BLOCKED_EVENT, (payload) => revokeKeysOf(payload, 'service_account_blocked'));
+  ctx.subscribe(CUSTOMER_ACCOUNT_DELETED_EVENT, (payload) => revokeKeysOf(payload, 'service_account_removed'));
+  ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, (payload) => revokeKeysOf(payload, 'service_account_removed'));
 
   ctx.routes(async (app) => {
     // The factory's own plugin, not a re-registration: it mounts the admin
