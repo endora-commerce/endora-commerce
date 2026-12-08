@@ -146,6 +146,10 @@ import { CrmStatusPropagation } from './entities/crm-status-propagation.entity.j
 import { CrmTag } from './entities/crm-tag.entity.js';
 import { CrmOpportunityListSavedView } from './entities/crm-opportunity-list-saved-view.entity.js';
 import { CrmValueCountingStatus } from './entities/crm-value-counting-status.entity.js';
+import { CrmQuoteOpportunity } from './entities/crm-quote-opportunity.entity.js';
+import { CrmQuoteTriggerMapping } from './entities/crm-quote-trigger-mapping.entity.js';
+import { CrmQuoteTriggerOutcome } from './entities/crm-quote-trigger-outcome.entity.js';
+import { CrmSeedMark } from './entities/crm-seed-mark.entity.js';
 
 /**
  * `crm` — composed by the kernel container.
@@ -1516,9 +1520,10 @@ function readOrderStatusChange(payload: unknown): OrderStatusChange | null {
  * the package is installed; a missing array is answered with zero entities
  * registered and no error anywhere.
  *
- * Eighteen classes, the whole schema of the module: the Opportunity
- * (`@OrgScoped`), its ten children (`@TransitivelyScoped` through it) and
- * seven global tables (`@GlobalEntity`). Thirteen were here before the
+ * Twenty-two classes, the whole schema of the module: two `@OrgScoped`
+ * roots — the Opportunity and the quote pairing —, the Opportunity's eleven
+ * children (`@TransitivelyScoped` through it) and nine global tables
+ * (`@GlobalEntity`). Thirteen were here before the
  * first user story, so that no story changed a generated registry; the
  * fourteenth, `CrmOpportunityEvent`, came with User Stories 21 and 22. The
  * fifteenth and sixteenth came with the unread count of the Messages tab: a
@@ -1527,6 +1532,10 @@ function readOrderStatusChange(payload: unknown): OrderStatusChange | null {
  * `CrmOpportunityValueChange`, holds the values the platform audit log no
  * longer carries (issue #470). The eighteenth, a seventh global table,
  * `CrmOpportunityListSavedView`, holds the page's saved views (issue #1734).
+ * Quote-led mode (`specs/203-quote-led-crm/`) brought four: the pairing
+ * `CrmQuoteOpportunity` (`@OrgScoped` on the quote's buyer), an eleventh child,
+ * `CrmQuoteTriggerOutcome`, and two global tables, the trigger mapping
+ * `CrmQuoteTriggerMapping` and the one-off `CrmSeedMark`.
  */
 export const entities = [
   CrmMessageReadBaseline,
@@ -1544,6 +1553,10 @@ export const entities = [
   CrmOpportunityTag,
   CrmOpportunityValueChange,
   CrmOrderStatusMapping,
+  CrmQuoteOpportunity,
+  CrmQuoteTriggerMapping,
+  CrmQuoteTriggerOutcome,
+  CrmSeedMark,
   CrmStatusPropagation,
   CrmTag,
   CrmValueCountingStatus,

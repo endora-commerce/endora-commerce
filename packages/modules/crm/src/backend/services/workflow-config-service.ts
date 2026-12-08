@@ -215,7 +215,8 @@ export class WorkflowConfigService {
         if (patch.weight !== undefined) status.weight = patch.weight;
         if (patch.color !== undefined) status.color = patch.color;
 
-        if (patch.kind === 'closed') throw closedKindNotOffered(code);
+        // A status already `closed` may keep its kind; only moving into it is refused (T045 makes it mode-aware).
+        if (patch.kind === 'closed' && status.kind !== 'closed') throw closedKindNotOffered(code);
         if (patch.kind !== undefined && patch.kind !== status.kind) {
           // What a status means is stamped on the Opportunities in it
           // (`closedAt`, `closedKind`), so it changes only while none is.

@@ -1,4 +1,10 @@
-import type { OpportunityHookData, OpportunityOutbox, OpportunityRecord, OpportunityStatusKind } from '@endora-commerce/contracts';
+import {
+  legacyStatusKind,
+  type OpportunityHookData,
+  type OpportunityOutbox,
+  type OpportunityRecord,
+  type OpportunityStageKind,
+} from '@endora-commerce/contracts';
 import { isDeepStrictEqual } from 'util';
 import { effectiveOpportunityValue } from '../domain/effective-value.js';
 import type { CrmOpportunity } from '../entities/crm-opportunity.entity.js';
@@ -7,10 +13,13 @@ import { auditSnapshot, type ValueChangeKeys } from './opportunity-audit-state.j
 /**
  * An Opportunity row as the published {@link OpportunityRecord} — the one
  * mapping `opportunityReadPort` answers with and `crm.opportunity.create` /
- * `.update` hand their hooks. `statusKind` is the caller's to resolve: the
- * read port from the workflow graph, a Command from the status row it holds.
+ * `.update` hand their hooks. `stageKind` is the caller's to resolve: the
+ * read port from the workflow graph, a Command from the status row it holds;
+ * the record's `statusKind` is its legacy projection (`specs/203-quote-led-crm/`,
+ * `closed` reads as `lost`).
  */
-export function opportunityRecordOf(row: CrmOpportunity, statusKind: OpportunityStatusKind): OpportunityRecord {
+export function opportunityRecordOf(row: CrmOpportunity, stageKind: OpportunityStageKind): OpportunityRecord {
+  const statusKind = legacyStatusKind(stageKind);
   return {
     id: row.id,
     number: row.number,
@@ -44,7 +53,7 @@ const SNAPSHOT_FIELDS = ['assignedAdminUserId', 'expectedCloseDate', 'salesChann
  */
 export function opportunityHookData(
   row: CrmOpportunity,
-  statusKind: OpportunityStatusKind,
+  statusKind: OpportunityStageKind,
   snapshotBefore: Record<string, unknown> | null,
   values: ValueChangeKeys,
 ): OpportunityHookData {

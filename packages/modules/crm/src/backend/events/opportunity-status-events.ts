@@ -1,13 +1,15 @@
 import { randomUUID } from 'crypto';
 import {
   CRM_EVENTS,
+  legacyStatusKind,
+  legacyTransitionCause,
   opportunityStatusEventName,
   type OpportunityClosedEvent,
   type OpportunityStatusActor,
   type OpportunityStatusChangedEvent,
+  type OpportunityStageKind,
+  type OpportunityStageTransitionCause,
   type OpportunityStatusEvent,
-  type OpportunityStatusKind,
-  type OpportunityTransitionCause,
 } from '@endora-commerce/contracts';
 
 /**
@@ -57,11 +59,14 @@ export interface OpportunityStatusEventInput {
   salesChannelId: string | null;
   from: string;
   to: string;
-  fromKind: OpportunityStatusKind;
-  toKind: OpportunityStatusKind;
+  /** The true stage kinds (`specs/203-quote-led-crm/`); the legacy fields are projected. */
+  fromKind: OpportunityStageKind;
+  toKind: OpportunityStageKind;
   actor: OpportunityStatusActor;
-  cause: OpportunityTransitionCause;
+  cause: OpportunityStageTransitionCause;
   causeOrderId?: string | undefined;
+  causeQuoteRequestId?: string | undefined;
+  causeTrigger?: string | undefined;
   reason: string | null;
 }
 
@@ -75,18 +80,18 @@ export function buildOpportunityStatusEvent(input: OpportunityStatusEventInput):
     salesChannelId: input.salesChannelId,
     from: input.from,
     to: input.to,
-    fromKind: input.fromKind,
-    toKind: input.toKind,
+    fromKind: legacyStatusKind(input.fromKind),
+    toKind: legacyStatusKind(input.toKind),
     actor: input.actor,
-    cause: input.cause,
+    cause: legacyTransitionCause(input.cause),
     ...(input.causeOrderId ? { causeOrderId: input.causeOrderId } : {}),
     reason: input.reason,
     // `specs/203-quote-led-crm/` §4 — the true kinds and cause beside the legacy projection.
-    // Until the `closed` kind and the `quote_trigger` cause can occur (T045, T046) they equal
-    // the legacy values.
     fromStageKind: input.fromKind,
     toStageKind: input.toKind,
     stageCause: input.cause,
+    ...(input.causeQuoteRequestId ? { causeQuoteRequestId: input.causeQuoteRequestId } : {}),
+    ...(input.causeTrigger ? { causeTrigger: input.causeTrigger } : {}),
   };
 }
 

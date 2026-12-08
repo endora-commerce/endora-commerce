@@ -592,7 +592,12 @@ export const manifest = defineModuleManifest({
         host: 'organization',
         key: 'organization-opportunities',
         phase: 'records',
-        references: [{ entity: 'CrmOpportunity', property: 'organizationId', disposition: 're_point' }],
+        // `specs/203-quote-led-crm/` T014 — the payer Organization and the quote-led pairings follow too.
+        references: [
+          { entity: 'CrmOpportunity', property: 'organizationId', disposition: 're_point' },
+          { entity: 'CrmOpportunity', property: 'payerOrganizationId', disposition: 're_point' },
+          { entity: 'CrmQuoteOpportunity', property: 'organizationId', disposition: 're_point' },
+        ],
       },
       // US6, T085 — references naming a merged-away Project name the survivor
       // (`crm.opportunity_reference.merge_reassign`); the texts are not rewritten.

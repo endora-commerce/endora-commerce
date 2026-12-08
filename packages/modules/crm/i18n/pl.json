@@ -817,12 +817,5 @@
   "settingLabels.crm.board_card_fields.description": "Pola pokazywane na karcie tablicy szans sprzedaży, najwyżej sześć. Edytowane na ekranie procesu CRM.",
   "transactionalEmails.crm_event_reminder.name": "Przypomnienie o wydarzeniu",
   "transactionalEmails.crm_event_reminder.description": "Wysyłany do opiekuna szansy sprzedaży, gdy nadchodzi przypomnienie o jednym z jej wydarzeń, a nie ma go w panelu, by zobaczyć powiadomienie.",
-  "module.description": "Szanse sprzedaży z konfigurowalnym procesem statusów, za którym podążają powiązane zamówienia.",
-  "quoteLed.trigger.shared.label": "Udostępniona klientowi lub pierwsza odpowiedź",
-  "quoteLed.trigger.accepted.label": "Zaakceptowana przez klienta",
-  "quoteLed.trigger.converted.label": "Przekształcona w zamówienie",
-  "quoteLed.trigger.rejected.label": "Odrzucona przez klienta",
-  "quoteLed.trigger.canceled.label": "Anulowana przez operatora",
-  "quoteLed.trigger.draft_discarded.label": "Nieudostępniony szkic odrzucony",
-  "quoteLed.trigger.expired.label": "Wygasła"
+  "module.description": "Szanse sprzedaży z konfigurowalnym procesem statusów, za którym podążają powiązane zamówienia."
 }

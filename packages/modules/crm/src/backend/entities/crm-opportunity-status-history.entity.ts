@@ -3,7 +3,8 @@ import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legac
 import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 
-export type CrmStatusChangeCause = 'manual' | 'order_status' | 'system' | 'created';
+/** `quote_trigger` — a quote's progress in quote-led mode (`specs/203-quote-led-crm/` FR-042). */
+export type CrmStatusChangeCause = 'manual' | 'order_status' | 'system' | 'created' | 'quote_trigger';
 
 /**
  * One status change of an Opportunity, append-only. A row is written at
@@ -23,6 +24,8 @@ export class CrmOpportunityStatusHistory {
     | 'changedAt'
     | 'actorAdminUserId'
     | 'causeOrderId'
+    | 'causeQuoteRequestId'
+    | 'causeTrigger'
     | 'reason';
 
   @PrimaryKey({ type: 'uuid' })
@@ -51,6 +54,17 @@ export class CrmOpportunityStatusHistory {
   /** Set when `cause = 'order_status'`. */
   @Property({ type: 'uuid', nullable: true })
   causeOrderId?: string | null;
+
+  /** The quote whose progress moved the Opportunity, when `cause = 'quote_trigger'` — by value. */
+  @Property({ type: 'uuid', nullable: true })
+  causeQuoteRequestId?: string | null;
+
+  /**
+   * The trigger code, set exactly when `cause = 'quote_trigger'` (a check constraint) — the hook
+   * for a later reason dictionary (FR-044).
+   */
+  @Property({ type: 'string', length: 64, nullable: true })
+  causeTrigger?: string | null;
 
   @Property({ type: 'text', nullable: true })
   reason?: string | null;

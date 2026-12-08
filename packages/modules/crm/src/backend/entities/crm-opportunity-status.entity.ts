@@ -1,15 +1,17 @@
 import { OptionalProps } from '@mikro-orm/core';
 import { Entity, PrimaryKey, Property, Unique } from '@mikro-orm/decorators/legacy';
 import { GlobalEntity } from '@endora-commerce/platform/tenancy';
+import type { OpportunityStageKind } from '@endora-commerce/contracts';
 import { randomUUID } from 'crypto';
 
-export type CrmOpportunityStatusKind = 'open' | 'won' | 'lost';
+/** The stage kind (`specs/203-quote-led-crm/` FR-053): `closed` is neither won nor lost. */
+export type CrmOpportunityStatusKind = OpportunityStageKind;
 
 /**
  * A named state in the configurable Opportunity workflow. `code` is the stable
  * identifier `crm_opportunities.status_code` holds by value; it is immutable
  * after create. `kind` says what the status means for the Opportunity — still
- * worked, or closed as won / lost. At most one row is initial (a partial unique
+ * worked, or closed as won, lost or neither (`closed`). At most one row is initial (a partial unique
  * index); the service requires exactly one, and that it is `open`.
  *
  * Platform-wide configuration, as `OrderStatus` is.

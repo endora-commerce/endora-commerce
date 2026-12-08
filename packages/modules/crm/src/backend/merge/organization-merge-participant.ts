@@ -13,8 +13,9 @@ import {
 
 /**
  * The `crm` participant of an Organization merge (`specs/192-organization-merge/`
- * T062, `contracts/merge-participant.md`): the loser's Opportunities follow the
- * survivor in the `records` phase, through `crm.opportunity.merge_reassign`.
+ * T062, `contracts/merge-participant.md`): the loser's Opportunities, the
+ * Opportunities it pays for and its quote-led pairings (`specs/203-quote-led-crm/`)
+ * follow the survivor in the `records` phase, through `crm.opportunity.merge_reassign`.
  *
  * No permission and no presence check: the host's start was the gate, and the
  * runner never calls a participant whose module is off — while `crm` is off its
