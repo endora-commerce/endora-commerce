@@ -6,9 +6,16 @@ import {
   mfaActivateRequestSchema,
   mfaDisableRequestSchema,
   mfaRegenerateRequestSchema,
+  mfaSocialLinkTicketRequestSchema,
   mfaSocialUnlinkParamsSchema,
 } from '@endora-commerce/contracts';
-import type { AdminAuthenticationOrigin, MfaLoginContext, MfaSubjectRef } from '@endora-commerce/contracts';
+import type {
+  AdminAuthenticationOrigin,
+  MfaLoginContext,
+  MfaSocialLinkTicketResponse,
+  MfaSocialProvider,
+  MfaSubjectRef,
+} from '@endora-commerce/contracts';
 import { readKnownDevice } from './known-device-cookie.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
@@ -232,6 +239,47 @@ export async function registerMfaSelfServiceRoutes(
       return { data: { status: 'unlinked' as const, provider } };
     },
   );
+
+}
+
+/**
+ * `POST /api/v1/account/mfa/social-links/:provider/link` — begin linking a
+ * sign-in provider to the signed-in customer's account. Customer surface only,
+ * and registered only where federated sign-in is configured, since the link is
+ * completed through it.
+ *
+ * The account holder confirms they are present — the account password or a
+ * current second-factor code, as switching two-step verification off asks — and
+ * gets a single-use ticket, which the storefront sends the browser to the
+ * customer OAuth `start` with. Refused for a session opened on the holder's
+ * behalf, and for a provider the account already holds an identity of, before
+ * any check is spent.
+ */
+export async function registerMfaSocialLinkTicketRoute(
+  app: FastifyInstance,
+  opts: Pick<
+    MfaSelfServiceOptions,
+    'requireGuard' | 'resolveSubjectId' | 'isOnBehalf' | 'socialLinkService' | 'verifySecondFactor' | 'verifyAccountPassword'
+  > & {
+    issueLinkTicket: (subject: MfaSubjectRef, provider: MfaSocialProvider) => Promise<string>;
+  },
+): Promise<void> {
+  app.post(
+    '/api/v1/account/mfa/social-links/:provider/link',
+    {
+      preHandler: opts.requireGuard,
+      schema: { params: mfaSocialUnlinkParamsSchema, body: mfaSocialLinkTicketRequestSchema },
+    },
+    async (request): Promise<MfaSocialLinkTicketResponse> => {
+      const { provider } = mfaSocialUnlinkParamsSchema.parse(request.params);
+      const body = mfaSocialLinkTicketRequestSchema.parse(request.body);
+      refuseOnBehalf(opts.isOnBehalf?.(request) ?? false);
+      const subject: MfaSubjectRef = { subjectType: 'customer', subjectId: opts.resolveSubjectId(request) };
+      await opts.socialLinkService.assertProviderFree(subject, provider);
+      await reauthenticate(opts, subject, body, originOf(request, 'customer'));
+      return { data: { ticket: await opts.issueLinkTicket(subject, provider) } };
+    },
+  );
 }
 
 /**
@@ -285,7 +333,7 @@ async function asSignedInRefusal<T>(work: Promise<T>): Promise<T> {
 
 /** Re-auth on self-disable: a current TOTP/recovery code or the password. */
 async function reauthenticate(
-  opts: MfaSelfServiceOptions,
+  opts: Pick<MfaSelfServiceOptions, 'verifySecondFactor' | 'verifyAccountPassword'>,
   subject: MfaSubjectRef,
   body: { code?: string | undefined; password?: string | undefined },
   context: AdminAuthenticationOrigin,

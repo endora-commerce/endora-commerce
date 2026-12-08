@@ -1,8 +1,8 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import type { AuthSessionPort, AuthSessionReadPort } from '@endora-commerce/contracts';
-import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { effectiveState } from '@endora-commerce/platform/kernel';
+import type { ModuleContext, SettingsReadPort } from '@endora-commerce/platform/kernel';
+import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import type { AdminPermissionChecker } from '@endora-commerce/platform/kernel';
 import { authPlugin, promoteAdminActor, type CustomerSessionAccount } from './plugin.js';
 import { createRequireAdmin, createRequireAdminAny } from './require-admin.js';
@@ -10,6 +10,7 @@ import { createRequireCustomer } from './require-customer.js';
 import { AuthSessionReadService, createAuthSessionPort } from './services/session-port.js';
 import { Session } from './entities/session.entity.js';
 import { SessionService } from './services/session-service.js';
+import { readAdminIdleMinutes } from './services/admin-idle-window.js';
 
 /**
  * `auth` — the module every other module's guards read (feature 072, T078).
@@ -70,9 +71,19 @@ export interface AuthCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  // The administrator idle window is the kernel's `admin.idle_logout_minutes`
+  // setting, read per session load through the kernel-owned settings reader
+  // (cached in-process and in Redis), so a changed value applies to the next
+  // request. `lazyPort` because the reader is resolved at call time.
+  const settingsReadPort = lazyPort<SettingsReadPort>(ctx, 'settingsReadPort');
   ctx.di.register({
     sessionService: ctx
-      .asFunction(({ emFactory, redis }: AuthCradle) => new SessionService(emFactory, redis))
+      .asFunction(
+        ({ emFactory, redis }: AuthCradle) =>
+          new SessionService(emFactory, redis, {
+            idleTimeoutMinutes: () => readAdminIdleMinutes(settingsReadPort),
+          }),
+      )
       .singleton(),
   });
 

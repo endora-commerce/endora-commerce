@@ -27,7 +27,7 @@ import {
  *   the second step is completed by the MFA module's verify endpoint. When no
  *   port is present (or it returns `proceed`), login issues the session exactly
  *   as before (password-only fallback, FR-033).
- * - logout: destroy session.
+ * - logoutByCookie: destroy the session the cookie proves.
  * - changePassword: argon2 verify of `currentPassword`, inside the sign-in
  *   attempt limit; reject with 401 CURRENT_PASSWORD_INVALID otherwise (429
  *   while the limit's wait runs); rehash + persist, then end every
@@ -311,5 +311,16 @@ export class CustomerAuthService {
 
   async logout(sessionId: string): Promise<void> {
     await this.sessionService.destroySession(sessionId);
+  }
+
+  /**
+   * Sign out the session `sessionCookieValue` proves. A value that resolves to
+   * no session — a token that does not match, an ended session, a bare id —
+   * ends nothing.
+   */
+  async logoutByCookie(sessionCookieValue: string): Promise<void> {
+    const resolved = await this.sessionService.loadSession(sessionCookieValue);
+    if (!resolved) return;
+    await this.sessionService.destroySession(resolved.session.id);
   }
 }

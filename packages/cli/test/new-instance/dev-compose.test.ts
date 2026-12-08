@@ -202,12 +202,15 @@ describe('FR-100…FR-102 — a runnable services file, at the root and not unde
       expect(Array.isArray(ports), `\`${name}\` publishes no host port`).toBe(true);
       published.set(name, (ports as readonly string[]).map(String));
     }
-    expect(published.get('postgres')).toEqual(['${POSTGRES_PORT:-5432}:5432']);
-    expect(published.get('redis')).toEqual(['${REDIS_PORT:-6379}:6379']);
-    expect(published.get('meilisearch')).toEqual(['${MEILISEARCH_PORT:-7700}:7700']);
+    // Bound to 127.0.0.1 unless the operator sets the address: a development
+    // database answers on the machine it runs on, not on every network it joins.
+    const bind = '${DEV_SERVICES_BIND_ADDRESS:-127.0.0.1}';
+    expect(published.get('postgres')).toEqual([`${bind}:\${POSTGRES_PORT:-5432}:5432`]);
+    expect(published.get('redis')).toEqual([`${bind}:\${REDIS_PORT:-6379}:6379`]);
+    expect(published.get('meilisearch')).toEqual([`${bind}:\${MEILISEARCH_PORT:-7700}:7700`]);
     expect(published.get('mailpit')).toEqual([
-      '${MAILPIT_SMTP_PORT:-1025}:1025',
-      '${MAILPIT_UI_PORT:-8025}:8025',
+      `${bind}:\${MAILPIT_SMTP_PORT:-1025}:1025`,
+      `${bind}:\${MAILPIT_UI_PORT:-8025}:8025`,
     ]);
   });
 
@@ -334,6 +337,33 @@ describe('T1-E / defect F-2 — the image tags agree by instrument rather than b
           `${file} probes ${name} differently from packages/cli/src/new-instance/deploy.ts`,
         ).toEqual((serviceOf(document, name)['healthcheck'] as YamlMapping)['test']);
       }
+    }
+  });
+
+  it('this repository\'s own development composes listen on 127.0.0.1 by default', () => {
+    // The same binding the catalogue renders, so a checkout of this repository
+    // and a generated instance answer on the same addresses.
+    for (const file of ['docker-compose.yml', '.warden/warden-env.yml']) {
+      const infra = parseComposeYaml(readFileSync(join(repositoryRoot(), file), 'utf8'));
+      const services = infra['services'] as YamlMapping;
+      let seen = 0;
+      for (const name of serviceNames(infra)) {
+        const ports = (services[name] as YamlMapping)['ports'];
+        if (!Array.isArray(ports)) continue;
+        // `compose-yaml.ts` keeps a trailing comment and the quotes around it
+        // on the scalar; Compose does not.
+        const values = (ports as readonly unknown[])
+          .map(String)
+          .map((port) => port.replace(/\s+#.*$/, '').replace(/^'(.*)'$/, '$1'));
+        for (const port of values) {
+          seen += 1;
+          expect(
+            port.startsWith('${DEV_SERVICES_BIND_ADDRESS:-127.0.0.1}:'),
+            `${file}: ${name} publishes ${port} on every address`,
+          ).toBe(true);
+        }
+      }
+      expect(seen, `${file} publishes no port at all`).toBeGreaterThan(0);
     }
   });
 

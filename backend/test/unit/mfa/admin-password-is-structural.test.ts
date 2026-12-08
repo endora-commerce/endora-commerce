@@ -47,6 +47,7 @@ describe('the admin arm needs no passwordSetAt (issue #222)', () => {
       () => em as unknown as EntityManager,
       {
         resolveCustomerByEmail: async () => null,
+        resolveCustomerById: async () => null,
         autoCreateCustomer: async () => ({ id: 'never-reached' }),
         resolveAdminByEmail,
       },

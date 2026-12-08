@@ -11,9 +11,10 @@ import type { SessionService } from './services/session-service.js';
  * `sessions.last_seen_at` is the platform's one record of "this person is
  * here". Feature 040 stamped it for customers; an administrator's stayed at
  * the sign-in time, so nothing could say whether an administrator is online.
- * The plugin now stamps the session behind the **admin cookie** too — the same
- * fire-and-forget call, throttled inside the session service — and nothing
- * else changes: what a customer cookie stamps is what it stamped before.
+ * The session behind the **admin cookie** is stamped too, but not by the
+ * plugin: `SessionService.loadSession` refreshes it for every administrator
+ * session it admits, because the server-side idle window is measured from it.
+ * What a customer cookie stamps is what it stamped before.
  *
  * The session store is a stand-in that records the calls; how a stamp is
  * throttled and stored is the service's, and is measured against a real
@@ -82,14 +83,14 @@ describe('auth plugin — presence', () => {
     return (response.json() as { actor: string }).actor;
   };
 
-  it('stamps the admin session of a request that carries the admin cookie', async () => {
+  it('leaves the admin session’s stamp to the session service, which made it while loading', async () => {
     expect(await ask({ [ADMIN_SESSION_COOKIE_NAME]: ADMIN_COOKIE })).toBe('admin');
-    expect(touched).toEqual(['s-admin']);
+    expect(touched).toEqual([]);
   });
 
-  it('stamps both sessions of a request that carries both', async () => {
+  it('stamps the customer session of a request that carries both cookies', async () => {
     await ask({ [ADMIN_SESSION_COOKIE_NAME]: ADMIN_COOKIE, [SESSION_COOKIE_NAME]: CUSTOMER_COOKIE });
-    expect(touched.sort()).toEqual(['s-admin', 's-customer']);
+    expect(touched).toEqual(['s-customer']);
   });
 
   it('stamps a customer session and an impersonation, as before', async () => {
@@ -115,6 +116,6 @@ describe('auth plugin — presence', () => {
     touch = async () => {
       throw new Error('redis is away');
     };
-    expect(await ask({ [ADMIN_SESSION_COOKIE_NAME]: ADMIN_COOKIE })).toBe('admin');
+    expect(await ask({ [SESSION_COOKIE_NAME]: CUSTOMER_COOKIE })).toBe('customer');
   });
 });

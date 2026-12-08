@@ -270,6 +270,15 @@ function backendEnvironment(declared: readonly EnvironmentInput[]): readonly str
   ];
 }
 
+/** The variable that moves the address the development services listen on. */
+export const DEV_BIND_ADDRESS_VARIABLE = 'DEV_SERVICES_BIND_ADDRESS';
+
+/** Where they listen when nothing sets it: this machine only. */
+export const DEV_BIND_ADDRESS_DEFAULT = '127.0.0.1';
+
+/** The host-address half of every development `ports:` entry. */
+const DEV_BIND_ADDRESS = `\${${DEV_BIND_ADDRESS_VARIABLE}:-${DEV_BIND_ADDRESS_DEFAULT}}`;
+
 /**
  * Every service the examples can hold, with the host it belongs to (R1.4), in
  * the rendering the caller asked for (FR-103).
@@ -304,6 +313,12 @@ function services(
    * workspace the same run wrote (FR-104), so the only way they reach these is
    * a published port. Each one is overridable, because two checkouts on one
    * machine is the ordinary case and a fixed 5432 makes the second one fail.
+   *
+   * Each is published on {@link DEV_BIND_ADDRESS_DEFAULT} unless
+   * {@link DEV_BIND_ADDRESS_VARIABLE} says otherwise: the processes reaching
+   * them run on the same machine, and a development database with a default
+   * password answers nobody else. Setting the variable to `0.0.0.0` in `.env`
+   * is how an operator publishes them on every interface, deliberately.
    */
   const published = (
     ports: readonly (readonly [variable: string, host: number, container: number])[],
@@ -314,7 +329,7 @@ function services(
           '    ports:',
           ...ports.map(
             ([variable, host, container]) =>
-              `      - '\${${variable}:-${String(host)}}:${String(container)}'`,
+              `      - '${DEV_BIND_ADDRESS}:\${${variable}:-${String(host)}}:${String(container)}'`,
           ),
         ];
   const all: ExampleService[] = [
@@ -713,6 +728,10 @@ const DEVELOPMENT_HEADER: readonly string[] = [
   '# `.env` you have never opened. Set any of them in `.env` beside this file to',
   '# override one — two checkouts on one machine want different host ports.',
   '#',
+  '# Every port below listens on 127.0.0.1, this machine only. To reach one from',
+  '# another machine on purpose, set DEV_SERVICES_BIND_ADDRESS=0.0.0.0 in `.env`',
+  '# (or the address of one interface) and change the default passwords first.',
+  '#',
   '# IT IS NOT A DEPLOYMENT, and it is deliberately not at one of Compose\'s four',
   '# default filenames: a bare `docker compose up` in this tree finds nothing.',
   '# The examples for a machine you own are in `deploy/` — they pull images you',
@@ -829,7 +848,10 @@ export function developmentPublishedPorts(document: string): readonly PublishedP
       service = name[1]!;
       continue;
     }
-    const port = /^\s+-\s+['"]?\$\{([A-Z0-9_]+):-(\d+)\}:\d+['"]?\s*$/.exec(line);
+    // An optional host address first — `${DEV_SERVICES_BIND_ADDRESS:-127.0.0.1}:`
+    // or a literal one — and then the port this reads.
+    const port =
+      /^\s+-\s+['"]?(?:(?:\$\{[A-Z0-9_]+:-[^}]*\}|[0-9.]+|\[[0-9a-fA-F:]+\]):)?\$\{([A-Z0-9_]+):-(\d+)\}:\d+['"]?\s*$/.exec(line);
     if (port !== null) found.push({ variable: port[1]!, fallback: Number(port[2]), service });
   }
   return found;
@@ -1514,6 +1536,55 @@ export function argDeclarations(
   });
 }
 
+/** Where the build-context ignore file is written, relative to the instance root. */
+export const DOCKER_IGNORE_PATH = '.dockerignore';
+
+/**
+ * The root `.dockerignore` every image example builds against.
+ *
+ * Every Dockerfile here builds from the root of the instance, so the build
+ * context is the whole tree unless this file says otherwise — the `.env` the
+ * scaffold writes at the root with the secrets it generated, `deploy/.env`
+ * with the production ones, every member's installed `node_modules` and the
+ * assets the local adapter wrote. A pattern with no `**` matches the top level
+ * only, which is why every pattern that names a file kind is recursive.
+ *
+ * One rendering, whatever the member set: the admin's line keeps the one
+ * `.env.*` file its build reads and is inert in a tree with no admin. That is
+ * also what lets `endora upgrade` write it into an existing instance without
+ * asking which members it has.
+ */
+export function dockerIgnore(): string {
+  return `${[
+    '# What `docker build` leaves out of the context. Every Dockerfile under deploy/',
+    '# builds from this directory, so without this file the whole tree is sent —',
+    '# your .env files with it. A pattern with no `**/` matches the top level only.',
+    '',
+    '# Configuration: every .env at any depth, and every variant of it. The',
+    '# examples hold no value and stay.',
+    '**/.env',
+    '**/.env.*',
+    '!**/.env.example',
+    '# The admin bundle\'s base path is read from this committed file at build time.',
+    '# It holds no secret; see deploy/Dockerfile.admin.',
+    '!admin/.env.production',
+    'deploy/.env',
+    '',
+    '# Installed dependencies and build output: each image installs and builds its own.',
+    '**/node_modules',
+    '**/dist',
+    '**/*.tsbuildinfo',
+    'docs/build',
+    'docs/.docusaurus',
+    '',
+    '# Local data the backend writes while it runs (the local assets adapter).',
+    'backend/var',
+    '',
+    '# Version control.',
+    '.git',
+  ].join('\n')}\n`;
+}
+
 function backendDockerfile(input: DeployInput): string {
   return `${[
     '# syntax=docker/dockerfile:1.7',
@@ -1540,8 +1611,13 @@ function backendDockerfile(input: DeployInput): string {
     ...memberManifests(input),
     'RUN pnpm install --frozen-lockfile',
     '',
-    '# --- the application ---',
-    'COPY . .',
+    '# --- the application: what its build reads, and nothing else ---',
+    '# Named rather than `COPY . .`: the backend compiles `backend/src` and the',
+    '# overlay code under `apps/`, and a file outside those two has no reason to be',
+    '# in the image. `.dockerignore` at the root keeps every `.env`, the installed',
+    '# `node_modules` and `backend/var` out of both.',
+    'COPY apps/ apps/',
+    'COPY backend/ backend/',
     '# The layer\'s own build command, and not a second spelling of it. Change what',
     '# `build:backend` runs and this image follows with no edit here.',
     'RUN pnpm run build:backend',
@@ -1551,6 +1627,12 @@ function backendDockerfile(input: DeployInput): string {
     'ENV NODE_ENV=production',
     'ENV PORT=3001',
     'WORKDIR /app/backend',
+    '# The process runs as `node`, the unprivileged user the base image ships. The',
+    '# local-filesystem assets adapter writes under backend/var, which the compose',
+    '# example mounts a volume over: created here and owned by that user, a new',
+    '# volume takes its owner from it.',
+    'RUN mkdir -p /app/backend/var && chown node:node /app/backend/var',
+    'USER node',
     'EXPOSE 3001',
     '',
     '# The command is a supervising parent, not the API: Docker restarts a',
@@ -1604,7 +1686,8 @@ function adminDockerfile(input: DeployInput): string {
     '# unless the admin shares a host with the storefront (nginx.paths.example.conf):',
     '# then commit `admin/.env.production` holding the line `ADMIN_BASE_PATH=/admin/`.',
     '# Vite reads that file for a production build, it holds no secret, and it is in',
-    '# this build\'s context — where the git-ignored `admin/.env` is not guaranteed to be.',
+    '# this build\'s context — where the git-ignored `admin/.env` never is: the root',
+    '# `.dockerignore` leaves every other `.env` out.',
     '# The layer\'s own build command. It runs `endora generate` first, so the',
     '# registry the bundle is built from is this install\'s.',
     'RUN pnpm run build:admin',
@@ -1747,14 +1830,17 @@ function deployReadme(input: DeployInput, written: readonly string[]): string {
           '',
           '1. **The API allows a browser in by origin.** `CORS_ALLOWED_ORIGINS` in the backend',
           '   host\'s `.env` must contain the admin\'s and the storefront\'s public origins,',
-          '   exactly as a browser sends them: scheme, host, port, no trailing slash.',
+          '   exactly as a browser sends them: scheme, host, port, no trailing slash. The same',
+          '   list decides which pages may send the API a write that carries cookies; one from',
+          '   any other page is refused with `REQUEST_ORIGIN_NOT_ALLOWED`.',
           '2. **The API origin is bound at build time.** The admin bundle (`VITE_API_BASE_URL`)',
           '   and the storefront\'s browser values (`NEXT_PUBLIC_API_BASE_URL`) are inlined when',
           '   each is built, so a changed API origin is a rebuild of both, not a restart.',
           '3. **The three public origins must be same-site** — one registrable domain, as in',
           '   `api.example.com`, `admin.example.com` and `shop.example.com`. Both session',
-          '   cookies are host-only and `SameSite=Lax`, so a browser does not send them from a',
-          '   page on another site. Nothing checks this for you.',
+          '   cookies are host-only — the storefront\'s `SameSite=Lax`, the admin\'s',
+          '   `SameSite=Strict` — so a browser does not send them from a page on another site.',
+          '   Nothing checks this for you.',
           '4. **The admin shows the screens of the modules its own build installed.** An admin',
           '   image built from another tree must come from one that declares the module set the',
           '   API composes — the same release, and the same module list.',

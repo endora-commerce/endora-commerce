@@ -110,6 +110,8 @@ interface Harness {
   /** Issue #652 — what the preferred-language capture was asked, in order. */
   captured: Array<[string, string]>;
   setCaptureFails: (fails: boolean) => void;
+  /** The links the fake link service holds, keyed `provider:sub`, valued by account id. */
+  links: Map<string, string>;
 }
 
 async function build(
@@ -148,6 +150,7 @@ async function build(
   let completion: CustomerSignInCompletion = { cartMerge: null, clearAnonymousCartCookie: false };
   const captured: Array<[string, string]> = [];
   let captureFails = false;
+  const links = new Map<string, string>();
 
   const beginLogin = vi.fn(async () => decision);
   const createSession = vi.fn(async () => ({
@@ -202,6 +205,23 @@ async function build(
         captured.push([customerAccountId, tag]);
       },
     },
+    socialLinkService: {
+      holderOf: async (provider, sub) => {
+        const holder = links.get(`${provider}:${sub}`);
+        return holder ? { subjectType: 'customer', subjectId: holder } : null;
+      },
+      link: async (subject, identity) => {
+        links.set(`${identity.provider}:${identity.providerSubject}`, subject.subjectId);
+      },
+    },
+    // The account's own session is the cookie `own-c1`; `on-behalf-c1` is one
+    // an administrator opened for it.
+    customerSessionOf: (request) => {
+      const cookie = request.cookies?.['b2b_session'];
+      if (cookie === 'own-c1') return { customerAccountId: 'c1', onBehalf: false };
+      if (cookie === 'on-behalf-c1') return { customerAccountId: 'c1', onBehalf: true };
+      return null;
+    },
   });
   await app.ready();
 
@@ -234,6 +254,7 @@ async function build(
     setCaptureFails: (fails) => {
       captureFails = fails;
     },
+    links,
   };
 }
 
@@ -698,6 +719,9 @@ describe('federated sign-in — the second factor', () => {
     const res = await callback(h, state, { [OAUTH_BINDING_COOKIE_NAME]: binding! }, 'admin');
     expect(res.headers['location']).toBe(`${ADMIN}/`);
     expect(sessionCookie(res, 'b2b_admin_session')?.value).toBe('session-cookie');
+    // Set on the provider's top-level redirect back, which a browser accepts for
+    // a Strict cookie; the Admin UI's own calls after it are same-site.
+    expect(sessionCookie(res, 'b2b_admin_session')?.sameSite).toBe('Strict');
   });
 });
 
@@ -1138,5 +1162,106 @@ describe('federated sign-in — the storefront gets a code, never a sentence (is
     const { state, binding } = await start(h, 'admin');
     const res = await callback(h, state, { [OAUTH_BINDING_COOKIE_NAME]: binding! }, 'admin');
     expect(res.headers['location']).toBe(`${ADMIN}/login?error=no_matching_account`);
+  });
+});
+
+describe('linking a provider to a signed-in account', () => {
+  let h: Harness;
+  beforeEach(async () => {
+    h = await build();
+  });
+  afterEach(async () => {
+    await h.app.close();
+  });
+
+  async function startLink(ticket: string, provider: 'google' | 'microsoft' = 'google') {
+    const secret = randomBytes(32).toString('base64url');
+    const query = new URLSearchParams({ next: '/pl/account/security', binding: sha256(secret), linkTicket: ticket });
+    const response = await h.app.inject({
+      method: 'GET',
+      url: `/api/v1/auth/customer/oauth/${provider}/start?${query.toString()}`,
+    });
+    expect(response.statusCode).toBe(302);
+    return { response, secret };
+  }
+
+  async function linkCallback(ticket: string) {
+    const { response, secret } = await startLink(ticket);
+    const state = new URL(response.headers['location'] as string).searchParams.get('state')!;
+    const binding = response.cookies.find((c) => c.name === OAUTH_BINDING_COOKIE_NAME)?.value;
+    const back = await callback(h, state, { [OAUTH_BINDING_COOKIE_NAME]: binding! });
+    return { back, secret };
+  }
+
+  const ticketFor = (subjectId = 'c1', provider: 'google' | 'microsoft' = 'google') =>
+    h.challengeStore.issueLinkTicket({ subjectType: 'customer', subjectId, provider });
+
+  it('signs nobody in: the callback hands off a link, marked for the storefront', async () => {
+    const { back } = await linkCallback(await ticketFor());
+    expect(h.signInCustomer).not.toHaveBeenCalled();
+    expect(h.beginLogin).not.toHaveBeenCalled();
+    const location = new URL(back.headers['location'] as string);
+    expect(`${location.origin}${location.pathname}`).toBe(`${STOREFRONT}${COMPLETE}`);
+    expect(location.searchParams.get('intent')).toBe('link');
+  });
+
+  it('links for the account’s own session and answers where to return', async () => {
+    const { back, secret } = await linkCallback(await ticketFor());
+    const res = await exchange(h, handoffCode(back), secret, { b2b_session: 'own-c1' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().data).toEqual({
+      status: 'linked',
+      provider: 'google',
+      redirectPath: '/pl/account/security?linked=google',
+    });
+    expect([...h.links]).toEqual([['google:sub-buyer@example.com', 'c1']]);
+    expect(h.createSession).not.toHaveBeenCalled();
+    expect(sessionCookie(res, 'b2b_session')).toBeUndefined();
+  });
+
+  it.each([
+    ['no session', {}],
+    ['a session opened on the holder’s behalf', { b2b_session: 'on-behalf-c1' }],
+    ['another account’s session', { b2b_session: 'someone-else' }],
+  ])('writes nothing for %s', async (_label, cookies) => {
+    const { back, secret } = await linkCallback(await ticketFor());
+    expectHandoffRefused(await exchange(h, handoffCode(back), secret, cookies));
+    expect(h.links.size).toBe(0);
+  });
+
+  it('sends an identity another account holds back to the account settings page', async () => {
+    h.links.set('google:sub-buyer@example.com', 'c2');
+    const { back } = await linkCallback(await ticketFor());
+    const location = new URL(back.headers['location'] as string);
+    expect(location.origin).toBe(STOREFRONT);
+    expect(location.pathname).toBe('/pl/account/security');
+    expect(location.searchParams.get('error')).toBe('identity_linked_elsewhere');
+    expect(h.links.get('google:sub-buyer@example.com')).toBe('c2');
+  });
+
+  it('takes a ticket once, and only for the provider it was issued for', async () => {
+    const ticket = await ticketFor();
+    await startLink(ticket);
+    const again = await startLink(ticket);
+    const location = new URL(again.response.headers['location'] as string);
+    expect(location.pathname).toBe('/pl/account/security');
+    expect(location.searchParams.get('error')).toBe('sign_in_expired');
+
+    const other = await startLink(await ticketFor('c1', 'microsoft'), 'google');
+    expect(new URL(other.response.headers['location'] as string).searchParams.get('error')).toBe('sign_in_expired');
+  });
+
+  it('a link the provider refused returns to the account settings page', async () => {
+    const { response } = await startLink(await ticketFor());
+    const state = new URL(response.headers['location'] as string).searchParams.get('state')!;
+    const binding = response.cookies.find((c) => c.name === OAUTH_BINDING_COOKIE_NAME)?.value;
+    const back = await h.app.inject({
+      method: 'GET',
+      url: `/api/v1/auth/customer/oauth/google/callback?error=access_denied&state=${encodeURIComponent(state)}`,
+      cookies: { [OAUTH_BINDING_COOKIE_NAME]: binding! },
+    });
+    const location = new URL(back.headers['location'] as string);
+    expect(location.pathname).toBe('/account/security');
+    expect(location.searchParams.get('error')).toBe('sign_in_cancelled');
   });
 });

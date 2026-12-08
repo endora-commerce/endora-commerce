@@ -55,6 +55,7 @@ export class Cart {
     | 'submittedForApprovalAt'
     | 'approvedAt'
     | 'approvedByCustomerAccountId'
+    | 'approvedContentsFingerprint'
     | 'rejectedAt'
     | 'rejectedByActor'
     | 'rejectedReason'
@@ -105,6 +106,17 @@ export class Cart {
 
   @Property({ type: 'uuid', nullable: true })
   approvedByCustomerAccountId?: string | null;
+
+  /**
+   * What the approval covers: the fingerprint of the lines (product, variant,
+   * quantity, unit price) and the payer the basket was approved with
+   * (`approvedContentsFingerprint` in `cart-approval-contents.ts`). Written by
+   * the approval, cleared when the basket leaves `approved`; placement orders
+   * an `approved` basket only while the basket still answers it, so a basket
+   * with none is not ordered as approved.
+   */
+  @Property({ type: 'string', length: 64, nullable: true })
+  approvedContentsFingerprint?: string | null;
 
   @Property({ type: 'datetime', nullable: true })
   rejectedAt?: Date | null;

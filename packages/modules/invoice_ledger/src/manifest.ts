@@ -13,6 +13,10 @@ export const invoiceLedgerSettingsManifest = defineModuleSettingsManifest({
   settings: [
     {
       code: INVOICE_LEDGER_SETTING_CODES.NUMBERING_MODE,
+      // The owning module's codes, required by the generic Settings routes on top of
+      // `settings:read` / `settings:write` — the same codes its own screen asks for.
+      readPermission: INVOICE_LEDGER_READ_PERMISSION,
+      writePermission: INVOICE_LEDGER_WRITE_PERMISSION,
       name: 'Invoice numbering source',
       description:
         'Whether issued VAT numbers stay Endora-assigned (mode A) or wait for the ledger vendor (mode B). Sales-channel value overrides the instance default.',
@@ -23,6 +27,8 @@ export const invoiceLedgerSettingsManifest = defineModuleSettingsManifest({
     },
     {
       code: INVOICE_LEDGER_SETTING_CODES.KSEF_ROUTING,
+      readPermission: INVOICE_LEDGER_READ_PERMISSION,
+      writePermission: INVOICE_LEDGER_WRITE_PERMISSION,
       name: 'KSeF submission routing',
       description:
         'Native leaves submission to the platform (a KSeF submission module, when one is installed). Vendor skips native enqueue even when the ledger adapter is off. Sales-channel value overrides the instance default.',
