@@ -12,6 +12,7 @@ import { quoteTriggerSentence } from '../domain/quote-trigger-sentences.js';
 import {
   triggerReason,
   triggersOf,
+  triggersOwedBy,
   type QuoteEventKind,
   type TriggerQuoteFacts,
   type TriggerReason,
@@ -88,6 +89,30 @@ export class QuoteTriggerService {
       outcomes.push(outcome);
       if (trigger === 'shared') sharedTriggerAt = new Date();
     }
+    return outcomes;
+  }
+
+  /**
+   * The sweep's catch-up (research R-07): the triggers the quote's **record** owes, applied when
+   * the Opportunity has no outcome for them — a handler the best-effort bus dropped. Only the
+   * owed triggers after the last one already settled are applied, so a late `shared` never moves
+   * an Opportunity back behind an `accepted` that was applied. R-06's rules apply as for an event.
+   */
+  async catchUp(
+    quote: TriggerQuoteRecord & Pick<QuoteRequestRecord, 'status' | 'payerFixedAt'>,
+  ): Promise<QuoteTriggerOutcome[]> {
+    if (!(await isQuoteLedMode(this.deps.settings))) return [];
+    const pair = await this.#pair(quote.id);
+    if (!pair?.opportunityId) return [];
+    const facts = triggerFacts(quote);
+    const owed = triggersOwedBy({ ...facts, status: quote.status, payerFixedAt: quote.payerFixedAt ?? null });
+    const em = this.deps.emFactory();
+    let from = 0;
+    for (let index = 0; index < owed.length; index += 1) {
+      if (await settledQuoteTriggerOutcome(em, pair.opportunityId, owed[index]!)) from = index + 1;
+    }
+    const outcomes: QuoteTriggerOutcome[] = [];
+    for (const trigger of owed.slice(from)) outcomes.push(await this.fire(quote.id, trigger, { quote: facts }));
     return outcomes;
   }
 

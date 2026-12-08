@@ -72,6 +72,7 @@
   "auditLog.crm.quote_opportunity.record_failure": "Opportunity creation for a Quote Request failed",
   "auditLog.crm.quote_opportunity.settle": "Opportunity creation for a Quote Request settled",
   "auditLog.crm.opportunity.update": "Opportunity updated",
+  "auditLog.crm.opportunity.follow_quote": "Opportunity updated from its quote",
   "auditLog.crm.opportunity.delete": "Opportunity deleted",
   "auditLog.crm.opportunity.transition": "Opportunity status changed",
   "auditLog.crm.opportunity.link_add": "Document linked to opportunity",

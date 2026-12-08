@@ -33,3 +33,26 @@ export function createCrmProjectLinks(read: ProjectReadPort, command: ProjectCom
     unlink: (projectId, linkId) => command.unlink(projectId, linkId, { source: 'crm' }),
   };
 }
+
+/**
+ * `specs/203-quote-led-crm/` research R-08 — a quote's Opportunity sits in its quote's Project:
+ * linked when the quote is, moved when the quote moved, unlinked when the quote left. Answers
+ * what it did. Only while `projects` is present.
+ */
+export async function followQuoteProject(
+  links: CrmProjectLinks,
+  pair: { readonly quoteRequestId: string; readonly opportunityId: string },
+): Promise<'linked' | 'moved' | 'unlinked' | 'unchanged'> {
+  if (!links.isPresent()) return 'unchanged';
+  const projectId = await links.projectOfQuote(pair.quoteRequestId);
+  const link = await links.linkOfOpportunity(pair.opportunityId);
+  if (projectId === null) {
+    if (!link) return 'unchanged';
+    await links.unlink(link.projectId, link.linkId);
+    return 'unlinked';
+  }
+  if (link?.projectId === projectId) return 'unchanged';
+  if (link) await links.unlink(link.projectId, link.linkId);
+  await links.linkOpportunity(projectId, pair.opportunityId);
+  return link ? 'moved' : 'linked';
+}

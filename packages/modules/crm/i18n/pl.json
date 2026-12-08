@@ -72,6 +72,7 @@
   "auditLog.crm.quote_opportunity.record_failure": "Nie udało się utworzyć szansy sprzedażowej dla zapytania ofertowego",
   "auditLog.crm.quote_opportunity.settle": "Zakończono tworzenie szansy sprzedażowej dla zapytania ofertowego",
   "auditLog.crm.opportunity.update": "Zaktualizowano szansę sprzedażową",
+  "auditLog.crm.opportunity.follow_quote": "Szansę sprzedażową zaktualizowano według oferty",
   "auditLog.crm.opportunity.delete": "Usunięto szansę sprzedażową",
   "auditLog.crm.opportunity.transition": "Zmieniono status szansy sprzedażowej",
   "auditLog.crm.opportunity.link_add": "Powiązano dokument z szansą sprzedażową",

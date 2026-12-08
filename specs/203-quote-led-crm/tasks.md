@@ -344,10 +344,15 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
   driven by a settings seam (first read off, later reads on) and refused by the in-Command
   re-check — the passive `.before` events of the refused move are still sent (as for any move
   refused under the lock), nothing after; FR-033 (order not from a quote → classic Opportunity).
-- [ ] T039 [A] `CRM/backend/services/quote-led-reconcile-service.ts` + Command
+- [x] T039 [A] `CRM/backend/services/quote-led-reconcile-service.ts` + Command
   `crm.opportunity.follow_quote` (org, contact, payer, owner; cleared assignee keeps owner;
   history entry per field; pairing `organization_id`, `reconciled_at`).
-- [ ] T039a [A] One-minute follow (A-1, FR-019, FR-017): `QR/backend/commands/party-commands.ts`
+  *Done (block 2b):* one audited entry per follow naming every changed field (`changedFields`,
+  values in the Opportunity's value store; the payer included); takes `quoteLedSystem`. Ledgered
+  as an unregistered writer of the field set (`opportunity-writer-completeness.test.ts`), marked
+  system-only so `writePermission` on `customerAccountId` is exempt — **for checkpoint review**
+  (D-300.62 confirmed three writers; this is a fourth).
+- [x] T039a [A] One-minute follow (A-1, FR-019, FR-017): `QR/backend/commands/party-commands.ts`
   emits `rfq.parties_changed.v1` (change and fill), `quote-request-admin-commands.ts` emits
   `rfq.assigned.v1` (no event for a no-op); CRM subscribes (mode on only) and reconciles at once.
   Tests: `BT/integration/quote_requests/party-assign-events.test.ts` (emitted once after commit;
@@ -355,15 +360,21 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
   the opportunity follows **in the event's own dispatch**, without a sweep tick.
   *QR side done (block 2b):* events emitted and tested (`party-assign-events.test.ts`); the
   `fill_parties` emission is covered by type and code review only (it runs from the CLI pass).
-- [ ] T040 [A] Reconcile wake-ups: the quote-event handler (T031 hook) and the sweep's reconcile
+- [x] T040 [A] Reconcile wake-ups: the quote-event handler (T031 hook) and the sweep's reconcile
   branch (200 pairs, one `findByIds`); project links compared there too; the trigger catch-up
   from the quote record (research R-07). Tests in `BT/integration/crm/quote-led-follow.test.ts`
   and `quote-led-triggers.test.ts`.
-- [ ] T041 [A] Project follow: subscribers on `projects.record.linked.v1` / `.unlinked.v1`
+  *Done (block 2b):* the catch-up applies only owed triggers after the last settled one (a late
+  `shared` never moves back behind `accepted`); its test is in `quote-led-follow.test.ts`.
+- [x] T041 [A] Project follow: subscribers on `projects.record.linked.v1` / `.unlinked.v1`
   (`findLinkByRecord` → `unlink`).
-- [ ] T042 [A] Follow tests `BT/integration/crm/quote-led-follow.test.ts`: contact change, branch
+- [x] T042 [A] Follow tests `BT/integration/crm/quote-led-follow.test.ts`: contact change, branch
   change on a draft, payer re-pick and one-time fill, assignment and clearing, Organization merge
   (payer and buyer), project link added/removed (US1 5, 11, 12) — each followed and in history.
+  *Done (block 2b), with deviations:* the branch change and the cleared assignee are set on the
+  quote row directly and followed by the sweep (the quote desk's own branch rules are its tests');
+  the one-time payer fill runs from a CLI pass and is not driven here; the Organization merge is
+  `organization-merge-participant.test.ts`'s (payer and pairing re-pointed by the participant).
 - [ ] T043 [A] FR-026 / A-11 test `BT/contract/crm/quote-led-reach.contract.test.ts`: pairing
   route 404 for an unseen quote and for a caller without `rfqs:handle`; operator in scope reads
   and writes the tabs (`crm:write`: notes, messages, events, attachments, tags, custom fields) and

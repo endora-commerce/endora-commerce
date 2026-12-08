@@ -37,6 +37,9 @@ import type {
 } from '@endora-commerce/contracts';
 import {
   CRM_WEBHOOK_EVENT_TYPES,
+  PROJECTS_EVENTS,
+  RFQ_ASSIGNED_EVENT,
+  RFQ_PARTIES_CHANGED_EVENT,
   RFQ_RESUBMITTED_EVENT,
   type AdminI18nTranslatePort,
   type LanguageReadPort,
@@ -120,7 +123,8 @@ import { OpportunityTransitionGuardRegistry } from './services/opportunity-trans
 import { QuoteTriggerRegistry } from './services/quote-trigger-registry.js';
 import { createQuoteLedAutoCreateNotice } from './domain/quote-led-mode.js';
 import { QuoteLedPairingService } from './services/quote-led-pairing-service.js';
-import { createCrmProjectLinks, type CrmProjectLinks } from './services/crm-project-links.js';
+import { createCrmProjectLinks, followQuoteProject, type CrmProjectLinks } from './services/crm-project-links.js';
+import { QuoteLedReconcileService } from './services/quote-led-reconcile-service.js';
 import { QuoteLedSweepService } from './services/quote-led-sweep-service.js';
 import { quoteLedSystem } from './services/quote-led-system.js';
 import { quoteLedSweepTick, startQuoteLedSweep } from './workers/quote-led-sweep-worker.js';
@@ -133,6 +137,7 @@ interface QuoteLedCradle {
   readonly crmQuoteLedSweepTick: () => Promise<void>;
   readonly crmQuoteTriggerService: QuoteTriggerService;
   readonly crmQuoteLedSeedService: QuoteLedSeedService;
+  readonly crmQuoteLedReconcileService: QuoteLedReconcileService;
 }
 import { OpportunityTransitionService } from './services/opportunity-transition-service.js';
 import { QuoteTriggerService } from './services/quote-trigger-service.js';
@@ -771,9 +776,10 @@ export function registerModule(ctx: ModuleContext): void {
           ),
         );
       } finally {
-        // `specs/203-quote-led-crm/` research R-06 — the value first, then the quote's
-        // trigger, as the order-status handler moves after it recalculates. Reconcile joins
-        // here with the follow-the-quote branch.
+        // `specs/203-quote-led-crm/` research R-06, R-07 — the value first, then the
+        // Opportunity follows its quote, then the quote's trigger, as the order-status handler
+        // moves after it recalculates.
+        await followQuote(quoteRequestId, 'crm: an opportunity follows its quote');
         await quoteTrigger(QUOTE_REQUEST_TRIGGER_EVENTS[eventName], quoteRequestId);
       }
     });
@@ -897,6 +903,8 @@ export function registerModule(ctx: ModuleContext): void {
             // R-05 — the settings event is best-effort; the sweep seeds what it missed.
             () => ctx.cradle<QuoteLedCradle>().crmQuoteLedSeedService.ensureSeeded(),
             () => ctx.cradle<QuoteLedCradle>().crmQuoteLedSweepService.retryDue(),
+            // R-07 — the safety net of follow-the-quote and the trigger catch-up.
+            () => ctx.cradle<QuoteLedCradle>().crmQuoteLedReconcileService.reconcileDue(quoteLedSystem),
           ],
           isPresent: () => effectiveState.isPresent('crm'),
           log: ctx.log,
@@ -937,7 +945,58 @@ export function registerModule(ctx: ModuleContext): void {
         ),
       )
       .singleton(),
+    // `specs/203-quote-led-crm/` research R-07, R-08 — a quote's Opportunity follows its quote.
+    crmQuoteLedReconcileService: ctx
+      .asFunction(
+        ({ commandBus, emFactory }: CrmCradle) =>
+          new QuoteLedReconcileService({
+            commandBus,
+            emFactory,
+            modeOn: () => isQuoteLedMode(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort')),
+            quoteRequests: {
+              isPresent: () => ctx.cradle<CrmCradle & ValueCradle>().crmQuoteRequests.isPresent(),
+              findRecord: (id) => ctx.cradle<CrmCradle & ValueCradle>().crmQuoteRequests.findRecord(id),
+              findRecords: (ids) => lazyPort<QuoteRequestReadPort>(ctx, 'quoteRequestReadPort').findByIds(ids),
+            },
+            afterFollow: async (pair) => {
+              await followQuoteProject(ctx.cradle<QuoteLedCradle>().crmProjectLinks, pair);
+            },
+            catchUp: async (quote) => {
+              await ctx.cradle<QuoteLedCradle>().crmQuoteTriggerService.catchUp(quote);
+            },
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
   });
+  // `specs/203-quote-led-crm/` research R-07 (A-1, FR-017, FR-019) — a quote's parties or its
+  // assignee changed: its Opportunity follows at once, in a system scope (the service reads the
+  // quote's record, never the payload). Mode off: nothing. A failure is logged in full; the
+  // sweep's reconcile catches it up.
+  async function followQuote(quoteRequestId: string, reason: string): Promise<void> {
+    try {
+      await enterSystemScope(reason, () =>
+        ctx.cradle<QuoteLedCradle>().crmQuoteLedReconcileService.reconcile(quoteRequestId, quoteLedSystem),
+      );
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      ctx.log.error({ err: error, quoteRequestId }, 'crm: a quote’s opportunity could not follow it; the sweep retries');
+    }
+  }
+  for (const eventName of [RFQ_PARTIES_CHANGED_EVENT, RFQ_ASSIGNED_EVENT]) {
+    ctx.subscribe(eventName, async (payload) => {
+      const quoteRequestId = readEventId(payload, 'rfqId');
+      if (quoteRequestId) await followQuote(quoteRequestId, 'crm: an opportunity follows its quote');
+    });
+  }
+  // Research R-08 — a quote linked to or unlinked from a Project: its Opportunity follows.
+  for (const eventName of [PROJECTS_EVENTS.RECORD_LINKED, PROJECTS_EVENTS.RECORD_UNLINKED]) {
+    ctx.subscribe(eventName, async (payload) => {
+      const event = payload as { recordKind?: unknown; recordId?: unknown } | null;
+      if (event?.recordKind !== 'quote_request' || typeof event.recordId !== 'string') return;
+      await followQuote(event.recordId, 'crm: an opportunity follows its quote’s project');
+    });
+  }
   ctx.subscribe('order.created.v1', async (payload) => {
     const orderId = readEventId(payload, 'orderId');
     if (!orderId) return;
@@ -1508,7 +1567,8 @@ export function registerModule(ctx: ModuleContext): void {
       isPresent: () => effectiveState.isPresent('crm'),
       hasWork: async () =>
         (await ctx.cradle<QuoteLedCradle>().crmQuoteLedSweepService.hasWork()) ||
-        (await ctx.cradle<QuoteLedCradle>().crmQuoteLedSeedService.needsSeed()),
+        (await ctx.cradle<QuoteLedCradle>().crmQuoteLedSeedService.needsSeed()) ||
+        (await ctx.cradle<QuoteLedCradle>().crmQuoteLedReconcileService.hasWork()),
       processRunsWorkers: cradle.processRunsWorkers,
       moduleQueueRedis: cradle.moduleQueueRedis,
       attach: (worker) => ctx.worker(worker, { logger: app.log }),
