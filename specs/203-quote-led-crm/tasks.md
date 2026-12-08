@@ -14,9 +14,8 @@ ends with a **Verification** line naming them.
 against `pnpm run dev:infra:test`, one path at a time (D-198: PRs do not run them); the builder
 reports which ran.
 
-**Gate**: analyze is done (A-1 … A-12, `636863edbb`, recorded in research R-14). Do not start
-Phase 3 before the owner has answered **AQ-1**, **AQ-2** and **SEC-1** (T002). Tasks that depend
-on an answer say `[AQ-1]`, `[AQ-2]` or `[SEC-1]` and name both branches.
+**Gate**: none left. Analyze is done (A-1 … A-12, `636863edbb`) and the owner answered AQ-1 = A,
+AQ-2 = A, SEC-1 = A (2026-12-08); both recorded in research R-14.
 
 ## Format: `[ID] [P?] [Stream] Description`
 
@@ -62,15 +61,10 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
   revision): resubmit → T024a; one-minute follow → T039a; stage delete refused (T033); delete of
   a quote's opportunity refused for everyone (T037, T038); origin claim ignored and logged (T037);
   plain-text quote number (T069a).
-- [ ] T002 [A] **Gate — owner answers.** Record in research R-14 the owner's answers to AQ-1, AQ-2
-  and SEC-1 and strike the branch not taken in T005, T028, T035, T046 and T074:
-  - **AQ-1** A (rec): `.v2` beside v1 with the legacy projection (a discarded draft reads as
-    `lost` on v1, H-12). B: widen the v1 sets in place under a D-293.7 ruling (D-number, upgrade
-    note anchor, ledger entry in `backend/scripts/ledgers/contract-surface-breaks.ts`), no v2.
-  - **AQ-2** rec: `canceled` (lost, as built). Alternatives: `draft_discarded`; a new trigger
-    `request_withdrawn` seeded unmapped.
-  - **SEC-1** rec: v2 sends `reason: null` + `reasonKind` for customer-caused moves.
-    Alternatives: truncated text; as v1.
+- [x] T002 [A] Owner answers recorded in research R-14 (2026-12-08): **AQ-1 = A** (`.v2` beside v1,
+  v1 keeps three kinds, `closed` reads as `lost` on v1); **AQ-2 = A** (operator cancels an
+  unanswered customer request → `canceled` → lost); **SEC-1 = A** (v2 `reason: null` +
+  `reasonKind` for customer-caused moves).
 - [ ] T003 [A] Confirm no spike file is left (research R-01 spike, reverted 2026-12-08):
   `git status --short` is clean.
 
@@ -85,12 +79,12 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
   `legacyTransitionCause` (`quote_trigger`→`system`), the `@extensible` markers parse, v1 schemas
   unchanged (old fixtures still parse). Then implement per contracts/events-and-ports.md §3, with
   the `@deprecated since <next>` markers on the three legacy sets.
-- [ ] T005 [A] [AQ-1] [SEC-1] `CT/crm.ts` — AQ-1 = A: `OpportunityStatusChangedEventV2Schema`, `OpportunityClosedEventV2Schema`,
+- [ ] T005 [A] `CT/crm.ts`: `OpportunityStatusChangedEventV2Schema`, `OpportunityClosedEventV2Schema`,
   `CRM_EVENTS.*_V2`, both added to `CRM_WEBHOOK_EVENT_TYPES`/`_SCHEMAS` (§5); guard event fields
   (§4). Tests in `CT/crm.test.ts` (v2 accepts `closed`/`quote_trigger`, rejects unknown keys).
-  AQ-1 = B instead: widen `opportunityStatusKindSchema`, `opportunityClosedKindSchema` and the v1
-  `cause` enum in place, no v2. SEC-1 = rec: v2 gains optional `reasonKind` and carries
-  `reason: null` for customer-caused trigger moves; tests for both.
+  v1 schemas unchanged (AQ-1 = A). v2 status_changed gains optional `reasonKind`
+  (`customer_rejection | operator_cancellation | trigger`) and carries `reason: null` for
+  customer-caused trigger moves (SEC-1 = A); tests for both.
 - [ ] T006 [A] `CT/crm.ts`: `OpportunityRecord.stageKind?`, `.quoteRequestId?`,
   `.payerOrganizationId?` (§6); `OpportunityCommandPort.applyQuoteTrigger` + `QuoteTriggerOutcome`
   (§7); `QuoteTriggerRegistryPort`, `BUILT_IN_QUOTE_TRIGGERS`, trigger-code schema (§8). Admin
@@ -220,12 +214,11 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
 
 ## Phase 6 — Triggers, mapping, seeding (A) — US3, US5 5, FR-040 – FR-049
 
-- [ ] T028 [A] [AQ-2] Pure `CRM/backend/domain/quote-triggers.ts` (research R-06 table, first-response
+- [ ] T028 [A] Pure `CRM/backend/domain/quote-triggers.ts` (research R-06 table, first-response
   rule, lost-reason rule). Exhaustive unit test `quote-triggers.test.ts`, one case per row plus
   H-8 (unanswered customer request cancelled → `canceled`) and an operator draft's
   `rfq.modified.v1` that must **not** fire `shared`.
-  The H-8 case follows AQ-2: rec `canceled`; else `draft_discarded`, or a new built-in
-  `request_withdrawn` that the seed leaves unmapped.
+  The H-8 case is `canceled` (AQ-2 = A).
 - [ ] T029 [A] `CRM/backend/services/quote-trigger-registry.ts` (built-ins + `register`, absent
   owners skipped) registered ungated as `quoteTriggerRegistry` in `CRM/backend/index.ts`. Unit test.
 - [ ] T030 [A] `CRM/backend/services/quote-trigger-service.ts`: apply rules (mode, pair `created`,
@@ -254,7 +247,7 @@ the new palette action (T066), after checkpoint A. `CT/crm.ts` is A's; B never e
   `quote-led-seed.test.ts` (pure) and `BT/integration/crm/quote-led-seed.test.ts` (stock workflow →
   six stages, seven mappings, edges; existing `won`/`lost` untouched; kind mismatch unmapped; off →
   on → nothing re-seeded after a seeded stage was deleted; start stage unchanged; en + pl names).
-- [ ] T035 [A] [AQ-2] Trigger integration test `BT/integration/crm/quote-led-triggers.test.ts`: US3
+- [ ] T035 [A] Trigger integration test `BT/integration/crm/quote-led-triggers.test.ts`: US3
   scenarios 1–12 (share, approve by customer and operator, conversion, reject with/without reason,
   cancel shared, discard draft, expiry, unmapped, not permitted → recorded, closed not reopened,
   order-status after closed (Q2), an `order_status` move **into** a closing stage of an open
@@ -329,9 +322,9 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
 
 - [ ] T045 [A] `opportunity-status-graph.ts` and the transition service: `closed` closes
   (`closedAt`, `closedKind='closed'`); `closed_kind_not_offered` rule.
-- [ ] T046 [A] [AQ-1] [SEC-1] `CRM/backend/events/opportunity-status-events.ts` (AQ-1 = A; with B: the v1
-  events carry the widened values and no v2 is emitted): v1 with legacy projection, v2
-  with true kind/cause/trigger; register v2 in the webhook offer; guard event fields. Tests: the
+- [ ] T046 [A] `CRM/backend/events/opportunity-status-events.ts`: v1 with legacy projection, v2
+  with true kind/cause/trigger, `reason: null` + `reasonKind` for customer-caused moves (SEC-1 = A;
+  test: the customer's rejection text appears in no v2 payload); register v2 in the webhook offer; guard event fields. Tests: the
   existing emitted-payload schema test plus `BT/integration/crm/quote-led-events.test.ts` (move to
   `closed` → v1 `toKind:'lost'`, `closed.v1 outcome:'lost'`, v2 `closed`; trigger move → v1 cause
   `system`, v2 `quote_trigger` + trigger).
@@ -456,11 +449,11 @@ green by the reviewer, not the author.
 
 ## Phase 12 — Off state, privacy, docs, release (A, then C for docs screenshots if any)
 
-- [ ] T074 [A] [AQ-1] Off-state (FR-003, US5 1, SC-005): `BT/integration/crm/quote-led-off-state.test.ts`
+- [ ] T074 [A] Off-state (FR-003, US5 1, SC-005): `BT/integration/crm/quote-led-off-state.test.ts`
   — mode off: every creation path behaves as `auto-create.test.ts` expects; responses carry no new
   key; no CRM reaction to any quote event; the new in-process quote events emitted and consumed
-  by nothing (A-1); v1 payloads unchanged; AQ-1 = A: v2 present and never carrying `closed` or
-  `quote_trigger` (A-9), AQ-1 = B: no v2; no pairing rows; trigger routes 409; `closed` not offered; nav/palette
+  by nothing (A-1); v1 payloads unchanged; v2 present and never carrying `closed` or
+  `quote_trigger` (A-9); no pairing rows; trigger routes 409; `closed` not offered; nav/palette
   declarations evaluate to today's set. Extend `BT/integration/crm/off-state.test.ts` for CRM off
   with the mode on (FR-004, US5 2).
 - [ ] T075 [A] Switching (US5 3–5, FR-005): `BT/integration/crm/quote-led-switching.test.ts` — on,

@@ -156,15 +156,13 @@ export const OpportunityClosedEventV2Schema = OpportunityClosedEventV1Schema
   .strict();
 ```
 
-**Pending owner (SEC-1).** `reason` would carry a customer's rejection text (FR-044) to an
-outbound endpoint. Recommended: for a `quote_trigger` move caused by the customer, v2 sends
+**SEC-1 = A (owner, 2026-12-08).** For a `quote_trigger` move caused by the customer, v2 sends
 `reason: null` and a code `reasonKind: 'customer_rejection' | 'operator_cancellation' | 'trigger'`
-(an added optional field); the text stays in CRM. Alternatives: truncated text; accept as v1.
-T005 and T046 build whichever is answered.
+(an added optional field); the customer's text (FR-044) stays in CRM. Operator-entered reasons
+are sent as v1 sends them.
 
-**Pending owner (AQ-1).** Everything in this section is the recommended answer (`.v2` beside v1).
-If the owner rules an in-place widening instead, §3's legacy projection and §5's v2 schemas are
-dropped and the v1 schemas widen under a D-293.7 break (T005, T046, T074 name both branches).
+**AQ-1 = A (owner, 2026-12-08).** `.v2` beside v1, as this section describes; v1 keeps its three
+kinds with §3's legacy projection. No in-place widening.
 Emitted from `CRM/backend/events/opportunity-status-events.ts` beside v1; the test that holds
 every emitted payload to its schema covers both.
 

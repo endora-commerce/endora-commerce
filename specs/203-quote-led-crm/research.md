@@ -448,21 +448,22 @@ A-1 … A-12, `636863edbb`). Recorded here (T002):
 | H-5 links for operators without quote access | A-4: the quote number as plain text, no link | T069a |
 | H-6 delete | A-5: refused for everyone in the mode, `crm:configure` included; classic as today | R-10 `delete` |
 | H-7 tab placement | A-6: RT11 (before the quote's *History*) | as planned |
-| H-8 unanswered request cancelled | **AQ-2, pending owner** — rec: `canceled` (as built) | T028, T035 parameterised |
+| H-8 unanswered request cancelled | **AQ-2 = A** (owner): `canceled` → lost, as built | T028, T035 |
 | H-9 FR-054 reports | A-7: every existing outcome split counts `closed` as neither | R-15 |
 | H-10 pre-mode 1:1 pairs | A-8: tabs shown, otherwise classic | as planned |
-| H-11, H-12 v2 events | A-9: with AQ-1 = A the new versions are unconditional; off they never carry the new kind or cause | **AQ-1, pending owner** — T005, T046, T074 parameterised |
+| H-11, H-12 v2 events | A-9: with AQ-1 = A the new versions are unconditional; off they never carry the new kind or cause | **AQ-1 = A** (owner) — T005, T046, T074 |
 | H-13 pairs changed while off | A-10: kept; limits apply from switch-on | as planned |
 | H-14 FR-026 permission half | A-11: CRM routes keep CRM codes + Organization reach; FR-026 is about the quote page | R-09 |
 | H-15 origin claim in the mode | A-12: the document is created, the claim ignored and logged, a quote so created gets its own pair | R-04, T037 |
 
-**Pending owner answers** (do not build the variant until answered; tasks name both branches):
-- **AQ-1** — `.v2` events beside v1 (rec, R-01) vs an in-place v1 widening under a ruled break.
-- **AQ-2** — an operator cancels an unanswered customer request: `canceled`/lost (rec, as built)
-  vs `draft_discarded` vs a new trigger left unmapped by default.
-- **SEC-1** — `status_changed.v2.reason` carrying the customer's rejection text: send only a
-  code, e.g. `reasonKind: 'customer_rejection'` and `reason: null` for trigger moves caused by the
-  customer (rec) vs truncated text vs accept as v1 does.
+**Owner answers** (2026-12-08, all option A; nothing else is gated):
+- **AQ-1 = A** — `.v2` events beside v1 (R-01); v1 keeps its three kinds and reports `closed` as
+  `lost`, `quote_trigger` as `system`. Rejected: an in-place v1 widening under a ruled break.
+- **AQ-2 = A** — an operator cancels an unanswered customer request: the `canceled` trigger →
+  lost, as built. Rejected: `draft_discarded`; a new trigger left unmapped.
+- **SEC-1 = A** — for customer-caused transitions `status_changed.v2` sends `reason: null` and a
+  `reasonKind` code (e.g. `'customer_rejection'`); no customer free text leaves CRM. Rejected:
+  truncated text; the text as v1 sends it.
 
 Also noted (not a feature decision): resubmit has never announced `rfq.created.v1`, so webhooks and
 the classic auto-create miss resubmits today (spec note under A-1).

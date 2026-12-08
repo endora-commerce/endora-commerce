@@ -187,7 +187,7 @@ specs/197-universal-record-tabs/contracts/record-tab-hosts.md (dated amendment R
   board, the opportunity detail and the webhook payload collector with the mode off and asserts
   today's answers: no pairing row, no new response key, no CRM reaction to any quote event; the
   new in-process quote events are emitted and consumed by nothing (A-1); v1 webhook payloads
-  unchanged; with AQ-1 = A the unconditional v2 events are present and never carry `closed` or
+  unchanged; the unconditional v2 events (AQ-1 = A) are present and never carry `closed` or
   `quote_trigger` (A-9). Plus the CRM-off file (FR-004).
 - **Privacy** (FR-021, SC-006): for a quote whose opportunity holds a note, a message and an
   attachment, none of them (nor the file name) appears in the storefront quote routes, the
@@ -222,7 +222,8 @@ specs/197-universal-record-tabs/contracts/record-tab-hosts.md (dated amendment R
    the mode setting under the settings screen's own gate. Links that now open the quote page
    reach operators who may lack `rfqs:handle` (research R-13, a spec hole).
 5. **Disclosure to webhooks**: `status_changed.v2.reason` would carry the **customer's** rejection
-   text (FR-044) to an outbound endpoint — **pending owner, SEC-1** (rec: a code only).
+   text (FR-044) to an outbound endpoint — **SEC-1 = A (owner, 2026-12-08)**: for customer-caused
+   moves v2 sends `reason: null` and a `reasonKind` code; the text stays in CRM.
 6. **Setting flags exposed to every admin session**: `surfaceFlags` publishes the value of each
    boolean setting declared `surfaceFlag: true`, only on the authenticated admin endpoint; only
    booleans, only declared ones. `whenSetting` is display only — routes enforce the mode (R-11).
@@ -250,14 +251,14 @@ migrations: `not valid` under `lock_timeout`, then a non-transactional `validate
    edited** — the tabs arrive through the zone), `projects/.../link-service.ts`,
    `admin-kit/src/zones/use-record-tab-zone.tsx`, `AppShell.tsx`. T001 and T079 re-run drift.
 3. **Contract versioning of the kind** (R-01): the default is new names plus legacy projection;
-   the owner may prefer a ruled in-place break (D-293.7) — **AQ-1, pending**.
+   the owner chose it (**AQ-1 = A**, 2026-12-08); no in-place break.
 4. **New quote events** (R-07, A-1): `rfq.parties_changed.v1`, `rfq.assigned.v1` and
    `rfq.resubmitted.v1` are added to three `quote_requests` Commands (`party-commands.ts`,
    `quote-request-admin-commands.ts`, `quote-request-buyer-commands.ts`) — collision-prone files.
    The one-minute rule (FR-019) rests on them; the sweep only bounds a lost event.
 5. **Seeded edges** (R-05): the seed adds workflow transitions only, as A-3 ruled.
-6. **Pending owner answers** AQ-1, AQ-2, SEC-1 (research R-14): the affected tasks name both
-   branches and wait at T002.
+6. **Owner answers** (2026-12-08, research R-14): AQ-1 = A, AQ-2 = A, SEC-1 = A. Nothing else
+   is gated.
 
 ## Complexity Tracking
 
@@ -270,6 +271,6 @@ migrations: `not valid` under `lock_timeout`, then a non-transactional `validate
 
 ## Handoff
 
-Analyze is done (A-1 … A-12, recorded in research R-14). Implementation waits on the owner's
-AQ-1, AQ-2 and SEC-1 (T002 gate). Then build by stream: A from Phase 1; B after Phase 2; C after
+Analyze is done (A-1 … A-12, recorded in research R-14). The owner answered AQ-1, AQ-2 and
+SEC-1 (2026-12-08, R-14); nothing is gated. Build by stream: A from Phase 1; B after Phase 2; C after
 checkpoint A and Phase 9.
