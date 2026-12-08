@@ -41,7 +41,11 @@ export function quoteLedManaged(token: QuoteLedManagedToken, opportunityId?: str
  * pairing row is read there `for share`, so a pairing created meanwhile is seen.
  */
 export class QuoteLedGuard {
-  constructor(private readonly settings: Pick<SettingsReadPort, 'get'>) {}
+  constructor(
+    private readonly settings: Pick<SettingsReadPort, 'get'>,
+    /** Whether `quote_requests` is effectively present — a quote page to lead to; absent reads as present. */
+    private readonly quoteRequestsPresent: () => boolean = () => true,
+  ) {}
 
   modeOn(): Promise<boolean> {
     return isQuoteLedMode(this.settings);
@@ -54,6 +58,25 @@ export class QuoteLedGuard {
       [opportunityId],
     );
     return rows.length > 0;
+  }
+
+  /**
+   * `specs/203-quote-led-crm/` research R-13 — the quote each of `opportunityIds` belongs to, for
+   * the ones that are an **active quote's Opportunity**: the mode is on, `quote_requests` is
+   * present and the pair is `created`. Empty otherwise, so every caller renders as today (FR-003).
+   * One statement for the batch; the quote's number is the one the pair recorded.
+   */
+  async activeQuotesOf(
+    em: EntityManager,
+    opportunityIds: readonly string[],
+  ): Promise<Map<string, { id: string; businessId: string }>> {
+    if (opportunityIds.length === 0 || !this.quoteRequestsPresent() || !(await this.modeOn())) return new Map();
+    const rows = await em.execute<Array<{ opportunity_id: string; quote_request_id: string; quote_business_id: string }>>(
+      `select "opportunity_id", "quote_request_id", "quote_business_id" from "crm_quote_opportunities"
+        where "state" = 'created' and "opportunity_id" = any(?::uuid[])`,
+      [`{${[...new Set(opportunityIds)].join(',')}}`],
+    );
+    return new Map(rows.map((row) => [row.opportunity_id, { id: row.quote_request_id, businessId: row.quote_business_id }]));
   }
 
   /** Refuses `token` while the mode is on — for any Opportunity (`create`, `link`). */

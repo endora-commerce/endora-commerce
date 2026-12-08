@@ -234,7 +234,9 @@ interface CrmCradle {
 export function registerModule(ctx: ModuleContext): void {
   // `specs/203-quote-led-crm/` research R-10 — the operator acts quote-led mode refuses, asked by
   // the services' operator methods (the routes and `opportunityCommandPort` alike).
-  const crmQuoteLedGuard = new QuoteLedGuard(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'));
+  const crmQuoteLedGuard = new QuoteLedGuard(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'), () =>
+    effectiveState.isPresent('quote_requests'),
+  );
   // --- What another module owns (research N-R3, N-R13) ----------------------
   // A linked Order or Quote Request, and a mentioned Order or Product, are
   // their owners' data: each is rendered only for a caller who holds the code
@@ -1473,6 +1475,7 @@ export function registerModule(ctx: ModuleContext): void {
           new CalendarService({
             emFactory,
             adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+            quoteLed: crmQuoteLedGuard,
           }),
       )
       .singleton(),

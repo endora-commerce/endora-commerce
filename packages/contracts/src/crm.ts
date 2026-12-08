@@ -1454,6 +1454,11 @@ export const CalendarEventSchema = z.object({
     number: z.string(),
     title: z.string(),
     assignee: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
+    /**
+     * `specs/203-quote-led-crm/` research R-13 — the quote an active quote's Opportunity belongs
+     * to, so the calendar leads to the quote page; omitted otherwise (FR-003).
+     */
+    quoteRequest: z.object({ id: z.string().uuid(), businessId: z.string() }).optional(),
   }),
 });
 export type CalendarEvent = z.infer<typeof CalendarEventSchema>;

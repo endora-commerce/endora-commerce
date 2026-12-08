@@ -79,7 +79,7 @@ import type { WorkflowReadService } from './workflow-read-service.js';
 
 export interface OpportunityServiceDeps {
   /** `specs/203-quote-led-crm/` research R-10 — the operator acts quote-led mode refuses. */
-  quoteLed?: Pick<QuoteLedGuard, 'refuseInMode' | 'refuseForQuote' | 'modeOn' | 'isQuoteOpportunity'>;
+  quoteLed?: Pick<QuoteLedGuard, 'refuseInMode' | 'refuseForQuote' | 'modeOn' | 'isQuoteOpportunity' | 'activeQuotesOf'>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;
   workflowRead: WorkflowReadService;
@@ -1310,13 +1310,16 @@ export class OpportunityService {
     card?: readonly OpportunityBoardCardField[],
   ): Promise<OpportunitySummary[]> {
     if (rows.length === 0) return [];
-    const organizationIds = [...new Set(rows.map((row) => row.organizationId))];
+    // `specs/203-quote-led-crm/` FR-016 — the payer is named as an Organization, in the same read.
+    const organizationIds = [
+      ...new Set(rows.flatMap((row) => (row.payerOrganizationId ? [row.organizationId, row.payerOrganizationId] : [row.organizationId]))),
+    ];
     const assigneeIds = [
       ...new Set(rows.map((row) => row.assignedAdminUserId).filter((id): id is string => Boolean(id))),
     ];
     // Asked once: the status names and a card's Sales Channel are both said in it.
     const viewerLanguage = Promise.resolve(language ?? this.#viewerLanguage());
-    const [organizations, assignees, resolvedLanguage, tags, cardValues] = await Promise.all([
+    const [organizations, assignees, resolvedLanguage, tags, cardValues, quotes] = await Promise.all([
       this.deps.organizations.findByIds(organizationIds),
       assigneeIds.length > 0 ? this.deps.adminUsers.findByIds(assigneeIds) : Promise.resolve([]),
       viewerLanguage,
@@ -1325,12 +1328,20 @@ export class OpportunityService {
         rows.map((row) => row.id),
       ),
       card ? this.#cardValues(rows, card, viewerLanguage) : Promise.resolve(null),
+      // Research R-13 — an active quote's Opportunity names its quote; none does with the mode off.
+      this.deps.quoteLed
+        ? this.deps.quoteLed.activeQuotesOf(
+            this.deps.emFactory(),
+            rows.map((row) => row.id),
+          )
+        : Promise.resolve(new Map<string, { id: string; businessId: string }>()),
     ]);
     const organizationNames = new Map(organizations.map((organization) => [organization.id, organization.name]));
     const assigneeById = new Map(assignees.map((admin) => [admin.id, admin]));
 
     return rows.map((row) => {
       const assignee = row.assignedAdminUserId ? assigneeById.get(row.assignedAdminUserId) : undefined;
+      const quote = quotes.get(row.id);
       return {
         id: row.id,
         number: row.number,
@@ -1354,6 +1365,11 @@ export class OpportunityService {
         closedKind: row.closedKind ?? null,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
+        // Additive and omitted when empty (FR-003): a classic Opportunity reads as it always has.
+        ...(row.payerOrganizationId
+          ? { payerOrganization: { id: row.payerOrganizationId, name: organizationNames.get(row.payerOrganizationId) ?? '' } }
+          : {}),
+        ...(quote ? { quoteRequest: quote, quoteLed: true as const } : {}),
         ...(cardValues ? { cardValues: cardValues.get(row.id) ?? {} } : {}),
       };
     });

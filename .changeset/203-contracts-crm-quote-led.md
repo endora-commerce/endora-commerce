@@ -17,3 +17,5 @@ admin-api.md §2–§3). Additive.
   `SetQuoteTriggerMappingsRequestSchema`.
 - `OpportunitySummarySchema` (and so the detail and the board card) gains optional
   `payerOrganization`, `quoteRequest` and `quoteLed`, omitted when empty.
+- `CalendarEventSchema.opportunity` gains optional `quoteRequest` (`{ id, businessId }`) for an
+  active quote's Opportunity, omitted otherwise.
