@@ -124,7 +124,7 @@ a package, and `module:status` shows where a module came from. A promoted module
 
 **Rejected.** *Reusing `'external'`*: a stranger's package and the deployment's own module become
 indistinguishable in every diagnostic. **Cost**: a union widening on the published `./db` subpath —
-a `minor` changeset; `../paid-modules` was checked and switches on no `MigrationOrigin`.
+a `minor` changeset; the commercial modules' checkout was checked and switches on no `MigrationOrigin`.
 
 ## R-8 — Admin: a per-deployment registry, selected at admin build time
 

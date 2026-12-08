@@ -19,6 +19,7 @@ import {
   resetRegistryLookup,
   setRegistrySetting,
 } from '../../helpers/registry-lookup.js';
+import { registeredOrganizationId } from '../../helpers/approve-registered-organization.js';
 
 /**
  * Feature 173 (T030, T042; FR-016, FR-017, FR-019 – FR-021, SC-002) — a
@@ -79,10 +80,12 @@ describe('registration with a registry lookup (feature 173)', () => {
     )) as ValidationRow[];
   }
 
+  /** The reply is the same for every tax ID, so the Organization is read back by its first user's e-mail. */
   async function registered(body: Record<string, unknown>): Promise<string> {
     const res = await register(body);
-    expect(res.statusCode, res.body).toBe(201);
-    return (res.json() as { data: { organization: { id: string } } }).data.organization.id;
+    expect(res.statusCode, res.body).toBe(202);
+    expect(res.json()).toEqual({ data: { outcome: 'registration_received' } });
+    return registeredOrganizationId(h, (body['firstUser'] as { email: string }).email);
   }
 
   describe('US1 — the snapshot is persisted with the new Organization', () => {
@@ -187,7 +190,7 @@ describe('registration with a registry lookup (feature 173)', () => {
       ['not found', '9', 'failed', 'not_found'],
       ['unavailable', '8', 'deferred', 'provider_503'],
       ['VAT inactive', '7', 'failed', 'not_active_vat_payer'],
-    ] as const)('after %s: 201 and the mapped row', async (_label, marker, outcome, errorKind) => {
+    ] as const)('after %s: 202 and the mapped row', async (_label, marker, outcome, errorKind) => {
       const taxId = nip(marker);
       const answer = await lookupId(taxId);
       const organizationId = await registered(registrationBody(taxId, { registryLookupId: answer.lookupId! }));
@@ -196,18 +199,18 @@ describe('registration with a registry lookup (feature 173)', () => {
       expect(rows[0]).toMatchObject({ origin: 'registration', outcome, error_kind: errorKind });
     });
 
-    it('a ticket for a different tax ID ⇒ 201 and no row', async () => {
+    it('a ticket for a different tax ID ⇒ 202, the Organization registered, and no row', async () => {
       const answer = await lookupId(nip());
       const organizationId = await registered(registrationBody(nip(), { registryLookupId: answer.lookupId! }));
       expect(await rowsOf(organizationId)).toHaveLength(0);
     });
 
-    it('an unknown ticket ⇒ 201 and no row', async () => {
+    it('an unknown ticket ⇒ 202, the Organization registered, and no row', async () => {
       const organizationId = await registered(registrationBody(nip(), { registryLookupId: 'Z'.repeat(43) }));
       expect(await rowsOf(organizationId)).toHaveLength(0);
     });
 
-    it('an expired ticket ⇒ 201 and no row', async () => {
+    it('an expired ticket ⇒ 202, the Organization registered, and no row', async () => {
       const taxId = nip();
       const answer = await lookupId(taxId);
       await h.redis.del(`b2b:org-registry-lookup:v1:ticket:${answer.lookupId}`);
@@ -215,7 +218,7 @@ describe('registration with a registry lookup (feature 173)', () => {
       expect(await rowsOf(organizationId)).toHaveLength(0);
     });
 
-    it('a ticket read failing ⇒ 201 and no row', async () => {
+    it('a ticket read failing ⇒ 202, the Organization registered, and no row', async () => {
       const taxId = nip();
       const answer = await lookupId(taxId);
       const redis = h.redis as unknown as { get: (key: string) => Promise<unknown> };
@@ -267,7 +270,7 @@ describe('registration with a registry lookup (feature 173)', () => {
         });
       });
 
-      it('unavailable ⇒ 201', async () => {
+      it('unavailable ⇒ 202 and the Organization registered', async () => {
         registryFakes(h).gusPl.force('unavailable');
         const taxId = nip();
         const answer = await lookupId(taxId);

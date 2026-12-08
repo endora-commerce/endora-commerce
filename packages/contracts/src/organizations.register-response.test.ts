@@ -3,9 +3,9 @@ import { registrationOptionsResponseSchema } from './organization-registry-looku
 import { registerOrganizationRequestSchema, registerOrganizationResponseSchema } from './organizations.js';
 
 /**
- * `specs/191-membership-join-requests/` T005 / T010 — the registration reply
- * becomes a union on `outcome` (research R-16, `contracts/storefront-api.md`
- * §1): the 201 is today's body plus `outcome`, the 202 names no Organization.
+ * The registration reply is one body for every tax ID: `registration_received`
+ * and nothing that names an Organization or an account. The outcome reaches
+ * the registrant by e-mail.
  */
 
 const AT = '2026-12-01T10:00:00.000Z';
@@ -38,31 +38,33 @@ const organization = {
   updatedAt: AT,
 };
 
-describe('registerOrganizationResponseSchema', () => {
-  it('parses today’s 201 body with its outcome', () => {
-    const parsed = registerOrganizationResponseSchema.parse({
-      outcome: 'organization_registered',
-      organization,
-      customerAccount,
-      emailVerificationSent: true,
+describe('registerOrganizationResponseSchema — one reply for every tax ID', () => {
+  it('parses the one body registration answers, whatever the tax ID matched', () => {
+    expect(registerOrganizationResponseSchema.parse({ outcome: 'registration_received' })).toEqual({
+      outcome: 'registration_received',
     });
-    expect(parsed.outcome).toBe('organization_registered');
-    if (parsed.outcome === 'organization_registered') expect(parsed.organization.id).toBe(ORG);
-  });
-
-  it('parses the 202 body, which has no organization key', () => {
-    const parsed = registerOrganizationResponseSchema.parse({
-      outcome: 'join_request_sent',
-      customerAccount,
-      emailConfirmationSent: true,
-    });
-    expect(parsed).not.toHaveProperty('organization');
-    const joinShape = registerOrganizationResponseSchema.options.find((option) => option.shape.outcome.value === 'join_request_sent');
-    expect(Object.keys(joinShape?.shape ?? {})).toEqual(['outcome', 'customerAccount', 'emailConfirmationSent']);
   });
 
   it('refuses a body without an outcome', () => {
-    expect(registerOrganizationResponseSchema.safeParse({ organization, customerAccount, emailVerificationSent: true }).success).toBe(false);
+    expect(registerOrganizationResponseSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('refuses a body that names an organization or an account', () => {
+    expect(
+      registerOrganizationResponseSchema.safeParse({ outcome: 'registration_received', customerAccount }).success,
+    ).toBe(false);
+    expect(
+      registerOrganizationResponseSchema.safeParse({
+        outcome: 'organization_registered',
+        organization,
+        customerAccount,
+        emailVerificationSent: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      registerOrganizationResponseSchema.safeParse({ outcome: 'join_request_sent', customerAccount, emailConfirmationSent: true })
+        .success,
+    ).toBe(false);
   });
 });
 

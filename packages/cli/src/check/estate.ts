@@ -216,6 +216,19 @@ export const ESTATE: readonly EstateEntry[] = [
     tier: 'B',
   },
   {
+    id: 'check:action-pins',
+    script: 'backend/scripts/check-action-pins.ts',
+    scope: 'repository-only',
+    reason:
+      'its subject is this repository’s own `.github/workflows` and `.github/actions` — the ' +
+      'jobs that build, test and publish it. A module package ships no workflow and is run by ' +
+      'none of its own; the instance that installs it has its CI written by its owner, not ' +
+      'composed from packages.',
+    subjectDeclaration: null,
+    readsArtefact: false,
+    tier: 'C',
+  },
+  {
     id: 'check:action-route-permissions',
     script: 'backend/scripts/check-action-route-permissions.ts',
     scope: 'package',
@@ -1362,6 +1375,20 @@ export const ESTATE: readonly EstateEntry[] = [
     },
     readsArtefact: false,
     tier: 'A',
+  },
+  {
+    id: 'check:trusted-proxy-entries',
+    script: 'backend/scripts/check-trusted-proxy-entries.ts',
+    scope: 'repository-only',
+    reason:
+      'its subject is an **application\'s entry points** — the files a backend member\'s ' +
+      '`start` and `worker` scripts run, which build the HTTP server. A module package builds ' +
+      'no server and has no such script, so there is nothing in it to judge. An instance\'s ' +
+      'entries are judged by `endora upgrade`, which runs the same analysis over them and ' +
+      'reports what it finds.',
+    subjectDeclaration: null,
+    readsArtefact: false,
+    tier: 'C',
   },
   {
     id: 'i18n:hardcoded',

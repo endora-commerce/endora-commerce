@@ -9,7 +9,10 @@ import type { OracleOutcome } from './pre-upgrade-outcomes.js';
  * the design changes, each with the outcome the frozen oracle recorded
  * (`before`, equal to `PRE_UPGRADE_OUTCOMES[id]`) and the outcome the upgraded
  * platform must answer (`after`), both in the oracle's `{ status, code }` shape.
- * The other 293 rows of `ORACLE_REQUESTS` are expected unchanged.
+ * Beside them, family F6 holds the rows a **later** upgrade moves: a migration
+ * released after 170 that rewrites rows the population holds, which the replay
+ * runs after the 170 migrations as an operator's upgrade does. Every other row
+ * of `ORACLE_REQUESTS` is expected unchanged.
  *
  * **It moves only with an owner ruling**, like the oracle it is a statement
  * about: a replay row outside it that differs is a defect in the owning module,
@@ -22,21 +25,32 @@ import type { OracleOutcome } from './pre-upgrade-outcomes.js';
  * the oracle fixture and against §6.1's *Lands in* column.
  */
 
-/** §6.1 *Families*. */
-export type ExpectedDifferenceFamily = 'F1' | 'F2' | 'F3' | 'F4' | 'F5';
+/** §6.1 *Families*, and F6 for the rows a later upgrade moves. */
+export type ExpectedDifferenceFamily = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6';
+
+/** A migration released after 170 whose upgrade moves a row of the oracle. */
+export type LaterUpgrade = 'carts-approved-contents';
 
 export interface ExpectedDifference {
   /**
    * F1 — a personal Organization's member is *Administrator*; F2 —
    * organization-cart refusals carry the permission code; F3 — the self-submit
    * code; F4 — one-click in an approval-requiring Organization (#653); F5 —
-   * expired invitations unlisted.
+   * expired invitations unlisted; F6 — a later upgrade's own move.
    */
   family: ExpectedDifferenceFamily;
-  /** The owner ruling the row rests on (`plan.md` *Oracle rulings*). */
-  ruling: 'PR-3' | 'PR-5' | 'PR-6' | 'PR-7';
-  /** The work package whose merge moves the row (§6.1 *Lands in*, §6.2). */
-  landedBy: 'WP-03' | 'WP-04' | 'WP-06';
+  /**
+   * The owner ruling the row rests on (`plan.md` *Oracle rulings*); for an F6
+   * row, the later upgrade whose behaviour the owner approved.
+   */
+  ruling: 'PR-3' | 'PR-5' | 'PR-6' | 'PR-7' | LaterUpgrade;
+  /**
+   * The work package whose merge moves the row (§6.1 *Lands in*, §6.2); for an
+   * F6 row, the later upgrade that moves it.
+   */
+  landedBy: 'WP-03' | 'WP-04' | 'WP-06' | LaterUpgrade;
+  /** Why an F6 row moves, in terms of behaviour. */
+  reason?: string;
   before: OracleOutcome;
   after: OracleOutcome;
 }
@@ -215,5 +229,25 @@ export const EXPECTED_DIFFERENCES: Readonly<Record<string, ExpectedDifference>> 
       code: 'visible:B.invitation.admin.expired,B.invitation.admin.pending,B.invitation.regular.expired,B.invitation.regular.pending',
     },
     after: { status: 200, code: 'visible:B.invitation.admin.pending,B.invitation.regular.pending' },
+  },
+
+  // ── F6 · a later upgrade — an approval that recorded no contents ─────────
+  // `B.cart.approved` was approved before an approval recorded the lines and
+  // payer it covers, so the upgrade sends it back to pending approval.
+  'cart.read:B.regular': {
+    family: 'F6',
+    ruling: 'carts-approved-contents',
+    landedBy: 'carts-approved-contents',
+    reason: 'approved carts return to pending at the upgrade and need a fresh approval',
+    before: { status: 200, code: 'primaryCta:checkout' },
+    after: { status: 200, code: 'primaryCta:awaiting_approval' },
+  },
+  'order.place:B.regular': {
+    family: 'F6',
+    ruling: 'carts-approved-contents',
+    landedBy: 'carts-approved-contents',
+    reason: 'approved carts return to pending at the upgrade and need a fresh approval',
+    before: { status: 201 },
+    after: { status: 409, code: 'ORDER_CART_APPROVAL_REQUIRED/cart_approval_pending' },
   },
 };

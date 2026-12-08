@@ -1,0 +1,72 @@
+import type { EntityManager } from '@mikro-orm/postgresql';
+import {
+  EncryptionKeyRing,
+  reencryptInBatches,
+  type ReencryptionCounts,
+} from '@endora-commerce/platform/kernel';
+import { ProductFeed } from '../entities/product-feed.entity.js';
+import { reencryptFeedToken } from './token-secret-codec.js';
+
+/**
+ * Re-encrypt every stored feed token under the current
+ * `SETTINGS_SECRET_ENCRYPTION_KEY`, reading tokens written under a key in
+ * `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`. The body of
+ * `product_feeds reencrypt-secrets`.
+ *
+ * Unlike the codec's reader, a malformed key here is an error rather than a
+ * masked display: an operator running this command needs to know. A feed with
+ * no stored token (issued before tokens were stored, or on a keyless
+ * deployment) is skipped. `product_feeds` is a global table, walked in id order
+ * one batch at a time; each batch is flushed and cleared before the next loads.
+ */
+export interface FeedTokenReencryptionOptions {
+  readonly tokenEncryptionKey: string;
+  readonly previousTokenEncryptionKeys?: string | readonly string[] | undefined;
+  readonly dryRun: boolean;
+  readonly batchSize?: number | undefined;
+}
+
+export interface FeedTokenReencryptionOutcome {
+  readonly keyId: string;
+  readonly counts: ReencryptionCounts;
+  readonly unreadable: readonly string[];
+}
+
+export async function reencryptFeedTokens(
+  em: EntityManager,
+  options: FeedTokenReencryptionOptions,
+): Promise<FeedTokenReencryptionOutcome> {
+  const ring = EncryptionKeyRing.create({
+    variable: 'SETTINGS_SECRET_ENCRYPTION_KEY',
+    current: options.tokenEncryptionKey,
+    previous: options.previousTokenEncryptionKeys ?? [],
+  });
+  const unreadable: string[] = [];
+  // command-coverage-ignore: re-encrypting a stored token under the current key
+  // changes no feed; it is a maintenance pass run from the operator CLI after a
+  // key change.
+  const counts = await reencryptInBatches<ProductFeed>({
+    dryRun: options.dryRun,
+    batchSize: options.batchSize,
+    loadBatch: (afterId, limit) =>
+      em.find(
+        ProductFeed,
+        afterId === null ? {} : { id: { $gt: afterId } },
+        { orderBy: { id: 'asc' }, limit },
+      ),
+    reencrypt: (feed, apply) => {
+      const result = reencryptFeedToken(feed.tokenSecret, ring);
+      if (result.verdict === 'unreadable') {
+        unreadable.push(`feed "${feed.name}" (${feed.id}): ${result.reason}`);
+      } else if (result.verdict === 'reencrypted' && apply) {
+        feed.tokenSecret = result.value;
+      }
+      return result.verdict;
+    },
+    commitBatch: async () => {
+      await em.flush();
+      em.clear();
+    },
+  });
+  return { keyId: ring.currentKeyId, counts, unreadable };
+}

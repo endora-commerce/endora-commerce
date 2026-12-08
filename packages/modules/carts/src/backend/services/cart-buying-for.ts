@@ -10,6 +10,8 @@ import type {
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import { agreementOf, type CartLinePricing } from './cart-line-pricing.js';
+import { approvedContentsFingerprint } from './cart-approval-contents.js';
+import type { CartApprovalService } from './cart-approval-service.js';
 
 export interface CartBuyingForDeps {
   readonly emFactory: () => EntityManager;
@@ -19,6 +21,11 @@ export interface CartBuyingForDeps {
   readonly catalogProducts: Pick<CatalogProductReadPort, 'findByIds'>;
   /** Drops the cart's recompute cache, so the next read prices in the new context. */
   readonly invalidate: (cartId: string) => Promise<void>;
+  /**
+   * The approval re-arm a change of payer or of line prices stages beside the change: the payer
+   * and the prices are part of what an approval covers. Absent, no approval is touched.
+   */
+  readonly approval?: Pick<CartApprovalService, 'reArmWithin'>;
 }
 
 /**
@@ -56,9 +63,16 @@ export class CartBuyingForService {
     }
     const em = this.deps.emFactory();
     const cart = await em.findOneOrFail(Cart, { id: input.cartId });
+    const items = await em.find(CartItem, { cartId: cart.id });
+    const before = approvedContentsFingerprint(cart, items);
     cart.buyingForOrganizationId = next?.organizationId ?? null;
     cart.buyingForTerms = next?.terms ?? null;
-    const repricing = await this.#reprice(em, cart);
+    const repricing = await this.#reprice(em, cart, items);
+    // A payer or a price that changed is a change of what an approval covers; choosing the payer
+    // the cart already has, at the prices it already holds, is not.
+    if (approvedContentsFingerprint(cart, items) !== before) {
+      this.deps.approval?.reArmWithin(em, cart, { customerAccountId: input.subject.customerAccountId });
+    }
     await em.flush();
     await this.deps.invalidate(cart.id);
     // The promotions the switch adds and removes are the route's: the cart read's own answer
@@ -74,7 +88,13 @@ export class CartBuyingForService {
   async resetIfUnusable(input: {
     cartId: string;
     subject: PayerPolicySubject;
-  }): Promise<{ reason: CartBuyingForResetReason; previousOrganizationId: string } | null> {
+  }): Promise<{
+    reason: CartBuyingForResetReason;
+    previousOrganizationId: string;
+    /** The approval state the reset left the cart in, for a caller holding its own copy. */
+    approvalStatus: Cart['approvalStatus'];
+    submittedForApprovalAt: Date | null;
+  } | null> {
     // command-coverage-ignore: drops the buyer's ephemeral basket back to its own prices on a
     // read that found the payer unusable (FR-116) — derived working state, no domain decision.
     const em = this.deps.emFactory();
@@ -85,10 +105,18 @@ export class CartBuyingForService {
     if (reason === null) return null;
     cart.buyingForOrganizationId = null;
     cart.buyingForTerms = null;
-    await this.#reprice(em, cart);
+    await this.#reprice(em, cart, await em.find(CartItem, { cartId: cart.id }));
+    // The payer an approval covered is gone: the basket goes back to its approver, or a submitted
+    // one to its buyer, in the flush that writes the reset.
+    this.deps.approval?.reArmWithin(em, cart, { customerAccountId: input.subject.customerAccountId });
     await em.flush();
     await this.deps.invalidate(cart.id);
-    return { reason, previousOrganizationId: previous };
+    return {
+      reason,
+      previousOrganizationId: previous,
+      approvalStatus: cart.approvalStatus,
+      submittedForApprovalAt: cart.submittedForApprovalAt ?? null,
+    };
   }
 
   async #unusableReason(
@@ -115,8 +143,7 @@ export class CartBuyingForService {
    * (FR-113). Promotions are re-evaluated by the cart read that follows; the summary does not
    * name them yet (see `tasks.md`, Phase 4 notes).
    */
-  async #reprice(em: EntityManager, cart: Cart): Promise<CartRepricingSummary> {
-    const items = await em.find(CartItem, { cartId: cart.id });
+  async #reprice(em: EntityManager, cart: Cart, items: readonly CartItem[]): Promise<CartRepricingSummary> {
     const none = { lines: [], promotionsAdded: [], promotionsRemoved: [] };
     if (items.length === 0 || !cart.salesChannelId) return none;
     const payerTerms = cart.buyingForTerms === 'payer' ? (cart.buyingForOrganizationId ?? null) : null;

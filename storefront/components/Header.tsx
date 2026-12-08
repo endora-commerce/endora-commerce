@@ -218,6 +218,18 @@ export function Header(props: {
                   login: t('nav.login'),
                   go: t('nav.megamenu.go'),
                 }}
+                // Issue #2144 — the topbar (and its switchers) is hidden below
+                // 877px; the same LocaleSwitcher / CurrencySwitcher live here.
+                preferences={
+                  <>
+                    <CurrencySwitcher
+                      currency={props.currency}
+                      label={t('chrome.header.currency')}
+                      id="b2b-currency-drawer"
+                    />
+                    <LocaleSwitcher label={t('header.language')} />
+                  </>
+                }
               />
             ) : (
               <LocalizedLink href="/catalog" className="icon-btn" aria-label={t('nav.catalog')}>

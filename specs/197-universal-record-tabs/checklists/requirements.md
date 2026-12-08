@@ -24,4 +24,4 @@
 
 - [x] CHK011 No new dependency, entity, migration, permission, setting or palette action
 - [x] CHK012 Work packages sized to one issue / merge request each (`tasks.md`)
-- [x] CHK013 `../paid-modules` checked for consumers (none affected)
+- [x] CHK013 The commercial modules' checkout checked for consumers (none affected)

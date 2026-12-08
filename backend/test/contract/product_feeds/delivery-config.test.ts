@@ -161,6 +161,24 @@ describe('feed delivery configuration [contract]', () => {
     expect(res.statusCode).toBe(400);
   });
 
+  it.each([
+    ['an HTTP target whose name resolves to the loopback interface', { protocol: 'http', requestUrl: 'https://localhost/ingest' }, 'requestUrl'],
+    ['an FTP host that resolves to the loopback interface', { protocol: 'ftp', host: 'localhost', username: 'acme', password: 'hunter2' }, 'host'],
+    ['an SFTP host given as a private address', { protocol: 'sftp', host: '10.20.30.40', username: 'acme', password: 'hunter2' }, 'host'],
+  ])('refuses %s, and writes nothing', async (_label, target, field) => {
+    const res = await h.app.inject({
+      method: 'PUT',
+      url: `${BASE}/${feedId}/delivery`,
+      ...ADMIN,
+      payload: { enabled: true, ...target },
+    });
+    expect(res.statusCode).toBe(422);
+    expect(res.json()).toMatchObject({ error: { code: 'OUTBOUND_DESTINATION_NOT_ALLOWED', details: { field } } });
+    const em = h.em();
+    em.clear();
+    expect(await em.findOne(FeedDelivery, { productFeedId: feedId })).toBeNull();
+  });
+
   it('refuses active FTP rather than storing a mode the transport will not honour', async () => {
     const res = await h.app.inject({
       method: 'PUT',

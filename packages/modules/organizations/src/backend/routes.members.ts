@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyContextConfig, FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   acceptInvitationByTokenRequestSchema,
@@ -89,6 +89,23 @@ export interface MembersDeps {
  */
 const memberRoleParamSchema = z.object({ id: z.string() });
 
+/**
+ * Invitations one Organization may create on the storefront per hour. Thirty
+ * lets an administrator onboard a team in one sitting, and caps how many
+ * e-mails one Organization can have the store send to arbitrary addresses.
+ * The 31st is the platform's `429 RATE_LIMITED`, with `Retry-After`.
+ */
+export const INVITATION_CREATE_RATE_LIMIT = { max: 30, timeWindow: '1 hour' } as const;
+
+/**
+ * The bucket an invitation counts against: the inviting Organization, so one
+ * Organization's invitations never spend another's budget and its several
+ * administrators share one.
+ */
+export function invitationCreateRateLimitKey(organizationId: string): string {
+  return `organization-invitation-create:${organizationId}`;
+}
+
 export async function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): Promise<void> {
   const { invitationService, roleService, requireCustomer, resolveCustomerContext } = deps;
 
@@ -147,9 +164,23 @@ export async function registerMembersRoutes(app: FastifyInstance, deps: MembersD
     },
   );
 
+  // `rateLimit` is an augmentation of `@fastify/rate-limit`, which the host
+  // registers and this package does not depend on, so the value is typed as the
+  // route config plus that one key. Counted in `preHandler`, after the
+  // administrator guard, so a refused caller spends nothing; the store is the
+  // host limiter's in-process one, so the count is per server process.
+  const inviteConfig: FastifyContextConfig & { rateLimit: object } = {
+    rateLimit: {
+      ...INVITATION_CREATE_RATE_LIMIT,
+      hook: 'preHandler' as const,
+      keyGenerator: (request: FastifyRequest): string =>
+        invitationCreateRateLimitKey(resolveCustomerContext(request).organizationId),
+    },
+  };
+
   app.post(
     '/api/v1/organizations/mine/invitations',
-    { preHandler: administrator, schema: { body: inviteMemberToRoleRequestSchema } },
+    { preHandler: administrator, schema: { body: inviteMemberToRoleRequestSchema }, config: inviteConfig },
     async (request, reply): Promise<InviteMemberResponse> => {
       const ctx = resolveCustomerContext(request);
       const body = inviteMemberToRoleRequestSchema.parse(request.body);

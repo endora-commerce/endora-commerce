@@ -61,7 +61,7 @@ every `extensions` key is refused `422 COMMAND_EXTENSION_UNCLAIMED` (R-18.8's pr
 ## Deprecated by this port
 
 `catalogCategoryWritePort` (all methods). In-repository consumer moved: `inventory`
-(`ThresholdAdminService`). Remaining consumers are in `../paid-modules` (`pim_akeneo`, `pim_unopim`,
+(`ThresholdAdminService`). Remaining consumers are in the commercial modules' checkout (`pim_akeneo`, `pim_unopim`,
 `pim_ergonode`, `pim_pimcore`, `comarch_xl`), which migrate after 0.113.0 publishes (T103).
 
 ## Tests

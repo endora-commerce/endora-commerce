@@ -49,7 +49,7 @@ export function createAdminRolePort(
     async upsertByCode(input, options) {
       return toAdminRoleRecord(await getService().upsertByCode(input, options));
     },
-    remove: (id) => getService().remove(id),
+    remove: (id, options) => getService().remove(id, options),
   };
 }
 

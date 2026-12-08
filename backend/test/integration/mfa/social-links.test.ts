@@ -9,7 +9,12 @@ import { CustomerAccount } from '../../helpers/package-entities.js';
 import { STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { MfaSocialIdentity, type MfaSocialIdentityRow } from '../../helpers/package-entities.js';
-import { customerOAuthStartUrl, oauthBinding, storefrontBinding } from '../../helpers/oauth-binding.js';
+import {
+  customerOAuthStartUrl,
+  exchangeHandoff,
+  oauthBinding,
+  storefrontBinding,
+} from '../../helpers/oauth-binding.js';
 
 /**
  * Issue #194 — a customer can see the identities linked to their account and
@@ -73,19 +78,29 @@ describe('MFA social identity links — list + unlink (issue #194)', () => {
       null,
       { actorAdminUserId: null },
     );
-    // Link through the real federated sign-in, so the fixture is a row this
-    // platform actually writes rather than one this test invented.
+    // Link through the real flow — the holder links Google from account
+    // settings — so the fixture is a row this platform actually writes rather
+    // than one this test invented.
+    const ticket = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/account/mfa/social-links/google/link',
+      cookies: CUSTOMER_COOKIE,
+      payload: { password: STUB_CUSTOMER_PASSWORD },
+    });
+    expect(ticket.statusCode, ticket.body).toBe(200);
+    const binding = storefrontBinding();
     const start = await h.app.inject({
       method: 'GET',
-      url: customerOAuthStartUrl(storefrontBinding()),
+      url: `${customerOAuthStartUrl(binding, { next: '/account/security' })}&linkTicket=${(ticket.json().data as { ticket: string }).ticket}`,
     });
     const state = new URL(start.headers['location'] as string).searchParams.get('state')!;
-    await h.app.inject({
+    const back = await h.app.inject({
       method: 'GET',
       url: `/api/v1/auth/customer/oauth/google/callback?code=${encodeURIComponent(CUSTOMER_EMAIL)}&state=${encodeURIComponent(state)}`,
       // The browser that started the transaction presents its binding cookie.
       cookies: oauthBinding(start),
     });
+    expect((await exchangeHandoff(h.app, back, binding, { cookies: CUSTOMER_COOKIE })).statusCode).toBe(200);
     const google = await h
       .em()
       .findOne(MfaSocialIdentity, { provider: 'google', email: CUSTOMER_EMAIL });

@@ -134,9 +134,13 @@ znaki szesnastkowe dekodują się do 48 bajtów, a nie 32).
 | `REVALIDATE_SECRET` | `openssl rand -hex 32` | Zobacz B2. | Wartość zastępcza albo krótsza niż 32 bajty zatrzymuje start w produkcji. Zobacz B2. |
 | `STOREFRONT_COOKIE_SECRET` | `openssl rand -hex 32` | Storefront serwuje strony, ale storefront produkcyjny odmawia zapisania ciasteczka rejestracji drugiego składnika, więc żaden kupujący nie zarejestruje drugiego składnika: `Refusing to start with NODE_ENV=production: STOREFRONT_COOKIE_SECRET is not set.` To własny klucz storefrontu; backend nigdy go nie odczytuje. | Wartość zastępcza albo krótsza niż 32 bajty jest odrzucana w ten sam sposób. |
 
-**Wygeneruj klucze szyfrujące raz i je zachowaj.** Zastąpienie działającego
+**Wygeneruj klucze szyfrujące raz i je zachowaj.** Samo zastąpienie działającego
 `SETTINGS_SECRET_ENCRYPTION_KEY` albo `MFA_SECRET_ENCRYPTION_KEY` niczego nie szyfruje ponownie:
-sekretów zapisanych starym kluczem nie da się już odszyfrować. To samo dotyczy `POSTGRES_PASSWORD`:
+sekretów zapisanych starym kluczem nie da się już odszyfrować. Aby zmienić klucz, przenieś stary do
+`SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS` albo `MFA_SECRET_ENCRYPTION_KEY_PREVIOUS` i zaszyfruj
+ponownie zapisane wartości, jak opisuje sekcja
+[Rotacja kluczy szyfrowania](../upgrading-an-instance/0.115.0.md#after-0-115-0-rotating-encryption-keys);
+poza tym zostaw obie zmienne `_PREVIOUS` puste. To samo dotyczy `POSTGRES_PASSWORD`:
 obraz bazy danych odczytuje go tylko przy pierwszej inicjalizacji wolumenu, więc późniejsza zmiana
 wymaga zmiany hasła roli również w PostgreSQL.
 

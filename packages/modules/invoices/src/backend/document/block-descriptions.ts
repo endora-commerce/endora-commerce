@@ -173,16 +173,8 @@ const FIELDS: Record<string, Record<string, InvoiceComponentField>> = {
     },
     marginY: { type: 'number', label: 'Vertical margin (px)' },
   },
+  // An assets-library image only: a document fetches nothing from the network.
   'invoices.InvoiceLogo': {
-    imageSource: {
-      type: 'select',
-      label: 'Image source',
-      options: [
-        { label: 'URL', value: 'url' },
-        { label: 'Asset library', value: 'library' },
-      ],
-    },
-    src: { type: 'text', label: 'Image URL' },
     assetId: { type: 'text', label: 'Image' },
     width: { type: 'number', label: 'Width (px)' },
     maxHeight: { type: 'number', label: 'Max height (px)' },

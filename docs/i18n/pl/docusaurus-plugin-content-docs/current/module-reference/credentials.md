@@ -60,4 +60,9 @@ Pakiety tłumaczeń w katalogu `i18n` modułu, po jednym pliku na każdy obsług
 
 ## Polecenia operatora
 
-_Brak._
+Uruchamiaj je w katalogu głównym instancji. W klonie repozytorium Endora Commerce te same
+polecenia mają postać `pnpm --filter backend run cli -- credentials <command>`.
+
+| Polecenie | Działanie |
+| --- | --- |
+| `pnpm run cli credentials reencrypt-secrets` | Ponownie szyfruje bieżącym kluczem każde zapisane pole sekretne poświadczeń. |

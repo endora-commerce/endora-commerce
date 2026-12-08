@@ -1,14 +1,19 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  CUSTOMER_ACCOUNT_BLOCKED_EVENT,
+  CUSTOMER_ACCOUNT_DELETED_EVENT,
   ERROR_CODES,
   isUuidShape,
   type AuthSessionPort,
   type CustomerAccountOutbox,
   type CustomerAccountRecord,
+  type CustomerAccountBlockedEventV1,
+  type CustomerAccountDeletedEventV1,
   type CustomerAccountUpdateHookData,
   type CustomFieldMerge,
 } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import type { Command, CommandEvent } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { blockAuditState, changedKeys } from '../services/customer-account-audit-state.js';
@@ -47,6 +52,10 @@ import {
  *   so a write that rolls back ends nobody's session, and a session-store
  *   failure is logged without undoing the committed block (R-17.1).
  *
+ * A block that blocked the account announces `customer_account.blocked.v1`, and
+ * a deletion `customer_account.deleted.v1`, once committed and after the
+ * sessions have ended; an unblock and a restore announce nothing.
+ *
  * The actor is the bus's: `blockedByAdminUserId` and
  * `deletionRequestedByAdminUserId` are the acting administrator, `null` under
  * the `system` actor of a worker (Principle XIII, research R-4).
@@ -84,6 +93,25 @@ async function loadAny(em: EntityManager, id: string): Promise<CustomerAccount> 
   return account;
 }
 
+/**
+ * The announcement of an account's withdrawal (`customer_account.blocked.v1`,
+ * `customer_account.deleted.v1`), dispatched by the bus once the write has
+ * committed and after the work deferred to the commit — so a subscriber sees
+ * the account's sessions already ended. Ids only.
+ */
+export function accountWithdrawnEvent(
+  eventName: typeof CUSTOMER_ACCOUNT_BLOCKED_EVENT | typeof CUSTOMER_ACCOUNT_DELETED_EVENT,
+  account: { readonly id: string; readonly organizationId: string },
+): CommandEvent<CustomerAccountBlockedEventV1 | CustomerAccountDeletedEventV1> {
+  const payload: CustomerAccountBlockedEventV1 & CustomerAccountDeletedEventV1 = {
+    eventId: randomUUID(),
+    occurredAt: new Date().toISOString(),
+    customerAccountId: account.id,
+    organizationId: account.organizationId,
+  };
+  return { eventName, payload };
+}
+
 function endSessionsAfterCommit(deps: CustomerAccountLifecycleCommandDeps, customerAccountId: string): Promise<void> {
   return deps.afterCommit(() => deps.sessions.destroyAllForCustomer(customerAccountId));
 }
@@ -97,10 +125,13 @@ export function makeBlockCustomerAccountCommand(
   deps: CustomerAccountLifecycleCommandDeps,
   input: { readonly customerAccountId: string; readonly reason: string | null },
 ): Command<LifecycleResult> {
+  // Set by `run` when it blocked the account; the bus calls `event` after it.
+  let blocked = false;
   return {
     action: 'customer_account.blocked',
     objectType: 'customer_account',
     objectId: input.customerAccountId,
+    event: (account) => (blocked ? accountWithdrawnEvent(CUSTOMER_ACCOUNT_BLOCKED_EVENT, account) : undefined),
     run: async ({ em, actor }) => {
       const account = await loadLive(em, input.customerAccountId);
       if (account.blockedAt) return { result: account, skipAudit: true };
@@ -127,6 +158,7 @@ export function makeBlockCustomerAccountCommand(
       account.blockedByCustomerAccountId = null;
       account.blockReason = input.reason;
       await em.flush();
+      blocked = true;
       // Revoke the sessions so the block takes effect at once (feature 040 SC-002).
       await endSessionsAfterCommit(deps, account.id);
       return { result: account, before, after: blockAuditState(account) };
@@ -166,6 +198,8 @@ export function makeSoftDeleteCustomerAccountCommand(
     action: 'customer_account.deleted',
     objectType: 'customer_account',
     objectId: input.customerAccountId,
+    // `run` either soft-deletes the account or throws, so a result is a deletion.
+    event: (account) => accountWithdrawnEvent(CUSTOMER_ACCOUNT_DELETED_EVENT, account),
     run: async ({ em, actor }) => {
       const account = await loadAny(em, input.customerAccountId);
       if (account.deletedAt) {

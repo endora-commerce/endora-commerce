@@ -325,6 +325,16 @@ export async function signInCookieHeader(): Promise<string | null> {
   return allowListedCookieHeader([CUSTOMER_KNOWN_DEVICE_COOKIE_NAME, ANON_CART_COOKIE, ANON_COMPARE_COOKIE]);
 }
 
+/**
+ * The `Cookie` header value for redeeming a provider **link** — the browser's
+ * own session, which the backend links the provider to only when it belongs to
+ * the account that asked for the link, and the known-device cookie — or `null`.
+ * A sign-in never sends the session: it is the one call that creates one.
+ */
+export async function linkCookieHeader(): Promise<string | null> {
+  return allowListedCookieHeader([CUSTOMER_KNOWN_DEVICE_COOKIE_NAME, SESSION_COOKIE]);
+}
+
 /** The named cookies of the browser's jar, in the order named, as one `Cookie` header value. */
 async function allowListedCookieHeader(names: readonly string[]): Promise<string | null> {
   const jar = await cookies();

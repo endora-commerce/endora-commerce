@@ -41,6 +41,10 @@ const settings = defineModuleSettingsManifest({
       // the contracts package. Read forgivingly: a reference that names no
       // field is skipped.
       code: 'tasks.board_card_fields',
+      // The owning module's codes, required by the generic Settings routes on top of
+      // `settings:read` / `settings:write` — the same codes its own screen asks for.
+      readPermission: 'tasks:read',
+      writePermission: 'tasks:configure',
       name: 'Fields shown on a task board card',
       description:
         'Which fields a card on the task board shows, in order, as a JSON array of field references — for example ["builtin:number","builtin:assignees","custom:region"]. Change it on the Task workflow screen, in the Board card section, which offers the fields that exist; a reference that names no field is skipped, and at most six are shown. One choice for the whole platform.',
@@ -52,6 +56,8 @@ const settings = defineModuleSettingsManifest({
       // R-17. Not `analytics.reporting_time_zone`: `analytics` is switchable
       // and falls back to UTC.
       code: 'tasks.time_zone',
+      readPermission: 'tasks:read',
+      writePermission: 'tasks:configure',
       name: 'Time zone of task due dates, reminders and the daily digest',
       description:
         'The time zone, as an IANA name such as Europe/Warsaw, in which Tasks count "today": when a task with a due date but no time becomes overdue, the date a due time falls on, the 09:00 a reminder relative to a date-only due date fires at, and the hour each person\'s daily digest is sent.',

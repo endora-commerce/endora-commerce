@@ -125,19 +125,29 @@ describe('tax-ID conflicts under concurrency', () => {
         }
       }, 300_000);
 
-      it(`registration: ${PAIRS} racing registrations of one tax ID — one 201, the rest 409, no 500`, async () => {
+      it(`registration: ${PAIRS} racing registrations of one tax ID — the same 202 for all, one Organization, no 500`, async () => {
         await setScope(scope);
         const taxId = ccTaxId();
         const results = await Promise.all(Array.from({ length: PAIRS }, (_, n) => register(taxId, n)));
         const statuses = results.map((res) => res.statusCode);
-        expect(statuses.filter((status) => status === 201)).toHaveLength(1);
-        expect(statuses.filter((status) => status === 409)).toHaveLength(PAIRS - 1);
-        for (const res of results.filter((r) => r.statusCode === 409)) {
-          expect((res.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.ORGANIZATION_TAX_ID_EXISTS);
-        }
+        expect(statuses).toEqual(Array(PAIRS).fill(202));
+        const [row] = (await h
+          .em()
+          .fork()
+          .getConnection()
+          .execute(`select count(*)::int as "n" from "organizations" where "tax_id" = ?`, [taxId])) as Array<{ n: number }>;
+        expect(row!.n).toBe(1);
+        const [accounts] = (await h
+          .em()
+          .fork()
+          .getConnection()
+          .execute(`select count(*)::int as "n" from "customer_accounts" where "email" like ?`, [
+            `cc-${taxId.toLowerCase()}-%`,
+          ])) as Array<{ n: number }>;
+        expect(accounts!.n).toBe(1);
       }, 300_000);
 
-      it('registration refuses a tax ID held only by a branch (FR-022)', async () => {
+      it('registration creates nothing for a tax ID held only by a branch (FR-022)', async () => {
         await setScope(scope);
         const head = await adminCreate(createBody(ccTaxId()));
         expect(head.statusCode, head.body).toBe(201);
@@ -145,8 +155,15 @@ describe('tax-ID conflicts under concurrency', () => {
         const branch = await adminCreate(createBody(branchTaxId, (head.json() as { data: { id: string } }).data.id));
         expect(branch.statusCode, branch.body).toBe(201);
         const res = await register(branchTaxId, 0);
-        expect(res.statusCode, res.body).toBe(409);
-        expect((res.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.ORGANIZATION_TAX_ID_EXISTS);
+        expect(res.statusCode, res.body).toBe(202);
+        const [accounts] = (await h
+          .em()
+          .fork()
+          .getConnection()
+          .execute(`select count(*)::int as "n" from "customer_accounts" where "email" = ?`, [
+            `cc-${branchTaxId.toLowerCase()}-0@race.example`,
+          ])) as Array<{ n: number }>;
+        expect(accounts!.n).toBe(0);
       });
     });
   }

@@ -167,7 +167,7 @@ describe.skipIf(!shouldRun)(
           acceptedTermsVersion: '1.0.0',
         },
       });
-      expect(register.statusCode, register.body).toBe(201);
+      expect(register.statusCode, register.body).toBe(202);
       const { token } = (
         await h.app.inject({ method: 'GET', url: '/api/v1/_test/latest-verification-token' })
       ).json() as {
@@ -182,7 +182,7 @@ describe.skipIf(!shouldRun)(
           })
         ).statusCode,
       ).toBe(200);
-      await approveRegisteredOrganization(h, registeredOrganizationId(register));
+      await approveRegisteredOrganization(h, await registeredOrganizationId(h, 'perf-member@example.com'));
       const login = await h.app.inject({
         method: 'POST',
         url: '/api/v1/auth/customer/login',

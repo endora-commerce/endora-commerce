@@ -133,8 +133,12 @@ encryption keys are base64-decoded, so a hex string fails there (64 hex characte
 | `STOREFRONT_COOKIE_SECRET` | `openssl rand -hex 32` | The storefront serves pages, but a production storefront refuses to write a second-factor enrolment cookie, so no buyer can enrol a second factor: `Refusing to start with NODE_ENV=production: STOREFRONT_COOKIE_SECRET is not set.` The storefront's own key; the backend never reads it. | A placeholder or a value under 32 bytes is refused the same way. |
 
 **Generate the encryption keys once and keep them.** Replacing a working
-`SETTINGS_SECRET_ENCRYPTION_KEY` or `MFA_SECRET_ENCRYPTION_KEY` does not re-encrypt anything:
-secrets already stored under the old key can no longer be decrypted. The same applies to
+`SETTINGS_SECRET_ENCRYPTION_KEY` or `MFA_SECRET_ENCRYPTION_KEY` on its own does not re-encrypt
+anything: secrets already stored under the old key can no longer be decrypted. To change a key,
+move the old one to `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS` or
+`MFA_SECRET_ENCRYPTION_KEY_PREVIOUS` and re-encrypt the stored values, as
+[Rotating the encryption keys](../upgrading-an-instance/0.115.0.md#after-0-115-0-rotating-encryption-keys)
+describes; leave both `_PREVIOUS` variables empty otherwise. The same applies to
 `POSTGRES_PASSWORD`: the database image reads it only when it first initialises its volume, so
 changing it later means changing the role's password in PostgreSQL as well.
 

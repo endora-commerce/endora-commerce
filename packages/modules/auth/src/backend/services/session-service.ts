@@ -11,8 +11,37 @@ import { Session } from '../entities/session.entity.js';
  * `tokenHash`. Lookups validate sessionId → row → timing-safe equal on the hash.
  */
 
-const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
 const REDIS_KEY_PREFIX = 'session:';
+const SEEN_MARKER_PREFIX = 'seen:';
+
+/**
+ * How long a session may live after it was minted, by kind. A customer keeps
+ * thirty days; an administrator's sign-in ends after twelve hours and an
+ * impersonation after one, however recently either was used.
+ */
+const ABSOLUTE_LIFETIME_MS = {
+  customer: 30 * 24 * HOUR_MS,
+  admin: 12 * HOUR_MS,
+  impersonation: HOUR_MS,
+} as const satisfies Record<SessionKind, number>;
+
+/**
+ * `last_seen_at` is written at most once per this interval per session (a
+ * Redis `SET NX EX` marker), so it trails the latest request by up to this
+ * much. The idle check adds it to the window: a session is never ended
+ * sooner than the idle window after its latest request, and always by the
+ * window plus this interval.
+ */
+const LAST_SEEN_REFRESH_SECONDS = 60;
+
+/**
+ * The idle window applied to administrator and impersonation sessions when
+ * the setting has no usable value or cannot be read. It is the setting's own
+ * default and the one the Admin UI applies in the same case.
+ */
+export const DEFAULT_ADMIN_IDLE_MINUTES = 60;
 
 export type SessionKind = 'customer' | 'admin' | 'impersonation';
 
@@ -36,11 +65,29 @@ export interface ResolvedSession {
   kind: SessionKind;
 }
 
+export interface SessionServiceOptions {
+  /**
+   * The administrator idle window, in minutes — the `admin.idle_logout_minutes`
+   * setting. `null`, a value that is not a positive number, or a failed read
+   * applies {@link DEFAULT_ADMIN_IDLE_MINUTES}. Read on each load of an
+   * administrator or impersonation session, so a changed setting applies to
+   * the next request.
+   */
+  idleTimeoutMinutes?: () => Promise<number | null>;
+  /** The clock. Tests move it instead of waiting. */
+  now?: () => Date;
+}
+
 export class SessionService {
+  private readonly now: () => Date;
+
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly redis: Redis,
-  ) {}
+    private readonly options: SessionServiceOptions = {},
+  ) {
+    this.now = options.now ?? (() => new Date());
+  }
 
   async createSession(input: CreateSessionInput): Promise<SessionCookiePayload> {
     // command-coverage-ignore: session lifecycle — mints an auth session; auth
@@ -48,14 +95,16 @@ export class SessionService {
     const em = this.emFactory();
     const rawToken = randomBytes(32).toString('base64url');
     const tokenHash = sha256Hex(rawToken);
-    const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1_000);
+    const now = this.now();
+    const expiresAt = new Date(now.getTime() + ABSOLUTE_LIFETIME_MS[input.kind]);
 
     const session = em.create(Session, {
       tokenHash,
       expiresAt,
+      createdAt: now,
       // Feature 040 — stamp activity at creation so a freshly-authenticated
       // customer shows up in the admin "online" view immediately.
-      lastSeenAt: new Date(),
+      lastSeenAt: now,
       ...(input.customerAccountId !== undefined ? { customerAccountId: input.customerAccountId } : {}),
       ...(input.adminUserId !== undefined ? { adminUserId: input.adminUserId } : {}),
       ...(input.impersonatorAdminUserId !== undefined
@@ -74,6 +123,17 @@ export class SessionService {
     };
   }
 
+  /**
+   * Resolve a cookie to its session, or `null`.
+   *
+   * An administrator or impersonation session is also held to its lifetime
+   * here: its absolute limit, counted from when it was minted, and the idle
+   * window. One that has run out is removed — row and cache entry — and is
+   * answered `null`, the same answer as a session that never existed. A
+   * session that is still live has its `last_seen_at` refreshed (throttled),
+   * which is what the idle window is measured from. Customer sessions are
+   * held to their expiry only, as before.
+   */
   async loadSession(cookieValue: string): Promise<ResolvedSession | null> {
     const dot = cookieValue.indexOf('.');
     if (dot === -1) return null;
@@ -84,18 +144,18 @@ export class SessionService {
     const expectedHash = sha256Hex(rawToken);
 
     const cached = await this.redis.get(REDIS_KEY_PREFIX + sessionId);
-    if (cached) {
-      const parsed = JSON.parse(cached) as { tokenHash: string; expiresAt: string; session: SerialisedSession };
+    const parsed = cached ? parseCacheEntry(cached) : null;
+    if (parsed) {
       if (!timingSafeEqual(parsed.tokenHash, expectedHash)) return null;
-      if (new Date(parsed.expiresAt).getTime() <= Date.now()) return null;
-      return { session: deserialise(parsed.session), kind: deriveKind(parsed.session) };
+      return this.admit(deserialise(parsed.session), deriveKind(parsed.session));
     }
 
     const em = this.emFactory();
     const session = await em.findOne(Session, { id: sessionId });
     if (!session) return null;
     if (!timingSafeEqual(session.tokenHash, expectedHash)) return null;
-    if (session.expiresAt.getTime() <= Date.now()) return null;
+    const kind = deriveKind(session);
+    if (await this.hasLapsed(session, kind)) return null;
 
     await this.cache(session);
     // A cache entry must not outlive the row it was filled from. A revocation
@@ -109,7 +169,68 @@ export class SessionService {
       await this.redis.del(REDIS_KEY_PREFIX + sessionId);
       return null;
     }
-    return { session, kind: deriveKind(session) };
+    await this.refreshLastSeen(kind, session.id);
+    return { session, kind };
+  }
+
+  private async admit(session: Session, kind: SessionKind): Promise<ResolvedSession | null> {
+    if (await this.hasLapsed(session, kind)) return null;
+    await this.refreshLastSeen(kind, session.id);
+    return { session, kind };
+  }
+
+  /**
+   * Whether a session whose token has been verified is past its lifetime. A
+   * lapsed administrator or impersonation session is removed here, row and
+   * cache entry, so it cannot be brought back — by a longer idle window set
+   * later, for one. A customer session past its expiry is left to age out as
+   * before.
+   */
+  private async hasLapsed(session: Session, kind: SessionKind): Promise<boolean> {
+    const now = this.now().getTime();
+    if (kind === 'customer') return session.expiresAt.getTime() <= now;
+
+    // `createdAt` bounds a session minted before the lifetimes were shortened
+    // too, whose `expiresAt` is still thirty days out.
+    const absoluteEnd = Math.min(
+      session.expiresAt.getTime(),
+      session.createdAt.getTime() + ABSOLUTE_LIFETIME_MS[kind],
+    );
+    const lastSeen = (session.lastSeenAt ?? session.createdAt).getTime();
+    const idleMs = (await this.idleWindowMinutes()) * MINUTE_MS;
+    if (absoluteEnd > now && now - lastSeen <= idleMs + LAST_SEEN_REFRESH_SECONDS * 1_000) {
+      return false;
+    }
+    await this.destroySession(session.id);
+    return true;
+  }
+
+  /**
+   * Reading an administrator or impersonation session counts as activity. A
+   * customer's presence is stamped by the request hook, as before. A failed
+   * refresh does not fail the read: the session is live, and the next request
+   * refreshes it.
+   */
+  private async refreshLastSeen(kind: SessionKind, sessionId: string): Promise<void> {
+    if (kind === 'customer') return;
+    try {
+      await this.touchLastSeen(sessionId);
+    } catch {
+      // See above.
+    }
+  }
+
+  private async idleWindowMinutes(): Promise<number> {
+    const read = this.options.idleTimeoutMinutes;
+    if (!read) return DEFAULT_ADMIN_IDLE_MINUTES;
+    try {
+      const minutes = await read();
+      return typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0
+        ? minutes
+        : DEFAULT_ADMIN_IDLE_MINUTES;
+    } catch {
+      return DEFAULT_ADMIN_IDLE_MINUTES;
+    }
   }
 
   async destroySession(sessionId: string): Promise<void> {
@@ -194,15 +315,30 @@ export class SessionService {
   /**
    * Feature 040 — stamp activity, throttled to at most once per minute per
    * session (Redis marker) to avoid write amplification on every request.
+   *
+   * The cached copy of the session is brought up to date with the row, so
+   * the idle check `loadSession` makes from the cache sees the same stamp.
+   * The update is `XX` and follows a row update that found the row, so it can
+   * neither create an entry nor bring back one a revocation removed.
    */
   async touchLastSeen(sessionId: string): Promise<void> {
     // command-coverage-ignore: session lifecycle — refreshes last-seen presence;
     // high-volume auth bookkeeping, not an audited domain write.
-    const marker = `seen:${sessionId}`;
-    const set = await this.redis.set(marker, '1', 'EX', 60, 'NX');
+    const marker = SEEN_MARKER_PREFIX + sessionId;
+    const set = await this.redis.set(marker, '1', 'EX', LAST_SEEN_REFRESH_SECONDS, 'NX');
     if (set === null) return; // touched within the last minute
     const em = this.emFactory();
-    await em.nativeUpdate(Session, { id: sessionId }, { lastSeenAt: new Date() });
+    const seenAt = this.now();
+    const updated = await em.nativeUpdate(Session, { id: sessionId }, { lastSeenAt: seenAt });
+    if (updated === 0) return;
+
+    const key = REDIS_KEY_PREFIX + sessionId;
+    const cached = await this.redis.get(key);
+    const parsed = cached ? parseCacheEntry(cached) : null;
+    if (!parsed) return;
+    parsed.session.lastSeenAt = seenAt.toISOString();
+    const ttl = this.cacheTtlSeconds(new Date(parsed.expiresAt));
+    await this.redis.set(key, JSON.stringify(parsed), 'EX', ttl, 'XX');
   }
 
   /**
@@ -220,9 +356,13 @@ export class SessionService {
     return [...new Set(rows.map((r) => r.customerAccountId).filter((x): x is string => !!x))];
   }
 
+  private cacheTtlSeconds(expiresAt: Date): number {
+    return Math.max(1, Math.floor((expiresAt.getTime() - this.now().getTime()) / 1_000));
+  }
+
   private async cache(session: Session): Promise<void> {
-    const ttl = Math.max(1, Math.floor((session.expiresAt.getTime() - Date.now()) / 1_000));
-    const payload = {
+    const ttl = this.cacheTtlSeconds(session.expiresAt);
+    const payload: CacheEntry = {
       tokenHash: session.tokenHash,
       expiresAt: session.expiresAt.toISOString(),
       session: serialise(session),
@@ -238,7 +378,31 @@ type SerialisedSession = {
   adminUserId: string | null;
   impersonatorAdminUserId: string | null;
   expiresAt: string;
+  createdAt: string;
+  lastSeenAt: string | null;
 };
+
+type CacheEntry = { tokenHash: string; expiresAt: string; session: SerialisedSession };
+
+/**
+ * A cache entry, or `null` for one this version cannot hold a session to its
+ * lifetime from — an entry written before `createdAt` and `lastSeenAt` were
+ * cached. `null` sends the read to the database, which refills the entry.
+ */
+function parseCacheEntry(raw: string): CacheEntry | null {
+  const parsed = JSON.parse(raw) as Partial<CacheEntry>;
+  const session = parsed.session as Partial<SerialisedSession> | undefined;
+  if (
+    typeof parsed.tokenHash !== 'string' ||
+    typeof parsed.expiresAt !== 'string' ||
+    !session ||
+    typeof session.createdAt !== 'string' ||
+    session.lastSeenAt === undefined
+  ) {
+    return null;
+  }
+  return parsed as CacheEntry;
+}
 
 function serialise(session: Session): SerialisedSession {
   return {
@@ -248,6 +412,8 @@ function serialise(session: Session): SerialisedSession {
     adminUserId: session.adminUserId ?? null,
     impersonatorAdminUserId: session.impersonatorAdminUserId ?? null,
     expiresAt: session.expiresAt.toISOString(),
+    createdAt: session.createdAt.toISOString(),
+    lastSeenAt: session.lastSeenAt ? session.lastSeenAt.toISOString() : null,
   };
 }
 
@@ -259,6 +425,8 @@ function deserialise(s: SerialisedSession): Session {
   session.adminUserId = s.adminUserId;
   session.impersonatorAdminUserId = s.impersonatorAdminUserId;
   session.expiresAt = new Date(s.expiresAt);
+  session.createdAt = new Date(s.createdAt);
+  session.lastSeenAt = s.lastSeenAt === null ? null : new Date(s.lastSeenAt);
   return session;
 }
 

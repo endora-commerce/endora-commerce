@@ -20,7 +20,7 @@ writes need `customers:manage`, unless a row names another code.
 
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
-| `POST /api/v1/organizations/register` | anon | Register Org + first member, email verification dispatched; carries the custom fields open at registration (see *Custom fields at registration* below) |
+| `POST /api/v1/organizations/register` | anon | Register Org + first member; carries the custom fields open at registration (see *Custom fields at registration* below). Always `202 { outcome: 'registration_received' }`, whatever the tax ID; the outcome is e-mailed to the submitted address (see *One reply for every tax ID* below) |
 | `POST /api/v1/auth/email-verification/verify` | anon | Redeem verification token |
 | `POST /api/v1/auth/customer/login` | anon | Customer login → sets `b2b_session` cookie; merges anonymous cart |
 | `POST /api/v1/auth/customer/logout` | customer | Destroy session |
@@ -32,7 +32,7 @@ writes need `customers:manage`, unless a row names another code.
 | `DELETE /api/v1/organizations/mine/members/:id` | org administrator | Remove member (last-administrator guard) |
 | `PATCH /api/v1/organizations/mine/members/:id/role` | org administrator | Assign a role (`{ roleId }`; last-administrator guard) |
 | `GET /api/v1/organizations/mine/invitations` | org administrator | List pending invitations (not accepted, revoked or expired), each with its `organizationRole` |
-| `POST /api/v1/organizations/mine/invitations` | org administrator | Invite a new user (`{ email, roleId? }`, Member by default); emails the redemption link via the injected Mailer |
+| `POST /api/v1/organizations/mine/invitations` | org administrator | Invite a new user (`{ email, roleId? }`, Member by default); emails the redemption link via the injected Mailer. `201` for every address that has no account in this organization (see *Members, invitations and the session* below); at most 30 an hour per organization, then `429 RATE_LIMITED` |
 | `DELETE /api/v1/organizations/mine/invitations/:id` | org administrator | Revoke a pending invitation |
 | `POST /api/v1/organizations/invitations/accept` | anon | Redeem invitation (`{ token, password, firstName, lastName }`), mint Customer Account holding the invitation's role. The token travels in the body, so it never appears in a URL a request log records |
 | `POST /api/v1/organizations/invitations/:token/accept` | anon | Deprecated in 0.115.0, removable from 0.116.0: the same redemption with the token in the path, kept for a storefront not yet upgraded. The request log masks the token segment |
@@ -765,9 +765,9 @@ without an administrator behind, so the buyer can simply try again with the
 same tax ID.
 
 The checks that write nothing run first, before anything is written: the
-country, whether the tax ID or the e-mail address is already registered, the
-registry ticket and the custom-field values. The password is hashed before the
-transaction too. `organization.registered.v1` and
+country, whether the e-mail address is already registered, the custom-field
+values, whether the tax ID is already registered, and the registry ticket. The
+password is hashed before the transaction too. `organization.registered.v1` and
 `customer_account.created.v1` are dispatched once each, after the registration
 committed.
 
@@ -775,8 +775,35 @@ For a developer: the write is the `organization.register` Command
 (`commands/register-organization.command.ts`), run through the Command Bus.
 The first account is `customer_accounts`' `customer_account.create`, prepared
 through `customerAccountMemberCommandPort` and run as a **child** Command
-through `ctx.run`. The public endpoint, its body, its answers and its error
-codes are unchanged.
+through `ctx.run`.
+
+### One reply for every tax ID {#one-reply-for-every-tax-id}
+
+`POST /api/v1/organizations/register` answers **`202 { outcome: 'registration_received' }`**
+whatever the tax ID: a new one, one that belongs to a company the store lets the registrant ask
+to join, or one that belongs to a business account they cannot join. The status, the body and
+the headers are the same in all three cases, so the reply never says whether a tax ID has an
+account in the store. What happened is sent to the submitted e-mail address:
+
+| The tax ID | What is written | The e-mail (code) |
+| --- | --- | --- |
+| Has no account | The Organization and its first user | *Verify your email — …* (`email_verification`) |
+| Belongs to a company, and `organizations.registration.conflict_policy` is `join_request` | The registrant's own account and a join request (see *Join requests*) | *Confirm your email to send your request to join …* (`organization_join_request_email_confirmation`) |
+| Belongs to a company the registrant cannot ask to join — the policy is `refuse`, the tax ID matches more than one company, the company has had its daily limit of join requests, or it changed while the registration ran | Nothing | *Your registration of …* (`organization_registration_tax_id_registered`), which says the business already has an account and asks the registrant to contact the company's administrator |
+
+All three are transactional e-mails an operator edits on the **Transactional emails** screen, in
+English and Polish, and none can be switched off: each is the registrant's only answer. The
+storefront shows one *Check your e-mail* page after every registration.
+
+The refusals that do not depend on the tax ID are unchanged and are checked first, in the same
+order for every tax ID: `422` for a request or custom-field value that is not valid (both the
+organization's and the first user's fields are checked, even when no company is created) and
+`409 EMAIL_ALREADY_REGISTERED` for an e-mail address that already has an account. The reply no
+longer carries `organization`, `customerAccount`, `emailVerificationSent` or
+`emailConfirmationSent`, and it is never `201`, `409 ORGANIZATION_TAX_ID_EXISTS`,
+`429 ORGANIZATION_JOIN_REQUEST_LIMIT` or `409 REGISTRATION_CONFLICT_CHANGED`. An API client that
+needs the new Organization reads it after the registrant has verified the address and signed in,
+from `GET /api/v1/me`.
 
 ### Registry lookup at registration
 
@@ -854,7 +881,7 @@ bundle) must make sure it still trusts them.
   unmetered; registration is unaffected.
 
 The answer never says whether a tax ID already belongs to an Organization on
-this platform; registration refuses a duplicate with the existing 409.
+this platform, and neither does the registration reply (see *One reply for every tax ID*).
 
 **What moderators see.** A registration that carried a lookup stores one row in
 the VAT validation history, marked *Registration*, holding what the registry
@@ -1571,14 +1598,15 @@ shared. Choose the other scope, **Apply**, and confirm.
 
 **What the scope changes.**
 
-- **Creating.** Registration and the admin create are refused
-  `409 ORGANIZATION_TAX_ID_EXISTS` when the tax ID exists where the scope
-  forbids it. In `per-tree-root` that means a new **root** organization — any
-  self-registration, and an admin create without a parent — may not use a tax ID
-  any tree holds, while an admin create **under** a head office (or any of its
-  descendants) may use the tree's tax ID. Registration with a tax ID a branch
-  holds is refused too; joining an existing company at registration is not
-  offered.
+- **Creating.** The admin create is refused `409 ORGANIZATION_TAX_ID_EXISTS`
+  when the tax ID exists where the scope forbids it; registration creates no
+  organization then, and answers as it does for every tax ID (see *One reply
+  for every tax ID*). In `per-tree-root` that means a new **root**
+  organization — any self-registration, and an admin create without a parent —
+  may not use a tax ID any tree holds, while an admin create **under** a head
+  office (or any of its descendants) may use the tree's tax ID. Registration
+  with a tax ID a branch holds creates nothing either; joining an existing
+  company at registration is not offered.
 - **Moving.** In `per-tree-root`, attaching, detaching or moving an
   organization so that one tax ID would end up in two trees is refused (see
   *Organization hierarchy*).
@@ -1767,6 +1795,19 @@ field (`organization_admin` / `regular_user`) any more.
   The invitation e-mail shows the role's label in the e-mail's language (a
   custom role's own name). The pending list leaves out accepted, revoked and
   expired invitations.
+- **Invitations to an address already in use.** An address that belongs to a
+  member of this organization is refused `409 EMAIL_ALREADY_IN_ORGANIZATION`, as
+  before: the administrator sees that member in the members list anyway. Any
+  other address is answered `201` with the invitation's id and expiry and is
+  sent the ordinary invitation, including one that already belongs to an
+  account of **another** organization: the storefront reads accounts within the
+  inviting organization only, so it cannot tell that address from a new one.
+  Accepting such an invitation is refused `409 EMAIL_ALREADY_REGISTERED`,
+  because an account belongs to one organization. An operator inviting from the
+  Admin UI is still refused `409 EMAIL_BELONGS_TO_ANOTHER_ORGANIZATION` there.
+- **Invitation limit.** An organization creates at most 30 invitations an
+  hour on the storefront; the 31st is the platform's `429 RATE_LIMITED`, with
+  `Retry-After`. The count is per organization and per server process.
 - **Addresses.** Creating, editing and deleting the organization's shared
   addresses needs the `addresses.manage` permission (declared by `addresses`,
   held by Member by default); reading them does not.

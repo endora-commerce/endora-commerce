@@ -33,7 +33,12 @@ import type {
 } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { configuredAdminBaseUrl, effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
+import {
+  configuredAdminBaseUrl,
+  effectiveState,
+  lazyPort,
+  parseEncryptionKeyList,
+} from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SettingsReader } from './services/mfa-policy-resolver.js';
 import {
@@ -46,6 +51,7 @@ import {
   createAccountPasswordVerifier,
   createOrganizationAdminResolver,
   createOrganizationCustomerIdsResolver,
+  createCustomerOrganizationResolver,
 } from './services/account-identity.js';
 import { MfaEnrolmentCountService } from './services/mfa-enrolment-count.service.js';
 import { MfaDeactivationGuardService } from './services/mfa-deactivation-guard.service.js';
@@ -245,6 +251,9 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(
         ({ emFactory, redis, auditLogService, commandBus }: MfaCradle) => {
           const secretEncryptionKey = process.env['MFA_SECRET_ENCRYPTION_KEY'];
+          const previousSecretEncryptionKeys = parseEncryptionKeyList(
+            process.env['MFA_SECRET_ENCRYPTION_KEY_PREVIOUS'],
+          );
           const {
             backend: backendBaseUrl,
             storefront: storefrontBaseUrl,
@@ -316,6 +325,7 @@ export function registerModule(ctx: ModuleContext): void {
               lazyPort<PermissionReadPort>(ctx, 'permissionService').resolveRole(adminUserId),
             resolveDefaultChannelId: () => ctx.cradle<MfaCradle>().mfaDefaultChannelIdResolver(),
             ...(secretEncryptionKey === undefined ? {} : { secretEncryptionKey }),
+            previousSecretEncryptionKeys,
             ...(backendBaseUrl === undefined ? {} : { backendBaseUrl }),
             ...(storefrontBaseUrl === undefined ? {} : { storefrontBaseUrl }),
             ...(adminBaseUrl === undefined ? {} : { adminBaseUrl }),
@@ -339,6 +349,7 @@ export function registerModule(ctx: ModuleContext): void {
               ),
             resolveOrganizationCustomerIds:
               createOrganizationCustomerIdsResolver(customerAccounts),
+            resolveCustomerOrganization: createCustomerOrganizationResolver(customerAccounts),
             resolveAccountEmail: createAccountEmailResolver(customerAccounts, adminUsers),
             verifyAccountPassword: createAccountPasswordVerifier(
               lazyPort<CustomerPasswordVerificationPort>(

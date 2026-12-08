@@ -109,7 +109,7 @@ Every other method, and every attribute method, ignores it. `source` is recorded
    aggregate rule (R-19.3).
 7. **Consumers.** No module of this repository resolves `catalogProductWritePort` or
    `catalogProductScopeWritePort` (only tests); the manifest edges owed are therefore none here. In
-   `../paid-modules` (read only, 2026-11-26) `pim_akeneo`, `pim_unopim`, `pim_ergonode`, `pim_pimcore`
+   the commercial modules' checkout (read only, 2026-11-26) `pim_akeneo`, `pim_unopim`, `pim_ergonode`, `pim_pimcore`
    and `comarch_xl` call both; they move during 0.113.x.
 
 ## Tests

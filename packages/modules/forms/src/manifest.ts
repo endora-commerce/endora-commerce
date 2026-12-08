@@ -55,6 +55,10 @@ const settings = defineModuleSettingsManifest({
       // Research F-18: encrypted at rest, never returned by any read endpoint,
       // read server-side through `settingsReadPort` per verification.
       code: 'forms.captcha_secret_key',
+      // The module's codes, required by the generic Settings routes on top of
+      // `settings:read` / `settings:write`.
+      readPermission: 'forms:read',
+      writePermission: 'forms:write',
       name: 'CAPTCHA secret key',
       description:
         'The secret key the CAPTCHA provider issued for this shop, used by the server to verify a check. Stored encrypted at rest; write-only.',
