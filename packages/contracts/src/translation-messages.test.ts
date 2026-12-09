@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 import {
   formatPlain,
   hasMessageTags,
+  isPluralGroup,
+  isSourcePluralGroup,
   type MessageNode,
   parseMessage,
   type ParsedMessage,
@@ -19,6 +21,7 @@ import {
   splitPluralKey,
   tagMultisetsEqual,
   type TranslationFinding,
+  translationShapeOf,
   validateOverride,
   type ValidateOverrideInput,
 } from './translation-messages.js';
@@ -191,17 +194,34 @@ describe('splitPluralKey and pluralGroupsOf (§ 2)', () => {
     expect(splitPluralKey('a.showAll')).toBeNull();
   });
 
-  it('groups flat entries by base key', () => {
+  it('groups flat entries by base key: other plus at least one other category', () => {
     const groups = pluralGroupsOf({
       'a.one': '1 a',
       'a.other': '{count} a',
       'b': 'plain',
       'c.few': 'c few',
+      'kind.other': 'a document',
+      'kind.invoice': 'an invoice',
+      'scope.one': 'One address',
+      'scope.all': 'All addresses',
     });
-    expect(Object.fromEntries(groups)).toEqual({
-      a: { one: '1 a', other: '{count} a' },
-      c: { few: 'c few' },
-    });
+    expect(Object.fromEntries(groups)).toEqual({ a: { one: '1 a', other: '{count} a' } });
+  });
+
+  it('a lone .other is an ordinary message, as is a category sibling without .other', () => {
+    expect(isPluralGroup({ other: 'Other' })).toBe(false);
+    expect(isPluralGroup({ one: 'One address' })).toBe(false);
+    expect(isPluralGroup({ one: '1', few: 'few' })).toBe(false);
+    expect(isPluralGroup({ one: '1', other: 'n' })).toBe(true);
+    expect(isPluralGroup({ zero: '0', other: 'n' })).toBe(true);
+  });
+
+  it('takes the shape from the English source group, never from the target language', () => {
+    const english = { 'kind.other': 'a document', 'items.one': '{count} item', 'items.other': '{count} items' };
+    expect(translationShapeOf(english, 'kind')).toBe('message');
+    expect(translationShapeOf(english, 'items')).toBe('plural');
+    expect(translationShapeOf(english, 'kind.other')).toBe('message');
+    expect(translationShapeOf({ 'x.one': '1', 'x.other': 'n' }, 'missing')).toBe('message');
   });
 });
 
@@ -378,6 +398,50 @@ function pluralInput(language: string, forms: Record<string, string>): ValidateO
     reference: [{ language: 'en', forms: { one: '{count} item', other: '{count} items' } }],
   };
 }
+
+describe('validateOverride — shape from the source group (§ 2)', () => {
+  const english = { 'kind.other': 'a document', 'items.one': '{count} item', 'items.other': '{count} items' };
+
+  it('an enum label ending in .other is a message: an en override needs no one form', () => {
+    const result = validateOverride({
+      language: 'en',
+      shape: translationShapeOf(english, 'kind'),
+      forms: { other: 'a file' },
+      reference: [{ language: 'en', forms: { other: english['kind.other'] } }],
+    });
+    expect(result).toEqual({ errors: [], warnings: [] });
+  });
+
+  it('isSourcePluralGroup reads the source bundle for one base', () => {
+    expect(isSourcePluralGroup(english, 'items')).toBe(true);
+    expect(isSourcePluralGroup(english, 'kind')).toBe(false);
+    expect(isSourcePluralGroup(english, 'missing')).toBe(false);
+  });
+
+  it('validateOverride applies the source rule even when told plural', () => {
+    // A caller that classified `kind.other` by suffix alone still gets a message.
+    const result = validateOverride({
+      language: 'en',
+      shape: 'plural',
+      forms: { other: 'a file' },
+      reference: [{ language: 'en', forms: { other: english['kind.other'] } }],
+    });
+    expect(result).toEqual({ errors: [], warnings: [] });
+  });
+
+  it('a real group still requires the target language categories', () => {
+    const result = validateOverride({
+      language: 'pl',
+      shape: translationShapeOf(english, 'items'),
+      forms: { one: '{count} pozycja', other: '{count} pozycji' },
+      reference: [{ language: 'en', forms: { one: english['items.one'], other: english['items.other'] } }],
+    });
+    expect(result.errors.map((f) => [f.code, f.form])).toEqual([
+      ['PLURAL_FORM_MISSING', 'few'],
+      ['PLURAL_FORM_MISSING', 'many'],
+    ]);
+  });
+});
 
 describe('validateOverride — plural groups (§ 4)', () => {
   it('pl requires one, few, many and other', () => {

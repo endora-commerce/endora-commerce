@@ -257,7 +257,8 @@ contract of what exists:
 - a **message** is a string with `{name}` placeholders;
 - a **plural group** is a base key whose entries are `<base>.<category>` for CLDR categories
   (`zero`, `one`, `two`, `few`, `many`, `other`), selected with `Intl.PluralRules` on the `count`
-  value; `.other` is mandatory;
+  value; a base is a group only when the English source has `.other` and at least one other
+  category — a lone `.other` (an enum label such as `kind.other`) is a message (ruled 2026-12-09, WP-1);
 - the categories **required for a language** are
   `new Intl.PluralRules(lang).resolvedOptions().pluralCategories` — `en`: `one`, `other`;
   `pl`: `one`, `few`, `many`, `other`; `ja`: `other`; `ar`: all six — which Node 22 and every
