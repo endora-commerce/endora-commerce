@@ -84,8 +84,8 @@
     }
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "^3.1178.0",
-    "@aws-sdk/s3-request-presigner": "^3.1178.0",
+    "@aws-sdk/client-s3": "^3.1184.0",
+    "@aws-sdk/s3-request-presigner": "^3.1184.0",
     "@endora-commerce/admin-kit": "workspace:*",
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
@@ -95,13 +95,13 @@
     "@mikro-orm/decorators": "^7.2.13",
     "@mikro-orm/migrations": "^7.2.13",
     "@mikro-orm/postgresql": "^7.2.13",
-    "@types/node": "^22.9.0",
+    "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "bullmq": "^5.76.1",
     "fastify": "^5.12.8",
     "file-type": "^22.3.0",
     "ioredis": "^5.10.1",
-    "lucide-react": "^1.82.0",
+    "lucide-react": "^1.87.0",
     "react": "^19.3.1",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
