@@ -1089,6 +1089,12 @@ describe('T076 — the drift between the roots is an exact ledger', () => {
       'base URL, so the refusal itself — the message an operator sees on a misconfigured ' +
       'deployment — is exercised by nothing here. `test/unit/config/public-api-base-url.test.ts` ' +
       'covers the resolver over its inputs instead.',
+    assertProductionSecrets:
+      'Production refuses to boot under NODE_ENV=production on a placeholder or short signing or ' +
+      'encryption key, and on an unset session or newsletter key; the harness never runs as ' +
+      'production and pins its own keys, so the refusal is exercised by nothing here. The rule is ' +
+      "proved over its inputs by the platform's `production-secrets.test.ts`, and through " +
+      '`composeApp()` by `unit/kernel/production-secrets-boot.test.ts`.',
     attachEscapeHatchAuditWriter:
       'Production persists every escape-hatch widening to `audit_log_entries` (owner decision ' +
       'of 2026-10-03); the harness attaches no writer, so its widenings reach only the stderr ' +
@@ -1114,7 +1120,8 @@ describe('T076 — the drift between the roots is an exact ledger', () => {
       'does, which is T073’s open half.',
     newsletterTokenSecretFrom:
       'Production derives `newsletterTokenSecret` from `NEWSLETTER_TOKEN_SECRET`, falling back to ' +
-      '`SESSION_COOKIE_SECRET` when it is unset or empty; the harness pins the value, because a ' +
+      '`SESSION_COOKIE_SECRET` outside production when it is unset or empty, and to nothing in ' +
+      'production; the harness pins the value, because a ' +
       'token signed on one request and verified on another has to be predictable for a test to ' +
       "assert a link. The fallback is proved over its inputs by the platform's " +
       '`newsletter-token-secret.test.ts`, which also holds `composeApp` to the call.',

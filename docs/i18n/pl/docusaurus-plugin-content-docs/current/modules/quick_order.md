@@ -31,6 +31,10 @@ sprawdzane względem katalogu:
   `product_not_found`, jak każdy produkt, którego kupujący nie może tam zamówić.
 - Powtórzone SKU są łączone (ilości się sumują); wiersze powyżej `quick_order.import_max_rows` są
   odrzucane. Ustawienie jest ograniczane do zakresu **1–10 000** bez względu na zapisaną wartość.
+- Plik jest odrzucany przed odczytem, gdy ma ponad **5 MB** (CSV lub `.xlsx`), gdy skoroszyt `.xlsx`
+  po rozpakowaniu ma ponad **50 MB** albo gdy arkusz ma ponad **10 000** wierszy pod nagłówkiem:
+  `413 QUICK_ORDER_IMPORT_TOO_LARGE`, `details.code` `file_bytes`, `expanded_bytes` lub `rows`.
+  Wiersz skoroszytu jest czytany do 256. kolumny.
 
 `POST /api/v1/quick-order/build` zamienia potwierdzone, rozpoznane wiersze w **koszyk**
 (`CartService`) albo **zapytanie ofertowe** (`RfqService`), z bieżącymi cenami kupującego z
@@ -150,7 +154,9 @@ sesji.
   zostają bez zmian i po ponownym włączeniu modułu są znów dostępne, o ile nie minęła ich godzina.
 
 Pliki `.xlsx` są odczytywane przez **`exceljs`** (tylko w backendzie, w osobnym pliku
-`excel-importer.ts`); czytany jest tylko pierwszy arkusz.
+`excel-importer.ts`); czytany jest tylko pierwszy arkusz. `exceljs` wczytuje cały skoroszyt,
+dlatego `import-limits.ts` najpierw go mierzy za pomocą `node:zlib`: ile bajtów daje rozpakowanie
+każdej części i ile wierszy ma każdy arkusz.
 
 ### 2. Szybkie wyszukiwanie
 

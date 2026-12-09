@@ -758,7 +758,5 @@ export function searchTextOf(definition: FormDefinition, answers: Readonly<Recor
   return parts.join('\n').slice(0, FORMS_LIMITS.searchTextChars);
 }
 
-/** One CSV-safe cell: prefixes =, +, -, @, TAB, CR with an apostrophe. R-18. */
-export function neutraliseSpreadsheetCell(value: string): string {
-  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-}
+/** One CSV-safe cell: prefixes =, +, -, @, TAB, CR with an apostrophe. R-18. The rule lives in `csv-cell.ts`. */
+export { neutraliseSpreadsheetCell } from './csv-cell.js';

@@ -18,6 +18,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   type AssetReadPort,
+  type CatalogBaseImage,
   type CatalogGalleryBatchItem,
   type GalleryItem as GalleryItemDto,
   type GalleryLabel,
@@ -186,7 +187,17 @@ export class GalleryService {
     channelId: string | null,
     languageCode: string | null = null,
   ): Promise<Map<string, string | null>> {
-    const urlByProduct = new Map<string, string | null>();
+    const images = await this.baseImages(productIds, channelId, languageCode);
+    return new Map([...images].map(([productId, image]) => [productId, image?.url ?? null]));
+  }
+
+  /** {@link baseImageUrls} with the asset id beside the url (`CatalogGalleryPort.baseImages`). */
+  async baseImages(
+    productIds: readonly string[],
+    channelId: string | null,
+    languageCode: string | null = null,
+  ): Promise<Map<string, CatalogBaseImage | null>> {
+    const urlByProduct = new Map<string, CatalogBaseImage | null>();
     for (const id of productIds) urlByProduct.set(id, null);
     if (urlByProduct.size === 0) return urlByProduct;
 
@@ -240,7 +251,7 @@ export class GalleryService {
     );
     for (const row of rows) {
       const url = urlByAsset.get(row.asset_id);
-      if (url !== undefined) urlByProduct.set(row.product_id, url);
+      if (url !== undefined) urlByProduct.set(row.product_id, { assetId: row.asset_id, url });
     }
     return urlByProduct;
   }

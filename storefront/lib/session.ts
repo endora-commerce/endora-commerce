@@ -1,10 +1,12 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import {
   CART_MERGE_FLASH_COOKIE_NAME,
   CUSTOMER_KNOWN_DEVICE_COOKIE_NAME,
   MFA_CHALLENGE_COOKIE_NAME,
   RETURNS_GUEST_SESSION_COOKIE,
 } from '@endora-commerce/contracts';
+import { openCookieValue, sealCookieValue } from './sealed-cookie';
+import { siteUrl } from './seo/site-url';
 
 /**
  * Storefront session helpers (T150–T155).
@@ -15,6 +17,24 @@ import {
  * `clearSessionCookie` after logout; pages call `getSessionCookie` to
  * check whether the caller is authenticated.
  */
+
+/**
+ * Whether a cookie this storefront sets carries `Secure`.
+ *
+ * It follows the configuration and the request, not the build mode: a
+ * configured `https://` site address (`NEXT_PUBLIC_SITE_URL`) always sets it,
+ * and so does a request that reached the storefront over https, as the proxy in
+ * front of it reports in `x-forwarded-proto` (Next.js sets the header itself
+ * when nothing in front of it does). A forwarded `http` cannot switch it off for
+ * a site configured as https. A production build served over plain http on a
+ * private network therefore still gets its cookies back, and a development
+ * server behind a TLS proxy marks them `Secure`.
+ */
+async function secureCookie(): Promise<boolean> {
+  if (siteUrl().protocol === 'https:') return true;
+  const forwarded = (await headers()).get('x-forwarded-proto');
+  return forwarded?.split(',')[0]?.trim().toLowerCase() === 'https';
+}
 
 const SESSION_COOKIE = 'b2b_session';
 const ANON_CART_COOKIE = 'b2b_cart_anon';
@@ -42,7 +62,7 @@ export async function setMfaChallengeCookie(challengeId: string): Promise<void> 
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env['NODE_ENV'] === 'production',
+    secure: await secureCookie(),
     maxAge: 5 * 60,
   });
 }
@@ -62,6 +82,18 @@ const MFA_RECOVERY_FLASH_COOKIE = 'b2b_mfa_recovery_flash';
 const MFA_SETUP_TICKET_COOKIE = 'b2b_mfa_setup_ticket';
 
 /**
+ * The second-factor enrolment cookies below carry a TOTP secret, a setup
+ * ticket or recovery codes, so their values are sealed (`./sealed-cookie.ts`):
+ * the browser holds ciphertext only, and a value this storefront did not seal
+ * — altered, sealed under another key, or the plain JSON these cookies held
+ * before — reads as absent.
+ */
+function isStringRecord<K extends string>(value: unknown, keys: readonly K[]): value is Record<K, string> {
+  if (value === null || typeof value !== 'object') return false;
+  return keys.every((k) => typeof (value as Record<string, unknown>)[k] === 'string');
+}
+
+/**
  * Feature 042 US3 — carries the enforced-setup ticket + the secret to display
  * between the password step and the forced-setup screen (no session yet).
  */
@@ -70,12 +102,13 @@ export async function setMfaSetupTicketCookie(value: {
   secret: string;
   otpauthUri: string;
 }): Promise<void> {
+  const sealed = sealCookieValue(MFA_SETUP_TICKET_COOKIE, value);
   const jar = await cookies();
-  jar.set(MFA_SETUP_TICKET_COOKIE, JSON.stringify(value), {
+  jar.set(MFA_SETUP_TICKET_COOKIE, sealed, {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env['NODE_ENV'] === 'production',
+    secure: await secureCookie(),
     maxAge: 10 * 60,
   });
 }
@@ -86,13 +119,9 @@ export async function getMfaSetupTicketCookie(): Promise<{
   otpauthUri: string;
 } | null> {
   const jar = await cookies();
-  const raw = jar.get(MFA_SETUP_TICKET_COOKIE)?.value;
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as { setupTicket: string; secret: string; otpauthUri: string };
-  } catch {
-    return null;
-  }
+  const value = openCookieValue(MFA_SETUP_TICKET_COOKIE, jar.get(MFA_SETUP_TICKET_COOKIE)?.value);
+  if (!isStringRecord(value, ['setupTicket', 'secret', 'otpauthUri'] as const)) return null;
+  return { setupTicket: value.setupTicket, secret: value.secret, otpauthUri: value.otpauthUri };
 }
 
 export async function clearMfaSetupTicketCookie(): Promise<void> {
@@ -105,12 +134,13 @@ export async function setMfaSetupCookie(value: {
   secret: string;
   otpauthUri: string;
 }): Promise<void> {
+  const sealed = sealCookieValue(MFA_SETUP_COOKIE, value);
   const jar = await cookies();
-  jar.set(MFA_SETUP_COOKIE, JSON.stringify(value), {
+  jar.set(MFA_SETUP_COOKIE, sealed, {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env['NODE_ENV'] === 'production',
+    secure: await secureCookie(),
     maxAge: 10 * 60,
   });
 }
@@ -120,13 +150,9 @@ export async function getMfaSetupCookie(): Promise<{
   otpauthUri: string;
 } | null> {
   const jar = await cookies();
-  const raw = jar.get(MFA_SETUP_COOKIE)?.value;
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as { secret: string; otpauthUri: string };
-  } catch {
-    return null;
-  }
+  const value = openCookieValue(MFA_SETUP_COOKIE, jar.get(MFA_SETUP_COOKIE)?.value);
+  if (!isStringRecord(value, ['secret', 'otpauthUri'] as const)) return null;
+  return { secret: value.secret, otpauthUri: value.otpauthUri };
 }
 
 export async function clearMfaSetupCookie(): Promise<void> {
@@ -136,12 +162,13 @@ export async function clearMfaSetupCookie(): Promise<void> {
 
 /** One-shot delivery of freshly issued recovery codes to the "done" view. */
 export async function setMfaRecoveryFlash(codes: string[]): Promise<void> {
+  const sealed = sealCookieValue(MFA_RECOVERY_FLASH_COOKIE, codes);
   const jar = await cookies();
-  jar.set(MFA_RECOVERY_FLASH_COOKIE, JSON.stringify(codes), {
+  jar.set(MFA_RECOVERY_FLASH_COOKIE, sealed, {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env['NODE_ENV'] === 'production',
+    secure: await secureCookie(),
     maxAge: 10 * 60,
   });
 }
@@ -151,11 +178,8 @@ export async function readAndClearMfaRecoveryFlash(): Promise<string[] | null> {
   const raw = jar.get(MFA_RECOVERY_FLASH_COOKIE)?.value;
   if (!raw) return null;
   jar.delete(MFA_RECOVERY_FLASH_COOKIE);
-  try {
-    return JSON.parse(raw) as string[];
-  } catch {
-    return null;
-  }
+  const value = openCookieValue(MFA_RECOVERY_FLASH_COOKIE, raw);
+  return Array.isArray(value) && value.every((code) => typeof code === 'string') ? (value as string[]) : null;
 }
 
 /**
@@ -179,7 +203,7 @@ export async function setSessionCookie(value: string, expiresAt?: Date): Promise
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env['NODE_ENV'] === 'production',
+    secure: await secureCookie(),
     ...(expiresAt ? { expires: expiresAt } : {}),
   });
 }
@@ -216,7 +240,7 @@ export async function setAnonCartCookie(value: string): Promise<void> {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env['NODE_ENV'] === 'production',
+    secure: await secureCookie(),
   });
 }
 
@@ -248,7 +272,7 @@ export async function setCartMergeFlash(outcome: CartMergeFlashOutcome): Promise
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env['NODE_ENV'] === 'production',
+    secure: await secureCookie(),
     maxAge: 30,
   });
 }
@@ -334,7 +358,7 @@ export async function rememberKnownDevice(setCookie: string[]): Promise<void> {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env['NODE_ENV'] === 'production',
+    secure: await secureCookie(),
     ...(cookie.maxAge !== undefined ? { maxAge: cookie.maxAge } : {}),
   });
 }

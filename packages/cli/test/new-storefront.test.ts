@@ -1018,6 +1018,11 @@ describe('the scaffolded storefront keeps its secrets out of git', () => {
       await runNewStorefront({ dir: target, cwd: REPO_ROOT, inputs: REFERENCE_INPUTS });
       // The secret really is on disk, so the assertions below are about a real hazard.
       expect(readFileSync(join(target, '.env'), 'utf8')).toContain('REVALIDATE_SECRET=');
+      // The cookie key is the storefront's own and two correct values are
+      // interchangeable, so the run generates one rather than asking for it.
+      const cookieKey = /^STOREFRONT_COOKIE_SECRET=(.*)$/m.exec(readFileSync(join(target, '.env'), 'utf8'))?.[1] ?? '';
+      expect(Buffer.byteLength(cookieKey, 'utf8')).toBeGreaterThanOrEqual(32);
+      expect(cookieKey.startsWith('change-me')).toBe(false);
       expect(git(target, 'init', '-q').status).toBe(0);
 
       const probes = ['.env', '.env.local', 'node_modules/x', '.next/x', 'tsconfig.tsbuildinfo'];

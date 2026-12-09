@@ -199,11 +199,12 @@ app_env() {
   printf -- '-e REDIS_URL=redis://redis:6379 '
   printf -- '-e MEILISEARCH_URL=http://meilisearch:7700 -e MEILISEARCH_API_KEY=devMasterKeyChangeMe '
   printf -- '-e DEPLOYMENT=%s -e NODE_ENV=production -e PORT=3001 ' "$DEPLOYMENT"
-  # Two values a production composition refuses to default, each with its own
+  # Values a production composition refuses to default, each with its own
   # reason in the code that refuses it. They are set here rather than made
   # optional: booting under `NODE_ENV=development` to avoid them would measure a
   # different application from the one the image serves.
   printf -- '-e SESSION_COOKIE_SECRET=boot-gate-secret-not-a-real-deployment '
+  printf -- '-e NEWSLETTER_TOKEN_SECRET=boot-gate-newsletter-not-a-real-deployment '
   printf -- '-e PUBLIC_API_BASE_URL=https://boot-gate.invalid '
 }
 

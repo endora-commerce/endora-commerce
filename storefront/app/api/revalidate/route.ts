@@ -15,13 +15,27 @@
  * flush (FR-036). No TTL is shortened, so no page gets slower for it.
  */
 
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { revalidateTag } from 'next/cache';
 
 export const dynamic = 'force-dynamic';
 
+/**
+ * Whether the presented key is the configured one, in constant time.
+ *
+ * Both sides are hashed first, so the comparison is over two digests of one
+ * length: `timingSafeEqual` refuses buffers of different lengths, and an early
+ * length check would answer a key of the wrong length faster than one of the
+ * right length.
+ */
+function presentedKeyMatches(presented: string | null, secret: string): boolean {
+  const digest = (value: string): Buffer => createHash('sha256').update(value, 'utf8').digest();
+  return timingSafeEqual(digest(presented ?? ''), digest(secret)) && presented !== null;
+}
+
 export async function POST(request: Request): Promise<Response> {
   const secret = process.env['REVALIDATE_SECRET'];
-  if (!secret || request.headers.get('x-revalidate-secret') !== secret) {
+  if (!secret || !presentedKeyMatches(request.headers.get('x-revalidate-secret'), secret)) {
     return Response.json({ error: 'unauthorized' }, { status: 401 });
   }
 

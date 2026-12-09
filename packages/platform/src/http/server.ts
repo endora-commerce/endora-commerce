@@ -19,7 +19,7 @@ import {
   type OpenApiMetadata,
 } from './openapi.js';
 import type { ErrorEnvelopeOptions } from './error-envelope.js';
-import { LOG_REDACT_CENSOR, LOG_REDACT_PATHS } from './log-redaction.js';
+import { LOG_REDACT_CENSOR, LOG_REDACT_PATHS, LOG_SERIALIZERS } from './log-redaction.js';
 import { prettyTransport } from './pretty-transport.js';
 import { parseTrustedProxy, toFastifyTrustProxy, type TrustedProxy } from './trusted-proxy.js';
 import { makeRequestOriginHook, normaliseBrowserOrigins } from './request-origin.js';
@@ -116,6 +116,9 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
         paths: [...LOG_REDACT_PATHS],
         censor: LOG_REDACT_CENSOR,
       },
+      // Masks token path and query parameters on every request line
+      // (`./log-redaction.ts`); Fastify's own `res` and `err` serializers stay.
+      serializers: LOG_SERIALIZERS,
       // Development only, and only when it resolves: a missing `pino-pretty`
       // means JSON lines, never a server that will not start.
       ...(transport === undefined ? {} : { transport }),

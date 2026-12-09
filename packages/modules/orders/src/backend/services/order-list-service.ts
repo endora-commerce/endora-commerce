@@ -7,6 +7,7 @@ import {
   type CustomFieldListFilterPort,
   type OrganizationDetailsPort,
 } from '@endora-commerce/contracts';
+import { escapeLikePattern } from '@endora-commerce/contracts';
 import {
   orgConstraintFor,
   orgScopeSql,
@@ -205,7 +206,7 @@ export class OrderListService {
     }
     if (query.q && query.q.trim()) {
       const q = query.q.trim();
-      const like = `%${q}%`;
+      const like = `%${escapeLikePattern(q)}%`;
       const [orgIds, customerIds, externallyReferencedIds] = await Promise.all([
         this.organizationDetails.searchIdsByName(q),
         this.customerAccountRead.searchIdsByName(q),

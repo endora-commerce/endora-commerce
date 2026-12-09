@@ -1,4 +1,4 @@
-import { randomBytes } from 'crypto';
+import { createCipheriv, randomBytes } from 'crypto';
 import { describe, expect, it } from 'vitest';
 import {
   SecretKeyInvalid,
@@ -7,6 +7,7 @@ import {
   encryptSecretValue,
   isSecretEnvelope,
   secretValueIsSet,
+  type SecretEnvelope,
   secretValueKeyId,
 } from './secret-value-codec.js';
 import { EncryptionKeyUnknown } from '@endora-commerce/platform/kernel';
@@ -69,5 +70,29 @@ describe('credentials secret-value-codec [unit]', () => {
     const envelope = encryptSecretValue('sk-live', key);
     expect(() => decryptSecretValue(envelope, next)).toThrow(EncryptionKeyUnknown);
     expect(() => decryptSecretValue(envelope, next)).toThrow(envelope.kid!);
+  });
+});
+
+describe('credentials secret-value-codec — the GCM tag is the full 16 bytes [unit]', () => {
+  const key = randomBytes(32).toString('base64');
+
+  /** An envelope as written before the tag length was stated: the cipher's default, 16 bytes. */
+  function writtenWithDefaultTag(plaintext: string): SecretEnvelope {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', Buffer.from(key, 'base64'), iv);
+    const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+    return { v: 1, alg: 'aes-256-gcm', iv: iv.toString('base64'), ct: ct.toString('base64'), tag: cipher.getAuthTag().toString('base64') };
+  }
+
+  it('reads a value stored before the tag length was stated', () => {
+    expect(decryptSecretValue(writtenWithDefaultTag('client-secret'), key)).toBe('client-secret');
+  });
+
+  it('refuses a shortened tag, even one cut from the genuine tag', () => {
+    const envelope = encryptSecretValue('client-secret', key);
+    for (const length of [4, 8, 12, 15]) {
+      const tag = Buffer.from(envelope.tag, 'base64').subarray(0, length).toString('base64');
+      expect(() => decryptSecretValue({ ...envelope, tag }, key)).toThrow();
+    }
   });
 });

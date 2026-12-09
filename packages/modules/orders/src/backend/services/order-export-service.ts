@@ -1,15 +1,16 @@
+import { csvCell } from '@endora-commerce/contracts';
 import type { OrderListQuery, OrderListScope, OrderListService } from './order-list-service.js';
 
 /** Hard cap on CSV export rows; the route surfaces truncation in a header. */
 export const ORDER_EXPORT_MAX_ROWS = 10_000;
 
-const COLUMNS: Array<{ header: string; value: (r: ExportRow) => string }> = [
+const COLUMNS: Array<{ header: string; value: (r: ExportRow) => string; numeric?: true }> = [
   { header: 'businessId', value: (r) => r.businessId },
   { header: 'customer', value: (r) => r.customerName ?? '' },
   { header: 'organization', value: (r) => r.organizationName ?? '' },
   { header: 'status', value: (r) => r.status },
   { header: 'paymentStatus', value: (r) => r.paymentStatus },
-  { header: 'total', value: (r) => r.total.toFixed(2) },
+  { header: 'total', value: (r) => r.total.toFixed(2), numeric: true },
   { header: 'currency', value: (r) => r.currency },
   { header: 'placedAt', value: (r) => r.placedAt },
 ];
@@ -29,7 +30,8 @@ interface ExportRow {
  * OrderExportService — feature 038 (US2, T040).
  *
  * Streams the current list view's rows to CSV, assembled natively (no library,
- * per Constitution IV). Reflects the same filters/sort as the list; bounded at
+ * per Constitution IV), each cell through the shared `csvCell` so a spreadsheet
+ * never reads one as a formula. Reflects the same filters/sort as the list; bounded at
  * {@link ORDER_EXPORT_MAX_ROWS} with the truncation flag surfaced to the caller.
  */
 export class OrderExportService {
@@ -46,14 +48,9 @@ export class OrderExportService {
     const truncated = total > rows.length;
     const lines = [
       COLUMNS.map((c) => csvCell(c.header)).join(','),
-      ...rows.map((r) => COLUMNS.map((c) => csvCell(c.value(r))).join(',')),
+      ...rows.map((r) => COLUMNS.map((c) => csvCell(c.value(r), { numeric: c.numeric === true })).join(',')),
     ];
     return { csv: lines.join('\r\n'), rowCount: rows.length, truncated };
   }
 }
 
-/** RFC-4180 quoting: wrap in quotes and double any embedded quote. */
-function csvCell(value: string): string {
-  if (/[",\r\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
-  return value;
-}

@@ -26,6 +26,8 @@ import { actionsOf, form, redirectOf } from '../url-errors/actions';
 const jar = new Map<string, string>();
 
 vi.mock('next/headers', () => ({
+  // The storefront reads the request scheme to decide a cookie's `Secure` attribute.
+  headers: async () => new Headers(),
   cookies: async () => ({
     get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined),
     getAll: () => [...jar].map(([name, value]) => ({ name, value })),

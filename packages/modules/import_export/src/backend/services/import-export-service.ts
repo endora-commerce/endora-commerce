@@ -142,10 +142,10 @@ export class ImportExportService {
     // column per sales channel and language) answers the whole table.
     if (adapter.exportTable) {
       const table = await adapter.exportTable();
-      return serializeCsv([table.header, ...table.rows]);
+      return serializeCsv([table.header, ...table.rows], { neutralise: adapter.guardsOwnCells !== true });
     }
     const rows = await adapter.exportRows();
-    return serializeCsv([Array.from(adapter.exportHeader), ...rows]);
+    return serializeCsv([Array.from(adapter.exportHeader), ...rows], { neutralise: adapter.guardsOwnCells !== true });
   }
 
   /**

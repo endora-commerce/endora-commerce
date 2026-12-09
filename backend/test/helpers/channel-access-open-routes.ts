@@ -96,9 +96,14 @@ export const CHANNEL_ACCESS_OPEN_ROUTES: Readonly<Record<string, OpenRouteEntry>
     reason:
       'The registration form reads which extra fields it shows, and registration is open on a closed store.',
   },
-  'POST /api/v1/organizations/invitations/:token/accept': {
+  'POST /api/v1/organizations/invitations/accept': {
     owner: 'organizations',
     reason: 'An invited person joins an Organization before they can sign in.',
+  },
+  'POST /api/v1/organizations/invitations/:token/accept': {
+    owner: 'organizations',
+    reason:
+      'The path form of the invitation accept, kept for a storefront not yet upgraded; an invited person joins before they can sign in.',
   },
 
   // what a storefront and the sign-in pages read before anybody is signed in

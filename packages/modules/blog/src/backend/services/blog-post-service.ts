@@ -13,6 +13,7 @@ import {
   type PutBlogPostContentRequest,
   isUuidShape,
 } from '@endora-commerce/contracts';
+import { escapeLikePattern } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { assertPostLanguagesComplete } from './blog-language-completeness.js';
 import { findSystemCategoryId } from './system-category.js';
@@ -98,7 +99,8 @@ export class BlogPostService {
     const params: unknown[] = [];
     if (filters.q) {
       where.push(`(p.name::text ilike ? or p.slug ilike ?)`);
-      params.push(`%${filters.q}%`, `%${filters.q}%`);
+      const like = `%${escapeLikePattern(filters.q)}%`;
+      params.push(like, like);
     }
     if (filters.status) {
       where.push('p.status = ?');

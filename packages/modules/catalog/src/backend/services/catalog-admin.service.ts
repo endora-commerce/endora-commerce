@@ -27,6 +27,7 @@ import {
   uuidSchema,
   isUuidShape,
 } from '@endora-commerce/contracts';
+import { escapeLikePattern } from '@endora-commerce/contracts';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
 
 export interface CatalogEvents extends Record<string, EventBase> {
@@ -2100,7 +2101,7 @@ export class CatalogAdminService {
       params.push(...stockClause.params);
     }
     if (trimmedQ) {
-      const needle = `%${trimmedQ.toLowerCase()}%`;
+      const needle = `%${escapeLikePattern(trimmedQ.toLowerCase())}%`;
       where.push('(LOWER("sku") LIKE ? or LOWER("slug") LIKE ? or LOWER("name"::text) LIKE ?)');
       params.push(needle, needle, needle);
     }

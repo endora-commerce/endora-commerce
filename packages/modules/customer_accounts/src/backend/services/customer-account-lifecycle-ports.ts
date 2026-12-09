@@ -10,6 +10,7 @@ import {
   type CustomerAccountRecord,
   type MembershipPort,
 } from '@endora-commerce/contracts';
+import { escapeLikePattern } from '@endora-commerce/contracts';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { toCustomerAccountRecords } from './customer-account-ports.js';
 import type { TwoFactorEnrolmentReader } from './two-factor-enrolments.js';
@@ -140,7 +141,7 @@ export class CustomerAccountAdminSearchService implements CustomerAccountAdminSe
     const fields = criteria.qFields === undefined ? null : new Set(criteria.qFields);
     let orderBy: unknown = { createdAt: 'desc', id: 'desc' };
     if (q && fields === null) {
-      const like = `%${q}%`;
+      const like = `%${escapeLikePattern(q)}%`;
       and.push({
         $or: [
           { email: { $ilike: like } },
@@ -149,7 +150,7 @@ export class CustomerAccountAdminSearchService implements CustomerAccountAdminSe
         ],
       });
     } else if (q && fields !== null) {
-      const escaped = q.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+      const escaped = escapeLikePattern(q);
       const like = `%${escaped}%`;
       const or: FilterQuery<CustomerAccount>[] = [];
       if (fields.has('email')) or.push({ email: { $ilike: like } });
