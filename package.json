@@ -69,9 +69,16 @@
       "body-parser@<1.20.9": "^1.20.9",
       "launch-editor@<2.14.2": "^2.14.2",
       "fast-xml-parser@<5.12.0": "^5.12.0",
-      "eslint>minimatch": "^11.0.1",
-      "@eslint/config-array>minimatch": "^11.0.1",
-      "@typescript-eslint/typescript-estree>minimatch": "^11.0.1"
+      "eslint>minimatch": "^11.0.10",
+      "@eslint/config-array>minimatch": "^11.0.10",
+      "@typescript-eslint/typescript-estree>minimatch": "^11.0.10",
+      "websocket-driver@<0.8.3": "^0.8.3",
+      "ws@>=7.0.0 <7.5.14": "^7.5.14",
+      "ws@>=8.0.0 <8.23.0": "^8.23.1",
+      "http-proxy-middleware@>=2.0.0 <2.0.12": "^2.0.12",
+      "webpack-dev-middleware@>=7.0.0 <7.4.6": "^7.4.6",
+      "cross-spawn@>=7.0.0 <7.1.1": "^7.1.2",
+      "terser@>=5.0.0 <5.51.3": "^5.51.4"
     },
     "peerDependencyRules": {
       "allowedVersions": {

@@ -94,7 +94,7 @@
     "@mikro-orm/core": "^7.2.13",
     "@mikro-orm/decorators": "^7.2.13",
     "@mikro-orm/postgresql": "^7.2.13",
-    "@types/node": "^22.9.0",
+    "@types/node": "^22.20.7",
     "@types/pg": "^8.23.1",
     "fastify": "^5.12.8",
     "ioredis": "^5.10.1",

@@ -344,3 +344,79 @@ describe('layoutShape', () => {
     expect(layoutShape(basketLayout([orderLine('a', P1, '1')]))).toEqual([]);
   });
 });
+
+/**
+ * `specs/205-quote-conversion-line-consolidation/` FR-013, FR-014 (D4; US2-1 – US2-3) — a basket
+ * line merged from quote lines of one product at one price is laid out in the section of the first
+ * of them, and a section left with no line does not appear. Proved against the unchanged carry:
+ * the merged quantity matches no quote line in the first pass, so the second pass gives it the
+ * first unclaimed quote line of its product, variant and price in display order.
+ */
+describe('205 — a merged basket line', () => {
+  const FLOOR_1 = { id: '00000000-0000-4000-8000-00000000c001', name: 'floor 1', position: 0 };
+  const FLOOR_2 = { id: '00000000-0000-4000-8000-00000000c002', name: 'floor 2', position: 1 };
+  const SEC_A = { id: '00000000-0000-4000-8000-00000000c00a', name: 'A', position: 0 };
+  const SEC_B = { id: '00000000-0000-4000-8000-00000000c00b', name: 'B', position: 1 };
+  const SEC_C = { id: '00000000-0000-4000-8000-00000000c00c', name: 'C', position: 2 };
+
+  const sectionsOf = (layout: OrderLineLayout) => layout.groups.map((group) => group.name);
+  const sectionOfEach = (layout: OrderLineLayout) => display(layout).map(([section, key]) => [section, key]);
+
+  it('X×8 merged from floor 1’s X×5 and floor 2’s X×3 sits in floor 1 beside Y; floor 2 is gone (US2-1)', () => {
+    const quote = [
+      quoteLine(P1, '10', FLOOR_1, 0, null, 5),
+      quoteLine(P2, '4', FLOOR_1, 1, null, 2),
+      quoteLine(P1, '10', FLOOR_2, 0, null, 3),
+    ];
+    const layout = carryQuoteGrouping(quote, [orderLine('x', P1, '10.0000', null, 8), orderLine('y', P2, '4.0000', null, 2)]);
+    expect(sectionsOf(layout)).toEqual(['floor 1']);
+    expect(sectionOfEach(layout)).toEqual([
+      ['floor 1', 'x'],
+      ['floor 1', 'y'],
+    ]);
+  });
+
+  it('with Z×1 also in floor 2, floor 2 holds Z only (US2-2)', () => {
+    const quote = [
+      quoteLine(P1, '10', FLOOR_1, 0, null, 5),
+      quoteLine(P2, '4', FLOOR_1, 1, null, 2),
+      quoteLine(P1, '10', FLOOR_2, 0, null, 3),
+      quoteLine(P3, '6', FLOOR_2, 1, null, 1),
+    ];
+    const layout = carryQuoteGrouping(quote, [
+      orderLine('x', P1, '10', null, 8),
+      orderLine('y', P2, '4', null, 2),
+      orderLine('z', P3, '6', null, 1),
+    ]);
+    expect(sectionsOf(layout)).toEqual(['floor 1', 'floor 2']);
+    expect(sectionOfEach(layout)).toEqual([
+      ['floor 1', 'x'],
+      ['floor 1', 'y'],
+      ['floor 2', 'z'],
+    ]);
+  });
+
+  it('coincidence: X×8@10 merged from A and B, and C’s own X×8@9.5, keep A and C; B is gone (US2-3, FR-014)', () => {
+    // In the spec B's line is quoted in boxes. The carry sees no packaging unit (its line types carry
+    // none): B's quantity is already base pieces, 3, which is all it matches on — the integration
+    // test (`place-order-consolidated-groups.test.ts`) quotes it in boxes end to end.
+    const quote = [
+      quoteLine(P1, '10', SEC_A, 0, null, 5),
+      quoteLine(P1, '10', SEC_B, 0, null, 3),
+      quoteLine(P1, '9.5', SEC_C, 0, null, 8),
+    ];
+    const expected = [
+      ['A', 'merged'],
+      ['C', 'own'],
+    ];
+    for (const order of [
+      [orderLine('merged', P1, '10.0000', null, 8), orderLine('own', P1, '9.5000', null, 8)],
+      // The same with the basket order reversed gives the same layout.
+      [orderLine('own', P1, '9.5000', null, 8), orderLine('merged', P1, '10.0000', null, 8)],
+    ]) {
+      const layout = carryQuoteGrouping(quote, order);
+      expect(sectionsOf(layout)).toEqual(['A', 'C']);
+      expect(sectionOfEach(layout)).toEqual(expected);
+    }
+  });
+});

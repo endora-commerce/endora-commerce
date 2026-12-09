@@ -27,9 +27,12 @@ export async function findLinkableAsset(assets: LinkableAssetReader, assetId: st
   return (await assets.visibleToCaller([asset.id])).has(asset.id) ? asset : null;
 }
 
-/** The answer for a file that cannot be linked — missing or hidden, byte for byte. */
+/**
+ * The answer for a file that cannot be linked — missing or hidden, byte for
+ * byte. Same shape as `assets_library`: `404 ASSET_NOT_FOUND` + `details.assetId`.
+ */
 export function assetNotFound(assetId: string): HttpError {
-  return new HttpError(404, ERROR_CODES.NOT_FOUND, `Asset ${assetId} not found.`);
+  return new HttpError(404, ERROR_CODES.ASSET_NOT_FOUND, `Asset ${assetId} not found.`, { assetId });
 }
 
 /** Refuse a file that cannot be linked; answers the file otherwise. */
@@ -39,14 +42,9 @@ export async function requireLinkableAsset(assets: LinkableAssetReader, assetId:
   return asset;
 }
 
-/**
- * The answer for an asset id a Page Builder save cannot store — missing or
- * hidden, byte for byte — `assets_library`'s own for a hidden file, as the CMS
- * and the other modules answer it (issue #1359, Q2). The column paths above
- * still answer with {@link assetNotFound}.
- */
+/** Page Builder content uses the same refusal as column / main-image links. */
 export function contentAssetNotLinkable(assetId: string): HttpError {
-  return new HttpError(404, ERROR_CODES.ASSET_NOT_FOUND, `Asset ${assetId} not found.`, { assetId });
+  return assetNotFound(assetId);
 }
 
 /**

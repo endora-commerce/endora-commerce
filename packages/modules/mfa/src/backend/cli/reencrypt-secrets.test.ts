@@ -9,7 +9,7 @@ const OLD_KEY = randomBytes(32).toString('base64');
 const NEW_KEY = randomBytes(32).toString('base64');
 
 function rows() {
-  const enc = new SecretCipher(OLD_KEY).encrypt('JBSWY3DPEHPK3PXP');
+  const enc = new SecretCipher(OLD_KEY).encrypt('JBSWY3DPEHPK3PXP', { enrolmentId: 'e1' });
   return [{ id: 'e1', secretCiphertext: enc.ciphertext, secretIv: enc.iv, secretAuthTag: enc.authTag }];
 }
 

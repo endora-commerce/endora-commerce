@@ -73,6 +73,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | --- | --- | --- |
 | `quote_requests.business_id.prefix` | Business Quote Request ID prefix | `string` |
 | `quote_requests.business_id.suffix` | Business Quote Request ID suffix | `string` |
+| `quote_requests.consolidate_lines_on_conversion` | Consolidate matching lines when a quote converts to a basket | `boolean` |
 | `quote_requests.default_validity_days` | Default validity of operator quotes (days) | `number` |
 | `quote_requests.enabled` | Quote requests enabled | `boolean` |
 | `quote_requests.expiry_days` | Auto-expire pending after (days) | `number` |

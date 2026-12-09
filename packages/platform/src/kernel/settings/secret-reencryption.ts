@@ -6,16 +6,20 @@ import type { SettingsCacheInvalidation } from './settings-cache.js';
 import { reencryptSecretValue, settingsSecretKeyRing } from './secret-value-codec.js';
 
 /**
- * Re-encrypt every stored value of every `secret` setting under the current
- * `SETTINGS_SECRET_ENCRYPTION_KEY` — the global value on `settings` and every
- * per-channel row of `setting_values` — reading values written under a key in
- * `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`.
+ * Re-encrypt every stored value of every `secret` setting that is not already
+ * in the current format under the current `SETTINGS_SECRET_ENCRYPTION_KEY` —
+ * the global value on `settings` and every per-channel row of
+ * `setting_values` — reading values written under a key in
+ * `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`. Each value is written bound to
+ * the place it is stored.
  *
  * Run by `settings reencrypt-secrets` after a key change, so the previous key
- * can then be removed. A value already under the current key is left alone (a
- * second run re-encrypts nothing); a value no configured key opens is counted
- * and left as stored; a stored plaintext is encrypted, as the boot backfill
- * would.
+ * can then be removed, and after an upgrade, so values in the previous format
+ * move to the current one (counted as re-encrypted even though no key
+ * changed). A value already in the current format under the current key is
+ * left alone (a second run re-encrypts nothing); a value no configured key
+ * opens is counted and left as stored; a stored plaintext is encrypted, as the
+ * boot backfill would.
  *
  * `setting_values` is walked in id order, one batch at a time, and each batch
  * is flushed and cleared before the next is loaded. When anything was written,
@@ -70,7 +74,11 @@ export async function reencryptSecretSettings(
     batchSize: Math.max(settings.length, 1),
     loadBatch: async (afterId) => (afterId === null ? settings : []),
     reencrypt: (setting, apply) => {
-      const result = reencryptSecretValue(setting.globalValue, ring);
+      const result = reencryptSecretValue(
+        setting.globalValue,
+        { tier: 'global', settingCode: setting.code },
+        ring,
+      );
       if (result.verdict === 'unreadable') {
         unreadable.push(`setting ${setting.code} (global value): ${result.reason}`);
       } else if (result.verdict === 'reencrypted' && apply) {
@@ -102,7 +110,11 @@ export async function reencryptSecretSettings(
             ),
           reencrypt: (row, apply) => {
             const code = codeById.get(row.setting.id) ?? row.setting.id;
-            const result = reencryptSecretValue(row.value, ring);
+            const result = reencryptSecretValue(
+              row.value,
+              { tier: 'channel', settingCode: code, salesChannelId: row.salesChannel.id },
+              ring,
+            );
             if (result.verdict === 'unreadable') {
               unreadable.push(`setting ${code} (value ${row.id}): ${result.reason}`);
             } else if (result.verdict === 'reencrypted' && apply) {
