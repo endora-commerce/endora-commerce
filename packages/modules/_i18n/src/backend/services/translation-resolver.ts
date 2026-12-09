@@ -30,10 +30,10 @@ export type FlatLayer = Readonly<Record<string, string>>;
 
 export interface LanguageLayers {
   readonly language: string;
-  readonly channel?: OverrideLayer;
-  readonly instance?: OverrideLayer;
-  readonly overlay?: FlatLayer;
-  readonly bundle?: FlatLayer;
+  readonly channel?: OverrideLayer | undefined;
+  readonly instance?: OverrideLayer | undefined;
+  readonly overlay?: FlatLayer | undefined;
+  readonly bundle?: FlatLayer | undefined;
 }
 
 export type TranslationLayer = 'channel' | 'instance' | 'overlay' | 'bundle';
@@ -128,6 +128,31 @@ function groupFromFlatLayer(layer: FlatLayer | undefined, base: string): Record<
   return forms;
 }
 
+/** The unit a plural group resolves to: the top layer holding `K.other` in the first language that has it. */
+export interface ResolvedPluralGroup {
+  readonly forms: Readonly<Record<string, string>>;
+  readonly language: string;
+  readonly layer: TranslationLayer;
+}
+
+export function resolvePluralGroup(
+  chain: readonly LanguageLayers[],
+  base: string,
+): ResolvedPluralGroup | null {
+  for (const layers of chain) {
+    const candidates: Array<[TranslationLayer, Readonly<Record<string, string>> | null]> = [
+      ['channel', groupFromOverrideLayer(layers.channel, base)],
+      ['instance', groupFromOverrideLayer(layers.instance, base)],
+      ['overlay', groupFromFlatLayer(layers.overlay, base)],
+      ['bundle', groupFromFlatLayer(layers.bundle, base)],
+    ];
+    for (const [layer, forms] of candidates) {
+      if (forms) return { forms, language: layers.language, layer };
+    }
+  }
+  return null;
+}
+
 /**
  * A plural group resolves as one unit (FR-015): the first language of the
  * chain that has `K.other` at any layer answers, its top layer holding the
@@ -139,19 +164,9 @@ export function resolvePluralTranslation(
   base: string,
   count: number,
 ): ResolvedPluralTranslation | null {
-  for (const layers of chain) {
-    const candidates: Array<[TranslationLayer, Readonly<Record<string, string>> | null]> = [
-      ['channel', groupFromOverrideLayer(layers.channel, base)],
-      ['instance', groupFromOverrideLayer(layers.instance, base)],
-      ['overlay', groupFromFlatLayer(layers.overlay, base)],
-      ['bundle', groupFromFlatLayer(layers.bundle, base)],
-    ];
-    for (const [layer, forms] of candidates) {
-      if (!forms) continue;
-      const wanted = pluralCategoryOf(layers.language, count);
-      const category = forms[wanted] !== undefined ? wanted : 'other';
-      return { text: forms[category] as string, language: layers.language, layer, category };
-    }
-  }
-  return null;
+  const group = resolvePluralGroup(chain, base);
+  if (!group) return null;
+  const wanted = pluralCategoryOf(group.language, count);
+  const category = group.forms[wanted] !== undefined ? wanted : 'other';
+  return { text: group.forms[category] as string, language: group.language, layer: group.layer, category };
 }
