@@ -435,9 +435,11 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
 
 ## Checkpoint A — backend review (after Phase 8)
 
-- [ ] T051 Parallel review on a different model than the author: `qa-engineer`, `code-reviewer`,
+- [x] T051 Parallel review on a different model than the author: `qa-engineer`, `code-reviewer`,
   `security-engineer` (plan § *Threat-model surface* items 1–3, 5, 7), `database-engineer` (the
   migration, data-model.md §4). Findings fixed before stream C starts.
+  Checkpoint A (qa, code-reviewer, security on `6b6ca49826..15710c80e9`): review findings fixed
+  in bf5a7e813e, 5a041d8fc0, 13425c735c, de53d5cb18, 3141629967, 59a0cd71b2.
 
 **Verification**: review reports attached to the PR; every Phase 2–8 Verification command re-run
 green by the reviewer, not the author.
