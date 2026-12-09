@@ -7,6 +7,7 @@ import {
   formatPlain,
   hasMessageTags,
   isPluralGroup,
+  isSourcePluralGroup,
   type MessageNode,
   parseMessage,
   type ParsedMessage,
@@ -405,6 +406,23 @@ describe('validateOverride — shape from the source group (§ 2)', () => {
     const result = validateOverride({
       language: 'en',
       shape: translationShapeOf(english, 'kind'),
+      forms: { other: 'a file' },
+      reference: [{ language: 'en', forms: { other: english['kind.other'] } }],
+    });
+    expect(result).toEqual({ errors: [], warnings: [] });
+  });
+
+  it('isSourcePluralGroup reads the source bundle for one base', () => {
+    expect(isSourcePluralGroup(english, 'items')).toBe(true);
+    expect(isSourcePluralGroup(english, 'kind')).toBe(false);
+    expect(isSourcePluralGroup(english, 'missing')).toBe(false);
+  });
+
+  it('validateOverride applies the source rule even when told plural', () => {
+    // A caller that classified `kind.other` by suffix alone still gets a message.
+    const result = validateOverride({
+      language: 'en',
+      shape: 'plural',
       forms: { other: 'a file' },
       reference: [{ language: 'en', forms: { other: english['kind.other'] } }],
     });
