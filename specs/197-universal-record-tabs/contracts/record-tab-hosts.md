@@ -166,3 +166,19 @@ the report lists every record-tab contribution as zone, tab id and module. Each
 finding has a red proof (`specs/conventions/check-estate.md`). The registered-bundles test
 (`backend/test/unit/_i18n/registered-bundles-shape.test.ts`) holds every `labelKey` and
 `countLabelKey` to both shipped languages of the contributor's bundle.
+
+**Amendment 2026-12-09 (`specs/203-quote-led-crm/contracts/admin-surfaces.md` §2–§4, R-11):**
+**RT16** — a record tab may declare `available` (`recordTabComponent(…, { available })`), a chunk
+`(props, signal) => Promise<boolean>` imported only for a tab that passed presence, permission,
+`whenSetting` and `match`, run once per props value; the tab is drawn only after `true` (pending,
+`false` or a rejection: not drawn, no error, a development warning on rejection, no count read),
+and a `?tab=` naming it opens `defaultTab` with the address unchanged (RT12). **RT17** —
+`recordTabForward(toZone, { from, resolve, … })` draws, after `toZone`'s own tabs, the visible tabs
+of record-tab zone `from` with the props `resolve` derives (`null` → none), each judged by its own
+gates and `match` against those props, counted and rendered with them and carrying its own
+`data-module`; the forward's own gates apply first, reserved and duplicate ids are dropped as
+today (a forwarded tab never displaces a direct one), and a forward of a forward is ignored.
+Every gated contribution also takes `whenSetting: { code, equals }` (a boolean setting declared
+`surfaceFlag: true`; a flag the session lacks hides it). RT15 gains `record-tab-forward-unreadable`,
+`record-tab-forward-wrong-zone` and `whenSetting-undeclared` (refusals), and the report lists each
+forward as zone ← from and module.

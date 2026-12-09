@@ -479,7 +479,7 @@ green by the reviewer, not the author.
   manifest palette actions against the manifests' `surfaceFlag` declarations.
   `check:release-intent` needs no new derivation: the new fields are nested optional additions the
   comparison does not derive (no row moves).*
-- [ ] T059 [B] Dated amendment RT16/RT17 in `specs/197-universal-record-tabs/contracts/record-tab-hosts.md`;
+- [x] T059 [B] Dated amendment RT16/RT17 in `specs/197-universal-record-tabs/contracts/record-tab-hosts.md`;
   changesets for contracts (B's types), admin-kit, admin-shell, settings.
 
 **Verification**: `pnpm --filter admin exec vitest run test/kit/kit-surface-visibility.test.tsx test/kit/kit-record-tab-zone-available.test.tsx test/kit/kit-record-tab-zone-forward.test.tsx test/kit/kit-record-tab-zone.test.tsx test/components/AppShell.surface-flags.test.tsx test/components/AppShell.palette.test.tsx test/modules/crm/OpportunityDetail.tabs-zone.test.tsx`;
