@@ -214,6 +214,19 @@ describe('New quote request on the Sales tab (FR-011, FR-012)', () => {
   });
 });
 
+describe('the action looks like the other create actions (IX)', () => {
+  it('is an outline button with a plus icon, as on a Project', async () => {
+    renderDetail();
+    const section = await panel();
+    const action = within(section).getByRole('link', { name: en('organizationSales.create') });
+    expect(action.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    // The kit's outline variant at size sm — the classes `Button` gives it.
+    const { buttonVariants } = await import('@endora-commerce/admin-kit/ui');
+    const { cn } = await import('@endora-commerce/admin-kit/lib');
+    expect(action.className).toBe(cn(buttonVariants({ variant: 'outline', size: 'sm', className: 'min-h-11 sm:min-h-9' })));
+  });
+});
+
 describe('quote_requests off (FR-015, FR-019)', () => {
   it('shows no panel, fetches nothing of quote_requests, and offers no Sales tab', async () => {
     renderDetail({ present: ['organizations'], search: '' });
@@ -259,12 +272,25 @@ describe('coming back from the create screen (FR-013)', () => {
     expect(quoteReads()).toBe(0);
   });
 
-  it('keeps its status region mounted and empty on an ordinary visit', async () => {
+  it('keeps its status region mounted and empty on an ordinary visit, taking no room', async () => {
     renderDetail();
     const section = await panel();
     const region = section.querySelector<HTMLElement>('[role="status"]');
     expect(region).not.toBeNull();
-    expect(region?.textContent).toBe('');
+    expect(region).toBeEmptyDOMElement();
+    // Empty, the region is visually hidden but still mounted: the section
+    // draws no blank band under its description (jsdom has no layout, so the
+    // rule that does it is what is held here).
+    expect(region?.className).toContain('empty:sr-only');
+  });
+
+  it('ignores a created id that is not a UUID: no read, no notice, no link built from it (security I-3)', async () => {
+    const container = renderDetail({ search: arrival.search, state: { createdDocument: { id: '../../admin-users/x' } } });
+    const section = await panel();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(getSpy.mock.calls.some(([url]) => String(url).startsWith('/api/v1/admin/quote-requests'))).toBe(false);
+    expect(within(section).queryByRole('link', { name: en('organizationSales.open') })).toBeNull();
+    expect(container.querySelector('a[href*="admin-users"]')).toBeNull();
   });
 
   it('has no axe violations with the notice showing', async () => {

@@ -529,8 +529,9 @@ Każde podpięcie i każde odpięcie jest zapisywane w historii projektu.
 Grupa **Zapytania ofertowe** oferuje obok wyboru dokumentu akcję **Nowe
 zapytanie ofertowe** dokładnie tym, którym oferuje wybór: osobie, która może
 prowadzić projekt i obsługiwać zapytania ofertowe, gdy moduł Zapytania ofertowe
-jest włączony, w projekcie z co najmniej jedną organizacją. Akcja otwiera
-ekran tworzenia modułu Zapytania ofertowe z:
+jest włączony, w projekcie z co najmniej jedną organizacją — więc nigdy w
+projekcie wewnętrznym, który żadnej nie ma. Akcja otwiera ekran tworzenia
+modułu Zapytania ofertowe z:
 
 - tym projektem jako **źródłem** zapytania ofertowego — typ źródła
   `projects_project`, identyfikator projektu;
@@ -539,9 +540,13 @@ ekran tworzenia modułu Zapytania ofertowe z:
 - drogą powrotu do zakładki **Powiązane dokumenty** tego projektu.
 
 Sam ekran tworzenia się nie zmienia. Po zapisaniu zapytania ofertowego wracasz
-do projektu, a grupa informuje, że trwa podpinanie, a potem **Podpięto jako**
-jego numer — albo że zapytanie zostało utworzone, ale nie podpięte do tego
-projektu, z odnośnikiem, który je otwiera.
+do projektu, a grupa informuje, że trwa podpinanie, a potem że zapytanie — z
+jego numerem — zostało utworzone i podpięte do tego projektu; albo że zostało
+utworzone, ale nie jest podpięte do tego projektu, być może dlatego, że trafiło
+do organizacji spoza projektu, z odnośnikiem, który je otwiera. Ta informacja
+pojawia się także wtedy, gdy w międzyczasie straciłeś prawo do podpinania albo
+projekt został scalony z innym; odnośnik otwierający zapytanie widzi tylko
+osoba, która może obsługiwać zapytania ofertowe.
 
 **Kiedy powiązanie powstaje.** Źródło jest deklaracją, którą niesie żądanie
 utworzenia, i ten moduł sprawdza ją — gdy zapytanie ofertowe już istnieje — jako

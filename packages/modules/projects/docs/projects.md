@@ -511,8 +511,8 @@ Every link and every unlink is recorded in the project's history.
 The **Quote requests** group offers **New quote request** beside its picker, to
 exactly who is offered the picker: somebody who may run the project and may
 handle quote requests, while Quote Requests is switched on, on a project with
-at least one Organization. It opens the Quote Requests module's create screen
-with:
+at least one Organization — so never on an internal project, which has none. It
+opens the Quote Requests module's create screen with:
 
 - this project as the quote request's **origin** — origin type
   `projects_project`, the project's id;
@@ -521,9 +521,13 @@ with:
 - the way back to this project's **Linked records** tab.
 
 The create screen itself is unchanged. Once the quote request is saved you are
-back on the project, and the group says it is being linked, then **Linked as**
-its number — or that it was created but not linked to this project, with a link
-to open it.
+back on the project, and the group says it is being linked, then that the quote
+request — by its number — was created and linked to this project; or that it was
+created but is not linked to this project, perhaps because it belongs to an
+organization outside the project, with a link to open it. You are told this
+even if, meanwhile, you lost the right to link here or the project was merged
+into another; the link to open the quote request is offered only to somebody
+who may handle quote requests.
 
 **When the link is made.** The origin is a claim the create request carries,
 and this module checks it, after the quote request exists, as the administrator

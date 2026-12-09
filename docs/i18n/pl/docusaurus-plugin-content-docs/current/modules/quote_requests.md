@@ -1713,8 +1713,8 @@ Ekrany, które go tak otwierają, oprócz ekranu szansy sprzedażowej:
   oddziałem, gdy projekt ma dokładnie jedną, i drogą powrotu do projektu. Ten moduł przekazuje
   źródło dalej jak wyżej; to, czy nowe zapytanie zostanie potem podpięte do projektu, rozstrzyga
   reguła modułu Projekty, opisana na jego własnej stronie.
-- **Zakładka Sprzedaż organizacji.** Ten moduł dodaje tam panel **Zapytania ofertowe**, widoczny
-  dla osób obsługujących zapytania ofertowe, z akcją **Nowe zapytanie ofertowe**: otwiera ona ten
+- **Zakładka Sprzedaż organizacji.** Ten moduł dodaje tam panel **Nowe zapytanie ofertowe**, widoczny
+  dla osób obsługujących zapytania ofertowe, z jedną akcją o tej samej nazwie: otwiera ona ten
   ekran z organizacją jako oddziałem — osoba kontaktowa i płatnik ustawiane według zwykłych
   reguł — i drogą powrotu do zakładki Sprzedaż, bez źródła. Po powrocie panel informuje
   *Utworzono zapytanie ofertowe …*, podając jego numer, z odnośnikiem, który je otwiera; gdy

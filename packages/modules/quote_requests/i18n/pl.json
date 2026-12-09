@@ -44,7 +44,7 @@
   "errors.RFQ_CHANNEL_MISMATCH": "Ta oferta została przygotowana dla kanału sprzedaży „{salesChannelName}”, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.",
   "errors.RFQ_CHANNEL_MISMATCH.unnamed": "Ta oferta została przygotowana dla kanału sprzedaży, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.",
   "nav.quoteRequests.label": "Zapytania ofertowe",
-  "organizationSales.title": "Zapytania ofertowe",
+  "organizationSales.title": "Nowe zapytanie ofertowe",
   "organizationSales.description": "Przygotuj zapytanie ofertowe dla tej organizacji.",
   "organizationSales.create": "Nowe zapytanie ofertowe",
   "organizationSales.created": "Utworzono zapytanie ofertowe {number}.",

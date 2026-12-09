@@ -71,6 +71,10 @@ this order; the first one that fails ends it:
    be checked.
 3. `owners.isPresent('quote_request')` is false → `owner-absent`. This is decided, not caught,
    so `ModuleDisabledError` is never swallowed (`check:port-catches`).
+3a. `linkService.holderOf('quote_request', rfqId)` equal to `origin.id` → `already-linked`, one
+   `info` line (`PlatformLogger` has no `debug` level). This is FR-010's redelivery. It is asked
+   **before** the rights (fix round, code review): a redelivery after the creator lost a right
+   describes a Quote Request that is in fact linked, so it is not a `missing-permission` warning.
 4. `access.canSeeAs(adminUserId, origin.id)`. This is `ProjectAccess.canSeeAsMany`'s
    established check of **another** administrator (`project-access.ts:646`):
    - active, holding `projects:read`;
@@ -88,9 +92,7 @@ this order; the first one that fails ends it:
 5. The administrator holds `projects:write` **and** `rfqs:handle`, read through
    `PermissionReadPort.listPermissions(adminUserId)`; the wildcard counts. Otherwise →
    `refused` (`missing-permission`, naming the missing code in the log only).
-6. `linkService.holderOf('quote_request', rfqId)`:
-   - equal to `origin.id` → `already-linked`. Logged at `info` (`PlatformLogger` has no `debug` level); this is FR-010's redelivery.
-   - another Project → `refused` (`held-by-another-project`).
+6. The holder read at step 3a is another Project → `refused` (`held-by-another-project`).
 7. `withSystemScopeActingFor(adminUserId, 'projects: link a quote request to the project it was created from', () => linkService.link(origin.id, { kind: 'quote_request', recordId: rfqId }, { source: 'quote_request_origin' }))`:
    - returns → `linked`;
    - throws: **one catch, in this order**:
@@ -107,9 +109,20 @@ this order; the first one that fails ends it:
         - `PROJECT_LINK_ORGANIZATION_MISMATCH` (FR-006 Organization rule);
         - `PROJECT_NOT_FOUND` from `loadVisible` / `lockProject` (merged-away, or lost since
           step 4);
-        - `PROJECT_RECORD_ALREADY_LINKED` from the unique key in a race.
+        - `PROJECT_RECORD_ALREADY_LINKED` from the unique key in a race — except when the holder,
+          read again, is `origin.id`: two deliveries of one create at once, the other one won,
+          and this one is answered `already-linked` at `info` like step 3a.
      3. anything else → logged at `error` with the error object, then swallowed. The create has
         committed and nobody is left to hear it; the bus would only `console.warn` it.
+
+**Delivery semantics (fix round, security L-2).** `rfq.created_by_admin.v1` travels on the
+in-process `EventBus` (`packages/platform/src/events/bus.ts:1-8`): `emit` buffers inside the
+create's scope (`:47-56`) and `run` dispatches once the scope has resolved, each handler awaited
+once (`:107-133`). There is no retry, no timer and no queue, and `ctx.subscribe` adds only the
+presence gate (`packages/platform/src/kernel/lifecycle/plugin-helpers.ts:462-473`). Durable
+delivery with retries is the webhook worker's, not this bus's. So a "redelivery" is only the same
+event emitted twice, never a delayed retry, and a redelivery arriving after a manual unlink — which
+would re-link a record the representative removed — is not reachable.
 
 Every `refused` writes **one** `warn` line through `ctx.log`, carrying:
 - `projectId`, `quoteRequestId`, `organizationId`, `adminUserId`;
@@ -266,7 +279,7 @@ Inside step 7, `LinkService.link` runs exactly as for the route:
 
 - `LinkService` gains `holderOf(kind, recordId): Promise<string | null>`, a public wrapper of the
   private `#holder`, with no behaviour change.
-- The origin service asks it before linking (R-02 step 6): the same Project → `already-linked`;
+- The origin service asks it before the rights (R-02 step 3a): the same Project → `already-linked`;
   another Project → `refused`.
 - A concurrent duplicate that passes step 6 at the same moment is stopped by the existing unique
   key on `(record_kind, record_id)`. `LinkService` turns that into `PROJECT_RECORD_ALREADY_LINKED`,

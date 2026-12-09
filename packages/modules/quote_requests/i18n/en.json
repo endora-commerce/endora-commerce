@@ -44,7 +44,7 @@
   "errors.RFQ_CHANNEL_MISMATCH": "This quote was prepared for the “{salesChannelName}” sales channel, which has no online store to order from. Ask your sales representative to place the order.",
   "errors.RFQ_CHANNEL_MISMATCH.unnamed": "This quote was prepared for a sales channel that has no online store to order from. Ask your sales representative to place the order.",
   "nav.quoteRequests.label": "Quote requests",
-  "organizationSales.title": "Quote requests",
+  "organizationSales.title": "New quote request",
   "organizationSales.description": "Prepare a quote request for this organization.",
   "organizationSales.create": "New quote request",
   "organizationSales.created": "Quote request {number} created.",

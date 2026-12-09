@@ -237,7 +237,9 @@ describe('coming back from the create screen (FR-008)', () => {
     const action = await within(group('quote_request')).findByRole('link', { name: en('links.quote.create') });
     const region = action.parentElement?.querySelector<HTMLElement>(':scope > [role="status"]');
     if (!region) throw new Error('no status region beside "New quote request"');
-    expect(region.textContent).toBe('');
+    expect(region).toBeEmptyDOMElement();
+    // Empty, it is visually hidden but mounted: no blank line under the group.
+    expect(region.className).toContain('empty:sr-only');
   });
 
   it('says nothing without the marker, even with a created id handed over', async () => {
@@ -266,23 +268,61 @@ describe('coming back from the create screen (FR-008)', () => {
 
 describe('coming back after the rights were lost (spec edge case: "Rights lost between opening the form and saving")', () => {
   // The spec says the Quote Request is created and "the notice says not linked".
-  // The notice is rendered only inside the `canLink` branch of LinkedRecords, so
-  // a representative who lost the right sees nothing at all. `it.fails` holds the
-  // known gap green: when the product is fixed these start passing, `it.fails`
-  // turns red, and the `.fails` is to be dropped.
-  it.fails('still says it was created but not linked when the Project is no longer writable by the representative', async () => {
+  // The notice is mounted whenever quote_requests is present, not only where the
+  // action is offered: whoever comes back from the create screen is told.
+  it('still says it was created but not linked when the Project is no longer writable by the representative', async () => {
     reads = [[]];
     await renderTab({ ...arrival, project: project({ permissions: { canWrite: false, canConfigure: false } }) });
     const quotes = group('quote_request');
     expect(await within(quotes).findByText(en('links.quote.notLinked'), undefined, { timeout: 9000 })).toBeInTheDocument();
+    expect(createAction()).toBeNull();
+    expect(within(quotes).getByRole('link', { name: en('links.quote.open') })).toHaveAttribute(
+      'href',
+      withReturnTo(`/quote-requests/${NEW_QUOTE_ID}`, RETURN_HERE),
+    );
   }, 12_000);
 
-  it.fails('still says it was created but not linked when rfqs:handle is gone', async () => {
+  it('still says it was created but not linked when rfqs:handle is gone, and offers no way to open it', async () => {
     reads = [[]];
     await renderTab({ ...arrival, permissions: WRITER.filter((code) => code !== 'rfqs:handle') });
     const quotes = group('quote_request');
     expect(await within(quotes).findByText(en('links.quote.notLinked'), undefined, { timeout: 9000 })).toBeInTheDocument();
+    // Opening it would only meet a refusal: the detail asks for rfqs:handle.
+    expect(within(quotes).queryByRole('link', { name: en('links.quote.open') })).toBeNull();
+    expect(createAction()).toBeNull();
   }, 12_000);
+
+  it('still says it was created but not linked when the Project was merged into another meanwhile', async () => {
+    reads = [[]];
+    await renderTab({
+      ...arrival,
+      project: project({
+        mergedIntoProjectId: '00000000-0000-4000-8000-0000000207e1',
+        permissions: { canWrite: false, canConfigure: false },
+      }),
+    });
+    const quotes = group('quote_request');
+    expect(await within(quotes).findByText(en('links.quote.notLinked'), undefined, { timeout: 9000 })).toBeInTheDocument();
+    expect(createAction()).toBeNull();
+  }, 12_000);
+
+  it('says nothing while quote_requests is off, even on the way back', async () => {
+    await renderTab({ ...arrival, present: EVERY_OWNER.filter((id) => id !== 'quote_requests') });
+    expect(screen.queryByText(en('links.quote.linking'))).toBeNull();
+    expect(linkReads()).toBe(1);
+  });
+});
+
+describe('the id handed back is checked before it is used (security I-3)', () => {
+  it('ignores a created id that is not a UUID: no notice, no read again, no link built from it', async () => {
+    reads = [[]];
+    const container = await renderTab({ ...arrival, state: { createdDocument: { id: '../../admin-users/x' } } });
+    await within(group('quote_request')).findByRole('link', { name: en('links.quote.create') });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(screen.queryByText(en('links.quote.linking'))).toBeNull();
+    expect(linkReads()).toBe(1);
+    expect(container.querySelector('a[href*="admin-users"]')).toBeNull();
+  });
 });
 
 describe('language (FR-021)', () => {

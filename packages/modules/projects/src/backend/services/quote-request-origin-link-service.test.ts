@@ -273,6 +273,43 @@ describe('QuoteRequestOriginLinkService — linked and redelivered', () => {
     expect(deps.log.info).toHaveBeenCalledTimes(1);
   });
 
+  it('answers already-linked for a redelivery after the creator lost their rights — info, not a refusal', async () => {
+    // The link was made; a later redelivery must not log a missing-permission
+    // warning about a Quote Request that is in fact linked.
+    const { deps, subject } = service();
+    deps.links.holderOf.mockResolvedValue(PROJECT_ID);
+    deps.permissions.listPermissions.mockResolvedValue(['projects:read']);
+    deps.access.canSeeAs.mockResolvedValue(false);
+    expect(await subject.onCreated(payload())).toBe('already-linked');
+    expect(deps.log.warn).not.toHaveBeenCalled();
+    expect(deps.log.info).toHaveBeenCalledTimes(1);
+    expect(deps.links.link).not.toHaveBeenCalled();
+  });
+
+  it('answers already-linked when a concurrent redelivery won the insert (409 at the unique key) — info, not a refusal', async () => {
+    const { deps, subject } = service();
+    // Both deliveries saw no holder; this one lost the insert.
+    deps.links.holderOf.mockResolvedValueOnce(null).mockResolvedValueOnce(PROJECT_ID);
+    deps.links.link.mockRejectedValue(
+      new HttpError(409, ERROR_CODES.PROJECT_RECORD_ALREADY_LINKED, 'This record already belongs to a project.'),
+    );
+    expect(await subject.onCreated(payload())).toBe('already-linked');
+    expect(deps.log.warn).not.toHaveBeenCalled();
+    expect(deps.log.error).not.toHaveBeenCalled();
+    expect(deps.log.info).toHaveBeenCalledTimes(1);
+  });
+
+  it('still refuses when the insert lost to another Project', async () => {
+    const { deps, subject } = service();
+    deps.links.holderOf.mockResolvedValueOnce(null).mockResolvedValueOnce(OTHER_PROJECT_ID);
+    deps.links.link.mockRejectedValue(
+      new HttpError(409, ERROR_CODES.PROJECT_RECORD_ALREADY_LINKED, 'This record already belongs to a project.'),
+    );
+    expect(await subject.onCreated(payload())).toBe('refused');
+    expect(deps.log.warn).toHaveBeenCalledTimes(1);
+    expect(deps.log.warn.mock.calls[0]![0]).toMatchObject({ reason: 'link-refused', code: ERROR_CODES.PROJECT_RECORD_ALREADY_LINKED });
+  });
+
   it('names its origin type projects_project — the word the admin sends (research R-03)', () => {
     expect(PROJECT_ORIGIN_TYPE).toBe('projects_project');
     expect(ADMIN_PROJECT_ORIGIN_TYPE).toBe(PROJECT_ORIGIN_TYPE);

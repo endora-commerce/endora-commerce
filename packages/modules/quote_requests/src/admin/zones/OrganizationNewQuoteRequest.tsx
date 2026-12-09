@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import type { AdminZoneProps } from '@endora-commerce/contracts';
+import { Plus } from 'lucide-react';
+import { isUuidShape, type AdminZoneProps } from '@endora-commerce/contracts';
 import { apiClient, withReturnTo } from '@endora-commerce/admin-kit/lib';
-import { EditorSection, InlineStatus, useInlineStatus } from '@endora-commerce/admin-kit/ui';
+import { Button, EditorSection, InlineStatus, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 
 /**
@@ -59,7 +60,8 @@ function createdDocumentId(state: unknown): string | null {
   const created = (state as { createdDocument?: unknown }).createdDocument;
   if (typeof created !== 'object' || created === null) return null;
   const id = (created as { id?: unknown }).id;
-  return typeof id === 'string' && id ? id : null;
+  // Interpolated into an API path and an href below: a UUID or nothing.
+  return typeof id === 'string' && isUuidShape(id) ? id : null;
 }
 
 /** The new Quote Request as far as it could be read: its number, or `null` when the read failed. */
@@ -123,16 +125,20 @@ export function OrganizationNewQuoteRequest({ organizationId }: OrganizationNewQ
       title={words.title()}
       description={words.description()}
       action={
-        <Link
-          to={newQuoteRequestHref(organizationId)}
-          className="inline-flex min-h-11 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-accent sm:min-h-9"
-        >
-          {words.create()}
-        </Link>
+        <Button asChild variant="outline" size="sm" className="min-h-11 sm:min-h-9">
+          <Link to={newQuoteRequestHref(organizationId)}>
+            <Plus aria-hidden="true" className="size-4" />
+            {words.create()}
+          </Link>
+        </Button>
       }
-      className="mb-4"
+      // While the status region is empty the section's spacing collapses too,
+      // so nothing is left under the description.
+      className="mb-4 has-[>[role=status]:empty]:space-y-0"
     >
-      <InlineStatus {...statusProps} className="max-w-md" />
+      {/* Empty, the region takes no room — no blank band under the description —
+          yet stays mounted, so the sentence put into it later is announced. */}
+      <InlineStatus {...statusProps} className="max-w-md empty:sr-only" />
     </EditorSection>
   );
 }

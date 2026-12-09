@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
-import type { ProjectDetail, ProjectLink } from '@endora-commerce/contracts';
+import { isUuidShape, type ProjectDetail, type ProjectLink } from '@endora-commerce/contracts';
 import { withReturnTo } from '@endora-commerce/admin-kit/lib';
 import { Button, InlineStatus, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -57,7 +57,8 @@ function createdDocumentId(state: unknown): string | null {
   const created = (state as { createdDocument?: unknown }).createdDocument;
   if (typeof created !== 'object' || created === null) return null;
   const id = (created as { id?: unknown }).id;
-  return typeof id === 'string' && id ? id : null;
+  // Interpolated into an API path and an href below: a UUID or nothing.
+  return typeof id === 'string' && isUuidShape(id) ? id : null;
 }
 
 /**
@@ -75,6 +76,8 @@ export interface CreatedQuoteRequestNoticeProps {
   reload: () => Promise<void>;
   /** Told once, when the new Quote Request is found linked — the Project's count of links changed. */
   onLinked?: () => void;
+  /** Whether the reader may open a Quote Request (`rfqs:handle`); without it the notice offers no link to one. */
+  canOpen?: boolean;
 }
 
 /**
@@ -88,7 +91,12 @@ export interface CreatedQuoteRequestNoticeProps {
  * The region is mounted on every visit, empty, and the sentence is put into it
  * after the first paint (WCAG 2.2 SC 4.1.3).
  */
-export function CreatedQuoteRequestNotice({ links, reload, onLinked }: CreatedQuoteRequestNoticeProps): ReactNode {
+export function CreatedQuoteRequestNotice({
+  links,
+  reload,
+  onLinked,
+  canOpen = true,
+}: CreatedQuoteRequestNoticeProps): ReactNode {
   const t = useTranslation('projects');
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -124,7 +132,7 @@ export function CreatedQuoteRequestNotice({ links, reload, onLinked }: CreatedQu
   const notLinkedText = words.notLinked();
   const openText = words.open();
   const here = `${location.pathname}${location.search}`;
-  const quoteRequestHref = createdId ? withReturnTo(`/quote-requests/${createdId}`, here) : '';
+  const quoteRequestHref = createdId && canOpen ? withReturnTo(`/quote-requests/${createdId}`, here) : '';
 
   useEffect(() => {
     if (phase === 'none') clear();
@@ -133,16 +141,22 @@ export function CreatedQuoteRequestNotice({ links, reload, onLinked }: CreatedQu
     else {
       // The Quote Request exists but this Project does not list it: a partial result.
       show(
-        <>
-          {notLinkedText}{' '}
-          <Link className="underline" to={quoteRequestHref}>
-            {openText}
-          </Link>
-        </>,
+        quoteRequestHref ? (
+          <>
+            {notLinkedText}{' '}
+            <Link className="underline" to={quoteRequestHref}>
+              {openText}
+            </Link>
+          </>
+        ) : (
+          notLinkedText
+        ),
         'warning',
       );
     }
   }, [phase, linkedText, linkingText, notLinkedText, openText, quoteRequestHref, show, clear]);
 
-  return <InlineStatus {...statusProps} className="max-w-md" />;
+  // Empty, the region takes no room (no blank line where nothing is said) yet
+  // stays mounted, so the sentence put into it later is announced.
+  return <InlineStatus {...statusProps} className="max-w-md empty:sr-only" />;
 }

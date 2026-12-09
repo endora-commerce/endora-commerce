@@ -1,5 +1,6 @@
 import {
   ADMIN_PERMISSION_WILDCARD,
+  ERROR_CODES,
   OriginReferenceSchema,
   type OriginReference,
   type PermissionReadPort,
@@ -54,7 +55,12 @@ const REFUSED_MESSAGE = 'projects: a quote request named a project as its origin
 const FAILED_MESSAGE = 'projects: linking a quote request to the project named as its origin failed';
 const LINK_REASON = 'projects: link a quote request to the project it was created from';
 
-/** What the manual link of a Quote Request asks of the caller beyond seeing the Project. */
+/**
+ * What the manual link of a Quote Request asks of the caller beyond seeing the
+ * Project: `projects:write` (the link route's gate) and `rfqs:handle` —
+ * `QUOTE_REQUESTS_READ_PERMISSION`, `quote_requests`' one code, which gates its
+ * reads as well as its writes.
+ */
 const REQUIRED_PERMISSIONS = [PROJECTS_WRITE_PERMISSION, QUOTE_REQUESTS_READ_PERMISSION] as const;
 
 /**
@@ -98,6 +104,11 @@ function readString(payload: unknown, key: string): string | null {
  *    Request whose Organization is not one of the Project's, and a merged-away
  *    Project at its lock.
  *
+ * A Quote Request already linked to this Project is answered `already-linked`
+ * before any of these — a redelivery, logged at `info` whatever the creator
+ * may do by now — and so is a concurrent delivery that lost the insert to one
+ * linking it here.
+ *
  * The acting context widens **reach** to the system's; step 1 restores it,
  * since a Project is visible only with every Organization in reach and the
  * Quote Request's Organization must be one of them.
@@ -130,6 +141,12 @@ export class QuoteRequestOriginLinkService {
     if (quoteRequestId === null) return refuse('no-quote-request');
     if (!this.deps.owners.isPresent('quote_request')) return 'owner-absent';
 
+    // A redelivery of a create already linked here is answered first: whatever
+    // the creator may do now, the link stands, and a warning about rights
+    // would describe a Quote Request that is in fact linked (FR-010).
+    const holder = await this.deps.links.holderOf('quote_request', quoteRequestId);
+    if (holder === origin.id) return this.#alreadyLinked(fields);
+
     if (!(await this.deps.access.canSeeAs(adminUserId, origin.id))) return refuse('project-not-visible');
 
     const held = await this.deps.permissions.listPermissions(adminUserId);
@@ -138,11 +155,6 @@ export class QuoteRequestOriginLinkService {
       : REQUIRED_PERMISSIONS.filter((code) => !held.includes(code));
     if (missingPermissions.length > 0) return refuse('missing-permission', { missingPermissions });
 
-    const holder = await this.deps.links.holderOf('quote_request', quoteRequestId);
-    if (holder === origin.id) {
-      this.deps.log.info({ ...fields }, 'projects: a quote request is linked to its origin project already');
-      return 'already-linked';
-    }
     if (holder !== null) return refuse('held-by-another-project');
 
     try {
@@ -158,6 +170,16 @@ export class QuoteRequestOriginLinkService {
       // An owner switched off between the presence check and the link: a
       // presence answer, never swallowed. It extends `HttpError`, so first.
       rethrowIfModuleDisabled(error);
+      // Two deliveries of one create at once: both saw no holder and the unique
+      // key refused this one's insert. If the winner linked it here, it is the
+      // same redelivery as above, answered the same way.
+      if (
+        error instanceof HttpError &&
+        error.code === ERROR_CODES.PROJECT_RECORD_ALREADY_LINKED &&
+        (await this.deps.links.holderOf('quote_request', quoteRequestId)) === origin.id
+      ) {
+        return this.#alreadyLinked(fields);
+      }
       if (error instanceof HttpError) {
         return refuse('link-refused', { code: error.code, statusCode: error.statusCode, details: error.details });
       }
@@ -165,5 +187,11 @@ export class QuoteRequestOriginLinkService {
       this.deps.log.error({ ...fields, reason: 'unexpected-error', error }, FAILED_MESSAGE);
       return 'refused';
     }
+  }
+
+  /** One `info` line: `PlatformLogger` has no debug level, and a redelivery is not a refusal. */
+  #alreadyLinked(fields: Record<string, string | null>): 'already-linked' {
+    this.deps.log.info({ ...fields }, 'projects: a quote request is linked to its origin project already');
+    return 'already-linked';
   }
 }

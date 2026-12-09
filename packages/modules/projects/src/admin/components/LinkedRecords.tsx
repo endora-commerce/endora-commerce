@@ -102,6 +102,9 @@ export function LinkedRecords({ project, onLinksChanged }: LinkedRecordsProps): 
     );
   }
 
+  // An internal Project is exactly a Project with no Organization: nothing can
+  // be linked to it, so neither the picker nor *New quote request* is offered
+  // (207 FR-004).
   const internal = project.organizations.length === 0;
   const linkedIds = new Set(state.links.map((link) => link.recordId));
 
@@ -124,10 +127,20 @@ export function LinkedRecords({ project, onLinksChanged }: LinkedRecordsProps): 
             linkedIds={linkedIds}
             onChanged={changed}
             create={
-              kind === 'quote_request' && canLink ? (
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <NewQuoteRequestButton project={project} />
-                  <CreatedQuoteRequestNotice links={links} reload={load} {...(onLinksChanged ? { onLinked: onLinksChanged } : {})} />
+              // The action is offered exactly where the picker is. The notice is
+              // mounted wherever quote_requests is present: whoever comes back
+              // from the create screen is told whether it was linked, also when
+              // the right to link — or the Project itself, merged meanwhile — was
+              // lost on the way (207 spec edge case). It says nothing otherwise.
+              kind === 'quote_request' && present ? (
+                <div className={canLink ? 'flex flex-wrap items-center gap-2 pt-1' : undefined}>
+                  {canLink ? <NewQuoteRequestButton project={project} /> : null}
+                  <CreatedQuoteRequestNotice
+                    links={links}
+                    reload={load}
+                    canOpen={hasPermission(OWNER[kind].readPermission)}
+                    {...(onLinksChanged ? { onLinked: onLinksChanged } : {})}
+                  />
                 </div>
               ) : null
             }

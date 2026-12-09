@@ -72,7 +72,7 @@ pnpm --filter admin exec vitest run <path>                          # admin test
   - `owner-absent`, with no `link` call and nothing caught;
   - `refused` when `canSeeAs` is false;
   - `refused` without `projects:write`, and without `rfqs:handle`. The wildcard `*` passes.
-  - `already-linked` when held by the same Project: an `info` line (`PlatformLogger` has no `debug` level), no `link` call;
+  - `already-linked` when held by the same Project — asked before the rights (fix round) — an `info` line (`PlatformLogger` has no `debug` level), no `link` call;
   - `refused` when held by another Project;
   - `linked`. Assert that `link` was called inside `actingFor` with the creating admin, with
     `{ kind: 'quote_request', recordId }` and `{ source: 'quote_request_origin' }`;
