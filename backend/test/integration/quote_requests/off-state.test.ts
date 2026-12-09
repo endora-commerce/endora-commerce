@@ -30,6 +30,12 @@ import {
   whenOrderCreatedSettled,
 } from '../../helpers/quote-conversion.js';
 import { setProductMinimum } from '../../helpers/order-minimum-fixture.js';
+import {
+  acceptedMultiLineQuote,
+  basketLines,
+  resetConsolidation,
+  setConsolidation,
+} from '../../helpers/quote-consolidation.js';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import {
   SEED_ADDRESS_BILLING_ID,
@@ -140,6 +146,60 @@ describe('quote_requests off-state, from a package (Constitution XVII)', () => {
         cookies: admin,
       },
     });
+  });
+
+  /**
+   * `specs/205-quote-conversion-line-consolidation/` T012 (spec edge case *Module off*;
+   * `specs/conventions/module-activation.md` rule 6) — while the module is off both conversions
+   * are absent and the line consolidation setting is not editable; switched on before, its value
+   * survives the flip, and the next conversion merges again.
+   */
+  it('205 — the conversions and the line consolidation setting are absent while off; the value survives', async () => {
+    const code = QUOTE_REQUESTS_SETTING_CODES.CONSOLIDATE_LINES_ON_CONVERSION;
+    await setConsolidation(h, true);
+    try {
+      const id = await acceptedMultiLineQuote(h, {
+        items: [
+          { productId: SEED_PRODUCT_101_ID, quantity: 5, agreedUnitPrice: 10 },
+          { productId: SEED_PRODUCT_101_ID, quantity: 3, agreedUnitPrice: 10 },
+        ],
+      });
+      await expectModuleAbsent(h, 'quote_requests', {
+        routes: [
+          { method: 'POST', url: `/api/v1/quote-requests/${id}/convert-to-order`, cookies: customer, payload: {} },
+          { method: 'POST', url: `/api/v1/admin/quote-requests/${id}/prepare-customer-basket`, cookies: admin, payload: {} },
+        ],
+        settingWrite: { code, value: true, cookies: admin },
+      });
+
+      // `expectModuleAbsent`'s positive control writes the value again once the module is back, so
+      // the survival is proved by a flip that writes nothing.
+      await withModuleOff('quote_requests', 'deactivated', async () => {
+        const refused = await h.app.inject({
+          method: 'POST',
+          url: `/api/v1/quote-requests/${id}/convert-to-order`,
+          cookies: customer,
+          payload: {},
+        });
+        expect((refused.json() as { error?: { code?: string } }).error?.code).toBe('MODULE_DISABLED');
+      });
+
+      const stored = await h.app.inject({ method: 'GET', url: `/api/v1/admin/settings/${encodeURIComponent(code)}`, cookies: admin });
+      expect(stored.statusCode, stored.body).toBe(200);
+      expect((stored.json() as { globalValue?: unknown }).globalValue).toBe(true);
+
+      const converted = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/quote-requests/${id}/convert-to-order`,
+        cookies: customer,
+        payload: {},
+      });
+      expect(converted.statusCode, converted.body).toBe(200);
+      const cartId = (converted.json() as { data: { cartId: string } }).data.cartId;
+      expect((await basketLines(h, cartId)).map((line) => line.quantity)).toEqual([8]);
+    } finally {
+      await resetConsolidation(h);
+    }
   });
 
   /**
