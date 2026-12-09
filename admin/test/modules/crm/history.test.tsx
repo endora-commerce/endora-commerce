@@ -55,6 +55,9 @@ const { ApiError } = await import('@endora-commerce/admin-kit/lib');
 const { OpportunityDetail } = await import(
   '../../../../packages/modules/crm/src/admin/pages/OpportunityDetail'
 );
+const { HistoryTab } = await import(
+  '../../../../packages/modules/crm/src/admin/pages/opportunity-detail/tabs/HistoryTab'
+);
 const { historyChanges } = await import(
   '../../../../packages/modules/crm/src/admin/components/OpportunityHistory'
 );
@@ -943,9 +946,29 @@ describe('the Change history tab — quote triggers', () => {
     },
   });
 
+  /**
+   * A reader who may open quotes is led from the Opportunity's own address to the quote page
+   * (T067): there the history is the quote's *History* tab, the same component, drawn here.
+   */
+  async function openOnQuotePage(): Promise<HTMLElement> {
+    renderCrm(
+      <section aria-label="quote history">
+        <HistoryTab
+          opportunity={detail({ quoteRequest: { id: QUOTE_ID, businessId: 'RFQ-0042' }, quoteLed: true })}
+          onChange={(): void => {}}
+          reload={(): Promise<void> => Promise.resolve()}
+          orderStatuses={[]}
+          host="quote"
+        />
+      </section>,
+      { permissions: ['crm:read', 'rfqs:handle'], surfaceFlags: { 'crm.quote_led_mode': true } },
+    );
+    return screen.getByRole('region', { name: 'quote history' });
+  }
+
   it('names the trigger and the quote that moved it, linking the quote for a reader who may open it', async () => {
     serve([moved]);
-    const panel = await openHistory(['crm:read', 'rfqs:handle']);
+    const panel = await openOnQuotePage();
     const first = await waitFor(() => item(panel, 0));
     expect(first.textContent).toContain(en('history.cause.quote', { trigger: en('quoteLed.trigger.shared.label') }));
     const link = within(first).getByRole('link', { name: 'RFQ-0042' });
@@ -954,7 +977,7 @@ describe('the Change history tab — quote triggers', () => {
 
   it('says what a refused trigger would have done and why, and what one that found the record closed did', async () => {
     serve([skipped, ignored]);
-    const panel = await openHistory(['crm:read', 'rfqs:handle']);
+    const panel = await openOnQuotePage();
     const first = await waitFor(() => item(panel, 0));
     expect(within(first).getByRole('heading').textContent).toContain(en('auditLog.crm.quote_trigger.outcome'));
     expect(first.textContent).toContain(

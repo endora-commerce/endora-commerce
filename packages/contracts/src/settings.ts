@@ -272,8 +272,10 @@ export function surfaceConditionHolds(
 /**
  * The declared surface flags' current global values, read per call — the same reading the
  * module-presence payload serves the admin (`specs/203-quote-led-crm/` R-11). Registered by
- * `_lifecycle` as `surfaceFlagsReadPort`. A flag whose read failed is left out (logged by the
- * provider), so a condition on it does not hold.
+ * `_lifecycle`. A flag whose read failed is left out (logged by the provider), so a condition
+ * on it does not hold.
+ *
+ * Container name: `surfaceFlagsReadPort`. Owner: `_lifecycle`.
  */
 export interface SurfaceFlagsReadPort {
   read(): Promise<SurfaceFlags>;
