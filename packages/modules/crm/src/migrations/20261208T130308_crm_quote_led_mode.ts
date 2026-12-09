@@ -28,7 +28,7 @@ import { Migration } from '@mikro-orm/migrations';
  * or Opportunity, a `quote_trigger` history row) or any pairing exists, and names the counts:
  * the narrower checks could not be restored over them. Otherwise it drops the four tables —
  * their state (trigger mappings, outcomes, the seed mark) is lost — and the columns, and
- * restores the narrower checks.
+ * restores the narrower checks, under the same 3 s `lock_timeout` as `up()`.
  */
 export class Migration20261208T130308CrmQuoteLedMode extends Migration {
   override async up(): Promise<void> {
@@ -116,8 +116,15 @@ export class Migration20261208T130308CrmQuoteLedMode extends Migration {
     this.addSql(
       `create index "crm_quote_opportunities_next_attempt_at_index" on "crm_quote_opportunities" ("next_attempt_at") where "state" in ('pending', 'failed');`,
     );
+    // Serves both branches of the reconcile's due rows — never compared, and compared too long
+    // ago — each as an index condition (research R-07).
     this.addSql(
       `create index "crm_quote_opportunities_reconciled_at_index" on "crm_quote_opportunities" ("reconciled_at" nulls first) where "state" = 'created';`,
+    );
+    // The retention purge of a terminal row's error text, asked by the sweep's probe every tick:
+    // the predicate is `LAST_ERROR_EXPIRED_WHERE`'s, so the probe never scans the table.
+    this.addSql(
+      `create index "crm_quote_opportunities_last_error_updated_at_index" on "crm_quote_opportunities" ("updated_at") where "state" in ('skipped', 'abandoned') and "last_error" is not null;`,
     );
 
     // The trigger → stage mapping, platform-wide like the order-status mapping. A trigger
@@ -198,6 +205,8 @@ export class Migration20261208T130308CrmQuoteLedMode extends Migration {
       );
     }
 
+    // After the guard, so a refusal queues nothing; put back at the end, as in `up()`.
+    this.addSql(`set local lock_timeout = '3s';`);
     this.addSql('drop table if exists "crm_seed_marks" cascade;');
     this.addSql('drop table if exists "crm_quote_trigger_outcomes" cascade;');
     this.addSql('drop table if exists "crm_quote_trigger_mappings" cascade;');
@@ -228,5 +237,6 @@ export class Migration20261208T130308CrmQuoteLedMode extends Migration {
         drop constraint if exists "crm_opportunities_payer_organization_fk",
         drop column if exists "payer_organization_id";
     `);
+    this.addSql(`set local lock_timeout to default;`);
   }
 }

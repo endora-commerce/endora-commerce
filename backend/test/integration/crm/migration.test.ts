@@ -7,6 +7,11 @@ import {
   Migration20261208T130308CrmQuoteLedMode,
 } from '@endora-commerce/mod-crm/migrations';
 import {
+  LAST_ERROR_EXPIRED_WHERE,
+  RECONCILE_NEVER_WHERE,
+  RECONCILE_STALE_WHERE,
+} from '../../../../packages/modules/crm/src/backend/services/quote-led-sweep-probe.js';
+import {
   setupBackendServer,
   teardownBackendServer,
   type BackendServerHandle,
@@ -781,6 +786,29 @@ describe('crm migration — quote-led mode, up and down', () => {
   it('as migrated: the four widened checks are validated', async () => {
     await inTransaction(async ({ validated }) => {
       expect(await validated()).toEqual(Object.fromEntries(CHECKS.map((name) => [name, true])));
+    });
+  });
+
+  it('as migrated: each row source the sweep asks every tick is an index condition on its partial index', async () => {
+    await inTransaction(async ({ run }) => {
+      const [purge] = await run<{ indexdef: string }>(
+        `select indexdef from pg_indexes where indexname = 'crm_quote_opportunities_last_error_updated_at_index'`,
+      );
+      expect(purge?.indexdef).toMatch(/\(updated_at\) WHERE .*'skipped'.*'abandoned'.*last_error IS NOT NULL/);
+      // The empty table would be read whole otherwise; what is asserted is that the predicate
+      // implies the index's and lands as its condition, not a filter over every row.
+      await run('set local enable_seqscan = off');
+      for (const [where, index] of [
+        [LAST_ERROR_EXPIRED_WHERE, 'crm_quote_opportunities_last_error_updated_at_index'],
+        [RECONCILE_NEVER_WHERE, 'crm_quote_opportunities_reconciled_at_index'],
+        [RECONCILE_STALE_WHERE, 'crm_quote_opportunities_reconciled_at_index'],
+      ] as const) {
+        const plan = (await run<{ 'QUERY PLAN': string }>(`explain select 1 from "crm_quote_opportunities" where ${where}`))
+          .map((row) => row['QUERY PLAN'])
+          .join('\n');
+        expect(plan, where).toContain(index);
+        expect(plan, where).toMatch(/Index Cond: .*(updated_at|reconciled_at)/);
+      }
     });
   });
 
