@@ -56,6 +56,8 @@ describe('organizations — the password-reset request is queued for every addre
   const sent: SentMessage[] = [];
   /** Addresses whose next send fails once, to drive a retry. */
   const failOnce = new Set<string>();
+  /** Addresses whose next `throttled` enqueue fails once. */
+  const failThrottledOnce = new Set<string>();
 
   beforeAll(async () => {
     h = await setupBackendServer({
@@ -66,7 +68,7 @@ describe('organizations — the password-reset request is queued for every addre
           return { status: 'sent' as const };
         },
       } as never,
-      moduleOverrides: capturePasswordResetJobs(jobs, throttled),
+      moduleOverrides: capturePasswordResetJobs(jobs, throttled, failThrottledOnce),
     });
   });
 
@@ -78,6 +80,7 @@ describe('organizations — the password-reset request is queued for every addre
     jobs.length = 0;
     throttled.length = 0;
     sent.length = 0;
+    failThrottledOnce.clear();
   });
 
   let sequence = 0;
@@ -147,7 +150,7 @@ describe('organizations — the password-reset request is queued for every addre
 
     const run = await processPasswordResetJob(h, jobs[0]!);
 
-    expect(run.outcome).toEqual({ status: 'sent' });
+    expect(run.outcome, 'the job stores no result').toBeUndefined();
     expect(await tokensOf(known.id)).toBe(1);
     const mine = sent.filter((m) => m.to === known.email);
     expect(mine).toHaveLength(1);
@@ -171,7 +174,7 @@ describe('organizations — the password-reset request is queued for every addre
 
     const run = await processPasswordResetJob(h, jobs[0]!);
 
-    expect(run.outcome).toEqual({ status: 'no_account' });
+    expect(run.outcome, 'the job stores no result').toBeUndefined();
     expect(sent).toEqual([]);
     expect(await allTokens()).toBe(before);
   });
@@ -184,10 +187,10 @@ describe('organizations — the password-reset request is queued for every addre
     failOnce.add(known.email);
     await expect(processPasswordResetJob(h, job)).rejects.toThrow();
     const retry = await processPasswordResetJob(h, job);
-    expect(retry.outcome).toEqual({ status: 'sent' });
+    expect(retry.progress).toEqual([{ sent: true }]);
     // A run of the job after it sent — a stalled job taken again — does nothing.
     const again = await processPasswordResetJob(h, job, retry.progress.at(-1));
-    expect(again.outcome).toEqual({ status: 'already_sent' });
+    expect(again.progress, 'a run after the send records nothing').toEqual([]);
 
     expect(await liveTokensOf(known.id), 'only the token that was mailed may work').toBe(1);
     expect(sent.filter((m) => m.to === known.email)).toHaveLength(1);
@@ -239,7 +242,7 @@ describe('organizations — the password-reset request is queued for every addre
 
       const outcome = await processThrottledResetJob(h, throttled[0]!);
 
-      expect(outcome).toEqual({ status: 'recorded' });
+      expect(outcome, 'the job stores no result').toBeUndefined();
       const entries = await h.em().fork().find(AuditLogEntry, { action: THROTTLED_ACTION, objectId: known.id });
       expect(entries).toHaveLength(1);
       expect(entries[0]!.objectType).toBe('customer_account');
@@ -257,7 +260,7 @@ describe('organizations — the password-reset request is queued for every addre
 
       const outcome = await processThrottledResetJob(h, throttled[0]!);
 
-      expect(outcome).toEqual({ status: 'no_account' });
+      expect(outcome, 'the job stores no result').toBeUndefined();
       expect(await allEntries()).toBe(before);
     });
 
@@ -306,6 +309,23 @@ describe('organizations — the password-reset request is queued for every addre
       expect([...knownReplies, ...unknownReplies].map((reply) => reply.statusCode)).toEqual(Array(8).fill(429));
       expect(throttled.filter((job) => job.normalizedEmail === known.email)).toHaveLength(1);
       expect(throttled.filter((job) => job.normalizedEmail === unknown)).toHaveLength(1);
+    });
+
+    it('gives the claim back when the throttled job could not be queued, so the next refusal queues it', async () => {
+      const known = await seedCustomer();
+      failThrottledOnce.add(known.email);
+
+      const [first] = await exhaust(known.email);
+      expect(first!.statusCode).toBe(429);
+      await vi.waitFor(() => expect(failThrottledOnce.has(known.email)).toBe(false), { timeout: 5_000, interval: 20 });
+      await settle();
+      expect(throttled, 'the failed enqueue queued nothing').toEqual([]);
+
+      const second = await requestReset(known.email);
+
+      expect(second.statusCode).toBe(429);
+      await vi.waitFor(() => expect(throttled).toHaveLength(1), { timeout: 5_000, interval: 20 });
+      expect(throttled[0]!.normalizedEmail).toBe(known.email);
     });
   });
 });

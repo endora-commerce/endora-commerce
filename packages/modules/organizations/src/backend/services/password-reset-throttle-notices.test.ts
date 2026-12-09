@@ -20,6 +20,10 @@ describe('PasswordResetThrottleNotices', () => {
           keys.set(key, seconds);
           return 'OK' as const;
         },
+        del: async (key: string) => {
+          calls.push(['del', key]);
+          return keys.delete(key) ? 1 : 0;
+        },
       },
     };
   }
@@ -44,5 +48,18 @@ describe('PasswordResetThrottleNotices', () => {
     expect(first![0]).not.toContain('buyer');
     expect(first!.slice(2)).toEqual(['EX', 900, 'NX']);
     expect(second![3], 'never a claim without an expiry').toBe(1);
+  });
+
+  it('gives a claim back, so the next refusal of the delay claims it again', async () => {
+    const r = fakeRedis();
+    const notices = new PasswordResetThrottleNotices(r.redis);
+
+    expect(await notices.claim('buyer@example.test', 900)).toBe(true);
+    await notices.release('buyer@example.test');
+
+    expect(await notices.claim('buyer@example.test', 900)).toBe(true);
+    const released = r.calls.find((call) => call[0] === 'del') as [string, string];
+    expect(released[1]).toBe((r.calls[0] as [string])[0]);
+    expect(released[1]).not.toContain('buyer');
   });
 });

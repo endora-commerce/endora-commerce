@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ChannelUrlFacts, EmailMailerPort } from '@endora-commerce/contracts';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { PasswordResetDelivery, type PasswordResetRequestJob } from '../services/password-reset-delivery.js';
 import type { OrgTemplateEmail } from '../services/org-template-email.js';
 import {
@@ -89,7 +90,7 @@ describe('passwordResetRequestProcessor', () => {
     const h = harness();
     const j = job(KNOWN);
 
-    await expect(passwordResetRequestProcessor(h.delivery)(j)).resolves.toEqual({ status: 'sent' });
+    await expect(passwordResetRequestProcessor(h.delivery)(j), 'the job stores no result').resolves.toBeUndefined();
 
     expect(h.minted).toEqual(['token-1']);
     expect(h.sent).toEqual([
@@ -108,7 +109,7 @@ describe('passwordResetRequestProcessor', () => {
     const h = harness();
     const j = job({ ...KNOWN, normalizedEmail: 'nobody@example.test' });
 
-    await expect(passwordResetRequestProcessor(h.delivery)(j)).resolves.toEqual({ status: 'no_account' });
+    await expect(passwordResetRequestProcessor(h.delivery)(j), 'the job stores no result').resolves.toBeUndefined();
 
     expect(h.minted).toEqual([]);
     expect(h.sent).toEqual([]);
@@ -118,9 +119,7 @@ describe('passwordResetRequestProcessor', () => {
   it('neither mints nor sends again when an earlier attempt of the job already sent', async () => {
     const h = harness();
 
-    await expect(passwordResetRequestProcessor(h.delivery)(job(KNOWN, { sent: true }))).resolves.toEqual({
-      status: 'already_sent',
-    });
+    await expect(passwordResetRequestProcessor(h.delivery)(job(KNOWN, { sent: true }))).resolves.toBeUndefined();
 
     expect(h.minted).toEqual([]);
     expect(h.sent).toEqual([]);
@@ -134,7 +133,7 @@ describe('passwordResetRequestProcessor', () => {
     expect(first.saved, 'a failed send is not recorded as sent').toEqual([]);
 
     const retry = job(KNOWN, first.progress);
-    await expect(passwordResetRequestProcessor(h.delivery)(retry)).resolves.toEqual({ status: 'sent' });
+    await expect(passwordResetRequestProcessor(h.delivery)(retry)).resolves.toBeUndefined();
 
     expect(h.sent).toHaveLength(1);
     expect(h.sent[0]!.resetUrl).toContain('token=token-2');
@@ -159,6 +158,44 @@ describe('passwordResetRequestProcessor', () => {
 
     expect(scopes[0]?.mode).toBe('system');
     expect(scopes[0]?.reason?.trim()).toBeTruthy();
+  });
+});
+
+describe('a job that meets a switched-off module', () => {
+  const offDelivery = () => ({
+    deliver: vi.fn(async () => {
+      throw new ModuleDisabledError('customer_accounts');
+    }),
+    recordThrottled: vi.fn(async () => {
+      throw new ModuleDisabledError('customer_accounts');
+    }),
+  });
+
+  it('fails a request job for good, so the queue does not retry it', async () => {
+    const run = passwordResetRequestProcessor(offDelivery())(job(KNOWN));
+
+    await expect(run).rejects.toMatchObject({ name: 'UnrecoverableError' });
+    await expect(run).rejects.toThrow('customer_accounts');
+  });
+
+  it('fails a throttled job for good, so the queue does not retry it', async () => {
+    const run = passwordResetRequestProcessor(offDelivery())({
+      name: 'throttled',
+      data: { normalizedEmail: 'buyer@example.test', retryAfterSeconds: 900 },
+      progress: undefined,
+      updateProgress: async () => undefined,
+    });
+
+    await expect(run).rejects.toMatchObject({ name: 'UnrecoverableError' });
+  });
+
+  it('leaves any other failure to the retries', async () => {
+    const h = harness({ failSends: 1 });
+
+    const run = passwordResetRequestProcessor(h.delivery)(job(KNOWN));
+
+    await expect(run).rejects.toThrow('transport down');
+    await expect(run).rejects.not.toMatchObject({ name: 'UnrecoverableError' });
   });
 });
 
@@ -193,9 +230,7 @@ describe('a throttled job (owner ruling of 2026-12-09)', () => {
   it('records the refusal for the account that has the address, and mints and sends nothing', async () => {
     const h = harness();
 
-    await expect(passwordResetRequestProcessor(h.delivery)(throttledJob('buyer@example.test'))).resolves.toEqual({
-      status: 'recorded',
-    });
+    await expect(passwordResetRequestProcessor(h.delivery)(throttledJob('buyer@example.test'))).resolves.toBeUndefined();
 
     expect(h.throttled).toEqual([{ email: 'buyer@example.test', retryAfterSeconds: 900 }]);
     expect(h.minted).toEqual([]);
@@ -205,9 +240,7 @@ describe('a throttled job (owner ruling of 2026-12-09)', () => {
   it('records nothing for an address no account has', async () => {
     const h = harness();
 
-    await expect(passwordResetRequestProcessor(h.delivery)(throttledJob('nobody@example.test'))).resolves.toEqual({
-      status: 'no_account',
-    });
+    await expect(passwordResetRequestProcessor(h.delivery)(throttledJob('nobody@example.test'))).resolves.toBeUndefined();
 
     expect(h.throttled).toEqual([]);
   });

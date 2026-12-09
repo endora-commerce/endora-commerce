@@ -26,11 +26,14 @@ export interface CapturedThrottledResetJob {
 
 /**
  * `setupBackendServer({ moduleOverrides })`'s entry: a producer that records
- * each request job in `into` and each `throttled` job in `throttled`.
+ * each request job in `into` and each `throttled` job in `throttled`. An
+ * address in `failThrottledOnce` has its next `throttled` enqueue fail (and is
+ * dropped from the set), as an unreachable queue would.
  */
 export function capturePasswordResetJobs(
   into: CapturedPasswordResetJob[],
   throttled: CapturedThrottledResetJob[] = [],
+  failThrottledOnce: Set<string> = new Set(),
 ): Record<string, unknown> {
   return {
     organizationsPasswordResetProducer: {
@@ -39,6 +42,7 @@ export function capturePasswordResetJobs(
         return true;
       },
       enqueueThrottled: async (job: CapturedThrottledResetJob) => {
+        if (failThrottledOnce.delete(job.normalizedEmail)) throw new Error('queue unreachable');
         throttled.push(job);
         return true;
       },

@@ -86,6 +86,42 @@ describe('defineModuleWorker — lifecycle logging (integration)', () => {
     expect(stalled?.obj).toMatchObject({ jobId: '3' });
   });
 
+  it('carries the job data on the active and failed lines by default', () => {
+    const sink: LogLine[] = [];
+    const worker = makeFakeWorker('catalog.bulk-operation');
+    defineModuleWorker('fixture_log_workers', worker.worker, { logger: makeFakeLogger(sink) });
+
+    worker.emit('active', { id: '1', name: 'process', data: { operationId: 'op-1' } });
+    worker.emit('failed', { id: '1', name: 'process', data: { operationId: 'op-1' }, attemptsMade: 1 }, new Error('boom'));
+
+    expect(sink.find((l) => l.msg === 'queue job active')?.obj['data']).toEqual({ operationId: 'op-1' });
+    expect(sink.find((l) => l.msg === 'queue job failed')?.obj['data']).toEqual({ operationId: 'op-1' });
+  });
+
+  it('leaves the job data out of every line when the worker asks for it (logJobData: false)', () => {
+    const sink: LogLine[] = [];
+    const worker = makeFakeWorker('fixture.personal');
+    defineModuleWorker('fixture_log_workers', worker.worker, {
+      logger: makeFakeLogger(sink),
+      logJobData: false,
+    });
+
+    const data = { normalizedEmail: 'buyer@example.test' };
+    worker.emit('active', { id: '1', name: 'request', data });
+    worker.emit('completed', { id: '1', name: 'request', data, processedOn: 1000, finishedOn: 1200 });
+    worker.emit('failed', { id: '2', name: 'request', data, attemptsMade: 2 }, new Error('boom'));
+
+    const active = sink.find((l) => l.msg === 'queue job active');
+    const failed = sink.find((l) => l.msg === 'queue job failed');
+    expect(active?.obj).toMatchObject({ module: 'fixture_log_workers', queue: 'fixture.personal', jobId: '1', jobName: 'request' });
+    expect(failed?.obj).toMatchObject({ jobId: '2', jobName: 'request', attemptsMade: 2 });
+    expect(failed?.obj['err']).toBeInstanceOf(Error);
+    for (const line of sink) {
+      expect(line.obj, line.msg).not.toHaveProperty('data');
+      expect(JSON.stringify(line.obj), line.msg).not.toContain('buyer@example.test');
+    }
+  });
+
   it('attaches no lifecycle logging when no logger is provided', () => {
     const worker = makeFakeWorker('catalog.bulk-operation');
     defineModuleWorker('fixture_log_workers', worker.worker);
