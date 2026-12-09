@@ -15,7 +15,7 @@ read its first sections before configuring prices.
 | --- | --- | --- |
 | **Price books** — the list | sidebar *Price books*, `/price-lists`, ⌘K / CTRL+K *Price books* | `price_lists:read` |
 | **New price book** | the list's *New price book* button, `/price-lists/new`, ⌘K *New price book* | `price_lists:write` |
-| **A price book** — *Settings* and *Prices* tabs | `/price-lists/<id>`, `?tab=prices` for the grid | `price_lists:read`; changes need `price_lists:write` |
+| **A price book** — *Settings*, *Prices* and *Price history* tabs | `/price-lists/<id>`, `?tab=prices` for the grid, `?tab=history` for the price history | `price_lists:read`; changes need `price_lists:write` |
 | **Price explainer** | `/price-lists/explain`, ⌘K *Price explainer*, and links from a book, a grid cell, a product and an organization | `price_lists:read` |
 | **Pricing settings** | the list's *Pricing settings* link, `/price-lists/display-modes`, ⌘K *Pricing settings* | `price_lists:read`; changes need `price_lists:write` |
 | **Base prices** on a product | *Catalog → Products → (a product) → Pricing* | `price_lists:read`; changes need `price_lists:write` |
@@ -58,8 +58,8 @@ A sales representative is offered only *Organizations*, and only their own organ
 
 The header shows the book's name, its base-book badge if it is one, its status, type and currency,
 and three actions: **Duplicate**, **Explain a price** (the explainer pre-filled with this book's
-channel, currency and, for a book with a single organization, that organization) and **View
-history** (the audit log, filtered to this book).
+channel, currency and, for a book with a single organization, that organization) and **Price
+history** (the book's *Price history* tab).
 
 The *Settings* tab edits the name, sales channels, members, schedule and priority, and saves them
 with **Save changes**. The currency is shown but never editable — duplicate the book to price in
@@ -215,6 +215,34 @@ preview was made from. If someone saved the book in between, the import is refus
 preview is offered. An import is not possible while the grid holds unsaved edits of the same book —
 save or discard them first. An exported book re-imported unchanged previews as *No changes*.
 
+## A book's *Price history* tab
+
+The *Price history* tab lists every change to the book's price values, newest first, a page at a
+time (**Show earlier changes**). Each change shows who made it and when — *System* for a change not
+made by an administrator (an API key, an automatic job), *A former administrator* for an account that no longer exists — and what it did:
+*Price book created*, *Settings changed*, *Prices changed*, *Created as a copy*, *Base prices set*,
+*Product prices set* or *Product prices removed*.
+
+- **Settings** the change made are shown as before → after: the name, the priority, who the prices
+  are for and, for a copy, the multiplier applied to fixed prices. A sales representative sees the
+  organizations they look after by name; the others are counted (*2 more outside your reach*), not
+  named.
+- **Price lines**: a change that set prices offers **Show price lines (N)**, which opens a table of
+  its lines — what was priced, whether the line was added, changed or removed, the quantity window
+  and the price before and after. Amounts are shown exactly as stored, never rounded. A product,
+  variant or category since removed from the catalogue keeps its line, named *Deleted product*,
+  *Deleted variant* or *Deleted category*.
+- **One product's history**: a product or variant in a line links to that product's own history,
+  `?tab=history&product=<id>` — every change to its own and its variants' lines in this book. A
+  category or attribute line that also reaches the product is not included. **All price changes**
+  returns to the book's full list.
+
+The history holds price values only. Status, sales channels, schedule and activation changes are in
+the audit log. **Price changes are recorded from release 0.111.0 on, and changes to a book's
+settings from 0.112.0**; a book changed only before that shows *No price changes recorded yet*, and
+the end of the list repeats from when the history reaches back. Deleting a book deletes its
+history.
+
 ## Duplicating a book
 
 **Duplicate** opens a dialog pre-filled from the book: the name with *(copy)*, the same sales
@@ -248,7 +276,8 @@ module. It is available once the product has been created.
   The panel has no Discard of its own: the editor's question when you leave or switch scope —
   **Save and continue**, **Discard changes** or **Stay here** — keeps or drops the base prices with the product's other changes.
 - **Open the base prices** opens the base book's grid; **Why this price?** opens the explainer for
-  this product.
+  this product. **Price history in PLN** (one per currency that has a base book) opens the base
+  book's price history of this product.
 
 Below it, read-only, **Price books pricing this product** lists every book with a row naming the
 product or one of its variants directly — the book, its audience and the price each row sets —
