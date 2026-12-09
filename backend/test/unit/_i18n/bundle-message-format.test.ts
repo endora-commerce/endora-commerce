@@ -6,11 +6,13 @@
 //
 // - no key is both a plain message and a group base (`K` and `K.one`);
 // - every group has `K.other`;
+// - no group is spelled the other way, `K_one` / `K_other` (contract § 2:
+//   there is one spelling);
 // - every shipped language of a key agrees on its tag multiset;
 // - no default contains an HTML-like token that is not a valid tag.
 //
 // The override resolver, the editor and the validator all read a key's shape
-// off its suffix, so a bundle breaking either of the first two rules is a key
+// off its suffix, so a bundle breaking any of the first three rules is a key
 // none of them can treat correctly; the last two are what lets an override be
 // held to "exactly the default's tags".
 
@@ -86,6 +88,25 @@ function groupsWithoutOther(bundles: readonly ModuleBundles[]): string[] {
   return found;
 }
 
+/**
+ * A group spelled `K_<category>` beside a `K_other` — the underscore spelling
+ * `carts` used before spec 206. A lone `validation.too_few` is not one.
+ */
+function underscorePluralSpelling(bundles: readonly ModuleBundles[]): string[] {
+  const found: string[] = [];
+  for (const { moduleId, byLanguage } of bundles) {
+    for (const [language, entries] of byLanguage) {
+      for (const key of Object.keys(entries)) {
+        const match = /^(.+)_(zero|one|two|few|many|other)$/.exec(key);
+        if (match !== null && Object.hasOwn(entries, `${match[1]}_other`)) {
+          found.push(`${moduleId}/${language}: ${key}`);
+        }
+      }
+    }
+  }
+  return found;
+}
+
 /** A default carrying an HTML-like token that is not a valid tag, or unbalanced tags. */
 function invalidTagTokens(bundles: readonly ModuleBundles[]): string[] {
   const found: string[] = [];
@@ -137,6 +158,12 @@ describe('bundle message format — the derivations see a defect (red proofs)', 
     expect(groupsWithoutOther(fixture({ en: { 'a.one': '1' } }))).toEqual(['fixture/en: a (one)']);
   });
 
+  it('a group in the underscore spelling', () => {
+    expect(
+      underscorePluralSpelling(fixture({ en: { a_one: '1', a_other: 'n', 'validation.too_few': 'x' } })),
+    ).toEqual(['fixture/en: a_one', 'fixture/en: a_other']);
+  });
+
   it('an invalid tag token and unbalanced tags', () => {
     expect(invalidTagTokens(fixture({ en: { a: '<div>x</div>', b: '<b>x', c: 'a < b', d: '<b>ok</b>' } }))).toEqual([
       'fixture/en: a — MARKUP_NOT_ALLOWED',
@@ -162,6 +189,10 @@ describe('bundle message format — every registered bundle', () => {
 
   it('every plural group has .other', () => {
     expect(groupsWithoutOther(BUNDLES)).toEqual([]);
+  });
+
+  it('no plural group uses the underscore spelling', () => {
+    expect(underscorePluralSpelling(BUNDLES)).toEqual([]);
   });
 
   it('no default contains an invalid tag token', () => {
