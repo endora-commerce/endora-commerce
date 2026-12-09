@@ -2,10 +2,11 @@
 // contracts/message-format.md § 2 and § 4, FR-036, FR-037; WP-1 T008), held over
 // every bundle a module ships — core and every deployment's overlays.
 //
-// A plural group is a base key `K` with entries `K.<CLDR category>`. The rule:
+// A plural group is a base key `K` whose English bundle has `K.other` and at
+// least one other CLDR category (`K.one`, `K.few`, …); a lone `K.other` — an
+// enum label such as `kind.other` — is an ordinary message. The rule:
 //
-// - no key is both a plain message and a group base (`K` and `K.one`);
-// - every group has `K.other`;
+// - no key is both a plain message and a group base (`K` and `K.one` + `K.other`);
 // - no group is spelled the other way, `K_one` / `K_other` (contract § 2:
 //   there is one spelling);
 // - every shipped language of a key agrees on its tag multiset;
@@ -72,26 +73,18 @@ const BUNDLES: readonly ModuleBundles[] = ALL_MANIFESTS.flatMap((entry) => {
   return byLanguage.size === 0 ? [] : [{ moduleId: entry.manifest.id, byLanguage }];
 });
 
-/** `K` present as a message while `K.<category>` makes it a group base. */
+/**
+ * `K` present as a message in some language while the English source makes it
+ * a group base — the group status is the source's, never a target language's.
+ */
 function messageAndGroupBase(bundles: readonly ModuleBundles[]): string[] {
   const found: string[] = [];
   for (const { moduleId, byLanguage } of bundles) {
-    for (const [language, entries] of byLanguage) {
-      for (const base of pluralGroupsOf(entries).keys()) {
+    const english = byLanguage.get('en');
+    if (english === undefined) continue;
+    for (const base of pluralGroupsOf(english).keys()) {
+      for (const [language, entries] of byLanguage) {
         if (Object.hasOwn(entries, base)) found.push(`${moduleId}/${language}: ${base}`);
-      }
-    }
-  }
-  return found;
-}
-
-/** A group with no `.other` entry. */
-function groupsWithoutOther(bundles: readonly ModuleBundles[]): string[] {
-  const found: string[] = [];
-  for (const { moduleId, byLanguage } of bundles) {
-    for (const [language, entries] of byLanguage) {
-      for (const [base, forms] of pluralGroupsOf(entries)) {
-        if (forms.other === undefined) found.push(`${moduleId}/${language}: ${base} (${Object.keys(forms).join(', ')})`);
       }
     }
   }
@@ -164,8 +157,18 @@ describe('bundle message format — the derivations see a defect (red proofs)', 
     expect(messageAndGroupBase(fixture({ en: { a: 'x', 'a.one': '1', 'a.other': 'n' } }))).toEqual(['fixture/en: a']);
   });
 
-  it('a group without other', () => {
-    expect(groupsWithoutOther(fixture({ en: { 'a.one': '1' } }))).toEqual(['fixture/en: a (one)']);
+  it('a message beside a group base in a target language only', () => {
+    expect(
+      messageAndGroupBase(fixture({ en: { 'a.one': '1', 'a.other': 'n' }, pl: { a: 'x', 'a.one': '1', 'a.other': 'n' } })),
+    ).toEqual(['fixture/pl: a']);
+  });
+
+  it('but not a lone .other or a lone category: those are messages', () => {
+    expect(
+      messageAndGroupBase(
+        fixture({ en: { kind: 'Kind', 'kind.other': 'Other', scope: 'Scope', 'scope.one': 'One address', 'scope.all': 'All' } }),
+      ),
+    ).toEqual([]);
   });
 
   it('a group in the underscore spelling', () => {
@@ -197,10 +200,6 @@ describe('bundle message format — every registered bundle', () => {
 
   it('no key is both a message and a plural group base', () => {
     expect(messageAndGroupBase(BUNDLES)).toEqual([]);
-  });
-
-  it('every plural group has .other', () => {
-    expect(groupsWithoutOther(BUNDLES)).toEqual([]);
   });
 
   it('no plural group uses the underscore spelling', () => {
