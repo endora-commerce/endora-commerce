@@ -79,11 +79,38 @@ export interface RequestLanguageDeps {
 }
 
 /**
- * A tag reduced to a language the platform ships a bundle for, or `null`.
+ * The enabled translation languages, as `_i18n` knows them (spec 206, FR-014):
+ * `{ en, pl } ∪ { primary subtag of every active language }`. `_i18n`
+ * registers the provider at composition; with none registered — a composition
+ * without `_i18n`, a CLI — the bound is the shipped set.
+ */
+export type TranslationLanguageProvider = () => ReadonlySet<string>;
+
+let translationLanguageProvider: TranslationLanguageProvider | null = null;
+
+/**
+ * Register the provider `normalise` reads on every call. Returns the
+ * unregister function; a second registration replaces the first, and
+ * unregistering a replaced provider is a no-op (`inProcessCaches.register`'s
+ * precedent).
+ */
+export function registerTranslationLanguageProvider(provider: TranslationLanguageProvider): () => void {
+  translationLanguageProvider = provider;
+  return () => {
+    if (translationLanguageProvider === provider) translationLanguageProvider = null;
+  };
+}
+
+/** A lower-case primary subtag; anything else is not a language. */
+const PRIMARY_SUBTAG = /^[a-z]{2,3}$/;
+
+/**
+ * A tag reduced to an enabled translation language, or `null`.
  *
- * The candidate set is `SUPPORTED_LANGUAGES` and nothing else — **not** the
- * channel's `languages[]` (D-135). That column is a market's content offer, is
- * empty on most rows that exist, and bounding by it would need an "empty means
+ * The candidate set is the shipped languages (`SUPPORTED_LANGUAGES`, always)
+ * plus whatever the registered provider answers — **not** the channel's
+ * `languages[]` (D-135). That column is a market's content offer, is empty on
+ * most rows that exist, and bounding by it would need an "empty means
  * unbounded" carve-out: an absent value silently becoming a permissive one.
  *
  * A tag that does not normalise is not an error and is not echoed anywhere. It
@@ -92,9 +119,11 @@ export interface RequestLanguageDeps {
 export function normalise(tag: string | null | undefined): SupportedLanguage | null {
   if (!tag) return null;
   const primary = tag.split('-', 1)[0]?.trim().toLowerCase() ?? '';
-  return (SUPPORTED_LANGUAGES as readonly string[]).includes(primary)
-    ? (primary as SupportedLanguage)
-    : null;
+  if (!PRIMARY_SUBTAG.test(primary)) return null;
+  if ((SUPPORTED_LANGUAGES as readonly string[]).includes(primary)) return primary as SupportedLanguage;
+  // Spec 206 WP-1 widens the language type to `TranslationLanguage`; until it
+  // lands an enabled non-shipped language travels under the shipped type.
+  return translationLanguageProvider?.().has(primary) ? (primary as SupportedLanguage) : null;
 }
 
 /**
