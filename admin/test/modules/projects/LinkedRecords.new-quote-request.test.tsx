@@ -264,6 +264,27 @@ describe('coming back from the create screen (FR-008)', () => {
   });
 });
 
+describe('coming back after the rights were lost (spec edge case: "Rights lost between opening the form and saving")', () => {
+  // The spec says the Quote Request is created and "the notice says not linked".
+  // The notice is rendered only inside the `canLink` branch of LinkedRecords, so
+  // a representative who lost the right sees nothing at all. `it.fails` holds the
+  // known gap green: when the product is fixed these start passing, `it.fails`
+  // turns red, and the `.fails` is to be dropped.
+  it.fails('still says it was created but not linked when the Project is no longer writable by the representative', async () => {
+    reads = [[]];
+    await renderTab({ ...arrival, project: project({ permissions: { canWrite: false, canConfigure: false } }) });
+    const quotes = group('quote_request');
+    expect(await within(quotes).findByText(en('links.quote.notLinked'), undefined, { timeout: 9000 })).toBeInTheDocument();
+  }, 12_000);
+
+  it.fails('still says it was created but not linked when rfqs:handle is gone', async () => {
+    reads = [[]];
+    await renderTab({ ...arrival, permissions: WRITER.filter((code) => code !== 'rfqs:handle') });
+    const quotes = group('quote_request');
+    expect(await within(quotes).findByText(en('links.quote.notLinked'), undefined, { timeout: 9000 })).toBeInTheDocument();
+  }, 12_000);
+});
+
 describe('language (FR-021)', () => {
   it('ships every key in English and Polish, the Polish translated', () => {
     for (const key of QUOTE_KEYS) {
