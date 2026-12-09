@@ -112,7 +112,6 @@ describe('I18nService.translate (end-to-end against real DB)', () => {
       'actions.unknown',
       'pl',
       {},
-      em,
     );
     expect(value).toBe(`${MODULE_ID}.actions.unknown`);
     expect(logSink).toHaveBeenCalledTimes(1);
@@ -140,7 +139,6 @@ describe('I18nService.translate (end-to-end against real DB)', () => {
       'toast.created',
       'pl',
       { name: 'demo' },
-      em,
     );
     expect(value).toBe('Utworzono demo');
   });
