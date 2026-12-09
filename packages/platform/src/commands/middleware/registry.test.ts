@@ -389,9 +389,12 @@ describe('CommandMiddlewareRegistry — declared erasures (189 D-296.11, FR-063;
   });
 
   it('refuses an erasure an admit names exactly — a legal hold — and only that one', () => {
-    const registry = refusingAll(['customer_account.', 'customer_account.anonymized']);
+    // A prefix beside the exact listing: the manifest rules refuse an entry a
+    // prefix in the same list covers, so the prefix is another object type's.
+    const registry = refusingAll(['organization.', 'customer_account.anonymized']);
     expect(refusedBy(registry, 'customer_account.anonymized')).toBe(REFUSE);
     expect(refusedBy(registry, 'organization.anonymized')).toBeNull();
+    expect(refusedBy(registry, 'organization.update')).toBe(REFUSE);
   });
 
   it('applies only exact listings to a Command running under an erasure', () => {
@@ -413,7 +416,7 @@ describe('CommandMiddlewareRegistry — declared erasures (189 D-296.11, FR-063;
     expect(refusingAll('*').plan()[0]!.erasures).toEqual([]);
     expect(refusingAll(['customer_account.', 'organization.']).plan()[0]!.erasures).toEqual([]);
     expect(
-      refusingAll(['organization.anonymized', 'customer_account.', 'customer_account.anonymized']).plan()[0]!.erasures,
+      refusingAll(['organization.anonymized', 'address.', 'customer_account.anonymized']).plan()[0]!.erasures,
     ).toEqual(['customer_account.anonymized', 'organization.anonymized']);
   });
 
