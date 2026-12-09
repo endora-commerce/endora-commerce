@@ -3,8 +3,9 @@ import {
   LANGUAGE_FALLBACK,
   SUPPORTED_LANGUAGES,
   parseAcceptLanguage,
+  translationLanguageOf,
   type Actor,
-  type SupportedLanguage,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { currentSalesChannel } from '../sales-channels/sales-channel-resolver.middleware.js';
 
@@ -101,9 +102,6 @@ export function registerTranslationLanguageProvider(provider: TranslationLanguag
   };
 }
 
-/** A lower-case primary subtag; anything else is not a language. */
-const PRIMARY_SUBTAG = /^[a-z]{2,3}$/;
-
 /**
  * A tag reduced to an enabled translation language, or `null`.
  *
@@ -116,14 +114,14 @@ const PRIMARY_SUBTAG = /^[a-z]{2,3}$/;
  * A tag that does not normalise is not an error and is not echoed anywhere. It
  * falls to the next rung; it never becomes one.
  */
-export function normalise(tag: string | null | undefined): SupportedLanguage | null {
+export function normalise(tag: string | null | undefined): TranslationLanguage | null {
   if (!tag) return null;
   const primary = tag.split('-', 1)[0]?.trim().toLowerCase() ?? '';
-  if (!PRIMARY_SUBTAG.test(primary)) return null;
-  if ((SUPPORTED_LANGUAGES as readonly string[]).includes(primary)) return primary as SupportedLanguage;
-  // Spec 206 WP-1 widens the language type to `TranslationLanguage`; until it
-  // lands an enabled non-shipped language travels under the shipped type.
-  return translationLanguageProvider?.().has(primary) ? (primary as SupportedLanguage) : null;
+  // The form first (`translationLanguageOf` also splits on `_`, which this
+  // ladder has never accepted): `de.json` or `deutsch` is not a language.
+  if (translationLanguageOf(primary) !== primary) return null;
+  if ((SUPPORTED_LANGUAGES as readonly string[]).includes(primary)) return primary;
+  return translationLanguageProvider?.().has(primary) ? primary : null;
 }
 
 /**
@@ -144,8 +142,8 @@ export function normalise(tag: string | null | undefined): SupportedLanguage | n
  */
 export function createRequestLanguageResolver(
   deps: RequestLanguageDeps,
-): (request: FastifyRequest) => Promise<SupportedLanguage> {
-  return async (request: FastifyRequest): Promise<SupportedLanguage> => {
+): (request: FastifyRequest) => Promise<TranslationLanguage> {
+  return async (request: FastifyRequest): Promise<TranslationLanguage> => {
     // `Actor | undefined` rather than `Actor`, and the widening is this site's
     // rather than the declaration's (T118b). `request.actor` is decorated by
     // `auth`'s `onRequest` hook, and this resolver runs while an error is being
