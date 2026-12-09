@@ -555,6 +555,7 @@ green by the reviewer, not the author.
 
 - [ ] T073 Parallel review on a different model than the author: `designer` (UX laws, the quote
   page strip, board), `qa-engineer`, `code-reviewer`, `security-engineer` (threat-model items 4, 6).
+  Review findings fixed in 428b20117c (QA closed-stage test a2967d2137).
 
 **Verification**: review reports on the PR; Phase 9–11 Verification commands re-run by the reviewer.
 
