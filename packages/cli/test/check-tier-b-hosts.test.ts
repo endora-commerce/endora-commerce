@@ -360,6 +360,38 @@ describe('check:entry-presence over a package', () => {
     const dir = packageWithPlugin(['export function registerModule(): void {}']);
     expect(only(dir, PRESENCE_RULE).verdict).not.toBe('pending');
   });
+
+  // Issue #2367 — admin (browser) sources are outside presence/scope: there is
+  // no effectiveState port in the browser, and renaming the file to `.tsx`
+  // must not be the escape hatch that hides the finding.
+  it('ignores a window.setInterval under src/admin', () => {
+    const dir = fixture({
+      files: [
+        {
+          path: 'src/manifest.ts',
+          content: `export const manifest = { id: 'acme_loyalty', activation: { settingCode: 'loyalty.enabled', default: true } };\n`,
+        },
+        { path: 'src/backend/index.ts', content: 'export function registerModule(): void {}\n' },
+        {
+          path: 'src/admin/components/useSomething.ts',
+          content: [
+            'export function useSomething(load: () => void): number {',
+            '  return window.setInterval(() => load(), 5_000);',
+            '}',
+          ].join('\n'),
+        },
+      ],
+      emitted: [
+        {
+          path: 'dist/manifest.js',
+          content: `export const manifest = { id: 'acme_loyalty', activation: { settingCode: 'loyalty.enabled', default: true } };\n`,
+        },
+        { path: 'dist/backend/index.js', content: 'export function registerModule(): void {}\n' },
+      ],
+    });
+
+    expect(only(dir, PRESENCE_RULE).findings).toEqual([]);
+  });
 });
 
 /* ---------------------------------------------------- check:port-catches */

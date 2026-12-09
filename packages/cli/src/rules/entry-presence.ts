@@ -447,6 +447,11 @@ export function remedyFor(found: UngatedEntry): string {
  * One spelling, both hosts: the repository host supplies its source roots and the
  * package host supplies one package's, and neither gets to differ about which
  * files are in the population.
+ *
+ * `src/admin/**` is left out (issue #2367): those files run in the browser, where
+ * there is no `effectiveState` port and no platform scope, and the admin API
+ * already refuses a disabled module. Skipping only `.tsx` left the same polling
+ * in a `.ts` hook as a false positive that renaming the file would silence.
  */
 export function collectPresenceFiles(roots: readonly string[], out: string[] = []): string[] {
   for (const root of roots) {
@@ -454,7 +459,7 @@ export function collectPresenceFiles(roots: readonly string[], out: string[] = [
     for (const name of readdirSync(root)) {
       const full = join(root, name);
       if (statSync(full).isDirectory()) {
-        if (name === 'node_modules' || name === 'dist') continue;
+        if (name === 'node_modules' || name === 'dist' || name === 'admin') continue;
         collectPresenceFiles([full], out);
       } else if (name.endsWith('.ts') && !name.endsWith('.test.ts') && !name.endsWith('.d.ts')) {
         out.push(full);

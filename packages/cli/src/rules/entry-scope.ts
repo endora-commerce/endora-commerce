@@ -219,13 +219,16 @@ export function keyOf(site: EntrySite): string {
  * one difference from the other walks in this estate and is deliberate: a test
  * that starts a worker is an entry point too.
  *
+ * `src/admin/**` is left out with `collectPresenceFiles` (issue #2367): browser
+ * admin sources are not backend entry sites.
+ *
  * Exported because the population is part of the rule, not part of a host.
  */
 export function collectEntryScopeSources(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const full = join(dir, name);
     if (statSync(full).isDirectory()) {
-      if (name === 'node_modules' || name === 'dist') continue;
+      if (name === 'node_modules' || name === 'dist' || name === 'admin') continue;
       collectEntryScopeSources(full, out);
     } else if (name.endsWith('.ts') && !name.endsWith('.test.ts')) {
       out.push(full);
