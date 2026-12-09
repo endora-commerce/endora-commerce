@@ -476,6 +476,15 @@ describe('§3 R3.7 — the origin triple is scoped by declared consumer, never b
     ).toBe(false);
   });
 
+  // Same shape as VITE_API_BASE_URL: build arg on the image, never a compose env.
+  it('`VITE_STOREFRONT_BASE_URL` is the admin build\'s and goes with the member', () => {
+    expect(fileAt(withAdmin(), 'deploy/Dockerfile.admin')).toContain('VITE_STOREFRONT_BASE_URL');
+    expect(fileAt(withAdmin(), 'deploy/compose.prod.yml')).not.toContain('VITE_STOREFRONT_BASE_URL');
+    expect(
+      deployFilesOf(planInput()).some((file) => file.content.includes('VITE_STOREFRONT_BASE_URL')),
+    ).toBe(false);
+  });
+
   it('an admin-less instance names no admin service and no `ADMIN_DOMAIN` in the nginx example', () => {
     expect(serviceNames(parseComposeYaml(fileAt(planInput(), 'deploy/compose.prod.yml')))).toEqual([
       'backend',

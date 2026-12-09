@@ -140,13 +140,20 @@ export const INSTANCE_BUILD_INPUTS: readonly InstanceBuildInput[] = [
     meaning:
       'The host the instance serves its storefront from. The storefront inlines it at build ' +
       'time as the origin it puts in every canonical link, in its sitemap and in its ' +
-      'robots.txt — none of which a running container can correct afterwards.',
+      'robots.txt — none of which a running container can correct afterwards. The admin ' +
+      'bundle inlines the same origin as VITE_STOREFRONT_BASE_URL for storefront links and ' +
+      'e-mail preview.',
     example: 'example.com',
     default: null,
     consumers: [
       {
         target: 'storefront',
         buildArg: 'NEXT_PUBLIC_SITE_URL',
+        value: 'https://${STOREFRONT_DOMAIN}',
+      },
+      {
+        target: 'admin',
+        buildArg: 'VITE_STOREFRONT_BASE_URL',
         value: 'https://${STOREFRONT_DOMAIN}',
       },
     ],

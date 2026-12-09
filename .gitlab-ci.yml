@@ -49,8 +49,9 @@
 #   which was true until the storefront had to name its own public origin inside
 #   its bundle: the canonicals, the sitemap and robots.txt are all built from it,
 #   Next inlines it at build time, and `/robots.txt` is prerendered into the image
-#   — so no container environment can supply it afterwards. It is a build input
-#   now, and one an operator already sets.
+#   — so no container environment can supply it afterwards. The admin bundle
+#   inlines the same origin as VITE_STOREFRONT_BASE_URL (issue #1879). It is a
+#   build input now, and one an operator already sets.
 #   Domains that are not build inputs (read by no job since D-274 retired `deploy`):
 #     ADMIN_DOMAIN            e.g. admin.example.com
 #   Deploy (read by `publish:docs` only since D-274 retired the application
@@ -2851,6 +2852,7 @@ build:admin:
     - docker build -f admin/Dockerfile
       --build-arg DEPLOYMENT="${DEPLOYMENT}"
       --build-arg VITE_API_BASE_URL="https://${API_DOMAIN}"
+      --build-arg VITE_STOREFRONT_BASE_URL="https://${STOREFRONT_DOMAIN}"
       -t "$CI_REGISTRY_IMAGE/admin:$IMAGE_TAG"
       -t "$CI_REGISTRY_IMAGE/admin:latest" .
     - docker push "$CI_REGISTRY_IMAGE/admin:$IMAGE_TAG"
