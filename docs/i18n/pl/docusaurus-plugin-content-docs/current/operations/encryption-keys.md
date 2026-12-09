@@ -275,6 +275,8 @@ Przyczyna po dwukropku to jedna z:
 - `does not decrypt under the key with id "<id>"`
 - `records no key id and no configured key decrypts it`
 - `its re-encryption under the key with id "<id>" does not read back`
+- `its location cannot be bound: …` (poświadczenia i feedy produktowe: wartość zapisana w miejscu,
+  z którym nie da się jej powiązać, np. pod pustym kluczem pola; uruchomienie trwa dalej)
 
 ### Kody wyjścia {#exit-codes}
 

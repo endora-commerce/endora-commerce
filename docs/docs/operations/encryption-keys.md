@@ -261,6 +261,8 @@ The reason after the colon is one of:
 - `does not decrypt under the key with id "<id>"`
 - `records no key id and no configured key decrypts it`
 - `its re-encryption under the key with id "<id>" does not read back`
+- `its location cannot be bound: …` (credentials and product feeds: a value stored where nothing
+  can be bound to it, such as an empty field key; the run carries on)
 
 ### Exit codes {#exit-codes}
 
