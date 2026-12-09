@@ -627,7 +627,8 @@ ilości, a dopiero potem według kolejności — dlatego usunięcie jednej z dw�
 zostawia drugą w jej grupie. **Ponowne złożenie** zaczyna
 się bez grup: to nowe zapytanie, wycenione na nowo, które handlowiec grupuje ponownie. **Zamiana w
 zamówienie** wypełnia koszyk w kolejności oferty, a zamówienie złożone z tego koszyka zachowuje grupy
-— zob. stronę modułu zamówień.
+— zob. stronę modułu zamówień, a o tym, gdzie trafia połączona pozycja, sekcję
+[Łączenie pozycji jednego produktu](#consolidating-lines).
 
 **PDF** drukuje grupy — zob. *PDF oferty*.
 
@@ -1142,6 +1143,7 @@ istniejący moduł ustawień.
 | `quote_requests.default_validity_days` | integer | `0` | *Domyślna ważność ofert przygotowanych przez sprzedaż (dni)*: liczba dni ważności oferty utworzonej przez operatora, liczona od jej udostępnienia — zob. *Termin ważności*. `0` = bez terminu. Od `0` do `3650`; zapisana wartość spoza tego zakresu jest odczytywana jako `0` i odnotowywana w logu jako ostrzeżenie. Jedna wartość dla całego sklepu, nie osobno dla kanałów sprzedaży. Dotyczy ofert utworzonych po zmianie. |
 | `quote_requests.show_add_to_quote_on_card` | boolean | `true` | Pokazuje lub ukrywa przycisk „Add to quote” na kartach produktów w storefroncie. |
 | `quote_requests.show_add_to_quote_on_pdp` | boolean | `true` | Pokazuje lub ukrywa przycisk „Add to quote” na stronach produktów. |
+| `quote_requests.consolidate_lines_on_conversion` | boolean | `false` | *Łączenie takich samych pozycji przy przenoszeniu oferty do koszyka*: pozycje oferty z tym samym produktem, wariantem, uzgodnioną ceną jednostkową i walutą stają się jedną pozycją koszyka o sumie ilości. Osobno dla każdego kanału sprzedaży, odczytywane dla kanału koszyka; dotyczy konwersji wykonanych po zmianie — zob. [Łączenie pozycji jednego produktu](#consolidating-lines). |
 
 ## Zadania w tle
 
@@ -1622,6 +1624,55 @@ sekundy — i niczego nie kończy dla zamówienia innej organizacji.
 Gdy ten moduł jest wyłączony, wypełniony wcześniej koszyk nadal można zamówić, w uzgodnionych
 cenach, jako zwykłe zamówienie: nie zapisuje ono zapytania ofertowego, a zapytanie nie zostaje
 zakończone.
+
+### Łączenie pozycji jednego produktu {#consolidating-lines}
+
+Oferta może zawierać jeden produkt w kilku pozycjach — w dwóch grupach albo w dwóch jednostkach
+opakowania. Gdy ustawienie `quote_requests.consolidate_lines_on_conversion` jest włączone,
+konwersja — wykonana przez klienta albo przez operatora akcją *Prepare customer basket* — przenosi
+takie pozycje do koszyka jako **jedną pozycję**. Gdy jest wyłączone (domyślnie), każda pozycja
+oferty jest osobną pozycją koszyka, jak dotąd.
+
+- **Co jest łączone.** Pozycje z tym samym produktem, tym samym wariantem (pozycja bez wariantu
+  łączy się tylko z inną pozycją bez wariantu), tą samą uzgodnioną ceną jednostkową porównywaną
+  jako wartość (`10`, `10.0` i `10.0000` to jedna cena) i tą samą walutą. Jednostka opakowania nie
+  należy do klucza.
+- **Ilość** połączonej pozycji to suma ilości pozycji w sztukach bazowych, więc łączą się też
+  pozycje wycenione w różnych jednostkach opakowania: 5 sztuk i jedno opakowanie po 3 dają
+  8 sztuk. Pozycja koszyka pokazuje sztuki, jak każda pozycja przeniesiona z oferty.
+- **Co zostaje osobno.** Pozycje różniące się ceną, wariantem lub walutą pozostają osobnymi
+  pozycjami koszyka i nic nie jest odrzucane. Gdy suma ilości przekroczyłaby maksimum dla jednej
+  pozycji (1 000 000 sztuk), pozycje nie są łączone i trafiają do koszyka bez zmian.
+- **Kolejność.** Koszyk zachowuje kolejność oferty; połączona pozycja stoi w miejscu pierwszej
+  pozycji, która do niej weszła.
+- **Grupy.** Zamówienie złożone z koszyka umieszcza połączoną pozycję w grupie pierwszej pozycji,
+  która do niej weszła. Grupa, której wszystkie pozycje weszły do pozycji z innej grupy, nie
+  pojawia się w zamówieniu.
+- **Oferta nigdy się nie zmienia.** Jej pozycje, rewizje, widoki klienta i operatora oraz PDF
+  pozostają takie, jak w ofercie; łączony jest tylko koszyk.
+- **Osobno dla każdego kanału sprzedaży.** Obowiązuje wartość kanału sprzedaży koszyka. Oferta bez
+  zapisanego kanału, sprzed zapisywania kanału w ofertach, podlega ustawieniu kanału, w którym
+  jest konwertowana. Zmiana dotyczy konwersji wykonanych po niej; koszyki już wypełnione
+  i zamówienia już złożone pozostają bez zmian.
+- **Zaokrąglenie.** Połączona pozycja jest zaokrąglana raz, połówkowo w górę, dla zamówionej
+  ilości, jak każda pozycja. Suma zamówienia jest równa sumie oferty dokładnie wtedy, gdy żadne
+  pozycje się nie łączą albo gdy ceny jednostkowe łączonych pozycji mają najwyżej dwa miejsca po
+  przecinku. Przy cenach z trzema lub czterema miejscami po przecinku może się różnić tylko o to
+  zaokrąglenie na pozycji — dwie pozycje 1 × 0,0050 dają razem 0,02, a jedna pozycja 2 × 0,0050
+  daje 0,01.
+- **Uzgodnienie obowiązuje dla sumy ilości.** Po połączeniu pozycja koszyka niesie uzgodnioną cenę
+  tylko dla zsumowanej ilości. Zamówienie zachowuje ceny oferty, dopóki ta pozycja ma tę ilość;
+  kupujący nie może wziąć części połączonej pozycji w uzgodnionej cenie, a dwie pozycje oferty
+  w jednej cenie jednostkowej liczą się jako jedno zobowiązanie. Zmiana ilości wyprowadza pozycję
+  z uzgodnienia dokładnie tak, jak wyprowadza z niego pozycję niepołączoną.
+- **Ponowne zamówienie i tworzenie zamówienia przez administratora nigdy nie łączą pozycji**,
+  niezależnie od ustawienia: łączy tylko konwersja z oferty.
+- **Audyt.** Wpis audytu konwersji (`quote_request.convert_to_order` lub
+  `quote_request.prepare_customer_basket`) zapisuje `itemCount` (pozycje koszyka),
+  `quoteLineCount` (pozycje oferty) i `consolidateLines` (ustawienie w odczytanej wartości).
+  `itemCount` w odpowiedzi to, jak dotąd, liczba pozycji koszyka. Gdy operator przygotowuje
+  koszyk z mniejszą liczbą pozycji niż oferta, komunikat o powodzeniu mówi, że takie same pozycje
+  zostały połączone.
 
 ## Utworzone przez administratora: zdarzenie i jego pochodzenie
 
