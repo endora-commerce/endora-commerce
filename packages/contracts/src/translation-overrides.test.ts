@@ -121,8 +121,10 @@ describe('ListTranslationsResponseSchema', () => {
   });
 
   it('refuses an unknown layer or status', () => {
-    const bad = structuredClone(row) as typeof row & { perLanguage: Record<string, unknown> };
-    bad.perLanguage.en = { effective: { other: 'x' }, inheritedFrom: { layer: 'pack', language: 'en' } };
+    const bad = {
+      ...row,
+      perLanguage: { ...row.perLanguage, en: { effective: { other: 'x' }, inheritedFrom: { layer: 'pack', language: 'en' } } },
+    };
     expect(ListTranslationsResponseSchema.safeParse({ data: { items: [bad], total: 1, page: 1, pageSize: 50 } }).success).toBe(false);
   });
 });
@@ -229,7 +231,7 @@ describe('summary and languages', () => {
       },
     };
     expect(TranslationSummaryResponseSchema.safeParse(summary).success).toBe(true);
-    const over = structuredClone(summary);
+    const over = JSON.parse(JSON.stringify(summary)) as typeof summary;
     over.data.languages[0]!.completeness.overall = 1.5;
     expect(TranslationSummaryResponseSchema.safeParse(over).success).toBe(false);
   });
