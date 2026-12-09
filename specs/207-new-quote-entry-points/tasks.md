@@ -72,7 +72,7 @@ pnpm --filter admin exec vitest run <path>                          # admin test
   - `owner-absent`, with no `link` call and nothing caught;
   - `refused` when `canSeeAs` is false;
   - `refused` without `projects:write`, and without `rfqs:handle`. The wildcard `*` passes.
-  - `already-linked` when held by the same Project: a `debug` line, no `link` call;
+  - `already-linked` when held by the same Project: an `info` line (`PlatformLogger` has no `debug` level), no `link` call;
   - `refused` when held by another Project;
   - `linked`. Assert that `link` was called inside `actingFor` with the creating admin, with
     `{ kind: 'quote_request', recordId }` and `{ source: 'quote_request_origin' }`;
@@ -341,7 +341,7 @@ pnpm --filter admin exec vitest run <path>                          # admin test
   - `.changeset/207-project-quote-origin.md` — `@endora-commerce/mod-projects`: minor;
   - `.changeset/207-organization-new-quote-request.md` — `@endora-commerce/mod-quote-requests`:
     minor.
-- [ ] T026 Final gates:
+- [x] T026 Final gates:
   - `pnpm --filter backend run check:docs-translations`, `check:doc-snippets`, `check:module-docs`;
   - `check:release-intent -- --since origin/master`;
   - `pnpm run check:naming && pnpm run check:language`;

@@ -40,7 +40,7 @@ scope and no escape-hatch record.
 | `not-ours` | `origin` null or `origin.type !== 'projects_project'` | none | none |
 | `owner-absent` | `quote_requests` not present (decided, not caught) | none | none |
 | `refused` | `adminUserId` null; Project not visible to / not in reach of that admin (missing, forged, other tenant, out of reach); merged-away (refused by `lockProject` at the write); admin lacks `projects:write` or `rfqs:handle`; record held by another Project; `LinkService.link` refused (`PROJECT_LINK_ORGANIZATION_MISMATCH`, `PROJECT_NOT_FOUND`, `PROJECT_RECORD_ALREADY_LINKED` race, …) | none | one `warn`: `projects: a quote request named a project as its origin and was not linked to it`, fields `{ projectId, quoteRequestId, organizationId, adminUserId, reason, code?, statusCode?, details? }` |
-| `already-linked` | the record is already linked to **this** Project (redelivery) | none | `debug` |
+| `already-linked` | the record is already linked to **this** Project (redelivery) | none | `info` (`PlatformLogger` has no `debug` level) |
 | `linked` | every check passed | one `projects.project.link_add` Command (below); `RECORD_LINKED` emitted once after its commit | none beyond the Command's own |
 | (owner went off mid-handler) | `ModuleDisabledError`, which is checked **before** `HttpError` because it extends it | none | rethrown; the bus isolates it (`check:port-catches`) |
 | (unexpected error) | anything not an `HttpError` | none | one `error` with the error object; not rethrown |

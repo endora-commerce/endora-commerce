@@ -89,7 +89,7 @@ this order; the first one that fails ends it:
    `PermissionReadPort.listPermissions(adminUserId)`; the wildcard counts. Otherwise →
    `refused` (`missing-permission`, naming the missing code in the log only).
 6. `linkService.holderOf('quote_request', rfqId)`:
-   - equal to `origin.id` → `already-linked`. Logged at `debug`; this is FR-010's redelivery.
+   - equal to `origin.id` → `already-linked`. Logged at `info` (`PlatformLogger` has no `debug` level); this is FR-010's redelivery.
    - another Project → `refused` (`held-by-another-project`).
 7. `withSystemScopeActingFor(adminUserId, 'projects: link a quote request to the project it was created from', () => linkService.link(origin.id, { kind: 'quote_request', recordId: rfqId }, { source: 'quote_request_origin' }))`:
    - returns → `linked`;

@@ -292,7 +292,9 @@ describe('projects — a quote request created from a project (207 US1)', () => 
         headers: { 'if-match': `"${rfq.version}"` },
         payload: {},
       });
-      expect(share.statusCode, share.body).toBeGreaterThanOrEqual(400);
+      // The refusal that matters, not any 4xx: an unpriced line (FR-026 of the share).
+      expect(share.statusCode, share.body).toBe(409);
+      expect((share.json() as { error: { code: string } }).error.code).toBe('QUOTE_INCOMPLETE');
       expect((await links(shared.id)).map((link) => link.recordId)).toEqual([rfq.id]);
     });
 
