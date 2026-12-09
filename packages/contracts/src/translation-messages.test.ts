@@ -659,13 +659,13 @@ describe('validateOverride — a form past the length limit is not parsed', () =
 
   it('answers a 5 MB form quickly', () => {
     const text = '<b>{x}</b>'.repeat(500_000);
-    const started = performance.now();
+    const started = Date.now();
     validateOverride({
       language: 'en',
       shape: 'message',
       forms: { other: text },
       reference: [{ language: 'en', forms: { other: 'Hello' } }],
     });
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(Date.now() - started).toBeLessThan(500);
   });
 });
