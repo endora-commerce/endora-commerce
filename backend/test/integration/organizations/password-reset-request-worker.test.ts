@@ -121,7 +121,9 @@ describe('organizations — the password-reset request consumer on a real queue 
         'origin',
         'salesChannelId',
       ]);
-      const token = decodeURIComponent(LINK.exec(sent.find((m) => m.to === known.email)!.text ?? '')![1]!);
+      const text = sent.find((m) => m.to === known.email)!.text;
+      expect(text, 'the e-mail must have a text part').toEqual(expect.any(String));
+      const token = decodeURIComponent(LINK.exec(text!)![1]!);
       expect(JSON.stringify(stored!.data)).not.toContain(token);
       expect(JSON.stringify(stored!.data)).not.toContain('password-reset/confirm');
       expect(stored!.progress).toEqual({ sent: true });
