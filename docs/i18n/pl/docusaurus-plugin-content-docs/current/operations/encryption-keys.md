@@ -29,7 +29,7 @@ aktualizacji.
 
 Ustawienia sekretne są magazynem jądra (`packages/platform/src/kernel/settings/`); ich polecenie
 deklaruje moduł `settings`, bo to on odpowiada za administrację ustawieniami. Sekrety drugiego
-składnika należą do modułu `mfa` (`packages/modules/mfa/`). Ekrany administratorów modułu
+składnika należą do modułu `mfa`. Ekrany administratorów modułu
 `admin_users` pokazują tylko, czy `MFA_SECRET_ENCRYPTION_KEY` jest skonfigurowany; same nie
 przechowują żadnych zaszyfrowanych danych.
 
@@ -100,8 +100,8 @@ Każda nowa wartość jest zapisywana wyłącznie bieżącym kluczem.
 | --- | --- | --- |
 | `SETTINGS_SECRET_ENCRYPTION_KEY` | `packages/platform/src/env/index.ts` | Bieżący klucz: 32 losowe bajty, base64 |
 | `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS` | `packages/platform/src/env/index.ts` | Poprzednie klucze, rozdzielone przecinkami, każdy w tej samej postaci |
-| `MFA_SECRET_ENCRYPTION_KEY` | `packages/modules/mfa/src/manifest.ts` | Bieżący klucz: 32 losowe bajty, base64 |
-| `MFA_SECRET_ENCRYPTION_KEY_PREVIOUS` | `packages/modules/mfa/src/manifest.ts` | Poprzednie klucze, rozdzielone przecinkami, każdy w tej samej postaci |
+| `MFA_SECRET_ENCRYPTION_KEY` | Manifest modułu `mfa` | Bieżący klucz: 32 losowe bajty, base64 |
+| `MFA_SECRET_ENCRYPTION_KEY_PREVIOUS` | Manifest modułu `mfa` | Poprzednie klucze, rozdzielone przecinkami, każdy w tej samej postaci |
 
 - Klucz wygenerujesz poleceniem `openssl rand -base64 32`.
 - Obie zmienne `_PREVIOUS` zostawiaj puste, chyba że trwa rotacja. Białe znaki wokół każdego wpisu
@@ -190,12 +190,12 @@ Każdy moduł przechowujący zaszyfrowane dane deklaruje w swoim manifeście (`c
 
 Każdy inny argument jest odrzucany: `Unknown argument: <arg>. Accepted: --dry-run, --batch-size=<n>.`
 
-| Polecenie | Źródło |
+| Polecenie | Deklaruje je |
 | --- | --- |
-| `settings reencrypt-secrets` | `packages/modules/settings/src/backend/cli/reencrypt-secrets.ts`, logika w `packages/platform/src/kernel/settings/secret-reencryption.ts` |
-| `credentials reencrypt-secrets` | `packages/modules/credentials/src/backend/cli/reencrypt-secrets.ts` |
-| `product_feeds reencrypt-secrets` | `packages/modules/product_feeds/src/backend/cli/reencrypt-secrets.ts` |
-| `mfa reencrypt-secrets` | `packages/modules/mfa/src/backend/cli/reencrypt-secrets.ts`, logika w `packages/modules/mfa/src/backend/services/secret-reencryption.ts` |
+| `settings reencrypt-secrets` | Moduł `settings`; logika jest w `packages/platform/src/kernel/settings/secret-reencryption.ts` |
+| `credentials reencrypt-secrets` | Moduł `credentials` |
+| `product_feeds reencrypt-secrets` | Moduł `product_feeds` |
+| `mfa reencrypt-secrets` | Moduł `mfa` |
 
 ### Uruchamianie poleceń {#running}
 
