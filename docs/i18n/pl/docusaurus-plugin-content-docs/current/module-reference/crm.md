@@ -73,6 +73,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `open-crm-workflow` | `/crm/workflow` | `crm:configure` |
 | `open-opportunities` | `/crm/opportunities` | `crm:read` |
 | `open-opportunity-board` | `/crm/board` | `crm:read` |
+| `open-quotes-board` | `/crm/board` | `crm:read` |
 
 ## Ustawienia
 
