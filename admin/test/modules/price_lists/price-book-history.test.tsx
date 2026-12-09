@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { priceBookSchema, type PriceBook } from '@endora-commerce/contracts';
 import { expectNoAxeViolations } from '../../helpers/axe';
 import { BOOKS, IDS, PLATFORM_ADMIN, SALES_REP_ACME } from '../../helpers/price-book-fixtures';
+import { adminSession } from '../../helpers/render-with-session';
 
 /**
  * Issue #470 stage 4 — a price book's price history, as a tab of the book page
@@ -166,8 +167,17 @@ beforeEach(() => {
   serve();
 });
 
-async function open(query = '?tab=history', options: { language?: 'en' | 'pl'; session?: typeof PLATFORM_ADMIN } = {}) {
-  const mounted = mountScreen({ path: `/price-lists/${book.id}${query}`, session: options.session ?? PLATFORM_ADMIN, language: options.language ?? 'en' });
+async function open(
+  query = '?tab=history',
+  options: { language?: 'en' | 'pl'; session?: typeof PLATFORM_ADMIN; present?: readonly string[]; absent?: readonly string[] } = {},
+) {
+  const mounted = mountScreen({
+    path: `/price-lists/${book.id}${query}`,
+    session: options.session ?? PLATFORM_ADMIN,
+    language: options.language ?? 'en',
+    present: options.present ?? [],
+    absent: options.absent ?? [],
+  });
   await screen.findByRole('heading', { level: 1, name: book.name });
   return mounted;
 }
@@ -213,9 +223,43 @@ describe('price history — the book’s changes', () => {
     expect(primaryActions(container)).toEqual([]);
   });
 
-  it('says what the history does not hold', async () => {
+  it('says what the history does not hold, as plain text to a reader without the audit log', async () => {
     await open();
     expect(await screen.findByText('Price values only. Status, channels and dates are in the audit log.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'audit log' })).toBeNull();
+  });
+
+  describe('the hint’s audit-log link', () => {
+    const AUDITOR = adminSession({
+      permissions: ['price_lists:read', 'price_lists:write', 'catalog:read', 'audit_log:read'],
+      roleName: 'Platform admin',
+    });
+    const hint = (): HTMLElement =>
+      screen.getByText((_, element) => element?.tagName === 'P' && element.textContent === 'Price values only. Status, channels and dates are in the audit log.');
+
+    it('links "audit log" to the audit log filtered to this book for a reader of it', async () => {
+      await open('?tab=history', { session: AUDITOR, present: ['audit_logs'] });
+      await screen.findByRole('heading', { level: 3, name: 'Prices changed' });
+      const link = within(hint()).getByRole('link', { name: 'audit log' });
+      expect(link).toHaveAttribute('href', `/audit-log?objectType=price_list&objectId=${book.id}`);
+      // Secondary: a plain text link, not a button.
+      expect(link.className).not.toMatch(/(^|\s)bg-primary(\s|$)/);
+    });
+
+    it('is plain text when the audit log is switched off, whatever the reader’s permissions', async () => {
+      await open('?tab=history', { session: AUDITOR, absent: ['audit_logs'] });
+      await screen.findByRole('heading', { level: 3, name: 'Prices changed' });
+      expect(within(hint()).queryByRole('link')).toBeNull();
+    });
+
+    it('is in Polish for a Polish administrator', async () => {
+      await open('?tab=history', { session: AUDITOR, present: ['audit_logs'], language: 'pl' });
+      await screen.findByRole('heading', { level: 3, name: 'Zmieniono ceny' });
+      expect(screen.getByRole('link', { name: 'dzienniku audytu' })).toHaveAttribute(
+        'href',
+        `/audit-log?objectType=price_list&objectId=${book.id}`,
+      );
+    });
   });
 
   it('shows a change’s lines on demand, named as the grid names them, amounts as stored', async () => {
