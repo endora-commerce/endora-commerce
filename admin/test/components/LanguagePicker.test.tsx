@@ -5,14 +5,13 @@ import userEvent from '@testing-library/user-event';
 import {
   AppLanguageContext,
   TranslationProvider,
-  type SupportedAdminLanguage,
 } from '@endora-commerce/admin-kit/i18n';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import enBundle from '../../../packages/modules/_i18n/i18n/en.json';
 import plBundle from '../../../packages/modules/_i18n/i18n/pl.json';
 
 const { saveSpy, refreshSpy } = vi.hoisted(() => ({
-  saveSpy: vi.fn<(language: SupportedAdminLanguage) => Promise<void>>(),
+  saveSpy: vi.fn<(language: string) => Promise<void>>(),
   refreshSpy: vi.fn<() => Promise<void>>(),
 }));
 
@@ -20,7 +19,7 @@ vi.mock('@endora-commerce/admin-kit/i18n', async () => {
   const actual = await vi.importActual('@endora-commerce/admin-kit/i18n');
   return {
     ...(actual as Record<string, unknown>),
-    setPreferredLanguage: (language: SupportedAdminLanguage) => saveSpy(language),
+    setPreferredLanguage: (language: string) => saveSpy(language),
   };
 });
 
@@ -54,8 +53,8 @@ function deferred<T>(): {
   return { promise, resolve, reject };
 }
 
-function Harness({ initialLanguage }: { initialLanguage: SupportedAdminLanguage }): ReactNode {
-  const [language, setLanguage] = useState(initialLanguage);
+function Harness({ initialLanguage }: { initialLanguage: 'en' | 'pl' }): ReactNode {
+  const [language, setLanguage] = useState<string>(initialLanguage);
   return (
     <TranslationProvider
       language={language}
@@ -69,7 +68,7 @@ function Harness({ initialLanguage }: { initialLanguage: SupportedAdminLanguage 
   );
 }
 
-function renderPicker(language: SupportedAdminLanguage = 'en'): void {
+function renderPicker(language: 'en' | 'pl' = 'en'): void {
   render(<Harness initialLanguage={language} />);
 }
 
@@ -77,13 +76,25 @@ function trigger(): HTMLButtonElement {
   return document.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
 }
 
-async function select(language: SupportedAdminLanguage): Promise<void> {
+async function select(language: string): Promise<void> {
   await userEvent.click(trigger());
   const menu = screen.getByRole('menu');
   await userEvent.click(within(menu).getByRole('menuitemradio', { name: new RegExp(language.toUpperCase()) }));
 }
 
+interface LanguageEntry {
+  code: string;
+  nativeLabel: string;
+  shipped: boolean;
+  completeness: number;
+}
+
+let languages: LanguageEntry[] | null = null;
+let requests: string[] = [];
+
 beforeEach(() => {
+  languages = null;
+  requests = [];
   saveSpy.mockReset();
   refreshSpy.mockReset();
   refreshSpy.mockResolvedValue();
@@ -92,10 +103,25 @@ beforeEach(() => {
   // each language; the mocked preference save never sends a PATCH.
   vi.stubGlobal('fetch', async (input: RequestInfo | URL): Promise<Response> => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    requests.push(`${url.pathname}${url.search}`);
+    if (url.pathname === '/api/v1/admin/i18n/languages') {
+      // Unset, the endpoint is unreachable — the picker offers the shipped pair.
+      if (languages === null) throw new Error('Languages endpoint not stubbed');
+      return new Response(JSON.stringify({ data: languages }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
     if (url.pathname !== '/api/v1/admin/i18n/bundles') {
       throw new Error(`Unexpected request: ${url.pathname}`);
     }
     const language = url.searchParams.get('language');
+    if (language === 'de') {
+      // A language no module ships: the bundle holds the operator's overrides only.
+      return new Response(JSON.stringify({
+        data: { language, version: 0, bundles: { core: { 'appShell.languageIndicator.label': 'Oberflächensprache' } } },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
     if (language !== 'en' && language !== 'pl') throw new Error(`Unexpected language: ${language}`);
     return new Response(JSON.stringify({
       data: { language, version: 0, bundles: { core: bundles[language] } },
@@ -446,5 +472,68 @@ describe('LanguagePicker — the kit DropdownMenu keyboard contract (#1783)', ()
     pending.resolve();
     await waitFor(() => expect(trigger()).not.toHaveAttribute('aria-disabled'));
     expect(focused()).toBe(trigger());
+  });
+});
+
+describe('LanguagePicker — every enabled translation language (spec 206 FR-013)', () => {
+  const enabled: LanguageEntry[] = [
+    { code: 'en', nativeLabel: 'English', shipped: true, completeness: 1 },
+    { code: 'pl', nativeLabel: 'Polski', shipped: true, completeness: 1 },
+    { code: 'de', nativeLabel: 'Deutsch', shipped: false, completeness: 0.12 },
+  ];
+
+  it('lists the languages GET /api/v1/admin/i18n/languages answers, each in its own name', async () => {
+    languages = enabled;
+    renderPicker();
+    await userEvent.click(trigger());
+    const menu = screen.getByRole('menu');
+    await waitFor(() => expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(3));
+    expect(requests).toContain('/api/v1/admin/i18n/languages');
+    const names = within(menu).getAllByRole('menuitemradio').map((entry) => entry.textContent);
+    expect(names[0]).toContain('English');
+    expect(names[1]).toContain('Polski');
+    expect(names[2]).toContain('Deutsch');
+    // A partly translated language says how much of the interface it covers.
+    expect(within(menu).getByRole('menuitemradio', { name: /Deutsch/ })).toHaveTextContent('12%');
+    expect(within(menu).getByRole('menuitemradio', { name: /English/ })).not.toHaveTextContent('%');
+  });
+
+  it('asks for the list once, however often the menu opens', async () => {
+    languages = enabled;
+    renderPicker();
+    await userEvent.click(trigger());
+    await waitFor(() => expect(within(screen.getByRole('menu')).getAllByRole('menuitemradio')).toHaveLength(3));
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(trigger());
+    expect(requests.filter((request) => request === '/api/v1/admin/i18n/languages')).toHaveLength(1);
+  });
+
+  it('saves `de`, loads its bundle, and answers from English where it has no text', async () => {
+    languages = enabled;
+    saveSpy.mockResolvedValue();
+    renderPicker();
+    await userEvent.click(trigger());
+    const menu = screen.getByRole('menu');
+    await waitFor(() => expect(within(menu).getByRole('menuitemradio', { name: /Deutsch/ })).toBeInTheDocument());
+    await userEvent.click(within(menu).getByRole('menuitemradio', { name: /Deutsch/ }));
+
+    expect(saveSpy).toHaveBeenCalledExactlyOnceWith('de');
+    await waitFor(() => expect(trigger()).toHaveTextContent('DE'));
+    await waitFor(() => expect(trigger()).toHaveAccessibleName('Oberflächensprache'));
+    expect(requests).toContain('/api/v1/admin/i18n/bundles?language=de');
+
+    // The save error is not in the German bundle: English answers it.
+    saveSpy.mockRejectedValue(new Error('Save failed'));
+    await select('pl');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(bundles.en[errorKey]!));
+  });
+
+  it('offers English and Polish when the list cannot be loaded', async () => {
+    renderPicker();
+    await userEvent.click(trigger());
+    const menu = screen.getByRole('menu');
+    expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(2);
+    expect(within(menu).getByRole('menuitemradio', { name: /English/ })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitemradio', { name: /Polish/ })).toBeInTheDocument();
   });
 });
