@@ -13,8 +13,9 @@ The message format of every translatable string, and the shapes of operator-edit
   `TAG_MALFORMED`, `TAG_SET_MISMATCH`, `EMPTY`, `TOO_LONG`, `PLACEHOLDER_OMITTED`,
   `LONGER_THAN_DEFAULT`, `LINE_BREAK_ADDED`; `requiredCategories(language)`,
   `pluralCategoryOf`, `selectForm`, `splitPluralKey`, `isPluralGroup`, `pluralGroupsOf`,
-  `translationShapeOf` (a key is a plural group when its English source has `.other` and at least
-  one other category; a lone `.other` is a message) and
+  `isSourcePluralGroup(bundle, base)`, `translationShapeOf` (a key is a plural group when its English source has `.other` and at least
+  one other category; a lone `.other` is a message; `validateOverride` applies the same rule to its
+  English reference) and
   `resolvePluralGroup(chain, lookup, count)`, which falls back between languages as a whole group
   and selects with the answering language's rules; `renderPlain`, `renderHtml` (writes
   `<strong>`, `<em>`, `<a>` itself, escapes every text, value and address), `renderMessageNodes`

@@ -261,12 +261,20 @@ export function pluralGroupsOf(entries: Readonly<Record<string, string>>): Map<s
  * language follow from this, never from the target language's own keys.
  */
 export function translationShapeOf(englishSource: Readonly<Record<string, string>>, key: string): TranslationShape {
+  return isSourcePluralGroup(englishSource, key) ? 'plural' : 'message';
+}
+
+/**
+ * Whether `base` is a plural group in a flat source bundle: `base.other` and
+ * at least one other CLDR category sibling (the {@link isPluralGroup} rule).
+ */
+export function isSourcePluralGroup(bundle: Readonly<Record<string, string>>, base: string): boolean {
   const forms: Partial<Record<PluralCategory, string>> = {};
   for (const category of PLURAL_CATEGORIES) {
-    const text = englishSource[`${key}.${category}`];
+    const text = bundle[`${base}.${category}`];
     if (text !== undefined) forms[category] = text;
   }
-  return isPluralGroup(forms) ? 'plural' : 'message';
+  return isPluralGroup(forms);
 }
 
 export interface ResolvedPluralForm {
@@ -404,11 +412,17 @@ export function validateOverride(input: ValidateOverrideInput): ValidateOverride
       if (text !== undefined) for (const name of parseReferenceForm(text).placeholders) expected.add(name);
     }
   }
+  // Plural only when the source says so: the English reference (or the first,
+  // when no English one is given) must itself be a group (contract § 2). A
+  // caller that classified a lone `kind.other` by its suffix gets a message.
+  const source = input.reference.find((candidate) => candidate.language === 'en') ?? input.reference[0];
+  const plural = input.shape === 'plural' && source !== undefined && isPluralGroup(source.forms);
+
   // A plural group always offers `count`, whether or not its default uses it.
   const offered = new Set(expected);
-  if (input.shape === 'plural') offered.add('count');
+  if (plural) offered.add('count');
 
-  const required: readonly string[] = input.shape === 'plural' ? requiredCategories(input.language) : ['other'];
+  const required: readonly string[] = plural ? requiredCategories(input.language) : ['other'];
   const submitted = Object.keys(input.forms);
 
   // Shape findings first, in canonical category order.
