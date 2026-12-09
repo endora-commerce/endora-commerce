@@ -206,3 +206,71 @@ describe('password-reset request through the throttle', () => {
     expect(created).toEqual([]);
   });
 });
+
+describe('counting a self-service reset request (issue #1422)', () => {
+  it('counts the folded address and reads no account, for a known address', async () => {
+    const { em, lookups, created } = entityManager(await buyer());
+    const t = recordingThrottle();
+    const service = new PasswordResetService(() => em, sessions, undefined, undefined, t.throttle);
+
+    await expect(
+      service.countResetRequest('Buyer@Example.TEST', { knownDevice: 'v1.c-1.old.stamp' }),
+    ).resolves.toBeUndefined();
+
+    expect(t.attempts).toEqual([
+      { factor: 'password_reset', account: 'buyer@example.test', knownDevice: 'v1.c-1.old.stamp' },
+    ]);
+    expect(t.results).toEqual([{ ok: false }]);
+    expect(lookups(), 'the request must not look the account up').toBe(0);
+    expect(created).toEqual([]);
+  });
+
+  it('does exactly the same for an address nobody holds', async () => {
+    const { em, lookups, created } = entityManager(null);
+    const t = recordingThrottle();
+    const service = new PasswordResetService(() => em, sessions, undefined, undefined, t.throttle);
+
+    await service.countResetRequest('nobody@example.test');
+
+    expect(t.attempts).toEqual([{ factor: 'password_reset', account: 'nobody@example.test' }]);
+    expect(t.results).toEqual([{ ok: false }]);
+    expect(lookups()).toBe(0);
+    expect(created).toEqual([]);
+  });
+
+  it('passes the throttle refusal on', async () => {
+    const { em, lookups } = entityManager(await buyer());
+    const refusal = new Error('throttled');
+    const t = recordingThrottle(refusal);
+    const service = new PasswordResetService(() => em, sessions, undefined, undefined, t.throttle);
+
+    await expect(service.countResetRequest('buyer@example.test')).rejects.toBe(refusal);
+    expect(lookups()).toBe(0);
+  });
+});
+
+describe('issuing a reset token for a queued request (issue #1422)', () => {
+  it('mints one token for a known address, retires the earlier ones, and counts nothing', async () => {
+    const { em, created, outstanding } = entityManager(await buyer());
+    const t = recordingThrottle();
+    const service = new PasswordResetService(() => em, sessions, undefined, undefined, t.throttle);
+
+    const { rawToken } = await service.issueResetToken('Buyer@Example.TEST');
+
+    expect(rawToken).toEqual(expect.any(String));
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ customerAccountId: 'c-1' });
+    expect(outstanding.every((token) => token.consumedAt instanceof Date)).toBe(true);
+    expect(t.attempts, 'the request that asked for it was counted already').toEqual([]);
+  });
+
+  it('mints nothing for an address nobody holds', async () => {
+    const { em, created } = entityManager(null);
+    const t = recordingThrottle();
+    const service = new PasswordResetService(() => em, sessions, undefined, undefined, t.throttle);
+
+    await expect(service.issueResetToken('nobody@example.test')).resolves.toEqual({ rawToken: null });
+    expect(created).toEqual([]);
+    expect(t.attempts).toEqual([]);
+  });
+});
