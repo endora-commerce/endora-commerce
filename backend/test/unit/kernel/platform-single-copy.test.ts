@@ -488,6 +488,11 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // `createSecretValueSealer`, which seals several locations under one key
     // check; `SecretValueLocation` and `SecretValueSealer` are types and carry
     // no identity. Measured, not computed.
+    // **133 -> 135 is the same event, on `./kernel`:** spec 206 (WP-2) — `_i18n`
+    // resolves translations against the enabled languages and the request's
+    // path, so the barrel published `registerTranslationLanguageProvider` and
+    // `currentRequestMeta`; `TranslationLanguageProvider` is a type and carries
+    // no identity. Measured, not computed.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -498,7 +503,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(133);
+    expect(total).toBe(135);
   });
 
   /**
