@@ -84,6 +84,7 @@ const INTERPOLATED: Record<string, string> = {
   'rfq.detail.validity.error.days': 'enter a whole number of days from 0 to 3650',
   'rfq.detail.meta.expires': 'expires {date}',
   'rfq.detail.meta.validityEnded': 'validity ended {date}',
+  'rfq.detail.convert.successMerged': 'basket ready, matching lines merged; basket lines: {count}',
 };
 
 /** `specs/192-quote-request-draft-share/` — the module's own sentences about the days. */
@@ -107,6 +108,8 @@ interface RfqOverrides {
   status?: string;
   expiresAt?: string | null;
   awaitingCustomerRevisionAcceptance?: boolean;
+  /** The quote's line count; one line when omitted. */
+  lineCount?: number;
 }
 
 function rfqPayload(overrides: RfqOverrides = {}): Record<string, unknown> {
@@ -125,21 +128,19 @@ function rfqPayload(overrides: RfqOverrides = {}): Record<string, unknown> {
     headerNote: 'Bulk order',
     cancellationReason: null,
     customFieldValues: {},
-    items: [
-      {
-        id: '00000000-0000-4000-8000-0000000000i1',
-        productId: PRODUCT_ID,
-        productName: 'Widget',
-        productSlug: 'widget',
-        variantLabel: null,
-        quantity: 5,
-        desiredUnitPrice: 9.5,
-        agreedUnitPrice: 9,
-        lineNote: null,
-        lineCurrency: 'PLN',
-        discountPercent: null,
-      },
-    ],
+    items: Array.from({ length: overrides.lineCount ?? 1 }, (_, i) => ({
+      id: `00000000-0000-4000-8000-0000000000i${i + 1}`,
+      productId: PRODUCT_ID,
+      productName: 'Widget',
+      productSlug: 'widget',
+      variantLabel: null,
+      quantity: 5,
+      desiredUnitPrice: 9.5,
+      agreedUnitPrice: 9,
+      lineNote: null,
+      lineCurrency: 'PLN',
+      discountPercent: null,
+    })),
     events: [],
     submittedAt: '2026-08-01T10:00:00.000Z',
     approvedAt: null,
@@ -429,6 +430,36 @@ describe('RfqDetail — the operator sets and changes the validity deadline', ()
       ),
     );
     expect(await screen.findByText('rfq.detail.convert.success')).toBeInTheDocument();
+  });
+
+  // `specs/205-quote-conversion-line-consolidation/` — fewer basket lines than quote lines means
+  // matching lines were merged (the setting was on for the basket's channel); the operator is told.
+  it('says matching quote lines were merged when the basket has fewer lines than the quote', async () => {
+    const VALID_UNTIL = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    postSpy.mockResolvedValue({
+      data: { cartId: '00000000-0000-4000-8000-0000000000c1', customerAccountId: 'cust-1', itemCount: 1 },
+    });
+    renderDetail({ status: 'Approved', expiresAt: VALID_UNTIL, awaitingCustomerRevisionAcceptance: false, lineCount: 2 });
+
+    await userEvent.click(await screen.findByRole('button', { name: /rfq\.detail\.convert\.placeOrder/ }));
+    await answerConfirm(true);
+
+    expect(await screen.findByText('basket ready, matching lines merged; basket lines: 1')).toBeInTheDocument();
+    expect(screen.queryByText('rfq.detail.convert.success')).not.toBeInTheDocument();
+  });
+
+  it('keeps the plain message when every quote line is its own basket line', async () => {
+    const VALID_UNTIL = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    postSpy.mockResolvedValue({
+      data: { cartId: '00000000-0000-4000-8000-0000000000c1', customerAccountId: 'cust-1', itemCount: 2 },
+    });
+    renderDetail({ status: 'Approved', expiresAt: VALID_UNTIL, awaitingCustomerRevisionAcceptance: false, lineCount: 2 });
+
+    await userEvent.click(await screen.findByRole('button', { name: /rfq\.detail\.convert\.placeOrder/ }));
+    await answerConfirm(true);
+
+    expect(await screen.findByText('rfq.detail.convert.success')).toBeInTheDocument();
+    expect(screen.queryByText(/matching lines merged/)).not.toBeInTheDocument();
   });
 
   it('says a refused basket in the server words: a head-office contact needs a branch contact first (199 fallback B)', async () => {

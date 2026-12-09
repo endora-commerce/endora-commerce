@@ -2032,6 +2032,7 @@
   "rfq.detail.convert.error": "Nie udało się przygotować koszyka klienta.",
   "rfq.detail.convert.placeOrder": "Przygotuj koszyk klienta",
   "rfq.detail.convert.success": "Koszyk klienta jest gotowy: pozycje ({count}) po uzgodnionych cenach. Klient składa zamówienie w checkoucie.",
+  "rfq.detail.convert.successMerged": "Koszyk klienta jest gotowy, a takie same pozycje oferty zostały połączone. Liczba pozycji w koszyku: {count}. Klient składa zamówienie w checkoucie.",
   "rfq.detail.convert.title": "Przygotuj koszyk klienta",
   "rfq.detail.copied": "Skopiowano {id}",
   "rfq.detail.copyError": "Kopiowanie nie powiodło się.",
