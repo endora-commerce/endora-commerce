@@ -19,7 +19,9 @@ Operator-editable module translations, backend core (`specs/206-module-translati
   enabled language code (a disabled one is refused: 400 on the bundle route, 422
   `TRANSLATION_LANGUAGE_DISABLED` on the preference), the bundle reply carries an `ETag` and answers
   304 to a matching `If-None-Match`, and `GET /api/v1/admin/i18n/languages` lists the enabled
-  languages. A request's `Accept-Language` resolves to any enabled language.
+  languages. A request's `Accept-Language` resolves to any enabled language for module wording and
+  error replies; `request.responseLanguage()`, which modules use to pick labels from their own
+  records, still answers English or Polish.
 - Overlay modules may declare `i18n.overridesDir` with `<namespace>.<language>.json` files laid over
   other modules' keys at instance scope; a core module or an installed package declaring it is
   refused at composition with `I18N_OVERRIDES_NOT_OFFERED`.
