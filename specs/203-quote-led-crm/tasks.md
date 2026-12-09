@@ -504,10 +504,10 @@ green by the reviewer, not the author.
   with a pair; none without; none with mode off; none without `crm:read`; read-only without
   `crm:write`; tasks tab forwarded (US2 1, 2, 4–6).
 - [x] T062 [C] `HistoryTab`: trigger outcomes (skipped/ignored) and the trigger as cause. Test in `admin/test/modules/crm/history.test.tsx`.
-- [ ] T063 [C] `QuoteRequestOpportunity.tsx` / `LinkedOpportunityPanel.tsx`: mode-aware panel —
+- [x] T063 [C] `QuoteRequestOpportunity.tsx` / `LinkedOpportunityPanel.tsx`: mode-aware panel —
   stage, owner, value, payer, editable tags and custom fields with `crm:write`; no link/create/open;
   "no sales record" (US2 5, 7, 8). Tests in `admin/test/modules/crm/linked-opportunity-panel.test.tsx`.
-- [ ] T064 [C] Payer shown where Organization and contact are shown (overview, panels), only
+- [x] T064 [C] Payer shown where Organization and contact are shown (overview, panels), only
   when set (FR-016). Tests in the touched components' tests.
 - [x] T065 [C] Privacy check from the UI side: the quote page's own customer preview/PDF
   buttons are QR's and untouched — assert in `admin/test/modules/crm/quote-page-tabs.test.tsx` that the CRM panels

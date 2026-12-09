@@ -203,3 +203,116 @@ describe('crm contributes the order detail zone', () => {
     expect(getSpy).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * `specs/203-quote-led-crm/` T063, T064 (US2 5, 7, 8; FR-023, FR-024, FR-016) — in quote-led
+ * mode the quote page's sidebar shows the quote's own sales record: stage, owner, value, the
+ * payer when set, its tags and custom fields — and no link, create or open. Without a record it
+ * says so, never why. With the mode off the panel is the classic one.
+ */
+describe('crm on the quote page sidebar, in quote-led mode', () => {
+  // A quote of its own per test: the page's callers share one pairing answer for a few seconds.
+  let quoteNumber = 0;
+  let QUOTE_ID = '';
+  let PAIRING_URL = '';
+  let QUOTE_DOCUMENT_URL = '';
+  const DETAIL_URL = `/api/v1/admin/crm/opportunities/${OPPORTUNITY_ID}`;
+  let pairingAnswer: unknown;
+  let payer: { id: string; name: string } | undefined;
+
+  beforeEach(() => {
+    quoteNumber += 1;
+    QUOTE_ID = `00000000-0000-4000-8000-${String(quoteNumber).padStart(12, '0')}`;
+    PAIRING_URL = `/api/v1/admin/crm/quote-requests/${QUOTE_ID}/pairing`;
+    QUOTE_DOCUMENT_URL = `/api/v1/admin/crm/documents/quote_request/${QUOTE_ID}/opportunity`;
+    pairingAnswer = { state: 'created', opportunityId: OPPORTUNITY_ID };
+    payer = { id: '00000000-0000-4000-8000-0000000000a9', name: 'Acme Holding' };
+    getSpy.mockReset();
+    getSpy.mockImplementation((url: string) => {
+      if (url === PAIRING_URL) return Promise.resolve({ data: pairingAnswer });
+      if (url === DETAIL_URL) {
+        return Promise.resolve({
+          data: {
+            ...LINKED,
+            value: '1200.00',
+            links: [],
+            noteCount: 0,
+            unreadMessageCount: 0,
+            attachmentCount: 0,
+            upcomingEventCount: 0,
+            quoteRequest: { id: QUOTE_ID, businessId: 'RFQ-0042' },
+            quoteLed: true,
+            ...(payer === undefined ? {} : { payerOrganization: payer }),
+          },
+        });
+      }
+      if (url === QUOTE_DOCUMENT_URL) return Promise.resolve({ data: null });
+      if (url.startsWith('/api/v1/admin/crm/tags')) return Promise.resolve({ data: [] });
+      if (url.startsWith('/api/v1/admin/custom-fields')) return Promise.resolve({ data: [] });
+      return Promise.reject(new Error(`unexpected GET ${url}`));
+    });
+  });
+
+  function renderQuoteZone(options: { mode?: boolean; permissions?: readonly string[] } = {}): void {
+    renderWithI18n(
+      withSession(
+        <AppLanguageContext.Provider value={{ language: 'en', setLanguage: (): void => {} }}>
+          <MemoryRouter initialEntries={[`/quote-requests/${QUOTE_ID}`]}>
+            <AdminZone name="quote_request.detail.sidebar" props={{ quoteRequestId: QUOTE_ID }} />
+          </MemoryRouter>
+        </AppLanguageContext.Provider>,
+        {
+          session: adminSession({
+            permissions: [...(options.permissions ?? ['crm:read', 'crm:write', 'rfqs:handle'])],
+          }),
+          presence: modulePresence({
+            present: ['crm', 'quote_requests'],
+            surfaceFlags: { 'crm.quote_led_mode': options.mode ?? true },
+          }),
+          contributions: REGISTRY,
+        },
+      ),
+      { crm: CRM_BUNDLE_EN },
+    );
+  }
+
+  it('shows stage, owner, value and payer, with no link, create or open', async () => {
+    renderQuoteZone();
+    const panel = await screen.findByRole('region', { name: en('quotePanel.title') });
+    await within(panel).findByText('Proposal');
+    expect(within(panel).getByText('Anna Nowak')).toBeTruthy();
+    expect(within(panel).getByText(en('opportunity.field.payer'))).toBeTruthy();
+    expect(within(panel).getByText('Acme Holding')).toBeTruthy();
+    expect(within(panel).queryByRole('link')).toBeNull();
+    expect(within(panel).queryByText(en('orderPanel.link'))).toBeNull();
+    expect(within(panel).queryByText(en('orderPanel.create'))).toBeNull();
+    expect(within(panel).queryByText('OPP-000042')).toBeNull();
+  });
+
+  it('leaves the payer out when none is set (FR-016)', async () => {
+    payer = undefined;
+    renderQuoteZone();
+    const panel = await screen.findByRole('region', { name: en('quotePanel.title') });
+    await within(panel).findByText('Proposal');
+    expect(within(panel).queryByText(en('opportunity.field.payer'))).toBeNull();
+  });
+
+  it.each(['pending', 'failed', 'skipped', 'abandoned', 'detached', 'none'])(
+    'says "no sales record" for a %s pairing, and nothing about why',
+    async (state) => {
+      pairingAnswer = { state };
+      renderQuoteZone();
+      const panel = await screen.findByRole('region', { name: en('quotePanel.title') });
+      await within(panel).findByText(en('quoteTabs.none'));
+      expect(within(panel).queryByRole('button')).toBeNull();
+      expect(within(panel).queryByRole('link')).toBeNull();
+    },
+  );
+
+  it('shows the classic panel with the mode off', async () => {
+    renderQuoteZone({ mode: false });
+    await screen.findByText(en('orderPanel.noneQuoteRequest'));
+    expect(screen.queryByRole('region', { name: en('quotePanel.title') })).toBeNull();
+    expect(getSpy).not.toHaveBeenCalledWith(PAIRING_URL, undefined);
+  });
+});

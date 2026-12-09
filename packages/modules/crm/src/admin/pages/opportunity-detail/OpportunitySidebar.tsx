@@ -133,6 +133,17 @@ export function OpportunitySidebar(props: OpportunitySidebarProps): ReactNode {
               {opportunity.organization.name}
             </Link>
           </Fact>
+          {/* `specs/203-quote-led-crm/` FR-016 — who pays, beside who buys, only when it is set. */}
+          {opportunity.payerOrganization ? (
+            <Fact label={t('opportunity.field.payer')}>
+              <Link
+                to={`/organizations/${opportunity.payerOrganization.id}`}
+                className="-my-3 inline-flex min-h-11 items-center text-primary underline-offset-4 hover:underline sm:my-0 sm:min-h-0"
+              >
+                {opportunity.payerOrganization.name}
+              </Link>
+            </Fact>
+          ) : null}
         </dl>
         <OpportunityFormSection
           section="customer"

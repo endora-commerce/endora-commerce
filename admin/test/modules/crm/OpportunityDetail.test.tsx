@@ -1014,3 +1014,24 @@ describe('OpportunityDetail — loading and failure', () => {
     ).toBeInTheDocument();
   });
 });
+
+/**
+ * `specs/203-quote-led-crm/` T064, FR-016 — who pays is shown beside who buys, in the facts,
+ * only when it is set: an Opportunity without a payer shows the facts it always did.
+ */
+describe('the payer', () => {
+  it('is a fact beside the Organization when set, leading to its Organization', async () => {
+    current = detail({ payerOrganization: { id: '00000000-0000-4000-8000-0000000000a9', name: 'Acme Holding' } });
+    await renderPage();
+    const facts = screen.getByRole('complementary', { name: en('opportunity.section.details') });
+    expect(within(facts).getByText(en('opportunity.field.payer'))).toBeTruthy();
+    const link = within(facts).getByRole('link', { name: 'Acme Holding' });
+    expect(link.getAttribute('href')).toBe('/organizations/00000000-0000-4000-8000-0000000000a9');
+  });
+
+  it('is not shown when there is none', async () => {
+    await renderPage();
+    const facts = screen.getByRole('complementary', { name: en('opportunity.section.details') });
+    expect(within(facts).queryByText(en('opportunity.field.payer'))).toBeNull();
+  });
+});
