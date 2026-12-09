@@ -2,8 +2,21 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { serializerCompiler, validatorCompiler } from '@fastify/type-provider-zod';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GetBundlesResponseSchema } from '@endora-commerce/contracts';
-import { registerErrorEnvelope } from '@endora-commerce/platform/composition';
 import { registerI18nAdminRoutes, type I18nAdminDeps } from './routes.admin.js';
+
+/**
+ * The host's error envelope, as far as these tests read it: a schema failure is
+ * `VALIDATION_FAILED`, an `HttpError` keeps its status and code. The real
+ * envelope is host composition (`@endora-commerce/platform/composition`), which
+ * a module test may not name.
+ */
+function stubErrorEnvelope(app: FastifyInstance): void {
+  app.setErrorHandler((err: Error & { statusCode?: number; code?: string; validation?: unknown }, _req, reply) => {
+    void reply
+      .status(err.validation ? 400 : (err.statusCode ?? 500))
+      .send({ error: { code: err.validation ? 'VALIDATION_FAILED' : err.code } });
+  });
+}
 
 /**
  * Spec 206, T016 (FR-053, research R8.3) — the admin bundle is a conditional
@@ -38,7 +51,7 @@ async function buildApp(): Promise<Built> {
   const app = Fastify();
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
-  registerErrorEnvelope(app);
+  stubErrorEnvelope(app);
   await registerI18nAdminRoutes(app, {
     i18nService: i18nService as unknown as I18nAdminDeps['i18nService'],
     translationLanguages: { isEnabled: (code: string) => code === 'en' || code === 'pl' },
