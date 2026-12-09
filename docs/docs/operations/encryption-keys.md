@@ -28,7 +28,7 @@ one upgrade.
 
 Secret settings are a kernel store (`packages/platform/src/kernel/settings/`); the `settings`
 module declares their command because it owns settings administration. The second-factor secrets
-belong to the `mfa` module (`packages/modules/mfa/`). The administrator screens of the
+belong to the `mfa` module. The administrator screens of the
 `admin_users` module only report whether `MFA_SECRET_ENCRYPTION_KEY` is configured; they store no
 ciphertext of their own.
 
@@ -103,8 +103,8 @@ Every new value is written under the current key only.
 | --- | --- | --- |
 | `SETTINGS_SECRET_ENCRYPTION_KEY` | `packages/platform/src/env/index.ts` | The current key: 32 random bytes, base64 |
 | `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS` | `packages/platform/src/env/index.ts` | Previous keys, comma-separated, each in the same form |
-| `MFA_SECRET_ENCRYPTION_KEY` | `packages/modules/mfa/src/manifest.ts` | The current key: 32 random bytes, base64 |
-| `MFA_SECRET_ENCRYPTION_KEY_PREVIOUS` | `packages/modules/mfa/src/manifest.ts` | Previous keys, comma-separated, each in the same form |
+| `MFA_SECRET_ENCRYPTION_KEY` | The `mfa` module's manifest | The current key: 32 random bytes, base64 |
+| `MFA_SECRET_ENCRYPTION_KEY_PREVIOUS` | The `mfa` module's manifest | Previous keys, comma-separated, each in the same form |
 
 - Generate a key with `openssl rand -base64 32`.
 - Leave both `_PREVIOUS` variables empty except during a rotation. Whitespace around each entry is
@@ -189,12 +189,12 @@ Each module that stores ciphertext declares a `reencrypt-secrets` command in its
 
 Any other argument is refused: `Unknown argument: <arg>. Accepted: --dry-run, --batch-size=<n>.`
 
-| Command | Source |
+| Command | Declared by |
 | --- | --- |
-| `settings reencrypt-secrets` | `packages/modules/settings/src/backend/cli/reencrypt-secrets.ts`, body in `packages/platform/src/kernel/settings/secret-reencryption.ts` |
-| `credentials reencrypt-secrets` | `packages/modules/credentials/src/backend/cli/reencrypt-secrets.ts` |
-| `product_feeds reencrypt-secrets` | `packages/modules/product_feeds/src/backend/cli/reencrypt-secrets.ts` |
-| `mfa reencrypt-secrets` | `packages/modules/mfa/src/backend/cli/reencrypt-secrets.ts`, body in `packages/modules/mfa/src/backend/services/secret-reencryption.ts` |
+| `settings reencrypt-secrets` | The `settings` module; the body is `packages/platform/src/kernel/settings/secret-reencryption.ts` |
+| `credentials reencrypt-secrets` | The `credentials` module |
+| `product_feeds reencrypt-secrets` | The `product_feeds` module |
+| `mfa reencrypt-secrets` | The `mfa` module |
 
 ### Running the commands {#running}
 

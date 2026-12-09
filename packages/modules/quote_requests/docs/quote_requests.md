@@ -679,7 +679,8 @@ same product by its group first, then by its quantity, then by position — so
 removing one of two lines of a product keeps the other in its group. A **resubmission** starts ungrouped: it is a new request, re-priced,
 for the representative to group again. **Convert to order** fills the basket
 in the quote's order, and the order placed from it keeps the groups — see the
-Orders module's page.
+Orders module's page, and [Consolidating lines of one product](#consolidating-lines) for where a
+merged line goes.
 
 **The PDF** prints the groups — see *Quote PDF*.
 
@@ -1250,6 +1251,7 @@ group and are configured through the existing settings module.
 | `quote_requests.default_validity_days` | integer | `0` | *Default validity of operator quotes (days)*: the days a quote an operator creates stays valid, counted from sharing it — see *Validity date*. `0` = no deadline. From `0` to `3650`; a stored value outside that range is read as `0` and logged as a warning. One value for the whole store, not per sales channel. Applies to quotes created after the change. |
 | `quote_requests.show_add_to_quote_on_card` | boolean | `true` | Toggle the "Add to quote" button on storefront product cards. |
 | `quote_requests.show_add_to_quote_on_pdp` | boolean | `true` | Toggle the "Add to quote" button on product detail pages. |
+| `quote_requests.consolidate_lines_on_conversion` | boolean | `false` | *Consolidate matching lines when a quote converts to a basket*: quote lines with the same product, variant, agreed unit price and currency become one basket line with the summed quantity. Per sales channel, read for the basket's channel; applies to conversions made after the change — see [Consolidating lines of one product](#consolidating-lines). |
 
 ## Background jobs
 
@@ -1741,6 +1743,52 @@ seconds at most — and completes nothing for an order of another organization.
 With this module switched off, a basket filled earlier is still checked out, at
 the agreed prices, as an ordinary order: it records no quote request and the
 quote request is not completed.
+
+### Consolidating lines of one product {#consolidating-lines}
+
+A quote may hold one product on several lines — in two sections, or in two packaging units. With
+`quote_requests.consolidate_lines_on_conversion` on, a conversion — the customer's own, or
+*Prepare customer basket* by an operator — seeds those lines into the basket as **one line**.
+Off (the default), every quote line is its own basket line, as before.
+
+- **What merges.** Lines with the same product, the same variant (a line without a variant
+  merges only with another line without one), the same agreed unit price compared as a value
+  (`10`, `10.0` and `10.0000` are one price) and the same currency. The packaging unit is not part
+  of the key.
+- **The quantity** of the merged line is the sum of the lines' quantities in base pieces, so lines
+  quoted in different packaging units merge too: 5 pieces and one box of 3 become 8 pieces. The
+  basket line shows pieces, as every line seeded from a quote does.
+- **What stays apart.** Lines that differ in price, variant or currency stay separate basket
+  lines, and nothing is refused. A merged quantity above the per-line maximum (1,000,000 pieces)
+  is not merged: those lines are seeded as they are.
+- **Order.** The basket keeps the quote's order; a merged line sits where the first line it merged
+  was.
+- **Sections.** The order placed from the basket puts a merged line in the section of the first
+  line it merged. A section whose lines all merged into another section's line does not appear on
+  the order.
+- **The quote never changes.** Its lines, revisions, customer and operator views and its PDF stay
+  as quoted; only the basket is merged.
+- **Per sales channel.** The value of the basket's sales channel applies. A quote with no stored
+  channel, from before channels were recorded on quotes, follows the setting of the channel it
+  is converted on. A change applies to conversions made after it; baskets already seeded and
+  orders already placed stay as they are.
+- **Rounding.** A merged line is rounded once, half-up, for the quantity ordered, as every line
+  is. The order's total equals the quote's exactly when no lines merge or when the merged lines'
+  unit prices have at most two decimal places. With prices of three or four decimal places it
+  can differ only by that per-line rounding — two lines of 1 × 0.0050 total 0.02 together, and
+  one merged line of 2 × 0.0050 totals 0.01.
+- **The agreement holds at the summed quantity.** After a merge, the basket line carries the
+  agreed price for the summed quantity only. The order keeps the quote's prices while that line
+  stays at that quantity; the buyer cannot take part of a merged line at the agreed price, and
+  two quote lines at one unit price count as one commitment. Changing the quantity moves the line
+  off the agreement exactly as it moves an unmerged line off it.
+- **Reorder and admin order creation never merge**, whatever the setting: only a conversion from
+  a quote does.
+- **Audit.** The conversion's audit entry (`quote_request.convert_to_order` or
+  `quote_request.prepare_customer_basket`) records `itemCount` (basket lines), `quoteLineCount`
+  (the quote's lines) and `consolidateLines` (the setting as read). The response's `itemCount`
+  is the number of basket lines, as before. When an operator prepares a basket with fewer lines
+  than the quote, the success message says that matching lines were merged.
 
 ## Created by an administrator: the event and its origin
 
