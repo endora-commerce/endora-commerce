@@ -150,6 +150,8 @@ interface ResolvedObserve extends Resolved {
   inFlight: number;
   dropped: number;
   lastDropLogAt: number | null;
+  /** Armed when drops accumulate inside the once-per-minute window (issue #1978). */
+  dropFlushTimer: ReturnType<typeof setTimeout> | undefined;
 }
 
 const ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -352,6 +354,7 @@ export class CommandMiddlewareRegistry {
         inFlight: 0,
         dropped: 0,
         lastDropLogAt: null,
+        dropFlushTimer: undefined,
       })),
     );
     const planEntry = (entry: Resolved, phase: CommandMiddlewarePhase, position: number | null): CommandMiddlewarePlanEntry =>
@@ -537,7 +540,35 @@ export class CommandMiddlewareRegistry {
   #dropped(entry: ResolvedObserve): void {
     entry.dropped += 1;
     const now = Date.now();
-    if (entry.lastDropLogAt !== null && now - entry.lastDropLogAt < DROP_LOG_INTERVAL_MS) return;
+    // Inside the once-per-minute window: keep counting and arm a flush for when
+    // the window opens, so silence after a burst still reports the trailing
+    // count (issue #1978) without needing another drop to open the log.
+    if (entry.lastDropLogAt !== null && now - entry.lastDropLogAt < DROP_LOG_INTERVAL_MS) {
+      this.#armDropFlush(entry);
+      return;
+    }
+    this.#emitDropped(entry, now);
+  }
+
+  #armDropFlush(entry: ResolvedObserve): void {
+    if (entry.dropFlushTimer !== undefined) return;
+    // Only armed from the rate-limited branch, so lastDropLogAt is set.
+    const wait = Math.max(0, entry.lastDropLogAt! + DROP_LOG_INTERVAL_MS - Date.now());
+    const timer = setTimeout(() => {
+      entry.dropFlushTimer = undefined;
+      if (entry.dropped > 0) this.#emitDropped(entry, Date.now());
+    }, wait);
+    // Do not keep a worker process alive for a metrics flush alone.
+    timer.unref?.();
+    entry.dropFlushTimer = timer;
+  }
+
+  #emitDropped(entry: ResolvedObserve, now: number): void {
+    if (entry.dropped === 0) return;
+    if (entry.dropFlushTimer !== undefined) {
+      clearTimeout(entry.dropFlushTimer);
+      entry.dropFlushTimer = undefined;
+    }
     this.#log.warn(
       { middleware: entry.label, dropped: entry.dropped, maxInFlight: this.#maxObserveInFlight },
       'command.observe.dropped',
@@ -549,6 +580,8 @@ export class CommandMiddlewareRegistry {
   /** Resolves when no observer is scheduled or in flight. For tests and graceful shutdown. */
   async settled(): Promise<void> {
     while (this.#pending.size > 0) await Promise.allSettled([...this.#pending]);
+    // Shutdown flush (issue #1978): emit any pending count without waiting out the window.
+    for (const entry of this.#observers) this.#emitDropped(entry, Date.now());
   }
 }
 
