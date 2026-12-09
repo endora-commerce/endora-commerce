@@ -1,6 +1,12 @@
 import { dirname } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { validateOverride } from '@endora-commerce/contracts';
+import {
+  isSourcePluralGroup,
+  splitPluralKey,
+  validateOverride,
+  type PluralForms,
+  type TranslationReference,
+} from '@endora-commerce/contracts';
 import {
   loadModuleBundles,
   loadOverlayOverrides,
@@ -29,7 +35,6 @@ import { resolvedManifestEntries } from '../../src/lifecycle/registered-manifest
  */
 
 const deployment = selectedDeployment();
-const PLURAL_CATEGORIES = new Set(['zero', 'one', 'two', 'few', 'many', 'other']);
 
 interface Finding {
   readonly code: string;
@@ -46,28 +51,27 @@ describe.skipIf(deployment === null)(`overlay override files of deployment "${de
     }
 
     const overlays = entries.filter(
-      (entry) =>
-        entry.origin === 'overlay' &&
-        typeof (entry.manifest.i18n as { overridesDir?: string } | undefined)?.overridesDir === 'string',
+      (entry) => entry.origin === 'overlay' && typeof entry.manifest.i18n?.overridesDir === 'string',
     );
     if (deployment === 'example') expect(overlays.length, 'the example deployment ships no overlay override file').toBeGreaterThan(0);
 
     const failures: string[] = [];
     for (const overlay of overlays) {
-      const overridesDir = (overlay.manifest.i18n as { overridesDir: string }).overridesDir;
+      const overridesDir = overlay.manifest.i18n!.overridesDir!;
       const loaded = loadOverlayOverrides(overlay.manifest.id, dirname(overlay.filePath), overridesDir);
       for (const [namespace, byLanguage] of loaded.files) {
         const shipped = bundlesOf.get(namespace);
         for (const [language, file] of byLanguage) {
-          // Group suffixed keys back into plural groups, exactly as the editor stores them.
+          // Group suffixed keys back into plural groups, exactly as the editor
+          // stores them — a group only where the English bundle has one (the
+          // ruling on #2432: a lone `.other` is a message).
+          const english = shipped?.get('en');
           const groups = new Map<string, Record<string, string>>();
           const messages = new Map<string, string>();
           for (const [key, text] of Object.entries(file)) {
-            const dot = key.lastIndexOf('.');
-            const suffix = key.slice(dot + 1);
-            const base = key.slice(0, dot);
-            if (dot > 0 && PLURAL_CATEGORIES.has(suffix) && shipped?.get('en')?.[`${base}.other`] !== undefined) {
-              groups.set(base, { ...groups.get(base), [suffix]: text });
+            const split = splitPluralKey(key);
+            if (split !== null && english !== undefined && isSourcePluralGroup(english, split.base)) {
+              groups.set(split.base, { ...groups.get(split.base), [split.category]: text });
             } else {
               messages.set(key, text);
             }
@@ -77,25 +81,28 @@ describe.skipIf(deployment === null)(`overlay override files of deployment "${de
             failures.push(`${where} — namespace "${namespace}" is no module of this deployment`);
             continue;
           }
-          const reference = (key: string, shape: 'message' | 'plural'): Record<string, string | Record<string, string>> => {
-            const out: Record<string, string | Record<string, string>> = {};
-            for (const [lang, bundle] of shipped) {
+          // The validator's reference: English first, then every other shipped language.
+          const reference = (key: string, shape: 'message' | 'plural'): TranslationReference[] => {
+            const out: TranslationReference[] = [];
+            const languages = [...shipped.keys()].sort((a, b) => Number(b === 'en') - Number(a === 'en'));
+            for (const lang of languages) {
+              const bundle = shipped.get(lang)!;
               if (shape === 'message') {
-                if (bundle[key] !== undefined) out[lang] = bundle[key];
+                if (bundle[key] !== undefined) out.push({ language: lang, forms: { other: bundle[key] } });
               } else {
-                const forms = Object.fromEntries(
-                  Object.entries(bundle)
-                    .filter(([k]) => k.startsWith(`${key}.`) && PLURAL_CATEGORIES.has(k.slice(key.length + 1)))
-                    .map(([k, v]) => [k.slice(key.length + 1), v]),
-                );
-                if (Object.keys(forms).length > 0) out[lang] = forms;
+                const forms: Record<string, string> = {};
+                for (const [k, v] of Object.entries(bundle)) {
+                  const split = splitPluralKey(k);
+                  if (split !== null && split.base === key) forms[split.category] = v;
+                }
+                if (Object.keys(forms).length > 0) out.push({ language: lang, forms: forms as PluralForms });
               }
             }
             return out;
           };
           for (const [key, text] of messages) {
             const ref = reference(key, 'message');
-            if (Object.keys(ref).length === 0) {
+            if (ref.length === 0) {
               failures.push(`${where} — "${key}" is not a key of "${namespace}"`);
               continue;
             }
