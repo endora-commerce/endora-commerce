@@ -3,10 +3,13 @@
 #
 # Build from the REPO ROOT (pnpm workspace must be visible):
 #   docker build -f admin/Dockerfile \
-#     --build-arg VITE_API_BASE_URL=https://api.example.com -t admin .
+#     --build-arg VITE_API_BASE_URL=https://api.example.com \
+#     --build-arg VITE_STOREFRONT_BASE_URL=https://shop.example.com \
+#     -t admin .
 #
 # VITE_API_BASE_URL is inlined into the bundle at BUILD time (host only, no
-# /api/v1 suffix — the api-client appends the path).
+# /api/v1 suffix — the api-client appends the path). VITE_STOREFRONT_BASE_URL
+# is the shop origin for admin storefront links and e-mail preview (issue #1879).
 
 FROM node:22.22.2-slim AS base
 ENV PNPM_HOME=/pnpm
@@ -52,6 +55,8 @@ RUN pnpm --filter "admin^..." run build
 
 ARG VITE_API_BASE_URL
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+ARG VITE_STOREFRONT_BASE_URL
+ENV VITE_STOREFRONT_BASE_URL=$VITE_STOREFRONT_BASE_URL
 # The deployment whose overlay admin layers the bundle holds
 # (`specs/190-overlay-full-modules/` FR-081): `vite.config.ts` selects
 # `src/deployments/<DEPLOYMENT>.generated.ts`, and unset is bare core's `none`.

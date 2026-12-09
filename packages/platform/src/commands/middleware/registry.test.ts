@@ -436,11 +436,12 @@ describe('CommandMiddlewareRegistry — observe in-flight cap (189 T022, FR-023)
     await vi.advanceTimersByTimeAsync(0);
     expect(lines.filter((line) => line.msg === 'command.observe.dropped')).toHaveLength(1);
 
-    // A minute later the counted drops are reported, with the one that triggers it.
-    vi.setSystemTime(Date.now() + 61_000);
-    registry.scheduleObserve(outcome);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(lines.filter((line) => line.msg === 'command.observe.dropped').map((line) => line.obj['dropped'])).toEqual([1, 3]);
+    // A minute later the pending count is flushed without another drop (issue #1978).
+    // Two rate-limited drops sat behind the first logged one.
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(lines.filter((line) => line.msg === 'command.observe.dropped').map((line) => line.obj['dropped'])).toEqual([
+      1, 2,
+    ]);
     expect(started).toBe(CAP);
 
     // A timed-out call that never settles keeps its slot: the cap counts the
@@ -451,6 +452,87 @@ describe('CommandMiddlewareRegistry — observe in-flight cap (189 T022, FR-023)
     registry.scheduleObserve(outcome);
     await vi.advanceTimersByTimeAsync(0);
     expect(started).toBe(CAP);
+  });
+
+  // Issue #1978 — drops after the once-per-minute log used to sit in `dropped`
+  // forever when no further drop arrived to open the next window.
+  it('flushes the trailing drop count after a burst then silence', async () => {
+    vi.useFakeTimers();
+    const lines: Array<{ msg: string; obj: Record<string, unknown> }> = [];
+    const log = {
+      info: () => {},
+      warn: (obj: object, msg: string) => void lines.push({ msg, obj: obj as Record<string, unknown> }),
+      error: () => {},
+    };
+    const registry = new CommandMiddlewareRegistry({ log, maxObserveInFlight: CAP });
+    registry.register('acme_metrics', [
+      {
+        id: 'slow',
+        phase: 'observe',
+        observe: () => new Promise<void>(() => undefined),
+      },
+    ]);
+    registry.seal(input([{ moduleId: 'acme_metrics', id: 'slow', phase: 'observe', actions: '*', timeoutMs: 5000 }]));
+
+    const excess = 5;
+    for (let i = 0; i < CAP + excess; i += 1) registry.scheduleObserve(outcome);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const droppedLines = () =>
+      lines.filter((line) => line.msg === 'command.observe.dropped').map((line) => line.obj['dropped']);
+
+    // First excess drop opens the window immediately; the rest wait (FR-023).
+    expect(droppedLines()).toEqual([1]);
+
+    // More drops inside the window must not open a second line.
+    registry.scheduleObserve(outcome);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(droppedLines()).toEqual([1]);
+
+    // Silence — no further drop. Pending count = excess - 1 + 1 = excess.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(droppedLines()).toEqual([1, excess]);
+    expect(droppedLines().reduce<number>((sum, n) => sum + Number(n), 0)).toBe(1 + excess);
+
+    // Further silence must not emit again (still at most once per minute).
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(droppedLines()).toEqual([1, excess]);
+  });
+
+  it('flushes a pending drop count on settled() without waiting out the minute', async () => {
+    vi.useFakeTimers();
+    const lines: Array<{ msg: string; obj: Record<string, unknown> }> = [];
+    const log = {
+      info: () => {},
+      warn: (obj: object, msg: string) => void lines.push({ msg, obj: obj as Record<string, unknown> }),
+      error: () => {},
+    };
+    const registry = new CommandMiddlewareRegistry({ log, maxObserveInFlight: CAP });
+    registry.register('acme_metrics', [
+      {
+        id: 'slow',
+        phase: 'observe',
+        observe: () => new Promise<void>(() => undefined),
+      },
+    ]);
+    registry.seal(input([{ moduleId: 'acme_metrics', id: 'slow', phase: 'observe', actions: '*', timeoutMs: 5000 }]));
+
+    for (let i = 0; i < CAP + 3; i += 1) registry.scheduleObserve(outcome);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lines.filter((line) => line.msg === 'command.observe.dropped')).toHaveLength(1);
+
+    // Observe budgets must time out before `settled()` can finish; the flush
+    // still runs without waiting out the once-per-minute drop window.
+    const done = registry.settled();
+    await vi.advanceTimersByTimeAsync(5000);
+    await done;
+    const droppedLines = () =>
+      lines.filter((line) => line.msg === 'command.observe.dropped').map((line) => line.obj['dropped']);
+    expect(droppedLines()).toEqual([1, 2]);
+
+    // Clearing the armed timer: the minute elapsing must not emit the same count again.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(droppedLines()).toEqual([1, 2]);
   });
 
   it('never runs more than the cap of a handler that ignores its budget (FR-023)', async () => {
