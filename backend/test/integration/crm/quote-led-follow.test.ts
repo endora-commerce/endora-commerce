@@ -16,6 +16,9 @@ import {
 } from '../../helpers/seed-crm.js';
 import { makeOrganization } from '../related_payers/fixtures.js';
 import { callProjects, createProject, deleteProjects } from '../projects/helpers.js';
+// The process's frozen set, at the platform's build output as the server loads it (the precedent
+// is `platform/merge-freeze-move-off.test.ts`).
+import { mergeFreezeState } from '../../../../packages/platform/dist/tenancy/merge-freeze.js';
 
 const QR = '/api/v1/admin/quote-requests';
 
@@ -216,6 +219,26 @@ describe('crm quote-led mode — the opportunity follows its quote', () => {
     await dueFirst(id);
     await tick();
     expect((await opportunity(opportunityId)).customer_account_id).toBe(contact);
+  });
+
+  it('a pairing stamp naming an Organization a merge has frozen waits for the merge (FR-047)', async () => {
+    const { id } = await quote();
+    const frozen = await makeOrganization(h.em(), `203 frozen ${id.slice(0, 8)}`);
+    // The stamp is stale and names the frozen loser: the opportunity already matches its quote,
+    // so only the SQL stamp would write — it moves the row off the frozen record, which is refused.
+    await sql(`update "crm_quote_opportunities" set "organization_id" = ? where "quote_request_id" = ?`, [frozen, id]);
+    await dueFirst(id);
+    const pairing = () => sql(`select "organization_id" from "crm_quote_opportunities" where "quote_request_id" = ?`, [id]);
+    mergeFreezeState.freeze('organization', frozen, randomUUID());
+    try {
+      await tick();
+      expect(await pairing()).toEqual([{ organization_id: frozen }]);
+    } finally {
+      mergeFreezeState.clear();
+    }
+    await dueFirst(id);
+    await tick();
+    expect(await pairing()).toEqual([{ organization_id: TEST_ORGANIZATION_ID }]);
   });
 
   it('the sweep applies a trigger the quote’s record owes and no handler applied (catch-up)', async () => {

@@ -627,8 +627,8 @@ export const manifest = defineModuleManifest({
       {
         host: 'organization',
         key: 'organization-opportunities',
-        // FR-047: the pairing row's Organization is also set in SQL (`quote-led-pairing-service.ts`),
-        // each site asking the freeze first.
+        // FR-047: the pairing row's Organization is also set in SQL (`quote-led-pairing-service.ts`,
+        // `quote-led-reconcile-service.ts`), each site asking the freeze first.
         freeze: 'guarded',
         phase: 'records',
         // `specs/203-quote-led-crm/` T014 — the payer Organization and the quote-led pairings follow too.

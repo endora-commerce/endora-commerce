@@ -3,6 +3,7 @@ import { LockMode } from '@mikro-orm/core';
 import type { QuoteRequestRecord } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
+import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { CrmOpportunity } from '../entities/crm-opportunity.entity.js';
 import { assignedEvent } from './opportunity-assignment-service.js';
 import { auditSnapshot, opportunityValues, recordValueChange } from './opportunity-audit-state.js';
@@ -83,14 +84,17 @@ export function followQuoteCommand(pair: Pair, followed: Followed): Command<Foll
     objectId: pair.opportunityId,
     run: async ({ em }) => {
       // The pairing as it is now, held while the Opportunity changes (a delete detaches it first).
-      const rows = await em.execute<Array<{ opportunity_id: string | null }>>(
-        `select "opportunity_id" from "crm_quote_opportunities"
+      const rows = await em.execute<Array<{ opportunity_id: string | null; organization_id: string | null }>>(
+        `select "opportunity_id", "organization_id" from "crm_quote_opportunities"
           where "quote_request_id" = ? and "state" = 'created' for update`,
         [pair.quoteRequestId],
       );
       if (rows[0]?.opportunity_id !== pair.opportunityId) {
         return { result: { outcome: 'no_pairing', reassigned: null }, skipAudit: true };
       }
+      // The pairing's Organization is stamped in SQL: a merge's freeze is asked first, for the value
+      // it sets and the one it replaces, read `for update` above (FR-047).
+      assertMergeWritable('organization', [followed.organizationId, rows[0].organization_id]);
       const opportunity = await em.findOne(
         CrmOpportunity,
         { id: pair.opportunityId },
