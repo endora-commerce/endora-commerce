@@ -16,17 +16,17 @@
 // none of them can treat correctly; the last two are what lets an override be
 // held to "exactly the default's tags".
 
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   parseMessage,
   pluralGroupsOf,
+  SUPPORTED_LANGUAGES,
   tagMultisetsEqual,
   type TranslationBundleEntries,
 } from '@endora-commerce/contracts';
-import { loadModuleBundles } from '@endora-commerce/mod-i18n/backend';
 import {
   REGISTERED_MANIFESTS,
   resolvedManifestEntries,
@@ -56,10 +56,20 @@ interface ModuleBundles {
   readonly byLanguage: ReadonlyMap<string, TranslationBundleEntries>;
 }
 
+/**
+ * Every shipped bundle file, read straight off disk. The subject is the files
+ * every module ships, not `_i18n`'s loader — which is why this file reads them
+ * itself rather than through `loadModuleBundles` (`check-test-ownership`).
+ */
 const BUNDLES: readonly ModuleBundles[] = ALL_MANIFESTS.flatMap((entry) => {
   if (entry.manifest.i18n === undefined) return [];
-  const loaded = loadModuleBundles(entry.manifest.id, dirname(entry.filePath), entry.manifest.i18n.bundlesDir);
-  return loaded.byLanguage.size === 0 ? [] : [{ moduleId: entry.manifest.id, byLanguage: loaded.byLanguage }];
+  const dir = join(dirname(entry.filePath), entry.manifest.i18n.bundlesDir);
+  const byLanguage = new Map<string, TranslationBundleEntries>();
+  for (const language of SUPPORTED_LANGUAGES) {
+    const file = join(dir, `${language}.json`);
+    if (existsSync(file)) byLanguage.set(language, JSON.parse(readFileSync(file, 'utf8')) as TranslationBundleEntries);
+  }
+  return byLanguage.size === 0 ? [] : [{ moduleId: entry.manifest.id, byLanguage }];
 });
 
 /** `K` present as a message while `K.<category>` makes it a group base. */
@@ -181,6 +191,8 @@ describe('bundle message format — the derivations see a defect (red proofs)', 
 describe('bundle message format — every registered bundle', () => {
   it('reads a real population', () => {
     expect(BUNDLES.length).toBeGreaterThan(50);
+    const carts = BUNDLES.find((bundle) => bundle.moduleId === 'carts');
+    expect([...(carts?.byLanguage.keys() ?? [])].sort()).toEqual(['en', 'pl']);
   });
 
   it('no key is both a message and a plural group base', () => {
