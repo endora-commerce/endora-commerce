@@ -50,13 +50,20 @@ Każda wartość zapisywana obecnie zawiera **identyfikator klucza** (key id), k
     identyfikatorem klucza, np. `{"v":2,"alg":"aes-256-gcm","kid":"…","iv":"…","ct":"…","tag":"…"}`;
   - bajty `secret_ciphertext` sekretu drugiego składnika zaczynają się 12-znakowym prefiksem
     `v3:<key id>:`.
-- **Wersja formatu** mówi też, z czym wartość jest powiązana. Ustawienie sekretne zapisane jako
-  `v: 2` da się odszyfrować tylko w miejscu, w którym jest zapisane (dane ustawienie oraz wartość dla
-  całej platformy albo wiersz jednego kanału sprzedaży); sekret drugiego składnika zapisany jako
-  `v3` — tylko dla swojej rejestracji. Wartość skopiowana gdzie indziej nie daje się odszyfrować,
-  dokładnie tak jak uszkodzona. Starsze formaty (koperty `v: 1`, prefiksy `v2:` i wartości bez
-  identyfikatora klucza) nie są z niczym powiązane i nadal dają się odczytać. Pola poświadczeń i
-  tokeny feedów są zapisywane jako koperty `v: 1` z polem `kid`.
+- **Wersja formatu** mówi też, z czym wartość jest powiązana. Każdą wartość zapisaną dziś da się
+  odszyfrować tylko w miejscu, w którym jest zapisana:
+  - ustawienie sekretne (`v: 2`) — dane ustawienie oraz wartość dla całej platformy albo wiersz
+    jednego kanału sprzedaży;
+  - pole poświadczeń (`v: 2`) — wiersz konfiguracji poświadczeń i klucz pola;
+  - token feedu (`v: 2`) — wiersz feedu;
+  - sekret drugiego składnika (`v3`) — jego rejestracja.
+
+  Wartość skopiowana gdzie indziej nie daje się odszyfrować, dokładnie tak jak uszkodzona. Starsze
+  formaty (koperty `v: 1`, prefiksy `v2:` i wartości bez identyfikatora klucza) nie są z niczym
+  powiązane i nadal dają się odczytać.
+- **Ponowny zapis wartości szyfruje ją dla nowego miejsca.** Własne ścieżki panelu nigdy nie
+  kopiują zapisanego szyfrogramu: zduplikowany feed dostaje własny token, a poświadczenie lub
+  ustawienie sekretne wpisane ponownie jest szyfrowane dla wiersza, w którym zostaje zapisane.
 
 Aby wyliczyć identyfikator posiadanego klucza, np. żeby ustalić, który z przechowywanych kluczy
 wskazuje komunikat:
@@ -213,20 +220,17 @@ backend.
 
 - Przechodzi swoją tabelę w kolejności identyfikatorów, partia po partii, i ocenia każdą zapisaną
   wartość:
-  - **already current** — zostaje bez zmian. Dla `settings` i `mfa` to wartość w bieżącym formacie
-    pod bieżącym kluczem; dla `credentials` i `product_feeds` — wartość pod bieżącym kluczem;
+  - **already current** — zostaje bez zmian: wartość w bieżącym formacie pod bieżącym kluczem;
   - **re-encrypted** — odszyfrowana kluczem, który wskazuje jej identyfikator (a bez identyfikatora
     pierwszym kluczem, który ją otwiera), i zaszyfrowana bieżącym kluczem;
   - **unreadable** — zostaje dokładnie w zapisanej postaci.
-- Polecenia dla ustawień i MFA zapisują bieżący format, powiązany z miejscem zapisu wartości, i
-  sprawdzają każdą wartość, odszyfrowując ją ponownie przed zapisaniem. Zgłaszają wartość jako
-  *unreadable*, gdy nie otwiera jej żaden skonfigurowany klucz albo gdy jej nowa wartość nie
-  odszyfrowuje się z powrotem do tego samego tekstu jawnego.
-- Polecenia dla poświadczeń i feedów produktowych szyfrują każdą wartość bieżącym kluczem i ją
-  zapisują. Zgłaszają wartość jako *unreadable*, gdy nie otwiera jej żaden skonfigurowany klucz.
-- W przypadku ustawień i MFA wartość w starszym formacie jest szyfrowana ponownie nawet wtedy, gdy
-  jest już pod bieżącym kluczem, więc pierwsze uruchomienie po aktualizacji może pokazać
-  *re-encrypted* bez zmiany klucza.
+- Każde polecenie zapisuje bieżący format, powiązany z miejscem zapisu wartości, i sprawdza każdą
+  wartość, odszyfrowując ją ponownie przed zapisaniem. Zgłasza wartość jako *unreadable*, gdy nie
+  otwiera jej żaden skonfigurowany klucz albo gdy jej nowa wartość nie odszyfrowuje się z powrotem
+  do tego samego tekstu jawnego.
+- Wartość w starszym formacie jest szyfrowana ponownie nawet wtedy, gdy jest już pod bieżącym
+  kluczem, więc pierwsze uruchomienie po aktualizacji może pokazać *re-encrypted* bez zmiany
+  klucza.
 - `settings reencrypt-secrets` szyfruje też ustawienie sekretne, które wciąż przechowuje tekst
   jawny — tak samo jak uzupełnianie przy starcie w
   `packages/platform/src/kernel/settings/plaintext-secret-backfill.ts`. Pusta wartość jest pomijana
@@ -270,7 +274,7 @@ Przyczyna po dwukropku to jedna z:
 - `written under key id "<id>", which is not configured`
 - `does not decrypt under the key with id "<id>"`
 - `records no key id and no configured key decrypts it`
-- `its re-encryption under the key with id "<id>" does not read back` (tylko ustawienia i MFA)
+- `its re-encryption under the key with id "<id>" does not read back`
 
 ### Kody wyjścia {#exit-codes}
 
@@ -302,7 +306,7 @@ uruchomienia polecenia albo trzymaj poprzedni klucz w `_PREVIOUS`, dopóki tego 
   `MFA_SECRET_ENCRYPTION_KEY` poza serwerem, oddzielnie od kopii bazy danych. Nowy klucz zapisz tam,
   zanim ustawisz go w środowisku.
 - **Bazę danych przed ponownym szyfrowaniem.** Zrób kopię przed krokiem 5 rotacji oraz przed
-  pierwszym uruchomieniem `settings reencrypt-secrets` lub `mfa reencrypt-secrets` po aktualizacji.
+  pierwszym uruchomieniem dowolnego polecenia `reencrypt-secrets` po aktualizacji.
   Wydanie starsze niż to, które zapisało bieżący format, nie potrafi go odczytać, więc ta kopia
   umożliwia też powrót do poprzedniej wersji.
 - **Stary klucz — tak długo, jak przechowujesz kopie wykonane przed jego wycofaniem.** Kopia
