@@ -120,6 +120,21 @@ describe('catalog — the batch gallery read over the real schema', () => {
     expect(urls.get(gone)).toBeNull();
   });
 
+  it('answers the base image of each product with its asset id and its url, and null where there is none', async () => {
+    const withBase = await createProduct('BASE-ID');
+    const withoutGallery = await createProduct('NO-GALLERY-ID');
+    const baseAsset = await seedAsset('https://cdn.test/batch-base-id.jpg');
+    await attach(withBase, baseAsset, ['base_image']);
+
+    const gone = randomUUID();
+    const images = await gallery.baseImages([withBase, withoutGallery, gone], null);
+
+    expect([...images.keys()].sort()).toEqual([withBase, withoutGallery, gone].sort());
+    expect(images.get(withBase)).toEqual({ assetId: baseAsset, url: 'https://cdn.test/batch-base-id.jpg' });
+    expect(images.get(withoutGallery)).toBeNull();
+    expect(images.get(gone)).toBeNull();
+  });
+
   /**
    * Feature 163 (FR-076, owner decision MED-1 = A), on feature 174's three levels
    * (`data-model.md` §6) — at (C, L) an item is left out when its effective `hidden`

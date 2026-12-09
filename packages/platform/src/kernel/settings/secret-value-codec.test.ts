@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createCipheriv, randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   SecretKeyMissing,
@@ -9,6 +9,7 @@ import {
   isSecretEnvelope,
   reencryptSecretValue,
   secretValueIsSet,
+  type SecretEnvelope,
   secretValueKeyId,
   settingsSecretKeyRing,
   type SecretValueLocation,
@@ -338,5 +339,31 @@ describe('reencryptSecretValue — moving values to the current format', () => {
     expect(result.value.v).toBe(2);
     expect(decryptSecretValue(result.value, GLOBAL, KEY)).toBe('plain');
     expect(reencryptSecretValue('', GLOBAL, ring)).toEqual({ verdict: 'skipped' });
+  });
+});
+
+describe('secret-value codec — the GCM tag is the full 16 bytes', () => {
+  /** An envelope as written before the tag length was stated: the cipher's default, 16 bytes. */
+  function writtenWithDefaultTag(plaintext: string, keyBase64: string): SecretEnvelope {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', Buffer.from(keyBase64, 'base64'), iv);
+    const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+    return { v: 1, alg: 'aes-256-gcm', iv: iv.toString('base64'), ct: ct.toString('base64'), tag: cipher.getAuthTag().toString('base64') };
+  }
+
+  it('writes a 16-byte tag', () => {
+    expect(Buffer.from(encryptSecretValue('x', GLOBAL, KEY).tag, 'base64')).toHaveLength(16);
+  });
+
+  it('reads a value stored before the tag length was stated', () => {
+    expect(decryptSecretValue(writtenWithDefaultTag('sk-stored-earlier', KEY), GLOBAL, KEY)).toBe('sk-stored-earlier');
+  });
+
+  it('refuses a shortened tag, even one cut from the genuine tag', () => {
+    const envelope = encryptSecretValue('sk-ant-test-123', GLOBAL, KEY);
+    for (const length of [4, 8, 12, 15]) {
+      const tag = Buffer.from(envelope.tag, 'base64').subarray(0, length).toString('base64');
+      expect(() => decryptSecretValue({ ...envelope, tag }, GLOBAL, KEY)).toThrow();
+    }
   });
 });

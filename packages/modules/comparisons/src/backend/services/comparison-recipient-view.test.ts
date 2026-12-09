@@ -60,7 +60,8 @@ function service(offInChannel: OffInChannel = { visibility: 'public', allowedOrg
     ),
   };
   const gallery = {
-    baseImageUrls: async (ids: readonly string[]) => new Map(ids.map((id) => [id, `https://cdn.test/${id}.jpg`])),
+    baseImages: async (ids: readonly string[]) =>
+      new Map(ids.map((id) => [id, { assetId: id, url: `https://cdn.test/${id}.jpg` }])),
   };
   const attributes = { listByFlag: async () => [{ key: 'color', label: { en: 'Colour' }, valueType: 'string' }] };
   const prices = {

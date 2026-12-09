@@ -151,6 +151,8 @@ const settingsStub = {
 const imagelessGallery = {
   baseImageUrls: async (ids: readonly string[]) =>
     new Map<string, string | null>(ids.map((id) => [id, null])),
+  baseImages: async (ids: readonly string[]) =>
+    new Map<string, { assetId: string; url: string } | null>(ids.map((id) => [id, null])),
 } as unknown as CatalogGalleryPort;
 
 const attributePortStub: CatalogAttributeReadPort = {

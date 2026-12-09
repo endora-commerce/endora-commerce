@@ -64,4 +64,24 @@ describe('Coupon generator (feature 045)', () => {
     expect(csv.headers['content-type']).toContain('text/csv');
     expect(csv.body.split('\n').filter((l) => l && l !== 'code')).toHaveLength(100);
   });
+
+  it('exports a code a spreadsheet would read as a formula with a leading apostrophe', async () => {
+    const id = await createPromotion();
+    const gen = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/promotions/${id}/coupon-batches`,
+      cookies: adminCookie,
+      payload: { count: 2, length: 8, format: 'alnum', prefix: '=1+', limitScope: 'shared_batch' },
+    });
+    expect(gen.statusCode, gen.body).toBe(201);
+    const batchId = (gen.json() as { data: { batch: { id: string } } }).data.batch.id;
+    const csv = await h.app.inject({
+      method: 'GET',
+      url: `/api/v1/admin/promotions/${id}/coupon-batches/${batchId}/export`,
+      cookies: adminCookie,
+    });
+    const lines = csv.body.split('\n').filter((l) => l && l !== 'code');
+    expect(lines).toHaveLength(2);
+    for (const line of lines) expect(line).toMatch(/^'=1\+[A-Z0-9]{8}$/);
+  });
 });

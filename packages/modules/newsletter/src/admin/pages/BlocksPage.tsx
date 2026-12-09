@@ -2,9 +2,9 @@ import { useEffect, useState, useCallback } from 'react';
 import type { Data } from '@puckeditor/core';
 import type { NewsletterCustomField, NewsletterEmailBlockSummary } from '@endora-commerce/contracts';
 import { useAuth } from '@endora-commerce/admin-kit/lib';
-import { ListPage, ResponsiveTable, useConfirmDialog, type ListPageLoad } from '@endora-commerce/admin-kit/components';
+import { ListPage, ResponsiveTable, useChannelLanguages, useConfirmDialog, type ListPageLoad } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { Alert, AlertDescription, Button, Card, CardContent, Checkbox, EmptyState, FormField, Input, PageHeader } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Button, Card, CardContent, Checkbox, EmptyState, FormField, Input, PageHeader, Select } from '@endora-commerce/admin-kit/ui';
 import {
   EmailEditorPane,
   EmailVariablesProvider,
@@ -45,6 +45,8 @@ export function BlocksPage(): React.ReactElement {
   const [creating, setCreating] = useState(false);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
+  const [language, setLanguage] = useState('en-US');
+  const { languages } = useChannelLanguages(language);
   const [createContent, setCreateContent] = useState<Data>(emptyData);
   const [edit, setEdit] = useState<{
     id: string;
@@ -74,6 +76,7 @@ export function BlocksPage(): React.ReactElement {
 
   const startEdit = useCallback((id: string): void => {
     setError(null);
+    setLanguage('en-US');
     newsletterClient
       .getBlock(id)
       .then((b) => {
@@ -149,22 +152,30 @@ export function BlocksPage(): React.ReactElement {
                     onChange={(e) => setEdit((prev) => (prev ? { ...prev, name: e.target.value } : prev))}
                   />
                 </FormField>
+                <FormField label={t('emailBlocks.field.language')} className="w-full max-w-[12rem]">
+                  <Select value={language} onChange={(e) => setLanguage(e.target.value)}>
+                    {languages.map((code) => (
+                      <option key={code} value={code}>{code}</option>
+                    ))}
+                  </Select>
+                </FormField>
               </div>
               <EmailEditorPane
-                editorKey={`nl-block:${edit.id}`}
+                editorKey={`nl-block:${edit.id}:${language}`}
                 data={edit.content}
                 onChange={(data) => setEdit((prev) => (prev ? { ...prev, content: data } : prev))}
                 builderContext="newsletter"
+                previewLanguage={language}
                 onSaveAsTemplate={async (meta: { name: string; code: string }, canvasData: Data) => {
                   await saveCanvasAsEmailTemplate({
                     ...meta,
                     data: canvasData,
-                    languages: ['en-US'],
-                    activeLanguage: 'en-US',
+                    languages: [language],
+                    activeLanguage: language,
                   });
                 }}
                 onListTemplatesForApply={() => listEmailTemplatesForApply(null)}
-                onResolveTemplateLayout={(templateId) => loadEmailTemplateCanvas(templateId, 'en-US')}
+                onResolveTemplateLayout={(templateId) => loadEmailTemplateCanvas(templateId, language)}
               />
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox
@@ -206,6 +217,7 @@ export function BlocksPage(): React.ReactElement {
       setCreating(false);
       setCode('');
       setName('');
+      setLanguage('en-US');
       setCreateContent(emptyData);
     };
     return (
@@ -222,22 +234,30 @@ export function BlocksPage(): React.ReactElement {
                 <FormField label={t('emailBlocks.field.name')} className="w-full max-w-sm">
                   <Input value={name} onChange={(e) => setName(e.target.value)} />
                 </FormField>
+                <FormField label={t('emailBlocks.field.language')} className="w-full max-w-[12rem]">
+                  <Select value={language} onChange={(e) => setLanguage(e.target.value)}>
+                    {languages.map((code) => (
+                      <option key={code} value={code}>{code}</option>
+                    ))}
+                  </Select>
+                </FormField>
               </div>
               <EmailEditorPane
-                editorKey={`nl-block:new:${code || 'draft'}`}
+                editorKey={`nl-block:new:${code || 'draft'}:${language}`}
                 data={createContent}
                 onChange={setCreateContent}
                 builderContext="newsletter"
+                previewLanguage={language}
                 onSaveAsTemplate={async (meta, canvasData) => {
                   await saveCanvasAsEmailTemplate({
                     ...meta,
                     data: canvasData,
-                    languages: ['en-US'],
-                    activeLanguage: 'en-US',
+                    languages: [language],
+                    activeLanguage: language,
                   });
                 }}
                 onListTemplatesForApply={() => listEmailTemplatesForApply(null)}
-                onResolveTemplateLayout={(templateId) => loadEmailTemplateCanvas(templateId, 'en-US')}
+                onResolveTemplateLayout={(templateId) => loadEmailTemplateCanvas(templateId, language)}
               />
               <div className="flex gap-2">
                 <Button
@@ -270,6 +290,7 @@ export function BlocksPage(): React.ReactElement {
     <Button
       onClick={() => {
         setError(null);
+        setLanguage('en-US');
         setCreating(true);
       }}
     >

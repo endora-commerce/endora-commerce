@@ -37,7 +37,7 @@ export interface PromotionRuleTargetPorts {
   paymentMethods?: () => Promise<Array<{ id: string; code: string; name: string }>>;
   deliveryMethods?: () => Promise<Array<{ id: string; code: string; name: string }>>;
 }
-import { adminPromotionListQuerySchema, promotionStatsGroupBySchema } from '@endora-commerce/contracts';
+import { adminPromotionListQuerySchema, csvCell, promotionStatsGroupBySchema } from '@endora-commerce/contracts';
 import type { Promotion } from './entities/promotion.entity.js';
 import type { PromotionCoupon } from './entities/promotion-coupon.entity.js';
 import type { PromotionRuleEntity } from './entities/promotion-rule.entity.js';
@@ -306,7 +306,8 @@ export async function registerPromotionRoutes(
       const codes = await couponService.listBatchCodes(request.params.batchId);
       reply.header('content-type', 'text/csv; charset=utf-8');
       reply.header('content-disposition', `attachment; filename="coupons-${request.params.batchId}.csv"`);
-      return reply.send(`code\n${codes.join('\n')}\n`);
+      // A code takes the operator's prefix, so it may start with what a spreadsheet reads as a formula.
+      return reply.send(`code\n${codes.map((code) => csvCell(code)).join('\n')}\n`);
     },
   );
 

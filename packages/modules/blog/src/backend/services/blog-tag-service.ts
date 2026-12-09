@@ -9,6 +9,7 @@ import {
   type PatchBlogTagRequest,
   isUuidShape,
 } from '@endora-commerce/contracts';
+import { escapeLikePattern } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { BlogCacheService } from './blog-cache.js';
 
@@ -57,7 +58,8 @@ export class BlogTagService {
     const params: unknown[] = [];
     if (filters.q) {
       where.push(`(name::text ilike ? or code ilike ?)`);
-      params.push(`%${filters.q}%`, `%${filters.q}%`);
+      const like = `%${escapeLikePattern(filters.q)}%`;
+      params.push(like, like);
     }
     const whereSql = `where ${where.join(' and ')}`;
 

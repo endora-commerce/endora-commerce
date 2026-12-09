@@ -310,7 +310,10 @@ export { AuditRedactionService } from '../kernel/audit/audit-redaction-service.j
 // --- tenancy: establishing and forking a context --------------------------
 export { forkScopedEm } from '../tenancy/scoped-em.js';
 export { resolveTenantContext, systemTenantContext } from '../tenancy/resolve-tenant-context.js';
-// The admin arm's degrade when a module behind the scope port is absent, for a
-// root that writes its own actor → context mapping — the test harness does — so
-// that root runs the platform's `catch` rather than a copy of it.
-export { adminScopeOrUnresolved } from '../kernel/actor-tenant-context.js';
+// The actor → context mapping `composeApp` runs with, for a root that composes
+// through the test kit rather than `composeApp` — the backend harness does — so
+// that root scopes a request with the platform's mapping and its refusal rather
+// than a copy of them (`specs/203-request-scope-anonymous/`). It replaced
+// `adminScopeOrUnresolved`, which the harness needed only while it wrote its own
+// admin arm.
+export { tenantContextMappingFor } from '../kernel/actor-tenant-context.js';

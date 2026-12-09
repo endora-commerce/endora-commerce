@@ -379,3 +379,7 @@ export * from './forms-logic.js';
 // Declared extension columns on core tables (`specs/178-extensible-columns/`): the
 // `?extensions=` query parameter and the `extensions` attribute of an admin read.
 export * from './schema-extensions.js';
+// A cell of a CSV file a person may open in a spreadsheet, the one rule every CSV writer applies,
+// and a search text matched as itself inside a LIKE pattern.
+export * from './csv-cell.js';
+export * from './like-pattern.js';

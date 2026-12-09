@@ -9,6 +9,7 @@ import type {
   WithEntityExtensions,
   OrganizationTreeListNode,
 } from '@endora-commerce/contracts';
+import { escapeLikePattern } from '@endora-commerce/contracts';
 import type { OrganizationMergeService } from '../merge/organization-merge-service.js';
 import type { OrganizationTreeService } from './organization-tree-service.js';
 import { normalizeOrganizationName } from '@endora-commerce/contracts';
@@ -164,7 +165,7 @@ export class OrganizationDetailsService implements OrganizationDetailsPort {
   #where(query: string): Record<string, unknown> {
     const trimmed = query.trim();
     if (!trimmed) return {};
-    return { nameSearch: { $like: `%${normalizeOrganizationName(trimmed)}%` } };
+    return { nameSearch: { $like: `%${escapeLikePattern(normalizeOrganizationName(trimmed))}%` } };
   }
 }
 

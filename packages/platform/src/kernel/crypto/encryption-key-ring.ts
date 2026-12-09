@@ -46,9 +46,14 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 
 const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12;
+/**
+ * The GCM tag is 16 bytes, stated on both sides: a decipher told the length refuses a shorter
+ * tag instead of checking only its first bytes. 16 is the cipher's default, so every value
+ * written before this was stated already carries a 16-byte tag.
+ */
+const TAG_LENGTH = 16;
 const KEY_LENGTH = 32;
 const KEY_ID_LENGTH = 8;
-const TAG_LENGTH = 16;
 
 /** The shape a key id has: 8 lowercase hex characters. */
 export const ENCRYPTION_KEY_ID_RE = /^[0-9a-f]{8}$/;

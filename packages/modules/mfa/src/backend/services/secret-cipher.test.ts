@@ -184,3 +184,20 @@ describe('SecretCipher — AES-256-GCM at rest', () => {
     expect(safeEqual('abc', 'abcd')).toBe(false);
   });
 });
+
+describe('SecretCipher — the GCM tag is the full 16 bytes', () => {
+  it('reads a secret stored before the tag length was stated', () => {
+    const iv = randomBytes(12);
+    const writer = createCipheriv('aes-256-gcm', Buffer.from(KEY, 'base64'), iv);
+    const ciphertext = Buffer.concat([writer.update('JBSWY3DPEHPK3PXP', 'utf8'), writer.final()]);
+    expect(new SecretCipher(KEY).decrypt({ ciphertext, iv, authTag: writer.getAuthTag() }, HERE)).toBe('JBSWY3DPEHPK3PXP');
+  });
+
+  it('refuses a shortened tag, even one cut from the genuine tag', () => {
+    const cipher = new SecretCipher(KEY);
+    const enc = cipher.encrypt('JBSWY3DPEHPK3PXP', HERE);
+    for (const length of [4, 8, 12, 15]) {
+      expect(() => cipher.decrypt({ ...enc, authTag: enc.authTag.subarray(0, length) }, HERE)).toThrow();
+    }
+  });
+});

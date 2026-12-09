@@ -7,6 +7,7 @@ import {
   type CatalogQuickSearchParams,
   type CatalogQuickSearchPort,
 } from '@endora-commerce/contracts';
+import { escapeLikePattern } from '@endora-commerce/contracts';
 import type {
   SalesChannelMembershipPort,
   SalesChannelResolutionPort,
@@ -114,7 +115,7 @@ export class CatalogQuickSearchService implements CatalogQuickSearchPort {
     const quickKeys = (await this.attributeRead.listByFlag('quickSearchable')).map((a) => a.key);
 
     const em = this.emFactory();
-    const like = `%${needle}%`;
+    const like = `%${escapeLikePattern(needle)}%`;
 
     // One statement, scoped by the kernel's membership subquery, so the scope cannot be
     // forgotten by a later caller and the limit is applied *after* scoping —

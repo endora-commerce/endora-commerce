@@ -1,3 +1,5 @@
+import { csvCell } from '@endora-commerce/contracts';
+
 /**
  * Minimal RFC 4180 CSV codec (Constitution Principle IV — no new dep).
  *
@@ -53,8 +55,17 @@ export function parseCsv(input: string): string[][] {
   return rows;
 }
 
-export function serializeCsv(rows: ReadonlyArray<ReadonlyArray<string>>): string {
-  return rows.map((r) => r.map(serializeField).join(',')).join('\n') + '\n';
+export interface SerializeCsvOptions {
+  /**
+   * Prefix a cell a spreadsheet would read as a formula (`csvCell`); on unless the cells already
+   * carry a guard of their own grammar — the products file's (FR-118), which its import undoes.
+   */
+  readonly neutralise?: boolean;
+}
+
+export function serializeCsv(rows: ReadonlyArray<ReadonlyArray<string>>, options: SerializeCsvOptions = {}): string {
+  const cell = options.neutralise === false ? serializeField : (value: string) => csvCell(value);
+  return rows.map((r) => r.map(cell).join(',')).join('\n') + '\n';
 }
 
 function serializeField(value: string): string {

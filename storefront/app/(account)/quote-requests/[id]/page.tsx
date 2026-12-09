@@ -18,6 +18,7 @@ import { rfqValidity, rfqValidityGate } from '../../../../lib/quote-requests/val
 import { RfqValidityMeta } from '../../../../components/rfq/RfqValidityMeta';
 import { RfqDetailActions } from '../../../../components/rfq/RfqDetailActions';
 import { RfqParties } from '../../../../components/rfq/RfqParties';
+import { FocusOnMount } from '../../../../components/account/FocusOnMount';
 import { convertQuoteToOrder } from '../../../../lib/quote-requests/convert-action';
 import { getSalesChannelAccess } from '../../../../lib/api/sales-channel';
 import { redirect } from 'next/navigation';
@@ -171,21 +172,31 @@ export default async function QuoteRequestDetailPage({
         {` · ${format(t('account.quoteRequest.currency'), { currency })}`}
       </p>
 
-      {/* Checkpoint B D-9 — a refused action is said first, above the parties block, and announced. */}
+      {/*
+        Checkpoint B D-9 — a refused action is said first, above the parties block, and announced.
+        Issue #2371 — `tabIndex={-1}` + FocusOnMount so a keyboard user lands on the banner after
+        the redirect (WCAG 3.3.1 / 4.1.3); an alert present only at first paint is otherwise easy
+        to miss.
+      */}
       {errorText !== null ? (
-        <p
-          role="alert"
-          style={{
-            background: 'var(--bad-50)',
-            color: 'var(--bad-700)',
-            padding: 10,
-            borderRadius: 'var(--r-sm)',
-            border: '1px solid var(--bad-100)',
-            marginBottom: 18,
-          }}
-        >
-          {errorText}
-        </p>
+        <>
+          <FocusOnMount targetId="rfq-error-banner" />
+          <p
+            id="rfq-error-banner"
+            role="alert"
+            tabIndex={-1}
+            style={{
+              background: 'var(--bad-50)',
+              color: 'var(--bad-700)',
+              padding: 10,
+              borderRadius: 'var(--r-sm)',
+              border: '1px solid var(--bad-100)',
+              marginBottom: 18,
+            }}
+          >
+            {errorText}
+          </p>
+        </>
       ) : null}
 
       {/* `specs/199-quote-request-parties/` (FR-007) — who the quote is for, before what it holds. */}
@@ -330,9 +341,10 @@ export default async function QuoteRequestDetailPage({
         resubmitAction={resubmitAction}
         canConvert={abilities.editCart}
         convertRefusal={convertRefusal}
-        // The server answers 404 to a resubmit from another Organization: hidden on the same
-        // condition as Place order, and kept for an unknown viewer.
-        canResubmit={abilities.requestQuote && !outsideOrganization}
+        // Issue #2371 — outside-org still receives canResubmit when the role allows it; the
+        // actions row shows a disabled *Submit again* tied to the same note as *Place order*,
+        // instead of dropping the control with no explanation. The server stays the safety net.
+        canResubmit={abilities.requestQuote}
       />
 
       {rfq.events.length > 0 ? (

@@ -847,6 +847,14 @@ describe('the tree (§1, §2)', () => {
     expect(readme).not.toContain('owns no database table');
     expect(readme).toContain('An overlay module may own a database table');
     expect(readme).toContain('the foreign-schema guard');
+    // Issue #2011 — after spec 190 the scaffold writes entities/ports/admin; the
+    // README must not still say it "does not write either for you yet".
+    expect(readme).not.toContain('does not write either for you yet');
+    expect(readme).toContain('`--entities`');
+    expect(readme).toContain('`--ports`');
+    expect(readme).toContain('`--admin`');
+    expect(readme).toContain('`--action`');
+    expect(readme).toContain('refuses `--worker` and `--subscriber`');
     // `endora install` writes the storefront beside the instance, so "next,
     // write a storefront" was false for everyone who came that way.
     expect(readme).not.toContain('## Next');

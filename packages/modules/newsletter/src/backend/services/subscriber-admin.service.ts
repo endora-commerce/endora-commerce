@@ -3,6 +3,8 @@ import { raw, type FilterQuery } from '@mikro-orm/core';
 import {
   ERROR_CODES,
   NEWSLETTER_SUBSCRIBER_CSV_COLUMNS,
+  csvCell,
+  escapeLikePattern,
   type SubscriberConsentCsvEntry,
   type SubscriberConsentRecord,
   type SubscriberDetail,
@@ -34,10 +36,6 @@ export interface SubscriberFilter {
 /** How many subscriber ids one consent-record read names. */
 const CONSENT_READ_CHUNK = 1000;
 
-function csvCell(value: string): string {
-  return /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
-}
-
 /** Admin subscriber list / detail / lifecycle / CSV export (feature 048, US3). */
 export class NewsletterSubscriberAdminService {
   constructor(
@@ -57,7 +55,7 @@ export class NewsletterSubscriberAdminService {
     const where: Record<string, unknown> = {};
     if (query.status) where['status'] = query.status;
     if (query.channel) where['salesChannelId'] = query.channel;
-    if (query.q) where['email'] = { $ilike: `%${query.q}%` };
+    if (query.q) where['email'] = { $ilike: `%${escapeLikePattern(query.q)}%` };
     if (query.tag) {
       const tag = await em.findOne(NewsletterTag, { code: query.tag });
       const links = tag ? await em.find(NewsletterSubscriberTag, { tagId: tag.id }) : [];

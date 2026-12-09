@@ -34,6 +34,11 @@ normalized to the same row model and validated against the catalog:
 - Duplicate SKUs are merged (quantities summed); rows beyond
   `quick_order.import_max_rows` are rejected. The setting is clamped to
   **1–10 000** whatever its stored value.
+- A file is refused before it is read when it is over **5 MB** (CSV or
+  `.xlsx`), when an `.xlsx` workbook unpacks to more than **50 MB**, or when a
+  sheet has more than **10 000** rows below its header:
+  `413 QUICK_ORDER_IMPORT_TOO_LARGE`, `details.code` `file_bytes`,
+  `expanded_bytes` or `rows`. A workbook row is read up to its 256th column.
 
 `POST /api/v1/quick-order/build` turns the confirmed recognized rows into a
 **Cart** (`CartService`) or a **Quote Request** (`RfqService`), priced at the
@@ -168,7 +173,9 @@ preview need only the session.
   again once it is switched back on, if their hour has not run out.
 
 `.xlsx` parsing uses **`exceljs`** (backend-only, isolated to
-`excel-importer.ts`); only the first worksheet is read.
+`excel-importer.ts`); only the first worksheet is read. `exceljs` reads a
+workbook whole, so `import-limits.ts` measures it first with `node:zlib`: the
+bytes each part unpacks to, and each sheet's rows.
 
 ### 2. Quick search
 

@@ -28,6 +28,8 @@ import {
 let listed: ModuleListItem[] = [];
 let presence: ModulePresence[] = [];
 let degraded = false;
+let presenceLoading = false;
+let refreshCalls = 0;
 let registry: AdminRegistryEntry[] = [];
 let visibility: { moduleId: string; visible: boolean }[] | null = null;
 
@@ -38,9 +40,11 @@ vi.mock('@endora-commerce/admin-kit/lib', async (importOriginal) => ({
     isPresent: (id: string) => presence.find((m) => m.id === id)?.present ?? false,
     presenceOf: (id: string) => presence.find((m) => m.id === id),
     degraded,
-    isLoading: false,
+    isLoading: presenceLoading,
     error: null,
-    refresh: async () => {},
+    refresh: async () => {
+      refreshCalls += 1;
+    },
   }),
   setModuleActivation: vi.fn(),
   getModulePresence: vi.fn(),
@@ -63,6 +67,7 @@ const bundle = passthroughBundle('core', [
   'platform.modules.title',
   'platform.modules.help',
   'platform.modules.degraded',
+  'platform.modules.retry',
   'platform.modules.empty',
   'platform.modules.column.module',
   'platform.modules.column.platform',
@@ -175,6 +180,8 @@ beforeEach(() => {
   listed = [];
   presence = [];
   degraded = false;
+  presenceLoading = false;
+  refreshCalls = 0;
   registry = [];
   visibility = null;
 });
@@ -379,6 +386,30 @@ describe('ModulesPage — platform diagnostics (T062)', () => {
     const banner = screen.getByText('platform.modules.degraded').closest('[data-slot="alert"]');
     expect(banner).not.toBeNull();
     expect(banner).not.toHaveAttribute('role');
+    // Issue #2255 — decorative icon stays out of the accessibility tree.
+    expect(banner!.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('offers Retry on the degraded note that refreshes presence (issue #2255)', async () => {
+    listed = [moduleItem({ id: 'blog' })];
+    presence = [presenceItem({ id: 'blog' })];
+    degraded = true;
+    await renderPage();
+
+    const retry = screen.getByRole('button', { name: 'platform.modules.retry' });
+    expect(retry).toBeEnabled();
+    await userEvent.click(retry);
+    expect(refreshCalls).toBe(1);
+  });
+
+  it('disables the degraded Retry while presence is loading (issue #2255)', async () => {
+    listed = [moduleItem({ id: 'blog' })];
+    presence = [presenceItem({ id: 'blog' })];
+    degraded = true;
+    presenceLoading = true;
+    await renderPage();
+
+    expect(screen.getByRole('button', { name: 'platform.modules.retry' })).toBeDisabled();
   });
 
   it('renders no degraded warning when the projection is fresh', async () => {
