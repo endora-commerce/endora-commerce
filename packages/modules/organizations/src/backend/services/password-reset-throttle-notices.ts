@@ -11,11 +11,15 @@ import { createHash } from 'node:crypto';
  * sets the key and is answered `true`, every later one finds it and is answered
  * `false`, and the key expires with the delay, so the next delay is claimed
  * afresh. The key carries a digest of the folded address, never the address.
+ * A claim whose job could not be queued is given back ({@link
+ * PasswordResetThrottleNotices.release}), so the next refusal of the delay
+ * queues it.
  */
 
-/** The one Redis command the claim needs, as ioredis declares it. */
+/** The two Redis commands the claim needs, as ioredis declares them. */
 export interface ThrottleNoticeStore {
   set(key: string, value: string, expiry: 'EX', seconds: number, mode: 'NX'): Promise<'OK' | null>;
+  del(key: string): Promise<number>;
 }
 
 const KEY_PREFIX = 'organizations:password-reset-throttled:v1:';
@@ -29,8 +33,16 @@ export class PasswordResetThrottleNotices {
    * expiry: under one second counts as one.
    */
   async claim(normalizedEmail: string, delaySeconds: number): Promise<boolean> {
-    const key = KEY_PREFIX + createHash('sha256').update(normalizedEmail).digest('hex');
     const seconds = Math.max(1, Math.ceil(delaySeconds));
-    return (await this.redis.set(key, '1', 'EX', seconds, 'NX')) === 'OK';
+    return (await this.redis.set(keyOf(normalizedEmail), '1', 'EX', seconds, 'NX')) === 'OK';
   }
+
+  /** Give back the claim for `normalizedEmail`: its job could not be queued. */
+  async release(normalizedEmail: string): Promise<void> {
+    await this.redis.del(keyOf(normalizedEmail));
+  }
+}
+
+function keyOf(normalizedEmail: string): string {
+  return KEY_PREFIX + createHash('sha256').update(normalizedEmail).digest('hex');
 }

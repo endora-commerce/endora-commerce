@@ -141,7 +141,10 @@ moderation policy again on it when at least one contributed rule takes part).
   never sent again. A request the limit refuses queues a `throttled` job on the
   same queue instead — at most one per address per delay — and the worker writes
   the `customer_account.authentication_throttled` audit log entry when an account
-  has the address.
+  has the address. A job stores no result, leaves Redis after an hour once
+  completed and a day once failed, and fails at once, without the retries, when a
+  module it needs is switched off; the worker's log lines name a job without the
+  address it carries.
 - **Last-admin guard** — codified in the `customer_accounts` Commands
   `customer-account-change-role.command.ts` and
   `customer-account-remove-member.command.ts`, and in this module's

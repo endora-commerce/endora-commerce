@@ -105,7 +105,7 @@ export interface OrganizationsPublicDeps {
    * Owner ruling of 2026-12-09 — admits one `throttled` job per address per
    * delay, however many requests the delay refuses.
    */
-  passwordResetThrottleNotices: Pick<PasswordResetThrottleNotices, 'claim'>;
+  passwordResetThrottleNotices: Pick<PasswordResetThrottleNotices, 'claim' | 'release'>;
   /**
    * Issue #1371 — the storefront origin of a sales channel (its
    * `sales_channels.storefront_url`, else {@link storefrontBaseUrl}), without a
@@ -377,7 +377,9 @@ export async function registerOrganizationsPublicRoutes(
    * the address. Done for every address alike and reading no account; the claim
    * admits one job per address per delay, so a stream of refused requests does
    * not grow the queue. Not awaited, like the request job: the refusal never
-   * waits for the queue. The throttle's own log line is written either way.
+   * waits for the queue. The throttle's own log line is written either way. A
+   * claim whose job could not be queued is given back, so the next refusal of
+   * the delay queues it.
    */
   const queueThrottledNotice = (request: FastifyRequest, email: string, refusal: HttpError): void => {
     const normalizedEmail = normalizeEmailAddress(email);
@@ -385,9 +387,20 @@ export async function registerOrganizationsPublicRoutes(
     const retryAfterSeconds =
       typeof details?.retryAfterSeconds === 'number' && details.retryAfterSeconds > 0 ? details.retryAfterSeconds : 1;
     const log = request.log;
-    void deps.passwordResetThrottleNotices
+    const notices = deps.passwordResetThrottleNotices;
+    const enqueueClaimed = async (): Promise<boolean> => {
+      try {
+        return await deps.passwordResetRequests.enqueueThrottled({ normalizedEmail, retryAfterSeconds });
+      } catch (err) {
+        await notices.release(normalizedEmail).catch((releaseErr: unknown) => {
+          log.error({ err: releaseErr }, '[organizations] the claim of a refused password-reset request could not be given back');
+        });
+        throw err;
+      }
+    };
+    void notices
       .claim(normalizedEmail, retryAfterSeconds)
-      .then((first) => (first ? deps.passwordResetRequests.enqueueThrottled({ normalizedEmail, retryAfterSeconds }) : true))
+      .then((first) => (first ? enqueueClaimed() : true))
       .then((queued) => {
         if (!queued) {
           log.warn('[organizations] no queue is composed; the refused password-reset request was not queued');

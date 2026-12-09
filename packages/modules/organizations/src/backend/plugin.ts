@@ -196,7 +196,7 @@ export interface OrganizationsModuleOptions {
    * Owner ruling of 2026-12-09 — admits one `throttled` job per address per
    * delay when the throttle refuses a reset request.
    */
-  passwordResetThrottleNotices: Pick<PasswordResetThrottleNotices, 'claim'>;
+  passwordResetThrottleNotices: Pick<PasswordResetThrottleNotices, 'claim' | 'release'>;
   /** Required when `requireAdmin` is set — audit trail for admin org mutations. */
   auditLogService?: AuditPort;
   /**

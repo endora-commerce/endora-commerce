@@ -1004,6 +1004,7 @@ export function registerModule(ctx: ModuleContext): void {
             },
             passwordResetThrottleNotices: {
               claim: (email, seconds) => cradle().organizationsPasswordResetThrottleNotices.claim(email, seconds),
+              release: (email) => cradle().organizationsPasswordResetThrottleNotices.release(email),
             },
             exposeTestProbe: cradle().organizationsExposeTestProbe,
             // `specs/191-membership-join-requests/` WP-3 — the conflict policy,
@@ -1547,7 +1548,7 @@ export function registerModule(ctx: ModuleContext): void {
       delivery: queues.organizationsPasswordResetDelivery,
       processRunsWorkers: queues.processRunsWorkers,
       moduleQueueRedis: queues.moduleQueueRedis,
-      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      attach: (worker, options) => ctx.worker(worker, { ...options, logger: app.log }),
     });
   });
 

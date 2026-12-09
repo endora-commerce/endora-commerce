@@ -136,7 +136,9 @@ dodana reguła).
   został wysłany, nie jest wysyłane ponownie. Żądanie odrzucone przez limit umieszcza zamiast tego
   w tej samej kolejce zadanie `throttled` — najwyżej jedno na adres na jedno wstrzymanie — a proces
   roboczy zapisuje wpis dziennika audytu `customer_account.authentication_throttled`, gdy adres
-  należy do konta.
+  należy do konta. Zadanie nie zapisuje wyniku, znika z Redis po godzinie od wykonania i po dobie
+  od niepowodzenia, a gdy potrzebny mu moduł jest wyłączony, od razu kończy się niepowodzeniem, bez
+  ponowień; wpisy procesu roboczego w logu wskazują zadanie bez adresu, który ono zawiera.
 - **Ochrona ostatniego administratora** — zapisana w Commandach modułu `customer_accounts`
   `customer-account-change-role.command.ts` i `customer-account-remove-member.command.ts` oraz
   w `organization-invitation-revoke.command.ts` tego modułu; nowe miejsca, w których „musi zostać
