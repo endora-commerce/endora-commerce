@@ -418,11 +418,11 @@ describe('LanguagePicker — the kit DropdownMenu keyboard contract (#1783)', ()
     await waitFor(() => expect(focused()).toBe(item(/English/)));
 
     await userEvent.keyboard('{ArrowDown}');
-    expect(focused()).toBe(item(/Polish/));
+    expect(focused()).toBe(item(/Polski/));
     await userEvent.keyboard('{Home}');
     expect(focused()).toBe(item(/English/));
     await userEvent.keyboard('{End}');
-    expect(focused()).toBe(item(/Polish/));
+    expect(focused()).toBe(item(/Polski/));
     await userEvent.keyboard('{ArrowUp}');
     expect(focused()).toBe(item(/English/));
   });
@@ -432,7 +432,7 @@ describe('LanguagePicker — the kit DropdownMenu keyboard contract (#1783)', ()
     trigger().focus();
     await userEvent.keyboard('{Enter}');
     await userEvent.keyboard('p');
-    expect(focused()).toBe(item(/Polish/));
+    expect(focused()).toBe(item(/Polski/));
   });
 
   it('closes on Escape and gives focus back to the trigger', async () => {
@@ -528,12 +528,24 @@ describe('LanguagePicker — every enabled translation language (spec 206 FR-013
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(bundles.en[errorKey]!));
   });
 
-  it('offers English and Polish when the list cannot be loaded', async () => {
-    renderPicker();
+  it('offers English and Polish, each in its own name, when the list cannot be loaded', async () => {
+    renderPicker('pl');
     await userEvent.click(trigger());
     const menu = screen.getByRole('menu');
     expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(2);
-    expect(within(menu).getByRole('menuitemradio', { name: /English/ })).toBeInTheDocument();
-    expect(within(menu).getByRole('menuitemradio', { name: /Polish/ })).toBeInTheDocument();
+    expect(within(menu).getByText('English')).toHaveAttribute('lang', 'en');
+    expect(within(menu).getByText('Polski')).toHaveAttribute('lang', 'pl');
+  });
+
+  it('asks for the list again when the menu reopens after a failed read', async () => {
+    renderPicker();
+    await userEvent.click(trigger());
+    await waitFor(() => expect(requests.filter((r) => r === '/api/v1/admin/i18n/languages')).toHaveLength(1));
+    await userEvent.keyboard('{Escape}');
+    languages = enabled;
+    await userEvent.click(trigger());
+    const menu = screen.getByRole('menu');
+    await waitFor(() => expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(3));
+    expect(requests.filter((r) => r === '/api/v1/admin/i18n/languages')).toHaveLength(2);
   });
 });

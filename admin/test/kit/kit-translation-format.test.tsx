@@ -53,6 +53,14 @@ describe('tPlural', () => {
     expect(screen.getByText('22 lines')).toBeInTheDocument();
   });
 
+  it('does not answer an enum-like lone `.other` key as a plural', () => {
+    mount({ orders: { 'kind.other': 'Other', 'kind.manual': 'Manual' } }, ({ tPlural }) => (
+      <p data-testid="out">{tPlural('orders', 'kind', 3)}</p>
+    ));
+    expect(screen.getByTestId('out')).toHaveTextContent('orders.kind');
+    expect(screen.getByTestId('out')).not.toHaveTextContent('Other');
+  });
+
   it('passes caller values next to `count`', () => {
     const bundle: Bundle = { orders: { 'shipped.one': '{count} line to {city}', 'shipped.other': '{count} lines to {city}' } };
     mount(bundle, ({ tPlural }) => <p>{tPlural('orders', 'shipped', 1, { city: 'Gdańsk' })}</p>);
@@ -135,6 +143,18 @@ describe('plain t() on a tagged key', () => {
     const warnings = vi.mocked(console.warn).mock.calls.filter((call) => String(call[0]).includes('cms.wp5.tagged'));
     expect(warnings).toHaveLength(1);
     expect(String(warnings[0]![0])).toMatch(/tRich/);
+  });
+});
+
+describe('development warnings for English fallbacks', () => {
+  it('reports a language falling back to English once, not once per key', () => {
+    const en: Bundle = { core: { 'wp5.sum.a': 'A', 'wp5.sum.b': 'B', 'wp5.sum.c': 'C' } };
+    mount({}, ({ t }) => <p>{['a', 'b', 'c'].map((k) => t('core', `wp5.sum.${k}`)).join(' ')}</p>, 'cs', en);
+    const fallbacks = vi
+      .mocked(console.warn)
+      .mock.calls.filter((call) => String(call[0]).includes('cs') && String(call[0]).includes('English'));
+    expect(fallbacks).toHaveLength(1);
+    expect(String(fallbacks[0]![0])).toContain('core.wp5.sum.a');
   });
 });
 

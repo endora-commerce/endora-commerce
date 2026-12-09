@@ -39,6 +39,8 @@ describe('Intl.PluralRules in admin sources (spec 206 WP-5)', () => {
     "t(`k.${new Intl.PluralRules(language).select(n)}`);",
     'const rules = new Intl.PluralRules(language);',
     "const supported = Intl.PluralRules.supportedLocalesOf(['de']);",
+    'const { PluralRules } = Intl;',
+    'const rules = new globalThis.Intl.PluralRules(language);',
   ])('refuses %s', (source) => {
     expect(findings(source)).toBe(1);
   });

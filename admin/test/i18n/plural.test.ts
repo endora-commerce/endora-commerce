@@ -81,6 +81,24 @@ describe('resolvePlural', () => {
     );
   });
 
+  it('does not read an enum-like lone `.other` key as a plural group (the English source decides)', () => {
+    // `kind.other` is the label of the enum value `other`, not a plural form.
+    const enumLike: Bundle = { crm: { 'kind.other': 'Other', 'kind.lead': 'Lead' } };
+    expect(resolvePlural({ scope: 'crm', key: 'kind', count: 3, language: 'en', bundle: enumLike })).toEqual({
+      value: 'crm.kind',
+      outcome: 'placeholder',
+    });
+  });
+
+  it("decides plural vs message from the English source, not from the reader's bundle", () => {
+    const englishMessage: Bundle = { crm: { 'kind.other': 'Other' } };
+    const polishForms: Bundle = { crm: { 'kind.few': 'Inne', 'kind.other': 'Inne' } };
+    expect(
+      resolvePlural({ scope: 'crm', key: 'kind', count: 3, language: 'pl', bundle: polishForms, fallbackBundle: englishMessage })
+        .outcome,
+    ).toBe('placeholder');
+  });
+
   it('renders a tagged form as plain text', () => {
     const tagged: Bundle = { carts: { 'items.one': '<b>{count}</b> item', 'items.other': '<b>{count}</b> items' } };
     expect(resolvePlural({ scope: 'carts', key: 'items', count: 2, language: 'en', bundle: tagged }).value).toBe('2 items');
