@@ -1728,6 +1728,7 @@
   "platform.modules.column.platform": "Instalacja",
   "platform.modules.column.version": "Wersja",
   "platform.modules.degraded": "Ta lista może być nieaktualna o kilka sekund — serwer stracił kanał aktualizacji na żywo i odczytuje dane cyklicznie.",
+  "platform.modules.retry": "Ponów",
   "platform.modules.empty": "Brak modułów do wyświetlenia.",
   "platform.modules.error.dependenciesAbsent": "Nie można włączyć „{name}”, dopóki nie działa wszystko, czego ten moduł potrzebuje: {modules}. Najpierw włącz tamte.",
   "platform.modules.error.dependentsPresent": "Nie można wyłączyć „{name}”, dopóki potrzebują go inne moduły: {modules}. Najpierw wyłącz tamte.",

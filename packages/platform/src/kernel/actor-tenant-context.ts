@@ -75,7 +75,11 @@ import { ModuleDisabledError } from './lifecycle/plugin-helpers.js';
  *
  * System scope is what remains for a request that identifies nobody: anonymous
  * traffic, whose guest-owned rows are scoped by their own token, and an API key
- * bound to no organization, whose surface is global data.
+ * bound to no organization, whose surface is global data. Both are marked at the
+ * request seam, and the tenant predicates report every tenant-scoped read or
+ * write such a request makes without a widening of its own
+ * (`../tenancy/unscoped-request-access.ts`): the work list for giving it a
+ * scope that matches nothing (`specs/203-request-scope-anonymous/`).
  */
 
 /** What the mapping asks of a composition; each answer may be absent. */
@@ -229,9 +233,9 @@ async function adminScopeOrNone(
  * at resolution, before any method runs, and a read made outside would escape
  * the catch. Narrow on purpose: `ModuleDisabledError` and nothing else.
  *
- * It is exported for the test harness, whose mapping is its own and whose admin
- * arm must degrade exactly as this one does; a second hand-written `catch` is
- * how the two come to disagree about which errors are a presence answer.
+ * It was exported for the test harness while that harness wrote an admin arm of
+ * its own; the harness now runs this mapping ({@link tenantContextMappingFor}),
+ * so the one `catch` is this one (`specs/203-request-scope-anonymous/`).
  */
 export async function adminScopeOrUnresolved(
   resolve: () => Promise<AdminScopeInput>,

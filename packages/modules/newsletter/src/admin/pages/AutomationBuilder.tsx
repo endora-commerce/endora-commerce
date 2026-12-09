@@ -9,7 +9,7 @@ import type {
   NewsletterTag,
 } from '@endora-commerce/contracts';
 import { isDraftEqual, useAuth } from '@endora-commerce/admin-kit/lib';
-import { UnsavedChangesHint, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
+import { UnsavedChangesHint, useChannelLanguages, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import {
   Alert,
@@ -64,6 +64,7 @@ function fromApiSteps(steps: AutomationStep[]): LocalStep[] {
 /** What a save sends, from the builder's fields (issue #1461: what `dirty` compares). */
 interface AutomationDraft {
   name: string;
+  language: string;
   triggerType: AutomationTriggerType;
   triggerTagIds: string[];
   steps: LocalStep[];
@@ -71,6 +72,7 @@ interface AutomationDraft {
 
 const blankDraft: AutomationDraft = {
   name: '',
+  language: 'en-US',
   triggerType: 'all',
   triggerTagIds: [],
   steps: [{ type: 'send', subject: '', content: emptyData }],
@@ -80,6 +82,7 @@ function draftOf(detail: AutomationDetail | null): AutomationDraft {
   if (!detail) return blankDraft;
   return {
     name: detail.name,
+    language: detail.language,
     triggerType: detail.triggerType,
     triggerTagIds: detail.triggerTagIds,
     steps: fromApiSteps(detail.steps),
@@ -99,6 +102,8 @@ export function AutomationBuilder(): React.ReactElement {
   const [tags, setTags] = useState<NewsletterTag[]>([]);
   const [customFields, setCustomFields] = useState<NewsletterCustomField[]>([]);
   const [name, setName] = useState('');
+  const [language, setLanguage] = useState('en-US');
+  const { languages } = useChannelLanguages(language);
   const [triggerType, setTriggerType] = useState<AutomationTriggerType>('all');
   const [triggerTagIds, setTriggerTagIds] = useState<string[]>([]);
   const [steps, setSteps] = useState<LocalStep[]>([{ type: 'send', subject: '', content: emptyData }]);
@@ -117,6 +122,7 @@ export function AutomationBuilder(): React.ReactElement {
         .then((a) => {
           setDetail(a);
           setName(a.name);
+          setLanguage(a.language || 'en-US');
           setTriggerType(a.triggerType);
           setTriggerTagIds(a.triggerTagIds);
           setSteps(fromApiSteps(a.steps));
@@ -142,7 +148,7 @@ export function AutomationBuilder(): React.ReactElement {
         name,
         triggerType,
         triggerTagIds,
-        language: detail?.language ?? 'en-US',
+        language,
         reentryPolicy: detail?.reentryPolicy ?? ('once' as const),
         steps: toApiSteps(steps),
       };
@@ -174,7 +180,7 @@ export function AutomationBuilder(): React.ReactElement {
   // Issue #1461 (CONTENT-02) — the fields and every step against the last saved automation.
   const dirty =
     (isNew || detail !== null) &&
-    !isDraftEqual({ name, triggerType, triggerTagIds, steps }, draftOf(detail));
+    !isDraftEqual({ name, language, triggerType, triggerTagIds, steps }, draftOf(detail));
   // A "Saved" that outlives the next edit would contradict the unsaved hint beside it.
   const { clear: clearStatus } = status;
   useEffect(() => {
@@ -186,6 +192,7 @@ export function AutomationBuilder(): React.ReactElement {
     onDiscard: () => {
       const saved = draftOf(detail);
       setName(saved.name);
+      setLanguage(saved.language);
       setTriggerType(saved.triggerType);
       setTriggerTagIds(saved.triggerTagIds);
       setSteps(saved.steps);
@@ -229,6 +236,11 @@ export function AutomationBuilder(): React.ReactElement {
       <EditorSection chrome="card" title={t('automation.trigger.title')} contentClassName="space-y-4">
         <FormField label={t('automation.field.name')} className="max-w-md">
           <Input value={name} onChange={(e) => setName(e.target.value)} disabled={!canWrite} />
+        </FormField>
+        <FormField label={t('automation.field.language')} className="max-w-[12rem]">
+          <Select value={language} onChange={(e) => setLanguage(e.target.value)} disabled={!canWrite}>
+            {languages.map((code) => <option key={code} value={code}>{code}</option>)}
+          </Select>
         </FormField>
         <FormField label={t('automation.field.trigger')} className="max-w-xs">
           <Select
@@ -322,12 +334,13 @@ export function AutomationBuilder(): React.ReactElement {
                         )}
                       </FormField>
                       <EmailEditorPane
-                        editorKey={`automation:${id ?? 'new'}:step:${idx}`}
+                        editorKey={`automation:${id ?? 'new'}:step:${idx}:${language}`}
                         data={step.content}
                         onChange={(content) =>
                           setSteps((p) => p.map((s, i) => (i === idx && s.type === 'send' ? { ...s, content } : s)))
                         }
                         builderContext="newsletter"
+                        previewLanguage={language}
                         {...(canWrite
                           ? {
                               onSaveAsTemplate: async (
@@ -337,14 +350,14 @@ export function AutomationBuilder(): React.ReactElement {
                                 await saveCanvasAsEmailTemplate({
                                   ...meta,
                                   data: canvasData,
-                                  languages: ['en-US'],
-                                  activeLanguage: 'en-US',
+                                  languages: [language],
+                                  activeLanguage: language,
                                 });
                               },
                             }
                           : {})}
                         onListTemplatesForApply={() => listEmailTemplatesForApply(null)}
-                        onResolveTemplateLayout={(templateId) => loadEmailTemplateCanvas(templateId, 'en-US')}
+                        onResolveTemplateLayout={(templateId) => loadEmailTemplateCanvas(templateId, language)}
                       />
                     </>
                   ) : (
