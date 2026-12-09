@@ -87,8 +87,8 @@ Odczyt korzysta z **pęku kluczy** (key ring): bieżącego klucza i kluczy poprz
   - **ustawienie sekretne** — odczyt tego ustawienia kończy się błędem, więc moduł skonfigurowany za
     jego pomocą przestaje działać;
   - **pole poświadczenia** — nie da się użyć tej konfiguracji poświadczeń;
-  - **token feedu** — panel pokazuje link feedu zamaskowany; sam feed działa dalej, bo żądanie
-    autoryzuje skrót tokenu;
+  - **token feedu** — panel pokazuje link feedu zamaskowany; sam feed nadal działa pod linkiem,
+    który mają już jego odbiorcy. Wygeneruj nowy token, aby link znów był widoczny;
   - **sekret drugiego składnika** — kodu nie da się sprawdzić, więc to konto nie może dokończyć
     logowania z drugim składnikiem.
 
@@ -118,7 +118,7 @@ Każda nowa wartość jest zapisywana wyłącznie bieżącym kluczem.
   nowego klucza, bo odczyt nie potrafiłby ich rozróżnić.
 
 Co się dzieje, gdy bieżącego klucza brakuje, i jak produkcja sprawdza klucze przy starcie, opisuje
-sekcja *B1* strony [Lista kontrolna pierwszego wdrożenia produkcyjnego](../deployment/first-deployment-checklist.md).
+sekcja [B1. Wygeneruj wszystkie sekrety od nowa dla tego wdrożenia](../deployment/first-deployment-checklist.md#b1-wygeneruj-wszystkie-sekrety-od-nowa-dla-tego-wdrożenia) strony *Lista kontrolna pierwszego wdrożenia produkcyjnego*.
 
 **Samo ustawienie nowego bieżącego klucza niczego ponownie nie szyfruje.** Bez starego klucza w
 `_PREVIOUS` każda wartość nim zapisana jest odrzucana, jak opisano wyżej.
@@ -213,15 +213,20 @@ backend.
 
 - Przechodzi swoją tabelę w kolejności identyfikatorów, partia po partii, i ocenia każdą zapisaną
   wartość:
-  - **already current** — w bieżącym formacie i pod bieżącym kluczem; zostaje bez zmian;
+  - **already current** — zostaje bez zmian. Dla `settings` i `mfa` to wartość w bieżącym formacie
+    pod bieżącym kluczem; dla `credentials` i `product_feeds` — wartość pod bieżącym kluczem;
   - **re-encrypted** — odszyfrowana kluczem, który wskazuje jej identyfikator (a bez identyfikatora
-    pierwszym kluczem, który ją otwiera), zaszyfrowana bieżącym kluczem w bieżącym formacie,
-    powiązana z miejscem zapisu i zachowana tylko wtedy, gdy nowa wartość odszyfrowuje się z
-    powrotem do tego samego tekstu jawnego;
-  - **unreadable** — nie otwiera jej żaden skonfigurowany klucz albo jej ponowne zaszyfrowanie nie
-    daje się odczytać; zostaje dokładnie w zapisanej postaci.
-- Wartość w starszym formacie jest szyfrowana ponownie nawet wtedy, gdy jest już pod bieżącym
-  kluczem, więc pierwsze uruchomienie po aktualizacji może pokazać *re-encrypted* bez zmiany klucza.
+    pierwszym kluczem, który ją otwiera), i zaszyfrowana bieżącym kluczem;
+  - **unreadable** — zostaje dokładnie w zapisanej postaci.
+- Polecenia dla ustawień i MFA zapisują bieżący format, powiązany z miejscem zapisu wartości, i
+  sprawdzają każdą wartość, odszyfrowując ją ponownie przed zapisaniem. Zgłaszają wartość jako
+  *unreadable*, gdy nie otwiera jej żaden skonfigurowany klucz albo gdy jej nowa wartość nie
+  odszyfrowuje się z powrotem do tego samego tekstu jawnego.
+- Polecenia dla poświadczeń i feedów produktowych szyfrują każdą wartość bieżącym kluczem i ją
+  zapisują. Zgłaszają wartość jako *unreadable*, gdy nie otwiera jej żaden skonfigurowany klucz.
+- W przypadku ustawień i MFA wartość w starszym formacie jest szyfrowana ponownie nawet wtedy, gdy
+  jest już pod bieżącym kluczem, więc pierwsze uruchomienie po aktualizacji może pokazać
+  *re-encrypted* bez zmiany klucza.
 - `settings reencrypt-secrets` szyfruje też ustawienie sekretne, które wciąż przechowuje tekst
   jawny — tak samo jak uzupełnianie przy starcie w
   `packages/platform/src/kernel/settings/plaintext-secret-backfill.ts`. Pusta wartość jest pomijana
@@ -231,7 +236,7 @@ backend.
 - Każda partia jest zatwierdzana, zanim zostanie wczytana następna. Całe uruchomienie nie jest
   objęte jedną transakcją.
 
-**Idempotentne i wznawialne.** Wartość już w bieżącym formacie pod bieżącym kluczem zostaje bez
+**Idempotentne i wznawialne.** Wartość, którą polecenie uznaje za *already current*, zostaje bez
 zmian, więc drugie uruchomienie niczego ponownie nie szyfruje. Jeśli uruchomienie przerwie się w
 połowie, zatwierdzone partie pozostają zatwierdzone; uruchom polecenie jeszcze raz, a zajmie się
 resztą.
@@ -265,7 +270,7 @@ Przyczyna po dwukropku to jedna z:
 - `written under key id "<id>", which is not configured`
 - `does not decrypt under the key with id "<id>"`
 - `records no key id and no configured key decrypts it`
-- `its re-encryption under the key with id "<id>" does not read back`
+- `its re-encryption under the key with id "<id>" does not read back` (tylko ustawienia i MFA)
 
 ### Kody wyjścia {#exit-codes}
 
@@ -309,8 +314,9 @@ uruchomienia polecenia albo trzymaj poprzedni klucz w `_PREVIOUS`, dopóki tego 
   - żadnego sekretu drugiego składnika zapisanego tym kluczem nie da się już sprawdzić, więc każde
     takie konto wymaga zresetowania drugiego składnika. Jeśli `MFA_SECRET_ENCRYPTION_KEY` zostanie
     całkiem usunięty, backend przy każdym starcie zapisuje w dzienniku, ilu rejestracji nie da się
-    sprawdzić, a te konta logują się samym hasłem, dopóki klucz nie zostanie znowu ustawiony.
+    sprawdzić. Usunięcie klucza wyłącza logowanie z drugim składnikiem dla tych kont; po
+    przywróceniu klucza zarejestruj je ponownie.
 - **Tekst jawny w starszych kopiach.** Gdy uzupełnianie przy starcie zaszyfruje ustawienie sekretne
-  zapisane tekstem jawnym, zapisuje w dzienniku kody tych ustawień; kopie zapasowe i migawki Redis
-  wykonane przed tym startem nadal przechowują te wartości niezaszyfrowane, więc same wartości warto
-  rozważyć do wymiany.
+  zapisane tekstem jawnym, zapisuje w dzienniku kody tych ustawień. Kopie zapasowe i migawki Redis
+  wykonane przed tym startem wymieniaj lub usuwaj zgodnie ze swoją polityką retencji, a wartości
+  wymienione w dzienniku rozważ do wymiany.

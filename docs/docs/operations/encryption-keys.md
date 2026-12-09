@@ -82,8 +82,8 @@ The reader holds a **key ring**: the current key and the previous keys (see
   - **secret setting** — the read of that setting fails, so a module configured through it stops
     working;
   - **credential field** — resolving that credential configuration fails;
-  - **feed token** — the admin shows the feed's link masked; the feed itself keeps working, since
-    the token's hash is what authorizes a request;
+  - **feed token** — the admin shows the feed's link masked; the feed itself keeps serving at the
+    link its consumers already have. Rotate the token to show a link again;
   - **second-factor secret** — the code cannot be checked, so that account cannot complete
     second-factor sign-in.
 
@@ -202,14 +202,20 @@ same environment variables as the backend, so run it with the environment the ba
 ### What a command does {#what-it-does}
 
 - It walks its table in id order, one batch at a time, and judges each stored value:
-  - **already current** — in the current format under the current key; left alone;
+  - **already current** — left alone. For `settings` and `mfa` this is a value in the current
+    format under the current key; for `credentials` and `product_feeds`, a value under the current
+    key;
   - **re-encrypted** — decrypted under the key its id names (or, without an id, under the first
-    key that opens it), encrypted under the current key in the current format, bound to where it is
-    stored, and kept only if the new value decrypts back to the same plaintext;
-  - **unreadable** — no configured key opens it, or its re-encryption does not read back; left
-    exactly as stored.
-- A value in an older format is re-encrypted even when it is already under the current key, so
-  the first run after an upgrade can report *re-encrypted* with no key change.
+    key that opens it) and encrypted under the current key;
+  - **unreadable** — left exactly as stored.
+- The settings and MFA commands write the current format, bound to where the value is stored, and
+  verify each value by decrypting it again before storing it. They report a value as *unreadable*
+  when no configured key opens it, or when its new value does not decrypt back to the same
+  plaintext.
+- The credentials and product-feed commands encrypt each value under the current key and store it.
+  They report a value as *unreadable* when no configured key opens it.
+- For settings and MFA, a value in an older format is re-encrypted even when it is already under
+  the current key, so the first run after an upgrade can report *re-encrypted* with no key change.
 - `settings reencrypt-secrets` also encrypts a secret setting that still stores plain text, as the
   boot backfill in `packages/platform/src/kernel/settings/plaintext-secret-backfill.ts` does. An
   empty value is skipped and not counted. For secret settings, the platform-wide values are handled
@@ -218,7 +224,7 @@ same environment variables as the backend, so run it with the environment the ba
 - Each batch is committed before the next one is loaded. There is no transaction around the whole
   run.
 
-**Idempotent and resumable.** A value already in the current format under the current key is left
+**Idempotent and resumable.** A value the command counts as *already current* is left
 alone, so a second run re-encrypts nothing. If a run stops part-way, the batches it committed stay
 committed; run the command again and it continues with what is left.
 
@@ -251,7 +257,7 @@ The reason after the colon is one of:
 - `written under key id "<id>", which is not configured`
 - `does not decrypt under the key with id "<id>"`
 - `records no key id and no configured key decrypts it`
-- `its re-encryption under the key with id "<id>" does not read back`
+- `its re-encryption under the key with id "<id>" does not read back` (settings and MFA only)
 
 ### Exit codes {#exit-codes}
 
@@ -294,8 +300,8 @@ Switch it on for the run, or keep the previous key in `_PREVIOUS` until you do.
   - every feed link shows masked until its token is rotated;
   - every second-factor secret under it can no longer be checked, so each affected account needs
     its second factor reset. If `MFA_SECRET_ENCRYPTION_KEY` is removed altogether, the backend
-    logs at every boot how many enrolments cannot be checked, and those accounts sign in with their
-    password alone until the key is set again.
+    logs at every boot how many enrolments cannot be checked. Removing the key turns off
+    second-factor sign-in for those accounts; re-enrol them after restoring a key.
 - **Plain text in older backups.** When the boot backfill encrypts a secret setting that was stored
-  as plain text, it logs the setting codes; backups and Redis snapshots taken before that boot
-  still hold those values unencrypted, so treat the values themselves as candidates for replacement.
+  as plain text, it logs the setting codes. Rotate or expire backups and Redis snapshots taken
+  before that boot according to your retention policy, and consider replacing the logged values.
