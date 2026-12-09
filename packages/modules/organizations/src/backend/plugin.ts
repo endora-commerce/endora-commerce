@@ -56,6 +56,7 @@ import type { DictionaryValidator, SalesRepAssignmentPort } from '@endora-commer
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { ModuleTranslate } from './services/moderation-evaluation-reads.js';
 import type { OrganizationsTranslate } from './services/organizations-prose.js';
+import type { PasswordResetRequestProducer } from './workers/password-reset-request-worker.js';
 
 /**
  * Composition root for the organizations + customer_accounts + addresses
@@ -185,6 +186,11 @@ export interface OrganizationsModuleOptions {
    * usable: {@link storefrontBaseUrl}.
    */
   readChannelStorefrontUrl?: (salesChannelId: string) => Promise<string | null>;
+  /**
+   * Issue #1422 — the queue a self-service password-reset request is put on;
+   * the worker process looks the address up, mints the token and sends the link.
+   */
+  passwordResetRequests: Pick<PasswordResetRequestProducer, 'enqueue'>;
   /** Required when `requireAdmin` is set — audit trail for admin org mutations. */
   auditLogService?: AuditPort;
   /**
@@ -354,6 +360,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
         options.readChannelStorefrontUrl ?? (async () => null),
         storefrontBaseUrl,
       ),
+      passwordResetRequests: options.passwordResetRequests,
       organizationRoles: options.organizationRoles,
       organizationPermissions: options.organizationPermissions,
       ...(options.onLogin ? { onLogin: options.onLogin } : {}),

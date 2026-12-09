@@ -689,9 +689,9 @@ export interface CustomerAuthPort {
 /**
  * Container name: `passwordResetService`. Owner: `customer_accounts`.
  *
- * `requestReset` returns `{ rawToken: null }` for an unknown address on
- * purpose — the caller must not be able to tell an unknown e-mail from a known
- * one.
+ * `requestReset` and `issueResetToken` return `{ rawToken: null }` for an
+ * unknown address on purpose — the caller must not be able to tell an unknown
+ * e-mail from a known one.
  *
  * **Owner off:** the seam fails closed — resolving this port throws
  * `ModuleDisabledError` and the call answers 503 `MODULE_DISABLED`, so nothing
@@ -710,6 +710,22 @@ export interface CustomerPasswordResetPort {
     email: string,
     context?: CustomerAuthenticationOrigin,
   ): Promise<{ rawToken: string | null }>;
+  /**
+   * Counts one self-service reset request for the normalised address in the
+   * customer authentication throttle and reads no account, so it does the same
+   * work whether or not an account has the address. Rejects with 429
+   * `CUSTOMER_AUTHENTICATION_THROTTLED` once the address has asked too often.
+   * Issue #1422: the storefront request calls this and queues the rest.
+   */
+  countResetRequest(email: string, context?: CustomerAuthenticationOrigin): Promise<void>;
+  /**
+   * Looks the normalised address up and, when an account has it, retires every
+   * earlier unconsumed token of the account and mints a new one;
+   * `{ rawToken: null }` otherwise. Not counted in the throttle — the request
+   * that asked for it was, through {@link countResetRequest}. Issue #1422: the
+   * queue consumer that sends the link calls this.
+   */
+  issueResetToken(email: string): Promise<{ rawToken: string | null }>;
   confirmReset(rawToken: string, newPassword: string): Promise<void>;
 }
 

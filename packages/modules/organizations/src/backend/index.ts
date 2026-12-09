@@ -1,4 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Redis } from 'ioredis';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
@@ -117,6 +118,14 @@ import {
   type ModerationStatusChange,
 } from './services/organization-moderation-service.js';
 import { OrganizationEffectivePriceListsService } from './services/organization-effective-pricelists-service.js';
+import { PasswordResetDelivery } from './services/password-reset-delivery.js';
+import {
+  createPasswordResetRequestProducer,
+  passwordResetRequestProcessor,
+  startPasswordResetRequests,
+  type PasswordResetRequestJobLike,
+  type PasswordResetRequestProducer,
+} from './workers/password-reset-request-worker.js';
 import { OrganizationTaxIdValidationService } from './services/organization-tax-id-validation-service.js';
 import {
   SalesRepAssignmentService,
@@ -421,6 +430,17 @@ export interface OrganizationsCradle {
   readonly organizationRoleCache: OrganizationRoleCache;
   readonly organizationRoleService: OrganizationRoleService;
   readonly organizationMergeService: OrganizationMergeService;
+  /**
+   * Issue #1422 — the self-service password-reset request queue: the host's two
+   * queue values, the producer the route queues on, the consumer's body, and
+   * that body as the worker runs it — which is how a test drives the job the
+   * shared test server never consumes.
+   */
+  readonly processRunsWorkers: boolean;
+  readonly moduleQueueRedis: Redis | undefined;
+  readonly organizationsPasswordResetProducer: PasswordResetRequestProducer;
+  readonly organizationsPasswordResetDelivery: PasswordResetDelivery;
+  readonly organizationsPasswordResetProcessor: (job: PasswordResetRequestJobLike) => Promise<unknown>;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -973,6 +993,11 @@ export function registerModule(ctx: ModuleContext): void {
             // above is used.
             readChannelStorefrontUrl: (salesChannelId) =>
               cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),
+            // Issue #1422 — resolved per call, so the registration the
+            // container holds when a request arrives is the one used.
+            passwordResetRequests: {
+              enqueue: (job) => cradle().organizationsPasswordResetProducer.enqueue(job),
+            },
             exposeTestProbe: cradle().organizationsExposeTestProbe,
             // `specs/191-membership-join-requests/` WP-3 — the conflict policy,
             // the join path and the submit on confirmation.
@@ -1471,6 +1496,49 @@ export function registerModule(ctx: ModuleContext): void {
 
   ctx.routes(async (app) => {
     await cradle().organizations(app);
+  });
+
+  /**
+   * Issue #1422 — the self-service password-reset request, served from a queue.
+   * The route counts the address and queues the request for every address; the
+   * consumer looks the address up, mints the token through `customer_accounts`'
+   * port and sends the `customer_password_reset` e-mail. Attached through
+   * `ctx.worker`, so it stops with the module; built only where the host says
+   * this process consumes queues and offers a connection.
+   */
+  ctx.di.register({
+    organizationsPasswordResetProducer: ctx
+      .asFunction(({ moduleQueueRedis }: OrganizationsCradle) => createPasswordResetRequestProducer(moduleQueueRedis))
+      .singleton(),
+    organizationsPasswordResetDelivery: ctx
+      .asFunction(
+        () =>
+          new PasswordResetDelivery({
+            tokens: () => lazyPort<CustomerPasswordResetPort>(ctx, 'passwordResetService'),
+            channelById: (salesChannelId) => cradle().salesChannelResolutionPort.getById(salesChannelId),
+            email: {
+              templateEmail: lazyPort<TemplateEmailPort>(ctx, 'templateEmailPort'),
+              mailer: lazyPort<EmailMailerPort>(ctx, 'emailMailer'),
+            },
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+    organizationsPasswordResetProcessor: ctx
+      .asFunction(({ organizationsPasswordResetDelivery }: OrganizationsCradle) =>
+        passwordResetRequestProcessor(organizationsPasswordResetDelivery),
+      )
+      .singleton(),
+  });
+  ctx.routes(async (app) => {
+    const queues = cradle();
+    app.addHook('onClose', () => queues.organizationsPasswordResetProducer.close());
+    startPasswordResetRequests({
+      delivery: queues.organizationsPasswordResetDelivery,
+      processRunsWorkers: queues.processRunsWorkers,
+      moduleQueueRedis: queues.moduleQueueRedis,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+    });
   });
 
   /**

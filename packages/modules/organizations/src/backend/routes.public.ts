@@ -45,7 +45,7 @@ import {
 import type { OrgTemplateEmail } from './services/org-template-email.js';
 import { memberSessionRole } from './services/member-role-views.js';
 import { requestAccountLanguage } from './services/request-account-language.js';
-import { sendPasswordResetEmail } from './services/password-reset-email.js';
+import type { PasswordResetRequestProducer } from './workers/password-reset-request-worker.js';
 import {
   REGISTRATION_TAX_ID_REGISTERED_EMAIL_CODE,
   buildTaxIdRegisteredEmail,
@@ -93,6 +93,11 @@ export interface OrganizationsPublicDeps {
   templateEmail?: OrgTemplateEmail;
   /** Storefront URL for verify link in the email body. */
   storefrontBaseUrl: string;
+  /**
+   * Issue #1422 — where a self-service password-reset request is queued for
+   * the worker process that looks the address up and sends the link.
+   */
+  passwordResetRequests: Pick<PasswordResetRequestProducer, 'enqueue'>;
   /**
    * Issue #1371 — the storefront origin of a sales channel (its
    * `sales_channels.storefront_url`, else {@link storefrontBaseUrl}), without a
@@ -335,11 +340,9 @@ export async function registerOrganizationsPublicRoutes(
    * is issue #652's PR B.
    *
    * Everything the request knows is read here, **before** the reply, and for
-   * every request whether or not an account matched: the send itself runs after
-   * the 202 (architect ruling on PR #1418) and must not touch `request`,
-   * `currentSalesChannel()` or the request's context once the reply is out.
-   * The sender needs none of them — `transactional_emails` forks its own
-   * EntityManager per send and reads no request-scoped state.
+   * every request alike: it becomes the queued job (issue #1422), and the send
+   * runs in the worker process, which has no request. Nothing here depends on
+   * whether an account has the address.
    */
   const passwordResetScope = async (
     request: FastifyRequest,
@@ -365,62 +368,40 @@ export async function registerOrganizationsPublicRoutes(
     { schema: { body: passwordResetRequestSchema }, config: { salesChannelAccess: 'open' } },
     async (request, reply) => {
       const body = passwordResetRequestSchema.parse(request.body);
-      // The address is handed over as typed — the port folds it, as every
-      // other lookup on that table does. The probe key below is the one place
-      // the folded form is needed here, and it uses the same function so the
-      // key cannot drift from what the lookup matched.
       // Counted per address in the customer authentication throttle; 429
       // `CUSTOMER_AUTHENTICATION_THROTTLED` once the address has asked too
-      // often, whether or not an account has it.
+      // often, whether or not an account has it. The port folds the address
+      // and reads no account.
       const knownDevice = readCustomerKnownDevice(request);
-      const result = await passwordResetService.requestReset(
+      await passwordResetService.countResetRequest(
         body.email,
         knownDevice !== undefined ? { knownDevice } : {},
       );
-      if (deps.latestTokenByEmail && result.rawToken) {
-        deps.latestTokenByEmail.set(`reset:${normalizeEmailAddress(body.email)}`, result.rawToken);
-        deps.latestTokenByEmail.set('__latest_reset__', result.rawToken);
-      }
+      // Issue #1422 — the same job for every address, and nothing else done
+      // here: the worker process looks the address up, mints the token and
+      // sends the link, so a known and an unknown address cost this request
+      // the same. The job holds the request, never a token or a link.
       const scope = await passwordResetScope(request);
+      const job = {
+        normalizedEmail: normalizeEmailAddress(body.email),
+        salesChannelId: scope.channel?.id ?? null,
+        language: scope.language,
+        origin: scope.origin,
+      };
       const log = request.log;
-      // The folded address is the one the lookup matched, which is the
-      // account's own: never mail the link to the address as typed (a
-      // look-alike that folds onto an account must not receive its link).
-      const mail = result.rawToken
-        ? {
-            to: normalizeEmailAddress(body.email),
-            messageId: `customer-pwd-reset.${result.rawToken.slice(0, 8)}`,
-            resetUrl:
-              scope.origin +
-              storefrontPagePathFor({
-                path: `/password-reset/confirm?token=${encodeURIComponent(result.rawToken)}`,
-                channel: scope.channel,
-                requestedLanguage: scope.language,
-              }),
-            salesChannelId: scope.channel?.id ?? null,
-            language: scope.language,
+      // Not awaited, as the send was not (architect ruling on PR #1418): the
+      // reply never waits for the queue's connection. A failure is logged.
+      void deps.passwordResetRequests
+        .enqueue(job)
+        .then((queued) => {
+          if (!queued) {
+            log.warn('[organizations] no queue is composed; the password-reset request was not queued');
           }
-        : null;
-      // Always 202 — defends against account enumeration.
+        })
+        .catch((err: unknown) => {
+          log.error({ err }, '[organizations] the password-reset request could not be queued');
+        });
       reply.status(202).send();
-      if (mail) {
-        // Issue #1371 — the port mints the token and leaves the mail to its
-        // caller, and this caller never sent it. Sent after the reply and not
-        // awaited (architect ruling on PR #1418), so how long the transport
-        // takes says nothing about whether the account exists; a failure is
-        // logged and goes nowhere else. Nothing below reads the request.
-        void sendPasswordResetEmail({ templateEmail: deps.templateEmail, mailer: deps.mailer }, mail)
-          .then((sent) => {
-            // `logged` (issue #186) is the console driver's own answer and
-            // already in the log; only the transport's refusal is named here.
-            if (sent.via === 'mailer' && sent.outcome.status === 'suppressed') {
-              log.warn({ reason: sent.outcome.reason }, '[organizations] the password-reset e-mail was not sent');
-            }
-          })
-          .catch((err: unknown) => {
-            log.error({ err }, '[organizations] the password-reset e-mail could not be sent');
-          });
-      }
       return reply;
     },
   );

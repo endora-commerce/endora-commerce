@@ -61,7 +61,9 @@ plik cookie `b2b_customer_device` przeglądarki przy logowaniu, w drugim kroku i
 przy żądaniu resetu, a zapisuje ten, który ustawia backend.
 
 Gdy dla istniejącego konta rozpoczyna się wstrzymanie, zapisywany jest jeden
-wpis dziennika audytu `customer_account.authentication_throttled`. Jeśli Redis
+wpis dziennika audytu `customer_account.authentication_throttled` — dla błędnych
+haseł i kodów drugiego składnika. Żądanie resetu nie odczytuje żadnego konta, więc
+wstrzymanie żądań resetu jest zapisywane tylko w logu. Jeśli Redis
 nie odpowie w ciągu trzech sekund, próba jest odrzucana z **503
 `CUSTOMER_AUTHENTICATION_UNAVAILABLE`**.
 

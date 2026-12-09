@@ -28,6 +28,9 @@ import { retireResetTokens, withdrawCustomerCredentials } from './credential-wit
  *     returned for the email body. Requests are counted per folded e-mail
  *     address in the customer authentication throttle, known account or
  *     not, and refused with 429 once one address has asked too often.
+ *     The storefront's request splits the two (issue #1422): it only counts
+ *     (`countResetRequest`), and the queue consumer looks the address up and
+ *     mints (`issueResetToken`).
  *   - confirm: validates token (one-shot, expiry), rehashes the new password,
  *     marks the token and every other outstanding token of the account
  *     consumed, then ends all of the account's sessions and withdraws the
@@ -77,6 +80,31 @@ export class PasswordResetService {
       },
     );
     return { rawToken: issued.rawToken };
+  }
+
+  /**
+   * Issue #1422 — the storefront request's half: count the folded address and
+   * read nothing else. The account lookup and the token belong to
+   * {@link issueResetToken}, which the queue consumer runs, so the request does
+   * the same work for every address.
+   */
+  async countResetRequest(email: string, context: CustomerAuthenticationOrigin = {}): Promise<void> {
+    if (!this.throttle) return;
+    await this.throttle.verify(
+      {
+        factor: 'password_reset',
+        account: normalizeEmailAddress(email),
+        ...(context.knownDevice !== undefined ? { knownDevice: context.knownDevice } : {}),
+      },
+      // Never "successful", as in `requestReset`: only the window forgets it.
+      async () => ({ ok: false }),
+    );
+  }
+
+  /** Issue #1422 — the queue consumer's half: the lookup and the token, not counted. */
+  async issueResetToken(email: string): Promise<{ rawToken: string | null }> {
+    const { rawToken } = await this.issueToken(normalizeEmailAddress(email));
+    return { rawToken };
   }
 
   private async issueToken(
