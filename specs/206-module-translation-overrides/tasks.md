@@ -31,7 +31,7 @@ links back here.
 
 ---
 
-## WP-1 — Contracts and the message-format toolkit (phase 1)
+## WP-1 (#2417) — Contracts and the message-format toolkit (phase 1)
 
 **Depends on**: — · **Touches**: `packages/contracts`, `packages/modules/carts/i18n`,
 `packages/modules/carts/src/admin` (one key), `backend/test/unit/_i18n/` · **FRs**: FR-007, FR-014
@@ -52,7 +52,7 @@ links back here.
 
 ---
 
-## WP-2 — Backend core: store, resolver layers, caches, languages, overlay files (phase 1)
+## WP-2 (#2418) — Backend core: store, resolver layers, caches, languages, overlay files (phase 1)
 
 **Depends on**: WP-1 · **Touches**: `_i18n` (`src/backend/services/*`, `entities/`, `migrations/`,
 `routes.admin.ts`, `index.ts`, `manifest.ts` error codes, `i18n/`, `docs/`),
@@ -86,7 +86,7 @@ FR-010, FR-013, FR-014, FR-015 (backend), FR-040–FR-042, FR-050–FR-053, FR-0
 
 ---
 
-## WP-3 — Editor API: queries, Commands, permissions (phase 1)
+## WP-3 (#2419) — Editor API: queries, Commands, permissions (phase 1)
 
 **Depends on**: WP-2 · **Touches**: `_i18n` (`routes.translations.ts`, `services/translation-catalogue-query.ts`,
 `services/translation-override-commands.ts`, `manifest.ts` permissions, `i18n/`),
@@ -110,7 +110,7 @@ FR-062.
 
 ---
 
-## WP-4 — Admin screen: Settings → Translations (phase 1)
+## WP-4 (#2420) — Admin screen: Settings → Translations (phase 1)
 
 **Depends on**: WP-1 (build with a mocked API), merge after WP-3 · **Touches**: `_i18n/src/admin/` (new
 subpath), `_i18n/package.json` exports, `_i18n/src/manifest.ts` (palette action, admin entry),
@@ -132,7 +132,7 @@ FR-020–FR-026, FR-033, FR-043, FR-044, FR-063 · US1–US6, US9.
 
 ---
 
-## WP-5 — Admin kit: plurals, formatting, wider languages (phase 1)
+## WP-5 (#2421) — Admin kit: plurals, formatting, wider languages (phase 1)
 
 **Depends on**: WP-1; the language picker merges after WP-2 · **Touches**:
 `packages/admin-kit/src/i18n/*`, `packages/admin-shell/src/` (profile language picker),
@@ -151,7 +151,7 @@ FR-020–FR-026, FR-033, FR-043, FR-044, FR-063 · US1–US6, US9.
 
 ---
 
-## WP-6 — Backend consumers: channel, palette cache, plural and rich (phase 1)
+## WP-6 (#2422) — Backend consumers: channel, palette cache, plural and rich (phase 1)
 
 **Depends on**: WP-2 · **Touches**: `packages/modules/admin_actions/src/backend/`,
 `packages/modules/customer_notifications/src/backend/`, `packages/modules/cms/src/backend/services/contact-form/`,
@@ -169,7 +169,7 @@ FR-055 · US2-5.
 
 ---
 
-## WP-7 — Storefront surface on the backend (phase 2, stretch for 0.115.0)
+## WP-7 (#2423) — Storefront surface on the backend (phase 2, stretch for 0.115.0)
 
 **Depends on**: WP-3 · **Touches**: `_i18n` (migration, `TranslationCatalogueSnapshot` entity,
 `services/storefront-catalogue.ts`, `routes.storefront.ts`, editor queries for `surface=storefront`,
@@ -186,7 +186,7 @@ FR-055 · US2-5.
 
 ---
 
-## WP-8 — Storefront app (phase 2, stretch for 0.115.0)
+## WP-8 (#2424) — Storefront app (phase 2, stretch for 0.115.0)
 
 **Depends on**: WP-1 (build against a mocked endpoint), merge after WP-7 · **Touches**:
 `storefront/lib/i18n/{messages.ts,format.ts,plural.ts}`, new `storefront/lib/i18n/overrides.ts` +
@@ -205,7 +205,7 @@ FR-039, FR-054 · **Breaking**: B-4.
 
 ---
 
-## WP-9 — CSV export/import and key renames (phase 3, stretch for 0.115.0)
+## WP-9 (#2425) — CSV export/import and key renames (phase 3, stretch for 0.115.0)
 
 **Depends on**: WP-3 (storefront rows once WP-7 merged) · **Touches**: `_i18n`
 (`routes.translations-csv.ts`, `services/translation-csv.ts`, `services/key-renames.ts`, reconciler hook,

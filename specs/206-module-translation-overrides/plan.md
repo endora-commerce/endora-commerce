@@ -81,15 +81,15 @@ docs/docs/upgrading-an-instance/0.115.0.md + docs/i18n/pl/…/0.115.0.md        
 
 | WP | Scope | Depends on | Phase |
 | --- | --- | --- | --- |
-| **WP-1** | Contracts and the message-format toolkit; `carts` plural rename; bundle tag/group CI rule | — | 1 |
-| **WP-2** | Backend core in `_i18n`: table, resolver layers, channel delta, snapshot cache + Redis, enabled languages, request-language widening, overlay override files, status derivation, ETag, nginx gzip | WP-1 | 1 |
-| **WP-3** | Editor API: list/entry/summary queries, Commands, permissions, error codes | WP-2 | 1 |
-| **WP-4** | Admin screen **Settings → Translations**, palette action, operator docs | WP-1 (builds against contracts), merges after WP-3 | 1 |
-| **WP-5** | Admin kit: `tPlural`, `tRich`, wider language types, language picker; migrate admin plural call sites | WP-1; the picker merges after WP-2 | 1 |
-| **WP-6** | Backend consumers: channel passed by out-of-request senders, palette cache invalidation, backend plural/rich | WP-2 | 1 |
-| **WP-7** | Storefront surface on the backend: delivery endpoint, catalogue pull + snapshot, tag revalidation, storefront rows in the editor API | WP-3 | 2 |
-| **WP-8** | Storefront app: catalogue route, override provider for server and client, `tPlural`/`tRich`, `richText` folded in | WP-1 (builds against contracts), merges after WP-7 | 2 |
-| **WP-9** | CSV export/import and `renames.json` | WP-3 (storefront rows once WP-7 is in) | 3 |
+| **WP-1** (#2417) | Contracts and the message-format toolkit; `carts` plural rename; bundle tag/group CI rule | — | 1 |
+| **WP-2** (#2418) | Backend core in `_i18n`: table, resolver layers, channel delta, snapshot cache + Redis, enabled languages, request-language widening, overlay override files, status derivation, ETag, nginx gzip | WP-1 | 1 |
+| **WP-3** (#2419) | Editor API: list/entry/summary queries, Commands, permissions, error codes | WP-2 | 1 |
+| **WP-4** (#2420) | Admin screen **Settings → Translations**, palette action, operator docs | WP-1 (builds against contracts), merges after WP-3 | 1 |
+| **WP-5** (#2421) | Admin kit: `tPlural`, `tRich`, wider language types, language picker; migrate admin plural call sites | WP-1; the picker merges after WP-2 | 1 |
+| **WP-6** (#2422) | Backend consumers: channel passed by out-of-request senders, palette cache invalidation, backend plural/rich | WP-2 | 1 |
+| **WP-7** (#2423) | Storefront surface on the backend: delivery endpoint, catalogue pull + snapshot, tag revalidation, storefront rows in the editor API | WP-3 | 2 |
+| **WP-8** (#2424) | Storefront app: catalogue route, override provider for server and client, `tPlural`/`tRich`, `richText` folded in | WP-1 (builds against contracts), merges after WP-7 | 2 |
+| **WP-9** (#2425) | CSV export/import and `renames.json` | WP-3 (storefront rows once WP-7 is in) | 3 |
 
 **Waves** (at most five sessions at once):
 
