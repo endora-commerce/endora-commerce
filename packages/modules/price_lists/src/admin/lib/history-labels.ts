@@ -15,11 +15,17 @@ import { formatPriceCell, type PriceCellLanguage } from './price-cell.js';
  */
 
 /**
- * The release that first recorded price history (#470 stage 2). Nothing
- * earlier is in the store, and the API cannot say so itself (ruling 6), so the
- * panel says it.
+ * The releases from which the store holds a book's changes (#470 stage 2),
+ * which the API cannot say itself (ruling 6), so the panel says it: price
+ * rows written by a batch (the grid, an import) from 0.111.0, every value
+ * Command — creation, settings, base prices, a copy, product rows — from
+ * 0.112.0. Nothing earlier is in the store.
  */
-export const PRICE_HISTORY_SINCE_RELEASE = '0.115.0';
+export const PRICE_HISTORY_SINCE_RELEASE = '0.111.0';
+export const SETTINGS_HISTORY_SINCE_RELEASE = '0.112.0';
+
+/** The release parameters every "recorded since" sentence takes. */
+export const HISTORY_RELEASES = { release: PRICE_HISTORY_SINCE_RELEASE, settingsRelease: SETTINGS_HISTORY_SINCE_RELEASE } as const;
 
 /** The Commands that write a value change, each with its own heading. */
 const ACTIONS = new Set([

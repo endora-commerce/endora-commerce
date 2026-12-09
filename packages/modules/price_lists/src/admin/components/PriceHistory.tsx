@@ -30,7 +30,7 @@ import {
   TableRow,
 } from '@endora-commerce/admin-kit/ui';
 import {
-  PRICE_HISTORY_SINCE_RELEASE,
+  HISTORY_RELEASES,
   historyActionLabel,
   historyAudienceText,
   historyLineLabel,
@@ -179,9 +179,9 @@ function BookChanges({ book }: { readonly book: PriceBook }): ReactNode {
       history={history}
       copy={{
         hint: t('history.hint'),
-        empty: t('history.empty', { release: PRICE_HISTORY_SINCE_RELEASE }),
-        end: t('history.end', { release: PRICE_HISTORY_SINCE_RELEASE }),
-        truncated: t('history.end', { release: PRICE_HISTORY_SINCE_RELEASE }),
+        empty: t('history.empty', HISTORY_RELEASES),
+        end: t('history.end', HISTORY_RELEASES),
+        truncated: t('history.end', HISTORY_RELEASES),
       }}
       heading={(entry): string => historyActionLabel(t, entry.action)}
       changes={(entry): RecordHistoryChange[] => recordHistoryChanges(entry).filter((change) => change.field in HEADER_FIELDS)}
@@ -366,9 +366,9 @@ function ProductHistory({ book, productId }: { readonly book: PriceBook; readonl
         history={history}
         copy={{
           hint: t('history.product.hint'),
-          empty: t('history.product.empty', { release: PRICE_HISTORY_SINCE_RELEASE }),
-          end: t('history.end', { release: PRICE_HISTORY_SINCE_RELEASE }),
-          truncated: t('history.end', { release: PRICE_HISTORY_SINCE_RELEASE }),
+          empty: t('history.product.empty', HISTORY_RELEASES),
+          end: t('history.end', HISTORY_RELEASES),
+          truncated: t('history.end', HISTORY_RELEASES),
         }}
         heading={(entry): string => historyLineLabel(t, entry.line).label}
         renderLead={(entry): ReactNode => <p className="text-xs text-muted-foreground">{historyActionLabel(t, entry.action)}</p>}

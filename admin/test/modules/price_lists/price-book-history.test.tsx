@@ -12,8 +12,8 @@ import { BOOKS, IDS, PLATFORM_ADMIN, SALES_REP_ACME } from '../../helpers/price-
  * changes a page at a time, a change's lines on demand, one product's lines.
  * Lines are named as the grid names them, with a fallback for a target gone
  * from the catalogue; organization members by name where the reader may see
- * them, the others counted. An empty history says from which release prices
- * are recorded.
+ * them, the others counted. An empty history, and the end of a whole one, say
+ * from which releases prices (0.111.0) and settings (0.112.0) are recorded.
  */
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
@@ -272,13 +272,13 @@ describe('price history — the book’s changes', () => {
     ]);
     expect(historyCalls()).toEqual([`${B}/${book.id}/price-history`, `${B}/${book.id}/price-history?cursor=page-2`]);
     expect(screen.getByText('System')).toBeInTheDocument();
-    expect(screen.getByText('This is the whole price history. Changes before release 0.115.0 were not recorded.')).toBeInTheDocument();
+    expect(screen.getByText('This is the whole price history. Prices are recorded from release 0.111.0 on, settings from 0.112.0.')).toBeInTheDocument();
   });
 
   it('says from which release prices are recorded when nothing is', async () => {
     history.changes = [];
     await open();
-    expect(await screen.findByText('No price changes recorded yet. Prices are recorded from release 0.115.0 on.')).toBeInTheDocument();
+    expect(await screen.findByText('No price changes recorded yet. Prices are recorded from release 0.111.0 on, settings from 0.112.0.')).toBeInTheDocument();
   });
 
   it('says it could not load, and loads again on request', async () => {
@@ -344,7 +344,7 @@ describe('price history — one product', () => {
 
   it('says when the product has no recorded price changes in this book', async () => {
     await open(`?tab=history&product=${IDS.products.P3}`);
-    expect(await screen.findByText('No price changes of this product are recorded in this book. Prices are recorded from release 0.115.0 on.')).toBeInTheDocument();
+    expect(await screen.findByText('No price changes of this product are recorded in this book. Prices are recorded from release 0.111.0 on.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Price history of this product' })).toBeInTheDocument();
   });
 
