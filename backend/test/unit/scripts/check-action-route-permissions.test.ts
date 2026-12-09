@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   analyse,
+  analysePromptTools,
   findAdminRoutes,
+  findPromptTools,
   isSufficient,
   resolveTarget,
   type ActionRecord,
@@ -695,4 +697,101 @@ describe('check-action-route-permissions — the artefact it read (issue #113)',
       fixture.cleanup();
     }
   }, 120_000);
+});
+
+/**
+ * A prompt-assistant tool runs a module's own service on the operator's
+ * behalf, so its `requiredPermission` has to be a code that would let the same
+ * operator do the same thing by hand: one enforced on a route of the tool's own
+ * module, read on a GET for a resolver and on a write verb for a mutation.
+ * `inventory.set_stock_level` declared `catalog:write`, a real code enforced on
+ * `catalog`'s routes and on none of `inventory`'s.
+ */
+describe('check-action-route-permissions — prompt-assistant tools', () => {
+  const INVENTORY_ROUTES = 'modules/inventory/routes.admin.ts';
+  const INVENTORY_TOOLS = 'modules/inventory/prompt-tools.ts';
+  const routes = `
+    app.get('/api/v1/admin/inventory/warehouses', { preHandler: requireAdmin('inventory:read') }, h);
+    app.put('/api/v1/admin/inventory/stock', { preHandler: requireAdmin('inventory:write') }, h);
+  `;
+
+  function tool(kind: 'resolver' | 'mutation', permission: string, id = 'inventory.some_tool'): string {
+    return `
+      const t = {
+        id: '${id}',
+        moduleId: 'inventory',
+        kind: '${kind}',
+        description: 'x',
+        requiredPermission: ${permission},
+        paramsSchema: Schema,
+        execute: async () => ({}),
+      };
+    `;
+  }
+
+  function run(toolsText: string, lookupConstant?: (file: string, name: string) => string | null) {
+    const sourceMap = new Map([
+      [INVENTORY_ROUTES, routes],
+      [INVENTORY_TOOLS, toolsText],
+    ]);
+    return analysePromptTools({
+      sources: sourceMap,
+      ...(lookupConstant ? { lookupConstant: (file: string, name: string) => lookupConstant(file, name) } : {}),
+    }).findings;
+  }
+
+  it('reads every tool declaration with its module, kind and code', () => {
+    const tools = findPromptTools({
+      sources: new Map([[INVENTORY_TOOLS, tool('mutation', "'inventory:write'", 'inventory.set_stock_level')]]),
+    });
+    expect(tools).toEqual([
+      expect.objectContaining({
+        toolId: 'inventory.set_stock_level',
+        moduleId: 'inventory',
+        kind: 'mutation',
+        requiredPermission: 'inventory:write',
+      }),
+    ]);
+  });
+
+  it('does not read a manifest palette action as a tool', () => {
+    const manifestAction = "const a = { id: 'open-inventory', targetRoute: '/inventory', requiredPermission: 'inventory:read' };";
+    expect(findPromptTools({ sources: new Map([['modules/inventory/manifest.ts', manifestAction]]) })).toEqual([]);
+  });
+
+  it('reports a mutation whose code no write route of its module enforces', () => {
+    const findings = run(tool('mutation', "'catalog:write'", 'inventory.set_stock_level'));
+    expect(findings).toEqual([
+      expect.objectContaining({ kind: 'prompt-tool-mismatched', toolId: 'inventory.set_stock_level', declared: 'catalog:write' }),
+    ]);
+  });
+
+  it('reports a resolver whose code no GET route of its module enforces', () => {
+    const findings = run(tool('resolver', "'catalog:read'", 'inventory.search_warehouses'));
+    expect(findings).toEqual([
+      expect.objectContaining({ kind: 'prompt-tool-mismatched', toolId: 'inventory.search_warehouses' }),
+    ]);
+  });
+
+  it('holds a mutation to the write routes, not to the read ones', () => {
+    expect(run(tool('mutation', "'inventory:read'"))).toEqual([
+      expect.objectContaining({ kind: 'prompt-tool-mismatched' }),
+    ]);
+  });
+
+  it('says nothing when the code is the one the equivalent routes enforce', () => {
+    expect(run(tool('mutation', "'inventory:write'") + tool('resolver', "'inventory:read'", 'inventory.other'))).toEqual([]);
+  });
+
+  it('reads a code written as a constant, and reports one it cannot resolve', () => {
+    expect(run(tool('mutation', 'STOCK_WRITE'), (_f, name) => (name === 'STOCK_WRITE' ? 'inventory:write' : null))).toEqual([]);
+    expect(run(tool('mutation', 'STOCK_WRITE'))).toEqual([
+      expect.objectContaining({ kind: 'prompt-tool-unreadable' }),
+    ]);
+  });
+
+  it('reports a tool whose module registers no route of its kind', () => {
+    const text = tool('mutation', "'reports:write'", 'reports.rebuild').replace("moduleId: 'inventory'", "moduleId: 'reports'");
+    expect(run(text)).toEqual([expect.objectContaining({ kind: 'prompt-tool-unresolvable', toolId: 'reports.rebuild' })]);
+  });
 });

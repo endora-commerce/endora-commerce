@@ -18,7 +18,7 @@ import { buildServer } from '../composition/index.js';
 import { HttpError } from '../http/error-envelope.js';
 import { FormRegistry } from '../kernel/forms/registry.js';
 import type { FormSealInput } from '../kernel/forms/seal.js';
-import type { RequireAdminFactory } from '../kernel/ports/require-admin.js';
+import { markAdminGuard, type RequireAdminFactory } from '../kernel/ports/require-admin.js';
 import { registerEffectiveFormsRoutes, registerFormExtensionsAdminRoutes, watchFormLayoutChanges } from './routes.admin.js';
 
 /**
@@ -115,7 +115,7 @@ async function serve(options: { rows?: FormLayoutOverrideRow[]; requireAdmin?: R
   });
   registry.registerFieldSets('widgets', [{ set: SET, writers: [{ on: UPDATE, mode: 'update', writes: ['name', 'code'], project: (data) => ({ after: data as Record<string, unknown>, changed: ['code'] }) }] }]);
   registry.seal(sealInput());
-  const requireAdmin: RequireAdminFactory = options.requireAdmin ?? (() => async () => {});
+  const requireAdmin: RequireAdminFactory = options.requireAdmin ?? (() => markAdminGuard(async () => {}));
   app = await buildServer({
     sessionCookieSecret: 'test-secret-do-not-use-in-production',
     openApi: { title: 'forms test', version: 'test', serverUrl: 'http://localhost' },
@@ -136,7 +136,7 @@ const fieldOf = (body: unknown, formId: string, key: string) =>
 describe('GET /api/v1/admin/effective-forms (193 T024)', () => {
   it('answers the response schema, behind requireAdmin() with no code', async () => {
     const codes: (string | undefined)[] = [];
-    const h = await serve({ requireAdmin: (code) => (codes.push(code), async () => {}) });
+    const h = await serve({ requireAdmin: (code) => (codes.push(code), markAdminGuard(async () => {})) });
     const res = await get(h);
     expect(res.statusCode).toBe(200);
     const body = EffectiveFormsResponseSchema.parse(res.json());
@@ -289,11 +289,11 @@ describe('GET /api/v1/admin/effective-forms (193 T024)', () => {
  * Stands in for the admin guard: a request carrying `x-admin: <codes>` holds
  * those codes; one with none has no session.
  */
-const standInAdminGuard: RequireAdminFactory = (permission) => async (request) => {
+const standInAdminGuard: RequireAdminFactory = (permission) => markAdminGuard(async (request) => {
   const header = request.headers['x-admin'];
   if (typeof header !== 'string') throw new HttpError(401, ERROR_CODES.UNAUTHORIZED, 'Admin session required.');
   if (permission && !header.split(',').includes(permission)) throw new HttpError(403, ERROR_CODES.FORBIDDEN, `Missing permission: ${permission}.`);
-};
+});
 
 const extensions = (h: Harness, headers: Record<string, string> = { 'x-admin': 'platform.modules.read' }) =>
   h.app.inject({ method: 'GET', url: '/api/v1/admin/form-extensions', headers });

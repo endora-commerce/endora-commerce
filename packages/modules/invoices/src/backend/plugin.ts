@@ -8,6 +8,7 @@ import type {
   InvoiceAttachmentFetchPort,
   OrderReadPort,
   OrderRecord,
+  OrganizationPermissionPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
 import {
@@ -60,6 +61,12 @@ export interface InvoicesModuleOptions {
    * switched off.
    */
   orderReadPort: OrderReadPort;
+  /**
+   * `organizations`' permission port — whether a buyer holds
+   * `orders.view_organization`, which widens the ERP-imported sale documents
+   * they read from their own orders' to the Organization's.
+   */
+  organizationPermissions: OrganizationPermissionPort;
   /**
    * This module's bundle, for the names of the lines an invoice itemises
    * beside the products, written in the invoice's language when it is issued
@@ -225,6 +232,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
       saleDocumentAttachments: options.saleDocumentAttachments,
       requireCustomer: options.requireCustomer,
       resolveCustomerContext: options.resolveCustomerContext,
+      organizationPermissions: options.organizationPermissions,
       invoiceService,
       documents: options.documents,
     });

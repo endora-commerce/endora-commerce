@@ -239,6 +239,13 @@ ctx.entityExtensionLoaders([
   Do not repeat the code on the slot contribution: its `readPermission` is deprecated and ignored
   ([Permissions](./admin-form-extensions.md#permissions)).
 
+**Without `readPermission`, an `adminReads` loader or column set is served to anyone who can read
+the host record.** Nothing else stands between the caller and your values: whoever the host's admin
+read route answers — every administrator whose role opens that route, and any other caller the
+route accepts — gets your module's key whenever they ask for it with `?extensions=`. The platform
+does not refuse such a declaration and does not warn about it, because for many modules that is the
+intended reach.
+
 Leave `readPermission` out only when everyone who may read the host may also see your values.
 
 ## Migrating, upgrading and verifying

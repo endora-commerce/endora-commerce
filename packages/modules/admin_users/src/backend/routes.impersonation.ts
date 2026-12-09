@@ -137,7 +137,9 @@ export async function registerImpersonationRoutes(
     },
   );
 
-  app.post('/api/v1/admin/impersonation/end', async (request, reply) => {
+  // No admin guard, declared: the request arrives as the impersonated customer,
+  // and the handler authenticates it from the two cookies it reads.
+  app.post('/api/v1/admin/impersonation/end', { config: { adminGuard: 'none' } }, async (request, reply) => {
     const cookies = (request as { cookies?: Record<string, string | undefined> }).cookies;
     const impersonationCookie = cookies?.[SESSION_COOKIE_NAME];
     const shadow = cookies?.[ADMIN_SHADOW_COOKIE];

@@ -3,7 +3,7 @@ import { PlatformInfoSchema } from '@endora-commerce/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { buildServer } from '../composition/index.js';
-import type { RequireAdminFactory } from '../kernel/ports/require-admin.js';
+import { markAdminGuard, type RequireAdminFactory } from '../kernel/ports/require-admin.js';
 import { registerPlatformInfoRoutes } from './platform-info.js';
 import { PLATFORM_VERSION } from './platform-version.js';
 
@@ -26,7 +26,7 @@ afterEach(async () => {
   app = undefined;
 });
 
-const admits: RequireAdminFactory = () => async () => {};
+const admits: RequireAdminFactory = () => markAdminGuard(async () => {});
 
 async function serve(
   requireAdmin: RequireAdminFactory,
@@ -79,9 +79,9 @@ describe('GET /api/v1/admin/platform-info', () => {
     const asked: Array<string | undefined> = [];
     const refuses: RequireAdminFactory = (permission) => {
       asked.push(permission);
-      return async (_req, reply) => {
+      return markAdminGuard(async (_req, reply) => {
         await reply.status(401).send({ error: { code: 'UNAUTHENTICATED' } });
-      };
+      });
     };
     const served = await serve(refuses);
 

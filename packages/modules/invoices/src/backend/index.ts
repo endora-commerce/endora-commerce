@@ -20,6 +20,7 @@ import type {
   InvoicePdfPort,
   InvoiceReadPort,
   OrderReadPort,
+  OrganizationPermissionPort,
   PaymentAttemptStatus,
   PaymentReadPort,
   ReturnRefundReadPort,
@@ -36,7 +37,11 @@ import { moneySum, supportedLanguageOf } from '@endora-commerce/contracts';
  */
 const CAPTURED: ReadonlySet<PaymentAttemptStatus> = new Set(['paid', 'partially_refunded', 'refunded']);
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
+import {
+  effectiveState,
+  lazyPort,
+  deferRequireAdmin,
+} from '@endora-commerce/platform/kernel';
 import { z } from 'zod';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { FastifyRequest } from 'fastify';
@@ -222,6 +227,11 @@ export function registerModule(ctx: ModuleContext): void {
           // `orders` an operator had switched off. `orders` is already a
           // binding dependency of this manifest and the edge stays fail-closed.
           orderReadPort: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+          // Which of the Organization's ERP-imported sale documents a buyer
+          // reads: the order-invoice rule (`orders.view_organization`).
+          // `organizations` is already a binding dependency of this manifest
+          // and is non-deactivatable, so the edge adds no off-state.
+          organizationPermissions: lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort'),
           translate,
           assetReadPort: lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
           assetsLibrary: lazyPort<AssetsLibraryPort>(ctx, 'assetsLibraryPort'),
@@ -236,8 +246,7 @@ export function registerModule(ctx: ModuleContext): void {
             ctx,
             'settingsReadPort',
           ),
-          requireAdmin: (permission) => async (req, reply) =>
-            ctx.cradle<InvoicesCradle>().requireAdmin(permission)(req, reply),
+          requireAdmin: deferRequireAdmin(() => ctx.cradle<InvoicesCradle>().requireAdmin),
           requireCustomer: (req, reply) =>
             ctx.cradle<InvoicesCradle>().requireCustomer(req, reply),
           // T118c — the platform's own actor resolvers, read per request. Both

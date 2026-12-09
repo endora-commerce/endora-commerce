@@ -477,6 +477,13 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // `reencryptSecretSettings`; the ciphertext, counts, report and option
     // shapes are types and carry no identity.
     //
+    // **128 -> 132 is the same event, on `./kernel` and `./http`:** every
+    // `/api/v1/admin/*` route carries an admin guard or the server does not
+    // start. `./kernel` published `markAdminGuard`, `isAdminGuard`,
+    // `deferRequireAdmin` and `deferRequireAdminAny`, and `./http` published
+    // `AdminRouteWithoutGuardError`, what such a registration throws. Measured,
+    // not computed: the sum moved by four.
+    //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
     // subpath was in the superseded measurement at all, so folding one in would
@@ -486,7 +493,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(128);
+    expect(total).toBe(132);
   });
 
   /**

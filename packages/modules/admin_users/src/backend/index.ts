@@ -24,7 +24,11 @@ import type {
   PermissionReadPort,
 } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyPort, requireModuleEnabled } from '@endora-commerce/platform/kernel';
+import {
+  lazyPort,
+  requireModuleEnabled,
+  deferRequireAdmin,
+} from '@endora-commerce/platform/kernel';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { adminModule } from './plugin.js';
@@ -154,8 +158,7 @@ export function registerModule(ctx: ModuleContext): void {
             'customerAccountReadPort',
           ),
           organizationRoleReadPort: lazyPort<OrganizationRoleReadPort>(ctx, 'organizationRoleReadPort'),
-          requireAdmin: (permission) => async (req, reply) =>
-            ctx.cradle<AdminUsersCradle>().requireAdmin(permission)(req, reply),
+          requireAdmin: deferRequireAdmin(() => ctx.cradle<AdminUsersCradle>().requireAdmin),
           resolveAdminContext: (req) => ctx.cradle<AdminUsersCradle>().adminContextResolver(req),
           // D-96 — the degrade is performed by **not resolving**. The port's
           // gate throws `ModuleDisabledError` when `mfa` is absent, and there

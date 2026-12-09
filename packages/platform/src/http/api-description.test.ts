@@ -3,7 +3,7 @@ import { ERROR_CODES } from '@endora-commerce/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { buildServer } from '../composition/index.js';
-import type { RequireAdminFactory } from '../kernel/ports/require-admin.js';
+import { markAdminGuard, type RequireAdminFactory } from '../kernel/ports/require-admin.js';
 import { registerApiDescriptionRoutes } from '../lifecycle/routes.api-description.js';
 import {
   API_DESCRIPTION_PERMISSION,
@@ -30,7 +30,7 @@ const asked: Array<string | undefined> = [];
 
 const standInAdminGuard: RequireAdminFactory = (permission) => {
   asked.push(permission);
-  return async (request) => {
+  return markAdminGuard(async (request) => {
     const header = request.headers['x-admin'];
     if (typeof header !== 'string') {
       throw new HttpError(401, ERROR_CODES.UNAUTHORIZED, 'Admin session required.');
@@ -38,7 +38,7 @@ const standInAdminGuard: RequireAdminFactory = (permission) => {
     if (permission && !header.split(',').includes(permission)) {
       throw new HttpError(403, ERROR_CODES.FORBIDDEN, `Missing permission: ${permission}.`);
     }
-  };
+  });
 };
 
 async function serve(): Promise<FastifyInstance> {

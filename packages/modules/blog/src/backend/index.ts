@@ -86,8 +86,12 @@ export interface BlogCradle {
   readonly emFactory: () => EntityManager;
   /** Platform-owned. Absent in a deployment that runs without Redis. */
   readonly redis: Redis | undefined;
-  /** Kernel port (`kernel/ports/require-admin.ts`), implemented by `auth`. */
-  readonly requireAdmin: RequireAdminFactory | undefined;
+  /**
+   * Kernel port (`kernel/ports/require-admin.ts`), implemented by `auth`, which
+   * is a non-deactivatable dependency of this manifest. Required: every admin
+   * route of this module is gated by it.
+   */
+  readonly requireAdmin: RequireAdminFactory;
   /** Kernel port — the narrow read slice of the settings store this module uses. */
   readonly settingsReadPort: SettingsServicePort;
   /**
@@ -251,7 +255,7 @@ export function registerModule(ctx: ModuleContext): void {
       urlPrefixService: blogUrlPrefixService,
       urlKeyService: blogUrlKeyService,
       authors: blogAuthors,
-      ...(requireAdmin ? { requireAdmin } : {}),
+      requireAdmin,
     });
   });
 

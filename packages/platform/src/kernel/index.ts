@@ -328,6 +328,10 @@ export {
 } from './crypto/reencryption.js';
 
 export {
+  deferRequireAdmin,
+  deferRequireAdminAny,
+  isAdminGuard,
+  markAdminGuard,
   type AdminPermissionChecker,
   type RequireAdminAnyFactory,
   type RequireAdminFactory,

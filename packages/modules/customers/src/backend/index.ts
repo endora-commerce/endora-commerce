@@ -50,7 +50,11 @@ import {
 } from './admin-search-provider.js';
 import { readChannelSetting as readSetting, type ChannelSettingScope } from './channel-setting.js';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { currentSalesChannel, lazyPort } from '@endora-commerce/platform/kernel';
+import {
+  currentSalesChannel,
+  lazyPort,
+  deferRequireAdmin,
+} from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
@@ -418,8 +422,7 @@ export function registerModule(ctx: ModuleContext): void {
             defaultPreferencePort: lazyPort<DefaultPreferencePort>(ctx, 'defaultPreferencePort'),
             storefrontBaseUrl: cradle().storefrontBaseUrl,
             linkChannel: () => cradle().salesChannelResolutionPort.getSystemDefault(),
-            requireAdmin: (permission) => async (req, reply) =>
-              cradle().requireAdmin(permission)(req, reply),
+            requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
             requireCustomer: (req, reply) => cradle().requireCustomer(req, reply),
             resolveCustomerActor: (req: FastifyRequest) => cradle().customerActorResolver(req),
             resolveModerationActor: (req: FastifyRequest) =>
