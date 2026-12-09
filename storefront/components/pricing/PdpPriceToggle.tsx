@@ -42,6 +42,7 @@ export function PdpPriceToggle(props: {
   return (
     <div className="flex items-start justify-between gap-4">
       <BaseSalePriceBlock
+        t={t}
         basePrice={props.basePrice}
         salePrice={props.salePrice ?? null}
         listPrice={props.listPrice ?? null}

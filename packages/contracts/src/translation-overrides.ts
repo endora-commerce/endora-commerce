@@ -10,7 +10,7 @@
 import { z } from 'zod';
 import { isoDateTimeSchema } from './common.js';
 import { dataEnvelope } from './envelopes.js';
-import { TranslationLanguageSchema } from './platform-language.js';
+import { TranslationLanguageSchema, type TranslationLanguage } from './platform-language.js';
 import { PLURAL_CATEGORIES, TRANSLATION_FINDING_CODES } from './translation-messages.js';
 
 // ---------------------------------------------------------------------------
@@ -279,6 +279,21 @@ export const ListTranslationLanguagesResponseSchema = dataEnvelope(z.array(Trans
 export const RefreshStorefrontCatalogueResponseSchema = dataEnvelope(
   z.object({ hash: z.string().min(1), fetchedAt: isoDateTimeSchema }),
 );
+
+/**
+ * The storefront's Next.js cache tags on its read of the overrides of `language` on a channel —
+ * `i18n:storefront:<language>`, plus `i18n:storefront:<language>:<channelCode>` with a channel.
+ * The one spelling both sides use: the storefront tags its fetch with it, and the backend posts
+ * the language's tag on an instance change and the channel's on a channel change.
+ */
+export function storefrontTranslationCacheTags(
+  language: TranslationLanguage,
+  salesChannelCode: string | null | undefined,
+): string[] {
+  const tags = [`i18n:storefront:${language}`];
+  if (salesChannelCode) tags.push(`i18n:storefront:${language}:${salesChannelCode}`);
+  return tags;
+}
 
 /** `GET /api/v1/i18n/storefront-overrides` — public; the channel is the middleware's. */
 export const StorefrontTranslationOverridesQuerySchema = z.object({

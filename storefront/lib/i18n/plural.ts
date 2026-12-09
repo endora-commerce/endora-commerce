@@ -11,6 +11,7 @@
  * A form a language has beyond these four (`zero`, `two`) falls back to
  * `other`, so a key is never missing.
  *
+ * **Superseded** by `t.plural(base, count)`; the remaining call sites move in #2436.
  * Prefer `t.plural(base, count)` (`./messages`, spec 206): it selects the form
  * with the rules of the language whose group answers — the page's, or English
  * when the page's language has no text for the group — so forms are never mixed

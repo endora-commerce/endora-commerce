@@ -2,6 +2,7 @@ import { cache } from 'react';
 import { unstable_rethrow } from 'next/navigation';
 import {
   StorefrontTranslationOverridesResponseSchema,
+  storefrontTranslationCacheTags,
   translationLanguageOf,
   type TranslationLanguage,
 } from '@endora-commerce/contracts';
@@ -15,7 +16,8 @@ import { rememberRequestOverrides, type TranslationOverrides } from './overrides
  * `research.md` § R8.4). Server-only.
  *
  * One cached read of `GET /api/v1/i18n/storefront-overrides` per language and channel: Next's
- * data cache keeps it `TRANSLATION_OVERRIDES_REVALIDATE_SECONDS` under two tags, which the
+ * data cache keeps it `TRANSLATION_OVERRIDES_REVALIDATE_SECONDS` under the two tags
+ * `storefrontTranslationCacheTags` (`@endora-commerce/contracts`) spells, which the
  * backend posts through `StorefrontRevalidator` (`app/api/revalidate`) — the language's on an
  * instance change, the channel's on a channel change — so an edit shows on the next render with
  * no rebuild. A replica the revalidation did not reach refreshes within the window.
@@ -32,13 +34,6 @@ import { rememberRequestOverrides, type TranslationOverrides } from './overrides
  */
 
 export const TRANSLATION_OVERRIDES_REVALIDATE_SECONDS = 300;
-
-/** `i18n:storefront:<language>`, and `i18n:storefront:<language>:<channel>` with a channel. */
-export function translationOverrideTags(language: TranslationLanguage, salesChannelCode: string | undefined): string[] {
-  const tags = [`i18n:storefront:${language}`];
-  if (salesChannelCode) tags.push(`i18n:storefront:${language}:${salesChannelCode}`);
-  return tags;
-}
 
 /**
  * The overrides of `locale` on `salesChannelCode`, also remembered for the rest of the request so
@@ -84,7 +79,7 @@ async function readEntries(
       headers: { Accept: 'application/json', ...channelHeaders(salesChannelCode) },
       next: {
         revalidate: TRANSLATION_OVERRIDES_REVALIDATE_SECONDS,
-        tags: translationOverrideTags(language, salesChannelCode),
+        tags: storefrontTranslationCacheTags(language, salesChannelCode),
       },
     });
     // 404: a backend without the storefront surface. Not worth a line per render.

@@ -33,6 +33,7 @@ export function RevokeInvitationButton({
   const [failed, setFailed] = useState(false);
 
   return accessConfirmDialog({
+    t,
     locale,
     triggerClassName,
     field: { name: 'invitationId', value: invitationId },

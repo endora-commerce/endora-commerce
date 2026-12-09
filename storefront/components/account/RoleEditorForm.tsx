@@ -171,7 +171,7 @@ export function RoleEditorForm({
           {format(t('account.roles.editor.memberHint'), { role: role?.name ?? '' })}
         </p>
       )}
-      <RolePermissionsFields groups={groups} granted={granted} locale={locale} />
+      <RolePermissionsFields groups={groups} granted={granted} locale={locale} t={t} />
       <div className="b2b-auth__actions flex flex-wrap items-center gap-3">
         <CartSubmitButton
           className="btn btn--dark min-h-11"

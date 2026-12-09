@@ -35,6 +35,7 @@ export function RemoveMemberButton({
   const [failed, setFailed] = useState(false);
 
   return accessConfirmDialog({
+    t,
     locale,
     triggerClassName,
     field: { name: 'memberId', value: memberId },

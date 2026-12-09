@@ -119,7 +119,7 @@ export function ProductBuyActions({
   const selectedUnit = units.find((u) => u.id === unitId) ?? null;
   const floor = orderFloor(product, selectedUnit);
   const qty = clampQuantity(qtyText, floor);
-  const statement = minimumStatement(product, selectedUnit, locale);
+  const statement = minimumStatement(product, selectedUnit, locale, t);
   const statementId = `buy-min-${productId}`;
   const resultingPieces = selectedUnit ? selectedUnit.baseQuantity * qty : null;
 
@@ -264,7 +264,7 @@ export function ProductBuyActions({
               onClick={addToQuote}
               className="btn btn--outline h-[40px] w-full justify-center md:w-auto"
             >
-              {quoteAddButtonLabel(quoteAdded, locale)}
+              {quoteAddButtonLabel(quoteAdded, locale, t)}
             </button>
           ) : null}
         </div>

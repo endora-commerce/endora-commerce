@@ -11,7 +11,10 @@ import { renderRich } from '../i18n/rich';
 
 type Translate = (key: MessageKey) => string;
 
-/** The key of a counted sentence's plural form: `${base}.one` / `.few` / `.many` / `.other`. */
+/**
+ * The key of a counted sentence's plural form: `${base}.one` / `.few` / `.many` / `.other`.
+ * Superseded by `t.plural` (spec 206, FR-015); the remaining call sites move in #2436.
+ */
 export function pluralKey(base: string, count: number, locale: string): MessageKey {
   return `${base}.${pluralForm(count, locale)}` as MessageKey;
 }

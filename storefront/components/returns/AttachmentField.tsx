@@ -216,7 +216,7 @@ export function AttachmentField({
         {held && uploading ? (
           <span className="font-medium text-warn">{t('returns.attachments.waitForUploads')}</span>
         ) : enhanced && rows.length > 0 ? (
-          budgetLine(budget, locale)
+          budgetLine(budget, locale, t)
         ) : null}
       </p>
     </div>

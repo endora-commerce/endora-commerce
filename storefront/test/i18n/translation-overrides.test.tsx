@@ -264,7 +264,7 @@ describe('shared helpers rendered in client components show the override', () =>
     const { AddToRfqButton } = await import('../../components/rfq/AddToRfqButton');
     const html = renderToString(
       <TranslationOverridesProvider value={OVERRIDES}>
-        <AddToRfqButton productId="p1" productSlug="p1" productName="Bolt" locale="pl-PL" minOrderQuantity={10} />
+        <AddToRfqButton productId="p1" productSlug="p1" productName="Bolt" locale="pl-PL" minOrderQuantity={10} withQuantity />
       </TranslationOverridesProvider>,
     );
     expect(html).toContain('Poproś o wycenę');
@@ -324,7 +324,8 @@ describe('client module graph — no bare tForLocale', () => {
 
     const offenders: string[] = [];
     for (const file of graph) {
-      if (file.endsWith(join('lib', 'i18n', 'messages.ts'))) continue;
+      // The translator itself, and the hook that builds it from the provider.
+      if (/lib[\\/]i18n[\\/](messages\.ts|translation-overrides\.tsx)$/.test(file)) continue;
       const source = readFileSync(file, 'utf8');
       for (const match of source.matchAll(/\btForLocale\(/g)) {
         const before = source.slice(Math.max(0, match.index - 4), match.index);

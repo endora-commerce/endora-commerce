@@ -44,7 +44,7 @@ export function AddToRfqButton(props: {
   // The minimum is stated beside the input it constrains (Law of Proximity), in the request
   // locale.
   const statement = props.withQuantity
-    ? minimumStatement({ minOrderQuantity: props.minOrderQuantity }, null, locale)
+    ? minimumStatement({ minOrderQuantity: props.minOrderQuantity }, null, locale, t)
     : null;
   const statementId = `rfq-min-${props.productId}`;
 
@@ -81,7 +81,7 @@ export function AddToRfqButton(props: {
         </>
       ) : null}
       <button type="button" onClick={onAdd} className="btn btn--outline btn--sm">
-        {quoteAddButtonLabel(added, locale)}
+        {quoteAddButtonLabel(added, locale, t)}
       </button>
       {statement ? (
         <p id={statementId} className="m-0 basis-full text-[12px] text-muted">

@@ -424,8 +424,8 @@ export function DraftLine({
   // then reads as invalid (`aria-invalid`), "−" is off and "+" or the fix lifts it to the floor.
   const floor = draftQuantityFloor(minimum);
   const below = floor > 1 && line.quantity < floor;
-  const belowText = below ? belowMinimumText({ belowMinimum: { kind: 'pieces', minimum: floor } }, locale) : null;
-  const statement = !below ? minimumStatement({ minOrderQuantity: minimum }, null, locale) : null;
+  const belowText = below ? belowMinimumText({ belowMinimum: { kind: 'pieces', minimum: floor } }, locale, translate) : null;
+  const statement = !below ? minimumStatement({ minOrderQuantity: minimum }, null, locale, translate) : null;
   const belowId = `rfq-line-${line.productId}-minimum`;
   const [qtyText, setQtyText] = useState<string | null>(null);
   return (
