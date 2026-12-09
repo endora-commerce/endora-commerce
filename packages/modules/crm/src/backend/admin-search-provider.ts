@@ -4,6 +4,7 @@ import type {
   AdminSearchProviderQuery,
   SupportedAdminLanguage,
 } from '@endora-commerce/contracts';
+import type { ActiveQuotesOf } from './services/opportunity-link-target.js';
 
 /** What the Sales Opportunity record type offers global search (`specs/150-admin-global-search/` FR-022). */
 export const OPPORTUNITY_ADMIN_SEARCH_FIELDS: readonly AdminSearchFieldDescriptor[] = [
@@ -36,6 +37,11 @@ export interface OpportunityAdminSearchProviderDeps {
     query: OpportunityAdminSearchQuery,
     language: SupportedAdminLanguage,
   ): Promise<{ rows: OpportunityAdminSearchRow[]; hasMore: boolean }>;
+  /**
+   * `specs/203-quote-led-crm/` research R-13 — an active quote's Opportunity is shown on its
+   * quote's page, so its hit leads there; absent, every hit leads to the CRM's page.
+   */
+  activeQuotes?: ActiveQuotesOf;
 }
 
 /**
@@ -65,15 +71,19 @@ export function createOpportunityAdminSearchProvider(
         },
         query.language,
       );
+      const quotes = deps.activeQuotes && rows.length > 0 ? await deps.activeQuotes(rows.map((row) => row.id)) : new Map();
       return {
         hasMore,
-        hits: rows.map((row) => ({
-          id: row.id,
-          title: `${row.number} · ${row.title}`,
-          subtitle: row.organizationName,
-          status: { code: row.statusCode, label: row.statusName },
-          targetRoute: `/crm/opportunities/${row.id}`,
-        })),
+        hits: rows.map((row) => {
+          const quote = quotes.get(row.id);
+          return {
+            id: row.id,
+            title: `${row.number} · ${row.title}`,
+            subtitle: row.organizationName,
+            status: { code: row.statusCode, label: row.statusName },
+            targetRoute: quote ? `/quote-requests/${quote.id}` : `/crm/opportunities/${row.id}`,
+          };
+        }),
       };
     },
   };

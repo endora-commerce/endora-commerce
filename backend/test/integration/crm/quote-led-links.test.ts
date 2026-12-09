@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { formatOpportunityReferenceToken } from '@endora-commerce/contracts';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -26,7 +27,7 @@ import {
  */
 describe('crm quote-led mode — where a quote’s opportunity is shown (R-13)', () => {
   let h: BackendServerHandle;
-  let rep: { adminUserId: string; undo: () => void };
+  let rep: { cookies: { b2b_session: string }; adminUserId: string; undo: () => void };
   let quote: { id: string; businessId: string; opportunityId: string; payerOrganizationId: string | null };
   let classicId: string;
 
@@ -156,6 +157,54 @@ describe('crm quote-led mode — where a quote’s opportunity is shown (R-13)',
     }
     expect(seen.calendar).not.toBeNull();
     expect(seen.calendar).not.toHaveProperty('quoteRequest');
+  });
+
+  it('the bell leads a recipient to the quote — or nowhere, for one who may not open quotes (A-4)', async () => {
+    type RecordPort = { record: (input: { targetAdminUserId: string; linkPath?: string | null }) => Promise<unknown> };
+    type Notifier = { notify: (notification: Record<string, unknown>) => Promise<unknown> };
+    const handler = await seedCrmAdmin(h.em(), 'quote-led-links-handler', ['crm:read', 'rfqs:handle']);
+    const port = h.container.resolve<RecordPort>('adminNotificationRecordPort');
+    const original = port.record;
+    const links = new Map<string, string | null>();
+    port.record = async (input) => {
+      links.set(input.targetAdminUserId, input.linkPath ?? null);
+      return {};
+    };
+    try {
+      const notifier = h.container.resolve<Notifier>('crmNotifier');
+      const entry = { kind: 'crm.opportunity.assigned', title: 'Assigned', titleMessage: { key: 'notifications.assigned' } };
+      await notifier.notify({ ...entry, targetAdminUserId: handler.adminUserId, opportunityId: quote.opportunityId });
+      await notifier.notify({ ...entry, targetAdminUserId: rep.adminUserId, opportunityId: quote.opportunityId });
+      expect(links.get(handler.adminUserId)).toBe(`/quote-requests/${quote.id}`);
+      expect(links.get(rep.adminUserId)).toBeNull();
+      await notifier.notify({ ...entry, targetAdminUserId: rep.adminUserId, opportunityId: classicId });
+      expect(links.get(rep.adminUserId)).toBe(`/crm/opportunities/${classicId}`);
+    } finally {
+      port.record = original;
+      handler.undo();
+    }
+  });
+
+  it('a mention of a quote’s opportunity names the quote and leads to it — plain text without rfqs:handle (A-4)', async () => {
+    const description = `See ${formatOpportunityReferenceToken('opportunity', quote.opportunityId)}.`;
+    const res = await h.app.inject({
+      method: 'PATCH',
+      url: `${CRM_API}/opportunities/${classicId}`,
+      cookies: CRM_ADMIN,
+      payload: { description },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const references = async (cookies: Record<string, string>) => {
+      const read = await h.app.inject({ method: 'GET', url: `${CRM_API}/opportunities/${classicId}`, cookies });
+      expect(read.statusCode, read.body).toBe(200);
+      return (read.json() as { data: { references: unknown[] } }).data.references;
+    };
+    expect(await references(CRM_ADMIN)).toEqual([
+      { type: 'opportunity', id: quote.opportunityId, available: true, label: quote.businessId, url: `/quote-requests/${quote.id}` },
+    ]);
+    expect(await references(rep.cookies)).toEqual([
+      { type: 'opportunity', id: quote.opportunityId, available: true, label: quote.businessId, url: null },
+    ]);
   });
 
   it('with the mode off the quote’s opportunity reads as a classic one', async () => {

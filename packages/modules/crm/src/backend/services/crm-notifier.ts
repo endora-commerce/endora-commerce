@@ -1,5 +1,6 @@
 import type { AdminNotificationMessage, AdminNotificationRecordPort, OpportunityDocumentKind } from '@endora-commerce/contracts';
 import { effectiveState, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import type { OpportunityLinkTargetOf, OpportunityQuoteTarget } from './opportunity-link-target.js';
 
 /** `not-present` is the operator's choice — the bell is switched off — never a failure. */
 export type CrmNotificationOutcome = 'recorded' | 'not-present';
@@ -149,8 +150,22 @@ export interface CrmNotifier {
  * Where a bell entry about an Opportunity leads: its detail screen in the
  * Admin UI — on the Events tab with one Event marked, when the entry is about
  * an Event. A tab id is part of an address (`src/admin/pages/opportunity-detail/tabs.ts`).
+ *
+ * `specs/203-quote-led-crm/` research R-13 — an active quote's Opportunity
+ * (`quote`, resolved by `opportunity-link-target.ts`) is shown on its quote's
+ * page, on the quote's CRM events tab for an Event; for a reader who may not
+ * open quotes there is no link at all (`null`, A-4). Pure: the caller resolves.
  */
-export function opportunityLinkPath(opportunityId: string, about: { eventId?: string } = {}): string {
+export function opportunityLinkPath(
+  opportunityId: string,
+  about: { eventId?: string } = {},
+  quote: OpportunityQuoteTarget | null = null,
+): string | null {
+  if (quote) {
+    if (!quote.mayOpen) return null;
+    const page = `/quote-requests/${quote.quoteRequestId}`;
+    return about.eventId ? `${page}?tab=crm.events&event=${about.eventId}` : page;
+  }
   const path = `/crm/opportunities/${opportunityId}`;
   return about.eventId ? `${path}?tab=events&event=${about.eventId}` : path;
 }
@@ -192,6 +207,8 @@ export function createCrmNotifier(
   adminNotifications: AdminNotificationRecordPort,
   /** Whether a module is present — the platform's effective state; a test's own. */
   isPresent: (moduleId: string) => boolean = (moduleId) => effectiveState.isPresent(moduleId),
+  /** `specs/203-quote-led-crm/` R-13 — where a link leads for the entry's recipient; absent, the CRM's page. */
+  linkTarget: OpportunityLinkTargetOf = async () => null,
 ): CrmNotifier {
   return {
     async notify(notification: CrmNotification): Promise<CrmNotificationOutcome> {
@@ -222,7 +239,11 @@ export function createCrmNotifier(
         subjectType: 'crm_opportunity',
         subjectId: notification.opportunityId,
         ...text,
-        linkPath: opportunityLinkPath(notification.opportunityId, notification.eventId ? { eventId: notification.eventId } : {}),
+        linkPath: opportunityLinkPath(
+          notification.opportunityId,
+          notification.eventId ? { eventId: notification.eventId } : {},
+          await linkTarget(notification.opportunityId, notification.targetAdminUserId),
+        ),
       });
       return 'recorded';
     },

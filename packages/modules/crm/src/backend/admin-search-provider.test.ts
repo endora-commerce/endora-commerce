@@ -83,3 +83,24 @@ describe('crm admin search provider — mapping', () => {
     });
   });
 });
+
+describe('crm admin search provider — a quote’s opportunity (`specs/203-quote-led-crm/` R-13)', () => {
+  it('leads an active quote’s opportunity to its quote, and every other one to its own screen', async () => {
+    const classic: OpportunityAdminSearchRow = { ...row, id: 'o2', number: 'SZ-0002' };
+    const activeQuotes = vi.fn(async () => new Map([['o1', { id: 'q1', businessId: 'ZO/2026/000001' }]]));
+    const provider = createOpportunityAdminSearchProvider({
+      search: async () => ({ rows: [row, classic], hasMore: false }),
+      activeQuotes,
+    });
+    const result = await provider.search(query());
+    expect(activeQuotes).toHaveBeenCalledWith(['o1', 'o2']);
+    expect(result.hits.map((hit) => hit.targetRoute)).toEqual(['/quote-requests/q1', '/crm/opportunities/o2']);
+  });
+
+  it('asks nothing when there is no hit', async () => {
+    const activeQuotes = vi.fn(async () => new Map<string, { id: string; businessId: string }>());
+    const provider = createOpportunityAdminSearchProvider({ search: async () => ({ rows: [], hasMore: false }), activeQuotes });
+    await provider.search(query());
+    expect(activeQuotes).not.toHaveBeenCalled();
+  });
+});

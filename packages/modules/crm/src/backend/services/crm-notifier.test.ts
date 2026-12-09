@@ -217,3 +217,44 @@ describe('the refused automatic creation’s notice (D-300.60)', () => {
     expect(bellOff.recorded).toEqual([]);
   });
 });
+
+describe('a link to a quote’s opportunity (`specs/203-quote-led-crm/` R-13, A-4)', () => {
+  const id = '00000000-0000-4000-8000-0000000000aa';
+  const eventId = '00000000-0000-4000-8000-0000000000ee';
+  const quoteRequestId = '00000000-0000-4000-8000-0000000000bb';
+
+  it('leads to the quote’s page, and to the Event on its CRM events tab', () => {
+    expect(opportunityLinkPath(id, {}, { quoteRequestId, mayOpen: true })).toBe(`/quote-requests/${quoteRequestId}`);
+    expect(opportunityLinkPath(id, { eventId }, { quoteRequestId, mayOpen: true })).toBe(
+      `/quote-requests/${quoteRequestId}?tab=crm.events&event=${eventId}`,
+    );
+  });
+
+  it('leads nowhere for a reader who may not open quotes — never to the CRM’s page instead', () => {
+    expect(opportunityLinkPath(id, {}, { quoteRequestId, mayOpen: false })).toBeNull();
+    expect(opportunityLinkPath(id, { eventId }, { quoteRequestId, mayOpen: false })).toBeNull();
+  });
+
+  it('is asked for the entry’s recipient, and a classic opportunity keeps the CRM’s page', async () => {
+    const recorded: Array<{ linkPath?: string | null }> = [];
+    const asked: Array<[string, string]> = [];
+    const notifier = createCrmNotifier(
+      { record: async (input: { linkPath?: string | null }) => { recorded.push(input); return {} as never; } } as never,
+      () => true,
+      async (opportunityId, adminUserId) => {
+        asked.push([opportunityId, adminUserId]);
+        return adminUserId === 'may-open' ? { quoteRequestId, mayOpen: true } : adminUserId === 'may-not' ? { quoteRequestId, mayOpen: false } : null;
+      },
+    );
+    const text = crmNotificationText.assigned('OPP-000042');
+    for (const targetAdminUserId of ['may-open', 'may-not', 'classic']) {
+      await notifier.notify({ kind: 'crm.opportunity.assigned', targetAdminUserId, opportunityId: id, ...text });
+    }
+    expect(asked).toEqual([[id, 'may-open'], [id, 'may-not'], [id, 'classic']]);
+    expect(recorded.map((entry) => entry.linkPath)).toEqual([
+      `/quote-requests/${quoteRequestId}`,
+      null,
+      `/crm/opportunities/${id}`,
+    ]);
+  });
+});

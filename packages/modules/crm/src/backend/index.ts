@@ -99,6 +99,7 @@ import {
   type OwnerReadChecks,
 } from './services/owner-read-permissions.js';
 import { createCrmNotifier, type CrmNotifier } from './services/crm-notifier.js';
+import { createOpportunityLinkTargets, type ActiveQuotesOf } from './services/opportunity-link-target.js';
 import { createCrmQuoteRequests, type CrmQuoteRequests } from './services/crm-quote-requests.js';
 import { createCrmProjects, type CrmProjects } from './services/crm-projects.js';
 import { createCrmTasks, type CrmTasks } from './services/crm-tasks.js';
@@ -237,6 +238,13 @@ export function registerModule(ctx: ModuleContext): void {
   const crmQuoteLedGuard = new QuoteLedGuard(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'), () =>
     effectiveState.isPresent('quote_requests'),
   );
+  // `specs/203-quote-led-crm/` research R-13 — where a link to an Opportunity leads, for a recipient.
+  const crmActiveQuotesOf: ActiveQuotesOf = (opportunityIds) =>
+    crmQuoteLedGuard.activeQuotesOf(ctx.cradle<{ emFactory: () => EntityManager }>().emFactory(), opportunityIds);
+  const crmOpportunityLinkTarget = createOpportunityLinkTargets({
+    activeQuotes: crmActiveQuotesOf,
+    permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+  });
   // --- What another module owns (research N-R3, N-R13) ----------------------
   // A linked Order or Quote Request, and a mentioned Order or Product, are
   // their owners' data: each is rendered only for a caller who holds the code
@@ -425,7 +433,11 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
     crmNotifier: ctx
       .asFunction(() =>
-        createCrmNotifier(lazyPort<AdminNotificationRecordPort>(ctx, 'adminNotificationRecordPort')),
+        createCrmNotifier(
+          lazyPort<AdminNotificationRecordPort>(ctx, 'adminNotificationRecordPort'),
+          undefined,
+          crmOpportunityLinkTarget,
+        ),
       )
       .singleton(),
     // Who a text may mention, and telling them (User Story 18): active
@@ -1121,6 +1133,7 @@ export function registerModule(ctx: ModuleContext): void {
             opportunities: crmOpportunityRecords,
             projects: crmProjects,
             mayRead: crmOwnerReadChecks,
+            activeQuotes: crmActiveQuotesOf,
           }),
       )
       .singleton(),
@@ -1512,6 +1525,7 @@ export function registerModule(ctx: ModuleContext): void {
             permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
             sessions: lazyPort<AuthSessionReadPort>(ctx, 'authSessionReadPort'),
             notifier: crmNotifier,
+            linkTarget: crmOpportunityLinkTarget,
             email: createEventReminderEmail({
               sender: () => ctx.cradle<RemindersCradle>().transactionalEmailSenderAccessor(),
               log: (message, context) => ctx.log.warn(context, message),
@@ -1594,6 +1608,7 @@ export function registerModule(ctx: ModuleContext): void {
       createOpportunityAdminSearchProvider({
         search: (query, language) =>
           ctx.cradle<CrmCradle>().crmOpportunityService.searchForAdmin(query, language),
+        activeQuotes: crmActiveQuotesOf,
       }),
     );
   });

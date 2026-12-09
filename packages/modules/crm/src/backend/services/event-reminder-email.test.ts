@@ -157,6 +157,24 @@ describe('the event reminder e-mail’s link into the admin panel', () => {
     expect(sent[0]?.variables?.['event']).not.toHaveProperty('adminUrl');
   });
 
+  // `specs/203-quote-led-crm/` R-13, A-4 — an active quote's Opportunity is shown on its quote's page.
+  const QUOTE = '00000000-0000-4000-8000-00000000b0b0';
+
+  it('links to the Event on its quote’s CRM events tab for a quote’s opportunity', async () => {
+    const { email, sent } = sending({ status: 'sent' }, 'https://shop.example.com/admin');
+    await email.send({ ...INPUT, quote: { quoteRequestId: QUOTE, mayOpen: true } });
+    expect(sent[0]?.variables).toMatchObject({
+      event: { adminUrl: `https://shop.example.com/admin/quote-requests/${QUOTE}?tab=crm.events&event=${INPUT.eventId}` },
+    });
+  });
+
+  it('carries no link for a recipient who may not open quotes, and is still sent with the number', async () => {
+    const { email, sent } = sending({ status: 'sent' }, 'https://shop.example.com/admin');
+    expect(await email.send({ ...INPUT, quote: { quoteRequestId: QUOTE, mayOpen: false } })).toMatchObject({ sent: true });
+    expect(sent[0]?.variables?.['event']).not.toHaveProperty('adminUrl');
+    expect(sent[0]?.variables).toMatchObject({ opportunity: { number: INPUT.number } });
+  });
+
   it('reads the platform’s ADMIN_BASE_URL when no reader is injected', async () => {
     process.env['ADMIN_BASE_URL'] = 'https://shop.example.com/admin/';
     const sent: TransactionalEmailSendInput[] = [];

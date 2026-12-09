@@ -1,4 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { OpportunityLinkTargetOf } from './opportunity-link-target.js';
 import type {
   AdminUserReadPort,
   AdminUserRecord,
@@ -77,6 +78,8 @@ export interface EventReminderServiceDeps {
   sessions: Pick<AuthSessionReadPort, 'lastSeenByAdminUser'>;
   notifier: CrmNotifier;
   email: EventReminderEmail;
+  /** `specs/203-quote-led-crm/` R-13 — where the e-mail's link leads for the recipient; absent, the CRM's page. */
+  linkTarget?: OpportunityLinkTargetOf;
   /** Where a delivery that had to be given back is reported. */
   log: (message: string, context: Record<string, unknown>) => void;
 }
@@ -337,9 +340,11 @@ export class EventReminderService {
       // With no bell entry to find, whether they are online decides nothing.
       const there = inBell && (await this.#seenLately(recipient.id, now));
       if (!there) {
+        const quote = this.deps.linkTarget ? await this.deps.linkTarget(claim.opportunityId, recipient.id) : null;
         const mail = await this.deps.email.send({
           eventId: claim.id,
           opportunityId: claim.opportunityId,
+          ...(quote ? { quote } : {}),
           remindAt: claim.remindAt,
           to: recipient.email,
           preferredLanguage: recipient.preferredLanguage,

@@ -2,6 +2,7 @@ import type { TransactionalEmailSender } from '@endora-commerce/contracts';
 import { configuredAdminBaseUrl, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { EVENT_REMINDER_EMAIL_CODE } from '../email-templates/event-reminder-defaults.js';
 import { opportunityLinkPath } from './crm-notifier.js';
+import type { OpportunityQuoteTarget } from './opportunity-link-target.js';
 
 /**
  * Why the reminder e-mail did not go out. Every one of them is logged and
@@ -37,6 +38,11 @@ export interface EventReminderEmailInput {
   name: string;
   /** When the Event starts, already worded (`domain/event-time.ts`). */
   when: string;
+  /**
+   * `specs/203-quote-led-crm/` R-13 — for an active quote's Opportunity, its quote and whether the
+   * recipient may open quotes; absent or `null`, the CRM's own page.
+   */
+  quote?: OpportunityQuoteTarget | null;
   /** The Opportunity's number. */
   number: string;
 }
@@ -114,8 +120,9 @@ export function createEventReminderEmail(deps: EventReminderEmailDeps): EventRem
       // The bell entry's address, made absolute — or no link at all: never a
       // relative one, which opens nothing from a mail client.
       const base = adminBaseUrl();
-      const adminUrl =
-        base === null ? undefined : `${base}${opportunityLinkPath(input.opportunityId, { eventId: input.eventId })}`;
+      const path = opportunityLinkPath(input.opportunityId, { eventId: input.eventId }, input.quote ?? null);
+      // A recipient who may not open the quote gets the number alone, no link (A-4).
+      const adminUrl = base === null || path === null ? undefined : `${base}${path}`;
       const sender = deps.sender();
       if (!sender) return notSent(input, 'no_sender');
       try {

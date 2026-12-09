@@ -17,6 +17,7 @@ import type { CrmQuoteRequests } from './crm-quote-requests.js';
 import type { CrmTasks } from './crm-tasks.js';
 import { isActiveAdministrator } from './opportunity-assignment-service.js';
 import type { OwnerReadChecks } from './owner-read-permissions.js';
+import type { ActiveQuotesOf } from './opportunity-link-target.js';
 
 export interface ReferenceServiceDeps {
   /** Ports of other modules — lazy, resolved per call, never captured. */
@@ -33,6 +34,11 @@ export interface ReferenceServiceDeps {
   projects: Pick<CrmProjects, 'isPresent' | 'findByIds' | 'resolveMerged'>;
   /** Whether the reader may read each kind of target in the module that owns it. */
   mayRead: Pick<OwnerReadChecks, 'orders' | 'products' | 'quoteRequests' | 'tasks' | 'projects'>;
+  /**
+   * `specs/203-quote-led-crm/` research R-13 — an active quote's Opportunity is named and opened as
+   * its quote; absent, every Opportunity chip is the CRM's own.
+   */
+  activeQuotes?: ActiveQuotesOf;
 }
 
 /** A row of `crm_opportunity_references`, as the saving Command creates it. */
@@ -231,12 +237,26 @@ export class ReferenceService {
     }
     for (const task of tasks) labels.set(`task:${task.id}`, task.number);
     for (const opportunity of opportunities) labels.set(`opportunity:${opportunity.id}`, opportunity.number);
+    // FR-032 — a chip of an active quote's Opportunity names the quote and leads to its page; for a
+    // reader who may not open quotes it is the quote's number as plain text (A-4).
+    const quoteOf =
+      this.deps.activeQuotes && opportunities.length > 0
+        ? await this.deps.activeQuotes(opportunities.map((opportunity) => opportunity.id))
+        : new Map<string, { id: string; businessId: string }>();
+    const mayOpenQuotes = quoteOf.size > 0 ? await this.deps.mayRead.quoteRequests() : false;
+    for (const [opportunityId, quote] of quoteOf) labels.set(`opportunity:${opportunityId}`, quote.businessId);
     const projectNumbers = new Map(projects.map((project) => [project.id, project.number]));
     for (const id of projectIds) {
       const number = projectNumbers.get(projectTarget(id));
       if (number !== undefined) labels.set(`project:${id}`, number);
     }
 
+    const urlOf = (token: OpportunityReferenceToken): string | null => {
+      if (token.type === 'project') return adminUrl({ type: 'project', id: projectTarget(token.id) });
+      const quote = token.type === 'opportunity' ? quoteOf.get(token.id) : undefined;
+      if (quote) return mayOpenQuotes ? adminUrl({ type: 'quote_request', id: quote.id }) : null;
+      return adminUrl(token);
+    };
     return tokens.map((list) =>
       list.map((token) => {
         const label = labels.get(`${token.type}:${token.id}`);
@@ -247,7 +267,7 @@ export class ReferenceService {
               id: token.id,
               available: true,
               label,
-              url: adminUrl(token.type === 'project' ? { type: 'project', id: projectTarget(token.id) } : token),
+              url: urlOf(token),
               ...(token.type === 'order' && orderFacts.has(token.id)
                 ? { order: orderFacts.get(token.id) as OpportunityReferenceOrder }
                 : {}),
