@@ -10,8 +10,8 @@ import { priceBookApi, type ApiClient } from '../../helpers/price-book-admin.js'
  * price-book Command that changes a value writes one `price_list_value_changes`
  * row per book it changed, with one `price_list_row_value_changes` line per
  * added, changed or removed row, in the Command's own transaction, and the
- * audit entry points at it by `valueChangeId` while it keeps its current state
- * (removing the values from the audit entry is Stage 5).
+ * audit entry points at it by `valueChangeId`. Since Stage 5 the entry itself
+ * names what changed and carries no value (`price-book-audit-sentinels.test.ts`).
  *
  * Every write here is to books this file creates, or to the base rows of the
  * fixture's own products (restored at the end), so the assertions and the
@@ -133,7 +133,8 @@ describe('price_lists — every value-changing Command writes the book’s price
     });
     expect(changes[0]!.actor_admin_user_id).not.toBeNull();
     expect(changes[0]!.actor_admin_user_id).toBe(entry!.actorAdminUserId);
-    expect(entry!.stateAfter).toMatchObject({ valueChangeId: changes[0]!.id, name: 'S470-HISTORY-CREATE' });
+    expect(entry!.stateAfter).toMatchObject({ valueChangeId: changes[0]!.id, changedFields: ['audience', 'name', 'priority'] });
+    expect(entry!.stateAfter).not.toHaveProperty('name');
   });
 
   it('rows: added, changed and removed lines with the unrounded amounts; a no-op batch writes no history', async () => {
@@ -156,8 +157,9 @@ describe('price_lists — every value-changing Command writes the book’s price
     expect(added.entries).toHaveLength(1);
     expect(added.changes[0]).toMatchObject({ action: 'price_list.rows_replace', actor_kind: 'admin', header_before: null, header_after: null, line_count: 4 });
     expect(added.entries[0]!.stateAfter).toMatchObject({ valueChangeId: added.changes[0]!.id });
-    // Stage 2 is additive: the value-bearing audit state is still there.
-    expect(added.entries[0]!.stateAfter).toMatchObject({ rows: expect.arrayContaining([expect.objectContaining({ amount: '0.0125' })]) });
+    // Stage 5: the entry counts the rows; their prices are in the history alone.
+    expect(added.entries[0]!.stateAfter).toMatchObject({ changedFields: ['rows'], addedCount: 4 });
+    expect(added.entries[0]!.stateAfter).not.toHaveProperty('rows');
     const addedLines = await linesOf(added.changes[0]!.id);
     expect(addedLines).toHaveLength(4);
     expect(addedLines).toEqual(
@@ -245,7 +247,8 @@ describe('price_lists — every value-changing Command writes the book’s price
       line_count: 0,
     });
     expect(Object.keys(renamed.changes[0]!.header_after!).sort()).toEqual(['name', 'priority']);
-    expect(renamed.entries[0]!.stateAfter).toMatchObject({ valueChangeId: renamed.changes[0]!.id, name: 'S470-HISTORY-HEADER-2' });
+    expect(renamed.entries[0]!.stateAfter).toMatchObject({ valueChangeId: renamed.changes[0]!.id, changedFields: ['endsAt', 'name', 'priority'] });
+    expect(JSON.stringify(renamed.entries[0]!.stateAfter)).not.toContain('S470-HISTORY-HEADER');
 
     const members = await step(book.id, async () =>
       api.patch(`${B}/${book.id}`, {
@@ -331,7 +334,8 @@ describe('price_lists — every value-changing Command writes the book’s price
       line_count: 2,
     });
     const [entry] = await audits(copy.body.data.id);
-    expect(entry!.stateAfter).toMatchObject({ valueChangeId: changes[0]!.id, amountMultiplier: '1.5' });
+    expect(entry!.stateAfter).toMatchObject({ valueChangeId: changes[0]!.id, sourceBookId: source.id });
+    expect(entry!.stateAfter).not.toHaveProperty('amountMultiplier');
     expect(await linesOf(changes[0]!.id)).toEqual(
       expect.arrayContaining([
         // 0.0130 × 1.5, the copy's own stored amount, four places.
