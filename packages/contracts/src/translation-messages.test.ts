@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatPlain,
+  hasMessageTags,
   type MessageNode,
   parseMessage,
   type ParsedMessage,
@@ -534,6 +535,15 @@ describe('renderHtml (§ 6, FR-034, FR-039)', () => {
     expect(html).toBe('&lt;div onclick=&quot;x&quot;&gt;hi&lt;/div&gt; <strong>ok</strong>');
     const emitted = html.match(/<\/?[a-z]+/g) ?? [];
     expect(new Set(emitted)).toEqual(new Set(['<strong', '</strong']));
+  });
+});
+
+describe('hasMessageTags', () => {
+  it('is true only for a message with a valid tag', () => {
+    expect(hasMessageTags('<b>x</b>')).toBe(true);
+    expect(hasMessageTags('a < b <div>')).toBe(false);
+    expect(hasMessageTags('<b>unclosed')).toBe(false);
+    expect(hasMessageTags('{count} items')).toBe(false);
   });
 });
 
