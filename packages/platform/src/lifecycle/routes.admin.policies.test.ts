@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { buildServer } from '../composition/index.js';
 import { HttpError } from '../http/error-envelope.js';
 import { PolicyRegistry } from '../kernel/policies/registry.js';
-import type { RequireAdminFactory } from '../kernel/ports/require-admin.js';
+import { markAdminGuard, type RequireAdminFactory } from '../kernel/ports/require-admin.js';
 import { registerPolicyPointAdminRoutes } from './routes.admin.js';
 
 /**
@@ -63,9 +63,9 @@ async function serve(granted: readonly string[]) {
       installedPackageNames: { vendor_pkg: '@vendor/pkg' },
     },
   );
-  const requireAdmin: RequireAdminFactory = (code) => async () => {
+  const requireAdmin: RequireAdminFactory = (code) => markAdminGuard(async () => {
     if (!granted.includes(code as string)) throw new HttpError(403, 'FORBIDDEN', 'forbidden');
-  };
+  });
   app = await buildServer({
     sessionCookieSecret: 'test-secret-do-not-use-in-production',
     openApi: { title: 'policy points test', version: 'test', serverUrl: 'http://localhost' },

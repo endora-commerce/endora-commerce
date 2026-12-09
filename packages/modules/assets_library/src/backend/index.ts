@@ -15,7 +15,12 @@ import type {
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
-import { effectiveState, lazyPort, resolvePublicApiBaseUrl } from '@endora-commerce/platform/kernel';
+import {
+  effectiveState,
+  lazyPort,
+  resolvePublicApiBaseUrl,
+  deferRequireAdmin,
+} from '@endora-commerce/platform/kernel';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { assetsLibraryModule } from './plugin.js';
@@ -98,8 +103,7 @@ export function registerModule(ctx: ModuleContext): void {
           // right to: a captured guard keeps admitting requests after `auth`
           // goes away. This indirection is what the gate being non-optional
           // buys — there is one guard, and it is always the live one.
-          requireAdmin: (permission) => async (req, reply) =>
-            ctx.cradle<AssetsLibraryCradle>().requireAdmin(permission)(req, reply),
+          requireAdmin: deferRequireAdmin(() => ctx.cradle<AssetsLibraryCradle>().requireAdmin),
           auditLog: auditLogService,
           commandBus,
           logError: (message, context) => ctx.log.error(context, message),

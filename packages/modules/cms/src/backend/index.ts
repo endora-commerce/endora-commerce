@@ -35,7 +35,11 @@ import { CmsBlockReadService } from './services/cms-block-read-port.js';
 import { CmsBlockSeedService } from './services/cms-block-seed-port.js';
 import { storefrontTagsFor } from './services/cms-content-invalidator.js';
 import { CmsPageReadService } from './services/cms-page-read-port.js';
-import { lazyPort, type ModuleContext } from '@endora-commerce/platform/kernel';
+import {
+  lazyPort,
+  type ModuleContext,
+  deferRequireAdmin,
+} from '@endora-commerce/platform/kernel';
 import { CmsReservedSegmentRegistry } from './services/reserved-segment-registry.js';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
@@ -359,8 +363,7 @@ export function registerModule(ctx: ModuleContext): void {
           // Resolved per check rather than captured: Awilix's strict mode
           // refuses a singleton holding the transient `requireAdmin` port, and
           // a captured guard would keep admitting requests after `auth` goes.
-          requireAdmin: (permission) => async (req, reply) =>
-            ctx.cradle<CmsCradle>().requireAdmin(permission)(req, reply),
+          requireAdmin: deferRequireAdmin(() => ctx.cradle<CmsCradle>().requireAdmin),
           // Issue #1809 — the seeded hooks' names in the reader's language,
           // from this module's bundle. Resolved per call, so the gate stays live.
           hookText: (key, language) =>

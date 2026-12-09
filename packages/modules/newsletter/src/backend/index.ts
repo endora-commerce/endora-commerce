@@ -16,7 +16,12 @@ import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { effectiveState, lazyPort, resolvePublicApiBaseUrl } from '@endora-commerce/platform/kernel';
+import {
+  effectiveState,
+  lazyPort,
+  resolvePublicApiBaseUrl,
+  deferRequireAdmin,
+} from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { newsletterModule, type NewsletterModuleOptions } from './plugin.js';
 import { NewsletterAutomationRun } from './entities/newsletter-automation-run.entity.js';
@@ -248,8 +253,7 @@ export function registerModule(ctx: ModuleContext): void {
           // `customer_accounts` declares `nonDeactivatable`, so it has no
           // absent state for a consequence to describe.
           customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
-          requireAdmin: (permission) => async (req, reply) =>
-            ctx.cradle<NewsletterCradle>().requireAdmin(permission)(req, reply),
+          requireAdmin: deferRequireAdmin(() => ctx.cradle<NewsletterCradle>().requireAdmin),
           requireCustomer: (req, reply) =>
             ctx.cradle<NewsletterCradle>().requireCustomer(req, reply),
           resolveAuditContext: (req: FastifyRequest) =>

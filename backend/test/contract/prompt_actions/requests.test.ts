@@ -133,7 +133,7 @@ describe('prompt-actions admin endpoints (T024)', () => {
     expect(parsed.data.plan!.operations).toHaveLength(1);
     const op = parsed.data.plan!.operations[0]!;
     expect(op.toolId).toBe('inventory.set_stock_level');
-    expect(op.requiredPermission).toBe('catalog:write');
+    expect(op.requiredPermission).toBe('inventory:write');
     expect(op.preview.affectedCount).toBe(1);
     expect(op.preview.current).toEqual({ onHand: expect.any(Number) });
     expect(op.preview.headline).toContain('Default');

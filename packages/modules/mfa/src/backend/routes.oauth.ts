@@ -370,8 +370,9 @@ function registerStart(app: FastifyInstance, deps: MfaOAuthDeps, surface: Surfac
   app.get<{ Params: { provider: string }; Querystring: { next?: string; salesChannel?: string; binding?: string } }>(
     `/api/v1/auth/${surface}/oauth/:provider/start`,
     // Feature 154 — reachable whatever the sales-channel access rule decides:
-    // this is how a visitor of a closed store starts signing in.
-    { config: { salesChannelAccess: 'open' } },
+    // this is how a visitor of a closed store starts signing in. The storefront's
+    // `binding` digest is kept out of the request log.
+    { config: { salesChannelAccess: 'open', logMaskedParameters: ['binding'] } },
     async (request, reply) => {
       const salesChannelId = surface === 'customer' ? (currentSalesChannel()?.id ?? null) : null;
       const base = await frontendBase(deps, surface, salesChannelId);
@@ -470,11 +471,12 @@ function registerStart(app: FastifyInstance, deps: MfaOAuthDeps, surface: Surfac
 
 function registerCallback(app: FastifyInstance, deps: MfaOAuthDeps, surface: Surface): void {
   // Feature 154 — reachable whatever the sales-channel access rule decides: the
-  // provider's redirect carries no storefront channel signal.
+  // provider's redirect carries no storefront channel signal. The provider's
+  // one-time `code` and the transaction's `state` are kept out of the request log.
   app.get<{
     Params: { provider: string };
     Querystring: { code?: string; state?: string; error?: string };
-  }>(`/api/v1/auth/${surface}/oauth/:provider/callback`, { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
+  }>(`/api/v1/auth/${surface}/oauth/:provider/callback`, { config: { salesChannelAccess: 'open', logMaskedParameters: ['code', 'state'] } }, async (request, reply) => {
     const provider = parseProvider(request.params.provider);
     const { code, state, error } = request.query;
     // The binding is single-use whatever the outcome: a later attempt starts

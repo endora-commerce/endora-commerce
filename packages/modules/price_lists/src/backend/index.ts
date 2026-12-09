@@ -23,7 +23,10 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { PRICING_SETTING_CODES, type AuditReferenceRegistryPort, type SettingsAdminPort } from '@endora-commerce/contracts';
-import { lazyPort } from '@endora-commerce/platform/kernel';
+import {
+  lazyPort,
+  deferRequireAdmin,
+} from '@endora-commerce/platform/kernel';
 import { registerPriceListAuditReferences } from './services/audit-references.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { priceListsModule, type PriceListsModuleOptions } from './plugin.js';
@@ -206,8 +209,7 @@ export function registerModule(ctx: ModuleContext): void {
             enableStatusSweeper: priceListsEnableStatusSweeper,
             pricingCacheTtlMs: priceListsPricingCacheTtlMs,
             pricingGenerationPublisher: redis,
-            requireAdmin: (permission) => async (req, reply) =>
-              ctx.cradle<PriceListsCradle>().requireAdmin(permission)(req, reply),
+            requireAdmin: deferRequireAdmin(() => ctx.cradle<PriceListsCradle>().requireAdmin),
             resolveAdminAuditContext: (req: FastifyRequest) =>
               ctx.cradle<PriceListsCradle>().priceListsAdminAuditContext(req),
             resolveOrgChain: (orgId) =>

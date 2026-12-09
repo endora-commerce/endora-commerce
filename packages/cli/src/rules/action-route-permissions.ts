@@ -1062,6 +1062,177 @@ export function analyse(
 }
 
 // ---------------------------------------------------------------------------
+// Prompt-assistant tools
+// ---------------------------------------------------------------------------
+
+/**
+ * A prompt-assistant tool (`PromptActionTool`, `@endora-commerce/contracts`)
+ * runs its module's own service on the operator's behalf once they confirm the
+ * plan, and `prompt_actions` lets an operator see and run it only when they hold
+ * its `requiredPermission`. The registry's contribution rule says that code
+ * "mirrors the permission guarding the equivalent manual admin route", and
+ * nothing held it: `inventory.set_stock_level` declared `catalog:write`, a real
+ * code enforced on `catalog`'s routes and on none of `inventory`'s, so an
+ * operator who could not change stock by hand could have the assistant change
+ * it, and one who could was refused it.
+ *
+ * The tool names no route, so the comparison is the closest one the source
+ * supports: the code must be **sufficient for some route of the tool's own
+ * module of the same kind** — a GET for a resolver, a write verb for a
+ * mutation — with sufficiency as {@link isSufficient} defines it for palette
+ * actions. That is a bound, stated rather than implied: a tool whose code opens
+ * a *different* route of its own module of the right kind passes.
+ *
+ * A tool is read where it is written: an object literal carrying a string
+ * `id`, a `kind` of `'resolver'` or `'mutation'`, a `requiredPermission` and an
+ * `execute`. A manifest palette action has no `kind` and no `execute`, so it is
+ * not read as one.
+ */
+export interface PromptToolRecord {
+  /** Path under the walk root, POSIX separators. */
+  readonly file: string;
+  readonly line: number;
+  readonly toolId: string;
+  /** The tool's `moduleId`, or the module the file belongs to when it names none. */
+  readonly moduleId: string | null;
+  readonly kind: 'resolver' | 'mutation';
+  /** `null` when the code is neither a literal nor a constant the resolver can follow. */
+  readonly requiredPermission: string | null;
+}
+
+export type PromptToolFindingKind =
+  | 'prompt-tool-mismatched'
+  | 'prompt-tool-unreadable'
+  | 'prompt-tool-unresolvable';
+
+export interface PromptToolFinding {
+  readonly kind: PromptToolFindingKind;
+  readonly toolId: string;
+  readonly moduleId: string | null;
+  readonly file: string;
+  readonly line: number;
+  readonly declared: string | null;
+  /** What the module's routes of the tool's kind enforce, for the failure message. */
+  readonly enforced: string;
+}
+
+const PROMPT_TOOL_KINDS = new Set(['resolver', 'mutation']);
+
+function propertyInitializer(literal: ts.ObjectLiteralExpression, name: string): ts.Expression | null {
+  for (const property of literal.properties) {
+    if (ts.isPropertyAssignment(property) && property.name.getText() === name) return property.initializer;
+    if (ts.isShorthandPropertyAssignment(property) && property.name.text === name) return property.name;
+    if (ts.isMethodDeclaration(property) && property.name.getText() === name) return null;
+  }
+  return null;
+}
+
+function hasProperty(literal: ts.ObjectLiteralExpression, name: string): boolean {
+  return literal.properties.some(
+    (property) =>
+      (ts.isPropertyAssignment(property) ||
+        ts.isShorthandPropertyAssignment(property) ||
+        ts.isMethodDeclaration(property)) &&
+      property.name.getText() === name,
+  );
+}
+
+/** Every prompt-assistant tool declared in `sources`. */
+export function findPromptTools(input: RouteScanInput): PromptToolRecord[] {
+  const tools: PromptToolRecord[] = [];
+  for (const [file, text] of input.sources) {
+    if (!text.includes('requiredPermission') || !text.includes('execute')) continue;
+    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+    const visit = (node: ts.Node): void => {
+      if (ts.isObjectLiteralExpression(node)) {
+        const idNode = propertyInitializer(node, 'id');
+        const kindNode = propertyInitializer(node, 'kind');
+        const id = idNode === null ? null : stringLiteralOf(idNode);
+        const kind = kindNode === null ? null : stringLiteralOf(kindNode);
+        if (
+          id !== null &&
+          kind !== null &&
+          PROMPT_TOOL_KINDS.has(kind) &&
+          hasProperty(node, 'requiredPermission') &&
+          hasProperty(node, 'execute')
+        ) {
+          const moduleNode = propertyInitializer(node, 'moduleId');
+          const declaredModule = moduleNode === null ? null : stringLiteralOf(moduleNode);
+          const permissionNode = propertyInitializer(node, 'requiredPermission');
+          tools.push({
+            file,
+            line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
+            toolId: id,
+            moduleId: declaredModule ?? moduleIdOf(file, input.hostResidentModules),
+            kind: kind as PromptToolRecord['kind'],
+            requiredPermission: permissionNode === null ? null : readPermissionCode(file, permissionNode, input),
+          });
+        }
+      }
+      node.forEachChild(visit);
+    };
+    sf.forEachChild(visit);
+  }
+  return tools;
+}
+
+/** A literal, or a constant (`NAME` / `MAP.member`) the injected resolver can follow. */
+function readPermissionCode(file: string, node: ts.Expression, input: RouteScanInput): string | null {
+  const literal = stringLiteralOf(node);
+  if (literal !== null) return literal;
+  if (input.lookupConstant === undefined) return null;
+  if (ts.isIdentifier(node)) return input.lookupConstant(file, node.text, null);
+  if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
+    return input.lookupConstant(file, node.expression.text, node.name.text);
+  }
+  return null;
+}
+
+/** Holds each tool's code to the routes of its own module of the same kind. */
+export function comparePromptTools(
+  tools: readonly PromptToolRecord[],
+  routes: readonly AdminRoute[],
+): PromptToolFinding[] {
+  const findings: PromptToolFinding[] = [];
+  for (const tool of tools) {
+    const base = { toolId: tool.toolId, moduleId: tool.moduleId, file: tool.file, line: tool.line };
+    const wanted = (method: string): boolean =>
+      tool.kind === 'resolver' ? method === 'get' : WRITE_METHODS.has(method);
+    const candidates = routes.filter(
+      (route) => route.moduleId === tool.moduleId && wanted(route.method) && route.clauses !== null,
+    );
+    const enforced =
+      candidates.length === 0
+        ? `(no ${tool.kind === 'resolver' ? 'GET' : 'write'} route of ${tool.moduleId ?? 'an unknown module'})`
+        : [...new Set(candidates.map((route) => renderClauses(route.clauses ?? [])))].sort().join(' | ');
+    if (tool.requiredPermission === null) {
+      findings.push({ ...base, kind: 'prompt-tool-unreadable', declared: null, enforced });
+      continue;
+    }
+    if (candidates.length === 0) {
+      findings.push({ ...base, kind: 'prompt-tool-unresolvable', declared: tool.requiredPermission, enforced });
+      continue;
+    }
+    const code = tool.requiredPermission;
+    if (!candidates.some((route) => isSufficient(code, route.clauses ?? []))) {
+      findings.push({ ...base, kind: 'prompt-tool-mismatched', declared: code, enforced });
+    }
+  }
+  return findings;
+}
+
+export interface PromptToolAnalysis {
+  readonly tools: readonly PromptToolRecord[];
+  readonly findings: readonly PromptToolFinding[];
+}
+
+/** Source text in, findings out — the entry a real run and a red proof both take. */
+export function analysePromptTools(input: RouteScanInput): PromptToolAnalysis {
+  const tools = findPromptTools(input);
+  return { tools, findings: comparePromptTools(tools, findAdminRoutes(input).routes) };
+}
+
+// ---------------------------------------------------------------------------
 // CLI
 // ---------------------------------------------------------------------------
 

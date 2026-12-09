@@ -238,6 +238,13 @@ ctx.entityExtensionLoaders([
   nadpisać zapisaną wartość. Nie powtarzaj kodu we wkładzie slotu: jego `readPermission` jest
   przestarzałe i ignorowane ([Uprawnienia](./admin-form-extensions.md#permissions)).
 
+**Bez `readPermission` loader albo kolumny z `adminReads` są udostępniane każdemu, kto może
+odczytać rekord gospodarza.** Nic więcej nie stoi między wywołującym a twoimi wartościami: każdy,
+komu odpowiada trasa odczytu gospodarza w panelu administracyjnym — każdy administrator, którego rola
+otwiera tę trasę, i każdy inny wywołujący, którego ta trasa przyjmuje — dostaje klucz twojego modułu,
+gdy tylko poprosi o niego przez `?extensions=`. Platforma nie odrzuca takiej deklaracji i nie
+ostrzega o niej, bo dla wielu modułów właśnie taki zasięg jest zamierzony.
+
 Pomiń `readPermission` tylko wtedy, gdy każdy, kto może odczytać gospodarza, może też widzieć twoje
 wartości.
 

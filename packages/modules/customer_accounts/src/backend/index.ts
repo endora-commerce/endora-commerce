@@ -35,7 +35,12 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyEntityExtensionReads, lazyPort, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
+import {
+  lazyEntityExtensionReads,
+  lazyPort,
+  type EntityExtensionReads,
+  deferRequireAdmin,
+} from '@endora-commerce/platform/kernel';
 import { registerCustomerAccountAuditReferences } from './services/audit-references.js';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
@@ -850,8 +855,7 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.routes(async (app) => {
     await registerCustomerGroupAdminRoutes(app, {
       customerGroupService: () => ctx.cradle<CustomerAccountsCradle>().customerGroupService,
-      requireAdmin: (permission) => async (req, reply) =>
-        ctx.cradle<CustomerAccountsCradle>().requireAdmin(permission)(req, reply),
+      requireAdmin: deferRequireAdmin(() => ctx.cradle<CustomerAccountsCradle>().requireAdmin),
     });
   });
 

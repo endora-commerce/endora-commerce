@@ -11,6 +11,10 @@
  * freshness and its floors, and it holds `ACTION_PERMISSION_DISAGREEMENTS`
  * below: a ledger is a statement about *this* tree's owner decisions and does
  * not travel. The forwarding specifier is **bare**, never a path into `dist`.
+ *
+ * It also holds the prompt-assistant tools to the same routes
+ * (`analysePromptTools`): a tool's `requiredPermission` must open a route of
+ * the tool's own module of the same kind. That half has no ledger.
  */
 /* eslint-disable no-console -- CLI check: stdout/stderr is the interface. */
 import { readFileSync } from 'node:fs';
@@ -20,6 +24,7 @@ import { pathToFileURL } from 'node:url';
 import { activeOverlayModulesRoot } from '../src/overlay/overlay-roots.js';
 import {
   analyse,
+  analysePromptTools,
   collectRouteSources as walk,
   keyOf,
   renderClauses,
@@ -322,6 +327,15 @@ async function main(): Promise<void> {
     },
     ACTION_PERMISSION_DISAGREEMENTS,
   );
+  // The prompt-assistant tools, read out of the same sources and held to the
+  // same routes: a tool's code is one an operator would need to do the same
+  // thing by hand. No ledger — every finding is a one-line change of code.
+  const promptTools = analysePromptTools({
+    sources,
+    hostResidentModules: layout.hostResidentModules,
+    absolutePathOf: layout.absolutePathOf,
+    lookupConstant: (file, name, property) => resolver.lookup(file, name, property),
+  });
 
   // The second floor, one per half of the comparison: a run that read routes
   // but no action, or actions but no route, cannot answer the question and must
@@ -385,7 +399,8 @@ async function main(): Promise<void> {
     `[action-route-permissions] actions=${actions.length} admin-routes=${result.scan.routes.length} ` +
       `unreadable-paths=${result.scan.unreadablePaths} findings=${result.findings.length} ` +
       `violations=${result.violations.length} ledgered=${result.ledgered.length} ` +
-      `ledger-size=${Object.keys(ACTION_PERMISSION_DISAGREEMENTS).length} stale=${result.stale.length}`,
+      `ledger-size=${Object.keys(ACTION_PERMISSION_DISAGREEMENTS).length} stale=${result.stale.length} ` +
+      `prompt-tools=${promptTools.tools.length} prompt-tool-findings=${promptTools.findings.length}`,
   );
 
   if (result.violations.length > 0) {
@@ -408,8 +423,25 @@ async function main(): Promise<void> {
     console.error('\nStale ledger entries (no longer describe a disagreement — delete them):');
     for (const key of result.stale) console.error(`  - ${key}`);
   }
+  if (promptTools.findings.length > 0) {
+    console.error(
+      "\nA prompt-assistant tool asks for a permission that none of its own module's\n" +
+        'routes of the same kind enforce (a GET for a resolver, a write verb for a\n' +
+        'mutation). Take the code from the route an operator would use to do the same\n' +
+        'thing by hand.\n',
+    );
+    for (const finding of promptTools.findings) {
+      console.error(
+        `  - [${finding.kind}] ${finding.toolId} (${finding.file}:${finding.line})\n` +
+          `      declared: ${finding.declared ?? '(unreadable)'}\n` +
+          `      enforced: ${finding.enforced}`,
+      );
+    }
+  }
 
-  process.exit(result.violations.length > 0 || result.stale.length > 0 ? 1 : 0);
+  process.exit(
+    result.violations.length > 0 || result.stale.length > 0 || promptTools.findings.length > 0 ? 1 : 0,
+  );
 }
 
 // CLI only — importing this module (the unit self-test does) must not scan.

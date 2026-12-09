@@ -7,6 +7,7 @@ import { makeGuardsBeforeValidationOnRoute } from './guards-before-validation.js
 import { HttpError, registerErrorEnvelope } from './error-envelope.js';
 import { ApiInterceptorRegistry, makePreDispatchOnRoute } from './interceptors/index.js';
 import { buildServer } from './server.js';
+import { markAdminGuard } from '../kernel/ports/require-admin.js';
 
 /**
  * The property under test is an ordering one, so it is asked of a real Fastify
@@ -224,7 +225,9 @@ describe('buildServer installs the listener for every route a module mounts', ()
         async (instance) => {
           instance.post(
             '/api/v1/admin/things',
-            { preHandler: forwarded(), schema: { body: bodySchema } },
+            // Marked, as `deferRequireAdmin` marks the closure it returns: an
+            // unmarked guard on an admin path is refused at registration.
+            { preHandler: markAdminGuard(forwarded()), schema: { body: bodySchema } },
             async () => ({ ok: true }),
           );
         },

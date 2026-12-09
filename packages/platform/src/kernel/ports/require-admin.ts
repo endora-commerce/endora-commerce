@@ -80,3 +80,56 @@ export interface AdminPermissionChecker {
  * second answer to the question the decoration already answers.
  */
 export type AdminActorPromotion = (req: FastifyRequest) => void;
+
+/**
+ * The property an admin guard carries, so the platform can tell at route
+ * registration that an `/api/v1/admin/*` route is guarded
+ * (`http/admin-route-guard.ts`). A registered symbol, so two copies of this
+ * file loaded side by side still agree on it.
+ */
+const ADMIN_GUARD = Symbol.for('@endora-commerce/platform/admin-guard');
+
+type Guard = (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
+
+/**
+ * Declare `guard` an admin guard and return it. `auth`'s two factories mark
+ * every guard they return, so a route that writes `preHandler:
+ * requireAdmin('x')` needs nothing more. A module that wraps the guard in a
+ * closure of its own marks the closure — or, for the usual shape, uses
+ * {@link deferRequireAdmin}.
+ */
+export function markAdminGuard<G extends Guard>(guard: G): G {
+  Object.defineProperty(guard, ADMIN_GUARD, { value: true });
+  return guard;
+}
+
+/** Whether `value` is a function {@link markAdminGuard} marked. */
+export function isAdminGuard(value: unknown): boolean {
+  return (
+    typeof value === 'function' &&
+    (value as unknown as Record<symbol, unknown>)[ADMIN_GUARD] === true
+  );
+}
+
+/**
+ * A `RequireAdminFactory` that resolves the real factory on every request.
+ *
+ * A module registers its routes before the container can answer
+ * `requireAdmin`, so it hands its route surface a forwarding factory. Written
+ * as a bare closure, that guard carries no mark and the platform refuses to
+ * register the route; this is the same closure, marked:
+ *
+ * ```ts
+ * requireAdmin: deferRequireAdmin(() => ctx.cradle<MyCradle>().requireAdmin),
+ * ```
+ */
+export function deferRequireAdmin(resolve: () => RequireAdminFactory): RequireAdminFactory {
+  return (permission) => markAdminGuard(async (req, reply) => resolve()(permission)(req, reply));
+}
+
+/** {@link deferRequireAdmin} for the any-of-these-codes guard. */
+export function deferRequireAdminAny(
+  resolve: () => RequireAdminAnyFactory,
+): RequireAdminAnyFactory {
+  return (codes) => markAdminGuard(async (req, reply) => resolve()(codes)(req, reply));
+}

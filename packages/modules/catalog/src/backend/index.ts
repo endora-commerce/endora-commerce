@@ -61,7 +61,12 @@ import type { EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyEntityExtensionReads, lazyPort, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
+import {
+  lazyEntityExtensionReads,
+  lazyPort,
+  type EntityExtensionReads,
+  deferRequireAdmin,
+} from '@endora-commerce/platform/kernel';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import { CATALOG_MERGE_PARTICIPATION_KEY, CatalogMergeParticipant } from './merge/organization-merge-participant.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
@@ -840,8 +845,7 @@ export function registerModule(ctx: ModuleContext): void {
             // `dependencies`; with it absent the gated port throws and the
             // operation fails closed.
             permissionChecker: lazyPort<AdminPermissionChecker>(ctx, 'permissionService'),
-            requireAdmin: (permission) => async (req, reply) =>
-              cradle().requireAdmin(permission)(req, reply),
+            requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
             requireApiKey: requireApiKeyGate,
             requireBoundApiKey: requireBoundApiKeyGate,
             resolveAdminAuditContext: (req: FastifyRequest) =>

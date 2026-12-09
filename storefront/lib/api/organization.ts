@@ -80,7 +80,9 @@ export async function inviteMember(
 }
 
 /**
- * Anonymous — redeem invitation from email link (`POST .../invitations/:token/accept`).
+ * Anonymous — redeem invitation from email link (`POST .../invitations/accept`).
+ * The token travels in the body, never in the path, so no request log between
+ * the storefront and the backend records it.
  */
 export async function acceptInvitation(
   token: string,
@@ -89,8 +91,8 @@ export async function acceptInvitation(
 ): Promise<AcceptInvitationResponse['data']> {
   const result = await apiMutate<AcceptInvitationResponse['data']>({
     method: 'POST',
-    path: `/api/v1/organizations/invitations/${encodeURIComponent(token)}/accept`,
-    body: payload,
+    path: '/api/v1/organizations/invitations/accept',
+    body: { token, ...payload },
     ...(ctx ? { ctx } : {}),
   });
   if (!result.data) {

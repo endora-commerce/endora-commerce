@@ -45,10 +45,14 @@
 import './request-actor.js';
 // The `salesChannelAccess` route option (feature 154), carried the same way.
 import './sales-channel-access-option.js';
+// The `logMaskedParameters` route option, carried the same way.
+import './log-masked-parameters-option.js';
 // The same for `request.responseLanguage()` (feature 155, D3/D4).
 import './response-language.js';
 
 export { HttpError } from './error-envelope.js';
+// Also carries the `adminGuard` route option, the way the imports above carry theirs.
+export { AdminRouteWithoutGuardError } from './admin-route-guard.js';
 export {
   productAudienceOf,
   markPersonalisedPricing,

@@ -32,7 +32,10 @@ import { AvailabilityNotificationOrganizationMergeParticipant, type Availability
  */
 import type { InventoryReservationApplyPort } from '../ports/index.js';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyPort } from '@endora-commerce/platform/kernel';
+import {
+  lazyPort,
+  deferRequireAdmin,
+} from '@endora-commerce/platform/kernel';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
@@ -199,8 +202,7 @@ export function registerModule(ctx: ModuleContext): void {
             'catalogProductAvailabilityPort',
           ),
           mailer: lazyPort<EmailMailerPort>(ctx, 'emailMailer'),
-          requireAdmin: (permission) => async (req, reply) =>
-            ctx.cradle<InventoryCradle>().requireAdmin(permission)(req, reply),
+          requireAdmin: deferRequireAdmin(() => ctx.cradle<InventoryCradle>().requireAdmin),
           requireCustomer: (req, reply) =>
             ctx.cradle<InventoryCradle>().requireCustomer(req, reply),
           resolveCustomerContext: (req: FastifyRequest) =>

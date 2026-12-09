@@ -115,8 +115,8 @@ obliczonymi przez serwer; narzędzia wyłączonych modułów automatycznie znika
 |------|------|------------|
 | `catalog.search_products` | wyszukiwanie | `catalog:read` |
 | `catalog.search_categories` | wyszukiwanie | `catalog:read` |
-| `inventory.search_warehouses` | wyszukiwanie | `catalog:read` |
-| `inventory.set_stock_level` | zmiana | `catalog:write` |
+| `inventory.search_warehouses` | wyszukiwanie | `inventory:read` |
+| `inventory.set_stock_level` | zmiana | `inventory:write` |
 | `catalog.assign_products_to_category` | zmiana | `catalog:write` |
 | `catalog.remove_products_from_category` | zmiana | `catalog:write` |
 | `catalog.set_product_status` | zmiana | `catalog:write` |

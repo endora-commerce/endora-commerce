@@ -10,7 +10,10 @@ import type {
   SearchReindexPort,
 } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyPort } from '@endora-commerce/platform/kernel';
+import {
+  lazyPort,
+  deferRequireAdmin,
+} from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { createSearchQueryPort } from './services/search-query-port.js';
@@ -128,8 +131,7 @@ export function registerModule(ctx: ModuleContext): void {
             'settingsAdminService',
           ),
           credentials: lazyPort<SearchModuleOptions['credentials']>(ctx, 'credentialsService'),
-          requireAdmin: (permission) => async (req, reply) =>
-            ctx.cradle<SearchCradle>().requireAdmin(permission)(req, reply),
+          requireAdmin: deferRequireAdmin(() => ctx.cradle<SearchCradle>().requireAdmin),
           resolveAdminAuditContext: (req) =>
             ctx.cradle<SearchCradle>().adminAuditActorResolver(req),
           // Built here rather than in a root: the enricher is this module's own

@@ -145,6 +145,7 @@ import {
   resolvePublicApiBaseUrl,
 } from '../kernel/public-api-base-url.js';
 import { assertAdminBaseUrlWellFormed } from '../kernel/admin-base-url.js';
+import { assertProductionSecrets } from '../kernel/production-secrets.js';
 import { tenantContextMappingFor } from '../kernel/actor-tenant-context.js';
 import { registerRequestScopeHook } from '../kernel/request-scope-hook.js';
 import {
@@ -610,6 +611,16 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
   const resolvedRegistry = supplied.manifests ?? fallback?.manifests ?? [];
   const ormLifecycle = supplied.orm ?? (fallback?.orm as AppOrmLifecycle);
 
+  // Before the database is opened, refuse a production boot on a key this
+  // instance signs or encrypts with that is a placeholder, shorter than 32
+  // bytes, or — the session and newsletter keys — not set at all. The inputs
+  // are the platform's declaration and every shipped module's manifest `env`
+  // (`../kernel/production-secrets.ts`); outside production nothing is checked.
+  assertProductionSecrets(
+    process.env,
+    resolvedRegistry.flatMap((entry) => entry.manifest.env ?? []),
+  );
+
   const orm = await ormLifecycle.open();
   // `specs/178-extensible-columns/` FR-026 — the declared extension columns are
   // held to the database before anything is composed over it: a column dropped
@@ -891,9 +902,10 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     // question rather than that feature's. It is not a precedent: the six
     // module-named values that once stood beside it were removed (T124).
     //
-    // The fallback chain is the declaration's own sentence: absent, *"newsletter
-    // links are signed with the session key instead"* — and an empty value is
-    // absent (`./newsletter-token-secret.ts`). The **third** fallback
+    // The fallback chain is the declaration's own sentence: absent outside
+    // production, *"newsletter links are signed with the session key instead"* —
+    // and an empty value is absent (`./newsletter-token-secret.ts`). In
+    // production there is no fallback: the boot refuses an unset key above. The **third** fallback
     // the reference deployment carried — a literal `'newsletter-dev-secret'` —
     // is deliberately not reproduced. It is a shipped default signing key,
     // nothing declares it, and a deployment that reached it signed every
@@ -901,6 +913,7 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     newsletterTokenSecret: newsletterTokenSecretFrom(
       process.env['NEWSLETTER_TOKEN_SECRET'],
       process.env['SESSION_COOKIE_SECRET'],
+      process.env['NODE_ENV'] === 'production',
     ),
     // Issue #497 — what a listing seals a cursor with when its next position
     // may name a row the client must not learn about (the catalogue's price

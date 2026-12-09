@@ -14,7 +14,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { buildServer, FormRegistry } from '@endora-commerce/platform/composition';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import { markAdminGuard, type RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { AuditLogEntry, enterSystemScope } from '@endora-commerce/platform/kernel';
 import { FormLayoutOperation, FormLayoutOverride } from '../../helpers/package-entities.js';
 // The package's `dist`, which is the module instance the composed platform
@@ -194,7 +194,9 @@ describe('custom_fields — operator form layout [contract]', () => {
       });
       const requireAdmin: RequireAdminFactory = (code) => {
         gates.push(String(code));
-        return async () => {};
+        // Marked, as the platform's factory marks the guard it returns: an
+        // unmarked guard on an admin path is refused when the route mounts.
+        return markAdminGuard(async () => {});
       };
       fixtureApp = await buildServer({
         sessionCookieSecret: 'test-secret-do-not-use-in-production',

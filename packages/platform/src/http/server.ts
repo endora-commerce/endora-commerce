@@ -10,6 +10,7 @@ import {
 } from '@fastify/type-provider-zod';
 
 import { attachPlatformLogger } from '../kernel/logging.js';
+import { makeAdminRouteGuardOnRoute } from './admin-route-guard.js';
 import { makeGuardsBeforeValidationOnRoute } from './guards-before-validation.js';
 import { registerErrorEnvelope } from './error-envelope.js';
 import {
@@ -18,7 +19,7 @@ import {
   type OpenApiMetadata,
 } from './openapi.js';
 import type { ErrorEnvelopeOptions } from './error-envelope.js';
-import { LOG_REDACT_CENSOR, LOG_REDACT_PATHS } from './log-redaction.js';
+import { LOG_REDACT_CENSOR, LOG_REDACT_PATHS, LOG_SERIALIZERS } from './log-redaction.js';
 import { prettyTransport } from './pretty-transport.js';
 import { parseTrustedProxy, toFastifyTrustProxy, type TrustedProxy } from './trusted-proxy.js';
 import { makeRequestOriginHook, normaliseBrowserOrigins } from './request-origin.js';
@@ -115,6 +116,9 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
         paths: [...LOG_REDACT_PATHS],
         censor: LOG_REDACT_CENSOR,
       },
+      // Masks token path and query parameters on every request line
+      // (`./log-redaction.ts`); Fastify's own `res` and `err` serializers stay.
+      serializers: LOG_SERIALIZERS,
       // Development only, and only when it resolves: a missing `pino-pretty`
       // means JSON lines, never a server that will not start.
       ...(transport === undefined ? {} : { transport }),
@@ -192,6 +196,13 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   app.addHook('onSend', async (request, reply) => {
     reply.header('x-request-id', request.id);
   });
+
+  // Every `/api/v1/admin/*` route carries an admin guard or declares
+  // `config: { adminGuard: 'none' }`; anything else throws as it is registered,
+  // so the server does not start (`admin-route-guard.ts`). Installed first, so
+  // it reads the hooks exactly as the route declared them, and unconditionally:
+  // no composition root may leave it out.
+  app.addHook('onRoute', makeAdminRouteGuardOnRoute());
 
   // A route's guards run before its schema (`guards-before-validation.ts`):
   // the `preHandler` chain a route declares moves to its `preValidation`, so a

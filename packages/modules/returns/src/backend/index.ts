@@ -43,7 +43,12 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { configuredAdminBaseUrl, effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
+import {
+  configuredAdminBaseUrl,
+  effectiveState,
+  lazyPort,
+  deferRequireAdmin,
+} from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { returnsModule, type ReturnsModuleOptions } from './plugin.js';
 import { ReturnEmailNotifier } from './services/return-email-notifier.js';
@@ -275,8 +280,7 @@ export function registerModule(ctx: ModuleContext): void {
             ctx,
             'settingsReadPort',
           ),
-          requireAdmin: (permission) => async (req, reply) =>
-            cradle().requireAdmin(permission)(req, reply),
+          requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
           requireCustomer: (req, reply) => cradle().requireCustomer(req, reply),
           resolveCustomerAccountId: (req) => cradle().customerAccountIdResolver(req),
           resolveAdminUserId: (req) => cradle().adminContextResolver(req).adminUserId,
