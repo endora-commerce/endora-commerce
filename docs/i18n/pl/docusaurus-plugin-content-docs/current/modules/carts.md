@@ -88,8 +88,10 @@ między jego zapisaniem a złożeniem zamówienia; wyszukiwanie porzuconych kosz
 roboczy utworzony ponad godzinę wcześniej, razem z jego pozycjami, i nie dotyka żadnego innego
 koszyka. Robi to także wtedy, gdy próg porzucenia wynosi `0`.
 
-Ponowne wymaganie akceptacji: każda zmiana zawartości koszyka przez kupującego (dodanie lub
-usunięcie pozycji, zmiana ilości, dodanie lub usunięcie kuponu) w koszyku objętym akceptacją cofa
+Ponowne wymaganie akceptacji: każda zmiana zawartości koszyka (dodanie lub usunięcie pozycji,
+zmiana ilości, dodanie lub usunięcie kuponu, zastąpienie pozycji przez ponowne zamówienie lub
+przyjętą ofertę, dołączenie pozycji koszyka gościa przy logowaniu, wybór lub wyzerowanie płatnika,
+aktualizacja ceny pozycji po odrzuceniu zamówienia) w koszyku objętym akceptacją cofa
 go o jeden krok — w tej samej transakcji co zmiana i z wpisem audytu
 `approval_resubmission_required`:
 
@@ -194,6 +196,14 @@ bez akceptacji*. Obowiązuje
 niezależnie od tego, co pokazuje storefront — zarówno dla `POST /api/v1/orders`, jak i dla strony
 kasy. Strona modułu zamówień, w części *Akceptacja koszyka przy składaniu zamówienia*, wymienia
 komunikaty.
+
+Akceptacja obejmuje koszyk w takiej postaci, w jakiej został zaakceptowany: jego pozycje — produkt,
+wariant, ilość i cenę jednostkową — oraz płatnika. Akceptacja je zapisuje, a składanie zamówienia
+przyjmuje koszyk `approved` tylko wtedy, gdy nadal zawiera dokładnie to samo; koszyk o innych
+pozycjach lub innym płatniku zostaje odrzucony w ten sam sposób, z kodem
+`409 ORDER_CART_APPROVAL_REQUIRED`. Koszyk zaakceptowany przed wydaniem 0.115.0 nie ma tego zapisu,
+więc aktualizacja przeniosła każdy taki koszyk, z którego można jeszcze złożyć zamówienie, z powrotem
+do `pending`, aby akceptujący zaakceptował go ponownie.
 
 ### E-maile o akceptacji
 

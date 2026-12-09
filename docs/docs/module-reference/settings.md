@@ -78,3 +78,4 @@ Run these in the root of an instance. In a checkout of the Endora Commerce repos
 | Command | What it does |
 | --- | --- |
 | `pnpm run cli settings cache-clear` | Flush selected (or all) Redis cache namespaces. |
+| `pnpm run cli settings reencrypt-secrets` | Re-encrypt every stored secret setting value under the current key. |

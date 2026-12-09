@@ -1,10 +1,16 @@
-import { lookup } from 'node:dns/promises';
 import { Readable } from 'node:stream';
 import { FEED_DELIVERY_LIMITS, type FeedDeliveryProtocol } from '@endora-commerce/contracts';
 import {
-  refuseForbiddenAddresses,
-  validateDeliveryTargetUrl,
-} from '../delivery-target-url.js';
+  OutboundDestinationRefusedError,
+  outboundAllowListFromEnv,
+  outboundFetchLike,
+  refuseForbiddenOutboundAddresses,
+  resolveOutboundHost,
+  type OutboundAllowList,
+  type OutboundGuardOptions,
+} from '@endora-commerce/platform/http';
+import { validateDeliveryTargetUrl } from '../delivery-target-url.js';
+import { DESTINATION_NOT_ALLOWED_MESSAGE } from '../delivery-destination.js';
 import {
   FeedDeliveryError,
   type FeedDeliveryAdapter,
@@ -31,8 +37,9 @@ import {
  *     time too, but a configuration can also be written by a seed or an overlay,
  *     so the send-time check is the one that actually holds.
  *  2. **Address** — the host is resolved and *every* returned address must be
- *     public (SR-2). A split-horizon name answering with one public and one
- *     private address is the interesting case.
+ *     public or allow-listed (SR-2, the platform's outbound guard). A
+ *     split-horizon name answering with one public and one private address is
+ *     the interesting case.
  *  3. **Redirects** — `redirect: 'manual'`, at most one hop, re-validated
  *     through 1 and 2, and **the headers are re-attached only when the origin is
  *     unchanged** (SR-3). A partner who moves their endpoint keeps working; a
@@ -43,10 +50,11 @@ import {
  * needs the artefact resent is refused rather than silently delivering nothing.
  * The operator is told to point the configuration at the final address.
  *
- * The residual DNS-rebind risk recorded in `taxonomy-source-fetcher.ts` applies
- * here identically and for the same reason (Node re-resolves inside `fetch`);
- * it is bounded by the target being operator-configured and audited, never
- * user-supplied (SR-1).
+ * Steps 1 and 2 run before the request, so a refusal names its reason. The
+ * request itself goes through `outboundFetchLike`, which checks the addresses
+ * again inside the connection's own lookup and connects to exactly the address
+ * it checked: a name cannot answer one address to the check and another to the
+ * connection.
  */
 
 export type HostLookup = (host: string) => Promise<string[]>;
@@ -57,11 +65,8 @@ export interface HttpDeliveryAdapterOptions {
   /** Injected for the same reason. */
   lookupFn?: HostLookup;
   transferTimeoutMs?: number;
-}
-
-async function defaultLookup(host: string): Promise<string[]> {
-  const results = await lookup(host, { all: true, verbatim: true });
-  return results.map((entry) => entry.address);
+  /** How the destination is judged; the deployment's resolver and allow-list unless given. */
+  destination?: Omit<OutboundGuardOptions, 'schemes'>;
 }
 
 export class HttpDeliveryAdapter implements FeedDeliveryAdapter {
@@ -70,11 +75,32 @@ export class HttpDeliveryAdapter implements FeedDeliveryAdapter {
   private readonly fetchFn: typeof fetch;
   private readonly lookupFn: HostLookup;
   private readonly transferTimeoutMs: number;
+  private readonly destination: Omit<OutboundGuardOptions, 'schemes'>;
 
   constructor(options: HttpDeliveryAdapterOptions = {}) {
-    this.fetchFn = options.fetchFn ?? globalThis.fetch;
-    this.lookupFn = options.lookupFn ?? defaultLookup;
+    this.destination = options.destination ?? {};
     this.transferTimeoutMs = options.transferTimeoutMs ?? FEED_DELIVERY_LIMITS.TRANSFER_TIMEOUT_MS;
+    this.fetchFn =
+      options.fetchFn ??
+      outboundFetchLike({ ...this.destination, schemes: ['https:'], timeoutMs: this.transferTimeoutMs });
+    this.lookupFn = options.lookupFn ?? ((host) => this.guardedLookup(host));
+  }
+
+  private allowList(): OutboundAllowList {
+    return this.destination.allowList ?? outboundAllowListFromEnv();
+  }
+
+  /** The platform's resolution: a refused answer is `target_refused`, an absent one `connection_failed`. */
+  private async guardedLookup(host: string): Promise<string[]> {
+    try {
+      const answers = await resolveOutboundHost(host, { ...this.destination, allowList: this.allowList() });
+      return answers.map((answer) => answer.address);
+    } catch (err) {
+      if (err instanceof OutboundDestinationRefusedError && err.reason !== 'unresolved') {
+        throw new FeedDeliveryError('target_refused', DESTINATION_NOT_ALLOWED_MESSAGE);
+      }
+      throw err;
+    }
   }
 
   async send(input: FeedDeliverySendInput): Promise<void> {
@@ -118,7 +144,7 @@ export class HttpDeliveryAdapter implements FeedDeliveryAdapter {
 
   /** Steps 1 and 2 of the guard. Throws `target_refused`; returns the parsed URL. */
   private async resolveTarget(target: FeedDeliveryTarget): Promise<URL> {
-    const shape = validateDeliveryTargetUrl(target.requestUrl ?? '');
+    const shape = validateDeliveryTargetUrl(target.requestUrl ?? '', this.allowList());
     if (!shape.ok) {
       throw new FeedDeliveryError('target_refused', shape.detail);
     }
@@ -126,14 +152,20 @@ export class HttpDeliveryAdapter implements FeedDeliveryAdapter {
     try {
       addresses = await this.lookupFn(shape.url.hostname);
     } catch (err) {
+      if (err instanceof FeedDeliveryError) throw err;
       throw new FeedDeliveryError(
         'connection_failed',
         `The host "${shape.url.hostname}" could not be resolved.`,
         err,
       );
     }
-    const verdict = refuseForbiddenAddresses(shape.url.hostname, addresses);
-    if (!verdict.ok) throw new FeedDeliveryError('target_refused', verdict.detail);
+    const verdict = refuseForbiddenOutboundAddresses(shape.url.hostname, addresses, this.allowList());
+    if (!verdict.ok) {
+      throw new FeedDeliveryError(
+        verdict.reason === 'unresolved' ? 'connection_failed' : 'target_refused',
+        verdict.reason === 'unresolved' ? verdict.detail : DESTINATION_NOT_ALLOWED_MESSAGE,
+      );
+    }
     return shape.url;
   }
 
@@ -178,6 +210,9 @@ export class HttpDeliveryAdapter implements FeedDeliveryAdapter {
         signal: controller.signal,
       } as RequestInit);
     } catch (err) {
+      if (err instanceof OutboundDestinationRefusedError) {
+        throw new FeedDeliveryError('target_refused', DESTINATION_NOT_ALLOWED_MESSAGE);
+      }
       throw new FeedDeliveryError(
         'connection_failed',
         controller.signal.aborted

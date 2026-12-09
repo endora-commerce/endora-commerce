@@ -1,0 +1,5 @@
+---
+"@endora-commerce/mod-organizations": minor
+---
+
+Business registration answers `202 { outcome: 'registration_received' }` for every tax ID and e-mails the outcome to the submitted address: the address verification for a new company, the join-request confirmation, or the new non-deactivatable transactional e-mail `organization_registration_tax_id_registered` when the tax ID belongs to a business account the registrant cannot join. It is never `201`, `409 ORGANIZATION_TAX_ID_EXISTS`, `429 ORGANIZATION_JOIN_REQUEST_LIMIT` or `409 REGISTRATION_CONFLICT_CHANGED`; `409 EMAIL_ALREADY_REGISTERED` and the `422` validations are checked first, in the same order for every tax ID, and the custom fields of both the organization and the first user are validated even when no company is created. `POST /api/v1/organizations/mine/invitations` answers `201` for every address with no account in the inviting organization and allows 30 invitations an hour per organization, then `429 RATE_LIMITED` with `Retry-After`; `InvitationService.invite` takes an optional `{ refuseAddressOfAnotherOrganization }`, which the Admin UI route sets. See the 0.115.0 upgrade notes.

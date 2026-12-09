@@ -3,7 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { CredentialsPort } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyPort } from '@endora-commerce/platform/kernel';
+import { lazyPort, parseEncryptionKeyList } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { registerCredentialsAdminRoutes } from './routes.admin.js';
 import type { ConfigurationTypeRegistry } from './services/configuration-type-registry.js';
@@ -97,6 +97,9 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             registry: lazyPort<ConfigurationTypeRegistry>(ctx, 'configurationTypeRegistry'),
             ...(key === undefined ? {} : { secretEncryptionKey: key }),
+            previousSecretEncryptionKeys: parseEncryptionKeyList(
+              process.env['SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS'],
+            ),
             ...(settings === undefined ? {} : { settings }),
           } as ConstructorParameters<typeof CredentialsService>[0]);
         },

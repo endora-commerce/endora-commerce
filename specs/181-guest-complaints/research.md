@@ -156,6 +156,28 @@ organization (R-2).
   The escape hatch would add an audit row per page view without adding a boundary;
   `GuestCaseAccess` is the boundary.
 
+### Revised 2026-12-07 (owner ruling; D-304)
+
+The third rejected alternative is reversed. The premise it rested on — *anonymous traffic is already
+in system mode* — is what `specs/203-request-scope-anonymous/` removes: a request that identifies
+nobody will get a scope that matches no tenant-scoped row, and a flow that reads such rows for it
+opts in explicitly. So the guest and tracking routes (G1 – G10) **opt in through `withSystemScope`**,
+with D-304's option `{ rows: 'unowned' }` wherever the rows they read carry no organization — which
+is every `ReturnCase` and `ReturnCaseAttachment` a guest reaches. D-304 makes that option part of the
+one escape hatch, not a second one, and the hatch's line names it.
+
+- **Behaviour is unchanged.** `GuestCaseAccess` stays the boundary and keeps keying every query by
+  the session or the opened token; the widening only states, where it happens, the reach the routes
+  already have.
+- **The cost the original rejection named** — one record per page view — is bounded by the
+  persistent hatch writer, which aggregates per flush window.
+- **The gate above is unchanged**: the shared `preHandler` still drops a customer actor and rescopes
+  to no actor, so a signed-in browser reaches the guest routes exactly as a guest does.
+- **When**: stage B3 of `specs/203-request-scope-anonymous/`, which proves it by running
+  `test/contract/returns/guest-*` and `test/integration/returns/guest-*` with the harness's
+  `TEST_ANONYMOUS_SCOPE=strict`. Until B3 lands, the route file's header still describes R-1 as
+  written above.
+
 ## R-2 — Legacy cases with an account and no organization
 
 **Measure first** (quickstart § *Preflight*):

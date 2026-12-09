@@ -87,6 +87,33 @@ describe('payments receive route', () => {
     expect(payments[0]!.status).toBe('paid');
   });
 
+  it('answers 200 for a settlement whose amount differs, leaves it pending, and lists the difference', async () => {
+    const { orderId, paymentId } = await seed();
+
+    const receive = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/payments/receive',
+      ...admin,
+      payload: { paymentId, outcome: 'success', externalReference: 'tx-diff', amount: 12.29, currency: 'PLN' },
+    });
+    expect(receive.statusCode).toBe(200);
+    expect((receive.json() as { data: unknown }).data).toMatchObject({
+      status: 'awaiting_payment',
+      settlementMismatch: { amountDiffers: true, expectedAmount: '12.30', notifiedAmount: '12.29' },
+    });
+
+    const list = await h.app.inject({
+      method: 'GET',
+      url: `/api/v1/admin/orders/${orderId}/payments`,
+      ...admin,
+    });
+    const payments = (list.json() as { data: Array<Record<string, unknown>> }).data;
+    expect(payments[0]).toMatchObject({
+      status: 'awaiting_payment',
+      settlementMismatch: { notifiedAmount: '12.29', notifiedCurrency: 'PLN', externalReference: 'tx-diff' },
+    });
+  });
+
   /**
    * `providerDetails` is a third operator-supplied write path into
    * `payments.provider_details`, and until it was bounded the route persisted

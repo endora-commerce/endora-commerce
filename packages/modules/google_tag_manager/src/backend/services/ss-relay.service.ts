@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { Processor, Queue } from 'bullmq';
+import { UnrecoverableError, type Processor, type Queue } from 'bullmq';
 import { GOOGLE_TAG_MANAGER_SETTING_CODES, type GtmCollectRequest } from '@endora-commerce/contracts';
+import { OutboundDestinationRefusedError } from '@endora-commerce/platform/http';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import type { GtmIngestContext, GtmRelayJobData } from './ss-relay-queue.js';
 import type { SgtmClient, SgtmEvent } from './sgtm-client.js';
@@ -111,7 +112,14 @@ export function makeProcessor(deps: GtmRelayProcessorDeps): Processor<GtmRelayJo
       ...(granted && job.data.userAgent ? { userAgent: job.data.userAgent } : {}),
     };
 
-    await deps.client.send({ baseUrl, ingestPath }, event);
+    try {
+      await deps.client.send({ baseUrl, ingestPath }, event);
+    } catch (err) {
+      // A refused destination is a fact about the configuration: every retry
+      // would be refused the same way, so the event is dropped.
+      if (err instanceof OutboundDestinationRefusedError) throw new UnrecoverableError('destination not allowed');
+      throw err;
+    }
   };
 }
 

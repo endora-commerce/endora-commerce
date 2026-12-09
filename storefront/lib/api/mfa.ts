@@ -168,6 +168,27 @@ export async function unlinkMfaSocialIdentity(
   });
 }
 
+/**
+ * Begin linking a sign-in provider: the account holder's current password or
+ * second-factor code answers a single-use ticket, which the browser is sent to
+ * `/auth/federated/start` with. Refused — `403 CURRENT_PASSWORD_INVALID`, `403
+ * MFA_INVALID_CODE`, `409 MFA_SOCIAL_PROVIDER_ALREADY_LINKED`, `403
+ * IMPERSONATION_NOT_PERMITTED` — as a `StorefrontApiError`.
+ */
+export async function requestMfaSocialLinkTicket(
+  sessionCookie: string,
+  provider: MfaSocialLink['provider'],
+  proof: { password?: string; code?: string },
+): Promise<string> {
+  const res = await apiMutate<{ ticket: string }>({
+    method: 'POST',
+    path: `/api/v1/account/mfa/social-links/${provider}/link`,
+    body: proof,
+    sessionCookie,
+  });
+  return res.data!.ticket;
+}
+
 export async function regenerateMfaRecoveryCodes(
   sessionCookie: string,
   code: string,

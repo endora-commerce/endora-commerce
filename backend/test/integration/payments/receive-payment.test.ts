@@ -152,6 +152,65 @@ describe('ReceivePaymentHandler', () => {
   });
 
   /**
+   * A settlement is applied only when its amount and currency match what the
+   * attempt was owed. A differing one leaves the payment and the order where
+   * they were and is recorded on the attempt for follow-up; a repeat of it
+   * records nothing new, and a later matching one settles the payment.
+   */
+  it('leaves the payment pending and records a settlement whose amount or currency differs', async () => {
+    const { order, payment } = await seedOrderWithPayment(h.em());
+    const handler = new ReceivePaymentHandler(h.em, ...handlerPorts());
+    const differing = {
+      paymentId: payment.id,
+      outcome: 'success' as const,
+      externalReference: 'psp-diff',
+      amount: 122.99,
+      currency: 'PLN',
+    };
+
+    const res = await handler.receive(differing);
+    expect(res).toMatchObject({
+      status: 'awaiting_payment',
+      idempotent: false,
+      settlementMismatch: { amountDiffers: true, expectedAmount: '123.00', notifiedAmount: '122.99' },
+    });
+
+    const reloadedPayment = await h.em().findOne(Payment, { id: payment.id });
+    expect(reloadedPayment!.status).toBe('awaiting_payment');
+    expect(reloadedPayment!.paidAt ?? null).toBeNull();
+    expect(reloadedPayment!.providerDetails).toMatchObject({
+      settlementMismatch: {
+        amountDiffers: true,
+        currencyDiffers: false,
+        expectedAmount: '123.00',
+        expectedCurrency: 'PLN',
+        notifiedAmount: '122.99',
+        notifiedCurrency: 'PLN',
+        externalReference: 'psp-diff',
+      },
+    });
+    const reloadedOrder = await h.em().findOne(Order, { id: order.id }, { refresh: true });
+    expect(reloadedOrder!.status).toBe('new');
+    expect(reloadedOrder!.paymentStatus).toBe('awaiting_payment');
+
+    const repeat = await handler.receive(differing);
+    expect(repeat).toMatchObject({ status: 'awaiting_payment', idempotent: true });
+    const afterRepeat = await h.em().findOne(Payment, { id: payment.id });
+    expect(afterRepeat!.providerDetails).toEqual(reloadedPayment!.providerDetails);
+
+    const currency = await handler.receive({ ...differing, amount: 123, currency: 'EUR' });
+    expect(currency).toMatchObject({
+      status: 'awaiting_payment',
+      settlementMismatch: { amountDiffers: false, currencyDiffers: true, notifiedCurrency: 'EUR' },
+    });
+
+    const matching = await handler.receive({ ...differing, amount: 123, currency: 'PLN' });
+    expect(matching.status).toBe('paid');
+    const paidOrder = await h.em().findOne(Order, { id: order.id }, { refresh: true });
+    expect(paidOrder!.paymentStatus).toBe('paid');
+  });
+
+  /**
    * Feature 085 (FR-001/FR-002/FR-003) — a declined payment holds the order and
    * says so on the money axis.
    *

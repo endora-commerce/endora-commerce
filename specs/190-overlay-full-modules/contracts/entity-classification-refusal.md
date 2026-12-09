@@ -39,7 +39,7 @@ label.
 ## §4 Relation to the static checks
 
 The static checks stay (they fail earlier, in review); this refusal is the backstop for what they
-cannot read — compiled packages and every instance. `../paid-modules` was scanned on 2026-11-23: every
+cannot read — compiled packages and every instance. The commercial modules' checkout was scanned on 2026-11-23: every
 `@Entity(` file there carries a classification decorator, so the refusal changes no paid module's boot.
 
 ## §5 Tests

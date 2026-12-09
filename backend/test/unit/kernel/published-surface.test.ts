@@ -291,6 +291,36 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
     'SecretKeyMissing',
     'SecretKeyInvalid',
   ],
+  /** The body of `settings reencrypt-secrets`; the values sit in kernel tables. */
+  'settings/secret-reencryption.js': [
+    'reencryptSecretSettings',
+    'SecretSettingsReencryptionOptions',
+    'SecretSettingsReencryptionOutcome',
+  ],
+  /** Current + previous keys for every module that stores ciphertext. */
+  'crypto/encryption-key-ring.js': [
+    'ENCRYPTION_KEY_ID_RE',
+    'EncryptionKeyInvalid',
+    'EncryptionKeyRing',
+    'EncryptionKeyUnknown',
+    'parseEncryptionKeyList',
+    'unreadableReason',
+    'AesGcmCiphertext',
+    'EncryptionKeyRingInput',
+    'KeyedCiphertext',
+  ],
+  /** The shared half of every module's `reencrypt-secrets` command. */
+  'crypto/reencryption.js': [
+    'formatReencryptionReport',
+    'parseReencryptionArgs',
+    'reencryptInBatches',
+    'reencryptionHelp',
+    'ReencryptionArgs',
+    'ReencryptionCounts',
+    'ReencryptionReport',
+    'ReencryptionVerdict',
+    'ReencryptInBatchesOptions',
+  ],
   /** Rows 3, 27, 53, 8-as-a-port, 16 — the port types themselves. */
   'ports/require-admin.js': [
     'AdminPermissionChecker',
@@ -636,6 +666,10 @@ const PUBLISHED_HTTP_SURFACE: readonly string[] = [
   'checkOutboundDestination',
   'resolveOutboundHost',
   'outboundFetch',
+  'outboundFetchLike',
+  'assertOutboundDestination',
+  'assertOutboundHost',
+  'outboundDestinationSettingValidator',
   'OutboundDestinationRefusedError',
   'OutboundTransferError',
   'OutboundAddressClass',
@@ -647,6 +681,7 @@ const PUBLISHED_HTTP_SURFACE: readonly string[] = [
   'OutboundGuardOptions',
   'OutboundRequestInit',
   'OutboundFetchOptions',
+  'OutboundFieldOptions',
 ];
 
 /** `src/events/index.ts` — the `./events` subpath, as MR !880 built it. */
@@ -931,11 +966,13 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
     'ModuleRegistrationSink',
   ],
   'kernel/request-scope-hook.ts': ['registerRequestScopeHook'],
-  // The admin arm's degrade when a module behind the scope port is absent. The
-  // test harness writes its own actor → context mapping, and its admin arm
-  // must degrade exactly as the platform's does — so it calls the platform's
-  // function instead of carrying a second `catch`.
-  'kernel/actor-tenant-context.ts': ['adminScopeOrUnresolved'],
+  // The actor → context mapping `composeApp` runs with. The test harness
+  // composes through the kit, not `composeApp`, and scopes its requests with
+  // this function so it tests the mapping production runs
+  // (`specs/203-request-scope-anonymous/`). `adminScopeOrUnresolved` was here
+  // while the harness wrote its own admin arm; with that arm gone it has no
+  // consumer outside the platform.
+  'kernel/actor-tenant-context.ts': ['tenantContextMappingFor'],
   'kernel/logging.ts': ['platformLogger'],
   // T119b. `kernel/public-api-base-url.ts` was here for `absolutizePublicUrl`,
   // and is gone with **D-223**, which took the application's last two reaches

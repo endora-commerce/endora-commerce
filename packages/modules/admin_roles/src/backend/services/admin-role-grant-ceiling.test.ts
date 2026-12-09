@@ -41,7 +41,7 @@ function serviceOver(existing: StoredRole | null): {
   let row = existing;
   const em = {
     findOne: async () => row,
-    create: (_entity: unknown, data: Omit<StoredRole, 'id'>) => {
+    create: (_entity: unknown, data: Omit<StoredRole, 'id'> & { id?: string }) => {
       row = { id: 'new-role', ...data };
       return row;
     },
@@ -50,6 +50,14 @@ function serviceOver(existing: StoredRole | null): {
         flushes += 1;
       },
     }),
+    remove: () => {
+      row = null;
+      return {
+        flush: async () => {
+          flushes += 1;
+        },
+      };
+    },
     flush: async () => {
       flushes += 1;
     },
@@ -215,6 +223,73 @@ describe('AdminRoleService.upsertByCode — on behalf of an administrator', () =
       { grantor: FULL_ACCESS },
     );
     expect(platform.stored()?.requiresTwoFactor).toBe(false);
+  });
+});
+
+const ROLE_ID = '00000000-0000-4000-8000-0000000a7e01';
+
+describe('AdminRoleService.remove — on behalf of an administrator', () => {
+  it('refuses to delete a role holding a permission the administrator does not hold', async () => {
+    const { service, flushes, stored } = serviceOver({
+      id: ROLE_ID,
+      code: 'senior_ops',
+      name: 'Senior ops',
+      permissions: ['orders:read', 'orders:write', 'catalog:write'],
+      requiresTwoFactor: false,
+    });
+
+    await expect(service.remove(ROLE_ID, { grantor: ROLE_MANAGER })).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'ADMIN_ROLE_GRANT_EXCEEDED',
+      details: { permissions: 'orders:write, catalog:write' },
+    });
+    expect(flushes()).toBe(0);
+    expect(stored()?.code).toBe('senior_ops');
+  });
+
+  it('refuses to delete a full-access role for an administrator without full access', async () => {
+    const { service, stored } = serviceOver({
+      id: ROLE_ID,
+      code: 'everything',
+      name: 'Everything',
+      permissions: ['*'],
+      requiresTwoFactor: false,
+    });
+
+    await expect(service.remove(ROLE_ID, { grantor: ROLE_MANAGER })).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'ADMIN_ROLE_GRANT_EXCEEDED',
+      details: { permissions: '*' },
+    });
+    expect(stored()?.code).toBe('everything');
+  });
+
+  it('deletes an unassigned role within the administrator\'s permissions', async () => {
+    const { service, stored } = serviceOver({
+      id: ROLE_ID,
+      code: 'order_desk',
+      name: 'Order desk',
+      permissions: ['orders:read'],
+      requiresTwoFactor: false,
+    });
+
+    await service.remove(ROLE_ID, { grantor: ROLE_MANAGER });
+
+    expect(stored()).toBeNull();
+  });
+
+  it('lets a full-access administrator delete any unassigned role', async () => {
+    const { service, stored } = serviceOver({
+      id: ROLE_ID,
+      code: 'senior_ops',
+      name: 'Senior ops',
+      permissions: ['catalog:write'],
+      requiresTwoFactor: false,
+    });
+
+    await service.remove(ROLE_ID, { grantor: FULL_ACCESS });
+
+    expect(stored()).toBeNull();
   });
 });
 

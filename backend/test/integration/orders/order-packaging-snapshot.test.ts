@@ -42,11 +42,11 @@ describe('Cart → Order packaging snapshot (043)', () => {
         acceptedTermsVersion: '1.0.0',
       },
     });
-    expect(register.statusCode).toBe(201);
+    expect(register.statusCode).toBe(202);
 
     const { token } = (await h.app.inject({ method: 'GET', url: '/api/v1/_test/latest-verification-token' })).json() as { token: string };
     await h.app.inject({ method: 'POST', url: '/api/v1/auth/email-verification/verify', payload: { token } });
-    await approveRegisteredOrganization(h, registeredOrganizationId(register));
+    await approveRegisteredOrganization(h, await registeredOrganizationId(h, email));
 
     const login = await h.app.inject({
       method: 'POST',

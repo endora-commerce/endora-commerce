@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EMAIL_VERIFICATION_DEFAULT, ORGANIZATION_INVITATION_DEFAULT, PASSWORD_RESET_DEFAULT } from './transactional-defaults.js';
 import { JOIN_REQUEST_EMAIL_CONFIRMATION_CODE, JOIN_REQUEST_EMAIL_CONFIRMATION_DEFAULT } from './join-request-defaults.js';
+import { REGISTRATION_TAX_ID_REGISTERED_DEFAULT, REGISTRATION_TAX_ID_REGISTERED_EMAIL_CODE } from './registration-outcome-defaults.js';
 
 /**
  * Issue #1809 — why each of this module's protected e-mails cannot be switched
@@ -20,6 +21,8 @@ const PROTECTED: Record<string, { nonDeactivatable: { reason: string } }> = {
   customer_password_reset: PASSWORD_RESET_DEFAULT,
   // `specs/191-membership-join-requests/` — without it the address is never confirmed.
   [JOIN_REQUEST_EMAIL_CONFIRMATION_CODE]: JOIN_REQUEST_EMAIL_CONFIRMATION_DEFAULT,
+  // The registrant's only answer when the tax ID already has a business account.
+  [REGISTRATION_TAX_ID_REGISTERED_EMAIL_CODE]: REGISTRATION_TAX_ID_REGISTERED_DEFAULT,
 };
 
 describe.each(Object.entries(PROTECTED))('%s', (code, defaults) => {

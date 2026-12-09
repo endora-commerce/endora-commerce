@@ -72,6 +72,10 @@ export {
   checkOutboundDestination,
   resolveOutboundHost,
   outboundFetch,
+  outboundFetchLike,
+  assertOutboundDestination,
+  assertOutboundHost,
+  outboundDestinationSettingValidator,
   OutboundDestinationRefusedError,
   OutboundTransferError,
   type OutboundAddressClass,
@@ -83,4 +87,5 @@ export {
   type OutboundGuardOptions,
   type OutboundRequestInit,
   type OutboundFetchOptions,
+  type OutboundFieldOptions,
 } from './outbound-destination.js';

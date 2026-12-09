@@ -228,6 +228,11 @@ const BACKEND_ENVIRONMENT: readonly string[] = [
   '  NEWSLETTER_TOKEN_SECRET: ${NEWSLETTER_TOKEN_SECRET}',
   '  SETTINGS_SECRET_ENCRYPTION_KEY: ${SETTINGS_SECRET_ENCRYPTION_KEY}',
   '  MFA_SECRET_ENCRYPTION_KEY: ${MFA_SECRET_ENCRYPTION_KEY}',
+  '  # The keys the two above held before they were changed, comma-separated.',
+  '  # Empty except while values are re-encrypted under the current key — see',
+  '  # "Rotating the encryption keys" in the 0.115.0 upgrade notes.',
+  '  SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS: ${SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS:-}',
+  '  MFA_SECRET_ENCRYPTION_KEY_PREVIOUS: ${MFA_SECRET_ENCRYPTION_KEY_PREVIOUS:-}',
   '  ASSETS_LIBRARY_HMAC_KEY: ${ASSETS_LIBRARY_HMAC_KEY}',
   '  # Which upstream proxy may be believed about the client address. Unset, the',
   '  # backend trusts none and every request looks like it came from your proxy.',
@@ -1083,6 +1088,22 @@ const RUNTIME_INPUTS: readonly RuntimeInput[] = [
     example: '',
   },
   {
+    name: 'SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS',
+    meaning:
+      'Keys SETTINGS_SECRET_ENCRYPTION_KEY held before it was changed, comma-separated. ' +
+      'Values written under one of them stay readable until they are re-encrypted.',
+    example: '',
+    whenEmpty: 'Leave it empty unless the key has just been changed.',
+  },
+  {
+    name: 'MFA_SECRET_ENCRYPTION_KEY_PREVIOUS',
+    meaning:
+      'Keys MFA_SECRET_ENCRYPTION_KEY held before it was changed, comma-separated. ' +
+      'Second-factor secrets stored under one of them keep working until they are re-encrypted.',
+    example: '',
+    whenEmpty: 'Leave it empty unless the key has just been changed.',
+  },
+  {
     name: 'ASSETS_LIBRARY_HMAC_KEY',
     meaning:
       'Signs the links to private assets. `openssl rand -hex 32`. Empty, the backend boots ' +
@@ -1257,6 +1278,32 @@ const STOREFRONT_PROXY_BUFFERS: readonly string[] = [
   '        proxy_busy_buffers_size 32k;',
 ];
 
+/**
+ * Strict-Transport-Security, sent over HTTPS only. Both host examples start as
+ * plain :80 blocks that certbot later rewrites, so the value is derived from
+ * the connection: `$https` is "on" under TLS and empty otherwise, and nginx
+ * sends no header whose value is empty.
+ */
+const STRICT_TRANSPORT_MAP: readonly string[] = [
+  '# Strict-Transport-Security tells a browser to reach this name over HTTPS only,',
+  '# for max-age seconds (one year) from the last response that carried it. It is',
+  '# sent on HTTPS connections only: `$https` is "on" there and empty on :80, and',
+  '# nginx sends no header whose value is empty. So nothing is sent before certbot',
+  '# has added `listen 443 ssl`. Before you rely on it, make sure every name keeps',
+  '# a valid certificate: a browser that has seen the header refuses plain HTTP and',
+  '# certificate errors on that name until max-age runs out, and deleting the line',
+  '# does not undo that. To try it out first, lower max-age (300 is five minutes).',
+  '# includeSubDomains and preload are deliberately not set: they bind names this',
+  '# file does not serve.',
+  'map $https $strict_transport_security {',
+  '    on      "max-age=31536000";',
+  "    default \"\";",
+  '}',
+  '',
+];
+
+const STRICT_TRANSPORT_HEADER = '    add_header Strict-Transport-Security $strict_transport_security always;';
+
 /** One `server` block, per public origin this instance actually has. */
 function nginxBlock(
   title: string,
@@ -1272,6 +1319,8 @@ function nginxBlock(
     '    listen 80;',
     '    listen [::]:80;',
     `    server_name ${domain};${' '.repeat(Math.max(1, 28 - domain.length))}# <- ${variable}`,
+    '',
+    STRICT_TRANSPORT_HEADER,
     '',
     ...extra,
     '    location / {',
@@ -1320,6 +1369,7 @@ function nginxExample(input: DeployInput): string {
     "    ''      close;",
     '}',
     '',
+    ...STRICT_TRANSPORT_MAP,
     ...nginxBlock(
       'Storefront',
       'example.com',
@@ -1406,10 +1456,13 @@ function nginxPathsExample(input: DeployInput): string {
     "    ''      close;",
     '}',
     '',
+    ...STRICT_TRANSPORT_MAP,
     'server {',
     '    listen 80;',
     '    listen [::]:80;',
     '    server_name example.com;',
+    '',
+    STRICT_TRANSPORT_HEADER,
     '',
     '    # Asset uploads and bulk imports go to the API through this name too.',
     '    client_max_body_size 100m;',
@@ -1647,6 +1700,58 @@ function backendDockerfile(input: DeployInput): string {
   ].join('\n')}\n`;
 }
 
+/**
+ * The admin's own nginx server, written into the image by a heredoc so the
+ * example stays one file. Its response headers sit in the server block: a
+ * location with an `add_header` of its own would drop them all. No
+ * Strict-Transport-Security here — TLS ends at the host nginx, which sends it.
+ */
+const ADMIN_SERVER_CONF: readonly string[] = [
+  '# The admin\'s own nginx server. A single-page application needs every unknown',
+  '# path to reach index.html, or a reload of any screen but the first answers 404.',
+  '#',
+  '# The content policy: scripts from this origin only; inline styles, because the',
+  '# admin\'s components and charts set `style` attributes; images, media and frames',
+  '# from any HTTPS origin, because files come from your storage or CDN and a',
+  '# page-builder block can embed a video or a map. To admit another host — fonts',
+  '# you add to admin/index.html, a monitoring script — add it to the matching',
+  '# directive below. ADMIN_API_ORIGIN is filled in by the RUN line after it.',
+  "COPY <<'NGINX' /tmp/admin-nginx.conf.in",
+  'server {',
+  '    listen 80;',
+  '    root /usr/share/nginx/html;',
+  '',
+  '    add_header X-Frame-Options "DENY" always;',
+  '    add_header X-Content-Type-Options "nosniff" always;',
+  '    add_header Referrer-Policy "strict-origin-when-cross-origin" always;',
+  '    add_header Content-Security-Policy "' +
+    [
+      "default-src 'self'",
+      "script-src 'self'",
+      // The page builder's stylesheet (`@puckeditor/core/puck.css`) loads its font from rsms.me.
+      "style-src 'self' 'unsafe-inline' https://rsms.me",
+      "font-src 'self' data: https://rsms.me",
+      "img-src 'self' data: blob: https: ${ADMIN_API_ORIGIN}",
+      "media-src 'self' blob: https: ${ADMIN_API_ORIGIN}",
+      "connect-src 'self' ${ADMIN_API_ORIGIN}",
+      "frame-src 'self' blob: https: ${ADMIN_API_ORIGIN}",
+      "worker-src 'self'",
+      "manifest-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self' ${ADMIN_API_ORIGIN}",
+      "frame-ancestors 'none'",
+    ].join('; ') +
+    '" always;',
+  '',
+  '    location / { try_files $uri $uri/ /index.html; }',
+  '}',
+  'NGINX',
+  '# The API origin the bundle was just built against; unset, the bundle falls back',
+  '# to http://localhost:3001, and so does the policy.',
+  'RUN origin="${VITE_API_BASE_URL:-http://localhost:3001}" && sed "s|\\${ADMIN_API_ORIGIN}|${origin%/}|g" /tmp/admin-nginx.conf.in > /tmp/admin-nginx.conf',
+];
+
 function adminDockerfile(input: DeployInput): string {
   return `${[
     '# syntax=docker/dockerfile:1.7',
@@ -1692,12 +1797,11 @@ function adminDockerfile(input: DeployInput): string {
     '# registry the bundle is built from is this install\'s.',
     'RUN pnpm run build:admin',
     '',
+    ...ADMIN_SERVER_CONF,
+    '',
     '# --- runtime: static files, and nothing else ---',
     'FROM nginx:1.27-alpine AS run',
-    '# A single-page application needs every unknown path to reach index.html, or a',
-    '# reload of any screen but the first answers 404.',
-    "RUN printf 'server {\\n  listen 80;\\n  root /usr/share/nginx/html;\\n  location / { try_files $uri $uri/ /index.html; }\\n}\\n' \\",
-    '  > /etc/nginx/conf.d/default.conf',
+    'COPY --from=build /tmp/admin-nginx.conf /etc/nginx/conf.d/default.conf',
     'COPY --from=build /app/admin/dist /usr/share/nginx/html',
     'EXPOSE 80',
   ].join('\n')}\n`;
@@ -1830,14 +1934,17 @@ function deployReadme(input: DeployInput, written: readonly string[]): string {
           '',
           '1. **The API allows a browser in by origin.** `CORS_ALLOWED_ORIGINS` in the backend',
           '   host\'s `.env` must contain the admin\'s and the storefront\'s public origins,',
-          '   exactly as a browser sends them: scheme, host, port, no trailing slash.',
+          '   exactly as a browser sends them: scheme, host, port, no trailing slash. The same',
+          '   list decides which pages may send the API a write that carries cookies; one from',
+          '   any other page is refused with `REQUEST_ORIGIN_NOT_ALLOWED`.',
           '2. **The API origin is bound at build time.** The admin bundle (`VITE_API_BASE_URL`)',
           '   and the storefront\'s browser values (`NEXT_PUBLIC_API_BASE_URL`) are inlined when',
           '   each is built, so a changed API origin is a rebuild of both, not a restart.',
           '3. **The three public origins must be same-site** — one registrable domain, as in',
           '   `api.example.com`, `admin.example.com` and `shop.example.com`. Both session',
-          '   cookies are host-only and `SameSite=Lax`, so a browser does not send them from a',
-          '   page on another site. Nothing checks this for you.',
+          '   cookies are host-only — the storefront\'s `SameSite=Lax`, the admin\'s',
+          '   `SameSite=Strict` — so a browser does not send them from a page on another site.',
+          '   Nothing checks this for you.',
           '4. **The admin shows the screens of the modules its own build installed.** An admin',
           '   image built from another tree must come from one that declares the module set the',
           '   API composes — the same release, and the same module list.',

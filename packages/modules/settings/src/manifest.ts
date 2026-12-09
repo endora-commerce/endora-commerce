@@ -54,7 +54,8 @@ const settings = defineModuleSettingsManifest({
     },
     {
       // Minutes of inactivity after which an admin is signed out of the Admin
-      // UI. Enforced client-side by an idle timer in the admin app.
+      // UI. Enforced by an idle timer in the admin app, and on the server by
+      // `auth`, which ends an administrator session idle for this long.
       code: 'admin.idle_logout_minutes',
       name: 'Admin idle logout (minutes)',
       description:
@@ -448,15 +449,39 @@ export const manifest = defineModuleManifest({
 export const settingsManifest = settings;
 
 /**
- * The operator command this module declares — feature 080, T042b / D-160.9.
+ * The operator commands this module declares — feature 080, T042b / D-160.9.
  *
- * It was `scripts/cache-clear.ts`, which opened its own Redis connection and
- * built its own `CacheAdminService`. It flushes through the composition's now.
+ * `cache-clear` was `scripts/cache-clear.ts`, which opened its own Redis
+ * connection and built its own `CacheAdminService`. It flushes through the
+ * composition's now.
+ *
+ * `reencrypt-secrets` moves every stored `secret` setting value onto the
+ * current `SETTINGS_SECRET_ENCRYPTION_KEY` after a key change. The values sit
+ * in the kernel's tables; this module declares the command because it owns the
+ * settings administration.
  */
 export const cliCommands: ReadonlyArray<ModuleCliCommand<ModuleContext>> = [
   {
     name: 'cache-clear',
     summary: 'Flush selected (or all) Redis cache namespaces.',
     run: async (context) => (await import('./backend/cli/cache-clear.js')).cacheClear(context),
+  },
+  {
+    name: 'reencrypt-secrets',
+    summary: 'Re-encrypt every stored secret setting value under the current key.',
+    help: `usage: settings reencrypt-secrets [--dry-run] [--batch-size=<n>]
+
+Re-encrypts every stored secret setting value under the current SETTINGS_SECRET_ENCRYPTION_KEY,
+reading values written under a key listed in SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS.
+Idempotent: a value already under the current key is left alone.
+
+  --dry-run         count what would be re-encrypted and write nothing
+  --batch-size=<n>  rows per batch (default 500)
+
+Prints how many values were re-encrypted, already current and unreadable, and
+exits 1 when any is unreadable: add the key it names to SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS before
+removing anything.`,
+    run: async (context) =>
+      (await import('./backend/cli/reencrypt-secrets.js')).reencryptSecrets(context),
   },
 ];

@@ -293,6 +293,39 @@ export {
   SecretKeyMissing,
   SecretKeyInvalid,
 } from './settings/secret-value-codec.js';
+// Re-encrypting the stored `secret` settings under the current key: the body of
+// `settings reencrypt-secrets`, which the settings module declares and the
+// kernel's tables hold the values for.
+export {
+  reencryptSecretSettings,
+  type SecretSettingsReencryptionOptions,
+  type SecretSettingsReencryptionOutcome,
+} from './settings/secret-reencryption.js';
+// A current key plus the previous keys a reader still accepts, for every
+// module that stores AES-256-GCM ciphertext, and the shared half of each
+// module's `reencrypt-secrets` command.
+export {
+  ENCRYPTION_KEY_ID_RE,
+  EncryptionKeyInvalid,
+  EncryptionKeyRing,
+  EncryptionKeyUnknown,
+  parseEncryptionKeyList,
+  unreadableReason,
+  type AesGcmCiphertext,
+  type EncryptionKeyRingInput,
+  type KeyedCiphertext,
+} from './crypto/encryption-key-ring.js';
+export {
+  formatReencryptionReport,
+  parseReencryptionArgs,
+  reencryptInBatches,
+  reencryptionHelp,
+  type ReencryptionArgs,
+  type ReencryptionCounts,
+  type ReencryptionReport,
+  type ReencryptionVerdict,
+  type ReencryptInBatchesOptions,
+} from './crypto/reencryption.js';
 
 export {
   deferRequireAdmin,

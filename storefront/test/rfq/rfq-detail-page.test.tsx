@@ -134,8 +134,17 @@ describe('quote page — the refused conversion banner (checkpoint B D-9)', () =
     expect(html).toMatch(/<p[^>]*role="alert"[^>]*>[^<]*Your basket is ready/);
   });
 
+  it('makes the banner focusable and focuses it on mount (issue #2371)', async () => {
+    const html = await renderDetail({ error: 'CHECKOUT_ADDRESS_REFUSED' });
+    expect(html).toMatch(/id="rfq-error-banner"/);
+    expect(html).toMatch(/<p[^>]*tabindex="-1"[^>]*role="alert"|<p[^>]*role="alert"[^>]*tabindex="-1"/);
+    expect(html).toContain('data-focus-target="rfq-error-banner"');
+  });
+
   it('renders no alert when nothing was refused', async () => {
-    expect(await renderDetail()).not.toContain('role="alert"');
+    const html = await renderDetail();
+    expect(html).not.toContain('role="alert"');
+    expect(html).not.toContain('rfq-error-banner');
   });
 });
 
@@ -216,20 +225,22 @@ describe('quote page — Place order for the quote organization only (checkpoint
 });
 
 /**
- * `specs/199-quote-request-parties/` — the server answers 404 to a resubmit from another
- * Organization, so *Submit again* is hidden on the same condition as *Place order* (D-8): the
- * viewer's Organization differs from the quote's. An unknown viewer keeps it.
+ * `specs/199-quote-request-parties/` + issue #2371 — a resubmit from another Organization is
+ * refused by the server; the page still passes `canResubmit` when the role allows it so the
+ * actions row can show a disabled control with the outside-org note, instead of dropping
+ * *Submit again* with no explanation. An unknown viewer keeps it.
  */
-describe('quote page — Submit again for the quote organization only', () => {
+describe('quote page — Submit again ability for outside-organization viewers', () => {
   it('offers Submit again to a viewer of the quote organization', async () => {
     await renderDetail();
     expect(captured.actions?.['canResubmit']).toBe(true);
   });
 
-  it('hides Submit again from a viewer of another organization', async () => {
+  it('keeps canResubmit for another organization so the row can explain the refusal', async () => {
     viewer.organizationId = 'org-hq';
     await renderDetail();
-    expect(captured.actions?.['canResubmit']).toBe(false);
+    expect(captured.actions?.['canResubmit']).toBe(true);
+    expect(captured.actions?.['convertRefusal']).toBe('head_office_contact');
   });
 
   it('keeps Submit again for an unknown viewer: the server stays the safety net', async () => {

@@ -314,7 +314,11 @@ konfiguracji u dostawcy.
 Przechowywane są dwie rzeczy: skrót (hash) tokena, który jako jedyny jest porównywany przez publiczny
 endpoint, oraz sam token, zaszyfrowany kluczem `SETTINGS_SECRET_ENCRYPTION_KEY` — tym samym, którego
 używają już sekrety ustawień i dane uwierzytelniające. Zaszyfrowana kopia jest odczytywana tylko
-wtedy, gdy administrator otwiera feed, nigdy przy publicznym żądaniu.
+wtedy, gdy administrator otwiera feed, nigdy przy publicznym żądaniu. Zapisuje identyfikator klucza,
+którym została zaszyfrowana, i daje się odczytać także kluczem wymienionym w
+`SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`; po zmianie klucza `product_feeds reencrypt-secrets`
+szyfruje ponownie bieżącym kluczem każdy zapisany token (sekcja *Rotacja kluczy szyfrowania* w
+uwagach do aktualizacji 0.115.0).
 
 Każdy, kto ma link, może odczytać plik, a plik zawiera Twoje ceny. Traktuj link jak dane
 uwierzytelniające: udostępnij go dostawcy, który go potrzebuje, i wymień go, jeśli wycieknie.

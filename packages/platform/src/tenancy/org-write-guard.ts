@@ -1,6 +1,6 @@
 import type { EntityName, EventArgs, EventSubscriber } from '@mikro-orm/core';
 import { tenantClassifications } from './org-scoped.decorator.js';
-import { orgInScope } from './derived-scope.js';
+import { orgWriteInScope } from './derived-scope.js';
 import { OrgWriteOutOfScopeError } from './tenant-context.js';
 import { mergeWriteRefusal } from './merge-freeze.js';
 
@@ -66,7 +66,7 @@ import { mergeWriteRefusal } from './merge-freeze.js';
  *
  * ## What "no ambient context" does
  *
- * `orgInScope` delegates to `orgConstraintFor`, which raises
+ * `orgWriteInScope` reads the constraint `orgConstraintFor` reads, which raises
  * `MissingTenantContextError` when no context is established — the same answer a
  * *read* of the same class gets today (`filters.ts`). A write with no scope
  * therefore fails closed for the same reason and with the same error, rather
@@ -150,7 +150,7 @@ export class OrgWriteGuardSubscriber implements EventSubscriber<object> {
     // side (`merge-reference-guard.ts`, issue #2294).
     const merging = mergeWriteRefusal('organization', organizationId);
     if (merging !== null) throw merging;
-    if (await orgInScope(organizationId)) return;
+    if (await orgWriteInScope(organizationId, className)) return;
     throw new OrgWriteOutOfScopeError(className);
   }
 }

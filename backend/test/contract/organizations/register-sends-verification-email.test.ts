@@ -49,9 +49,8 @@ describe('POST /api/v1/organizations/register — verification email', () => {
       url: '/api/v1/organizations/register',
       payload,
     });
-    expect(res.statusCode).toBe(201);
-    const body = res.json() as { data: { emailVerificationSent: boolean } };
-    expect(body.data.emailVerificationSent).toBe(true);
+    expect(res.statusCode).toBe(202);
+    expect(res.json()).toEqual({ data: { outcome: 'registration_received' } });
 
     expect(mailer.sent).toHaveLength(1);
     const msg = mailer.sent[0]!;

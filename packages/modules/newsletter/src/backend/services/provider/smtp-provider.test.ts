@@ -1,6 +1,7 @@
 import { createServer, type Server, type Socket } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { parseOutboundAllowList } from '@endora-commerce/platform/http';
 import { SmtpProvider } from './smtp-provider.js';
 
 /**
@@ -88,14 +89,19 @@ describe('SmtpProvider — a real SMTP send', () => {
     await new Promise<void>((resolve) => sink.server.close(() => resolve()));
   });
 
+  // The sink listens on the loopback interface, which a relay host may reach
+  // only when the deployment allow-lists it.
   const provider = () =>
-    new SmtpProvider({
-      host: '127.0.0.1',
-      port: sink.port,
-      secure: false,
-      username: 'relay-user',
-      password: 'relay-secret',
-    });
+    new SmtpProvider(
+      {
+        host: '127.0.0.1',
+        port: sink.port,
+        secure: false,
+        username: 'relay-user',
+        password: 'relay-secret',
+      },
+      { destination: { allowList: parseOutboundAllowList('127.0.0.1/32') } },
+    );
 
   it('verifies the relay, authenticating with the configured credentials', async () => {
     await expect(provider().verify()).resolves.toEqual({ ok: true });

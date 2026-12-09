@@ -19,6 +19,7 @@
   "platform.formExtensions.operatorLayer.link": "Otwórz układ formularzy",
   "platform.formExtensions.loading": "Wczytywanie rozszerzeń formularzy…",
   "platform.formExtensions.tryAgain": "Spróbuj ponownie",
+  "platform.formExtensions.retry": "Ponów",
   "platform.formExtensions.empty": "Żaden moduł nie deklaruje formularza panelu.",
   "platform.formExtensions.mode.create": "Formularz tworzenia",
   "platform.formExtensions.mode.edit": "Formularz edycji",

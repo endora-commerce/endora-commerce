@@ -3,10 +3,7 @@ import type { Redis } from 'ioredis';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import {
-  lazyPort,
-  deferRequireAdmin,
-} from '@endora-commerce/platform/kernel';
+import { lazyPort, deferRequireAdmin, parseEncryptionKeyList } from '@endora-commerce/platform/kernel';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type {
@@ -190,6 +187,9 @@ export function registerModule(ctx: ModuleContext): void {
             ...(productFeedsTokenEncryptionKey === undefined
               ? {}
               : { tokenEncryptionKey: productFeedsTokenEncryptionKey }),
+            previousTokenEncryptionKeys: parseEncryptionKeyList(
+              process.env['SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS'],
+            ),
             requireAdmin: deferRequireAdmin(() => ctx.cradle<ProductFeedsCradle>().requireAdmin),
             salesChannelMembership: lazyPort<
               ProductFeedsCradle['salesChannelMembershipPort']

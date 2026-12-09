@@ -2,14 +2,12 @@ import type { ReactNode } from 'react';
 import { LocalizedLink } from '../../lib/i18n/localized-link';
 import { tForLocale } from '../../lib/i18n/messages';
 import { format } from '../../lib/i18n/format';
+import { getShopInfo } from '../../lib/api/shop';
 import { getServerContext } from '../../lib/server-context';
-
-/**
- * The reference theme's brand mark and name — a brand, not copy, so the same in
- * every language. The tagline beneath it is copy, and comes from the catalogue.
- */
-const BRAND_MARK = 'IN';
-const BRAND_NAME = 'Industria';
+import {
+  REFERENCE_BRAND_MARK,
+  resolveStorefrontBrandName,
+} from '../../lib/theme/reference-brand';
 
 /**
  * Minimal checkout chrome (feature 036, US5). On `/checkout*` routes the root
@@ -17,17 +15,19 @@ const BRAND_NAME = 'Industria';
  * this single-element header — only the brand logo — to remove distractions
  * from the buyer's path to "Place order".
  *
- * A server component that reads the request's language itself (as
- * `CartMergeToast` does), so the layout renders it as `<CheckoutHeader />` with
- * nothing to thread.
+ * A server component that reads the request's language and the configured shop
+ * name itself (as `CartMergeToast` does for locale), so the layout renders it
+ * as `<CheckoutHeader />` with nothing to thread. The visible brand is
+ * `shop.name` when set, otherwise the reference name (issue #2386).
  */
 export async function CheckoutHeader(): Promise<ReactNode> {
-  const { locale } = await getServerContext();
-  return <CheckoutHeaderView locale={locale} />;
+  const { locale, ctx } = await getServerContext();
+  const shop = await getShopInfo(ctx);
+  return <CheckoutHeaderView locale={locale} brandName={resolveStorefrontBrandName(shop.name)} />;
 }
 
-/** The header itself, in `locale`. */
-export function CheckoutHeaderView(props: { locale: string }): ReactNode {
+/** The header itself, in `locale`, with the resolved shop brand name. */
+export function CheckoutHeaderView(props: { locale: string; brandName: string }): ReactNode {
   const t = tForLocale(props.locale);
   return (
     <header className="industria-header b2b-checkout-header" role="banner">
@@ -37,11 +37,11 @@ export function CheckoutHeaderView(props: { locale: string }): ReactNode {
         <LocalizedLink
           href="/"
           className="industria-header__brand"
-          aria-label={format(t('commerce.checkoutHeader.homeLabel'), { brand: BRAND_NAME })}
+          aria-label={format(t('commerce.checkoutHeader.homeLabel'), { brand: props.brandName })}
         >
-          <span className="industria-header__mark">{BRAND_MARK}</span>
+          <span className="industria-header__mark">{REFERENCE_BRAND_MARK}</span>
           <span className="industria-header__brand__name">
-            {BRAND_NAME}
+            {props.brandName}
             <small>{t('commerce.checkoutHeader.tagline')}</small>
           </span>
         </LocalizedLink>

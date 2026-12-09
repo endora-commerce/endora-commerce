@@ -7,6 +7,7 @@ import {
   type ExcludedOrganizationsQuery,
   type TenantContext,
 } from './tenant-context.js';
+import { noteUnscopedRequestAccess } from './unscoped-request-access.js';
 
 /**
  * MikroORM global-filter definitions for the tenant guard (feature 050).
@@ -44,14 +45,22 @@ export const CUSTOMER_ORGANIZATION_KEY = 'organizationId';
  */
 export type CustomerOrganizationColumn = 'present' | 'absent';
 
-/** `where` fragment applied to `@OrgScoped` entities on their `organizationId`. */
-export function orgFilterCond(): Record<string, unknown> {
+/**
+ * `where` fragment applied to `@OrgScoped` entities on their `organizationId`.
+ *
+ * `entity` is the filtered class's name, passed by the decorator; it is read
+ * only to name the class in the unscoped-request observation
+ * (`unscoped-request-access.ts`) and never decides the answer.
+ */
+export function orgFilterCond(entity: string | null = null): Record<string, unknown> {
   const ctx = getTenantContext();
   if (!ctx) throw new MissingTenantContextError(`filter '${ORG_FILTER}'`);
   throwIfScopeUnresolved(ctx);
   switch (ctx.mode) {
     case 'all':
+      return {};
     case 'system':
+      noteUnscopedRequestAccess(ctx, entity, 'org-filter');
       return {};
     case 'single-org':
       // The `?? null` is belt-and-braces and **matches nothing** since D-178.
@@ -142,13 +151,17 @@ function excludedQueryOf(ctx: TenantContext): ExcludedOrganizationsQuery {
  */
 export function customerFilterCond(
   organizationColumn: CustomerOrganizationColumn,
+  entity: string | null = null,
 ): Record<string, unknown> {
   const ctx = getTenantContext();
   if (!ctx) throw new MissingTenantContextError(`filter '${CUSTOMER_FILTER}'`);
   throwIfScopeUnresolved(ctx);
   switch (ctx.mode) {
     case 'all':
+      return {};
     case 'system':
+      // As in `orgFilterCond`: an observation, read by nothing that decides.
+      noteUnscopedRequestAccess(ctx, entity, 'customer-filter');
       return {};
     case 'single-org':
       return { [CUSTOMER_TENANT_KEY]: ctx.customerAccountId ?? null };

@@ -8,6 +8,7 @@ import {
   type ResolveResult,
 } from '@endora-commerce/contracts';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { outboundFetchLike, type OutboundGuardOptions } from '@endora-commerce/platform/http';
 import {
   createLlmAdapter,
   LlmConfigurationError,
@@ -32,8 +33,17 @@ export interface TranslationConfigDeps {
   isCredentialsPresent(): boolean;
   /** `credentials`' `resolve`, reached through its port per call. */
   resolveCredential(code: string): Promise<ResolveResult>;
+  /** Injected by tests; the default is the platform's guarded outbound request. */
   fetchImpl?: FetchLike | undefined;
+  /** How the default request judges the provider's address; the deployment's resolver and allow-list unless given. */
+  destination?: OutboundGuardOptions | undefined;
 }
+
+/**
+ * Bounds of one provider call through the guarded request: a model can take
+ * a while to translate a long page, but not forever, and its answer is text.
+ */
+const LLM_OUTBOUND_LIMITS = { timeoutMs: 120_000, maxResponseBytes: 8 * 1024 * 1024 } as const;
 
 export type TranslationConfig =
   | {
@@ -89,7 +99,9 @@ export async function resolveTranslationConfig(deps: TranslationConfigDeps): Pro
     const adapter = createLlmAdapter(provider.data, {
       apiKey,
       baseUrl: text('baseUrl'),
-      fetchImpl: deps.fetchImpl,
+      // The API key travels to the credential's Base URL: unless a test injects
+      // a transport, the call goes only to a public (or allow-listed) address.
+      fetchImpl: deps.fetchImpl ?? outboundFetchLike({ ...deps.destination, ...LLM_OUTBOUND_LIMITS }),
     });
     return { status: 'ready', provider: provider.data, model, adapter, maxCharacters };
   } catch (error) {

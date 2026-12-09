@@ -184,6 +184,10 @@ import {
   JOIN_REQUEST_REJECTED_DEFAULT,
   JOIN_REQUEST_REJECTED_EMAIL_CODE,
 } from './email-templates/join-request-defaults.js';
+import {
+  REGISTRATION_TAX_ID_REGISTERED_DEFAULT,
+  REGISTRATION_TAX_ID_REGISTERED_EMAIL_CODE,
+} from './email-templates/registration-outcome-defaults.js';
 import { registerOrganizationCountryReferences } from './services/organization-country-reference.js';
 import { EmailVerificationToken } from './entities/email-verification-token.entity.js';
 import { OrganizationDeliveryMethodLink } from './entities/organization-delivery-method-link.entity.js';
@@ -1598,6 +1602,8 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register(JOIN_REQUEST_APPROVED_EMAIL_CODE, JOIN_REQUEST_APPROVED_DEFAULT, 'organizations');
     defaults.register(JOIN_REQUEST_REJECTED_EMAIL_CODE, JOIN_REQUEST_REJECTED_DEFAULT, 'organizations');
     defaults.register(JOIN_REQUEST_EXPIRED_EMAIL_CODE, JOIN_REQUEST_EXPIRED_DEFAULT, 'organizations');
+    // The registration outcome a taken tax ID is told by: the reply is the same for every tax ID.
+    defaults.register(REGISTRATION_TAX_ID_REGISTERED_EMAIL_CODE, REGISTRATION_TAX_ID_REGISTERED_DEFAULT, 'organizations');
   });
 
 

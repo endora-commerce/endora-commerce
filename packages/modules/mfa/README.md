@@ -61,6 +61,7 @@ Self-service setup is gated on the per-scope "2FA enabled" setting (FR-001).
 | Var | Purpose |
 |---|---|
 | `MFA_SECRET_ENCRYPTION_KEY` | base64-encoded 32-byte AES key for TOTP secrets |
+| `MFA_SECRET_ENCRYPTION_KEY_PREVIOUS` | comma-separated keys the one above held before it was changed; empty except while `mfa reencrypt-secrets` moves stored secrets to the current key |
 | `MFA_OAUTH_GOOGLE_CLIENT_ID` / `_SECRET` | Google OIDC client |
 | `MFA_OAUTH_MICROSOFT_CLIENT_ID` / `_SECRET` | Microsoft Entra OIDC client |
 | `MFA_OAUTH_*_REDIRECT_URI` | per-surface callback URLs |

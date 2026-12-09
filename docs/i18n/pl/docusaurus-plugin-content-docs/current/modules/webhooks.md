@@ -28,6 +28,16 @@ Nagłówki: `Content-Type: application/json`, `X-Webhook-Event-Id`, `X-Webhook-E
 `timingSafeEqual` i usuwać duplikaty według identyfikatora zdarzenia. Przykład weryfikacji zawiera
 sekcja *Subscribing to webhooks* w przewodniku po integracjach Endory.
 
+## Adres docelowy
+
+Docelowy adres URL musi wskazywać adres publiczny. Zapis adresu, którego host jest adresem pętli
+zwrotnej, sieci prywatnej, lokalnym adresem łącza lub innym adresem wewnętrznym albo na taki adres
+się rozwiązuje, odpowiada `422 OUTBOUND_DESTINATION_NOT_ALLOWED` z `details.field` `url`; nazwa,
+która jeszcze się nie rozwiązuje, jest przyjmowana. Każda wysyłka sprawdza adres ponownie przed
+wysłaniem i łączy się dokładnie z adresem, który sprawdziła. Odrzucona wysyłka jest zapisywana jako
+`dead_lettered` z błędem *destination not allowed* i nie jest ponawiana. Wdrożenie, którego
+odbiorca znajduje się w jego sieci wewnętrznej, wymienia tę sieć w `OUTBOUND_ALLOWED_CIDRS`.
+
 ## Ponawianie
 
 Do 8 prób na wysyłkę, z wykładniczo rosnącym odstępem od 1 s i limitem czasu 10 s na próbę. Po

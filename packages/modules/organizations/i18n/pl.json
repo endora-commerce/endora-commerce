@@ -411,6 +411,8 @@
   "transactionalEmails.organization_join_request_approved.name": "Prośba o dołączenie zaakceptowana (klient)",
   "transactionalEmails.organization_join_request_rejected.name": "Prośba o dołączenie odrzucona (klient)",
   "transactionalEmails.organization_join_request_expired.name": "Prośba o dołączenie wygasła (klient)",
+  "transactionalEmails.organization_registration_tax_id_registered.name": "Rejestracja — firma ma już konto (klient)",
+  "transactionalEmails.organization_registration_tax_id_registered.reason": "Potrzebny, aby powiedzieć rejestrującemu się, co stało się z jego rejestracją — sklep prosi go o sprawdzenie skrzynki e-mail, więc po wyłączeniu nie dostaje żadnej odpowiedzi, a żaden zastępczy e-mail nie jest wysyłany.",
   "module.description": "Organizacje B2B: członkowie, adresy, przypisani handlowcy, proces moderacji i warunki handlowe właściwe dla organizacji.",
   "module.nonDeactivatableReason": "Jedyna jednostka podziału danych — przez nią przechodzi każda encja przypisana do organizacji, każde członkostwo i każdy klient dokonujący zakupów; po wyłączeniu platforma nie ma żadnej organizacji.",
   "adminRoles.permission.organizations:merge": "Scalanie zduplikowanych organizacji",

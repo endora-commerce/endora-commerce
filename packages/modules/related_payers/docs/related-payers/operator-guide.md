@@ -26,7 +26,7 @@ like are on the module's [overview page](./index.md).
 
 Open an Organization's card. The *Payers* section lists two things:
 
-- **Pay for this organization** — the links in which this Organization is the buyer;
+- **Pays for this organization** — the links in which this Organization is the buyer;
 - **This organization pays for** — the links in which it is the payer.
 
 Each link shows the payer (and its tax ID), its state, the billing addresses it allows, its
