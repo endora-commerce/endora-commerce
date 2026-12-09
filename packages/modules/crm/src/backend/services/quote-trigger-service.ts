@@ -21,6 +21,7 @@ import { isClosedToOrderCausedMove, type OpportunityTransitionService } from './
 import {
   QuoteTriggerAlreadySettled,
   quoteTriggerOutcomeCommand,
+  repeatsLatestSkip,
   settledQuoteTriggerOutcome,
   type QuoteTriggerOutcomeRow,
 } from './quote-trigger-outcomes.js';
@@ -159,6 +160,10 @@ export class QuoteTriggerService {
       }
       if (isClosedToOrderCausedMove(error)) return row('ignored_closed', null);
       if (error instanceof HttpError && error.code && error.statusCode < 500) {
+        // The same refusal as last time (the catch-up asks again every tick): nothing new to record.
+        if (await repeatsLatestSkip(this.deps.emFactory(), opportunityId, trigger, to, error.code)) {
+          return { outcome: 'skipped', opportunityId, code: error.code };
+        }
         this.deps.log.error(
           { err: error, opportunityId, quoteRequestId, trigger, to, code: error.code, details: error.details },
           'crm: a quote trigger’s move was refused; recorded as skipped',

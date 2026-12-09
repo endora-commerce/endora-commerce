@@ -38,7 +38,7 @@ export async function writeQuoteTriggerOutcome(em: EntityManager, row: QuoteTrig
       row.triggerCode,
       row.targetStatusCode,
       row.outcome,
-      row.outcome === 'skipped' ? (row.detail ?? 'refused').slice(0, 64) : null,
+      row.outcome === 'skipped' ? skippedDetail(row.detail) : null,
     ],
   );
   if (inserted.length === 0) return false;
@@ -75,6 +75,37 @@ export async function settledQuoteTriggerOutcome(
   );
   const row = rows[0];
   return row ? { outcome: row.outcome, targetStatusCode: row.target_status_code } : null;
+}
+
+/**
+ * Whether the trigger's **latest** outcome on the Opportunity is already this very refusal — a
+ * `skipped` row with the same stage and code. A refusal repeated by the sweep's catch-up (or a
+ * caller firing again) is then the same fact, not a new one: no row, no log, no history entry.
+ */
+export async function repeatsLatestSkip(
+  em: EntityManager,
+  opportunityId: string,
+  triggerCode: string,
+  targetStatusCode: string,
+  detail: string,
+): Promise<boolean> {
+  const rows = await em.execute<Array<{ outcome: CrmQuoteTriggerOutcomeKind; target_status_code: string | null; detail: string | null }>>(
+    `select "outcome", "target_status_code", "detail" from "crm_quote_trigger_outcomes"
+      where "opportunity_id" = ? and "trigger_code" = ?
+      order by "occurred_at" desc, "id" desc limit 1`,
+    [opportunityId, triggerCode],
+  );
+  const latest = rows[0];
+  return (
+    latest?.outcome === 'skipped' &&
+    latest.target_status_code === targetStatusCode &&
+    latest.detail === skippedDetail(detail)
+  );
+}
+
+/** The refusal code as a `skipped` row stores it. */
+function skippedDetail(detail: string | null | undefined): string {
+  return (detail ?? 'refused').slice(0, 64);
 }
 
 /** Thrown inside the transition Command when the trigger was settled meanwhile: nothing commits. */

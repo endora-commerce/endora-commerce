@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -368,6 +369,21 @@ describe('crm quote-led mode — the quote’s progress moves its opportunity (U
       ]),
     );
     expect(await stageOf(refusedOpportunity)).toBe('new');
+
+    // The same refusal again (the sweep's catch-up asks every tick): answered, nothing new written
+    // — no growing pile of identical skipped rows in the history.
+    type Fire = { fire: (quoteRequestId: string, trigger: string) => Promise<unknown> };
+    const triggers = h.container.resolve<Fire>('crmQuoteTriggerService');
+    for (let i = 0; i < 2; i += 1) {
+      await expect(withSystemScope('test: the same refusal again', () => triggers.fire(refused, 'expired'))).resolves.toEqual({
+        outcome: 'skipped',
+        opportunityId: refusedOpportunity,
+        code: 'CRM_INVALID_TRANSITION',
+      });
+    }
+    expect(await outcomes(refusedOpportunity)).toEqual([
+      expect.objectContaining({ trigger_code: 'expired', outcome: 'skipped', detail: 'CRM_INVALID_TRANSITION' }),
+    ]);
     await setMappings(SEEDED_MAPPINGS);
   });
 
