@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { baseHashOf, deriveOverrideStatus, keyReferenceOf, type StatusSubject } from './override-status.js';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import { baseHashOf, deriveOverrideStatus, keyReferenceOf, OverrideStatusDeriver, type StatusSubject } from './override-status.js';
 
 /**
  * Spec 206, T015 (FR-040, FR-041, FR-042, research R6) — the stale-override
@@ -216,5 +217,69 @@ describe('a lone `.other` key is a message (#2432 ruling)', () => {
       override: { shape: 'plural', forms: { one: 'x', few: 'y', many: 'z', other: 'Pozostałe' }, baseHash: baseHashOf('Inne'), salesChannelId: null },
     });
     expect(deriveOverrideStatus(s)).toBe('incompatible');
+  });
+});
+
+describe('OverrideStatusDeriver — one failing override does not stop the run', () => {
+  const sha = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
+
+  function fakeEm(rows: Record<string, unknown>[], updates: Array<{ status: string; ids: string[] }>): EntityManager {
+    return {
+      execute: async (sql: string, params: unknown[] = []) => {
+        if (sql.startsWith('select') && sql.includes('"translation_overrides"')) return rows;
+        if (sql.startsWith('select') && sql.includes('"translation_bundles"')) {
+          return [
+            { module_id: 'good', language_code: 'en', entries: { title: 'New title' } },
+            { module_id: 'broken', language_code: 'en', entries: { title: 'New title' } },
+          ];
+        }
+        if (sql.startsWith('update')) {
+          const [status, ...ids] = params as string[];
+          updates.push({ status: status as string, ids });
+          return [];
+        }
+        throw new Error(`unexpected SQL: ${sql}`);
+      },
+    } as unknown as EntityManager;
+  }
+
+  const row = (id: string, namespace: string) => ({
+    id,
+    namespace,
+    key: 'title',
+    language: 'pl',
+    sales_channel_id: null,
+    shape: 'message',
+    forms: { other: 'Tytuł' },
+    base_hash: sha('Old title'),
+    status: 'current',
+  });
+
+  it('reports the override that failed by id, namespace, key, language and channel, and still writes the others', async () => {
+    const updates: Array<{ status: string; ids: string[] }> = [];
+    const failures: Array<{ override: Record<string, unknown>; error: unknown }> = [];
+    const deriver = new OverrideStatusDeriver({
+      em: () => fakeEm([row('ov-broken', 'broken'), row('ov-good', 'good')], updates),
+      channelExists: async () => new Set(),
+      overlay: (_language, namespace) => {
+        if (namespace === 'broken') throw new Error('overlay file unreadable');
+        return undefined;
+      },
+      onOverrideFailed: (override, error) => failures.push({ override: { ...override }, error }),
+    });
+
+    const result = await deriver.run();
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]!.override).toEqual({
+      id: 'ov-broken',
+      namespace: 'broken',
+      key: 'title',
+      language: 'pl',
+      salesChannelId: null,
+    });
+    expect((failures[0]!.error as Error).message).toBe('overlay file unreadable');
+    expect(updates).toEqual([{ status: 'base_changed', ids: ['ov-good'] }]);
+    expect(result.failed).toBe(1);
   });
 });
