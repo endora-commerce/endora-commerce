@@ -254,6 +254,31 @@ export function declaredSurfaceFlags(
   return declared;
 }
 
+/**
+ * Does `condition` hold under `flags`? Only while the flag is present and equals what the
+ * condition asks for: a flag the record lacks holds for neither value (fail closed). The one
+ * reading for a server-side consumer of `whenSetting` (the command palette's `admin_actions`);
+ * the admin's `useSurfaceVisibility` reads the same way.
+ */
+export function surfaceConditionHolds(
+  condition: SurfaceSettingCondition | null | undefined,
+  flags: Readonly<SurfaceFlags>,
+): boolean {
+  if (condition == null) return true;
+  if (!Object.prototype.hasOwnProperty.call(flags, condition.code)) return false;
+  return flags[condition.code] === condition.equals;
+}
+
+/**
+ * The declared surface flags' current global values, read per call — the same reading the
+ * module-presence payload serves the admin (`specs/203-quote-led-crm/` R-11). Registered by
+ * `_lifecycle` as `surfaceFlagsReadPort`. A flag whose read failed is left out (logged by the
+ * provider), so a condition on it does not hold.
+ */
+export interface SurfaceFlagsReadPort {
+  read(): Promise<SurfaceFlags>;
+}
+
 /** One `whenSetting` written somewhere, and where — for the refusal's message. */
 export interface SurfaceConditionUse {
   readonly code: string;

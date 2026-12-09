@@ -24,13 +24,16 @@
 
 import { Migration20260507T142354AdminActionsInit } from './20260507T142354_admin_actions_init.js';
 import { Migration20261030T145645AdminActionsKeywordsKey } from './20261030T145645_admin_actions_keywords_key.js';
+import { Migration20261209T120000AdminActionsWhenSetting } from './20261209T120000_admin_actions_when_setting.js';
 
 export const migrations = [
   Migration20260507T142354AdminActionsInit,
   Migration20261030T145645AdminActionsKeywordsKey,
+  Migration20261209T120000AdminActionsWhenSetting,
 ];
 
 export {
   Migration20260507T142354AdminActionsInit,
   Migration20261030T145645AdminActionsKeywordsKey,
+  Migration20261209T120000AdminActionsWhenSetting,
 };

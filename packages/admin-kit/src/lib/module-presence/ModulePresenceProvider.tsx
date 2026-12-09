@@ -172,6 +172,20 @@ export function useModulePresenceRefresh(): () => Promise<void> {
 
 const noRefresh = async (): Promise<void> => {};
 
+/**
+ * A key that changes exactly when the surface flags change (`specs/203-quote-led-crm/` T057) —
+ * for a provider that holds a server-filtered list conditioned on them (the command palette's
+ * actions) and must re-read it. `''` where no provider is mounted.
+ */
+export function useSurfaceFlagsKey(): string {
+  const flags = useContext(ModulePresenceContext)?.surfaceFlags;
+  if (flags === undefined) return '';
+  return Object.keys(flags)
+    .sort()
+    .map((code) => `${code}=${String(flags[code])}`)
+    .join('&');
+}
+
 export function useModulePresence(): ModulePresenceContextValue {
   const ctx = useContext(ModulePresenceContext);
   if (!ctx) {

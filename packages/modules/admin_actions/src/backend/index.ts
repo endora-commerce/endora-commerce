@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
-import type { AdminI18nTranslatePort, PermissionReadPort } from '@endora-commerce/contracts';
+import type { AdminI18nTranslatePort, PermissionReadPort, SurfaceFlagsReadPort } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import {
   lazyPort,
@@ -98,6 +98,9 @@ export function registerModule(ctx: ModuleContext): void {
               ctx.cradle<AdminActionsCradle>().modulePresenceProbe.isActivated(moduleId),
             version: () => ctx.cradle<AdminActionsCradle>().modulePresenceProbe.version(),
           },
+          // `specs/203-quote-led-crm/` T057 — `_lifecycle`'s reader, the one the sidebar's
+          // presence payload is built from, resolved per read.
+          surfaceFlags: { read: () => lazyPort<SurfaceFlagsReadPort>(ctx, 'surfaceFlagsReadPort').read() },
         }),
       )
       .singleton(),

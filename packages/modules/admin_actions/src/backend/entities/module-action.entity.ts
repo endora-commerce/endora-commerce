@@ -25,6 +25,7 @@ export class ModuleAction {
   [OptionalProps]?:
     | 'descriptionKey'
     | 'keywordsKey'
+    | 'whenSetting'
     | 'requiredPermission'
     | 'keywords'
     | 'weight'
@@ -62,6 +63,13 @@ export class ModuleAction {
    */
   @Property({ type: 'string', length: 255, nullable: true })
   keywordsKey: string | null = null;
+
+  /**
+   * `specs/203-quote-led-crm/` T057 — the manifest action's `whenSetting`, `{ code, equals }`;
+   * `null` for an unconditioned action. Judged per request against the surface flags.
+   */
+  @Property({ type: 'json', columnType: 'jsonb', nullable: true })
+  whenSetting: { code: string; equals: boolean } | null = null;
 
   @Property({ type: 'integer' })
   weight: number = 100;

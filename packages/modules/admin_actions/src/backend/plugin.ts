@@ -3,6 +3,7 @@ import type {
   AdminI18nTranslatePort,
   ModuleAction,
   PermissionReadPort,
+  SurfaceFlagsReadPort,
 } from '@endora-commerce/contracts';
 import { AdminActionsReconciler } from './services/admin-actions-reconciler.js';
 import {
@@ -81,6 +82,8 @@ export interface AdminActionsModuleDeps {
    * from the lifecycle singleton, and why the two halves are one value.
    */
   presence: ModulePresenceProbe;
+  /** `specs/203-quote-led-crm/` T057 — the flags an action's `whenSetting` is judged against. */
+  surfaceFlags?: SurfaceFlagsReadPort;
 }
 
 export interface AdminActionsModuleHandle {
@@ -119,6 +122,7 @@ export function adminActionsModule(deps: AdminActionsModuleDeps): AdminActionsMo
     i18nService: deps.i18nService,
     permissionService: deps.permissionService,
     ...(deps.presence ? { presence: deps.presence } : {}),
+    ...(deps.surfaceFlags ? { surfaceFlags: deps.surfaceFlags } : {}),
     log,
   });
 

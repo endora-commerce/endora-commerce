@@ -3,6 +3,7 @@ import type {
   MfaDeactivationGuardPort,
   MfaEnrolmentCountPort,
   ModuleManifest,
+  SurfaceFlagsReadPort,
 } from '@endora-commerce/contracts';
 import { readSurfaceFlags } from './surface-flags.js';
 import { effectiveState } from '../kernel/lifecycle/effective-state.js';
@@ -174,12 +175,42 @@ async function startRecordMergeRunner(ctx: ModuleContext, app: FastifyInstance):
   });
 }
 
+/**
+ * `specs/203-quote-led-crm/` R-11 — the declared surface flags' global values, read per call.
+ * Declarations come from the resolved registry, the values through the kernel's settings reader;
+ * a failed read is logged with the full error and leaves that flag out (fail closed).
+ */
+function surfaceFlagsReader(
+  ctx: ModuleContext,
+  log: { error(details: Record<string, unknown>, message: string): void },
+): SurfaceFlagsReadPort {
+  return {
+    read: () => {
+      const cradle = ctx.cradle<Record<string, unknown>>();
+      return readSurfaceFlags({
+        manifests: () =>
+          'resolvedModuleRegistry' in cradle
+            ? (cradle['resolvedModuleRegistry'] as readonly { readonly manifest: ModuleManifest }[]).map(
+                (entry) => entry.manifest,
+              )
+            : [],
+        isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+        read: (code, schema) => lazyPort<SettingsReadPort>(ctx, 'settingsReadPort').get(code, null, schema),
+        log,
+      });
+    },
+  };
+}
+
 export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
     // Contribution point, absent by default: no orchestrator, no module list.
     lifecycleOrchestrator: ctx
       .asFunction((): LifecycleCradle['lifecycleOrchestrator'] => undefined)
       .singleton(),
+    // R-11 — the surface flags for a server-side reader of `whenSetting` (the command palette).
+    // `_lifecycle` is never absent, so this name never gates.
+    surfaceFlagsReadPort: ctx.asFunction((): SurfaceFlagsReadPort => surfaceFlagsReader(ctx, ctx.log)).singleton(),
   });
 
   ctx.ungatedRoutes(
@@ -237,18 +268,9 @@ export function registerModule(ctx: ModuleContext): void {
         // presence refresh. Declarations come from the resolved registry, the
         // values through the kernel's settings reader; a failure is logged and
         // leaves the flag out rather than failing this route.
-        surfaceFlags: () =>
-          readSurfaceFlags({
-            manifests: () =>
-              'resolvedModuleRegistry' in cradle
-                ? (cradle.resolvedModuleRegistry as readonly { readonly manifest: ModuleManifest }[]).map(
-                    (entry) => entry.manifest,
-                  )
-                : [],
-            isPresent: (moduleId) => effectiveState.isPresent(moduleId),
-            read: (code, schema) => lazyPort<SettingsReadPort>(ctx, 'settingsReadPort').get(code, null, schema),
-            log: app.log,
-          }),
+        // The same reader the palette's `admin_actions` resolves as `surfaceFlagsReadPort`,
+        // so the sidebar and the palette cannot disagree about a flag.
+        surfaceFlags: () => surfaceFlagsReader(ctx, app.log).read(),
       });
 
       registerModulePresenceStorefrontRoutes(app);

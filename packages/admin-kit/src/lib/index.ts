@@ -50,6 +50,7 @@ export {
   setModuleActivation,
   useModulePresence,
   useModulePresenceRefresh,
+  useSurfaceFlagsKey,
 } from './module-presence/index.js';
 export type { ModulePresenceContextValue, ModulePresenceProviderProps } from './module-presence/index.js';
 // Feature 193 (WP-C) — declared forms: the effective forms beside module presence, and the

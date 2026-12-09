@@ -6,8 +6,11 @@ import type {
   KnownIconName,
   PermissionReadPort,
   SupportedAdminLanguage,
+  SurfaceFlags,
+  SurfaceFlagsReadPort,
+  SurfaceSettingCondition,
 } from '@endora-commerce/contracts';
-import { parseBundleKeywords } from '@endora-commerce/contracts';
+import { parseBundleKeywords, surfaceConditionHolds } from '@endora-commerce/contracts';
 import { inProcessCaches } from '@endora-commerce/platform/kernel';
 
 /**
@@ -77,6 +80,8 @@ interface ModuleActionRow {
   keywords_key: string | null;
   weight: number;
   version: string | number;
+  /** T057 — `{ code, equals }` or `null`; absent on a row read before the column existed. */
+  when_setting?: SurfaceSettingCondition | string | null;
 }
 
 export interface AdminActionsServiceDeps {
@@ -115,6 +120,13 @@ export interface AdminActionsServiceDeps {
    * no presence state to resolve at all.
    */
   presence?: ModulePresenceProbe;
+  /**
+   * `specs/203-quote-led-crm/` T057 — the surface flags an action's `whenSetting` is judged
+   * against, read per request (never cached: a settings write in another process drops no
+   * snapshot here). Omitted, or a failed read ⇒ no flag holds, so every **conditioned** action is
+   * hidden and every unconditioned one is served (fail closed, for the conditioned ones only).
+   */
+  surfaceFlags?: SurfaceFlagsReadPort;
 }
 
 /**
@@ -159,6 +171,16 @@ export interface ListVisibleResult {
 }
 
 /**
+ * The snapshot this service caches per `(language, permissions)`: each visible action with the
+ * surface condition it carries. The condition stays here — it is not part of
+ * `AdminActionView` — and is judged on every read against the flags of that moment.
+ */
+interface CachedSnapshot {
+  entries: { view: AdminActionView; whenSetting: SurfaceSettingCondition | null }[];
+  registryVersion: number;
+}
+
+/**
  * Namespace this module's palette snapshot is registered under.
  *
  * Deliberately **not** in `CACHE_NAMESPACES` (the `settings` module's operator
@@ -173,7 +195,9 @@ export class AdminActionsService {
   private readonly i18nService: AdminI18nTranslatePort;
   private readonly permissionService: Pick<PermissionReadPort, 'listPermissions'>;
   private readonly presence: ModulePresenceProbe;
-  private readonly cache = new Map<string, ListVisibleResult>();
+  private readonly surfaceFlags: SurfaceFlagsReadPort | undefined;
+  private readonly log: { info(msg: string): void; warn(msg: string): void };
+  private readonly cache = new Map<string, CachedSnapshot>();
   /** Presence generation every snapshot currently in {@link cache} was built under. */
   private cachedPresenceVersion: number;
   /** Counts service work so tests can assert cache hits / misses. */
@@ -190,6 +214,8 @@ export class AdminActionsService {
       version: (): number => 0,
     };
     this.cachedPresenceVersion = this.presence.version();
+    this.surfaceFlags = deps.surfaceFlags;
+    this.log = deps.log ?? { info: () => {}, warn: (m) => console.warn(m) };
 
     // D-174 — this process's palette snapshot, announced to the platform so its
     // module-state subscriber can drop it. Unconditional: the registry is
@@ -259,7 +285,7 @@ export class AdminActionsService {
     const cached = this.cache.get(cacheKey);
     if (cached) {
       this.stats.cacheHits += 1;
-      return cached;
+      return this.judgeSurfaceConditions(cached);
     }
 
     this.stats.dbHits += 1;
@@ -268,7 +294,7 @@ export class AdminActionsService {
     const rows = await this.em().execute<ModuleActionRow[]>(
       `select "a"."module_id", "a"."action_id", "a"."label_key", "a"."description_key", "a"."icon",
               "a"."target_route", "a"."required_permission", "a"."keywords", "a"."keywords_key",
-              "a"."weight", "a"."version"
+              "a"."weight", "a"."version", "a"."when_setting"
          from "module_actions" as "a"`,
     );
 
@@ -297,7 +323,7 @@ export class AdminActionsService {
       numeric: true,
     });
 
-    const resolved: AdminActionView[] = [];
+    const resolved: CachedSnapshot['entries'] = [];
     for (const row of visible) {
       const v = Number(row.version);
       if (v > registryVersion) registryVersion = v;
@@ -322,25 +348,56 @@ export class AdminActionsService {
             : resolvedDescription;
       }
       resolved.push({
-        moduleId: row.module_id,
-        actionId: row.action_id,
-        label,
-        description,
-        icon: row.icon as KnownIconName,
-        targetRoute: row.target_route,
-        keywords: await this.keywordsOf(row, args.language),
-        weight: row.weight,
+        view: {
+          moduleId: row.module_id,
+          actionId: row.action_id,
+          label,
+          description,
+          icon: row.icon as KnownIconName,
+          targetRoute: row.target_route,
+          keywords: await this.keywordsOf(row, args.language),
+          weight: row.weight,
+        },
+        whenSetting: parseCondition(row.when_setting),
       });
     }
 
     resolved.sort((a, b) => {
-      if (a.weight !== b.weight) return a.weight - b.weight;
-      return collator.compare(a.label, b.label);
+      if (a.view.weight !== b.view.weight) return a.view.weight - b.view.weight;
+      return collator.compare(a.view.label, b.view.label);
     });
 
-    const result: ListVisibleResult = { actions: resolved, registryVersion };
-    this.cache.set(cacheKey, result);
-    return result;
+    const snapshot: CachedSnapshot = { entries: resolved, registryVersion };
+    this.cache.set(cacheKey, snapshot);
+    return this.judgeSurfaceConditions(snapshot);
+  }
+
+  /**
+   * `specs/203-quote-led-crm/` T057 — drop every action whose `whenSetting` does not hold under
+   * the surface flags read now. The flags are read only when some action is conditioned, and a
+   * read that fails is logged with its full error and treated as "no flag", which hides the
+   * conditioned actions and nothing else.
+   */
+  private async judgeSurfaceConditions(snapshot: CachedSnapshot): Promise<ListVisibleResult> {
+    const conditioned = snapshot.entries.some((entry) => entry.whenSetting !== null);
+    let flags: Readonly<SurfaceFlags> = {};
+    if (conditioned && this.surfaceFlags !== undefined) {
+      try {
+        flags = await this.surfaceFlags.read();
+      } catch (err) {
+        this.log.warn(
+          `[admin_actions] the surface flags could not be read; every action conditioned on one is hidden: ${
+            err instanceof Error ? (err.stack ?? err.message) : String(err)
+          }`,
+        );
+      }
+    }
+    return {
+      actions: snapshot.entries
+        .filter((entry) => surfaceConditionHolds(entry.whenSetting, flags))
+        .map((entry) => entry.view),
+      registryVersion: snapshot.registryVersion,
+    };
   }
 
   /**
@@ -357,6 +414,32 @@ export class AdminActionsService {
     if (value === `${row.module_id}.${row.keywords_key}`) return declared;
     return [...new Set([...declared, ...parseBundleKeywords(value)])];
   }
+}
+
+/**
+ * A stored `when_setting`, read forgivingly: the driver hands `jsonb` back parsed, a raw string
+ * is parsed here, and anything that is not `{ code: string, equals: boolean }` is kept as a
+ * condition no flag can meet — a malformed condition hides its action rather than showing it.
+ */
+function parseCondition(value: ModuleActionRow['when_setting']): SurfaceSettingCondition | null {
+  if (value == null) return null;
+  let parsed: unknown = value;
+  if (typeof value === 'string') {
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      parsed = null;
+    }
+  }
+  if (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    typeof (parsed as { code?: unknown }).code === 'string' &&
+    typeof (parsed as { equals?: unknown }).equals === 'boolean'
+  ) {
+    return { code: (parsed as { code: string }).code, equals: (parsed as { equals: boolean }).equals };
+  }
+  return { code: '', equals: true };
 }
 
 /**

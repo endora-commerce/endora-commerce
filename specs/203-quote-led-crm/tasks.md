@@ -460,7 +460,7 @@ green by the reviewer, not the author.
   presence context carries `surfaceFlags`. Tests `admin/test/kit/kit-surface-visibility.test.tsx` (new).
 - [x] T056 [B] `KIT/zones/use-record-tab-zone.tsx` + `KIT/contributions/zone-component.ts`:
   `available` and `forward` (admin-surfaces.md §2–3). Tests `admin/test/kit/kit-record-tab-zone-available.test.tsx` and `admin/test/kit/kit-record-tab-zone-forward.test.tsx` (new; admin-surfaces.md §4 list), existing `admin/test/kit/kit-record-tab-zone.test.tsx` unchanged and green.
-- [ ] T057 [B] `SHELL/components/AppShell.tsx`: sidebar, palette and quick actions pass through
+- [x] T057 [B] `SHELL/components/AppShell.tsx`: sidebar, palette and quick actions pass through
   the updated predicate; re-read flags after a settings write. Tests in
   `admin/test/components/AppShell.surface-flags.test.tsx` (new) beside `AppShell.palette.test.tsx`.
   *Built 2026-12-09: sidebar entries, the palette's Navigate rows and the dashboard quick actions
@@ -470,6 +470,12 @@ green by the reviewer, not the author.
   (`listVisibleForOperator`), whose row and `AdminActionView` carry no condition. Closing it needs
   `admin_actions` (column + migration, or a read of the manifests, the filter, and a cache drop on
   a flag change) — outside stream B's files. Until then T066 must not rely on it.*
+  *Closed 2026-12-09 (stream C): `module_actions.when_setting` (migration `20261209T120000`), written
+  by the reconciler, judged per read in `AdminActionsService` against `_lifecycle`'s new
+  `surfaceFlagsReadPort` (the presence payload's reader); missing/failed flags hide conditioned
+  actions only. The palette provider re-reads on a flags change (`useSurfaceFlagsKey`). Tests
+  `admin_actions/src/backend/services/surface-conditions.unit.test.ts`,
+  `admin/test/components/AdminActionsProvider.surface-flags.test.tsx`.*
 - [x] T058 [B] `check:admin-zones` lists forwards; `check:release-intent` derivation of the new
   declaration fields if the comparison needs it (`backend/scripts/lib/contract-surface.ts`). Tests
   beside the scripts.
@@ -515,7 +521,7 @@ green by the reviewer, not the author.
 
 ## Phase 11 — Navigation, board, configuration (C) — US3 11/13, US4, US6 1, FR-030, FR-032, FR-040, FR-056
 
-- [ ] T066 [C] Nav and palette per admin-surfaces.md §5 (`whenSetting`; new *Quotes board* nav and
+- [x] T066 [C] Nav and palette per admin-surfaces.md §5 (`whenSetting`; new *Quotes board* nav and
   `open-quotes-board` action with i18n `actions.openQuotesBoard.*`, `nav.quotesBoard.label`).
   Test: `CRM/admin/index.test.ts` declarations; `admin/test/unit/palette-coverage.test.ts`.
 - [ ] T067 [C] Redirects: list → board view, `/new` → board with notice, `/crm/opportunities/:id`

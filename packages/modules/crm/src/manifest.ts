@@ -82,6 +82,9 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'crm',
       valueType: 'boolean',
       defaultValue: false,
+      // R-11 — published to every admin session, so CRM's nav, palette and quote-page tabs
+      // follow the mode (`whenSetting`). Declared before any `whenSetting` names it.
+      surfaceFlag: true,
     },
     {
       // User Story 19. Written by the *Board card* section of the CRM
@@ -496,6 +499,8 @@ export const manifest = defineModuleManifest({
       keywords: ['crm', 'opportunity', 'opportunities', 'pipeline'],
       keywordsKey: 'actions.openOpportunities.keywords',
       weight: 320,
+      // `specs/203-quote-led-crm/` FR-032 — in quote-led mode the work starts from the quotes board.
+      whenSetting: { code: 'crm.quote_led_mode', equals: false },
     },
     {
       id: 'new-opportunity',
@@ -507,6 +512,8 @@ export const manifest = defineModuleManifest({
       keywords: ['crm', 'opportunity', 'new', 'create'],
       keywordsKey: 'actions.newOpportunity.keywords',
       weight: 321,
+      // FR-030 — nobody creates an opportunity by hand in quote-led mode.
+      whenSetting: { code: 'crm.quote_led_mode', equals: false },
     },
     {
       id: 'open-opportunity-board',
@@ -518,6 +525,20 @@ export const manifest = defineModuleManifest({
       keywords: ['crm', 'opportunity', 'board', 'kanban', 'pipeline'],
       keywordsKey: 'actions.openOpportunityBoard.keywords',
       weight: 322,
+      whenSetting: { code: 'crm.quote_led_mode', equals: false },
+    },
+    {
+      // `specs/203-quote-led-crm/` FR-032 — the same board, named for what it holds in the mode.
+      id: 'open-quotes-board',
+      labelKey: 'actions.openQuotesBoard.label',
+      descriptionKey: 'actions.openQuotesBoard.description',
+      icon: 'PanelLeft',
+      targetRoute: '/crm/board',
+      requiredPermission: 'crm:read',
+      keywords: ['crm', 'quote', 'quotes', 'board', 'kanban', 'pipeline'],
+      keywordsKey: 'actions.openQuotesBoard.keywords',
+      weight: 320,
+      whenSetting: { code: 'crm.quote_led_mode', equals: true },
     },
     {
       id: 'open-crm-analytics',

@@ -133,6 +133,19 @@ export const contributions: AdminContributions = {
       section: 'crm',
       weight: 100,
       requiredPermission: READ_PERMISSION,
+      // `specs/203-quote-led-crm/` FR-032 — replaced by *Quotes board* in quote-led mode.
+      whenSetting: { code: 'crm.quote_led_mode', equals: false },
+    },
+    {
+      // FR-032, Q3 — in quote-led mode the board is the one CRM work screen and carries the
+      // quotes' name; the list is withdrawn (it redirects to the board).
+      to: BOARD_PATH,
+      labelKey: 'nav.quotesBoard.label',
+      icon: 'PanelLeft',
+      section: 'crm',
+      weight: 100,
+      requiredPermission: READ_PERMISSION,
+      whenSetting: { code: 'crm.quote_led_mode', equals: true },
     },
     {
       // After Opportunities (list and board, one row since issue #1558) and
