@@ -1,0 +1,109 @@
+import type { OverrideLayer, OverrideShape, OverrideStatus, StoredOverride } from './translation-resolver.js';
+
+/**
+ * Spec 206 (FR-008, FR-052, Principle XII) — the per-process cache of
+ * **channel** overrides, keyed `(language, salesChannelId)` (`plan.md`
+ * § Cache design). A `null` channel reads nothing: a reader can only ever widen
+ * to the instance text, never see a sibling channel's wording.
+ */
+
+/** One channel override row as the loader answers it. */
+export interface ChannelOverrideRow {
+  readonly namespace: string;
+  readonly key: string;
+  readonly shape: OverrideShape;
+  readonly forms: Readonly<Record<string, string>>;
+  readonly status: OverrideStatus;
+}
+
+/** Channel overrides of one `(language, channel)`, by namespace, then base key. */
+export type ChannelDelta = ReadonlyMap<string, OverrideLayer>;
+
+export interface ChannelDeltaCacheOptions {
+  load(language: string, salesChannelId: string): Promise<readonly ChannelOverrideRow[]>;
+}
+
+const EMPTY: ChannelDelta = new Map();
+
+export function groupOverrideRows(
+  rows: readonly ChannelOverrideRow[],
+): Map<string, Map<string, StoredOverride>> {
+  const byNamespace = new Map<string, Map<string, StoredOverride>>();
+  for (const row of rows) {
+    let keys = byNamespace.get(row.namespace);
+    if (!keys) {
+      keys = new Map();
+      byNamespace.set(row.namespace, keys);
+    }
+    keys.set(row.key, { shape: row.shape, forms: row.forms, status: row.status });
+  }
+  return byNamespace;
+}
+
+export class ChannelDeltaCache {
+  private readonly entries = new Map<string, ChannelDelta>();
+  private generation = 0;
+
+  constructor(private readonly options: ChannelDeltaCacheOptions) {}
+
+  async get(language: string, salesChannelId: string | null): Promise<ChannelDelta> {
+    if (salesChannelId === null) return EMPTY;
+    const cacheKey = `${language}\u0000${salesChannelId}`;
+    const cached = this.entries.get(cacheKey);
+    if (cached) return cached;
+    const generation = this.generation;
+    const delta = groupOverrideRows(await this.options.load(language, salesChannelId));
+    // An invalidation that overtook this fill makes it stale: serve it to this
+    // caller, but do not keep it.
+    if (generation === this.generation) this.entries.set(cacheKey, delta);
+    return delta;
+  }
+
+  /**
+   * Without a scope, drop everything. With one, drop the matching channel
+   * entries; an instance-scoped change (`salesChannelId: null`) drops nothing.
+   */
+  invalidate(scope?: { language?: string; salesChannelId?: string | null }): void {
+    if (scope === undefined) {
+      this.generation += 1;
+      this.entries.clear();
+      return;
+    }
+    if (scope.salesChannelId === null) return;
+    this.generation += 1;
+    for (const cacheKey of [...this.entries.keys()]) {
+      const [language, channel] = cacheKey.split('\u0000');
+      if (scope.language !== undefined && language !== scope.language) continue;
+      if (scope.salesChannelId !== undefined && channel !== scope.salesChannelId) continue;
+      this.entries.delete(cacheKey);
+    }
+  }
+}
+
+/** Who is reading, as the request scope knows it. */
+export interface AmbientTranslationReader {
+  readonly path: string | null;
+  readonly actorKind: 'customer' | 'admin' | 'system' | 'api_key' | 'anonymous' | null;
+  readonly channelId: string | null;
+}
+
+function isAdminPath(path: string): boolean {
+  const pathname = path.split('?')[0] ?? path;
+  return pathname === '/api/v1/admin' || pathname.startsWith('/api/v1/admin/');
+}
+
+/**
+ * Research R16: an explicit channel wins (`null` forces instance scope);
+ * otherwise the in-request resolved channel, unless the request is on the
+ * admin API or its actor is an administrator; otherwise instance scope.
+ */
+export function translationChannelFor(
+  explicit: string | null | undefined,
+  ambient: AmbientTranslationReader | null,
+): string | null {
+  if (explicit !== undefined) return explicit;
+  if (!ambient || ambient.channelId === null) return null;
+  if (ambient.actorKind === 'admin') return null;
+  if (ambient.path !== null && isAdminPath(ambient.path)) return null;
+  return ambient.channelId;
+}
