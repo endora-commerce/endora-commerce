@@ -1,10 +1,28 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  defineModuleErrorCodes,
   defineModuleManifest,
   type ModuleCliCommand,
   type ModuleLifecycleParticipant,
 } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
+
+/**
+ * The error codes this module raises itself — spec 206 (D-182 branding, so a
+ * typo at a raise site is a compile error). Declared in `errorCodes` below as
+ * well, which is what routes their sentences to this module's bundle — the
+ * platform block (both are annotated T3 in the reference ledgers).
+ *
+ *   - `I18N_OVERRIDES_NOT_OFFERED` — a core module or an installed package
+ *     declares `i18n.overridesDir`; raised where the resolved manifest set is
+ *     assembled (`resolveManifestEntries`).
+ *   - `TRANSLATION_LANGUAGE_DISABLED` — a well-formed language that is not an
+ *     enabled translation language (422).
+ */
+export const i18nErrorCodes = defineModuleErrorCodes([
+  'I18N_OVERRIDES_NOT_OFFERED',
+  'TRANSLATION_LANGUAGE_DISABLED',
+]);
 
 /**
  * Admin UI i18n subsystem — feature 019.
@@ -302,6 +320,11 @@ export const manifest = defineModuleManifest({
     // content, and `cms`, `blog` and `catalog` each store one — three
     // claimants, so none of them may own the code.
     { code: 'PAGE_BUILDER_BLOCK_CSS_INVALID' },
+    // T3 (2) — `specs/206-module-translation-overrides/` WP-2. A manifest
+    // declaration the platform resolves for every module, and a translation
+    // language, which `languages` and the translation layer both claim.
+    { code: 'I18N_OVERRIDES_NOT_OFFERED' },
+    { code: 'TRANSLATION_LANGUAGE_DISABLED' },
   ],
 });
 
