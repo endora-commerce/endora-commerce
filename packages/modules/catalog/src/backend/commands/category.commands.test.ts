@@ -7,6 +7,8 @@ import { CatalogCategoryCommandService } from '../services/catalog-category-comm
 import type { CategoryAdminService } from '../services/category-admin.service.js';
 import { withCallerOptions } from './caller-options.js';
 import {
+  makeCreateCategoryCommand,
+  makeDeleteCategoryCommand,
   makeSetCategoryInventoryThresholdsCommand,
   makeUpdateCategoryCommand,
 } from './category.commands.js';
@@ -101,6 +103,77 @@ describe('category.update — the custom-field merge', () => {
     const command = makeUpdateCategoryCommand({ linkableAssets: () => ({}) as never }, { categoryId: ID, patch: {} });
     expect(command.event?.(categoryRow())).toMatchObject({
       eventName: 'category.updated.v1',
+      payload: { categoryId: ID },
+    });
+  });
+});
+
+describe('category.create — the default-channel bind and the event (issues #1970, #1971)', () => {
+  function createContext(): { ctx: CommandContext; calls: string[] } {
+    const calls: string[] = [];
+    const em = {
+      create: vi.fn((_entity: unknown, data: Partial<Category>) => Object.assign(new Category(), data)),
+      flush: vi.fn(async () => {
+        calls.push('flush');
+      }),
+    } as unknown as EntityManager;
+    return {
+      ctx: { em, actor: { actorAdminUserId: 'admin-1', impersonatedCustomerAccountId: null, kind: 'admin' } },
+      calls,
+    };
+  }
+
+  it('binds the new category to the default channel on the Command’s own manager, after the row is written', async () => {
+    const { ctx, calls } = createContext();
+    const bindToDefaultIfEmpty = vi.fn(async () => {
+      calls.push('bind');
+      return { changed: true };
+    });
+    const command = makeCreateCategoryCommand(
+      { mergeCustomFields: async (current) => current, salesChannelMembership: { bindToDefaultIfEmpty } },
+      { name: { en: 'Bolts' }, slug: 'bolts' },
+    );
+    const outcome = await command.run(ctx);
+    expect(bindToDefaultIfEmpty).toHaveBeenCalledWith('category', outcome.result.id, {
+      em: ctx.em,
+      actorAdminUserId: 'admin-1',
+    });
+    expect(calls).toEqual(['flush', 'bind']);
+  });
+
+  it('fails the create when the bind fails, so the transaction rolls back', async () => {
+    const { ctx } = createContext();
+    const command = makeCreateCategoryCommand(
+      {
+        mergeCustomFields: async (current) => current,
+        salesChannelMembership: {
+          bindToDefaultIfEmpty: async () => {
+            throw new Error('bind refused');
+          },
+        },
+      },
+      { name: { en: 'Bolts' }, slug: 'bolts' },
+    );
+    await expect(command.run(ctx)).rejects.toThrow('bind refused');
+  });
+
+  it('announces category.created.v1 for the navigation flush', () => {
+    const command = makeCreateCategoryCommand(
+      { mergeCustomFields: async (current) => current },
+      { name: { en: 'Bolts' }, slug: 'bolts' },
+    );
+    expect(command.event?.(categoryRow())).toMatchObject({
+      eventName: 'category.created.v1',
+      payload: { categoryId: ID },
+    });
+  });
+});
+
+describe('category.delete — the event (issue #1971)', () => {
+  it('announces category.deleted.v1 for the navigation flush and the re-index of its products', () => {
+    const command = makeDeleteCategoryCommand({ categoryId: ID });
+    expect(command.event?.(categoryRow())).toMatchObject({
+      eventName: 'category.deleted.v1',
       payload: { categoryId: ID },
     });
   });
