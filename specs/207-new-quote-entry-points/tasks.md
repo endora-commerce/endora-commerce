@@ -193,7 +193,7 @@ pnpm --filter admin exec vitest run <path>                          # admin test
 
 ## Phase 4 — Admin: the Project action and notice (US1; FR-001 – FR-005, FR-008, FR-015, FR-021)
 
-- [ ] T011 [P] [US1] **Failing admin test**
+- [x] T011 [P] [US1] **Failing admin test**
   `admin/test/modules/projects/LinkedRecords.new-quote-request.test.tsx`, with the fixtures of
   `admin/test/modules/projects/projects-fixtures.tsx`.
   - **Href** (FR-001):
@@ -218,7 +218,7 @@ pnpm --filter admin exec vitest run <path>                          # admin test
   - Both languages render the five keys, and the Polish ones differ from the English.
   - **FR-020 / FR-022**: `projects`' manifest `permissions` codes and `actions` ids equal the
     lists at `origin/master`, written literally in the test.
-- [ ] T012 [US1] Create `packages/modules/projects/src/admin/lib/quote-request-origin.ts`:
+- [x] T012 [US1] Create `packages/modules/projects/src/admin/lib/quote-request-origin.ts`:
   - `PROJECT_ORIGIN_TYPE`, the marker `CREATED_QUOTE_REQUEST`;
   - `newQuoteRequestHref(project)`.
 
@@ -229,20 +229,20 @@ pnpm --filter admin exec vitest run <path>                          # admin test
 
   If `check:module-boundary` or `check:test-ownership` refuses the import anyway, drop the
   assertion. The literal `projects_project` in T006 and in T011 already pins both sides.
-- [ ] T013 [US1] Create `packages/modules/projects/src/admin/components/NewQuoteRequestFromProject.tsx`
+- [x] T013 [US1] Create `packages/modules/projects/src/admin/components/NewQuoteRequestFromProject.tsx`
   with `NewQuoteRequestButton` and `CreatedQuoteRequestNotice`. Copy the pattern of crm's
   `CreateFromOpportunity.tsx` (copy, do not import):
   - `InlineStatus` mounted empty;
   - pauses `[300, 700, 1500, 3000]`;
   - `withReturnTo` from `@endora-commerce/admin-kit/lib`;
   - every key written out in full.
-- [ ] T014 [US1] Edit `packages/modules/projects/src/admin/components/LinkedRecords.tsx`:
+- [x] T014 [US1] Edit `packages/modules/projects/src/admin/components/LinkedRecords.tsx`:
   - in the `quote_request` group, when `canLink`, render the button beside the picker and the
     notice;
   - pass the notice the group's links, `load`, and `onLinksChanged`.
 
   Do not change the other groups.
-- [ ] T015 [P] [US1] Add `links.quote.{create,linking,linked,notLinked,open}` to
+- [x] T015 [P] [US1] Add `links.quote.{create,linking,linked,notLinked,open}` to
   `packages/modules/projects/i18n/en.json` and `pl.json` (contracts §5).
 
   Make T011 green.
