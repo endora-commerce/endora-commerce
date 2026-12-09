@@ -9,6 +9,7 @@ import type {
   PriceBookHistoryProductLine,
 } from '@endora-commerce/contracts';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import {
   RecordHistory,
   recordHistoryChanges,
@@ -57,7 +58,8 @@ import { usePriceBooksApi } from '../lib/use-price-books-api.js';
  *
  * The store starts with the release that first wrote it, which the empty
  * state and the end of the list say. Status, channels and activation are not
- * price values and stay in the audit log.
+ * price values and stay in the audit log, which the hint links to (filtered
+ * to the book) for a reader of it.
  */
 
 type Translate = ReturnType<typeof useTranslation>;
@@ -178,7 +180,7 @@ function BookChanges({ book }: { readonly book: PriceBook }): ReactNode {
       title={t('history.title')}
       history={history}
       copy={{
-        hint: t('history.hint'),
+        hint: <AuditLogHint bookId={book.id} />,
         empty: t('history.empty', HISTORY_RELEASES),
         end: t('history.end', HISTORY_RELEASES),
         truncated: t('history.end', HISTORY_RELEASES),
@@ -191,6 +193,35 @@ function BookChanges({ book }: { readonly book: PriceBook }): ReactNode {
         entry.lineCount > 0 ? <ChangeLines api={api} book={book} changeId={entry.id} count={entry.lineCount} /> : null
       }
     />
+  );
+}
+
+/** Stands in for the link inside the translated hint; never shown. */
+const AUDIT_LOG_MARK = '\u{E000}';
+
+/**
+ * The hint's "audit log": a plain text link to the audit log filtered to this
+ * book, for a reader of it while the audit log module is present — secondary,
+ * not a way into the history — else the same words as text.
+ */
+function AuditLogHint({ bookId }: { readonly bookId: string }): ReactNode {
+  const t = useTranslation('price_lists');
+  const { hasPermission } = useAuth();
+  const { isPresent } = useModulePresence();
+  const words = t('history.hint.auditLog');
+  if (!hasPermission('audit_log:read') || !isPresent('audit_logs')) return t('history.hint', { auditLog: words });
+  const [before = '', after = ''] = t('history.hint', { auditLog: AUDIT_LOG_MARK }).split(AUDIT_LOG_MARK);
+  return (
+    <>
+      {before}
+      <Link
+        to={`/audit-log?${new URLSearchParams({ objectType: 'price_list', objectId: bookId }).toString()}`}
+        className="underline underline-offset-2 hover:text-foreground focus-visible:text-foreground"
+      >
+        {words}
+      </Link>
+      {after}
+    </>
   );
 }
 

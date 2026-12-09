@@ -604,7 +604,7 @@
   "basePrices.history": "Historia cen w {currency}",
   "priceBooks.book.tab.history": "Historia cen",
   "history.title": "Historia cen",
-  "history.hint": "Tylko wartości cen. Status, kanały i daty są w dzienniku audytu.",
+  "history.hint": "Tylko wartości cen. Status, kanały i daty są w {auditLog}.",
   "history.empty": "Nie zapisano jeszcze zmian cen. Ceny są zapisywane od wydania {release}, ustawienia od {settingsRelease}.",
   "history.end": "To cała historia cen. Ceny są zapisywane od wydania {release}, ustawienia od {settingsRelease}.",
   "history.action.create": "Utworzono cennik",
@@ -644,5 +644,6 @@
   "history.product.unnamed": "ten produkt",
   "history.product.back": "Wszystkie zmiany cen",
   "history.product.hint": "Linie produktu i jego wariantów, bez linii kategorii i atrybutów.",
-  "history.product.empty": "W tym cenniku nie zapisano zmian cen tego produktu. Ceny są zapisywane od wydania {release}."
+  "history.product.empty": "W tym cenniku nie zapisano zmian cen tego produktu. Ceny są zapisywane od wydania {release}.",
+  "history.hint.auditLog": "dzienniku audytu"
 }

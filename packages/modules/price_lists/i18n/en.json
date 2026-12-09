@@ -604,7 +604,7 @@
   "basePrices.history": "Price history in {currency}",
   "priceBooks.book.tab.history": "Price history",
   "history.title": "Price history",
-  "history.hint": "Price values only. Status, channels and dates are in the audit log.",
+  "history.hint": "Price values only. Status, channels and dates are in the {auditLog}.",
   "history.empty": "No price changes recorded yet. Prices are recorded from release {release} on, settings from {settingsRelease}.",
   "history.end": "This is the whole price history. Prices are recorded from release {release} on, settings from {settingsRelease}.",
   "history.action.create": "Price book created",
@@ -644,5 +644,6 @@
   "history.product.unnamed": "this product",
   "history.product.back": "All price changes",
   "history.product.hint": "Its own and its variants' lines, not category or attribute lines.",
-  "history.product.empty": "No price changes of this product are recorded in this book. Prices are recorded from release {release} on."
+  "history.product.empty": "No price changes of this product are recorded in this book. Prices are recorded from release {release} on.",
+  "history.hint.auditLog": "audit log"
 }
