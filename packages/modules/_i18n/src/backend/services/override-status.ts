@@ -1,14 +1,21 @@
 import { createHash } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { TranslationBundleEntries } from '@endora-commerce/contracts';
 import {
-  languageChain,
+  PLURAL_CATEGORIES,
+  isSourcePluralGroup,
+  parseMessage,
+  splitPluralKey,
+  tagMultisetsEqual,
+  type TranslationBundleEntries,
+  type TranslationOverrideStatus,
+  type TranslationShape,
+} from '@endora-commerce/contracts';
+import {
   isOverrideApplied,
-  resolvePluralGroup,
+  languageChain,
+  pluralUnitOf,
   resolveTranslation,
   type LanguageLayers,
-  type OverrideShape,
-  type OverrideStatus,
 } from './translation-resolver.js';
 
 /**
@@ -30,14 +37,14 @@ type FormsOrText = string | Readonly<Record<string, string>>;
 
 export interface StatusSubject {
   readonly override: {
-    readonly shape: OverrideShape;
+    readonly shape: TranslationShape;
     readonly forms: Readonly<Record<string, string>>;
     readonly baseHash: string;
     readonly salesChannelId: string | null;
   };
   /** The key's reference — its shipped defaults per language — or `null` when the key is gone. */
   readonly key: {
-    readonly shape: OverrideShape;
+    readonly shape: TranslationShape;
     readonly defaults: Readonly<Record<string, FormsOrText>>;
   } | null;
   /** What the override inherits at its scope today. */
@@ -55,31 +62,49 @@ export function baseHashOf(text: FormsOrText): string {
   return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }
 
-/** Raised where a decision needs the message parser spec 206 WP-1 ships. */
-export class MessageParserUnavailableError extends Error {
-  constructor(what: string) {
-    super(`[i18n] ${what} needs the message parser (spec 206 WP-1, parseMessage) — not implemented yet`);
-    this.name = 'MessageParserUnavailableError';
-  }
-}
-
 /**
- * Whether an override still fits its key's reference after the reference moved.
+ * Whether an override still fits its key's reference after the reference moved
+ * (research R6), with the contracts' parser:
  *
- * The shape comparison needs nothing more. The placeholder set (the union over
- * the shipped languages, plus `count` for a plural group) and the tag set need
- * the ICU-subset parser of WP-1 (`parseMessage`); until it lands this answers
- * by throwing rather than with a second, divergent parser.
+ *   - the shape is the reference's (message ↔ plural is incompatible);
+ *   - every placeholder it uses is offered — the union over the shipped
+ *     languages' forms, plus `count` for a plural group; omitting one is fine;
+ *   - each form's tag multiset equals the reference form's (the same category,
+ *     else `other`, English first), order irrelevant;
+ *   - it parses as an override (no stray markup, well-formed tags).
  */
 export function compatibilityOf(
   override: StatusSubject['override'],
   key: NonNullable<StatusSubject['key']>,
 ): 'compatible' | 'incompatible' {
   if (override.shape !== key.shape) return 'incompatible';
-  throw new MessageParserUnavailableError('comparing an override with its moved default');
+  const references = Object.entries(key.defaults)
+    .sort(([a], [b]) => Number(b === 'en') - Number(a === 'en'))
+    .map(([, value]) => (typeof value === 'string' ? { other: value } : value) as Readonly<Record<string, string>>);
+  const offered = new Set<string>();
+  for (const forms of references) {
+    for (const text of Object.values(forms)) {
+      const parsed = parseMessage(text);
+      if (parsed.ok) for (const name of parsed.message.placeholders) offered.add(name);
+    }
+  }
+  if (key.shape === 'plural') offered.add('count');
+
+  for (const [form, text] of Object.entries(override.forms)) {
+    const parsed = parseMessage(text, { mode: 'override' });
+    if (!parsed.ok) return 'incompatible';
+    for (const name of parsed.message.placeholders) if (!offered.has(name)) return 'incompatible';
+    const referenceText =
+      references.find((forms) => forms[form] !== undefined)?.[form] ??
+      references.find((forms) => forms.other !== undefined)?.other;
+    const reference = referenceText === undefined ? undefined : parseMessage(referenceText);
+    const referenceTags = reference?.ok ? reference.message.tags : new Map<string, number>();
+    if (!tagMultisetsEqual(parsed.message.tags, referenceTags)) return 'incompatible';
+  }
+  return 'compatible';
 }
 
-export function deriveOverrideStatus(subject: StatusSubject): OverrideStatus {
+export function deriveOverrideStatus(subject: StatusSubject): TranslationOverrideStatus {
   const { override, key, inherited } = subject;
   if (key === null || inherited === null) return 'orphaned';
   if (override.salesChannelId !== null && !subject.channelExists) return 'orphaned';
@@ -112,20 +137,18 @@ interface OverrideRow {
   key: string;
   language: string;
   sales_channel_id: string | null;
-  shape: OverrideShape;
+  shape: TranslationShape;
   forms: Record<string, string>;
   base_hash: string;
-  status: OverrideStatus;
+  status: TranslationOverrideStatus;
 }
 
 export interface OverrideStatusRunResult {
   /** Rows whose status changed, by new status. */
-  readonly changed: Readonly<Partial<Record<OverrideStatus, number>>>;
+  readonly changed: Readonly<Partial<Record<TranslationOverrideStatus, number>>>;
   /** `(namespace, language)` pairs with a changed row. */
   readonly touched: ReadonlyArray<{ readonly namespace: string; readonly language: string; readonly salesChannelId: string | null }>;
 }
-
-const PLURAL_SUFFIX = /\.(zero|one|two|few|many|other)$/;
 
 export class OverrideStatusDeriver {
   constructor(private readonly deps: OverrideStatusDeriverDeps) {}
@@ -172,12 +195,12 @@ export class OverrideStatusDeriver {
     // Instance rows first: a channel row inherits the instance row's text when
     // that row applies, and its status is decided in this same run.
     const ordered = [...rows].sort((a, b) => Number(a.sales_channel_id !== null) - Number(b.sales_channel_id !== null));
-    const instanceStatus = new Map<string, { row: OverrideRow; status: OverrideStatus }>();
-    const next = new Map<OverrideStatus, OverrideRow[]>();
+    const instanceStatus = new Map<string, { row: OverrideRow; status: TranslationOverrideStatus }>();
+    const next = new Map<TranslationOverrideStatus, OverrideRow[]>();
 
     for (const row of ordered) {
       const byLanguage = bundles.get(row.namespace) ?? new Map<string, TranslationBundleEntries>();
-      const key = referenceOf(byLanguage, row.key);
+      const key = keyReferenceOf(byLanguage, row.key);
       let inherited: FormsOrText | null = null;
       if (key !== null) {
         const instance =
@@ -209,7 +232,7 @@ export class OverrideStatusDeriver {
       }
     }
 
-    const changed: Partial<Record<OverrideStatus, number>> = {};
+    const changed: Partial<Record<TranslationOverrideStatus, number>> = {};
     const touched = new Map<string, { namespace: string; language: string; salesChannelId: string | null }>();
     for (const [status, changedRows] of next) {
       // command-coverage-ignore: a derived column re-computed after a bundle or
@@ -235,40 +258,48 @@ export class OverrideStatusDeriver {
     namespace: string,
     key: string,
     language: string,
-    shape: OverrideShape,
+    shape: TranslationShape,
     byLanguage: ReadonlyMap<string, TranslationBundleEntries>,
   ): FormsOrText | null {
     const chain: LanguageLayers[] = languageChain(language).map((code) => ({
       language: code,
       overlay: this.deps.overlay?.(code, namespace),
-      bundle: byLanguage.get(code),
+      default: byLanguage.get(code),
     }));
-    if (shape === 'plural') return resolvePluralGroup(chain, key)?.forms ?? null;
+    if (shape === 'plural') return pluralUnitOf(chain, key)?.forms ?? null;
     return resolveTranslation(chain, key)?.text ?? null;
   }
 }
 
-/** The key's reference across the shipped languages; `null` when no language ships it. */
-function referenceOf(
+/**
+ * The key's reference across the shipped languages; `null` when no language
+ * ships it. The shape follows the ruling on #2432: `key` is a plural group
+ * only when the English bundle has `key.other` and a sibling category; a lone
+ * `.other` is a message, read under its full key.
+ */
+export function keyReferenceOf(
   byLanguage: ReadonlyMap<string, TranslationBundleEntries>,
   key: string,
 ): StatusSubject['key'] {
-  if (PLURAL_SUFFIX.test(key)) return null;
-  const messages: Record<string, string> = {};
-  const plurals: Record<string, Record<string, string>> = {};
-  for (const [language, entries] of byLanguage) {
-    if (Object.prototype.hasOwnProperty.call(entries, key)) messages[language] = entries[key] as string;
-    if (Object.prototype.hasOwnProperty.call(entries, `${key}.other`)) {
+  const english = byLanguage.get('en');
+  if (english !== undefined && isSourcePluralGroup(english, key)) {
+    const defaults: Record<string, Record<string, string>> = {};
+    for (const [language, entries] of byLanguage) {
       const forms: Record<string, string> = {};
-      for (const [entryKey, text] of Object.entries(entries)) {
-        if (entryKey.startsWith(`${key}.`) && PLURAL_SUFFIX.test(entryKey) && entryKey.lastIndexOf('.') === key.length) {
-          forms[entryKey.slice(key.length + 1)] = text;
-        }
+      for (const category of PLURAL_CATEGORIES) {
+        const text = entries[`${key}.${category}`];
+        if (text !== undefined) forms[category] = text;
       }
-      plurals[language] = forms;
+      if (forms['other'] !== undefined) defaults[language] = forms;
     }
+    return { shape: 'plural', defaults };
   }
-  if (Object.keys(messages).length > 0) return { shape: 'message', defaults: messages };
-  if (Object.keys(plurals).length > 0) return { shape: 'plural', defaults: plurals };
-  return null;
+  // A suffixed key of a real group is never a message of its own.
+  const split = splitPluralKey(key);
+  if (split !== null && english !== undefined && isSourcePluralGroup(english, split.base)) return null;
+  const messages: Record<string, string> = {};
+  for (const [language, entries] of byLanguage) {
+    if (Object.hasOwn(entries, key)) messages[language] = entries[key] as string;
+  }
+  return Object.keys(messages).length > 0 ? { shape: 'message', defaults: messages } : null;
 }

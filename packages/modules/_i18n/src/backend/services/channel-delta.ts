@@ -1,4 +1,5 @@
-import type { OverrideLayer, OverrideShape, OverrideStatus, StoredOverride } from './translation-resolver.js';
+import type { TranslationOverrideStatus, TranslationShape } from '@endora-commerce/contracts';
+import type { OverrideLayer, StoredOverride } from './translation-resolver.js';
 
 /**
  * Spec 206 (FR-008, FR-052, Principle XII) — the per-process cache of
@@ -11,9 +12,9 @@ import type { OverrideLayer, OverrideShape, OverrideStatus, StoredOverride } fro
 export interface ChannelOverrideRow {
   readonly namespace: string;
   readonly key: string;
-  readonly shape: OverrideShape;
+  readonly shape: TranslationShape;
   readonly forms: Readonly<Record<string, string>>;
-  readonly status: OverrideStatus;
+  readonly status: TranslationOverrideStatus;
 }
 
 /** Channel overrides of one `(language, channel)`, by namespace, then base key. */

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { baseHashOf, deriveOverrideStatus, type StatusSubject } from './override-status.js';
+import { baseHashOf, deriveOverrideStatus, keyReferenceOf, type StatusSubject } from './override-status.js';
 
 /**
  * Spec 206, T015 (FR-040, FR-041, FR-042, research R6) — the stale-override
@@ -185,5 +185,36 @@ describe('deriveOverrideStatus — the four statuses (R6)', () => {
       override: savedAgainst('Order {number} was shipped', message('Bestellung {number} wurde versandt')),
     });
     expect(deriveOverrideStatus(s)).toBe('base_changed');
+  });
+});
+
+/**
+ * The ruling on #2432 — a key group is a plural group only when the English
+ * bundle has `<base>.other` and a sibling category. A lone `.other` (an enum
+ * label) is a message: a plural override saved over it is a shape change.
+ */
+describe('a lone `.other` key is a message (#2432 ruling)', () => {
+  const bundles = new Map<string, Record<string, string>>([
+    ['en', { 'kind.other': 'Other', 'lines.one': '{count} line', 'lines.other': '{count} lines' }],
+    ['pl', { 'kind.other': 'Inne', 'lines.one': '{count} pozycja', 'lines.few': '{count} pozycje', 'lines.many': '{count} pozycji', 'lines.other': '{count} poz.' }],
+  ]);
+
+  it('reads `kind.other` as a message under its full key, and `kind` as no key at all', () => {
+    expect(keyReferenceOf(bundles, 'kind.other')).toEqual({ shape: 'message', defaults: { en: 'Other', pl: 'Inne' } });
+    expect(keyReferenceOf(bundles, 'kind')).toBeNull();
+  });
+
+  it('reads a real group as plural, and none of its suffixed keys as a message', () => {
+    expect(keyReferenceOf(bundles, 'lines')?.shape).toBe('plural');
+    expect(keyReferenceOf(bundles, 'lines.one')).toBeNull();
+  });
+
+  it('a plural override over a lone `.other` key is incompatible — the shape changed', () => {
+    const s = subject({
+      key: keyReferenceOf(bundles, 'kind.other'),
+      inherited: 'Inne',
+      override: { shape: 'plural', forms: { one: 'x', few: 'y', many: 'z', other: 'Pozostałe' }, baseHash: baseHashOf('Inne'), salesChannelId: null },
+    });
+    expect(deriveOverrideStatus(s)).toBe('incompatible');
   });
 });

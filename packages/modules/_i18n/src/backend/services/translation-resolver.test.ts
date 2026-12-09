@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isSourcePluralGroup } from '@endora-commerce/contracts';
 import {
   isOverrideApplied,
   languageChain,
@@ -52,7 +53,7 @@ function fullPolish(): LanguageLayers {
     channel: layer({ [KEY]: override('pl channel') }),
     instance: layer({ [KEY]: override('pl instance') }),
     overlay: { [KEY]: 'pl overlay' },
-    bundle: { [KEY]: 'pl bundle' },
+    default: { [KEY]: 'pl bundle' },
   };
 }
 
@@ -62,7 +63,7 @@ function fullEnglish(): LanguageLayers {
     channel: layer({ [KEY]: override('en channel') }),
     instance: layer({ [KEY]: override('en instance') }),
     overlay: { [KEY]: 'en overlay' },
-    bundle: { [KEY]: 'en bundle' },
+    default: { [KEY]: 'en bundle' },
   };
 }
 
@@ -104,11 +105,11 @@ describe('resolveTranslation — five layers in order (FR-004)', () => {
   });
 
   it('answers the owner bundle last', () => {
-    const pl: LanguageLayers = { language: 'pl', bundle: { [KEY]: 'pl bundle' } };
+    const pl: LanguageLayers = { language: 'pl', default: { [KEY]: 'pl bundle' } };
     expect(resolveTranslation([pl, fullEnglish()], KEY)).toEqual({
       text: 'pl bundle',
       language: 'pl',
-      layer: 'bundle',
+      layer: 'default',
     });
   });
 
@@ -116,7 +117,7 @@ describe('resolveTranslation — five layers in order (FR-004)', () => {
     // The order is "every layer in L, then every layer in English", not
     // "layer by layer across both languages". An English operator text is a
     // fallback, never an override of shipped Polish.
-    const pl: LanguageLayers = { language: 'pl', bundle: { [KEY]: 'pl bundle' } };
+    const pl: LanguageLayers = { language: 'pl', default: { [KEY]: 'pl bundle' } };
     expect(resolveTranslation([pl, fullEnglish()], KEY)?.text).toBe('pl bundle');
   });
 
@@ -125,7 +126,7 @@ describe('resolveTranslation — five layers in order (FR-004)', () => {
     const en: LanguageLayers = {
       language: 'en',
       instance: layer({ [KEY]: override('en instance') }),
-      bundle: { [KEY]: 'en bundle' },
+      default: { [KEY]: 'en bundle' },
     };
     expect(resolveTranslation([pl, en], KEY)).toEqual({
       text: 'en instance',
@@ -140,12 +141,12 @@ describe('resolveTranslation — five layers in order (FR-004)', () => {
       language: 'de',
       instance: layer({ [KEY]: override('Speichern') }),
     };
-    const en: LanguageLayers = { language: 'en', bundle: { [KEY]: 'Save', 'actions.cancel': 'Cancel' } };
+    const en: LanguageLayers = { language: 'en', default: { [KEY]: 'Save', 'actions.cancel': 'Cancel' } };
     expect(resolveTranslation([de, en], KEY)?.text).toBe('Speichern');
     expect(resolveTranslation([de, en], 'actions.cancel')).toEqual({
       text: 'Cancel',
       language: 'en',
-      layer: 'bundle',
+      layer: 'default',
     });
   });
 
@@ -172,7 +173,7 @@ describe('resolveTranslation — five layers in order (FR-004)', () => {
       instance: layer({
         'items.count': plural({ one: '1 rzecz', few: '{count} rzeczy', many: '{count} rzeczy!', other: '{count} r.' }),
       }),
-      bundle: { 'items.count.few': '{count} pozycje' },
+      default: { 'items.count.few': '{count} pozycje' },
     };
     expect(resolveTranslation([pl], 'items.count.few')).toEqual({
       text: '{count} rzeczy',
@@ -196,7 +197,7 @@ describe('override status — which rows apply (FR-042, research R6)', () => {
     const pl: LanguageLayers = {
       language: 'pl',
       instance: layer({ [KEY]: override('pl instance', 'base_changed') }),
-      bundle: { [KEY]: 'pl bundle' },
+      default: { [KEY]: 'pl bundle' },
     };
     expect(resolveTranslation([pl], KEY)?.text).toBe('pl instance');
   });
@@ -208,7 +209,7 @@ describe('override status — which rows apply (FR-042, research R6)', () => {
         language: 'pl',
         instance: layer({ [KEY]: override('pl instance {oldName}', status) }),
         overlay: { [KEY]: 'pl overlay' },
-        bundle: { [KEY]: 'pl bundle' },
+        default: { [KEY]: 'pl bundle' },
       };
       expect(resolveTranslation([pl], KEY)).toEqual({
         text: 'pl overlay',
@@ -225,7 +226,7 @@ describe('override status — which rows apply (FR-042, research R6)', () => {
         language: 'pl',
         channel: layer({ [KEY]: override('pl channel', status) }),
         instance: layer({ [KEY]: override('pl instance') }),
-        bundle: { [KEY]: 'pl bundle' },
+        default: { [KEY]: 'pl bundle' },
       };
       expect(resolveTranslation([pl], KEY)?.text).toBe('pl instance');
     },
@@ -248,8 +249,8 @@ describe('resolvePluralTranslation — a plural group resolves as one unit (FR-0
 
   it("selects the form with the reader language's rules when that language has the group", () => {
     const chain: LanguageLayers[] = [
-      { language: 'pl', bundle: polishBundle },
-      { language: 'en', bundle: englishBundle },
+      { language: 'pl', default: polishBundle },
+      { language: 'en', default: englishBundle },
     ];
     expect(resolvePluralTranslation(chain, BASE, 1)).toMatchObject({ text: '{count} pozycja', language: 'pl', category: 'one' });
     expect(resolvePluralTranslation(chain, BASE, 3)).toMatchObject({ text: '{count} pozycje', language: 'pl', category: 'few' });
@@ -260,11 +261,11 @@ describe('resolvePluralTranslation — a plural group resolves as one unit (FR-0
     // The mix this rule exists to prevent: Polish calls 5 `many`, English has
     // no `many`, and a per-key fallback would land on whichever English key
     // happened to exist. The group moves as a whole, and English chooses.
-    const chain: LanguageLayers[] = [{ language: 'pl' }, { language: 'en', bundle: englishBundle }];
+    const chain: LanguageLayers[] = [{ language: 'pl' }, { language: 'en', default: englishBundle }];
     expect(resolvePluralTranslation(chain, BASE, 5)).toEqual({
       text: '{count} items',
       language: 'en',
-      layer: 'bundle',
+      layer: 'default',
       category: 'other',
     });
     expect(resolvePluralTranslation(chain, BASE, 1)).toMatchObject({ text: '{count} item', category: 'one' });
@@ -274,8 +275,8 @@ describe('resolvePluralTranslation — a plural group resolves as one unit (FR-0
     // Polish carries `.one` but no `.other` — it does not have the group, so
     // the English group answers even for a count Polish would call `one`.
     const chain: LanguageLayers[] = [
-      { language: 'pl', bundle: { [`${BASE}.one`]: '{count} pozycja' } },
-      { language: 'en', bundle: englishBundle },
+      { language: 'pl', default: { [`${BASE}.one`]: '{count} pozycja' } },
+      { language: 'en', default: englishBundle },
     ];
     expect(resolvePluralTranslation(chain, BASE, 1)).toMatchObject({ text: '{count} item', language: 'en' });
   });
@@ -287,9 +288,9 @@ describe('resolvePluralTranslation — a plural group resolves as one unit (FR-0
         instance: layer({
           [BASE]: plural({ one: 'jedna rzecz', few: '{count} rzeczy', many: '{count} rzeczy', other: '{count} rzeczy' }),
         }),
-        bundle: polishBundle,
+        default: polishBundle,
       },
-      { language: 'en', bundle: englishBundle },
+      { language: 'en', default: englishBundle },
     ];
     expect(resolvePluralTranslation(chain, BASE, 2)).toEqual({
       text: '{count} rzeczy',
@@ -301,14 +302,14 @@ describe('resolvePluralTranslation — a plural group resolves as one unit (FR-0
 
   it('prefers the reader language at any layer to an English operator override', () => {
     const chain: LanguageLayers[] = [
-      { language: 'pl', bundle: polishBundle },
+      { language: 'pl', default: polishBundle },
       {
         language: 'en',
         channel: layer({ [BASE]: plural({ one: 'one thing', other: '{count} things' }) }),
-        bundle: englishBundle,
+        default: englishBundle,
       },
     ];
-    expect(resolvePluralTranslation(chain, BASE, 5)).toMatchObject({ language: 'pl', layer: 'bundle' });
+    expect(resolvePluralTranslation(chain, BASE, 5)).toMatchObject({ language: 'pl', layer: 'default' });
   });
 
   it('skips an incompatible plural override as a whole and uses the layer beneath', () => {
@@ -318,10 +319,10 @@ describe('resolvePluralTranslation — a plural group resolves as one unit (FR-0
         instance: layer({
           [BASE]: plural({ one: 'x', few: 'y', many: 'z', other: 'w' }, 'incompatible'),
         }),
-        bundle: polishBundle,
+        default: polishBundle,
       },
     ];
-    expect(resolvePluralTranslation(chain, BASE, 2)).toMatchObject({ text: '{count} pozycje', layer: 'bundle' });
+    expect(resolvePluralTranslation(chain, BASE, 2)).toMatchObject({ text: '{count} pozycje', layer: 'default' });
   });
 
   it('treats the top layer that holds the group as the unit: a form it lacks is its own .other, never a lower layer', () => {
@@ -331,7 +332,7 @@ describe('resolvePluralTranslation — a plural group resolves as one unit (FR-0
       {
         language: 'pl',
         overlay: { [`${BASE}.other`]: '{count} szt.' },
-        bundle: polishBundle,
+        default: polishBundle,
       },
     ];
     expect(resolvePluralTranslation(chain, BASE, 1)).toEqual({
@@ -345,7 +346,7 @@ describe('resolvePluralTranslation — a plural group resolves as one unit (FR-0
   it('serves a language whose rules have only "other" (ja) from its single form', () => {
     const chain: LanguageLayers[] = [
       { language: 'ja', instance: layer({ [BASE]: plural({ other: '{count} 件' }) }) },
-      { language: 'en', bundle: englishBundle },
+      { language: 'en', default: englishBundle },
     ];
     expect(resolvePluralTranslation(chain, BASE, 1)).toEqual({
       text: '{count} 件',
@@ -357,5 +358,49 @@ describe('resolvePluralTranslation — a plural group resolves as one unit (FR-0
 
   it('answers null when no language in the chain has the group', () => {
     expect(resolvePluralTranslation([{ language: 'pl' }, { language: 'en' }], BASE, 3)).toBeNull();
+  });
+});
+
+/**
+ * The ruling on #2432 — a key group is a plural group only when the English
+ * source bundle has `<base>.other` **and** at least one other CLDR-category
+ * sibling. A lone `.other` (an enum label such as `kind.other`) is an ordinary
+ * message: never a group base, and its key is read as written.
+ */
+describe('a lone `.other` key is a message, not a plural group (#2432 ruling)', () => {
+  const english = { 'kind.other': 'Other', 'kind.goods': 'Goods', 'items.count.one': '{count} item', 'items.count.other': '{count} items' };
+
+  it("the contracts' isSourcePluralGroup asks for `.other` and a sibling category in the English bundle", () => {
+    expect(isSourcePluralGroup(english, 'items.count')).toBe(true);
+    expect(isSourcePluralGroup(english, 'kind')).toBe(false);
+    expect(isSourcePluralGroup(english, 'missing')).toBe(false);
+  });
+
+  it('resolvePluralTranslation answers null for a lone `.other` base', () => {
+    const chain: LanguageLayers[] = [
+      { language: 'pl', default: { 'kind.other': 'Inne' } },
+      { language: 'en', default: english },
+    ];
+    expect(resolvePluralTranslation(chain, 'kind', 3)).toBeNull();
+  });
+
+  it('resolves `kind.other` as the message it is, ignoring a plural override stored at `kind`', () => {
+    const chain: LanguageLayers[] = [
+      {
+        language: 'pl',
+        instance: layer({ kind: plural({ one: 'x', few: 'y', many: 'z', other: 'Pozostałe (grupa)' }) }),
+        default: { 'kind.other': 'Inne' },
+      },
+      { language: 'en', default: english },
+    ];
+    expect(resolveTranslation(chain, 'kind.other')).toEqual({ text: 'Inne', language: 'pl', layer: 'default' });
+  });
+
+  it('applies a message override stored under the full key `kind.other`', () => {
+    const chain: LanguageLayers[] = [
+      { language: 'pl', instance: layer({ 'kind.other': override('Pozostałe') }), default: { 'kind.other': 'Inne' } },
+      { language: 'en', default: english },
+    ];
+    expect(resolveTranslation(chain, 'kind.other')).toEqual({ text: 'Pozostałe', language: 'pl', layer: 'instance' });
   });
 });
