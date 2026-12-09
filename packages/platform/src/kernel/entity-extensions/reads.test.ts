@@ -3,9 +3,14 @@ import { z } from 'zod';
 import type { EntityManager } from '@mikro-orm/core';
 import { ERROR_CODES, type EntityExtensionReadOptions } from '@endora-commerce/contracts';
 import { HttpError } from '../../http/error-envelope.js';
+import { createRootContainer } from '../container.js';
 import { EntityExtensionLoaderOutputError } from './errors.js';
 import { EntityExtensionLoaderRegistry } from './registry.js';
-import { createEntityExtensionReads, lazyEntityExtensionReads } from './reads.js';
+import {
+  createEntityExtensionReads,
+  lazyEntityExtensionReads,
+  type EntityExtensionReads,
+} from './reads.js';
 
 /**
  * `specs/187-side-table-extensions/` T035 (FR-054 – FR-057) — semantics 1 – 7 of
@@ -222,4 +227,24 @@ describe('lazyEntityExtensionReads', () => {
     const error = await refusal(reads.attach(HOST, records, { include: ['extensions.acme_links'] }, em));
     expect(error.code).toBe(ERROR_CODES.ENTITY_EXTENSION_UNCLAIMED);
   });
+
+  // Issue #1992: a composition root that registers no `entityExtensionReads`
+  // (neither `composeApp` nor `composeTestServer`) — the cradle read throws
+  // before `resolve` can answer `undefined`.
+  it('with no entityExtensionReads registered in the container, every include is unclaimed', async () => {
+    const container = createRootContainer();
+    const cradle = container.cradle as unknown as { entityExtensionReads: EntityExtensionReads };
+    const reads = lazyEntityExtensionReads(() => cradle.entityExtensionReads);
+    const error = await refusal(reads.attach(HOST, records, { include: ['extensions.acme_links'] }, em));
+    expect(error.statusCode).toBe(422);
+    expect(error.code).toBe(ERROR_CODES.ENTITY_EXTENSION_UNCLAIMED);
+    expect(error.details).toEqual([{ path: 'extensions.acme_links', issue: 'unclaimed' }]);
+    // The same through a request scope.
+    const scoped = container.createScope().cradle as unknown as { entityExtensionReads: EntityExtensionReads };
+    const viaScope = lazyEntityExtensionReads(() => scoped.entityExtensionReads);
+    expect((await refusal(viaScope.attach(HOST, records, { include: ['extensions.acme_links'] }, em))).code).toBe(
+      ERROR_CODES.ENTITY_EXTENSION_UNCLAIMED,
+    );
+  });
+
 });
