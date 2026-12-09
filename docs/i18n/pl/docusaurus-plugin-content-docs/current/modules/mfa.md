@@ -170,6 +170,10 @@ w ten sam sposób.
   `mfa reencrypt-secrets` i opróżnij listę, gdy polecenie nie zgłasza nic nieczytelnego — sekcja
   *Rotacja kluczy szyfrowania* w uwagach do aktualizacji 0.115.0. Sekretu zapisanego kluczem, którego
   nie ma w żadnej ze zmiennych, nie da się sprawdzić, a błąd podaje jego identyfikator klucza.
+- **Każdy sekret jest związany ze swoją rejestracją.** Sekret zapisany od 0.115.0 daje się
+  odszyfrować tylko dla rejestracji, dla której został zapisany: skopiowany do innej rejestracji
+  zawodzi tak samo jak uszkodzony. Sekret zapisany przez wcześniejsze wydanie nadal jest
+  odczytywany, a `mfa reencrypt-secrets` przenosi go na bieżący format.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

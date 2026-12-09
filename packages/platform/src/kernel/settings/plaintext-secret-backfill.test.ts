@@ -5,7 +5,13 @@ import { z } from 'zod';
 import { defineModuleSettingsManifest } from '@endora-commerce/contracts';
 import { ManifestReconciler } from './manifest-reconciler.js';
 import { backfillPlaintextSecrets } from './plaintext-secret-backfill.js';
-import { decryptSecretValue, isSecretEnvelope } from './secret-value-codec.js';
+import {
+  decryptSecretValue,
+  encryptSecretValue,
+  isSecretEnvelope,
+  settingsSecretKeyRing,
+  type SecretValueLocation,
+} from './secret-value-codec.js';
 import { Setting } from './setting.entity.js';
 import { SettingGroup } from './setting-group.entity.js';
 import { SettingValue } from './setting-value.entity.js';
@@ -24,6 +30,19 @@ import { SalesChannel } from '../sales-channels/sales-channel.entity.js';
 
 const KEY = randomBytes(32).toString('base64');
 const CHANNEL_ID = '7d1f2c4e-1b9a-4c3e-9f7a-2d8e6b5a4c31';
+const OTHER_CHANNEL_ID = '0b6f4b1e-5c2d-4f8a-9e3b-1a2c3d4e5f60';
+
+const global = (settingCode: string): SecretValueLocation => ({ tier: 'global', settingCode });
+const row = (settingCode: string, salesChannelId = CHANNEL_ID): SecretValueLocation => ({
+  tier: 'channel',
+  settingCode,
+  salesChannelId,
+});
+const cached = (settingCode: string, salesChannelId: string | null): SecretValueLocation => ({
+  tier: 'cache',
+  settingCode,
+  salesChannelId,
+});
 
 type Row = Record<string, unknown>;
 
@@ -74,7 +93,7 @@ function fakeDb(seed: { settings: Row[]; values?: Row[] }): FakeDb {
   const values = (seed.values ?? []).map((v) => ({
     ...v,
     setting: settings.find((s) => s['code'] === v['settingCode']),
-    salesChannel: { id: CHANNEL_ID },
+    salesChannel: { id: (v['channel'] as string | undefined) ?? CHANNEL_ID },
   }));
   const table = (entity: unknown): Row[] => {
     if (entity === Setting) return settings;
@@ -167,9 +186,13 @@ describe('ManifestReconciler — string → secret upgrade (issue #700)', () => 
     const setting = db.settings[0]!;
     expect(setting['valueType']).toBe('secret');
     expect(isSecretEnvelope(setting['globalValue'])).toBe(true);
-    expect(decryptSecretValue(setting['globalValue'], KEY)).toBe('global-plaintext');
+    expect(decryptSecretValue(setting['globalValue'], global(UPGRADED), KEY)).toBe(
+      'global-plaintext',
+    );
     expect(isSecretEnvelope(db.values[0]!['value'])).toBe(true);
-    expect(decryptSecretValue(db.values[0]!['value'], KEY)).toBe('channel-plaintext');
+    expect(decryptSecretValue(db.values[0]!['value'], row(UPGRADED), KEY)).toBe(
+      'channel-plaintext',
+    );
     // An empty value is "not set", and encrypting it would make it look set.
     expect(db.values[1]!['value']).toBe('');
     expect(cache.dropped).toEqual([UPGRADED]);
@@ -245,10 +268,14 @@ describe('backfillPlaintextSecrets — boot backfill (issue #700)', () => {
 
     const outcome = await backfillPlaintextSecrets(db.em, { secretEncryptionKey: KEY, cache });
 
-    expect(decryptSecretValue(db.settings[0]!['globalValue'], KEY)).toBe('plaintext-s3-secret');
+    expect(
+      decryptSecretValue(db.settings[0]!['globalValue'], global('assets.s3.secret_access_key'), KEY),
+    ).toBe('plaintext-s3-secret');
     // Already an envelope: untouched — the same object, not a re-encryption.
     expect(db.settings[1]!['globalValue']).toBe(envelope);
-    expect(decryptSecretValue(db.values[0]!['value'], KEY)).toBe('{"k":1}');
+    expect(
+      decryptSecretValue(db.values[0]!['value'], row('assets.gcs.service_account_json'), KEY),
+    ).toBe('{"k":1}');
     // Not a secret: never touched.
     expect(db.settings[2]!['globalValue']).toBe('my-bucket');
     expect([...outcome.encryptedCodes].sort()).toEqual([
@@ -400,8 +427,12 @@ describe('SettingsService — a secret is never cached as plaintext (issue #700)
 
     expect(stored).toHaveLength(2);
     for (const value of stored) expect(isSecretEnvelope(value)).toBe(true);
-    expect(decryptSecretValue(stored[0], KEY)).toBe('legacy-plaintext');
-    expect(decryptSecretValue(stored[1], KEY)).toBe('channel-plaintext');
+    expect(decryptSecretValue(stored[0], cached('issue_700.legacy', null), KEY)).toBe(
+      'legacy-plaintext',
+    );
+    expect(decryptSecretValue(stored[1], cached('issue_700.legacy', CHANNEL_ID), KEY)).toBe(
+      'channel-plaintext',
+    );
   });
 
   it('does not cache the value at all without a key', async () => {
@@ -413,5 +444,160 @@ describe('SettingsService — a secret is never cached as plaintext (issue #700)
     await service.getMany(['issue_700.legacy'], CHANNEL_ID);
 
     expect(stored).toEqual([]);
+  });
+});
+
+describe('backfill — encrypted values are bound to where they are stored', () => {
+  it('writes the new format, each value opening only at its own location', async () => {
+    const db = fakeDb({
+      settings: [
+        { id: 'setting-1', code: 'x.api_key', valueType: 'secret', defaultValue: '', globalValue: 'g' },
+      ],
+      values: [
+        { id: 'value-1', settingCode: 'x.api_key', value: 'one' },
+        { id: 'value-2', settingCode: 'x.api_key', channel: OTHER_CHANNEL_ID, value: 'two' },
+      ],
+    });
+    await backfillPlaintextSecrets(db.em, { secretEncryptionKey: KEY, info: () => undefined });
+
+    const globalValue = db.settings[0]!['globalValue'];
+    const [one, two] = db.values.map((v) => v['value']);
+    for (const value of [globalValue, one, two]) expect(value).toMatchObject({ v: 2 });
+    expect(decryptSecretValue(globalValue, global('x.api_key'), KEY)).toBe('g');
+    expect(decryptSecretValue(one, row('x.api_key'), KEY)).toBe('one');
+    expect(decryptSecretValue(two, row('x.api_key', OTHER_CHANNEL_ID), KEY)).toBe('two');
+    expect(() => decryptSecretValue(globalValue, row('x.api_key'), KEY)).toThrow();
+    expect(() => decryptSecretValue(one, row('x.api_key', OTHER_CHANNEL_ID), KEY)).toThrow();
+  });
+});
+
+describe('SettingsService — a secret opens only where it is stored', () => {
+  const CODE = 'bound.api_key';
+
+  /** A settings cache keyed as the real one is: by code and channel. */
+  function memoryCache() {
+    const entries = new Map<string, unknown>();
+    const keyOf = (code: string, channel: string | null) => `${code}|${channel ?? 'platform'}`;
+    const cache = {
+      get: async (code: string, channel: string | null) =>
+        entries.has(keyOf(code, channel))
+          ? { hit: true, value: entries.get(keyOf(code, channel)) }
+          : { hit: false },
+      set: async (code: string, channel: string | null, value: unknown) => {
+        entries.set(keyOf(code, channel), value);
+      },
+      setNotRegistered: async () => undefined,
+    };
+    return {
+      cache: cache as unknown as SettingsCache,
+      entries,
+      put: (channel: string | null, value: unknown) => entries.set(keyOf(CODE, channel), value),
+      at: (channel: string | null) => entries.get(keyOf(CODE, channel)),
+    };
+  }
+
+  function world(rowValue: unknown, globalValue: unknown = null) {
+    return fakeDb({
+      settings: [
+        { id: 'setting-1', code: CODE, valueType: 'secret', defaultValue: '', globalValue },
+      ],
+      values: rowValue === undefined ? [] : [{ id: 'value-1', settingCode: CODE, value: rowValue }],
+    });
+  }
+
+  it('reads a channel row, a channel inheriting the global value, and the platform-wide value', async () => {
+    const db = world(
+      encryptSecretValue('row-secret', row(CODE), KEY),
+      encryptSecretValue('global-secret', global(CODE), KEY),
+    );
+    const service = new SettingsService(() => db.em, undefined, KEY);
+    expect(await service.get(CODE, CHANNEL_ID, z.string())).toBe('row-secret');
+    expect(await service.get(CODE, OTHER_CHANNEL_ID, z.string())).toBe('global-secret');
+    expect(await service.get(CODE, null, z.string())).toBe('global-secret');
+  });
+
+  it('refuses a channel row whose value was copied from another channel', async () => {
+    const db = world(encryptSecretValue('elsewhere', row(CODE, OTHER_CHANNEL_ID), KEY));
+    const service = new SettingsService(() => db.em, undefined, KEY);
+    await expect(service.get(CODE, CHANNEL_ID, z.string())).rejects.toThrow();
+  });
+
+  it('refuses a global value copied from another setting', async () => {
+    const db = world(undefined, encryptSecretValue('other', global('other.api_key'), KEY));
+    const service = new SettingsService(() => db.em, undefined, KEY);
+    await expect(service.get(CODE, null, z.string())).rejects.toThrow();
+  });
+
+  it('caches the value sealed for its cache entry, and serves the plaintext from it', async () => {
+    const db = world(encryptSecretValue('row-secret', row(CODE), KEY));
+    const memory = memoryCache();
+    const service = new SettingsService(() => db.em, memory.cache, KEY);
+
+    expect(await service.get(CODE, CHANNEL_ID, z.string())).toBe('row-secret');
+    const entry = memory.at(CHANNEL_ID);
+    expect(entry).toMatchObject({ v: 2 });
+    expect(decryptSecretValue(entry, cached(CODE, CHANNEL_ID), KEY)).toBe('row-secret');
+    expect(() => decryptSecretValue(entry, row(CODE), KEY)).toThrow();
+
+    db.values.length = 0;
+    expect(await service.get(CODE, CHANNEL_ID, z.string())).toBe('row-secret');
+    const many = await service.getMany([CODE], CHANNEL_ID);
+    expect(many.get(CODE)).toEqual({ ok: true, value: 'row-secret' });
+  });
+
+  it('refuses a cache entry moved to another channel key', async () => {
+    const db = world(undefined);
+    const memory = memoryCache();
+    memory.put(OTHER_CHANNEL_ID, encryptSecretValue('moved', cached(CODE, CHANNEL_ID), KEY));
+    memory.put(null, encryptSecretValue('moved', cached(CODE, CHANNEL_ID), KEY));
+    const service = new SettingsService(() => db.em, memory.cache, KEY);
+    await expect(service.get(CODE, OTHER_CHANNEL_ID, z.string())).rejects.toThrow();
+    await expect(service.get(CODE, null, z.string())).rejects.toThrow();
+  });
+
+  it('still reads a cache entry in the previous format', async () => {
+    const db = world(undefined);
+    const memory = memoryCache();
+    const sealed = settingsSecretKeyRing(KEY).encrypt('from-before');
+    memory.put(CHANNEL_ID, {
+      v: 1,
+      alg: 'aes-256-gcm',
+      kid: sealed.keyId,
+      iv: sealed.iv.toString('base64'),
+      ct: sealed.ct.toString('base64'),
+      tag: sealed.tag.toString('base64'),
+    });
+    const service = new SettingsService(() => db.em, memory.cache, KEY);
+    expect(await service.get(CODE, CHANNEL_ID, z.string())).toBe('from-before');
+  });
+
+  it('caches an encrypted empty value sealed for its cache entry, and keeps serving it', async () => {
+    const db = world(encryptSecretValue('', row(CODE), KEY), encryptSecretValue('', global(CODE), KEY));
+    const memory = memoryCache();
+    const service = new SettingsService(() => db.em, memory.cache, KEY);
+
+    expect(await service.get(CODE, CHANNEL_ID, z.string())).toBe('');
+    expect(await service.get(CODE, OTHER_CHANNEL_ID, z.string())).toBe('');
+    expect(await service.get(CODE, null, z.string())).toBe('');
+    for (const channel of [CHANNEL_ID, OTHER_CHANNEL_ID, null]) {
+      const entry = memory.at(channel);
+      expect(entry).toMatchObject({ v: 2 });
+      expect(decryptSecretValue(entry, cached(CODE, channel), KEY)).toBe('');
+    }
+
+    db.values.length = 0;
+    expect(await service.get(CODE, CHANNEL_ID, z.string())).toBe('');
+    expect(await service.get(CODE, OTHER_CHANNEL_ID, z.string())).toBe('');
+    expect(await service.get(CODE, null, z.string())).toBe('');
+    const many = await service.getMany([CODE], CHANNEL_ID);
+    expect(many.get(CODE)).toEqual({ ok: true, value: '' });
+  });
+
+  it('does not cache a value that does not open', async () => {
+    const db = world(encryptSecretValue('elsewhere', row(CODE, OTHER_CHANNEL_ID), KEY));
+    const memory = memoryCache();
+    const service = new SettingsService(() => db.em, memory.cache, KEY);
+    await expect(service.get(CODE, CHANNEL_ID, z.string())).rejects.toThrow();
+    expect(memory.entries.size).toBe(0);
   });
 });

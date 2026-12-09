@@ -169,6 +169,10 @@ requirement the same way.
   empty the list once it reports nothing unreadable — *Rotating the encryption keys* in the 0.115.0
   upgrade notes. A secret under a key in neither variable cannot be checked, and the error names its
   key id.
+- **Each secret is tied to its enrolment.** A secret written from 0.115.0 on decrypts only for the
+  enrolment it was written for: copied into another enrolment, it fails the same way as a damaged
+  one. A secret written by an earlier release keeps reading, and `mfa reencrypt-secrets` moves it to
+  the current format.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

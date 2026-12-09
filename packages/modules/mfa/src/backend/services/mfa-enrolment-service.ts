@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { MfaSubjectRef } from '@endora-commerce/contracts';
@@ -61,8 +62,12 @@ export class MfaEnrolmentService {
     for (const p of pendings) em.remove(p);
 
     const { secret, otpauthUri, qrSvg } = generateSecret(accountLabel);
-    const enc = this.cipher.encrypt(secret);
+    // The secret is bound to the row it is stored in, so the row's id is
+    // chosen before the secret is sealed.
+    const id = randomUUID();
+    const enc = this.cipher.encrypt(secret, { enrolmentId: id });
     const enrolment = em.create(MfaEnrolment, {
+      id,
       subjectType: subject.subjectType,
       subjectId: subject.subjectId,
       status: 'pending',
@@ -263,10 +268,13 @@ export class MfaEnrolmentService {
   }
 
   private decryptSecret(enrolment: MfaEnrolment): string {
-    return this.cipher.decrypt({
-      ciphertext: enrolment.secretCiphertext,
-      iv: enrolment.secretIv,
-      authTag: enrolment.secretAuthTag,
-    });
+    return this.cipher.decrypt(
+      {
+        ciphertext: enrolment.secretCiphertext,
+        iv: enrolment.secretIv,
+        authTag: enrolment.secretAuthTag,
+      },
+      { enrolmentId: enrolment.id },
+    );
   }
 }
