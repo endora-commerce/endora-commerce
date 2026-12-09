@@ -1,0 +1,174 @@
+// The bundle rule of the message format (specs/206-module-translation-overrides/
+// contracts/message-format.md § 2 and § 4, FR-036, FR-037; WP-1 T008), held over
+// every bundle a module ships — core and every deployment's overlays.
+//
+// A plural group is a base key `K` with entries `K.<CLDR category>`. The rule:
+//
+// - no key is both a plain message and a group base (`K` and `K.one`);
+// - every group has `K.other`;
+// - every shipped language of a key agrees on its tag multiset;
+// - no default contains an HTML-like token that is not a valid tag.
+//
+// The override resolver, the editor and the validator all read a key's shape
+// off its suffix, so a bundle breaking either of the first two rules is a key
+// none of them can treat correctly; the last two are what lets an override be
+// held to "exactly the default's tags".
+
+import { readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import {
+  parseMessage,
+  pluralGroupsOf,
+  tagMultisetsEqual,
+  type TranslationBundleEntries,
+} from '@endora-commerce/contracts';
+import { loadModuleBundles } from '@endora-commerce/mod-i18n/backend';
+import {
+  REGISTERED_MANIFESTS,
+  resolvedManifestEntries,
+} from '../../../src/lifecycle/registered-manifests.js';
+
+const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
+
+type ManifestEntry = (typeof REGISTERED_MANIFESTS)[number];
+
+/** Core manifests, then every deployment's overlay manifests not already in core. */
+const ALL_MANIFESTS: readonly ManifestEntry[] = await (async () => {
+  const appsDir = join(REPO_ROOT, 'backend/src/apps');
+  const seen = new Set(REGISTERED_MANIFESTS.map((entry) => entry.filePath));
+  const all: ManifestEntry[] = [...REGISTERED_MANIFESTS];
+  for (const deployment of readdirSync(appsDir).sort()) {
+    for (const entry of await resolvedManifestEntries({ DEPLOYMENT: deployment } as NodeJS.ProcessEnv)) {
+      if (seen.has(entry.filePath)) continue;
+      seen.add(entry.filePath);
+      all.push(entry);
+    }
+  }
+  return all;
+})();
+
+interface ModuleBundles {
+  readonly moduleId: string;
+  readonly byLanguage: ReadonlyMap<string, TranslationBundleEntries>;
+}
+
+const BUNDLES: readonly ModuleBundles[] = ALL_MANIFESTS.flatMap((entry) => {
+  if (entry.manifest.i18n === undefined) return [];
+  const loaded = loadModuleBundles(entry.manifest.id, dirname(entry.filePath), entry.manifest.i18n.bundlesDir);
+  return loaded.byLanguage.size === 0 ? [] : [{ moduleId: entry.manifest.id, byLanguage: loaded.byLanguage }];
+});
+
+/** `K` present as a message while `K.<category>` makes it a group base. */
+function messageAndGroupBase(bundles: readonly ModuleBundles[]): string[] {
+  const found: string[] = [];
+  for (const { moduleId, byLanguage } of bundles) {
+    for (const [language, entries] of byLanguage) {
+      for (const base of pluralGroupsOf(entries).keys()) {
+        if (Object.hasOwn(entries, base)) found.push(`${moduleId}/${language}: ${base}`);
+      }
+    }
+  }
+  return found;
+}
+
+/** A group with no `.other` entry. */
+function groupsWithoutOther(bundles: readonly ModuleBundles[]): string[] {
+  const found: string[] = [];
+  for (const { moduleId, byLanguage } of bundles) {
+    for (const [language, entries] of byLanguage) {
+      for (const [base, forms] of pluralGroupsOf(entries)) {
+        if (forms.other === undefined) found.push(`${moduleId}/${language}: ${base} (${Object.keys(forms).join(', ')})`);
+      }
+    }
+  }
+  return found;
+}
+
+/** A default carrying an HTML-like token that is not a valid tag, or unbalanced tags. */
+function invalidTagTokens(bundles: readonly ModuleBundles[]): string[] {
+  const found: string[] = [];
+  for (const { moduleId, byLanguage } of bundles) {
+    for (const [language, entries] of byLanguage) {
+      for (const [key, text] of Object.entries(entries)) {
+        const result = parseMessage(text, { mode: 'override' });
+        if (!result.ok) found.push(`${moduleId}/${language}: ${key} — ${result.error.code}`);
+      }
+    }
+  }
+  return found;
+}
+
+/** A key whose shipped languages disagree on the tag multiset. */
+function disagreeingTagSets(bundles: readonly ModuleBundles[]): string[] {
+  const found: string[] = [];
+  for (const { moduleId, byLanguage } of bundles) {
+    const languages = [...byLanguage.keys()].sort();
+    const keys = new Set(languages.flatMap((language) => Object.keys(byLanguage.get(language)!)));
+    for (const key of keys) {
+      let first: { language: string; tags: ReadonlyMap<string, number> } | undefined;
+      for (const language of languages) {
+        const text = byLanguage.get(language)![key];
+        if (text === undefined) continue;
+        const result = parseMessage(text);
+        if (!result.ok) continue; // reported by invalidTagTokens
+        if (first === undefined) {
+          first = { language, tags: result.message.tags };
+        } else if (!tagMultisetsEqual(first.tags, result.message.tags)) {
+          found.push(`${moduleId}: ${key} (${first.language} ≠ ${language})`);
+        }
+      }
+    }
+  }
+  return found;
+}
+
+const fixture = (entriesByLanguage: Record<string, TranslationBundleEntries>): ModuleBundles[] => [
+  { moduleId: 'fixture', byLanguage: new Map(Object.entries(entriesByLanguage)) },
+];
+
+describe('bundle message format — the derivations see a defect (red proofs)', () => {
+  it('a key that is both a message and a group base', () => {
+    expect(messageAndGroupBase(fixture({ en: { a: 'x', 'a.one': '1', 'a.other': 'n' } }))).toEqual(['fixture/en: a']);
+  });
+
+  it('a group without other', () => {
+    expect(groupsWithoutOther(fixture({ en: { 'a.one': '1' } }))).toEqual(['fixture/en: a (one)']);
+  });
+
+  it('an invalid tag token and unbalanced tags', () => {
+    expect(invalidTagTokens(fixture({ en: { a: '<div>x</div>', b: '<b>x', c: 'a < b', d: '<b>ok</b>' } }))).toEqual([
+      'fixture/en: a — MARKUP_NOT_ALLOWED',
+      'fixture/en: b — TAG_MALFORMED',
+    ]);
+  });
+
+  it('languages disagreeing on the tag multiset', () => {
+    expect(
+      disagreeingTagSets(fixture({ en: { a: '<b>x</b> <i>y</i>', b: '<b>x</b>' }, pl: { a: '<i>y</i> <b>x</b>', b: 'x' } })),
+    ).toEqual(['fixture: b (en ≠ pl)']);
+  });
+});
+
+describe('bundle message format — every registered bundle', () => {
+  it('reads a real population', () => {
+    expect(BUNDLES.length).toBeGreaterThan(50);
+  });
+
+  it('no key is both a message and a plural group base', () => {
+    expect(messageAndGroupBase(BUNDLES)).toEqual([]);
+  });
+
+  it('every plural group has .other', () => {
+    expect(groupsWithoutOther(BUNDLES)).toEqual([]);
+  });
+
+  it('no default contains an invalid tag token', () => {
+    expect(invalidTagTokens(BUNDLES)).toEqual([]);
+  });
+
+  it('every shipped language of a key agrees on its tags', () => {
+    expect(disagreeingTagSets(BUNDLES)).toEqual([]);
+  });
+});
