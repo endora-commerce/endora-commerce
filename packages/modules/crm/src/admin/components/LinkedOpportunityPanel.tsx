@@ -7,6 +7,7 @@ import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { crmApi } from '../api.js';
 import { errorMessage, moneyLabel } from '../lib/labels.js';
 import { AssigneeName } from './AssigneeName.js';
+import { OpportunityLink } from './OpportunityLink.js';
 
 /**
  * The Opportunity a document belongs to, shown on that document's own screen
@@ -102,12 +103,8 @@ export function LinkedOpportunityPanel(props: LinkedOpportunityPanelProps): Reac
       {opportunity ? (
         <div className="space-y-3 text-sm">
           <p>
-            <Link
-              to={`/crm/opportunities/${opportunity.id}`}
-              className="font-medium text-primary underline-offset-4 hover:underline"
-            >
-              {opportunity.number}
-            </Link>{' '}
+            {/* `specs/203-quote-led-crm/` R-13, A-4 — a quote's Opportunity leads to the quote. */}
+            <OpportunityLink opportunity={opportunity} label={opportunity.number} />{' '}
             <span>{opportunity.title}</span>
           </p>
           {/* One fact under another: the panel is a section of a 20rem sidebar (#1452). */}

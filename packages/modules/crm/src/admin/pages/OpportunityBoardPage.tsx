@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Plus, SlidersHorizontal } from 'lucide-react';
 import type {
   OpportunityBoard as OpportunityBoardData,
@@ -11,7 +11,7 @@ import type {
   OpportunityWorkflow,
   PropagationOutcome,
 } from '@endora-commerce/contracts';
-import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -43,7 +43,7 @@ import {
   type BoardFilters,
 } from '../lib/board-fields.js';
 import { errorMessage, isRefusedOutcome, workflowStatusLabel } from '../lib/labels.js';
-import { withBoardFilters, withoutOpportunityFilters } from '../lib/opportunity-address.js';
+import { QUOTE_LED_CREATE_NOTICE, withBoardFilters, withoutOpportunityFilters } from '../lib/opportunity-address.js';
 import { useAddressSearch, useOpportunityAddress } from '../lib/use-opportunity-address.js';
 
 /** A move the server refused: which card, where to, and the server's own sentence. */
@@ -166,6 +166,10 @@ export function OpportunityBoardPage(): ReactNode {
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('crm:write');
   const canConfigure = hasPermission('crm:configure');
+  const quoteLed = useModulePresence().surfaceFlag('crm.quote_led_mode') === true;
+  const canOpenQuotes = hasPermission('rfqs:handle');
+  const createNotice =
+    (useLocation().state as Record<string, unknown> | null)?.[QUOTE_LED_CREATE_NOTICE] === true;
   const { address, update, setView } = useOpportunityAddress();
 
   const [workflow, setWorkflow] = useState<OpportunityWorkflow | null>(null);
@@ -196,7 +200,7 @@ export function OpportunityBoardPage(): ReactNode {
     try {
       setWorkflow(await crmApi.getWorkflow());
     } catch (failure) {
-      setWorkflowError(errorMessage(failure, t('board.error')));
+      setWorkflowError(errorMessage(failure, t('board.error'), t));
     }
   }, [t]);
 
@@ -249,7 +253,7 @@ export function OpportunityBoardPage(): ReactNode {
       setColumns(viewOf(board));
     } catch (failure) {
       if (current !== sequence.current) return;
-      setError(errorMessage(failure, t('board.error')));
+      setError(errorMessage(failure, t('board.error'), t));
     } finally {
       if (current === sequence.current) setLoading(false);
     }
@@ -362,7 +366,7 @@ export function OpportunityBoardPage(): ReactNode {
         setMoveRefusal({
           title: item.title,
           status: target?.name ?? toCode,
-          reason: errorMessage(failure, t('board.move.error')),
+          reason: errorMessage(failure, t('board.move.error'), t),
         });
         // 409 other than a veto says the Opportunity is not where this board
         // had it: show what is true now. A veto changed nothing.
@@ -479,10 +483,12 @@ export function OpportunityBoardPage(): ReactNode {
   return (
     <>
       <PageHeader
-        title={t('opportunity.list.title')}
+        // `specs/203-quote-led-crm/` FR-032, Q3 — in quote-led mode the board is the *Quotes board*
+        // and the one view: the list is withdrawn, and a sale starts with a quote (FR-030).
+        title={quoteLed ? t('nav.quotesBoard.label') : t('opportunity.list.title')}
         actions={
           <>
-            <ViewModeToggle mode="board" onChange={setView} />
+            {quoteLed ? null : <ViewModeToggle mode="board" onChange={setView} />}
             {canConfigure ? (
               <Button variant="outline" className="min-h-11 sm:min-h-9" asChild>
                 <Link to="/crm/workflow#board-card">
@@ -491,7 +497,7 @@ export function OpportunityBoardPage(): ReactNode {
                 </Link>
               </Button>
             ) : null}
-            {canWrite ? (
+            {canWrite && !quoteLed ? (
               <Button className="min-h-11 sm:min-h-9" asChild>
                 <Link to="/crm/opportunities/new">
                   <Plus aria-hidden="true" />
@@ -502,6 +508,20 @@ export function OpportunityBoardPage(): ReactNode {
           </>
         }
       />
+
+      {quoteLed && createNotice ? (
+        // FR-030 — arrived from a create address: in quote-led mode a sale starts with a quote.
+        <Alert className="mb-4">
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>{t('quoteLed.createNotice')}</span>
+            {canOpenQuotes ? (
+              <Button className="min-h-11 sm:min-h-9" asChild>
+                <Link to="/quote-requests/new">{t('quoteLed.createNotice.action')}</Link>
+              </Button>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       <Card className="mb-4">
         <CardContent className="space-y-4">

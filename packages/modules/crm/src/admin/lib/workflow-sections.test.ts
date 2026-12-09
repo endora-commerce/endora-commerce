@@ -3,6 +3,7 @@ import {
   WORKFLOW_SECTION_TABS,
   workflowSection,
   workflowSectionForHash,
+  offeredWorkflowSectionTabs,
   workflowSectionPath,
 } from './workflow-sections.js';
 
@@ -12,6 +13,7 @@ describe('workflowSection (issue #1559)', () => {
     expect(workflowSection('/crm/workflow/order-sync')).toBe('orderSync');
     expect(workflowSection('/crm/workflow/value/')).toBe('value');
     expect(workflowSection('/crm/workflow/board-card')).toBe('boardCard');
+    expect(workflowSection('/crm/workflow/quote-triggers')).toBe('quoteTriggers');
   });
 
   it('falls back to Statuses & moves for any other path', () => {
@@ -32,5 +34,20 @@ describe('workflowSectionForHash', () => {
     expect(workflowSectionForHash('#value-counting')).toBe('value');
     expect(workflowSectionForHash('#other')).toBeNull();
     expect(workflowSectionForHash('')).toBeNull();
+  });
+});
+
+/** `specs/203-quote-led-crm/` T071 — *Quote triggers* is offered in quote-led mode only. */
+describe('offeredWorkflowSectionTabs', () => {
+  const sections = (flags: Record<string, boolean>): string[] =>
+    offeredWorkflowSectionTabs((code) => (code in flags ? flags[code] : undefined)).map((tab) => tab.section);
+
+  it('offers the quote triggers with the mode on', () => {
+    expect(sections({ 'crm.quote_led_mode': true })).toEqual(['statuses', 'orderSync', 'value', 'boardCard', 'quoteTriggers']);
+  });
+
+  it('offers the four tabs it always did with the mode off, or with no flag (fail closed)', () => {
+    expect(sections({ 'crm.quote_led_mode': false })).toEqual(['statuses', 'orderSync', 'value', 'boardCard']);
+    expect(sections({})).toEqual(['statuses', 'orderSync', 'value', 'boardCard']);
   });
 });

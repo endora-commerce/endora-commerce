@@ -192,7 +192,7 @@ export function EventsTab(props: OpportunityTabProps): ReactNode {
       setRemoving(null);
       await reread();
     } catch (failure) {
-      setRemoveError(errorMessage(failure, t('events.remove.error')));
+      setRemoveError(errorMessage(failure, t('events.remove.error'), t));
     } finally {
       setRemoveBusy(false);
     }

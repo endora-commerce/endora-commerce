@@ -57,7 +57,10 @@ export interface OpportunityValueProps {
  */
 export function OpportunityValue(props: OpportunityValueProps): ReactNode {
   const returnHere = useReturnHere();
-  const { opportunity, canWrite, onChange, reload } = props;
+  const { opportunity, onChange, reload } = props;
+  // `specs/203-quote-led-crm/` T070 — a quote's value is computed from the quote and its order:
+  // shown, never edited, and its mode is not offered.
+  const canWrite = props.canWrite && opportunity.quoteRequest === undefined;
   const t = useTranslation('crm');
   // Which statuses count is `crm:configure`'s to change: only its holder is sent there.
   const canConfigure = useAuth().hasPermission('crm:configure');
@@ -103,7 +106,7 @@ export function OpportunityValue(props: OpportunityValueProps): ReactNode {
         await reload();
         setError(t('value.error.conflict'));
       } else {
-        setError(errorMessage(failure, t('value.error.switch')));
+        setError(errorMessage(failure, t('value.error.switch'), t));
       }
     } finally {
       setBusy(false);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { OpportunityLink } from '../components/OpportunityLink.js';
 import { CircleDollarSign, Plus } from 'lucide-react';
 import {
   opportunityBoardCustomFieldRef,
@@ -274,7 +275,7 @@ export function OpportunitiesList(): ReactNode {
       if (current !== sequence.current) return;
       const refused = customFieldFilterRefusal(failure);
       setRefusedKey(refused);
-      setError(refused === null ? errorMessage(failure, t('opportunity.list.error')) : null);
+      setError(refused === null ? errorMessage(failure, t('opportunity.list.error'), t) : null);
     } finally {
       if (current === sequence.current) setLoading(false);
     }
@@ -310,14 +311,8 @@ export function OpportunitiesList(): ReactNode {
       primary: true,
       // Issue #1808 — "OPP-000002" wrapped onto two lines at 1525 px.
       className: 'whitespace-nowrap',
-      render: (row) => (
-        <Link
-          to={`/crm/opportunities/${row.id}`}
-          className="font-medium text-primary underline-offset-4 hover:underline"
-        >
-          {row.number}
-        </Link>
-      ),
+      // `specs/203-quote-led-crm/` R-13, A-4 — a quote's Opportunity leads to the quote.
+      render: (row) => <OpportunityLink opportunity={row} label={row.number} />,
       meta: (row) => row.organization.name,
     },
     {

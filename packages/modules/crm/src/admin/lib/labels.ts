@@ -13,8 +13,52 @@ export const NO_VALUE = '—';
  * `CRM_TRANSITION_VETOED` — so it is shown as it arrived. `fallback` is for a
  * failure that never produced an envelope (the network).
  */
-export function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof ApiError ? error.envelope.error.message : fallback;
+export function errorMessage(
+  error: unknown,
+  fallback: string,
+  t?: (key: string, params?: Record<string, string | number>) => string,
+): string {
+  if (!(error instanceof ApiError)) return fallback;
+  if (t !== undefined) {
+    const key = quoteLedErrorKey(error);
+    if (key !== null) {
+      const sentence = t(key, scalarDetails(error));
+      if (sentence !== key) return sentence;
+    }
+  }
+  return error.envelope.error.message;
+}
+
+/** A refusal's `details` members a sentence may name (`{statusCode}`, …): strings and numbers. */
+function scalarDetails(error: ApiError): Record<string, string | number> {
+  const details = (error.envelope.error as { details?: unknown }).details;
+  const params: Record<string, string | number> = {};
+  if (typeof details !== 'object' || details === null) return params;
+  for (const [name, value] of Object.entries(details)) {
+    if (typeof value === 'string' || typeof value === 'number') params[name] = value;
+  }
+  return params;
+}
+
+/**
+ * `specs/203-quote-led-crm/` — the bundle key that words a quote-led refusal, or `null` for any
+ * other error. These refusals arrive with an English `message` (a state of the installation, not
+ * a sentence the backend resolves per reader), so the screen words them by their code and the
+ * refused act (`details.code`): `errors.CRM_QUOTE_LED_MANAGED.<act>`, `errors.CRM_QUOTE_LED_OFF`,
+ * `errors.CRM_STATUS_IN_TRIGGER_MAPPING`. Their `message` is never shown.
+ */
+export function quoteLedErrorKey(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  const { code, details } = error.envelope.error as { code: string; details?: unknown };
+  if (code === 'CRM_QUOTE_LED_MANAGED') {
+    const act =
+      typeof details === 'object' && details !== null && typeof (details as { code?: unknown }).code === 'string'
+        ? (details as { code: string }).code
+        : null;
+    return act === null ? 'errors.CRM_QUOTE_LED_MANAGED' : `errors.CRM_QUOTE_LED_MANAGED.${act}`;
+  }
+  if (code === 'CRM_QUOTE_LED_OFF' || code === 'CRM_STATUS_IN_TRIGGER_MAPPING') return `errors.${code}`;
+  return null;
 }
 
 /**

@@ -79,21 +79,18 @@ export function EventChip(props: EventChipProps): ReactNode {
 
   const bell = entry.hasReminder ? <Bell aria-hidden="true" className="size-3 shrink-0" /> : null;
 
-  return (
-    <Link
-      to={entry.href}
-      aria-label={label}
-      title={label}
-      style={style}
-      className={cn(
-        'block overflow-hidden rounded-sm border-l-2 border-primary bg-primary/10 text-foreground no-underline',
-        'hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
-        variant === 'compact' && 'flex min-h-6 items-center gap-1 px-1.5 text-xs leading-6',
-        variant === 'block' && 'h-full min-h-6 px-1.5 py-0.5 text-xs leading-4',
-        variant === 'agenda' && 'flex min-h-11 items-center gap-3 px-3 py-2 text-sm',
-        className,
-      )}
-    >
+  const classes = cn(
+    'block overflow-hidden rounded-sm border-l-2 border-primary bg-primary/10 text-foreground no-underline',
+    entry.href !== null &&
+      'hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
+    variant === 'compact' && 'flex min-h-6 items-center gap-1 px-1.5 text-xs leading-6',
+    variant === 'block' && 'h-full min-h-6 px-1.5 py-0.5 text-xs leading-4',
+    variant === 'agenda' && 'flex min-h-11 items-center gap-3 px-3 py-2 text-sm',
+    className,
+  );
+
+  const body = (
+    <>
       {variant === 'agenda' ? (
         <>
           <span className="w-20 shrink-0 tabular-nums text-muted-foreground">
@@ -131,6 +128,21 @@ export function EventChip(props: EventChipProps): ReactNode {
           {bell}
         </>
       )}
+    </>
+  );
+
+  // `specs/203-quote-led-crm/` A-4 — an Event of a quote the reader may not open is shown, and
+  // opens nothing: no link to follow, the same words for a screen reader.
+  if (entry.href === null) {
+    return (
+      <span role="group" aria-label={label} title={label} style={style} className={classes}>
+        {body}
+      </span>
+    );
+  }
+  return (
+    <Link to={entry.href} aria-label={label} title={label} style={style} className={classes}>
+      {body}
     </Link>
   );
 }

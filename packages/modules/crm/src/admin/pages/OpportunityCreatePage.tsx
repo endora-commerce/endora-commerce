@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { OPPORTUNITY_FIELD_SET, OPPORTUNITY_FORMS, type AdminCreateOpportunityBody } from '@endora-commerce/contracts';
 import {
   Alert,
@@ -23,6 +24,7 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { crmApi } from '../api.js';
+import { BOARD_PATH, QUOTE_LED_CREATE_NOTICE } from '../lib/opportunity-address.js';
 import {
   AssigneeLookup,
   ContactLookup,
@@ -80,7 +82,18 @@ type CreateValues = {
  * travel in the create's one request as `extensions`. The custom fields stay
  * their own panel: they are operator-defined fields, not the field set's (D0).
  */
+/**
+ * `specs/203-quote-led-crm/` FR-030 — in quote-led mode nobody creates an Opportunity by hand
+ * (the server refuses it, `create`): the address leads to the Quotes board, which says to start
+ * the sale with a new quote. With the mode off it is the create screen it always was.
+ */
 export function OpportunityCreatePage(): ReactNode {
+  const quoteLed = useModulePresence().surfaceFlag('crm.quote_led_mode') === true;
+  if (quoteLed) return <Navigate replace to={BOARD_PATH} state={{ [QUOTE_LED_CREATE_NOTICE]: true }} />;
+  return <OpportunityCreateForm />;
+}
+
+function OpportunityCreateForm(): ReactNode {
   const t = useTranslation('crm');
   const tCore = useTranslation('core');
   const navigate = useNavigate();
@@ -234,7 +247,7 @@ export function OpportunityCreatePage(): ReactNode {
           setUnlinked({
             id: created.id,
             number: created.number,
-            reason: errorMessage(failure, t('orderPanel.createForm.linkFailedGeneric')),
+            reason: errorMessage(failure, t('orderPanel.createForm.linkFailedGeneric'), t),
           });
           setBusy(false);
           return;
@@ -252,7 +265,7 @@ export function OpportunityCreatePage(): ReactNode {
       // as well as at the fields, because the fields are not on screen for
       // somebody who may not read their definitions.
       setSubmitError(
-        [errorMessage(failure, t('opportunity.create.error.generic')), ...Object.values(issues ?? {})].join(' '),
+        [errorMessage(failure, t('opportunity.create.error.generic'), t), ...Object.values(issues ?? {})].join(' '),
       );
       setBusy(false);
     }

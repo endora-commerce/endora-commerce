@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { RouteTabs } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { CRM_TAGS_PATH } from '../lib/configuration-paths.js';
-import { WORKFLOW_SECTION_TABS } from '../lib/workflow-sections.js';
+import { useModulePresence } from '@endora-commerce/admin-kit/lib';
+import { offeredWorkflowSectionTabs } from '../lib/workflow-sections.js';
 
 /**
  * The one strip of the CRM configuration: Statuses & moves | Order sync |
@@ -20,11 +21,12 @@ import { WORKFLOW_SECTION_TABS } from '../lib/workflow-sections.js';
  */
 export function CrmConfigurationTabs(): ReactNode {
   const t = useTranslation('crm');
+  const { surfaceFlag } = useModulePresence();
   return (
     <RouteTabs
       className="mb-4"
       tabs={[
-        ...WORKFLOW_SECTION_TABS.map((tab) => ({ to: tab.path, label: t(tab.labelKey) })),
+        ...offeredWorkflowSectionTabs(surfaceFlag).map((tab) => ({ to: tab.path, label: t(tab.labelKey) })),
         { to: CRM_TAGS_PATH, label: t('configuration.tab.tags') },
       ]}
     />

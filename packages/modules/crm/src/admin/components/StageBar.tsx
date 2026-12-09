@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, CircleX, Plus, Trophy } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CircleSlash, CircleX, Plus, Trophy } from 'lucide-react';
 import type {
   OpportunityDetail,
   OpportunityStatusRef,
@@ -104,7 +104,7 @@ export function StageBar(props: StageBarProps): ReactNode {
       setReasonOpen(false);
       setNotice(t('opportunity.status.moved', { status: result.opportunity.status.name }));
     } catch (failure) {
-      setError(errorMessage(failure, t('opportunity.status.error')));
+      setError(errorMessage(failure, t('opportunity.status.error'), t));
       // 409 says the Opportunity is not where this screen thought it was (or a
       // rule refused the move): show what is true now.
       if (failure instanceof ApiError && failure.status === 409) void reload();
@@ -126,6 +126,10 @@ export function StageBar(props: StageBarProps): ReactNode {
       <Trophy aria-hidden="true" className="size-4 shrink-0" />
     ) : status.kind === 'lost' ? (
       <CircleX aria-hidden="true" className="size-4 shrink-0" />
+    ) : status.kind === 'closed' ? (
+      // `specs/203-quote-led-crm/` FR-053 — closed with no outcome (a quote superseded or
+      // discarded): its own mark, never won's or lost's.
+      <CircleSlash aria-hidden="true" className="size-4 shrink-0" />
     ) : (
       <span
         aria-hidden="true"
@@ -139,7 +143,9 @@ export function StageBar(props: StageBarProps): ReactNode {
       ? t('opportunity.stage.kind.won')
       : status.kind === 'lost'
         ? t('opportunity.stage.kind.lost')
-        : null;
+        : status.kind === 'closed'
+          ? t('opportunity.stage.kind.closed')
+          : null;
 
   /** What pressing a status does, in words: the button's accessible name. */
   const actionName = (side: StageSide, status: OpportunityStatusRef): string => {

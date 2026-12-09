@@ -60,6 +60,8 @@ describe('crm admin contributions', () => {
       ['/crm/workflow/order-sync', 'crm:configure'],
       ['/crm/workflow/value', 'crm:configure'],
       ['/crm/workflow/board-card', 'crm:configure'],
+      // `specs/203-quote-led-crm/` T071 — offered as a tab in quote-led mode only.
+      ['/crm/workflow/quote-triggers', 'crm:configure'],
       // The board's former address, redirecting to `?view=board` (issue #1558).
       ['/crm/board', 'crm:read'],
       // The configuration's Tags tab (issue #1557), and its old address, a redirect.

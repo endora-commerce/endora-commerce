@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { AdminZoneProps, OpportunitySummary } from '@endora-commerce/contracts';
-import { statusBadgeStyle, useAuth } from '@endora-commerce/admin-kit/lib';
+import { statusBadgeStyle, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { Badge, EditorSection } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { crmApi } from '../api.js';
 import { moneyLabel } from '../lib/labels.js';
+import { OpportunityLink } from '../components/OpportunityLink.js';
 
 /**
  * CRM's panel on the Organization screen — the contribution to
@@ -33,6 +34,7 @@ export type OrganizationOpportunitiesProps = AdminZoneProps<'organization.detail
 export function OrganizationOpportunities({ organizationId }: OrganizationOpportunitiesProps): ReactNode {
   const t = useTranslation('crm');
   const { hasPermission } = useAuth();
+  const quoteLed = useModulePresence().surfaceFlag('crm.quote_led_mode') === true;
   const [state, setState] = useState<State>({ phase: 'loading' });
 
   useEffect(() => {
@@ -56,7 +58,8 @@ export function OrganizationOpportunities({ organizationId }: OrganizationOpport
       title={t('organizationPanel.title')}
       description={t('organizationPanel.description')}
       action={
-        hasPermission('crm:write') ? (
+        // `specs/203-quote-led-crm/` FR-030 — in quote-led mode a sale starts with a quote.
+        hasPermission('crm:write') && !quoteLed ? (
           <Link
             to={`/crm/opportunities/new?organizationId=${organizationId}`}
             className="inline-flex min-h-11 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-accent sm:min-h-9"
@@ -100,12 +103,8 @@ export function OrganizationOpportunities({ organizationId }: OrganizationOpport
               {state.rows.map((row) => (
                 <tr key={row.id} className="border-t">
                   <td className="py-2 pr-4">
-                    <Link
-                      to={`/crm/opportunities/${row.id}`}
-                      className="font-medium text-primary underline-offset-4 hover:underline"
-                    >
-                      {row.number}
-                    </Link>{' '}
+                    {/* `specs/203-quote-led-crm/` R-13, A-4 — a quote's Opportunity leads to the quote. */}
+                    <OpportunityLink opportunity={row} label={row.number} />{' '}
                     <span>{row.title}</span>
                   </td>
                   <td className="py-2 pr-4">

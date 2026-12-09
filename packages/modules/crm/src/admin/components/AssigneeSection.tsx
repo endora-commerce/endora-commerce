@@ -39,7 +39,8 @@ export function AssigneeSection(props: AssigneeSectionProps): ReactNode {
   return (
     <InlineEdit<string | null>
       label={label}
-      canEdit={canWrite}
+      // `specs/203-quote-led-crm/` T070 — a quote's owner follows the quote's assigned operator.
+      canEdit={canWrite && opportunity.quoteRequest === undefined}
       {...(props.help === undefined ? {} : { help: props.help })}
       display={<AssigneeName assignee={assignee} />}
       initial={(): string | null => assignee?.id ?? null}
@@ -48,7 +49,7 @@ export function AssigneeSection(props: AssigneeSectionProps): ReactNode {
         try {
           onChange(await crmApi.assign(opportunity.id, draft));
         } catch (failure) {
-          throw new Error(errorMessage(failure, t('assignment.error')));
+          throw new Error(errorMessage(failure, t('assignment.error'), t));
         }
       }}
       editor={({ id, draft, setDraft, busy, errorId, describedBy }): ReactNode => (

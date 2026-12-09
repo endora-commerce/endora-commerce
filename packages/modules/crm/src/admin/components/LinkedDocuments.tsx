@@ -139,7 +139,7 @@ export function LinkedDocuments(props: LinkedDocumentsProps): ReactNode {
       await reload();
       setNotice(done);
     } catch (failure) {
-      setError(errorMessage(failure, t('links.error.generic')));
+      setError(errorMessage(failure, t('links.error.generic'), t));
     } finally {
       setBusy(null);
     }

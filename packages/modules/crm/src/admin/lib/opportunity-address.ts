@@ -157,6 +157,27 @@ export function boardAddressRedirect(search: string): string {
   return `${OPPORTUNITIES_PATH}?${params.toString()}`;
 }
 
+/** The board's own address, which is the *Quotes board* in quote-led mode. */
+export const BOARD_PATH = '/crm/board';
+
+/**
+ * The navigation-state member the create address hands the Quotes board in quote-led mode, so
+ * the board says why the reader is there instead of a create screen (FR-030).
+ */
+export const QUOTE_LED_CREATE_NOTICE = 'quoteLedCreateNotice';
+
+/**
+ * `specs/203-quote-led-crm/` FR-032, Q3 — where the Opportunities page sends a reader in
+ * quote-led mode: the Quotes board, at its own address (so its sidebar row is the current one),
+ * with the filters the address carried and without the view, which the board does not need.
+ */
+export function quotesBoardAddress(search: string): string {
+  const params = new URLSearchParams(search);
+  params.delete('view');
+  const query = params.toString();
+  return `${BOARD_PATH}${query === '' ? '' : `?${query}`}`;
+}
+
 /** A saved view's state, as the kit's `SavedViewsControl` stores and applies it. */
 export interface SavedOpportunityView {
   filters: Record<string, unknown>;

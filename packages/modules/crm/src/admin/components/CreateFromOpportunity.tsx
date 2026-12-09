@@ -97,10 +97,13 @@ export interface CreateDocumentButtonProps {
 export function CreateDocumentButton({ kind, opportunity }: CreateDocumentButtonProps): ReactNode {
   const t = useTranslation('crm');
   const { hasPermission } = useAuth();
-  const { isPresent } = useModulePresence();
+  const { isPresent, surfaceFlag } = useModulePresence();
   const target = TARGETS[kind];
 
   if (!hasPermission('crm:write') || !hasPermission(target.permission)) return null;
+  // `specs/203-quote-led-crm/` FR-030 — in quote-led mode a document is not created from an
+  // Opportunity (the link it would make is refused): sales start with a quote.
+  if (surfaceFlag('crm.quote_led_mode') === true) return null;
   if (kind === 'quote_request' && !isPresent(QUOTE_REQUESTS_MODULE)) return null;
 
   return (

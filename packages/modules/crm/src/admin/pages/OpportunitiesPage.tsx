@@ -1,6 +1,9 @@
 import { lazy, Suspense, type ReactNode } from 'react';
+import { Navigate, useLocation } from 'react-router-dom';
+import { useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { useOpportunityAddress } from '../lib/use-opportunity-address.js';
+import { quotesBoardAddress } from '../lib/opportunity-address.js';
 
 // One chunk per view: the list does not download the board's drag-and-drop.
 const OpportunitiesList = lazy(() => import('./OpportunitiesList.js'));
@@ -16,6 +19,13 @@ const OpportunityBoardPage = lazy(() => import('./OpportunityBoardPage.js'));
 export function OpportunitiesPage(): ReactNode {
   const t = useTranslation('crm');
   const { view } = useOpportunityAddress();
+  const { search } = useLocation();
+  const quoteLed = useModulePresence().surfaceFlag('crm.quote_led_mode') === true;
+  // `specs/203-quote-led-crm/` FR-032, Q3 — the list is withdrawn in quote-led mode: both views
+  // of this page lead to the Quotes board.
+  if (quoteLed) {
+    return <Navigate replace to={quotesBoardAddress(search)} />;
+  }
   return (
     <Suspense
       fallback={

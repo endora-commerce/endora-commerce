@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import type { CalendarEventsResponse, CalendarScope } from '@endora-commerce/contracts';
 import { Card, CardContent, PageHeader } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useAuth } from '@endora-commerce/admin-kit/lib';
 import { crmCalendarApi } from '../calendar-api.js';
 import { EventCalendar, effectiveView } from '../components/calendar/EventCalendar.js';
 import { SegmentedRadio } from '../components/SegmentedRadio.js';
@@ -21,6 +22,7 @@ import {
   type DayRange,
 } from '../lib/calendar/date-math.js';
 import { useNarrowScreen } from '../lib/use-narrow-screen.js';
+import { opportunityHref } from '../lib/opportunity-address.js';
 
 /** *Mine* first: it is the narrower one, and the only one a Sales Rep has. */
 const SCOPE_ORDER: readonly CalendarScope[] = ['mine', 'all'];
@@ -59,6 +61,7 @@ interface LoadedRange {
  */
 export function CalendarPage(): ReactNode {
   const t = useTranslation('crm');
+  const { hasPermission } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const narrow = useNarrowScreen();
   const today = dayKeyOf(new Date());
@@ -128,7 +131,9 @@ export function CalendarPage(): ReactNode {
         startsAt: event.startsAt,
         endsAt: event.endsAt,
         allDayDate: event.allDayDate,
-        href: `/crm/opportunities/${event.opportunity.id}?tab=events&event=${event.id}`,
+        // `specs/203-quote-led-crm/` R-13, A-4 — a quote's Event opens on the quote page; a reader
+        // who may not open quotes gets an entry that opens nothing.
+        href: opportunityHref(event.opportunity, hasPermission, { tab: 'events', event: event.id }),
         // Under *All* an entry is somebody's: say whose. Under *Mine* it is the reader's.
         context: [
           event.opportunity.number,
@@ -137,7 +142,7 @@ export function CalendarPage(): ReactNode {
         ].join(' · '),
         hasReminder: event.hasReminder,
       })),
-    [loaded, appliedScope],
+    [loaded, appliedScope, hasPermission],
   );
 
   const scopes = SCOPE_ORDER.filter((scope) => meta?.scopes.includes(scope));

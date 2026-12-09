@@ -36,6 +36,7 @@ import {
   workflowSectionPath,
 } from '../lib/workflow-sections.js';
 import { OrderStatusMappings } from './workflow/OrderStatusMappings.js';
+import { QuoteTriggerMappings } from './workflow/QuoteTriggerMappings.js';
 import { StatusDialog, type StatusDialogSubmit } from './workflow/StatusDialog.js';
 import { StatusesTable } from './workflow/StatusesTable.js';
 import { ValueCountingStatuses } from './workflow/ValueCountingStatuses.js';
@@ -79,7 +80,7 @@ export function WorkflowConfigPage(): ReactNode {
       setWorkflow(loadedWorkflow);
       setOrderStatuses(loadedOrderStatuses);
     } catch (error) {
-      setLoadError(errorMessage(error, t('workflow.error.load')));
+      setLoadError(errorMessage(error, t('workflow.error.load'), t));
     } finally {
       setLoading(false);
     }
@@ -105,7 +106,7 @@ export function WorkflowConfigPage(): ReactNode {
     save: async (orderedCodes) => setWorkflow(await crmApi.reorderStatuses(orderedCodes)),
     reload: async () => setWorkflow(await crmApi.getWorkflow()),
     staleMessage: t('reorder.stale'),
-    failedMessage: (error) => errorMessage(error, t('reorder.failed')),
+    failedMessage: (error) => errorMessage(error, t('reorder.failed'), t),
   });
 
   const graphStatuses = useMemo<StatusTransitionGraphStatus[]>(
@@ -148,7 +149,7 @@ export function WorkflowConfigPage(): ReactNode {
     crmApi
       .setTransitions({ [change]: [{ fromStatusCode: from, toStatusCode: to }] })
       .then(setWorkflow)
-      .catch((error: unknown) => setActionError(errorMessage(error, t('workflow.error.save'))));
+      .catch((error: unknown) => setActionError(errorMessage(error, t('workflow.error.save'), t)));
   };
 
   const saveMappings = async (mappings: OrderStatusMapping[]): Promise<void> => {
@@ -163,7 +164,7 @@ export function WorkflowConfigPage(): ReactNode {
       await crmApi.deleteStatus(pendingDelete.code);
       setWorkflow(await crmApi.getWorkflow());
     } catch (error) {
-      setActionError(errorMessage(error, t('workflow.error.save')));
+      setActionError(errorMessage(error, t('workflow.error.save'), t));
     } finally {
       setDeleting(false);
       setPendingDelete(null);
@@ -309,6 +310,9 @@ export function WorkflowConfigPage(): ReactNode {
           onSave={saveMappings}
         />
       ) : null}
+
+      {/* --- `specs/203-quote-led-crm/` T071: the stage each quote trigger moves to --- */}
+      {section === 'quoteTriggers' ? <QuoteTriggerMappings workflow={workflow} language={language} /> : null}
 
       {/* --- User Story 8: which statuses count towards a computed value --- */}
       {section === 'value' ? (
