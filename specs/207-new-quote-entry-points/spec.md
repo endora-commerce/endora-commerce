@@ -2,9 +2,10 @@
 
 **Feature Branch**: `feat/207-new-quote-entry-points`
 **Created**: 2026-12-09
-**Status**: Clarified — ready for plan. Owner decisions of 2026-12-09 recorded (*Clarifications*,
-session 2026-12-09, including the answers to the three questions specify raised); clarify round 2
-(2026-12-09) found nothing further
+**Status**: Clarified and planned; analyze clean on 2026-12-09. Owner decisions of 2026-12-09
+recorded (*Clarifications*, session 2026-12-09, including the answers to the three questions
+specify raised); clarify round 2 (2026-12-09) found nothing further; analyze defaults recorded
+for the owner's veto (*Clarifications*, analyze 2026-12-09)
 **Input**: Finish the "create a quote" flow from the places a sales representative works. (1) A
 *New quote request* action on the Project screen: the Quote Request is created already linked to
 that Project. (2) A *New quote request* action on the Organization screen: the buyer (and the
@@ -87,6 +88,20 @@ Measured on `origin/master` `8b4de619a5` (2026-12-09). Module paths are relative
 
 Clarify round 2 (2026-12-09): a coverage pass over the whole specification found no further
 material ambiguity. Clarify exhausted.
+
+### Analyze 2026-12-09 — coordinator and product-owner defaults (owner may veto)
+
+- Q: Where is a link made from a new Quote Request identifiable as such? → In its audit entry
+  only (the link Command records the creating administrator as actor and a source naming the
+  Quote Request origin). The Project's history shows the link like a manual one, "linked by
+  <administrator>"; it gets no label of its own (FR-009).
+- Q: A Quote Request created with a Project origin by no administrator (a server-side create
+  under the system scope)? → The origin is refused and nothing is linked; the system is never a
+  linking actor (FR-006).
+- Q: Does the order in which `projects` and `crm` handle the creation matter? → Not for this
+  feature. The concurrent quote-led CRM work confirmed that either order works for it: a link made
+  after its Opportunity exists is followed through the link event, and one made before is caught
+  by its periodic reconcile.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -187,6 +202,8 @@ A representative opening a Quote Request sees the Tasks linked to it.
 - **`crm` also subscribes.** For a Project origin `crm` answers `not-ours` and handles the Quote
   Request as it handles one created without origin today. The two outcomes do not depend on the
   order in which the subscribers run.
+- **Created by no administrator.** A server-side create under the system scope carrying a Project
+  origin: no link (FR-006).
 - **Representative goes back without saving.** No Quote Request, no link, no notice.
 - **`returnTo` absent or tampered with.** The create screen's existing rule applies (a path
   inside the Admin UI only); a Project origin still links on its own merit.
@@ -220,7 +237,8 @@ A representative opening a Quote Request sees the Tasks linked to it.
   Quote Request's Organization is one of the Project's Organizations; and the creating
   administrator, evaluated as themselves and not as the system, has every right the manual link
   of a Quote Request to that Project requires at that moment (Project visible to them, Project
-  write, `rfqs:handle`, Organization in their reach).
+  write, `rfqs:handle`, Organization in their reach). A create that names no administrator
+  links nothing.
 - **FR-007**: When any condition of FR-006 fails, or the link Command refuses, the Quote Request
   MUST remain created and unchanged, no link MUST exist, and the reply to the create request MUST
   be the same as for a create request without origin. The refusal is recorded in the operator's
@@ -231,8 +249,9 @@ A representative opening a Quote Request sees the Tasks linked to it.
   uses for a document created from it.
 - **FR-009**: The link MUST be made through the Projects module's own link Command: one audited
   Command entry of the existing link action per link, the existing link event emitted, the link
-  shown in the Project's linked records and history like any other, attributable to the creating
-  administrator and identifiable as made from creating a Quote Request. No direct write.
+  shown in the Project's linked records and history like any other and attributed there to the
+  creating administrator. The audit entry, and only it, also identifies the link as made from
+  creating a Quote Request. No direct write.
 - **FR-010**: A given create MUST produce at most one link, however often its event is delivered.
 
 **Organization entry**
@@ -251,9 +270,8 @@ A representative opening a Quote Request sees the Tasks linked to it.
 - **FR-014**: The Quote Request screen MUST keep showing the Tasks linked to it to a reader with
   `tasks:read` while `tasks` is on, and show nothing (without error) otherwise. No new build.
   Held today by `admin/test/modules/tasks/TasksPanel.test.tsx` (quote zone case) and
-  `admin/test/modules/tasks/off-state.test.tsx`; the plan decides whether the owner's acceptance
-  ("a Task linked to the Quote Request shows on its screen") needs a test at the screen level
-  beyond these.
+  `admin/test/modules/tasks/off-state.test.tsx`, with the Quote Request screen's sidebar held by
+  `admin/test/modules/quote_requests/RfqDetail.sidebar-zone.test.tsx` (plan: research R-09).
 
 **Module presence (Principle XVII)**
 
