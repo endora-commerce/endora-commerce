@@ -42,6 +42,7 @@ import {
   useOpportunityFieldDefinitions,
 } from './OpportunityCustomFields.js';
 import { useReturnHere } from '../lib/return-here.js';
+import { QUOTE_PAGE_PERMISSION } from '../lib/opportunity-address.js';
 
 const PAGE_SIZE = 50;
 /** A long text (a description, a note) is cut here; the whole of it is where it lives. */
@@ -175,7 +176,9 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
   const t = useTranslation('crm');
   const tCore = useTranslation('core');
   const { language } = useAppLanguage();
-  const canReadOrders = useAuth().hasPermission(ORDERS_READ);
+  const { hasPermission } = useAuth();
+  const canReadOrders = hasPermission(ORDERS_READ);
+  const canOpenQuotes = hasPermission(QUOTE_PAGE_PERMISSION);
   const canSeeCustomFields = useCanSeeCustomFields();
   const [statuses, setStatuses] = useState<OpportunityWorkflowStatus[]>([]);
   const [orderStatuses, setOrderStatuses] = useState<OrderStatusOption[]>([]);
@@ -505,7 +508,69 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
     if (after.cause === 'system') {
       return <p className="text-sm text-muted-foreground">{t('history.cause.system')}</p>;
     }
+    if (after.cause === 'quote_trigger') {
+      // `specs/203-quote-led-crm/` T062 — the quote's progress moved it: which step, and the quote.
+      return (
+        <p className="text-sm text-muted-foreground">
+          {t('history.cause.quote', { trigger: triggerName(after.causeTrigger) })} {quote(after.causeQuoteRequestId)}
+        </p>
+      );
+    }
     return null;
+  };
+
+  /** A quote trigger's built-in name, or its code in words for one another module registered. */
+  const triggerName = (code: unknown): string => {
+    if (typeof code !== 'string' || code === '') return NO_VALUE;
+    const key = `quoteLed.trigger.${code}.label`;
+    const label = t(key);
+    return label === key ? code.replace(/_/g, ' ') : label;
+  };
+
+  /**
+   * The quote a trigger came from: its number, leading to its page for a reader who may open
+   * quotes (`rfqs:handle`), plain words otherwise (A-4).
+   */
+  const quote = (id: unknown): ReactNode => {
+    const number =
+      typeof id === 'string' && opportunity.quoteRequest?.id === id ? opportunity.quoteRequest.businessId : null;
+    const words = number ?? t('history.trigger.theQuote');
+    if (typeof id !== 'string' || !canOpenQuotes) return <span>{words}</span>;
+    return (
+      <Link to={returnHere(`/quote-requests/${id}`)} className="text-primary underline-offset-4 hover:underline">
+        {words}
+      </Link>
+    );
+  };
+
+  /**
+   * T062 — a quote trigger that moved nothing, said as one sentence: the move it asked for was
+   * refused (and why, when the refusal is one this module words), or the Opportunity was closed.
+   */
+  const triggerOutcome = (entry: OpportunityHistoryEntry): ReactNode => {
+    const after = asState(entry.after);
+    if (!after || (after.triggerOutcome !== 'skipped' && after.triggerOutcome !== 'ignored_closed')) return null;
+    const trigger = triggerName(after.triggerCode);
+    if (after.triggerOutcome === 'ignored_closed') {
+      return (
+        <p className="text-sm">
+          {t('history.trigger.ignored', { trigger })} {quote(after.triggerQuoteRequestId)}
+        </p>
+      );
+    }
+    const reasonKey = typeof after.triggerRefusal === 'string' ? `errors.${after.triggerRefusal}` : null;
+    const reason = reasonKey === null ? null : t(reasonKey);
+    return (
+      <>
+        <p className="text-sm">
+          {t('history.trigger.skipped', { trigger, stage: statusName(after.triggerTargetStatus) })}{' '}
+          {quote(after.triggerQuoteRequestId)}
+        </p>
+        {reason !== null && reason !== reasonKey && !reason.includes('{') ? (
+          <p className="text-sm text-muted-foreground">{reason}</p>
+        ) : null}
+      </>
+    );
   };
 
   /**
@@ -546,6 +611,7 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
         <>
           {statusChange(entry)}
           {cause(entry)}
+          {triggerOutcome(entry)}
           {valuesHidden(entry, changes) ? (
             <p className="break-words text-sm text-muted-foreground">{t('history.customFieldValuesHidden')}</p>
           ) : null}

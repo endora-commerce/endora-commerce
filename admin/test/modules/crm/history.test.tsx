@@ -887,3 +887,91 @@ describe('historyChanges', () => {
     ).toEqual([{ field: 'reason', before: null, after: 'r' }]);
   });
 });
+
+/**
+ * `specs/203-quote-led-crm/` T062 — a quote's progress in the history: a move it caused names
+ * the trigger and the quote; a trigger that moved nothing (refused, or the record was closed)
+ * says so, with the refusal in words. The quote is a link only for a reader who may open quotes.
+ */
+describe('the Change history tab — quote triggers', () => {
+  const QUOTE_ID = '00000000-0000-4000-8000-0000000000f1';
+
+  function serve(entries: OpportunityHistoryEntry[]): void {
+    pages = { '': { data: entries, pagination: { cursor: null, hasMore: false, limit: 50 }, truncated: false } };
+    getSpy.mockImplementation((path: string) => {
+      const lookup = crmLookupResponse(path);
+      if (lookup) return lookup;
+      if (path === DETAIL_PATH) {
+        return Promise.resolve({ data: detail({ quoteRequest: { id: QUOTE_ID, businessId: 'RFQ-0042' }, quoteLed: true }) });
+      }
+      if (path === '/api/v1/admin/crm/workflow') return Promise.resolve({ data: WORKFLOW });
+      if (path === '/api/v1/admin/orders/statuses') return Promise.resolve({ data: ORDER_STATUS_GRAPH });
+      if (path.startsWith(HISTORY_PATH)) return Promise.resolve(pages['']);
+      return Promise.reject(new Error(`unexpected GET ${path}`));
+    });
+  }
+
+  const moved = entry({
+    id: 'audit-t1',
+    action: 'crm.opportunity.transition',
+    actor: { kind: 'system', id: null, name: null },
+    before: { status: 'new' },
+    after: { status: 'qualified', cause: 'quote_trigger', causeTrigger: 'shared', causeQuoteRequestId: QUOTE_ID },
+  });
+  const skipped = entry({
+    id: 'audit-t2',
+    action: 'crm.quote_trigger.outcome',
+    actor: { kind: 'system', id: null, name: null },
+    after: {
+      triggerOutcome: 'skipped',
+      triggerCode: 'accepted',
+      triggerQuoteRequestId: QUOTE_ID,
+      triggerTargetStatus: 'won',
+      triggerRefusal: 'CRM_TRANSITION_CONFLICT',
+    },
+  });
+  const ignored = entry({
+    id: 'audit-t3',
+    action: 'crm.quote_trigger.outcome',
+    actor: { kind: 'system', id: null, name: null },
+    after: {
+      triggerOutcome: 'ignored_closed',
+      triggerCode: 'expired',
+      triggerQuoteRequestId: QUOTE_ID,
+      triggerTargetStatus: null,
+      triggerRefusal: null,
+    },
+  });
+
+  it('names the trigger and the quote that moved it, linking the quote for a reader who may open it', async () => {
+    serve([moved]);
+    const panel = await openHistory(['crm:read', 'rfqs:handle']);
+    const first = await waitFor(() => item(panel, 0));
+    expect(first.textContent).toContain(en('history.cause.quote', { trigger: en('quoteLed.trigger.shared.label') }));
+    const link = within(first).getByRole('link', { name: 'RFQ-0042' });
+    expect(link.getAttribute('href')).toContain(`/quote-requests/${QUOTE_ID}`);
+  });
+
+  it('says what a refused trigger would have done and why, and what one that found the record closed did', async () => {
+    serve([skipped, ignored]);
+    const panel = await openHistory(['crm:read', 'rfqs:handle']);
+    const first = await waitFor(() => item(panel, 0));
+    expect(within(first).getByRole('heading').textContent).toContain(en('auditLog.crm.quote_trigger.outcome'));
+    expect(first.textContent).toContain(
+      en('history.trigger.skipped', { trigger: en('quoteLed.trigger.accepted.label'), stage: 'Won' }),
+    );
+    expect(first.textContent).toContain(en('errors.CRM_TRANSITION_CONFLICT'));
+    // No code is shown as stored.
+    expect(first.textContent).not.toContain('CRM_TRANSITION_CONFLICT');
+    const second = item(panel, 1);
+    expect(second.textContent).toContain(en('history.trigger.ignored', { trigger: en('quoteLed.trigger.expired.label') }));
+  });
+
+  it('names the quote in plain text, with no link, for a reader who may not open quotes (A-4)', async () => {
+    serve([moved, skipped]);
+    const panel = await openHistory(['crm:read']);
+    const first = await waitFor(() => item(panel, 0));
+    expect(first.textContent).toContain('RFQ-0042');
+    expect(within(panel).queryByRole('link', { name: 'RFQ-0042' })).toBeNull();
+  });
+});

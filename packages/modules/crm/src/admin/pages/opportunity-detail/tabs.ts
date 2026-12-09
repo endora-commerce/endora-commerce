@@ -39,6 +39,12 @@ export interface OpportunityTabProps {
    * it the list is empty and a status is shown by its code).
    */
   orderStatuses: readonly OrderStatusOption[];
+  /**
+   * `specs/203-quote-led-crm/` T061 — where the tab is drawn: the Opportunity's own page
+   * (omitted) or the quote's page, where a tab words itself for that page (the messages are
+   * *Internal messages*, beside the customer's quote messages).
+   */
+  host?: 'quote';
 }
 
 export interface OpportunityTab {

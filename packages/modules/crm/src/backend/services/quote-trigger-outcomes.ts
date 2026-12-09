@@ -4,8 +4,8 @@ import type { CrmQuoteTriggerOutcomeKind } from '../entities/crm-quote-trigger-o
 
 /**
  * One row of `crm_quote_trigger_outcomes` (`specs/203-quote-led-crm/` research R-06): what one
- * quote trigger did to the quote's Opportunity. The rows are the trigger's own history, so the
- * Command that writes one alone is not audited.
+ * quote trigger did to the quote's Opportunity. The rows are the trigger's own record; the
+ * Command that writes one is audited only for an outcome the Opportunity's history shows.
  */
 export interface QuoteTriggerOutcomeRow {
   readonly opportunityId: string;
@@ -52,13 +52,36 @@ export async function writeQuoteTriggerOutcome(em: EntityManager, row: QuoteTrig
   return true;
 }
 
-/** `crm.quote_trigger.outcome` — one outcome that moved nothing. */
+/**
+ * `crm.quote_trigger.outcome` — one outcome that moved nothing.
+ *
+ * Audited — and so in the Opportunity's history — only when the quote moved on and its
+ * Opportunity did not, for a reason an operator can act on (`specs/203-quote-led-crm/` T062):
+ * the move was refused (`skipped`, with the refusal's code) or the Opportunity was already
+ * closed (`ignored_closed`). An `unmapped` trigger is the configuration working as set, and is
+ * not shown; a row not written (already settled) records nothing.
+ */
 export function quoteTriggerOutcomeCommand(row: QuoteTriggerOutcomeRow): Command<boolean> {
   return {
     action: 'crm.quote_trigger.outcome',
     objectType: 'crm_opportunity',
     objectId: row.opportunityId,
-    run: async ({ em }) => ({ result: await writeQuoteTriggerOutcome(em, row), skipAudit: true }),
+    run: async ({ em }) => {
+      const written = await writeQuoteTriggerOutcome(em, row);
+      if (!written || (row.outcome !== 'skipped' && row.outcome !== 'ignored_closed')) {
+        return { result: written, skipAudit: true };
+      }
+      return {
+        result: written,
+        after: {
+          triggerOutcome: row.outcome,
+          triggerCode: row.triggerCode,
+          triggerQuoteRequestId: row.quoteRequestId,
+          triggerTargetStatus: row.targetStatusCode,
+          triggerRefusal: row.outcome === 'skipped' ? skippedDetail(row.detail) : null,
+        },
+      };
+    },
   };
 }
 

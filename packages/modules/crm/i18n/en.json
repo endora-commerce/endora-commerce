@@ -70,6 +70,7 @@
   "errors.CRM_WORKFLOW_INVALID.closed_kind_not_offered": "A stage that closes an opportunity neither won nor lost is offered only in quote-led mode.",
   "auditLog.crm.opportunity.create": "Opportunity created",
   "auditLog.crm.quote_trigger_mapping.set": "Quote trigger mapping saved",
+  "auditLog.crm.quote_trigger.outcome": "The quote moved on; the stage did not",
   "auditLog.crm.workflow.seed_quote_led": "Quote-led stages and mapping added",
   "auditLog.crm.quote_opportunity.claim": "Quote Request claimed for its Opportunity",
   "auditLog.crm.quote_opportunity.record_failure": "Opportunity creation for a Quote Request failed",
@@ -609,6 +610,10 @@
   "history.action.unknown": "Change ({action})",
   "history.cause.order": "Caused by a status change of",
   "history.cause.system": "Done by the system.",
+  "history.cause.quote": "Moved by the quote's progress — {trigger}:",
+  "history.trigger.skipped": "“{trigger}” would have moved it to {stage}; the move was refused. Quote:",
+  "history.trigger.ignored": "“{trigger}” changed nothing: this sales record was already closed. Quote:",
+  "history.trigger.theQuote": "the quote",
   "history.document.open.order": "Order (open)",
   "history.document.open.quote_request": "Quote request (open)",
   "history.value.someone": "Another administrator",
@@ -861,5 +866,10 @@
   "seed.stage.lost": "Lost",
   "seed.stage.expired": "Quote expired",
   "seed.stage.superseded": "Superseded",
-  "seed.stage.discarded": "Draft discarded"
+  "seed.stage.discarded": "Draft discarded",
+  "quoteTabs.messages": "Internal messages",
+  "quoteTabs.history": "Sales history",
+  "quoteTabs.retry": "Try again",
+  "quoteTabs.none": "This quote has no sales record.",
+  "quoteTabs.error": "The sales record of this quote could not be loaded."
 }

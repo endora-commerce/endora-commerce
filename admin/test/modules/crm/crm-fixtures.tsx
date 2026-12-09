@@ -101,6 +101,11 @@ export function renderCrm(
     readonly state?: unknown;
     /** The operator's language; English unless a test reads the Polish copy. */
     readonly language?: 'en' | 'pl';
+    /**
+     * `specs/203-quote-led-crm/` — the session's surface flags. Omitted, quote-led mode reads as
+     * off (`crm.quote_led_mode: false`), as every installation that has not switched it on.
+     */
+    readonly surfaceFlags?: Readonly<Record<string, boolean>>;
   } = {},
 ): RenderResult {
   const path = options.path ?? '/';
@@ -125,6 +130,7 @@ export function renderCrm(
         session: adminSession({ permissions: options.permissions ?? EVERY_CRM_PERMISSION }),
         presence: modulePresence({
           present: ['crm', 'orders', 'organizations', 'sales_channels', ...(options.alsoPresent ?? [])],
+          surfaceFlags: options.surfaceFlags ?? { 'crm.quote_led_mode': false },
         }),
         registry: [],
       },

@@ -21,7 +21,12 @@
  * **This entry exports data and nothing else**; every component is a
  * dynamic-import factory, so none of the screens is in the admin's entry chunk.
  */
-import { zoneComponent, type AdminContributions } from '@endora-commerce/admin-kit/contributions';
+import {
+  recordTabComponent,
+  recordTabForward,
+  zoneComponent,
+  type AdminContributions,
+} from '@endora-commerce/admin-kit/contributions';
 import { CRM_CONFIGURATION_PATH, CRM_TAGS_PATH, LEGACY_CRM_TAGS_PATH } from './lib/configuration-paths.js';
 import { WORKFLOW_SECTION_TABS } from './lib/workflow-sections.js';
 
@@ -184,5 +189,73 @@ export const contributions: AdminContributions = {
     zoneComponent('organization.detail.sales', () => import('./zones/OrganizationOpportunities.js'), { weight: 600, requiredPermission: READ_PERMISSION }),
     zoneComponent('order.detail.sidebar', () => import('./zones/OrderOpportunity.js'), { weight: 600, requiredPermission: READ_PERMISSION }),
     zoneComponent('quote_request.detail.sidebar', () => import('./zones/QuoteRequestOpportunity.js'), { weight: 600, requiredPermission: READ_PERMISSION }),
+    // `specs/203-quote-led-crm/` FR-020 – FR-026 (contracts/admin-surfaces.md §5) — in quote-led
+    // mode the quote's own Opportunity is worked on the quote's page: five tabs, before the
+    // quote's own History (RT11, A-6), drawn only for a quote that has one (`available`, RT16).
+    // Ids are `crm.*`: the quote page reserves `history`, and the prefix says whose tab it is.
+    recordTabComponent(
+      'quote_request.detail.tabs',
+      () => import('./zones/QuoteRequestCrmTab.js').then((m) => ({ default: m.QuoteRequestCrmEventsTab })),
+      {
+        tab: { id: 'crm.events', labelKey: 'opportunity.tabs.events' },
+        available: () => import('./zones/quote-pairing.js'),
+        weight: 10,
+        requiredPermission: READ_PERMISSION,
+        whenSetting: { code: 'crm.quote_led_mode', equals: true },
+      },
+    ),
+    recordTabComponent(
+      'quote_request.detail.tabs',
+      () => import('./zones/QuoteRequestCrmTab.js').then((m) => ({ default: m.QuoteRequestCrmNotesTab })),
+      {
+        tab: { id: 'crm.notes', labelKey: 'opportunity.tabs.notes' },
+        available: () => import('./zones/quote-pairing.js'),
+        weight: 20,
+        requiredPermission: READ_PERMISSION,
+        whenSetting: { code: 'crm.quote_led_mode', equals: true },
+      },
+    ),
+    recordTabComponent(
+      'quote_request.detail.tabs',
+      () => import('./zones/QuoteRequestCrmTab.js').then((m) => ({ default: m.QuoteRequestCrmMessagesTab })),
+      {
+        // *Internal messages*: told apart from the customer's quote messages (R-13).
+        tab: { id: 'crm.messages', labelKey: 'quoteTabs.messages' },
+        available: () => import('./zones/quote-pairing.js'),
+        weight: 30,
+        requiredPermission: READ_PERMISSION,
+        whenSetting: { code: 'crm.quote_led_mode', equals: true },
+      },
+    ),
+    recordTabComponent(
+      'quote_request.detail.tabs',
+      () => import('./zones/QuoteRequestCrmTab.js').then((m) => ({ default: m.QuoteRequestCrmAttachmentsTab })),
+      {
+        tab: { id: 'crm.attachments', labelKey: 'opportunity.tabs.attachments' },
+        available: () => import('./zones/quote-pairing.js'),
+        weight: 40,
+        requiredPermission: READ_PERMISSION,
+        whenSetting: { code: 'crm.quote_led_mode', equals: true },
+      },
+    ),
+    recordTabComponent(
+      'quote_request.detail.tabs',
+      () => import('./zones/QuoteRequestCrmTab.js').then((m) => ({ default: m.QuoteRequestCrmHistoryTab })),
+      {
+        tab: { id: 'crm.history', labelKey: 'quoteTabs.history' },
+        available: () => import('./zones/quote-pairing.js'),
+        weight: 50,
+        requiredPermission: READ_PERMISSION,
+        whenSetting: { code: 'crm.quote_led_mode', equals: true },
+      },
+    ),
+    // RT17 — the tabs other modules add to an Opportunity (Tasks, …), for the quote's own one.
+    recordTabForward('quote_request.detail.tabs', {
+      from: 'opportunity.detail.tabs',
+      resolve: () => import('./zones/quote-pairing-forward.js'),
+      weight: 60,
+      requiredPermission: READ_PERMISSION,
+      whenSetting: { code: 'crm.quote_led_mode', equals: true },
+    }),
   ],
 };

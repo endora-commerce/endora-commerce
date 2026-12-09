@@ -26,8 +26,6 @@ const NEVER_AUDITED = new Set([
   // The sweep's reconcile stamp and the error-text retention: bookkeeping of the pairing row.
   'crm.quote_opportunity.reconciled',
   'crm.quote_opportunity.purge_errors',
-  // A quote trigger's outcome row is the trigger's own history.
-  'crm.quote_trigger.outcome',
 ]);
 
 /** Bell-entry kinds of `crm-notifier.ts`: the same three-part shape, and not Commands. */

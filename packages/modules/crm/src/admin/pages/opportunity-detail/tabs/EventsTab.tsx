@@ -20,6 +20,7 @@ import {
 import { dateTimeLabel } from '../../../lib/calendar/format.js';
 import { errorMessage } from '../../../lib/labels.js';
 import { useNarrowScreen } from '../../../lib/use-narrow-screen.js';
+import { opportunityHref } from '../../../lib/opportunity-address.js';
 import type { OpportunityTabProps } from '../tabs.js';
 
 /** An Event's description refers to nothing the server resolves: it is formatted text alone. */
@@ -36,9 +37,21 @@ const TAB_VIEWS: readonly CalendarView[] = ['month', 'week'];
 
 const CALENDAR_PATH = '/crm/calendar';
 
-/** Where a press on one of this Opportunity's Events leads: this tab, with the Event marked. */
-function eventHref(opportunityId: string, eventId: string): string {
-  return `/crm/opportunities/${opportunityId}?tab=events&${EVENT_PARAM}=${eventId}`;
+/**
+ * Where a press on one of this Opportunity's Events leads: this tab, with the Event marked — on
+ * the quote's page for a quote's Opportunity in quote-led mode (`specs/203-quote-led-crm/`
+ * R-13). A reader who may not open the quote is on the Opportunity's own page, and stays there.
+ */
+function eventHref(
+  opportunity: OpportunityTabProps['opportunity'],
+  eventId: string,
+  can: (code: string) => boolean,
+): string {
+  return (
+    opportunityHref(opportunity, can, { tab: 'events', event: eventId }) ??
+    opportunityHref({ id: opportunity.id }, can, { tab: 'events', event: eventId }) ??
+    ''
+  );
 }
 
 /**
@@ -150,11 +163,11 @@ export function EventsTab(props: OpportunityTabProps): ReactNode {
         startsAt: event.startsAt,
         endsAt: event.endsAt,
         allDayDate: event.allDayDate,
-        href: eventHref(opportunityId, event.id),
+        href: eventHref(opportunity, event.id, hasPermission),
         context: null,
         hasReminder: event.reminder !== null,
       })),
-    [events, opportunityId],
+    [events, opportunity, hasPermission],
   );
 
   /** What became of a reminder, in words (FR-141). */

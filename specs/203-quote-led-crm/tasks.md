@@ -496,20 +496,20 @@ green by the reviewer, not the author.
 
 ## Phase 10 — The quote page (C) — US2, FR-020 – FR-026
 
-- [ ] T060 [C] `CRM/admin/zones/quote-pairing.ts` (one request per quote id) + api client for
+- [x] T060 [C] `CRM/admin/zones/quote-pairing.ts` (one request per quote id) + api client for
   `GET quote-requests/:id/pairing`. Test `CRM/admin/zones/quote-pairing.test.ts` (co-located, like `CRM/admin/lib/*.test.ts`).
-- [ ] T061 [C] `CRM/admin/zones/QuoteRequestCrmTab.tsx`: loads the opportunity detail, renders the
+- [x] T061 [C] `CRM/admin/zones/QuoteRequestCrmTab.tsx`: loads the opportunity detail, renders the
   existing tab component by id; the messages tab is labelled *Internal messages*; five `recordTabComponent` declarations + `recordTabForward` in
   `CRM/admin/index.ts` (admin-surfaces.md §5). Tests `admin/test/modules/crm/quote-page-tabs.test.tsx` (new): tabs drawn
   with a pair; none without; none with mode off; none without `crm:read`; read-only without
   `crm:write`; tasks tab forwarded (US2 1, 2, 4–6).
-- [ ] T062 [C] `HistoryTab`: trigger outcomes (skipped/ignored) and the trigger as cause. Test in `admin/test/modules/crm/history.test.tsx`.
+- [x] T062 [C] `HistoryTab`: trigger outcomes (skipped/ignored) and the trigger as cause. Test in `admin/test/modules/crm/history.test.tsx`.
 - [ ] T063 [C] `QuoteRequestOpportunity.tsx` / `LinkedOpportunityPanel.tsx`: mode-aware panel —
   stage, owner, value, payer, editable tags and custom fields with `crm:write`; no link/create/open;
   "no sales record" (US2 5, 7, 8). Tests in `admin/test/modules/crm/linked-opportunity-panel.test.tsx`.
 - [ ] T064 [C] Payer shown where Organization and contact are shown (overview, panels), only
   when set (FR-016). Tests in the touched components' tests.
-- [ ] T065 [C] Privacy check from the UI side: the quote page's own customer preview/PDF
+- [x] T065 [C] Privacy check from the UI side: the quote page's own customer preview/PDF
   buttons are QR's and untouched — assert in `admin/test/modules/crm/quote-page-tabs.test.tsx` that the CRM panels
   are mounted only inside the zone (no portal into QR's document preview).
 

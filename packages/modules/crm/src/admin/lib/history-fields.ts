@@ -31,6 +31,12 @@ export const SILENT_HISTORY_FIELDS: ReadonlySet<string> = new Set([
   // Feature 203 — a quote trigger's move: its sentence names the quote and the trigger.
   'causeQuoteRequestId',
   'causeTrigger',
+  // Feature 203 (T062) — a quote trigger that moved nothing says so as one sentence of its own.
+  'triggerOutcome',
+  'triggerCode',
+  'triggerQuoteRequestId',
+  'triggerTargetStatus',
+  'triggerRefusal',
   'status',
   // Issue #470 — what an entry says in place of the values the Opportunity's
   // own store keeps. The history serves those values instead; the names reach

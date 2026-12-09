@@ -70,6 +70,7 @@
   "errors.CRM_WORKFLOW_INVALID.closed_kind_not_offered": "Etap zamykający szansę ani jako wygraną, ani jako przegraną jest dostępny tylko w trybie prowadzenia przez oferty.",
   "auditLog.crm.opportunity.create": "Utworzono szansę sprzedażową",
   "auditLog.crm.quote_trigger_mapping.set": "Zapisano mapowanie wyzwalaczy ofert",
+  "auditLog.crm.quote_trigger.outcome": "Oferta zmieniła stan, etap pozostał bez zmian",
   "auditLog.crm.workflow.seed_quote_led": "Dodano etapy i mapowanie trybu prowadzonego ofertą",
   "auditLog.crm.quote_opportunity.claim": "Zapytanie ofertowe zarezerwowane dla jego szansy sprzedażowej",
   "auditLog.crm.quote_opportunity.record_failure": "Nie udało się utworzyć szansy sprzedażowej dla zapytania ofertowego",
@@ -609,6 +610,10 @@
   "history.action.unknown": "Zmiana ({action})",
   "history.cause.order": "Spowodowane zmianą statusu:",
   "history.cause.system": "Wykonane przez system.",
+  "history.cause.quote": "Przesunięta przez postęp oferty — {trigger}:",
+  "history.trigger.skipped": "„{trigger}” przesunęłoby ją do etapu {stage}; przesunięcie zostało odrzucone. Oferta:",
+  "history.trigger.ignored": "„{trigger}” niczego nie zmieniło: ta szansa sprzedażowa była już zamknięta. Oferta:",
+  "history.trigger.theQuote": "oferta",
   "history.document.open.order": "Zamówienie (otwórz)",
   "history.document.open.quote_request": "Zapytanie ofertowe (otwórz)",
   "history.value.someone": "Inny administrator",
@@ -861,5 +866,10 @@
   "seed.stage.lost": "Przegrana",
   "seed.stage.expired": "Oferta wygasła",
   "seed.stage.superseded": "Zastąpiona",
-  "seed.stage.discarded": "Szkic odrzucony"
+  "seed.stage.discarded": "Szkic odrzucony",
+  "quoteTabs.messages": "Wiadomości wewnętrzne",
+  "quoteTabs.history": "Historia sprzedaży",
+  "quoteTabs.retry": "Spróbuj ponownie",
+  "quoteTabs.none": "Ta oferta nie ma szansy sprzedażowej.",
+  "quoteTabs.error": "Nie udało się wczytać szansy sprzedażowej tej oferty."
 }
