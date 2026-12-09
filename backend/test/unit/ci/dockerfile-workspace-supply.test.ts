@@ -145,24 +145,65 @@ function memberOfManifestPath(path: string): string | null {
 }
 
 /**
- * Does this stage hand on *every* member's manifest?
+ * Which members' manifests does this stage hand on — or `null` when it cannot be read?
  *
  * Only one shape counts, and it is a shape rather than a stage name: the stage
- * takes the whole build context (`COPY . …`, no path selecting a subtree) and
- * runs the collector over it. A stage that copies a chosen subtree, or that
- * builds its output some other way, is not credited — it is reported as
- * unreadable, because a supply this test cannot read agrees with everything.
+ * runs the collector over what it copied out of the build context. The collector
+ * finds every member present, so the stage supplies exactly the members its
+ * copies reach — all of them for `COPY . …`, the members under a directory for
+ * `COPY packages/ …`, one member for its own `package.json`. A stage that builds
+ * its output some other way is not credited — it is reported as unreadable,
+ * because a supply this test cannot read agrees with everything.
+ *
+ * A copy is credited only when the collector can see it where the workspace
+ * expects it: it stands **before** the collector's `RUN`, and it lands at its
+ * own path (`COPY packages/ packages/`, `COPY admin/package.json admin/`,
+ * root files into `./`). A copy after the collector, or one moved to another
+ * path, reaches no member.
+ *
+ * One limit, stated rather than modelled: `.dockerignore` is not read. It can
+ * only remove what a copy names, and the members it removes in this repository
+ * (`docs`) are members no image installs or builds — so a member it hid would
+ * also be a member whose sources never arrive, which the containment below
+ * does not ask about.
  */
-function derivesEveryManifest(stage: DockerStage): boolean {
-  const copiesWholeContext = stage.instructions.some((instruction) => {
-    const copy = readCopy(instruction);
-    return copy !== null && copy.fromStage === null && copy.sources.length === 1 && copy.sources[0] === '.';
-  });
-  const runsCollector = stage.instructions.some(
+function landsAtOwnPath(source: string, destination: string | null): boolean {
+  if (destination === null) return false;
+  const from = source.replace(/\/$/, '');
+  const to = destination.replace(/^\.\//, '').replace(/\/$/, '');
+  if (from === to || (from === '.' && (to === '' || to === '.'))) return true;
+  // A file copied into a directory keeps its name: `COPY admin/package.json admin/`.
+  if (destination.endsWith('/') || to === '' || to === '.') {
+    const base = to === '' || to === '.' ? '' : `${to}/`;
+    return `${base}${from.slice(from.lastIndexOf('/') + 1)}` === from;
+  }
+  return false;
+}
+
+function membersDerivedBy(stage: DockerStage, members: readonly string[]): ReadonlySet<string> | null {
+  const collector = stage.instructions.findIndex(
     (instruction) =>
       instruction.keyword === 'RUN' && instruction.rest.includes('collect-workspace-manifests.sh'),
   );
-  return copiesWholeContext && runsCollector;
+  if (collector === -1) return null;
+  const reached = new Set<string>();
+  for (const instruction of stage.instructions.slice(0, collector)) {
+    const copy = readCopy(instruction);
+    if (copy === null || copy.fromStage !== null) continue;
+    for (const path of copy.sources) {
+      if (!landsAtOwnPath(path, copy.destination)) continue;
+      const manifestOf = memberOfManifestPath(path);
+      if (manifestOf !== null) {
+        reached.add(manifestOf);
+        continue;
+      }
+      const prefix = path.replace(/\/$/, '');
+      for (const member of members) {
+        if (prefix === '.' || member === prefix || member.startsWith(`${prefix}/`)) reached.add(member);
+      }
+    }
+  }
+  return reached;
 }
 
 interface Finding {
@@ -202,16 +243,17 @@ function analyse(dockerfile: string, source: string, members: readonly string[])
     if (copy === null) continue;
     if (copy.fromStage !== null) {
       const source = byName.get(copy.fromStage);
-      if (source !== undefined && derivesEveryManifest(source)) {
-        for (const member of members) supplied.add(member);
+      const derived = source === undefined ? null : membersDerivedBy(source, members);
+      if (derived !== null) {
+        for (const member of derived) supplied.add(member);
         continue;
       }
       findings.push({
         dockerfile,
         kind: 'unreadable-supply',
         detail:
-          `COPY --from=${copy.fromStage} before the install, and that stage neither takes the whole ` +
-          'build context nor runs scripts/collect-workspace-manifests.sh. What it supplies cannot be ' +
+          `COPY --from=${copy.fromStage} before the install, and that stage does not run ` +
+          'scripts/collect-workspace-manifests.sh over what it copies. What it supplies cannot be ' +
           'read here, and an unreadable supply agrees with every rule.',
       });
       continue;
@@ -287,7 +329,7 @@ describe('every image installs every workspace member it later builds', () => {
     expect(
       findings.map((finding) => `${finding.dockerfile} [${finding.kind}] ${finding.detail}`),
       'Derive the manifest set instead of listing it: add a `manifests` stage that copies the ' +
-        'whole context and runs scripts/collect-workspace-manifests.sh, then ' +
+        'paths the image builds from and runs scripts/collect-workspace-manifests.sh over them, then ' +
         '`COPY --from=manifests /manifests/ ./` before the install.',
     ).toEqual([]);
   });
@@ -347,6 +389,46 @@ describe('the containment is decided by reading the file, not by trusting its sh
       .replace('RUN sh scripts/collect-workspace-manifests.sh /manifests', 'RUN true');
     const findings = analyse('fixture/Dockerfile', opaque, MEMBERS_FIXTURE);
     expect(findings.map((finding) => finding.kind)).toContain('unreadable-supply');
+  });
+
+  it('credits a derivation over chosen subtrees with the members under them, and no others', () => {
+    // The collector run over the paths the image builds from, rather than over the whole
+    // context: what it supplies is still read off the file, as every member the stage's
+    // copies reach.
+    const subtrees = [
+      'FROM node:22.17-slim AS base',
+      'FROM base AS manifests',
+      'WORKDIR /ctx',
+      'COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./',
+      'COPY scripts/collect-workspace-manifests.sh scripts/',
+      'COPY backend/package.json backend/',
+      'COPY packages/ packages/',
+      'RUN sh scripts/collect-workspace-manifests.sh /manifests',
+      'FROM base AS app',
+      'COPY --from=manifests /manifests/ ./',
+      'RUN pnpm install --frozen-lockfile --filter backend...',
+      'COPY packages/ packages/',
+      'COPY backend/ backend/',
+      '',
+    ].join('\n');
+    expect(analyse('fixture/Dockerfile', subtrees, MEMBERS_FIXTURE)).toEqual([]);
+
+    // A subtree the derivation never saw is a member it never supplied.
+    const narrowed = subtrees.replace('COPY packages/ packages/\nRUN sh', 'COPY packages/contracts/ packages/contracts/\nRUN sh');
+    const findings = analyse('fixture/Dockerfile', narrowed, MEMBERS_FIXTURE);
+    expect(findings.map((finding) => finding.kind)).toEqual(['unsupplied-member']);
+    expect(findings[0]?.detail).toContain('packages/modules/blog');
+
+    // A copy the collector runs before, or one moved somewhere else, is not what it read.
+    const late = subtrees
+      .replace('COPY packages/ packages/\nRUN sh scripts/collect-workspace-manifests.sh /manifests', 'RUN sh scripts/collect-workspace-manifests.sh /manifests\nCOPY packages/ packages/');
+    expect(analyse('fixture/Dockerfile', late, MEMBERS_FIXTURE).map((finding) => finding.detail).join('\n')).toContain(
+      'packages/modules/blog',
+    );
+    const moved = subtrees.replace('COPY packages/ packages/\nRUN sh', 'COPY packages/ vendor/\nRUN sh');
+    expect(analyse('fixture/Dockerfile', moved, MEMBERS_FIXTURE).map((finding) => finding.detail).join('\n')).toContain(
+      'packages/modules/blog',
+    );
   });
 
   it('reports a file with no install rather than passing it vacuously', () => {
