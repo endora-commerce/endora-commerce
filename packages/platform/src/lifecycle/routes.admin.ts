@@ -32,6 +32,7 @@ import {
   type ModuleActivationResponse,
   type ModuleDeactivationImpact,
   type ModuleListResponse,
+  type SurfaceFlags,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '../commands/index.js';
 import type { ApiInterceptorRegistry } from '../http/interceptors/index.js';
@@ -139,6 +140,13 @@ export interface ModulePresenceAdminDeps {
    * refuses the switch-off.
    */
   mfaDeactivationGuard: MfaDeactivationGuardPort;
+  /**
+   * `specs/203-quote-led-crm/` R-11 — the declared surface flags' global values
+   * (`./surface-flags.ts`, which never throws). Omitted in a composition that
+   * reads no settings: the payload then carries none, and every surface
+   * conditioned on a flag stays hidden.
+   */
+  surfaceFlags?: () => Promise<SurfaceFlags>;
 }
 
 /**
@@ -233,6 +241,7 @@ export function registerModulePresenceRoutes(
     async (): Promise<AdminModulePresenceResponse> => ({
       modules: effectiveState.all().map(toPresenceDto),
       degraded: effectiveState.isDegraded(),
+      surfaceFlags: deps.surfaceFlags === undefined ? {} : await deps.surfaceFlags(),
     }),
   );
 

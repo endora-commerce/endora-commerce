@@ -1,6 +1,7 @@
 export {
   ModulePresenceProvider,
   useModulePresence,
+  useModulePresenceRefresh,
   type ModulePresenceContextValue,
   type ModulePresenceProviderProps,
 } from './ModulePresenceProvider.js';

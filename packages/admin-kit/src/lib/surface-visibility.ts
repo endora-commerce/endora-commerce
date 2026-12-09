@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import type { SurfaceSettingCondition } from '@endora-commerce/contracts';
 import { useAuth } from './auth.js';
 import { useModulePresence } from './module-presence/index.js';
 
@@ -53,6 +54,25 @@ export interface GatedSurface {
    * gate beyond being an authenticated admin.
    */
   readonly requiredPermission?: PermissionRequirement;
+  /**
+   * `specs/203-quote-led-crm/` R-11 — shown only while the session's surface flag `code` is
+   * present and equals `equals`. A flag the session does not carry (undeclared, owner absent,
+   * read failed, payload not loaded) hides the surface whichever value it asks for: fail closed.
+   */
+  readonly whenSetting?: SurfaceSettingCondition;
+}
+
+/**
+ * Whether `whenSetting` holds for the session's flags. No condition always holds; a condition
+ * with no flag reader, or a flag the reader does not know, never does.
+ */
+export function satisfiesSurfaceSetting(
+  condition: SurfaceSettingCondition | undefined,
+  surfaceFlag: ((code: string) => boolean | undefined) | undefined,
+): boolean {
+  if (condition === undefined) return true;
+  const value = surfaceFlag?.(condition.code);
+  return value !== undefined && value === condition.equals;
 }
 
 /** Whether `hasPermission` satisfies the requirement (any-of for the array form). */
@@ -69,7 +89,7 @@ export function satisfiesPermission(
 }
 
 /**
- * The full predicate: permission first, then module presence.
+ * The full predicate: permission first, then module presence, then the surface flag.
  *
  * Both axes **hide** rather than disable. For module presence that was already
  * the rule (feature 073); extending it to permission is a deliberate choice and
@@ -81,11 +101,18 @@ export function isSurfaceVisible(
   deps: {
     hasPermission: (code: string) => boolean;
     isModulePresent: (moduleId: string) => boolean;
+    /**
+     * The session's surface flag `code`, or `undefined` when the session carries none. Optional
+     * so a caller predating flags keeps compiling; without it a surface with `whenSetting` is
+     * hidden and every other surface is judged as before.
+     */
+    surfaceFlag?: (code: string) => boolean | undefined;
   },
 ): boolean {
   return (
     satisfiesPermission(surface.requiredPermission, deps.hasPermission) &&
-    (surface.module == null || deps.isModulePresent(surface.module))
+    (surface.module == null || deps.isModulePresent(surface.module)) &&
+    satisfiesSurfaceSetting(surface.whenSetting, deps.surfaceFlag)
   );
 }
 
@@ -95,10 +122,10 @@ export function isSurfaceVisible(
  */
 export function useSurfaceVisibility(): (surface: GatedSurface) => boolean {
   const { hasPermission } = useAuth();
-  const { isPresent } = useModulePresence();
+  const { isPresent, surfaceFlag } = useModulePresence();
   return useCallback(
     (surface: GatedSurface): boolean =>
-      isSurfaceVisible(surface, { hasPermission, isModulePresent: isPresent }),
-    [hasPermission, isPresent],
+      isSurfaceVisible(surface, { hasPermission, isModulePresent: isPresent, surfaceFlag }),
+    [hasPermission, isPresent, surfaceFlag],
   );
 }

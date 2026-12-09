@@ -36,6 +36,16 @@
  *   `scopeLevel` option, a tab whose `scopes` leave that level out reports
  *   `availableAtScope: false` and `renderPanel` returns `null` for it; the host shows its own
  *   notice in the body.
+ * - **RT16, `available`** (`specs/203-quote-led-crm/` R-11): a tab whose contribution declares an
+ *   availability probe is drawn only once the probe, imported only after presence, permission,
+ *   `whenSetting` and `match` passed, answers `true` for these props. Pending, `false` or a
+ *   rejection leave it out of `tabs` (no count is read, `renderPanel` answers `null`), so a
+ *   `?tab=` naming it falls back to the host's default tab.
+ * - **RT17, `forward`**: a forward contribution adds, after this zone's own tabs, the visible tabs
+ *   of the zone it forwards from — each judged by its own gates and `match` against the props the
+ *   forward's `resolve` chunk derived (`null` → none), rendered and counted with those props, and
+ *   carrying its own module. One level: the source zone's own forwards are ignored. A forwarded
+ *   tab never displaces a direct one: reserved and duplicate ids are dropped as for any tab.
  */
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
@@ -53,7 +63,12 @@ import { ZoneContributionContext, type ZoneContributionInfo } from '../save-sess
 import { useDirtyRecordTabs } from '../save-session/SaveSessionProvider.js';
 import { EditorSectionChromeProvider } from '../ui/editor-section.js';
 import { lazyComponentFor } from './AdminZone.js';
-import { useAdminContributions, type OwnedZoneContribution } from './AdminContributionsProvider.js';
+import {
+  isForwardContribution,
+  useAdminContributions,
+  type OwnedZoneContribution,
+  type OwnedForwardContribution,
+} from './AdminContributionsProvider.js';
 import { selectZoneContributions } from './use-admin-zone.js';
 import { ZoneErrorBoundary } from './ZoneErrorBoundary.js';
 
@@ -115,9 +130,17 @@ export interface RecordTabZone {
 }
 
 type Counter = (props: unknown, signal: AbortSignal) => Promise<number>;
+type Availability = (props: unknown, signal: AbortSignal) => Promise<boolean>;
+type ForwardResolver = (props: unknown, signal: AbortSignal) => Promise<Readonly<Record<string, unknown>> | null>;
 
-interface VisibleTab {
+/** A component contribution and the props it is judged, drawn and counted with. */
+interface Candidate {
   readonly contribution: OwnedZoneContribution;
+  readonly props: Readonly<Record<string, unknown>>;
+  readonly propsKey: string;
+}
+
+interface VisibleTab extends Candidate {
   readonly tab: RecordTabDeclaration;
 }
 
@@ -155,16 +178,26 @@ function propsKeyOf(props: Readonly<Record<string, unknown>>): string {
   );
 }
 
+/** The key of one forward: its module and the zone it forwards from. */
+function forwardIdOf(forward: OwnedForwardContribution): string {
+  return `${forward.module}:${forward.forward.from}`;
+}
+
+/** The key of one availability answer: the tab, and the props value it was asked for. */
+function availabilityIdOf(candidate: VisibleTab): string {
+  return `${candidate.contribution.module}:${candidate.tab.id}@${candidate.propsKey}`;
+}
+
 /** The contributions that become tabs, in order, minus the ones that may not (FR-008). */
 function visibleTabs(
-  selected: readonly OwnedZoneContribution[],
+  candidates: readonly Candidate[],
   zone: string,
   reserved: ReadonlySet<string>,
 ): VisibleTab[] {
   const taken = new Map<string, string>();
   const tabs: VisibleTab[] = [];
-  for (const contribution of selected) {
-    const { tab, module } = contribution;
+  for (const candidate of candidates) {
+    const { tab, module } = candidate.contribution;
     if (tab === undefined) {
       warnOnce(
         `untabbed:${zone}:${module}`,
@@ -191,7 +224,7 @@ function visibleTabs(
       continue;
     }
     taken.set(tab.id, module);
-    tabs.push({ contribution, tab });
+    tabs.push({ ...candidate, tab });
   }
   return tabs;
 }
@@ -224,32 +257,137 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
   const declared: readonly string[] = RECORD_TAB_HOSTS[zone].reservedIds;
   const reservedKey = JSON.stringify([...declared, ...(options.reservedIds ?? [])]);
 
-  const visible = useMemo(
-    () =>
-      visibleTabs(
-        selectZoneContributions(contributions, zone, propsRecord, isVisible),
-        zone,
-        new Set(JSON.parse(reservedKey) as string[]),
-      ),
+  // This zone's own contributions, every gate decided (RT3) — and its forwards among them, whose
+  // own gates are decided by the same selection before anything is resolved (RT17).
+  const selected = useMemo(
+    () => selectZoneContributions(contributions, zone, propsRecord, isVisible),
     // Keyed on the props' values, not their identity (RT3): a literal written
     // at the call site is a new object every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [contributions, zone, propsKey, isVisible, reservedKey],
+    [contributions, zone, propsKey, isVisible],
+  );
+  const forwards = useMemo(() => selected.filter(isForwardContribution), [selected]);
+
+  /** What the forwards resolve: these props through these forwards. A new key is a new read. */
+  const forwardKey = `${propsKey}#${forwards.map(forwardIdOf).join(',')}`;
+  const [resolved, setResolved] = useState<{
+    readonly key: string;
+    readonly values: ReadonlyMap<string, Readonly<Record<string, unknown>> | null>;
+  }>(() => ({ key: '', values: new Map() }));
+
+  useEffect(() => {
+    const controller = new AbortController();
+    for (const forward of forwards) {
+      const id = forwardIdOf(forward);
+      forward
+        .resolve()
+        .then((loaded) => (loaded.default as ForwardResolver)(propsRecord, controller.signal))
+        .then((value) => {
+          if (controller.signal.aborted) return;
+          setResolved((previous) => {
+            const values = new Map(previous.key === forwardKey ? previous.values : []);
+            values.set(id, value !== null && typeof value === 'object' ? value : null);
+            return { key: forwardKey, values };
+          });
+        })
+        .catch((failure: unknown) => {
+          if (controller.signal.aborted) return;
+          // Nothing is forwarded; the page reports nothing.
+          warnOnce(
+            `forward:${zone}:${id}`,
+            `[admin-zone] '${forward.module}' could not resolve the props of '${forward.forward.from}' for '${zone}'; ` +
+              'its tabs are not drawn.',
+            { always: true, cause: failure },
+          );
+        });
+    }
+    return (): void => controller.abort();
+    // `forwards` and the props are what `forwardKey` is derived from.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forwardKey]);
+
+  const candidates = useMemo(() => {
+    const list: Candidate[] = selected
+      .filter((contribution) => !isForwardContribution(contribution))
+      .map((contribution) => ({ contribution, props: propsRecord, propsKey }));
+    for (const forward of forwards) {
+      const fromProps = resolved.key === forwardKey ? resolved.values.get(forwardIdOf(forward)) : undefined;
+      if (fromProps === undefined || fromProps === null) continue;
+      const fromKey = propsKeyOf(fromProps);
+      for (const contribution of selectZoneContributions(contributions, forward.forward.from, fromProps, isVisible)) {
+        // One level: a forward of the zone forwarded from is ignored.
+        if (isForwardContribution(contribution)) continue;
+        list.push({ contribution, props: fromProps, propsKey: fromKey });
+      }
+    }
+    return visibleTabs(list, zone, new Set(JSON.parse(reservedKey) as string[]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, forwards, resolved, forwardKey, contributions, isVisible, reservedKey, zone]);
+
+  /** The availability probes to ask: these tabs at these props values (RT16). */
+  const probed = candidates.filter((candidate) => candidate.contribution.available !== undefined);
+  const availabilityKey = probed.map(availabilityIdOf).join(',');
+  const [availability, setAvailability] = useState<{ readonly key: string; readonly values: ReadonlyMap<string, boolean> }>(
+    () => ({ key: '', values: new Map() }),
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    for (const candidate of probed) {
+      const load = candidate.contribution.available;
+      if (load === undefined) continue;
+      const id = availabilityIdOf(candidate);
+      load()
+        .then((loaded) => (loaded.default as Availability)(candidate.props, controller.signal))
+        .then((answer) => {
+          if (controller.signal.aborted) return;
+          setAvailability((previous) => {
+            const values = new Map(previous.key === availabilityKey ? previous.values : []);
+            values.set(id, answer === true);
+            return { key: availabilityKey, values };
+          });
+        })
+        .catch((failure: unknown) => {
+          if (controller.signal.aborted) return;
+          // Not drawn, nothing shown to the reader; a development warning names the module.
+          warnOnce(
+            `available:${zone}:${candidate.contribution.module}:${candidate.tab.id}`,
+            `[admin-zone] '${candidate.contribution.module}' could not tell whether its tab '${candidate.tab.id}' ` +
+              `is available in '${zone}'; it is not drawn.`,
+            { cause: failure },
+          );
+        });
+    }
+    return (): void => controller.abort();
+    // `probed` is what `availabilityKey` is derived from.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [availabilityKey]);
+
+  const visible = useMemo(
+    () =>
+      candidates.filter(
+        (candidate) =>
+          candidate.contribution.available === undefined ||
+          (availability.key === availabilityKey && availability.values.get(availabilityIdOf(candidate)) === true),
+      ),
+    [candidates, availability, availabilityKey],
   );
 
   /** What the counts are counts of: these props and these tabs. A new key is a new read. */
-  const readKey = `${propsKey}#${visible.map(({ contribution, tab }) => `${contribution.module}:${tab.id}`).join(',')}`;
+  const readKey = visible
+    .map(({ contribution, tab, propsKey: tabPropsKey }) => `${contribution.module}:${tab.id}@${tabPropsKey}`)
+    .join(',');
   const [counts, setCounts] = useState<{ readonly key: string; readonly values: ReadonlyMap<string, number> }>(
     () => ({ key: '', values: new Map() }),
   );
 
   useEffect(() => {
     const controller = new AbortController();
-    for (const { contribution, tab } of visible) {
+    for (const { contribution, tab, props: tabProps } of visible) {
       const load = contribution.count;
       if (load === undefined) continue;
       load()
-        .then((loaded) => (loaded.default as Counter)(propsRecord, controller.signal))
+        .then((loaded) => (loaded.default as Counter)(tabProps, controller.signal))
         .then((value) => {
           if (controller.signal.aborted) return;
           if (!Number.isInteger(value) || value < 0) return;
@@ -324,13 +462,14 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
       panelKey === undefined ? `${contribution.module}:${id}` : `${contribution.module}:${id}:${String(panelKey)}`;
     // `data-module` names the panel's origin, as `TabItem.module` names the
     // button's (197 FR-006b); the wrapper is a plain block and adds no chrome.
+    // A forwarded panel gets the props its forward resolved (RT17).
     return (
       <div data-module={contribution.module}>
         <EditorSectionChromeProvider chrome="section">
           <ZoneErrorBoundary key={boundaryKey} module={contribution.module} zone={zone}>
             <ZoneContributionContext.Provider value={info}>
               <Suspense fallback={fallback}>
-                <Component {...(propsRecord as Record<string, unknown>)} />
+                <Component {...(entry.props as Record<string, unknown>)} />
               </Suspense>
             </ZoneContributionContext.Provider>
           </ZoneErrorBoundary>

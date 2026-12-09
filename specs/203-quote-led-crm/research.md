@@ -433,6 +433,21 @@ redirects to the board in the mode (FR-030), and the list view redirects to the 
 Placement follows RT11: contributed tabs sit before the quote's own *History*, which stays last
 (spec US2 says "after the quote's own tabs" — hole H-7, convention wins).
 
+**Where the payload is served (T052, 2026-12-09).** `useModulePresence`
+(`packages/admin-kit/src/lib/module-presence/`) reads `GET /api/v1/admin/module-presence`, served
+by `registerModulePresenceRoutes` in `packages/platform/src/lifecycle/routes.admin.ts` and wired in
+`packages/platform/src/lifecycle/backend.ts` (an ungated route of `_lifecycle`); its schema is
+`AdminModulePresenceResponseSchema` in `packages/contracts/src/modules.ts`. Not `settings`: that
+module only owns the store. The flags are built by `packages/platform/src/lifecycle/surface-flags.ts`
+from the cradle's `resolvedModuleRegistry` (declarations) and `settingsReadPort` (global values),
+one read per declared flag of a present module; a failed read is logged with the full error and
+leaves that flag out (fail closed on the client), and never fails the presence route — a failed
+presence fetch would make the client show everything. `surfaceFlags` is optional on the wire type
+(older servers and fixtures read as "no flags"); this server always sends it. There was **no**
+re-read of presence after a settings write: the generic Settings screen now calls the presence
+`refresh()` after a write (T057). The `whenSetting-undeclared` refusal is a pure function in
+`CT/settings.ts`, run by `check:admin-zones` over the admin declarations and the manifests (T058).
+
 **Rejected.** One "Sales" tab with a sub-strip (FR-020 asks for record tabs); a nav entry whose
 page swaps by mode (the label would stay *Opportunities*, FR-032); CRM asking `quote_requests` to
 pass more props (the host would name a contributor, RT10); hard-coding the CRM in `admin-shell`.

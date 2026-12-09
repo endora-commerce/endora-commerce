@@ -44,7 +44,13 @@ export type { DayRange, RangePreset } from './range-presets.js';
 export { formatMoney, localeForCurrency, type FormatMoneyOptions } from './money.js';
 export { invoiceEmailNotSentReason, issueInvoiceNotice, sendInvoiceEmailMessage } from './invoice-email-outcome.js';
 export type { Translate } from './invoice-email-outcome.js';
-export { getModulePresence, ModulePresenceProvider, setModuleActivation, useModulePresence } from './module-presence/index.js';
+export {
+  getModulePresence,
+  ModulePresenceProvider,
+  setModuleActivation,
+  useModulePresence,
+  useModulePresenceRefresh,
+} from './module-presence/index.js';
 export type { ModulePresenceContextValue, ModulePresenceProviderProps } from './module-presence/index.js';
 // Feature 193 (WP-C) — declared forms: the effective forms beside module presence, and the
 // pure half of `DeclaredFormSection` (`specs/193-admin-form-extensions/contracts/field-slots.md` §3).
@@ -88,7 +94,7 @@ export type {
 export { PAGE_SIZE_OPTIONS } from './page-size-options.js';
 export type { PageSizeOption } from './page-size-options.js';
 export { readableTextColor, statusBadgeStyle } from './status-color.js';
-export { isSurfaceVisible, satisfiesPermission, useSurfaceVisibility } from './surface-visibility.js';
+export { isSurfaceVisible, satisfiesPermission, satisfiesSurfaceSetting, useSurfaceVisibility } from './surface-visibility.js';
 export type { GatedSurface, PermissionRequirement } from './surface-visibility.js';
 export { normalize } from './text-normalization.js';
 export { usePageSizePreference } from './use-page-size-preference.js';

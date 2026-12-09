@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { SettingDtoSchema, SettingManifestEntrySchema } from './settings.js';
+import {
+  SettingDtoSchema,
+  SettingManifestEntrySchema,
+  SurfaceFlagsSchema,
+  declaredSurfaceFlags,
+  refuseUndeclaredWhenSettings,
+} from './settings.js';
 
 /**
  * `multiline` on a setting declaration — a module asks the generic Settings
@@ -96,5 +102,99 @@ describe('SettingDtoSchema — multiline', () => {
 
   it('refuses a non-boolean', () => {
     expect(SettingDtoSchema.safeParse({ ...dto, multiline: 'yes' }).success).toBe(false);
+  });
+});
+
+/**
+ * `specs/203-quote-led-crm/` R-11 — `surfaceFlag` on a setting declaration publishes the
+ * setting's global value to every admin session, so an admin surface can be conditioned on it
+ * (`whenSetting`). Booleans only: a flag is a yes/no a surface is shown or hidden by.
+ */
+describe('SettingManifestEntrySchema — surfaceFlag', () => {
+  const base = {
+    code: 'demo.mode',
+    name: 'Mode',
+    valueType: 'boolean',
+    defaultValue: false,
+  } as const;
+
+  it('accepts surfaceFlag: true on a boolean setting', () => {
+    const parsed = SettingManifestEntrySchema.safeParse({ ...base, surfaceFlag: true });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.surfaceFlag).toBe(true);
+  });
+
+  it('leaves the field absent when the declaration does not mention it', () => {
+    const parsed = SettingManifestEntrySchema.safeParse(base);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty('surfaceFlag');
+  });
+
+  it.each([
+    ['string', ''],
+    ['number', 1],
+    ['json', {}],
+  ] as const)('refuses surfaceFlag: true on valueType %s, and names the field', (valueType, defaultValue) => {
+    const parsed = SettingManifestEntrySchema.safeParse({ ...base, valueType, defaultValue, surfaceFlag: true });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['surfaceFlag']);
+  });
+});
+
+describe('SurfaceFlagsSchema', () => {
+  it('accepts setting codes mapped to booleans, and an empty record', () => {
+    expect(SurfaceFlagsSchema.safeParse({ 'crm.quote_led_mode': true }).success).toBe(true);
+    expect(SurfaceFlagsSchema.safeParse({}).success).toBe(true);
+  });
+
+  it('refuses a non-boolean value and a key that is not a setting code', () => {
+    expect(SurfaceFlagsSchema.safeParse({ 'crm.quote_led_mode': 'yes' }).success).toBe(false);
+    expect(SurfaceFlagsSchema.safeParse({ 'Not A Code': true }).success).toBe(false);
+  });
+});
+
+describe('declaredSurfaceFlags', () => {
+  const manifest = (id: string, settings: readonly Record<string, unknown>[]) => ({
+    id,
+    settings: { moduleCode: id, groups: [], settings: settings as never },
+  });
+
+  it('lists every boolean declared surfaceFlag: true, with its module, and nothing else', () => {
+    const declared = declaredSurfaceFlags([
+      manifest('crm', [
+        { code: 'crm.quote_led_mode', valueType: 'boolean', surfaceFlag: true },
+        { code: 'crm.other', valueType: 'boolean' },
+        { code: 'crm.off', valueType: 'boolean', surfaceFlag: false },
+      ]),
+      { id: 'bare' },
+    ]);
+    expect([...declared]).toEqual([['crm.quote_led_mode', 'crm']]);
+  });
+});
+
+describe('refuseUndeclaredWhenSettings — whenSetting-undeclared', () => {
+  const declared = new Set(['crm.quote_led_mode']);
+
+  it('passes a condition naming a declared flag', () => {
+    expect(
+      refuseUndeclaredWhenSettings([{ code: 'crm.quote_led_mode', site: 'crm nav /crm/board' }], declared),
+    ).toEqual([]);
+  });
+
+  it('refuses a condition naming a setting no manifest declares as a surface flag, with the site', () => {
+    const refusals = refuseUndeclaredWhenSettings(
+      [
+        { code: 'crm.quote_led_mode', site: 'a' },
+        { code: 'crm.unknown', site: 'crm action open-quotes-board' },
+      ],
+      declared,
+    );
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0]).toMatchObject({
+      kind: 'whenSetting-undeclared',
+      code: 'crm.unknown',
+      site: 'crm action open-quotes-board',
+    });
+    expect(refusals[0]?.message).toContain('surfaceFlag: true');
   });
 });

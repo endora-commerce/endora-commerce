@@ -448,17 +448,17 @@ green by the reviewer, not the author.
 
 ## Phase 9 — Surfaces in the kit and shell (B) — R-11; starts after Phase 2
 
-- [ ] T052 [B] Locate the server file that builds the effective-state payload the shell reads for
+- [x] T052 [B] Locate the server file that builds the effective-state payload the shell reads for
   presence (`useModulePresence` in `KIT/lib/module-presence/`); record it in research R-11.
-- [ ] T053 [B] `CT/settings.ts` `surfaceFlag`; payload `surfaceFlags` (declared booleans, global
+- [x] T053 [B] `CT/settings.ts` `surfaceFlag`; payload `surfaceFlags` (declared booleans, global
   value); composer refusal `whenSetting-undeclared`. Tests beside the payload builder and in
   `CT/settings.test.ts`.
-- [ ] T054 [B] `CT/admin-contributions.ts` / `CT/admin-actions.ts`: `SurfaceSettingConditionSchema`,
+- [x] T054 [B] `CT/admin-contributions.ts` / `CT/admin-actions.ts`: `SurfaceSettingConditionSchema`,
   optional `whenSetting` on nav, actions, zone and record-tab contributions; `available`;
   `recordTabForward` declaration type. Tests in `CT/admin-contributions.test.ts`.
-- [ ] T055 [B] `KIT/lib/surface-visibility.ts` evaluates `whenSetting` (fail closed); module
+- [x] T055 [B] `KIT/lib/surface-visibility.ts` evaluates `whenSetting` (fail closed); module
   presence context carries `surfaceFlags`. Tests `admin/test/kit/kit-surface-visibility.test.tsx` (new).
-- [ ] T056 [B] `KIT/zones/use-record-tab-zone.tsx` + `KIT/contributions/zone-component.ts`:
+- [x] T056 [B] `KIT/zones/use-record-tab-zone.tsx` + `KIT/contributions/zone-component.ts`:
   `available` and `forward` (admin-surfaces.md §2–3). Tests `admin/test/kit/kit-record-tab-zone-available.test.tsx` and `admin/test/kit/kit-record-tab-zone-forward.test.tsx` (new; admin-surfaces.md §4 list), existing `admin/test/kit/kit-record-tab-zone.test.tsx` unchanged and green.
 - [ ] T057 [B] `SHELL/components/AppShell.tsx`: sidebar, palette and quick actions pass through
   the updated predicate; re-read flags after a settings write. Tests in

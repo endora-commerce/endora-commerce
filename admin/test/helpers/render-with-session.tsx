@@ -124,13 +124,23 @@ export function modulePresence(options: {
   readonly present?: readonly string[];
   readonly absent?: readonly string[];
   readonly degraded?: boolean;
+  /**
+   * `specs/203-quote-led-crm/` R-11 — the surface flags the payload carries. Omitted, the
+   * projection carries none, as a server whose modules declare none answers: every surface
+   * conditioned on a flag is then hidden.
+   */
+  readonly surfaceFlags?: Readonly<Record<string, boolean>>;
 }): AdminModulePresenceResponse {
   const absent = new Set(options.absent ?? []);
   const rows = [
     ...(options.present ?? []).filter((id) => !absent.has(id)).map((id) => presenceRow(id, true)),
     ...[...absent].map((id) => presenceRow(id, false)),
   ];
-  return { modules: rows, degraded: options.degraded ?? false };
+  return {
+    modules: rows,
+    degraded: options.degraded ?? false,
+    ...(options.surfaceFlags === undefined ? {} : { surfaceFlags: { ...options.surfaceFlags } }),
+  };
 }
 
 /**

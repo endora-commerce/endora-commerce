@@ -19,6 +19,7 @@
 // hasPermission() check (research §R8).
 
 import { z } from 'zod';
+import { SurfaceSettingConditionSchema } from './settings.js';
 
 // ---------------------------------------------------------------------------
 // Closed allowlist of icon names. Each entry corresponds 1:1 to a
@@ -280,6 +281,12 @@ export const ModuleActionSchema = z.object({
     .regex(translationKeyRe, 'Translation key must be dot-separated camelCase namespaces')
     .optional(),
   weight: z.number().int().min(0).max(9999).default(100),
+  /**
+   * `specs/203-quote-led-crm/` R-11 — offer the action only while the surface flag `code` is
+   * present and equals `equals` (a boolean setting declared `surfaceFlag: true`). A display rule:
+   * the target route enforces the setting itself.
+   */
+  whenSetting: SurfaceSettingConditionSchema.optional(),
 });
 export type ModuleAction = z.infer<typeof ModuleActionSchema>;
 
