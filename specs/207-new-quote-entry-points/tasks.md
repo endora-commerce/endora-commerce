@@ -255,7 +255,7 @@ pnpm --filter admin exec vitest run <path>                          # admin test
 
 ## Phase 5 — Admin: the Organization action (US2; FR-011 – FR-013, FR-015, FR-016, FR-019, FR-021)
 
-- [ ] T016 [P] [US2] **Failing admin test**
+- [x] T016 [P] [US2] **Failing admin test**
   `admin/test/modules/quote_requests/organization-new-quote-request.test.tsx`. Render the real
   `OrganizationDetail` with `quote_requests`' contributions registered, modelled on
   `negotiation-zones.test.tsx`.
@@ -280,19 +280,19 @@ pnpm --filter admin exec vitest run <path>                          # admin test
     literally as at `origin/master`.
   - **FR-022**: its manifest `actions` (palette) ids equal the list at `origin/master`, written
     literally. The contribution's `requiredPermission` is a declared code.
-- [ ] T017 [US2] Create
+- [x] T017 [US2] Create
   `packages/modules/quote_requests/src/admin/zones/OrganizationNewQuoteRequest.tsx`:
   - an `EditorSection` with the action link and an `InlineStatus` notice (research R-07);
   - read the number through the module's existing admin API client for one Quote Request;
   - the type is `AdminZoneProps<'organization.detail.sales'>`.
-- [ ] T018 [US2] Register it in `packages/modules/quote_requests/src/admin/index.ts`:
+- [x] T018 [US2] Register it in `packages/modules/quote_requests/src/admin/index.ts`:
   `zoneComponent('organization.detail.sales', () => import('./zones/OrganizationNewQuoteRequest.js'), { weight: 500, requiredPermission: <the module's rfqs:handle constant> })`,
   with a comment naming the weights of crm (600) and projects (650).
-- [ ] T019 [P] [US2] Add `organizationSales.{title,description,create,created,createdNoNumber,open}`
+- [x] T019 [P] [US2] Add `organizationSales.{title,description,create,created,createdNoNumber,open}`
   to `packages/modules/quote_requests/i18n/en.json` and `pl.json`.
 
   Make T016 green.
-- [ ] T020 Run the UI gates:
+- [x] T020 Run the UI gates:
   - `pnpm --filter backend run check:admin-zones`
   - `check:admin-surface`, `check:off-state-coverage`, `check:default-language-prose`
   - `pnpm --filter backend run i18n:hardcoded`
