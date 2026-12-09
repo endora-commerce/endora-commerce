@@ -287,7 +287,7 @@ describe('every image installs every workspace member it later builds', () => {
     expect(
       findings.map((finding) => `${finding.dockerfile} [${finding.kind}] ${finding.detail}`),
       'Derive the manifest set instead of listing it: add a `manifests` stage that copies the ' +
-        'whole context and runs scripts/collect-workspace-manifests.sh, then ' +
+        'paths the image builds from and runs scripts/collect-workspace-manifests.sh over them, then ' +
         '`COPY --from=manifests /manifests/ ./` before the install.',
     ).toEqual([]);
   });
@@ -347,6 +347,35 @@ describe('the containment is decided by reading the file, not by trusting its sh
       .replace('RUN sh scripts/collect-workspace-manifests.sh /manifests', 'RUN true');
     const findings = analyse('fixture/Dockerfile', opaque, MEMBERS_FIXTURE);
     expect(findings.map((finding) => finding.kind)).toContain('unreadable-supply');
+  });
+
+  it('credits a derivation over chosen subtrees with the members under them, and no others', () => {
+    // The collector run over the paths the image builds from, rather than over the whole
+    // context: what it supplies is still read off the file, as every member the stage's
+    // copies reach.
+    const subtrees = [
+      'FROM node:22.17-slim AS base',
+      'FROM base AS manifests',
+      'WORKDIR /ctx',
+      'COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./',
+      'COPY scripts/collect-workspace-manifests.sh scripts/',
+      'COPY backend/package.json backend/',
+      'COPY packages/ packages/',
+      'RUN sh scripts/collect-workspace-manifests.sh /manifests',
+      'FROM base AS app',
+      'COPY --from=manifests /manifests/ ./',
+      'RUN pnpm install --frozen-lockfile --filter backend...',
+      'COPY packages/ packages/',
+      'COPY backend/ backend/',
+      '',
+    ].join('\n');
+    expect(analyse('fixture/Dockerfile', subtrees, MEMBERS_FIXTURE)).toEqual([]);
+
+    // A subtree the derivation never saw is a member it never supplied.
+    const narrowed = subtrees.replace('COPY packages/ packages/\nRUN sh', 'COPY packages/contracts/ packages/contracts/\nRUN sh');
+    const findings = analyse('fixture/Dockerfile', narrowed, MEMBERS_FIXTURE);
+    expect(findings.map((finding) => finding.kind)).toEqual(['unsupplied-member']);
+    expect(findings[0]?.detail).toContain('packages/modules/blog');
   });
 
   it('reports a file with no install rather than passing it vacuously', () => {
