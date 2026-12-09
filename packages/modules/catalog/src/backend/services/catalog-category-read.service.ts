@@ -143,7 +143,8 @@ export class CatalogCategoryReadService implements CatalogCategoryReadPort {
   ): Promise<CatalogCategoryAssignmentRecord[]> {
     if (productIds.length === 0) return [];
     const placeholders = productIds.map(() => '?').join(',');
-    const activeFilter = options?.activeOnly === true ? ' and c.is_active = true' : '';
+    // Issue #1971 — a soft-deleted category is no more reachable than an inactive one.
+    const activeFilter = options?.activeOnly === true ? ' and c.is_active = true and c.deleted_at is null' : '';
     const rows = await this.emFactory().execute<
       Array<{ product_id: string; category_id: string; slug: string }>
     >(
