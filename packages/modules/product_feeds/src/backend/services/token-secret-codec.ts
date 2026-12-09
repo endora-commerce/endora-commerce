@@ -210,6 +210,10 @@ export function reencryptFeedToken(
 ): FeedTokenReencryption {
   if (!isFeedTokenEnvelope(stored)) return { verdict: 'skipped' };
   if (stored.v === 2 && ring.isCurrent(stored.kid)) return { verdict: 'already-current' };
+  // Checked before anything is sealed, so a token stored where nothing can be
+  // bound is reported and the run carries on rather than stopping part-way.
+  const unbindable = unbindableReason(location);
+  if (unbindable) return { verdict: 'unreadable', reason: unbindable };
   let token: string;
   try {
     token = openWith(ring, stored, location);
@@ -230,4 +234,14 @@ export function reencryptFeedToken(
     };
   }
   return { verdict: 'reencrypted', value };
+}
+
+/** Why a location cannot be bound, or `null` when it can. */
+function unbindableReason(location: FeedTokenLocation): string | null {
+  try {
+    feedTokenAad(location);
+    return null;
+  } catch (err) {
+    return `its location cannot be bound: ${err instanceof Error ? err.message : String(err)}`;
+  }
 }

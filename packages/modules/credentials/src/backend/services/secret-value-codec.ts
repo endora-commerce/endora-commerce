@@ -239,6 +239,10 @@ export function reencryptSecretValue(
 ): SecretValueReencryption {
   if (!isSecretEnvelope(stored)) return { verdict: 'skipped' };
   if (stored.v === 2 && ring.isCurrent(stored.kid)) return { verdict: 'already-current' };
+  // Checked before anything is sealed, so a value stored where nothing can be
+  // bound is reported and the run carries on rather than stopping part-way.
+  const unbindable = unbindableReason(location);
+  if (unbindable) return { verdict: 'unreadable', reason: unbindable };
   let plaintext: string;
   try {
     plaintext = openWith(ring, stored, location);
@@ -259,6 +263,16 @@ export function reencryptSecretValue(
     };
   }
   return { verdict: 'reencrypted', value };
+}
+
+/** Why a location cannot be bound, or `null` when it can. */
+function unbindableReason(location: CredentialSecretLocation): string | null {
+  try {
+    secretValueAad(location);
+    return null;
+  } catch (err) {
+    return `its location cannot be bound: ${err instanceof Error ? err.message : String(err)}`;
+  }
 }
 
 /** A secret counts as "set" when it is an envelope or a non-empty legacy string. */
