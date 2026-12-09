@@ -24,8 +24,13 @@ error. `TagName` is `b`, `i`, `link`, or `link:NAME`.
 ## 2. Plural group
 
 A base key `K` whose entries are `K.zero|one|two|few|many|other` (the `carts` `_one` / `_other`
-spelling is renamed in WP-1). `K.other` is mandatory. A key may not be both a plain message and a
-group base. `requiredCategories(language)` =
+spelling is renamed in WP-1). A key is a group only when the **English source bundle** has `K.other`
+and at least one other category sibling (`zero`, `one`, `two`, `few`, `many`); a lone `K.other` — an
+enum label such as `kind.other`, looked up as `kind.${value}` — is an ordinary message, and so is a
+`K.one` without `K.other` (ruled 2026-12-09, WP-1). The shape of a key, and so the plural
+requirements of an override in any language, come from the source group, never from the target
+language's keys (`isPluralGroup`, `pluralGroupsOf`, `translationShapeOf`). A key may not be both a
+plain message and a group base. `requiredCategories(language)` =
 `Intl.PluralRules(language).resolvedOptions().pluralCategories` when
 `Intl.PluralRules.supportedLocalesOf([language]).length > 0`, else `['other']`.
 
