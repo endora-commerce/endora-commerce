@@ -76,6 +76,37 @@ describe('quotesReliedOn — the basket lines ordered at a quote’s agreed pric
   });
 });
 
+// `specs/205-quote-conversion-line-consolidation/` FR-017 — a basket line merged from X×5 and X×3
+// carries the summed agreed quantity (8), and is held to the quote exactly as an unmerged line is.
+describe('205 — a merged basket line and the quote commitment', () => {
+  const cart = { sourceQuoteRequestId: QUOTE };
+
+  it('relies on the quote while the merged line is at its summed quantity', () => {
+    expect(quotesReliedOn(cart, [{ quantity: 8, quoteSeededQuantity: 8, quoteRequestId: QUOTE }])).toEqual({
+      quoteRequestIds: [QUOTE],
+      unattributed: false,
+    });
+  });
+
+  it('does not rely on it below the sum — the agreed price holds at 8, not at 7', () => {
+    expect(quotesReliedOn(cart, [{ quantity: 7, quoteSeededQuantity: 8, quoteRequestId: QUOTE }])).toEqual({
+      quoteRequestIds: [],
+      unattributed: false,
+    });
+  });
+
+  it('refuses the merged line as lapsed once the quote’s validity has passed, as for an unmerged one', () => {
+    const lapsed = approved({ expiresAt: new Date('2026-11-01T12:00:00.000Z') });
+    const merged = quotesReliedOn(cart, [{ quantity: 8, quoteSeededQuantity: 8, quoteRequestId: QUOTE }]);
+    const unmerged = quotesReliedOn(cart, [
+      { quantity: 5, quoteSeededQuantity: 5, quoteRequestId: QUOTE },
+      { quantity: 3, quoteSeededQuantity: 3, quoteRequestId: QUOTE },
+    ]);
+    expect(judge({ [QUOTE]: lapsed }, merged)).toBe('lapsed');
+    expect(judge({ [QUOTE]: lapsed }, unmerged)).toBe('lapsed');
+  });
+});
+
 describe('judgeQuoteCommitments — a quote’s agreed prices bind until its validity ends (issue #167)', () => {
   it('honours a basket that relies on no quote', () => {
     expect(judge({}, { quoteRequestIds: [], unattributed: false })).toBeNull();

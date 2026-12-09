@@ -69,6 +69,8 @@ import {
   type ReferenceColumns,
 } from './reference-price.js';
 import { carriedProposal, pairLines } from './line-carry-over.js';
+import { consolidateSeedLines } from './conversion-consolidation.js';
+import { convertToOrderAuditState } from './quote-request-audit-state.js';
 import { LINE_STORAGE_ORDER, loadArrangedQuoteLines, nonEmptyGroups, toLineGroup } from './line-order.js';
 import { planLineGrouping, type PlannedLineGroup } from './line-grouping.js';
 import type { NegotiationPolicyService } from './negotiation-policy-service.js';
@@ -267,6 +269,12 @@ export interface RfqServiceDeps {
    * told about a request this service answers them `404` for.
    */
   orgWideViewerRoleIds: OrgWideViewerRoleIds;
+  /**
+   * `specs/205-quote-conversion-line-consolidation/` FR-003 — reads
+   * `quote_requests.consolidate_lines_on_conversion` for the sales channel a basket is seeded on.
+   * Absent: off, every quote line seeds its own basket line, as before.
+   */
+  resolveConsolidateLinesOnConversion?: (salesChannelId: string) => Promise<boolean>;
 }
 
 /**
@@ -1276,10 +1284,7 @@ export class RfqService {
       salesChannelId: basketChannelId,
     });
     const cartId = seeded.cartId;
-    this.#audit(em, 'quote_request.convert_to_order', rfq.id, null, {
-      cartId,
-      itemCount: seeded.itemCount,
-    });
+    this.#audit(em, 'quote_request.convert_to_order', rfq.id, null, convertToOrderAuditState(seeded));
     await em.flush();
 
     return {
@@ -1325,12 +1330,19 @@ export class RfqService {
    * channel they convert on; the admin's `prepareCustomerBasket` (issue #170)
    * for the customer who owns the request, on the channel it was raised on.
    * Records nothing itself: each caller audits its own action.
+   *
+   * One basket line per quote line, with one exception
+   * (`specs/205-quote-conversion-line-consolidation/`): with
+   * `quote_requests.consolidate_lines_on_conversion` on for `owner.salesChannelId`, lines of one
+   * product, variant, agreed price and currency are folded into one line here
+   * (`consolidateSeedLines`). It is the only place a conversion departs from one line per quote
+   * line; `carts.replaceItemsForCustomer` keeps its own "never merged" rule, which reorder relies on.
    */
   async seedBasketFromApproved(
     em: EntityManager,
     rfq: QuoteRequest,
     owner: { customerAccountId: string; organizationId: string; salesChannelId: string },
-  ): Promise<{ cartId: string; itemCount: number }> {
+  ): Promise<{ cartId: string; itemCount: number; quoteLineCount: number; consolidateLines: boolean }> {
     assertApprovedForBasket(rfq);
     // The seller's price commitment is *consumed* here, not at acceptance:
     // this is the call that seeds a cart at `agreedUnitPrice`, which `orders`
@@ -1429,6 +1441,12 @@ export class RfqService {
       );
     }
 
+    // `specs/205-quote-conversion-line-consolidation/` — read after every refusal above and before
+    // the basket is cleared, for the basket's own channel (FR-003, FR-018). A read that fails throws
+    // here, so the basket is left as it was (research R-6). Off passes `lines` through untouched.
+    const consolidate = (await this.deps.resolveConsolidateLinesOnConversion?.(owner.salesChannelId)) ?? false;
+    const seedLines = consolidateSeedLines(lines, { consolidate });
+
     // Get-or-create the customer's active cart, clear it, and reseed at the
     // RFQ's agreed unit prices. The orders module copies `CartItem.unitPrice`
     // straight onto `OrderItem.unitPrice` (no recomputation), so the negotiated
@@ -1441,7 +1459,7 @@ export class RfqService {
     // `replaceItemsForCustomer` naming this call site.
     const seeded = await this.deps.carts.replaceItemsForCustomer(
       owner,
-      lines,
+      seedLines,
       // The basket remembers which request these prices were agreed on, and
       // `orders` copies that onto the order it places from it — after reading
       // this request again through `quoteRequestReadPort`. Without it the order
@@ -1450,7 +1468,12 @@ export class RfqService {
       // (`specs/143-crm-sales-opportunities/`, FR-100).
       { sourceQuoteRequestId: rfq.id },
     );
-    return { cartId: seeded.cart.id, itemCount: seeded.items.length };
+    return {
+      cartId: seeded.cart.id,
+      itemCount: seeded.items.length,
+      quoteLineCount: items.length,
+      consolidateLines: consolidate,
+    };
   }
 
   // -------------------------------------------------------------------------

@@ -30,6 +30,10 @@ export const QUOTE_REQUEST_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // The basket a request was turned into, and its size.
   'cartId',
   'itemCount',
+  // Feature 205 — how many quote lines a conversion read (a count) and whether consolidation was
+  // on, the setting as the conversion read it (a boolean; contract §3, Q-3).
+  'quoteLineCount',
+  'consolidateLines',
   'currentRevisionNumber',
   'revisionNumber',
   'decision',
@@ -62,16 +66,41 @@ export function cancelAuditState(reason: string | null | undefined): Record<stri
   return { status: 'Canceled', hasReason: typeof reason === 'string' && reason.length > 0 };
 }
 
+/** What a conversion seeded: the basket, its lines, the quote lines read and whether consolidation was on. */
+export interface ConversionAuditFacts {
+  cartId: string;
+  /** Basket lines seeded (FR-030). */
+  itemCount: number;
+  /** Quote lines converted (`specs/205-quote-conversion-line-consolidation/` Q-3). */
+  quoteLineCount: number;
+  /** Whether consolidation was on: the setting as this conversion read it for the basket's channel. */
+  consolidateLines: boolean;
+}
+
+function conversionAuditState(seeded: ConversionAuditFacts): Record<string, unknown> {
+  return {
+    cartId: seeded.cartId,
+    itemCount: seeded.itemCount,
+    quoteLineCount: seeded.quoteLineCount,
+    consolidateLines: seeded.consolidateLines,
+  };
+}
+
+/**
+ * `quote_request.convert_to_order` — the customer's basket seeded from the request: the basket,
+ * its size, the quote lines it was seeded from and whether consolidation was on (the setting as read).
+ */
+export function convertToOrderAuditState(seeded: ConversionAuditFacts): Record<string, unknown> {
+  return conversionAuditState(seeded);
+}
+
 /**
  * `quote_request.prepare_customer_basket` — the owner's basket seeded from the
- * request: the basket and its size. Not the owner: the customer is the
- * request's tenant anchor, and the entry's objectId leads to it for a reader
- * who may see the request.
+ * request: the basket and its size, and (feature 205) the quote lines it was
+ * seeded from and whether consolidation was on (the setting as read). Not the owner: the customer
+ * is the request's tenant anchor, and the entry's objectId leads to it for a
+ * reader who may see the request.
  */
-export function prepareBasketAuditState(seeded: {
-  cartId: string;
-  customerAccountId: string;
-  itemCount: number;
-}): Record<string, unknown> {
-  return { cartId: seeded.cartId, itemCount: seeded.itemCount };
+export function prepareBasketAuditState(seeded: ConversionAuditFacts & { customerAccountId: string }): Record<string, unknown> {
+  return conversionAuditState(seeded);
 }

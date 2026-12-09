@@ -855,7 +855,7 @@ export class RfqAdminService {
       'quote_request.prepare_customer_basket',
       rfq.id,
       null,
-      prepareBasketAuditState({ cartId: seeded.cartId, customerAccountId: owner.customerAccountId, itemCount: seeded.itemCount }),
+      prepareBasketAuditState({ ...seeded, customerAccountId: owner.customerAccountId }),
     );
     await em.flush();
     return { cartId: seeded.cartId, customerAccountId: owner.customerAccountId, itemCount: seeded.itemCount };
