@@ -172,6 +172,15 @@ describe('feed token secret codec — re-encryption', () => {
     expect(reencryptFeedToken(moved, FEED, ring).verdict).toBe('unreadable');
   });
 
+  it('reports a previous-format token on a feed id it cannot be bound to as unreadable', () => {
+    const result = reencryptFeedToken(previousFormat('token', KEY), { feedId: '' }, ring);
+    expect(result.verdict).toBe('unreadable');
+    if (result.verdict !== 'unreadable') return;
+    expect(result.reason).toBe(
+      'its location cannot be bound: A feed id must be non-empty and hold no \':\' (got "").',
+    );
+  });
+
   it('reports a token whose re-encryption does not read back as unreadable', () => {
     /** A ring writing values whose tag does not match, as a damaged write would. */
     const damaging = Object.assign(Object.create(ring) as EncryptionKeyRing, {

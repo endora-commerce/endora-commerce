@@ -174,6 +174,15 @@ describe('credentials secret-value-codec — re-encryption [unit]', () => {
     expect(result.verdict).toBe('unreadable');
   });
 
+  it('reports a previous-format value under a field key it cannot be bound to as unreadable', () => {
+    const result = reencryptSecretValue(previousFormat('sk', key), { ...HERE, field: '' }, ring);
+    expect(result.verdict).toBe('unreadable');
+    if (result.verdict !== 'unreadable') return;
+    expect(result.reason).toBe(
+      'its location cannot be bound: A credential field key must be non-empty.',
+    );
+  });
+
   it('reports a value whose re-encryption does not read back as unreadable', () => {
     /** A ring writing values whose tag does not match, as a damaged write would. */
     const damaging = Object.assign(Object.create(ring) as EncryptionKeyRing, {

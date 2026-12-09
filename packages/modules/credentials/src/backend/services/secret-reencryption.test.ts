@@ -142,4 +142,19 @@ describe('reencryptCredentialSecrets', () => {
     expect(outcome.unreadable).toEqual([expect.stringContaining('configuration llm_main (field apiKey)')]);
     expect(rows[0]!.values['apiKey']).toBe(moved);
   });
+
+  it('reports a field it cannot bind as unreadable and carries on with the next rows', async () => {
+    const rows: Row[] = [
+      { id: 'c1', code: 'odd', values: { '': previousFormat('sk-odd', NEW_KEY) } },
+      { id: 'c2', code: 'mail', values: { password: previousFormat('pw', NEW_KEY) } },
+    ];
+    const { em } = fakeEm(rows);
+    const outcome = await reencryptCredentialSecrets(em, { ...OPTIONS, dryRun: false, batchSize: 1 });
+    expect(outcome.counts).toEqual({ reencrypted: 1, alreadyCurrent: 0, unreadable: 1 });
+    expect(outcome.unreadable).toEqual([
+      'configuration odd (field ): its location cannot be bound: A credential field key must be non-empty.',
+    ]);
+    expect(rows[0]!.values['']).toMatchObject({ v: 1 });
+    expect(rows[1]!.values['password']).toMatchObject({ v: 2 });
+  });
 });
