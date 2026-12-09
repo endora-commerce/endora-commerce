@@ -203,6 +203,6 @@ describe('book header — not found, accessibility, Polish', () => {
   it('speaks Polish', async () => {
     await open(PLATFORM_ADMIN, 'pl');
     expect(screen.getByRole('button', { name: 'Zapisz zmiany' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Zobacz historię' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Historia cen' })).toBeInTheDocument();
   });
 });

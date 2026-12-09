@@ -124,7 +124,7 @@ const OLD = {
 };
 
 let book: PriceBook;
-let history: { changes: unknown[]; cursor: string | null; failChanges?: Error; failLines?: Error };
+let history: { changes: unknown[]; cursor: string | null; failChanges?: Error | undefined; failLines?: Error | undefined };
 
 const historyCalls = (): string[] =>
   api.get.mock.calls.map(([url]) => url as string).filter((url) => url.includes('/price-history'));
@@ -205,8 +205,8 @@ describe('price history — the book’s changes', () => {
     expect(within(rename).getByText('Name')).toBeInTheDocument();
     expect(within(rename).getByText('Acme screws')).toBeInTheDocument();
     expect(within(rename).getByText('Acme screws 2027')).toBeInTheDocument();
-    // Members by name where the reader may see them; the others counted, never named.
-    expect(within(rename).getByText('Organizations: Acme B2B (demo), 2 more outside your reach')).toBeInTheDocument();
+    // Members by name where the reader may see them (one more read); the others counted, never named.
+    expect(await within(rename).findByText('Organizations: Acme B2B (demo), 2 more outside your reach')).toBeInTheDocument();
     expect(within(rename).getByText('Organizations: Acme B2B (demo), Beta')).toBeInTheDocument();
     expect(within(rename).queryByRole('button', { name: /price lines/ })).toBeNull();
     // A history has no primary action of its own.
@@ -287,7 +287,8 @@ describe('price history — the book’s changes', () => {
     await open();
     expect(await screen.findByText('The price history could not be read.')).toBeInTheDocument();
     history.failChanges = undefined;
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    // The kit's own retry, as every record history words it.
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('heading', { level: 3, name: 'Prices changed' })).toBeInTheDocument();
   });
 
