@@ -205,7 +205,7 @@ const EMPTY_VALUES: Record<string, unknown> = {};
 
 export function RfqCreatePage(): ReactNode {
   const t = useTranslation('core');
-  const { language } = useTranslationContext();
+  const { language, tPlural } = useTranslationContext();
   const locale = adminLanguageToLocale(language);
   const format = useRfqNumberFormat();
   // Feature 175 (FR-019, FR-039) — the request's custom fields, embedded in the
@@ -733,7 +733,7 @@ export function RfqCreatePage(): ReactNode {
               customer: shareCustomerName(tGroups, customer),
               validity: tGroups('share.confirm.validityDefault'),
             })
-          : shareConfirmMessage(tGroups, {
+          : shareConfirmMessage(tGroups, (key, count, params) => tPlural('quote_requests', key, count, params), {
               customer: shareCustomerName(tGroups, customer),
               days,
               now: new Date(),

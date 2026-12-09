@@ -1,7 +1,7 @@
-import { useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { CopyScopedValueRequest, CopyScopedValueResponse } from '@endora-commerce/contracts';
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
-import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Checkbox } from '@endora-commerce/admin-kit/ui';
 import { copyScopedValue } from '../lib/scoped-values-api.js';
@@ -66,9 +66,8 @@ export function CopyToChannelsDialog(props: CopyToChannelsDialogProps): ReactNod
     finalFocusRef,
   } = props;
   const t = useTranslation('catalog');
-  const adminLanguage = useContext(AppLanguageContext)?.language ?? 'en';
-  const plural = (key: string, count: number): string =>
-    t(`${key}.${new Intl.PluralRules(adminLanguage).select(count)}`, { count: String(count), field: fieldLabel });
+  const { tPlural } = useTranslationContext();
+  const plural = (key: string, count: number): string => tPlural('catalog', key, count, { field: fieldLabel });
 
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(targets.map((target) => target.channelId)));
   const [check, setCheck] = useState<Check>({ state: 'idle' });

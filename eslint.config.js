@@ -254,19 +254,65 @@ export default [
   // in their language, through the owning module's `defineEnumLabels` map
   // (`@endora-commerce/admin-kit/lib`; `specs/conventions/module-i18n.md`).
   // `admin/eslint.config.js` applies the same selectors to its own `src/`.
+  //
+  // Spec 206 (WP-5) adds `Intl.PluralRules` to the same rule, over `.ts` as well:
+  // an admin screen selects a plural form through the kit's `tPlural`, which
+  // falls back between languages as a group (FR-015). One block carries all
+  // three lists because a later block's `no-restricted-syntax` replaces an
+  // earlier one's rather than adding to it; the JSX selectors match nothing in
+  // a `.ts` file. The kit's own `i18n/` is where the rules are read, so the
+  // block after this one gives it the JSX lists back without the plural one.
   {
     files: [
-      'packages/admin-kit/src/**/*.tsx',
-      'packages/admin-shell/src/**/*.tsx',
-      'packages/modules/*/src/admin/**/*.tsx',
-      'backend/src/apps/*/modules/*/admin/**/*.tsx',
+      'packages/admin-kit/src/**/*.{ts,tsx}',
+      'packages/admin-shell/src/**/*.{ts,tsx}',
+      'packages/modules/*/src/admin/**/*.{ts,tsx}',
+      'backend/src/apps/*/modules/*/admin/**/*.{ts,tsx}',
     ],
-    ignores: ['**/*.test.tsx'],
+    ignores: ['**/*.test.ts', '**/*.test.tsx'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...rawEnumInJsxSelectors(),
+        ...developerIdAriaLabelSelectors(),
+        ...pluralRulesSelectors(),
+      ],
+    },
+  },
+  {
+    files: ['packages/admin-kit/src/i18n/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.ts', '**/*.test.tsx'],
     rules: {
       'no-restricted-syntax': ['error', ...rawEnumInJsxSelectors(), ...developerIdAriaLabelSelectors()],
     },
   },
+  // The page-builder admin is admin code outside the globs above; it takes the
+  // plural rule alone.
+  {
+    files: ['packages/page-builder-admin/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.ts', '**/*.test.tsx'],
+    rules: {
+      'no-restricted-syntax': ['error', ...pluralRulesSelectors()],
+    },
+  },
 ];
+
+/**
+ * `Intl.PluralRules` in admin code (spec 206, WP-5). A screen that selects a
+ * category with the reader's rules and then looks the suffixed key up key by
+ * key pairs, say, an Arabic `zero` with an English group that has no such form;
+ * the kit's `tPlural` selects with the rules of the language whose group
+ * answers. `admin/test/unit/plural-rules-lint.test.ts` pins it.
+ */
+export function pluralRulesSelectors() {
+  const message =
+    "Select plural forms with the admin kit's `tPlural(scope, key, count, params)` (useTranslationContext), " +
+    'not with Intl.PluralRules: a group falls back to English as a whole, with English rules (spec 206, FR-015).';
+  return ["MemberExpression[object.name='Intl'][property.name='PluralRules']"].map((selector) => ({
+    selector,
+    message,
+  }));
+}
 
 /**
  * An `aria-label` (or a kit component's `ariaLabel`) that is a developer id —

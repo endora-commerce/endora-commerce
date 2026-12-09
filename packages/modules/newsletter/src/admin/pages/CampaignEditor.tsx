@@ -112,7 +112,7 @@ export function CampaignEditor(): React.ReactElement {
   const navigate = useNavigate();
   const t = useTranslation('newsletter');
   const tc = useTranslation('core');
-  const { language: uiLanguage } = useTranslationContext();
+  const { language: uiLanguage, tPlural } = useTranslationContext();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('newsletter:write');
 
@@ -261,13 +261,12 @@ export function CampaignEditor(): React.ReactElement {
         />
       );
     }
-    const form = new Intl.PluralRules(uiLanguage).select(target.audienceEstimate);
     const count = new Intl.NumberFormat(uiLanguage).format(target.audienceEstimate);
     return (
       <ConfirmDialog
         title={t('campaign.send.title')}
-        message={t(`campaign.send.message.${form}`, { subject: subjectText, count, audience })}
-        confirmLabel={t(`campaign.send.confirm.${form}`, { count })}
+        message={tPlural('newsletter', 'campaign.send.message', target.audienceEstimate, { subject: subjectText, count, audience })}
+        confirmLabel={tPlural('newsletter', 'campaign.send.confirm', target.audienceEstimate, { count })}
         destructive
         busy={sending}
         error={sendError}

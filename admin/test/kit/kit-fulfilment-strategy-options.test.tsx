@@ -21,7 +21,8 @@ import type { Bundle } from '@endora-commerce/admin-kit/i18n';
  * thing, and the test would pass whether or not the picker derives anything.
  */
 
-const EXTRA = 'nearest_first';
+// Hoisted with the mock: its factory runs as soon as any module imports the contracts.
+const { EXTRA } = vi.hoisted(() => ({ EXTRA: 'nearest_first' }));
 
 vi.mock('@endora-commerce/contracts', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/contracts')>(
