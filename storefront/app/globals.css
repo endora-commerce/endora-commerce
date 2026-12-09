@@ -900,6 +900,8 @@
   /* Why the visitor is on the sign-in page — information, not an error. */
   .b2b-auth__notice { @apply m-0 rounded-sm border border-line bg-surface-alt px-[12px] py-[10px] text-[13px] text-fg-soft; }
   .b2b-auth__hint { @apply mt-4 text-[12px] text-muted; }
+  .b2b-auth p.b2b-auth__hint { @apply mt-4; }
+  .b2b-auth .b2b-auth__form + p.b2b-auth__hint { @apply mt-8; }
   /* Feature 173 — the registry lookup beside the tax ID. The button is
      bordered, never filled: "Create account" stays the one primary action
      (Von Restorff); 44px tall, the field's own height (Fitts's Law). */
