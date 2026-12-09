@@ -11,7 +11,11 @@ Common rules:
 
 - Permissions: reads `price_lists:read`, writes `price_lists:write` (manifest codes unchanged).
 - Every write runs through `CommandBus.run` with an audit entry on `objectType: 'price_list'`
-  (before/after state), and bumps `PricingGeneration` **after** commit (FR-035, P0's seam).
+  (before/after state), and bumps `PricingGeneration` **after** commit (FR-035, P0's seam). Since
+  #470 stage 5 the entry holds names and structure only (`changedFields`, counts, ids, codes,
+  dates, `valueChangeId`), never the name, priority, audience members, multiplier or a row's price
+  and quantity window; the allowlist is `PRICE_LISTS_AUDIT_KEYS`
+  (`packages/modules/price_lists/src/backend/services/price-book-audit-state.ts`).
 - Sales-representative scope (FR-034): an organization-set book with any member outside the caller's
   scope answers exactly as a missing book on every route below (`404`, as for an unknown id), and is
   absent from lists and counts; everyone and customer-group books are read-only for a representative

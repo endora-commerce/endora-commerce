@@ -9,6 +9,7 @@ import { expectNoAuditValues, type AuditSentinel } from '@endora-commerce/test-k
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { setupPricingFixture, type PricingFixture } from '../../helpers/pricing-fixture.js';
 import { priceBookApi, type ApiClient } from '../../helpers/price-book-admin.js';
+import { PRICE_LISTS_AUDIT_KEYS } from '../../../../packages/modules/price_lists/src/backend/services/price-book-audit-state.js';
 
 /**
  * The audit-state rule for price books (`specs/conventions/audit-state.md` §6,
@@ -218,9 +219,6 @@ describe('price_lists — the audit log carries names, never values (D-288, #470
     const all = [...own, ...copy, ...base];
 
     expectNoAuditValues(all, sentinels);
-    const { PRICE_LISTS_AUDIT_KEYS } = await import(
-      '../../../../packages/modules/price_lists/src/backend/services/price-book-audit-state.js'
-    );
     expect(topLevelKeys(all).filter((key) => !PRICE_LISTS_AUDIT_KEYS.has(key))).toEqual([]);
 
     // What changed is named.
