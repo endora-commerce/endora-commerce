@@ -34,7 +34,7 @@ pnpm --filter admin exec vitest run <path>                          # admin test
 
 ## Phase 1 — Setup and gates
 
-- [ ] T001 Confirm the starting point:
+- [x] T001 Confirm the starting point:
   - re-run the drift command of research R-11;
   - check that `specs/207-*` is still free on `origin/master` (`git ls-tree origin/master specs/ | grep 207-`);
   - check whether the concurrent quote-led CRM work has landed a `PROJECTS_EVENTS.RECORD_LINKED`
@@ -42,7 +42,7 @@ pnpm --filter admin exec vitest run <path>                          # admin test
 
   Record the result under R-11. Rebase if the drift command prints anything that touches the
   files of plan § Project Structure.
-- [ ] T002 Run `pnpm run build:packages`, then run the existing tests this feature leans on, as a
+- [x] T002 Run `pnpm run build:packages`, then run the existing tests this feature leans on, as a
   green baseline:
   - `admin/test/modules/projects/LinkedRecords.test.tsx`
   - `admin/test/modules/quote_requests/RfqCreatePage.origin.test.tsx`
@@ -56,7 +56,7 @@ pnpm --filter admin exec vitest run <path>                          # admin test
 
 ## Phase 2 — Backend: the Project origin link (US1; FR-006, FR-007, FR-009, FR-010)
 
-- [ ] T003 [US1] **Failing unit test**
+- [x] T003 [US1] **Failing unit test**
   `packages/modules/projects/src/backend/services/quote-request-origin-link-service.test.ts`.
   Use fakes for:
   - `access.canSeeAs`;
@@ -84,10 +84,10 @@ pnpm --filter admin exec vitest run <path>                          # admin test
 
   Every refusal writes exactly one `warn`, with `projectId`, `quoteRequestId`, `organizationId`,
   `adminUserId` and `reason`.
-- [ ] T004 [US1] Add `holderOf(kind, recordId): Promise<string | null>` to
+- [x] T004 [US1] Add `holderOf(kind, recordId): Promise<string | null>` to
   `packages/modules/projects/src/backend/services/link-service.ts`. It is a public wrapper of the
   existing `#holder`, with no other change (research R-05).
-- [ ] T005 [US1] Implement
+- [x] T005 [US1] Implement
   `packages/modules/projects/src/backend/services/quote-request-origin-link-service.ts`:
   - export `PROJECT_ORIGIN_TYPE = 'projects_project'` and
     `QUOTE_REQUEST_ORIGIN_SOURCE = 'quote_request_origin'`;
@@ -97,7 +97,7 @@ pnpm --filter admin exec vitest run <path>                          # admin test
     `origin` through `OriginReferenceSchema.safeParse`, as crm's `readEventOrigin` does.
 
   Make T003 green.
-- [ ] T006 [US1] **Failing [PG] integration test**
+- [x] T006 [US1] **Failing [PG] integration test**
   `backend/test/integration/projects/quote-request-origin.test.ts`. Every create goes through
   the real `POST /api/v1/admin/quote-requests` with `origin: { type: 'projects_project', id }`,
   and every assertion reads back through the Projects API and `AuditLogEntry`.
@@ -133,7 +133,7 @@ pnpm --filter admin exec vitest run <path>                          # admin test
 
   Use the seeding helpers of `backend/test/integration/projects/helpers.ts`. Release the server
   in `afterAll` (`check:harness-teardown`).
-- [ ] T007 [US1] Wire the subscriber in `packages/modules/projects/src/backend/index.ts`:
+- [x] T007 [US1] Wire the subscriber in `packages/modules/projects/src/backend/index.ts`:
   - register `projectsQuoteRequestOriginLinkService` as a singleton with these deps:
     - `access: projectsAccess`;
     - `permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService')`;
@@ -149,7 +149,7 @@ pnpm --filter admin exec vitest run <path>                          # admin test
     Add a section comment in the style of crm's *Created from an Opportunity* block.
 
   Make T006 green.
-- [ ] T008 [P] [US1] **[PG] off and other modules** (FR-016, FR-017, FR-019 backend half):
+- [x] T008 [P] [US1] **[PG] off and other modules** (FR-016, FR-017, FR-019 backend half):
   - In `backend/test/integration/projects/off-state.test.ts`, add: with `projects` off
     (`withModuleOff('projects', …)`, both axes the file already covers), a create with a Project
     origin replies 201. No link exists, during the off period or after `projects` is back on.
@@ -167,7 +167,7 @@ pnpm --filter admin exec vitest run <path>                          # admin test
 
 ## Phase 3 — Backend gates
 
-- [ ] T009 Run the backend check estate for what Phase 2 touched:
+- [x] T009 Run the backend check estate for what Phase 2 touched:
   - `pnpm --filter backend run check:port-catches`
   - `check:subscribe-seam`, `check:module-boundary`, `check:platform-surface`
   - `check:command-coverage`, `check:entry-scope`, `check:entry-presence`

@@ -164,6 +164,7 @@ Empty: no violation to justify, and no new dependency.
 
 ## Handoff
 
-Next: `speckit.analyze` (product-owner), against spec + plan + tasks. Before analyze, the
-product-owner should rule on the items listed under *Open product questions* in research.md
-(none blocks the backend; Q-1 decides whether the UI block includes a history label).
+Analyze is clean (2026-12-09). The items research.md listed as *Open product questions* (Q-1 –
+Q-3) are answered in spec.md § Clarifications → *Analyze 2026-12-09*: no history label (Q-1), no
+link without a creating administrator (Q-2), and no ordering constraint on this feature (Q-3).
+Next: implement, following tasks.md.

@@ -97,7 +97,12 @@ this order; the first one that fails ends it:
      1. `ModuleDisabledError` → **rethrown**. It extends `HttpError`
         (`packages/platform/src/kernel/lifecycle/plugin-helpers.ts:37`), so it must be tested
         first. Step 3 has already decided presence, so this happens only if an owner went off
-        between the two lines; the bus isolates the throw (`check:port-catches`).
+        between the two lines; the bus isolates the throw (`check:port-catches`). The isolation
+        is `EventBus.dispatch`'s per-handler `try`/`catch`
+        (`packages/platform/src/events/bus.ts:124-132`): a handler that throws is logged and
+        skipped, and `run` still returns the emitter's result. So FR-007's "the reply is the
+        same" holds even when this handler throws; T003 proves it on a real `EventBus`, and
+        T006 through the real create route with the handler made to reject.
      2. any other `HttpError` → `refused`, logging its `code`. That covers:
         - `PROJECT_LINK_ORGANIZATION_MISMATCH` (FR-006 Organization rule);
         - `PROJECT_NOT_FOUND` from `loadVisible` / `lockProject` (merged-away, or lost since
@@ -431,6 +436,11 @@ hand.
   `PROJECTS_EVENTS.RECORD_LINKED`. This feature owes it exactly FR-009 (the link Command and its
   event) and nothing more.
 
+**T001 result (2026-12-09).** The drift command printed nothing: `origin/master` is still
+`8b4de619a5` for every path above. `specs/207-*` is free on `origin/master`. The concurrent
+quote-led CRM work has not landed: nothing in `packages/modules/crm/src` subscribes to
+`PROJECTS_EVENTS.RECORD_LINKED`, so there is nothing to read against FR-009 yet.
+
 **Risk noted, not resolved here.** Subscribers of one event run in composition order. On
 `rfq.created_by_admin.v1`, crm's handler (auto-create when its setting is on) and this one both
 run, and the `RECORD_LINKED` emitted by this one is dispatched inside its own handler. If the
@@ -440,7 +450,11 @@ the CRM work, which consumes the event. It is listed as Q-3 for the product-owne
 
 ---
 
-## Open product questions (for `speckit.analyze`; not resolved here)
+## Product questions raised for `speckit.analyze`
+
+All three are answered: see spec.md § Clarifications → *Analyze 2026-12-09*. Q-1: no history
+label; the audit entry alone identifies the link. Q-2: refused, the system is never a linking
+actor. Q-3: either order works for the CRM work. The questions are kept below as they were asked.
 
 - **Q-1 (FR-009, "identifiable as made from creating a Quote Request").** The plan makes it
   identifiable in the **audit entry** (`stateAfter.source = 'quote_request_origin'`, actor =
