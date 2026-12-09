@@ -11,6 +11,7 @@ import {
   type I18nReconcileResult,
 } from './services/bundle-reconciler.js';
 import { TranslationBundle } from './entities/translation-bundle.entity.js';
+import { TranslationOverride } from './entities/translation-override.entity.js';
 
 /**
  * `_i18n` — the module whose boot-time work does not run in `ctx.onBoot`
@@ -196,6 +197,7 @@ async function runReconcile(ctx: ModuleContext): Promise<I18nReconcileResult> {
  */
 export const entities = [
   TranslationBundle,
+  TranslationOverride,
 ];
 
 /**
