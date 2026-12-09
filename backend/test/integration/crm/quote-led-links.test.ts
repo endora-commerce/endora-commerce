@@ -159,33 +159,36 @@ describe('crm quote-led mode — where a quote’s opportunity is shown (R-13)',
     expect(seen.calendar).not.toHaveProperty('quoteRequest');
   });
 
-  it('the bell leads a recipient to the quote — or nowhere, for one who may not open quotes (A-4)', async () => {
-    type RecordPort = { record: (input: { targetAdminUserId: string; linkPath?: string | null }) => Promise<unknown> };
+  /**
+   * The bell entry `crmNotifier` records for `targetAdminUserId` about `opportunityId` — its link —
+   * with `admin_notifications`' port captured, so the composed notifier and resolver are what run.
+   */
+  async function bellLink(targetAdminUserId: string, opportunityId: string): Promise<string | null> {
+    type RecordPort = { record: (input: { linkPath?: string | null }) => Promise<unknown> };
     type Notifier = { notify: (notification: Record<string, unknown>) => Promise<unknown> };
-    const handler = await seedCrmAdmin(h.em(), 'quote-led-links-handler', ['crm:read', 'rfqs:handle']);
     const port = h.container.resolve<RecordPort>('adminNotificationRecordPort');
     const original = port.record;
-    const links = new Map<string, string | null>();
+    const links: Array<string | null> = [];
     port.record = async (input) => {
-      links.set(input.targetAdminUserId, input.linkPath ?? null);
+      links.push(input.linkPath ?? null);
       return {};
     };
     try {
-      const notifier = h.container.resolve<Notifier>('crmNotifier');
-      const entry = { kind: 'crm.opportunity.assigned', title: 'Assigned', titleMessage: { key: 'notifications.assigned' } };
-      await notifier.notify({ ...entry, targetAdminUserId: handler.adminUserId, opportunityId: quote.opportunityId });
-      await notifier.notify({ ...entry, targetAdminUserId: rep.adminUserId, opportunityId: quote.opportunityId });
-      expect(links.get(handler.adminUserId)).toBe(`/quote-requests/${quote.id}`);
-      expect(links.get(rep.adminUserId)).toBeNull();
-      await notifier.notify({ ...entry, targetAdminUserId: rep.adminUserId, opportunityId: classicId });
-      expect(links.get(rep.adminUserId)).toBe(`/crm/opportunities/${classicId}`);
+      await h.container.resolve<Notifier>('crmNotifier').notify({
+        kind: 'crm.opportunity.assigned',
+        title: 'Assigned',
+        titleMessage: { key: 'notifications.assigned' },
+        targetAdminUserId,
+        opportunityId,
+      });
     } finally {
       port.record = original;
-      handler.undo();
     }
-  });
-
-  it('a mention of a quote’s opportunity names the quote and leads to it — plain text without rfqs:handle (A-4)', async () => {
+    expect(links).toHaveLength(1);
+    return links[0]!;
+  }
+  /** The classic opportunity's description mentions the quote's opportunity; its chips, as `cookies` reads them. */
+  async function chips(cookies: Record<string, string>): Promise<unknown[]> {
     const description = `See ${formatOpportunityReferenceToken('opportunity', quote.opportunityId)}.`;
     const res = await h.app.inject({
       method: 'PATCH',
@@ -194,11 +197,24 @@ describe('crm quote-led mode — where a quote’s opportunity is shown (R-13)',
       payload: { description },
     });
     expect(res.statusCode, res.body).toBe(200);
-    const references = async (cookies: Record<string, string>) => {
-      const read = await h.app.inject({ method: 'GET', url: `${CRM_API}/opportunities/${classicId}`, cookies });
-      expect(read.statusCode, read.body).toBe(200);
-      return (read.json() as { data: { references: unknown[] } }).data.references;
-    };
+    const read = await h.app.inject({ method: 'GET', url: `${CRM_API}/opportunities/${classicId}`, cookies });
+    expect(read.statusCode, read.body).toBe(200);
+    return (read.json() as { data: { references: unknown[] } }).data.references;
+  }
+
+  it('the bell leads a recipient to the quote — or nowhere, for one who may not open quotes (A-4)', async () => {
+    const handler = await seedCrmAdmin(h.em(), 'quote-led-links-handler', ['crm:read', 'rfqs:handle']);
+    try {
+      expect(await bellLink(handler.adminUserId, quote.opportunityId)).toBe(`/quote-requests/${quote.id}`);
+      expect(await bellLink(rep.adminUserId, quote.opportunityId)).toBeNull();
+      expect(await bellLink(rep.adminUserId, classicId)).toBe(`/crm/opportunities/${classicId}`);
+    } finally {
+      handler.undo();
+    }
+  });
+
+  it('a mention of a quote’s opportunity names the quote and leads to it — plain text without rfqs:handle (A-4)', async () => {
+    const references = chips;
     expect(await references(CRM_ADMIN)).toEqual([
       { type: 'opportunity', id: quote.opportunityId, available: true, label: quote.businessId, url: `/quote-requests/${quote.id}` },
     ]);
@@ -218,6 +234,11 @@ describe('crm quote-led mode — where a quote’s opportunity is shown (R-13)',
       expect(seen.calendar).not.toHaveProperty('quoteRequest');
       const document = (await get(`/documents/quote_request/${quote.id}/opportunity`)) as { data: Record<string, unknown> };
       expect(document.data).not.toHaveProperty('quoteRequest');
+      // The links are the CRM's own again, for everybody (FR-003).
+      expect(await bellLink(rep.adminUserId, quote.opportunityId)).toBe(`/crm/opportunities/${quote.opportunityId}`);
+      const [chip] = (await chips(rep.cookies)) as Array<{ label: string; url: string | null }>;
+      expect(chip).toMatchObject({ url: `/crm/opportunities/${quote.opportunityId}` });
+      expect(chip!.label).not.toBe(quote.businessId);
     } finally {
       await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, true);
     }

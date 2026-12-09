@@ -383,7 +383,7 @@ module unit: `src/backend/domain/quote-triggers.test.ts src/backend/domain/quote
   *Done (block 2b):* the pairing route (`GET …/crm/quote-requests/:quoteRequestId/pairing`,
   admin-api.md §1) had no task line and was built here, with its off-state probe; the branch
   change is set on the quote row and followed by the sweep.
-- [ ] T044 [A] Links helper: backend `opportunityLinkPath` (notifier, mentions, reminder e-mail,
+- [x] T044 [A] Links helper: backend `opportunityLinkPath` (notifier, mentions, reminder e-mail,
   admin search provider, reference service) → quote page for an active quote's opportunity;
   summaries/board/calendar/documents payloads gain `quoteRequest?`, `payerOrganization?`,
   `quoteLed?`. Tests in `BT/integration/crm/quote-led-links.test.ts` and the existing

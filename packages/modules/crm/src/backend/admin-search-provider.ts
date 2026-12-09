@@ -4,7 +4,7 @@ import type {
   AdminSearchProviderQuery,
   SupportedAdminLanguage,
 } from '@endora-commerce/contracts';
-import type { ActiveQuotesOf } from './services/opportunity-link-target.js';
+import type { ActiveQuotesOf, MayOpenQuotes } from './services/opportunity-link-target.js';
 
 /** What the Sales Opportunity record type offers global search (`specs/150-admin-global-search/` FR-022). */
 export const OPPORTUNITY_ADMIN_SEARCH_FIELDS: readonly AdminSearchFieldDescriptor[] = [
@@ -42,6 +42,11 @@ export interface OpportunityAdminSearchProviderDeps {
    * quote's page, so its hit leads there; absent, every hit leads to the CRM's page.
    */
   activeQuotes?: ActiveQuotesOf;
+  /**
+   * Whether the searching administrator may open quotes. A hit for one who may not keeps the
+   * CRM's route (a hit always carries one; the Admin UI renders the quote's number plain, A-4).
+   */
+  mayOpenQuotes?: MayOpenQuotes;
 }
 
 /**
@@ -71,7 +76,8 @@ export function createOpportunityAdminSearchProvider(
         },
         query.language,
       );
-      const quotes = deps.activeQuotes && rows.length > 0 ? await deps.activeQuotes(rows.map((row) => row.id)) : new Map();
+      const active = deps.activeQuotes && rows.length > 0 ? await deps.activeQuotes(rows.map((row) => row.id)) : new Map();
+      const quotes = active.size > 0 && deps.mayOpenQuotes && (await deps.mayOpenQuotes(query.adminUserId)) ? active : new Map();
       return {
         hasMore,
         hits: rows.map((row) => {

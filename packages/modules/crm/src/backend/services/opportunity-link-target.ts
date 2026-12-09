@@ -20,6 +20,16 @@ export type ActiveQuotesOf = (opportunityIds: readonly string[]) => Promise<Map<
 /** Where a link to an Opportunity should lead, for one administrator; `null` — the CRM's own page, as today. */
 export type OpportunityLinkTargetOf = (opportunityId: string, adminUserId: string) => Promise<OpportunityQuoteTarget | null>;
 
+/** Whether one administrator may open quotes (`rfqs:handle`, or `*`) — asked of `admin_roles`' port. */
+export type MayOpenQuotes = (adminUserId: string) => Promise<boolean>;
+
+export function createMayOpenQuotes(permissions: Pick<PermissionReadPort, 'listPermissions'>): MayOpenQuotes {
+  return async (adminUserId) => {
+    const held = await permissions.listPermissions(adminUserId);
+    return held.includes('*') || held.includes(QUOTE_REQUESTS_READ_PERMISSION);
+  };
+}
+
 /**
  * The one resolver behind the bell and the reminder e-mail: both are built for a **recipient**,
  * so the permission asked is the recipient's, never the acting session's.
@@ -29,10 +39,10 @@ export function createOpportunityLinkTargets(deps: {
   /** `admin_roles`' port — lazy, never captured. */
   permissions: Pick<PermissionReadPort, 'listPermissions'>;
 }): OpportunityLinkTargetOf {
+  const mayOpen = createMayOpenQuotes(deps.permissions);
   return async (opportunityId, adminUserId) => {
     const quote = (await deps.activeQuotes([opportunityId])).get(opportunityId);
     if (!quote) return null;
-    const held = await deps.permissions.listPermissions(adminUserId);
-    return { quoteRequestId: quote.id, mayOpen: held.includes('*') || held.includes(QUOTE_REQUESTS_READ_PERMISSION) };
+    return { quoteRequestId: quote.id, mayOpen: await mayOpen(adminUserId) };
   };
 }

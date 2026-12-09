@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { OpportunityLinkTargetOf } from './opportunity-link-target.js';
+import type { OpportunityLinkTargetOf, OpportunityQuoteTarget } from './opportunity-link-target.js';
 import type {
   AdminUserReadPort,
   AdminUserRecord,
@@ -340,7 +340,7 @@ export class EventReminderService {
       // With no bell entry to find, whether they are online decides nothing.
       const there = inBell && (await this.#seenLately(recipient.id, now));
       if (!there) {
-        const quote = this.deps.linkTarget ? await this.deps.linkTarget(claim.opportunityId, recipient.id) : null;
+        const quote = await this.#linkTarget(claim, recipient.id);
         const mail = await this.deps.email.send({
           eventId: claim.id,
           opportunityId: claim.opportunityId,
@@ -360,6 +360,26 @@ export class EventReminderService {
         if (outcome === null) summary.released += 1;
         else summary.outcomes[outcome] += 1;
       }
+    }
+  }
+
+  /**
+   * Where the e-mail's link leads for the recipient (`specs/203-quote-led-crm/` R-13). The bell is
+   * already written, so a failure here must not cost the e-mail: it is logged in full and the
+   * link is the CRM's own, as before the mode.
+   */
+  async #linkTarget(claim: ClaimedReminder, recipientId: string): Promise<OpportunityQuoteTarget | null> {
+    if (!this.deps.linkTarget) return null;
+    try {
+      return await this.deps.linkTarget(claim.opportunityId, recipientId);
+    } catch (error) {
+      this.deps.log('crm: the reminder e-mail’s link target could not be resolved; it links to the opportunity', {
+        err: error,
+        eventId: claim.id,
+        opportunityId: claim.opportunityId,
+        recipientId,
+      });
+      return null;
     }
   }
 

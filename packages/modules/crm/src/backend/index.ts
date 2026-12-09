@@ -99,7 +99,7 @@ import {
   type OwnerReadChecks,
 } from './services/owner-read-permissions.js';
 import { createCrmNotifier, type CrmNotifier } from './services/crm-notifier.js';
-import { createOpportunityLinkTargets, type ActiveQuotesOf } from './services/opportunity-link-target.js';
+import { createMayOpenQuotes, createOpportunityLinkTargets, type ActiveQuotesOf } from './services/opportunity-link-target.js';
 import { createCrmQuoteRequests, type CrmQuoteRequests } from './services/crm-quote-requests.js';
 import { createCrmProjects, type CrmProjects } from './services/crm-projects.js';
 import { createCrmTasks, type CrmTasks } from './services/crm-tasks.js';
@@ -241,9 +241,10 @@ export function registerModule(ctx: ModuleContext): void {
   // `specs/203-quote-led-crm/` research R-13 — where a link to an Opportunity leads, for a recipient.
   const crmActiveQuotesOf: ActiveQuotesOf = (opportunityIds) =>
     crmQuoteLedGuard.activeQuotesOf(ctx.cradle<{ emFactory: () => EntityManager }>().emFactory(), opportunityIds);
+  const crmPermissionsOf = lazyPort<PermissionReadPort>(ctx, 'permissionService');
   const crmOpportunityLinkTarget = createOpportunityLinkTargets({
     activeQuotes: crmActiveQuotesOf,
-    permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+    permissions: crmPermissionsOf,
   });
   // --- What another module owns (research N-R3, N-R13) ----------------------
   // A linked Order or Quote Request, and a mentioned Order or Product, are
@@ -1609,6 +1610,7 @@ export function registerModule(ctx: ModuleContext): void {
         search: (query, language) =>
           ctx.cradle<CrmCradle>().crmOpportunityService.searchForAdmin(query, language),
         activeQuotes: crmActiveQuotesOf,
+        mayOpenQuotes: createMayOpenQuotes(crmPermissionsOf),
       }),
     );
   });
