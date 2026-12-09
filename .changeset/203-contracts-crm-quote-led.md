@@ -7,7 +7,9 @@ admin-api.md §2–§3). Additive.
 
 - `OpportunityCommandPort.applyQuoteTrigger(quoteRequestId, trigger, options?)` answering a
   `QuoteTriggerOutcome` (`applied | unmapped | ignored_closed | mode_off | no_pairing | skipped`).
-  A port implementation or test double of `OpportunityCommandPort` adds the method.
+  A port implementation or test double of `OpportunityCommandPort` adds the method. It fires
+  only a trigger a module registered: a built-in is refused `422 VALIDATION_FAILED`. A supplied
+  `reason` is published, so it must never be text a customer wrote.
 - `QuoteTriggerRegistryPort` (container `quoteTriggerRegistry`, a contribution seam) and
   `RegisteredQuoteTrigger`; `BUILT_IN_QUOTE_TRIGGERS`; `quoteTriggerCodeSchema` (a snake_case
   string, not an enum, so a module mints a trigger without a contracts change).

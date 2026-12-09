@@ -2152,7 +2152,13 @@ export interface OpportunityCommandPort {
    * Opportunity: runs `crm.opportunity.transition` with cause `quote_trigger` when the trigger
    * is mapped, the mode is on, the Opportunity was created for the quote and is open; otherwise
    * records the outcome and moves nothing. Never refused for an unknown pairing: answers
-   * `{ outcome: 'no_pairing' }`. `trigger` is a registered trigger code, never a stage.
+   * `{ outcome: 'no_pairing' }`. `trigger` is a code a module **registered** through
+   * `quoteTriggerRegistry`, never a stage and never one of CRM's built-ins
+   * ({@link BUILT_IN_QUOTE_TRIGGERS}, which fire only from the quote's own events): either is
+   * refused `422 VALIDATION_FAILED` before anything is read.
+   * **`reason` is stored, shown in the Opportunity's history and published** on the status
+   * events and their webhooks: a caller MUST NOT pass text a customer wrote (a rejection's or
+   * a message's words) — only its own operator-facing sentence.
    * **Owner off:** the seam fails closed (503 `MODULE_DISABLED`).
    */
   applyQuoteTrigger(

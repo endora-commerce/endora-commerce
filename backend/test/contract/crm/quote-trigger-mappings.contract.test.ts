@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { OpportunityCommandPort } from '@endora-commerce/contracts';
+import { BUILT_IN_QUOTE_TRIGGERS, type OpportunityCommandPort, type QuoteTriggerRegistryPort } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import {
   setupBackendServer,
@@ -20,6 +20,14 @@ import {
 import { withModuleOff } from '../../helpers/off-state.js';
 
 const MAPPINGS = `${CRM_API}/quote-trigger-mappings`;
+/**
+ * Triggers another module offers (FR-047): the port fires only a registered trigger, never one of
+ * CRM's built-ins. `blog` stands in for the contributor, as in `quote-led-registered-trigger.test.ts`.
+ */
+const SIGNED = 'test_contract_signed';
+const COUNTERSIGNED = 'test_contract_countersigned';
+const WITHDRAWN = 'test_contract_withdrawn';
+const CLOSED_LATER = 'test_contract_archived';
 
 /**
  * `specs/203-quote-led-crm/` T032, T033 (contracts/admin-api.md §2–4, FR-040, FR-047, A-2) —
@@ -42,6 +50,10 @@ describe('crm quote trigger mapping — routes, refusals, the command port', () 
     h = await setupBackendServer();
     await restoreDefaultCrmWorkflow(h.em());
     viewer = await seedCrmAdmin(h.em(), 'quote-led-viewer', ['crm:read']);
+    const registry = h.container.resolve<QuoteTriggerRegistryPort>('quoteTriggerRegistry');
+    for (const code of [SIGNED, COUNTERSIGNED, WITHDRAWN, CLOSED_LATER]) {
+      registry.register({ ownerModuleId: 'blog', code, labelKey: `quoteTrigger.${code}.label` });
+    }
   });
 
   afterAll(async () => {
@@ -58,7 +70,7 @@ describe('crm quote trigger mapping — routes, refusals, the command port', () 
     const write = await put([]);
     expect(write.statusCode, write.body).toBe(409);
     await expect(
-      withSystemScope('test: quote trigger, mode off', () => port().applyQuoteTrigger(crypto.randomUUID(), 'shared')),
+      withSystemScope('test: quote trigger, mode off', () => port().applyQuoteTrigger(crypto.randomUUID(), SIGNED)),
     ).resolves.toEqual({ outcome: 'mode_off' });
   });
 
@@ -82,6 +94,10 @@ describe('crm quote trigger mapping — routes, refusals, the command port', () 
         'canceled',
         'draft_discarded',
         'expired',
+        SIGNED,
+        COUNTERSIGNED,
+        WITHDRAWN,
+        CLOSED_LATER,
       ]);
       expect(body.data.triggers[0]).toEqual({ code: 'shared', label: expect.any(String), owner: 'crm', builtIn: true });
       expect(body.data.triggers[0]?.label).not.toBe('shared');
@@ -142,8 +158,18 @@ describe('crm quote trigger mapping — routes, refusals, the command port', () 
         withSystemScope('test: quote trigger, unknown code', () => port().applyQuoteTrigger(crypto.randomUUID(), 'won')),
       ).rejects.toMatchObject({ statusCode: 422 });
       await expect(
-        withSystemScope('test: quote trigger, no pairing', () => port().applyQuoteTrigger(crypto.randomUUID(), 'shared')),
+        withSystemScope('test: quote trigger, no pairing', () => port().applyQuoteTrigger(crypto.randomUUID(), SIGNED)),
       ).resolves.toEqual({ outcome: 'no_pairing' });
+    });
+
+    it('applyQuoteTrigger refuses every built-in (422) and writes nothing: they fire only from the quote’s events', async () => {
+      const before = await sql(`select count(*)::int as n from "crm_quote_trigger_outcomes"`);
+      for (const trigger of BUILT_IN_QUOTE_TRIGGERS) {
+        await expect(
+          withSystemScope('test: a forged built-in', () => port().applyQuoteTrigger(crypto.randomUUID(), trigger)),
+        ).rejects.toMatchObject({ statusCode: 422, code: 'VALIDATION_FAILED' });
+      }
+      expect(await sql(`select count(*)::int as n from "crm_quote_trigger_outcomes"`)).toEqual(before);
     });
 
     it('applyQuoteTrigger moves the quote’s opportunity through the mapping, or records why not', async () => {
@@ -165,17 +191,17 @@ describe('crm quote trigger mapping — routes, refusals, the command port', () 
         withSystemScope('test: quote trigger', () => port().applyQuoteTrigger(quoteRequestId, trigger, { reason: 'By hand' }));
 
       await put([
-        { triggerCode: 'shared', opportunityStatusCode: 'proposal' },
-        { triggerCode: 'accepted', opportunityStatusCode: 'won' },
+        { triggerCode: SIGNED, opportunityStatusCode: 'proposal' },
+        { triggerCode: COUNTERSIGNED, opportunityStatusCode: 'won' },
       ]);
       // `new` → `proposal` is no edge of the stock workflow.
-      await expect(apply('shared')).resolves.toMatchObject({ outcome: 'skipped', code: 'CRM_INVALID_TRANSITION' });
-      await expect(apply('expired')).resolves.toEqual({ outcome: 'unmapped' });
-      await expect(apply('accepted')).resolves.toMatchObject({ outcome: 'applied', to: 'won' });
+      await expect(apply(SIGNED)).resolves.toMatchObject({ outcome: 'skipped', code: 'CRM_INVALID_TRANSITION' });
+      await expect(apply(WITHDRAWN)).resolves.toEqual({ outcome: 'unmapped' });
+      await expect(apply(COUNTERSIGNED)).resolves.toMatchObject({ outcome: 'applied', to: 'won' });
       // Settled: asked again, the same answer and nothing more written.
-      await expect(apply('accepted')).resolves.toMatchObject({ outcome: 'applied', to: 'won' });
-      await put([{ triggerCode: 'canceled', opportunityStatusCode: 'lost' }]);
-      await expect(apply('canceled')).resolves.toEqual({ outcome: 'ignored_closed' });
+      await expect(apply(COUNTERSIGNED)).resolves.toMatchObject({ outcome: 'applied', to: 'won' });
+      await put([{ triggerCode: CLOSED_LATER, opportunityStatusCode: 'lost' }]);
+      await expect(apply(CLOSED_LATER)).resolves.toEqual({ outcome: 'ignored_closed' });
 
       const [pair] = await sql<{ opportunity_id: string }>(
         `select "opportunity_id" from "crm_quote_opportunities" where "quote_request_id" = ?`,
@@ -187,10 +213,10 @@ describe('crm quote trigger mapping — routes, refusals, the command port', () 
           [pair!.opportunity_id],
         ),
       ).toEqual([
-        { trigger_code: 'shared', outcome: 'skipped' },
-        { trigger_code: 'expired', outcome: 'unmapped' },
-        { trigger_code: 'accepted', outcome: 'applied' },
-        { trigger_code: 'canceled', outcome: 'ignored_closed' },
+        { trigger_code: SIGNED, outcome: 'skipped' },
+        { trigger_code: WITHDRAWN, outcome: 'unmapped' },
+        { trigger_code: COUNTERSIGNED, outcome: 'applied' },
+        { trigger_code: CLOSED_LATER, outcome: 'ignored_closed' },
       ]);
       const [move] = await sql<{ reason: string }>(
         `select "reason" from "crm_opportunity_status_history" where "opportunity_id" = ? and "cause" = 'quote_trigger'`,
@@ -199,7 +225,7 @@ describe('crm quote trigger mapping — routes, refusals, the command port', () 
       expect(move?.reason).toBe('By hand');
     });
 
-    it('applyQuoteTrigger never publishes a rejection’s text, whoever supplies it (SEC-1)', async () => {
+    it('applyQuoteTrigger cannot forge a rejection: refused, nothing moves, nothing is published (SEC-1, FR-047)', async () => {
       const quoteRequestId = await whenCrmEventSettled(h, 'rfq.created_by_admin.v1', () => true, async () => {
         const res = await h.app.inject({
           method: 'POST',
@@ -224,18 +250,19 @@ describe('crm quote trigger mapping — routes, refusals, the command port', () 
           withSystemScope('test: rejected with words', () =>
             port().applyQuoteTrigger(quoteRequestId, 'rejected', { reason: 'Their own words' }),
           ),
-        ).resolves.toMatchObject({ outcome: 'applied', to: 'lost' });
+        ).rejects.toMatchObject({ statusCode: 422, code: 'VALIDATION_FAILED' });
       } finally {
         off();
       }
-      expect(seen).toEqual([expect.objectContaining({ to: 'lost', reason: null })]);
-      const [move] = await sql<{ reason: string }>(
-        `select h."reason" from "crm_opportunity_status_history" h
-           join "crm_quote_opportunities" q on q."opportunity_id" = h."opportunity_id"
-          where q."quote_request_id" = ? and h."cause" = 'quote_trigger'`,
-        [quoteRequestId],
-      );
-      expect(move?.reason).toBe('Their own words');
+      expect(seen).toEqual([]);
+      expect(
+        await sql(
+          `select h."reason" from "crm_opportunity_status_history" h
+             join "crm_quote_opportunities" q on q."opportunity_id" = h."opportunity_id"
+            where q."quote_request_id" = ? and h."cause" = 'quote_trigger'`,
+          [quoteRequestId],
+        ),
+      ).toEqual([]);
     });
 
     it('with quote_requests off both routes answer 409, naming why', async () => {

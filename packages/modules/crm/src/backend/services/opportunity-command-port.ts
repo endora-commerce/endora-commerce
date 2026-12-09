@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { ZodType } from 'zod';
 import {
   AssignOpportunityRequestSchema,
+  BUILT_IN_QUOTE_TRIGGERS,
   CreateOpportunityCommentRequestSchema,
   CreateOpportunityLinkRequestSchema,
   CreateOpportunityRequestSchema,
@@ -277,6 +278,17 @@ export class OpportunityCommandService implements OpportunityCommandPort {
   ): Promise<QuoteTriggerOutcome> {
     const caller = callerOf(options);
     const reason = parseOrRefuse(z.string().max(2000).nullable().optional(), options.reason);
+    // FR-047: the port fires a trigger a module **registered**. CRM's built-ins are derived from
+    // the quote's own events and record and fire only from CRM's handlers, so a caller cannot
+    // forge a quote's acceptance, rejection or cancellation.
+    if ((BUILT_IN_QUOTE_TRIGGERS as readonly string[]).includes(trigger)) {
+      throw new HttpError(
+        422,
+        ERROR_CODES.VALIDATION_FAILED,
+        `"${trigger}" is a built-in quote trigger; it fires only from the quote's own events.`,
+        [{ path: 'trigger', issue: 'a built-in quote trigger fires only from the quote’s own events' }],
+      );
+    }
     if (!this.deps.quoteTriggerRegistry.has(trigger)) {
       throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, `"${trigger}" is not a registered quote trigger.`, [
         { path: 'trigger', issue: 'not a registered quote trigger' },

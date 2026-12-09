@@ -121,16 +121,38 @@ describe('opportunityCommandPort.applyQuoteTrigger (203 FR-047)', () => {
   it('hands a registered trigger to the trigger service, with the caller’s reason, never a stage', async () => {
     const fire = vi.fn(async () => ({ outcome: 'unmapped' as const }));
     const { port } = portWith({ quoteTriggerRegistry: { has: () => true }, quoteTriggers: () => ({ fire }) });
-    await expect(port.applyQuoteTrigger(ID, 'shared', { reason: 'Sent by fax' })).resolves.toEqual({
+    await expect(port.applyQuoteTrigger(ID, 'contract_signed', { reason: 'Sent by fax' })).resolves.toEqual({
       outcome: 'unmapped',
     });
-    expect(fire).toHaveBeenCalledWith(ID, 'shared', expect.objectContaining({ reason: 'Sent by fax' }));
+    expect(fire).toHaveBeenCalledWith(ID, 'contract_signed', expect.objectContaining({ reason: 'Sent by fax' }));
   });
 
   it('answers no_pairing for an id that is no quote’s', async () => {
     const fire = vi.fn();
     const { port } = portWith({ quoteTriggerRegistry: { has: () => true }, quoteTriggers: () => ({ fire }) });
-    await expect(port.applyQuoteTrigger('not-a-uuid', 'shared')).resolves.toEqual({ outcome: 'no_pairing' });
+    await expect(port.applyQuoteTrigger('not-a-uuid', 'contract_signed')).resolves.toEqual({ outcome: 'no_pairing' });
     expect(fire).not.toHaveBeenCalled();
   });
+});
+
+describe('opportunityCommandPort.applyQuoteTrigger — only a registered trigger (`specs/203-quote-led-crm/` FR-047)', () => {
+  const QUOTE = '00000000-0000-4000-8000-0000000000a1';
+
+  it.each(['shared', 'accepted', 'converted', 'rejected', 'canceled', 'draft_discarded', 'expired'])(
+    'refuses the built-in "%s" before anything is read: it fires only from the quote’s own events',
+    async (trigger) => {
+      const fire = vi.fn();
+      const { port, untouched } = portWith({
+        quoteTriggerRegistry: { has: () => true },
+        quoteTriggers: () => ({ fire }),
+      });
+      await expect(port.applyQuoteTrigger(QUOTE, trigger)).rejects.toMatchObject({
+        statusCode: 422,
+        code: ERROR_CODES.VALIDATION_FAILED,
+        details: [{ path: 'trigger', issue: expect.stringMatching(/built-in/) }],
+      });
+      expect(fire).not.toHaveBeenCalled();
+      expect(untouched).not.toHaveBeenCalled();
+    },
+  );
 });

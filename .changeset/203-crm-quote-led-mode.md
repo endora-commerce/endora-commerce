@@ -14,7 +14,8 @@ Quote-led mode (`specs/203-quote-led-crm/`), off by default — setting `crm.quo
   read and set it; outside the mode, or without Quote Requests, both answer 409
   `CRM_QUOTE_LED_OFF`. Switching the mode on seeds the missing stages and mappings once. Every
   trigger leaves one outcome row; a closed Opportunity is never reopened by a trigger.
-  `opportunityCommandPort.applyQuoteTrigger` applies a trigger and answers its outcome.
+  `opportunityCommandPort.applyQuoteTrigger` applies a trigger another module registered and
+  answers its outcome; the seven built-ins fire only from the quote's own events (422 otherwise).
 - A customer's rejection text is kept in the Opportunity's history and sent in no event.
 - In the mode an operator cannot create or link an Opportunity, nor change the owner, value,
   quote-managed fields or closing stage of a quote's Opportunity, nor delete it: 409

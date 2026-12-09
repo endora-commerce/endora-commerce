@@ -191,6 +191,11 @@ payerOrganizationId?: string | null;
  * with cause `quote_trigger` when the trigger is mapped, the mode is on, the Opportunity was
  * created for the quote and is open; otherwise records the outcome and moves nothing.
  * Never refused for an unknown pairing: answers `{ outcome: 'no_pairing' }`.
+ * `trigger` must be a code a module registered; a built-in (BUILT_IN_QUOTE_TRIGGERS) or an
+ * unknown code is refused 422 VALIDATION_FAILED before anything is read — the built-ins fire
+ * only from CRM's own quote-event handlers and catch-up.
+ * Security: `reason` is stored, shown in the history and published on the status events and
+ * webhooks. A caller MUST NOT pass customer-authored text (a rejection's or a message's words).
  * Owner off: the seam fails closed (503 MODULE_DISABLED).
  */
 applyQuoteTrigger(
