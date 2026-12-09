@@ -30,24 +30,31 @@
       "types": "./dist/migrations/index.d.ts",
       "default": "./dist/migrations/index.js"
     },
+    "./admin": {
+      "types": "./dist/admin/index.d.ts",
+      "default": "./dist/admin/index.js"
+    },
+    "./tailwind.css": "./tailwind.css",
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
     "i18n",
     "docs",
+    "tailwind.css",
     "!dist/**/*.map"
   ],
   "engines": {
     "node": ">=22.22.2"
   },
   "scripts": {
-    "build": "node ../../../scripts/clean-package-dist.mjs --src src --out dist && tsc -p tsconfig.build.json",
-    "typecheck": "tsc -p tsconfig.json",
+    "build": "node ../../../scripts/clean-package-dist.mjs --src src --out dist && tsc -p tsconfig.build.json && tsc -p tsconfig.ui.build.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json --noEmit",
     "lint": "eslint src",
     "test": "vitest run"
   },
   "peerDependencies": {
+    "@endora-commerce/admin-kit": "workspace:*",
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
     "@mikro-orm/core": "^7.2.11",
@@ -55,9 +62,23 @@
     "@mikro-orm/migrations": "^7.2.11",
     "@mikro-orm/postgresql": "^7.2.11",
     "fastify": "^5.11.0",
+    "lucide-react": "^1",
+    "react": "^19",
     "zod": "^4"
   },
+  "peerDependenciesMeta": {
+    "@endora-commerce/admin-kit": {
+      "optional": true
+    },
+    "lucide-react": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@endora-commerce/admin-kit": "workspace:*",
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
     "@mikro-orm/core": "^7.2.13",
@@ -65,7 +86,10 @@
     "@mikro-orm/migrations": "^7.2.13",
     "@mikro-orm/postgresql": "^7.2.13",
     "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
     "fastify": "^5.12.8",
+    "lucide-react": "^1.87.0",
+    "react": "^19.3.1",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12",
     "zod": "^4.6.7"

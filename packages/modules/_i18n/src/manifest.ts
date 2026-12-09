@@ -35,6 +35,30 @@ export const manifest = defineModuleManifest({
   dependencies: ['_lifecycle', 'auth', 'admin_users'],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
+  /**
+   * Settings → Translations under ⌘K — spec 206 WP-4 (FR-026, Principle XVI).
+   *
+   * `requiredPermission` is the code the screen's list route enforces, and
+   * `entryApiRoute` names that route because the SPA path (`/settings/…`, on
+   * `pwa`'s precedent) does not name the API the screen opens on
+   * (`check:action-route-permissions`, issue #1088). The label keys resolve in
+   * this module's bundle, which the palette reads through
+   * `translate('_i18n', …)`.
+   */
+  actions: [
+    {
+      id: 'open-translations',
+      labelKey: 'actions.openTranslations.label',
+      descriptionKey: 'actions.openTranslations.description',
+      icon: 'Languages',
+      targetRoute: '/settings/translations',
+      entryApiRoute: '/api/v1/admin/i18n/translations',
+      requiredPermission: 'translations:read',
+      keywords: ['translations', 'translate', 'wording', 'texts', 'labels', 'language', 'plural'],
+      keywordsKey: 'actions.openTranslations.keywords',
+      weight: 650,
+    },
+  ],
   // Feature 074 (Constitution XVII), test C1 — reachability. Two grounds hold
   // and they are stated in that order because only the first is about this
   // module's merits: every user-facing string on every surface resolves here,

@@ -131,7 +131,11 @@ describe('_i18n owns Settings → Translations (spec 206 WP-4)', () => {
     permissions = new Set(['translations:read']);
     renderAt('/');
     expect(sidebarHrefs()).toContain(ROUTE);
-    expect(screen.getByRole('link', { name: /^nav\.translations\.label$/ })).toBeTruthy();
+    // `App` mounts its own provider over `translations={{}}`, so the label renders as the
+    // resolver's placeholder — `<scope>.<key>` — which names the scope it was looked up in:
+    // `core`, where `_i18n`'s bundle is served, and not `_i18n`, where nothing is.
+    expect(screen.getByRole('link', { name: 'core.nav.translations.label' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '_i18n.nav.translations.label' })).toBeNull();
   });
 
   it('shows nothing to an operator without translations:read', () => {
