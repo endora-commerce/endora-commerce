@@ -458,6 +458,20 @@ describe('OpportunityDetail — the stage bar (User Story 20)', () => {
     expect(everyStatusShown()).not.toMatch(/\d+ of \d+/);
   });
 
+  it('names a closed (no outcome) status by its own words and mark, never won\u2019s or lost\u2019s (FR-053)', async () => {
+    const CLOSED = { code: 'superseded', name: 'Superseded', color: '#94a3b8', kind: 'closed' } as const;
+    current = detail({ status: QUALIFIED, allowedTransitions: [CLOSED] });
+    await renderPage();
+    const button = within(stageBar()).getByRole('button', {
+      name: en('opportunity.stage.moveToClosing', {
+        status: 'Superseded',
+        outcome: en('opportunity.stage.kind.closed'),
+      }),
+    });
+    expect(button.querySelector('svg.lucide-circle-slash')).not.toBeNull();
+    expect(button.querySelector('svg.lucide-trophy, svg.lucide-circle-x')).toBeNull();
+  });
+
   it('names each button by what pressing it does, its visible label included', async () => {
     current = detail({ status: QUALIFIED, allowedTransitions: [NEW, NEGOTIATION, LOST] });
     await renderPage();
