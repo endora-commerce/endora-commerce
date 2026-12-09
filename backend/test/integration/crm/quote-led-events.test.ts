@@ -231,6 +231,37 @@ describe('crm quote-led mode — the status events v1 and v2', () => {
     expect(JSON.stringify(jobs)).not.toContain(words);
   });
 
+  it('a cancellation nobody is named for (canceledBy unknown) publishes no text, on v1 and v2 (SEC-1)', async () => {
+    const words = 'Words of a canceller the record cannot name';
+    const quote = await whenCrmEventSettled(h, 'rfq.created.v1', () => true, () => submitCrmQuoteRequest(h));
+    const opportunityId = await opportunityOf(quote.id);
+    await modify(quote.id);
+    await settle(async () => expect(await stageOf(opportunityId)).toBe('shared'));
+    // Cancelled with no `canceled` history entry: the record's `canceledBy` reads null.
+    await sql(
+      `update "quote_requests" set "status" = 'canceled', "canceled_at" = now(), "cancellation_reason" = ? where "id" = ?`,
+      [words, quote.id],
+    );
+    h.eventBus.emit('rfq.canceled.v1' as never, {
+      eventId: randomUUID(),
+      occurredAt: new Date().toISOString(),
+      rfqId: quote.id,
+    } as never);
+    await settle(async () => expect(jobsOf(opportunityId, CRM_EVENTS.CLOSED_V2)).toHaveLength(1));
+
+    const [stored] = await sql<{ reason: string | null }>(
+      `select "reason" from "crm_opportunity_status_history" where "opportunity_id" = ? and "cause_trigger" = 'canceled'`,
+      [opportunityId],
+    );
+    expect(stored?.reason, 'kept in CRM').toBe(words);
+    const hookV1 = jobsOf(opportunityId, CRM_EVENTS.STATUS_CHANGED).at(-1)?.payload;
+    const hookV2 = jobsOf(opportunityId, CRM_EVENTS.STATUS_CHANGED_V2).at(-1)?.payload;
+    expect(hookV1).toMatchObject({ reason: null });
+    expect(hookV2).toMatchObject({ reason: null, causeTrigger: 'canceled', reasonKind: 'customer_rejection' });
+    expect(JSON.stringify(jobs)).not.toContain(words);
+    expect(JSON.stringify(emitted.filter((event) => event.name.startsWith('crm.')))).not.toContain(words);
+  });
+
   it('an operator’s cancellation text is posted to webhooks on v1 and v2 (operator_cancellation)', async () => {
     const words = 'Duplicate of an earlier request';
     const quote = await whenCrmEventSettled(h, 'rfq.created.v1', () => true, () => submitCrmQuoteRequest(h));

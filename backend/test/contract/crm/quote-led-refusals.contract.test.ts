@@ -264,6 +264,45 @@ describe('crm quote-led mode — what an operator may not do (US4)', () => {
     expect(open.statusCode, open.body).toBe(200);
   });
 
+  it('on → off → on keeps the pair and what was done while off; the limits apply again (FR-005, A-10)', async () => {
+    const { quoteRequestId: quote, opportunityId } = await quoteOpportunity();
+    const pairOf = () =>
+      sql(`select "state", "opportunity_id" from "crm_quote_opportunities" where "quote_request_id" = ?`, [quote]);
+    await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, false);
+    try {
+      // Off: an ordinary opportunity — a manual value and a description are an operator's to set.
+      const edit = await h.app.inject({
+        method: 'PATCH',
+        url: `${OPPORTUNITIES}/${opportunityId}`,
+        cookies: CRM_ADMIN,
+        payload: { valueMode: 'manual', manualValue: '42.00', description: 'Set while the mode was off' },
+      });
+      expect(edit.statusCode, edit.body).toBe(200);
+      expect(await pairOf(), 'switching off unlinks nothing').toEqual([{ state: 'created', opportunity_id: opportunityId }]);
+    } finally {
+      await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, true);
+    }
+    // On again: the same pair, and nothing done while off is undone.
+    expect(await pairOf()).toEqual([{ state: 'created', opportunity_id: opportunityId }]);
+    expect((await snapshot(opportunityId))[0]).toMatchObject({
+      value_mode: 'manual',
+      manual_value: '42.00',
+      description: 'Set while the mode was off',
+    });
+    // From then on the quote-led limits apply to it.
+    await writesNothing(opportunityId, async () =>
+      expectManaged(
+        await h.app.inject({
+          method: 'PATCH',
+          url: `${OPPORTUNITIES}/${opportunityId}`,
+          cookies: CRM_ADMIN,
+          payload: { valueMode: 'manual', manualValue: '5.00' },
+        }),
+        'value',
+      ),
+    );
+  });
+
   it('a classic opportunity stays workable in the mode: edit, owner, close', async () => {
     const edit = await h.app.inject({ method: 'PATCH', url: `${OPPORTUNITIES}/${classic}`, cookies: CRM_ADMIN, payload: { title: 'Still mine' } });
     expect(edit.statusCode, edit.body).toBe(200);

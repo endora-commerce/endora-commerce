@@ -11,6 +11,7 @@ import {
 } from '../../helpers/seed-crm.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { runQuoteLedSweepJob } from '../../../../packages/modules/crm/src/backend/workers/quote-led-sweep-worker.js';
+import { QuoteLedSweepService } from '../../../../packages/modules/crm/src/backend/services/quote-led-sweep-service.js';
 
 /**
  * `specs/203-quote-led-crm/` T026 (research R-03) — a quote whose Opportunity could not be
@@ -186,6 +187,61 @@ describe('crm quote-led mode — retry of a failed creation', () => {
       attempts: 2,
       last_error: expect.stringContaining('the quote read port timed out'),
     });
+  });
+
+  it('a create that outlives its timeout is recorded failed, then its late success settles the row created — once', async () => {
+    const id = await failedOnce();
+    const original = service().createForDocument.bind(service());
+    let finished: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => (finished = resolve));
+    vi.spyOn(service(), 'createForDocument').mockImplementationOnce(async (...args: unknown[]) => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      try {
+        return await original(...args);
+      } finally {
+        finished();
+      }
+    });
+    // The composed sweep, with a short bound: what a slow database does to a 30 s one.
+    const cradle = h.container.cradle as unknown as Record<string, unknown>;
+    const sweep = new QuoteLedSweepService({
+      commandBus: cradle['commandBus'] as never,
+      settings: cradle['settingsReadPort'] as never,
+      pairing: cradle['crmQuoteLedPairingService'] as never,
+      retry: (quoteRequestId, organizationId) =>
+        (cradle['crmOpportunityAutoCreateService'] as { retryQuoteLed: (a: string, b: string) => Promise<never> }).retryQuoteLed(
+          quoteRequestId,
+          organizationId,
+        ),
+      log: { error: vi.fn() },
+      timeoutMs: 50,
+    });
+    await due(id);
+    await enterSystemScope('test: a slow create', () => sweep.retryDue());
+    expect(await pairing(id)).toMatchObject({ state: 'failed', attempts: 2, opportunity_id: null });
+    expect((await pairing(id))?.last_error).toContain('took longer than 50 ms');
+
+    await done;
+    await vi.waitFor(async () => expect((await pairing(id))?.state).toBe('created'), { timeout: 5_000, interval: 50 });
+    const after = await pairing(id);
+    expect(after).toMatchObject({ state: 'created', last_error: null });
+    // Nothing is due any more: a later tick makes no second opportunity.
+    await tick();
+    const links = await sql<{ opportunity_id: string }>(
+      `select "opportunity_id" from "crm_opportunity_links" where "document_kind" = 'quote_request' and "document_id" = ?`,
+      [id],
+    );
+    expect(links).toEqual([{ opportunity_id: after?.opportunity_id }]);
+    expect((await pairing(id))?.opportunity_id).toBe(after?.opportunity_id);
+  });
+
+  it('gives a row up a day after its first failure, whatever its attempts (24 h)', async () => {
+    const id = await failedOnce();
+    await sql(`update "crm_quote_opportunities" set "first_failed_at" = now() - interval '25 hours' where "quote_request_id" = ?`, [id]);
+    vi.spyOn(service(), 'createForDocument').mockRejectedValue(new Error('still down'));
+    await due(id);
+    await tick();
+    expect(await pairing(id)).toMatchObject({ state: 'abandoned', skip_reason: 'attempts_exhausted', attempts: 2, opportunity_id: null });
   });
 
   it('clears the error text of a terminal row 90 days after it settled, keeping its code (retention)', async () => {
