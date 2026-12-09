@@ -4,8 +4,23 @@ import { ApiError } from '@endora-commerce/admin-kit/lib';
 
 const quoteRequestPairing = vi.fn<(id: string) => Promise<QuoteLedPairing>>();
 vi.mock('../api.js', () => ({ crmApi: { quoteRequestPairing: (id: string) => quoteRequestPairing(id) } }));
+const unauthorized: Array<() => void> = [];
+vi.mock('@endora-commerce/admin-kit/lib', async () => ({
+  ...(await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib')),
+  onUnauthorized: (listener: () => void) => {
+    unauthorized.push(listener);
+    return (): void => {};
+  },
+}));
 
-const { default: quoteHasOpportunity, PAIRING_REUSE_MS, forgetQuotePairings, pairedOpportunityId, readQuotePairing } =
+const {
+  default: quoteHasOpportunity,
+  PAIRING_REUSE_MS,
+  forgetQuotePairings,
+  pairedOpportunityId,
+  readQuotePairing,
+  setQuotePairingScope,
+} =
   await import('./quote-pairing.js');
 const { default: quoteOpportunityProps } = await import('./quote-pairing-forward.js');
 
@@ -98,5 +113,31 @@ describe('quote pairing', () => {
     forgetQuotePairings();
     quoteRequestPairing.mockResolvedValueOnce({ state: 'off' });
     await expect(quoteOpportunityProps({ quoteRequestId: QUOTE }, signal())).resolves.toBeNull();
+  });
+});
+
+/** Checkpoint B — the shared answers are the reader's, never reused across readers or modes. */
+describe('quote pairing — whose answers', () => {
+  it('asks again after another reader signs in, or the surface flags change', async () => {
+    setQuotePairingScope('user-a|mode-on');
+    quoteRequestPairing.mockResolvedValue({ state: 'created', opportunityId: OPP });
+    await readQuotePairing(QUOTE);
+    await readQuotePairing(QUOTE);
+    expect(quoteRequestPairing).toHaveBeenCalledTimes(1);
+    setQuotePairingScope('user-b|mode-on');
+    await readQuotePairing(QUOTE);
+    expect(quoteRequestPairing).toHaveBeenCalledTimes(2);
+    setQuotePairingScope('user-b|mode-off');
+    await readQuotePairing(QUOTE);
+    expect(quoteRequestPairing).toHaveBeenCalledTimes(3);
+  });
+
+  it('asks again once the server ended the session (401)', async () => {
+    quoteRequestPairing.mockResolvedValue({ state: 'created', opportunityId: OPP });
+    await readQuotePairing(QUOTE);
+    expect(unauthorized.length).toBeGreaterThan(0);
+    for (const listener of unauthorized) listener();
+    await readQuotePairing(QUOTE);
+    expect(quoteRequestPairing).toHaveBeenCalledTimes(2);
   });
 });

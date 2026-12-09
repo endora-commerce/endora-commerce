@@ -532,8 +532,11 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
    * quotes (`rfqs:handle`), plain words otherwise (A-4).
    */
   const quote = (id: unknown): ReactNode => {
+    // An Opportunity has one quote: without its id (a reader who may not open quotes) its
+    // number still names the quote the history speaks of.
+    const own = opportunity.quoteRequest;
     const number =
-      typeof id === 'string' && opportunity.quoteRequest?.id === id ? opportunity.quoteRequest.businessId : null;
+      typeof id === 'string' && own !== undefined && (own.id === undefined || own.id === id) ? own.businessId : null;
     const words = number ?? t('history.trigger.theQuote');
     if (typeof id !== 'string' || !canOpenQuotes) return <span>{words}</span>;
     return (

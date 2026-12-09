@@ -16,15 +16,13 @@ export const NO_VALUE = '—';
 export function errorMessage(
   error: unknown,
   fallback: string,
-  t?: (key: string, params?: Record<string, string | number>) => string,
+  t: (key: string, params?: Record<string, string | number>) => string,
 ): string {
   if (!(error instanceof ApiError)) return fallback;
-  if (t !== undefined) {
-    const key = quoteLedErrorKey(error);
-    if (key !== null) {
-      const sentence = t(key, scalarDetails(error));
-      if (sentence !== key) return sentence;
-    }
+  const key = quoteLedErrorKey(error);
+  if (key !== null) {
+    const sentence = t(key, scalarDetails(error));
+    if (sentence !== key) return sentence;
   }
   return error.envelope.error.message;
 }

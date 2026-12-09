@@ -85,6 +85,9 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
    * its closing stage is set by the quote's progress. The server refuses it anyway
    * (`closing_stage`); the board neither offers nor accepts such a drop.
    */
+  /** Checkpoint B — a closing column a quote card may not enter: the quote's progress sets it. */
+  const closingForQuote = (item: OpportunitySummary, status: OpportunityStatusRef): boolean =>
+    item.quoteRequest !== undefined && status.kind !== 'open';
   const movesOf = (item: OpportunitySummary): readonly OpportunityStatusRef[] =>
     item.quoteRequest === undefined
       ? targetsOf(item.status.code)
@@ -107,18 +110,30 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
       pickedUp: (item, from) =>
         t('board.announce.pickedUp', { title: item.title, status: from.status.name }),
       over: (item, column, allowed) =>
-        t(allowed ? 'board.announce.overAllowed' : 'board.announce.overRefused', {
-          title: item.title,
-          status: column.status.name,
-        }),
+        !allowed && closingForQuote(item, column.status)
+          ? t('board.announce.overQuoteClosing', {
+              title: item.title,
+              status: column.status.name,
+              reason: t('errors.CRM_QUOTE_LED_MANAGED.closing_stage'),
+            })
+          : t(allowed ? 'board.announce.overAllowed' : 'board.announce.overRefused', {
+              title: item.title,
+              status: column.status.name,
+            }),
       dropped: (item, _from, to) =>
         t('board.announce.dropped', { title: item.title, status: to.status.name }),
       refused: (item, from, to) =>
-        t('board.announce.refused', {
-          title: item.title,
-          from: from.status.name,
-          to: to.status.name,
-        }),
+        closingForQuote(item, to.status)
+          ? t('board.announce.refusedQuoteClosing', {
+              title: item.title,
+              from: from.status.name,
+              reason: t('errors.CRM_QUOTE_LED_MANAGED.closing_stage'),
+            })
+          : t('board.announce.refused', {
+              title: item.title,
+              from: from.status.name,
+              to: to.status.name,
+            }),
       cancelled: (item, from) =>
         t('board.announce.cancelled', { title: item.title, status: from.status.name }),
       moveFailed: (item, from, _to, error) =>

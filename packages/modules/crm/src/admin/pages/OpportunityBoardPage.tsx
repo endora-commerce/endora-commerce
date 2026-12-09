@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Plus, SlidersHorizontal } from 'lucide-react';
 import type {
   OpportunityBoard as OpportunityBoardData,
@@ -43,7 +43,8 @@ import {
   type BoardFilters,
 } from '../lib/board-fields.js';
 import { errorMessage, isRefusedOutcome, workflowStatusLabel } from '../lib/labels.js';
-import { QUOTE_LED_CREATE_NOTICE, withBoardFilters, withoutOpportunityFilters } from '../lib/opportunity-address.js';
+import { withBoardFilters, withoutOpportunityFilters } from '../lib/opportunity-address.js';
+import { QuoteLedNotice, useQuoteLedNoticeReason } from '../components/QuoteLedNotice.js';
 import { useAddressSearch, useOpportunityAddress } from '../lib/use-opportunity-address.js';
 
 /** A move the server refused: which card, where to, and the server's own sentence. */
@@ -168,8 +169,7 @@ export function OpportunityBoardPage(): ReactNode {
   const canConfigure = hasPermission('crm:configure');
   const quoteLed = useModulePresence().surfaceFlag('crm.quote_led_mode') === true;
   const canOpenQuotes = hasPermission('rfqs:handle');
-  const createNotice =
-    (useLocation().state as Record<string, unknown> | null)?.[QUOTE_LED_CREATE_NOTICE] === true;
+  const noticeReason = useQuoteLedNoticeReason();
   const { address, update, setView } = useOpportunityAddress();
 
   const [workflow, setWorkflow] = useState<OpportunityWorkflow | null>(null);
@@ -486,6 +486,8 @@ export function OpportunityBoardPage(): ReactNode {
         // `specs/203-quote-led-crm/` FR-032, Q3 — in quote-led mode the board is the *Quotes board*
         // and the one view: the list is withdrawn, and a sale starts with a quote (FR-030).
         title={quoteLed ? t('nav.quotesBoard.label') : t('opportunity.list.title')}
+        // Checkpoint B — why a quote card stops short of the closing columns, said before a drag.
+        {...(quoteLed ? { description: t('quoteLed.board.closingNote') } : {})}
         actions={
           <>
             {quoteLed ? null : <ViewModeToggle mode="board" onChange={setView} />}
@@ -494,6 +496,16 @@ export function OpportunityBoardPage(): ReactNode {
                 <Link to="/crm/workflow#board-card">
                   <SlidersHorizontal aria-hidden="true" />
                   {t('board.configureCard')}
+                </Link>
+              </Button>
+            ) : null}
+            {quoteLed && canOpenQuotes ? (
+              // Checkpoint B — in quote-led mode a sale starts with a quote: the primary action
+              // is the quote's create screen (Fitts, Jakob: where "New" always was).
+              <Button className="min-h-11 sm:min-h-9" asChild>
+                <Link to="/quote-requests/new">
+                  <Plus aria-hidden="true" />
+                  {t('quoteLed.createNotice.action')}
                 </Link>
               </Button>
             ) : null}
@@ -509,19 +521,11 @@ export function OpportunityBoardPage(): ReactNode {
         }
       />
 
-      {quoteLed && createNotice ? (
+      {quoteLed && noticeReason === 'create' ? (
         // FR-030 — arrived from a create address: in quote-led mode a sale starts with a quote.
-        <Alert className="mb-4">
-          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-            <span>{t('quoteLed.createNotice')}</span>
-            {canOpenQuotes ? (
-              <Button className="min-h-11 sm:min-h-9" asChild>
-                <Link to="/quote-requests/new">{t('quoteLed.createNotice.action')}</Link>
-              </Button>
-            ) : null}
-          </AlertDescription>
-        </Alert>
+        <QuoteLedNotice text={t('quoteLed.createNotice')} />
       ) : null}
+      {quoteLed && noticeReason === 'list' ? <QuoteLedNotice text={t('quoteLed.listNotice')} /> : null}
 
       <Card className="mb-4">
         <CardContent className="space-y-4">

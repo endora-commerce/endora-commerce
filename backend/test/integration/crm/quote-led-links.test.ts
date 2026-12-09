@@ -223,6 +223,18 @@ describe('crm quote-led mode — where a quote’s opportunity is shown (R-13)',
     ]);
   });
 
+  it('a reader who may not open quotes is given the quote number, never its id (Checkpoint B)', async () => {
+    const asRep = async (path: string) => {
+      const res = await h.app.inject({ method: 'GET', url: `${CRM_API}${path}`, cookies: rep.cookies });
+      expect(res.statusCode, `${path}: ${res.body}`).toBe(200);
+      return res.json() as unknown;
+    };
+    const detail = (await asRep(`/opportunities/${quote.opportunityId}`)) as { data: Record<string, unknown> };
+    expect(detail.data['quoteRequest']).toEqual({ businessId: quote.businessId });
+    const list = one(await asRep('/opportunities?limit=100'), quote.opportunityId);
+    expect(list['quoteRequest']).toEqual({ businessId: quote.businessId });
+  });
+
   it('with the mode off the quote’s opportunity reads as a classic one', async () => {
     await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, false);
     try {

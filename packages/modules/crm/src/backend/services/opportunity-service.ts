@@ -79,7 +79,7 @@ import type { WorkflowReadService } from './workflow-read-service.js';
 
 export interface OpportunityServiceDeps {
   /** `specs/203-quote-led-crm/` research R-10 — the operator acts quote-led mode refuses. */
-  quoteLed?: Pick<QuoteLedGuard, 'refuseInMode' | 'refuseForQuote' | 'modeOn' | 'isQuoteOpportunity' | 'activeQuotesOf'>;
+  quoteLed?: Pick<QuoteLedGuard, 'refuseInMode' | 'refuseForQuote' | 'modeOn' | 'isQuoteOpportunity' | 'activeQuotesOf' | 'quotesForReader'>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;
   workflowRead: WorkflowReadService;
@@ -1330,11 +1330,11 @@ export class OpportunityService {
       card ? this.#cardValues(rows, card, viewerLanguage) : Promise.resolve(null),
       // Research R-13 — an active quote's Opportunity names its quote; none does with the mode off.
       this.deps.quoteLed
-        ? this.deps.quoteLed.activeQuotesOf(
+        ? this.deps.quoteLed.quotesForReader(
             this.deps.emFactory(),
             rows.map((row) => row.id),
           )
-        : Promise.resolve(new Map<string, { id: string; businessId: string }>()),
+        : Promise.resolve(new Map<string, { id?: string; businessId: string }>()),
     ]);
     const organizationNames = new Map(organizations.map((organization) => [organization.id, organization.name]));
     const assigneeById = new Map(assignees.map((admin) => [admin.id, admin]));

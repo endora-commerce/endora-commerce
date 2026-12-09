@@ -46,7 +46,7 @@ import {
   TAB_PARAM,
   tabFromSearch,
 } from './opportunity-detail/tabs.js';
-import { opportunityHref } from '../lib/opportunity-address.js';
+import { opportunityHref, QUOTE_LED_NOTICE } from '../lib/opportunity-address.js';
 
 const LIST_PATH = '/crm/opportunities';
 
@@ -336,7 +336,7 @@ export function OpportunityDetail(): ReactNode {
       ...(askedTab === null ? {} : { tab: askedTab }),
       ...(askedEvent === null ? {} : { event: askedEvent }),
     });
-    if (quotePage !== null) return <Navigate replace to={quotePage} />;
+    if (quotePage !== null) return <Navigate replace to={quotePage} state={{ [QUOTE_LED_NOTICE]: 'opportunity' }} />;
   }
 
   const onMoved = (result: OpportunityTransitionResult): void => {

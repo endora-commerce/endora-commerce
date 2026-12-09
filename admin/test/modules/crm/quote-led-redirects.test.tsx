@@ -40,9 +40,9 @@ const ON = { 'crm.quote_led_mode': true };
 
 function Arrived(): ReactElement {
   const location = useLocation();
-  const notice = (location.state as Record<string, unknown> | null)?.quoteLedCreateNotice === true;
+  const notice = (location.state as Record<string, unknown> | null)?.quoteLedNotice;
   return (
-    <output data-testid="arrived">{`${location.pathname}${location.search}${notice ? ' +notice' : ''}`}</output>
+    <output data-testid="arrived">{`${location.pathname}${location.search}${typeof notice === 'string' ? ` +${notice}` : ''}`}</output>
   );
 }
 
@@ -75,18 +75,18 @@ const arrived = async (): Promise<string> => (await screen.findByTestId('arrived
 describe('quote-led redirects', () => {
   it('leads the list to the Quotes board, keeping the filters and dropping the view', async () => {
     renderCrm(<App />, { path: '/crm/opportunities?view=list&q=fleet', surfaceFlags: ON });
-    expect(await arrived()).toBe('/crm/board?q=fleet');
+    expect(await arrived()).toBe('/crm/board?q=fleet +list');
   });
 
   it('leads the create address to the board, which is told to say why', async () => {
     renderCrm(<App />, { path: '/crm/opportunities/new', surfaceFlags: ON });
-    expect(await arrived()).toBe('/crm/board +notice');
+    expect(await arrived()).toBe('/crm/board +create');
   });
 
   it("leads a quote's Opportunity to its quote, tab and Event mapped, once the read succeeded", async () => {
     current = detail({ id: OPPORTUNITY_ID, quoteRequest: { id: QUOTE_ID, businessId: 'Q-2026-0042' } });
     renderCrm(<App />, { path: `/crm/opportunities/${OPPORTUNITY_ID}?tab=events&event=e1`, surfaceFlags: ON });
-    expect(await arrived()).toBe(`/quote-requests/${QUOTE_ID}?tab=crm.events&event=e1`);
+    expect(await arrived()).toBe(`/quote-requests/${QUOTE_ID}?tab=crm.events&event=e1 +opportunity`);
   });
 
   it("keeps a reader who may not open quotes on the Opportunity's own page (A-4)", async () => {

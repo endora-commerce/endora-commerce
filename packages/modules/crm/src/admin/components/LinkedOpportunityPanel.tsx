@@ -197,6 +197,7 @@ function LinkActions(props: {
         errorMessage(
           failure,
           documentKind === 'order' ? t('orderPanel.pick.failed') : t('orderPanel.pick.failedQuoteRequest'),
+          t,
         ),
       );
       setBusy(false);

@@ -19,7 +19,7 @@ export interface CalendarServiceDeps {
   /** `admin_users`' port — lazy, resolved per call, never captured. */
   adminUsers: AdminUserReadPort;
   /** `specs/203-quote-led-crm/` research R-13 — which Opportunities are an active quote's. */
-  quoteLed?: Pick<QuoteLedGuard, 'activeQuotesOf'>;
+  quoteLed?: Pick<QuoteLedGuard, 'quotesForReader'>;
 }
 
 interface CalendarRow {
@@ -129,11 +129,11 @@ export class CalendarService {
     const [assignees, quotes] = await Promise.all([
       assigneeIds.length > 0 ? this.deps.adminUsers.findByIds(assigneeIds) : Promise.resolve([]),
       this.deps.quoteLed
-        ? this.deps.quoteLed.activeQuotesOf(
+        ? this.deps.quoteLed.quotesForReader(
             this.deps.emFactory(),
             page.map((row) => row.opportunity_id),
           )
-        : Promise.resolve(new Map<string, { id: string; businessId: string }>()),
+        : Promise.resolve(new Map<string, { id?: string; businessId: string }>()),
     ]);
     const names = new Map(
       assignees.map((admin) => [admin.id, `${admin.firstName} ${admin.lastName}`.trim() || admin.email]),

@@ -24,7 +24,7 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { crmApi } from '../api.js';
-import { BOARD_PATH, QUOTE_LED_CREATE_NOTICE } from '../lib/opportunity-address.js';
+import { BOARD_PATH, QUOTE_LED_NOTICE } from '../lib/opportunity-address.js';
 import {
   AssigneeLookup,
   ContactLookup,
@@ -89,7 +89,7 @@ type CreateValues = {
  */
 export function OpportunityCreatePage(): ReactNode {
   const quoteLed = useModulePresence().surfaceFlag('crm.quote_led_mode') === true;
-  if (quoteLed) return <Navigate replace to={BOARD_PATH} state={{ [QUOTE_LED_CREATE_NOTICE]: true }} />;
+  if (quoteLed) return <Navigate replace to={BOARD_PATH} state={{ [QUOTE_LED_NOTICE]: 'create' }} />;
   return <OpportunityCreateForm />;
 }
 

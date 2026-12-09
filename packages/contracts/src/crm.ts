@@ -522,9 +522,10 @@ export const OpportunitySummarySchema = z.object({
   payerOrganization: z.object({ id: z.string().uuid(), name: z.string() }).optional(),
   /**
    * `specs/203-quote-led-crm/` FR-048 — the quote this Opportunity belongs to, only while
-   * quote-led mode is on and the Opportunity was created for it; omitted otherwise.
+   * quote-led mode is on and the Opportunity was created for it; omitted otherwise. `id` only for
+   * a reader who may open quotes (`rfqs:handle`); the number always (A-11).
    */
-  quoteRequest: z.object({ id: z.string().uuid(), businessId: z.string() }).optional(),
+  quoteRequest: z.object({ id: z.string().uuid().optional(), businessId: z.string() }).optional(),
   /** `specs/203-quote-led-crm/` — `true` for an active quote's Opportunity; omitted otherwise. */
   quoteLed: z.literal(true).optional(),
   /**
@@ -1458,7 +1459,8 @@ export const CalendarEventSchema = z.object({
      * `specs/203-quote-led-crm/` research R-13 — the quote an active quote's Opportunity belongs
      * to, so the calendar leads to the quote page; omitted otherwise (FR-003).
      */
-    quoteRequest: z.object({ id: z.string().uuid(), businessId: z.string() }).optional(),
+    /** As on the summary: `id` only for a reader who may open quotes. */
+    quoteRequest: z.object({ id: z.string().uuid().optional(), businessId: z.string() }).optional(),
   }),
 });
 export type CalendarEvent = z.infer<typeof CalendarEventSchema>;

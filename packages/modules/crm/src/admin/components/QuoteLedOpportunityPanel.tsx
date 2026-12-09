@@ -7,16 +7,17 @@ import { useQuoteOpportunity } from '../zones/use-quote-opportunity.js';
 import { AssigneeName } from './AssigneeName.js';
 import { OpportunityCustomFields } from './OpportunityCustomFields.js';
 import { TagsSection } from './TagsSection.js';
+import { QuoteLedNotice, useQuoteLedNoticeReason } from './QuoteLedNotice.js';
 
 /**
- * `specs/203-quote-led-crm/` T063, FR-023, FR-024 — the quote's own sales record in the quote
+ * `specs/203-quote-led-crm/` T063, FR-023, FR-024 — the quote's own Opportunity in the quote
  * page's sidebar, in quote-led mode. The quote *is* the record here, so the panel names no
  * Opportunity to open and offers nothing to link or create (FR-030): it says where the sale
  * stands — stage, owner, value, payer — and lets a holder of `crm:write` keep its tags and
  * custom fields, the two things the quote does not set. The owner follows the quote's assigned
  * operator and the value is computed from the quote and its order, so both are read only.
  *
- * Without a sales record (the pairing is pending, failed, skipped or detached, or the quote
+ * Without an Opportunity (the pairing is pending, failed, skipped or detached, or the quote
  * predates the mode) it says so in one line — never why a pairing failed (FR-014).
  */
 export function QuoteLedOpportunityPanel(props: {
@@ -32,6 +33,7 @@ export function QuoteLedOpportunityPanel(props: {
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('crm:write');
   const { state, reload, accept } = useQuoteOpportunity(quoteRequestId);
+  const noticeReason = useQuoteLedNoticeReason();
 
   const unmanaged =
     (state.phase === 'ready' && state.pairing.legacy === true) ||
@@ -40,6 +42,8 @@ export function QuoteLedOpportunityPanel(props: {
 
   return (
     <EditorSection title={t('quotePanel.title')} className="mt-4" contentClassName="space-y-3">
+      {/* Checkpoint B — led here from the Opportunity's own address: say so, once. */}
+      {noticeReason === 'opportunity' ? <QuoteLedNotice text={t('quoteLed.opportunityNotice')} /> : null}
       {state.phase === 'loading' ? (
         <p role="status" className="text-sm text-muted-foreground">
           {t('quotePanel.loading')}

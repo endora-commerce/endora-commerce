@@ -13,6 +13,7 @@ import {
   detail,
   en,
   ORDER_ID,
+  pl,
   propagation,
   renderCrm,
   summary,
@@ -679,22 +680,80 @@ describe('OpportunityBoardPage — quote-led mode', () => {
     ).toBeInTheDocument();
   });
 
-  it('says, when sent from a create address, that a sale starts with a new quote', async () => {
+  it('says, when sent from a create address, that a sale starts with a new quote — and closes', async () => {
     renderCrm(<OpportunityBoardPage />, {
       path: '/crm/board',
       pattern: '/crm/board',
-      state: { quoteLedCreateNotice: true },
+      state: { quoteLedNotice: 'create' },
       surfaceFlags: { 'crm.quote_led_mode': true },
     });
     expect(await screen.findByText(en('quoteLed.createNotice'))).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: en('quoteLed.createNotice.action') })).toHaveAttribute(
-      'href',
-      '/quote-requests/new',
+    await userEvent.click(screen.getByRole('button', { name: core('common.action.close') }));
+    expect(screen.queryByText(en('quoteLed.createNotice'))).not.toBeInTheDocument();
+  });
+
+  it('says, when sent from the withdrawn list, why the board is shown', async () => {
+    renderCrm(<OpportunityBoardPage />, {
+      path: '/crm/board',
+      pattern: '/crm/board',
+      state: { quoteLedNotice: 'list' },
+      surfaceFlags: { 'crm.quote_led_mode': true },
+    });
+    expect(await screen.findByText(en('quoteLed.listNotice'))).toBeInTheDocument();
+  });
+
+  it('offers New quote as the primary action to a reader who may open quotes, and says closing stages follow the quote', async () => {
+    await renderQuotesBoard();
+    expect(screen.getByRole('link', { name: en('quoteLed.createNotice.action') })).toHaveAttribute('href', '/quote-requests/new');
+    expect(screen.getByText(en('quoteLed.board.closingNote'))).toBeInTheDocument();
+  });
+
+  it('offers no New quote to a reader who may not open quotes', async () => {
+    await renderQuotesBoard(['crm:read', 'crm:write']);
+    expect(screen.queryByRole('link', { name: en('quoteLed.createNotice.action') })).not.toBeInTheDocument();
+  });
+
+  it('refuses a drop of a quote card on a closing column, saying the quote sets it', async () => {
+    await renderQuotesBoard();
+    const quoted = current.columns[0]!.items.find((item) => item.quoteRequest !== undefined)!;
+    expect(handed?.canDrop?.(quoted, 'lost', 'new')).toBe(false);
+    const reason = en('errors.CRM_QUOTE_LED_MANAGED.closing_stage');
+    expect(handed?.labels.over(quoted, { status: STATUS.lost }, false)).toBe(
+      en('board.announce.overQuoteClosing', { title: quoted.title, status: 'Lost', reason }),
     );
+    expect(handed?.labels.refused(quoted, { status: STATUS.new }, { status: STATUS.lost })).toBe(
+      en('board.announce.refusedQuoteClosing', { title: quoted.title, from: 'New', reason }),
+    );
+    // A classic card keeps the workflow's own words.
+    expect(handed?.labels.over(FLEET, { status: STATUS.won }, false)).toBe(
+      en('board.announce.overRefused', { title: 'Fleet renewal', status: 'Won' }),
+    );
+  });
+
+  it('words a quote-led refusal in Polish for a Polish reader', async () => {
+    renderCrm(<OpportunityBoardPage />, {
+      path: '/crm/board',
+      pattern: '/crm/board',
+      language: 'pl',
+      surfaceFlags: { 'crm.quote_led_mode': true },
+    });
+    await screen.findByRole('link', { name: 'Fleet renewal' });
+    const said = handed?.labels.moveFailed(
+      FLEET,
+      { status: STATUS.new },
+      { status: STATUS.qualified },
+      new ApiError(409, {
+        error: { code: 'CRM_QUOTE_LED_MANAGED', message: 'server-side english', details: { code: 'closing_stage' } },
+      } as never),
+    );
+    expect(said).toContain(pl('errors.CRM_QUOTE_LED_MANAGED.closing_stage'));
+    expect(said).not.toContain('server-side english');
   });
 
   it('with the mode off is the board it always was', async () => {
     await renderBoard();
     expect(screen.queryByRole('heading', { level: 1, name: en('nav.quotesBoard.label') })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: en('quoteLed.createNotice.action') })).not.toBeInTheDocument();
+    expect(screen.queryByText(en('quoteLed.board.closingNote'))).not.toBeInTheDocument();
   });
 });

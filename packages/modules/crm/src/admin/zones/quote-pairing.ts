@@ -1,5 +1,5 @@
 import type { AdminZoneProps, QuoteLedPairing } from '@endora-commerce/contracts';
-import { ApiError } from '@endora-commerce/admin-kit/lib';
+import { ApiError, onUnauthorized, useAuth, useSurfaceFlagsKey } from '@endora-commerce/admin-kit/lib';
 import { crmApi } from '../api.js';
 
 /**
@@ -18,6 +18,37 @@ import { crmApi } from '../api.js';
 export const PAIRING_REUSE_MS = 5_000;
 
 const shared = new Map<string, { readonly answer: Promise<QuoteLedPairing | null>; settledAt: number | null }>();
+
+/**
+ * Code review (Checkpoint B) — the answers are the reader's: who is signed in and what the
+ * surface flags say decide them. A change of either (sign-out and another sign-in, a mode flip)
+ * starts afresh, and so does a session the server ended (`401`): nothing one reader was answered
+ * is reused for another, or across a mode change.
+ */
+let scope: string | null = null;
+
+/** Say whose answers these are; a new reader or flag set drops the old ones. */
+export function setQuotePairingScope(next: string): void {
+  if (scope !== null && scope !== next) shared.clear();
+  scope = next;
+}
+
+onUnauthorized(() => {
+  forgetQuotePairings();
+});
+
+/**
+ * Keep the shared answers to the session reading them: mounted by every CRM surface on the quote
+ * page (the tabs and the sidebar panel), so a sign-in as someone else, or a flag change, drops
+ * what the previous one was told before anything reads it again.
+ */
+export function useQuotePairingScope(): void {
+  const me = useAuth().me;
+  const flags = useSurfaceFlagsKey();
+  const next = `${me?.adminUser.id ?? ''}|${flags}`;
+  // During render, not in an effect: the reads this render starts must already see the new scope.
+  setQuotePairingScope(next);
+}
 
 /**
  * The pairing, or `null` when the caller may not read the quote (404 — `crm:read` without
@@ -53,6 +84,7 @@ export function readQuotePairing(quoteRequestId: string, signal?: AbortSignal): 
 /** Forget every shared answer — after a write that changes a pairing, and between tests. */
 export function forgetQuotePairings(): void {
   shared.clear();
+  scope = null;
 }
 
 /**

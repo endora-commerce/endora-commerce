@@ -237,8 +237,10 @@ interface CrmCradle {
 export function registerModule(ctx: ModuleContext): void {
   // `specs/203-quote-led-crm/` research R-10 — the operator acts quote-led mode refuses, asked by
   // the services' operator methods (the routes and `opportunityCommandPort` alike).
-  const crmQuoteLedGuard = new QuoteLedGuard(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'), () =>
-    effectiveState.isPresent('quote_requests'),
+  const crmQuoteLedGuard = new QuoteLedGuard(
+    lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+    () => effectiveState.isPresent('quote_requests'),
+    (adminUserId) => createMayOpenQuotes(lazyPort<PermissionReadPort>(ctx, 'permissionService'))(adminUserId),
   );
   // `specs/203-quote-led-crm/` research R-13 — where a link to an Opportunity leads, for a recipient.
   const crmActiveQuotesOf: ActiveQuotesOf = (opportunityIds) =>

@@ -12,7 +12,9 @@ RT17 (a dated amendment line is added there in T059).
 surfaceFlag: z.boolean().optional(),
 
 // The effective-state payload the shell reads for module presence gains:
-surfaceFlags: z.record(z.string(), z.boolean()),   // code → global value, declared flags only
+surfaceFlags: SurfaceFlagsSchema.optional(),       // code → global value, declared flags only
+// Optional on the wire (an older server omits it), always sent by this one: an absent payload
+// reads as "no flags", so every conditioned surface stays hidden (fail closed).
 
 // CT/admin-contributions.ts and CT/admin-actions.ts
 export const SurfaceSettingConditionSchema = z.object({
@@ -28,6 +30,9 @@ export const SurfaceSettingConditionSchema = z.object({
   reads as **not visible** — fail closed.
 - The composer refuses a `whenSetting.code` that no manifest declares with `surfaceFlag: true`
   (`whenSetting-undeclared`).
+- **Refresh.** The session reads the flags with module presence. A write on the Settings page
+  refreshes them in that session (nav, palette, zones follow at once); any other session sees the
+  change after its next reload.
 - The payload is refreshed whenever the presence payload is (the shell's existing re-read after a
   settings write); a changed flag re-renders the sidebar and palette without reload.
 - Contract-surface rows: the new optional fields are *Manifest extension fields*/declaration

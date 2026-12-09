@@ -4,6 +4,7 @@ import { useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { crmApi } from '../api.js';
 import { LinkedOpportunityPanel } from '../components/LinkedOpportunityPanel.js';
 import { QuoteLedOpportunityPanel } from '../components/QuoteLedOpportunityPanel.js';
+import { useQuotePairingScope } from './quote-pairing.js';
 
 /**
  * CRM's contribution to `quote_request.detail.sidebar`: the Opportunity a Quote
@@ -11,7 +12,7 @@ import { QuoteLedOpportunityPanel } from '../components/QuoteLedOpportunityPanel
  * is the component the Order screen has; this file says the document is a
  * Quote Request and how a Quote Request's Organization is read.
  *
- * `specs/203-quote-led-crm/` T063 — in quote-led mode the quote has its own sales record, shown
+ * `specs/203-quote-led-crm/` T063 — in quote-led mode the quote has its own Opportunity, shown
  * by `QuoteLedOpportunityPanel` (no link, create or open). With the mode off the panel is the
  * one it always was. The flag is a display rule: the server refuses a link in the mode anyway.
  */
@@ -22,6 +23,8 @@ const loadOrganizationId = (quoteRequestId: string): Promise<string | null> =>
 
 export function QuoteRequestOpportunity({ quoteRequestId }: QuoteRequestOpportunityProps): ReactNode {
   const quoteLed = useModulePresence().surfaceFlag('crm.quote_led_mode') === true;
+  // The quote page's shared pairing answers belong to this reader and these flags.
+  useQuotePairingScope();
   const classic = (
     <LinkedOpportunityPanel
       documentKind="quote_request"

@@ -3,6 +3,7 @@ import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { isQuoteLedMode } from '../domain/quote-led-mode.js';
+import { getTenantContext } from '@endora-commerce/platform/tenancy';
 
 /** The acts quote-led mode refuses an operator (`specs/203-quote-led-crm/` research R-10). */
 export type QuoteLedManagedToken =
@@ -15,13 +16,13 @@ export type QuoteLedManagedToken =
   | 'delete';
 
 const SENTENCES: Readonly<Record<QuoteLedManagedToken, string>> = {
-  create: 'Sales records follow quotes in this installation. Create a quote instead.',
-  link: 'Sales records follow quotes in this installation. Create a quote instead.',
+  create: 'Opportunities follow quotes in this installation. Create a quote instead.',
+  link: 'Opportunities follow quotes in this installation. Create a quote instead.',
   owner: "The owner follows the quote's assigned operator.",
   value: 'The value is calculated from the quote and its order.',
   managed_field: 'This is set from the quote.',
   closing_stage: "The quote's progress sets this stage.",
-  delete: 'This sales record belongs to a quote and is removed only with the mode off.',
+  delete: 'This opportunity belongs to a quote and is removed only with the mode off.',
 };
 
 /** 409 `CRM_QUOTE_LED_MANAGED`, the act as the refusal token (contracts/admin-api.md §4). */
@@ -45,6 +46,11 @@ export class QuoteLedGuard {
     private readonly settings: Pick<SettingsReadPort, 'get'>,
     /** Whether `quote_requests` is effectively present — a quote page to lead to; absent reads as present. */
     private readonly quoteRequestsPresent: () => boolean = () => true,
+    /**
+     * Whether an administrator may open quotes (`rfqs:handle`) — `quotesForReader` keeps a quote's
+     * id only for one who may. Unwired (a unit fixture), every reader keeps it.
+     */
+    private readonly mayOpenQuotes?: (adminUserId: string) => Promise<boolean>,
   ) {}
 
   modeOn(): Promise<boolean> {
@@ -77,6 +83,24 @@ export class QuoteLedGuard {
       [`{${[...new Set(opportunityIds)].join(',')}}`],
     );
     return new Map(rows.map((row) => [row.opportunity_id, { id: row.quote_request_id, businessId: row.quote_business_id }]));
+  }
+
+  /**
+   * `activeQuotesOf`, as the **acting reader** may see it (Checkpoint B security review): the
+   * quote's number always (A-11 — the Opportunity reads as its quote), its id only for a reader
+   * who may open quotes. A reader who may not gets nothing to follow or probe with; anyone who is
+   * not a signed-in administrator counts as one who may not.
+   */
+  async quotesForReader(
+    em: EntityManager,
+    opportunityIds: readonly string[],
+  ): Promise<Map<string, { id?: string; businessId: string }>> {
+    const quotes = await this.activeQuotesOf(em, opportunityIds);
+    if (quotes.size === 0 || this.mayOpenQuotes === undefined) return quotes;
+    const actor = getTenantContext()?.actor;
+    const may = actor?.kind === 'admin' && Boolean(actor.id) ? await this.mayOpenQuotes(actor.id as string) : false;
+    if (may) return quotes;
+    return new Map([...quotes].map(([opportunityId, quote]) => [opportunityId, { businessId: quote.businessId }]));
   }
 
   /** Refuses `token` while the mode is on — for any Opportunity (`create`, `link`). */

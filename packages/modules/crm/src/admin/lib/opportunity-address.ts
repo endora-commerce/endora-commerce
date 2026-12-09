@@ -161,10 +161,13 @@ export function boardAddressRedirect(search: string): string {
 export const BOARD_PATH = '/crm/board';
 
 /**
- * The navigation-state member the create address hands the Quotes board in quote-led mode, so
- * the board says why the reader is there instead of a create screen (FR-030).
+ * The navigation-state member a quote-led redirect hands the screen it leads to, so that screen
+ * says why the reader is there (FR-030, FR-032): from the create address, from the withdrawn
+ * list, or from an Opportunity's own address to its quote.
  */
-export const QUOTE_LED_CREATE_NOTICE = 'quoteLedCreateNotice';
+export const QUOTE_LED_NOTICE = 'quoteLedNotice';
+
+export type QuoteLedNoticeReason = 'create' | 'list' | 'opportunity';
 
 /**
  * `specs/203-quote-led-crm/` FR-032, Q3 — where the Opportunities page sends a reader in
@@ -266,8 +269,11 @@ export const QUOTE_PAGE_TAB_OF: Readonly<Record<string, string | null>> = {
 /** The fields of a summary, a detail, a board card or a calendar entry this reads. */
 export interface OpportunityAddressee {
   readonly id: string;
-  /** Present only for an active quote's Opportunity while quote-led mode is on. */
-  readonly quoteRequest?: { readonly id: string; readonly businessId: string } | undefined;
+  /**
+   * Present only for an active quote's Opportunity while quote-led mode is on; its `id` only for
+   * a reader the server lets open quotes.
+   */
+  readonly quoteRequest?: { readonly id?: string | undefined; readonly businessId: string } | undefined;
 }
 
 export interface OpportunityHrefOptions {
@@ -291,7 +297,7 @@ export function opportunityHref(
 ): string | null {
   const params = new URLSearchParams();
   if (opportunity.quoteRequest !== undefined) {
-    if (!can(QUOTE_PAGE_PERMISSION)) return null;
+    if (!can(QUOTE_PAGE_PERMISSION) || opportunity.quoteRequest.id === undefined) return null;
     if (options.tab !== undefined) {
       const mapped = Object.prototype.hasOwnProperty.call(QUOTE_PAGE_TAB_OF, options.tab)
         ? QUOTE_PAGE_TAB_OF[options.tab]

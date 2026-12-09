@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OpportunityDetail, QuoteLedPairing } from '@endora-commerce/contracts';
 import { crmApi } from '../api.js';
-import { pairedOpportunityId, readQuotePairing } from './quote-pairing.js';
+import { pairedOpportunityId, readQuotePairing, useQuotePairingScope } from './quote-pairing.js';
 
 /**
  * `specs/203-quote-led-crm/` T061, T063 — the quote's own Opportunity, read for a CRM surface on
@@ -27,6 +27,7 @@ export interface QuoteOpportunity {
 }
 
 export function useQuoteOpportunity(quoteRequestId: string): QuoteOpportunity {
+  useQuotePairingScope();
   const [state, setState] = useState<QuoteOpportunityState>({ phase: 'loading' });
   const sequence = useRef(0);
 
@@ -41,7 +42,9 @@ export function useQuoteOpportunity(quoteRequestId: string): QuoteOpportunity {
       }
       const opportunity = await crmApi.getOpportunity(opportunityId);
       if (current === sequence.current) setState({ phase: 'ready', pairing, opportunity });
-    } catch {
+    } catch (failure) {
+      // Kept in full for the operator's console: the screen says only that the read failed.
+      console.error('[crm] the quote page could not read its Opportunity', { quoteRequestId, failure });
       if (current === sequence.current) setState({ phase: 'failed' });
     }
   }, [quoteRequestId]);

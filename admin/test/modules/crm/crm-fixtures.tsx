@@ -78,6 +78,11 @@ export function en(key: string, params?: Record<string, string | number>): strin
   return sentence(CRM_BUNDLE, 'crm', key, params);
 }
 
+/** The Polish sentence of one of the module's own keys. */
+export function pl(key: string, params?: Record<string, string | number>): string {
+  return sentence(CRM_BUNDLE_PL, 'crm', key, params);
+}
+
 /** The English sentence of a key the host's shared bundle owns. */
 export function core(key: string, params?: Record<string, string | number>): string {
   return sentence(CORE_BUNDLE, 'core', key, params);

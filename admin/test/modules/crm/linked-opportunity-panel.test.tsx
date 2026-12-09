@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
@@ -129,6 +129,18 @@ describe('crm contributes the order detail zone', () => {
     expect(getSpy.mock.calls.map(([path]) => path)).toEqual([DOCUMENT_URL]);
   });
 
+  it("names a quote's Opportunity by its number and opens the quote — plain text without rfqs:handle (A-4)", async () => {
+    const QUOTE = '00000000-0000-4000-8000-0000000009a7';
+    linked = { ...LINKED, quoteRequest: { id: QUOTE, businessId: 'Q-2026-0042' } };
+    renderZone({ permissions: ['crm:read', 'orders:read', 'rfqs:handle'] });
+    expect(await screen.findByRole('link', { name: /Q-2026-0042/ })).toHaveAttribute('href', `/quote-requests/${QUOTE}`);
+    cleanup();
+    linked = { ...LINKED, quoteRequest: { businessId: 'Q-2026-0042' } };
+    renderZone({ permissions: ['crm:read', 'orders:read'] });
+    expect(await screen.findByText('Q-2026-0042')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Q-2026-0042/ })).toBeNull();
+  });
+
   it('offers "Create opportunity" for an unlinked order, carrying the organization and the order', async () => {
     renderZone();
     expect(await screen.findByText(en('orderPanel.none'))).toBeTruthy();
@@ -253,11 +265,11 @@ describe('crm on the quote page sidebar, in quote-led mode', () => {
     });
   });
 
-  function renderQuoteZone(options: { mode?: boolean; permissions?: readonly string[] } = {}): void {
+  function renderQuoteZone(options: { mode?: boolean; permissions?: readonly string[]; state?: unknown } = {}): void {
     renderWithI18n(
       withSession(
         <AppLanguageContext.Provider value={{ language: 'en', setLanguage: (): void => {} }}>
-          <MemoryRouter initialEntries={[`/quote-requests/${QUOTE_ID}`]}>
+          <MemoryRouter initialEntries={[{ pathname: `/quote-requests/${QUOTE_ID}`, state: options.state }]}>
             <AdminZone name="quote_request.detail.sidebar" props={{ quoteRequestId: QUOTE_ID }} />
           </MemoryRouter>
         </AppLanguageContext.Provider>,
@@ -275,6 +287,14 @@ describe('crm on the quote page sidebar, in quote-led mode', () => {
       { crm: CRM_BUNDLE_EN },
     );
   }
+
+  it("says, once, that the reader was led here from the Opportunity's own address", async () => {
+    renderQuoteZone({ state: { quoteLedNotice: 'opportunity' } });
+    const panel = await screen.findByRole('region', { name: en('quotePanel.title') });
+    expect(within(panel).getByText(en('quoteLed.opportunityNotice'))).toBeTruthy();
+    await userEvent.click(within(panel).getByRole('button', { name: /close/i }));
+    expect(within(panel).queryByText(en('quoteLed.opportunityNotice'))).toBeNull();
+  });
 
   it('shows stage, owner, value and payer, with no link, create or open', async () => {
     renderQuoteZone();

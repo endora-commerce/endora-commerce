@@ -155,6 +155,11 @@ describe("the quote page's CRM tabs", () => {
     expect(getSpy.mock.calls.filter(([path]) => path === PAIRING_PATH)).toHaveLength(1);
   });
 
+  it('draws the CRM tabs for a reader with crm:read but without rfqs:handle (Q8: reach to the quote decides)', async () => {
+    render({ permissions: ['crm:read'] });
+    await waitFor(() => expect(strip().filter((entry) => entry.endsWith('|crm'))).toHaveLength(5));
+  });
+
   it('names the messages tab *Internal messages*, apart from the customer messages', () => {
     expect(en('quoteTabs.messages')).toBe('Internal messages');
   });
