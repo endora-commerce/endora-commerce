@@ -117,10 +117,12 @@ RUN pnpm --filter "backend^..." run build
 # 091's fifth artefact is `admin/src/modules.generated.ts`, whose path is derived from the
 # workspace member declaring the `"@/*"` tsconfig alias, and `admin/` is not copied here —
 # so `composer:generate` raised `AdminLayoutUnresolvableError`, correctly, and `tsc` never
-# ran. Tolerating the absence was rejected: `admin/package.json` *is* here (the manifests
-# stage collects every member's), so from inside the image "the admin application was not
-# copied" and "the admin application stopped declaring its alias" are the same observation,
-# and a tolerance would have to guess. Copying `admin/` was rejected too — this is the final
+# ran. Tolerating the absence was rejected: when that was decided `admin/package.json` was
+# here (the manifests stage then collected every member's), so from inside the image "the
+# admin application was not copied" and "the admin application stopped declaring its alias"
+# were the same observation, and a tolerance would have had to guess. The manifests stage now
+# copies only the backend and `packages/`, so not even the admin's manifest arrives, and
+# generation still has nothing here to derive from. Copying `admin/` was rejected too — this is the final
 # stage, so its sources would ship in the production image, and an admin-only commit would
 # invalidate both `RUN … build` layers.
 #

@@ -154,18 +154,44 @@ function memberOfManifestPath(path: string): string | null {
  * `COPY packages/ …`, one member for its own `package.json`. A stage that builds
  * its output some other way is not credited — it is reported as unreadable,
  * because a supply this test cannot read agrees with everything.
+ *
+ * A copy is credited only when the collector can see it where the workspace
+ * expects it: it stands **before** the collector's `RUN`, and it lands at its
+ * own path (`COPY packages/ packages/`, `COPY admin/package.json admin/`,
+ * root files into `./`). A copy after the collector, or one moved to another
+ * path, reaches no member.
+ *
+ * One limit, stated rather than modelled: `.dockerignore` is not read. It can
+ * only remove what a copy names, and the members it removes in this repository
+ * (`docs`) are members no image installs or builds — so a member it hid would
+ * also be a member whose sources never arrive, which the containment below
+ * does not ask about.
  */
+function landsAtOwnPath(source: string, destination: string | null): boolean {
+  if (destination === null) return false;
+  const from = source.replace(/\/$/, '');
+  const to = destination.replace(/^\.\//, '').replace(/\/$/, '');
+  if (from === to || (from === '.' && (to === '' || to === '.'))) return true;
+  // A file copied into a directory keeps its name: `COPY admin/package.json admin/`.
+  if (destination.endsWith('/') || to === '' || to === '.') {
+    const base = to === '' || to === '.' ? '' : `${to}/`;
+    return `${base}${from.slice(from.lastIndexOf('/') + 1)}` === from;
+  }
+  return false;
+}
+
 function membersDerivedBy(stage: DockerStage, members: readonly string[]): ReadonlySet<string> | null {
-  const runsCollector = stage.instructions.some(
+  const collector = stage.instructions.findIndex(
     (instruction) =>
       instruction.keyword === 'RUN' && instruction.rest.includes('collect-workspace-manifests.sh'),
   );
-  if (!runsCollector) return null;
+  if (collector === -1) return null;
   const reached = new Set<string>();
-  for (const instruction of stage.instructions) {
+  for (const instruction of stage.instructions.slice(0, collector)) {
     const copy = readCopy(instruction);
     if (copy === null || copy.fromStage !== null) continue;
     for (const path of copy.sources) {
+      if (!landsAtOwnPath(path, copy.destination)) continue;
       const manifestOf = memberOfManifestPath(path);
       if (manifestOf !== null) {
         reached.add(manifestOf);
@@ -392,6 +418,17 @@ describe('the containment is decided by reading the file, not by trusting its sh
     const findings = analyse('fixture/Dockerfile', narrowed, MEMBERS_FIXTURE);
     expect(findings.map((finding) => finding.kind)).toEqual(['unsupplied-member']);
     expect(findings[0]?.detail).toContain('packages/modules/blog');
+
+    // A copy the collector runs before, or one moved somewhere else, is not what it read.
+    const late = subtrees
+      .replace('COPY packages/ packages/\nRUN sh scripts/collect-workspace-manifests.sh /manifests', 'RUN sh scripts/collect-workspace-manifests.sh /manifests\nCOPY packages/ packages/');
+    expect(analyse('fixture/Dockerfile', late, MEMBERS_FIXTURE).map((finding) => finding.detail).join('\n')).toContain(
+      'packages/modules/blog',
+    );
+    const moved = subtrees.replace('COPY packages/ packages/\nRUN sh', 'COPY packages/ vendor/\nRUN sh');
+    expect(analyse('fixture/Dockerfile', moved, MEMBERS_FIXTURE).map((finding) => finding.detail).join('\n')).toContain(
+      'packages/modules/blog',
+    );
   });
 
   it('reports a file with no install rather than passing it vacuously', () => {
