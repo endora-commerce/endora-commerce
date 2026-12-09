@@ -18,7 +18,7 @@ function request(headers: Record<string, string> = {}): Request {
 
 describe('GET /api/i18n/catalogue', () => {
   it('answers every shipped locale in the contract’s shape', async () => {
-    const response = await GET(request());
+    const response = GET(request());
 
     expect(response.status).toBe(200);
     const body = StorefrontCatalogueResponseSchema.parse(await response.json());
@@ -28,7 +28,7 @@ describe('GET /api/i18n/catalogue', () => {
   });
 
   it('carries a content hash as its ETag', async () => {
-    const response = await GET(request());
+    const response = GET(request());
     const body = StorefrontCatalogueResponseSchema.parse(await response.json());
 
     expect(body.hash).toMatch(/^[0-9a-f]{64}$/);
@@ -47,17 +47,17 @@ describe('GET /api/i18n/catalogue', () => {
         : value;
     const expected = createHash('sha256').update(JSON.stringify(canonical(MESSAGES))).digest('hex');
 
-    const body = StorefrontCatalogueResponseSchema.parse(await (await GET(request())).json());
+    const body = StorefrontCatalogueResponseSchema.parse(await GET(request()).json());
 
     expect(body.hash).toBe(expected);
   });
 
   it('answers 304 with no body to a matching If-None-Match', async () => {
-    const first = await GET(request());
+    const first = GET(request());
     const etag = first.headers.get('etag')!;
 
     for (const presented of [etag, `W/${etag}`, `"other", ${etag}`, '*']) {
-      const response = await GET(request({ 'if-none-match': presented }));
+      const response = GET(request({ 'if-none-match': presented }));
       expect(response.status, presented).toBe(304);
       expect(await response.text()).toBe('');
       expect(response.headers.get('etag')).toBe(etag);
@@ -65,7 +65,7 @@ describe('GET /api/i18n/catalogue', () => {
   });
 
   it('answers the catalogue to a stale If-None-Match', async () => {
-    const response = await GET(request({ 'if-none-match': '"0000"' }));
+    const response = GET(request({ 'if-none-match': '"0000"' }));
     expect(response.status).toBe(200);
     StorefrontCatalogueResponseSchema.parse(await response.json());
   });

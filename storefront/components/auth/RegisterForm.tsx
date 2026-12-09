@@ -13,12 +13,13 @@ import {
 } from 'react';
 import { JOIN_REQUEST_NOTE_MAX } from '@endora-commerce/contracts';
 import { CountryPicker } from '../../lib/dictionary/pickers/CountryPicker';
-import { tForLocale } from '../../lib/i18n/messages';
+import type { Translator } from '../../lib/i18n/messages';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 // Type only: the read module reaches `next/headers`, which a client module may not import.
 import type { RegistrationCustomFields } from '../../lib/api/custom-field-input';
 import { CustomFieldInputs } from './CustomFieldInputs';
 
-type Translate = ReturnType<typeof tForLocale>;
+type Translate = Translator;
 type MessageKey = Parameters<Translate>[0];
 import { format } from '../../lib/i18n/format';
 import {
@@ -119,7 +120,7 @@ export function RegisterForm({
   /** Feature 175 — the custom fields open on registration; none by default. */
   customFields?: RegistrationCustomFields;
 }): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const [state, formAction] = useActionState(action, initialState);
   const [company, setCompany] = useState<CompanyValues>(() => companyOf(initialState.values));
   const [lookup, setLookup] = useState<RegisterLookupState | null>(initialState.lookup);

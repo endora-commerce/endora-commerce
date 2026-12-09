@@ -10,6 +10,13 @@
  *
  * A form a language has beyond these four (`zero`, `two`) falls back to
  * `other`, so a key is never missing.
+ *
+ * Prefer `t.plural(base, count)` (`./messages`, spec 206): it selects the form
+ * with the rules of the language whose group answers — the page's, or English
+ * when the page's language has no text for the group — so forms are never mixed
+ * across languages (FR-015). `pluralKey` selects with the reader's rules and
+ * then falls back key by key, which is right only for a language the catalogue
+ * ships whole.
  */
 export type PluralForm = 'one' | 'few' | 'many' | 'other';
 

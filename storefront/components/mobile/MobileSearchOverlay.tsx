@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { getSuggestions, SearchSuggestError, type SuggestResponse } from '../../lib/api/search';
 import { toAbsoluteAssetUrl } from '../../lib/asset-url';
 import { LocalizedLink } from '../../lib/i18n/localized-link';
-import { tForLocale } from '../../lib/i18n/messages';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 const DEBOUNCE_MS = 200;
 
@@ -26,7 +26,7 @@ export function MobileSearchOverlay(props: {
   /** Category/brand shortcut pills (top departments from the megamenu). */
   quickLinks?: { label: string; href: string }[];
 }): ReactNode {
-  const t = tForLocale(props.locale);
+  const t = useTranslator(props.locale);
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState('');
   const [response, setResponse] = useState<SuggestResponse | null>(null);

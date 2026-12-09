@@ -1,6 +1,7 @@
-import { Fragment, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { MESSAGES, type MessageKey } from '../i18n/messages';
 import { pluralForm } from '../i18n/plural';
+import { renderRich } from '../i18n/rich';
 
 /**
  * Small catalogue helpers for the account area (issue #85): counted sentences,
@@ -30,17 +31,14 @@ export function codeLabel(t: Translate, prefix: string, code: string): string {
  * number, a link — rather than strings (`format` covers those). The sentence
  * stays whole in the catalogue, so each language places the markup where its
  * own word order puts it. A placeholder with no value is left as written.
+ *
+ * Since spec 206 this is the value half of `renderRich` (`lib/i18n/rich.tsx`),
+ * which also renders a message's own `<b>`, `<i>` and `<link>` tags as
+ * elements; a sentence with none renders exactly as it did. For a key whose
+ * text an operator may format, prefer `t.rich(key, { values, links })`.
  */
 export function richText(template: string, values: Readonly<Record<string, ReactNode>>): ReactNode {
-  const parts = template.split(/\{(\w+)\}/g);
-  return parts.map((part, i) => {
-    if (i % 2 === 0) return part === '' ? null : <Fragment key={i}>{part}</Fragment>;
-    return Object.prototype.hasOwnProperty.call(values, part) ? (
-      <Fragment key={i}>{values[part]}</Fragment>
-    ) : (
-      <Fragment key={i}>{`{${part}}`}</Fragment>
-    );
-  });
+  return renderRich(template, { values });
 }
 
 /** The catalogue key of a quote request's status badge (`RfqStatus` is the API's own wording). */

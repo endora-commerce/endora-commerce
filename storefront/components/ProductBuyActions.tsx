@@ -5,7 +5,6 @@ import { addRfqDraftItem } from '../lib/rfqDraft';
 import { trackAddToCart, trackAddToQuoteRequest, type GaLineItem } from '../lib/analytics/ecommerce';
 import { ADD_TO_CART_IDLE, type AddToCartResult } from '../lib/cartAddState';
 import { quoteAddButtonLabel } from '../lib/buyActionLabels';
-import { tForLocale } from '../lib/i18n/messages';
 import {
   clampQuantity,
   minimumStatement,
@@ -15,6 +14,7 @@ import {
 } from '../lib/orderMinimum';
 import { CartAddedPopup } from './CartAddedPopup';
 import { CartSubmitButton } from './CartSubmitButton';
+import { useTranslator } from '../lib/i18n/translation-overrides';
 
 /**
  * PDP purchase row: a single styled quantity input shared by both the
@@ -98,7 +98,7 @@ export function ProductBuyActions({
   leadingAction,
   compareAction,
 }: ProductBuyActionsProps): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const singlePiece = singlePieceLabel ?? t('product.packaging.singlePiece');
   const pieces = piecesLabel ?? t('product.packaging.pieces');
   const units = packagingUnits ?? [];

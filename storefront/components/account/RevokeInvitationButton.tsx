@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { tForLocale } from '../../lib/i18n/messages';
 import { richText } from '../../lib/account/labels';
 import { accessConfirmDialog } from './AccessConfirmDialog';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * "Revoke" control for a pending invitation on `/organization/members`
@@ -29,7 +29,7 @@ export function RevokeInvitationButton({
   triggerClassName?: string;
   revokeAction: (formData: FormData) => void | Promise<void>;
 }): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const [failed, setFailed] = useState(false);
 
   return accessConfirmDialog({

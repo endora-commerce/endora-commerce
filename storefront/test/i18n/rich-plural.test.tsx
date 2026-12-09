@@ -70,7 +70,7 @@ describe('t.plural — group fallback (FR-015)', () => {
 
   it('fills {count} with the number formatted for the reader unless the caller formats it', () => {
     const t = tForLocale('pl-PL', none('pl-PL'));
-    expect(t.plural('chrome.miniCart.count', 1234)).toBe(`${(1234).toLocaleString('pl-PL')} pozycji w koszyku`);
+    expect(t.plural('chrome.miniCart.count', 12345)).toBe(`${(12345).toLocaleString('pl-PL')} pozycji w koszyku`);
     expect(t.plural('chrome.miniCart.count', 2, { count: 'dwie' })).toBe('dwie pozycje w koszyku');
   });
 
