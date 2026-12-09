@@ -20,9 +20,11 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { Alert, AlertDescription, Badge, Button, EmptyState, Select } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Badge, Button, EmptyState, Label, Select } from '@endora-commerce/admin-kit/ui';
 import {
+  getSalesChannelName,
   getTranslationSummary,
+  listModuleNames,
   listTranslationLanguages,
   listTranslations,
   type TranslationKeyRef,
@@ -36,6 +38,8 @@ import { countLabel, formatPercent, type Translate } from '../lib/labels.js';
 const MAX_PAGE_SIZE = 100;
 
 const READ_PERMISSION = 'translations:read';
+const WRITE_PERMISSION = 'translations:write';
+const MODULES_READ_PERMISSION = 'platform.modules.read';
 
 /** The statuses that need an operator — the stale-override report (FR-043). */
 const ATTENTION_STATUSES = ['base_changed', 'incompatible', 'orphaned'] as const satisfies readonly TranslationOverrideStatus[];
@@ -63,7 +67,10 @@ function TextCell({ row, language, t, badges }: { row: TranslationRow; language:
   return (
     <div className="space-y-1">
       {text === null ? (
-        <span className="text-muted-foreground">—</span>
+        <span className="text-muted-foreground">
+          <span aria-hidden="true">—</span>
+          <span className="sr-only">{t('translations.inherited.missing')}</span>
+        </span>
       ) : (
         <span className="line-clamp-2 whitespace-pre-wrap break-words" lang={language}>
           {text}
@@ -90,9 +97,10 @@ function CompletenessDialog(props: {
   uiLanguage: string;
   languageLabel: string;
   summary: TranslationSummary['languages'][number] | undefined;
+  moduleName: (id: string) => string;
   onClose: () => void;
 }): ReactNode {
-  const { t, uiLanguage, languageLabel, summary, onClose } = props;
+  const { t, uiLanguage, languageLabel, summary, moduleName, onClose } = props;
   const percent = (value: number): string => formatPercent(value, uiLanguage);
   return (
     <ModalDialog
@@ -127,10 +135,10 @@ function CompletenessDialog(props: {
             <h3 className="font-medium">{t('translations.completeness.byModule')}</h3>
             <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
               {Object.entries(summary.completeness.byModule)
-                .sort(([a], [b]) => a.localeCompare(b))
+                .sort(([a], [b]) => moduleName(a).localeCompare(moduleName(b), uiLanguage))
                 .map(([moduleId, value]) => (
                   <div key={moduleId} className="contents">
-                    <dt className="font-mono">{moduleId}</dt>
+                    <dt>{moduleName(moduleId)}</dt>
                     <dd className="text-end tabular-nums">{percent(value)}</dd>
                   </div>
                 ))}
@@ -158,6 +166,9 @@ export function TranslationsPage(): ReactNode {
   const { language: uiLanguage } = useTranslationContext();
   const { hasPermission } = useAuth();
   const canRead = hasPermission(READ_PERMISSION);
+  const canWrite = hasPermission(WRITE_PERMISSION);
+  // Module names come from the platform screen's API, behind its own code; without it, ids.
+  const canReadModules = hasPermission(MODULES_READ_PERMISSION);
   const pager = useListPagination({ scope: 'i18n-translations', maxPageSize: MAX_PAGE_SIZE });
   const { resetPage, syncTotal } = pager;
   const { page, pageSize } = pager.query;
@@ -180,6 +191,9 @@ export function TranslationsPage(): ReactNode {
   const [completenessOpen, setCompletenessOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const languageId = useId();
+  const scopeId = useId();
+  const [moduleNames, setModuleNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const [channelName, setChannelName] = useState<string | null>(null);
 
   const scope = channelId ?? 'instance';
   const labelOf = useCallback(
@@ -256,12 +270,41 @@ export function TranslationsPage(): ReactNode {
     };
   }, [canRead, language, surface, namespace, query, scope, filter, page, pageSize, reloadKey, syncTotal, t]);
 
+  useEffect(() => {
+    if (!canRead || !canReadModules) return;
+    let alive = true;
+    listModuleNames()
+      .then((names) => {
+        if (alive) setModuleNames(names);
+      })
+      .catch(() => undefined);
+    return (): void => {
+      alive = false;
+    };
+  }, [canRead, canReadModules]);
+
+  // The channel's name, for the editor's title.
+  useEffect(() => {
+    setChannelName(null);
+    if (channelId === null) return;
+    let alive = true;
+    getSalesChannelName(channelId, uiLanguage)
+      .then((name) => {
+        if (alive) setChannelName(name);
+      })
+      .catch(() => undefined);
+    return (): void => {
+      alive = false;
+    };
+  }, [channelId, uiLanguage]);
+
+  const moduleName = useCallback((id: string): string => moduleNames.get(id) ?? id, [moduleNames]);
   const languageSummary = summary?.languages.find((entry) => entry.language === language);
   const modules = useMemo(() => {
     const ids = new Set<string>();
     for (const entry of summary?.languages ?? []) for (const id of Object.keys(entry.completeness.byModule)) ids.add(id);
-    return [...ids].sort((a, b) => a.localeCompare(b));
-  }, [summary]);
+    return [...ids].sort((a, b) => moduleName(a).localeCompare(moduleName(b), uiLanguage));
+  }, [summary, moduleName, uiLanguage]);
 
   if (!canRead) {
     return (
@@ -322,11 +365,12 @@ export function TranslationsPage(): ReactNode {
             ))}
           </Select>
         </div>
-        <div className="grid w-72 gap-1 text-sm">
-          <span className="font-medium" aria-hidden="true">
+        <div className="grid w-full gap-1 text-sm sm:w-72">
+          <Label htmlFor={scopeId} className="font-medium">
             {t('translations.filter.scope')}
-          </span>
+          </Label>
           <SalesChannelPicker
+            id={scopeId}
             value={channelId}
             onChange={(next): void => {
               setChannelId(next);
@@ -404,7 +448,7 @@ export function TranslationsPage(): ReactNode {
                   <option value="">{t('translations.filter.module.all')}</option>
                   {modules.map((id) => (
                     <option key={id} value={id}>
-                      {id}
+                      {moduleName(id)}
                     </option>
                   ))}
                 </Select>
@@ -465,7 +509,7 @@ export function TranslationsPage(): ReactNode {
                   <button
                     type="button"
                     className="break-all text-start font-mono text-sm font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    aria-label={t('translations.openKey', { key: row.key })}
+                    aria-label={t(canWrite ? 'translations.openKey' : 'translations.viewKey', { key: row.key })}
                     onClick={(): void => setEditing({ surface: row.surface, namespace: row.namespace, key: row.key })}
                   >
                     {row.key}
@@ -500,6 +544,7 @@ export function TranslationsPage(): ReactNode {
           target={editing}
           language={edited}
           scope={scope}
+          scopeLabel={channelName ?? undefined}
           languages={languages}
           onClose={(): void => setEditing(null)}
           onChanged={reload}
@@ -511,6 +556,7 @@ export function TranslationsPage(): ReactNode {
           uiLanguage={uiLanguage}
           languageLabel={labelOf(edited)}
           summary={languageSummary}
+          moduleName={moduleName}
           onClose={(): void => setCompletenessOpen(false)}
         />
       ) : null}

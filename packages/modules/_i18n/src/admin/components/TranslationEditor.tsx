@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { RotateCw } from 'lucide-react';
 import type {
   PluralCategory,
@@ -8,7 +8,7 @@ import type {
   TranslationLanguageEntry,
   TranslationOverrideIdentity,
 } from '@endora-commerce/contracts';
-import { ModalDialog, useConfirmDialog } from '@endora-commerce/admin-kit/components';
+import { ModalDialog, useConfirmDialog, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Badge, Button, FormField, Skeleton, Textarea } from '@endora-commerce/admin-kit/ui';
@@ -56,6 +56,8 @@ export interface TranslationEditorProps {
   readonly language: string;
   /** `instance`, or the id of one sales channel. */
   readonly scope: string;
+  /** The channel's name, for the title, when `scope` is a channel. */
+  readonly scopeLabel?: string | undefined;
   /** The translation languages, for their native labels. */
   readonly languages: readonly TranslationLanguageEntry[];
   readonly onClose: () => void;
@@ -114,10 +116,23 @@ function FormsText({ t, entry, forms }: { t: Translate; entry: TranslationEntry;
   );
 }
 
-function FindingList({ title, lines, variant }: { title: string; lines: readonly string[]; variant: 'destructive' | 'warning' }): ReactNode {
+function FindingList(props: {
+  title: string;
+  lines: readonly string[];
+  variant: 'destructive' | 'warning';
+  summaryRef?: Ref<HTMLDivElement>;
+  testId: string;
+}): ReactNode {
+  const { title, lines, variant, summaryRef, testId } = props;
   if (lines.length === 0) return null;
   return (
-    <Alert variant={variant}>
+    <Alert
+      variant={variant}
+      ref={summaryRef}
+      tabIndex={-1}
+      data-testid={testId}
+      className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
       <AlertDescription>
         <p className="font-medium">{title}</p>
         <ul className="mt-1 list-disc ps-5">
@@ -131,7 +146,7 @@ function FindingList({ title, lines, variant }: { title: string; lines: readonly
 }
 
 export function TranslationEditor(props: TranslationEditorProps): ReactNode {
-  const { target, language, scope, languages, onClose, onChanged } = props;
+  const { target, language, scope, scopeLabel, languages, onClose, onChanged } = props;
   const t = useTranslation('core');
   const { hasPermission } = useAuth();
   const canWrite = hasPermission(WRITE_PERMISSION);
@@ -140,7 +155,13 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [reloadKey, setReloadKey] = useState(0);
   const [forms, setForms] = useState<Record<string, string>>({});
-  const [touched, setTouched] = useState(false);
+  /** What the fields opened with — the text a change is measured against. */
+  const [baseline, setBaseline] = useState<Record<string, string>>({});
+  /** The forms the operator has left; a finding shows on a form once it is left, or after a save was tried. */
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  const [submitted, setSubmitted] = useState(false);
+  /** The text another administrator saved, read when a save answered 409. */
+  const [conflictEntry, setConflictEntry] = useState<TranslationEntry | null>(null);
   const [fromServer, setFromServer] = useState<TranslationFinding[] | null>(null);
   const [savedWarnings, setSavedWarnings] = useState<TranslationFinding[]>([]);
   const [conflict, setConflict] = useState(false);
@@ -150,10 +171,25 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
   const fields = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const focused = useRef<string | null>(null);
   const pendingCaret = useRef<{ field: string; caret: number } | null>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
+  const focusSummary = useRef(false);
+  const focusedFirstField = useRef(false);
 
   const scopeKind: ScopeKind = scope === 'instance' ? 'instance' : 'channel';
   const salesChannelId = scope === 'instance' ? null : scope;
   const languageLabel = languages.find((entry) => entry.code === language)?.nativeLabel ?? language;
+
+  function applyEntry(entry: TranslationEntry, categories: readonly PluralCategory[]): void {
+    const opened = initialForms(entry, language, categories);
+    setForms(opened);
+    setBaseline(opened);
+    setTouched(new Set());
+    setSubmitted(false);
+    setFromServer(null);
+    setConflict(false);
+    setConflictEntry(null);
+    setLoad({ kind: 'ready', entry });
+  }
 
   useEffect(() => {
     let alive = true;
@@ -162,11 +198,7 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
       .then((entry) => {
         if (!alive) return;
         const categories = editableCategories(entry.shape, language, entry.perLanguage[language]?.requiredCategories);
-        setForms(initialForms(entry, language, categories));
-        setTouched(false);
-        setFromServer(null);
-        setConflict(false);
-        setLoad({ kind: 'ready', entry });
+        applyEntry(entry, categories);
       })
       .catch((err: unknown) => {
         if (alive) setLoad({ kind: 'error', message: errorMessage(err, t('translations.editor.loadError')) });
@@ -177,6 +209,13 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
     // `target` is compared by its fields: the list hands a fresh object per render.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
   }, [target.surface, target.namespace, target.key, scope, language, reloadKey, t]);
+
+  // A refused save sends focus to the findings above the fields (WCAG 3.3.1).
+  useEffect(() => {
+    if (!focusSummary.current) return;
+    focusSummary.current = false;
+    summaryRef.current?.focus();
+  });
 
   // A chip moved the caret: put it back in the field once the new value is rendered.
   useLayoutEffect(() => {
@@ -205,6 +244,17 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
     [entry, language, forms],
   );
   const inherited = entry ? inheritedForms(entry, language, scopeKind) : undefined;
+  const dirty = categories.some((category) => (forms[category] ?? '') !== (baseline[category] ?? ''));
+
+  // The first field takes focus once the text has loaded — the dialog opened on its skeleton.
+  useEffect(() => {
+    const first = categories[0];
+    if (focusedFirstField.current || first === undefined) return;
+    const element = fields.current[first];
+    if (!element) return;
+    focusedFirstField.current = true;
+    element.focus();
+  });
 
   const identity = (): TranslationOverrideIdentity => ({
     surface: target.surface,
@@ -240,11 +290,16 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
     setForm(field, next.value);
   };
 
-  const save = async (): Promise<void> => {
-    setTouched(true);
+  /** Resolves `true` when the text was saved — the unsaved-changes guard's *Save and continue* reads it. */
+  const save = async (): Promise<boolean> => {
+    setSubmitted(true);
     setFailure(null);
     setConflict(false);
-    if (findings.errors.length > 0) return;
+    setConflictEntry(null);
+    if (findings.errors.length > 0) {
+      focusSummary.current = true;
+      return false;
+    }
     setBusy(true);
     try {
       const result = await putTranslationOverride({
@@ -254,17 +309,44 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
       });
       setSavedWarnings(result.warnings.map(toFinding));
       setSaved(true);
+      setBaseline(forms);
       afterWrite();
+      return true;
     } catch (err) {
-      if (err instanceof ApiError && err.envelope.error.code === 'VERSION_CONFLICT') setConflict(true);
-      else {
+      if (err instanceof ApiError && err.envelope.error.code === 'VERSION_CONFLICT') {
+        setConflict(true);
+        // Read what the other administrator saved, to show it beside the draft.
+        getTranslationEntry({ ...target, scope })
+          .then(setConflictEntry)
+          .catch(() => undefined);
+      } else {
         const refused = serverFindings(err);
-        if (refused !== null) setFromServer(refused);
-        else setFailure(errorMessage(err, t('translations.editor.saveError')));
+        if (refused !== null) {
+          setFromServer(refused);
+          focusSummary.current = true;
+        } else setFailure(errorMessage(err, t('translations.editor.saveError')));
       }
+      return false;
     } finally {
       setBusy(false);
     }
+  };
+
+  const guard = useUnsavedChangesGuard({
+    dirty,
+    onSave: canWrite ? save : undefined,
+    onDiscard: () => setForms(baseline),
+  });
+  /** Cancel and Escape: ask first when a text was changed. */
+  const requestClose = (): void => guard.confirm(onClose);
+
+  /** Replace the draft with what the other administrator saved. */
+  const loadCurrent = (): void => {
+    if (conflictEntry) {
+      applyEntry(conflictEntry, editableCategories(conflictEntry.shape, language, conflictEntry.perLanguage[language]?.requiredCategories));
+      return;
+    }
+    setReloadKey((key) => key + 1);
   };
 
   const removeOverride = async (): Promise<void> => {
@@ -312,8 +394,20 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
   };
 
   const context = { shape: entry?.shape ?? 'message', placeholders, tags } as const;
-  const shown = fromServer !== null ? splitFindings(fromServer) : touched ? findings : { errors: [], warnings: [] };
+  const visible = (finding: TranslationFinding): boolean =>
+    submitted || finding.form === undefined || touched.has(finding.form);
+  const shown =
+    fromServer !== null
+      ? splitFindings(fromServer)
+      : { errors: findings.errors.filter(visible), warnings: findings.warnings.filter(visible) };
   const errorLines = shown.errors.map((finding) => findingMessage(t, finding, context));
+  /** One form's errors, as its field's error text (`aria-invalid`, `aria-describedby`), without the form prefix. */
+  const fieldError = (category: string): string | undefined => {
+    const lines = shown.errors
+      .filter((finding) => finding.form === category)
+      .map((finding) => findingMessage(t, finding, { ...context, shape: 'message' }));
+    return lines.length > 0 ? lines.join(' ') : undefined;
+  };
   const warningLines = [...shown.warnings, ...(saved ? savedWarnings : [])].map((finding) => findingMessage(t, finding, context));
   const english = entry?.perLanguage.en?.effective ?? entry?.reference.find((r) => r.language === 'en')?.forms;
   const status = override?.status;
@@ -328,10 +422,10 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
       <span role="status" aria-live="polite" className="self-center text-sm text-muted-foreground">
         {saved ? t('translations.editor.saved') : ''}
       </span>
-      <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
+      <Button type="button" variant="ghost" disabled={busy} onClick={requestClose}>
         {t('translations.editor.cancel')}
       </Button>
-      <Button type="button" disabled={busy || status === 'orphaned'} onClick={(): void => void save()}>
+      <Button type="button" disabled={busy || status === 'orphaned' || !dirty} onClick={(): void => void save()}>
         {t('translations.editor.save')}
       </Button>
     </>
@@ -344,8 +438,11 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
   return (
     <>
       <ModalDialog
-        title={t('translations.editor.title', { language: languageLabel })}
-        onClose={onClose}
+        title={t(canWrite ? 'translations.editor.title' : 'translations.editor.titleView', {
+          language: languageLabel,
+          scope: scopeKind === 'instance' ? t('translations.scope.instance') : (scopeLabel ?? t('translations.scope.channel')),
+        })}
+        onClose={requestClose}
         busy={busy}
         placement="end"
         widthClassName="max-w-2xl"
@@ -379,6 +476,20 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
                 {entry.source === 'overlay' ? <Badge variant="secondary">{t('translations.source.overlay')}</Badge> : null}
               </div>
             </div>
+
+            <FindingList
+              title={t('translations.editor.findings.errors')}
+              lines={errorLines}
+              variant="destructive"
+              summaryRef={summaryRef}
+              testId="translation-findings-errors"
+            />
+            <FindingList
+              title={t('translations.editor.findings.warnings')}
+              lines={warningLines}
+              variant="warning"
+              testId="translation-findings-warnings"
+            />
 
             {scopeKind === 'channel' ? (
               <Alert>
@@ -460,10 +571,26 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
             ) : null}
 
             {conflict ? (
-              <Alert variant="destructive">
-                <AlertDescription className="flex flex-wrap items-center gap-3">
-                  <span>{t('translations.editor.conflict')}</span>
-                  <Button type="button" variant="outline" size="sm" onClick={(): void => setReloadKey((key) => key + 1)}>
+              <Alert variant="destructive" data-testid="translation-conflict">
+                <AlertDescription className="space-y-3">
+                  <p>{t('translations.editor.conflict')}</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <section>
+                      <h3 className="text-sm font-medium">{t('translations.editor.conflict.yours')}</h3>
+                      <FormsText t={t} entry={entry} forms={forms} />
+                    </section>
+                    {conflictEntry ? (
+                      <section>
+                        <h3 className="text-sm font-medium">{t('translations.editor.conflict.theirs')}</h3>
+                        <FormsText
+                          t={t}
+                          entry={entry}
+                          forms={conflictEntry.perLanguage[language]?.override?.forms ?? conflictEntry.perLanguage[language]?.effective ?? {}}
+                        />
+                      </section>
+                    ) : null}
+                  </div>
+                  <Button type="button" variant="outline" size="sm" onClick={loadCurrent}>
                     {t('translations.editor.conflict.reload')}
                   </Button>
                 </AlertDescription>
@@ -518,6 +645,7 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
                     <div key={category} className="space-y-1">
                       <FormField
                         label={formLabel(t, entry.shape, category)}
+                        error={fieldError(category)}
                         {...(examples.length > 0
                           ? { hint: t('translations.editor.form.examples', { counts: examples.map((n) => new Intl.NumberFormat(language).format(n)).join(', ') }) }
                           : {})}
@@ -529,11 +657,13 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
                           rows={entry.shape === 'plural' ? 2 : 3}
                           value={value}
                           readOnly={!canWrite}
+                          // Read-only reads as text, not as a field to type in (ScopedField's inherited style).
+                          {...(canWrite ? {} : { className: 'cursor-default border-dashed bg-secondary text-muted-foreground' })}
                           lang={language}
                           onFocus={(): void => {
                             focused.current = category;
                           }}
-                          onBlur={(): void => setTouched(true)}
+                          onBlur={(): void => setTouched((prev) => new Set(prev).add(category))}
                           onChange={(event): void => setForm(category, event.target.value)}
                         />
                       </FormField>
@@ -549,8 +679,6 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
               )}
             </div>
 
-            <FindingList title={t('translations.editor.findings.errors')} lines={errorLines} variant="destructive" />
-            <FindingList title={t('translations.editor.findings.warnings')} lines={warningLines} variant="warning" />
             {failure ? (
               <Alert variant="destructive">
                 <AlertDescription>{failure}</AlertDescription>
@@ -560,6 +688,7 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
         ) : null}
       </ModalDialog>
       {confirmDialog}
+      {guard.dialog}
     </>
   );
 }

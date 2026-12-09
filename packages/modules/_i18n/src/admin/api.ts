@@ -10,6 +10,8 @@
 import type { z } from 'zod';
 import type {
   ListTranslationsResponse,
+  ModuleListResponse,
+  SalesChannelListResponse,
   PutTranslationOverrideBody,
   PutTranslationOverrideResponseSchema,
   TranslationEntry,
@@ -19,6 +21,7 @@ import type {
   TranslationSurface,
 } from '@endora-commerce/contracts';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
+import { adminLanguageToLocale } from '@endora-commerce/admin-kit/components';
 import { buildListQuery, type ListQueryState } from './lib/editor-model.js';
 
 const BASE = '/api/v1/admin/i18n';
@@ -83,4 +86,25 @@ export async function reviewTranslationOverride(body: TranslationOverrideIdentit
 /** `.deleted` — only for an `orphaned` override. */
 export async function deleteTranslationOrphan(body: TranslationOverrideIdentity): Promise<void> {
   await apiClient.delete<void>(`${BASE}/translations/orphan`, jsonBody(body));
+}
+
+/**
+ * Module display names by id — `GET /api/v1/admin/modules`, behind
+ * `platform.modules.read` (the command-hooks screen's precedent). The caller
+ * asks only for a holder of that code and shows ids otherwise.
+ */
+export async function listModuleNames(): Promise<Map<string, string>> {
+  const res = await apiClient.get<ModuleListResponse>('/api/v1/admin/modules');
+  return new Map(res.modules.map((module) => [module.id, module.name]));
+}
+
+/**
+ * A sales channel's name in the admin language, for the editor's title — the
+ * picker's own rule: the admin locale, then `en-US`, then any name, then the code.
+ */
+export async function getSalesChannelName(id: string, language: string): Promise<string | null> {
+  const res = await apiClient.get<SalesChannelListResponse>('/api/v1/admin/sales-channels?pageSize=200&activeOnly=false');
+  const channel = res.items.find((item) => item.id === id);
+  if (!channel) return null;
+  return channel.name[adminLanguageToLocale(language)] ?? channel.name['en-US'] ?? Object.values(channel.name)[0] ?? channel.code;
 }

@@ -2981,7 +2981,7 @@
   "translations.completeness.byModule": "By module",
   "translations.completeness.close": "Close",
   "translations.completeness.unavailable": "Completeness is not available for this language yet.",
-  "translations.editor.title": "Edit translation: {language}",
+  "translations.editor.title": "Edit translation: {language} · {scope}",
   "translations.editor.loadError": "This text could not be loaded.",
   "translations.editor.retry": "Retry",
   "translations.editor.source": "Source text (English)",
@@ -3019,7 +3019,7 @@
   "translations.editor.status.orphaned": "This key no longer exists or its module was removed. The text is kept until you delete it.",
   "translations.editor.previousBase": "Translated from",
   "translations.editor.currentBase": "Current default",
-  "translations.editor.conflict": "Another administrator changed this text. Load the current text, then make your change again.",
+  "translations.editor.conflict": "Another administrator changed this text. Compare it with yours, then load it and make your change again.",
   "translations.editor.conflict.reload": "Load current text",
   "translations.editor.findings.errors": "Fix these before saving",
   "translations.editor.findings.warnings": "Check these; the text can still be saved",
@@ -3034,5 +3034,10 @@
   "translations.finding.TOO_LONG": "This text is longer than 2,000 characters.",
   "translations.finding.PLACEHOLDER_OMITTED": "{placeholder} is not used, so its value will not be shown.",
   "translations.finding.LONGER_THAN_DEFAULT": "This text is more than twice as long as the default.",
-  "translations.finding.LINE_BREAK_ADDED": "This text adds a line break the default does not have."
+  "translations.finding.LINE_BREAK_ADDED": "This text adds a line break the default does not have.",
+  "translations.editor.titleView": "View translation: {language} · {scope}",
+  "translations.scope.channel": "Sales channel",
+  "translations.viewKey": "View {key}",
+  "translations.editor.conflict.yours": "Your text",
+  "translations.editor.conflict.theirs": "Current text"
 }

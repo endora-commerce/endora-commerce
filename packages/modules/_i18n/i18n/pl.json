@@ -2981,7 +2981,7 @@
   "translations.completeness.byModule": "Według modułu",
   "translations.completeness.close": "Zamknij",
   "translations.completeness.unavailable": "Kompletność tego języka nie jest jeszcze dostępna.",
-  "translations.editor.title": "Edytuj tłumaczenie: {language}",
+  "translations.editor.title": "Edytuj tłumaczenie: {language} · {scope}",
   "translations.editor.loadError": "Nie udało się wczytać tego tekstu.",
   "translations.editor.retry": "Spróbuj ponownie",
   "translations.editor.source": "Tekst źródłowy (angielski)",
@@ -3019,7 +3019,7 @@
   "translations.editor.status.orphaned": "Ten klucz już nie istnieje albo jego moduł został usunięty. Tekst jest przechowywany, dopóki go nie usuniesz.",
   "translations.editor.previousBase": "Przetłumaczono z",
   "translations.editor.currentBase": "Obecny tekst domyślny",
-  "translations.editor.conflict": "Inny administrator zmienił ten tekst. Wczytaj obecny tekst i wprowadź zmianę ponownie.",
+  "translations.editor.conflict": "Inny administrator zmienił ten tekst. Porównaj go ze swoim, a potem wczytaj go i wprowadź zmianę ponownie.",
   "translations.editor.conflict.reload": "Wczytaj obecny tekst",
   "translations.editor.findings.errors": "Popraw przed zapisaniem",
   "translations.editor.findings.warnings": "Sprawdź; tekst można mimo to zapisać",
@@ -3034,5 +3034,10 @@
   "translations.finding.TOO_LONG": "Ten tekst ma więcej niż 2000 znaków.",
   "translations.finding.PLACEHOLDER_OMITTED": "{placeholder} nie jest użyta, więc jej wartość nie zostanie pokazana.",
   "translations.finding.LONGER_THAN_DEFAULT": "Ten tekst jest ponad dwa razy dłuższy od domyślnego.",
-  "translations.finding.LINE_BREAK_ADDED": "Ten tekst dodaje podział wiersza, którego nie ma tekst domyślny."
+  "translations.finding.LINE_BREAK_ADDED": "Ten tekst dodaje podział wiersza, którego nie ma tekst domyślny.",
+  "translations.editor.titleView": "Podgląd tłumaczenia: {language} · {scope}",
+  "translations.scope.channel": "Kanał sprzedaży",
+  "translations.viewKey": "Pokaż {key}",
+  "translations.editor.conflict.yours": "Twój tekst",
+  "translations.editor.conflict.theirs": "Obecny tekst"
 }

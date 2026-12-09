@@ -184,7 +184,7 @@ describe('Settings → Translations — the editor (spec 206 WP-4)', () => {
       await waitFor(() => expect(field(/^Text/).value).toBe('Witaj, {name}'));
       fireEvent.change(field(/^Text/), { target: { value: 'Cześć, {customer}' } });
       fireEvent.click(saveButton());
-      expect(await screen.findByText(/\{customer\} is not a placeholder of this text\. Allowed: \{name\}/)).toBeTruthy();
+      expect((await screen.findAllByText(/\{customer\} is not a placeholder of this text\. Allowed: \{name\}/)).length).toBeGreaterThan(0);
       expect(putSpy).not.toHaveBeenCalled();
     });
 
@@ -193,7 +193,7 @@ describe('Settings → Translations — the editor (spec 206 WP-4)', () => {
       await waitFor(() => expect(field(/^Text/).value).toBe('Witaj, {name}'));
       fireEvent.change(field(/^Text/), { target: { value: 'Cześć, <a href="x">{name}</a>' } });
       fireEvent.click(saveButton());
-      expect(await screen.findByText(/HTML is not allowed/)).toBeTruthy();
+      expect((await screen.findAllByText(/HTML is not allowed/)).length).toBeGreaterThan(0);
       expect(putSpy).not.toHaveBeenCalled();
     });
 
@@ -229,7 +229,7 @@ describe('Settings → Translations — the editor (spec 206 WP-4)', () => {
       await waitFor(() => expect(field(/^Text/).value).toBe('Witaj, {name}'));
       fireEvent.change(field(/^Text/), { target: { value: 'Cześć, {name}' } });
       fireEvent.click(saveButton());
-      expect(await screen.findByText(/longer than 2,000 characters/)).toBeTruthy();
+      expect((await screen.findAllByText(/longer than 2,000 characters/)).length).toBeGreaterThan(0);
     });
   });
 
