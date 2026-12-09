@@ -7,6 +7,7 @@ import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { CRM_SETTING_CODES } from '../../../../packages/modules/crm/src/manifest.js';
 import { runQuoteLedSweepJob } from '../../../../packages/modules/crm/src/backend/workers/quote-led-sweep-worker.js';
+import { RECONCILE_DUE_AFTER_SECONDS } from '../../../../packages/modules/crm/src/backend/services/quote-led-sweep-probe.js';
 import {
   CRM_ADMIN,
   restoreDefaultCrmWorkflow,
@@ -48,6 +49,17 @@ describe('crm quote-led mode — the opportunity follows its quote', () => {
       tick: h.container.resolve('crmQuoteLedSweepTick') as () => Promise<void>,
       isPresent: () => true,
       hasWork: () => probe().hasWork(),
+    });
+  /** A stamp older than the reconcile's cadence. */
+  const STALE = `${RECONCILE_DUE_AFTER_SECONDS + 60} seconds`;
+  /** The pairing's stamp, as Postgres holds it. */
+  const stampOf = async (id: string) =>
+    (await sql<{ reconciled_at: string }>(`select "reconciled_at"::text from "crm_quote_opportunities" where "quote_request_id" = ?`, [id]))[0]!
+      .reconciled_at;
+  /** `rfq.assigned.v1` for a quote, as `quote_requests` announces it; the quote itself unchanged. */
+  const announceAssigned = (id: string) =>
+    whenCrmEventSettled(h, RFQ_ASSIGNED_EVENT, (event) => event['rfqId'] === id, async () => {
+      h.eventBus.emit(RFQ_ASSIGNED_EVENT as never, { eventId: randomUUID(), occurredAt: new Date().toISOString(), rfqId: id } as never);
     });
   /** The quote first in the reconcile's queue. */
   const dueFirst = (id: string) =>
@@ -261,10 +273,30 @@ describe('crm quote-led mode — the opportunity follows its quote', () => {
     await run();
     expect(entered, 'an idle tick runs no pass').toBe(0);
     // Compared longer ago than the interval: due again.
-    await sql(`update "crm_quote_opportunities" set "reconciled_at" = now() - interval '11 minutes' where "quote_request_id" = ?`, [id]);
+    await sql(`update "crm_quote_opportunities" set "reconciled_at" = now() - interval '${STALE}' where "quote_request_id" = ?`, [id]);
     expect(await probe().hasWork()).toBe(true);
     await run();
     expect(entered).toBe(1);
+  });
+
+  it('an event that changes nothing leaves a resting stamp alone; a stale stamp is renewed by the event and by the sweep (research R-07)', async () => {
+    const { id } = await quote();
+    // Compared five minutes ago: within the cadence, so an unchanged quote writes nothing.
+    await sql(`update "crm_quote_opportunities" set "reconciled_at" = now() - interval '5 minutes' where "quote_request_id" = ?`, [id]);
+    const resting = await stampOf(id);
+    await announceAssigned(id);
+    expect(await stampOf(id)).toBe(resting);
+    // Older than the cadence: the event renews it.
+    await sql(`update "crm_quote_opportunities" set "reconciled_at" = now() - interval '${STALE}' where "quote_request_id" = ?`, [id]);
+    const staleByEvent = await stampOf(id);
+    await announceAssigned(id);
+    expect(await stampOf(id)).not.toBe(staleByEvent);
+    // And the sweep's second branch (compared too long ago, not never) picks it up and renews it.
+    await sql(`update "crm_quote_opportunities" set "reconciled_at" = now() where "state" = 'created' and "quote_request_id" <> ?`, [id]);
+    await sql(`update "crm_quote_opportunities" set "reconciled_at" = now() - interval '${STALE}' where "quote_request_id" = ?`, [id]);
+    const staleBySweep = await stampOf(id);
+    await tick();
+    expect(await stampOf(id)).not.toBe(staleBySweep);
   });
 
   it('the sweep applies a trigger the quote’s record owes and no handler applied (catch-up)', async () => {

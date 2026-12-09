@@ -11,8 +11,12 @@ import { anyRowExists, type WorkRows } from './scheduled-work-probe.js';
  * `event-reminder-service.ts` pattern, issue #120).
  */
 
-/** How long a reconciled pair rests before the sweep compares it with its quote again. */
-export const RECONCILE_DUE_AFTER_SECONDS = 600;
+/**
+ * How long a reconciled pair rests before the sweep compares it with its quote again. The sweep
+ * is the safety net: a change a quote announces is followed at once by its event (FR-019), so
+ * the cadence only bounds how long a change no event announced can go unseen (research R-07).
+ */
+export const RECONCILE_DUE_AFTER_SECONDS = 3600;
 
 /** How long a terminal pair keeps its last error text before the sweep clears it (data-model). */
 export const LAST_ERROR_RETENTION_DAYS = 90;
@@ -20,10 +24,18 @@ export const LAST_ERROR_RETENTION_DAYS = 90;
 /** `failed` rows that are due and `pending` rows whose lease ran out: the retry branch. */
 export const RETRY_DUE_WHERE = `"state" in ('pending', 'failed') and "next_attempt_at" <= now()`;
 
-/** `created` pairs never compared, or compared longer ago than {@link RECONCILE_DUE_AFTER_SECONDS}. */
-export const RECONCILE_DUE_WHERE =
-  `"state" = 'created' and "opportunity_id" is not null and ` +
-  `("reconciled_at" is null or "reconciled_at" < now() - interval '${RECONCILE_DUE_AFTER_SECONDS} seconds')`;
+const RECONCILABLE = `"state" = 'created' and "opportunity_id" is not null`;
+
+/**
+ * The reconcile's due rows, as two branches rather than one `or`: each is an index condition on
+ * `crm_quote_opportunities_reconciled_at_index`, which an `is null or <` over the column is not.
+ * {@link RECONCILE_NEVER_WHERE}: `created` pairs never compared.
+ */
+export const RECONCILE_NEVER_WHERE = `${RECONCILABLE} and "reconciled_at" is null`;
+
+/** `created` pairs compared longer ago than {@link RECONCILE_DUE_AFTER_SECONDS}. */
+export const RECONCILE_STALE_WHERE =
+  `${RECONCILABLE} and "reconciled_at" < now() - interval '${RECONCILE_DUE_AFTER_SECONDS} seconds'`;
 
 /** Terminal pairs whose error text has outlived {@link LAST_ERROR_RETENTION_DAYS}. */
 export const LAST_ERROR_EXPIRED_WHERE =
@@ -57,7 +69,7 @@ export class QuoteLedSweepProbe {
     return anyRowExists(this.deps.emFactory(), [
       pairs(RETRY_DUE_WHERE),
       pairs(LAST_ERROR_EXPIRED_WHERE),
-      ...(modeOn ? [UNSEEDED, pairs(RECONCILE_DUE_WHERE)] : []),
+      ...(modeOn ? [UNSEEDED, pairs(RECONCILE_NEVER_WHERE), pairs(RECONCILE_STALE_WHERE)] : []),
     ]);
   }
 }

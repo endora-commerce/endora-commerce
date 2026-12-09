@@ -8,7 +8,7 @@ import { CrmOpportunity } from '../entities/crm-opportunity.entity.js';
 import { assignedEvent } from './opportunity-assignment-service.js';
 import { auditSnapshot, opportunityValues, recordValueChange } from './opportunity-audit-state.js';
 import { isQuoteLedSystem, type QuoteLedSystem } from './quote-led-system.js';
-import { RECONCILE_DUE_WHERE } from './quote-led-sweep-probe.js';
+import { RECONCILE_DUE_AFTER_SECONDS, RECONCILE_NEVER_WHERE, RECONCILE_STALE_WHERE } from './quote-led-sweep-probe.js';
 
 /**
  * `specs/203-quote-led-crm/` research R-07 — a quote's Opportunity follows its quote: the buyer's
@@ -20,8 +20,10 @@ import { RECONCILE_DUE_WHERE } from './quote-led-sweep-probe.js';
  *
  * One Command, `crm.opportunity.follow_quote`, audited, writes what changed — each changed field
  * named in the history entry (`changedFields`, `assignedAdminUserId`) — and stamps the pairing's
- * `organization_id` and `reconciled_at`. A pair whose quote already matches is only stamped
- * (no audit entry). Only CRM calls it: it takes {@link QuoteLedSystem}.
+ * `organization_id` and `reconciled_at`. A pair whose quote already matches writes no audit entry
+ * and is stamped only when its stamp is older than {@link RECONCILE_DUE_AFTER_SECONDS} or its
+ * pairing names another Organization: an event that changed nothing writes nothing, and a pair
+ * the sweep compared rests for the cadence. Only CRM calls it: it takes {@link QuoteLedSystem}.
  */
 export const RECONCILE_BATCH = 200;
 
@@ -84,24 +86,30 @@ export function followQuoteCommand(pair: Pair, followed: Followed): Command<Foll
     objectType: 'crm_opportunity',
     objectId: pair.opportunityId,
     run: async ({ em }) => {
-      // The pairing as it is now, held while the Opportunity changes (a delete detaches it first).
-      const rows = await em.execute<Array<{ opportunity_id: string | null; organization_id: string | null }>>(
-        `select "opportunity_id", "organization_id" from "crm_quote_opportunities"
-          where "quote_request_id" = ? and "state" = 'created' for update`,
-        [pair.quoteRequestId],
-      );
-      if (rows[0]?.opportunity_id !== pair.opportunityId) {
-        return { result: { outcome: 'no_pairing', reassigned: null }, skipAudit: true };
-      }
-      // The pairing's Organization is stamped in SQL: a merge's freeze is asked first, for the value
-      // it sets and the one it replaces, read `for update` above (FR-047).
-      assertMergeWritable('organization', [followed.organizationId, rows[0].organization_id]);
+      // The Opportunity first, then its pairing: the order every write that holds both takes (the
+      // delete that detaches the pairing, the merge's re-point, a trigger's outcome), so two of
+      // them never wait on each other. A delete that won the lock leaves no Opportunity here.
       const opportunity = await em.findOne(
         CrmOpportunity,
         { id: pair.opportunityId },
         { lockMode: LockMode.PESSIMISTIC_WRITE },
       );
       if (!opportunity) return { result: { outcome: 'no_pairing', reassigned: null }, skipAudit: true };
+      // The pairing as it is now, held while the Opportunity changes.
+      const rows = await em.execute<Array<{ opportunity_id: string | null; organization_id: string | null; stale: boolean }>>(
+        `select "opportunity_id", "organization_id",
+                ("reconciled_at" is null or "reconciled_at" < now() - interval '${RECONCILE_DUE_AFTER_SECONDS} seconds') as "stale"
+           from "crm_quote_opportunities"
+          where "quote_request_id" = ? and "state" = 'created' for update`,
+        [pair.quoteRequestId],
+      );
+      const pairing = rows[0];
+      if (pairing?.opportunity_id !== pair.opportunityId) {
+        return { result: { outcome: 'no_pairing', reassigned: null }, skipAudit: true };
+      }
+      // The pairing's Organization is stamped in SQL: a merge's freeze is asked first, for the value
+      // it sets and the one it replaces, read `for update` above (FR-047).
+      assertMergeWritable('organization', [followed.organizationId, pairing.organization_id]);
 
       const stamp = () =>
         em.execute(
@@ -124,7 +132,8 @@ export function followQuoteCommand(pair: Pair, followed: Followed): Command<Foll
 
       const values = recordValueChange(em, opportunity.id, { before: valuesBefore, after: valuesAfter });
       if (!ownerChanged && values.changedFields === undefined) {
-        await stamp();
+        // Nothing to follow: stamped only when the stamp is due or the pairing's Organization drifted.
+        if (pairing.stale || pairing.organization_id !== followed.organizationId) await stamp();
         return { result: { outcome: 'unchanged', reassigned: null }, skipAudit: true };
       }
       opportunity.version += 1;
@@ -190,13 +199,21 @@ export class QuoteLedReconcileService {
   async reconcileDue(system: QuoteLedSystem, limit = RECONCILE_BATCH): Promise<{ followed: number; checked: number }> {
     this.#assertSystem(system);
     if (!(await this.deps.modeOn()) || !this.deps.quoteRequests.isPresent()) return { followed: 0, checked: 0 };
+    // Never compared, then compared longest ago: two branches, each served by the partial index
+    // on `reconciled_at`, each limited, merged under one limit.
+    const branch = (where: string) =>
+      `(select "id", "quote_request_id", "opportunity_id", "reconciled_at" from "crm_quote_opportunities"
+         where ${where} order by "reconciled_at" asc nulls first limit ?)`;
     const pairs = (
       await this.deps.emFactory().execute<Array<{ quote_request_id: string; opportunity_id: string }>>(
-        `select "quote_request_id", "opportunity_id" from "crm_quote_opportunities"
-          where ${RECONCILE_DUE_WHERE}
-          order by "reconciled_at" asc nulls first, "id"
-          limit ?`,
-        [limit],
+        `select "quote_request_id", "opportunity_id" from (
+           ${branch(RECONCILE_NEVER_WHERE)}
+           union all
+           ${branch(RECONCILE_STALE_WHERE)}
+         ) as "due"
+         order by "reconciled_at" asc nulls first, "id"
+         limit ?`,
+        [limit, limit, limit],
       )
     ).map((row) => ({ quoteRequestId: row.quote_request_id, opportunityId: row.opportunity_id }));
     if (pairs.length === 0) return { followed: 0, checked: 0 };

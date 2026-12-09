@@ -3,7 +3,8 @@ import {
   LAST_ERROR_EXPIRED_WHERE,
   QuoteLedSweepProbe,
   RECONCILE_DUE_AFTER_SECONDS,
-  RECONCILE_DUE_WHERE,
+  RECONCILE_NEVER_WHERE,
+  RECONCILE_STALE_WHERE,
   RETRY_DUE_WHERE,
 } from './quote-led-sweep-probe.js';
 
@@ -26,7 +27,8 @@ describe('QuoteLedSweepProbe', () => {
     const [sql, params] = execute.mock.calls[0]!;
     expect(sql).toContain(RETRY_DUE_WHERE);
     expect(sql).toContain(LAST_ERROR_EXPIRED_WHERE);
-    expect(sql).toContain(RECONCILE_DUE_WHERE);
+    expect(sql).toContain(RECONCILE_NEVER_WHERE);
+    expect(sql).toContain(RECONCILE_STALE_WHERE);
     expect(sql).toMatch(/not exists \(select 1 from "crm_seed_marks"/);
     expect(params).toEqual(['quote_led_defaults']);
   });
@@ -41,7 +43,13 @@ describe('QuoteLedSweepProbe', () => {
     expect(sql).not.toContain('reconciled_at');
   });
 
-  it('a pair is due for comparison only after it rested', () => {
-    expect(RECONCILE_DUE_WHERE).toContain(`"reconciled_at" is null or "reconciled_at" < now() - interval '${RECONCILE_DUE_AFTER_SECONDS} seconds'`);
+  it('a pair is due for comparison when never compared, or after it rested an hour — two branches, no `or`', () => {
+    expect(RECONCILE_DUE_AFTER_SECONDS).toBe(3600);
+    expect(RECONCILE_NEVER_WHERE).toContain('"reconciled_at" is null');
+    expect(RECONCILE_STALE_WHERE).toContain(`"reconciled_at" < now() - interval '${RECONCILE_DUE_AFTER_SECONDS} seconds'`);
+    for (const where of [RECONCILE_NEVER_WHERE, RECONCILE_STALE_WHERE]) {
+      expect(where).toContain(`"state" = 'created'`);
+      expect(where).not.toMatch(/\bor\b/);
+    }
   });
 });
