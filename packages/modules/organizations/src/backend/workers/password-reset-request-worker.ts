@@ -5,6 +5,8 @@ import type {
   PasswordResetDelivery,
   PasswordResetDeliveryOutcome,
   PasswordResetRequestJob,
+  PasswordResetThrottledJob,
+  PasswordResetThrottledOutcome,
 } from '../services/password-reset-delivery.js';
 
 /**
@@ -19,6 +21,12 @@ import type {
  * progress records that the e-mail went out, so a job taken again after that —
  * a stalled job — sends nothing a second time.
  *
+ * **A `throttled` job** (owner ruling of 2026-12-09) is what a request the
+ * throttle refused queues: `{ normalizedEmail, retryAfterSeconds }`, at most one
+ * per address per delay (`PasswordResetThrottleNotices`). The consumer writes the
+ * `customer_account.authentication_throttled` audit entry when an account has
+ * the address ({@link PasswordResetDelivery.recordThrottled}).
+ *
  * Runs in the existing worker process like every module consumer, through
  * `ctx.worker`. A composition without queues (`moduleQueueRedis` undefined — the
  * shared test server) enqueues nothing and builds no consumer; its tests drive
@@ -27,10 +35,14 @@ import type {
 
 export const PASSWORD_RESET_REQUEST_QUEUE = 'organizations.password_reset.request';
 export const PASSWORD_RESET_REQUEST_JOB = 'request';
+export const PASSWORD_RESET_THROTTLED_JOB = 'throttled';
 
-export type { PasswordResetRequestJob } from '../services/password-reset-delivery.js';
+export type { PasswordResetRequestJob, PasswordResetThrottledJob } from '../services/password-reset-delivery.js';
 
-const SCOPE_REASON = 'organizations: look up the address of a password-reset request and send the link';
+/** What a job of this queue carries, by its name. */
+export type PasswordResetQueueJob = PasswordResetRequestJob | PasswordResetThrottledJob;
+
+const SCOPE_REASON = 'organizations: look up the address of a password-reset request and send the link or record the refusal';
 
 const JOB_ATTEMPTS = 5;
 const JOB_BACKOFF = { type: 'exponential', delay: 10_000 } as const;
@@ -38,14 +50,16 @@ const JOB_BACKOFF = { type: 'exponential', delay: 10_000 } as const;
 export interface PasswordResetRequestProducer {
   /** Queue one request. Answers whether a job was enqueued. */
   enqueue(job: PasswordResetRequestJob): Promise<boolean>;
+  /** Queue one refusal. The caller claims it first: at most one per address per delay. */
+  enqueueThrottled(job: PasswordResetThrottledJob): Promise<boolean>;
   close(): Promise<void>;
 }
 
 /** The producing side; the queue is built on first use, so a process that never takes a request opens nothing. */
 export function createPasswordResetRequestProducer(redis: Redis | undefined, prefix?: string): PasswordResetRequestProducer {
-  let queue: Queue<PasswordResetRequestJob> | undefined;
-  const open = (connection: Redis): Queue<PasswordResetRequestJob> =>
-    (queue ??= new Queue<PasswordResetRequestJob>(PASSWORD_RESET_REQUEST_QUEUE, {
+  let queue: Queue<PasswordResetQueueJob> | undefined;
+  const open = (connection: Redis): Queue<PasswordResetQueueJob> =>
+    (queue ??= new Queue<PasswordResetQueueJob>(PASSWORD_RESET_REQUEST_QUEUE, {
       connection,
       ...(prefix !== undefined ? { prefix } : {}),
       // A served request is worth nothing; a failed one is kept a while for whoever looks at the queue.
@@ -68,6 +82,14 @@ export function createPasswordResetRequestProducer(redis: Redis | undefined, pre
       });
       return true;
     },
+    async enqueueThrottled(job) {
+      if (redis === undefined) return false;
+      await open(redis).add(PASSWORD_RESET_THROTTLED_JOB, {
+        normalizedEmail: job.normalizedEmail,
+        retryAfterSeconds: job.retryAfterSeconds,
+      });
+      return true;
+    },
     async close() {
       await queue?.close();
       queue = undefined;
@@ -77,7 +99,8 @@ export function createPasswordResetRequestProducer(redis: Redis | undefined, pre
 
 /** The part of a BullMQ job the processor reads and writes. */
 export interface PasswordResetRequestJobLike {
-  readonly data: PasswordResetRequestJob;
+  readonly name: string;
+  readonly data: PasswordResetQueueJob;
   readonly progress: unknown;
   updateProgress(progress: object): Promise<void>;
 }
@@ -86,11 +109,16 @@ function alreadySent(progress: unknown): boolean {
   return typeof progress === 'object' && progress !== null && (progress as { sent?: unknown }).sent === true;
 }
 
+type PasswordResetQueueOutcome = PasswordResetDeliveryOutcome | PasswordResetThrottledOutcome;
+
 function runJob(
-  delivery: Pick<PasswordResetDelivery, 'deliver'>,
+  delivery: Pick<PasswordResetDelivery, 'deliver' | 'recordThrottled'>,
   job: PasswordResetRequestJobLike,
-): Promise<PasswordResetDeliveryOutcome> {
-  return delivery.deliver(job.data, {
+): Promise<PasswordResetQueueOutcome> {
+  if (job.name === PASSWORD_RESET_THROTTLED_JOB) {
+    return delivery.recordThrottled(job.data as PasswordResetThrottledJob);
+  }
+  return delivery.deliver(job.data as PasswordResetRequestJob, {
     alreadySent: alreadySent(job.progress),
     recordSent: () => job.updateProgress({ sent: true }),
   });
@@ -103,8 +131,8 @@ function runJob(
  * how a test drives the job the harness never consumes.
  */
 export function passwordResetRequestProcessor(
-  delivery: Pick<PasswordResetDelivery, 'deliver'>,
-): (job: PasswordResetRequestJobLike) => Promise<PasswordResetDeliveryOutcome> {
+  delivery: Pick<PasswordResetDelivery, 'deliver' | 'recordThrottled'>,
+): (job: PasswordResetRequestJobLike) => Promise<PasswordResetQueueOutcome> {
   return (job) => enterSystemScope(SCOPE_REASON, () => runJob(delivery, job));
 }
 
@@ -115,16 +143,16 @@ export function passwordResetRequestProcessor(
  * back on the queue. Answers whether a consumer was started.
  */
 export function startPasswordResetRequests(input: {
-  readonly delivery: Pick<PasswordResetDelivery, 'deliver'>;
+  readonly delivery: Pick<PasswordResetDelivery, 'deliver' | 'recordThrottled'>;
   readonly processRunsWorkers: boolean;
   readonly moduleQueueRedis: Redis | undefined;
-  readonly attach: (worker: Worker<PasswordResetRequestJob>) => void;
+  readonly attach: (worker: Worker<PasswordResetQueueJob>) => void;
   readonly queuePrefix?: string;
 }): boolean {
   const { processRunsWorkers, moduleQueueRedis, queuePrefix } = input;
   if (!processRunsWorkers || moduleQueueRedis === undefined) return false;
   input.attach(
-    new Worker<PasswordResetRequestJob>(
+    new Worker<PasswordResetQueueJob>(
       PASSWORD_RESET_REQUEST_QUEUE,
       // The scope is entered at the site BullMQ invokes.
       (job) => enterSystemScope(SCOPE_REASON, () => runJob(input.delivery, job)),

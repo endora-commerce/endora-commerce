@@ -10,6 +10,7 @@ import type {} from '@fastify/cookie';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
+  ERROR_CODES,
   SESSION_COOKIE_NAME,
   customerLoginRequestSchema,
   emailVerificationRequestSchema,
@@ -33,6 +34,7 @@ import {
   type RegisterOrganizationResponse,
 } from '@endora-commerce/contracts';
 import { currentSalesChannel } from '@endora-commerce/platform/kernel';
+import { HttpError } from '@endora-commerce/platform/http';
 import { requestScopeLanguage, storefrontPagePathFor } from '@endora-commerce/contracts';
 import type { RegistrationService } from './services/registration-service.js';
 import type { EmailVerificationService } from './services/email-verification-service.js';
@@ -46,6 +48,7 @@ import type { OrgTemplateEmail } from './services/org-template-email.js';
 import { memberSessionRole } from './services/member-role-views.js';
 import { requestAccountLanguage } from './services/request-account-language.js';
 import type { PasswordResetRequestProducer } from './workers/password-reset-request-worker.js';
+import type { PasswordResetThrottleNotices } from './services/password-reset-throttle-notices.js';
 import {
   REGISTRATION_TAX_ID_REGISTERED_EMAIL_CODE,
   buildTaxIdRegisteredEmail,
@@ -97,7 +100,12 @@ export interface OrganizationsPublicDeps {
    * Issue #1422 — where a self-service password-reset request is queued for
    * the worker process that looks the address up and sends the link.
    */
-  passwordResetRequests: Pick<PasswordResetRequestProducer, 'enqueue'>;
+  passwordResetRequests: Pick<PasswordResetRequestProducer, 'enqueue' | 'enqueueThrottled'>;
+  /**
+   * Owner ruling of 2026-12-09 — admits one `throttled` job per address per
+   * delay, however many requests the delay refuses.
+   */
+  passwordResetThrottleNotices: Pick<PasswordResetThrottleNotices, 'claim'>;
   /**
    * Issue #1371 — the storefront origin of a sales channel (its
    * `sales_channels.storefront_url`, else {@link storefrontBaseUrl}), without a
@@ -362,6 +370,34 @@ export async function registerOrganizationsPublicRoutes(
     return { channel, language, origin };
   };
 
+  /**
+   * Owner ruling of 2026-12-09 — a request the throttle refused queues a
+   * `throttled` job, so the worker process can write the
+   * `customer_account.authentication_throttled` audit entry when an account has
+   * the address. Done for every address alike and reading no account; the claim
+   * admits one job per address per delay, so a stream of refused requests does
+   * not grow the queue. Not awaited, like the request job: the refusal never
+   * waits for the queue. The throttle's own log line is written either way.
+   */
+  const queueThrottledNotice = (request: FastifyRequest, email: string, refusal: HttpError): void => {
+    const normalizedEmail = normalizeEmailAddress(email);
+    const details = refusal.details as { retryAfterSeconds?: unknown } | undefined;
+    const retryAfterSeconds =
+      typeof details?.retryAfterSeconds === 'number' && details.retryAfterSeconds > 0 ? details.retryAfterSeconds : 1;
+    const log = request.log;
+    void deps.passwordResetThrottleNotices
+      .claim(normalizedEmail, retryAfterSeconds)
+      .then((first) => (first ? deps.passwordResetRequests.enqueueThrottled({ normalizedEmail, retryAfterSeconds }) : true))
+      .then((queued) => {
+        if (!queued) {
+          log.warn('[organizations] no queue is composed; the refused password-reset request was not queued');
+        }
+      })
+      .catch((err: unknown) => {
+        log.error({ err }, '[organizations] the refused password-reset request could not be queued');
+      });
+  };
+
   app.post(
     '/api/v1/auth/password-reset/request',
     // Feature 154 — reachable whatever the sales-channel access rule decides.
@@ -373,10 +409,15 @@ export async function registerOrganizationsPublicRoutes(
       // often, whether or not an account has it. The port folds the address
       // and reads no account.
       const knownDevice = readCustomerKnownDevice(request);
-      await passwordResetService.countResetRequest(
-        body.email,
-        knownDevice !== undefined ? { knownDevice } : {},
-      );
+      try {
+        await passwordResetService.countResetRequest(
+          body.email,
+          knownDevice !== undefined ? { knownDevice } : {},
+        );
+      } catch (err) {
+        if (isResetThrottled(err)) queueThrottledNotice(request, body.email, err);
+        throw err;
+      }
       // Issue #1422 — the same job for every address, and nothing else done
       // here: the worker process looks the address up, mints the token and
       // sends the link, so a known and an unknown address cost this request
@@ -553,4 +594,8 @@ function narrowCartMergeForHttp(internal: CartMergeOutcome): CartMergeOutcomePub
       ? 'noop'
       : internal.outcome;
   return { outcome, destinationCartId: internal.destinationCartId };
+}
+
+function isResetThrottled(err: unknown): err is HttpError {
+  return err instanceof HttpError && err.code === ERROR_CODES.CUSTOMER_AUTHENTICATION_THROTTLED;
 }

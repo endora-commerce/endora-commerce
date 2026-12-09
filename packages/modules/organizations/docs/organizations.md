@@ -138,7 +138,10 @@ moderation policy again on it when at least one contributed rule takes part).
   address, the sales channel, the language and the storefront origin, never the
   token or the link, and is retried up to five times. A retry after a failed send
   mints a new token, which retires the unsent one; a job whose e-mail went out is
-  never sent again.
+  never sent again. A request the limit refuses queues a `throttled` job on the
+  same queue instead — at most one per address per delay — and the worker writes
+  the `customer_account.authentication_throttled` audit log entry when an account
+  has the address.
 - **Last-admin guard** — codified in the `customer_accounts` Commands
   `customer-account-change-role.command.ts` and
   `customer-account-remove-member.command.ts`, and in this module's

@@ -133,7 +133,10 @@ dodana reguła).
   `organizations.password_reset.request`: zadanie zawiera znormalizowany adres, kanał sprzedaży,
   język i adres sklepu, nigdy token ani link, i jest ponawiane do pięciu razy. Ponowienie po
   nieudanej wysyłce tworzy nowy token, który unieważnia ten niewysłany; zadanie, którego e-mail
-  został wysłany, nie jest wysyłane ponownie.
+  został wysłany, nie jest wysyłane ponownie. Żądanie odrzucone przez limit umieszcza zamiast tego
+  w tej samej kolejce zadanie `throttled` — najwyżej jedno na adres na jedno wstrzymanie — a proces
+  roboczy zapisuje wpis dziennika audytu `customer_account.authentication_throttled`, gdy adres
+  należy do konta.
 - **Ochrona ostatniego administratora** — zapisana w Commandach modułu `customer_accounts`
   `customer-account-change-role.command.ts` i `customer-account-remove-member.command.ts` oraz
   w `organization-invitation-revoke.command.ts` tego modułu; nowe miejsca, w których „musi zostać

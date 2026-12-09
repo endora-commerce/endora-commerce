@@ -153,7 +153,7 @@ describe('passwordResetRequestProcessor', () => {
     const delivery = { deliver: vi.fn(async () => {
       scopes.push(getTenantContext() as { mode?: string; reason?: string } | undefined);
       return { status: 'no_account' as const };
-    }) };
+    }), recordThrottled: vi.fn(async () => ({ status: 'no_account' as const })) };
 
     await passwordResetRequestProcessor(delivery)(job(KNOWN));
 

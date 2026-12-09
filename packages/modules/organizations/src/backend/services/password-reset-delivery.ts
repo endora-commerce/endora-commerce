@@ -9,6 +9,11 @@
 // whether an account has the address happens here, in the consumer, and the
 // token and the link exist only for the length of one run: neither is ever part
 // of the job.
+//
+// Owner ruling of 2026-12-09 — a request the throttle refuses queues a
+// `throttled` job instead, at most one per address per delay, and the consumer
+// writes the `customer_account.authentication_throttled` audit entry when an
+// account has the address ({@link PasswordResetDelivery.recordThrottled}).
 
 import { storefrontPagePathFor, type ChannelUrlFacts, type CustomerPasswordResetPort } from '@endora-commerce/contracts';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
@@ -26,6 +31,16 @@ export interface PasswordResetRequestJob {
   readonly origin: string;
 }
 
+/** What a refused request queues: the address and how long its delay runs. */
+export interface PasswordResetThrottledJob {
+  /** The address as the lookup folds it (`normalizeEmailAddress`). */
+  readonly normalizedEmail: string;
+  /** The `retryAfterSeconds` the refusal answered with. */
+  readonly retryAfterSeconds: number;
+}
+
+export type PasswordResetThrottledOutcome = { readonly status: 'recorded' } | { readonly status: 'no_account' };
+
 export type PasswordResetDeliveryOutcome =
   | { readonly status: 'sent' }
   | { readonly status: 'no_account' }
@@ -42,7 +57,7 @@ export interface PasswordResetDeliveryAttempt {
 
 export interface PasswordResetDeliveryDeps {
   /** `customer_accounts`' port, resolved per call. */
-  readonly tokens: () => Pick<CustomerPasswordResetPort, 'issueResetToken'>;
+  readonly tokens: () => Pick<CustomerPasswordResetPort, 'issueResetToken' | 'recordResetRequestThrottled'>;
   /** The channel's URL facts, for the language prefix of the link; `null`: no such channel. */
   readonly channelById: (salesChannelId: string) => Promise<ChannelUrlFacts | null>;
   readonly email: PasswordResetEmailDeps;
@@ -87,5 +102,16 @@ export class PasswordResetDelivery {
     }
     await attempt.recordSent();
     return { status: 'sent' };
+  }
+
+  /**
+   * One run of one `throttled` job: the audit entry for the account that has
+   * the address, nothing for an address no account has. Mints and sends nothing.
+   */
+  async recordThrottled(job: PasswordResetThrottledJob): Promise<PasswordResetThrottledOutcome> {
+    const { recorded } = await this.deps.tokens().recordResetRequestThrottled(job.normalizedEmail, {
+      retryAfterSeconds: job.retryAfterSeconds,
+    });
+    return recorded ? { status: 'recorded' } : { status: 'no_account' };
   }
 }

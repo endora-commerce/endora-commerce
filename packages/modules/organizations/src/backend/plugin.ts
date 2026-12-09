@@ -57,6 +57,7 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { ModuleTranslate } from './services/moderation-evaluation-reads.js';
 import type { OrganizationsTranslate } from './services/organizations-prose.js';
 import type { PasswordResetRequestProducer } from './workers/password-reset-request-worker.js';
+import type { PasswordResetThrottleNotices } from './services/password-reset-throttle-notices.js';
 
 /**
  * Composition root for the organizations + customer_accounts + addresses
@@ -190,7 +191,12 @@ export interface OrganizationsModuleOptions {
    * Issue #1422 — the queue a self-service password-reset request is put on;
    * the worker process looks the address up, mints the token and sends the link.
    */
-  passwordResetRequests: Pick<PasswordResetRequestProducer, 'enqueue'>;
+  passwordResetRequests: Pick<PasswordResetRequestProducer, 'enqueue' | 'enqueueThrottled'>;
+  /**
+   * Owner ruling of 2026-12-09 — admits one `throttled` job per address per
+   * delay when the throttle refuses a reset request.
+   */
+  passwordResetThrottleNotices: Pick<PasswordResetThrottleNotices, 'claim'>;
   /** Required when `requireAdmin` is set — audit trail for admin org mutations. */
   auditLogService?: AuditPort;
   /**
@@ -361,6 +367,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
         storefrontBaseUrl,
       ),
       passwordResetRequests: options.passwordResetRequests,
+      passwordResetThrottleNotices: options.passwordResetThrottleNotices,
       organizationRoles: options.organizationRoles,
       organizationPermissions: options.organizationPermissions,
       ...(options.onLogin ? { onLogin: options.onLogin } : {}),

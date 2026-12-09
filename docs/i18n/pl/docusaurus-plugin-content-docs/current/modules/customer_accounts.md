@@ -63,7 +63,9 @@ przy żądaniu resetu, a zapisuje ten, który ustawia backend.
 Gdy dla istniejącego konta rozpoczyna się wstrzymanie, zapisywany jest jeden
 wpis dziennika audytu `customer_account.authentication_throttled` — dla błędnych
 haseł i kodów drugiego składnika. Żądanie resetu nie odczytuje żadnego konta, więc
-wstrzymanie żądań resetu jest zapisywane tylko w logu. Jeśli Redis
+dla żądań resetu wpis zapisuje asynchronicznie proces roboczy: pierwsze żądanie
+odrzucone w danym wstrzymaniu umieszcza w kolejce jedno zadanie, a proces roboczy
+zapisuje wpis, gdy adres należy do konta. Jeśli Redis
 nie odpowie w ciągu trzech sekund, próba jest odrzucana z **503
 `CUSTOMER_AUTHENTICATION_UNAVAILABLE`**.
 

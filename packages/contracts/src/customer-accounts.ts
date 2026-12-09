@@ -726,6 +726,18 @@ export interface CustomerPasswordResetPort {
    * queue consumer that sends the link calls this.
    */
   issueResetToken(email: string): Promise<{ rawToken: string | null }>;
+  /**
+   * Looks the normalised address up and, when an account has it, writes one
+   * `customer_account.authentication_throttled` audit entry for it
+   * (`stateAfter: { factor: 'password_reset', retryAfterSeconds }`);
+   * `{ recorded: false }` and nothing written otherwise. Not counted in the
+   * throttle. Owner ruling of 2026-12-09: the queue consumer calls this for a
+   * reset request the throttle refused, so the request itself reads no account.
+   */
+  recordResetRequestThrottled(
+    email: string,
+    details: { readonly retryAfterSeconds: number },
+  ): Promise<{ recorded: boolean }>;
   confirmReset(rawToken: string, newPassword: string): Promise<void>;
 }
 
