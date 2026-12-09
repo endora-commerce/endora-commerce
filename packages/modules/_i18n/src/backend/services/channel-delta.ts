@@ -21,6 +21,9 @@ export type ChannelDelta = ReadonlyMap<string, OverrideLayer>;
 
 export interface ChannelDeltaCacheOptions {
   load(language: string, salesChannelId: string): Promise<readonly ChannelOverrideRow[]>;
+  /** A maximum entry age in ms, asked per read; `null` keeps an entry until invalidated. */
+  maxAgeMs?: () => number | null;
+  now?: () => number;
 }
 
 const EMPTY: ChannelDelta = new Map();
@@ -41,21 +44,25 @@ export function groupOverrideRows(
 }
 
 export class ChannelDeltaCache {
-  private readonly entries = new Map<string, ChannelDelta>();
+  private readonly entries = new Map<string, { delta: ChannelDelta; loadedAt: number }>();
   private generation = 0;
+  private readonly now: () => number;
 
-  constructor(private readonly options: ChannelDeltaCacheOptions) {}
+  constructor(private readonly options: ChannelDeltaCacheOptions) {
+    this.now = options.now ?? (() => Date.now());
+  }
 
   async get(language: string, salesChannelId: string | null): Promise<ChannelDelta> {
     if (salesChannelId === null) return EMPTY;
     const cacheKey = `${language}\u0000${salesChannelId}`;
     const cached = this.entries.get(cacheKey);
-    if (cached) return cached;
+    const maxAge = this.options.maxAgeMs?.() ?? null;
+    if (cached && (maxAge === null || this.now() - cached.loadedAt < maxAge)) return cached.delta;
     const generation = this.generation;
     const delta = groupOverrideRows(await this.options.load(language, salesChannelId));
     // An invalidation that overtook this fill makes it stale: serve it to this
     // caller, but do not keep it.
-    if (generation === this.generation) this.entries.set(cacheKey, delta);
+    if (generation === this.generation) this.entries.set(cacheKey, { delta, loadedAt: this.now() });
     return delta;
   }
 

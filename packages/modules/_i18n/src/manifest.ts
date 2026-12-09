@@ -50,7 +50,9 @@ export const manifest = defineModuleManifest({
   // `auth` owns the `requireAdmin` port every route here is gated by;
   // `admin_users` owns the service the preferred-language setter writes through.
   // Neither depends back on this module, so the graph stays acyclic.
-  dependencies: ['_lifecycle', 'auth', 'admin_users'],
+  // `languages` owns `languageReadPort`, read for the enabled translation
+  // languages (spec 206, FR-014); it does not depend back either.
+  dependencies: ['_lifecycle', 'auth', 'admin_users', 'languages'],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   // Feature 074 (Constitution XVII), test C1 — reachability. Two grounds hold

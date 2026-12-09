@@ -1,15 +1,34 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
-import type { AdminUserPreferencePort } from '@endora-commerce/contracts';
-import { lazyPort, type ModuleContext } from '@endora-commerce/platform/kernel';
+import {
+  LANGUAGE_CHANGED_EVENT,
+  type AdminUserPreferencePort,
+  type LanguageReadPort,
+} from '@endora-commerce/contracts';
+import {
+  inProcessCaches,
+  lazyPort,
+  registerTranslationLanguageProvider,
+  type ModuleContext,
+  type SalesChannelResolutionPort,
+} from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { registerI18nAdminRoutes } from './routes.admin.js';
 import { I18nService } from './services/i18n-service.js';
 import {
+  collectOverlayOverrides,
   reconcileBundles,
   type I18nReconcileEntry,
   type I18nReconcileResult,
 } from './services/bundle-reconciler.js';
+import { OverrideStatusDeriver } from './services/override-status.js';
+import { TranslationLanguages } from './services/translation-languages.js';
+import {
+  TRANSLATIONS_CHANGED_EVENT,
+  TranslationSnapshotStore,
+  type TranslationChangePublisher,
+  type TranslationChangeSubscriber,
+} from './services/translation-snapshot.js';
 import { TranslationBundle } from './entities/translation-bundle.entity.js';
 import { TranslationOverride } from './entities/translation-override.entity.js';
 
@@ -87,7 +106,29 @@ export interface AdminI18nCradle {
   readonly lifecycleManifestRegistry: LifecycleManifestRegistryAccessor;
   readonly adminI18nService: I18nService;
   readonly adminI18nReconciler: AdminI18nReconciler;
+  /** The publisher connection; a change is announced on it after a commit. */
+  readonly redis: TranslationChangePublisher;
+  /** The shared subscriber connection of the composition. */
+  readonly redisSubscriber: TranslationChangeSubscriber;
+  readonly eventBus: { emit(eventName: string, payload: never): void };
+  /** The two presence axes, as both roots build them. */
+  readonly modulePresenceProbe: {
+    isPlatformAvailable(moduleId: string): boolean;
+    isActivated(moduleId: string): boolean;
+  };
+  /** Spec 206 — the per-process instance snapshots and channel deltas (internal). */
+  readonly translationSnapshotStore: TranslationSnapshotStore;
+  /** Spec 206 — the enabled translation languages (internal). */
+  readonly translationLanguages: TranslationLanguages;
+  /** Spec 206 — re-derives override statuses after a bundle change (internal). */
+  readonly overrideStatusDeriver: OverrideStatusDeriver;
 }
+
+/** The in-process cache namespace of the translation snapshots (`inProcessCaches`). */
+export const I18N_TRANSLATIONS_CACHE_NAMESPACE = 'i18n_translations';
+
+/** The stored id of this module's bundle; its keys are served whatever presence says. */
+const SELF = '_i18n';
 
 /** The lifecycle-orchestrator-shaped hook surface (feature 019 FR-016). */
 export interface AdminI18nReconciler {
@@ -102,11 +143,71 @@ export interface AdminI18nReconciler {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  // Spec 206 — internal names. The store, the language set and the deriver
+  // are how this module's service, routes and reconcile agree; nothing outside
+  // resolves them.
+  ctx.di.register({
+    translationSnapshotStore: ctx
+      .asFunction(
+        ({ emFactory, redis }: AdminI18nCradle) =>
+          new TranslationSnapshotStore({
+            em: emFactory,
+            publisher: redis,
+            // FR-055 — the caches derived from translated text (the palette)
+            // drop theirs on this announcement. Resolved per emit.
+            emit: (event) =>
+              ctx.cradle<AdminI18nCradle>().eventBus.emit(TRANSLATIONS_CHANGED_EVENT, event as never),
+            // FR-062 — a module that is off keeps its overrides and does not
+            // serve them; an overlay that is off loses its layer 3. Read per
+            // snapshot fill; a module-state change drops the snapshots.
+            isPresent: (moduleId) => {
+              if (moduleId === SELF) return true;
+              const probe = ctx.cradle<AdminI18nCradle>().modulePresenceProbe;
+              return probe.isPlatformAvailable(moduleId) && probe.isActivated(moduleId);
+            },
+          }),
+      )
+      .singleton(),
+    translationLanguages: ctx
+      .asFunction(
+        () =>
+          new TranslationLanguages({
+            // A gated port, resolved per call (D-70).
+            languageReadPort: () => lazyPort<LanguageReadPort>(ctx, 'languageReadPort'),
+          }),
+      )
+      .singleton(),
+    overrideStatusDeriver: ctx
+      .asFunction(
+        ({ emFactory, translationSnapshotStore }: AdminI18nCradle) =>
+          new OverrideStatusDeriver({
+            em: emFactory,
+            // FR-040 — a channel override whose channel is gone is orphaned.
+            channelExists: async (ids) => {
+              const channels = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
+              const live = new Set<string>();
+              for (const id of ids) if ((await channels.getById(id)) !== null) live.add(id);
+              return live;
+            },
+            overlay: (language, namespace) => translationSnapshotStore.overlayFor(language, namespace),
+          }),
+      )
+      .singleton(),
+  });
+
   ctx.di.providePort(
     'adminI18nService',
     ctx
       .asFunction(
-        ({ emFactory }: AdminI18nCradle) => new I18nService({ em: emFactory }),
+        ({ emFactory, translationSnapshotStore, translationLanguages }: AdminI18nCradle) =>
+          new I18nService({
+            em: emFactory,
+            snapshot: translationSnapshotStore,
+            channelDeltas: {
+              get: (language, salesChannelId) => translationSnapshotStore.getChannelDelta(language, salesChannelId),
+            },
+            translationLanguages,
+          }),
       )
       .singleton(),
   );
@@ -131,9 +232,15 @@ export function registerModule(ctx: ModuleContext): void {
               modulePath,
               bundlesDir,
             );
+            // FR-041 — the module's bundles moved: re-derive its overrides.
+            await afterBundleChange(ctx, { namespace: moduleId });
             return { installed: result.installed };
           },
-          remove: async (moduleId) => i18n.removeBundlesForModule(moduleId),
+          remove: async (moduleId) => {
+            const result = await i18n.removeBundlesForModule(moduleId);
+            await afterBundleChange(ctx, { namespace: moduleId });
+            return result;
+          },
           // Resolved per call for a second reason as well: `reloadAll` is
           // reachable from the admin endpoint and the CLI at any time after
           // boot, and the registry accessor answers `undefined` until
@@ -144,15 +251,55 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
+  ctx.onBoot(async () => {
+    const { translationSnapshotStore, translationLanguages, redisSubscriber } = ctx.cradle<AdminI18nCradle>();
+    // D-174 — a module-state change drops every snapshot, so presence is read
+    // afresh (FR-062). A second composition in one process replaces the entry.
+    inProcessCaches.register(
+      I18N_TRANSLATIONS_CACHE_NAMESPACE,
+      {
+        invalidateAll: async (): Promise<number> => {
+          translationSnapshotStore.invalidateAll();
+          // No shared layer: nothing in Redis was deleted.
+          return 0;
+        },
+      },
+      { invalidateOnModuleStateChange: true },
+    );
+    // FR-014 — the request-language ladder answers in an enabled language.
+    registerTranslationLanguageProvider(() => translationLanguages.enabled());
+    await translationLanguages.refresh();
+    // FR-050 — every process drops what another process's commit names. The
+    // subscriber is the composition's shared connection; `start` only adds a
+    // listener for this module's channel.
+    await translationSnapshotStore.start(redisSubscriber);
+  });
+
+  ctx.subscribe(LANGUAGE_CHANGED_EVENT, async () => {
+    await ctx.cradle<AdminI18nCradle>().translationLanguages.refresh();
+  });
+
+  // A channel move or delete changes which channel deltas can be asked for and
+  // whether a channel override is orphaned. EventBus announcements, as
+  // `dictionaries` reads them — `sales_channels` must not know who caches.
+  for (const event of ['sales_channels.identity_changed', 'sales_channels.lifecycle_changed']) {
+    ctx.subscribe(event, async () => {
+      const { translationSnapshotStore } = ctx.cradle<AdminI18nCradle>();
+      translationSnapshotStore.channelDeltas.invalidate();
+      await deriveStatuses(ctx, {});
+    });
+  }
+
   ctx.routes(async (app) => {
     // Plugin attach, not `onBoot` — see the note at the top of this file. This
     // is the point in a composition where the lifecycle registry exists.
     await runReconcile(ctx);
 
-    const { adminI18nService, requireAdmin, adminContextResolver } =
+    const { adminI18nService, requireAdmin, adminContextResolver, translationLanguages } =
       ctx.cradle<AdminI18nCradle>();
     await registerI18nAdminRoutes(app, {
       i18nService: adminI18nService,
+      translationLanguages,
       // Feature 075, Phase C — one method of `admin_users`, resolved per call.
       // The class this replaced brought creation, roles, deletion and
       // impersonation across the boundary for a single language write.
@@ -164,6 +311,29 @@ export function registerModule(ctx: ModuleContext): void {
   });
 }
 
+/**
+ * Re-derive override statuses (FR-041). A derivation that cannot finish — the
+ * compatibility check needs spec 206 WP-1's parser for a moved default — is
+ * logged and leaves the statuses it did not write as they were: a bundle
+ * refresh must not fail over a status column.
+ */
+async function deriveStatuses(
+  ctx: ModuleContext,
+  scope: { namespace?: string },
+): Promise<void> {
+  try {
+    await ctx.cradle<AdminI18nCradle>().overrideStatusDeriver.run(scope);
+  } catch (err) {
+    ctx.log.warn({ err }, '[i18n] override status derivation did not complete');
+  }
+}
+
+/** After bundles moved: statuses, then every process's snapshots. */
+async function afterBundleChange(ctx: ModuleContext, scope: { namespace?: string }): Promise<void> {
+  await deriveStatuses(ctx, scope);
+  await ctx.cradle<AdminI18nCradle>().translationSnapshotStore.publishReset();
+}
+
 async function runReconcile(ctx: ModuleContext): Promise<I18nReconcileResult> {
   const { lifecycleManifestRegistry, adminI18nService } = ctx.cradle<AdminI18nCradle>();
   const registry = lifecycleManifestRegistry();
@@ -171,12 +341,18 @@ async function runReconcile(ctx: ModuleContext): Promise<I18nReconcileResult> {
   // builds `_lifecycle` (several unit tests) still serves the read API, which
   // reads `translation_bundles` directly.
   if (!registry) return { installed: 0, skipped: 0, failed: 0, failures: [] };
-  return reconcileBundles(registry.modules.values(), adminI18nService, {
-    // `reconcileBundles` takes a plain message logger; the kernel's is
-    // pino-shaped, so the message goes in the second position.
-    info: (msg) => ctx.log.info({}, msg),
-    warn: (msg) => ctx.log.warn({}, msg),
-  });
+  // `reconcileBundles` takes a plain message logger; the kernel's is
+  // pino-shaped, so the message goes in the second position.
+  const log = {
+    info: (msg: string) => ctx.log.info({}, msg),
+    warn: (msg: string) => ctx.log.warn({}, msg),
+  };
+  const entries = [...registry.modules.values()];
+  const result = await reconcileBundles(entries, adminI18nService, log);
+  // Spec 206 — layer 3 is re-read with the bundles, and the statuses follow.
+  ctx.cradle<AdminI18nCradle>().translationSnapshotStore.setOverlaySources(collectOverlayOverrides(entries, log));
+  await afterBundleChange(ctx, {});
+  return result;
 }
 
 /**
@@ -243,8 +419,42 @@ export const entities = [
  *   * `registerI18nAdminRoutes` / `I18nAdminDeps` — the HTTP surface, registered
  *     against a bare Fastify instance by its own contract test.
  */
-export { I18nService } from './services/i18n-service.js';
+export {
+  I18nService,
+  ambientTranslationReader,
+  type MergedBundle,
+  type TranslateOptions,
+  type TranslationLanguageListing,
+} from './services/i18n-service.js';
 export { MissingKeyLogger } from './services/missing-key-logger.js';
+// Spec 206 (WP-2) — the override core. `OverrideStatusDeriver` is what WP-3's
+// Commands call after commit and what the integration tests build directly;
+// the overlay loader is what the deployment-scoped overlay test reads files
+// through; the snapshot store's change shape is what a Command publishes.
+export {
+  OverrideStatusDeriver,
+  baseHashOf,
+  compatibilityOf,
+  deriveOverrideStatus,
+  MessageParserUnavailableError,
+  type OverrideStatusScope,
+  type StatusSubject,
+} from './services/override-status.js';
+export {
+  OverlayOverrideLoadError,
+  loadOverlayOverrides,
+  mergeOverlayOverrides,
+  type OverlayOverrideCollision,
+  type OverlayOverrideSource,
+} from './services/overlay-override-loader.js';
+export {
+  TRANSLATIONS_CHANGED_CHANNEL,
+  TRANSLATIONS_CHANGED_EVENT,
+  TranslationSnapshotStore,
+  type TranslationChange,
+  type TranslationsChangedEvent,
+} from './services/translation-snapshot.js';
+export { TranslationLanguages } from './services/translation-languages.js';
 export {
   BundleLoadError,
   loadModuleBundles,

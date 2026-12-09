@@ -1,0 +1,298 @@
+import { randomUUID } from 'node:crypto';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import type { TranslationBundleEntries } from '@endora-commerce/contracts';
+import { subscribeWhenReady, type HandshakeAwareSubscriber } from '@endora-commerce/platform/kernel';
+import { ChannelDeltaCache, groupOverrideRows, type ChannelOverrideRow } from './channel-delta.js';
+import { mergeOverlayOverrides, type OverlayOverrideSource } from './overlay-override-loader.js';
+import type { OverrideLayer } from './translation-resolver.js';
+
+/**
+ * Spec 206 (FR-050, FR-051, research R8, `plan.md` § Cache design) — the
+ * per-process instance snapshot of one language, and the store that keeps it.
+ *
+ * A snapshot is everything `translate()` needs below the channel layer, held in
+ * memory: the owner bundles (layer 1), the overlay override files (layer 3) and
+ * the instance override rows (layer 4), each keyed by the namespace as
+ * `translation_bundles` stores it (`_i18n`, not the client alias `core`).
+ * A warm lookup reads no database.
+ *
+ * Invalidation:
+ *   - the Redis channel {@link TRANSLATIONS_CHANGED_CHANNEL}: a commit in any
+ *     process publishes `{ surface, namespace, language, salesChannelId,
+ *     revision }`; every process drops what it names and announces
+ *     {@link TRANSLATIONS_CHANGED_EVENT} on its EventBus for derived caches;
+ *   - a reconcile (bundles moved) and a module-state change (presence moved):
+ *     everything;
+ *   - {@link TRANSLATION_SNAPSHOT_TTL_MS} — **only** while the subscriber is
+ *     not up, so a healthy process never re-reads without a reason;
+ *   - a generation counter, so a fill an invalidation overtook is not kept.
+ */
+
+export const TRANSLATIONS_CHANGED_CHANNEL = 'b2b:_i18n:translations-changed';
+export const TRANSLATIONS_CHANGED_EVENT = 'i18n.translations.changed';
+/** Degraded-mode fallback, `custom-field-definitions-cache.ts`' figure. */
+export const TRANSLATION_SNAPSHOT_TTL_MS = 5_000;
+
+export interface TranslationSnapshot {
+  readonly language: string;
+  /** `max(version)` of the language's bundle rows; `0` when no module ships it. */
+  readonly bundleVersion: number;
+  /** `translation_overrides_revision_seq` when the snapshot was read. */
+  readonly overrideRevision: number;
+  readonly bundles: ReadonlyMap<string, TranslationBundleEntries>;
+  readonly overlay: ReadonlyMap<string, TranslationBundleEntries>;
+  readonly instance: ReadonlyMap<string, OverrideLayer>;
+}
+
+export type TranslationSurface = 'platform' | 'storefront';
+
+export interface TranslationChange {
+  readonly surface: TranslationSurface;
+  readonly namespace: string;
+  readonly language: string;
+  readonly salesChannelId: string | null;
+  readonly revision: number;
+}
+
+export interface TranslationsChangedEvent {
+  readonly surface: TranslationSurface;
+  readonly language: string;
+  readonly scope: 'instance' | 'channel';
+}
+
+/** Whether a module's keys are served (both presence axes). `_i18n` itself is always present. */
+export type NamespacePresence = (moduleId: string) => boolean;
+
+/** The part of an ioredis publisher this store uses; `Redis` satisfies it. */
+export interface TranslationChangePublisher {
+  publish(channel: string, message: string): Promise<unknown>;
+}
+
+/** The part of the shared ioredis subscriber this store uses; `Redis` satisfies it. */
+export interface TranslationChangeSubscriber extends HandshakeAwareSubscriber {
+  on(event: 'message', listener: (channel: string, message: string) => void): unknown;
+  on(event: 'ready', listener: () => void): unknown;
+}
+
+export interface TranslationSnapshotStoreOptions {
+  readonly em: () => EntityManager;
+  readonly publisher?: TranslationChangePublisher | null;
+  readonly emit?: (event: TranslationsChangedEvent) => void;
+  readonly isPresent?: NamespacePresence;
+  readonly now?: () => number;
+}
+
+interface Entry {
+  readonly snapshot: TranslationSnapshot;
+  readonly loadedAt: number;
+}
+
+const SURFACES: ReadonlySet<string> = new Set(['platform', 'storefront']);
+
+export class TranslationSnapshotStore {
+  readonly channelDeltas: ChannelDeltaCache;
+  private readonly entries = new Map<string, Entry>();
+  private generation = 0;
+  private overlaySources: readonly OverlayOverrideSource[] = [];
+  private subscriber: TranslationChangeSubscriber | null = null;
+  private subscribed = false;
+  /** Tells this process's own messages apart from another's. */
+  private readonly origin = randomUUID();
+  private readonly now: () => number;
+
+  constructor(private readonly options: TranslationSnapshotStoreOptions) {
+    this.now = options.now ?? (() => Date.now());
+    this.channelDeltas = new ChannelDeltaCache({
+      load: (language, salesChannelId) => this.loadChannelRows(language, salesChannelId),
+      maxAgeMs: () => (this.isLive() ? null : TRANSLATION_SNAPSHOT_TTL_MS),
+      now: this.now,
+    });
+  }
+
+  /** The instance snapshot of `language`, read on a miss. */
+  async get(language: string): Promise<TranslationSnapshot> {
+    const hit = this.entries.get(language);
+    if (hit && (this.isLive() || this.now() - hit.loadedAt < TRANSLATION_SNAPSHOT_TTL_MS)) {
+      return hit.snapshot;
+    }
+    const generation = this.generation;
+    const snapshot = await this.load(language);
+    if (generation === this.generation) this.entries.set(language, { snapshot, loadedAt: this.now() });
+    return snapshot;
+  }
+
+  /** Channel overrides of `(language, channel)`; no channel reads nothing. */
+  getChannelDelta(language: string, salesChannelId: string | null): Promise<ReadonlyMap<string, OverrideLayer>> {
+    return this.channelDeltas.get(language, salesChannelId);
+  }
+
+  /** The overlay override files the last reconcile found. */
+  setOverlaySources(sources: readonly OverlayOverrideSource[]): void {
+    this.overlaySources = sources;
+    this.invalidateAll();
+  }
+
+  /** The overlay layer of one `(language, namespace)` for the overlays that are on. */
+  overlayFor(language: string, namespace: string): TranslationBundleEntries | undefined {
+    return this.mergedOverlay().entries.get(language)?.get(namespace);
+  }
+
+  /** Drop one language's instance snapshot, or every one. */
+  invalidate(language?: string): void {
+    this.generation += 1;
+    if (language === undefined) this.entries.clear();
+    else this.entries.delete(language);
+  }
+
+  /** Drop every snapshot and every channel delta. */
+  invalidateAll(): void {
+    this.invalidate();
+    this.channelDeltas.invalidate();
+  }
+
+  /**
+   * After a commit: drop this process's entry and tell every other process.
+   * A publish failure is swallowed — the TTL keeps the others eventually right.
+   */
+  async publishChange(change: TranslationChange): Promise<void> {
+    this.apply(change);
+    await this.publish({ ...change, origin: this.origin });
+  }
+
+  /** After a reconcile: every process drops everything. */
+  async publishReset(): Promise<void> {
+    this.invalidateAll();
+    await this.publish({ reset: true, origin: this.origin });
+  }
+
+  /** Arm the cross-process subscriber on the shared connection. Idempotent. */
+  async start(redisSubscriber: TranslationChangeSubscriber): Promise<void> {
+    if (this.subscriber) return;
+    this.subscriber = redisSubscriber;
+    redisSubscriber.on('message', (channel: string, message: string) => {
+      if (channel === TRANSLATIONS_CHANGED_CHANNEL) this.handleMessage(message);
+    });
+    // A reconnect may have missed messages: start again from the table.
+    redisSubscriber.on('ready', () => {
+      if (this.subscribed) this.invalidateAll();
+    });
+    // Issue #1096 — never SUBSCRIBE mid-handshake.
+    await subscribeWhenReady(redisSubscriber, TRANSLATIONS_CHANGED_CHANNEL);
+    this.subscribed = true;
+  }
+
+  /** Apply one message. A message this store cannot read drops everything. */
+  handleMessage(message: string): void {
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(message) as Record<string, unknown>;
+    } catch {
+      this.invalidateAll();
+      return;
+    }
+    if (parsed['origin'] === this.origin) return;
+    const change = changeOf(parsed);
+    if (change === null) {
+      this.invalidateAll();
+      return;
+    }
+    this.apply(change);
+  }
+
+  private apply(change: TranslationChange): void {
+    if (change.surface === 'platform') {
+      if (change.salesChannelId === null) this.invalidate(change.language);
+      else this.channelDeltas.invalidate({ language: change.language, salesChannelId: change.salesChannelId });
+    }
+    this.options.emit?.({
+      surface: change.surface,
+      language: change.language,
+      scope: change.salesChannelId === null ? 'instance' : 'channel',
+    });
+  }
+
+  private async publish(payload: Record<string, unknown>): Promise<void> {
+    if (!this.options.publisher) return;
+    try {
+      await this.options.publisher.publish(TRANSLATIONS_CHANGED_CHANNEL, JSON.stringify(payload));
+    } catch {
+      // Degraded: rely on the TTL fallback.
+    }
+  }
+
+  /** Subscribed, and the connection is up: no TTL is needed. */
+  private isLive(): boolean {
+    return this.subscribed && this.subscriber !== null && this.subscriber.status === 'ready';
+  }
+
+  private isPresent(namespace: string): boolean {
+    return this.options.isPresent ? this.options.isPresent(namespace) : true;
+  }
+
+  private mergedOverlay(): ReturnType<typeof mergeOverlayOverrides> {
+    return mergeOverlayOverrides(this.overlaySources.filter((source) => this.isPresent(source.overlayId)));
+  }
+
+  private async load(language: string): Promise<TranslationSnapshot> {
+    const em = this.options.em();
+    const bundleRows = (await em.execute(
+      `select "module_id", "entries", "version" from "translation_bundles" where "language_code" = ?`,
+      [language],
+    )) as Array<{ module_id: string; entries: TranslationBundleEntries; version: string | number }>;
+    const overrideRows = (await em.execute(
+      `select "namespace", "key", "shape", "forms", "status" from "translation_overrides" ` +
+        `where "surface" = 'platform' and "language" = ? and "sales_channel_id" is null`,
+      [language],
+    )) as ChannelOverrideRow[];
+    const sequence = (await em.execute(
+      `select "last_value", "is_called" from "translation_overrides_revision_seq"`,
+    )) as Array<{ last_value: string | number; is_called: boolean }>;
+
+    const bundles = new Map<string, TranslationBundleEntries>();
+    let bundleVersion = 0;
+    for (const row of bundleRows) {
+      bundles.set(row.module_id, row.entries);
+      bundleVersion = Math.max(bundleVersion, Number(row.version));
+    }
+    const instance = new Map<string, OverrideLayer>();
+    for (const [namespace, layer] of groupOverrideRows(overrideRows)) {
+      if (this.isPresent(namespace)) instance.set(namespace, layer);
+    }
+    const overlay = new Map<string, TranslationBundleEntries>();
+    for (const [namespace, entries] of this.mergedOverlay().entries.get(language) ?? []) {
+      if (this.isPresent(namespace)) overlay.set(namespace, entries);
+    }
+    const head = sequence[0];
+    return {
+      language,
+      bundleVersion,
+      overrideRevision: head && head.is_called ? Number(head.last_value) : 0,
+      bundles,
+      overlay,
+      instance,
+    };
+  }
+
+  private async loadChannelRows(language: string, salesChannelId: string): Promise<ChannelOverrideRow[]> {
+    const rows = (await this.options.em().execute(
+      `select "namespace", "key", "shape", "forms", "status" from "translation_overrides" ` +
+        `where "surface" = 'platform' and "language" = ? and "sales_channel_id" = ?`,
+      [language, salesChannelId],
+    )) as ChannelOverrideRow[];
+    return rows.filter((row) => this.isPresent(row.namespace));
+  }
+}
+
+function changeOf(parsed: Record<string, unknown>): TranslationChange | null {
+  const { surface, namespace, language, salesChannelId, revision } = parsed;
+  if (typeof surface !== 'string' || !SURFACES.has(surface)) return null;
+  if (typeof namespace !== 'string' || typeof language !== 'string') return null;
+  if (salesChannelId !== null && typeof salesChannelId !== 'string') return null;
+  return {
+    surface: surface as TranslationSurface,
+    namespace,
+    language,
+    salesChannelId,
+    revision: typeof revision === 'number' ? revision : 0,
+  };
+}

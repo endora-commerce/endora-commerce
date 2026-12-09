@@ -31,6 +31,7 @@ import { registerModule } from '@endora-commerce/mod-i18n/backend';
  *   - `languageReadPort`           — `listActive()` over a list the test controls;
  *   - `modulePresenceProbe`        — the two presence axes, read off the process
  *                                    registry cache, exactly as both roots build it;
+ *   - `salesChannelResolutionPort` — the kernel's channel resolver; every id exists;
  *   - `requireAdmin`, `adminContextResolver`, `adminUserPreferencePort` — the
  *                                    route registrar's needs, inert here.
  *
@@ -88,6 +89,9 @@ export async function composeI18n(opts: I18nCompositionOptions): Promise<Compose
       isActivated: (moduleId: string): boolean => registryCache.activationValue(moduleId) ?? true,
       version: (): number => registryCache.presenceVersion(),
     }),
+    // The kernel's channel resolver, which a root contributes: every channel
+    // id exists here, so a composed reconcile orphans no channel override.
+    salesChannelResolutionPort: asValue({ getById: async (id: string) => ({ id }) }),
     requireAdmin: asValue(() => async () => undefined),
     adminContextResolver: asValue(() => ({ adminUserId: 'test-admin' })),
     adminUserPreferencePort: asValue({ setPreferredLanguage: async () => ({}) }),
