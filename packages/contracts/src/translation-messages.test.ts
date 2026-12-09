@@ -624,3 +624,48 @@ describe('formatPlain', () => {
     expect(formatPlain('Hello {name}')).toBe('Hello {name}');
   });
 });
+
+describe('placeholder values are own properties only', () => {
+  const nodesOf = (text: string) => {
+    const parsed = parseMessage(text);
+    if (!parsed.ok) throw new Error('fixture does not parse');
+    return parsed.message.nodes;
+  };
+
+  it('formatPlain leaves a placeholder named after an Object.prototype member as written', () => {
+    expect(formatPlain('Hi {constructor}', {})).toBe('Hi {constructor}');
+    expect(formatPlain('Hi {toString}', {})).toBe('Hi {toString}');
+    expect(formatPlain('Hi {name}', { name: 'Ada' })).toBe('Hi Ada');
+  });
+
+  it('renderPlain and renderHtml leave such a placeholder as written', () => {
+    const nodes = nodesOf('Hi <b>{constructor}</b> {toString}');
+    expect(renderPlain(nodes, {})).toBe('Hi {constructor} {toString}');
+    expect(renderHtml(nodes, {}, {})).toBe('Hi <strong>{constructor}</strong> {toString}');
+  });
+});
+
+describe('validateOverride — a form past the length limit is not parsed', () => {
+  it('reports TOO_LONG once and nothing that parsing would add', () => {
+    const text = `${'<b>'.repeat(1_000)}${'x'.repeat(5_000)}{unknown}`;
+    const result = validateOverride({
+      language: 'en',
+      shape: 'message',
+      forms: { other: text },
+      reference: [{ language: 'en', forms: { other: 'Hello' } }],
+    });
+    expect(result.errors).toEqual([{ code: 'TOO_LONG', severity: 'error', form: 'other' }]);
+  });
+
+  it('answers a 5 MB form quickly', () => {
+    const text = '<b>{x}</b>'.repeat(500_000);
+    const started = performance.now();
+    validateOverride({
+      language: 'en',
+      shape: 'message',
+      forms: { other: text },
+      reference: [{ language: 'en', forms: { other: 'Hello' } }],
+    });
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+});
