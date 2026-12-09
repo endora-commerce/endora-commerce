@@ -129,6 +129,20 @@ export interface OverrideStatusDeriverDeps {
   readonly channelExists: (ids: readonly string[]) => Promise<ReadonlySet<string>>;
   /** The overlay override layer (layer 3) of `(language, namespace)`, when one applies. */
   readonly overlay?: (language: string, namespace: string) => TranslationBundleEntries | undefined;
+  /**
+   * Called for an override whose status could not be derived; its stored
+   * status is left as it was and the run goes on with the next one.
+   */
+  readonly onOverrideFailed?: (override: OverrideIdentity, error: unknown) => void;
+}
+
+/** Which override a derivation failure is about. */
+export interface OverrideIdentity {
+  readonly id: string;
+  readonly namespace: string;
+  readonly key: string;
+  readonly language: string;
+  readonly salesChannelId: string | null;
 }
 
 interface OverrideRow {
@@ -148,6 +162,8 @@ export interface OverrideStatusRunResult {
   readonly changed: Readonly<Partial<Record<TranslationOverrideStatus, number>>>;
   /** `(namespace, language)` pairs with a changed row. */
   readonly touched: ReadonlyArray<{ readonly namespace: string; readonly language: string; readonly salesChannelId: string | null }>;
+  /** Overrides whose status could not be derived and was left as stored. */
+  readonly failed: number;
 }
 
 export class OverrideStatusDeriver {
@@ -174,7 +190,7 @@ export class OverrideStatusDeriver {
         `from "translation_overrides" where ${where.join(' and ')}`,
       params,
     )) as OverrideRow[];
-    if (rows.length === 0) return { changed: {}, touched: [] };
+    if (rows.length === 0) return { changed: {}, touched: [], failed: 0 };
 
     const namespaces = [...new Set(rows.map((row) => row.namespace))];
     const bundleRows = (await em.execute(
@@ -197,31 +213,26 @@ export class OverrideStatusDeriver {
     const ordered = [...rows].sort((a, b) => Number(a.sales_channel_id !== null) - Number(b.sales_channel_id !== null));
     const instanceStatus = new Map<string, { row: OverrideRow; status: TranslationOverrideStatus }>();
     const next = new Map<TranslationOverrideStatus, OverrideRow[]>();
+    let failed = 0;
 
     for (const row of ordered) {
-      const byLanguage = bundles.get(row.namespace) ?? new Map<string, TranslationBundleEntries>();
-      const key = keyReferenceOf(byLanguage, row.key);
-      let inherited: FormsOrText | null = null;
-      if (key !== null) {
-        const instance =
-          row.sales_channel_id === null ? undefined : instanceStatus.get(`${row.namespace}\u0000${row.key}\u0000${row.language}`);
-        if (instance && isOverrideApplied(instance.status)) {
-          inherited = instance.row.shape === 'plural' ? instance.row.forms : (instance.row.forms.other ?? null);
-        } else {
-          inherited = this.shippedText(row.namespace, row.key, row.language, key.shape, byLanguage);
-        }
+      let status: TranslationOverrideStatus;
+      try {
+        status = this.statusOf(row, bundles, liveChannels, instanceStatus);
+      } catch (error) {
+        failed += 1;
+        this.deps.onOverrideFailed?.(
+          {
+            id: row.id,
+            namespace: row.namespace,
+            key: row.key,
+            language: row.language,
+            salesChannelId: row.sales_channel_id,
+          },
+          error,
+        );
+        continue;
       }
-      const status = deriveOverrideStatus({
-        override: {
-          shape: row.shape,
-          forms: row.forms,
-          baseHash: row.base_hash,
-          salesChannelId: row.sales_channel_id,
-        },
-        key,
-        inherited,
-        channelExists: row.sales_channel_id === null || liveChannels.has(row.sales_channel_id),
-      });
       if (row.sales_channel_id === null) {
         instanceStatus.set(`${row.namespace}\u0000${row.key}\u0000${row.language}`, { row, status });
       }
@@ -231,7 +242,45 @@ export class OverrideStatusDeriver {
         next.set(status, list);
       }
     }
+    return this.write(em, next, failed);
+  }
 
+  private statusOf(
+    row: OverrideRow,
+    bundles: ReadonlyMap<string, ReadonlyMap<string, TranslationBundleEntries>>,
+    liveChannels: ReadonlySet<string>,
+    instanceStatus: ReadonlyMap<string, { row: OverrideRow; status: TranslationOverrideStatus }>,
+  ): TranslationOverrideStatus {
+    const byLanguage = bundles.get(row.namespace) ?? new Map<string, TranslationBundleEntries>();
+    const key = keyReferenceOf(byLanguage, row.key);
+    let inherited: FormsOrText | null = null;
+    if (key !== null) {
+      const instance =
+        row.sales_channel_id === null ? undefined : instanceStatus.get(`${row.namespace}\u0000${row.key}\u0000${row.language}`);
+      if (instance && isOverrideApplied(instance.status)) {
+        inherited = instance.row.shape === 'plural' ? instance.row.forms : (instance.row.forms.other ?? null);
+      } else {
+        inherited = this.shippedText(row.namespace, row.key, row.language, key.shape, byLanguage);
+      }
+    }
+    return deriveOverrideStatus({
+      override: {
+        shape: row.shape,
+        forms: row.forms,
+        baseHash: row.base_hash,
+        salesChannelId: row.sales_channel_id,
+      },
+      key,
+      inherited,
+      channelExists: row.sales_channel_id === null || liveChannels.has(row.sales_channel_id),
+    });
+  }
+
+  private async write(
+    em: EntityManager,
+    next: ReadonlyMap<TranslationOverrideStatus, OverrideRow[]>,
+    failed: number,
+  ): Promise<OverrideStatusRunResult> {
     const changed: Partial<Record<TranslationOverrideStatus, number>> = {};
     const touched = new Map<string, { namespace: string; language: string; salesChannelId: string | null }>();
     for (const [status, changedRows] of next) {
@@ -250,7 +299,7 @@ export class OverrideStatusDeriver {
         });
       }
     }
-    return { changed, touched: [...touched.values()] };
+    return { changed, touched: [...touched.values()], failed };
   }
 
   /** Layers 3 and 1 in the override's language, then English. */

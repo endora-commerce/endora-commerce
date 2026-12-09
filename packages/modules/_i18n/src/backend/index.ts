@@ -190,6 +190,14 @@ export function registerModule(ctx: ModuleContext): void {
               return live;
             },
             overlay: (language, namespace) => translationSnapshotStore.overlayFor(language, namespace),
+            onOverrideFailed: (override, err) => {
+              ctx.log.warn(
+                { err, override },
+                `[i18n] override status not derived for ${override.namespace}.${override.key} ` +
+                  `in "${override.language}" (${override.salesChannelId === null ? 'instance' : `channel ${override.salesChannelId}`}, ` +
+                  `override ${override.id}); its stored status is kept`,
+              );
+            },
           }),
       )
       .singleton(),
@@ -324,7 +332,10 @@ async function deriveStatuses(
   try {
     await ctx.cradle<AdminI18nCradle>().overrideStatusDeriver.run(scope);
   } catch (err) {
-    ctx.log.warn({ err }, '[i18n] override status derivation did not complete');
+    ctx.log.warn(
+      { err, scope },
+      `[i18n] override status derivation did not complete for ${scope.namespace === undefined ? 'every namespace' : `namespace "${scope.namespace}"`}`,
+    );
   }
 }
 
