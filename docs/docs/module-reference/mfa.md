@@ -73,4 +73,4 @@ Run these in the root of an instance. In a checkout of the Endora Commerce repos
 
 | Command | What it does |
 | --- | --- |
-| `pnpm run cli mfa reencrypt-secrets` | Re-encrypt every stored second-factor secret under the current key. |
+| `pnpm run cli mfa reencrypt-secrets` | Re-encrypt stored second-factor secrets into the current format under the current key. |

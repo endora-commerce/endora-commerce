@@ -1,17 +1,44 @@
 import { randomBytes } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ModuleCliCommandContext } from '@endora-commerce/contracts';
-import { encryptSecretValue, type ModuleContext } from '@endora-commerce/platform/kernel';
+import {
+  EncryptionKeyRing,
+  encryptSecretValue,
+  type ModuleContext,
+} from '@endora-commerce/platform/kernel';
 import { reencryptSecrets } from './reencrypt-secrets.js';
 
 const OLD_KEY = randomBytes(32).toString('base64');
 const NEW_KEY = randomBytes(32).toString('base64');
+const GLOBAL = { tier: 'global', settingCode: 'a.api_key' } as const;
 
-async function run(argv: string[]) {
+const keyIdOf = (key: string) =>
+  EncryptionKeyRing.create({ variable: 'SETTINGS_SECRET_ENCRYPTION_KEY', current: key }).currentKeyId;
+
+/** An envelope as the writer before 0.115.0 produced it: v1, bound to no location. */
+function previousFormat(plaintext: string, key: string) {
+  const sealed = EncryptionKeyRing.create({
+    variable: 'SETTINGS_SECRET_ENCRYPTION_KEY',
+    current: key,
+  }).encrypt(plaintext);
+  return {
+    v: 1,
+    alg: 'aes-256-gcm',
+    kid: sealed.keyId,
+    iv: sealed.iv.toString('base64'),
+    ct: sealed.ct.toString('base64'),
+    tag: sealed.tag.toString('base64'),
+  };
+}
+
+async function run(
+  argv: string[],
+  globalValue: unknown = encryptSecretValue('v', GLOBAL, OLD_KEY),
+) {
   const out: string[] = [];
   const err: string[] = [];
   const settings = [
-    { id: 's1', code: 'a.api_key', valueType: 'secret', globalValue: encryptSecretValue('v', OLD_KEY) },
+    { id: 's1', code: 'a.api_key', valueType: 'secret', globalValue },
   ];
   const dropped: string[] = [];
   let flushes = 0;
@@ -62,9 +89,7 @@ describe('settings reencrypt-secrets', () => {
     const result = await run([]);
     expect(result.code).toBe(0);
     expect(result.out.join('\n')).toMatch(/re-encrypted:\s+1/);
-    expect((result.settings[0]!.globalValue as { kid?: string }).kid).toBe(
-      encryptSecretValue('x', NEW_KEY).kid,
-    );
+    expect((result.settings[0]!.globalValue as { kid?: string }).kid).toBe(keyIdOf(NEW_KEY));
     expect(result.dropped).toEqual(['a.api_key']);
   });
 
@@ -75,8 +100,20 @@ describe('settings reencrypt-secrets', () => {
     expect(result.code).toBe(0);
     expect(result.flushes()).toBe(0);
     expect(result.dropped).toEqual([]);
-    expect((result.settings[0]!.globalValue as { kid?: string }).kid).toBe(
-      encryptSecretValue('x', OLD_KEY).kid,
-    );
+    expect((result.settings[0]!.globalValue as { kid?: string }).kid).toBe(keyIdOf(OLD_KEY));
+  });
+
+  it('moves a value in the previous format under the current key, and a second run moves none', async () => {
+    vi.stubEnv('SETTINGS_SECRET_ENCRYPTION_KEY', NEW_KEY);
+    vi.stubEnv('SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS', '');
+    const first = await run([], previousFormat('v', NEW_KEY));
+    expect(first.code).toBe(0);
+    expect(first.out.join('\n')).toMatch(/re-encrypted:\s+1/);
+    const upgraded = first.settings[0]!.globalValue;
+    expect(upgraded).toMatchObject({ v: 2, kid: keyIdOf(NEW_KEY) });
+
+    const second = await run([], upgraded);
+    expect(second.code).toBe(0);
+    expect(second.out.join('\n')).toMatch(/re-encrypted:\s+0/);
   });
 });

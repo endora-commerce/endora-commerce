@@ -121,6 +121,66 @@ describe('EncryptionKeyRing', () => {
   });
 });
 
+/** The message a call throws, so two failures can be compared. */
+function failureOf(run: () => unknown): string {
+  try {
+    run();
+  } catch (err) {
+    return (err as Error).message;
+  }
+  throw new Error('expected the call to throw');
+}
+
+describe('EncryptionKeyRing — additional authenticated data', () => {
+  const A = Buffer.from('settings:a.api_key:global_value');
+  const B = Buffer.from('settings:b.api_key:global_value');
+
+  it('a value sealed with additional data opens with the same data', () => {
+    const ring = EncryptionKeyRing.create({ variable: VARIABLE, current: NEW_KEY });
+    const sealed = ring.encrypt('payload', A);
+    expect(ring.decrypt({ ...sealed, aad: Buffer.from(A) })).toBe('payload');
+  });
+
+  it('refuses other additional data with the same message as a damaged tag', () => {
+    const ring = EncryptionKeyRing.create({ variable: VARIABLE, current: NEW_KEY });
+    const sealed = ring.encrypt('payload', A);
+    const flipped = Buffer.from(sealed.tag);
+    flipped[0] = flipped[0]! ^ 0x01;
+    const wrongPlace = failureOf(() => ring.decrypt({ ...sealed, aad: B }));
+    const damaged = failureOf(() => ring.decrypt({ ...sealed, tag: flipped, aad: A }));
+    expect(wrongPlace).toBe(damaged);
+  });
+
+  it('refuses a value sealed with additional data when opened without it, and the reverse', () => {
+    const ring = EncryptionKeyRing.create({ variable: VARIABLE, current: NEW_KEY });
+    const bound = ring.encrypt('payload', A);
+    expect(() =>
+      ring.decrypt({ keyId: bound.keyId, iv: bound.iv, ct: bound.ct, tag: bound.tag }),
+    ).toThrow();
+    const unbound = ring.encrypt('payload');
+    expect(() => ring.decrypt({ ...unbound, aad: A })).toThrow();
+  });
+
+  it('refuses a shortened tag even when its bytes are the true prefix', () => {
+    const ring = EncryptionKeyRing.create({ variable: VARIABLE, current: NEW_KEY });
+    const sealed = ring.encrypt('payload');
+    expect(sealed.tag).toHaveLength(16);
+    expect(() => ring.decrypt({ ...sealed, tag: sealed.tag.subarray(0, 12) })).toThrow();
+    expect(() =>
+      ring.decrypt({ iv: sealed.iv, ct: sealed.ct, tag: sealed.tag.subarray(0, 12) }),
+    ).toThrow();
+  });
+
+  it('still reads a value with no key id written under a previous key', () => {
+    const ring = EncryptionKeyRing.create({
+      variable: VARIABLE,
+      current: NEW_KEY,
+      previous: [OLD_KEY],
+    });
+    expect(ring.decrypt(legacyCiphertext('under-old', OLD_KEY))).toBe('under-old');
+  });
+});
+
 describe('reencryptInBatches', () => {
   interface Row {
     id: string;

@@ -285,11 +285,15 @@ export {
   SETTINGS_CACHE_NAMESPACE,
   type SettingsCacheInvalidation,
 } from './settings/settings-cache.js';
-// A module writes a secret and asks whether one is set; decrypting is the
-// store's, and the envelope shape with it.
+// A module writes a secret — for the location it stores it at, once or through
+// a sealer for several — and asks whether one is set; decrypting is the store's,
+// and the envelope shape with it.
 export {
+  createSecretValueSealer,
   encryptSecretValue,
   secretValueIsSet,
+  type SecretValueLocation,
+  type SecretValueSealer,
   SecretKeyMissing,
   SecretKeyInvalid,
 } from './settings/secret-value-codec.js';

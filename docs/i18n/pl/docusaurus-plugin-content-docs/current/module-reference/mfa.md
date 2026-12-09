@@ -74,4 +74,4 @@ polecenia mają postać `pnpm --filter backend run cli -- mfa <command>`.
 
 | Polecenie | Działanie |
 | --- | --- |
-| `pnpm run cli mfa reencrypt-secrets` | Ponownie szyfruje bieżącym kluczem każdy zapisany sekret drugiego składnika. |
+| `pnpm run cli mfa reencrypt-secrets` | Ponownie szyfruje zapisane sekrety drugiego składnika do bieżącego formatu bieżącym kluczem. |

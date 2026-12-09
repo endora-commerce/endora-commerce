@@ -15,7 +15,13 @@ import { Setting } from '@endora-commerce/platform/kernel';
 import { SettingValue } from '@endora-commerce/platform/kernel';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import type { SettingsCacheInvalidation } from '@endora-commerce/platform/kernel';
-import { SecretKeyMissing, SecretKeyInvalid, encryptSecretValue } from '@endora-commerce/platform/kernel';
+import {
+  SecretKeyMissing,
+  SecretKeyInvalid,
+  createSecretValueSealer,
+  type SecretValueLocation,
+  type SecretValueSealer,
+} from '@endora-commerce/platform/kernel';
 
 /**
  * SettingsAdminService — feature 004 / US2 (T034).
@@ -427,13 +433,14 @@ export class SettingsAdminService {
     // Secret settings (feature 043, FR-021): persist a ciphertext envelope,
     // never the plaintext. An empty string clears the value (stored as '' so
     // the redacted DTO reports isSet=false). No silent plaintext fallback —
-    // a missing key is a hard configuration error.
+    // a missing key is a hard configuration error, raised here before anything
+    // is written. Each location gets its own envelope, bound to that location:
+    // the global value, or one channel's row.
     const isSecret = setting.valueType === 'secret';
-    let storedValue: unknown = parsed.data;
-    if (isSecret) {
-      const plaintext = parsed.data as string;
+    let seal: SecretValueSealer | null = null;
+    if (isSecret && parsed.data !== '') {
       try {
-        storedValue = plaintext === '' ? '' : encryptSecretValue(plaintext, this.secretEncryptionKey);
+        seal = createSecretValueSealer(this.secretEncryptionKey);
       } catch (err) {
         if (err instanceof SecretKeyMissing || err instanceof SecretKeyInvalid) {
           throw new HttpError(500, ERROR_CODES.SETTING_SECRET_KEY_MISSING, err.message);
@@ -441,6 +448,10 @@ export class SettingsAdminService {
         throw err;
       }
     }
+    const storedFor = (location: SecretValueLocation): unknown => {
+      if (!isSecret) return parsed.data;
+      return seal ? seal(parsed.data as string, location) : '';
+    };
 
     const existingValues = await em.find(
       SettingValue,
@@ -462,7 +473,7 @@ export class SettingsAdminService {
       // (their override wins over global). Channels without an explicit
       // override now inherit this new global value via the resolver.
       globalValueBefore = storedGlobalValue(setting);
-      setting.globalValue = storedValue;
+      setting.globalValue = storedFor({ tier: 'global', settingCode: setting.code });
       globalValueUpdated = true;
     } else {
       // Per-channel overrides. Validate the requested codes are real channels
@@ -509,6 +520,11 @@ export class SettingsAdminService {
           channel.id,
           existing ? { stored: true, value: existing.value } : NOTHING_STORED,
         );
+        const storedValue = storedFor({
+          tier: 'channel',
+          settingCode: setting.code,
+          salesChannelId: channel.id,
+        });
         if (existing) {
           existing.value = storedValue;
         } else {

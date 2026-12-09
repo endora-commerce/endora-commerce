@@ -483,6 +483,11 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // `deferRequireAdmin` and `deferRequireAdminAny`, and `./http` published
     // `AdminRouteWithoutGuardError`, what such a registration throws. Measured,
     // not computed: the sum moved by four.
+    // **132 -> 133 is the same event, on `./kernel`:** a secret setting value is
+    // bound to where it is stored, so the barrel published
+    // `createSecretValueSealer`, which seals several locations under one key
+    // check; `SecretValueLocation` and `SecretValueSealer` are types and carry
+    // no identity. Measured, not computed.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -493,7 +498,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(132);
+    expect(total).toBe(133);
   });
 
   /**

@@ -398,8 +398,9 @@ export const RELATIVE_HOST_REACHES: Readonly<Record<string, LedgeredHostReach>> 
     reason:
       'a re-export shim over `packages/platform/src/kernel/settings/secret-value-codec.ts`. ' +
       'The declared barrels carry `SecretKeyInvalid`, `SecretKeyMissing`, ' +
-      '`encryptSecretValue`, `secretValueIsSet`, and none of `isSecretEnvelope`. What holds ' +
-      'it open is T119e.',
+      '`createSecretValueSealer`, `encryptSecretValue`, `secretValueIsSet`, ' +
+      '`SecretValueLocation`, `SecretValueSealer`, and none of `isSecretEnvelope`. What ' +
+      'holds it open is T119e.',
     retiredBy:
       '`specs/110-instance-repository/` T119e — `@endora-commerce/test-kit` grows the ' +
       'capability the test asks for, so no test names a symbol the platform decided not to ' +
