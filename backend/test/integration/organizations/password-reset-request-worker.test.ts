@@ -3,6 +3,7 @@ import { Queue, type Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { CustomerAccount, Organization, PasswordResetToken } from '../../helpers/package-entities.js';
 import {
   setupBackendServer,
@@ -125,6 +126,42 @@ describe('organizations — the password-reset request consumer on a real queue 
       expect(JSON.stringify(stored!.data)).not.toContain('password-reset/confirm');
       expect(stored!.progress).toEqual({ sent: true });
       expect(await h.em().fork().count(PasswordResetToken, { customerAccountId: known.id })).toBe(1);
+    } finally {
+      await worker?.close();
+      await producer.close();
+      await inspect.obliterate({ force: true }).catch(() => undefined);
+      await inspect.close();
+      redis.disconnect();
+    }
+  });
+
+  it('writes the throttle audit entry from a throttled job on the queue (owner ruling of 2026-12-09)', async () => {
+    const known = await seedCustomer();
+    const prefix = `pwd-reset-1422-test-${randomUUID().slice(0, 8)}`;
+    const redis = new Redis(process.env['REDIS_URL'] ?? 'redis://localhost:6379', { maxRetriesPerRequest: null });
+    const producer = createPasswordResetRequestProducer(redis, prefix);
+    const inspect = new Queue(PASSWORD_RESET_REQUEST_QUEUE, { connection: redis, prefix });
+    let worker: Worker | undefined;
+    try {
+      startPasswordResetRequests({
+        delivery: h.container.resolve<PasswordResetDelivery>('organizationsPasswordResetDelivery'),
+        processRunsWorkers: true,
+        moduleQueueRedis: redis,
+        queuePrefix: prefix,
+        attach: (built) => {
+          worker = defineModuleWorker('organizations', built);
+        },
+      });
+
+      expect(await producer.enqueueThrottled({ normalizedEmail: known.email, retryAfterSeconds: 900 })).toBe(true);
+
+      const entries = () =>
+        h.em().fork().find(AuditLogEntry, { action: 'customer_account.authentication_throttled', objectId: known.id });
+      await vi.waitFor(async () => expect(await entries()).toHaveLength(1), { timeout: 15_000, interval: 100 });
+      expect((await entries())[0]!.stateAfter).toMatchObject({ factor: 'password_reset', retryAfterSeconds: 900 });
+      const [stored] = await inspect.getJobs(['completed']);
+      expect(stored?.name).toBe('throttled');
+      expect(sent.filter((m) => m.to === known.email), 'a throttled job sends nothing').toEqual([]);
     } finally {
       await worker?.close();
       await producer.close();

@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Redis } from 'ioredis';
+import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 
 import { CustomerAccount, Organization, PasswordResetToken } from '../../helpers/package-entities.js';
 import {
@@ -10,7 +12,9 @@ import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
 import {
   capturePasswordResetJobs,
   processPasswordResetJob,
+  processThrottledResetJob,
   type CapturedPasswordResetJob,
+  type CapturedThrottledResetJob,
 } from '../../helpers/password-reset-jobs.js';
 
 /**
@@ -27,6 +31,11 @@ import {
  * swapped for one that records the jobs and the processor is driven directly.
  * `password-reset-request-worker.test.ts` beside this file runs the module's
  * own consumer on a real Redis.
+ *
+ * Owner ruling of 2026-12-09 — the `customer_account.authentication_throttled`
+ * audit entry stays, written by the consumer: a refused request queues a
+ * `throttled` job for every address, at most one per address per delay, and
+ * the consumer writes the entry only when an account has the address.
  */
 
 interface SentMessage {
@@ -43,6 +52,7 @@ const LINK = /\/password-reset\/confirm\?token=([A-Za-z0-9_%-]+)/;
 describe('organizations — the password-reset request is queued for every address (issue #1422)', () => {
   let h: BackendServerHandle;
   const jobs: CapturedPasswordResetJob[] = [];
+  const throttled: CapturedThrottledResetJob[] = [];
   const sent: SentMessage[] = [];
   /** Addresses whose next send fails once, to drive a retry. */
   const failOnce = new Set<string>();
@@ -56,7 +66,7 @@ describe('organizations — the password-reset request is queued for every addre
           return { status: 'sent' as const };
         },
       } as never,
-      moduleOverrides: capturePasswordResetJobs(jobs),
+      moduleOverrides: capturePasswordResetJobs(jobs, throttled),
     });
   });
 
@@ -66,6 +76,7 @@ describe('organizations — the password-reset request is queued for every addre
 
   beforeEach(() => {
     jobs.length = 0;
+    throttled.length = 0;
     sent.length = 0;
   });
 
@@ -182,7 +193,7 @@ describe('organizations — the password-reset request is queued for every addre
     expect(sent.filter((m) => m.to === known.email)).toHaveLength(1);
   });
 
-  it('keeps the throttle: the sixth request for one address is refused and queues nothing', async () => {
+  it('keeps the throttle: the sixth request for one address is refused and queues no further request', async () => {
     const known = await seedCustomer();
     for (let i = 0; i < RESET_THRESHOLD; i += 1) {
       expect((await requestReset(known.email)).statusCode).toBe(202);
@@ -193,5 +204,108 @@ describe('organizations — the password-reset request is queued for every addre
     expect((refused.json() as { error: { code: string } }).error.code).toBe('CUSTOMER_AUTHENTICATION_THROTTLED');
     expect(jobs).toHaveLength(RESET_THRESHOLD);
     expect(await tokensOf(known.id)).toBe(0);
+  });
+
+  describe('a refused request (owner ruling of 2026-12-09)', () => {
+    const THROTTLED_ACTION = 'customer_account.authentication_throttled';
+    const unknownAddress = () => `nobody-1422-throttled-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.test`;
+    const entriesFor = (objectId: string) => h.em().fork().count(AuditLogEntry, { action: THROTTLED_ACTION, objectId });
+    const allEntries = () => h.em().fork().count(AuditLogEntry, { action: THROTTLED_ACTION });
+
+    /** Fill the reset budget of `email`, then send `refused` more requests; answers the refused replies. */
+    const exhaust = async (email: string, refused = 1) => {
+      for (let i = 0; i < RESET_THRESHOLD; i += 1) {
+        expect((await requestReset(email)).statusCode).toBe(202);
+      }
+      const replies = [];
+      for (let i = 0; i < refused; i += 1) replies.push(await requestReset(email));
+      return replies;
+    };
+
+    /** Every queue call a refused request started has had its turn. */
+    const settle = async (): Promise<void> => {
+      await h.container.resolve<Redis>('redis').ping();
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+
+    it('queues a throttled job for a known address, and the consumer writes the audit entry', async () => {
+      const known = await seedCustomer();
+      const [refused] = await exhaust(known.email);
+
+      expect(refused!.statusCode).toBe(429);
+      await vi.waitFor(() => expect(throttled).toHaveLength(1), { timeout: 5_000, interval: 20 });
+      expect(throttled[0]).toEqual({ normalizedEmail: known.email, retryAfterSeconds: expect.any(Number) });
+      expect(await entriesFor(known.id), 'the request path writes no audit entry').toBe(0);
+
+      const outcome = await processThrottledResetJob(h, throttled[0]!);
+
+      expect(outcome).toEqual({ status: 'recorded' });
+      const entries = await h.em().fork().find(AuditLogEntry, { action: THROTTLED_ACTION, objectId: known.id });
+      expect(entries).toHaveLength(1);
+      expect(entries[0]!.objectType).toBe('customer_account');
+      expect(entries[0]!.stateAfter).toMatchObject({
+        factor: 'password_reset',
+        retryAfterSeconds: throttled[0]!.retryAfterSeconds,
+      });
+    });
+
+    it('writes no audit entry when the throttled job is for an address no account has', async () => {
+      const unknown = unknownAddress();
+      await exhaust(unknown);
+      await vi.waitFor(() => expect(throttled).toHaveLength(1), { timeout: 5_000, interval: 20 });
+      const before = await allEntries();
+
+      const outcome = await processThrottledResetJob(h, throttled[0]!);
+
+      expect(outcome).toEqual({ status: 'no_account' });
+      expect(await allEntries()).toBe(before);
+    });
+
+    it('answers and queues the same for a known and an unknown address', async () => {
+      const known = await seedCustomer();
+      const unknown = unknownAddress();
+      const entriesBefore = await allEntries();
+
+      const [knownReply] = await exhaust(known.email);
+      const [unknownReply] = await exhaust(unknown);
+      await vi.waitFor(() => expect(throttled).toHaveLength(2), { timeout: 5_000, interval: 20 });
+      await settle();
+
+      for (const reply of [knownReply!, unknownReply!]) {
+        expect(reply.statusCode).toBe(429);
+        expect(reply.headers['retry-after']).toEqual(expect.any(String));
+      }
+      const bodyOf = (reply: typeof knownReply) => {
+        const body = reply!.json() as { error: { code: string; message: string; details: { retryAfterSeconds: number } } };
+        return { code: body.error.code, message: body.error.message, detailKeys: Object.keys(body.error.details).sort() };
+      };
+      expect(bodyOf(knownReply)).toEqual(bodyOf(unknownReply));
+      expect(bodyOf(knownReply).code).toBe('CUSTOMER_AUTHENTICATION_THROTTLED');
+
+      // The same work on the request path: the same jobs, and nothing written.
+      expect(jobs.filter((job) => job.normalizedEmail === known.email)).toHaveLength(RESET_THRESHOLD);
+      expect(jobs.filter((job) => job.normalizedEmail === unknown)).toHaveLength(RESET_THRESHOLD);
+      expect(throttled.map((job) => job.normalizedEmail)).toEqual([known.email, unknown]);
+      expect(throttled.map((job) => Object.keys(job).sort())).toEqual([
+        ['normalizedEmail', 'retryAfterSeconds'],
+        ['normalizedEmail', 'retryAfterSeconds'],
+      ]);
+      expect(await tokensOf(known.id)).toBe(0);
+      expect(await allEntries(), 'the request path writes no audit entry').toBe(entriesBefore);
+    });
+
+    it('queues one throttled job however often the address is refused during one delay', async () => {
+      const known = await seedCustomer();
+      const unknown = unknownAddress();
+
+      const knownReplies = await exhaust(known.email, 4);
+      const unknownReplies = await exhaust(unknown, 4);
+      await vi.waitFor(() => expect(throttled).toHaveLength(2), { timeout: 5_000, interval: 20 });
+      await settle();
+
+      expect([...knownReplies, ...unknownReplies].map((reply) => reply.statusCode)).toEqual(Array(8).fill(429));
+      expect(throttled.filter((job) => job.normalizedEmail === known.email)).toHaveLength(1);
+      expect(throttled.filter((job) => job.normalizedEmail === unknown)).toHaveLength(1);
+    });
   });
 });

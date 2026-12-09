@@ -29,19 +29,22 @@ const KNOWN: PasswordResetRequestJob = {
 
 function job(data: PasswordResetRequestJob, progress: unknown = undefined): PasswordResetRequestJobLike & { saved: object[] } {
   const saved: object[] = [];
-  return { data, progress, saved, updateProgress: async (p: object) => void saved.push(p) };
+  return { name: 'request', data, progress, saved, updateProgress: async (p: object) => void saved.push(p) };
 }
 
 interface Harness {
   delivery: PasswordResetDelivery;
   minted: string[];
   sent: Array<{ to: string; resetUrl: string; salesChannelId?: string; language?: string; messageId: string }>;
+  /** What `recordResetRequestThrottled` was asked to record. */
+  throttled: Array<{ email: string; retryAfterSeconds: number }>;
 }
 
 function harness(over: { known?: string[]; failSends?: number; templateHandles?: boolean } = {}): Harness {
   const known = new Set(over.known ?? ['buyer@example.test']);
   const minted: string[] = [];
   const sent: Harness['sent'] = [];
+  const throttled: Harness['throttled'] = [];
   let failures = over.failSends ?? 0;
   const templateEmail: OrgTemplateEmail = {
     trySend: vi.fn(async (input: { to: string; messageId: string; variables: Record<string, string>; salesChannelId?: string; language?: string }) => {
@@ -68,12 +71,17 @@ function harness(over: { known?: string[]; failSends?: number; templateHandles?:
         minted.push(rawToken);
         return { rawToken };
       },
+      recordResetRequestThrottled: async (email: string, details: { retryAfterSeconds: number }) => {
+        if (!known.has(email)) return { recorded: false };
+        throttled.push({ email, retryAfterSeconds: details.retryAfterSeconds });
+        return { recorded: true };
+      },
     }),
     channelById: async (id) => (id === CHANNEL_ID ? PL_CHANNEL : null),
     email: { templateEmail, mailer },
     log: { warn: () => undefined },
   });
-  return { delivery, minted, sent };
+  return { delivery, minted, sent, throttled };
 }
 
 describe('passwordResetRequestProcessor', () => {
@@ -171,5 +179,42 @@ describe('the producer and the consumer', () => {
     expect(startPasswordResetRequests({ delivery, processRunsWorkers: false, moduleQueueRedis: {} as never, attach })).toBe(false);
     expect(startPasswordResetRequests({ delivery, processRunsWorkers: true, moduleQueueRedis: undefined, attach })).toBe(false);
     expect(attach).not.toHaveBeenCalled();
+  });
+});
+
+describe('a throttled job (owner ruling of 2026-12-09)', () => {
+  const throttledJob = (normalizedEmail: string): PasswordResetRequestJobLike => ({
+    name: 'throttled',
+    data: { normalizedEmail, retryAfterSeconds: 900 },
+    progress: undefined,
+    updateProgress: async () => undefined,
+  });
+
+  it('records the refusal for the account that has the address, and mints and sends nothing', async () => {
+    const h = harness();
+
+    await expect(passwordResetRequestProcessor(h.delivery)(throttledJob('buyer@example.test'))).resolves.toEqual({
+      status: 'recorded',
+    });
+
+    expect(h.throttled).toEqual([{ email: 'buyer@example.test', retryAfterSeconds: 900 }]);
+    expect(h.minted).toEqual([]);
+    expect(h.sent).toEqual([]);
+  });
+
+  it('records nothing for an address no account has', async () => {
+    const h = harness();
+
+    await expect(passwordResetRequestProcessor(h.delivery)(throttledJob('nobody@example.test'))).resolves.toEqual({
+      status: 'no_account',
+    });
+
+    expect(h.throttled).toEqual([]);
+  });
+
+  it('enqueues nothing without a queue connection', async () => {
+    const producer = createPasswordResetRequestProducer(undefined);
+    expect(await producer.enqueueThrottled({ normalizedEmail: 'buyer@example.test', retryAfterSeconds: 900 })).toBe(false);
+    await producer.close();
   });
 });

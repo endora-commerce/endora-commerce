@@ -5,6 +5,11 @@ import type { BackendServerHandle } from './test-server.js';
  * #1422). The shared test server has no queue connection, so a file swaps the
  * producer for one that keeps what the route asked to enqueue, and drives the
  * processor — the consumer's body, in the system scope — itself.
+ *
+ * Owner ruling of 2026-12-09 — a request the throttle refuses queues a
+ * `throttled` job (at most one per address per delay), and the consumer writes
+ * the `customer_account.authentication_throttled` audit entry when an account
+ * has the address. Those jobs are captured apart from the request jobs.
  */
 export interface CapturedPasswordResetJob {
   readonly normalizedEmail: string;
@@ -13,12 +18,28 @@ export interface CapturedPasswordResetJob {
   readonly origin: string;
 }
 
-/** `setupBackendServer({ moduleOverrides })`'s entry: a producer that records each job in `into`. */
-export function capturePasswordResetJobs(into: CapturedPasswordResetJob[]): Record<string, unknown> {
+/** The `throttled` job a refused request queues. */
+export interface CapturedThrottledResetJob {
+  readonly normalizedEmail: string;
+  readonly retryAfterSeconds: number;
+}
+
+/**
+ * `setupBackendServer({ moduleOverrides })`'s entry: a producer that records
+ * each request job in `into` and each `throttled` job in `throttled`.
+ */
+export function capturePasswordResetJobs(
+  into: CapturedPasswordResetJob[],
+  throttled: CapturedThrottledResetJob[] = [],
+): Record<string, unknown> {
   return {
     organizationsPasswordResetProducer: {
       enqueue: async (job: CapturedPasswordResetJob) => {
         into.push(job);
+        return true;
+      },
+      enqueueThrottled: async (job: CapturedThrottledResetJob) => {
+        throttled.push(job);
         return true;
       },
       close: async () => undefined,
@@ -49,6 +70,20 @@ export async function processPasswordResetJob(
     },
   });
   return { outcome, progress: recorded };
+}
+
+/** Run one `throttled` job through the container's processor, as the consumer would. */
+export async function processThrottledResetJob(
+  h: BackendServerHandle,
+  job: CapturedThrottledResetJob,
+): Promise<unknown> {
+  const processor = h.container.resolve<(job: unknown) => Promise<unknown>>('organizationsPasswordResetProcessor');
+  return processor({
+    name: 'throttled',
+    data: job,
+    progress: undefined,
+    updateProgress: async () => undefined,
+  });
 }
 
 /** Run every captured job for `email` (folded) once, in order, and drop them from `jobs`. */

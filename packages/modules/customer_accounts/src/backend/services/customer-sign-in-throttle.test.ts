@@ -274,3 +274,43 @@ describe('issuing a reset token for a queued request (issue #1422)', () => {
     expect(t.attempts).toEqual([]);
   });
 });
+
+describe('recording a refused reset request from the queue (owner ruling of 2026-12-09)', () => {
+  const recordingAudit = () => {
+    const records: Array<Record<string, unknown>> = [];
+    return { records, auditLog: { record: async (entry: Record<string, unknown>) => void records.push(entry) } as never };
+  };
+
+  it('writes one throttle audit entry for the account that has the address, and counts nothing', async () => {
+    const { em, created } = entityManager(await buyer());
+    const t = recordingThrottle();
+    const audit = recordingAudit();
+    const service = new PasswordResetService(() => em, sessions, audit.auditLog, undefined, t.throttle);
+
+    await expect(
+      service.recordResetRequestThrottled('Buyer@Example.TEST', { retryAfterSeconds: 900 }),
+    ).resolves.toEqual({ recorded: true });
+
+    expect(audit.records).toEqual([
+      {
+        action: 'customer_account.authentication_throttled',
+        objectType: 'customer_account',
+        objectId: 'c-1',
+        stateAfter: { factor: 'password_reset', retryAfterSeconds: 900 },
+      },
+    ]);
+    expect(t.attempts).toEqual([]);
+    expect(created, 'no token is minted').toEqual([]);
+  });
+
+  it('writes nothing for an address nobody holds', async () => {
+    const { em } = entityManager(null);
+    const audit = recordingAudit();
+    const service = new PasswordResetService(() => em, sessions, audit.auditLog, undefined, recordingThrottle().throttle);
+
+    await expect(
+      service.recordResetRequestThrottled('nobody@example.test', { retryAfterSeconds: 900 }),
+    ).resolves.toEqual({ recorded: false });
+    expect(audit.records).toEqual([]);
+  });
+});
