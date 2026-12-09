@@ -490,7 +490,12 @@ export function RfqDetail(): ReactNode {
         `/api/v1/admin/quote-requests/${rfq.id}/prepare-customer-basket`,
         {},
       );
-      actionStatus.show(t('rfq.detail.convert.success', { count: res.data.itemCount }));
+      // `specs/205-quote-conversion-line-consolidation/` — fewer basket lines than quote lines:
+      // matching lines were merged, and the operator is told so.
+      const merged = res.data.itemCount < rfq.items.length;
+      actionStatus.show(
+        t(merged ? 'rfq.detail.convert.successMerged' : 'rfq.detail.convert.success', { count: res.data.itemCount }),
+      );
     } catch (err) {
       setError(err instanceof ApiError ? err.envelope.error.message : t('rfq.detail.convert.error'));
     } finally {
