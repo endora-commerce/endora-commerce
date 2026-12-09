@@ -5,8 +5,13 @@ import {
   type I18nCoverageLanguage,
   type I18nCoverageModule,
   type I18nCoverageResponse,
+  formatPlain,
+  parseMessage,
+  type MessageNodes,
   type SupportedAdminLanguage,
   type TranslationBundleEntries,
+  type TranslateOptions,
+  type TranslationLanguageEntry,
 } from '@endora-commerce/contracts';
 import { currentRequestMeta, currentSalesChannel } from '@endora-commerce/platform/kernel';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
@@ -67,24 +72,15 @@ export interface I18nServiceDeps {
   translationLanguages?: Pick<TranslationLanguages, 'list'>;
 }
 
-/** Options of a backend-side lookup (`contracts/ports-and-manifest.md`). */
-export interface TranslateOptions {
-  /**
-   * Absent → the reader's channel (research R16); a string → that channel;
-   * `null` → instance scope.
-   */
-  readonly channel?: string | null;
-}
+/** Options of a backend-side lookup — the contracts' (`AdminI18nTranslatePort`). */
+export type { TranslateOptions };
 
-/** One row of the admin language picker. */
-export interface TranslationLanguageListing {
-  readonly code: string;
-  readonly nativeLabel: string;
-  /** Some module ships a bundle in this language. */
-  readonly shipped: boolean;
-  /** Fraction of the English keys this language answers at any layer, in [0, 1]. */
-  readonly completeness: number;
-}
+/**
+ * One row of the admin language picker — the contracts'
+ * `TranslationLanguageEntry`; `completeness` is the share of the English keys
+ * the language answers at any layer, in [0, 1].
+ */
+export type TranslationLanguageListing = TranslationLanguageEntry;
 
 export interface MergedBundle {
   /** `max(version)` of the language's bundle rows. */
@@ -366,7 +362,7 @@ export class I18nService {
           language: code,
           instance: snapshot.instance.get(namespace),
           overlay: snapshot.overlay.get(namespace),
-          bundle: snapshot.bundles.get(namespace),
+          default: snapshot.bundles.get(namespace),
         };
         for (const key of Object.keys(englishEntries)) {
           if (resolveTranslation([layers], key) !== null) covered += 1;
@@ -463,10 +459,30 @@ export class I18nService {
         ...(delta ? { channel: delta.get(namespace) ?? new Map() } : {}),
         instance: snapshot.instance.get(namespace),
         overlay: snapshot.overlay.get(namespace),
-        bundle: snapshot.bundles.get(namespace),
+        default: snapshot.bundles.get(namespace),
       });
     }
     return chain;
+  }
+
+  /**
+   * Rich text (spec 206, message-format contract § 6): the effective text of
+   * `moduleId.key` parsed into nodes for a renderer that writes `<strong>`,
+   * `<em>` and links itself. Values are the renderer's to insert. A miss is
+   * one text node holding the placeholder; a text that does not parse is one
+   * text node holding it as written.
+   */
+  async translateRich(
+    moduleId: string,
+    key: string,
+    language: string,
+    options?: TranslateOptions,
+  ): Promise<MessageNodes> {
+    const namespace = storedBundleNamespace(moduleId);
+    const chain = await this.layersFor(namespace, language, options);
+    const text = this.resolvedText(moduleId, key, language, resolveTranslation(chain, key));
+    const parsed = parseMessage(text);
+    return parsed.ok ? parsed.message.nodes : [{ kind: 'text', text }];
   }
 
   private answer(
@@ -476,6 +492,20 @@ export class I18nService {
     resolved: ResolvedTranslation | null,
     params: Record<string, string | number> | undefined,
   ): string {
+    if (resolved === null) return this.resolvedText(moduleId, key, language, null);
+    // The contracts' plain renderer: placeholders filled, tags dropped with
+    // their text kept; a text that does not parse degrades to placeholder
+    // substitution over the raw text, as the helper this replaced did.
+    return formatPlain(this.resolvedText(moduleId, key, language, resolved), params);
+  }
+
+  /** The text that answers, or the caller's placeholder — with the fallback logged. */
+  private resolvedText(
+    moduleId: string,
+    key: string,
+    language: string,
+    resolved: ResolvedTranslation | null,
+  ): string {
     // The **exposed** id, not the caller's: `getCoverageSnapshot` keys its
     // bundle side by the exposed id too, so logging `_i18n` here would report
     // a second module with no bundle and 0% coverage beside `core`.
@@ -484,7 +514,7 @@ export class I18nService {
       if (resolved.language !== language) {
         this.missingKeyLogger.logFallback({ moduleId: bundleId, languageCode: language, key, fellBackTo: 'en' });
       }
-      return interpolate(resolved.text, params);
+      return resolved.text;
     }
     this.missingKeyLogger.logFallback({ moduleId: bundleId, languageCode: language, key, fellBackTo: 'placeholder' });
     // The **caller's** id, and this one may not be normalised: both composition
@@ -569,15 +599,4 @@ function exposedBundleNamespace(moduleId: string): string {
 /** The reverse of {@link exposedBundleNamespace}: the id a snapshot is keyed by. */
 function storedBundleNamespace(moduleId: string): string {
   return moduleId === CORE_NAMESPACE ? I18N_CHROME_MODULE_ID : moduleId;
-}
-
-/** Substitute `{name}` placeholders. Missing params are left as-is. */
-function interpolate(
-  template: string,
-  params?: Record<string, string | number>,
-): string {
-  if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (_, name) =>
-    params[name] != null ? String(params[name]) : `{${name}}`,
-  );
 }

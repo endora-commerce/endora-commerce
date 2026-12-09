@@ -100,7 +100,7 @@ describe('_i18n composition — the translation-language set', () => {
   it('refreshes on languages.changed', async () => {
     const languages = composed!.cradle<LanguagesCradle>().translationLanguages;
     active = [languageRow('cs-CZ', 'čeština')];
-    composed!.eventBus.emit(LANGUAGE_CHANGED_EVENT, {});
+    composed!.eventBus.emit(LANGUAGE_CHANGED_EVENT, {} as never);
     await vi.waitFor(() => expect(languages.isEnabled('cs')).toBe(true));
     expect(languages.isEnabled('de')).toBe(false);
   });
@@ -113,7 +113,7 @@ describe('_i18n composition — the translation-language set', () => {
   it('stops answering in a language once it is deactivated', async () => {
     const languages = composed!.cradle<LanguagesCradle>().translationLanguages;
     active = [];
-    composed!.eventBus.emit(LANGUAGE_CHANGED_EVENT, {});
+    composed!.eventBus.emit(LANGUAGE_CHANGED_EVENT, {} as never);
     await vi.waitFor(() => expect(languages.isEnabled('de')).toBe(false));
     const resolve = ladder().resolvePreferredLanguage!;
     expect(await resolve(buyerAsking('de-AT'))).toBe('en');

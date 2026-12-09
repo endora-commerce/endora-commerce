@@ -61,7 +61,7 @@ export interface I18nCompositionOptions {
 
 export interface ComposedI18n {
   /** The composition's cradle, typed by the caller. */
-  cradle<T>(): T;
+  cradle<T extends object>(): T;
   readonly eventBus: EventBus;
   readonly app: FastifyInstance;
   close(): Promise<void>;
@@ -114,7 +114,7 @@ export async function composeI18n(opts: I18nCompositionOptions): Promise<Compose
   await app.ready();
 
   return {
-    cradle: <T>() => ctx.cradle<T>(),
+    cradle: <T extends object>() => ctx.cradle<T>(),
     eventBus,
     app,
     close: async () => {

@@ -1,4 +1,4 @@
-import type { LanguageReadPort } from '@endora-commerce/contracts';
+import { translationLanguageOf, type LanguageReadPort } from '@endora-commerce/contracts';
 
 /**
  * Spec 206 (FR-007, FR-014, research R15.2) — the set of translation languages:
@@ -8,7 +8,7 @@ import type { LanguageReadPort } from '@endora-commerce/contracts';
  * The port is a thunk: a gated port name, resolved per call (D-70).
  */
 
-export interface TranslationLanguageEntry {
+export interface TranslationLanguageLabel {
   readonly code: string;
   readonly nativeLabel: string;
 }
@@ -18,23 +18,13 @@ export interface TranslationLanguagesOptions {
 }
 
 /** English and Polish are always translation languages: the shipped bundles need them. */
-const ALWAYS: ReadonlyArray<TranslationLanguageEntry> = [
+const ALWAYS: ReadonlyArray<TranslationLanguageLabel> = [
   { code: 'en', nativeLabel: 'English' },
   { code: 'pl', nativeLabel: 'Polski' },
 ];
 
-const TAG = /^[a-z]{2,3}(?:-[a-z0-9]{1,8})*$/;
-
-/** The primary subtag of a well-formed language tag, lower-cased; `null` otherwise. */
-export function primarySubtagOf(tag: string | null | undefined): string | null {
-  if (typeof tag !== 'string') return null;
-  const normalised = tag.trim().toLowerCase().replace(/_/g, '-');
-  if (!TAG.test(normalised)) return null;
-  return normalised.split('-')[0] ?? null;
-}
-
 export class TranslationLanguages {
-  private entries: ReadonlyArray<TranslationLanguageEntry> = ALWAYS;
+  private entries: ReadonlyArray<TranslationLanguageLabel> = ALWAYS;
   private codes: ReadonlySet<string> = new Set(ALWAYS.map((entry) => entry.code));
 
   constructor(private readonly options: TranslationLanguagesOptions) {}
@@ -52,10 +42,10 @@ export class TranslationLanguages {
     }
     const labels = new Map<string, string>();
     for (const row of rows) {
-      const code = primarySubtagOf(row.code);
+      const code = translationLanguageOf(row.code);
       if (code !== null && !labels.has(code)) labels.set(code, row.nativeLabel);
     }
-    const entries: TranslationLanguageEntry[] = ALWAYS.map((entry) => ({
+    const entries: TranslationLanguageLabel[] = ALWAYS.map((entry) => ({
       code: entry.code,
       nativeLabel: labels.get(entry.code) ?? entry.nativeLabel,
     }));
@@ -77,11 +67,11 @@ export class TranslationLanguages {
 
   /** A tag becomes an enabled translation language, or nothing. */
   normalise(tag: string | null | undefined): string | null {
-    const code = primarySubtagOf(tag);
+    const code = translationLanguageOf(tag);
     return code !== null && this.codes.has(code) ? code : null;
   }
 
-  list(): TranslationLanguageEntry[] {
+  list(): TranslationLanguageLabel[] {
     return this.entries.map((entry) => ({ ...entry }));
   }
 }

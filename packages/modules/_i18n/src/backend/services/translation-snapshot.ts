@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { TranslationBundleEntries } from '@endora-commerce/contracts';
+import {
+  TRANSLATIONS_CHANGED_EVENT,
+  TranslationsChangedSignalSchema,
+  type TranslationBundleEntries,
+  type TranslationsChangedEventPayload,
+  type TranslationsChangedSignal,
+} from '@endora-commerce/contracts';
 import { subscribeWhenReady, type HandshakeAwareSubscriber } from '@endora-commerce/platform/kernel';
 import { ChannelDeltaCache, groupOverrideRows, type ChannelOverrideRow } from './channel-delta.js';
 import { mergeOverlayOverrides, type OverlayOverrideSource } from './overlay-override-loader.js';
@@ -29,7 +35,7 @@ import type { OverrideLayer } from './translation-resolver.js';
  */
 
 export const TRANSLATIONS_CHANGED_CHANNEL = 'b2b:_i18n:translations-changed';
-export const TRANSLATIONS_CHANGED_EVENT = 'i18n.translations.changed';
+export { TRANSLATIONS_CHANGED_EVENT };
 /** Degraded-mode fallback, `custom-field-definitions-cache.ts`' figure. */
 export const TRANSLATION_SNAPSHOT_TTL_MS = 5_000;
 
@@ -44,21 +50,11 @@ export interface TranslationSnapshot {
   readonly instance: ReadonlyMap<string, OverrideLayer>;
 }
 
-export type TranslationSurface = 'platform' | 'storefront';
+/** What a commit announces — the contracts' `TranslationsChangedSignal`. */
+export type TranslationChange = TranslationsChangedSignal;
 
-export interface TranslationChange {
-  readonly surface: TranslationSurface;
-  readonly namespace: string;
-  readonly language: string;
-  readonly salesChannelId: string | null;
-  readonly revision: number;
-}
-
-export interface TranslationsChangedEvent {
-  readonly surface: TranslationSurface;
-  readonly language: string;
-  readonly scope: 'instance' | 'channel';
-}
+/** What each process announces on its EventBus — the contracts' payload. */
+export type TranslationsChangedEvent = TranslationsChangedEventPayload;
 
 /** Whether a module's keys are served (both presence axes). `_i18n` itself is always present. */
 export type NamespacePresence = (moduleId: string) => boolean;
@@ -86,8 +82,6 @@ interface Entry {
   readonly snapshot: TranslationSnapshot;
   readonly loadedAt: number;
 }
-
-const SURFACES: ReadonlySet<string> = new Set(['platform', 'storefront']);
 
 export class TranslationSnapshotStore {
   readonly channelDeltas: ChannelDeltaCache;
@@ -283,16 +277,13 @@ export class TranslationSnapshotStore {
   }
 }
 
+/**
+ * The signal a message carries, read with the contracts' schema. The
+ * transport adds `origin` (which process published it) beside the signal's
+ * own fields; a reset after a reconcile is `{ reset: true, origin }` and,
+ * like anything else this cannot read, drops everything.
+ */
 function changeOf(parsed: Record<string, unknown>): TranslationChange | null {
-  const { surface, namespace, language, salesChannelId, revision } = parsed;
-  if (typeof surface !== 'string' || !SURFACES.has(surface)) return null;
-  if (typeof namespace !== 'string' || typeof language !== 'string') return null;
-  if (salesChannelId !== null && typeof salesChannelId !== 'string') return null;
-  return {
-    surface: surface as TranslationSurface,
-    namespace,
-    language,
-    salesChannelId,
-    revision: typeof revision === 'number' ? revision : 0,
-  };
+  const result = TranslationsChangedSignalSchema.safeParse(parsed);
+  return result.success ? result.data : null;
 }

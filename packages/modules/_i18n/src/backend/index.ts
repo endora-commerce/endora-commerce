@@ -436,7 +436,7 @@ export {
   baseHashOf,
   compatibilityOf,
   deriveOverrideStatus,
-  MessageParserUnavailableError,
+  keyReferenceOf,
   type OverrideStatusScope,
   type StatusSubject,
 } from './services/override-status.js';

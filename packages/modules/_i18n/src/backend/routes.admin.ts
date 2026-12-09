@@ -1,15 +1,16 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { z } from 'zod';
 import {
+  GetBundlesQuerySchema,
   I18nCoverageQuerySchema,
   I18nCoverageResponseSchema,
+  PatchPreferredLanguageBodySchema,
   type AdminUserPreferencePort,
   type GetBundlesResponse,
   type I18nCoverageResponse,
-  type SupportedAdminLanguage,
+  type TranslationLanguageEntry,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { I18nService, TranslationLanguageListing } from './services/i18n-service.js';
+import type { I18nService } from './services/i18n-service.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { i18nErrorCodes } from '../manifest.js';
 
@@ -74,13 +75,10 @@ export async function registerI18nAdminRoutes(
   // the standard 400 VALIDATION_FAILED (see http/error-envelope.ts), as an
   // unsupported one always was. The set is read per request: it moves when an
   // operator activates a language.
-  //
-  // TODO(spec 206 WP-1): swap the regex for `TranslationLanguageSchema`.
-  const getBundlesQuerySchema = z.object({
-    language: z
-      .string()
-      .regex(TRANSLATION_LANGUAGE_CODE)
-      .refine(isEnabled, { message: 'language is not an enabled translation language' }),
+  const getBundlesQuerySchema = GetBundlesQuerySchema.extend({
+    language: GetBundlesQuerySchema.shape.language.refine(isEnabled, {
+      message: 'language is not an enabled translation language',
+    }),
   });
   app.get(
     '/api/v1/admin/i18n/bundles',
@@ -106,7 +104,7 @@ export async function registerI18nAdminRoutes(
       // the whole payload is the cost FR-053 removes.
       return {
         data: {
-          language: language as SupportedAdminLanguage,
+          language,
           version: merged.version,
           bundles: merged.bundles,
         },
@@ -118,7 +116,7 @@ export async function registerI18nAdminRoutes(
   app.get(
     '/api/v1/admin/i18n/languages',
     { preHandler: deps.requireAdmin() },
-    async (): Promise<{ data: TranslationLanguageListing[] }> => ({
+    async (): Promise<{ data: TranslationLanguageEntry[] }> => ({
       data: await deps.i18nService.listTranslationLanguages(),
     }),
   );
@@ -144,11 +142,7 @@ export async function registerI18nAdminRoutes(
   // Any enabled translation language (spec 206, FR-013). A malformed code is a
   // 400; a well-formed one that is not enabled is 422
   // TRANSLATION_LANGUAGE_DISABLED and writes nothing.
-  //
-  // TODO(spec 206 WP-1): swap the regex for `TranslationLanguageSchema`.
-  const patchPreferredLanguageBodySchema = z.object({
-    preferredLanguage: z.string().regex(TRANSLATION_LANGUAGE_CODE).nullable(),
-  });
+  const patchPreferredLanguageBodySchema = PatchPreferredLanguageBodySchema;
   app.patch(
     '/api/v1/admin/me/preferred-language',
     {
@@ -207,9 +201,6 @@ export async function registerI18nAdminRoutes(
     },
   );
 }
-
-/** A lower-case primary language subtag — the shape of a translation language code. */
-const TRANSLATION_LANGUAGE_CODE = /^[a-z]{2,3}$/;
 
 /** The entity tags an `If-None-Match` header names. */
 function ifNoneMatch(request: FastifyRequest): string[] {
