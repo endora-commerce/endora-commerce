@@ -3,7 +3,7 @@ import { serializerCompiler, validatorCompiler } from '@fastify/type-provider-zo
 import { describe, expect, it } from 'vitest';
 import type { AdminUserPreferencePort, AdminUserRecord } from '@endora-commerce/contracts';
 import { registerErrorEnvelope } from '@endora-commerce/platform/composition';
-import { registerI18nAdminRoutes, type I18nAdminDeps } from '@endora-commerce/mod-i18n/backend';
+import { registerI18nAdminRoutes, type I18nAdminDeps } from './routes.admin.js';
 
 /**
  * Spec 206, T013 (FR-007, FR-010, FR-013, B-1) — the admin routes accept any

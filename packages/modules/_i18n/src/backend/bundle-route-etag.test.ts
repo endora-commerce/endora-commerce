@@ -3,7 +3,7 @@ import { serializerCompiler, validatorCompiler } from '@fastify/type-provider-zo
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GetBundlesResponseSchema } from '@endora-commerce/contracts';
 import { registerErrorEnvelope } from '@endora-commerce/platform/composition';
-import { registerI18nAdminRoutes, type I18nAdminDeps } from '@endora-commerce/mod-i18n/backend';
+import { registerI18nAdminRoutes, type I18nAdminDeps } from './routes.admin.js';
 
 /**
  * Spec 206, T016 (FR-053, research R8.3) — the admin bundle is a conditional

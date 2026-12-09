@@ -8,10 +8,10 @@
  * deletes its entry in the same merge request. Delete this file when the last entry goes;
  * an empty shard is refused, because a done signal that says nothing is not one.
  *
- * Every entry here is **scheduled**, not retained: the file is `_i18n`'s and the
- * only thing between it and its package is the batch that moves it. A retained entry — a
- * plain string — is the other claim, that the file is right to stay under
- * `backend/test`, and there is none in this shard.
+ * Most entries here are **scheduled**: the file is `_i18n`'s and the only thing
+ * between it and its package is the batch that moves it. A retained entry — a plain
+ * string — is the other claim, that the file is right to stay under `backend/test`;
+ * the two below read application sources a module package cannot import.
  */
 import type { TestOwnershipLedgerEntry } from '../../check-test-ownership.js';
 
@@ -46,6 +46,10 @@ const SCHEDULED: TestOwnershipLedgerEntry = {
  */
 export const entries: Readonly<Record<string, TestOwnershipLedgerEntry>> = {
   'backend/test/integration/_i18n/install-uninstall-bundles.integration.test.ts': SCHEDULED,
+  'backend/test/integration/_i18n/override-status-derivation.integration.test.ts':
+    'Retained: it composes `_i18n` against the application database through ' +
+    '`src/db/mikro-orm.config.ts` and `test/helpers/i18n-override-composition.ts`, neither of ' +
+    'which a module package can import (`specs/206-module-translation-overrides/` T015).',
   'backend/test/integration/_i18n/translate-end-to-end.integration.test.ts': SCHEDULED,
   'backend/test/unit/_i18n/admin-routes-preference-port.test.ts': SCHEDULED,
   'backend/test/unit/_i18n/bundle-loader.unit.test.ts': SCHEDULED,
@@ -54,4 +58,8 @@ export const entries: Readonly<Record<string, TestOwnershipLedgerEntry>> = {
   'backend/test/unit/_i18n/package-bundle-reconcile.test.ts': SCHEDULED,
   'backend/test/unit/_i18n/reconcile-timing.test.ts': SCHEDULED,
   'backend/test/unit/_i18n/registered-bundles-shape.test.ts': SCHEDULED,
+  'backend/test/overlay/overlay-translation-overrides.test.ts':
+    "Retained: its subject is the selected deployment's overlay override files, read through " +
+    '`src/overlay/overlay-roots.ts` and `src/lifecycle/registered-manifests.ts` — the ' +
+    "application's, not this module's (`specs/206-module-translation-overrides/` T014).",
 };
