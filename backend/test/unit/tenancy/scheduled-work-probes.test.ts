@@ -49,6 +49,8 @@ const MODULES = join(REPO_ROOT, 'packages', 'modules');
 const PROBES = [
   { module: 'orders', file: 'services/order-transition-effect-service.ts', method: 'hasSweepWork' },
   { module: 'crm', file: 'services/event-reminder-service.ts', method: 'hasSweepWork' },
+  // `specs/203-quote-led-crm/` — quote-led mode's sweep: retry, retention, seed, reconcile.
+  { module: 'crm', file: 'services/quote-led-sweep-probe.ts', method: 'hasWork' },
   { module: 'product_feeds', file: 'services/feed-run-reaper.service.ts', method: 'hasClaimedRuns' },
   { module: 'price_lists', file: 'services/price-list-status-worker.ts', method: 'hasDueTransitions' },
   { module: 'quote_requests', file: 'services/rfq-expiry-worker.ts', method: 'hasExpirable' },

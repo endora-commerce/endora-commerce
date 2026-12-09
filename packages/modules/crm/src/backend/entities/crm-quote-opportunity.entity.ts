@@ -23,7 +23,7 @@ export type CrmQuoteOpportunitySkipReason =
  * `quoteRequestId` is held by value — `quote_requests` owns the quote.
  *
  * `lastError` is capped, never returned by a route and nulled on `created` and 90 days after a
- * terminal state; the log keeps the full error.
+ * terminal state (the sweep's `purgeExpiredPairingErrorsCommand`); the log keeps the full error.
  */
 @OrgScoped()
 @Entity({ tableName: 'crm_quote_opportunities' })

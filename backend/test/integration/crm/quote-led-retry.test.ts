@@ -35,14 +35,14 @@ describe('crm quote-led mode — retry of a failed creation', () => {
     )[0];
 
   const service = () => h.container.resolve('crmOpportunityService') as { createForDocument: (...args: unknown[]) => Promise<unknown> };
-  const sweepService = () => h.container.resolve('crmQuoteLedSweepService') as { hasWork(): Promise<boolean> };
+  const probe = () => h.container.resolve('crmQuoteLedSweepProbe') as { hasWork(): Promise<boolean> };
 
   /** One job of the consumer, exactly as composed. */
   const tick = () =>
     runQuoteLedSweepJob({
       tick: h.container.resolve('crmQuoteLedSweepTick') as () => Promise<void>,
       isPresent: () => true,
-      hasWork: () => sweepService().hasWork(),
+      hasWork: () => probe().hasWork(),
     });
 
   const due = (id: string) => sql(`update "crm_quote_opportunities" set "next_attempt_at" = now() - interval '1 second' where "quote_request_id" = ?`, [id]);
@@ -159,6 +159,31 @@ describe('crm quote-led mode — retry of a failed creation', () => {
     await due(id);
     await tick();
     expect(await pairing(id)).toMatchObject({ state: 'abandoned', skip_reason: 'attempts_exhausted', attempts: 10 });
+  });
+
+  it('clears the error text of a terminal row 90 days after it settled, keeping its code (retention)', async () => {
+    const expired = await failedOnce(new Error('connection reset by peer'));
+    const kept = await failedOnce(new Error('connection reset by peer'));
+    const settle = (id: string, daysAgo: number) =>
+      sql(
+        `update "crm_quote_opportunities"
+            set "state" = 'abandoned', "skip_reason" = 'attempts_exhausted', "next_attempt_at" = null,
+                "updated_at" = now() - (? || ' days')::interval
+          where "quote_request_id" = ?`,
+        [String(daysAgo), id],
+      );
+    await settle(expired, 91);
+    await settle(kept, 89);
+    expect(await probe().hasWork(), 'the expired text is work').toBe(true);
+    await tick();
+    const after = await sql<{ quote_request_id: string; state: string; last_error: string | null; last_error_code: string | null }>(
+      `select "quote_request_id", "state", "last_error", "last_error_code" from "crm_quote_opportunities"
+        where "quote_request_id" = any(?::uuid[])`,
+      [`{${expired},${kept}}`],
+    );
+    const byId = new Map(after.map((row) => [row.quote_request_id, row]));
+    expect(byId.get(expired)).toMatchObject({ state: 'abandoned', last_error: null, last_error_code: expect.any(String) });
+    expect(byId.get(kept)).toMatchObject({ state: 'abandoned', last_error: expect.stringContaining('connection reset') });
   });
 
   it('reads nothing while CRM is off (FR-004)', async () => {

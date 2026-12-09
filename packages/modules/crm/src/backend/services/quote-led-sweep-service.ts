@@ -1,4 +1,3 @@
-import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { isQuoteLedMode } from '../domain/quote-led-mode.js';
@@ -8,6 +7,7 @@ import {
   type PairingQuote,
   type QuoteLedPairingService,
 } from './quote-led-pairing-service.js';
+import { LAST_ERROR_EXPIRED_WHERE, RETRY_DUE_WHERE } from './quote-led-sweep-probe.js';
 
 /**
  * The retry branch of quote-led mode's sweep (`specs/203-quote-led-crm/` research R-03 §4–5):
@@ -46,13 +46,42 @@ export interface QuoteLedSweepDeps {
   readonly retry: (quoteRequestId: string, organizationId: string) => Promise<AutoCreateOutcome>;
   readonly timeoutMs?: number;
   readonly maxRows?: number;
-  /** For {@link QuoteLedSweepService.hasWork}; absent, every tick is a pass. */
-  readonly emFactory?: () => EntityManager;
 }
 
 export interface SweepReport {
   readonly retried: number;
   readonly abandoned: number;
+}
+
+/** How many terminal rows one tick clears the error text of. */
+export const LAST_ERROR_PURGE_BATCH = 500;
+
+/**
+ * The retention of a pairing's error text (data-model, security review): a terminal row —
+ * `skipped` or `abandoned` — keeps `last_error` for `LAST_ERROR_RETENTION_DAYS` days after
+ * it settled, then the text is cleared; the code stays. Bounded to {@link LAST_ERROR_PURGE_BATCH}
+ * rows a tick, so a backlog drains over several ticks.
+ */
+export function purgeExpiredPairingErrorsCommand(limit = LAST_ERROR_PURGE_BATCH): Command<number> {
+  return {
+    action: 'crm.quote_opportunity.purge_errors',
+    objectType: 'crm_quote_opportunity',
+    objectId: 'sweep',
+    run: async ({ em }) => {
+      const rows = await em.execute<Array<{ id: string }>>(
+        `update "crm_quote_opportunities" set "last_error" = null
+          where "id" in (
+            select "id" from "crm_quote_opportunities" where ${LAST_ERROR_EXPIRED_WHERE}
+             order by "updated_at", "id"
+             for update skip locked
+             limit ?)
+          returning "id"`,
+        [limit],
+      );
+      // Retention bookkeeping: nothing an operator did, and the row's state is unchanged.
+      return { result: rows.length, skipAudit: true };
+    },
+  };
 }
 
 /** The claim: the next due row, leased and counted, or nothing. */
@@ -72,7 +101,7 @@ export function claimNextPairingCommand(): Command<ClaimedPairing | null> {
                 "updated_at" = now()
           where q."id" = (
             select "id" from "crm_quote_opportunities"
-             where "state" in ('pending', 'failed') and "next_attempt_at" <= now()
+             where ${RETRY_DUE_WHERE}
              order by "next_attempt_at", "id"
              for update skip locked
              limit 1)
@@ -98,14 +127,9 @@ export function claimNextPairingCommand(): Command<ClaimedPairing | null> {
 export class QuoteLedSweepService {
   constructor(private readonly deps: QuoteLedSweepDeps) {}
 
-  /** Whether a row is due — yes or no, read without a tenant scope (raw SQL, no filter). */
-  async hasWork(): Promise<boolean> {
-    if (!this.deps.emFactory) return true;
-    const rows = await this.deps.emFactory().execute<Array<{ due: boolean }>>(
-      `select exists(select 1 from "crm_quote_opportunities"
-                      where "state" in ('pending', 'failed') and "next_attempt_at" <= now()) as "due"`,
-    );
-    return rows[0]?.due === true;
+  /** The retention branch: clears the error text of terminal rows older than the retention. */
+  async purgeExpiredErrors(): Promise<number> {
+    return this.deps.commandBus.run(purgeExpiredPairingErrorsCommand());
   }
 
   async retryDue(): Promise<SweepReport> {

@@ -8,6 +8,7 @@ import { CrmOpportunity } from '../entities/crm-opportunity.entity.js';
 import { assignedEvent } from './opportunity-assignment-service.js';
 import { auditSnapshot, opportunityValues, recordValueChange } from './opportunity-audit-state.js';
 import { isQuoteLedSystem, type QuoteLedSystem } from './quote-led-system.js';
+import { RECONCILE_DUE_WHERE } from './quote-led-sweep-probe.js';
 
 /**
  * `specs/203-quote-led-crm/` research R-07 — a quote's Opportunity follows its quote: the buyer's
@@ -149,17 +150,25 @@ export function followQuoteCommand(pair: Pair, followed: Followed): Command<Foll
   };
 }
 
+/** `crm.quote_opportunity.reconciled` — the pairs compared with nothing to follow, stamped. Bookkeeping. */
+function stampReconciledCommand(quoteRequestIds: readonly string[]): Command<void> {
+  return {
+    action: 'crm.quote_opportunity.reconciled',
+    objectType: 'crm_quote_opportunity',
+    objectId: 'sweep',
+    run: async ({ em }) => {
+      await em.execute(
+        `update "crm_quote_opportunities" set "reconciled_at" = now()
+          where "state" = 'created' and "quote_request_id" = any(?::uuid[])`,
+        [`{${quoteRequestIds.join(',')}}`],
+      );
+      return { result: undefined, skipAudit: true };
+    },
+  };
+}
+
 export class QuoteLedReconcileService {
   constructor(private readonly deps: QuoteLedReconcileDeps) {}
-
-  /** Whether the sweep has pairs to reconcile: the mode on and a `created` pair (raw SQL, no tenant filter). */
-  async hasWork(): Promise<boolean> {
-    if (!(await this.deps.modeOn())) return false;
-    const rows = await this.deps.emFactory().execute<Array<{ any: boolean }>>(
-      `select exists(select 1 from "crm_quote_opportunities" where "state" = 'created') as "any"`,
-    );
-    return rows[0]?.any === true;
-  }
 
   /** One quote's Opportunity, at once (`rfq.parties_changed.v1`, `rfq.assigned.v1`, quote events). */
   async reconcile(quoteRequestId: string, system: QuoteLedSystem): Promise<ReconcileOutcome> {
@@ -184,7 +193,7 @@ export class QuoteLedReconcileService {
     const pairs = (
       await this.deps.emFactory().execute<Array<{ quote_request_id: string; opportunity_id: string }>>(
         `select "quote_request_id", "opportunity_id" from "crm_quote_opportunities"
-          where "state" = 'created' and "opportunity_id" is not null
+          where ${RECONCILE_DUE_WHERE}
           order by "reconciled_at" asc nulls first, "id"
           limit ?`,
         [limit],
@@ -195,6 +204,10 @@ export class QuoteLedReconcileService {
       (await this.deps.quoteRequests.findRecords(pairs.map((pair) => pair.quoteRequestId))).map((quote) => [quote.id, quote]),
     );
     let followed = 0;
+    // A quote the read port no longer answers (deleted): compared, nothing to follow — stamped, so
+    // it rests like any other pair rather than heading every batch and keeping the sweep awake.
+    const unanswered = pairs.filter((pair) => !quotes.has(pair.quoteRequestId)).map((pair) => pair.quoteRequestId);
+    if (unanswered.length > 0) await this.deps.commandBus.run(stampReconciledCommand(unanswered));
     for (const pair of pairs) {
       const quote = quotes.get(pair.quoteRequestId);
       if (!quote) continue;

@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PAIRING_MAX_ATTEMPTS } from './quote-led-pairing-service.js';
-import { QuoteLedSweepService, SWEEP_MAX_ROWS, claimNextPairingCommand } from './quote-led-sweep-service.js';
+import {
+  LAST_ERROR_PURGE_BATCH,
+  QuoteLedSweepService,
+  SWEEP_MAX_ROWS,
+  claimNextPairingCommand,
+  purgeExpiredPairingErrorsCommand,
+} from './quote-led-sweep-service.js';
 
 /** `specs/203-quote-led-crm/` T026 — the sweep's retry branch over a fake bus. */
 const row = (attempts = 2) => ({ id: 'q', businessId: 'QR-1', organizationId: 'o', state: 'failed' as const, attempts });
@@ -75,5 +81,20 @@ describe('quote-led sweep — retry branch', () => {
     const { service, pairing } = sweep({ mode: true, rows: [row()], retry: () => new Promise(() => undefined), timeoutMs: 10 });
     await service.retryDue();
     expect(pairing.recordFailure).toHaveBeenCalledWith('q', expect.any(Error), { attemptCounted: true });
+  });
+});
+
+describe('quote-led sweep — the retention of a pairing’s error text', () => {
+  it('clears only the text of terminal rows past the retention, a bounded batch, unaudited', async () => {
+    const execute = vi.fn(async () => [{ id: 'a' }, { id: 'b' }]);
+    const result = await purgeExpiredPairingErrorsCommand().run({ em: { execute } } as never);
+    expect(result).toEqual({ result: 2, skipAudit: true });
+    const [sql, params] = execute.mock.calls[0] as unknown as [string, unknown[]];
+    expect(sql).toMatch(/set "last_error" = null\s/);
+    expect(sql).not.toMatch(/"last_error_code" = null|"state" =/);
+    expect(sql).toMatch(/"state" in \('skipped', 'abandoned'\) and "last_error" is not null/);
+    expect(sql).toMatch(/"updated_at" < now\(\) - interval '90 days'/);
+    expect(sql).toMatch(/for update skip locked\s+limit \?/);
+    expect(params).toEqual([LAST_ERROR_PURGE_BATCH]);
   });
 });

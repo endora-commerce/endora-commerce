@@ -136,6 +136,7 @@ interface QuoteLedCradle {
   readonly crmProjectLinks: CrmProjectLinks;
   readonly crmQuoteLedSweepService: QuoteLedSweepService;
   readonly crmQuoteLedSweepTick: () => Promise<void>;
+  readonly crmQuoteLedSweepProbe: QuoteLedSweepProbe;
   readonly crmQuoteTriggerService: QuoteTriggerService;
   readonly crmQuoteLedSeedService: QuoteLedSeedService;
   readonly crmQuoteLedReconcileService: QuoteLedReconcileService;
@@ -144,6 +145,7 @@ import { OpportunityTransitionService } from './services/opportunity-transition-
 import { QuoteTriggerService } from './services/quote-trigger-service.js';
 import { QuoteLedGuard } from './services/quote-led-guard.js';
 import { QuoteLedSeedService } from './services/quote-led-seed-service.js';
+import { QuoteLedSweepProbe } from './services/quote-led-sweep-probe.js';
 import { CRM_SETTING_CODES } from '../manifest.js';
 import { isQuoteLedMode } from './domain/quote-led-mode.js';
 import type { QuoteEventKind } from './domain/quote-triggers.js';
@@ -897,10 +899,9 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
     crmQuoteLedSweepService: ctx
       .asFunction(
-        ({ commandBus, emFactory }: CrmCradle) =>
+        ({ commandBus }: CrmCradle) =>
           new QuoteLedSweepService({
             commandBus,
-            emFactory,
             settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
             pairing: ctx.cradle<QuoteLedCradle>().crmQuoteLedPairingService,
             retry: (quoteRequestId, organizationId) =>
@@ -910,14 +911,28 @@ export function registerModule(ctx: ModuleContext): void {
           }),
       )
       .singleton(),
+    // Whether a tick has anything to do, asked outside any scope (issue #120): an idle tick in
+    // the mode enters no system scope. Registered, so a test asks what the consumer asks.
+    crmQuoteLedSweepProbe: ctx
+      .asFunction(
+        ({ emFactory }: CrmCradle) =>
+          new QuoteLedSweepProbe({ emFactory, settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort') }),
+      )
+      .singleton(),
     // What one tick of the sweep runs — registered, so a test drives what the consumer runs.
     crmQuoteLedSweepTick: ctx
       .asFunction(() =>
         quoteLedSweepTick({
           branches: [
-            // R-05 — the settings event is best-effort; the sweep seeds what it missed.
-            () => ctx.cradle<QuoteLedCradle>().crmQuoteLedSeedService.ensureSeeded(),
+            // R-05 — the settings event is best-effort; the sweep seeds what it missed. Asked
+            // first, so a seeded install takes no advisory lock on every tick.
+            async () => {
+              const seed = ctx.cradle<QuoteLedCradle>().crmQuoteLedSeedService;
+              if (await seed.needsSeed()) await seed.ensureSeeded();
+            },
             () => ctx.cradle<QuoteLedCradle>().crmQuoteLedSweepService.retryDue(),
+            // The error text of a terminal pair is kept 90 days (data-model, security review).
+            () => ctx.cradle<QuoteLedCradle>().crmQuoteLedSweepService.purgeExpiredErrors(),
             // R-07 — the safety net of follow-the-quote and the trigger catch-up.
             () => ctx.cradle<QuoteLedCradle>().crmQuoteLedReconcileService.reconcileDue(quoteLedSystem),
           ],
@@ -1584,10 +1599,7 @@ export function registerModule(ctx: ModuleContext): void {
     await startQuoteLedSweep({
       tick: ctx.cradle<QuoteLedCradle>().crmQuoteLedSweepTick,
       isPresent: () => effectiveState.isPresent('crm'),
-      hasWork: async () =>
-        (await ctx.cradle<QuoteLedCradle>().crmQuoteLedSweepService.hasWork()) ||
-        (await ctx.cradle<QuoteLedCradle>().crmQuoteLedSeedService.needsSeed()) ||
-        (await ctx.cradle<QuoteLedCradle>().crmQuoteLedReconcileService.hasWork()),
+      hasWork: () => ctx.cradle<QuoteLedCradle>().crmQuoteLedSweepProbe.hasWork(),
       processRunsWorkers: cradle.processRunsWorkers,
       moduleQueueRedis: cradle.moduleQueueRedis,
       attach: (worker) => ctx.worker(worker, { logger: app.log }),

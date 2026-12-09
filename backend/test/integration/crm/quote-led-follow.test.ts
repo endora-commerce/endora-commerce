@@ -42,11 +42,12 @@ describe('crm quote-led mode — the opportunity follows its quote', () => {
    * One job of the sweep's consumer, exactly as composed. The reconcile is reached only through
    * it: CRM's capability is a module-private symbol a test cannot name either.
    */
+  const probe = () => h.container.resolve('crmQuoteLedSweepProbe') as { hasWork(): Promise<boolean> };
   const tick = () =>
     runQuoteLedSweepJob({
       tick: h.container.resolve('crmQuoteLedSweepTick') as () => Promise<void>,
       isPresent: () => true,
-      hasWork: () => reconciler().hasWork(),
+      hasWork: () => probe().hasWork(),
     });
   /** The quote first in the reconcile's queue. */
   const dueFirst = (id: string) =>
@@ -239,6 +240,31 @@ describe('crm quote-led mode — the opportunity follows its quote', () => {
     await dueFirst(id);
     await tick();
     expect(await pairing()).toEqual([{ organization_id: TEST_ORGANIZATION_ID }]);
+  });
+
+  it('an idle tick in the mode enters no scope: only a pair due for comparison wakes the sweep (issue #120)', async () => {
+    const { id } = await quote();
+    await (h.container.resolve('crmQuoteLedSeedService') as { ensureSeeded(): Promise<string> }).ensureSeeded();
+    // Every pair compared just now, nothing waiting to be retried.
+    await sql(`update "crm_quote_opportunities" set "reconciled_at" = now() where "state" = 'created'`);
+    await sql(`update "crm_quote_opportunities" set "next_attempt_at" = now() + interval '1 hour' where "state" in ('pending', 'failed')`);
+    expect(await probe().hasWork()).toBe(false);
+    let entered = 0;
+    const run = () =>
+      runQuoteLedSweepJob({
+        tick: async () => {
+          entered += 1;
+        },
+        isPresent: () => true,
+        hasWork: () => probe().hasWork(),
+      });
+    await run();
+    expect(entered, 'an idle tick runs no pass').toBe(0);
+    // Compared longer ago than the interval: due again.
+    await sql(`update "crm_quote_opportunities" set "reconciled_at" = now() - interval '11 minutes' where "quote_request_id" = ?`, [id]);
+    expect(await probe().hasWork()).toBe(true);
+    await run();
+    expect(entered).toBe(1);
   });
 
   it('the sweep applies a trigger the quote’s record owes and no handler applied (catch-up)', async () => {
