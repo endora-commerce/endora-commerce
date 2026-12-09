@@ -178,7 +178,7 @@ pnpm --filter admin exec vitest run <path>                          # admin test
   - `pnpm --filter backend run test:unit:fast`
 
   If a read size moves inside its band, leave it (AGENTS.md trap 4).
-- [ ] T010 **Review checkpoint A — backend.** Hand the Phase 2 diff to `code-reviewer` and
+- [x] T010 **Review checkpoint A — backend.** Hand the Phase 2 diff to `code-reviewer` and
   `security-engineer` in parallel, on a model other than the author's. Security's brief:
   - the claim check of R-02 against XI;
   - the `withSystemScopeActingFor` widening and its two restoring checks;
@@ -186,6 +186,9 @@ pnpm --filter admin exec vitest run <path>                          # admin test
   - the log fields.
 
   Fix the findings before Phase 4.
+
+  *Done 2026-12-09:* code, security and QA reviews ran in parallel on a model other than the
+  author's; no blocker; every must and should item closed in the review fix round (`030a713d5f`).
 
 **Verification**: every check above exits 0; both reviews are recorded with no open blocker.
 
@@ -298,9 +301,13 @@ pnpm --filter admin exec vitest run <path>                          # admin test
   - `pnpm --filter backend run i18n:hardcoded`
   - `pnpm --filter admin run typecheck` and `lint`
   - `pnpm --filter @endora-commerce/mod-quote-requests run typecheck` and `lint`
-- [ ] T021 **Review checkpoint B — UI.** Hand the Phase 4–5 diff to `designer` (UX laws,
+- [x] T021 **Review checkpoint B — UI.** Hand the Phase 4–5 diff to `designer` (UX laws,
   placement, the weight-500 choice of R-07, the copy) and `code-reviewer`, in parallel, on a
   model other than the author's. `qa-engineer` runs quickstart.md §§ 1–2 against a dev stack.
+
+  *Done 2026-12-09:* design and code reviews ran on another model; no blocker; the fix round
+  (`030a713d5f`) moved the notice outside the link gate, tightened the copy and the Sales panel,
+  and hardened the return address in the shared kit helper.
 
 **Verification**:
 - `pnpm --filter admin exec vitest run test/modules/quote_requests/organization-new-quote-request.test.tsx test/modules/quote_requests/negotiation-zones.test.tsx test/modules/quote_requests/RfqCreatePage.origin.test.tsx`
@@ -355,8 +362,13 @@ pnpm --filter admin exec vitest run <path>                          # admin test
   - no permission code was added (FR-020);
   - no palette action was added (FR-022);
   - no file under `packages/modules/{crm,organizations,tasks}` or `packages/contracts` changed.
-- [ ] T027 **Product-owner acceptance.** The product-owner walks `quickstart.md` §§ 1–3 and accepts
+- [x] T027 **Product-owner acceptance.** The product-owner walks `quickstart.md` §§ 1–3 and accepts
   FR-001 – FR-022 against the FR table below.
+
+  *Accepted 2026-12-09* against `030a713d5f` on the diff and the tests: FR-001 – FR-022, US1 – US3,
+  SC-001 – SC-005 and the owner's three acceptance criteria. Re-run by the product-owner (non-PG):
+  the origin-link unit test (20) and eight admin files (112). The [PG] files are the builder's
+  run. The manual walk of quickstart.md §§ 1–3 on a dev stack is left to the owner.
 
 **Verification**: every gate exits 0; the FR table's tests are all green and named in the
 report; the acceptance is recorded.

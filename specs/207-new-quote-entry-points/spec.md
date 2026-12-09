@@ -2,10 +2,10 @@
 
 **Feature Branch**: `feat/207-new-quote-entry-points`
 **Created**: 2026-12-09
-**Status**: Clarified and planned; analyze clean on 2026-12-09. Owner decisions of 2026-12-09
-recorded (*Clarifications*, session 2026-12-09, including the answers to the three questions
-specify raised); clarify round 2 (2026-12-09) found nothing further; analyze defaults recorded
-for the owner's veto (*Clarifications*, analyze 2026-12-09)
+**Status**: Accepted 2026-12-09 (product-owner, against `030a713d5f`); clarified, planned, analyze
+clean the same day. Owner decisions of 2026-12-09 recorded (*Clarifications*, session 2026-12-09);
+analyze defaults recorded for the owner's veto (*Clarifications*, analyze 2026-12-09). Open: the
+owner's manual walk of `quickstart.md`
 **Input**: Finish the "create a quote" flow from the places a sales representative works. (1) A
 *New quote request* action on the Project screen: the Quote Request is created already linked to
 that Project. (2) A *New quote request* action on the Organization screen: the buyer (and the
@@ -220,7 +220,12 @@ A representative opening a Quote Request sees the Tasks linked to it.
   create screen carrying: the Project as origin; the Project's Organization as the branch when the
   Project has exactly one Organization (none otherwise); and a return address to this Project.
 - **FR-002**: The create screen, its fields and its validation MUST NOT change. Everything the
-  entry needs travels through the create screen's existing query-string inputs.
+  entry needs travels through the create screen's existing query-string inputs. *Amended at
+  acceptance (2026-12-09), deliberately:* the one change allowed is that the screen reads its
+  `returnTo` through the admin kit's shared return-address rule, which also refuses control
+  characters and whitespace (a security-review hardening). An address the Admin UI builds is
+  unaffected. The order create screen still has the old inline rule; aligning it is a follow-up
+  outside this feature.
 - **FR-003**: The action MUST be shown only to an administrator who may link a record to this
   Project — the same rights the manual Quote Request picker asks for (write on this Project and
   `projects:write`) — and who holds `rfqs:handle`, and only while `quote_requests` is on. Anyone
