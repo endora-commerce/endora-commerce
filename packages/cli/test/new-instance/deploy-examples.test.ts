@@ -408,6 +408,46 @@ describe('§3 R3.4 and R3.5 — a cross-host URL is a real origin, and the split
   });
 });
 
+/**
+ * The storefront seals its second-factor enrolment cookies with a key of its
+ * own, `STOREFRONT_COOKIE_SECRET`, and refuses to write them in production
+ * without a strong one. It is the storefront's alone, so it is handed to the
+ * storefront service and to no other, and its example is empty: a placeholder
+ * would be a key every copy of the file shares.
+ */
+describe('the storefront cookie key reaches the storefront service, and only it', () => {
+  const services = (input: PlanInput, path: string): Record<string, Record<string, unknown>> =>
+    parseComposeYaml(fileAt(input, path))['services'] as Record<string, Record<string, unknown>>;
+
+  for (const topology of TOPOLOGIES) {
+    it(`${topology}: the storefront environment expands STOREFRONT_COOKIE_SECRET`, () => {
+      const input = withAdmin({ topology });
+      const storefrontPath =
+        topology === 'single-host' ? 'deploy/compose.prod.yml' : 'deploy/three-host/compose.storefront.yml';
+      const environment = services(input, storefrontPath)['storefront']!['environment'] as Record<string, string>;
+      expect(environment['STOREFRONT_COOKIE_SECRET']).toBe('${STOREFRONT_COOKIE_SECRET}');
+      const backendPath = topology === 'single-host' ? 'deploy/compose.prod.yml' : 'deploy/three-host/compose.backend.yml';
+      expect(fileAt(input, backendPath).split('x-backend-env')[1]?.split('\nservices:')[0] ?? '').not.toContain(
+        'STOREFRONT_COOKIE_SECRET',
+      );
+    });
+  }
+
+  it('its example is empty and says how to generate one', () => {
+    for (const [topology, path] of [
+      ['single-host', 'deploy/.env.example'],
+      ['three-host', 'deploy/three-host/.env.storefront.example'],
+    ] as const) {
+      const text = fileAt(withAdmin({ topology }), path);
+      expect(text, path).toMatch(/^STOREFRONT_COOKIE_SECRET=$/m);
+      expect(text, path).toMatch(/openssl rand -hex 32[^\n]*\n(#[^\n]*\n)*STOREFRONT_COOKIE_SECRET=|STOREFRONT_COOKIE_SECRET[\s\S]{0,600}openssl rand -hex 32/);
+    }
+    expect(fileAt(withAdmin({ topology: 'three-host' }), 'deploy/three-host/.env.backend.example')).not.toContain(
+      'STOREFRONT_COOKIE_SECRET',
+    );
+  });
+});
+
 describe('§3 R3.7 — the origin triple is scoped by declared consumer, never by name', () => {
   it('the backend keeps `ADMIN_BASE_URL` and `CORS_ALLOWED_ORIGINS` with no admin member', () => {
     // Both are read by the **backend** — `mfa` composes mailed links from the

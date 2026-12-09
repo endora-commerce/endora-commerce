@@ -20,7 +20,8 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 /**
  * Invitation redemption (email link → `/invitations/:token/accept`).
  * Matches `buildInvitationEmail` in the backend; submits to
- * `POST /api/v1/organizations/invitations/:token/accept`, then signs in.
+ * `POST /api/v1/organizations/invitations/accept` with the token in the body,
+ * then signs in.
  *
  * **A code travels, never a sentence** (issue #808, `lib/url-errors.ts`): the
  * action carries a code of {@link INVITATION_ACCEPT_ERRORS} in `?error=`, and

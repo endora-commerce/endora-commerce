@@ -222,9 +222,8 @@ const BACKEND_ENVIRONMENT: readonly string[] = [
   '  # catalogue change never reaches the rendered storefront.',
   '  REVALIDATE_SECRET: ${REVALIDATE_SECRET}',
   '  SESSION_COOKIE_SECRET: ${SESSION_COOKIE_SECRET}',
-  '  # Signs newsletter confirmation and unsubscribe links. Unset, the backend',
-  '  # signs them with the session key, and rotating that key invalidates every',
-  '  # link still waiting in an inbox.',
+  '  # Signs newsletter confirmation and unsubscribe links, with nothing else:',
+  '  # a production backend refuses to boot without it.',
   '  NEWSLETTER_TOKEN_SECRET: ${NEWSLETTER_TOKEN_SECRET}',
   '  SETTINGS_SECRET_ENCRYPTION_KEY: ${SETTINGS_SECRET_ENCRYPTION_KEY}',
   '  MFA_SECRET_ENCRYPTION_KEY: ${MFA_SECRET_ENCRYPTION_KEY}',
@@ -547,6 +546,7 @@ function services(
         '      HOSTNAME: 0.0.0.0',
         ...storefrontBackendUrl(input.topology),
         ...revalidateSecret(input.topology),
+        ...STOREFRONT_COOKIE_KEY,
         '      #',
         '      # The public origin is NOT settable here. The origin this shop puts',
         '      # in every canonical link, in its sitemap and in its robots.txt is',
@@ -636,6 +636,18 @@ function revalidateSecret(topology: Topology): readonly string[] {
     '      REVALIDATE_SECRET: ${REVALIDATE_SECRET}',
   ];
 }
+
+/**
+ * The storefront's own key for its sealed second-factor enrolment cookies.
+ * Handed to the storefront service only: nothing else reads it, and unlike
+ * `REVALIDATE_SECRET` it is not the same value anywhere else.
+ */
+const STOREFRONT_COOKIE_KEY: readonly string[] = [
+  '      # The key the storefront seals its second-factor enrolment cookies',
+  '      # with. Its own, shared with nothing. Under NODE_ENV=production a',
+  '      # missing, placeholder or short value refuses to write those cookies.',
+  '      STOREFRONT_COOKIE_SECRET: ${STOREFRONT_COOKIE_SECRET}',
+];
 
 /** The named volumes a set of services needs, derived from what they mount. */
 function volumesFor(chosen: readonly ExampleService[]): readonly string[] {
@@ -1062,9 +1074,11 @@ const RUNTIME_INPUTS: readonly RuntimeInput[] = [
     name: 'NEWSLETTER_TOKEN_SECRET',
     meaning:
       'Signs newsletter confirmation and unsubscribe links. `openssl rand -base64 32`. ' +
-      'Empty, the backend signs them with the session key instead.',
-    // Empty rather than a placeholder: empty is a working state, and a
-    // placeholder is a signing key every copy of this file shares.
+      'Required in production: the backend refuses to boot without it, or on a value ' +
+      'under 32 bytes.',
+    // Empty rather than a placeholder: an empty key is refused by name at a
+    // production boot, and a placeholder is a signing key every copy of this
+    // file shares.
     example: '',
   },
   {
@@ -1121,6 +1135,18 @@ const RUNTIME_INPUTS: readonly RuntimeInput[] = [
       'revalidator is a silent no-op: a catalogue change does not appear until the fetch ' +
       'cache expires on its own.',
     example: 'change-me-generate-one',
+  },
+  {
+    name: 'STOREFRONT_COOKIE_SECRET',
+    meaning:
+      'The key the storefront seals its second-factor enrolment cookies with (the TOTP ' +
+      'secret, the setup ticket, new recovery codes). The storefront\'s alone, shared with ' +
+      'nothing. Required in production: a missing, placeholder or short value refuses to ' +
+      'write those cookies, so no second factor can be enrolled on the storefront.',
+    // Empty rather than a placeholder: a placeholder is a key every copy of
+    // this file shares, and an empty one is refused by name.
+    example: '',
+    whenEmpty: 'Generate one with `openssl rand -hex 32`, freshly per environment.',
   },
   {
     name: 'TRUSTED_PROXY_HOPS',

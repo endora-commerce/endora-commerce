@@ -66,9 +66,8 @@ x-backend-env: &backend-env
   REVALIDATE_SECRET: ${REVALIDATE_SECRET:-}
   # Secrets — generate per environment, see deploy/.env.prod.example.
   SESSION_COOKIE_SECRET: ${SESSION_COOKIE_SECRET}
-  # Signs newsletter confirmation and unsubscribe links. Unset, the backend
-  # signs them with the session key, so rotating that key invalidates every
-  # link still waiting in an inbox.
+  # Signs newsletter confirmation and unsubscribe links, with nothing else:
+  # the backend refuses to boot without it.
   NEWSLETTER_TOKEN_SECRET: ${NEWSLETTER_TOKEN_SECRET}
   SETTINGS_SECRET_ENCRYPTION_KEY: ${SETTINGS_SECRET_ENCRYPTION_KEY}
   MFA_SECRET_ENCRYPTION_KEY: ${MFA_SECRET_ENCRYPTION_KEY}
@@ -256,6 +255,10 @@ services:
       # `/api/revalidate` compares the backend's header against. Unset here and
       # the endpoint answers 401 to a backend that is configured correctly.
       REVALIDATE_SECRET: ${REVALIDATE_SECRET:-}
+      # The key the storefront seals its second-factor enrolment cookies with.
+      # Its own, shared with nothing. Under NODE_ENV=production a missing,
+      # placeholder or short value refuses to write those cookies.
+      STOREFRONT_COOKIE_SECRET: ${STOREFRONT_COOKIE_SECRET:-}
       #
       # THE PUBLIC ORIGIN IS NOT SETTABLE HERE, AND THAT IS WHY IT IS WRITTEN
       # DOWN. The origin this shop names in every canonical link, in its sitemap,

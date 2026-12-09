@@ -17,6 +17,8 @@ import { actionsOf, form, redirectOf } from '../url-errors/actions';
 const jar = new Map<string, string>();
 
 vi.mock('next/headers', () => ({
+  // The storefront reads the request scheme to decide a cookie's `Secure` attribute.
+  headers: async () => new Headers(),
   cookies: async () => ({
     get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined),
     getAll: () => [...jar].map(([name, value]) => ({ name, value })),
@@ -50,6 +52,7 @@ vi.mock('../../lib/i18n/localized-link', () => ({
 vi.mock('../../components/Hook', () => ({ Hook: () => null }));
 
 const { verifyCustomerMfa } = await import('../../lib/api/auth');
+const { sealCookieValue } = await import('../../lib/sealed-cookie');
 const { completeMfaSetupTicket } = await import('../../lib/api/mfa');
 const { default: MfaPage } = await import('../../app/(auth)/login/mfa/page');
 const { default: SetupPage } = await import('../../app/(auth)/login/setup/page');
@@ -192,7 +195,7 @@ describe('the second-step pages, end to end over the real auth and session helpe
     'the enforced enrolment: a %s basket drops the drained anonymous cookie and flashes the notice',
     async (outcome) => {
       jar.set(ANON, ANON_TOKEN);
-      jar.set(SETUP_TICKET, JSON.stringify({ setupTicket: 'ticket-1', secret: 'S', otpauthUri: 'otpauth://x' }));
+      jar.set(SETUP_TICKET, sealCookieValue(SETUP_TICKET, { setupTicket: 'ticket-1', secret: 'S', otpauthUri: 'otpauth://x' }));
       const seen = stubFetch(merged(outcome));
 
       expect(await setupStep()).toBe('/account/security');
@@ -218,7 +221,7 @@ describe('the second-step pages, end to end over the real auth and session helpe
 
   it('the enforced-enrolment page sends the signed-out comparison and keeps its cookie', async () => {
     jar.set(COMPARE, COMPARE_TOKEN);
-    jar.set(SETUP_TICKET, JSON.stringify({ setupTicket: 'ticket-1', secret: 'S', otpauthUri: 'otpauth://x' }));
+    jar.set(SETUP_TICKET, sealCookieValue(SETUP_TICKET, { setupTicket: 'ticket-1', secret: 'S', otpauthUri: 'otpauth://x' }));
     const seen = stubFetch(AUTHENTICATED);
 
     expect(await setupStep()).toBe('/account/security');

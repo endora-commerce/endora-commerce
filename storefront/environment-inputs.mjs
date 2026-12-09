@@ -43,7 +43,7 @@
  */
 
 /**
- * The twelve variables this storefront reads.
+ * The thirteen variables this storefront reads.
  *
  * Order is the order a prompt asks in: the two addresses without which nothing
  * works, then the shop's own identity, then the knobs.
@@ -119,6 +119,24 @@ export const STOREFRONT_ENVIRONMENT_INPUTS = [
     generable: false,
     owner: { kind: 'application', application: 'storefront' },
     consumers: ['backend', 'storefront'],
+    addressOf: null,
+  },
+  {
+    name: 'STOREFRONT_COOKIE_SECRET',
+    describes: {
+      en: 'The key this storefront seals second-factor enrolment cookies with — the TOTP secret, the setup ticket and new recovery codes — so the browser holds ciphertext only. It is this storefront\'s alone; generate it with `openssl rand -hex 32`.',
+      pl: 'Klucz, którym ten sklep szyfruje ciasteczka konfiguracji drugiego składnika — sekret TOTP, bilet konfiguracji i nowe kody odzyskiwania — tak że przeglądarka przechowuje wyłącznie szyfrogram. Należy tylko do tego sklepu; wygeneruj go poleceniem `openssl rand -hex 32`.',
+    },
+    // Under `next start` a missing, placeholder or short value refuses to
+    // write an enrolment cookie; `next dev` uses a fixed development key.
+    requirement: { kind: 'requiredWhen', input: 'NODE_ENV', equals: 'production' },
+    secret: true,
+    // Generable, unlike REVALIDATE_SECRET above: only this tree reads it, so
+    // two correct values are interchangeable and `endora new storefront`
+    // writes one into `.env` rather than asking for it.
+    generable: true,
+    owner: { kind: 'application', application: 'storefront' },
+    consumers: ['storefront'],
     addressOf: null,
   },
   {
