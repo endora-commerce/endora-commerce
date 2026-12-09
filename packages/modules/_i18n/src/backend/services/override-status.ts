@@ -235,8 +235,8 @@ export class OverrideStatusDeriver {
     const changed: Partial<Record<TranslationOverrideStatus, number>> = {};
     const touched = new Map<string, { namespace: string; language: string; salesChannelId: string | null }>();
     for (const [status, changedRows] of next) {
-      // command-coverage-ignore: a derived column re-computed after a bundle or
-      // override change — a system-invariant repair, not an operator write.
+      // Not a Command: a derived column re-computed after a bundle or override
+      // change — a system-invariant repair, not an operator write.
       await em.execute(
         `update "translation_overrides" set "status" = ? where "id" in (${changedRows.map(() => '?').join(', ')})`,
         [status, ...changedRows.map((row) => row.id)],
