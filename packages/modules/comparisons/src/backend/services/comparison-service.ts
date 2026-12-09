@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   listingPriceMoney,
   type CatalogAttributeReadPort,
+  type CatalogBaseImage,
   type CatalogGalleryPort,
   type CatalogProductAvailabilityPort,
   type CatalogProductUrlKeyReadPort,
@@ -707,8 +708,10 @@ export class ComparisonService {
         ? // Feature 163 (FR-076, owner decision MED-1 = A) — the base image as the
           // viewer's resolved channel shows it: an image hidden there is not served.
           // Feature 174 — and at the reader's language (C×L → C → Global).
-          await this.catalogGallery.baseImageUrls(shownProductIds, viewerSalesChannelId, viewerLanguageCode)
-        : new Map<string, string | null>();
+          // The asset id rides beside the url: the PDF reads the image's bytes by
+          // it through the assets library, never over the network.
+          await this.catalogGallery.baseImages(shownProductIds, viewerSalesChannelId, viewerLanguageCode)
+        : new Map<string, CatalogBaseImage | null>();
 
     // Comparable attribute definitions (catalog adapter port — Constitution I).
     // `listByFlag` orders by key ASC, matching the pre-061 entity query.
@@ -765,6 +768,7 @@ export class ComparisonService {
           slug: '',
           type: 'simple' as const,
           primaryAssetUrl: null,
+          primaryAssetId: null,
           price: null,
           available: false,
           minOrderQuantity: null,
@@ -779,7 +783,8 @@ export class ComparisonService {
         name: effective.names.get(p.id) ?? p.name,
         slug: (keyLanguage !== null ? keysByProduct.get(p.id)?.get(keyLanguage) : undefined) ?? p.slug,
         type: p.type,
-        primaryAssetUrl: baseImageByProduct.get(p.id) ?? null,
+        primaryAssetUrl: baseImageByProduct.get(p.id)?.url ?? null,
+        primaryAssetId: baseImageByProduct.get(p.id)?.assetId ?? null,
         price,
         available: availableHere.has(p.id),
         // Feature 155 (FR-014) — emitted for the types the minimum applies to only.

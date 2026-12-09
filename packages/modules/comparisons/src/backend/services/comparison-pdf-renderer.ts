@@ -69,7 +69,12 @@ export class ComparisonPdfRenderer {
    */
   private static fontsRegistered = false;
 
-  constructor() {
+  /**
+   * `newFetcher` builds the per-render fetcher; the composition passes one
+   * holding the assets library's read port, so a library image is read by its
+   * id. The default reads URLs only.
+   */
+  constructor(private readonly newFetcher: () => AssetByteFetcher = () => new AssetByteFetcher()) {
     if (!ComparisonPdfRenderer.fontsRegistered) {
       pdfMake.setFonts(buildFontDictionary());
       // Refuse every URL pdfmake might want to fetch directly. Image
@@ -91,7 +96,7 @@ export class ComparisonPdfRenderer {
     view: ComparisonOwnerView,
     opts: { fetcher?: AssetByteFetcher } = {},
   ): Promise<Buffer> {
-    const fetcher = opts.fetcher ?? new AssetByteFetcher();
+    const fetcher = opts.fetcher ?? this.newFetcher();
     const def = await this.buildDocumentDefinition(view, fetcher);
     return this.bufferiseDocument(def);
   }
@@ -108,8 +113,8 @@ export class ComparisonPdfRenderer {
     const visibleRows = filterRowsByMode(view.comparableAttributes, view.displayMode);
     const productImages = await Promise.all(
       view.products.map(async (p) => {
-        if (!p.primaryAssetUrl) return null;
-        const bytes = await fetcher.fetch(p.primaryAssetUrl);
+        if (!p.primaryAssetUrl && !p.primaryAssetId) return null;
+        const bytes = await fetcher.fetch(p.primaryAssetUrl ?? '', p.primaryAssetId);
         return imageDataUri(bytes);
       }),
     );

@@ -34,6 +34,12 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 
 const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12;
+/**
+ * The GCM tag is 16 bytes, stated on both sides: a decipher told the length refuses a shorter
+ * tag instead of checking only its first bytes. 16 is the cipher's default, so every value
+ * written before this was stated already carries a 16-byte tag.
+ */
+const TAG_LENGTH = 16;
 const KEY_LENGTH = 32;
 const KEY_ID_LENGTH = 8;
 
@@ -122,7 +128,7 @@ function decodeKey(base64: string, variable: string): RingKey {
 }
 
 function open(key: Buffer, sealed: AesGcmCiphertext): string {
-  const decipher = createDecipheriv(ALGORITHM, key, sealed.iv);
+  const decipher = createDecipheriv(ALGORITHM, key, sealed.iv, { authTagLength: TAG_LENGTH });
   decipher.setAuthTag(sealed.tag);
   return Buffer.concat([decipher.update(sealed.ct), decipher.final()]).toString('utf8');
 }
@@ -189,7 +195,7 @@ export class EncryptionKeyRing {
   /** Encrypt under the current key. */
   encrypt(plaintext: string): KeyedCiphertext {
     const iv = randomBytes(IV_LENGTH);
-    const cipher = createCipheriv(ALGORITHM, this.current.key, iv);
+    const cipher = createCipheriv(ALGORITHM, this.current.key, iv, { authTagLength: TAG_LENGTH });
     const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
     return { keyId: this.current.id, iv, ct, tag: cipher.getAuthTag() };
   }

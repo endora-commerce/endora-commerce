@@ -353,6 +353,13 @@ export const commerce = defineMessages({
     'commerce.error.ONE_CLICK_UNAVAILABLE.missing_defaults':
       'One-click buy needs your default addresses, delivery method and payment method. Set them in your account, or add the product to the cart and place the order from there.',
     'commerce.error.VALIDATION_FAILED.too_many_items': 'Too many lines to build at once. Split the list and build it in parts.',
+    'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE': 'The file is too large to import. Split the list into smaller files and import them one by one.',
+    'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE.file_bytes':
+      'The file is larger than the import accepts. Split the list into smaller files and import them one by one.',
+    'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE.expanded_bytes':
+      'The workbook holds more data than the import reads. Copy only the SKUs and quantities into a new file and import that.',
+    'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE.rows':
+      'The sheet has more rows than the import reads. Split the list into smaller files and import them one by one.',
     'commerce.cart.error.FAILED': 'Something went wrong with your cart. Please try again.',
   },
   'pl-PL': {
@@ -684,6 +691,13 @@ export const commerce = defineMessages({
     'commerce.error.ONE_CLICK_UNAVAILABLE.missing_defaults':
       'Zakup jednym kliknięciem wymaga domyślnych adresów, metody dostawy i metody płatności. Ustaw je na swoim koncie albo dodaj produkt do koszyka i złóż zamówienie z koszyka.',
     'commerce.error.VALIDATION_FAILED.too_many_items': 'Za dużo pozycji naraz. Podziel listę i utwórz ją w częściach.',
+    'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE': 'Plik jest za duży, aby go zaimportować. Podziel listę na mniejsze pliki i zaimportuj je po kolei.',
+    'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE.file_bytes':
+      'Plik jest większy, niż przyjmuje import. Podziel listę na mniejsze pliki i zaimportuj je po kolei.',
+    'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE.expanded_bytes':
+      'Skoroszyt zawiera więcej danych, niż odczytuje import. Skopiuj do nowego pliku tylko SKU i ilości i zaimportuj ten plik.',
+    'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE.rows':
+      'Arkusz ma więcej wierszy, niż odczytuje import. Podziel listę na mniejsze pliki i zaimportuj je po kolei.',
     'commerce.cart.error.FAILED': 'Coś poszło nie tak z koszykiem. Spróbuj ponownie.',
   },
 });

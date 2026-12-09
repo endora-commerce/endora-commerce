@@ -1840,17 +1840,20 @@ and \`ctx.di.decorate\` from your own overlay module in \`apps/${input.deploymen
 Decoration is the only way an instance changes a platform behaviour — there is no file to
 shadow, because there is no file.
 
-\`pnpm exec endora new module <id> --name … --description …\` writes one there: a manifest, an
-entry point with a route, and both translation files. \`.env\` sets \`DEPLOYMENT=${input.deployment}\`,
-which is what makes this instance compose that directory — unset, it starts as the bare platform
-and none of your modules is there. An overlay module may own a database table: export its
+\`pnpm exec endora new module <id> --name … --description …\` writes one there: \`manifest.ts\`,
+\`backend.ts\` and both \`i18n/\` bundles. \`--entities\` adds an entity under \`entities/\` and its
+first migration under \`migrations/\`; \`--ports\` adds \`ports.ts\` and the \`ctx.di.providePort\`
+call that registers the port; \`--admin\` and \`--action\` add \`admin/index.tsx\`, a screen and
+its palette entry. It refuses \`--worker\` and \`--subscriber\`, naming why: each is one call in
+\`backend.ts\`, \`ctx.worker(…)\` or \`ctx.subscribe(…)\`. \`.env\` sets
+\`DEPLOYMENT=${input.deployment}\`, which is what makes this instance compose that directory —
+unset, it starts as the bare platform and none of your modules is there. An overlay module may own a database table: export its
 entity classes as \`entities\` from \`backend.ts\` (each with a tenancy decorator, from
 \`@mikro-orm/decorators/legacy\`), and put its migrations in its \`migrations/\` directory, one
 class per file named after the file (\`20270101T000000_<module>_<slug>.ts\` exports
 \`Migration20270101T000000<Module><Slug>\`). \`pnpm run migrate\` applies them in the module's
 dependency order, under the foreign-schema guard every installed package's migrations take: a
-migration may write only the tables its own entities map. \`endora new module\` does not write
-either for you yet.
+migration may write only the tables its own entities map.
 
 An overlay module is compiled like the rest of the backend. \`pnpm run build\` runs
 \`endora build overlays\`, which compiles \`apps/\` with this instance's own

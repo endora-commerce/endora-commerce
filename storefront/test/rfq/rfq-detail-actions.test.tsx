@@ -25,6 +25,8 @@ function render(input: {
   expiresAt: string | null;
   locale?: string;
   convertRefusal?: 'head_office_contact' | null;
+  canConvert?: boolean;
+  canResubmit?: boolean;
 }): string {
   const gate = rfqValidityGate({
     status: input.status,
@@ -44,6 +46,8 @@ function render(input: {
       convertAction={noop}
       resubmitAction={noop}
       convertRefusal={input.convertRefusal ?? null}
+      {...(input.canConvert !== undefined ? { canConvert: input.canConvert } : {})}
+      {...(input.canResubmit !== undefined ? { canResubmit: input.canResubmit } : {})}
     />,
   );
 }
@@ -194,16 +198,51 @@ describe('Place order for a quote of another organization (199 D-8)', () => {
     expect(html).not.toContain(sentence('en-US'));
   });
 
-  it('shows the sentence instead of the button to a head-office viewer', () => {
+  it('shows an info note and disabled Place order + Submit again to a head-office viewer (issue #2371)', () => {
     const html = render({ status: 'Approved', awaiting: false, expiresAt: FUTURE, convertRefusal: 'head_office_contact' });
-    expect(html).not.toContain('Place order from this quote');
     expect(html).toContain(sentence('en-US'));
+    expect(html).toMatch(/role="note"/);
+    expect(html).toContain('id="rfq-convert-refusal-notice"');
+    // Not the secondary muted ink that made the refusal easy to miss.
+    expect(html).not.toMatch(/class="[^"]*\bmuted\b[^"]*"[^>]*>[\s\S]*?This quote was prepared for a branch/);
+    expect(html).toContain('>Place order from this quote<');
+    expect(html).toContain('>Submit again<');
+    expect(disabledCount(html)).toBe(2);
+    expect(html).toContain('aria-describedby="rfq-convert-refusal-notice"');
+    // No live convert / resubmit forms — the controls explain the missing actions, they do not submit.
+    expect(html).not.toMatch(/<form[^>]*>[\s\S]*Place order from this quote/);
+    expect(html).not.toMatch(/<form[^>]*>[\s\S]*Submit again/);
     const pl = render({ status: 'Approved', awaiting: false, expiresAt: FUTURE, convertRefusal: 'head_office_contact', locale: 'pl-PL' });
     expect(pl).toContain(sentence('pl-PL'));
+    expect(pl).toMatch(/role="note"/);
   });
 
-  it('says nothing about it while the quote is not approved', () => {
+  it('explains the missing Submit again on a Canceled quote for a head-office viewer (issue #2371.3)', () => {
+    const html = render({ status: 'Canceled', awaiting: false, expiresAt: FUTURE, convertRefusal: 'head_office_contact' });
+    expect(html).toContain(sentence('en-US'));
+    expect(html).toMatch(/role="note"/);
+    expect(html).toContain('>Submit again<');
+    expect(html).not.toContain('Place order from this quote');
+    expect(disabledCount(html)).toBe(1);
+  });
+
+  it('says nothing about it while the quote is still awaiting a decision', () => {
     const html = render({ status: 'Pending', awaiting: true, expiresAt: FUTURE, convertRefusal: 'head_office_contact' });
     expect(html).not.toContain(sentence('en-US'));
+  });
+
+  it('keeps the note when the viewer has neither convert nor resubmit ability', () => {
+    const html = render({
+      status: 'Approved',
+      awaiting: false,
+      expiresAt: FUTURE,
+      convertRefusal: 'head_office_contact',
+      canConvert: false,
+      canResubmit: false,
+    });
+    expect(html).toContain(sentence('en-US'));
+    expect(html).toMatch(/role="note"/);
+    expect(html).not.toContain('Place order from this quote');
+    expect(html).not.toContain('Submit again');
   });
 });

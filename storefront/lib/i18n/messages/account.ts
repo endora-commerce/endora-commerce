@@ -972,7 +972,7 @@ export const account = defineMessages({
     'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.unnamed':
       'This quote was prepared for a sales channel that has no online store to order from. Ask your sales representative to place the order.',
     'account.quoteRequest.error.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact':
-      'This quote was prepared for a branch of your organization. A user of that branch, or your sales representative, places the order.',
+      'This quote was prepared for a branch of your organization. Only a user of that branch, or your sales representative, can act on it.',
     'account.quoteRequest.error.CHECKOUT_ADDRESS_REFUSED':
       'Your basket is ready, but we could not open its checkout. Open your basket in the store this quote was prepared for, or ask your sales representative.',
     // `specs/199-quote-request-parties/` (FR-007, FR-023) — the quote's parties and currency.
@@ -1928,7 +1928,7 @@ export const account = defineMessages({
     'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.unnamed':
       'Ta oferta została przygotowana dla kanału sprzedaży, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
     'account.quoteRequest.error.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact':
-      'Ta oferta została przygotowana dla oddziału Twojej organizacji. Zamówienie składa użytkownik tego oddziału albo Twój opiekun handlowy.',
+      'Ta oferta została przygotowana dla oddziału Twojej organizacji. Działać na niej może tylko użytkownik tego oddziału albo Twój opiekun handlowy.',
     'account.quoteRequest.error.CHECKOUT_ADDRESS_REFUSED':
       'Koszyk jest gotowy, ale nie udało się otworzyć jego kasy. Otwórz koszyk w sklepie, dla którego przygotowano ofertę, albo poproś opiekuna handlowego.',
     'account.quoteRequest.parties.heading': 'Strony oferty',

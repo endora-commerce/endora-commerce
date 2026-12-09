@@ -28,6 +28,22 @@ export const quickOrderOnBehalfSchema = z.object({
 });
 export type QuickOrderOnBehalf = z.infer<typeof quickOrderOnBehalfSchema>;
 
+/**
+ * The largest uploaded file the import reads, CSV or .xlsx, in bytes (5 MiB). A larger one is
+ * refused with `413 QUICK_ORDER_IMPORT_TOO_LARGE`, `details.code: 'file_bytes'`, before it is read.
+ */
+export const QUICK_ORDER_IMPORT_MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+/**
+ * The most an .xlsx workbook's parts may expand to, all together, in bytes (50 MiB). Measured
+ * by unpacking before the workbook is parsed; a workbook over it is refused with
+ * `details.code: 'expanded_bytes'`.
+ */
+export const QUICK_ORDER_IMPORT_MAX_EXPANDED_BYTES = 50 * 1024 * 1024;
+
+/** The columns of a workbook row the import reads; a cell further right is not read. */
+export const QUICK_ORDER_IMPORT_MAX_COLUMNS = 256;
+
 /** An uploaded file (CSV or .xlsx), sent as base64 so the API owns parsing. */
 export const quickOrderUploadFileSchema = z.object({
   filename: z.string().min(1).max(255),

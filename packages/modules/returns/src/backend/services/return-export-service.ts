@@ -1,4 +1,4 @@
-import type { AdminReturnRow, AdminReturnsListQuery } from '@endora-commerce/contracts';
+import { csvCell, type AdminReturnRow, type AdminReturnsListQuery } from '@endora-commerce/contracts';
 import type { ReturnListService } from './return-list-service.js';
 
 const MAX_EXPORT_ROWS = 10_000;
@@ -27,7 +27,7 @@ export type ExportTranslate = (key: string) => Promise<string>;
 
 /**
  * ReturnExportService — feature 046 (US8). Exports the current returns-list
- * view to CSV (RFC-4180 quoting, hard row cap). Mirrors `OrderExportService`.
+ * view to CSV (RFC-4180 quoting and the shared spreadsheet-safe `csvCell`, hard row cap). Mirrors `OrderExportService`.
  *
  * `specs/180-off-platform-complaints/` adds the case `reference` (FR-A44) and
  * `authorizedBy` (FR-A41): the name, *former administrator* for an id that no longer
@@ -54,7 +54,9 @@ export class ReturnExportService {
     };
     const lines = result.rows.map((r) =>
       COLUMNS.map((c) =>
-        csvCell(c === 'authorizedBy' ? authorizedBy(r) : String((r as Record<string, unknown>)[c] ?? '')),
+        csvCell(c === 'authorizedBy' ? authorizedBy(r) : String((r as Record<string, unknown>)[c] ?? ''), {
+          numeric: c === 'totalRefundAmount',
+        }),
       ).join(','),
     );
     return {
@@ -65,8 +67,3 @@ export class ReturnExportService {
   }
 }
 
-/** RFC-4180: quote when the cell contains a quote, comma, or newline. */
-function csvCell(value: string): string {
-  if (/[",\r\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
-  return value;
-}

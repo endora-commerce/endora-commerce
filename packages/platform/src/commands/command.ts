@@ -19,6 +19,17 @@ import type { ErasureGrant } from './erasure-grant.js';
 export type AuditState = Record<string, unknown> | null;
 
 /**
+ * The kind of principal a Command ran for, carried from the tenant actor. A
+ * hook reads it as `ctx.actor.kind`, and a later release adds a kind for a
+ * request that identifies nobody (`specs/203-request-scope-anonymous/`), so a
+ * consumer that switches over this keeps a default branch, and that branch
+ * grants nothing.
+ *
+ * @extensible unknown values: treat it as an unidentified caller that holds no permission.
+ */
+export type CommandActorKind = 'admin' | 'customer' | 'system' | 'api_key';
+
+/**
  * The acting principal for a Command, derived server-side from the ambient
  * TenantContext (never from a request body). Maps directly onto the audit
  * `actorAdminUserId` / `impersonatedCustomerAccountId` /
@@ -42,7 +53,7 @@ export interface CommandActor {
    */
   readonly actorCustomerAccountId?: string | null;
   /** The originating tenant-actor kind, for callers that need to branch on it. */
-  readonly kind: 'admin' | 'customer' | 'system' | 'api_key';
+  readonly kind: CommandActorKind;
 }
 
 /** A domain event a Command emits on commit, in the shape the {@link EventBus} expects. */

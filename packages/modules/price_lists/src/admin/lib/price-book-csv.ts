@@ -2,6 +2,8 @@ import {
   PRICE_BOOK_MAX_ROWS,
   PRICE_BOOK_PERCENT_MAX,
   PRICE_BOOK_PERCENT_MIN,
+  csvCell,
+  readCsvCell,
   slugify,
   type PriceBookBatchRowInput,
   type PriceBookNaturalKey,
@@ -105,7 +107,17 @@ const EOL = '\r\n';
 /** One file: a BOM, the header, one CRLF-terminated line per row, `;`-separated. */
 export function exportCsv(rows: readonly CsvExportRow[], language: CsvLanguage): string {
   const lines = [csvHeader(language), ...rows.map((row) => exportCells(row, language))];
-  return BOM + lines.map((cells) => cells.map((cell) => quote(cell, ';')).join(';')).join(EOL) + EOL;
+  return BOM + lines.map(fileLine).join(EOL) + EOL;
+}
+
+/** The columns that hold numbers: a signed value is written as it is, not as text. */
+const NUMERIC_COLUMNS: ReadonlySet<number> = new Set(
+  (['min_quantity', 'max_quantity', 'value'] as const).map((column) => CSV_COLUMNS.indexOf(column)),
+);
+
+/** One `;`-separated line, every cell spreadsheet-safe (`csvCell`). */
+function fileLine(cells: readonly string[]): string {
+  return cells.map((cell, index) => csvCell(cell, { separator: ';', numeric: NUMERIC_COLUMNS.has(index) })).join(';');
 }
 
 function exportCells(row: CsvExportRow, language: CsvLanguage): string[] {
@@ -137,12 +149,6 @@ function exportValue(price: PriceBookRowPrice, language: CsvLanguage): string {
   return `${negative ? '-' : '+'}${body}`;
 }
 
-function quote(cell: string, separator: CsvSeparator): string {
-  return cell.includes(separator) || cell.includes('"') || cell.includes('\n') || cell.includes('\r')
-    ? `"${cell.replaceAll('"', '""')}"`
-    : cell;
-}
-
 /** `<book>-<YYYY-MM-DD>-<language>.csv`, numbered `-<i>-of-<n>` when a view needs several files. */
 export function exportFileName(
   bookName: string,
@@ -170,7 +176,7 @@ export function exportFiles(
 /** The refused lines in the same format, with a reason column (FR-041). */
 export function refusedRowsCsv(lines: ReadonlyArray<{ readonly cells: readonly string[]; readonly reason: string }>, language: CsvLanguage): string {
   const all = [[...csvHeader(language), REASON_COLUMN[language]], ...lines.map((l) => [...l.cells.slice(0, CSV_COLUMNS.length), l.reason])];
-  return BOM + all.map((cells) => cells.map((cell) => quote(cell, ';')).join(';')).join(EOL) + EOL;
+  return BOM + all.map(fileLine).join(EOL) + EOL;
 }
 
 // ---- Import: bytes -----------------------------------------------------------------
@@ -399,7 +405,8 @@ function readLine(record: CsvLine, width: number): LineResult {
   if (record.cells.length !== width && record.cells.length !== CSV_COLUMNS.length) {
     return fail(null, 'columnCount', { expected: CSV_COLUMNS.length, found: record.cells.length });
   }
-  const cell = (column: CsvColumn): string => record.cells[CSV_COLUMNS.indexOf(column)]!.trim();
+  // The export prefixes a cell a spreadsheet would read as a formula; reading it drops the prefix.
+  const cell = (column: CsvColumn): string => readCsvCell(record.cells[CSV_COLUMNS.indexOf(column)]!.trim());
 
   const kindText = cell('kind');
   const kind = KIND_ALIASES.get(kindText.toLowerCase());

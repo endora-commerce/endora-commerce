@@ -19,6 +19,7 @@ import {
   type CustomerRolePort,
   isUuidShape,
 } from '@endora-commerce/contracts';
+import { escapeLikePattern } from '@endora-commerce/contracts';
 import { recordAuditFromContext, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { AuditPort, EntityExtensionReads } from '@endora-commerce/platform/kernel';
@@ -277,7 +278,7 @@ export class CustomerAccountReadService implements CustomerAccountReadPort {
     const em = this.emFactory();
     const accounts = await em.find(
       CustomerAccount,
-      trimmed ? { email: { $ilike: `%${trimmed}%` } } : {},
+      trimmed ? { email: { $ilike: `%${escapeLikePattern(trimmed)}%` } } : {},
       { orderBy: { email: 'asc' }, limit },
     );
     return this.#attach(await toCustomerAccountRecords(this.twoFactorEnrolments, accounts), options, em);
@@ -286,7 +287,7 @@ export class CustomerAccountReadService implements CustomerAccountReadPort {
   async searchIdsByName(query: string): Promise<string[]> {
     const trimmed = query.trim();
     if (!trimmed) return [];
-    const like = `%${trimmed}%`;
+    const like = `%${escapeLikePattern(trimmed)}%`;
     const accounts = await this.emFactory().find(
       CustomerAccount,
       {

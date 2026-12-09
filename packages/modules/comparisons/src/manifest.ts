@@ -71,7 +71,13 @@ export const manifest = defineModuleManifest({
   // resolved for whoever is looking, and the engine selects a group-targeted
   // price list by the buyer's customer group, which is a field on the
   // organisation row.
+  //
+  // `assets_library` joined when the comparison PDF began reading a library
+  // image by its asset id through `assetReadPort` rather than fetching its
+  // storage URL. The module is non-deactivatable, so the edge owes no degrade
+  // classification.
   dependencies: [
+    'assets_library',
     'catalog',
     'customer_accounts',
     'organizations',

@@ -4,6 +4,7 @@ import type {
   CatalogCategoryRecord,
   TaxonomyProviderCode,
 } from '@endora-commerce/contracts';
+import { escapeLikePattern } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { FeedTaxonomy } from '../entities/feed-taxonomy.entity.js';
 import { FeedTaxonomyMapping } from '../entities/feed-taxonomy-mapping.entity.js';
@@ -106,7 +107,7 @@ export class TaxonomyMappingService {
               and coalesce("full_path" ->> ?, "full_path" ->> 'en', '') ilike ?
             order by "depth" asc, "external_id" asc
             limit ?`,
-          [taxonomy.id, input.language, `%${query}%`, limit],
+          [taxonomy.id, input.language, `%${escapeLikePattern(query)}%`, limit],
           'all',
           em.getTransactionContext(),
         )) as RawNodeRow[])

@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
+  AssetReadPort,
   DocumentRenderPort,
   DocumentTypeRegistryPort,
   CatalogAttributeReadPort,
@@ -20,6 +21,7 @@ import { ComparisonAdminService } from './services/comparison-admin.service.js';
 import { ComparableAttributeProjection } from './services/comparable-attribute-projection.js';
 import { ShareTokenGenerator } from './services/share-token-generator.js';
 import { ComparisonPdfRenderer } from './services/comparison-pdf-renderer.js';
+import { AssetByteFetcher } from './services/asset-byte-fetcher.js';
 import { registerComparisonsPublicRoutes } from './routes.public.js';
 import { createComparisonDocumentType } from './document/comparison-document-type.js';
 import { registerComparisonsShareRoutes } from './routes.share.js';
@@ -186,7 +188,11 @@ export function registerModule(ctx: ModuleContext): void {
     await registerComparisonsPublicRoutes(app, {
       comparisonService,
       tokens: comparisonShareTokens,
-      pdfRenderer: new ComparisonPdfRenderer(),
+      // A library image is read by its asset id through `assets_library`'s
+      // read port (non-deactivatable; resolved per call, never captured).
+      pdfRenderer: new ComparisonPdfRenderer(
+        () => new AssetByteFetcher({ assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort') }),
+      ),
       // `specs/152-compare-pdf-template/` — the template path of the export.
       // `degrades-without`: the route asks presence first and prints the fixed
       // layout while document templates are off (R-11).
@@ -221,7 +227,11 @@ export function registerModule(ctx: ModuleContext): void {
  */
 function registerComparisonDocumentType(ctx: ModuleContext): void {
   ctx.onBoot(() => {
-    lazyPort<DocumentTypeRegistryPort>(ctx, 'documentTypeRegistry').register(createComparisonDocumentType());
+    lazyPort<DocumentTypeRegistryPort>(ctx, 'documentTypeRegistry').register(
+      createComparisonDocumentType({
+        fetcher: () => new AssetByteFetcher({ assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort') }),
+      }),
+    );
   });
 }
 
