@@ -377,3 +377,33 @@ describe('CalendarPage — under 640 px', () => {
     expect(address()).toBe('/crm/calendar?view=month');
   });
 });
+
+/** `specs/203-quote-led-crm/` T069, T069a — a quote's Event on the calendar. */
+describe('CalendarPage — a quote’s Event', () => {
+  const QUOTE_ID = '00000000-0000-4000-8000-0000000009cc';
+  const QUOTED = [
+    calendarEvent(3, 'Site visit', '2026-10-08', '13:00', '14:30', {
+      opportunity: {
+        id: opportunityId(2),
+        number: 'OPP-000002',
+        title: 'Depot lighting',
+        assignee: null,
+        quoteRequest: { id: QUOTE_ID, businessId: 'Q-2026-0042' },
+      },
+    }),
+  ];
+
+  it('reads the quote number and opens the Event on the quote page', async () => {
+    answer = () => Promise.resolve(calendarResponse(QUOTED));
+    await renderPage();
+    const link = screen.getByRole('link', { name: /Site visit.*Q-2026-0042 · Depot lighting/ });
+    expect(link.getAttribute('href')).toBe(`/quote-requests/${QUOTE_ID}?tab=crm.events&event=${QUOTED[0]!.id}`);
+  });
+
+  it('opens nothing for a reader who may not open quotes (A-4)', async () => {
+    answer = () => Promise.resolve(calendarResponse(QUOTED));
+    await renderPage('', ['crm:read']);
+    expect(screen.queryByRole('link', { name: /Site visit/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /Site visit.*Q-2026-0042 · Depot lighting/ })).toBeInTheDocument();
+  });
+});

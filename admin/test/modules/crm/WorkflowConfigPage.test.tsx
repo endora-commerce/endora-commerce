@@ -619,3 +619,97 @@ describe('WorkflowConfigPage', () => {
     expect(await screen.findByRole('button', { name: en('workflow.status.add') })).toBeInTheDocument();
   });
 });
+
+/**
+ * `specs/203-quote-led-crm/` T071, FR-040, FR-056 — *Quote triggers* (quote-led mode only) and the
+ * `closed` kind (offered in the mode only).
+ */
+describe('WorkflowConfigPage — quote-led mode', () => {
+  const ON = { 'crm.quote_led_mode': true };
+  const TRIGGERS_PATH = '/api/v1/admin/crm/quote-trigger-mappings';
+  const TRIGGERS = {
+    triggers: [
+      { code: 'quote_sent', label: 'Quote sent', owner: 'quote_requests', builtIn: true },
+      { code: 'acme.signed', label: 'Contract signed', owner: 'acme_contracts', builtIn: false },
+    ],
+    mappings: [{ triggerCode: 'quote_sent', opportunityStatusCode: 'qualified' }],
+  };
+
+  function answerTriggers(answer: () => Promise<unknown>): void {
+    const base = getSpy.getMockImplementation() as (path: string) => Promise<unknown>;
+    getSpy.mockImplementation((path: string) => (path === TRIGGERS_PATH ? answer() : base(path)));
+  }
+
+  it('offers the Quote triggers tab in the mode only', async () => {
+    renderCrm(<WorkflowConfigPage />, { path: '/crm/workflow', surfaceFlags: ON });
+    expect(await screen.findByRole('tab', { name: en('workflow.tab.quoteTriggers') })).toHaveAttribute(
+      'href',
+      '/crm/workflow/quote-triggers',
+    );
+  });
+
+  it('with the mode off offers the tabs it always did', async () => {
+    await renderPage();
+    expect(screen.queryByRole('tab', { name: en('workflow.tab.quoteTriggers') })).not.toBeInTheDocument();
+  });
+
+  it('maps each trigger to a stage and saves the whole set', async () => {
+    answerTriggers(() => Promise.resolve({ data: TRIGGERS }));
+    putSpy.mockResolvedValue({ data: { ...TRIGGERS, mappings: [...TRIGGERS.mappings, { triggerCode: 'acme.signed', opportunityStatusCode: 'won' }] } });
+    renderCrm(<WorkflowConfigPage />, { path: '/crm/workflow/quote-triggers', surfaceFlags: ON });
+    const table = await screen.findByRole('table', { name: en('quoteTriggers.title') });
+    expect(within(table).getByLabelText(en('quoteTriggers.stageFor', { trigger: 'Quote sent' }))).toHaveValue('qualified');
+    expect(within(table).getByText(en('quoteTriggers.fromModule', { module: 'acme_contracts' }))).toBeInTheDocument();
+    await userEvent.selectOptions(
+      within(table).getByLabelText(en('quoteTriggers.stageFor', { trigger: 'Contract signed' })),
+      'won',
+    );
+    await userEvent.click(screen.getByRole('button', { name: en('workflow.mapping.save') }));
+    await waitFor(() =>
+      expect(putSpy).toHaveBeenCalledWith(TRIGGERS_PATH, {
+        mappings: [
+          { triggerCode: 'quote_sent', opportunityStatusCode: 'qualified' },
+          { triggerCode: 'acme.signed', opportunityStatusCode: 'won' },
+        ],
+      }),
+    );
+    expect(await screen.findByText(en('workflow.mapping.saved'))).toBeInTheDocument();
+  });
+
+  it('says the Quote Requests module is needed when the server answers so', async () => {
+    answerTriggers(() =>
+      Promise.reject(
+        new ApiError(409, {
+          error: { code: 'CRM_QUOTE_LED_OFF', message: 'english', details: { reason: 'quote_requests_absent' } },
+        } as never),
+      ),
+    );
+    renderCrm(<WorkflowConfigPage />, { path: '/crm/workflow/quote-triggers', surfaceFlags: ON });
+    expect(await screen.findByText(en('quoteTriggers.needsQuoteRequests'))).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: en('quoteTriggers.openModules') })).toHaveAttribute('href', '/platform/modules');
+    expect(screen.queryByText('english')).not.toBeInTheDocument();
+  });
+
+  it('says the mode is off when the address is reached with it off', async () => {
+    answerTriggers(() =>
+      Promise.reject(new ApiError(409, { error: { code: 'CRM_QUOTE_LED_OFF', message: 'english' } } as never)),
+    );
+    renderCrm(<WorkflowConfigPage />, { path: '/crm/workflow/quote-triggers' });
+    expect(await screen.findByText(en('quoteTriggers.modeOff'))).toBeInTheDocument();
+  });
+
+  it('offers the closed kind in the mode, and not with it off', async () => {
+    const kinds = async (): Promise<string[]> => {
+      await userEvent.click(screen.getByRole('button', { name: en('workflow.status.add') }));
+      const dialog = screen.getByRole('dialog');
+      const select = within(dialog).getByLabelText(en('workflow.field.kind'));
+      return within(select).getAllByRole('option').map((option) => option.getAttribute('value') ?? '');
+    };
+    const on = renderCrm(<WorkflowConfigPage />, { path: '/crm/workflow', surfaceFlags: ON });
+    await screen.findByRole('button', { name: en('workflow.status.add') });
+    expect(await kinds()).toEqual(['open', 'won', 'lost', 'closed']);
+    on.unmount();
+    await renderPage();
+    expect(await kinds()).toEqual(['open', 'won', 'lost']);
+  });
+});

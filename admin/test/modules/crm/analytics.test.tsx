@@ -486,3 +486,31 @@ describe('the CRM analytics screen', () => {
     });
   });
 });
+
+/** `specs/203-quote-led-crm/` T069, T069a — a quote's Opportunity in the top list. */
+describe('AnalyticsPage — a quote’s Opportunity in the top list', () => {
+  const QUOTE_ID = '00000000-0000-4000-8000-0000000009dd';
+  const quoted = (): OpportunitySummary[] => [
+    summary({ ...TOP[1]!, quoteRequest: { id: QUOTE_ID, businessId: 'Q-2026-0042' } }),
+  ];
+
+  it('reads the quote number and opens the quote for a reader who may', async () => {
+    answers['top-opportunities'] = () => Promise.resolve({ data: quoted(), timeZone: reportingZone });
+    renderCrm(<AnalyticsPage />, {
+      path: '/crm/analytics',
+      pattern: '/crm/analytics',
+      permissions: [...ANALYST, 'rfqs:handle'],
+    });
+    const top = card('analytics.top.title');
+    const link = await within(top).findByRole('link', { name: 'Q-2026-0042' });
+    expect(link.getAttribute('href')).toBe(`/quote-requests/${QUOTE_ID}`);
+  });
+
+  it('shows the quote number as plain text to one who may not (A-4)', async () => {
+    answers['top-opportunities'] = () => Promise.resolve({ data: quoted(), timeZone: reportingZone });
+    open();
+    const top = card('analytics.top.title');
+    expect(await within(top).findByText('Q-2026-0042')).toBeInTheDocument();
+    expect(within(top).queryByRole('link', { name: 'Q-2026-0042' })).not.toBeInTheDocument();
+  });
+});

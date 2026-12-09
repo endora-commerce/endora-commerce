@@ -8,6 +8,7 @@ import {
   ORDER_STATUS_GRAPH,
   ORGANIZATION_ID,
   WORKFLOW,
+  core,
   crmLookupResponse,
   detail,
   en,
@@ -105,6 +106,7 @@ async function openOpportunity(
     quotes?: boolean;
     search?: string;
     state?: unknown;
+    surfaceFlags?: Readonly<Record<string, boolean>>;
   } = {},
 ): Promise<void> {
   renderCrm(<OpportunityDetail />, {
@@ -115,6 +117,7 @@ async function openOpportunity(
     permissions: options.permissions ?? EVERYTHING,
     ...(options.quotes === false ? {} : { alsoPresent: ['quote_requests'] }),
     ...(options.state === undefined ? {} : { state: options.state }),
+    ...(options.surfaceFlags === undefined ? {} : { surfaceFlags: options.surfaceFlags }),
   });
   await screen.findByRole('heading', { level: 1, name: /Fleet renewal/ });
 }
@@ -337,5 +340,48 @@ describe('coming back from the create-quote-request screen', () => {
     expect(within(orders).queryByRole('status', { name: /./ })).toBeNull();
     expect(within(orders).queryByText(en('origin.order.linking'))).toBeNull();
     expect(within(orders).queryByText(en('origin.order.notLinked'))).toBeNull();
+  });
+});
+
+/**
+ * `specs/203-quote-led-crm/` T070, FR-030 — in quote-led mode a document is not created from an
+ * Opportunity, and a quote's Opportunity keeps its title, owner and value read only wherever it
+ * is still reached (a reader without rfqs:handle stays on its page, A-4).
+ */
+describe('quote-led mode', () => {
+  const ON = { 'crm.quote_led_mode': true };
+
+  it('offers no create-from button on a classic Opportunity', async () => {
+    await openOpportunity({ surfaceFlags: ON });
+    const orders = await section(en('links.title'));
+    expect(within(orders).queryByRole('link', { name: en('origin.order.create') })).not.toBeInTheDocument();
+  });
+
+  it("leaves a quote's Opportunity's title and owner read only", async () => {
+    reads = [
+      detail({
+        links: [],
+        quoteRequest: { id: '00000000-0000-4000-8000-0000000009ff', businessId: 'Q-2026-0042' },
+      }),
+    ];
+    await openOpportunity({ surfaceFlags: ON, permissions: ['crm:read', 'crm:write', 'orders:read'], search: '' });
+    expect(
+      screen.queryByRole('button', { name: core('common.inlineEdit.edit', { field: en('opportunity.field.title') }) }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: core('common.inlineEdit.edit', { field: en('assignment.label') }) }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('with the mode off keeps the title editable and the create button offered', async () => {
+    await openOpportunity();
+    expect(
+      screen.getByRole('button', { name: core('common.inlineEdit.edit', { field: en('opportunity.field.title') }) }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: core('common.inlineEdit.edit', { field: en('assignment.label') }) }),
+    ).toBeInTheDocument();
+    const orders = await section(en('links.title'));
+    expect(within(orders).getByRole('link', { name: en('origin.order.create') })).toBeInTheDocument();
   });
 });

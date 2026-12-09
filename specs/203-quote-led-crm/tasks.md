@@ -524,25 +524,25 @@ green by the reviewer, not the author.
 - [x] T066 [C] Nav and palette per admin-surfaces.md §5 (`whenSetting`; new *Quotes board* nav and
   `open-quotes-board` action with i18n `actions.openQuotesBoard.*`, `nav.quotesBoard.label`).
   Test: `CRM/admin/index.test.ts` declarations; `admin/test/unit/palette-coverage.test.ts`.
-- [ ] T067 [C] Redirects: list → board view, `/new` → board with notice, `/crm/opportunities/:id`
+- [x] T067 [C] Redirects: list → board view, `/new` → board with notice, `/crm/opportunities/:id`
   of a quote's opportunity → quote page with tab mapping, only after the detail read succeeded. Tests in `admin/test/modules/crm/quote-led-redirects.test.tsx` (new).
-- [ ] T068 [C] Board: *Quotes board* header in the mode; quote cards (number, buyer, value) open
+- [x] T068 [C] Board: *Quotes board* header in the mode; quote cards (number, buyer, value) open
   the quote; closing columns not drop targets for quote cards; server refusal message shown.
   Tests in `admin/test/modules/crm/board.test.tsx`.
-- [ ] T069 [C] `opportunityHref` helper used by Organization and order panels, calendar, analytics
+- [x] T069 [C] `opportunityHref` helper used by Organization and order panels, calendar, analytics
   drill-down, events tab, list (research R-13). Tests `CRM/admin/lib/opportunity-address.test.ts` and `admin/test/modules/crm/{analytics,CalendarPage}.test.tsx`.
-- [ ] T069a [C] A-4: for an operator without `rfqs:handle`, `opportunityHref` returns `null` and every
+- [x] T069a [C] A-4: for an operator without `rfqs:handle`, `opportunityHref` returns `null` and every
   caller (board card, Organization and order panels, calendar, analytics drill-down, events tab,
   mention chips, search result) renders the quote number as plain text with no link; the backend
   bell and reminder e-mail link is built per recipient the same way. Tests in
   `admin/test/modules/crm/quote-led-plain-number.test.tsx` (new) and
   `BT/integration/crm/quote-led-links.test.ts`.
-- [ ] T070 [C] Hide `CreateFromOpportunity` actions in the mode; owner/value/title editors hidden
+- [x] T070 [C] Hide `CreateFromOpportunity` actions in the mode; owner/value/title editors hidden
   for a quote's opportunity wherever still reachable. Tests in `admin/test/modules/crm/create-from-opportunity.test.tsx`.
-- [ ] T071 [C] Workflow: *Quote triggers* section (`QuoteTriggerMappings.tsx`, the
+- [x] T071 [C] Workflow: *Quote triggers* section (`QuoteTriggerMappings.tsx`, the
   `OrderStatusMappings` pattern), shown only in the mode; "needs Quote Requests" state. Stage
   dialog offers `closed` only in the mode; stage bar/icons for `closed`. Tests in `admin/test/modules/crm/WorkflowConfigPage.test.tsx` and `CRM/admin/lib/workflow-sections.test.ts`.
-- [ ] T072 [C] UI i18n keys en + pl (CRMI), rebased onto A's keys; `check:language`.
+- [x] T072 [C] UI i18n keys en + pl (CRMI), rebased onto A's keys; `check:language`.
 
 **Verification**: `pnpm --filter admin exec vitest run test/modules/crm/quote-led-redirects.test.tsx test/modules/crm/quote-led-plain-number.test.tsx test/modules/crm/board.test.tsx test/modules/crm/analytics.test.tsx test/modules/crm/CalendarPage.test.tsx test/modules/crm/create-from-opportunity.test.tsx test/modules/crm/WorkflowConfigPage.test.tsx`;
 `pnpm --filter @endora-commerce/mod-crm exec vitest run src/admin/index.test.ts src/admin/lib`;

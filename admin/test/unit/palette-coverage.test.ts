@@ -51,6 +51,7 @@ const PALETTE_EXEMPTIONS: PaletteLedger = {
     '/crm/workflow/order-sync': 'A tab of the workflow configuration (RouteTabs, issue #1559); open-crm-workflow carries the screen.',
     '/crm/workflow/value': 'A tab of the workflow configuration (RouteTabs, issue #1559); open-crm-workflow carries the screen.',
     '/crm/workflow/board-card': 'A tab of the workflow configuration (RouteTabs, issue #1559); open-crm-workflow carries the screen.',
+    '/crm/workflow/quote-triggers': 'A tab of the workflow configuration (specs/203-quote-led-crm/ T071, quote-led mode only); open-crm-workflow carries the screen.',
     '/crm/tags':
       'Redirect to the Tags tab at /crm/workflow/tags (issue #1557), kept so old bookmarks resolve; open-crm-tags advertises the destination.',
   },

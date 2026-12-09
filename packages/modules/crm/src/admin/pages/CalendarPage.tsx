@@ -22,7 +22,7 @@ import {
   type DayRange,
 } from '../lib/calendar/date-math.js';
 import { useNarrowScreen } from '../lib/use-narrow-screen.js';
-import { opportunityHref } from '../lib/opportunity-address.js';
+import { opportunityHref, opportunityLinkText } from '../lib/opportunity-address.js';
 
 /** *Mine* first: it is the narrower one, and the only one a Sales Rep has. */
 const SCOPE_ORDER: readonly CalendarScope[] = ['mine', 'all'];
@@ -136,7 +136,8 @@ export function CalendarPage(): ReactNode {
         href: opportunityHref(event.opportunity, hasPermission, { tab: 'events', event: event.id }),
         // Under *All* an entry is somebody's: say whose. Under *Mine* it is the reader's.
         context: [
-          event.opportunity.number,
+          // A quote's Opportunity reads as its quote number (T069).
+          opportunityLinkText(event.opportunity, event.opportunity.number),
           event.opportunity.title,
           ...(appliedScope === 'all' && event.opportunity.assignee ? [event.opportunity.assignee.name] : []),
         ].join(' · '),

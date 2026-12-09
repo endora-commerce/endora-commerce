@@ -79,6 +79,9 @@ const { DEFAULT_BOARD_CARD_FIELDS } = await import(
 const { OpportunityBoardPage } = await import(
   '../../../../packages/modules/crm/src/admin/pages/OpportunityBoardPage'
 );
+const { OpportunityBoardRedirect } = await import(
+  '../../../../packages/modules/crm/src/admin/pages/OpportunityBoardRedirect'
+);
 
 const WORKFLOW_PATH = '/api/v1/admin/crm/workflow';
 const BOARD_PATH = '/api/v1/admin/crm/board';
@@ -590,5 +593,108 @@ describe('OpportunityBoardPage — loading, failure and more cards', () => {
     expect(
       within(fresh).queryByRole('button', { name: en('board.column.more', { status: 'New' }) }),
     ).toBeNull();
+  });
+});
+
+/**
+ * `specs/203-quote-led-crm/` T068, FR-032, Q3 — the board as the *Quotes board* in quote-led
+ * mode: its own header, no list toggle and no create; a quote's card reads the quote number and
+ * opens the quote; a quote's card moves between open stages only; a quote-led refusal is worded
+ * by its code, never by the server's message.
+ */
+describe('OpportunityBoardPage — quote-led mode', () => {
+  const QUOTE_ID = '00000000-0000-4000-8000-0000000009aa';
+  const QUOTED = summary({
+    id: ID(4),
+    number: 'OPP-000004',
+    title: 'Quoted fleet',
+    quoteRequest: { id: QUOTE_ID, businessId: 'Q-2026-0042' },
+  });
+
+  async function renderQuotesBoard(permissions?: readonly string[]): Promise<void> {
+    const data = boardData();
+    data.columns[0] = { ...data.columns[0]!, count: 3, items: [FLEET, TYRES, QUOTED] };
+    current = data;
+    renderCrm(<OpportunityBoardPage />, {
+      path: '/crm/board',
+      pattern: '/crm/board',
+      surfaceFlags: { 'crm.quote_led_mode': true },
+      ...(permissions ? { permissions } : {}),
+    });
+    await screen.findByRole('link', { name: 'Fleet renewal' });
+  }
+
+  it('is titled the Quotes board, with no list toggle and no create', async () => {
+    await renderQuotesBoard();
+    expect(screen.getByRole('heading', { level: 1, name: en('nav.quotesBoard.label') })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: en('opportunity.list.new') })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /list|lista/i })).not.toBeInTheDocument();
+  });
+
+  it("reads a quote's card by the quote number and opens the quote", async () => {
+    await renderQuotesBoard();
+    const link = within(lane('New')).getByRole('link', { name: 'Q-2026-0042' });
+    expect(link).toHaveAttribute('href', expect.stringContaining(`/quote-requests/${QUOTE_ID}`));
+  });
+
+  it("shows a quote's number as plain text to a reader who may not open quotes (A-4)", async () => {
+    await renderQuotesBoard(['crm:read', 'crm:write']);
+    expect(within(lane('New')).queryByRole('link', { name: 'Q-2026-0042' })).not.toBeInTheDocument();
+    expect(within(lane('New')).getByText('Q-2026-0042')).toBeInTheDocument();
+  });
+
+  it("offers a quote's card the open stages only; a classic card keeps every move", async () => {
+    await renderQuotesBoard();
+    expect(handed?.canDrop?.(QUOTED, 'qualified', 'new')).toBe(true);
+    expect(handed?.canDrop?.(QUOTED, 'won', 'new')).toBe(false);
+    expect(handed?.canDrop?.(QUOTED, 'lost', 'new')).toBe(false);
+    expect(handed?.canDrop?.(FLEET, 'lost', 'new')).toBe(true);
+  });
+
+  it('words a quote-led refusal by its code, never by the server message', async () => {
+    postSpy.mockRejectedValue(
+      new ApiError(409, {
+        error: {
+          code: 'CRM_QUOTE_LED_MANAGED',
+          message: 'server-side english',
+          details: { code: 'closing_stage' },
+        },
+      } as never),
+    );
+    await renderQuotesBoard();
+    const menu = await openMoveMenu('Fleet renewal');
+    await userEvent.click(within(menu).getByRole('button', { name: 'Qualified' }));
+    expect(await screen.findByText(new RegExp(en('errors.CRM_QUOTE_LED_MANAGED.closing_stage')))).toBeInTheDocument();
+    expect(screen.queryByText(/server-side english/)).not.toBeInTheDocument();
+  });
+
+  it('draws the Quotes board at its own address instead of redirecting', async () => {
+    renderCrm(<OpportunityBoardRedirect />, {
+      path: '/crm/board',
+      pattern: '/crm/board',
+      surfaceFlags: { 'crm.quote_led_mode': true },
+    });
+    expect(
+      await screen.findByRole('heading', { level: 1, name: en('nav.quotesBoard.label') }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+  });
+
+  it('says, when sent from a create address, that a sale starts with a new quote', async () => {
+    renderCrm(<OpportunityBoardPage />, {
+      path: '/crm/board',
+      pattern: '/crm/board',
+      state: { quoteLedCreateNotice: true },
+      surfaceFlags: { 'crm.quote_led_mode': true },
+    });
+    expect(await screen.findByText(en('quoteLed.createNotice'))).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: en('quoteLed.createNotice.action') })).toHaveAttribute(
+      'href',
+      '/quote-requests/new',
+    );
+  });
+
+  it('with the mode off is the board it always was', async () => {
+    await renderBoard();
+    expect(screen.queryByRole('heading', { level: 1, name: en('nav.quotesBoard.label') })).not.toBeInTheDocument();
   });
 });
