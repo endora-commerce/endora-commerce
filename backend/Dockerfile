@@ -50,17 +50,24 @@ RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
 WORKDIR /app
 
 # --- Workspace manifests, derived rather than listed ---
-# The whole context goes into this stage, `scripts/collect-workspace-manifests.sh` asks pnpm
-# which directories are members and keeps their `package.json` files, and everything else is
-# dropped. What it costs: this stage's layer is invalidated by any source change, so every
-# build pays one context copy plus one `pnpm ls` — about a second. What it buys: `COPY --from`
-# is keyed on the *content* of what it copies, so the dependency layer below still changes only
-# when a manifest, the lockfile or the workspace file does. That is the cache behaviour the
+# The paths this image builds from go into this stage — the workspace description, the backend
+# and every package under `packages/`, never the whole context — and
+# `scripts/collect-workspace-manifests.sh` asks pnpm which of them are members and keeps their
+# `package.json` files; everything else is dropped. The members it does not see (admin,
+# storefront) are members the install below does not ask for (`--filter backend...`), and a
+# member added under `packages/` is still found with nothing edited here. What it costs: this
+# stage's layer is invalidated by any source change under those paths, so every build pays one
+# copy plus one `pnpm ls` — about a second. What it buys: `COPY --from` is keyed on the
+# *content* of what it copies, so the dependency layer below still changes only when a
+# manifest, the lockfile or the workspace file does. That is the cache behaviour the
 # hand-written list had, and the alternative — moving `COPY packages/` above the install —
 # would have given it up on every source edit.
 FROM base AS manifests
 WORKDIR /ctx
-COPY . .
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY scripts/collect-workspace-manifests.sh scripts/
+COPY backend/package.json backend/
+COPY packages/ packages/
 RUN sh scripts/collect-workspace-manifests.sh /manifests
 
 FROM base AS app

@@ -34,9 +34,18 @@ WORKDIR /app
 # asks pnpm instead of keeping a second copy of the answer here. The list this replaced had
 # already drifted twice in `backend/Dockerfile` and was missing two members here, and 63 more
 # module packages are coming. See `scripts/collect-workspace-manifests.sh`.
+#
+# The collector runs over the paths this image builds from — the workspace description, the
+# storefront and every package under `packages/` — and not over the whole build context, so
+# the backend's and the admin's sources never enter this build. The members it does not see
+# are members the install below does not ask for, and a member added under `packages/` is
+# still found with nothing edited here.
 FROM base AS manifests
 WORKDIR /ctx
-COPY . .
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY scripts/collect-workspace-manifests.sh scripts/
+COPY storefront/package.json storefront/
+COPY packages/ packages/
 RUN sh scripts/collect-workspace-manifests.sh /manifests
 
 # --- Build ---

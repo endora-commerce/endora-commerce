@@ -145,24 +145,39 @@ function memberOfManifestPath(path: string): string | null {
 }
 
 /**
- * Does this stage hand on *every* member's manifest?
+ * Which members' manifests does this stage hand on — or `null` when it cannot be read?
  *
  * Only one shape counts, and it is a shape rather than a stage name: the stage
- * takes the whole build context (`COPY . …`, no path selecting a subtree) and
- * runs the collector over it. A stage that copies a chosen subtree, or that
- * builds its output some other way, is not credited — it is reported as
- * unreadable, because a supply this test cannot read agrees with everything.
+ * runs the collector over what it copied out of the build context. The collector
+ * finds every member present, so the stage supplies exactly the members its
+ * copies reach — all of them for `COPY . …`, the members under a directory for
+ * `COPY packages/ …`, one member for its own `package.json`. A stage that builds
+ * its output some other way is not credited — it is reported as unreadable,
+ * because a supply this test cannot read agrees with everything.
  */
-function derivesEveryManifest(stage: DockerStage): boolean {
-  const copiesWholeContext = stage.instructions.some((instruction) => {
-    const copy = readCopy(instruction);
-    return copy !== null && copy.fromStage === null && copy.sources.length === 1 && copy.sources[0] === '.';
-  });
+function membersDerivedBy(stage: DockerStage, members: readonly string[]): ReadonlySet<string> | null {
   const runsCollector = stage.instructions.some(
     (instruction) =>
       instruction.keyword === 'RUN' && instruction.rest.includes('collect-workspace-manifests.sh'),
   );
-  return copiesWholeContext && runsCollector;
+  if (!runsCollector) return null;
+  const reached = new Set<string>();
+  for (const instruction of stage.instructions) {
+    const copy = readCopy(instruction);
+    if (copy === null || copy.fromStage !== null) continue;
+    for (const path of copy.sources) {
+      const manifestOf = memberOfManifestPath(path);
+      if (manifestOf !== null) {
+        reached.add(manifestOf);
+        continue;
+      }
+      const prefix = path.replace(/\/$/, '');
+      for (const member of members) {
+        if (prefix === '.' || member === prefix || member.startsWith(`${prefix}/`)) reached.add(member);
+      }
+    }
+  }
+  return reached;
 }
 
 interface Finding {
@@ -202,16 +217,17 @@ function analyse(dockerfile: string, source: string, members: readonly string[])
     if (copy === null) continue;
     if (copy.fromStage !== null) {
       const source = byName.get(copy.fromStage);
-      if (source !== undefined && derivesEveryManifest(source)) {
-        for (const member of members) supplied.add(member);
+      const derived = source === undefined ? null : membersDerivedBy(source, members);
+      if (derived !== null) {
+        for (const member of derived) supplied.add(member);
         continue;
       }
       findings.push({
         dockerfile,
         kind: 'unreadable-supply',
         detail:
-          `COPY --from=${copy.fromStage} before the install, and that stage neither takes the whole ` +
-          'build context nor runs scripts/collect-workspace-manifests.sh. What it supplies cannot be ' +
+          `COPY --from=${copy.fromStage} before the install, and that stage does not run ` +
+          'scripts/collect-workspace-manifests.sh over what it copies. What it supplies cannot be ' +
           'read here, and an unreadable supply agrees with every rule.',
       });
       continue;

@@ -152,7 +152,8 @@ describe('the image build context leaves out .env files', () => {
 
   it("the admin image runs nginx as the image's `nginx` user, on an unprivileged port", () => {
     const text = fileAt(withAdmin(), 'deploy/Dockerfile.admin');
-    const run = instructions(text.slice(text.indexOf('FROM nginx')));
+    // A `RUN` continued over several lines is one instruction.
+    const run = instructions(text.slice(text.indexOf('FROM nginx')).replace(/\\\n\s*/g, ' '));
     expect(run.filter((line) => line.startsWith('USER '))).toEqual(['USER nginx']);
     expect(run.slice(run.indexOf('USER nginx') + 1).filter((line) => line.startsWith('RUN '))).toEqual([]);
     const prepared = run.filter((line) => line.startsWith('RUN ')).join('\n');
