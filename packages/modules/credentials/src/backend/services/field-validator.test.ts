@@ -18,6 +18,8 @@ import {
  * write-only secret preservation, and that masking never emits a secret value.
  */
 const KEY = randomBytes(32).toString('base64');
+const CONFIG_ID = '0b6f8f6e-6a43-4b8e-9d0f-6f1b0c1d2e3f';
+const API_KEY_LOCATION = { configurationId: CONFIG_ID, field: 'apiKey' } as const;
 const anthropic = llmConfigurationType.providers.find((p) => p.code === 'anthropic')!;
 const smtp = emailAdapterConfigurationType.providers.find((p) => p.code === 'smtp')!;
 
@@ -27,12 +29,28 @@ describe('buildPersistableValues [unit]', () => {
       fields: anthropic.fields,
       submitted: { apiKey: 'sk-live', model: 'claude-opus-4-8' },
       existing: {},
+      configurationId: CONFIG_ID,
       secretEncryptionKey: KEY,
     });
     expect(errors).toEqual([]);
     expect(isSecretEnvelope(values['apiKey'])).toBe(true);
-    expect(decryptSecretValue(values['apiKey'], KEY)).toBe('sk-live');
+    expect(decryptSecretValue(values['apiKey'], API_KEY_LOCATION, KEY)).toBe('sk-live');
     expect(values['model']).toBe('claude-opus-4-8');
+  });
+
+  it('binds a new secret to the configuration and field it is saved in', () => {
+    const { values } = buildPersistableValues({
+      fields: anthropic.fields,
+      submitted: { apiKey: 'sk-live', model: 'claude-opus-4-8' },
+      existing: {},
+      configurationId: CONFIG_ID,
+      secretEncryptionKey: KEY,
+    });
+    const elsewhere = { configurationId: '5c1e2d3f-7b8a-4c9d-8e0f-1a2b3c4d5e6f', field: 'apiKey' };
+    expect(() => decryptSecretValue(values['apiKey'], elsewhere, KEY)).toThrow();
+    expect(() =>
+      decryptSecretValue(values['apiKey'], { configurationId: CONFIG_ID, field: 'model' }, KEY),
+    ).toThrow();
   });
 
   it('flags a missing required field (secret and non-secret)', () => {
@@ -40,6 +58,7 @@ describe('buildPersistableValues [unit]', () => {
       fields: anthropic.fields,
       submitted: {},
       existing: {},
+      configurationId: CONFIG_ID,
       secretEncryptionKey: KEY,
     });
     const keys = errors.map((e) => e.field).sort();
@@ -51,6 +70,7 @@ describe('buildPersistableValues [unit]', () => {
       fields: anthropic.fields,
       submitted: { apiKey: 'sk-first', model: 'm1' },
       existing: {},
+      configurationId: CONFIG_ID,
       secretEncryptionKey: KEY,
     }).values;
 
@@ -58,6 +78,7 @@ describe('buildPersistableValues [unit]', () => {
       fields: anthropic.fields,
       submitted: { apiKey: '[redacted]', model: 'm2' },
       existing,
+      configurationId: CONFIG_ID,
       secretEncryptionKey: KEY,
     });
     expect(updated.errors).toEqual([]);
@@ -72,10 +93,11 @@ describe('buildPersistableValues [unit]', () => {
       fields: anthropic.fields,
       submitted: { apiKey: 'sk-new' },
       existing,
+      configurationId: CONFIG_ID,
       secretEncryptionKey: KEY,
     });
     expect(isSecretEnvelope(updated.values['apiKey'])).toBe(true);
-    expect(decryptSecretValue(updated.values['apiKey'], KEY)).toBe('sk-new');
+    expect(decryptSecretValue(updated.values['apiKey'], API_KEY_LOCATION, KEY)).toBe('sk-new');
     // Absent non-secret keeps existing.
     expect(updated.values['model']).toBe('m1');
   });
@@ -85,6 +107,7 @@ describe('buildPersistableValues [unit]', () => {
       fields: smtp.fields,
       submitted: { host: 'mail', port: 'not-a-number', secure: 'yes' },
       existing: {},
+      configurationId: CONFIG_ID,
       secretEncryptionKey: KEY,
     });
     const badKeys = bad.errors.map((e) => e.field).sort();
@@ -95,6 +118,7 @@ describe('buildPersistableValues [unit]', () => {
       fields: smtp.fields,
       submitted: { host: 'mail', port: 587, secure: true },
       existing: {},
+      configurationId: CONFIG_ID,
       secretEncryptionKey: KEY,
     });
     expect(good.errors).toEqual([]);
@@ -117,10 +141,10 @@ describe('buildPersistableValues [unit]', () => {
       },
     ];
     expect(
-      buildPersistableValues({ fields, submitted: { tier: 'platinum' }, existing: {}, secretEncryptionKey: KEY }).errors,
+      buildPersistableValues({ fields, submitted: { tier: 'platinum' }, existing: {}, configurationId: CONFIG_ID, secretEncryptionKey: KEY }).errors,
     ).toHaveLength(1);
     expect(
-      buildPersistableValues({ fields, submitted: { tier: 'gold' }, existing: {}, secretEncryptionKey: KEY }).errors,
+      buildPersistableValues({ fields, submitted: { tier: 'gold' }, existing: {}, configurationId: CONFIG_ID, secretEncryptionKey: KEY }).errors,
     ).toEqual([]);
   });
 });
@@ -131,6 +155,7 @@ describe('maskSecrets [unit]', () => {
       fields: anthropic.fields,
       submitted: { apiKey: 'sk-live', model: 'claude-opus-4-8' },
       existing: {},
+      configurationId: CONFIG_ID,
       secretEncryptionKey: KEY,
     });
     const masked = maskSecrets(values, anthropic.fields);
@@ -156,6 +181,7 @@ describe('buildPersistableValues — url format [unit]', () => {
       fields,
       submitted: { apiKey: 'k', model: 'm', ...(baseUrl === undefined ? {} : { baseUrl }) },
       existing: {},
+      configurationId: CONFIG_ID,
       secretEncryptionKey: KEY,
     });
 
@@ -197,7 +223,7 @@ describe('buildPersistableValues — url format [unit]', () => {
 describe('buildPersistableValues — a changed endpoint [unit]', () => {
   const openai = llmConfigurationType.providers.find((p) => p.code === 'openai')!;
   const stored = (fields: FieldDefinition[], submitted: Record<string, unknown>) =>
-    buildPersistableValues({ fields, submitted, existing: {}, secretEncryptionKey: KEY }).values;
+    buildPersistableValues({ fields, submitted, existing: {}, configurationId: CONFIG_ID, secretEncryptionKey: KEY }).values;
 
   it('asks for the API key again when the Base URL changes', () => {
     const existing = stored(openai.fields, {
@@ -210,6 +236,7 @@ describe('buildPersistableValues — a changed endpoint [unit]', () => {
       fields: openai.fields,
       submitted: { baseUrl: 'https://llm.example.net/v1' },
       existing,
+      configurationId: CONFIG_ID,
       secretEncryptionKey: KEY,
     });
 
@@ -236,6 +263,7 @@ describe('buildPersistableValues — a changed endpoint [unit]', () => {
         fields: openai.fields,
         submitted: { baseUrl },
         existing,
+        configurationId: CONFIG_ID,
         secretEncryptionKey: KEY,
       });
       expect(result.secretsToReenter.map((s) => s.field)).toEqual(['apiKey']);
@@ -253,12 +281,13 @@ describe('buildPersistableValues — a changed endpoint [unit]', () => {
       fields: openai.fields,
       submitted: { baseUrl: 'https://llm.example.net/v1', apiKey: 'sk-for-the-new-endpoint' },
       existing,
+      configurationId: CONFIG_ID,
       secretEncryptionKey: KEY,
     });
 
     expect(result.errors).toEqual([]);
     expect(result.secretsToReenter).toEqual([]);
-    expect(decryptSecretValue(result.values['apiKey'], KEY)).toBe('sk-for-the-new-endpoint');
+    expect(decryptSecretValue(result.values['apiKey'], API_KEY_LOCATION, KEY)).toBe('sk-for-the-new-endpoint');
   });
 
   it('keeps the stored secret while the endpoint is unchanged, even resent with other whitespace', () => {
@@ -272,6 +301,7 @@ describe('buildPersistableValues — a changed endpoint [unit]', () => {
       fields: openai.fields,
       submitted: { baseUrl: ' https://api.openai.com/v1 ', model: 'gpt-5-mini', apiKey: '[redacted]' },
       existing,
+      configurationId: CONFIG_ID,
       secretEncryptionKey: KEY,
     });
 
@@ -291,6 +321,7 @@ describe('buildPersistableValues — a changed endpoint [unit]', () => {
       fields: smtp.fields,
       submitted: { host: 'smtp.example.org' },
       existing,
+      configurationId: CONFIG_ID,
       secretEncryptionKey: KEY,
     });
     expect(moved.secretsToReenter).toEqual([
@@ -301,6 +332,7 @@ describe('buildPersistableValues — a changed endpoint [unit]', () => {
       fields: smtp.fields,
       submitted: { port: 465, secure: true },
       existing,
+      configurationId: CONFIG_ID,
       secretEncryptionKey: KEY,
     });
     expect(samePlace.secretsToReenter).toEqual([]);
@@ -312,6 +344,7 @@ describe('buildPersistableValues — a changed endpoint [unit]', () => {
       fields: smtp.fields,
       submitted: { host: 'smtp.example.org' },
       existing,
+      configurationId: CONFIG_ID,
       secretEncryptionKey: KEY,
     });
     expect(result.secretsToReenter).toEqual([]);

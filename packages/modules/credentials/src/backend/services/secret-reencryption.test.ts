@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto';
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { EncryptionKeyRing } from '@endora-commerce/platform/kernel';
 import { decryptSecretValue, encryptSecretValue, secretValueKeyId } from './secret-value-codec.js';
 import { reencryptCredentialSecrets } from './secret-reencryption.js';
 
@@ -38,19 +39,37 @@ function fakeEm(rows: Row[]) {
   return { em: em as unknown as EntityManager, flushes: () => flushes };
 }
 
+const at = (configurationId: string, field: string) => ({ configurationId, field });
+
+/** An envelope as the writer before 0.115.0 produced it: `v: 1`, bound to no location. */
+function previousFormat(plaintext: string, key: string) {
+  const sealed = EncryptionKeyRing.create({
+    variable: 'SETTINGS_SECRET_ENCRYPTION_KEY',
+    current: key,
+  }).encrypt(plaintext);
+  return {
+    v: 1,
+    alg: 'aes-256-gcm',
+    kid: sealed.keyId,
+    iv: sealed.iv.toString('base64'),
+    ct: sealed.ct.toString('base64'),
+    tag: sealed.tag.toString('base64'),
+  };
+}
+
 function seed(): Row[] {
   return [
     {
       id: 'c1',
       code: 'llm_main',
-      values: { apiKey: encryptSecretValue('sk-old', OLD_KEY), model: 'm' },
+      values: { apiKey: encryptSecretValue('sk-old', at('c1', 'apiKey'), OLD_KEY), model: 'm' },
     },
     {
       id: 'c2',
       code: 'mail',
       values: {
-        password: encryptSecretValue('pw-new', NEW_KEY),
-        token: encryptSecretValue('tk-stray', STRAY_KEY),
+        password: encryptSecretValue('pw-new', at('c2', 'password'), NEW_KEY),
+        token: encryptSecretValue('tk-stray', at('c2', 'token'), STRAY_KEY),
         host: 'smtp.example.com',
       },
     },
@@ -66,8 +85,10 @@ describe('reencryptCredentialSecrets', () => {
     const outcome = await reencryptCredentialSecrets(em, { ...OPTIONS, dryRun: false, batchSize: 1 });
     expect(outcome.counts).toEqual({ reencrypted: 1, alreadyCurrent: 1, unreadable: 1 });
     expect(outcome.unreadable).toEqual([expect.stringContaining('mail')]);
-    expect(decryptSecretValue(rows[0]!.values['apiKey'], NEW_KEY, [])).toBe('sk-old');
-    expect(secretValueKeyId(rows[0]!.values['apiKey'])).toBe(encryptSecretValue('x', NEW_KEY).kid);
+    expect(decryptSecretValue(rows[0]!.values['apiKey'], at('c1', 'apiKey'), NEW_KEY, [])).toBe('sk-old');
+    expect(secretValueKeyId(rows[0]!.values['apiKey'])).toBe(
+      encryptSecretValue('x', at('c1', 'apiKey'), NEW_KEY).kid,
+    );
     expect(rows[0]!.values['model']).toBe('m');
     expect(rows[1]!.values['host']).toBe('smtp.example.com');
   });
@@ -88,5 +109,37 @@ describe('reencryptCredentialSecrets', () => {
     expect(outcome.counts).toEqual({ reencrypted: 1, alreadyCurrent: 1, unreadable: 1 });
     expect(JSON.stringify(rows)).toBe(before);
     expect(flushes()).toBe(0);
+  });
+
+  it('moves previous-format fields to the bound format, and a second run moves none', async () => {
+    const rows: Row[] = [
+      {
+        id: 'c1',
+        code: 'llm_main',
+        values: { apiKey: previousFormat('sk-current', NEW_KEY), model: 'm' },
+      },
+      { id: 'c2', code: 'mail', values: { password: previousFormat('pw-old', OLD_KEY) } },
+    ];
+    const { em } = fakeEm(rows);
+    const first = await reencryptCredentialSecrets(em, { ...OPTIONS, dryRun: false, batchSize: 1 });
+    expect(first.counts).toEqual({ reencrypted: 2, alreadyCurrent: 0, unreadable: 0 });
+    expect(rows[0]!.values['apiKey']).toMatchObject({ v: 2 });
+    expect(rows[1]!.values['password']).toMatchObject({ v: 2 });
+    expect(decryptSecretValue(rows[0]!.values['apiKey'], at('c1', 'apiKey'), NEW_KEY)).toBe('sk-current');
+    expect(decryptSecretValue(rows[1]!.values['password'], at('c2', 'password'), NEW_KEY)).toBe('pw-old');
+    expect(() => decryptSecretValue(rows[0]!.values['apiKey'], at('c2', 'apiKey'), NEW_KEY)).toThrow();
+
+    const second = await reencryptCredentialSecrets(em, { ...OPTIONS, dryRun: false, batchSize: 1 });
+    expect(second.counts).toEqual({ reencrypted: 0, alreadyCurrent: 2, unreadable: 0 });
+  });
+
+  it('reports a field moved from another configuration as unreadable and leaves it as stored', async () => {
+    const moved = encryptSecretValue('sk-elsewhere', at('c2', 'apiKey'), OLD_KEY);
+    const rows: Row[] = [{ id: 'c1', code: 'llm_main', values: { apiKey: moved } }];
+    const { em } = fakeEm(rows);
+    const outcome = await reencryptCredentialSecrets(em, { ...OPTIONS, dryRun: false, batchSize: 1 });
+    expect(outcome.counts).toEqual({ reencrypted: 0, alreadyCurrent: 0, unreadable: 1 });
+    expect(outcome.unreadable).toEqual([expect.stringContaining('configuration llm_main (field apiKey)')]);
+    expect(rows[0]!.values['apiKey']).toBe(moved);
   });
 });
