@@ -908,6 +908,7 @@ export function registerModule(ctx: ModuleContext): void {
               ctx
                 .cradle<PlacedDocumentsCradle>()
                 .crmOpportunityAutoCreateService.retryQuoteLed(quoteRequestId, organizationId),
+            log: ctx.log,
           }),
       )
       .singleton(),

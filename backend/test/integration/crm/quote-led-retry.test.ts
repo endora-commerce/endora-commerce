@@ -161,6 +161,33 @@ describe('crm quote-led mode — retry of a failed creation', () => {
     expect(await pairing(id)).toMatchObject({ state: 'abandoned', skip_reason: 'attempts_exhausted', attempts: 10 });
   });
 
+  it('a retry that could not read its quote leaves a trace on the row, and a throw does not stop the pass', async () => {
+    const unread = await failedOnce();
+    const thrown = await failedOnce();
+    const auto = h.container.resolve('crmOpportunityAutoCreateService') as {
+      retryQuoteLed: (quoteRequestId: string, organizationId: string) => Promise<string>;
+    };
+    const original = auto.retryQuoteLed.bind(auto);
+    vi.spyOn(auto, 'retryQuoteLed').mockImplementation(async (quoteRequestId, organizationId) => {
+      if (quoteRequestId === unread) return 'document-not-found';
+      if (quoteRequestId === thrown) throw new Error('the quote read port timed out');
+      return original(quoteRequestId, organizationId);
+    });
+    await due(unread);
+    await due(thrown);
+    await tick();
+    expect(await pairing(unread)).toMatchObject({
+      state: 'failed',
+      attempts: 2,
+      last_error: expect.stringContaining('could not be read'),
+    });
+    expect(await pairing(thrown)).toMatchObject({
+      state: 'failed',
+      attempts: 2,
+      last_error: expect.stringContaining('the quote read port timed out'),
+    });
+  });
+
   it('clears the error text of a terminal row 90 days after it settled, keeping its code (retention)', async () => {
     const expired = await failedOnce(new Error('connection reset by peer'));
     const kept = await failedOnce(new Error('connection reset by peer'));

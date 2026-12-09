@@ -46,6 +46,7 @@ export interface QuoteLedSweepDeps {
   readonly retry: (quoteRequestId: string, organizationId: string) => Promise<AutoCreateOutcome>;
   readonly timeoutMs?: number;
   readonly maxRows?: number;
+  readonly log: { error(context: Record<string, unknown>, message: string): void };
 }
 
 export interface SweepReport {
@@ -133,13 +134,14 @@ export class QuoteLedSweepService {
   }
 
   async retryDue(): Promise<SweepReport> {
-    const modeOn = await isQuoteLedMode(this.deps.settings);
     let retried = 0;
     let abandoned = 0;
     for (let n = 0; n < (this.deps.maxRows ?? SWEEP_MAX_ROWS); n += 1) {
       const row = await this.deps.commandBus.run(claimNextPairingCommand());
       if (!row) break;
-      if (!modeOn) {
+      // Asked per row: a batch's rows each take up to the timeout, and an operator may switch
+      // the mode off meanwhile.
+      if (!(await isQuoteLedMode(this.deps.settings))) {
         await this.deps.pairing.settle(row, 'abandoned', 'mode_off');
         abandoned += 1;
         continue;
@@ -157,23 +159,59 @@ export class QuoteLedSweepService {
     return { retried, abandoned };
   }
 
+  /**
+   * One row's create, bounded by the timeout. Whatever becomes of it leaves a trace on the row
+   * and in the log: a throw, a timeout, and an answer that created nothing because the quote
+   * could not be read or `quote_requests` is absent are each recorded as a failure (logged in
+   * full by `recordFailure`), so one row's trouble never aborts the pass. A create still running
+   * when the timeout fires is not abandoned: a late success settles the row `created` (its own
+   * Command), a late throw is recorded like any other.
+   */
   async #runBounded(row: ClaimedPairing): Promise<void> {
     const timeoutMs = this.deps.timeoutMs ?? SWEEP_ROW_TIMEOUT_MS;
     let timer: NodeJS.Timeout | undefined;
-    const timedOut = new Promise<'timeout'>((resolve) => {
+    const fail = (error: unknown) => this.deps.pairing.recordFailure(row.id, error, { attemptCounted: true });
+    const run: Promise<{ outcome: AutoCreateOutcome } | { error: unknown }> = Promise.resolve()
+      .then(() => this.deps.retry(row.id, row.organizationId))
+      .then(
+        (outcome) => ({ outcome }),
+        (error: unknown) => ({ error }),
+      );
+    const deadline = new Promise<'timeout'>((resolve) => {
       timer = setTimeout(() => resolve('timeout'), timeoutMs);
     });
     try {
-      const outcome = await Promise.race([this.deps.retry(row.id, row.organizationId), timedOut]);
-      if (outcome === 'timeout') {
-        await this.deps.pairing.recordFailure(
-          row.id,
-          new Error(`crm: creating the opportunity of quote ${row.id} took longer than ${timeoutMs} ms`),
-          { attemptCounted: true },
-        );
+      const result = await Promise.race([run, deadline]);
+      if (result === 'timeout') {
+        await fail(new Error(`crm: creating the opportunity of quote ${row.id} took longer than ${timeoutMs} ms`));
+        // Not awaited: the pass goes on; a late throw still reaches the row and the log.
+        void run.then(async (late) => {
+          if (!('error' in late)) return;
+          await fail(late.error).catch((error: unknown) =>
+            this.deps.log.error(
+              { err: error, lateError: late.error, quoteRequestId: row.id },
+              'crm: a late failure of a timed-out opportunity create could not be recorded on its pairing',
+            ),
+          );
+        });
+        return;
       }
+      if ('error' in result) {
+        await fail(result.error);
+        return;
+      }
+      const unread = UNREAD_OUTCOMES[result.outcome as keyof typeof UNREAD_OUTCOMES];
+      if (unread !== undefined) await fail(new Error(unread(row)));
     } finally {
       clearTimeout(timer);
     }
   }
 }
+
+/** A retry's answer that created nothing because the quote could not be read: why, for the row and the log. */
+const UNREAD_OUTCOMES = {
+  'document-not-found': (row: ClaimedPairing) =>
+    `crm: quote ${row.id} (${row.businessId}) could not be read for its opportunity's create; nothing was written`,
+  'owner-absent': (row: ClaimedPairing) =>
+    `crm: quote_requests is not present, so quote ${row.id} (${row.businessId}) could not be read; nothing was written`,
+} as const;

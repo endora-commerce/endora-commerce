@@ -116,6 +116,10 @@ describe('quote-led pairing — a failed create', () => {
     expect(run.statements).toHaveLength(1);
     expect(run.audits).toEqual([]);
     expect(run.error).toHaveBeenCalledTimes(1);
+    // Its own line, the error in full: not the "the sweep retries it" a reader would act on.
+    const late = run.error.mock.calls[0] as unknown as [Record<string, unknown>, string];
+    expect(late[0]).toEqual({ quoteRequestId: QUOTE.id, err: expect.objectContaining({ message: 'late' }) });
+    expect(late[1]).toMatch(/no longer pending or failed; nothing was recorded/);
   });
 });
 

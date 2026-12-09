@@ -177,9 +177,18 @@ export class QuoteLedPairingService {
         };
       },
     });
+    if (outcome === null) {
+      // The row left `pending`/`failed` meanwhile (created by a late create, or abandoned): the
+      // failure is not recorded on it, but it is logged in full all the same.
+      this.deps.error(
+        { quoteRequestId, err: error },
+        'crm: creating the opportunity of a quote failed, but its pairing is no longer pending or failed; nothing was recorded on it',
+      );
+      return null;
+    }
     this.deps.error(
-      { quoteRequestId, attempts: outcome?.attempts ?? null, state: outcome?.state ?? null, err: error },
-      outcome?.state === 'abandoned'
+      { quoteRequestId, attempts: outcome.attempts, state: outcome.state, err: error },
+      outcome.state === 'abandoned'
         ? 'crm: creating the opportunity of a quote failed for the last time; the pairing is abandoned'
         : 'crm: creating the opportunity of a quote failed; the sweep retries it',
     );

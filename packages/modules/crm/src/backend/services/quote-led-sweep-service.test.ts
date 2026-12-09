@@ -11,18 +11,26 @@ import {
 /** `specs/203-quote-led-crm/` T026 — the sweep's retry branch over a fake bus. */
 const row = (attempts = 2) => ({ id: 'q', businessId: 'QR-1', organizationId: 'o', state: 'failed' as const, attempts });
 
-function sweep(options: { mode: boolean; rows: Array<ReturnType<typeof row> | null>; retry?: () => Promise<never | 'created'>; timeoutMs?: number }) {
+function sweep(options: {
+  mode: boolean | (() => boolean);
+  rows: Array<ReturnType<typeof row> | null>;
+  retry?: () => Promise<unknown>;
+  timeoutMs?: number;
+}) {
   const rows = [...options.rows];
   const pairing = { settle: vi.fn(async () => true), recordFailure: vi.fn(async () => null) };
   const retry = vi.fn(options.retry ?? (async () => 'created' as const));
+  const log = { error: vi.fn() };
+  const mode = options.mode;
   const service = new QuoteLedSweepService({
     commandBus: { run: vi.fn(async () => (rows.length > 0 ? rows.shift() : null)) as never },
-    settings: { get: vi.fn(async () => options.mode) } as never,
+    settings: { get: vi.fn(async () => (typeof mode === 'function' ? mode() : mode)) } as never,
     pairing,
     retry: retry as never,
+    log,
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
   });
-  return { service, pairing, retry };
+  return { service, pairing, retry, log };
 }
 
 describe('quote-led sweep — retry branch', () => {
@@ -52,6 +60,7 @@ describe('quote-led sweep — retry branch', () => {
       pairing,
       retry: vi.fn(async () => 'created' as const),
       maxRows: 2,
+      log: { error: vi.fn() },
     });
     expect(await service.retryDue()).toEqual({ retried: 2, abandoned: 0 });
     expect(run).toHaveBeenCalledTimes(2);
@@ -81,6 +90,68 @@ describe('quote-led sweep — retry branch', () => {
     const { service, pairing } = sweep({ mode: true, rows: [row()], retry: () => new Promise(() => undefined), timeoutMs: 10 });
     await service.retryDue();
     expect(pairing.recordFailure).toHaveBeenCalledWith('q', expect.any(Error), { attemptCounted: true });
+  });
+});
+
+describe('quote-led sweep — every row leaves a trace (review: sweep retries)', () => {
+  it('records a create that throws, and goes on with the next row', async () => {
+    let calls = 0;
+    const { service, pairing, retry } = sweep({
+      mode: true,
+      rows: [row(), row()],
+      retry: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error('database went away');
+        return 'created';
+      },
+    });
+    expect(await service.retryDue()).toEqual({ retried: 2, abandoned: 0 });
+    expect(retry).toHaveBeenCalledTimes(2);
+    expect(pairing.recordFailure).toHaveBeenCalledTimes(1);
+    expect(pairing.recordFailure).toHaveBeenCalledWith('q', expect.objectContaining({ message: 'database went away' }), {
+      attemptCounted: true,
+    });
+  });
+
+  it.each(['document-not-found', 'owner-absent'] as const)('records "%s" as a failure naming the quote', async (outcome) => {
+    const { service, pairing } = sweep({ mode: true, rows: [row()], retry: async () => outcome });
+    await service.retryDue();
+    expect(pairing.recordFailure).toHaveBeenCalledWith(
+      'q',
+      expect.objectContaining({ message: expect.stringContaining('quote q (QR-1)') }),
+      { attemptCounted: true },
+    );
+  });
+
+  it('records nothing for a create that answered', async () => {
+    const { service, pairing } = sweep({ mode: true, rows: [row()], retry: async () => 'failed' });
+    await service.retryDue();
+    expect(pairing.recordFailure).not.toHaveBeenCalled();
+  });
+
+  it('asks the mode for each row: switched off mid-batch, the rest are abandoned', async () => {
+    let asked = 0;
+    const { service, pairing, retry } = sweep({ mode: () => (asked += 1) === 1, rows: [row(), row()] });
+    expect(await service.retryDue()).toEqual({ retried: 1, abandoned: 1 });
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(pairing.settle).toHaveBeenCalledWith(expect.anything(), 'abandoned', 'mode_off');
+  });
+
+  it('a create that throws after its timeout is recorded too, never an unhandled rejection', async () => {
+    let reject: (error: Error) => void = () => undefined;
+    const { service, pairing } = sweep({
+      mode: true,
+      rows: [row()],
+      retry: () => new Promise((_, no) => (reject = no)),
+      timeoutMs: 5,
+    });
+    await service.retryDue();
+    expect(pairing.recordFailure).toHaveBeenCalledTimes(1);
+    reject(new Error('late failure'));
+    await vi.waitFor(() => expect(pairing.recordFailure).toHaveBeenCalledTimes(2));
+    expect(pairing.recordFailure).toHaveBeenLastCalledWith('q', expect.objectContaining({ message: 'late failure' }), {
+      attemptCounted: true,
+    });
   });
 });
 
