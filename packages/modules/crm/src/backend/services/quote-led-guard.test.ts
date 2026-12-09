@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ERROR_CODES } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import type { HttpError } from '@endora-commerce/platform/http';
 import { QuoteLedGuard, quoteLedManaged, type QuoteLedManagedToken } from './quote-led-guard.js';
 
 /**
@@ -13,7 +13,7 @@ const TOKENS: QuoteLedManagedToken[] = ['create', 'link', 'owner', 'value', 'man
 
 function guard(options: { mode: boolean; paired?: boolean; quotesPresent?: boolean }) {
   const settings = { get: vi.fn(async () => options.mode) } as never;
-  const execute = vi.fn(async (sql: string) => {
+  const execute = vi.fn(async (sql: string, _params?: unknown[]) => {
     if (/for share/.test(sql)) return options.paired ? [{ id: 'pair' }] : [];
     return options.paired ? [{ opportunity_id: OPP, quote_request_id: 'q1', quote_business_id: 'QR-1' }] : [];
   });
