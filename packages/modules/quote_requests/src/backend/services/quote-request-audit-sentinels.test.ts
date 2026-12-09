@@ -23,7 +23,12 @@ import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { makeSendDocumentCommand, type DocumentCommandDeps } from '../commands/document-template-commands.js';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { groupingShape, planLineGrouping } from './line-grouping.js';
-import { QUOTE_REQUEST_AUDIT_KEYS, cancelAuditState, prepareBasketAuditState } from './quote-request-audit-state.js';
+import {
+  QUOTE_REQUEST_AUDIT_KEYS,
+  cancelAuditState,
+  convertToOrderAuditState,
+  prepareBasketAuditState,
+} from './quote-request-audit-state.js';
 import { QuoteRequestCustomFieldCarryReceiver } from './quote-request-custom-field-carry-receiver.js';
 
 // ---------------------------------------------------------------------------
@@ -267,11 +272,54 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
       {
         action: 'quote_request.prepare_customer_basket',
         stateBefore: null,
-        stateAfter: prepareBasketAuditState({ cartId, customerAccountId: CUSTOMER, itemCount: 2 }),
+        stateAfter: prepareBasketAuditState({
+          cartId,
+          customerAccountId: CUSTOMER,
+          itemCount: 2,
+          quoteLineCount: 2,
+          consolidateLines: false,
+        }),
       },
     ];
     expectNoAuditValues(entries, SENTINELS);
-    expect(entries[0]?.stateAfter).toEqual({ cartId, itemCount: 2 });
+    expect(entries[0]?.stateAfter).toEqual({ cartId, itemCount: 2, quoteLineCount: 2, consolidateLines: false });
+    expectOnlyAllowedKeys(entries);
+  });
+
+  // `specs/205-quote-conversion-line-consolidation/` FR-030 (Q-3) — both conversions record how
+  // many quote lines they read and whether they merged them: a count and a boolean.
+  it('quote_request.prepare_customer_basket — with consolidation, the quote lines read and the switch', () => {
+    const cartId = randomUUID();
+    const entries = [
+      {
+        action: 'quote_request.prepare_customer_basket',
+        stateBefore: null,
+        stateAfter: prepareBasketAuditState({
+          cartId,
+          customerAccountId: CUSTOMER,
+          itemCount: 1,
+          quoteLineCount: 2,
+          consolidateLines: true,
+        }),
+      },
+    ];
+    expectNoAuditValues(entries, SENTINELS);
+    expect(entries[0]?.stateAfter).toEqual({ cartId, itemCount: 1, quoteLineCount: 2, consolidateLines: true });
+    expect(entries[0]?.stateAfter).not.toHaveProperty('customerAccountId');
+    expectOnlyAllowedKeys(entries);
+  });
+
+  it('quote_request.convert_to_order — the basket, its size, the quote lines read and the switch', () => {
+    const cartId = randomUUID();
+    const entries = [
+      {
+        action: 'quote_request.convert_to_order',
+        stateBefore: null,
+        stateAfter: convertToOrderAuditState({ cartId, itemCount: 1, quoteLineCount: 2, consolidateLines: true }),
+      },
+    ];
+    expectNoAuditValues(entries, SENTINELS);
+    expect(entries[0]?.stateAfter).toEqual({ cartId, itemCount: 1, quoteLineCount: 2, consolidateLines: true });
     expectOnlyAllowedKeys(entries);
   });
 
