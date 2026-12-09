@@ -7,7 +7,7 @@ import {
   type TranslationsChangedEventPayload,
   type TranslationsChangedSignal,
 } from '@endora-commerce/contracts';
-import { subscribeWhenReady, type HandshakeAwareSubscriber } from '@endora-commerce/platform/kernel';
+import { enterSystemScope, subscribeWhenReady, type HandshakeAwareSubscriber } from '@endora-commerce/platform/kernel';
 import { ChannelDeltaCache, groupOverrideRows, type ChannelOverrideRow } from './channel-delta.js';
 import { mergeOverlayOverrides, type OverlayOverrideSource } from './overlay-override-loader.js';
 import type { OverrideLayer } from './translation-resolver.js';
@@ -163,8 +163,13 @@ export class TranslationSnapshotStore {
   async start(redisSubscriber: TranslationChangeSubscriber): Promise<void> {
     if (this.subscriber) return;
     this.subscriber = redisSubscriber;
+    // A pub/sub callback has no caller to inherit a scope from, so it opens its
+    // own around the drop; nothing here reads a tenant-scoped row.
     redisSubscriber.on('message', (channel: string, message: string) => {
-      if (channel === TRANSLATIONS_CHANGED_CHANNEL) this.handleMessage(message);
+      if (channel !== TRANSLATIONS_CHANGED_CHANNEL) return;
+      void enterSystemScope('i18n: translations changed', () => this.handleMessage(message), {
+        entryPoint: 'message',
+      }).catch(() => this.invalidateAll());
     });
     // A reconnect may have missed messages: start again from the table.
     redisSubscriber.on('ready', () => {
