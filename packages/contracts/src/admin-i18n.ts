@@ -151,10 +151,10 @@ export interface AdminI18nTranslatePort {
   /**
    * Spec 206 (FR-015) — a plural group resolved as one unit: the form for
    * `count` under the rules of the language that answered, `{count}` filled
-   * in. Optional on the port so existing implementations stay assignable;
-   * `_i18n`'s resolver implements it.
+   * in. Required, not optional: `lazyPort`'s proxy answers every property, so
+   * an optional method could be neither detected nor safely called (D-97.3).
    */
-  translatePlural?(
+  translatePlural(
     moduleId: string,
     baseKey: string,
     count: number,
@@ -164,9 +164,9 @@ export interface AdminI18nTranslatePort {
   ): Promise<string>;
   /**
    * Spec 206 (message-format contract § 6) — the effective text as nodes for a
-   * renderer that writes the markup itself. Optional, as above.
+   * renderer that writes the markup itself. Required, as above.
    */
-  translateRich?(
+  translateRich(
     moduleId: string,
     key: string,
     language: TranslationLanguage,

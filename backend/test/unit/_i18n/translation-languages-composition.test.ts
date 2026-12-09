@@ -85,7 +85,15 @@ const ladder = () =>
   composeErrorEnvelopeOptions({
     errorTranslationTargets: {},
     adminUserReadPort: () => ({ findById: async () => null }) as never,
-    translate: () => ({ translate: async (moduleId: string, key: string) => `${moduleId}.${key}` }),
+    translate: () => ({
+      translate: async (moduleId: string, key: string) => `${moduleId}.${key}`,
+      translatePlural: async () => {
+        throw new Error('translatePlural is not used here');
+      },
+      translateRich: async () => {
+        throw new Error('translateRich is not used here');
+      },
+    }),
   });
 
 describe('_i18n composition — the translation-language set', () => {
