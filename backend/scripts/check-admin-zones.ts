@@ -172,6 +172,11 @@ import {
 import { requireModuleLayout, type ModuleTreeLayout } from './lib/module-roots.js';
 import { reportReadSize } from './lib/read-size.js';
 import {
+  checkEmittedFreshness,
+  emittingPackages,
+  refuseStaleEmittedArtefacts,
+} from './lib/emitted-freshness.js';
+import {
   adminUiPackages,
   workspaceMembers,
   nodeWorkspaceFs,
@@ -1773,10 +1778,23 @@ async function main(): Promise<void> {
   // from the manifests themselves (a code there may be a constant). Judged
   // against the settings the manifests declare as surface flags.
   const { resolvedManifestEntries } = await import('../src/lifecycle/registered-manifests.js');
-  const manifests = (await resolvedManifestEntries(process.env)).map((entry) => entry.manifest);
+  const manifestEntries = await resolvedManifestEntries(process.env);
+  const manifests = manifestEntries.map((entry) => entry.manifest);
+  // The manifests were imported, and a module package resolves through its
+  // `exports` map at its build output: a source edited since the last build is
+  // a run that cannot see the tree, exit 2 (issue #113).
+  refuseStaleEmittedArtefacts(
+    '[admin-zones]',
+    checkEmittedFreshness({
+      read: manifestEntries.map((entry) => entry.filePath),
+      packages: emittingPackages(layout.repoRoot),
+    }),
+    layout.displayOf,
+  );
   const surfaceConditions: SurfaceConditionSite[] = [];
   for (const file of [...moduleFiles, ...adminFiles, ...familyFiles]) {
-    if (basename(file) === 'manifest.ts') continue;
+    // A manifest is read as data below; a test's `whenSetting` is a fixture, not a declaration.
+    if (basename(file) === 'manifest.ts' || /\.(test|spec)\.tsx?$/.test(file)) continue;
     surfaceConditions.push(...surfaceConditionSites(readFileSync(file, 'utf8'), key(file)));
   }
   for (const manifest of manifests) {

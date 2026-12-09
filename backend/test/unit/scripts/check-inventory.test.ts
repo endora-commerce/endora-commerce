@@ -4710,6 +4710,42 @@ const CHECKS: readonly CheckEntry[] = [
           'record-tab-scopes-unscoped',
         ),
       ),
+      // `specs/203-quote-led-crm/` R-11 — a record-tab forward (RT17) whose
+      // source is unreadable, one joining a zone to itself, and a `whenSetting`
+      // naming a setting no manifest declares as a surface flag.
+      'record-tab-forward-unreadable': top(() =>
+        adminZoneFindingCount(
+          recordTabZoneFixture({
+            path: 'packages/modules/crm/src/admin/index.ts',
+            source: "recordTabForward('opportunity.detail.tabs', { from: SOURCE, resolve: r });",
+            roles: ['host'],
+            owner: 'crm',
+          }),
+          'record-tab-forward-unreadable',
+        ),
+      ),
+      'record-tab-forward-wrong-zone': top(() =>
+        adminZoneFindingCount(
+          recordTabZoneFixture({
+            path: 'packages/modules/crm/src/admin/index.ts',
+            source: "recordTabForward('opportunity.detail.tabs', { from: 'opportunity.detail.tabs', resolve: r });",
+            roles: ['host'],
+            owner: 'crm',
+          }),
+          'record-tab-forward-wrong-zone',
+        ),
+      ),
+      'whenSetting-undeclared': top(() =>
+        adminZoneFindingCount(
+          recordTabZoneFixture(
+            recordTabContribution(
+              'tasks',
+              "{ id: 'tasks.board', labelKey: 'a.b' }, whenSetting: { code: 'tasks.no_such_flag', equals: true }",
+            ),
+          ),
+          'whenSetting-undeclared',
+        ),
+      ),
       // A warning, and a shape the check claims to report: proven red here,
       // and that it leaves the exit status at 0 in the companion test.
       'record-tab-id-not-namespaced': top(() =>
@@ -12773,8 +12809,10 @@ describe('every red proof enters at the top of the analysis', () => {
       // coupling, and one proof over the whole finding would let four of the five
       // go blind behind the first's red. Plus both stale directions of its ledger.
       // Plus spec 197 RT15's six record-tab shapes, the warning among them, and
-      // layer 2b's `record-tab-scopes-unscoped` (FR-041).
-      'backend/scripts/check-admin-zones.ts': 19,
+      // layer 2b's `record-tab-scopes-unscoped` (FR-041). Plus
+      // `specs/203-quote-led-crm/` R-11's two forward shapes and
+      // `whenSetting-undeclared`.
+      'backend/scripts/check-admin-zones.ts': 22,
       // Eight findings and both vacuous-pass proofs. The discriminations —
       // a Puck field descriptor, a comment, a joining category declaration, a
       // tree-copy helper and a non-`node.type` switch — live in the companion

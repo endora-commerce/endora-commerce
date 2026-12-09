@@ -47,7 +47,7 @@
  *   carrying its own module. One level: the source zone's own forwards are ignored. A forwarded
  *   tab never displaces a direct one: reserved and duplicate ids are dropped as for any tab.
  */
-import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   RECORD_TAB_HOSTS,
   type AdminZoneProps,
@@ -229,6 +229,66 @@ function visibleTabs(
   return tabs;
 }
 
+/** One asynchronous read, keyed on its subject and props value. */
+interface KeyedRead<T> {
+  readonly id: string;
+  readonly run: (signal: AbortSignal) => Promise<T>;
+  readonly onFailure: (failure: unknown) => void;
+}
+
+/**
+ * Run each read once per id while it is wanted, and answer by id. A read whose id leaves the set
+ * is aborted and its answer dropped; a read whose id stays is never restarted, so an answer
+ * landing for one id does not blank or re-run another. Everything in flight is aborted on unmount.
+ */
+function useKeyedReads<T>(reads: readonly KeyedRead<T>[]): ReadonlyMap<string, T> {
+  const [answers, setAnswers] = useState<ReadonlyMap<string, T>>(() => new Map());
+  // One controller per wanted id, kept after the read settles so leaving the set or unmounting
+  // still aborts its signal (RT3).
+  const controllers = useRef(new Map<string, AbortController>());
+  const latest = useRef(reads);
+  latest.current = reads;
+  const idsKey = reads.map((read) => read.id).join('\n');
+
+  useEffect(() => {
+    const wanted = new Set(latest.current.map((read) => read.id));
+    for (const [id, controller] of controllers.current) {
+      if (wanted.has(id)) continue;
+      controller.abort();
+      controllers.current.delete(id);
+    }
+    setAnswers((previous) => {
+      if ([...previous.keys()].every((id) => wanted.has(id))) return previous;
+      return new Map([...previous].filter(([id]) => wanted.has(id)));
+    });
+    for (const read of latest.current) {
+      if (controllers.current.has(read.id)) continue;
+      const controller = new AbortController();
+      controllers.current.set(read.id, controller);
+      read.run(controller.signal).then(
+        (value) => {
+          if (controller.signal.aborted) return;
+          setAnswers((previous) => new Map(previous).set(read.id, value));
+        },
+        (failure: unknown) => {
+          if (controller.signal.aborted) return;
+          read.onFailure(failure);
+        },
+      );
+    }
+  }, [idsKey]);
+
+  useEffect(() => {
+    const running = controllers.current;
+    return (): void => {
+      for (const controller of running.values()) controller.abort();
+      running.clear();
+    };
+  }, []);
+
+  return answers;
+}
+
 /**
  * The tabs contributed to the record-tab zone `zone` at this mount, and their
  * panels.
@@ -268,50 +328,34 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
   );
   const forwards = useMemo(() => selected.filter(isForwardContribution), [selected]);
 
-  /** What the forwards resolve: these props through these forwards. A new key is a new read. */
-  const forwardKey = `${propsKey}#${forwards.map(forwardIdOf).join(',')}`;
-  const [resolved, setResolved] = useState<{
-    readonly key: string;
-    readonly values: ReadonlyMap<string, Readonly<Record<string, unknown>> | null>;
-  }>(() => ({ key: '', values: new Map() }));
-
-  useEffect(() => {
-    const controller = new AbortController();
-    for (const forward of forwards) {
-      const id = forwardIdOf(forward);
-      forward
-        .resolve()
-        .then((loaded) => (loaded.default as ForwardResolver)(propsRecord, controller.signal))
-        .then((value) => {
-          if (controller.signal.aborted) return;
-          setResolved((previous) => {
-            const values = new Map(previous.key === forwardKey ? previous.values : []);
-            values.set(id, value !== null && typeof value === 'object' ? value : null);
-            return { key: forwardKey, values };
-          });
-        })
-        .catch((failure: unknown) => {
-          if (controller.signal.aborted) return;
-          // Nothing is forwarded; the page reports nothing.
-          warnOnce(
-            `forward:${zone}:${id}`,
-            `[admin-zone] '${forward.module}' could not resolve the props of '${forward.forward.from}' for '${zone}'; ` +
-              'its tabs are not drawn.',
-            { always: true, cause: failure },
-          );
-        });
-    }
-    return (): void => controller.abort();
-    // `forwards` and the props are what `forwardKey` is derived from.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [forwardKey]);
+  // Every asynchronous answer — a forward's props, a tab's availability, a tab's count — is keyed
+  // on its own subject and props value, so an answer landing for one tab never restarts or blanks
+  // another's (RT3, RT16: once per props value).
+  const resolved = useKeyedReads<Readonly<Record<string, unknown>> | null>(
+    forwards.map((forward) => ({
+      id: `${forwardIdOf(forward)}@${propsKey}`,
+      run: async (signal) => {
+        const loaded = await forward.resolve();
+        const value = await (loaded.default as ForwardResolver)(propsRecord, signal);
+        return value !== null && typeof value === 'object' ? value : null;
+      },
+      onFailure: (failure) =>
+        // Nothing is forwarded; the page reports nothing.
+        warnOnce(
+          `forward:${zone}:${forwardIdOf(forward)}`,
+          `[admin-zone] '${forward.module}' could not resolve the props of '${forward.forward.from}' for '${zone}'; ` +
+            'its tabs are not drawn.',
+          { always: true, cause: failure },
+        ),
+    })),
+  );
 
   const candidates = useMemo(() => {
     const list: Candidate[] = selected
       .filter((contribution) => !isForwardContribution(contribution))
       .map((contribution) => ({ contribution, props: propsRecord, propsKey }));
     for (const forward of forwards) {
-      const fromProps = resolved.key === forwardKey ? resolved.values.get(forwardIdOf(forward)) : undefined;
+      const fromProps = resolved.get(`${forwardIdOf(forward)}@${propsKey}`);
       if (fromProps === undefined || fromProps === null) continue;
       const fromKey = propsKeyOf(fromProps);
       for (const contribution of selectZoneContributions(contributions, forward.forward.from, fromProps, isVisible)) {
@@ -321,96 +365,68 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
       }
     }
     return visibleTabs(list, zone, new Set(JSON.parse(reservedKey) as string[]));
+    // `selected` and `forwards` carry the props; `propsKey` is their value.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, forwards, resolved, forwardKey, contributions, isVisible, reservedKey, zone]);
+  }, [selected, forwards, resolved, propsKey, contributions, isVisible, reservedKey, zone]);
 
-  /** The availability probes to ask: these tabs at these props values (RT16). */
-  const probed = candidates.filter((candidate) => candidate.contribution.available !== undefined);
-  const availabilityKey = probed.map(availabilityIdOf).join(',');
-  const [availability, setAvailability] = useState<{ readonly key: string; readonly values: ReadonlyMap<string, boolean> }>(
-    () => ({ key: '', values: new Map() }),
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    for (const candidate of probed) {
+  /** RT16 — the availability probes, imported only for a tab that passed every gate. */
+  const availability = useKeyedReads<boolean>(
+    candidates.flatMap((candidate) => {
       const load = candidate.contribution.available;
-      if (load === undefined) continue;
-      const id = availabilityIdOf(candidate);
-      load()
-        .then((loaded) => (loaded.default as Availability)(candidate.props, controller.signal))
-        .then((answer) => {
-          if (controller.signal.aborted) return;
-          setAvailability((previous) => {
-            const values = new Map(previous.key === availabilityKey ? previous.values : []);
-            values.set(id, answer === true);
-            return { key: availabilityKey, values };
-          });
-        })
-        .catch((failure: unknown) => {
-          if (controller.signal.aborted) return;
-          // Not drawn, nothing shown to the reader; a development warning names the module.
-          warnOnce(
-            `available:${zone}:${candidate.contribution.module}:${candidate.tab.id}`,
-            `[admin-zone] '${candidate.contribution.module}' could not tell whether its tab '${candidate.tab.id}' ` +
-              `is available in '${zone}'; it is not drawn.`,
-            { cause: failure },
-          );
-        });
-    }
-    return (): void => controller.abort();
-    // `probed` is what `availabilityKey` is derived from.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [availabilityKey]);
+      if (load === undefined) return [];
+      return [
+        {
+          id: availabilityIdOf(candidate),
+          run: async (signal: AbortSignal) => {
+            const loaded = await load();
+            return (await (loaded.default as Availability)(candidate.props, signal)) === true;
+          },
+          onFailure: (failure: unknown) =>
+            // Not drawn, nothing shown to the reader; a development warning names the module.
+            warnOnce(
+              `available:${zone}:${candidate.contribution.module}:${candidate.tab.id}`,
+              `[admin-zone] '${candidate.contribution.module}' could not tell whether its tab '${candidate.tab.id}' ` +
+                `is available in '${zone}'; it is not drawn.`,
+              { cause: failure },
+            ),
+        },
+      ];
+    }),
+  );
 
   const visible = useMemo(
     () =>
       candidates.filter(
         (candidate) =>
-          candidate.contribution.available === undefined ||
-          (availability.key === availabilityKey && availability.values.get(availabilityIdOf(candidate)) === true),
+          candidate.contribution.available === undefined || availability.get(availabilityIdOf(candidate)) === true,
       ),
-    [candidates, availability, availabilityKey],
+    [candidates, availability],
   );
 
-  /** What the counts are counts of: these props and these tabs. A new key is a new read. */
-  const readKey = visible
-    .map(({ contribution, tab, propsKey: tabPropsKey }) => `${contribution.module}:${tab.id}@${tabPropsKey}`)
-    .join(',');
-  const [counts, setCounts] = useState<{ readonly key: string; readonly values: ReadonlyMap<string, number> }>(
-    () => ({ key: '', values: new Map() }),
+  /** The counts, one read per drawn tab and props value; none before a tab is drawn. */
+  const counts = useKeyedReads<number | null>(
+    visible.flatMap((candidate) => {
+      const load = candidate.contribution.count;
+      if (load === undefined) return [];
+      return [
+        {
+          id: availabilityIdOf(candidate),
+          run: async (signal: AbortSignal) => {
+            const loaded = await load();
+            const value = await (loaded.default as Counter)(candidate.props, signal);
+            return Number.isInteger(value) && value >= 0 ? value : null;
+          },
+          onFailure: (failure: unknown) =>
+            // The tab stays without a count; the page reports nothing (User Story 1, scenario 4).
+            warnOnce(
+              `count:${zone}:${candidate.contribution.module}`,
+              `[admin-zone] '${candidate.contribution.module}' could not count its tab in '${zone}'; it is shown without a count.`,
+              { always: true, cause: failure },
+            ),
+        },
+      ];
+    }),
   );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    for (const { contribution, tab, props: tabProps } of visible) {
-      const load = contribution.count;
-      if (load === undefined) continue;
-      load()
-        .then((loaded) => (loaded.default as Counter)(tabProps, controller.signal))
-        .then((value) => {
-          if (controller.signal.aborted) return;
-          if (!Number.isInteger(value) || value < 0) return;
-          setCounts((previous) => {
-            const values = new Map(previous.key === readKey ? previous.values : []);
-            values.set(tab.id, value);
-            return { key: readKey, values };
-          });
-        })
-        .catch((failure: unknown) => {
-          if (controller.signal.aborted) return;
-          // The tab stays without a count; the page reports nothing (User Story 1, scenario 4).
-          warnOnce(
-            `count:${zone}:${contribution.module}`,
-            `[admin-zone] '${contribution.module}' could not count its tab in '${zone}'; it is shown without a count.`,
-            { always: true, cause: failure },
-          );
-        });
-    }
-    return (): void => controller.abort();
-    // `visible` and the props are what `readKey` is derived from.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [readKey]);
 
   // Layer 2a: the tabs whose participants hold a counted change. No session, no tab.
   const dirtyTabs = useDirtyRecordTabs(sessionHandleOf(propsRecord));
@@ -420,10 +436,10 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
 
   const tabs = useMemo(
     () =>
-      visible.map(({ contribution, tab }): RecordTabZoneItem => {
+      visible.map(({ contribution, tab, propsKey: tabPropsKey }): RecordTabZoneItem => {
         const { module } = contribution;
         const label = t(module, tab.labelKey);
-        const count = counts.key === readKey ? (counts.values.get(tab.id) ?? null) : null;
+        const count = counts.get(availabilityIdOf({ contribution, tab, props: propsRecord, propsKey: tabPropsKey })) ?? null;
         return {
           id: tab.id,
           label,
@@ -436,7 +452,9 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
           availableAtScope: availableAt(tab, scopeLevel),
         };
       }),
-    [visible, counts, readKey, t, dirtyTabs, scopeLevel],
+    // `propsRecord` only completes the key's shape; the key reads `propsKey`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visible, counts, t, dirtyTabs, scopeLevel],
   );
 
   const fallback = options.fallback ?? null;

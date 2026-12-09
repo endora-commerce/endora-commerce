@@ -267,4 +267,34 @@ describe('useRecordTabZone — forward (RT17)', () => {
     await settle();
     expect(strip()).toEqual(['tasks|tasks|2']);
   });
+
+  it('reads each probe and count once: a later answer for another tab neither restarts nor blanks it', async () => {
+    const probeAnswer = vi.fn(() => Promise.resolve(true));
+    const directCounter = vi.fn(() => Promise.resolve(5));
+    const direct = recordTabComponent('quote_request.detail.tabs', () => Promise.resolve({ default: QuotePanel }), {
+      tab: { id: 'crm.events', labelKey: 'tab.label' },
+      weight: 10,
+      available: () => Promise.resolve({ default: probeAnswer }),
+      count: () => Promise.resolve({ default: directCounter }),
+    });
+    let release!: (value: { opportunityId: string }) => void;
+    const late = new Promise<{ opportunityId: string }>((resolve) => {
+      release = resolve;
+    });
+    const tasks = opportunityTab('tasks');
+    render([
+      { moduleId: 'crm', contributions: { zones: [direct, forward(() => late).contribution] } },
+      { moduleId: 'tasks', contributions: { zones: [tasks.contribution] } },
+    ]);
+    await settle();
+    expect(strip()).toEqual(['crm.events|crm|5']);
+    await act(async () => release({ opportunityId: OPPORTUNITY }));
+    // The direct tab's count stays shown while the forwarded tab arrives and is counted.
+    expect(strip()[0]).toBe('crm.events|crm|5');
+    await settle();
+    expect(strip()).toEqual(['crm.events|crm|5', 'tasks|tasks|2']);
+    expect(probeAnswer).toHaveBeenCalledTimes(1);
+    expect(directCounter).toHaveBeenCalledTimes(1);
+    expect(tasks.counter).toHaveBeenCalledTimes(1);
+  });
 });
