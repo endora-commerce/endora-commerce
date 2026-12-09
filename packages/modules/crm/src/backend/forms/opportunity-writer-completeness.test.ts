@@ -129,6 +129,8 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'crm.quote_opportunity.record_failure': 'A quote’s pairing row, no field of the set.',
   'crm.quote_opportunity.settle': 'A quote’s pairing row, no field of the set.',
   'crm.quote_opportunity.sweep_claim': 'A quote’s pairing row, no field of the set.',
+  'crm.quote_opportunity.reconciled': 'A quote’s pairing row, no field of the set.',
+  'crm.quote_opportunity.purge_errors': 'A quote’s pairing row, no field of the set.',
   'crm.quote_trigger.outcome': 'A quote trigger’s outcome row, no field of the set.',
   'crm.quote_trigger_mapping.set': 'The quote trigger mapping, platform configuration.',
   'crm.workflow.seed_quote_led': 'The quote-led stages, mapping and edges, platform configuration.',

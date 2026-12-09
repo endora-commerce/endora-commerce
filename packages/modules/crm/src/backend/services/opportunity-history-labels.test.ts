@@ -23,6 +23,9 @@ const NEVER_AUDITED = new Set([
   'crm.event_reminder.record',
   // Feature 203 — the retry sweep taking a due pairing row.
   'crm.quote_opportunity.sweep_claim',
+  // The sweep's reconcile stamp and the error-text retention: bookkeeping of the pairing row.
+  'crm.quote_opportunity.reconciled',
+  'crm.quote_opportunity.purge_errors',
   // A quote trigger's outcome row is the trigger's own history.
   'crm.quote_trigger.outcome',
 ]);

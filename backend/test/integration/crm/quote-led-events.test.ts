@@ -239,7 +239,7 @@ describe('crm quote-led mode — the status events v1 and v2', () => {
     await settle(async () => expect(await stageOf(opportunityId)).toBe('shared'));
     // Cancelled with no `canceled` history entry: the record's `canceledBy` reads null.
     await sql(
-      `update "quote_requests" set "status" = 'canceled', "canceled_at" = now(), "cancellation_reason" = ? where "id" = ?`,
+      `update "quote_requests" set "status" = 'Canceled', "canceled_at" = now(), "cancellation_reason" = ? where "id" = ?`,
       [words, quote.id],
     );
     h.eventBus.emit('rfq.canceled.v1' as never, {
