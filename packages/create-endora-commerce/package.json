@@ -32,7 +32,7 @@
     "@endora-commerce/cli": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^22.9.0",
+    "@types/node": "^22.20.7",
     "vitest": "^4.1.12"
   }
 }
