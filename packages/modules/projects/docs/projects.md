@@ -506,6 +506,61 @@ while none has, **Not yet agreed**. A quote request without any price shows
 
 Every link and every unlink is recorded in the project's history.
 
+### A new quote request from the project
+
+The **Quote requests** group offers **New quote request** beside its picker, to
+exactly who is offered the picker: somebody who may run the project and may
+handle quote requests, while Quote Requests is switched on, on a project with
+at least one Organization. It opens the Quote Requests module's create screen
+with:
+
+- this project as the quote request's **origin** — origin type
+  `projects_project`, the project's id;
+- the project's Organization as the branch when the project has exactly one;
+  with several, you pick the branch on the form;
+- the way back to this project's **Linked records** tab.
+
+The create screen itself is unchanged. Once the quote request is saved you are
+back on the project, and the group says it is being linked, then **Linked as**
+its number — or that it was created but not linked to this project, with a link
+to open it.
+
+**When the link is made.** The origin is a claim the create request carries,
+and this module checks it, after the quote request exists, as the administrator
+who created it — never as the system. The quote request is linked to the
+project if and only if, at that moment:
+
+- the project exists and that administrator may see it, every Organization of
+  it within their reach;
+- they may run projects and handle quote requests;
+- the quote request's Organization is one of the project's (a branch below the
+  project's Organization is not);
+- the project has not been merged into another, and the quote request is in no
+  other project.
+
+Otherwise the quote request stays created exactly as without an origin, nothing
+is linked, and the create's answer says nothing about the project. A quote
+request created by no administrator — an integration writing under the system
+scope — is never linked from its origin. The same quote request is linked at
+most once, however often its creation is announced. While Projects is switched
+off the origin is ignored, and nothing is linked when it is back on.
+
+**What is recorded.** The link is made by the same action as a link added by
+hand: one `projects.project.link_add` entry in the audit trail with the creating
+administrator as actor and `source: "quote_request_origin"` in its after-state,
+the record-linked event, and one entry in the project's history, *linked by*
+that administrator. Only the audit entry's `source` tells it apart from a
+manual link.
+
+**When it is not made**, the operator's log has one warning,
+`projects: a quote request named a project as its origin and was not linked to it`,
+with the project, quote request, Organization and administrator ids and a
+`reason`: `no-creating-administrator`, `project-not-visible`,
+`missing-permission` (with the missing codes), `held-by-another-project`, or
+`link-refused` with the refusal's code, status and details in full. An
+unexpected failure is logged as an error instead, and the quote request still
+stands.
+
 ## Notes, messages and references
 
 A project has two threads, both **internal** — no customer ever sees them, on

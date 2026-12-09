@@ -311,14 +311,14 @@ pnpm --filter admin exec vitest run <path>                          # admin test
 
 ## Phase 6 — US3 hold, docs, release (FR-014, FR-018, FR-020, FR-022)
 
-- [ ] T022 [US3] Run the tests that hold FR-014 (research R-09), and name them in the report:
+- [x] T022 [US3] Run the tests that hold FR-014 (research R-09), and name them in the report:
   - `admin/test/modules/tasks/TasksPanel.test.tsx`
   - `admin/test/modules/tasks/off-state.test.tsx`
   - `admin/test/modules/quote_requests/RfqDetail.sidebar-zone.test.tsx`
   - `packages/modules/tasks/src/admin/index.test.ts`
 
   No code.
-- [ ] T023 [P] Docs for `projects`. In `packages/modules/projects/docs/projects.md`, § linked
+- [x] T023 [P] Docs for `projects`. In `packages/modules/projects/docs/projects.md`, § linked
   records, add:
   - *New quote request*, and who sees it;
   - the origin type `projects_project`;
@@ -329,14 +329,14 @@ pnpm --filter admin exec vitest run <path>                          # admin test
   Update the Polish artefacts:
   - `docs/translation-cache/pl/packages--modules--projects--docs--projects.md.json`;
   - `docs/i18n/pl/docusaurus-plugin-content-docs/current/modules/projects.md`.
-- [ ] T024 [P] Docs for `quote_requests`. In `packages/modules/quote_requests/docs/quote_requests.md`,
+- [x] T024 [P] Docs for `quote_requests`. In `packages/modules/quote_requests/docs/quote_requests.md`,
   § create request (around `:1775`), add:
   - the openers from a Project and from an Organization's Sales tab;
   - the Sales-tab panel and its notice.
 
   Do not describe the Project link rule here; link to the projects page instead. Update the
   Polish artefacts the same way as T023.
-- [ ] T025 Changesets, one per meaning, written for the package consumer, with no tracker id and
+- [x] T025 Changesets, one per meaning, written for the package consumer, with no tracker id and
   no client name (commercial-data C2):
   - `.changeset/207-project-quote-origin.md` — `@endora-commerce/mod-projects`: minor;
   - `.changeset/207-organization-new-quote-request.md` — `@endora-commerce/mod-quote-requests`:
