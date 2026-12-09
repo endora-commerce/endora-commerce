@@ -140,10 +140,15 @@
  */
 /* eslint-disable no-console -- CLI check: stdout/stderr is the interface. */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { basename, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { RECORD_TAB_HOSTS, type RecordTabHostDeclaration } from '@endora-commerce/contracts';
+import {
+  RECORD_TAB_HOSTS,
+  declaredSurfaceFlags,
+  refuseUndeclaredWhenSettings,
+  type RecordTabHostDeclaration,
+} from '@endora-commerce/contracts';
 import ts from 'typescript';
 
 import {
@@ -225,7 +230,11 @@ export type AdminZoneFindingKind =
   | 'computed-tab-id'
   | 'record-tab-id-not-namespaced'
   // Spec 197 layer 2b (P3, FR-041) — a tab's scopes.
-  | 'record-tab-scopes-unscoped';
+  | 'record-tab-scopes-unscoped'
+  // `specs/203-quote-led-crm/` R-11 — record-tab forwards (RT17) and surface flags.
+  | 'record-tab-forward-unreadable'
+  | 'record-tab-forward-wrong-zone'
+  | 'whenSetting-undeclared';
 
 /**
  * The kinds printed and never failing the run. One, and a convention rather
@@ -305,6 +314,31 @@ export interface ZoneContributionSite {
    * hand-written contribution carrying a `tab` property, absent otherwise.
    */
   readonly tab?: RecordTabRead;
+  /**
+   * RT17 — present for every `recordTabForward(…)`: the zone it forwards from,
+   * or `null` when `from` is not a string literal.
+   */
+  readonly forward?: { readonly from: string | null };
+}
+
+/** One record-tab forward, as the report lists it: zone ← from, and the module. */
+export interface RecordTabForwardListed {
+  readonly zone: string;
+  readonly from: string | null;
+  readonly module: string | null;
+  readonly file: string;
+  readonly line: number;
+}
+
+/**
+ * One `whenSetting` written in an admin declaration or a manifest action
+ * (`specs/203-quote-led-crm/` R-11): the setting code, or `null` when the
+ * condition is an inline object whose `code` is not a string literal.
+ */
+export interface SurfaceConditionSite {
+  /** `<file>:<line>` for a source site, `<module> action <id>` for a manifest action. */
+  readonly where: string;
+  readonly code: string | null;
 }
 
 /** One module id written as a string literal. */
@@ -346,6 +380,10 @@ export interface AdminZonesInput {
   readonly moduleIds: readonly ModuleIdSite[];
   /** The record-tab host declarations; none when omitted. */
   readonly recordTabHosts?: RecordTabHosts;
+  /** Every `whenSetting` the walk and the manifests found; none when omitted. */
+  readonly surfaceConditions?: readonly SurfaceConditionSite[];
+  /** The setting codes some manifest declares as a boolean `surfaceFlag: true`. */
+  readonly declaredSurfaceFlags?: ReadonlySet<string> | ReadonlyMap<string, string>;
 }
 
 export interface AdminZonesResult {
@@ -353,6 +391,8 @@ export interface AdminZonesResult {
   readonly findings: readonly AdminZoneFinding[];
   /** Every contribution to a record-tab zone, in walk order. */
   readonly recordTabs: readonly RecordTabListed[];
+  /** Every record-tab forward (RT17), in walk order. */
+  readonly forwards: readonly RecordTabForwardListed[];
   /** Ledger keys naming a site the walk no longer produced. */
   readonly stale: readonly string[];
   /** Renders + contributions + module-id sites — the `sites=` number. */
@@ -510,6 +550,8 @@ export function checkAdminZones(
   }
 
   const recordTabs = judgeRecordTabs(input.contributions, recordTabHosts, findings);
+  const forwards = judgeForwards(input.contributions, recordTabHosts, findings);
+  judgeSurfaceConditions(input.surfaceConditions ?? [], input.declaredSurfaceFlags ?? new Set(), findings);
 
   return {
     findings: findings.map((finding) => ({
@@ -517,6 +559,7 @@ export function checkAdminZones(
       severity: ADMIN_ZONE_WARNINGS.has(finding.kind) ? 'warning' : 'refusal',
     })),
     recordTabs,
+    forwards,
     stale,
     sites: input.renders.length + input.contributions.length + input.moduleIds.length,
     rendered,
@@ -724,6 +767,86 @@ function judgeTabScopes(
 }
 
 /**
+ * RT17 — every `recordTabForward(…)`: listed as zone ← from and module, and
+ * refused when `from` is not a string literal (a source this walk cannot read
+ * is one it cannot clear), or when either end is not a record-tab zone or both
+ * ends are the same zone (the schema refuses all three at runtime; this names
+ * the file before anything runs).
+ */
+function judgeForwards(
+  contributions: readonly ZoneContributionSite[],
+  hosts: RecordTabHosts,
+  findings: UnratedFinding[],
+): RecordTabForwardListed[] {
+  const listed: RecordTabForwardListed[] = [];
+  for (const site of contributions) {
+    if (site.forward === undefined) continue;
+    const where = `${site.file}:${site.line}`;
+    const owner = site.module ?? 'an unattributed file';
+    const { from } = site.forward;
+    listed.push({ zone: site.zone, from, module: site.module, file: site.file, line: site.line });
+    if (from === null) {
+      findings.push({
+        kind: 'record-tab-forward-unreadable',
+        key: where,
+        message:
+          `${where} — ${owner} forwards tabs into '${site.zone}' from a zone that is not a string ` +
+          "literal. Write `from: '<record-tab zone>'` inline, so the listing and this check can read it.",
+      });
+      continue;
+    }
+    if (!Object.hasOwn(hosts, site.zone) || !Object.hasOwn(hosts, from) || from === site.zone) {
+      findings.push({
+        kind: 'record-tab-forward-wrong-zone',
+        key: where,
+        message:
+          `${where} — ${owner} forwards the tabs of '${from}' into '${site.zone}'. A forward joins two ` +
+          'different record-tab zones (`RECORD_TAB_HOSTS`); anything else draws nothing.',
+      });
+    }
+  }
+  return listed;
+}
+
+/**
+ * R-11 — a `whenSetting` naming a setting no manifest declares as a boolean
+ * `surfaceFlag: true` is refused (`whenSetting-undeclared`): the payload never
+ * carries such a flag, so the surface would be hidden for ever. An inline
+ * condition whose `code` this walk cannot read is refused too.
+ */
+function judgeSurfaceConditions(
+  conditions: readonly SurfaceConditionSite[],
+  declared: ReadonlySet<string> | ReadonlyMap<string, string>,
+  findings: UnratedFinding[],
+): void {
+  for (const condition of conditions) {
+    if (condition.code !== null) continue;
+    findings.push({
+      kind: 'whenSetting-undeclared',
+      key: condition.where,
+      message:
+        `${condition.where} conditions a surface on a setting whose code is not a string literal. ` +
+        "Write `whenSetting: { code: '<setting code>', equals: … }` inline, so this check can read it.",
+    });
+  }
+  const readable = conditions.flatMap((condition) =>
+    condition.code === null ? [] : [{ code: condition.code, site: condition.where }],
+  );
+  for (const refusal of refuseUndeclaredWhenSettings(readable, declared)) {
+    findings.push({ kind: refusal.kind, key: refusal.site, message: refusal.message });
+  }
+}
+
+/** The report's listing of every record-tab forward — zone ← from and module (RT17). */
+export function recordTabForwardListing(forwards: readonly RecordTabForwardListed[]): string[] {
+  return forwards.map(
+    (forward) =>
+      `record-tab-forward ${forward.zone} <- ${forward.from ?? '<computed>'} (module=${forward.module ?? '-'}) ` +
+      `${forward.file}:${forward.line}`,
+  );
+}
+
+/**
  * The report's listing of every record-tab contribution — zone, tab id and
  * module (spec 197 FR-006b), so a tab's origin is visible whatever its id.
  */
@@ -849,7 +972,7 @@ const ZONE_RENDERER_HOOKS = new Set(['useAdminZone', 'useRecordTabZone']);
  * The kit's contribution helpers, each taking the zone as its first argument:
  * `zoneComponent` for a stack zone, `recordTabComponent` for a record-tab zone.
  */
-const ZONE_CONTRIBUTION_HELPERS = new Set(['zoneComponent', 'recordTabComponent']);
+const ZONE_CONTRIBUTION_HELPERS = new Set(['zoneComponent', 'recordTabComponent', 'recordTabForward']);
 
 /**
  * Every `<AdminZone name=…>`, `<RouteTabsZone name=…>`, `useAdminZone(…)` and
@@ -920,7 +1043,19 @@ export function zoneContributionSites(
       ZONE_CONTRIBUTION_HELPERS.has(node.expression.text)
     ) {
       const first = node.arguments[0];
-      if (first !== undefined && ts.isStringLiteral(first)) {
+      if (first !== undefined && ts.isStringLiteral(first) && node.expression.text === 'recordTabForward') {
+        // RT17 — `recordTabForward('<zone>', { from: '<zone>', … })`: options are the second argument.
+        const options = node.arguments[1];
+        found.push({
+          file,
+          line: lineOf(parsed, node),
+          zone: first.text,
+          module,
+          forward: {
+            from: options !== undefined && ts.isObjectLiteralExpression(options) ? literalOf(options, 'from') : null,
+          },
+        });
+      } else if (first !== undefined && ts.isStringLiteral(first)) {
         const options = node.arguments[2];
         found.push({
           file,
@@ -974,6 +1109,41 @@ export function zoneContributionSites(
           });
         }
       }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parsed);
+  return found;
+}
+
+/** The string literal under `key` of an object literal, or `null` for anything else. */
+function literalOf(holder: ts.ObjectLiteralExpression, key: string): string | null {
+  const property = holder.properties.find((candidate) => propertyName(candidate) === key);
+  return property !== undefined &&
+    ts.isPropertyAssignment(property) &&
+    (ts.isStringLiteral(property.initializer) || ts.isNoSubstitutionTemplateLiteral(property.initializer))
+    ? property.initializer.text
+    : null;
+}
+
+/**
+ * Every `whenSetting: { code: … }` written as an inline object in one source
+ * (`specs/203-quote-led-crm/` R-11) — on a nav entry, a zone or record-tab
+ * contribution, a forward. A `whenSetting` passed through from a variable
+ * (`{ whenSetting: options.whenSetting }`, the kit's own helpers) is not a
+ * declaration and is not read.
+ */
+export function surfaceConditionSites(source: string, file: string): SurfaceConditionSite[] {
+  if (!source.includes('whenSetting')) return [];
+  const parsed = parse(source, file);
+  const found: SurfaceConditionSite[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isPropertyAssignment(node) &&
+      propertyName(node) === 'whenSetting' &&
+      ts.isObjectLiteralExpression(node.initializer)
+    ) {
+      found.push({ where: `${file}:${lineOf(parsed, node)}`, code: literalOf(node.initializer, 'code') });
     }
     ts.forEachChild(node, visit);
   };
@@ -1598,6 +1768,24 @@ async function main(): Promise<void> {
     return;
   }
 
+  // `specs/203-quote-led-crm/` R-11 — every `whenSetting`: the inline ones in
+  // the admin declarations, read from source; a manifest's palette actions, read
+  // from the manifests themselves (a code there may be a constant). Judged
+  // against the settings the manifests declare as surface flags.
+  const { resolvedManifestEntries } = await import('../src/lifecycle/registered-manifests.js');
+  const manifests = (await resolvedManifestEntries(process.env)).map((entry) => entry.manifest);
+  const surfaceConditions: SurfaceConditionSite[] = [];
+  for (const file of [...moduleFiles, ...adminFiles, ...familyFiles]) {
+    if (basename(file) === 'manifest.ts') continue;
+    surfaceConditions.push(...surfaceConditionSites(readFileSync(file, 'utf8'), key(file)));
+  }
+  for (const manifest of manifests) {
+    for (const action of manifest.actions ?? []) {
+      if (action.whenSetting === undefined) continue;
+      surfaceConditions.push({ where: `${manifest.id} action ${action.id}`, code: action.whenSetting.code });
+    }
+  }
+
   const result = checkAdminZones({
     zoneNames,
     propsMapKeys,
@@ -1608,6 +1796,8 @@ async function main(): Promise<void> {
     // the reserved ids are what the kit filters with at run time, and the
     // `record-tab-hosts` token below refuses a build older than the source.
     recordTabHosts: RECORD_TAB_HOSTS,
+    surfaceConditions,
+    declaredSurfaceFlags: declaredSurfaceFlags(manifests),
   });
   const refusals = result.findings.filter((finding) => finding.severity === 'refusal');
   const warnings = result.findings.filter((finding) => finding.severity === 'warning');
@@ -1735,12 +1925,15 @@ async function main(): Promise<void> {
       `foreign-ids=${moduleIds.length} ` +
       `ledger-size=${Object.keys(FOREIGN_MODULE_IDS).length} ` +
       `record-tab-hosts=${Object.keys(RECORD_TAB_HOSTS).length} ` +
-      `record-tabs=${result.recordTabs.length} ` +
+      `record-tabs=${result.recordTabs.length} record-tab-forwards=${result.forwards.length} ` +
+      `surface-conditions=${surfaceConditions.length} ` +
       `stale=${result.stale.length} findings=${refusals.length} warnings=${warnings.length}`,
   );
   // Every record-tab contribution as zone, tab id and module (FR-006b),
   // printed on every run: it is how a tab's origin is read whatever its id.
   for (const line of recordTabListing(result.recordTabs)) console.log(`[admin-zones] ${line}`);
+  // RT17 — every forward as zone <- from and module, on every run.
+  for (const line of recordTabForwardListing(result.forwards)) console.log(`[admin-zones] ${line}`);
 
   if (warnings.length > 0) {
     console.log('\nWarnings (they fail nothing):\n');

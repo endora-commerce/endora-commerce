@@ -470,9 +470,15 @@ green by the reviewer, not the author.
   (`listVisibleForOperator`), whose row and `AdminActionView` carry no condition. Closing it needs
   `admin_actions` (column + migration, or a read of the manifests, the filter, and a cache drop on
   a flag change) — outside stream B's files. Until then T066 must not rely on it.*
-- [ ] T058 [B] `check:admin-zones` lists forwards; `check:release-intent` derivation of the new
+- [x] T058 [B] `check:admin-zones` lists forwards; `check:release-intent` derivation of the new
   declaration fields if the comparison needs it (`backend/scripts/lib/contract-surface.ts`). Tests
   beside the scripts.
+  *Built 2026-12-09: `check:admin-zones` lists every `recordTabForward` as
+  `record-tab-forward <zone> <- <from> (module=…)`, refuses an unreadable or wrong-zone forward,
+  and runs the `whenSetting-undeclared` refusal over inline `whenSetting`s in admin sources and
+  manifest palette actions against the manifests' `surfaceFlag` declarations.
+  `check:release-intent` needs no new derivation: the new fields are nested optional additions the
+  comparison does not derive (no row moves).*
 - [ ] T059 [B] Dated amendment RT16/RT17 in `specs/197-universal-record-tabs/contracts/record-tab-hosts.md`;
   changesets for contracts (B's types), admin-kit, admin-shell, settings.
 

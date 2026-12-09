@@ -19,7 +19,9 @@ import {
   foreignModuleIdKey,
   readZoneDeclarations,
   recordTabHostCoverage,
+  recordTabForwardListing,
   recordTabListing,
+  surfaceConditionSites,
   translationScopeSites,
   vacuousReason,
   visibilityGateSites,
@@ -1026,5 +1028,127 @@ describe('check-admin-zones — multiplicity is not a finding', () => {
       {},
     );
     expect(result.findings).toHaveLength(0);
+  });
+});
+
+describe('check-admin-zones — record-tab forwards and surface flags (specs/203-quote-led-crm/ R-11)', () => {
+  const TO = 'quote_request.detail.tabs';
+  const FROM = 'opportunity.detail.tabs';
+  const hosts: AdminZoneFixtureFile[] = [
+    {
+      path: 'packages/modules/quote_requests/src/admin/pages/RfqDetail.tsx',
+      source: `const contributed = useRecordTabZone('${TO}', zoneProps);`,
+      roles: ['host'],
+      owner: 'quote_requests',
+    },
+    {
+      path: 'packages/modules/crm/src/admin/pages/OpportunityDetail.tsx',
+      source: `const contributed = useRecordTabZone('${FROM}', zoneProps);`,
+      roles: ['host'],
+      owner: 'crm',
+    },
+  ];
+  const crmAdmin = (body: string): AdminZoneFixtureFile => ({
+    path: 'packages/modules/crm/src/admin/index.ts',
+    source: `export const contributions = {\n${body}\n};`,
+    roles: ['host'],
+    owner: 'crm',
+  });
+  const fixture = (file: AdminZoneFixtureFile, overrides: Partial<AdminZoneFixture> = {}): AdminZoneFixture =>
+    baseline({
+      declarations: declarationSource([ZONE, TO, FROM]),
+      files: [...baseline().files, ...hosts, file],
+      registered: ['catalog', 'crm', 'quote_requests'],
+      ...overrides,
+    });
+
+  it('lists a forward as zone <- from and module, and refuses nothing for a well-formed one', () => {
+    const result = runAdminZones(
+      fixture(
+        crmAdmin(
+          `zones: [recordTabForward('${TO}', { from: '${FROM}', resolve: () => import('./zones/q.js'), weight: 60 })],`,
+        ),
+      ),
+    );
+    expect(result.findings).toEqual([]);
+    expect(recordTabForwardListing(result.forwards)).toEqual([
+      `record-tab-forward ${TO} <- ${FROM} (module=crm) packages/modules/crm/src/admin/index.ts:2`,
+    ]);
+    // A forward declares no tab, so it is not listed or judged as one.
+    expect(result.recordTabs).toEqual([]);
+  });
+
+  it('record-tab-forward-unreadable: a source zone that is not a string literal', () => {
+    const findings = adminZoneFindings(
+      fixture(crmAdmin(`zones: [recordTabForward('${TO}', { from: SOURCE_ZONE, resolve: r })],`)),
+      'record-tab-forward-unreadable',
+    );
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.severity).toBe('refusal');
+  });
+
+  it('record-tab-forward-wrong-zone: from a stack zone, or from the zone itself', () => {
+    const findings = adminZoneFindings(
+      fixture(
+        crmAdmin(
+          [
+            `zones: [recordTabForward('${TO}', { from: '${ZONE}', resolve: r }),`,
+            `  recordTabForward('${TO}', { from: '${TO}', resolve: r })],`,
+          ].join('\n'),
+        ),
+      ),
+      'record-tab-forward-wrong-zone',
+    );
+    expect(findings).toHaveLength(2);
+  });
+
+  it('accepts a whenSetting naming a declared surface flag, on a nav entry and a contribution', () => {
+    const result = runAdminZones(
+      fixture(
+        crmAdmin(
+          [
+            "nav: [{ to: '/crm/board', labelKey: 'nav.board', icon: 'PanelLeft', section: 'crm', weight: 100,",
+            "  whenSetting: { code: 'crm.quote_led_mode', equals: true } }],",
+            `zones: [recordTabForward('${TO}', { from: '${FROM}', resolve: r,`,
+            "  whenSetting: { code: 'crm.quote_led_mode', equals: true } })],",
+          ].join('\n'),
+        ),
+        { surfaceFlags: ['crm.quote_led_mode'] },
+      ),
+    );
+    expect(result.findings).toEqual([]);
+  });
+
+  it('whenSetting-undeclared: a code no manifest declares, an unreadable code, a manifest action', () => {
+    const findings = adminZoneFindings(
+      fixture(
+        crmAdmin(
+          [
+            "nav: [{ to: '/crm/board', labelKey: 'nav.board', icon: 'PanelLeft', section: 'crm', weight: 100,",
+            "  whenSetting: { code: 'crm.not_a_flag', equals: true } },",
+            "  { to: '/crm/x', labelKey: 'nav.x', icon: 'PanelLeft', section: 'crm', weight: 101,",
+            '  whenSetting: { code: MODE, equals: false } }],',
+          ].join('\n'),
+        ),
+        {
+          surfaceFlags: ['crm.quote_led_mode'],
+          manifestConditions: [
+            { where: 'crm action open-quotes-board', code: 'crm.quote_led_mode' },
+            { where: 'crm action open-legacy', code: 'crm.legacy_mode' },
+          ],
+        },
+      ),
+      'whenSetting-undeclared',
+    );
+    expect(findings.map((finding) => finding.key).sort()).toEqual([
+      'crm action open-legacy',
+      'packages/modules/crm/src/admin/index.ts:3',
+      'packages/modules/crm/src/admin/index.ts:5',
+    ]);
+    expect(findings.every((finding) => finding.severity === 'refusal')).toBe(true);
+  });
+
+  it('does not read a whenSetting passed through from a variable (the kit’s own helpers)', () => {
+    expect(surfaceConditionSites('const c = { whenSetting: options.whenSetting };', 'kit.ts')).toEqual([]);
   });
 });
