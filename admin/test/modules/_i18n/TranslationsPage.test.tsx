@@ -29,12 +29,16 @@ const listSpy = vi.fn();
 const entrySpy = vi.fn();
 const summarySpy = vi.fn();
 const languagesSpy = vi.fn();
+const moduleNamesSpy = vi.fn();
+const channelNameSpy = vi.fn();
 
 vi.mock('../../../../packages/modules/_i18n/src/admin/api', () => ({
   listTranslations: (...a: unknown[]) => listSpy(...a),
   getTranslationEntry: (...a: unknown[]) => entrySpy(...a),
   getTranslationSummary: (...a: unknown[]) => summarySpy(...a),
   listTranslationLanguages: (...a: unknown[]) => languagesSpy(...a),
+  listModuleNames: (...a: unknown[]) => moduleNamesSpy(...a),
+  getSalesChannelName: (...a: unknown[]) => channelNameSpy(...a),
   putTranslationOverride: vi.fn(),
   deleteTranslationOverride: vi.fn(),
   reviewTranslationOverride: vi.fn(),
@@ -62,7 +66,7 @@ const { TranslationsPage } = await import('../../../../packages/modules/_i18n/sr
 
 const EN = shippedCoreBundle('en');
 
-function renderPage(permissions: readonly string[] = ['translations:read', 'translations:write']): ReturnType<typeof renderWithSession> {
+function renderPage(permissions: readonly string[] = ['translations:read', 'translations:write', 'platform.modules.read']): ReturnType<typeof renderWithSession> {
   return renderWithSession(
     <MemoryRouter initialEntries={['/settings/translations']}>
       <TranslationsPage />
@@ -85,6 +89,10 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
     entrySpy.mockReset();
     summarySpy.mockReset();
     languagesSpy.mockReset();
+    moduleNamesSpy.mockReset();
+    channelNameSpy.mockReset();
+    moduleNamesSpy.mockResolvedValue(new Map([['quote_requests', 'Quote requests'], ['carts', 'Carts']]));
+    channelNameSpy.mockResolvedValue('B2B');
     listSpy.mockResolvedValue({ items: [messageRow(), pluralRow()], total: 2, page: 1, pageSize: 25 });
     summarySpy.mockResolvedValue(SUMMARY);
     languagesSpy.mockResolvedValue(LANGUAGES);
@@ -117,7 +125,8 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
 
   it('filters by module, surface and what to show (FR-021, FR-043)', async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByRole('option', { name: 'quote_requests' })).toBeTruthy());
+    // Modules are named, not shown by id.
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Quote requests' })).toBeTruthy());
     fireEvent.change(screen.getByRole('combobox', { name: 'Module' }), { target: { value: 'quote_requests' } });
     await waitFor(() => expect(lastQuery()).toMatchObject({ namespace: 'quote_requests' }));
 
@@ -171,7 +180,7 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Overall')).toBeTruthy();
     expect(within(dialog).getByText('Admin and API')).toBeTruthy();
-    expect(within(dialog).getByText('carts')).toBeTruthy();
+    expect(within(dialog).getByText('Carts')).toBeTruthy();
     expect(within(dialog).getByText(/90\s?%/)).toBeTruthy();
   });
 
@@ -185,6 +194,36 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
       scope: 'instance',
     }));
     expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  it('names the channel in the editor’s title at channel scope', async () => {
+    renderPage();
+    await waitFor(() => expect(listSpy).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText('Scope'), { target: { value: CHANNEL_ID } });
+    await waitFor(() => expect(lastQuery()).toMatchObject({ scope: CHANNEL_ID }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit actions.submit.label' }));
+    expect(await screen.findByRole('dialog', { name: 'Edit translation: Polski · B2B' })).toBeTruthy();
+  });
+
+  it('offers View, not Edit, to a reader without translations:write', async () => {
+    renderPage(['translations:read']);
+    expect(await screen.findByRole('button', { name: 'View actions.submit.label' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit actions.submit.label' })).toBeNull();
+    // Without platform.modules.read the module filter falls back to ids.
+    await waitFor(() => expect(screen.getByRole('option', { name: 'quote_requests' })).toBeTruthy());
+    expect(moduleNamesSpy).not.toHaveBeenCalled();
+  });
+
+  it('marks an empty cell as missing for a screen reader', async () => {
+    listSpy.mockResolvedValue({
+      items: [messageRow({ perLanguage: { en: { effective: { other: 'Send request' }, inheritedFrom: { layer: 'default', language: 'en' } }, pl: { effective: null, inheritedFrom: null } } })],
+      total: 1,
+      page: 1,
+      pageSize: 25,
+    });
+    renderPage();
+    await waitFor(() => expect(screen.getByText('actions.submit.label')).toBeTruthy());
+    expect(document.querySelector('.sr-only')?.textContent).toBe('Missing');
   });
 
   it('tells a reader without translations:read, and asks for nothing', async () => {

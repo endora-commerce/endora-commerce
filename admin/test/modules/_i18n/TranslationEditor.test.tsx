@@ -47,7 +47,7 @@ const onClose = vi.fn();
 const onChanged = vi.fn();
 
 function renderEditor(
-  options: { language?: string; scope?: string; permissions?: readonly string[]; target?: { namespace: string; key: string } } = {},
+  options: { language?: string; scope?: string; scopeLabel?: string; permissions?: readonly string[]; target?: { namespace: string; key: string } } = {},
 ): ReturnType<typeof renderWithSession> {
   const target = options.target ?? { namespace: 'customer_accounts', key: 'greeting' };
   return renderWithSession(
@@ -55,6 +55,7 @@ function renderEditor(
       target={{ surface: 'platform', ...target }}
       language={options.language ?? 'pl'}
       scope={options.scope ?? 'instance'}
+      {...(options.scopeLabel === undefined ? {} : { scopeLabel: options.scopeLabel })}
       languages={LANGUAGES}
       onClose={onClose}
       onChanged={onChanged}
@@ -295,6 +296,12 @@ describe('Settings → Translations — the editor (spec 206 WP-4)', () => {
       fireEvent.change(field(/^Text/), { target: { value: 'Hej, {name}' } });
       fireEvent.click(saveButton());
       expect(await screen.findByText(/Another administrator changed this text/)).toBeTruthy();
+      // The current text is shown beside the draft before anything replaces the draft.
+      const conflict = await screen.findByTestId('translation-conflict');
+      expect(within(conflict).getByText('Your text')).toBeTruthy();
+      expect(within(conflict).getByText('Hej, {name}')).toBeTruthy();
+      expect(await within(conflict).findByText('Siema, {name}')).toBeTruthy();
+      expect(field(/^Text/).value).toBe('Hej, {name}');
       fireEvent.click(screen.getByRole('button', { name: 'Load current text' }));
       await waitFor(() => expect(field(/^Text/).value).toBe('Siema, {name}'));
     });
@@ -328,6 +335,93 @@ describe('Settings → Translations — the editor (spec 206 WP-4)', () => {
         language: 'pl',
         salesChannelId: null,
       }));
+    });
+  });
+
+  describe('review fixes (designer review of #2439)', () => {
+    it('ties each refused form’s finding to its field, and moves focus to the summary above the fields', async () => {
+      entrySpy.mockResolvedValue(pluralEntry());
+      renderEditor({ language: 'pl', target: { namespace: 'carts', key: 'minicart.item_count' } });
+      await waitFor(() => expect(screen.getAllByRole('textbox')).toHaveLength(4));
+      fireEvent.change(field(/^Many/), { target: { value: '' } });
+      fireEvent.click(saveButton());
+      const summary = await screen.findByTestId('translation-findings-errors');
+      await waitFor(() => expect(document.activeElement).toBe(summary));
+      const many = field(/^Many/);
+      expect(many.getAttribute('aria-invalid')).toBe('true');
+      const describedBy = (many.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
+      const described = describedBy.map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+      expect(described).toMatch(/Write a text for this form/);
+      expect(field(/^Few/).getAttribute('aria-invalid')).toBeNull();
+      // The summary comes before the fields.
+      expect(summary.compareDocumentPosition(many) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('shows a finding only for the form that was left, until a save is attempted', async () => {
+      entrySpy.mockResolvedValue(pluralEntry());
+      renderEditor({ language: 'pl', target: { namespace: 'carts', key: 'minicart.item_count' } });
+      await waitFor(() => expect(screen.getAllByRole('textbox')).toHaveLength(4));
+      fireEvent.change(field(/^Many/), { target: { value: '' } });
+      fireEvent.change(field(/^Few/), { target: { value: '' } });
+      fireEvent.blur(field(/^Many/));
+      await waitFor(() => expect(field(/^Many/).getAttribute('aria-invalid')).toBe('true'));
+      expect(field(/^Few/).getAttribute('aria-invalid')).toBeNull();
+    });
+
+    it('names the language and the scope in the title', async () => {
+      renderEditor({ scope: CHANNEL_ID, scopeLabel: 'B2B' });
+      expect(await screen.findByRole('dialog', { name: 'Edit translation: Polski · B2B' })).toBeTruthy();
+    });
+
+    it('says View, not Edit, to a reader without translations:write', async () => {
+      renderEditor({ permissions: ['translations:read'] });
+      expect(await screen.findByRole('dialog', { name: 'View translation: Polski · Whole instance' })).toBeTruthy();
+    });
+
+    it('keeps Save disabled until a text changes, so an unchanged inherited text is not saved', async () => {
+      renderEditor();
+      await waitFor(() => expect(field(/^Text/).value).toBe('Witaj, {name}'));
+      expect(saveButton().disabled).toBe(true);
+      fireEvent.change(field(/^Text/), { target: { value: 'Cześć, {name}' } });
+      expect(saveButton().disabled).toBe(false);
+      fireEvent.change(field(/^Text/), { target: { value: 'Witaj, {name}' } });
+      expect(saveButton().disabled).toBe(true);
+    });
+
+    it('asks before Cancel drops a changed text, and closes at once when nothing changed', async () => {
+      const { unmount } = renderEditor();
+      await waitFor(() => expect(field(/^Text/).value).toBe('Witaj, {name}'));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+      unmount();
+      onClose.mockReset();
+
+      renderEditor();
+      await waitFor(() => expect(field(/^Text/).value).toBe('Witaj, {name}'));
+      fireEvent.change(field(/^Text/), { target: { value: 'Cześć, {name}' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(await screen.findByTestId('unsaved-changes-stay')).toBeTruthy();
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('unsaved-changes-discard'));
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
+
+    it('asks before Escape drops a changed text', async () => {
+      renderEditor();
+      await waitFor(() => expect(field(/^Text/).value).toBe('Witaj, {name}'));
+      fireEvent.change(field(/^Text/), { target: { value: 'Cześć, {name}' } });
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(await screen.findByTestId('unsaved-changes-stay')).toBeTruthy();
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('unsaved-changes-stay'));
+      await waitFor(() => expect(screen.queryByTestId('unsaved-changes-stay')).toBeNull());
+      expect(field(/^Text/).value).toBe('Cześć, {name}');
+    });
+
+    it('focuses the first field when it opens', async () => {
+      renderEditor();
+      await waitFor(() => expect(field(/^Text/).value).toBe('Witaj, {name}'));
+      await waitFor(() => expect(document.activeElement).toBe(field(/^Text/)));
     });
   });
 
