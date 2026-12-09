@@ -1,4 +1,4 @@
-import { LockMode } from '@mikro-orm/core';
+import { ForeignKeyConstraintViolationException, LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -34,6 +34,22 @@ interface ConfigWrite {
 /** 422 `CRM_WORKFLOW_INVALID`, naming the rule both where the contract reads it and as the refusal token. */
 function workflowInvalid(rule: OpportunityWorkflowRule, message: string): HttpError {
   return new HttpError(422, ERROR_CODES.CRM_WORKFLOW_INVALID, message, { rule, code: rule });
+}
+
+const TRIGGER_MAPPING_STATUS_FK = 'crm_quote_trigger_mappings_status_fk';
+
+/**
+ * Whether an error is the stage foreign key of `crm_quote_trigger_mappings` — a stage deleted
+ * after the mapping set read it. MikroORM wraps the driver's error and copies its fields; the
+ * constraint name is read from it, else from what it wraps.
+ */
+function isTriggerMappingStageGone(error: unknown): boolean {
+  if (!(error instanceof ForeignKeyConstraintViolationException) && (error as { code?: unknown } | null)?.code !== '23503') {
+    return false;
+  }
+  const named = (e: unknown): boolean => (e as { constraint?: unknown } | null | undefined)?.constraint === TRIGGER_MAPPING_STATUS_FK;
+  const e = error as { cause?: unknown; previous?: unknown };
+  return named(error) || named(e.cause) || named(e.previous);
 }
 
 /**
@@ -506,6 +522,24 @@ export class WorkflowConfigService {
             triggerCode: mapping.triggerCode,
             opportunityStatusCode: mapping.opportunityStatusCode,
           });
+        }
+        try {
+          await em.flush();
+        } catch (error) {
+          // A stage deleted between the read above and this insert: the delete holds the stage
+          // `for update`, so the insert waited for it and its foreign key found the stage gone —
+          // answered as a request sent after the delete is. (The other way round, the delete
+          // waits for this commit, then sees the mapping and refuses `CRM_STATUS_IN_TRIGGER_MAPPING`.)
+          if (isTriggerMappingStageGone(error)) {
+            throw Object.assign(
+              workflowInvalid(
+                'trigger_mapping_unknown_status',
+                'A quote trigger is mapped to an opportunity status that was deleted meanwhile.',
+              ),
+              { cause: error },
+            );
+          }
+          throw error;
         }
         return { before, after: { mappings: describe(input.mappings) } };
       },
