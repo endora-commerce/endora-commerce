@@ -392,6 +392,42 @@ describe('check:entry-presence over a package', () => {
 
     expect(only(dir, PRESENCE_RULE).findings).toEqual([]);
   });
+
+  // Review of #2412 / #2367 — a backend directory merely named `admin` stays in
+  // the population; only the browser tree at src/admin is skipped.
+  it('still reports a setInterval under src/backend/admin', () => {
+    const dir = fixture({
+      files: [
+        {
+          path: 'src/manifest.ts',
+          content: `export const manifest = { id: 'acme_loyalty', activation: { settingCode: 'loyalty.enabled', default: true } };\n`,
+        },
+        { path: 'src/backend/index.ts', content: 'export function registerModule(): void {}\n' },
+        {
+          path: 'src/backend/admin/x.ts',
+          content: [
+            'export function startPoll(): void {',
+            '  setInterval(async () => {',
+            '    await Promise.resolve();',
+            '  }, 5_000);',
+            '}',
+          ].join('\n'),
+        },
+      ],
+      emitted: [
+        {
+          path: 'dist/manifest.js',
+          content: `export const manifest = { id: 'acme_loyalty', activation: { settingCode: 'loyalty.enabled', default: true } };\n`,
+        },
+        { path: 'dist/backend/index.js', content: 'export function registerModule(): void {}\n' },
+      ],
+    });
+
+    const result = only(dir, PRESENCE_RULE);
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]?.message).toContain('setInterval');
+    expect(result.findings[0]?.message).toContain('isPresent');
+  });
 });
 
 /* ---------------------------------------------------- check:port-catches */
