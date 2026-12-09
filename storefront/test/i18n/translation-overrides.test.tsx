@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
-import { StorefrontTranslationOverridesResponseSchema } from '@endora-commerce/contracts';
+import { StorefrontTranslationOverridesResponseSchema, storefrontTranslationCacheTags } from '@endora-commerce/contracts';
 
 /**
  * Spec 206 WP-8 (`specs/206-module-translation-overrides/`, FR-003, FR-052, FR-054, T080) — an
@@ -37,7 +37,7 @@ vi.mock('react', async (importOriginal) => {
   };
 });
 
-const { loadTranslationOverrides, translationOverrideTags } = await import('../../lib/i18n/overrides');
+const { loadTranslationOverrides } = await import('../../lib/i18n/overrides');
 const { tForLocale, MESSAGES } = await import('../../lib/i18n/messages');
 const { TranslationOverridesProvider, useTranslator } = await import('../../lib/i18n/translation-overrides');
 const { SignOutButton } = await import('../../components/account/SignOutButton');
@@ -102,9 +102,12 @@ describe('loadTranslationOverrides — the fetch (FR-052)', () => {
     expect((init as RequestInit).headers).not.toHaveProperty('X-Sales-Channel');
   });
 
-  it('spells the tags the backend revalidates', () => {
-    expect(translationOverrideTags('de', 'retail')).toEqual(['i18n:storefront:de', 'i18n:storefront:de:retail']);
-    expect(translationOverrideTags('de', undefined)).toEqual(['i18n:storefront:de']);
+  it('tags the read with the spelling the backend revalidates, from the contracts', async () => {
+    answers.set('de|retail', delta('de', 'retail', {}));
+    answers.set('en|retail', delta('en', 'retail', {}));
+    await loadTranslationOverrides('de-DE', 'retail');
+    const tags = fetchMock.mock.calls.map(([, init]) => (init as { next?: { tags?: string[] } }).next?.tags);
+    expect(tags).toEqual([storefrontTranslationCacheTags('de', 'retail'), storefrontTranslationCacheTags('en', 'retail')]);
   });
 
   it('keeps each channel to its own wording', async () => {
@@ -241,6 +244,96 @@ describe('client components render the override (FR-054)', () => {
       </TranslationOverridesProvider>,
     );
     expect(html).toContain(MESSAGES['en-US']!['auth.signOut.button']);
+  });
+});
+
+/**
+ * Shared helpers that word a client component's text — the buy-action labels, the minimum
+ * statements — take the caller's translator, so the operator's wording reaches them too. One
+ * representative, `quoteAddButtonLabel` through `AddToRfqButton`, is rendered here; the guard below
+ * holds the rest of the client module graph.
+ */
+describe('shared helpers rendered in client components show the override', () => {
+  const OVERRIDES = {
+    locale: 'pl-PL',
+    entries: { 'product.quote.add': 'Poproś o wycenę', 'product.minimum.pieces': 'Najmniej {count} szt.' },
+    fallback: {},
+  };
+
+  it('AddToRfqButton words its button and its minimum with the provider’s overrides', async () => {
+    const { AddToRfqButton } = await import('../../components/rfq/AddToRfqButton');
+    const html = renderToString(
+      <TranslationOverridesProvider value={OVERRIDES}>
+        <AddToRfqButton productId="p1" productSlug="p1" productName="Bolt" locale="pl-PL" minOrderQuantity={10} />
+      </TranslationOverridesProvider>,
+    );
+    expect(html).toContain('Poproś o wycenę');
+    expect(html).toContain('Najmniej 10 szt.');
+  });
+
+  it('the helper words with the translator it is given, and the shipped text without one', async () => {
+    const { quoteAddButtonLabel } = await import('../../lib/buyActionLabels');
+    expect(quoteAddButtonLabel(false, 'pl-PL', tForLocale('pl-PL', OVERRIDES))).toBe('Poproś o wycenę');
+    expect(quoteAddButtonLabel(false, 'pl-PL')).toBe(MESSAGES['pl-PL']!['product.quote.add']);
+  });
+});
+
+/**
+ * In a module a client component imports — directly or through other modules — `tForLocale` may
+ * appear only as the fallback of a translator parameter (`t = tForLocale(locale)`,
+ * `props.t ?? tForLocale(locale)`): called outright, it answers the shipped text in the browser,
+ * where the request's overrides do not exist.
+ */
+describe('client module graph — no bare tForLocale', () => {
+  const ROOT = resolve(import.meta.dirname, '../..');
+
+  function sources(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) return entry.name === 'node_modules' || entry.name === '.next' ? [] : sources(path);
+      return /\.(ts|tsx)$/.test(entry.name) && !/\.test\./.test(entry.name) ? [path] : [];
+    });
+  }
+
+  function valueImports(file: string): string[] {
+    const source = readFileSync(file, 'utf8');
+    const out: string[] = [];
+    for (const match of source.matchAll(/^(?:import|export)\s+(?!type\b)[^;]*?from\s+['"](\.[^'"]+)['"]/gms)) {
+      const base = resolve(dirname(file), match[1]!);
+      const hit = [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`].find(
+        (candidate) => existsSync(candidate) && statSync(candidate).isFile(),
+      );
+      if (hit) out.push(hit);
+    }
+    return out;
+  }
+
+  it('every tForLocale call reachable from a client component is a translator fallback', () => {
+    const all = ['app', 'components', 'lib'].flatMap((dir) => sources(join(ROOT, dir)));
+    const isClient = (file: string) => /^['"]use client['"]/.test(readFileSync(file, 'utf8'));
+    const isServerAction = (file: string) => /^['"]use server['"]/.test(readFileSync(file, 'utf8'));
+    const graph = new Set<string>();
+    const stack = all.filter(isClient);
+    while (stack.length > 0) {
+      const file = stack.pop()!;
+      if (graph.has(file) || isServerAction(file)) continue;
+      graph.add(file);
+      stack.push(...valueImports(file));
+    }
+    expect(graph.size).toBeGreaterThan(100);
+
+    const offenders: string[] = [];
+    for (const file of graph) {
+      if (file.endsWith(join('lib', 'i18n', 'messages.ts'))) continue;
+      const source = readFileSync(file, 'utf8');
+      for (const match of source.matchAll(/\btForLocale\(/g)) {
+        const before = source.slice(Math.max(0, match.index - 4), match.index);
+        if (!/(=|\?\?)\s*$/.test(before)) {
+          offenders.push(`${relative(ROOT, file)}:${source.slice(0, match.index).split('\n').length}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 });
 
