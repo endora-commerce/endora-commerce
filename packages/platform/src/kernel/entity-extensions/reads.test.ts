@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { AwilixResolutionError, asFunction } from 'awilix';
 import type { EntityManager } from '@mikro-orm/core';
 import { ERROR_CODES, type EntityExtensionReadOptions } from '@endora-commerce/contracts';
 import { HttpError } from '../../http/error-envelope.js';
@@ -9,6 +10,7 @@ import { EntityExtensionLoaderRegistry } from './registry.js';
 import {
   createEntityExtensionReads,
   lazyEntityExtensionReads,
+  type EntityExtensionLoaderLookup,
   type EntityExtensionReads,
 } from './reads.js';
 
@@ -247,4 +249,28 @@ describe('lazyEntityExtensionReads', () => {
     );
   });
 
+  it('still raises a registered service’s own resolution failure', async () => {
+    const container = createRootContainer();
+    container.register({
+      entityExtensionReads: asFunction(
+        ({ somethingMissing }: { somethingMissing: EntityExtensionLoaderLookup }) =>
+          createEntityExtensionReads({ registry: somethingMissing, state: { isPresent: () => true } }),
+      ).singleton(),
+    });
+    const cradle = container.cradle as unknown as { entityExtensionReads: EntityExtensionReads };
+    const reads = lazyEntityExtensionReads(() => cradle.entityExtensionReads);
+    const error = await reads
+      .attach(HOST, records, { include: ['extensions.acme_links'] }, em)
+      .catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(AwilixResolutionError);
+    expect((error as Error).message).toContain('somethingMissing');
+  });
+
+  it('still raises any other error the resolver throws', async () => {
+    const boom = new Error('composition not ready');
+    const reads = lazyEntityExtensionReads(() => {
+      throw boom;
+    });
+    await expect(reads.attach(HOST, records, { include: ['extensions.acme_links'] }, em)).rejects.toBe(boom);
+  });
 });
