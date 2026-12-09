@@ -69,7 +69,7 @@
   "enums.commercialTerms.buyer": "Warunki kupującego",
   "enums.commercialTerms.payer": "Warunki płatnika",
   "enums.addressScope.all": "Wszystkie adresy rozliczeniowe",
-  "enums.addressScope.one": "Jeden adres rozliczeniowy",
+  "enums.addressScope.single": "Jeden adres rozliczeniowy",
   "enums.origin.operator": "Operator sklepu",
   "enums.origin.automation": "Automatyzacja",
   "enums.origin.request": "Prośba",

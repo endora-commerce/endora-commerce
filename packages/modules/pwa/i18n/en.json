@@ -37,7 +37,6 @@
   "push.audience.customers": "Specific customers",
   "push.send": "Send",
   "push.test": "Send test to me",
-  "push.queued": "Queued {count} notification(s).",
   "push.unconfigured": "Push is not configured. Generate VAPID keys and enable push first.",
   "push.subscribers": "Subscribers",
   "push.subscribers.active": "Active",

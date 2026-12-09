@@ -25,7 +25,7 @@ export const payerCommercialTermsLabels = defineEnumLabels<PayerCommercialTerms>
 
 export const relatedPayerAddressScopeLabels = defineEnumLabels<RelatedPayerAddressScopeKind>({
   all: 'enums.addressScope.all',
-  one: 'enums.addressScope.one',
+  one: 'enums.addressScope.single',
 });
 
 export const relatedPayerLinkOriginLabels = defineEnumLabels<RelatedPayerLinkOrigin>({

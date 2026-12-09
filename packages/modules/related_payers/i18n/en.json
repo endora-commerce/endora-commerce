@@ -69,7 +69,7 @@
   "enums.commercialTerms.buyer": "Buyer's terms",
   "enums.commercialTerms.payer": "Payer's terms",
   "enums.addressScope.all": "All billing addresses",
-  "enums.addressScope.one": "One billing address",
+  "enums.addressScope.single": "One billing address",
   "enums.origin.operator": "Operator",
   "enums.origin.automation": "Automation",
   "enums.origin.request": "Request",

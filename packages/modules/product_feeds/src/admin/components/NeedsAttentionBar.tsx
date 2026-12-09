@@ -52,7 +52,7 @@ export function NeedsAttentionBar(props: NeedsAttentionBarProps): ReactNode {
           <span>
             {affected.size === 1
               ? t('builder.needsAttention.one')
-              : t('builder.needsAttention', { count: affected.size })}
+              : t('builder.needsAttention.other', { count: affected.size })}
           </span>
         ) : null}
         {/* Clicking a name selects the field and moves focus to it — the fix is
