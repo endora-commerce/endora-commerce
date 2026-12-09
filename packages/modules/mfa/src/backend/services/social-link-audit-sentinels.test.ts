@@ -22,6 +22,7 @@ import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 import type { MfaSubjectRef } from '@endora-commerce/contracts';
 import { MfaSocialIdentity } from '../entities/mfa-social-identity.entity.js';
+import { MFA_ADMIN_SOCIAL_LINK_AUDIT_KEYS, MFA_SOCIAL_LINK_AUDIT_KEYS } from './social-link-audit-state.js';
 import { SocialLinkService } from './social-link-service.js';
 
 const ADMIN = '00000000-0000-4000-8000-0000000004a1';
@@ -167,5 +168,23 @@ describe('social sign-in link entries name the identity, never its e-mail, for a
     expect(h.entries[1]?.stateBefore).toMatchObject({ provider: 'microsoft', email: EMAIL, changedFields: WRITTEN_FIELDS });
     // The provider-side subject is not an id of a platform record: it stays out on both arms.
     expectNoAuditValues(h.entries, [SUB]);
+  });
+
+  it('records no key outside the allowlist on either arm', async () => {
+    const h = harness();
+    h.em.seed({ subjectType: 'customer', subjectId: CUSTOMER, provider: 'microsoft', providerSubject: OTHER_SUB, email: OTHER_EMAIL });
+    await run(() => h.service.link(customer, { provider: 'google', providerSubject: SUB, email: EMAIL }));
+    await run(() => h.service.unlink(customer, 'google'));
+    await run(() => h.service.link(admin, { provider: 'google', providerSubject: SUB, email: EMAIL }));
+    await run(() => h.service.unlink(admin, 'google'));
+
+    expect(h.entries).toHaveLength(4);
+    for (const entry of h.entries) {
+      const allowed = entry.objectType === 'admin_user' ? MFA_ADMIN_SOCIAL_LINK_AUDIT_KEYS : MFA_SOCIAL_LINK_AUDIT_KEYS;
+      for (const key of [...Object.keys(entry.stateBefore ?? {}), ...Object.keys(entry.stateAfter ?? {})]) {
+        expect(allowed, `${entry.action} on ${entry.objectType}: ${key}`).toContain(key);
+      }
+    }
+    expect(MFA_SOCIAL_LINK_AUDIT_KEYS.has('email')).toBe(false);
   });
 });
