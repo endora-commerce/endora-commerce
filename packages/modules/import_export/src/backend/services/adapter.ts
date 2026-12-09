@@ -102,6 +102,12 @@ export interface ImportExportAdapter {
    */
   exportTable?(): Promise<{ header: string[]; rows: string[][] }>;
   /**
+   * The adapter writes its cells with a spreadsheet guard of its own grammar, which its import
+   * undoes — the products file's text columns (FR-118). The export then only quotes them;
+   * every other adapter's cells take the shared `csvCell` guard.
+   */
+  guardsOwnCells?: true;
+  /**
    * Feature 174 (FR-048) — an import of this entity needs an import profile
    * (`422 IMPORT_PROFILE_REQUIRED` without one).
    */

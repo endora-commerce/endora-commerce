@@ -11,6 +11,7 @@ import {
   type PatchCmsPageRequest,
   isUuidShape,
 } from '@endora-commerce/contracts';
+import { escapeLikePattern } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { AuditState, CommandBus } from '@endora-commerce/platform/commands';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
@@ -534,11 +535,10 @@ export class CmsPageService {
       where.push('p.status = ?');
     }
     if (filters.q) {
-      params.push(`%${filters.q.toLowerCase()}%`);
+      const like = `%${escapeLikePattern(filters.q.toLowerCase())}%`;
       // R24: a page is found by its name or slug in any language too.
       where.push('(lower(p.name) like ? or lower(p.slug) like ? or lower(p.translations::text) like ?)');
-      params.push(`%${filters.q.toLowerCase()}%`);
-      params.push(`%${filters.q.toLowerCase()}%`);
+      params.push(like, like, like);
     }
 
     const rows = (await em.execute(

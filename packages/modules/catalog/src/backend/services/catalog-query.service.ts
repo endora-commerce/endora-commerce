@@ -96,6 +96,7 @@ import {
   isUuidShape,
   type ScopeLevel,
 } from '@endora-commerce/contracts';
+import { escapeLikePattern } from '@endora-commerce/contracts';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { HttpError } from '@endora-commerce/platform/http';
 import { encodeCursor, decodeCursor } from '@endora-commerce/platform/http';
@@ -1422,7 +1423,7 @@ export class CatalogQueryService {
     effective: EffectiveValueScope,
   ): Promise<ListingCondition> {
     const searchable = await this.#requireAttributeRead().listByFlag('isSearchable');
-    const like = `%${q}%`;
+    const like = `%${escapeLikePattern(q)}%`;
     const name = this.#effectiveNameExpr(ctx);
     const attributes = searchable.map((a) =>
       effectiveAttributeSql(a.key, a.scopeLevels, effective),

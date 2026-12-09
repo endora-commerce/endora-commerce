@@ -14,6 +14,7 @@ import {
   type MfaLoginPort,
   isUuidShape,
 } from '@endora-commerce/contracts';
+import { escapeLikePattern } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { hashPassword, verifyPassword } from '@endora-commerce/platform/kernel';
 import { randomUUID } from 'node:crypto';
@@ -447,8 +448,8 @@ export class AdminUserService {
     }
 
     const needle = trimmedQ.toLowerCase();
-    const prefix = `${needle}%`;
-    const contains = `%${needle}%`;
+    const prefix = `${escapeLikePattern(needle)}%`;
+    const contains = `%${escapeLikePattern(needle)}%`;
     // `em.execute`, so both reads run on the EntityManager's transaction
     // context when it has one; every value is a `?` placeholder the ORM escapes.
     const where = `where "deleted_at" is null

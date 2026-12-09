@@ -450,3 +450,29 @@ describe('performance', () => {
     expect(elapsed).toBeLessThan(1000);
   });
 });
+
+describe('cells a spreadsheet would read as a formula', () => {
+  const FORMULA: CsvExportRow = {
+    selectionKind: 'variant',
+    naturalKey: { productSku: '=HYPERLINK("http://x")', variantSku: '-RED' },
+    minQuantity: 1,
+    maxQuantity: null,
+    price: { type: 'amount', amount: '-3.0000' },
+  };
+
+  it('prefixes a key cell starting with =, +, - or @ with an apostrophe, and leaves a signed value alone', () => {
+    const lines = exportCsv([FORMULA], 'pl').slice(1).split('\r\n');
+    expect(lines[1]).toBe(`wariant;"'=HYPERLINK(""http://x"")";'-RED;;;;1;;kwota;-3,00`);
+  });
+
+  it('reads the exported file back as the keys it was written from', () => {
+    const result = parsed(exportCsv([FORMULA], 'en'));
+    expect(result.errors).toEqual([]);
+    expect(result.rows[0]!.input.key).toEqual({ productSku: '=HYPERLINK("http://x")', variantSku: '-RED' });
+  });
+
+  it('prefixes a refused line’s cells and its reason the same way', () => {
+    const text = refusedRowsCsv([{ cells: ['widget', '@SUM(A1)', '', '', '', '', '1', '', 'fixed', '1'], reason: '=x' }], 'en');
+    expect(text.slice(1).split('\r\n')[1]).toBe(`widget;'@SUM(A1);;;;;1;;fixed;1;'=x`);
+  });
+});

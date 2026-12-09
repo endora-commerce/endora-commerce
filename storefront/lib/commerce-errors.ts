@@ -64,6 +64,11 @@ const COMMERCE_API_ERROR_KEYS = {
   'ONE_CLICK_UNAVAILABLE.setting_disabled': 'commerce.error.ONE_CLICK_UNAVAILABLE.setting_disabled',
   'ONE_CLICK_UNAVAILABLE.missing_defaults': 'commerce.error.ONE_CLICK_UNAVAILABLE.missing_defaults',
   'VALIDATION_FAILED.too_many_items': 'commerce.error.VALIDATION_FAILED.too_many_items',
+  // A quick-order import refused before the file is read; the token names the limit it is over.
+  QUICK_ORDER_IMPORT_TOO_LARGE: 'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE',
+  'QUICK_ORDER_IMPORT_TOO_LARGE.file_bytes': 'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE.file_bytes',
+  'QUICK_ORDER_IMPORT_TOO_LARGE.expanded_bytes': 'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE.expanded_bytes',
+  'QUICK_ORDER_IMPORT_TOO_LARGE.rows': 'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE.rows',
   // `specs/154-sales-channel-access/` — the store refused the shopper rather than the action.
   SALES_CHANNEL_NOT_PERMITTED: 'auth.login.channelNotPermitted',
   SALES_CHANNEL_SIGN_IN_REQUIRED: 'access.signInRequired',

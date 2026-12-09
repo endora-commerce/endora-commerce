@@ -7,6 +7,7 @@ import type {
   AdminReturnsListResponse,
   BulkTransitionResult,
 } from '@endora-commerce/contracts';
+import { escapeLikePattern } from '@endora-commerce/contracts';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { orgConstraintFor, orgScopeSql } from '@endora-commerce/platform/tenancy';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
@@ -134,10 +135,10 @@ export class ReturnListService {
     if (query.origin === 'platform') Object.assign(where, { orderId: { $ne: null } });
     if (query.origin === 'off_platform_customer') Object.assign(where, { orderId: null, customerAccountId: { $ne: null } });
     if (query.origin === 'guest') Object.assign(where, { customerAccountId: null });
-    if (query.rmaNumber) Object.assign(where, { rmaNumber: { $ilike: `%${query.rmaNumber}%` } });
+    if (query.rmaNumber) Object.assign(where, { rmaNumber: { $ilike: `%${escapeLikePattern(query.rmaNumber)}%` } });
     if (query.q) {
       const q = query.q.trim();
-      const or: Array<FilterQuery<ReturnCase>> = [{ rmaNumber: { $ilike: `%${q}%` } }];
+      const or: Array<FilterQuery<ReturnCase>> = [{ rmaNumber: { $ilike: `%${escapeLikePattern(q)}%` } }];
       // An order id is matched only when the term is one: a uuid column compared
       // with any other text is a database error, not an empty result.
       if (isUuidShape(q)) or.push({ orderId: q });

@@ -4,6 +4,7 @@ import type {
   CatalogCategoryRecord,
   CatalogProductReadPort,
 } from '@endora-commerce/contracts';
+import { escapeLikePattern } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { randomUUID } from 'crypto';
 import type { EventBus } from '@endora-commerce/platform/events';
@@ -203,7 +204,7 @@ export class StockLevelService {
       params.push(filter.warehouseId);
     }
     if (trimmedQ) {
-      const needle = `%${trimmedQ}%`;
+      const needle = `%${escapeLikePattern(trimmedQ)}%`;
       where.push('(LOWER("p"."sku") LIKE ? or LOWER("p"."name"::text) LIKE ? or LOWER("p"."id"::text) LIKE ?)');
       params.push(needle, needle, needle);
     }

@@ -121,7 +121,11 @@ export const manifest = defineModuleManifest({
    * `details.code` token is the eligibility reason `#availability` answers;
    * the role's reasons are refused earlier, as `ORGANIZATION_PERMISSION_REQUIRED`.
    */
-  errorCodes: [{ code: 'ONE_CLICK_UNAVAILABLE', tokens: ['setting_disabled', 'missing_defaults'] }],
+  errorCodes: [
+    { code: 'ONE_CLICK_UNAVAILABLE', tokens: ['setting_disabled', 'missing_defaults'] },
+    // An import refused before the file is read; the token names the limit it is over.
+    { code: 'QUICK_ORDER_IMPORT_TOO_LARGE', tokens: ['file_bytes', 'expanded_bytes', 'rows'] },
+  ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   actions: [
