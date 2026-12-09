@@ -191,13 +191,24 @@ export function TranslationProvider(props: TranslationProviderProps): ReactNode 
   // language. The subject is the key in this language, and the outcome is part
   // of it: a key that stops resolving from `en` and starts resolving to a
   // placeholder is a different fact, and says so.
+  //
+  // An English fallback is reported once per language, naming the first key: a
+  // language no module ships (spec 206) falls back on nearly every key, and one
+  // line per key would be thousands saying the same thing. A placeholder — a key
+  // no language has — stays one line per key, because each is its own defect.
   const reportFallback = useCallback(
     (scope: string, key: string, outcome: ResolveOutcome): void => {
       if (!import.meta.env.DEV || outcome === 'requested') return;
-      const target = outcome === 'en' ? 'en' : 'placeholder';
+      if (outcome === 'en') {
+        warnOncePerSubject(
+          `fallback-en:${language}`,
+          `[i18n] ${language}: keys without a ${language} text fall back to English (first: ${scope}.${key})`,
+        );
+        return;
+      }
       warnOncePerSubject(
-        `missing:${language}:${scope}.${key}:${target}`,
-        `[i18n] missing ${language}: ${scope}.${key} → fell back to ${target}`,
+        `missing:${language}:${scope}.${key}:placeholder`,
+        `[i18n] missing ${language}: ${scope}.${key} → fell back to placeholder`,
       );
     },
     [language],

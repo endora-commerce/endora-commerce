@@ -1386,7 +1386,8 @@ the operator's translations and, for everything else, from English. Two helpers 
 `useTranslationContext()` cover what a plain `t()` cannot:
 
 - `tPlural(scope, key, count, params?)` — a counted sentence from the plural group `<key>.one` …
-  `<key>.other`. The group of the first language that has it (`<key>.other` present) answers — the
+  `<key>.other` — a group only when the English bundle has `<key>.other` and at least one other
+  category; a lone `<key>.other` is a message. The group of the first language that has it (`<key>.other` present) answers — the
   reader's, then English — and **that** language's rules select the form, so a Polish reader of an
   untranslated group reads the whole English group. `count` is offered as a placeholder; pass your
   own `count` to format the number. Never select a form with `Intl.PluralRules` yourself: ESLint

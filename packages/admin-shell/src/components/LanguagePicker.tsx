@@ -46,10 +46,15 @@ interface LanguageOption {
   completeness?: number;
 }
 
-/** The shipped languages, offered while the enabled list is unknown. */
-const SHIPPED_LANGUAGES: ReadonlyArray<{ code: TranslationLanguage; labelKey: string }> = [
-  { code: 'en', labelKey: 'profilePage.language.option.en' },
-  { code: 'pl', labelKey: 'profilePage.language.option.pl' },
+/**
+ * The shipped languages, offered while the enabled list is unknown — each in its
+ * own name, like the list the server sends, so the menu reads the same way
+ * whether or not that list has arrived. A language's name for itself is data,
+ * not interface copy, and is the same in every admin language.
+ */
+const SHIPPED_LANGUAGES: ReadonlyArray<LanguageOption> = [
+  { code: 'en', label: 'English', nativeLanguage: 'en' },
+  { code: 'pl', label: 'Polski', nativeLanguage: 'pl' },
 ];
 
 export function LanguagePicker(): ReactNode {
@@ -70,7 +75,8 @@ export function LanguagePicker(): ReactNode {
     getTranslationLanguages()
       .then(setEnabled)
       .catch((err: unknown) => {
-        // The shipped pair stays on offer; the next mount asks again.
+        // The shipped pair stays on offer, and the next opening asks again.
+        listRequested.current = false;
         if (import.meta.env.DEV) {
           console.warn('[i18n] language list fetch failed', err);
         }
@@ -80,7 +86,7 @@ export function LanguagePicker(): ReactNode {
   const options = useMemo<LanguageOption[]>(() => {
     const listed: LanguageOption[] =
       enabled === null
-        ? SHIPPED_LANGUAGES.map(({ code, labelKey }) => ({ code, label: t(labelKey) }))
+        ? [...SHIPPED_LANGUAGES]
         : enabled.map(({ code, nativeLabel, completeness }) => ({
             code,
             label: nativeLabel,
@@ -91,7 +97,7 @@ export function LanguagePicker(): ReactNode {
     return listed.some((option) => option.code === language)
       ? listed
       : [...listed, { code: language, label: language.toUpperCase() }];
-  }, [enabled, language, t]);
+  }, [enabled, language]);
 
   const percent = useMemo(
     () => new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 0 }),

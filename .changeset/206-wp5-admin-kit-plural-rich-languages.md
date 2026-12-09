@@ -8,7 +8,9 @@ language as `'en' | 'pl'`.
 
 - `useTranslationContext()` gains `tPlural(scope, key, count, params?)`: the plural group
   `<key>.one` … `<key>.other` of the first language that has it — the reader's, then English — with
-  the form selected by that language's rules, so a group is never mixed across languages. `count` is
+  the form selected by that language's rules, so a group is never mixed across languages. Whether
+  `key` is a plural group is the English source's to say — `<key>.other` plus at least one other
+  category; a lone `<key>.other` is a message, and `tPlural` answers the `scope.key` placeholder. `count` is
   offered as a placeholder; a `count` you pass wins. Replace
   ``t(`items.${new Intl.PluralRules(language).select(n)}`, { count: n })`` with
   `tPlural('<module>', 'items', n)`.

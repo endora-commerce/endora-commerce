@@ -14,6 +14,7 @@
 import {
   PLURAL_CATEGORIES,
   formatPlain,
+  isSourcePluralGroup,
   resolvePluralGroup,
   type PluralCategory,
   type PluralForms,
@@ -85,12 +86,18 @@ export interface ResolvePluralArgs extends ResolveArgs {
 /**
  * A counted sentence: the plural group `key.<category>` of the first language
  * that has it (`key.other` present) — the reader's, then English — with the
- * form selected by **that** language's rules. Forms are never mixed across
+ * form selected by **that** language's rules. Whether `key` is a plural group
+ * at all is the English source's to say (`isSourcePluralGroup`: `key.other`
+ * and at least one other category): a lone `key.other`, such as the label of
+ * an enum value `other`, is a message and answers the `scope.key` placeholder.
+ * Without an English bundle (a degraded load) the reader's bundle decides. Forms are never mixed across
  * languages. `count` is offered as a placeholder; a caller-supplied `count`
  * (a number formatted for the reader) wins.
  */
 export function resolvePlural(args: ResolvePluralArgs): ResolveResult {
   const { scope, key, language, bundle, fallbackBundle, count, params } = args;
+  const english = language === FALLBACK_LANGUAGE ? bundle : (fallbackBundle ?? bundle);
+  if (!isSourcePluralGroup(english[scope] ?? {}, key)) return { value: `${scope}.${key}`, outcome: 'placeholder' };
   const chain = language === FALLBACK_LANGUAGE ? [language] : [language, FALLBACK_LANGUAGE];
   const lookup = (candidate: string): PluralForms | undefined => {
     const source = candidate === language ? bundle : fallbackBundle;

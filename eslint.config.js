@@ -308,7 +308,12 @@ export function pluralRulesSelectors() {
   const message =
     "Select plural forms with the admin kit's `tPlural(scope, key, count, params)` (useTranslationContext), " +
     'not with Intl.PluralRules: a group falls back to English as a whole, with English rules (spec 206, FR-015).';
-  return ["MemberExpression[object.name='Intl'][property.name='PluralRules']"].map((selector) => ({
+  return [
+    // `Intl.PluralRules`, `globalThis.Intl.PluralRules`, `window.Intl.PluralRules`.
+    "MemberExpression[property.name='PluralRules']:matches([object.name='Intl'], [object.property.name='Intl'])",
+    // `const { PluralRules } = Intl`.
+    "VariableDeclarator[init.name='Intl'] > ObjectPattern > Property[key.name='PluralRules']",
+  ].map((selector) => ({
     selector,
     message,
   }));
