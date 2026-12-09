@@ -73,6 +73,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `open-crm-workflow` | `/crm/workflow` | `crm:configure` |
 | `open-opportunities` | `/crm/opportunities` | `crm:read` |
 | `open-opportunity-board` | `/crm/board` | `crm:read` |
+| `open-quotes-board` | `/crm/board` | `crm:read` |
 
 ## Settings
 
