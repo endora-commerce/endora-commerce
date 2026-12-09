@@ -463,6 +463,13 @@ green by the reviewer, not the author.
 - [ ] T057 [B] `SHELL/components/AppShell.tsx`: sidebar, palette and quick actions pass through
   the updated predicate; re-read flags after a settings write. Tests in
   `admin/test/components/AppShell.surface-flags.test.tsx` (new) beside `AppShell.palette.test.tsx`.
+  *Built 2026-12-09: sidebar entries, the palette's Navigate rows and the dashboard quick actions
+  go through the predicate with `whenSetting`; the Settings screen re-reads the presence payload
+  after a write. **Open — plan gap:** a manifest palette action's `whenSetting` reaches nothing:
+  actions are stored in `module_actions` and filtered server-side by `admin_actions`
+  (`listVisibleForOperator`), whose row and `AdminActionView` carry no condition. Closing it needs
+  `admin_actions` (column + migration, or a read of the manifests, the filter, and a cache drop on
+  a flag change) — outside stream B's files. Until then T066 must not rely on it.*
 - [ ] T058 [B] `check:admin-zones` lists forwards; `check:release-intent` derivation of the new
   declaration fields if the comparison needs it (`backend/scripts/lib/contract-surface.ts`). Tests
   beside the scripts.

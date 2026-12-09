@@ -14,7 +14,7 @@ import type {
   SettingDto,
   SettingGroupDto,
 } from '@endora-commerce/contracts';
-import { apiClient, ApiError, cn, normalize } from '@endora-commerce/admin-kit/lib';
+import { apiClient, ApiError, cn, normalize, useModulePresenceRefresh } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, PageHeader, Select } from '@endora-commerce/admin-kit/ui';
 import { settingsClient } from '../api/settings-client.js';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -88,6 +88,10 @@ export function SettingsPage(): ReactNode {
   // context it is read in has to be the current one. Written where the state
   // is set, in `switchChannelContext`.
   const channelContextRef = useRef<string | null>(channelContext);
+  // `specs/203-quote-led-crm/` R-11 — a setting declared `surfaceFlag: true` travels on the
+  // presence payload, so a write re-reads it: the sidebar and the palette follow the new value
+  // without a reload. A no-op where no presence provider is mounted.
+  const refreshPresence = useModulePresenceRefresh();
 
   const refresh = useCallback(
     async (): Promise<void> => {
@@ -407,9 +411,10 @@ export function SettingsPage(): ReactNode {
           : t('editor.savedNotice', { count: savedCodes.size }),
       );
     }
+    if (savedCodes.size > 0) void refreshPresence();
     await refresh();
     setSaving(false);
-  }, [allDirtySettings, channelContext, drafts, labels, refresh, t, confirm]);
+  }, [allDirtySettings, channelContext, drafts, labels, refresh, refreshPresence, t, confirm]);
 
   const resetSetting = useCallback(
     async (code: string): Promise<void> => {
@@ -431,6 +436,7 @@ export function SettingsPage(): ReactNode {
           code,
           isChannelMode ? [channelContext!] : undefined,
         );
+        void refreshPresence();
         await refresh();
       } catch (err) {
         setError(err instanceof ApiError ? err.envelope.error.message : 'Reset failed.');
@@ -438,7 +444,7 @@ export function SettingsPage(): ReactNode {
         setResettingCode(null);
       }
     },
-    [channelContext, findSetting, refresh, confirm, t],
+    [channelContext, findSetting, refresh, refreshPresence, confirm, t],
   );
 
   return (
