@@ -609,7 +609,7 @@ function checkedDeclaration(
   const { moduleId, ...shape } = declaration;
   const parsed = CommandMiddlewareDeclarationSchema.safeParse(shape);
   if (parsed.success) return parsed.data;
-  const problems = parsed.error.issues.map((issue) => `${issue.path.join('.') || '(declaration)'}: ${issue.message}`);
+  const problems = parsed.error.issues.map((issue) => `${issue.path.map(String).join('.') || '(declaration)'}: ${issue.message}`);
   throw new Error(
     `[command-middleware] module '${moduleId}' declares command middleware '${String(shape.id)}' in a shape ` +
       `the manifest schema refuses (${problems.join('; ')}). Correct the manifest's \`commandMiddleware\`; ` +
