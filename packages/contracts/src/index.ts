@@ -74,6 +74,10 @@ export * from './i18n.js';
 export * from './platform-language.js';
 export * from './accept-language.js';
 export * from './admin-i18n.js';
+// Operator-editable module translations (specs/206-module-translation-overrides/):
+// the message format toolkit and the editor/storefront/CSV shapes.
+export * from './translation-messages.js';
+export * from './translation-overrides.js';
 export {
   // `cmsPageStatusSchema` and `CmsPageStatus` are on this list because feature
   // 105 removed the file that used to supply them to the barrel. Both files

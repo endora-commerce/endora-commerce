@@ -75,9 +75,17 @@ export const moduleVersionRe = /^\d+\.\d+\.\d+(?:-[a-z0-9.]+)?$/;
  * language and registers the bundle into `translation_bundles`. Default
  * `bundlesDir` is `'i18n'` — every module that ships translations is
  * expected to follow this convention.
+ *
+ * `overridesDir` (spec 206) — **overlay modules only**: a directory of
+ * `<namespace>.<language>.json` files, flat `key → string`, plural groups as
+ * suffixed keys, laid over the owning module's bundle at instance scope. A
+ * core or package manifest declaring it is refused at composition
+ * (`I18N_OVERRIDES_NOT_OFFERED`); that check is the lifecycle's, not this
+ * schema's, because only composition knows how a module was discovered.
  */
 export const ModuleI18nManifestSchema = z.object({
   bundlesDir: z.string().min(1).default('i18n'),
+  overridesDir: z.string().min(1).optional(),
 });
 export type ModuleI18nManifest = z.infer<typeof ModuleI18nManifestSchema>;
 

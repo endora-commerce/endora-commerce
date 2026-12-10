@@ -2873,7 +2873,7 @@
   "errors.COMMAND_ERASURE_UNBOUND": "This change was refused because it claimed to erase personal data without the platform's permission to do so. Nothing was saved; ask the administrator of the installed extensions.",
   "errors.COMMAND_BUYER_SELF_SERVICE_UNBOUND": "This change was refused because it claimed to be a buyer's own change without the platform's permission to do so. Nothing was saved; ask the administrator of the installed extensions.",
   "errors.COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND": "This change was refused because an installed module asked for it on a buyer's behalf without the platform's permission to do so. Nothing was saved; ask the administrator of the installed extensions.",
-  "errors.ENTITY_EXTENSION_UNCLAIMED": "No installed module provides “{path}” for this record type.",
+  "errors.ENTITY_EXTENSION_UNCLAIMED": "One or more requested extensions are not provided by any installed module for this record type.",
   "errors.COMMAND_OUTBOX_NOT_DEAD": "Only a failed delivery can be retried. This one is already waiting, in progress or delivered.",
   "errors.OUTBOUND_DESTINATION_NOT_ALLOWED": "This address is not allowed: it must point at a public address. Choose an address outside the internal network; the person who runs the platform can list an internal network in OUTBOUND_ALLOWED_CIDRS.",
   "pageBuilder.emailPreview.title": "Preview email",
