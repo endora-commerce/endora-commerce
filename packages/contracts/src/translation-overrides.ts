@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { isoDateTimeSchema } from './common.js';
 import { dataEnvelope } from './envelopes.js';
 import { TranslationLanguageSchema } from './platform-language.js';
-import { PLURAL_CATEGORIES, TRANSLATION_FINDING_CODES } from './translation-messages.js';
+import { PLURAL_CATEGORIES, TRANSLATION_FINDING_CODES, TRANSLATION_FORM_MAX_CHARACTERS } from './translation-messages.js';
 
 // ---------------------------------------------------------------------------
 // Vocabulary
@@ -40,7 +40,15 @@ export const PluralCategorySchema = z.enum(PLURAL_CATEGORIES);
  * category for a plural group. Which categories a language requires is
  * `validateOverride`'s finding (`PLURAL_FORM_MISSING`, 422), not this schema's.
  */
-export const TranslationFormsSchema = z.partialRecord(PluralCategorySchema, z.string());
+export const TranslationFormsSchema = z.partialRecord(
+  PluralCategorySchema,
+  z.string().refine(
+    // `TOO_LONG`'s limit, in characters (code points). The code-unit bound is
+    // checked first, so an oversized body is refused without being walked.
+    (text) => text.length <= 2 * TRANSLATION_FORM_MAX_CHARACTERS && [...text].length <= TRANSLATION_FORM_MAX_CHARACTERS,
+    { message: `A form holds at most ${TRANSLATION_FORM_MAX_CHARACTERS} characters.` },
+  ),
+);
 export type TranslationForms = z.infer<typeof TranslationFormsSchema>;
 
 /**
@@ -125,6 +133,12 @@ export const TranslationOverrideStateSchema = z.object({
   forms: TranslationFormsSchema,
   status: TranslationOverrideStatusSchema,
   revision: z.number().int().min(1),
+  /**
+   * The scope the override is held at, given only when it differs from the
+   * requested one: an orphaned channel override listed at the instance scope
+   * under `filter=status:orphaned`, whose channel no longer exists.
+   */
+  salesChannelId: z.string().uuid().nullable().optional(),
 });
 
 export const TranslationRowLanguageSchema = z.object({
@@ -357,12 +371,20 @@ export const ImportTranslationsResponseSchema = dataEnvelope(
  */
 export const TRANSLATIONS_CHANGED_EVENT = 'i18n.translations.changed';
 
-export const TranslationsChangedEventPayloadSchema = z.object({
-  surface: TranslationSurfaceSchema,
-  language: TranslationLanguageSchema,
-  /** A consumer caching instance wording ignores `channel`. */
-  scope: z.enum(['instance', 'channel']),
-});
+export const TranslationsChangedEventPayloadSchema = z.union([
+  z.object({
+    surface: TranslationSurfaceSchema,
+    language: TranslationLanguageSchema,
+    /** A consumer caching instance wording ignores `channel`. */
+    scope: z.enum(['instance', 'channel']),
+  }),
+  /**
+   * A full drop (spec 206, WP-6): a reconnect that may have missed messages, a
+   * message `_i18n` could not read, a reset after a reconcile. It names no
+   * language and no surface; every derived cache drops everything.
+   */
+  z.object({ scope: z.literal('all') }).strict(),
+]);
 export type TranslationsChangedEventPayload = z.infer<typeof TranslationsChangedEventPayloadSchema>;
 
 /** The cross-process message `_i18n` publishes after an override Command commits. */

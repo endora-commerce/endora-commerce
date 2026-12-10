@@ -120,8 +120,8 @@ stage 2); older audit entries are not served here (O-4).
 | Method + path | Query | Answer |
 | --- | --- | --- |
 | `GET /api/v1/admin/price-books/:id/price-history` | `limit`, `cursor` | `PriceBookHistoryChange[]`, newest first `(at desc, id desc)`: `id, action, actor, at, headerBefore, headerAfter, lineCount` |
-| `GET /api/v1/admin/price-books/:id/price-history/:changeId/lines` | `limit`, `cursor` | `PriceBookHistoryLine[]` of one change, `seq` ascending |
-| `GET /api/v1/admin/price-books/:id/price-history/products/:productId` | `limit`, `cursor` | `PriceBookHistoryProductLine[]`: the product's own lines **and its variants'**, `(at desc, changeId desc, seq asc)`, each with `changeId, at, action, actor`. Category, attribute and all-products lines are not a product's and are not included |
+| `GET /api/v1/admin/price-books/:id/price-history/:changeId/lines` | `limit`, `cursor`, `lang` | `PriceBookHistoryLine[]` of one change, `seq` ascending |
+| `GET /api/v1/admin/price-books/:id/price-history/products/:productId` | `limit`, `cursor`, `lang` | `PriceBookHistoryProductLine[]`: the product's own lines **and its variants'**, `(at desc, changeId desc, seq asc)`, each with `changeId, at, action, actor`. Category, attribute and all-products lines are not a product's and are not included |
 
 - **Permission and scope:** `price_lists:read`. The book is loaded as `GET /:id` loads it, so a book
   out of the caller's reach is `404 NOT_FOUND`, identical to an unknown id. Every read filters by that
@@ -151,8 +151,13 @@ stage 2); older audit entries are not served here (O-4).
   are the row price union (`fixed | percent | amount`), `null` on an added line's before side and a
   removed line's after side. Amounts are the stored decimal strings (`0.0125`, `-1.2345`), never
   rounded.
-- **Ids only.** Labels (products, variants, categories, organizations, a deleted entity's fallback)
-  are the admin panel's (#470 stage 4).
+- **Labels** (the stage 3 amendment made with stage 4): every line carries `labels`, the
+  `PriceBookRow` labels `{productName, productSku, variantLabel, variantSku, categoryPath,
+  attributeLabel, attributeValueLabel}`, resolved as `GET …/:id/rows` resolves them — one read per
+  target kind for the page, in the label language (`?lang=`, else the caller's own). A soft-deleted
+  product keeps its name; a target gone from the catalogue has `null` names and its line is still
+  served. Header sides carry ids: organization and customer-group names are the admin panel's,
+  read through the `targets/*` routes under the caller's reach.
 
 ## Removed (same release)
 

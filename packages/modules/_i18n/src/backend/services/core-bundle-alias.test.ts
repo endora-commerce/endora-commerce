@@ -50,16 +50,21 @@ interface StoredRow {
 
 /** The real service over rows shaped as `translation_bundles` stores them. */
 function serviceOver(rows: readonly StoredRow[]): I18nService {
+  // Answers the two reads the snapshot store makes (spec 206): the
+  // language's bundle rows, and the override revision with its instance
+  // overrides (none here) in one statement.
   const em = {
-    execute: async (_sql: string, [language]: readonly string[]) => [
-      {
-        max: rows
-          .filter((row) => row.languageCode === language)
-          .reduce((highest, row) => Math.max(highest, row.version), 0),
-      },
-    ],
-    find: async (_entity: unknown, where: { languageCode: Language }) =>
-      rows.filter((row) => row.languageCode === where.languageCode),
+    execute: async (sql: string, params: readonly string[] = []) => {
+      if (sql.includes('"translation_bundles"')) {
+        return rows
+          .filter((row) => row.languageCode === params[0])
+          .map((row) => ({ module_id: row.moduleId, entries: row.entries, version: row.version }));
+      }
+      if (sql.includes('"translation_override_revision"')) {
+        return [{ revision: 0, namespace: null, key: null, shape: null, forms: null, status: null }];
+      }
+      return [];
+    },
   };
   return new I18nService({
     em: (() => em) as unknown as ConstructorParameters<typeof I18nService>[0]['em'],

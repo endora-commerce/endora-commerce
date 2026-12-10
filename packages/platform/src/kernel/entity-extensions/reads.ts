@@ -1,4 +1,5 @@
 import type { EntityManager } from '@mikro-orm/core';
+import { AwilixResolutionError } from 'awilix';
 import {
   ENTITY_EXTENSION_INCLUDE_MAX,
   ERROR_CODES,
@@ -136,19 +137,47 @@ export function createEntityExtensionReads(deps: {
 
 const NO_LOADERS: EntityExtensionLoaderLookup = { loaderFor: () => undefined };
 
+/** The container name a host module resolves the reads service under. */
+const READS_NAME = 'entityExtensionReads';
+
+/**
+ * Whether `error` is the container saying that nothing is registered under
+ * {@link READS_NAME} itself — the name is the one that failed and it was asked
+ * for directly, not on the way to something else, and the failure is not a
+ * lifetime refusal (which awilix words on the same first line). A registered
+ * service whose own dependencies fail to resolve names that dependency, so it
+ * is not this.
+ */
+function isReadsUnregistered(error: unknown): boolean {
+  if (!(error instanceof AwilixResolutionError)) return false;
+  const [firstLine, ...rest] = error.message.split(/\r?\n/);
+  const path = rest.find((line) => line.startsWith('Resolution path:'));
+  return firstLine === `Could not resolve '${READS_NAME}'.` && path === `Resolution path: ${READS_NAME}`;
+}
+
 /**
  * The reads service as a host module holds it: resolved only when a read names
  * an `include`, so a read without one costs nothing and needs no registration.
- * `resolve` answering `undefined` — a hand-built service with no composition
- * behind it — reads as a composition with no loader: every include is
- * unclaimed.
+ * No service — `resolve` answering `undefined` (a hand-built service with no
+ * composition behind it), or a container with nothing registered under
+ * `entityExtensionReads` (a composition root that registers no reads service)
+ * — reads as a composition with no loader: every include is unclaimed. Any
+ * other failure to resolve is the read's error.
  */
 export function lazyEntityExtensionReads(resolve: () => EntityExtensionReads | undefined): EntityExtensionReads {
   const none = createEntityExtensionReads({ registry: NO_LOADERS, state: { isPresent: () => false } });
+  const resolved = (): EntityExtensionReads => {
+    try {
+      return resolve() ?? none;
+    } catch (error) {
+      if (isReadsUnregistered(error)) return none;
+      throw error;
+    }
+  };
   return {
-    attach(host, records, options, em) {
-      if (options?.include === undefined || options.include.length === 0) return Promise.resolve(records);
-      return (resolve() ?? none).attach(host, records, options, em);
+    async attach(host, records, options, em) {
+      if (options?.include === undefined || options.include.length === 0) return records;
+      return resolved().attach(host, records, options, em);
     },
   };
 }

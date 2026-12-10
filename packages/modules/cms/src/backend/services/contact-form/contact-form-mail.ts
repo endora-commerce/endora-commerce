@@ -1,4 +1,10 @@
-import type { ContactFormSubmission } from '@endora-commerce/contracts';
+import {
+  renderHtml,
+  renderPlain,
+  type ContactFormSubmission,
+  type MessageNodes,
+  type MessageValues,
+} from '@endora-commerce/contracts';
 
 /**
  * Feature 169 (data-model §3.3) — the e-mail a contact-form submission becomes, composed in
@@ -8,8 +14,19 @@ import type { ContactFormSubmission } from '@endora-commerce/contracts';
  * mailer's delivery record keeps the subject, and the owner's "no database storage" forbids
  * putting submitted text there. Everything the shopper typed is in the body only, escaped in
  * the HTML alternative.
+ *
+ * A sentence may carry formatting tags (spec 206, FR-039): the translator answers it as nodes,
+ * and this file renders them — `<strong>`, `<em>` and every text and value escaped in the HTML
+ * part, the words alone in the text part and the subject. No markup is ever taken from the
+ * translation, and nothing here supplies a link address, so a link renders as its text.
  */
-export type ContactFormTranslate = (key: string, params?: Record<string, string | number>) => Promise<string>;
+export type ContactFormTranslate = (key: string) => Promise<MessageNodes>;
+
+/** One sentence, rendered for both parts. */
+interface Sentence {
+  readonly text: string;
+  readonly html: string;
+}
 
 export interface ContactFormMail {
   subject: string;
@@ -35,18 +52,23 @@ export async function composeContactFormMail(input: {
   translate: ContactFormTranslate;
 }): Promise<ContactFormMail> {
   const { submission, channelName, translate } = input;
-  const t = (key: string, params?: Record<string, string | number>) => translate(`contactForm.mail.${key}`, params);
+  const t = async (key: string, values?: MessageValues): Promise<Sentence> => {
+    const nodes = await translate(`contactForm.mail.${key}`);
+    return { text: renderPlain(nodes, values), html: renderHtml(nodes, values) };
+  };
+  /** What the shopper typed or chose: never a translation, always escaped as a whole. */
+  const typed = (value: string): Sentence => ({ text: value, html: escapeHtml(value) });
 
-  const subject = await t('subject', { channel: channelName });
+  const subject = (await t('subject', { channel: channelName })).text;
   const heading = await t('heading', { channel: channelName });
 
-  const rows: Array<{ label: string; value: string }> = [];
+  const rows: Array<{ label: Sentence; value: string }> = [];
   for (const key of LEADING_FIELDS) {
     const value = submission[key];
     if (typeof value === 'string' && value !== '') rows.push({ label: await t(`field.${key}`), value });
   }
   if (submission.choice !== undefined && submission.choiceLabel !== undefined) {
-    rows.push({ label: submission.choiceLabel, value: submission.choice });
+    rows.push({ label: typed(submission.choiceLabel), value: submission.choice });
   }
 
   const messageLabel = await t('field.message');
@@ -58,37 +80,37 @@ export async function composeContactFormMail(input: {
   const replyHint = await t('replyHint');
 
   const text = [
-    heading,
+    heading.text,
     '',
-    ...rows.map((row) => `${row.label}: ${row.value}`),
+    ...rows.map((row) => `${row.label.text}: ${row.value}`),
     '',
-    `${messageLabel}:`,
+    `${messageLabel.text}:`,
     submission.message,
     '',
-    ...consents,
-    ...(page ? [`${page.label}: ${page.value}`] : []),
+    ...consents.map((line) => line.text),
+    ...(page ? [`${page.label.text}: ${page.value}`] : []),
     '',
-    replyHint,
+    replyHint.text,
   ].join('\n');
 
   const cell = 'padding:4px 12px 4px 0;vertical-align:top;';
   const html = [
     '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#15202b;">',
-    `<p style="margin:0 0 16px;font-size:16px;"><strong>${escapeHtml(heading)}</strong></p>`,
+    `<p style="margin:0 0 16px;font-size:16px;"><strong>${heading.html}</strong></p>`,
     rows.length > 0
       ? `<table role="presentation" style="border-collapse:collapse;margin:0 0 16px;">${rows
           .map(
             (row) =>
-              `<tr><th scope="row" style="${cell}text-align:left;font-weight:600;">${escapeHtml(row.label)}</th>` +
+              `<tr><th scope="row" style="${cell}text-align:left;font-weight:600;">${row.label.html}</th>` +
               `<td style="${cell}">${escapeHtml(row.value)}</td></tr>`,
           )
           .join('')}</table>`
       : '',
-    `<p style="margin:0 0 4px;font-weight:600;">${escapeHtml(messageLabel)}</p>`,
+    `<p style="margin:0 0 4px;font-weight:600;">${messageLabel.html}</p>`,
     `<p style="margin:0 0 16px;white-space:pre-wrap;">${escapeHtml(submission.message)}</p>`,
-    ...consents.map((line) => `<p style="margin:0;">${escapeHtml(line)}</p>`),
-    page ? `<p style="margin:8px 0 0;">${escapeHtml(page.label)}: ${escapeHtml(page.value)}</p>` : '',
-    `<p style="margin:16px 0 0;color:#5b6773;">${escapeHtml(replyHint)}</p>`,
+    ...consents.map((line) => `<p style="margin:0;">${line.html}</p>`),
+    page ? `<p style="margin:8px 0 0;">${page.label.html}: ${escapeHtml(page.value)}</p>` : '',
+    `<p style="margin:16px 0 0;color:#5b6773;">${replyHint.html}</p>`,
     '</div>',
   ].join('');
 

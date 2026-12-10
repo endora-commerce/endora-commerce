@@ -91,6 +91,12 @@ describe('AdminActionsService presence-refresh window (integration)', () => {
     const state = new ModuleEffectiveState(cache);
 
     const i18nStub: AdminI18nTranslatePort = {
+      translatePlural: async () => {
+        throw new Error('translatePlural is not used here');
+      },
+      translateRich: async () => {
+        throw new Error('translateRich is not used here');
+      },
       translate: async (moduleId, key): Promise<string> => `${moduleId}:${key}`,
     };
     const permissionStub: Pick<PermissionReadPort, 'listPermissions'> = {

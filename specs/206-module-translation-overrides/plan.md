@@ -127,7 +127,7 @@ e-mails), and its breaking changes are better taken in 0.115.0 than carried.
 | --- | --- | --- | --- | --- |
 | Instance snapshot + catalogue | each backend process | `language` | `translation_bundles` rows of the shipped language (or none) + overlay files + instance override rows, merged; plural groups expanded; catalogue derived | Redis `b2b:_i18n:translations-changed` (instance scope, that language); reconcile; module-state change (`InProcessCacheRegistry`, `invalidateOnModuleStateChange: true`); 5 s TTL only while the subscriber is down; generation counter |
 | Channel delta | each backend process | `(language, channelId)` | channel override rows | same Redis channel (that channel); sales-channel lifecycle events |
-| Enabled languages | each backend process | — | `LanguageReadPort.listActive()` | `languages.changed` |
+| Enabled languages | each backend process | — | `LanguageReadPort.listActive()` | `languages.changed` in the writing process, which then publishes `{ languages: true }` on the same Redis channel so every other process re-reads; a read of a set older than 30 s re-reads it in the background (backstop for a missed message) |
 | Admin bundle | browser | URL + `ETag` | `GET /api/v1/admin/i18n/bundles` | ETag `"<lang>.<bundleVersion>.<overrideRevision>"`, `no-cache` → 304 |
 | Storefront delta | Next data cache per storefront server | URL (`language`, `salesChannel`) | `GET /api/v1/i18n/storefront-overrides` | tags `i18n:storefront:<lang>` (instance change) and `i18n:storefront:<lang>:<channel>` (channel change) posted by `StorefrontRevalidator`; `revalidate: 300` bounds other replicas |
 | Palette | `admin_actions` per process | `language` | as today | `i18n.translations.changed` with `scope: instance` |
@@ -158,16 +158,27 @@ an unchanged bundle — a 304 regardless.
 | WP | Module | Migration | Contents |
 | --- | --- | --- | --- |
 | WP-2 | `_i18n` | `migration:new` "translation overrides" | `translation_overrides`, its indexes and checks, `translation_overrides_revision_seq` |
+| WP-3 | `_i18n` | `migration:new` "translation override editor" | `translation_overrides.base_forms_at_save` (jsonb, null); the one-row counter `translation_override_revision`, seeded from the sequence, which it drops |
 | WP-7 | `_i18n` | `migration:new` "translation catalogue snapshots" | `translation_catalogue_snapshots` |
 
-Both: `pnpm --filter backend run composer:generate` and commit the regenerated registry in the same
+Each: `pnpm --filter backend run composer:generate` and commit the regenerated registry in the same
 PR (an unregistered migration silently does not run). No backfill.
 
 ## Commands
 
 `i18n.translation_override.set`, `.reverted` (instance), `.reset` (channel), `.reviewed`, `.deleted`
 (orphan) — WP-3; `.imported`, `.renamed` (system) — WP-9. Each records surface, namespace, key,
-language, `salesChannelId`, and the full row before and after.
+language, `salesChannelId`, and the full row before and after, forms included, with `changedFields`
+in `stateAfter`.
+
+- `.set` writes, beside `base_hash`, the inherited text it was taken from in `base_forms_at_save`;
+  `.reviewed` re-records both. The entry route serves `previousBase` of a `base_changed` override
+  from that column — the audit trail is never read back for it.
+- Each Command bumps the override revision (`translation_override_revision`, one row) inside its own
+  transaction, so the revision commits with the rows; the snapshot reads the counter and the instance
+  rows in one statement, so a fill never pairs rows from before a write with that write's revision.
+  The cross-process message is published after the commit.
+- An instance write re-derives the channel overrides of the same key and language beneath it.
 
 ## Contract changes (WP-1 first)
 
@@ -202,14 +213,21 @@ integrators).**
 **B-2 — Replies follow every enabled language (WP-2, API clients).**
 
 > EN: A buyer or API request whose `Accept-Language` names an enabled language other than English
-> or Polish is now answered in that language where an operator has translated the message, and in
-> English otherwise. Before, such requests were answered in the sales channel's default language or
-> in English.
+> or Polish now gets module wording and error replies in that language where an operator has
+> translated the message, and in English otherwise. Before, such requests were answered in the sales
+> channel's default language or in English. Replies that take labels from a module's own records —
+> for example project stages or custom field options — are still answered in English or Polish in
+> this release.
 >
 > PL: Żądanie kupującego lub klienta API, którego `Accept-Language` wskazuje włączony język inny niż
-> angielski i polski, dostaje teraz odpowiedź w tym języku tam, gdzie operator przetłumaczył
-> komunikat, a w pozostałych miejscach po angielsku. Wcześniej takie żądania dostawały odpowiedź w
-> domyślnym języku kanału sprzedaży albo po angielsku.
+> angielski i polski, dostaje teraz teksty modułów i komunikaty błędów w tym języku tam, gdzie
+> operator przetłumaczył komunikat, a w pozostałych miejscach po angielsku. Wcześniej takie żądania
+> dostawały odpowiedź w domyślnym języku kanału sprzedaży albo po angielsku. Odpowiedzi, które biorą
+> etykiety z rekordów modułu — na przykład etapy projektów albo opcje pól niestandardowych — w tym
+> wydaniu nadal są po angielsku albo po polsku.
+>
+> *Narrowed during WP-2:* `request.responseLanguage()` still answers a shipped language, because the
+> modules reading it pick labels from their own records; widening it is #2437.
 
 **B-3 — Admin kit language types widen (WP-5, module and overlay authors).**
 

@@ -8,6 +8,6 @@ The admin's language menu offers every enabled translation language
 `GET /api/v1/admin/i18n/languages` and lists each language in its own name, with the share of the
 interface translated where it is incomplete (the new `core` key
 `appShell.languageIndicator.completeness`, in English and Polish); until the list arrives, or if it
-cannot, it offers English and Polish. The menu and its trigger no longer show flags. The boot
-skeleton's name, the command palette and the global search read the shipped language an admin
-language falls back to. The shell's ESLint config refuses `Intl.PluralRules` in `src/`.
+cannot, it offers English and Polish. The menu and its trigger no longer show flags. The command
+palette and the global search ask in the admin language itself; the boot skeleton's name reads the
+shipped language an admin language falls back to. The shell's ESLint config refuses `Intl.PluralRules` in `src/`.

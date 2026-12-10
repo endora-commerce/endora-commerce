@@ -6,9 +6,11 @@
  * `src/packages/package-runtime.ts` takes `exported['migrations']` and refuses
  * the package outright when it is absent (D-168).
  *
- * **One class**, and it creates the `translation_bundles` table together with
- * the `translation_bundles_version_seq` sequence the resolver's cache
- * invalidation reads. Its position relative to every other module's is decided
+ * **Three classes**: the first creates the `translation_bundles` table together
+ * with the `translation_bundles_version_seq` sequence; the second (spec 206)
+ * creates `translation_overrides` and `translation_overrides_revision_seq`; the
+ * third (spec 206 WP-3) adds `base_forms_at_save` and replaces that sequence
+ * with the `translation_override_revision` counter row. Their position relative to every other module's is decided
  * by the manifest `dependencies` graph (feature 081); the timestamp orders this
  * module's own migrations and nothing else.
  *
@@ -19,7 +21,17 @@
  */
 
 import { Migration20260507T091405I18nAdminI18nInit } from './20260507T091405_i18n_admin_i18n_init.js';
+import { Migration20261209T171345I18nTranslationOverrides } from './20261209T171345_i18n_translation_overrides.js';
+import { Migration20261210T060732I18nTranslationOverrideEditor } from './20261210T060732_i18n_translation_override_editor.js';
 
-export const migrations = [Migration20260507T091405I18nAdminI18nInit];
+export const migrations = [
+  Migration20260507T091405I18nAdminI18nInit,
+  Migration20261209T171345I18nTranslationOverrides,
+  Migration20261210T060732I18nTranslationOverrideEditor,
+];
 
-export { Migration20260507T091405I18nAdminI18nInit };
+export {
+  Migration20260507T091405I18nAdminI18nInit,
+  Migration20261209T171345I18nTranslationOverrides,
+  Migration20261210T060732I18nTranslationOverrideEditor,
+};

@@ -1,11 +1,11 @@
-import { LANGUAGE_FALLBACK, type ModuleListItem, type SupportedLanguage } from '@endora-commerce/contracts';
+import { LANGUAGE_FALLBACK, type ModuleListItem, type TranslationLanguage } from '@endora-commerce/contracts';
 
 /**
  * Looks a key up in a module's own bundle: the requested language, then
  * English, then the `<moduleId>.<key>` placeholder — `AdminI18nTranslatePort`'s
  * contract, which `backend.ts` binds this to.
  */
-export type ModuleBundleTranslate = (moduleId: string, key: string, language: SupportedLanguage) => Promise<string>;
+export type ModuleBundleTranslate = (moduleId: string, key: string, language: TranslationLanguage) => Promise<string>;
 
 /**
  * Where a module keeps the translation of each of its manifest's sentences
@@ -24,7 +24,7 @@ async function translated(
   moduleId: string,
   key: string,
   declared: string,
-  language: SupportedLanguage,
+  language: TranslationLanguage,
 ): Promise<string> {
   try {
     const text = await translate(moduleId, key, language);
@@ -46,7 +46,7 @@ async function translated(
  */
 export async function localizeModuleListItem(
   item: ModuleListItem,
-  language: SupportedLanguage,
+  language: TranslationLanguage,
   translate: ModuleBundleTranslate | undefined,
 ): Promise<ModuleListItem> {
   if (!translate || language === LANGUAGE_FALLBACK) return item;

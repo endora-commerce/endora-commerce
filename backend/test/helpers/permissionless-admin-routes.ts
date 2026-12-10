@@ -192,6 +192,12 @@ export const PERMISSIONLESS_ADMIN_ROUTES: Readonly<Record<string, Permissionless
       'The strings every screen renders, including the notice an account without a role is ' +
       'shown; without it the shell cannot render a single label.',
   },
+  'GET /api/v1/admin/i18n/languages': {
+    guard: 'session',
+    reason:
+      'The languages the caller may pick as their own interface language (spec 206, ' +
+      'contracts/http-api.md: session only, any admin); the shell language picker reads it.',
+  },
   'GET /api/v1/admin/admin-actions': {
     guard: 'session',
     reason:

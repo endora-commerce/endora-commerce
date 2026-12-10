@@ -1,4 +1,4 @@
-import type { SupportedLanguage } from '@endora-commerce/contracts';
+import type { SupportedLanguage, TranslateOptions } from '@endora-commerce/contracts';
 
 /**
  * The prose this module's backend composes for a reader whose language it
@@ -36,13 +36,19 @@ export type OrdersTranslate = (
   key: string,
   language: SupportedLanguage,
   params?: ProseParams,
+  options?: TranslateOptions,
 ) => Promise<string>;
 
-/** Every key's template in `language`, English for a key the bundle cannot answer. */
+/**
+ * Every key's template in `language`, English for a key the bundle cannot
+ * answer. `options.channel` names the wording's scope (spec 206, FR-008);
+ * absent, the ambient request decides.
+ */
 export async function ordersProseTable<K extends OrdersProseKey>(
   translate: OrdersTranslate | undefined,
   keys: readonly K[],
   language: SupportedLanguage,
+  options?: TranslateOptions,
 ): Promise<Record<K, string>> {
   // One at a time: every lookup is a read of `_i18n`'s bundle table, and a
   // table of them at once would take that many pool connections together.
@@ -51,7 +57,7 @@ export async function ordersProseTable<K extends OrdersProseKey>(
     table[key] = ORDERS_PROSE_EN[key];
     if (!translate) continue;
     try {
-      const text = await translate(key, language);
+      const text = await translate(key, language, undefined, options);
       if (text !== `orders.${key}`) table[key] = text;
     } catch {
       // The English tier is the answer to an unreachable bundle.

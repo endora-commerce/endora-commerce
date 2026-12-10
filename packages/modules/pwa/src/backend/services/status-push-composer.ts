@@ -135,9 +135,12 @@ export function createStatusPushComposer(deps: StatusPushComposerDeps): StatusPu
 
       const language = notificationLanguage(channel?.defaultLanguage);
       const copy = await subject.copy(language);
+      // Spec 206 (FR-008 c) — composed outside any request, about a subject on a
+      // channel: worded for the channel the push is sent on.
+      const wording = { channel: channelId };
       const [title, body] = await Promise.all([
-        deps.translate.translate('pwa', copy.titleKey, language, copy.params),
-        deps.translate.translate('pwa', copy.bodyKey, language, copy.params),
+        deps.translate.translate('pwa', copy.titleKey, language, copy.params, wording),
+        deps.translate.translate('pwa', copy.bodyKey, language, copy.params, wording),
       ]);
 
       await deps.messageService.createAndEnqueue({

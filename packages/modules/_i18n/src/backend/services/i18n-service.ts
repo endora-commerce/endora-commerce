@@ -5,12 +5,31 @@ import {
   type I18nCoverageLanguage,
   type I18nCoverageModule,
   type I18nCoverageResponse,
+  formatPlain,
+  parseMessage,
+  type MessageNodes,
   type SupportedAdminLanguage,
   type TranslationBundleEntries,
+  type TranslateOptions,
+  type TranslationLanguageEntry,
 } from '@endora-commerce/contracts';
+import { currentRequestMeta, currentSalesChannel } from '@endora-commerce/platform/kernel';
+import { getTenantContext } from '@endora-commerce/platform/tenancy';
 import { TranslationBundle } from '../entities/translation-bundle.entity.js';
 import { loadModuleBundles } from './bundle-loader.js';
+import { translationChannelFor, type AmbientTranslationReader } from './channel-delta.js';
 import { MissingKeyLogger } from './missing-key-logger.js';
+import { TranslationSnapshotStore, type TranslationSnapshot } from './translation-snapshot.js';
+import type { TranslationLanguages } from './translation-languages.js';
+import {
+  isOverrideApplied,
+  languageChain,
+  resolvePluralTranslation,
+  resolveTranslation,
+  type LanguageLayers,
+  type OverrideLayer,
+  type ResolvedTranslation,
+} from './translation-resolver.js';
 
 /**
  * Admin UI i18n resolver and bundle store — feature 019 /
@@ -37,23 +56,62 @@ import { MissingKeyLogger } from './missing-key-logger.js';
 export interface I18nServiceDeps {
   em: () => EntityManager;
   missingKeyLogger?: MissingKeyLogger;
+  /**
+   * The instance snapshot of a language (layers 1, 3, 4) — spec 206. A
+   * composition passes its {@link TranslationSnapshotStore}; a caller that
+   * constructs the service over an `EntityManager` of its own (the CLI, the
+   * lifecycle hooks, the acceptance probe) gets a store of its own, which has
+   * no subscriber and so re-reads after the degraded-mode TTL.
+   */
+  snapshot?: Pick<TranslationSnapshotStore, 'get'>;
+  /** Layer 5 for one `(language, channel)`; a `null` channel reads nothing. */
+  channelDeltas?: { get(language: string, salesChannelId: string | null): Promise<ReadonlyMap<string, OverrideLayer>> };
+  /** What the request scope says about the current reader, or `null` outside a request. */
+  ambientReader?: () => AmbientTranslationReader | null;
+  /** The enabled translation languages, for the admin language list. */
+  translationLanguages?: Pick<TranslationLanguages, 'list'>;
 }
 
-interface CachedSnapshot {
-  /** `MAX(version)` observed when the snapshot was built. */
-  version: number;
-  /** `moduleId → entries` for the cached language. */
-  merged: Record<string, TranslationBundleEntries>;
+/** Options of a backend-side lookup — the contracts' (`AdminI18nTranslatePort`). */
+export type { TranslateOptions };
+
+/**
+ * One row of the admin language picker — the contracts'
+ * `TranslationLanguageEntry`; `completeness` is the share of the English keys
+ * the language answers at any layer, in [0, 1].
+ */
+export type TranslationLanguageListing = TranslationLanguageEntry;
+
+export interface MergedBundle {
+  /** `max(version)` of the language's bundle rows. */
+  readonly version: number;
+  /** The override revision the snapshot was read under. */
+  readonly overrideRevision: number;
+  readonly bundles: Record<string, TranslationBundleEntries>;
 }
 
 export class I18nService {
   private readonly em: () => EntityManager;
   private readonly missingKeyLogger: MissingKeyLogger;
-  private readonly cache = new Map<SupportedAdminLanguage, CachedSnapshot>();
+  private readonly ownStore: TranslationSnapshotStore | null;
+  private readonly snapshot: Pick<TranslationSnapshotStore, 'get'>;
+  private readonly channelDeltas: NonNullable<I18nServiceDeps['channelDeltas']>;
+  private readonly ambientReader: () => AmbientTranslationReader | null;
+  private readonly translationLanguages: Pick<TranslationLanguages, 'list'> | null;
+  /** The merged admin payload of a snapshot, built once per snapshot. */
+  private readonly merged = new WeakMap<TranslationSnapshot, MergedBundle>();
 
   constructor(deps: I18nServiceDeps) {
     this.em = deps.em;
     this.missingKeyLogger = deps.missingKeyLogger ?? new MissingKeyLogger();
+    this.ownStore = deps.snapshot ? null : new TranslationSnapshotStore({ em: deps.em });
+    this.snapshot = deps.snapshot ?? this.ownStore!;
+    this.channelDeltas = deps.channelDeltas ?? {
+      get: (language, salesChannelId) =>
+        this.ownStore ? this.ownStore.getChannelDelta(language, salesChannelId) : Promise.resolve(new Map()),
+    };
+    this.ambientReader = deps.ambientReader ?? ambientTranslationReader;
+    this.translationLanguages = deps.translationLanguages ?? null;
   }
 
   // -------------------------------------------------------------------------
@@ -99,7 +157,7 @@ export class I18nService {
     }
     // Force the next read for any affected language to rebuild from DB.
     for (const language of installed) {
-      this.cache.delete(language);
+      this.ownStore?.invalidate(language);
     }
     return { installed };
   }
@@ -114,7 +172,7 @@ export class I18nService {
     const targetEm = em ?? this.em();
     const removed = await targetEm.nativeDelete(TranslationBundle, { moduleId });
     // Affected languages are unknown without a SELECT-then-DELETE; clear all.
-    this.cache.clear();
+    this.ownStore?.invalidate();
     // Feature 021: drop accumulator entries so the diagnostic stops reporting
     // the now-uninstalled module.
     this.missingKeyLogger.pruneModule(moduleId);
@@ -137,7 +195,8 @@ export class I18nService {
   async getCoverageSnapshot(
     filter: {
       moduleIds?: string[];
-      languageCodes?: SupportedAdminLanguage[];
+      /** Translation languages (spec 206); every enabled one when absent. */
+      languageCodes?: string[];
       includeKeys?: 'missing' | 'all';
     } = {},
     em?: EntityManager,
@@ -154,21 +213,21 @@ export class I18nService {
     // module-language pair); a full scan is fine for a diagnostic that runs
     // at admin-review cadence.
     const rows = await targetEm.find(TranslationBundle, {});
-    const byModule = new Map<string, Map<SupportedAdminLanguage, TranslationBundleEntries>>();
+    const byModule = new Map<string, Map<string, TranslationBundleEntries>>();
     for (const row of rows) {
       const exposedId = exposedBundleNamespace(row.moduleId);
       if (moduleFilter && !moduleFilter.has(exposedId)) continue;
       const langs = byModule.get(exposedId) ?? new Map();
-      langs.set(row.languageCode as SupportedAdminLanguage, row.entries);
+      langs.set(row.languageCode, row.entries);
       byModule.set(exposedId, langs);
     }
 
     // Index the accumulator by (moduleId, languageCode) → Set<key>.
-    const runtimeMissing = new Map<string, Map<SupportedAdminLanguage, Set<string>>>();
-    const runtimeFellBackToEn = new Map<string, Map<SupportedAdminLanguage, Set<string>>>();
+    const runtimeMissing = new Map<string, Map<string, Set<string>>>();
+    const runtimeFellBackToEn = new Map<string, Map<string, Set<string>>>();
     for (const entry of this.missingKeyLogger.snapshot()) {
       if (moduleFilter && !moduleFilter.has(entry.moduleId)) continue;
-      const lang = entry.languageCode as SupportedAdminLanguage;
+      const lang = entry.languageCode;
       if (langFilter && !langFilter.has(lang)) continue;
       const missingMap = runtimeMissing.get(entry.moduleId) ?? new Map();
       const missingSet = missingMap.get(lang) ?? new Set<string>();
@@ -184,6 +243,12 @@ export class I18nService {
       }
     }
 
+    // Spec 206 — every enabled translation language, English first; without
+    // the language set (a bare service), English and Polish as before.
+    const coverageLanguages: readonly string[] = this.translationLanguages
+      ? this.translationLanguages.list().map((language) => language.code)
+      : SUPPORTED_LANGUAGES;
+
     const allModuleIds = new Set<string>([
       ...byModule.keys(),
       ...runtimeMissing.keys(),
@@ -193,7 +258,7 @@ export class I18nService {
     for (const moduleId of Array.from(allModuleIds).sort()) {
       const langs = byModule.get(moduleId) ?? new Map();
       const languages: I18nCoverageLanguage[] = [];
-      for (const lang of SUPPORTED_LANGUAGES) {
+      for (const lang of coverageLanguages) {
         if (langFilter && !langFilter.has(lang)) continue;
         const entries = langs.get(lang) ?? {};
         const otherEntries = lang === LANGUAGE_FALLBACK
@@ -232,43 +297,92 @@ export class I18nService {
   // Read surface — driven by the GET /api/v1/admin/i18n/bundles endpoint.
   // -------------------------------------------------------------------------
 
-  async getMergedBundleForLanguage(
-    language: SupportedAdminLanguage,
-    em?: EntityManager,
-  ): Promise<{ version: number; bundles: Record<string, TranslationBundleEntries> }> {
-    const targetEm = em ?? this.em();
-    // `targetEm.execute`, not `targetEm.getKnex()`: the rows below are read
-    // through `targetEm`, so a caller holding a transaction open would have had
-    // the freshness probe answer from outside it and the row read from inside —
-    // one method, two views of the same table (issue #200).
-    const maxRows = (await targetEm.execute(
-      `select max("version") as max from "translation_bundles" where "language_code" = ?`,
-      [language],
-    )) as Array<{ max: string | number | null }>;
-    const liveMax = maxRows[0]?.max == null ? 0 : Number(maxRows[0].max);
-
-    const cached = this.cache.get(language);
-    if (cached && cached.version >= liveMax) {
-      return { version: cached.version, bundles: cached.merged };
-    }
-
-    const rows = await targetEm.find(TranslationBundle, { languageCode: language });
-    const merged: Record<string, TranslationBundleEntries> = {};
-    let highest = 0;
-    for (const row of rows) {
+  /**
+   * The merged admin payload of one language: per namespace, the owner bundle
+   * with the overlay override files and the instance overrides laid over it
+   * (plural overrides expanded to their suffixed keys). Instance scope: the
+   * admin is never channel-scoped (research R16). Built once per snapshot;
+   * no query while the snapshot is warm.
+   *
+   * `_em` is accepted for the callers written against the version probe this
+   * replaced; the snapshot store reads through its own `EntityManager`.
+   */
+  async getMergedBundleForLanguage(language: string, _em?: EntityManager): Promise<MergedBundle> {
+    const snapshot = await this.snapshot.get(language);
+    const cached = this.merged.get(snapshot);
+    if (cached) return cached;
+    const bundles: Record<string, TranslationBundleEntries> = {};
+    const namespaces = new Set<string>([
+      ...snapshot.bundles.keys(),
+      ...snapshot.overlay.keys(),
+      ...snapshot.instance.keys(),
+    ]);
+    for (const namespace of namespaces) {
       // The `_i18n` module ships its own bundle as the synthetic `core`
       // namespace that owns admin-chrome strings (AppShell, login,
-      // profile). DB rows stay keyed by `_i18n` so they line up with
+      // profile). Stored rows stay keyed by `_i18n` so they line up with
       // `module_registrations`; the rename happens at the resolver
       // boundary so consumers (Admin SPA + backend `translate(...)`
       // calls) look it up under `core`. See data-model.md §3 / §4 and
       // research.md §R7.
-      const exposedId = exposedBundleNamespace(row.moduleId);
-      merged[exposedId] = row.entries;
-      if (Number(row.version) > highest) highest = Number(row.version);
+      const entries: Record<string, string> = {
+        ...(snapshot.bundles.get(namespace) ?? {}),
+        ...(snapshot.overlay.get(namespace) ?? {}),
+      };
+      for (const [key, override] of snapshot.instance.get(namespace) ?? []) {
+        if (!isOverrideApplied(override.status)) continue;
+        if (override.shape === 'plural') {
+          for (const [category, text] of Object.entries(override.forms)) entries[`${key}.${category}`] = text;
+        } else if (override.forms.other !== undefined) {
+          entries[key] = override.forms.other;
+        }
+      }
+      bundles[exposedBundleNamespace(namespace)] = entries;
     }
-    this.cache.set(language, { version: highest, merged });
-    return { version: highest, bundles: merged };
+    const result: MergedBundle = {
+      version: snapshot.bundleVersion,
+      overrideRevision: snapshot.overrideRevision,
+      bundles,
+    };
+    this.merged.set(snapshot, result);
+    return result;
+  }
+
+  /**
+   * The admin language picker: every enabled translation language, whether a
+   * module ships it, and how much of the English key set it answers.
+   */
+  async listTranslationLanguages(): Promise<TranslationLanguageListing[]> {
+    const languages = this.translationLanguages?.list() ?? [
+      { code: 'en', nativeLabel: 'English' },
+      { code: 'pl', nativeLabel: 'Polski' },
+    ];
+    const english = await this.snapshot.get(LANGUAGE_FALLBACK);
+    let total = 0;
+    for (const entries of english.bundles.values()) total += Object.keys(entries).length;
+    const listing: TranslationLanguageListing[] = [];
+    for (const { code, nativeLabel } of languages) {
+      const snapshot = code === LANGUAGE_FALLBACK ? english : await this.snapshot.get(code);
+      let covered = 0;
+      for (const [namespace, englishEntries] of english.bundles) {
+        const layers: LanguageLayers = {
+          language: code,
+          instance: snapshot.instance.get(namespace),
+          overlay: snapshot.overlay.get(namespace),
+          default: snapshot.bundles.get(namespace),
+        };
+        for (const key of Object.keys(englishEntries)) {
+          if (resolveTranslation([layers], key) !== null) covered += 1;
+        }
+      }
+      listing.push({
+        code,
+        nativeLabel,
+        shipped: snapshot.bundles.size > 0,
+        completeness: total === 0 ? 1 : Math.min(1, covered / total),
+      });
+    }
+    return listing;
   }
 
   // -------------------------------------------------------------------------
@@ -276,12 +390,19 @@ export class I18nService {
   // (audit-log labels, validation messages, notifications, etc.).
   // -------------------------------------------------------------------------
 
+  /**
+   * The effective text of `moduleId.key` for the reader: channel override →
+   * instance override → overlay file → owner bundle, in the reader's language
+   * and then in English (spec 206, research R3); the `moduleId.key`
+   * placeholder when no layer of either has it. No query once the snapshots
+   * and the reader's channel delta are warm (FR-051).
+   */
   async translate(
     moduleId: string,
     key: string,
-    language: SupportedAdminLanguage,
+    language: string,
     params?: Record<string, string | number>,
-    em?: EntityManager,
+    options?: TranslateOptions,
   ): Promise<string> {
     // The alias, applied on the **read** side — feature 090, Phase 3
     // (`specs/090-module-owned-error-codes/core-block-home.md` §4(c)).
@@ -298,49 +419,111 @@ export class I18nService {
     // no log and no failing check. `backend/test/integration/_i18n/
     // platform-error-sentences.test.ts` is the assertion that refuses it.
     //
-    // The alternative was to publish the bundle under both keys in the merged
-    // map, and it was refused: that map is the payload
-    // `GET /api/v1/admin/i18n/bundles` serves, so it would change the wire
-    // shape and duplicate the largest bundle on every admin boot.
+    // The snapshot is keyed by the **stored** id, so a caller asking for the
+    // client alias `core` is looked up under `_i18n`; the logger and the merged
+    // map speak the exposed id.
     //
     // **A module with no legacy namespace needs nothing equivalent.** This is
     // one fact about one repository's history, not a pattern to copy: a
-    // stranger's module is looked up under the id it registers. The remaining
-    // three copies of the identity live in
-    // `backend/scripts/check-error-translations.ts`, which still reads the
-    // prefix chain and so still sees the string `core`; they go with the chain,
-    // in the merge request that deletes it.
+    // stranger's module is looked up under the id it registers.
+    const namespace = storedBundleNamespace(moduleId);
+    const chain = await this.layersFor(namespace, language, options);
+    const resolved = resolveTranslation(chain, key);
+    return this.answer(moduleId, key, language, resolved, params);
+  }
+
+  /**
+   * A plural group resolved as one unit (FR-015): the form for `count` under
+   * the plural rules of the language that answered, with `{count}` filled in.
+   * The placeholder is the base key's.
+   */
+  async translatePlural(
+    moduleId: string,
+    baseKey: string,
+    count: number,
+    language: string,
+    params?: Record<string, string | number>,
+    options?: TranslateOptions,
+  ): Promise<string> {
+    const namespace = storedBundleNamespace(moduleId);
+    const chain = await this.layersFor(namespace, language, options);
+    const resolved = resolvePluralTranslation(chain, baseKey, count);
+    return this.answer(moduleId, baseKey, language, resolved, { count, ...params });
+  }
+
+  private async layersFor(
+    namespace: string,
+    language: string,
+    options: TranslateOptions | undefined,
+  ): Promise<LanguageLayers[]> {
+    const channel = translationChannelFor(options?.channel, options?.channel === undefined ? this.ambientReader() : null);
+    const chain: LanguageLayers[] = [];
+    for (const code of languageChain(language)) {
+      const snapshot = await this.snapshot.get(code);
+      const delta = channel === null ? undefined : await this.channelDeltas.get(code, channel);
+      chain.push({
+        language: code,
+        ...(delta ? { channel: delta.get(namespace) ?? new Map() } : {}),
+        instance: snapshot.instance.get(namespace),
+        overlay: snapshot.overlay.get(namespace),
+        default: snapshot.bundles.get(namespace),
+      });
+    }
+    return chain;
+  }
+
+  /**
+   * Rich text (spec 206, message-format contract § 6): the effective text of
+   * `moduleId.key` parsed into nodes for a renderer that writes `<strong>`,
+   * `<em>` and links itself. Values are the renderer's to insert. A miss is
+   * one text node holding the placeholder; a text that does not parse is one
+   * text node holding it as written.
+   */
+  async translateRich(
+    moduleId: string,
+    key: string,
+    language: string,
+    options?: TranslateOptions,
+  ): Promise<MessageNodes> {
+    const namespace = storedBundleNamespace(moduleId);
+    const chain = await this.layersFor(namespace, language, options);
+    const text = this.resolvedText(moduleId, key, language, resolveTranslation(chain, key));
+    const parsed = parseMessage(text);
+    return parsed.ok ? parsed.message.nodes : [{ kind: 'text', text }];
+  }
+
+  private answer(
+    moduleId: string,
+    key: string,
+    language: string,
+    resolved: ResolvedTranslation | null,
+    params: Record<string, string | number> | undefined,
+  ): string {
+    if (resolved === null) return this.resolvedText(moduleId, key, language, null);
+    // The contracts' plain renderer: placeholders filled, tags dropped with
+    // their text kept; a text that does not parse degrades to placeholder
+    // substitution over the raw text, as the helper this replaced did.
+    return formatPlain(this.resolvedText(moduleId, key, language, resolved), params);
+  }
+
+  /** The text that answers, or the caller's placeholder — with the fallback logged. */
+  private resolvedText(
+    moduleId: string,
+    key: string,
+    language: string,
+    resolved: ResolvedTranslation | null,
+  ): string {
+    // The **exposed** id, not the caller's: `getCoverageSnapshot` keys its
+    // bundle side by the exposed id too, so logging `_i18n` here would report
+    // a second module with no bundle and 0% coverage beside `core`.
     const bundleId = exposedBundleNamespace(moduleId);
-    const merged = await this.getMergedBundleForLanguage(language, em);
-    const requested = merged.bundles[bundleId]?.[key];
-    if (requested != null) {
-      return interpolate(requested, params);
-    }
-    if (language !== LANGUAGE_FALLBACK) {
-      const fallback = await this.getMergedBundleForLanguage(
-        LANGUAGE_FALLBACK,
-        em,
-      );
-      const englishValue = fallback.bundles[bundleId]?.[key];
-      if (englishValue != null) {
-        // The **exposed** id, not the caller's: `getCoverageSnapshot` keys its
-        // bundle side by the exposed id too, so logging `_i18n` here would
-        // report a second module with no bundle and 0% coverage beside `core`.
-        this.missingKeyLogger.logFallback({
-          moduleId: bundleId,
-          languageCode: language,
-          key,
-          fellBackTo: 'en',
-        });
-        return interpolate(englishValue, params);
+    if (resolved !== null) {
+      if (resolved.language !== language) {
+        this.missingKeyLogger.logFallback({ moduleId: bundleId, languageCode: language, key, fellBackTo: 'en' });
       }
+      return resolved.text;
     }
-    this.missingKeyLogger.logFallback({
-      moduleId: bundleId,
-      languageCode: language,
-      key,
-      fellBackTo: 'placeholder',
-    });
+    this.missingKeyLogger.logFallback({ moduleId: bundleId, languageCode: language, key, fellBackTo: 'placeholder' });
     // The **caller's** id, and this one may not be normalised: both composition
     // roots recognise a miss by comparing the answer to `${moduleId}.${key}`
     // with the id they passed in, and answer the raiser's own message when it
@@ -349,7 +532,21 @@ export class I18nService {
     // front of a client.
     return `${moduleId}.${key}`;
   }
+}
 
+/**
+ * The reader as the request scope knows it (research R16): the path, the
+ * actor kind and the resolved channel. `null` outside a request — a worker, a
+ * CLI, a boot hook — which words a reply at instance scope.
+ */
+export function ambientTranslationReader(): AmbientTranslationReader | null {
+  const meta = currentRequestMeta();
+  if (!meta) return null;
+  return {
+    path: meta.path ?? null,
+    actorKind: getTenantContext()?.actor.kind ?? 'anonymous',
+    channelId: currentSalesChannel()?.id ?? null,
+  };
 }
 
 // `SUPPORTED_LANGUAGES` and `BundleLoadError` were re-exported here "for tests /
@@ -406,13 +603,7 @@ function exposedBundleNamespace(moduleId: string): string {
   return moduleId === I18N_CHROME_MODULE_ID ? CORE_NAMESPACE : moduleId;
 }
 
-/** Substitute `{name}` placeholders. Missing params are left as-is. */
-function interpolate(
-  template: string,
-  params?: Record<string, string | number>,
-): string {
-  if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (_, name) =>
-    params[name] != null ? String(params[name]) : `{${name}}`,
-  );
+/** The reverse of {@link exposedBundleNamespace}: the id a snapshot is keyed by. */
+function storedBundleNamespace(moduleId: string): string {
+  return moduleId === CORE_NAMESPACE ? I18N_CHROME_MODULE_ID : moduleId;
 }

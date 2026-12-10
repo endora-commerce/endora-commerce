@@ -75,7 +75,7 @@ async function buildTestApp(opts: {
   orchestrator: ModuleLifecycleOrchestrator;
   authorize: boolean;
   permission?: string;
-  translate?: (moduleId: string, key: string, language: 'en' | 'pl') => Promise<string>;
+  translate?: (moduleId: string, key: string, language: string) => Promise<string>;
 }): Promise<FastifyInstance> {
   const app = Fastify();
   app.setValidatorCompiler(validatorCompiler);

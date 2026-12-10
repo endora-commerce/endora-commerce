@@ -20,5 +20,5 @@ signature change: `shareConfirmMessage(t, plural, input)` takes the kit's `tPlur
 
 `@endora-commerce/mod-admin-search`, `@endora-commerce/mod-admin-users` and
 `@endora-commerce/mod-settings` take any admin language: `admin_search`'s screens ask its endpoints
-in the shipped language the admin language falls back to, and the permission and setting label
+in the admin language, and the permission and setting label
 resolvers accept a `TranslationLanguage`.

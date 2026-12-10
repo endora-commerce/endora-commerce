@@ -7,11 +7,10 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import {
-  supportedLanguageOf,
-  type AdminActionView,
-  type GetAdminActionsResponse,
-  type TranslationLanguage,
+import type {
+  AdminActionView,
+  GetAdminActionsResponse,
+  TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { getAdminActions } from './api.js';
 
@@ -38,11 +37,7 @@ export interface AdminActionsContextValue {
 const AdminActionsContext = createContext<AdminActionsContextValue | null>(null);
 
 export interface AdminActionsProviderProps {
-  /**
-   * The admin language — any enabled translation language (spec 206). The
-   * action list is asked for in the shipped language it falls back to, which
-   * is what the endpoint accepts.
-   */
+  /** The admin language — any enabled translation language (spec 206). */
   language: TranslationLanguage;
   /** Optional pre-supplied response; tests use this to skip the boot fetch. */
   initial?: GetAdminActionsResponse;
@@ -50,8 +45,7 @@ export interface AdminActionsProviderProps {
 }
 
 export function AdminActionsProvider(props: AdminActionsProviderProps): ReactNode {
-  const { initial, children } = props;
-  const language = supportedLanguageOf(props.language);
+  const { language, initial, children } = props;
   const [actions, setActions] = useState<AdminActionView[]>(initial?.data ?? []);
   const [isLoading, setIsLoading] = useState(initial == null);
   const [error, setError] = useState<Error | null>(null);
