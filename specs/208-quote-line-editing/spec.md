@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/208-quote-line-editing`
 **Created**: 2026-12-10
-**Status**: Draft — clarified (session 2026-12-10, Q-1 … Q-9); ready for `speckit.plan`
+**Status**: Clarified (session 2026-12-10, Q-1 … Q-11); plan to be revised for Q-10/Q-11
 **Input**: A B2B sales representative builds an offer (a quote request) for a customer in the Admin
 UI. The offer already exists as an unshared draft with product search and bulk add
 (`specs/192-quote-request-draft-share/`). The representative needs each offer line to carry more
@@ -101,6 +101,15 @@ Measured at `origin/master` `6f182daa57`. Module paths are relative to
   render at their positions; a template that groups lines by attribute drops them.
 - Q-9: Are the extra line-column setting and the kind-attribute setting store-wide or per sales
   channel? → A: Both are store-wide.
+- Q-10: Some filterable product attributes (for example size or colour) are defined per product
+  variant, not on the product itself, and the picker lists products. Which attributes should the
+  picker's filter offer? → A: Also the variant-level ones. A product matches a variant-level filter
+  when any of its variants has the value; it combines with product-level filters by AND, as every
+  other filter does.
+- Q-11: In Settings, may the operator type attribute keys? → A: No. The operator picks attributes
+  from a list: an ordered multi-choice for the line columns and a single choice for the kind
+  attribute. This is a dedicated attribute picker control and a new setting value type in the
+  platform; typed keys are not enough.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -136,7 +145,10 @@ appear, the note unchanged.
    admin screen, **Then** the Admin UI offers no way to change that note.
 7. **Given** a quote template an operator customised before this feature, **When** the PDF of a quote
    with a description is produced, **Then** the description appears in that line's detail row; once
-   the operator removes it from the template, it no longer appears there.
+   the operator removes it from the template, it no longer appears there. Two templates are
+   exempt and are not changed: one whose line detail row is switched off or absent (the operator's
+   choice stands), and one whose line detail row already holds the maximum of 8 entries (the
+   operator adds the description by hand; the release notes say so).
 
 ---
 
@@ -170,8 +182,8 @@ products that have, and lack, those values, and follow a line's link to the prod
    no-image placeholder and its attribute cells are empty.
 6. **Given** an admin without permission to view products, **When** they open a quote, **Then** the
    line shows no product link.
-7. **Given** a line whose product (and variant) has no image, **When** the quote is shown in the
-   Admin UI, **Then** the line shows a neutral placeholder in the thumbnail's place.
+7. **Given** a line whose product has no image, **When** the quote is shown in the Admin UI,
+   **Then** the line shows a neutral placeholder in the thumbnail's place.
 8. **Given** a shared quote, **When** the customer opens the offer or the PDF, **Then** neither
    shows a thumbnail, as today.
 
@@ -195,6 +207,10 @@ lines.
 1. **Given** the picker opened from a quote, **When** the representative chooses values of one or
    more filterable product attributes, **Then** the list shows only products matching all chosen
    filters, combined with search, status and type as today.
+   1a. **Given** a filterable attribute that is defined per variant, **When** the representative
+   chooses a value of it, **Then** the list shows the products having at least one variant with
+   that value, and this filter combines by AND with the product-level filters and with the
+   filters on other variant-level attributes.
 2. **Given** picked products, **When** the representative sets a quantity on a picked product,
    **Then** the selection keeps that quantity; a product picked without a quantity defaults to 1.
 3. **Given** products picked across several result pages and filter changes, **When** the
@@ -265,7 +281,9 @@ the admin view, the storefront offer and the PDF.
 4. **Given** a draft with separators and every product line priced, **When** the representative
    shares it, **Then** the share is not refused because of the separators.
 5. **Given** a shared quote with separators, **When** the customer opens the offer or the PDF,
-   **Then** the separators appear at the same positions as in the Admin UI.
+   **Then** the separators appear at the same positions as in the Admin UI, except separators in a
+   group that holds no product line, which are hidden together with that group (the Admin UI
+   still shows them).
 6. **Given** a quote with separators, **When** it is converted to a basket or an order, **Then**
    no separator becomes a basket or order line, and the conversion otherwise behaves as today.
 7. **Given** a quote PDF template that groups lines by a product attribute, **When** the PDF of a
@@ -293,8 +311,9 @@ quote total, then open the offer and the PDF and see no summary.
 2. **Given** a line whose product has no value for the kind attribute, **When** the summary is
    shown, **Then** that line is counted under *Unclassified*.
 3. **Given** any quote, **When** the summary is shown, **Then** the per-kind values add up to the
-   quote's net total and the per-kind quantities to the total quantity; unpriced lines count in
-   quantity and add nothing to value; separators add nothing.
+   net total of the priced lines and the per-kind quantities to the total quantity; unpriced lines
+   count in quantity and add nothing to value; separators add nothing. When every line is priced
+   this is the quote's net total.
 4. **Given** no kind attribute is chosen, **When** a quote is shown, **Then** no summary is
    shown.
 5. **Given** the representative edits lines on the *Modify* tab, **When** quantities or prices
@@ -324,23 +343,29 @@ quote total, then open the offer and the PDF and see no summary.
   drops groups today: no separators and no representative descriptions are copied; customer notes
   are copied as today.
 - **Kind attribute deleted, or no longer single-select** — the summary is not shown, as with no
-  attribute chosen; the setting keeps its value until the operator changes it.
+  attribute chosen; the setting keeps its value until the operator changes it, and the Settings
+  screen shows the stored choice as unavailable (not silently blank) until the operator replaces or
+  clears it.
 - **Kind option deleted** — lines whose product had that option count under *Unclassified*.
-- **Product image removed after the line was added** — the thumbnail shows the product's (or
-  variant's) current image, or the placeholder; no image is snapshotted on the line.
+- **Product image removed after the line was added** — the thumbnail shows the product's current
+  image, or the placeholder; no image is snapshotted on the line. The catalogue has no
+  variant-level images, so the thumbnail is always the product's.
 - **Accessory link to a product that is later deleted** — the link goes with the product, as other
   product links do today; no suggestion names a deleted product.
 - **Empty group with only separators** — counts as empty for every rule that looks at a group's
   lines (subtotal 0, no product lines).
 - **Separator only quote** — a quote cannot be created or shared with separators and no product
   line; the existing "at least one line" rule counts product lines only.
-- **Attribute column chosen, attribute later deleted** — the column disappears; nothing else
-  changes.
+- **Attribute column chosen, attribute later deleted** — the column disappears from the quotes;
+  nothing else changes. The Settings screen keeps the stored entry in the list, marked as
+  unavailable, until the operator removes it; the remaining entries keep their order.
 - **Attribute with a per-locale or select value** — the cell shows the value's label in the admin's
   language, with the default-locale fallback attributes already use.
-- **Variant lines** — attribute cells, the thumbnail and the kind come from the variant where it
-  has its own value, otherwise from its product.
+- **Variant lines** — attribute cells and the kind come from the variant where it has its own
+  value, otherwise from its product; the thumbnail is the product's.
 - **Picker filter with no matches** — the list says so; the selection is kept.
+- **Picker filter on a variant-level attribute** — a product with no variants, or none with the
+  value, does not match; the list shows the product once however many of its variants match.
 - **Accessory that is inactive or not visible in the admin catalogue** — it is not suggested.
 - **Accessory of an accessory** — suggestions are one level deep; adding a suggested accessory does
   not open a further suggestion.
@@ -361,15 +386,17 @@ quote total, then open the offer and the PDF and see no summary.
 
 - **FR-001**: The Admin UI MUST let a representative write, change and clear a description on each
   product line on the create screen and the *Modify* tab, up to 2000 characters. The description
-  MUST be a field of its own, separate from the customer's line note; no admin surface MUST change
-  the customer's note.
+  MUST be a field of its own, separate from the customer's line note; the Admin UI MUST offer no way
+  to change the customer's note (the published admin API input is unchanged).
 - **FR-002**: A line description MUST be shown under its line on the admin read view, on the
   customer's storefront offer once the quote is shared, and on the quote PDF; the description MUST
   carry a label that tells it apart from the customer's line note, which stays shown as today. On
   the PDF the description MUST be available to the quote template as a line value of its own and
-  MUST be in the line detail row of the built-in layout and of every existing quote template,
-  added automatically when this feature arrives; an operator MAY remove it from a template, and that
-  removal MUST be kept.
+  MUST be in the line detail row of the built-in layout and of every existing quote template whose
+  line detail row is switched on and has room, added automatically when this feature arrives; a
+  template whose detail row is switched off, absent or already full (8 entries) MUST be left
+  unchanged and the release notes MUST say so; an operator MAY remove the entry from a template, and
+  that removal MUST be kept.
 - **FR-003**: Changing a description on a shared quote MUST be a revision recorded in the history as
   a description change, old → new, and notified as any revision is; on an unshared draft it MUST be
   recorded and nobody told, as for any draft edit.
@@ -383,7 +410,11 @@ quote total, then open the offer and the PDF and see no summary.
   MUST show the product code of the line's product or variant.
 - **FR-006**: An operator MUST be able to choose, in the quote requests settings, an ordered list of
   product attributes to show as extra columns on admin quote lines; the default is none.
-  The setting is store-wide: one value for every sales channel.
+  The setting is store-wide: one value for every sales channel. The operator picks the attributes
+  from a list of the catalogue's attributes (every attribute type; labelled in the admin's
+  language, searchable), never by typing keys; the chosen entries show in the chosen order and the
+  operator can reorder and remove them; an attribute cannot be chosen twice. An entry whose
+  attribute was deleted stays listed, marked as unavailable, until removed.
 - **FR-007**: A chosen attribute column MUST show the line product's (or variant's) current value
   from the catalogue, formatted and labelled in the admin's language; a missing value MUST show as
   an empty cell.
@@ -392,15 +423,17 @@ quote total, then open the offer and the PDF and see no summary.
 - **FR-009**: Each line whose product still exists MUST offer a link that opens the product's admin
   page in a new tab; the link MUST NOT be offered to an admin without permission to view products.
 - **FR-010**: Every admin surface that lists quote lines (create screen, read view, *Modify* tab)
-  MUST show a thumbnail of the line's variant image, or its product's where the variant has none,
-  read from the catalogue at display time; a line without an image, or whose product was deleted,
+  MUST show a thumbnail of the line's product's main image (the catalogue has no variant-level
+  images), read from the catalogue at display time; a line without an image, or whose product was deleted,
   MUST show a neutral placeholder. The storefront offer and the PDF MUST NOT change.
 
 #### Product picker
 
-- **FR-011**: The product picker opened from a quote MUST offer filters on the product attributes
-  flagged as filterable in the catalogue, by their values; several filters combine with AND and
-  combine with search, status and type.
+- **FR-011**: The product picker opened from a quote MUST offer filters on the attributes flagged as
+  filterable in the catalogue, by their values, whether the attribute is defined on the product or
+  per variant. Product-level filters match the product's default (Global) values as the product
+  editor shows them; a variant-level filter matches a product when any of its variants has the
+  value. Several filters combine with AND and combine with search, status and type.
 - **FR-012**: The picker MUST let the representative set a whole quantity of at least 1 on each
   picked product, defaulting to 1, and keep it across result pages and filter changes.
 - **FR-013**: The picker MUST show the current selection with quantities on one view, where a
@@ -438,7 +471,9 @@ quote total, then open the offer and the PDF and see no summary.
   group* — and their insertion, renaming, move and removal MUST be recorded in the history.
 - **FR-023**: Once shared, separators MUST be shown to the customer on the storefront offer and on
   the PDF at the same positions as in the Admin UI, whatever the PDF template, except that a
-  template which groups lines by a product attribute MUST omit separators from the PDF.
+  template which groups lines by a product attribute MUST omit separators from the PDF, and
+  separators in a group that holds no product line MUST be hidden with that group on the storefront
+  offer and the PDF.
 - **FR-024**: Converting a quote to a basket or order MUST skip separators; no other conversion
   behaviour changes. Separators MUST NOT be carried to the order.
 - **FR-025**: Every reader of quote lines outside this module (published ports, webhooks, events)
@@ -451,10 +486,14 @@ quote total, then open the offer and the PDF and see no summary.
   attribute of single-select type as the kind attribute; its options are the kinds, labelled in the
   admin's language. With none chosen, or with the chosen attribute deleted or no longer
   single-select, no summary is shown. The setting is store-wide: one value for every sales channel.
+  The operator picks the attribute from a list of the catalogue's single-select attributes
+  (labelled in the admin's language, searchable; attributes of any other type are not offered),
+  never by typing a key, and can clear the choice. A stored attribute that was deleted or is no
+  longer single-select stays shown, marked as unavailable, until replaced or cleared.
 - **FR-027**: The admin quote screens MUST show, when a kind attribute is chosen, the line value
   and quantity totals per kind, plus *Unclassified* for lines whose product (or variant) has no
-  value for it; per-kind values MUST add up to the quote's net total and per-kind quantities to its
-  total quantity. The summary MUST NOT appear on the storefront offer or the PDF.
+  value for it; per-kind values MUST add up to the net total of the priced lines (the quote's net
+  total when every line is priced) and per-kind quantities to its total quantity. The summary MUST NOT appear on the storefront offer or the PDF.
 - **FR-028**: Unpriced lines MUST count in quantity and add nothing to value; the summary MUST
   follow unsaved edits on the *Modify* tab as the totals do.
 
@@ -478,9 +517,9 @@ quote total, then open the offer and the PDF and see no summary.
   order operations as the existing kinds; it MUST be independent of cross-sell (an accessory link
   never makes a cross-sell, nor the reverse). The product editor is the only way to maintain it;
   catalogue import/export and the PIM connector do not carry it.
+- **FR-034**: Existing link kinds and their storefront surfaces MUST behave as today.
 - **FR-035**: Accessory links MUST NOT surface on the storefront: no product page, cart or other
   storefront section shows them, and no storefront-facing product read returns them.
-- **FR-034**: Existing link kinds and their storefront surfaces MUST behave as today.
 
 ### Key Entities
 
@@ -504,10 +543,11 @@ quote total, then open the offer and the PDF and see no summary.
 - **SC-002**: For every line with a description, the admin read view, the storefront offer and the
   PDF (built-in layout) show the same text under the same line, and every customer's line note is
   shown unchanged beside it (100 % parity on a test quote with 10 lines, 5 of them with both).
-- **SC-003**: For every quote, the per-kind values sum to the quote's net total and the per-kind
-  quantities to its total quantity, to the cent.
+- **SC-003**: For every quote, the per-kind values sum to the net total of its priced lines (its net
+  total when all are priced) and the per-kind quantities to its total quantity, to the cent.
 - **SC-004**: Separators appear at identical positions on the admin view, the storefront offer and
-  the PDF (any template that does not group lines by attribute), and no separator ever reaches a
+  the PDF (any template that does not group lines by attribute; separators of a group with no
+  product line are hidden with it outside the Admin UI), and no separator ever reaches a
   basket, an order or a total.
 - **SC-005**: Adding a suggested accessory takes one action from the suggestion.
 - **SC-006**: A representative reaches a line's product page in one action from any admin quote
@@ -544,7 +584,10 @@ quote total, then open the offer and the PDF and see no summary.
   submission or a revision carry-over.
 - The product code shown is the variant's where the line has a variant, otherwise the product's.
 - The picker's attribute filters reuse the catalogue's filterable flag; no new per-quote filter
-  configuration.
+  configuration. Several variant-level filters are each satisfied by any variant of the product,
+  not necessarily the same variant (see the open question recorded with the Q-10 answer).
+- The settings attribute pickers read the catalogue's attributes; the chosen values are stored as
+  attribute references the operator never sees as keys.
 - Accessory suggestions apply to admin-built quotes only; the storefront's own quote flow is
   unchanged.
 
