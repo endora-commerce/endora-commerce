@@ -304,7 +304,8 @@ export function TranslationsPage(): ReactNode {
 
   // Channel names — for the editor's title and the channel an orphan belongs to — read
   // once, when a channel is first in view.
-  const needsChannelNames = channelId !== null || items.some((row) => overrideChannel(row, language ?? 'en') !== null);
+  const needsChannelNames =
+    importOpen || channelId !== null || items.some((row) => overrideChannel(row, language ?? 'en') !== null);
   useEffect(() => {
     if (!needsChannelNames || channelNames !== null) return;
     let alive = true;
@@ -611,7 +612,13 @@ export function TranslationsPage(): ReactNode {
           onChanged={reload}
         />
       ) : null}
-      {importOpen ? <TranslationImportDialog onClose={(): void => setImportOpen(false)} onImported={reload} /> : null}
+      {importOpen ? (
+        <TranslationImportDialog
+          onClose={(): void => setImportOpen(false)}
+          onImported={reload}
+          channelName={(id): string => channelNames?.get(id) ?? id}
+        />
+      ) : null}
       {completenessOpen ? (
         <CompletenessDialog
           t={t}

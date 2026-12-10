@@ -3099,5 +3099,10 @@
   "translations.import.finding.VERSION_CONFLICT": "This text has changed since the file was exported. Export it again and redo your change.",
   "translations.import.finding.PLACEHOLDER_UNKNOWN": "{placeholder} is not a placeholder of this text. Use only the placeholders of the default.",
   "translations.import.finding.MARKUP_NOT_ALLOWED": "HTML is not allowed: remove {tag}. Only the tags of the default can be used.",
-  "translations.import.finding.TAG_SET_MISMATCH": "Use exactly the tags of the default, each as often."
+  "translations.import.finding.TAG_SET_MISMATCH": "Use exactly the tags of the default, each as often.",
+  "translations.import.column.scope": "Scope",
+  "translations.import.column.column": "Column",
+  "translations.import.file.csv_too_many_rows": "This file has more than {max} texts to import. Split it into files of at most {max} rows with a text and import each one.",
+  "translations.import.file.csv_encoding": "This file is not saved as UTF-8, so some characters cannot be read. In your spreadsheet, save the file as UTF-8 CSV and choose it again.",
+  "translations.import.file.columnsMissing": "The file lacks the columns {columns}. Separate the columns with a comma or a semicolon, and start from a file exported from this screen."
 }

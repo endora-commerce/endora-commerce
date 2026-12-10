@@ -37,7 +37,8 @@ import type { TranslationImportChange } from './translation-csv.js';
  * The audit state is the whole row, forms included, with `changedFields`
  * (`audit-state.md` § 5: a platform-global record of instance configuration).
  * The override revision is bumped inside the Command's transaction, so it
- * commits with the row; the change is announced to every process after the
+ * commits with the row — once per Command, and once per import for all its
+ * `.imported` children; the change is announced to every process after the
  * commit. An instance write re-derives the channel overrides beneath it.
  */
 
@@ -197,21 +198,37 @@ export class TranslationOverrideCommands {
   }
 
   /**
-   * WP-9 — the changed overrides of a CSV import, one `.imported` Command
-   * each, all in one transaction: a conflict on any of them (a row another
-   * administrator saved since the file was checked) answers 409 and writes
-   * none. The texts were validated by the import; the revision each names is
-   * checked again here, under the row lock.
+   * WP-9 — the changed overrides of a CSV import, in one transaction: a
+   * conflict on any of them (a row another administrator saved since the file
+   * was checked) answers 409 and writes none. The texts were validated by the
+   * import; the revision each names is checked again here, under the row lock.
+   *
+   * Set-based since the review of #2456, so a large file does not hold the
+   * global override revision for the length of thousands of statements:
+   *
+   *   1. one locked read of every override the file names, and one read of the
+   *      instance overrides its channel rows inherit from;
+   *   2. the inserts and the updates, a statement per {@link WRITE_CHUNK} rows;
+   *   3. one `.imported` child Command per changed override, which records
+   *      the state the batch wrote — the audit entry, the hooks and the outbox
+   *      are each child's, as for any Command — and writes nothing itself;
+   *   4. the global override revision, bumped **once** and last, so its row is
+   *      locked only from there to the commit; every override of the import
+   *      shares that revision.
+   *
+   * A channel row inherits the instance text the same file writes, wherever
+   * the two rows stand in the file.
    */
   async importBatch(changes: readonly TranslationImportChange[], actorId: string | null): Promise<void> {
     if (changes.length === 0) return;
-    const keyed: Array<{ change: TranslationImportChange; key: CatalogueKey }> = [];
-    for (const change of changes) {
-      if (change.identity.salesChannelId !== null) await this.requireChannel(change.identity.salesChannelId);
-      keyed.push({ change, key: await this.requireKey(change.identity) });
+    for (const channel of new Set(changes.map((change) => change.identity.salesChannelId))) {
+      await this.requireChannel(channel);
     }
+    const keyed: Array<{ change: TranslationImportChange; key: CatalogueKey }> = [];
+    for (const change of changes) keyed.push({ change, key: await this.requireKey(change.identity) });
+
     const importId = randomUUID();
-    const revisions: Array<{ identity: TranslationOverrideIdentity; revision: number }> = [];
+    let revision = 0;
     await this.deps.commandBus.run<void>({
       action: TRANSLATION_IMPORT_BATCH_ACTION,
       objectType: TRANSLATION_IMPORT_OBJECT_TYPE,
@@ -219,34 +236,70 @@ export class TranslationOverrideCommands {
       run: async (ctx) => {
         if (ctx.run === undefined) throw new Error('[i18n] a translation import needs the Command Bus to run its Commands');
         const tx = ctx.em as EntityManager;
+
+        const stored = await this.findMany(tx, keyed.map(({ change }) => change.identity), true);
+        for (const { change } of keyed) {
+          if (stored.get(identityId(change.identity))?.revision !== change.revision) throw conflict();
+        }
+
+        // What each override inherits: the instance text this file writes, else the stored one, else the shipped one.
+        const writtenAtInstance = new Map<string, Forms>();
+        for (const { change } of keyed) {
+          if (change.identity.salesChannelId === null) writtenAtInstance.set(identityId(change.identity), change.forms);
+        }
+        const instances = await this.findMany(
+          tx,
+          keyed
+            .filter(({ change }) => change.identity.salesChannelId !== null)
+            .map(({ change }) => ({ ...change.identity, salesChannelId: null })),
+          false,
+        );
+        const planned: PlannedWrite[] = [];
         for (const { change, key } of keyed) {
-          const existing = await this.find(tx, change.identity, true);
-          const objectId = existing?.id ?? randomUUID();
+          const instanceId = identityId({ ...change.identity, salesChannelId: null });
+          let base: Forms | null = null;
+          if (change.identity.salesChannelId !== null) {
+            const written = writtenAtInstance.get(instanceId);
+            const instance = instances.get(instanceId);
+            if (written !== undefined) base = key.shape === 'plural' ? written : { other: written['other'] ?? '' };
+            else if (instance !== undefined && isOverrideApplied(instance.status) && instance.shape === key.shape) {
+              base = key.shape === 'plural' ? instance.forms : { other: instance.forms['other'] ?? '' };
+            }
+          }
+          base ??= await this.deps.catalogue.shippedFormsOf(key, change.identity.language);
+          if (base === null) throw notFound();
+          planned.push({ change, key, base, existing: stored.get(identityId(change.identity)) });
+        }
+
+        const written = new Map<string, OverrideRecord>();
+        for (const row of await this.insertMany(tx, planned.filter((plan) => plan.existing === undefined), actorId)) {
+          written.set(identityId(identityOfRecord(row)), row);
+        }
+        // Another first save of one of these overrides committed in between.
+        if (written.size !== planned.filter((plan) => plan.existing === undefined).length) throw conflict();
+        for (const row of await this.updateMany(tx, planned.filter((plan) => plan.existing !== undefined), actorId)) {
+          written.set(identityId(identityOfRecord(row)), row);
+        }
+
+        for (const plan of planned) {
+          const after = written.get(identityId(plan.change.identity))!;
           await ctx.run<void>({
             action: TRANSLATION_OVERRIDE_ACTIONS.imported,
             objectType: TRANSLATION_OVERRIDE_OBJECT_TYPE,
-            objectId,
-            run: async ({ em }) => {
-              const written = await this.write(
-                em as EntityManager,
-                key,
-                change.identity,
-                change.forms,
-                change.revision,
-                actorId,
-                objectId,
-                existing?.id ?? null,
-              );
-              revisions.push({ identity: change.identity, revision: written.revision });
-              return { result: undefined, before: written.before, after: { ...written.after, importId } };
-            },
+            objectId: after.id,
+            run: async () => ({
+              result: undefined,
+              before: plan.existing ? stateOf(plan.existing) : null,
+              after: { ...stateAfter(after, plan.existing), importId },
+            }),
           });
         }
+        revision = await bumpRevision(tx);
         // The batch itself writes nothing: each override's Command records its entry.
         return { result: undefined, skipAudit: true };
       },
     });
-    await this.afterBatch(revisions);
+    await this.afterBatch(changes.map((change) => ({ identity: change.identity, revision })));
   }
 
   /**
@@ -288,8 +341,8 @@ export class TranslationOverrideCommands {
 
   /**
    * Create or update the override at `identity` inside a Command, at the
-   * revision the caller opened (`undefined` for a first save): the shared body
-   * of `.set` and `.imported`.
+   * revision the caller opened (`undefined` for a first save): the body of
+   * `.set`. An import writes its rows set-based ({@link importBatch}).
    */
   private async write(
     tx: EntityManager,
@@ -345,8 +398,8 @@ export class TranslationOverrideCommands {
 
   /**
    * After an import's commit: one announcement per namespace, language and
-   * scope it wrote, and one re-derivation of the channel rows beneath each
-   * namespace and language it wrote at the instance.
+   * scope it wrote, at the import's one revision, and one re-derivation of the
+   * channel rows beneath each namespace and language it wrote at the instance.
    */
   private async afterBatch(written: ReadonlyArray<{ identity: TranslationOverrideIdentity; revision: number }>): Promise<void> {
     const revision = Math.max(0, ...written.map((entry) => entry.revision));
@@ -469,6 +522,89 @@ export class TranslationOverrideCommands {
     return row;
   }
 
+  /** The overrides at `identities`, by {@link identityId}; locked for update when asked. */
+  private async findMany(
+    em: EntityManager,
+    identities: readonly TranslationOverrideIdentity[],
+    lock: boolean,
+  ): Promise<Map<string, OverrideRecord>> {
+    const found = new Map<string, OverrideRecord>();
+    const unique = [...new Map(identities.map((identity) => [identityId(identity), identity])).values()];
+    for (let i = 0; i < unique.length; i += WRITE_CHUNK) {
+      const chunk = unique.slice(i, i + WRITE_CHUNK).map((identity) => ({
+        namespace: identity.namespace,
+        key: identity.key,
+        language: identity.language,
+        sales_channel_id: identity.salesChannelId,
+      }));
+      const rows = (await em.execute(
+        `select ${columnsOf('o')} from "translation_overrides" o ` +
+          `join jsonb_to_recordset(?::jsonb) as r("namespace" text, "key" text, "language" text, "sales_channel_id" uuid) ` +
+          `on o."surface" = 'platform' and o."namespace" = r."namespace" and o."key" = r."key" and o."language" = r."language" ` +
+          `and o."sales_channel_id" is not distinct from r."sales_channel_id"${lock ? ' for update of o' : ''}`,
+        [JSON.stringify(chunk)],
+      )) as OverrideRecord[];
+      for (const row of rows) found.set(identityId(identityOfRecord(row)), row);
+    }
+    return found;
+  }
+
+  /** New overrides, a statement per chunk; a row another save inserted meanwhile is not returned. */
+  private async insertMany(tx: EntityManager, plans: readonly PlannedWrite[], actorId: string | null): Promise<OverrideRecord[]> {
+    const rows: OverrideRecord[] = [];
+    for (let i = 0; i < plans.length; i += WRITE_CHUNK) {
+      const chunk = plans.slice(i, i + WRITE_CHUNK).map((plan) => ({
+        id: randomUUID(),
+        namespace: plan.change.identity.namespace,
+        key: plan.change.identity.key,
+        language: plan.change.identity.language,
+        sales_channel_id: plan.change.identity.salesChannelId,
+        shape: plan.key.shape,
+        forms: plan.change.forms,
+        base_hash: hashOf(plan.key, plan.base),
+        base_forms_at_save: plan.base,
+      }));
+      rows.push(
+        ...((await tx.execute(
+          `insert into "translation_overrides" ("id", "surface", "namespace", "key", "language", "sales_channel_id", ` +
+            `"shape", "forms", "base_hash", "base_forms_at_save", "status", "revision", "created_at", "updated_at", "updated_by") ` +
+            `select r."id", 'platform', r."namespace", r."key", r."language", r."sales_channel_id", r."shape", r."forms", ` +
+            `r."base_hash", r."base_forms_at_save", 'current', 1, now(), now(), ?::uuid ` +
+            `from jsonb_to_recordset(?::jsonb) as r("id" uuid, "namespace" text, "key" text, "language" text, ` +
+            `"sales_channel_id" uuid, "shape" text, "forms" jsonb, "base_hash" text, "base_forms_at_save" jsonb) ` +
+            `on conflict do nothing returning ${COLUMNS}`,
+          [actorId, JSON.stringify(chunk)],
+        )) as OverrideRecord[]),
+      );
+    }
+    return rows;
+  }
+
+  /** Changed overrides, a statement per chunk: the row's own revision moves by one, its status is `current`. */
+  private async updateMany(tx: EntityManager, plans: readonly PlannedWrite[], actorId: string | null): Promise<OverrideRecord[]> {
+    const rows: OverrideRecord[] = [];
+    for (let i = 0; i < plans.length; i += WRITE_CHUNK) {
+      const chunk = plans.slice(i, i + WRITE_CHUNK).map((plan) => ({
+        id: plan.existing!.id,
+        shape: plan.key.shape,
+        forms: plan.change.forms,
+        base_hash: hashOf(plan.key, plan.base),
+        base_forms_at_save: plan.base,
+      }));
+      rows.push(
+        ...((await tx.execute(
+          `update "translation_overrides" o set "shape" = r."shape", "forms" = r."forms", "base_hash" = r."base_hash", ` +
+            `"base_forms_at_save" = r."base_forms_at_save", "status" = 'current', "revision" = o."revision" + 1, ` +
+            `"updated_at" = now(), "updated_by" = ?::uuid ` +
+            `from jsonb_to_recordset(?::jsonb) as r("id" uuid, "shape" text, "forms" jsonb, "base_hash" text, "base_forms_at_save" jsonb) ` +
+            `where o."id" = r."id" returning ${columnsOf('o')}`,
+          [actorId, JSON.stringify(chunk)],
+        )) as OverrideRecord[]),
+      );
+    }
+    return rows;
+  }
+
   private async find(
     em: EntityManager,
     identity: TranslationOverrideIdentity,
@@ -519,9 +655,46 @@ export class TranslationOverrideCommands {
   }
 }
 
-const COLUMNS =
-  `"id", "surface", "namespace", "key", "language", "sales_channel_id", "shape", "forms", ` +
-  `"base_hash", "base_forms_at_save", "status", "revision"`;
+const COLUMN_NAMES = [
+  'id',
+  'surface',
+  'namespace',
+  'key',
+  'language',
+  'sales_channel_id',
+  'shape',
+  'forms',
+  'base_hash',
+  'base_forms_at_save',
+  'status',
+  'revision',
+] as const;
+
+const COLUMNS = COLUMN_NAMES.map((name) => `"${name}"`).join(', ');
+
+/** The columns qualified by a table alias, for a statement that joins a record set. */
+function columnsOf(alias: string): string {
+  return COLUMN_NAMES.map((name) => `${alias}."${name}"`).join(', ');
+}
+
+/** Rows an import reads or writes per statement. */
+const WRITE_CHUNK = 1000;
+
+/** One override an import writes, with what it inherits and what was stored. */
+interface PlannedWrite {
+  readonly change: TranslationImportChange;
+  readonly key: CatalogueKey;
+  readonly base: Forms;
+  readonly existing: OverrideRecord | undefined;
+}
+
+function identityId(identity: { namespace: string; key: string; language: string; salesChannelId: string | null }): string {
+  return [identity.namespace, identity.key, identity.language, identity.salesChannelId ?? ''].join('\u0000');
+}
+
+function identityOfRecord(row: OverrideRecord): TranslationOverrideIdentity {
+  return { surface: 'platform', namespace: row.namespace, key: row.key, language: row.language, salesChannelId: row.sales_channel_id };
+}
 
 /** The hash `OverrideStatusDeriver` compares: the text of a message, the forms of a group. */
 function hashOf(key: CatalogueKey, forms: Forms): string {

@@ -3099,5 +3099,10 @@
   "translations.import.finding.VERSION_CONFLICT": "Ten tekst zmienił się od eksportu pliku. Wyeksportuj go ponownie i powtórz zmianę.",
   "translations.import.finding.PLACEHOLDER_UNKNOWN": "{placeholder} nie jest zmienną tego tekstu. Używaj tylko zmiennych tekstu domyślnego.",
   "translations.import.finding.MARKUP_NOT_ALLOWED": "HTML jest niedozwolony: usuń {tag}. Można używać tylko znaczników tekstu domyślnego.",
-  "translations.import.finding.TAG_SET_MISMATCH": "Użyj dokładnie tych znaczników co tekst domyślny, każdego tyle samo razy."
+  "translations.import.finding.TAG_SET_MISMATCH": "Użyj dokładnie tych znaczników co tekst domyślny, każdego tyle samo razy.",
+  "translations.import.column.scope": "Zakres",
+  "translations.import.column.column": "Kolumna",
+  "translations.import.file.csv_too_many_rows": "Ten plik ma więcej niż {max} tekstów do zaimportowania. Podziel go na pliki z najwyżej {max} wierszami z tekstem i zaimportuj każdy z nich.",
+  "translations.import.file.csv_encoding": "Ten plik nie jest zapisany w UTF-8, więc części znaków nie da się odczytać. W arkuszu kalkulacyjnym zapisz plik jako CSV UTF-8 i wybierz go ponownie.",
+  "translations.import.file.columnsMissing": "W pliku brakuje kolumn {columns}. Oddziel kolumny przecinkiem albo średnikiem i zacznij od pliku wyeksportowanego z tego ekranu."
 }

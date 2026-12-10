@@ -374,16 +374,28 @@ export const TRANSLATION_CSV_IMPORT_COLUMNS = [
 export const TRANSLATION_CSV_MAX_BYTES = 5 * 1024 * 1024;
 
 /**
- * `details.code` of a file refused as a whole (400 `VALIDATION_FAILED`, or 413
- * for the size): no header, a required column missing (`details.columns`), a
- * column named twice (`details.columns`), larger than
- * {@link TRANSLATION_CSV_MAX_BYTES}.
+ * The most rows with an override text one import reads (the review of #2456):
+ * an import is written in one transaction, so its size bounds how long that
+ * transaction holds the rows it writes. Rows with an empty override do not
+ * count, so a whole export with a few texts filled in still imports.
+ */
+export const TRANSLATION_CSV_MAX_ROWS = 5000;
+
+/**
+ * `details.code` of a file refused as a whole (`VALIDATION_FAILED`): 400 for no
+ * header, a required column missing (`details.columns`), a column named twice
+ * (`details.columns`), or bytes that are not UTF-8 (`csv_encoding`: the decoded
+ * text holds U+FFFD); 413 for a file larger than
+ * {@link TRANSLATION_CSV_MAX_BYTES} or with more than
+ * {@link TRANSLATION_CSV_MAX_ROWS} rows with an override (`details.maxRows`).
  */
 export const TRANSLATION_CSV_FILE_REFUSALS = [
   'csv_empty',
   'csv_columns_missing',
   'csv_columns_duplicate',
   'csv_too_large',
+  'csv_too_many_rows',
+  'csv_encoding',
 ] as const;
 export type TranslationCsvFileRefusal = (typeof TRANSLATION_CSV_FILE_REFUSALS)[number];
 
@@ -432,6 +444,10 @@ export const TranslationImportFindingSchema = TranslationFindingSchema.extend({
   namespace: z.string().optional(),
   key: z.string().optional(),
   language: z.string().optional(),
+  /** The column to correct: the one refused, or `override` for a finding on the text. */
+  column: z.enum(TRANSLATION_CSV_COLUMNS).optional(),
+  /** The scope the row names: a sales channel id as written, `null` for the whole instance. */
+  salesChannelId: z.string().nullable().optional(),
 });
 export type TranslationImportFinding = z.infer<typeof TranslationImportFindingSchema>;
 

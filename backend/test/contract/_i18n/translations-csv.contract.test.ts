@@ -403,7 +403,7 @@ describe('the translations CSV export and import (spec 206 WP-9)', () => {
         payload: Buffer.concat([header, line]),
         headers: { 'content-type': 'text/csv' },
       });
-      expect([res.statusCode, (res.json() as Record<string, any>).error.details]).toEqual([400, { code: 'csv_encoding' }]);
+      expect([res.statusCode, (res.json() as { error: { details: unknown } }).error.details]).toEqual([400, { code: 'csv_encoding' }]);
       expect(await overrides()).toEqual([]);
     });
   });

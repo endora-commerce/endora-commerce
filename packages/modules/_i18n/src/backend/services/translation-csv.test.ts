@@ -506,7 +506,7 @@ describe('TranslationCsv.import — review fixes (#2456)', () => {
       stored({ key: 'detail.title', language: 'pl', salesChannelId: CH, forms: { other: 'Zlecenie' }, revision: 4 }),
     ]);
     const report = await csv.import(
-      file([row({ key: 'detail.title', form: 'other', channel: CH.toUpperCase(), override: 'Zlecenie B2B', revision: '4' })]),
+      file([row({ key: 'detail.title', form: 'other', channel: CH.toUpperCase(), override: 'Zlec. B2B', revision: '4' })]),
       { dryRun: false, actorId: null },
     );
     expect(report).toMatchObject({ overridesChanged: 1, findings: [] });

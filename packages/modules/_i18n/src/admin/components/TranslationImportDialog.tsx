@@ -4,6 +4,7 @@ import {
   ImportTranslationsRefusedDetailsSchema,
   TRANSLATION_CSV_FILE_REFUSALS,
   TRANSLATION_CSV_MAX_BYTES,
+  TRANSLATION_CSV_MAX_ROWS,
   type TranslationCsvFileRefusal,
   type TranslationImportFinding,
   type TranslationImportReport,
@@ -25,6 +26,10 @@ import { countLabel, type Translate } from '../lib/labels.js';
  * no error; it sends the same text again, and the server writes every change
  * or none. A text changed by someone else since the export is refused there
  * (`VERSION_CONFLICT`), and the findings of that refusal replace the check's.
+ *
+ * The file is read with `File.text()` and sent as text, not decoded strictly
+ * here: bytes that are not UTF-8 become U+FFFD, which the server refuses as
+ * `csv_encoding` — one check, the same for this dialog and any other client.
  */
 
 const MAX_MEGABYTES = Math.round(TRANSLATION_CSV_MAX_BYTES / (1024 * 1024));
@@ -56,8 +61,13 @@ function reasonOf(t: Translate, finding: TranslationImportFinding): string {
   return t(`translations.finding.${finding.code}`, params);
 }
 
+/** The sentence of a file refused as a whole; a missing column also says which separators are read. */
+function fileRefusalKey(code: TranslationCsvFileRefusal): string {
+  return code === 'csv_columns_missing' ? 'translations.import.file.columnsMissing' : `translations.import.file.${code}`;
+}
+
 /** A refused request's message: a file-level refusal by its code, else the server's. */
-function refusalOf(t: Translate, err: unknown): { findings: TranslationImportFinding[] } | { message: string } {
+function refusalOf(t: Translate, err: unknown, language: string): { findings: TranslationImportFinding[] } | { message: string } {
   if (err instanceof ApiError) {
     const details = err.envelope.error.details as Record<string, unknown> | undefined;
     if (err.envelope.error.code === 'TRANSLATION_OVERRIDE_INVALID') {
@@ -68,17 +78,27 @@ function refusalOf(t: Translate, err: unknown): { findings: TranslationImportFin
     const code = details?.['code'];
     if (typeof code === 'string' && (TRANSLATION_CSV_FILE_REFUSALS as readonly string[]).includes(code)) {
       const columns = Array.isArray(details?.['columns']) ? (details['columns'] as unknown[]).map(String) : [];
+      const maxRows = typeof details?.['maxRows'] === 'number' ? details['maxRows'] : TRANSLATION_CSV_MAX_ROWS;
       return {
-        message: t(`translations.import.file.${code as TranslationCsvFileRefusal}`, { columns: columns.join(', '), max: MAX_MEGABYTES }),
+        message: t(fileRefusalKey(code as TranslationCsvFileRefusal), {
+          columns: columns.join(', '),
+          max: code === 'csv_too_many_rows' ? new Intl.NumberFormat(language).format(maxRows) : MAX_MEGABYTES,
+        }),
       };
     }
+    // A body over the route's limit is refused before the file is read.
+    if (err.status === 413) return { message: t('translations.import.tooLarge', { max: MAX_MEGABYTES }) };
     return { message: err.envelope.error.message };
   }
   return { message: t('translations.import.error') };
 }
 
-function Findings(props: { t: Translate; findings: readonly TranslationImportFinding[] }): ReactNode {
-  const { t, findings } = props;
+function Findings(props: {
+  t: Translate;
+  findings: readonly TranslationImportFinding[];
+  channelName: (id: string) => string;
+}): ReactNode {
+  const { t, findings, channelName } = props;
   if (findings.length === 0) return null;
   return (
     <div className="overflow-x-auto">
@@ -96,7 +116,13 @@ function Findings(props: { t: Translate; findings: readonly TranslationImportFin
               {t('translations.import.column.language')}
             </th>
             <th scope="col" className="py-1 pe-3 text-start font-medium">
+              {t('translations.import.column.scope')}
+            </th>
+            <th scope="col" className="py-1 pe-3 text-start font-medium">
               {t('translations.import.column.form')}
+            </th>
+            <th scope="col" className="py-1 pe-3 text-start font-medium">
+              {t('translations.import.column.column')}
             </th>
             <th scope="col" className="py-1 text-start font-medium">
               {t('translations.import.column.problem')}
@@ -114,7 +140,15 @@ function Findings(props: { t: Translate; findings: readonly TranslationImportFin
                 ) : null}
               </td>
               <td className="py-1 pe-3 font-mono text-xs">{finding.language ?? ''}</td>
+              <td className="py-1 pe-3">
+                {finding.salesChannelId === undefined
+                  ? ''
+                  : finding.salesChannelId === null
+                    ? t('translations.scope.instance')
+                    : channelName(finding.salesChannelId)}
+              </td>
               <td className="py-1 pe-3">{finding.form !== undefined ? t(`translations.editor.form.${finding.form}`) : ''}</td>
+              <td className="py-1 pe-3 font-mono text-xs">{finding.column ?? ''}</td>
               <td className="py-1">
                 <Badge variant={finding.severity === 'error' ? 'destructive' : 'warning'} className="me-2">
                   {t(`translations.import.severity.${finding.severity}`)}
@@ -129,7 +163,12 @@ function Findings(props: { t: Translate; findings: readonly TranslationImportFin
   );
 }
 
-export function TranslationImportDialog(props: { readonly onClose: () => void; readonly onImported: () => void }): ReactNode {
+export function TranslationImportDialog(props: {
+  readonly onClose: () => void;
+  readonly onImported: () => void;
+  /** A sales channel's name, for a finding at a channel; the id when it is not known. */
+  readonly channelName: (id: string) => string;
+}): ReactNode {
   const t = useTranslation('core');
   const { language: uiLanguage } = useTranslationContext();
   const id = useId();
@@ -146,7 +185,7 @@ export function TranslationImportDialog(props: { readonly onClose: () => void; r
       const report = await importTranslationsCsv(csv, { dryRun: true });
       setPhase({ kind: 'checked', csv, report });
     } catch (err) {
-      const refusal = refusalOf(t, err);
+      const refusal = refusalOf(t, err, uiLanguage);
       setPhase({ kind: 'choose', problem: 'message' in refusal ? refusal.message : t('translations.import.error') });
     }
   };
@@ -158,7 +197,7 @@ export function TranslationImportDialog(props: { readonly onClose: () => void; r
       setPhase({ kind: 'imported', report: done });
       props.onImported();
     } catch (err) {
-      const refusal = refusalOf(t, err);
+      const refusal = refusalOf(t, err, uiLanguage);
       if ('findings' in refusal) {
         const errors = refusal.findings.filter((finding) => finding.severity === 'error');
         setPhase({
@@ -250,7 +289,7 @@ export function TranslationImportDialog(props: { readonly onClose: () => void; r
               </p>
             ) : null}
             {nothing ? <p className="text-muted-foreground">{t('translations.import.nothing')}</p> : null}
-            <Findings t={t} findings={report.findings} />
+            <Findings t={t} findings={report.findings} channelName={props.channelName} />
           </>
         )}
         {phase.kind === 'choose' && phase.problem !== null ? (

@@ -4,6 +4,7 @@ import {
   TRANSLATION_CSV_COLUMNS,
   TRANSLATION_CSV_IMPORT_COLUMNS,
   TRANSLATION_CSV_MAX_BYTES,
+  TRANSLATION_CSV_MAX_ROWS,
   TranslationLanguageSchema,
   parseCsv,
   requiredCategories,
@@ -51,9 +52,25 @@ import type { CatalogueKey, CatalogueOverrideFilter, CatalogueOverrideRow, Trans
  * apostrophe, which the import drops again. A text that itself starts with
  * apostrophes before such a character gets one more, so every text survives
  * an export and an import unchanged ({@link escapeSpreadsheetFormula}).
+ *
+ * **The file as a whole** (the review of #2456): it must be UTF-8 — bytes that
+ * are not arrive as U+FFFD and the file is refused (`csv_encoding`) rather
+ * than imported garbled; its columns are separated by commas, or by
+ * semicolons when the header row has semicolons and no comma, as a
+ * spreadsheet set to Polish saves it; and at most
+ * `TRANSLATION_CSV_MAX_ROWS` of its rows may carry an override text.
  */
 
-/** A lead a spreadsheet reads as the start of a formula. */
+/**
+ * A lead a spreadsheet reads as the start of a formula.
+ *
+ * Why not contracts' `neutraliseSpreadsheetCell` / `readCsvCell`: they prefix
+ * only a cell that starts with the lead itself, so a text such as `'=x` is
+ * written unchanged and read back as `=x`. Matching apostrophes before the
+ * lead, as this pair does, would change the bytes `import_export`, `catalog`
+ * and `product_feeds` export for such a value, and an override must come back
+ * exactly as it was written; so the exact pair stays local to this file.
+ */
 const FORMULA_LEAD = /^'*[=+\-@\t\r]/;
 
 /**
@@ -213,7 +230,9 @@ export class TranslationCsv {
   /** The data rows of the file, by the columns an import reads. Refuses a file it cannot read. */
   private read(csv: string): ParsedRow[] {
     if (Buffer.byteLength(csv, 'utf8') > TRANSLATION_CSV_MAX_BYTES) throw fileRefused(413, 'csv_too_large');
-    const table = parseCsv(csv);
+    // Bytes that are not UTF-8 were decoded to U+FFFD on the way in.
+    if (csv.includes(REPLACEMENT_CHARACTER)) throw fileRefused(400, 'csv_encoding');
+    const table = parseCsv(csv, { delimiter: delimiterOf(csv) });
     const header = table[0]?.map((column) => column.trim()) ?? [];
     if (header.length === 0 || header.every((column) => column === '')) throw fileRefused(400, 'csv_empty');
     const twice = [...new Set(header.filter((column, i) => column !== '' && header.indexOf(column) !== i))];
@@ -230,6 +249,9 @@ export class TranslationCsv {
       // The header is the spreadsheet's row 1.
       rows.push({ row: index + 2, cells: read });
     });
+    if (rows.filter((entry) => entry.cells.override.trim() !== '').length > TRANSLATION_CSV_MAX_ROWS) {
+      throw fileRefused(413, 'csv_too_many_rows');
+    }
     return rows;
   }
 
@@ -240,9 +262,11 @@ export class TranslationCsv {
     const channels = new Map<string, boolean>();
     const keys = new Map<string, CatalogueKey | null>();
     for (const { row, cells } of rows) {
-      if (cells.override === '') continue;
+      // A cell of spaces is as empty: an import never writes a blank text.
+      if (cells.override.trim() === '') continue;
       const language = cells.language.trim();
-      const channel = cells.channel.trim();
+      // A channel id compares in lower case, as Postgres writes a uuid.
+      const channel = cells.channel.trim().toLowerCase();
       const identity: TranslationOverrideIdentity = {
         surface: 'platform',
         namespace: cells.namespace.trim(),
@@ -327,22 +351,49 @@ function sameForms(a: Forms, b: Forms): boolean {
   return keys.length === Object.keys(b).length && keys.every((form) => a[form] === b[form]);
 }
 
+/** The column a row refusal asks the operator to correct. */
+const COLUMN_OF: Record<TranslationImportRowCode, TranslationCsvColumn> = {
+  SURFACE_UNSUPPORTED: 'surface',
+  KEY_UNKNOWN: 'key',
+  LANGUAGE_DISABLED: 'language',
+  CHANNEL_UNKNOWN: 'channel',
+  FORM_UNKNOWN: 'form',
+  ROW_DUPLICATE: 'form',
+  REVISION_INVALID: 'revision',
+  VERSION_CONFLICT: 'revision',
+};
+
 function rowFinding(row: number, code: TranslationImportRowCode, identity: TranslationOverrideIdentity): TranslationImportFinding {
-  return withIdentity({ row, code, severity: 'error' }, identity);
+  return withIdentity({ row, code, severity: 'error', column: COLUMN_OF[code] }, identity);
 }
 
+/** A validator finding is about the text: the `override` column. */
 function validationFinding(row: number, finding: TranslationFinding, identity: TranslationOverrideIdentity): TranslationImportFinding {
-  return withIdentity({ ...stripUndefined(finding), row }, identity);
+  return withIdentity({ ...stripUndefined(finding), row, column: 'override' }, identity);
 }
 
-/** The finding with the namespace, key and language of its override, as the file named them. */
+/** The finding with the namespace, key, language and scope of its override, as the file named them. */
 function withIdentity(finding: TranslationImportFinding, identity: TranslationOverrideIdentity): TranslationImportFinding {
   return {
     ...finding,
     ...(identity.namespace === '' ? {} : { namespace: identity.namespace }),
     ...(identity.key === '' ? {} : { key: identity.key }),
     ...(identity.language === '' ? {} : { language: identity.language }),
+    salesChannelId: identity.salesChannelId,
   };
+}
+
+const REPLACEMENT_CHARACTER = '\uFFFD';
+
+/**
+ * The separator of the file, read from its header row: a semicolon when that
+ * row has semicolons and no comma — no column name holds either, so the
+ * header settles it — else a comma.
+ */
+function delimiterOf(csv: string): ',' | ';' {
+  const text = csv.charCodeAt(0) === 0xfeff ? csv.slice(1) : csv;
+  const header = text.split(/\r?\n|\r/, 1)[0] ?? '';
+  return !header.includes(',') && header.includes(';') ? ';' : ',';
 }
 
 function stripUndefined<T extends object>(value: T): T {
@@ -352,12 +403,17 @@ function stripUndefined<T extends object>(value: T): T {
 function fileRefused(status: 400 | 413, code: TranslationCsvFileRefusal, columns?: readonly string[]): HttpError {
   const messages: Record<TranslationCsvFileRefusal, string> = {
     csv_empty: 'The file has no header row.',
-    csv_columns_missing: `The file lacks the columns ${columns?.join(', ') ?? ''}.`,
+    csv_columns_missing:
+      `The file lacks the columns ${columns?.join(', ') ?? ''}. ` +
+      'The columns must be separated by commas, or by semicolons throughout.',
     csv_columns_duplicate: `The file names the columns ${columns?.join(', ') ?? ''} more than once.`,
     csv_too_large: `The file is larger than ${TRANSLATION_CSV_MAX_BYTES} bytes.`,
+    csv_too_many_rows: `The file has more than ${TRANSLATION_CSV_MAX_ROWS} rows with an override; split it into smaller files.`,
+    csv_encoding: 'The file is not UTF-8 text; save it as UTF-8 and import it again.',
   };
   return new HttpError(status, ERROR_CODES.VALIDATION_FAILED, messages[code], {
     code,
     ...(columns === undefined ? {} : { columns: [...columns] }),
+    ...(code === 'csv_too_many_rows' ? { maxRows: TRANSLATION_CSV_MAX_ROWS } : {}),
   });
 }
