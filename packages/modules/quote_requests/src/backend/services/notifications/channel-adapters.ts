@@ -14,6 +14,7 @@ import type {
   PermissionReadPort,
   TransactionalEmailSender,
   TransactionalSendOutcome,
+  TranslateOptions,
 } from '@endora-commerce/contracts';
 import {
   LANGUAGE_FALLBACK,
@@ -225,8 +226,16 @@ export interface ChannelAdapterDeps {
   centre: CustomerNotificationRecordPort<EntityManager>;
   /** `pwa`'s push port; it writes and enqueues the push itself, outside the record's transaction. */
   push: CustomerPushPort;
-  /** This module's bundle, rendered in `language` — the push's title and sentence. */
-  translate: (key: string, language: SupportedLanguage, params?: Record<string, string | number>) => Promise<string>;
+  /**
+   * This module's bundle, rendered in `language` — the push's title and sentence —
+   * worded for `options.channel` (spec 206, FR-008 c).
+   */
+  translate: (
+    key: string,
+    language: SupportedLanguage,
+    params?: Record<string, string | number>,
+    options?: TranslateOptions,
+  ) => Promise<string>;
   /** `transactional_emails`' late-bound sender, read per send; `undefined` until announced. */
   sender: () => TransactionalEmailSender | undefined;
   /**
@@ -517,9 +526,12 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
           : await deps.channels.getSystemDefault();
         const language = pushLanguage(channel?.defaultLanguage);
         const text = quoteRequestCentreText(record.change, quoteRequestNumber(rfq));
+        // Spec 206 (FR-008 c) — composed outside any request: worded for the
+        // channel whose language it is pushed in.
+        const wording = { channel: rfq.salesChannelId ?? channel?.id ?? null };
         const [title, body] = await Promise.all([
-          deps.translate(PUSH_TITLE_KEY, language),
-          deps.translate(text.titleMessage.key, language, text.titleMessage.params),
+          deps.translate(PUSH_TITLE_KEY, language, undefined, wording),
+          deps.translate(text.titleMessage.key, language, text.titleMessage.params, wording),
         ]);
         // Not on the record's transaction: `pwa` writes and enqueues on its own.
         // The record id is the push's idempotency key, so a retry after a crash

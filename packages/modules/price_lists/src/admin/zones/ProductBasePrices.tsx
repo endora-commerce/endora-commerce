@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, History, Plus, Trash2 } from 'lucide-react';
 import {
   applyAmountAdjustment,
   applySignedPercent,
@@ -45,6 +45,9 @@ import { usePriceBooksApi } from '../lib/use-price-books-api.js';
  * so a caller the server marks not `writable` (G11) sees the prices and no
  * control (FR-028) and never has unsaved changes.
  *
+ * Each currency with a stored base book links to that book's price history of
+ * this product (issue #470 stage 4), for a reader of the history's code.
+ *
  * Below it, read-only, the books that price the product directly (G1, FR-021).
  *
  * **No `match`**: the place has one host and one mount (Z13), as this
@@ -52,6 +55,10 @@ import { usePriceBooksApi } from '../lib/use-price-books-api.js';
  * asserts it absent.
  */
 export type ProductBasePricesProps = AdminZoneProps<'product.editor.pricing.after'>;
+
+/** One base book's price history of one product (issue #470 stage 4): the book page's history tab. */
+const priceHistoryHref = (bookId: string, productId: string): string =>
+  `/price-lists/${encodeURIComponent(bookId)}?${new URLSearchParams({ tab: 'history', product: productId }).toString()}`;
 
 type VariantMode = 'inherit' | 'fixed' | 'percent' | 'amount';
 /** A variant's own quantity tiers, kept as stored: edited in the price grid, never here. */
@@ -253,6 +260,8 @@ export function ProductBasePrices({ productId, saveSession }: ProductBasePricesP
   const { hasPermission } = useAuth();
   const id = useId();
   const mayReadCatalog = hasPermission('catalog:read');
+  // The price-history routes' own code (#470 stage 4); the zone opens on it too.
+  const mayReadHistory = hasPermission('price_lists:read');
 
   const [answer, setAnswer] = useState<ProductBasePricesAnswer | null>(null);
   const [currencies, setCurrencies] = useState<string[]>([]);
@@ -409,6 +418,7 @@ export function ProductBasePrices({ productId, saveSession }: ProductBasePricesP
                 language={language}
                 variantIds={variantIds}
                 variantLabel={label}
+                historyHref={mayReadHistory && answer.byCurrency[code] ? priceHistoryHref(answer.byCurrency[code].bookId, productId) : null}
                 onChange={(next): void => participant.setDraft((current) => ({ ...current, [code]: next }))}
               />
             ))}
@@ -441,6 +451,8 @@ function CurrencyLine(props: {
   readonly language: PriceCellLanguage;
   readonly variantIds: readonly string[];
   readonly variantLabel: (id: string) => string;
+  /** The base book's history of this product, where a base book is stored in this currency; else `null`. */
+  readonly historyHref: string | null;
   readonly onChange: (next: CurrencyDraft) => void;
 }): ReactNode {
   const t = useTranslation('price_lists');
@@ -464,6 +476,15 @@ function CurrencyLine(props: {
   return (
     <fieldset className="space-y-3 rounded-md border p-4" aria-label={code}>
       <legend className="px-1 text-sm font-semibold">{code}</legend>
+      {props.historyHref ? (
+        <Link
+          to={props.historyHref}
+          className="inline-flex min-h-11 items-center gap-1 text-xs underline underline-offset-2 sm:min-h-0"
+        >
+          <History aria-hidden="true" className="size-3.5" />
+          {t('basePrices.history', { currency: code })}
+        </Link>
+      ) : null}
       {props.writable ? (
         <div className="space-y-2">
           <div className="grid max-w-md grid-cols-[8rem_1fr] items-start gap-2">

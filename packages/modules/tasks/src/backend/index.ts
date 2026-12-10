@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import {
+  supportedLanguageOf,
   TaskTimeZoneSchema,
   type AdminI18nTranslatePort,
   type AdminNotificationRecordPort,
@@ -479,7 +480,10 @@ export function registerModule(ctx: ModuleContext): void {
     lazyPort<AdminSearchProviderRegistryPort>(ctx, 'adminSearchProviderRegistry').register(
       createTaskAdminSearchProvider({
         search: (query) => ctx.cradle<TasksCradle>().tasksTaskService.searchForAdmin(query),
-        statusLabel: (code, language) => ctx.cradle<TasksCradle>().tasksTaskService.statusLabel(code, language),
+        // The workflow names its statuses in the shipped languages; any other
+        // enabled admin language (spec 206) reads the English name.
+        statusLabel: (code, language) =>
+          ctx.cradle<TasksCradle>().tasksTaskService.statusLabel(code, supportedLanguageOf(language)),
       }),
     );
   });

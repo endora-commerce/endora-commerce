@@ -81,7 +81,13 @@ function fakeStore(rows: CustomerNotification[] = [], unread = 0, owned = true, 
 
 /** `_i18n`'s answer for a key it holds, and the `<scope>.<key>` placeholder for one it does not. */
 function translator(known: Record<string, string>) {
-  return vi.fn(async (scope: string, key: string, _language: string, params?: Record<string, string | number>) => {
+  return vi.fn(async (
+    scope: string,
+    key: string,
+    _language: string,
+    params?: Record<string, string | number>,
+    _options?: { readonly channel?: string | null },
+  ) => {
     const template = known[`${scope}:${key}`];
     if (template === undefined) return `${scope}.${key}`;
     return template.replace(/\{(\w+)\}/g, (_m, name: string) => String(params?.[name] ?? `{${name}}`));
@@ -157,9 +163,27 @@ describe('CustomerNotificationService.list', () => {
 
     await svc.list(reader({ language: 'en' }), { limit: 20, cursor: null });
 
-    expect(translate).toHaveBeenCalledWith('quote_requests', 'customerNotifications.approved.title', 'en', {
-      number: 'QR-1',
-    });
+    expect(translate).toHaveBeenCalledWith(
+      'quote_requests',
+      'customerNotifications.approved.title',
+      'en',
+      { number: 'QR-1' },
+      { channel: CHANNEL },
+    );
+  });
+
+  // Spec 206 (FR-008, research R16) — an entry is worded for the channel it is read on, named
+  // explicitly: a request under impersonation has an administrator actor, whose ambient scope
+  // would be instance wording, and the buyer's page must read the same either way.
+  it("asks for the reader's channel wording, also for an entry shown on every channel", async () => {
+    const OTHER = '00000000-0000-4000-8000-0000000000c2';
+    const store = fakeStore([entry(1, { salesChannelId: null })]);
+    const { svc, translate } = service(store);
+
+    await svc.list(reader({ salesChannelId: OTHER }), { limit: 20, cursor: null });
+
+    expect(translate).toHaveBeenCalledTimes(1);
+    expect(translate.mock.calls[0]?.[4]).toEqual({ channel: OTHER });
   });
 
   it('falls back to the stored English sentence when the key does not resolve', async () => {

@@ -544,7 +544,7 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product not found.');
       }
       const query = parseOr400(priceBookHistoryQuerySchema, request.query);
-      return deps.history.productLines(request.params.id, request.params.productId, query, scope);
+      return deps.history.productLines(request.params.id, request.params.productId, query, scope, await labelLanguage(request));
     },
   );
 
@@ -559,7 +559,7 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price change not found.');
       }
       const query = parseOr400(priceBookHistoryQuerySchema, request.query);
-      return deps.history.lines(request.params.id, request.params.changeId, query, scope);
+      return deps.history.lines(request.params.id, request.params.changeId, query, scope, await labelLanguage(request));
     },
   );
 

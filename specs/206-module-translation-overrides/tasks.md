@@ -158,14 +158,26 @@ FR-020–FR-026, FR-033, FR-043, FR-044, FR-063 · US1–US6, US9.
 any other out-of-request `translate()` caller found by T060 · **FRs**: FR-002, FR-008(c), FR-039 (mail),
 FR-055 · US2-5.
 
-- [ ] T060 [WP-6] Inventory: every `adminI18nService` / `AdminI18nTranslatePort` caller; classify in-request (nothing to do) vs out-of-request with a record channel (pass it) vs admin-addressed (instance); record the table in the PR.
-- [ ] T061 [P] [WP-6] [FR-008] Failing tests per out-of-request sender: a channel override is used for a record on that channel, the instance text for another.
-- [ ] T062 [P] [WP-6] [FR-055] Failing test: palette labels change after an instance override event; a channel-scope event does not drop the cache.
-- [ ] T063 [P] [WP-6] [FR-039] Failing test: the contact-form mail renders a tagged fixture key as escaped HTML and plain text.
-- [ ] T064 [WP-6] Implement: pass `options.channel`; `admin_actions` subscribes to `i18n.translations.changed`; mail paths use `translateRich` + `renderHtml`/`renderPlain`. Changesets.
+- [x] T060 [WP-6] Inventory: every `adminI18nService` / `AdminI18nTranslatePort` caller; classify in-request (nothing to do) vs out-of-request with a record channel (pass it) vs admin-addressed (instance); record the table in the PR.
+- [x] T061 [P] [WP-6] [FR-008] Failing tests per out-of-request sender: a channel override is used for a record on that channel, the instance text for another.
+- [x] T062 [P] [WP-6] [FR-055] Failing test: palette labels change after an instance override event; a channel-scope event does not drop the cache.
+- [x] T063 [P] [WP-6] [FR-039] Failing test: the contact-form mail renders a tagged fixture key as escaped HTML and plain text.
+- [x] T064 [WP-6] Implement: pass `options.channel`; `admin_actions` subscribes to `i18n.translations.changed`; mail paths use `translateRich` + `renderHtml`/`renderPlain`. Changesets.
 
 **Verify**: targeted module tests for each touched module;
 `pnpm --filter backend exec vitest run test/integration/customer_notifications test/integration/admin_actions`.
+
+**As built (WP-6)**: the T060 inventory is in the PR. FR-008's last sentence decides three senders the
+task list did not name: the contact-form e-mail, the forms shop notification and the
+organization-registration e-mail go to the shop's recipients and are asked for instance wording
+explicitly (the contact form and the registration e-mail are sent inside a buyer's request, whose
+ambient scope would be its channel). The ruling on the palette widened
+`GET /api/v1/admin/admin-actions` and global search to every enabled language, through
+`isEnabledTranslationLanguage` on the kernel barrel. Documents (order, invoice and quote PDFs) and
+rich rendering of the forms e-mails are left for a follow-up, #2444. After review: the in-code order confirmation
+passes the order's channel; an invitation's role label passes the channel its accept link is built
+on; `_i18n` announces a full drop as `scope: 'all'`, and the palette keeps no result a change
+overtook and expires its snapshots after five minutes.
 
 ---
 
