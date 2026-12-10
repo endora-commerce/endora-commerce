@@ -67,3 +67,36 @@ client bundle.
 `surface, namespace, key, form, language, channel, reference, current, override`. One Command per
 changed row, `i18n.translation_override.imported`, inside one batch; the dry run returns every
 finding per row and writes nothing; a real run refuses the whole file if any row has an error.
+
+**As built (#2425).** The shapes are `packages/contracts/src/translation-overrides.ts` § CSV.
+
+- **Export** — query `ExportTranslationsQuerySchema` (the list's, without `page`/`pageSize`; the
+  admin sends the edited language only). Columns, in order (`TRANSLATION_CSV_COLUMNS`):
+  `surface, namespace, key, form, language, channel, placeholders, reference, current, override,
+  status, revision` — `placeholders`, `status` and `revision` added to the planned set so a
+  translator sees what a text may use and the import can check concurrency. One row per key, form
+  the language requires (`other` for a message), language and scope; orphaned overrides are not
+  exported. UTF-8 with a BOM; `Content-Disposition: attachment;
+  filename="translations-<language|all>-<instance|channel-<id>>.csv"`; `Cache-Control: no-store`.
+  Cells that a spreadsheet would read as a formula (leading `=`, `+`, `-`, `@`, tab, CR, after any
+  run of apostrophes) get one leading apostrophe; the import drops exactly one, so every text
+  round-trips byte for byte.
+- **Import** — body `text/csv` or a JSON string (the admin client sends JSON). Required header
+  columns `TRANSLATION_CSV_IMPORT_COLUMNS` (`surface, namespace, key, form, language, channel,
+  override, revision`); the others may be missing or edited. File refusals answer
+  `VALIDATION_FAILED` with `details.code` ∈ `TRANSLATION_CSV_FILE_REFUSALS`: 413 `csv_too_large`,
+  400 `csv_empty` / `csv_columns_missing` / `csv_columns_duplicate` (+ `details.columns`). Rows
+  with an empty `override` are skipped (an import never deletes). Rows are grouped per override
+  and validated with `validateOverride` against the English source; row refusals are
+  `TRANSLATION_IMPORT_ROW_CODES`. Row numbers are a spreadsheet's (header = 1).
+- **Concurrency** — `revision` must equal the stored override's revision, or be empty when none is
+  stored; otherwise `VERSION_CONFLICT` on that row. An override whose stored forms equal the file's
+  counts as unchanged and is never refused for its revision.
+- **Reply** — `ImportTranslationsResponseSchema`: `{ dryRun, applied, rowsRead, overridesChanged,
+  overridesUnchanged, rowsWithErrors, findings }`. A real run with any error answers 422
+  `TRANSLATION_OVERRIDE_INVALID`, `details.findings` = the error findings
+  (`ImportTranslationsRefusedDetailsSchema`); no new error code.
+- **Write** — a parent `i18n.translation_import.batch` Command (not audited itself) runs one
+  `i18n.translation_override.imported` child per changed override in one transaction; each child's
+  after-state carries the shared `importId`. Snapshot publishes and status derivation run once per
+  namespace/language/scope after the commit.
