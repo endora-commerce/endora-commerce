@@ -28,6 +28,7 @@ import {
   TRANSLATION_CSV_FILE_REFUSALS,
   TRANSLATION_CSV_IMPORT_COLUMNS,
   TRANSLATION_CSV_MAX_BYTES,
+  TRANSLATION_CSV_MAX_ROWS,
   TRANSLATION_IMPORT_ROW_CODES,
   TRANSLATIONS_CHANGED_EVENT,
   ExportTranslationsQuerySchema,
@@ -389,7 +390,27 @@ describe('CSV', () => {
   });
 
   it('a refused file names why in details.code', () => {
-    expect(TRANSLATION_CSV_FILE_REFUSALS).toEqual(['csv_empty', 'csv_columns_missing', 'csv_columns_duplicate', 'csv_too_large']);
+    expect(TRANSLATION_CSV_FILE_REFUSALS).toEqual([
+      'csv_empty',
+      'csv_columns_missing',
+      'csv_columns_duplicate',
+      'csv_too_large',
+      'csv_too_many_rows',
+      'csv_encoding',
+    ]);
+  });
+});
+
+describe('translation CSV — review fixes (#2456)', () => {
+  it('caps an import at 5,000 rows with an override', () => {
+    expect(TRANSLATION_CSV_MAX_ROWS).toBe(5000);
+  });
+
+  it('a finding may name its column and its scope; the scope is null for the whole instance', () => {
+    const finding = { row: 2, code: 'KEY_UNKNOWN', severity: 'error', column: 'key', salesChannelId: null };
+    expect(TranslationImportFindingSchema.parse(finding)).toEqual(finding);
+    expect(TranslationImportFindingSchema.safeParse({ ...finding, salesChannelId: '00000000-0000-4000-8000-0000000000c1' }).success).toBe(true);
+    expect(TranslationImportFindingSchema.safeParse({ ...finding, column: 'note' }).success).toBe(false);
   });
 });
 

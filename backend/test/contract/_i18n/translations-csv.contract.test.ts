@@ -3,6 +3,7 @@ import {
   ImportTranslationsResponseSchema,
   TRANSLATION_CSV_COLUMNS,
   TRANSLATION_CSV_MAX_BYTES,
+  TRANSLATION_CSV_MAX_ROWS,
   parseCsv,
   serializeCsv,
 } from '@endora-commerce/contracts';
@@ -342,6 +343,68 @@ describe('the translations CSV export and import (spec 206 WP-9)', () => {
     it('refuses a file without the required columns with 400', async () => {
       const res = await request('POST', `${BASE}/import?dryRun=true`, WRITER, 'surface,namespace\nplatform,newsletter\n');
       expect([res.status, res.json().error.details.code]).toEqual([400, 'csv_columns_missing']);
+    });
+  });
+
+  describe('review fixes (#2456)', () => {
+    async function revision(): Promise<number> {
+      const rows = (await h.em().execute(`select "value" from "translation_override_revision" where "id" = 1`)) as Array<{ value: string | number }>;
+      return Number(rows[0]!.value);
+    }
+
+    it('moves the global override revision once for an import of many overrides', async () => {
+      await clear();
+      const before = await revision();
+      const res = await request(
+        'POST',
+        `${BASE}/import?dryRun=false`,
+        WRITER,
+        file([
+          { key: MSG, form: 'other', override: 'Kampanie' },
+          { key: MSG2, form: 'other', override: 'Tagi' },
+          { key: MSG2, form: 'other', override: 'Tagi B2B', channel: channelId },
+          { key: GROUP, form: 'one', override: '{count} odbiorca' },
+          { key: GROUP, form: 'few', override: '{count} odbiorców' },
+          { key: GROUP, form: 'many', override: '{count} odbiorców' },
+          { key: GROUP, form: 'other', override: '{count} odbiorcy' },
+        ]),
+      );
+      expect(res.status, res.text).toBe(200);
+      expect(res.json().data.overridesChanged).toBe(4);
+      expect(await revision()).toBe(before + 1);
+      // One audited Command per changed override, as before.
+      const entries = (await h.em().execute(
+        `select count(*)::int as n from "audit_log_entries" where "action" = 'i18n.translation_override.imported' and "state_after"->>'importId' = (` +
+          `select "state_after"->>'importId' from "audit_log_entries" where "action" = 'i18n.translation_override.imported' order by "acted_at" desc limit 1)`,
+      )) as Array<{ n: number }>;
+      expect(entries[0]!.n).toBe(4);
+      await clear();
+    });
+
+    it(`refuses more than ${TRANSLATION_CSV_MAX_ROWS} rows with an override with 413`, async () => {
+      const many = Array.from({ length: TRANSLATION_CSV_MAX_ROWS + 1 }, (_, i) => ({ key: `k.${i}`, form: 'other', override: 'x' }));
+      const res = await request('POST', `${BASE}/import?dryRun=true`, WRITER, file(many));
+      expect([res.status, res.json().error.details]).toEqual([413, { code: 'csv_too_many_rows', maxRows: TRANSLATION_CSV_MAX_ROWS }]);
+    });
+
+    it('refuses a file saved as Windows-1250, and writes nothing', async () => {
+      await clear();
+      const header = Buffer.from(`${TRANSLATION_CSV_COLUMNS.join(',')}\r\n`, 'utf8');
+      // "Zamówienie" in Windows-1250: "ó" is the single byte 0xF3, which is not UTF-8.
+      const line = Buffer.concat([
+        Buffer.from(`platform,${NS},${MSG},other,pl,,,,,Zam`, 'latin1'),
+        Buffer.from([0xf3]),
+        Buffer.from('wienie,,\r\n', 'latin1'),
+      ]);
+      const res = await h.app.inject({
+        method: 'POST',
+        url: `${BASE}/import?dryRun=false`,
+        cookies: { b2b_session: WRITER },
+        payload: Buffer.concat([header, line]),
+        headers: { 'content-type': 'text/csv' },
+      });
+      expect([res.statusCode, (res.json() as Record<string, any>).error.details]).toEqual([400, { code: 'csv_encoding' }]);
+      expect(await overrides()).toEqual([]);
     });
   });
 });

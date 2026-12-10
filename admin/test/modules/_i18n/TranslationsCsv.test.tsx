@@ -196,6 +196,51 @@ describe('Settings → Translations — CSV export and import (spec 206 WP-9)', 
       expect(importSpy).not.toHaveBeenCalled();
     });
 
+    it('names the column and the scope of each problem', async () => {
+      importSpy.mockResolvedValue({
+        ...FAULTY,
+        findings: [
+          { row: 3, code: 'KEY_UNKNOWN', severity: 'error', namespace: 'quote_requests', key: 'no.such.key', language: 'pl', column: 'key', salesChannelId: null },
+          { row: 4, code: 'EMPTY', severity: 'error', namespace: 'carts', key: 'minicart.title', language: 'pl', form: 'other', column: 'override', salesChannelId: CHANNEL_ID },
+        ],
+      });
+      const dialog = await chooseFile();
+      const table = await within(dialog).findByRole('table', { name: 'Problems found in the file' });
+      expect(within(table).getByRole('columnheader', { name: 'Column' })).toBeTruthy();
+      expect(within(table).getByRole('columnheader', { name: 'Scope' })).toBeTruthy();
+      const rows = within(table).getAllByRole('row');
+      expect(within(rows[1]!).getByText('Whole instance')).toBeTruthy();
+      expect(within(rows[1]!).getByText('key')).toBeTruthy();
+      expect(within(rows[2]!).getByText('B2B')).toBeTruthy();
+      expect(within(rows[2]!).getByText('override')).toBeTruthy();
+    });
+
+    it('tells the operator to save the file as UTF-8 when the server finds bytes it cannot read', async () => {
+      importSpy.mockRejectedValue(
+        new ApiError(400, { error: { code: 'VALIDATION_FAILED', message: 'encoding', details: { code: 'csv_encoding' } } }),
+      );
+      const dialog = await chooseFile();
+      expect(await within(dialog).findByText(/save the file as UTF-8/i)).toBeTruthy();
+    });
+
+    it('tells the operator to split a file with too many rows', async () => {
+      importSpy.mockRejectedValue(
+        new ApiError(413, { error: { code: 'VALIDATION_FAILED', message: 'rows', details: { code: 'csv_too_many_rows', maxRows: 5000 } } }),
+      );
+      const dialog = await chooseFile();
+      expect(await within(dialog).findByText(/more than 5,000 texts.*split/i)).toBeTruthy();
+    });
+
+    it('says a comma or a semicolon must separate the columns when the header is not found', async () => {
+      importSpy.mockRejectedValue(
+        new ApiError(400, {
+          error: { code: 'VALIDATION_FAILED', message: 'columns', details: { code: 'csv_columns_missing', columns: ['key', 'override'] } },
+        }),
+      );
+      const dialog = await chooseFile();
+      expect(await within(dialog).findByText(/key, override.*comma or a semicolon/i)).toBeTruthy();
+    });
+
     it('has no axe violations with a report open', async () => {
       importSpy.mockResolvedValue(FAULTY);
       const dialog = await chooseFile();

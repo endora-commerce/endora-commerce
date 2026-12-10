@@ -3,6 +3,7 @@ import {
   ExportTranslationsQuerySchema,
   TRANSLATION_CSV_COLUMNS,
   TRANSLATION_CSV_MAX_BYTES,
+  TRANSLATION_CSV_MAX_ROWS,
   parseCsv,
   serializeCsv,
   type TranslationBundleEntries,
@@ -464,5 +465,77 @@ describe('TranslationCsv.import — dry run and real run (T090)', () => {
     const exported = await csv.export(exportQuery({ languages: 'pl' }));
     const report = await csv.import(exported, { dryRun: true, actorId: null });
     expect(report).toMatchObject({ overridesChanged: 0, overridesUnchanged: 2, rowsWithErrors: 0, findings: [] });
+  });
+});
+
+describe('TranslationCsv.import — review fixes (#2456)', () => {
+  it('refuses a file that was not saved as UTF-8: a replacement character means bytes the decoder could not read', async () => {
+    const { csv } = harness();
+    // Windows-1250 "Zamówienie" read as UTF-8: the "ó" byte becomes U+FFFD.
+    const text = file([row({ key: 'detail.title', form: 'other', override: 'Zam\uFFFDwienie' })]);
+    const error = await refusal(csv.import(text, { dryRun: true, actorId: null }));
+    expect([error.statusCode, error.code, error.details]).toEqual([400, 'VALIDATION_FAILED', { code: 'csv_encoding' }]);
+  });
+
+  it(`refuses more than ${TRANSLATION_CSV_MAX_ROWS} rows with an override, before checking any of them`, async () => {
+    const { csv } = harness();
+    const many = Array.from({ length: TRANSLATION_CSV_MAX_ROWS + 1 }, (_, i) => row({ key: `k.${i}`, form: 'other', override: 'x' }));
+    const error = await refusal(csv.import(file(many), { dryRun: true, actorId: null }));
+    expect([error.statusCode, error.code, error.details]).toEqual([
+      413,
+      'VALIDATION_FAILED',
+      { code: 'csv_too_many_rows', maxRows: TRANSLATION_CSV_MAX_ROWS },
+    ]);
+    // Rows without an override do not count: a whole export with a few texts filled in imports.
+    const mostlyEmpty = [
+      ...Array.from({ length: TRANSLATION_CSV_MAX_ROWS + 1 }, (_, i) => row({ key: `k.${i}`, form: 'other', override: '' })),
+      row({ key: 'detail.title', form: 'other', override: 'Zlecenie' }),
+    ];
+    expect(await csv.import(file(mostlyEmpty), { dryRun: true, actorId: null })).toMatchObject({ overridesChanged: 1, findings: [] });
+  });
+
+  it('skips an override cell holding only spaces, as an empty one, and never writes it', async () => {
+    const { csv, applied } = harness();
+    const report = await csv.import(file([row({ key: 'detail.title', form: 'other', override: '   ' })]), { dryRun: false, actorId: null });
+    expect(report).toMatchObject({ rowsRead: 1, overridesChanged: 0, findings: [] });
+    expect(applied).toEqual([]);
+  });
+
+  it('matches a channel written in upper case to its override, so the revision is not a conflict', async () => {
+    const { csv, applied } = harness([
+      stored({ key: 'detail.title', language: 'pl', salesChannelId: CH, forms: { other: 'Zlecenie' }, revision: 4 }),
+    ]);
+    const report = await csv.import(
+      file([row({ key: 'detail.title', form: 'other', channel: CH.toUpperCase(), override: 'Zlecenie B2B', revision: '4' })]),
+      { dryRun: false, actorId: null },
+    );
+    expect(report).toMatchObject({ overridesChanged: 1, findings: [] });
+    expect(applied[0]!.changes[0]!.identity.salesChannelId).toBe(CH);
+  });
+
+  it('names the column and the scope of each finding', async () => {
+    const { csv } = harness();
+    const report = await csv.import(
+      file([
+        row({ key: 'no.such.key', form: 'other', override: 'x' }),
+        row({ channel: CH, key: 'detail.title', form: 'few', override: 'x' }),
+        row({ key: 'detail.greeting', form: 'other', override: 'Cześć, {nme}' }),
+        row({ key: 'detail.title', form: 'other', override: 'Zlecenie', revision: 'two' }),
+      ]),
+      { dryRun: true, actorId: null },
+    );
+    expect(report.findings.filter((f) => f.severity === 'error').map((f) => [f.row, f.code, f.column, f.salesChannelId])).toEqual([
+      [2, 'KEY_UNKNOWN', 'key', null],
+      [3, 'FORM_UNKNOWN', 'form', CH],
+      [4, 'PLACEHOLDER_UNKNOWN', 'override', null],
+      [5, 'REVISION_INVALID', 'revision', null],
+    ]);
+  });
+
+  it('reads a file saved with semicolons, as a spreadsheet set to Polish writes it', async () => {
+    const { csv } = harness();
+    // A comma inside a cell needs no quotes when the separator is a semicolon.
+    const text = 'surface;namespace;key;form;language;channel;override;revision\r\nplatform;orders;detail.title;other;pl;;Zlec, nr;\r\n';
+    expect(await csv.import(text, { dryRun: true, actorId: null })).toMatchObject({ rowsRead: 1, overridesChanged: 1, findings: [] });
   });
 });
