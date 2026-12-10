@@ -229,17 +229,24 @@ hook data, webhook or event carries lines (measured: hook data has `itemCount` o
   - It reads `GET /api/v1/admin/catalog/attributes`: a searchable list labelled in the admin's language.
   - `multiple`: chosen entries are an ordered list (move up/down and drag through the kit's reorder
     primitive), removable, and an attribute already chosen is not offered again.
-  - Single with `referenceFilter = 'single_select'`: only attributes whose API type is `select` are
-    offered, and a *Clear* action is available.
+  - Single with `referenceFilter = 'single_select'`: only single-select attributes are offered, and a
+    *Clear* action is available. Single-select means API type `select`, which covers stored `valueType`
+    `enum` and `select` (`apiAttributeTypeOf`, `CT/catalog.ts` L126–138). The same rule is used by the
+    validator, the line catalogue (`kind`) and the picker.
   - A stored key that no longer resolves, or (single, filtered) is no longer single-select, is shown as
     a chip *Unavailable attribute* and stays until the operator removes or replaces it. The operator
     never sees a key.
-  - **No contributor rendered**: the source module is off, or the admin lacks `catalog:read`. `settings`
-    shows a read-only summary such as "2 chosen", with the reason, and no editable field (spec hole S-1).
+  - **No contributor rendered.** `settings` probes with `useAdminZone('settings.setting.input', props)`
+    (exported from `@endora-commerce/admin-kit/zones`; precedents `ProjectDetail.tsx` L90 and
+    `ProductAttributesTab.tsx` L124). When the probe is empty, it shows a read-only summary such as
+    "2 chosen", with the reason, and no editable field (spec hole S-1). The kit needs no change.
+    - For these two settings, the only trigger is an admin without `catalog:read`. `quote_requests`
+      declares `catalog` in `dependencies`, so the rows never show while `catalog` is off.
+    - The fallback still covers any future source module.
 - **Server validation through the existing seam.** `quote_requests` registers a `SettingWriteValidator`
   (`CT/settings.ts` L688; precedent `shop-logo-validator`) for its two codes. It refuses only values the
   write **newly introduces**, compared with `currentValues`: an unknown attribute key, and for the kind
-  setting a non-`select` attribute. Re-saving a stored entry that became unavailable is accepted, so the
+  setting an attribute that is not single-select (as above). Re-saving a stored entry that became unavailable is accepted, so the
   "stays listed until removed" rule holds.
 - **The two settings** (`QR/manifest.ts`):
   - `quote_requests.line_attribute_columns`: `reference_list`, `referenceSource: 'catalog.attribute'`,
@@ -547,6 +554,6 @@ Measured with `git diff origin/master...<branch> --name-only` on 2026-12-10.
 | --- | --- | --- |
 | `feat/202-product-visibility-rules` (PR #2388, `fork/`) | `AK/product-browser/{ProductBrowserDialog.tsx,product-browser-api.ts,types.ts}`, `AK/product-picker/ProductPicker.tsx`, `QR/admin/pages/RfqDetail.tsx` (13 hunks, mostly `ModifyCard`), `QR/admin/pages/RfqCreatePage.tsx` (14 hunks), `CAT/backend/routes.admin.ts`, `CAT/backend/services/product-link.service.ts`, `CT/catalog.ts`, `CT/quote-requests.ts`, `QR/backend/{index.ts,plugin.ts,routes.document.ts}`, `QR/backend/services/{rfq-admin-service.ts,rfq-service.ts,admin-product-visibility.ts (new)}`, `QR/backend/commands/quote-request-admin-commands.ts`, `QR/manifest.ts` | **Hard dependency for blocks C, G, H.** Blocks A, B, E and F do not touch the 202 files in ways that conflict (B edits `modify`, `create_on_behalf` and `patchDraft` bodies; 202 edits product-admission paths in the same files, so expect textual rebases, not semantic ones). Blocks C, G and H start only after #2388 merges and the branch is rebased. New admin UI goes into new files under `QR/admin/lines/`; the two pages get wiring only. |
 | `feat/203-quote-led-crm` (local `wt-203-quote-led-crm`, being renumbered to 209 in its worktree) | `CT/quote-requests.ts` (port record ~L1447, webhook schemas ~L1915), `CT/settings.ts`, `QR/backend/commands/{quote-request-admin-commands.ts (cancel/assign), quote-request-buyer-commands.ts (create/resubmit), share-command.ts, party-commands.ts}`, `QR/backend/services/quote-request-read-port.ts`, `packages/modules/settings/src/admin/pages/SettingsPage.tsx` | No `RfqDetail.tsx` overlap (its tabs are record-tab zones). 208 edits other functions of the same command files and appends to different regions of `CT/quote-requests.ts`. Land in either order; whoever lands second rebases. 208 does not touch the read port. |
-| `feat/202` and `feat/203` on settings/zones | 202: `CT/admin-contributions.ts`, `CAT/backend/services/catalog-admin.service.ts` (admin list, which T035 edits). 203: `CT/settings.ts` (adds `surfaceFlag` with a refine to the same manifest entry object block S edits), `CT/admin-contributions.ts`, `packages/modules/settings/src/admin/pages/SettingsPage.tsx` | Block S is **not gated** on #2388 or 203. It edits the same schema objects textually (a new field and refine beside `surfaceFlag`; a new zone name and props entry), so whoever lands second rebases. Block S does not touch `SettingsPage.tsx` (only `SettingRowEditor.tsx`). T030 (list filter) edits `catalog-admin.service.ts` after #2388 (gated already). |
+| `feat/202` and `feat/203` on settings/zones | 202: `CT/admin-contributions.ts`, `CAT/backend/services/catalog-admin.service.ts` (admin list, which T035 edits). 203: `CT/settings.ts` (adds `surfaceFlag` with a refine to the same manifest entry object block S edits), `CT/admin-contributions.ts`, `packages/modules/settings/src/admin/pages/SettingsPage.tsx` | Block R is **not gated** on #2388 or 203. It edits the same schema objects textually (a new field and refine beside `surfaceFlag`; a new zone name and props entry), so whoever lands second rebases. Block R does not touch `SettingsPage.tsx` (only `SettingRowEditor.tsx`). T030 (list filter) edits `catalog-admin.service.ts` after #2388 (gated already). |
 | `feat/206-*` (wp3–wp8 open; wp1, wp2 merged) | `packages/modules/_i18n/i18n/{en,pl}.json` (wp3, wp4, wp5, wp7, wp8), `QR/admin/line-groups.tsx`, `RfqCreatePage.tsx`, `RfqDetail.tsx` (wp5 plural: single-line hunks), `packages/admin-kit/src/i18n/*` (wp5), `storefront/lib/i18n/*` (wp8) | New quote strings go into the module bundle `packages/modules/quote_requests/i18n/{en,pl}.json`, not `core`. Kit strings (picker, `LineGroupsEditor`) must be in `core` (module-i18n) and are appended at the end of their key family to keep JSON conflicts mechanical. If wp5 lands first, use its plural API for counts ("{count} lines"). |
 | `feat/207-quote-entry-points` (PR #2452, `fork/`) | `RfqCreatePage.tsx` (2 hunks, imports + L132–145 origin parsing), `QR/admin/index.ts`, `QR/i18n/{en,pl}.json` | Trivial; no sequencing constraint. |

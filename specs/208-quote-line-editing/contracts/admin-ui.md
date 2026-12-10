@@ -45,11 +45,12 @@ export interface SettingsSettingInputZoneProps {
 }
 ```
 
-- The host renders the **first** matching contribution only. Two contributions for one source is a
-  composition error, logged once.
-- When none renders (source module off, or no `catalog:read`), the host shows the stored count
+- The host mounts `<AdminZone name="settings.setting.input">`. It first probes with `useAdminZone`
+  (precedents `ProjectDetail.tsx` L90 and `ProductAttributesTab.tsx` L124), so no kit change is needed.
+- When the probe is empty, the host shows the stored count
   ("2 attributes chosen" / "1 attribute chosen" / "None") and the reason "The list of attributes is not
-  available to you". It offers no editable field and no Reset. Copy goes in
+  available to you". For the 208 settings, the probe is empty only when the admin lacks `catalog:read`:
+  `quote_requests` depends on `catalog`, so the rows are gone while `catalog` is off. It offers no editable field and no Reset. Copy goes in
   `packages/modules/settings/i18n/{en,pl}.json` under `settingReference.*`.
 
 ## 2. Screens

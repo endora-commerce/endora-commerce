@@ -120,13 +120,14 @@ alter table "quote_request_revisions" add column "separators_snapshot" jsonb nul
 | Code | valueType | referenceSource | referenceFilter | Default | Read |
 | --- | --- | --- | --- | --- | --- |
 | `quote_requests.line_attribute_columns` | `reference_list` | `catalog.attribute` | — | `[]` | global `setting()`; unknown keys dropped; order kept |
-| `quote_requests.kind_attribute` | `reference` | `catalog.attribute` | `single_select` | `''` | global `setting()`; `''`, unknown or not `select` ⇒ no summary |
+| `quote_requests.kind_attribute` | `reference` | `catalog.attribute` | `single_select` | `''` | global `setting()`; `''`, unknown or not single-select (`enum`/`select`) ⇒ no summary |
 
 - Stored values are attribute **keys**, which are immutable and unique
   (`product_attributes_key_unique`). The operator never sees them (Q-11).
 - `QR/backend/services/line-settings-validator.ts` is a `SettingWriteValidator` for the two codes. Relative
   to `currentValues`, it refuses a key the write newly introduces when that key is unknown, and for the
-  kind setting a key whose attribute is not `select`. A stored entry that has become unavailable is
+  kind setting a key whose attribute is not single-select (stored `valueType` `enum` or `select`, i.e.
+  API type `select`, `apiAttributeTypeOf`). A stored entry that has become unavailable is
   accepted on re-save. Both refusals are 400 `VALIDATION_ERROR`, with the path `value[i]` or `value`.
 - Both settings get `settingLabels.<code>.name` / `.description` in `QR/i18n/{en,pl}.json`, each
   description at most 120 characters (`check:text-budget`).

@@ -100,9 +100,9 @@ zoneComponent('settings.setting.input', () => import('./zones/AttributeReference
     keyboard users) and remove from;
   - an attribute already in the list is not offered again.
 - Single with `referenceFilter = 'single_select'`:
-  - only `select` attributes are offered;
+  - only single-select attributes are offered, meaning API type `select` (stored `enum` or `select`);
   - *Clear* sets `''`.
-- A stored key that does not resolve, or that resolves to a non-`select` attribute where
+- A stored key that does not resolve, or that resolves to an attribute that is not single-select where
   `single_select` is asked for, shows as an *Unavailable attribute* chip with a remove action. It is
   never dropped silently, and the key is never shown as the label.
 - Copy lives in `CAT/i18n/{en,pl}.json` under `settingsAttributeInput.*`.

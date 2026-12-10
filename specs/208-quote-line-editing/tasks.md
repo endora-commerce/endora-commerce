@@ -60,35 +60,35 @@ One block = one builder session, ending green on its Verification lines.
 | --- | --- | --- | --- | --- |
 | A Contracts + quote schema | 1–5 | Q | — | `CT/quote-requests.ts`, `CT/line-groups.ts`, `QR/src/migrations/*`, `QR/src/backend/entities/*`, `QR/src/backend/services/{separator-placement,line-attribute-values}.ts`, `QR/src/backend/document/data-builder.ts` (T009 only) |
 | B Quote backend | 6–9 | Q | A | `QR/src/backend/commands/quote-request-admin-commands.ts`, `QR/src/backend/services/{rfq-service,rfq-admin-service,rfq-revision-service,line-carry-over,customer-projection,quote-request-audit-state}.ts`, `QR/src/backend/services/history/*` |
-| S Platform reference settings + attribute picker | 10–12 | T | — (no #2388) | `CT/settings.ts`, `CT/admin-contributions.ts`, `packages/platform/src/migrations/*` (one new file), `packages/platform/src/kernel/settings/{setting.entity,manifest-reconciler}.ts`, `packages/modules/settings/src/**`, `packages/modules/settings/i18n/*`, `CAT/src/admin/zones/AttributeReferenceInput.tsx`, `CAT/src/admin/index.ts`, `CAT/i18n/*` (`settingsAttributeInput.*` only) |
+| R Platform reference settings + attribute picker | 10–12 | R | — (no #2388) | `CT/settings.ts`, `CT/admin-contributions.ts`, `packages/platform/src/migrations/*` (one new file), `packages/platform/src/kernel/settings/{setting.entity,manifest-reconciler}.ts`, `packages/modules/settings/src/**`, `packages/modules/settings/i18n/*`, `CAT/src/admin/zones/AttributeReferenceInput.tsx`, `CAT/src/admin/index.ts`, `CAT/i18n/*` (`settingsAttributeInput.*` only) |
 | C1 Catalog backend | 13–15 | C | phases 13 and 15: #2388 merged; phase 14: none | `CT/catalog.ts`, `CAT/src/migrations/*`, `CAT/src/backend/**` |
-| D1 Quote settings | 16 | Q | A; S phase 10 | `QR/src/manifest.ts`, `QR/src/backend/services/line-settings-validator.ts`, `QR/src/backend/index.ts` (readers, validator registration), `QR/i18n/*` (`settingLabels.*` only) |
+| D1 Quote settings | 16 | Q | A; R phase 10 | `QR/src/manifest.ts`, `QR/src/backend/services/line-settings-validator.ts`, `QR/src/backend/index.ts` (readers, validator registration), `QR/i18n/*` (`settingLabels.*` only) |
 | D2 Quote catalogue reads, suggestions, off-state | 17–19 | Q | A (T009); D1; C1 phase 14 for phase 17; C1 phase 13 and #2388 for phase 18 | `QR/src/backend/{index.ts,plugin.ts,routes.admin.ts}`, `QR/src/backend/services/{line-catalog,accessory-suggestions}.ts`, `IT/quote_requests/off-state.test.ts` |
 | E PDF | 20–22 | P | phase 22: A (with T009) | `CT/document-templates.ts`, `DT/src/**`, `QR/src/backend/document/*` |
 | F Storefront | 23 | S | B | `storefront/**` listed in phase 23 |
 | G Kit picker + editor | 24–26 | K | #2388 merged | `AK/product-browser/*`, `AK/line-groups/LineGroupsEditor.tsx`, `packages/modules/_i18n/i18n/{en,pl}.json` (kit keys only) |
 | H1 Admin quote UI: helpers, components, read view | 27–28 | Q | B, D2 phase 17, G | `QR/src/admin/lines/*`, `RfqDetail.tsx` read view only, `QR/i18n/*` (`quoteLines.*`) |
 | H2 Admin quote UI: Modify tab, history | 29 | Q | H1, D2 phase 18 | `RfqDetail.tsx` `ModifyCard`, `QR/src/admin/pages/RfqHistory.tsx`, `QR/i18n/*` (append) |
-| H3 Admin quote UI: create screen | 30 | Q2 | H1, D2 phase 18 | `QR/src/admin/pages/RfqCreatePage.tsx`, `QR/i18n/*` (append) |
-| C2 Product editor | 31 | C | C1 phase 13; S phase 12 (shares `CAT/i18n`) | `CAT/src/admin/pages/ProductEditor.tsx`, `CAT/i18n/{en,pl}.json` |
+| H3 Admin quote UI: create screen | 30 | Q2 | H1, D2 phase 18 | `QR/src/admin/pages/RfqCreatePage.tsx` |
+| C2 Product editor | 31 | C | C1 phase 13; R phase 12 (shares `CAT/i18n`) | `CAT/src/admin/pages/ProductEditor.tsx`, `CAT/i18n/{en,pl}.json` |
 | I Docs, release, checks | 32–33 | any | all | `QR/docs/*`, `CAT/docs/*`, `DT/../docs/*`, `packages/modules/settings/docs/*`, `docs/**`, `.changeset/208-*` |
 
-Streams Q, Q2 (a second quote worktree for H3), T, C, P, K and S may run in parallel, each in a separate worktree, on the owned files above.
+Streams Q, Q2 (a second quote worktree for H3), R, C, P, K and S may run in parallel, each in a separate worktree, on the owned files above.
 
 Three files are touched by more than one block, and each is sequenced:
 - `QR/i18n/{en,pl}.json` is touched by D1 (setting labels) and by H1–H3 (UI copy). D1 lands first; the
   others rebase.
-- `CAT/i18n/{en,pl}.json` is touched by S phase 12 and by C2. S lands first.
+- `CAT/i18n/{en,pl}.json` is touched by R phase 12 and by C2. S lands first.
 - `QR/src/backend/index.ts` is touched by D1 and by D2. D1 lands first.
 
 **Review checkpoints**
-- **R1, after the backend blocks** A, B, S, C1, D1, D2, E: `qa-engineer`, `code-reviewer` and
+- **R1, after the backend blocks** A, B, R, C1, D1, D2, E: `qa-engineer`, `code-reviewer` and
   `security-engineer` in parallel. Security focus:
   - the line-catalogue and suggestions routes (enumeration, tenancy);
   - the customer projection and the public link reads;
   - the new list-filter SQL (bound parameters only);
   - the settings-write validator and permission.
-- **R2, after the UI blocks** F, G, H1, H2, H3, C2 (and S phase 11–12's settings UI): the same three plus `designer` (UX laws, en/pl copy, WCAG 2.2 AA).
+- **R2, after the UI blocks** F, G, H1, H2, H3, C2 (and R phase 11–12's settings UI): the same three plus `designer` (UX laws, en/pl copy, WCAG 2.2 AA).
 
 ---
 
@@ -269,7 +269,7 @@ Three files are touched by more than one block, and each is sequenced:
 
 ---
 
-## Block S — Platform reference settings and the attribute picker (stream T; Q-11)
+## Block R — Platform reference settings and the attribute picker (stream R; Q-11)
 
 No #2388 gate. Phases 10–11 own platform and `settings` files that no other 208 stream edits. Phase 12
 owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
@@ -328,14 +328,14 @@ owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
       and `referenceFilter`; a `reference` row with `multiple: false` and the string;
     - the contributor's `onChange` makes the row dirty, and Save sends the array (or string) body;
     - without `settings:write` the zone gets `readOnly: true`;
-    - with no contribution rendered, the row shows the count ("2 attributes chosen", "None") and the
-      reason, with no text input and no Reset;
-    - two contributions for one source: only the first renders.
+    - with no contribution registered for the source (the `useAdminZone` probe is empty, as for an admin
+      without `catalog:read`), the row shows the count ("2 attributes chosen", "None") and the reason,
+      with no text input and no Reset.
 - [ ] T025 [US2] [US6] Implement:
   - the zone name and `SettingsSettingInputZoneProps` in `CT/admin-contributions.ts` (documented like
     `settings.setting.after`, L783–800; `contracts/admin-ui.md` §1);
-  - the branch in `packages/modules/settings/src/admin/components/SettingRowEditor.tsx` (L270–300) and
-    its fallback;
+  - the branch in `packages/modules/settings/src/admin/components/SettingRowEditor.tsx` (L270–300): a
+    `useAdminZone` probe, then `<AdminZone>` or the fallback. No admin-kit change;
   - copy `settingReference.{count_one,count_other,none,unavailableReason}` in
     `packages/modules/settings/i18n/{en,pl}.json`, both languages.
 
@@ -348,14 +348,17 @@ owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
   - labels are in the admin's language, and the search matches label and key;
   - multiple: add three, reorder with *Move up* and *Move down* (keyboard), remove one. `onChange`
     receives the ordered array, and an attribute already chosen is not offered;
-  - single + `single_select`: only `select` attributes are offered, and *Clear* sends `''`;
-  - a stored unknown key, and (single) a stored non-`select` key, show as *Unavailable attribute* with
-    remove. The list keeps its order, and the raw key is never rendered as text;
+  - single + `single_select`: only single-select attributes are offered (stored `enum` and `select`;
+    not `multiselect`), and *Clear* sends `''`;
+  - a stored unknown key, and (single) a stored key that is not single-select, show as *Unavailable
+    attribute* with remove. The list keeps its order, and the raw key is never rendered as text;
   - `readOnly` disables every control.
 - [ ] T027 [US2] [US6] Implement `CAT/src/admin/zones/AttributeReferenceInput.tsx` and register it in
   `CAT/src/admin/index.ts` (`contracts/catalog.md` §4: `match: { referenceSource: 'catalog.attribute' }`,
-  `requiredPermission: 'catalog:read'`). Reuse kit primitives: `Combobox`/`Command` search and the
-  reorder buttons pattern of `LineGroupsEditor`. Copy `settingsAttributeInput.*` goes in
+  `requiredPermission: 'catalog:read'`). Reuse kit primitives: `AK/reorder/{useReorderList,ReorderControls,ReorderAnnouncer}`
+  for ordering, and the existing search-input-plus-list pattern of the kit pickers (e.g.
+  `AK/dictionary-picker/`). `/api/v1/admin/catalog/attributes` is unpaginated, so it is filtered
+  client-side. Copy `settingsAttributeInput.*` goes in
   `CAT/i18n/{en,pl}.json`, both languages.
 
 **Verification**: T026; `pnpm --filter admin exec vitest run test/modules/settings/setting-row-reference-input.test.tsx`;
@@ -461,7 +464,7 @@ owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
 
 ---
 
-## Block D1 — Quote settings (stream Q; after Block S phase 10)
+## Block D1 — Quote settings (stream Q; after Block R phase 10)
 
 ### Phase 16 — The two settings and their write validator (US2, US6; FR-006, FR-026, FR-029, FR-032)
 
@@ -473,13 +476,13 @@ owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
   - `resolveLineAttributeColumns()` returns the stored order;
   - `resolveKindAttribute()` returns `''` by default.
 - [ ] T037 [PG] [US2] [US6] Failing contract test `CTT/quote_requests/line-settings-validator.test.ts`
-  (new), through `PUT` on the generic settings route:
+  (new), through `PUT` on the generic settings route (as `CTT/settings/admin-set-value.contract.test.ts` L71):
   - columns:
     - an unknown key newly added → 400 at `value[i]`;
     - two known keys → 200, and the order is kept on read;
   - kind:
     - a `multiselect` attribute → 400;
-    - a `select` attribute → 200;
+    - a `select` attribute → 200, and a stored-`enum` attribute → 200 (both single-select);
     - `''` → 200;
   - after the stored column attribute is deleted, re-saving the same list (with the now-unknown key)
     → 200, so the entry stays until it is removed;
@@ -507,7 +510,7 @@ owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
   - labels are in the admin language with the default as fallback; multiselect values are joined;
     booleans read yes/no;
   - unknown column keys are dropped and the order is kept;
-  - a kind attribute that is missing or no longer `select` → `kind: null`; a deleted option →
+  - a kind attribute that is missing or no longer single-select (`enum`/`select`) → `kind: null`; a deleted option →
     `kindValue: null`;
   - a deleted or archived product → `exists: false`;
   - the thumbnail is the product's, from the `primaryImageUrls` map;
@@ -554,12 +557,12 @@ owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
   After switching the module back on, everything is restored.
 
   Also add `AT/modules/quote_requests/line-settings.off-state.test.tsx`: with the module off, the two
-  setting rows are absent from the Settings screen. With `catalog` off and quotes on, the rows show the
-  read-only fallback of T024.
+  setting rows are absent from the Settings screen. (`catalog` off while quotes are on cannot happen:
+  `quote_requests` depends on `catalog`.)
 
 **Verification**: T046 [PG] and its admin test.
 
-**Review checkpoint R1** follows Blocks A, B, S, C1, D1, D2 and E.
+**Review checkpoint R1** follows Blocks A, B, R, C1, D1, D2 and E.
 
 ---
 
@@ -737,8 +740,9 @@ owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
   - separator title validation, 1–120 characters;
   - `KindSummary` hidden when `kind` is null, and its total row labelled as the priced-lines total.
 
-  Create every `quoteLines.*` key these components use in **both** `QR/i18n/en.json` and `pl.json`
-  (A-15).
+  Create **every** `quoteLines.*` key of `contracts/admin-ui.md` §5 in **both** `QR/i18n/en.json` and
+  `pl.json` here (A-15), including `accessories.*` and `picker.*`. H2 and H3 may then land in either
+  order and add only the history keys (T071).
 
 **Verification**: T064, T066.
 
@@ -791,7 +795,7 @@ owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
   - `KindSummary`;
   - the body mapping via `separators.ts`.
 
-  Create the `quoteLines.{accessories,picker}.*` keys in both bundles (A-15).
+  Uses only keys T066 created.
 - [ ] T071 [US1] [US5] Test-first in `AT/modules/quote_requests/RfqDetail.history.test.tsx` (extend), then:
   - add the five sentences to `QR/src/admin/pages/RfqHistory.tsx` `changeSentence`;
   - add the keys to `QR/i18n/{en,pl}.json`, both languages.
@@ -815,11 +819,11 @@ owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
 `pnpm --filter backend run i18n:hardcoded`.
 
 H2 and H3 both wire the components built in H1 into different pages, so they may run in parallel in
-two worktrees. Both append to `QR/i18n/{en,pl}.json`; the second to land rebases.
+two worktrees. Only H2 (T071, history) adds keys to `QR/i18n/{en,pl}.json`; H3 adds none.
 
 ---
 
-## Block C2 — Product editor (stream C; after C1 phase 13 and Block S phase 12)
+## Block C2 — Product editor (stream C; after C1 phase 13 and Block R phase 12)
 
 ### Phase 31 — Accessory links in the product editor (US4; FR-033)
 
@@ -938,10 +942,10 @@ A ──► B ──► F
 │     └──► H1 ──► H2
 │           └───► H3
 ├──► E (phase 22; phases 20–21 need nothing)
-└──► D2 phase 17 ◄── D1 ◄── S phase 10
+└──► D2 phase 17 ◄── D1 ◄── R phase 10
                  ◄── C1 phase 14
      D2 phase 18 ◄── C1 phase 13 ◄── #2388
-S ──► S phase 12 ──► C2 ◄── C1 phase 13
+R ──► R phase 12 ──► C2 ◄── C1 phase 13
 G ◄── #2388;  H1 ◄── G, D2 phase 17;  H2, H3 ◄── D2 phase 18
 all ──► I
 ```
@@ -952,7 +956,7 @@ which phase 22 needs. It delivers:
 - the storefront offer and the PDF, written through the API;
 - the template upgrade.
 
-**Second slice, also free of #2388:** S + D1 + C1 phase 14 + D2 phase 17. It delivers the attribute
+**Second slice, also free of #2388:** R + D1 + C1 phase 14 + D2 phase 17. It delivers the attribute
 picker settings and the line-catalogue API.
 
 Admin editing (H1–H3), the picker (G), accessories (C1 phase 13, D2 phase 18, C2) and the list filter
@@ -965,7 +969,7 @@ Admin editing (H1–H3), the picker (G), accessories (C1 phase 13, D2 phase 18, 
 | T001–T008 | T001–T008 |
 | T031 | T009 (moved into Block A) |
 | T009–T019 | T010–T020 |
-| T028–T030 (settings, preview panel) | T021–T027 (Block S) + T036–T038 (Block D1); the preview panel is removed |
+| T028–T030 (settings, preview panel) | T021–T027 (Block R) + T036–T038 (Block D1); the preview panel is removed |
 | T020–T027 | T028–T035 |
 | T032–T039 | T039–T046 |
 | T040–T047 | T047–T054 |

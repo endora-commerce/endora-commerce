@@ -61,4 +61,4 @@ pnpm --filter storefront exec vitest run test/account/quote-offer-lines.test.tsx
     - The quote screens, the two settings rows and the new routes are gone.
     - The product editor still edits accessory links.
     - Switch the module back on: the settings values are back.
-    - With `catalog` off, the two rows show a read-only count.
+    - As an admin with `settings:write` but without `catalog:read`, the two rows show a read-only count.

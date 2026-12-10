@@ -216,18 +216,18 @@ Full table in research R-14. Operational summary:
 | --- | --- | --- |
 | A contracts + quote schema (+ T009 extraction) | `CT/quote-requests.ts` (different regions) | land any time |
 | B quote backend | `quote-request-admin-commands.ts`, `rfq-service.ts`, `rfq-admin-service.ts` (different functions) | land any time; rebase textually |
-| S platform reference settings + attribute picker | `CT/admin-contributions.ts` (different members) | **no #2388 gate**; land any time. 203 edits the same `CT/settings.ts` manifest object and `CT/admin-contributions.ts` (R-14): the second to land rebases |
+| R platform reference settings + attribute picker | `CT/admin-contributions.ts` (different members) | **no #2388 gate**; land any time. 203 edits the same `CT/settings.ts` manifest object and `CT/admin-contributions.ts` (R-14): the second to land rebases |
 | C1 catalog backend | phases 13 and 15: `product-link.service.ts`, `routes.admin.ts`, `CT/catalog.ts`, `catalog-admin.service.ts` | phases 13 and 15 **after #2388 merges**; phase 14 (gallery port; no 202 file) any time |
-| D1 quote settings | none | after A and S phase 10 |
+| D1 quote settings | none | after A and R phase 10 |
 | D2 line catalogue, suggestions, off-state | `QR/backend/index.ts`, `routes.admin.ts` | phase 17 after D1 and C1 phase 14; phase 18 after C1 phase 13 **and #2388** (T045 is unconditional) |
 | E PDF | none | phases 20–21 any time; phase 22 after A (T009 is in A now) |
 | F storefront | none | after B |
 | G kit picker | `ProductBrowserDialog.tsx`, `product-browser-api.ts`, `types.ts` | **after #2388 merges** |
 | H1 / H2 / H3 admin quote UI | `RfqDetail.tsx`, `RfqCreatePage.tsx` | **after #2388 merges**; H1 after B, D2 phase 17 and G; H2 and H3 after H1 and D2 phase 18, in parallel |
-| C2 product editor | `ProductEditor.tsx` (not in 202) | after C1 phase 13 and S phase 12 |
+| C2 product editor | `ProductEditor.tsx` (not in 202) | after C1 phase 13 and R phase 12 |
 | I docs, changesets, checks | — | last |
 
-**#2388 dependency of the new pieces:** none for the settings picker (Block S, D1). It reads
+**#2388 dependency of the new pieces:** none for the settings picker (Block R, D1). It reads
 `/attributes` and writes settings, and 202 changes neither. The variant-level list filter (C1 phase 15)
 stays behind #2388, because it edits `catalog-admin.service.ts` and `routes.admin.ts`, which 202
 rewrites, and because FR-015 needs 202's rules inside the same query.
@@ -245,19 +245,21 @@ to the end of its key family in `core`.
 
 ## Spec holes found (for product-owner; none blocks planning, each has a stated default)
 
-H-1 … H-4 and H-6 of the first plan are closed by the spec amendments: FR-010 product image, FR-002
-skip rule, FR-023 hidden line-less groups, FR-027/SC-003 priced lines, and Q-10/Q-12. One hole is left
-from that list:
-- **H-5 (FR-001).** "The Admin UI offers no way to change the customer's note" is met. The admin API
-  input is unchanged, as the amended FR-001 says, so this hole is closed too.
+All six holes of the first plan, H-1 … H-6, are closed by the spec amendments:
+- FR-010: the product image;
+- FR-002: the skip rule;
+- FR-023: hidden line-less groups;
+- FR-027 / SC-003: priced lines;
+- FR-001: the admin API input is unchanged;
+- Q-10 / Q-12: variant-level filters.
 
 New holes:
-- **S-1 (FR-006, FR-026, Q-11).** The spec does not say what the Settings screen shows when the
-  attribute picker cannot render: `catalog` is switched off, or the admin has `settings:write` but not
-  `catalog:read`.
+- **S-1 (FR-006, FR-026, Q-11).** The spec does not say what the Settings screen shows to an admin who
+  has `settings:write` but not `catalog:read`, so the attribute picker cannot render. `catalog` being
+  off is not a case: `quote_requests` depends on it.
   - Default: a read-only count ("2 attributes chosen") with a reason, and no editable field.
   - Values are kept.
-  - The operator cannot change the settings until both conditions hold.
+  - The admin cannot change these two settings without `catalog:read`.
 - **S-2 (FR-026, Q-11 "stays listed as unavailable").** Attribute keys are unique
   (`product_attributes_key_unique`), but a deleted attribute's key may be reused by a new attribute.
   - A stored reference then resolves to the **new** attribute; it is no longer "unavailable".
@@ -274,7 +276,7 @@ New holes:
 - **202 merge timing** gates C1 phases 13 and 15, D2 phase 18, G and H1–H3 (most of the UI). If #2388
   slips, two slices still ship value:
   - A, B, E and F: description, separators and PDF on the read side;
-  - S, D1, C1 phase 14 and D2 phase 17: the attribute picker settings and the line-catalogue API.
+  - R, D1, C1 phase 14 and D2 phase 17: the attribute picker settings and the line-catalogue API.
 - **Template rewrite** touches every operator's stored quote template. The precedent and an
   idempotence test reduce the risk; `version` bump guards concurrent editors.
 - **Customer re-anchoring** is the subtle rule. It is pure and table-tested (T007), and integration
@@ -301,7 +303,7 @@ Next: `product-owner` re-runs `speckit.analyze` against spec.md, plan.md and tas
 accepts S-1 … S-3 before implementation. Builders follow the tasks.md blocks in the order above.
 
 Review checkpoints:
-- after the backend blocks A, B, S, C1, D1, D2 and E;
+- after the backend blocks A, B, R, C1, D1, D2 and E;
 - after the UI blocks F, G, H1, H2, H3 and C2.
 
 `tasks.md` ends with an old → new task id map, so that analyze findings can be traced across the
