@@ -130,6 +130,20 @@ export interface AdminActionsServiceDeps {
    * no presence state to resolve at all.
    */
   presence?: ModulePresenceProbe;
+  /** The clock the cache's time to live is read against; `Date.now` by default. */
+  now?: () => number;
+}
+
+/**
+ * How long a palette snapshot is served before it is rebuilt (spec 206, WP-6
+ * review): a backstop for a change announcement this process never heard —
+ * the drops above are what keep it right, this only bounds how wrong it can be.
+ */
+export const ADMIN_ACTIONS_CACHE_TTL_MS = 5 * 60 * 1000;
+
+interface CachedPalette {
+  readonly result: ListVisibleResult;
+  readonly expiresAt: number;
 }
 
 /**
@@ -188,7 +202,15 @@ export class AdminActionsService {
   private readonly i18nService: AdminI18nTranslatePort;
   private readonly permissionService: Pick<PermissionReadPort, 'listPermissions'>;
   private readonly presence: ModulePresenceProbe;
-  private readonly cache = new Map<string, ListVisibleResult>();
+  private readonly cache = new Map<string, CachedPalette>();
+  /**
+   * Moves on every drop. A build records it before it reads and stores its
+   * result only if it has not moved, so a build that a change overtook — the
+   * override committed between its lookups and its store — is served once and
+   * never kept (spec 206, WP-6 review).
+   */
+  private generation = 0;
+  private readonly now: () => number;
   /** Presence generation every snapshot currently in {@link cache} was built under. */
   private cachedPresenceVersion: number;
   /** Counts service work so tests can assert cache hits / misses. */
@@ -199,6 +221,7 @@ export class AdminActionsService {
     this.em = deps.em;
     this.i18nService = deps.i18nService;
     this.permissionService = deps.permissionService;
+    this.now = deps.now ?? Date.now;
     this.presence = deps.presence ?? {
       isPlatformAvailable: (): boolean => true,
       isActivated: (): boolean => true,
@@ -239,6 +262,7 @@ export class AdminActionsService {
    * by the presence-version comparison in {@link listVisibleForOperator}.
    */
   invalidate(): void {
+    this.generation += 1;
     this.cache.clear();
     this.stats.invalidations += 1;
   }
@@ -246,16 +270,22 @@ export class AdminActionsService {
   /**
    * Spec 206 (FR-055) — an override changed wording somewhere. Drops the
    * snapshots it can have made stale: the language's own, or every language's
-   * for English. Ignores a channel-scope change and a storefront change, which
-   * no palette text is read from.
+   * for English, and everything for a full drop (`scope: 'all'`). Ignores a
+   * channel-scope change and a storefront change, which no palette text is
+   * read from.
    */
-  onTranslationsChanged(change: Pick<TranslationsChangedEventPayload, 'surface' | 'language' | 'scope'>): void {
+  onTranslationsChanged(change: TranslationsChangedEventPayload): void {
+    if (change.scope === 'all') {
+      this.invalidate();
+      return;
+    }
     if (change.surface !== 'platform' || change.scope !== 'instance') return;
     if (change.language === LANGUAGE_FALLBACK) {
       this.invalidate();
       return;
     }
     const prefix = `${change.language}::`;
+    this.generation += 1;
     for (const key of [...this.cache.keys()]) {
       if (key.startsWith(prefix)) this.cache.delete(key);
     }
@@ -287,13 +317,14 @@ export class AdminActionsService {
       this.invalidate();
     }
 
+    const generation = this.generation;
     const permissions = await this.permissionService.listPermissions(args.adminUserId);
     const fingerprint = fingerprintPermissions(permissions);
     const cacheKey = `${args.language}::${fingerprint}`;
     const cached = this.cache.get(cacheKey);
-    if (cached) {
+    if (cached && cached.expiresAt > this.now()) {
       this.stats.cacheHits += 1;
-      return cached;
+      return cached.result;
     }
 
     this.stats.dbHits += 1;
@@ -377,7 +408,11 @@ export class AdminActionsService {
     });
 
     const result: ListVisibleResult = { actions: resolved, registryVersion };
-    this.cache.set(cacheKey, result);
+    // A drop since this build began means what it read may be stale: answer
+    // it, keep nothing.
+    if (generation === this.generation) {
+      this.cache.set(cacheKey, { result, expiresAt: this.now() + ADMIN_ACTIONS_CACHE_TTL_MS });
+    }
     return result;
   }
 
