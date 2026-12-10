@@ -173,7 +173,7 @@ recipients and are asked for instance wording explicitly (the contact form is se
 storefront request, whose ambient scope would be its channel). The ruling on the palette widened
 `GET /api/v1/admin/admin-actions` and global search to every enabled language, through
 `isEnabledTranslationLanguage` on the kernel barrel. Documents (order, invoice and quote PDFs) and
-the organization-registration notifier are left for a follow-up (the PR names it).
+the organization-registration notifier are left for a follow-up, #2444.
 
 ---
 
