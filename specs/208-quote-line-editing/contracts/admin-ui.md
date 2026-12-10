@@ -64,6 +64,20 @@ export interface SettingsSettingInputZoneProps {
 | Generic Settings screen | Two rows from the manifest, each edited through `settings.setting.input` → `AttributeReferenceInput` (Q-11). An entry that has become unavailable stays listed and marked until it is removed. |
 | `RfqHistory.tsx` | Five new change sentences. |
 
+## 2a. Admin line table layout (Q-16, U1, U2)
+
+- `QuoteLinesReadTable` and the *Modify* editor take `columnCount = base + attributeColumns.length` and
+  pass it to every spanning row: group heading, separator, section totals and grand total. The read
+  view's hard-coded `colSpan` values (RfqDetail L1091, L1149, L1172, L1180, L1190) go away.
+- The identity column is `sticky left-0 bg-background`, and the line total is `sticky right-0 bg-background`.
+- Each attribute column has `min-w-[8rem]`. The table sits in an `overflow-x-auto` container with a
+  visible scroll affordance (an edge shadow while more content is off-screen).
+- Price columns are not merged in this spec.
+- There is no column cap (Q-16). The Settings picker shows a soft hint above 4 entries.
+- A separator in a group with no product line shows the cue "Hidden from the customer: empty group".
+- A hidden product's line (Q-13) renders like a deleted product's: placeholder, no attribute values,
+  no link, the stored name. It counts under *Unclassified* in the kind summary.
+
 ## 3. `LineGroupsEditor` and separators
 
 The editor is domain-free and already takes caller-rendered lines. Separators join `lines` as
@@ -85,7 +99,14 @@ separator → `{ id?, title, groupKey, lineIndex = number of product lines befor
 - `storefront/components/line-groups/GroupedLineRows.tsx`: optional `separators` prop, interleaved by
   `interleaveSeparators` (from contracts) in both the grouped and the flat branch. A separator row is
   `<tr className="line-separator"><th colSpan={columnCount} scope="rowgroup">{title}</th></tr>`.
-  Styling uses semantic tokens only (`text-foreground`, `border-border`); no raw colours.
+  Styling uses the **storefront** tokens of `storefront/app/globals.css` (`text-fg`, `border-line`,
+  `text-muted`, `bg-surface-alt`); the admin names `text-foreground` / `border-border` do not exist there
+  (U3).
+  - Band: `bg-surface-alt text-fg font-semibold text-sm border-y border-line px-4 py-2 text-left
+    break-words`.
+  - It is visually weaker than the group heading, and a 120-character title wraps at 360 px.
+  - `GroupedLineRows` has no mobile card variant: it is table rows only, inside the page's own scroll.
+    So the separator row is the mobile rendering too, and T055 asserts that it wraps.
 - `storefront/app/(account)/quote-requests/[id]/page.tsx` (L276): under the note, the description with
   label `account.quote.lineDescriptionLabel` (en/pl in `storefront/lib/i18n/messages/account.ts`); the
   note comes first.

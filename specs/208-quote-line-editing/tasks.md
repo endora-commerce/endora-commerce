@@ -146,8 +146,11 @@ Three files are touched by more than one block, and each is sequenced:
     `QR/src/backend/entities/quote-request-revision.entity.ts`;
   - register the migration in `QR/src/migrations/index.ts`, run `composer:generate`, and commit the
     registries.
+  - extend `backend/test/unit/tenancy/transitive-parent-chains.test.ts` (L121–130): add
+    `'QuoteRequestSeparator'` to the exact `toEqual` class list and the tuple
+    `['QuoteRequestSeparator', 'QuoteRequest', 'quoteRequestId']` to the parent loop (F1).
 
-**Verification**: T005; `pnpm --filter backend exec vitest run test/unit/db/migrations-registry.test.ts`;
+**Verification**: T005; `pnpm --filter backend exec vitest run test/unit/db/migrations-registry.test.ts test/unit/tenancy/transitive-parent-chains.test.ts test/unit/tenancy/transitive-parent-module-ownership.test.ts`;
 `pnpm --filter @endora-commerce/mod-quote-requests run typecheck`.
 
 ### Phase 4 — Separator placement planner (pure)
@@ -158,8 +161,11 @@ Three files are touched by more than one block, and each is sequenced:
     section sizes (error path names `['separators', i, 'lineIndex']`), ordinals renumbered per slot in
     body order;
   - (b) body without `separators`: re-anchor to the paired following line; anchor removed → next
-    surviving line; none → end of section; group deleted → ungrouped end; new lines appended after
-    every anchor;
+    surviving line; none → end of section; **group deleted → appended at the end of the ungrouped
+    section, in their old order** (F2; same result as the `on delete set null` FK plus the read clamp);
+    new lines appended after every anchor;
+  - (a′) explicit body that deletes a group: that group's separators are not in the body, so they are
+    deleted, like any omitted separator (F2);
   - (c) idempotence: the same body twice gives the same plan;
   - (d) I-S4: no line position changes.
 - [ ] T008 [US5] Implement `QR/src/backend/services/separator-placement.ts`. Input: stored separators,
@@ -192,13 +198,16 @@ Three files are touched by more than one block, and each is sequenced:
   - 2001 characters → 400 with path `['items', i, 'lineDescription']`, nothing stored;
   - the customer's `lineNote` is unchanged by every admin write that omits `lineNote`;
   - customer `patchDraft` keeps each paired line's description, and a body carrying `lineDescription`
-    has it stripped;
+    has it stripped; a customer **create** with `lineDescription` in a line persists nothing of it (S4);
   - `resubmit` copies no description;
   - `prepareCustomerBasket` and `convertToOrder` produce basket lines with no description field
     (FR-004).
   - extend `IT/quote_requests/conversion-consolidation.test.ts` (A-13): two lines of the same product and
     variant that differ only in `lineDescription` still merge into one basket line (FR-004 merge key).
     Their descriptions do not reach the basket.
+  - basket seed lines are built by **explicit pick** of fields, not by spreading the stored line: assert
+    the seed line's key set equals today's exact list (S4; watch the spreads at
+    `conversion-consolidation.ts` L73 and `quote-request-buyer-commands.ts` L267).
 - [ ] T011 [US1] Implement in `QR/src/backend/commands/quote-request-admin-commands.ts` (`modify` ~L478–577
   incl. the split branch ~L539, `create_on_behalf`) and in `QR/src/backend/services/rfq-service.ts`
   (`patchDraft` ~L877: carry from the paired row). `resubmit` is unchanged; T010 proves it.
@@ -217,7 +226,15 @@ Three files are touched by more than one block, and each is sequenced:
     (FR-024);
   - the admin list amount, the customer list `lineCount`, `quoteRequestAmount` and the read port
     `listItems` are byte-identical with and without separators (FR-021, FR-025);
-  - the operator notification `lineCount` excludes them.
+  - the operator notification `lineCount` excludes them;
+  - `separators[i].id` naming a separator of **another** quote → 400 at `['separators', i, 'id']`,
+    nothing stored (S4);
+  - **FR-025 canary** (S4): one quote with separators and descriptions, one identical without. Assert
+    byte-identical: read-port `listItems`, amounts, `lineCount`, basket seed lines, and the key sets of
+    every `rfq.*` event payload recorded during create, modify and share;
+  - a group deleted by a `modify` body without `separators` moves its separators to the ungrouped end,
+    inside the same row lock (F2);
+  - a revision recorded with no separators stores `separators_snapshot = []`, not `null` (F12).
 - [ ] T013 [US5] Implement the separator writes inside the `modify` and `create_on_behalf` row lock,
   calling `planSeparators` after `planLineGrouping` and writing `QuoteRequestSeparator` rows. Use the
   unit of work (`em.persist`), never `nativeUpdate`.
@@ -226,7 +243,8 @@ Three files are touched by more than one block, and each is sequenced:
   - removes the line after a separator → the separator now precedes the next line;
   - adds a line → it lands after the last separator of its section;
   - changes quantities only → separators unchanged;
-  - an API `modify` body without `separators` keeps them all.
+  - an API `modify` body without `separators` keeps them all;
+  - a customer `patchDraft` body carrying `separators` → 400 (strict schema), nothing stored (S4).
 - [ ] T015 [US5] Implement re-anchoring in `RfqService.patchDraft` (`rfq-service.ts` ~L739–957) and in the
   `modify` "key absent" path through `planSeparators`.
 
@@ -299,7 +317,8 @@ standing in for the picker. R2 follows on the same branch (N-01).
     `down()` maps a `reference_list` row to `string_list` and a `reference` row to `string`;
   - `backend/test/contract/settings/admin-set-value.contract.test.ts` (extend), with a fixture setting
     of type `reference_list`:
-    - a duplicate → 400;
+    - a duplicate → 400; 51 entries → 400; an entry over 200 characters → 400 (S7: the server refuses
+      whatever a zone contribution sends);
     - without `settings:write` → 403, nothing stored (FR-029, A-14);
     - a valid write is audited once, with the value in `stateAfter`, as for every other type (A-14);
     - `GET` returns `referenceSource` and `referenceFilter`.
@@ -312,7 +331,11 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - the scaffold `migration:new -- --module core --name settings_reference_value_types`
     (`data-model.md` §1.7), registered in the platform migrations barrel, then `composer:generate`;
   - `packages/platform/src/kernel/settings/setting.entity.ts` (`SETTING_VALUE_TYPES`, two properties)
-    and `manifest-reconciler.ts` (upsert);
+    and `manifest-reconciler.ts`: add `reference_source` / `reference_filter` to the raw insert column
+    list and values (L596–620) and to the existing-row sync beside `configurationType` (L422–426) (F9);
+  - the migration header states that rolling it back requires rolling the code back too: the
+    reconciler's `?::"setting_value_type"` cast fails while a manifest still declares `reference`. No
+    database check ties `reference_source` to `value_type`; the manifest refine is the only guard (F10);
   - `packages/modules/settings/src/backend/services/settings-admin.service.ts`: the DTO fields and the
     type checks;
   - `parseValue` in `SettingRowEditor.tsx`: the `reference_list` text is JSON, `reference` is plain
@@ -332,6 +355,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
       and `referenceFilter`; a `reference` row with `multiple: false` and the string;
     - the contributor's `onChange` makes the row dirty, and Save sends the array (or string) body;
     - without `settings:write` the zone gets `readOnly: true`;
+    - a stored key containing markup (`<b>x</b>`) is never rendered as HTML by the fallback (S7);
     - **channel context** (N-03): with a sales channel selected, a `reference` / `reference_list` row
       gets `readOnly: true` and shows one line, "Applies to all sales channels; edit it in the
       all-channels view". No per-channel Save or Reset is offered;
@@ -362,7 +386,11 @@ standing in for the picker. R2 follows on the same branch (N-01).
     not `multiselect`), and *Clear* sends `''`;
   - a stored unknown key, and (single) a stored key that is not single-select, show as *Unavailable
     attribute* with remove. The list keeps its order, and the raw key is never rendered as text;
-  - `readOnly` disables every control.
+  - `readOnly` renders a plain ordered list of labels, not disabled inputs (U5);
+  - *Move up* / *Move down* carry `aria-label`s with the position ("Move Colour up, 2 of 4") (U5);
+  - with more than 4 entries a soft hint shows: "The quote table will scroll horizontally" (Q-16, U1);
+  - for the kind setting with nothing chosen, a hint says the per-kind summary stays hidden (U5);
+  - a label containing markup is rendered as text (S7).
 - [ ] T027 [US2] [US6] Implement `CAT/src/admin/zones/AttributeReferenceInput.tsx` and register it in
   `CAT/src/admin/index.ts` (`contracts/catalog.md` §4: `match: { referenceSource: 'catalog.attribute' }`,
   `requiredPermission: 'catalog:read'`). Reuse kit primitives: `AK/reorder/{useReorderList,ReorderControls,ReorderAnnouncer}`
@@ -396,13 +424,22 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - `catalogProductReadPort.listLinksBySourceIds(ids)` and the `productLinkService` port's
     `listForAdmin(id)` return no accessory; `listAccessoryLinksBySourceIds` returns them by position;
   - `GET /api/v1/cart/upsells` is unchanged;
-  - product duplication copies accessory links.
+  - product duplication copies accessory links;
+  - **FR-035 canary group** (S3, `describe('FR-035 accessory never leaves admin')`): with one accessory
+    link seeded, every non-admin reader omits it — public `/links`, PDP detail `links`, the API-key
+    detail, `listLinksBySourceIds`, the port `listForAdmin`, and any search document or feed that
+    carries links (grep `listForStorefront` / `listLinksBySourceIds` callers at build time and list
+    them in the test); `?kind=accessory` → 400; `productLinkKindSchema.options` has exactly three
+    members;
+  - the check migration's `down()` deletes accessory rows before restoring the old check (S3).
 - [ ] T030 [US4] Implement:
   - the scaffold `migration:new -- --module catalog --name product_link_accessory_kind` (`data-model.md` §2.1);
   - `StoredProductLinkKind` in `CAT/src/backend/entities/product-link.entity.ts`;
-  - in `product-link.service.ts`, `listForStorefront` and `listForAdmin` exclude accessories when no
-    kind is named; add an internal `listForAdminEditor` that includes them;
-  - in `catalog-product-read.service.ts`, the `listLinksBySourceIds` exclusion and the new
+  - one shared helper `PUBLIC_LINK_KINDS` with a **positive allow-list**
+    `kind in ('related','up_sell','cross_sell')`, never `kind <> 'accessory'` (S3), used by every
+    non-admin reader: `listForStorefront` (`product-link.service.ts` L362–369), the port's
+    `listForAdmin`, `CatalogProductReadService.listLinksBySourceIds` (L243–254) and the API-key detail;
+  - an internal `listForAdminEditor` that includes accessories, and the new
     `listAccessoryLinksBySourceIds`;
   - the `productLinkService` port binding (`CAT/src/backend/index.ts` ~L1284) becomes a narrowing
     adapter over the internal service, implementing the unchanged `CatalogProductLinkPort`. The admin
@@ -453,12 +490,23 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - No filter → a reply identical to today's.
   - **Restricted admin** (FR-015, A-10): an admin whose 202 visibility rules hide P2 gets P1 only for
     `size=L`, and the totals agree.
-- [ ] T034 [PG] [US3] Scaffold the two migrations of `data-model.md` §2.2 (plain `create index`, no
-  `concurrently`).
+  - **Hidden variant** (S1, 202 FR-040): P4 is visible but its only L variant is hidden from the admin
+    → P4 is **not** listed for `size=L`. The same filter through `resolveProductIds` ("select all
+    matching") and through `counts` with the restricted admin returns the same set.
+  - **Key edge cases** (S8): an attribute key containing a dot, and the key `__proto__`, are looked up
+    exactly (400 when not filterable, never a prototype hit); more than 50 value terms in total → 400.
+- [ ] T034 [PG] [US3] Scaffold the two migrations of `data-model.md` §2.2 (plain `create index if not
+  exists`, no `concurrently`; each header copies the note of
+  `packages/modules/analytics/src/migrations/20260912T125655_analytics_events_tenant_scope_indexes.ts`:
+  the build runs inside the one `allOrNothing` migrate transaction and holds its SHARE lock for the
+  whole run, and ops may pre-create the index `CONCURRENTLY` under the exact name, F5).
   - Seed 50k products and 150k variants in the test database, then record `explain (analyze, buffers)`
     for the four requests of research R-8 in the PR description.
   - The bar: no sequential scan of `product_variants` for the variant-level requests, and p95 over five
     runs under 200 ms.
+  - The plans show that archived products are intended in the result when `archived` asks for them, and
+    that 202's visibility predicate is applied as a filter on top of the GIN bitmap without turning it
+    into a sequential scan (F7).
   - If the bar is missed, stop and report before changing the query shape.
 - [ ] T035 [US3] Implement `filter[attr.<key>]`:
   - in `CAT/src/backend/routes.admin.ts` (L657–740);
@@ -466,7 +514,10 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - in `CatalogAdminService.#adminListFilters` (`catalog-admin.service.ts` L2032), shared by
     `resolveProductIds`.
 
-  Product-level keys become containment disjuncts on `p.attribute_values`. **All** variant-level keys
+  Attribute lookup is a `Map` built from `listAll()` (S8). The total of value terms is capped at 50 per
+  request (S8). The list and counts queries run under `set local statement_timeout` (5 s) (S8). The
+  variant `EXISTS` ANDs 202's variant-qualification predicate, so a hidden variant cannot qualify its
+  product (S1). Product-level keys become containment disjuncts on `p.attribute_values`. **All** variant-level keys
   go into **one** `exists (… product_variants v where v.parent_product_id = p.id and v.deleted_at is null and …)`
   (`contracts/catalog.md` §3). Parameters are bound and never interpolated.
 
@@ -482,7 +533,9 @@ standing in for the picker. R2 follows on the same branch (N-01).
   `consolidation-setting.test.ts`):
   - the two manifest entries have the codes, value types, `referenceSource`, `referenceFilter` and
     defaults of `data-model.md` §1.5;
-  - both bundles carry `settingLabels.<code>.name` and `.description`, each at most 120 characters;
+  - both bundles carry `settingLabels.<code>.name` and `.description`, each at most 120 characters; the
+    columns description says every admin who handles quotes sees these values, including admins
+    without catalogue access (Q-14);
   - `resolveLineAttributeColumns()` returns the stored order;
   - `resolveKindAttribute()` returns `''` by default.
 - [ ] T037 [PG] [US2] [US6] Failing contract test `CTT/quote_requests/line-settings-validator.test.ts`
@@ -525,7 +578,9 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - unknown column keys are dropped and the order is kept;
   - a kind attribute that is missing or no longer single-select (`enum`/`select`) → `kind: null`; a deleted option →
     `kindValue: null`;
-  - a deleted or archived product → `exists: false`;
+  - a deleted or archived product → `exists: false`; with a visibility predicate injected, a product
+    hidden from the admin → `exists: false`, empty values and `kindValue: null`, byte-identical to a
+    deleted product's entry (Q-13, S2);
   - the thumbnail is the product's, from the `primaryImageUrls` map;
   - one call per port per request (no per-line calls).
 - [ ] T040 [US2] [US6] Implement `QR/src/backend/services/line-catalog.ts` (R-7) over
@@ -534,8 +589,11 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - `GET :id/line-catalog` with `rfqs:handle` and **without** `catalog:read` → 200;
   - another organization's quote outside the admin's reach → 404, as `GET :id`;
   - `POST line-catalog` without `catalog:read` → 403;
-  - more than 200 lines → 400; an unknown key in the body → 400.
-- [ ] T042 [US2] Add both routes in `QR/src/backend/routes.admin.ts`, inside the module's route
+  - more than 200 lines → 400; an unknown key in the body → 400;
+  - an invalid body **and** no `catalog:read` → 403, not 400: the permission array runs first (S10);
+  - `GET :id/line-catalog` loads the quote through `findVisibleForAdmin` before any catalogue read (S10).
+- [ ] T042 [US2] Add both routes in `QR/src/backend/routes.admin.ts` (guards as a `preHandler` array, as
+  the settings routes at L319/L339, S10), inside the module's route
   registration, with the compositions in `QR/src/backend/index.ts` / `plugin.ts`.
 
 **Verification**: T039, T041 [PG].
@@ -550,11 +608,23 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - one level only: an accessory's own accessories are not listed;
   - `catalog:read` is required;
   - **restricted admin** (FR-015, FR-019, A-10): an accessory hidden from the admin by 202's rules is
-    left out, and a visible one remains.
+    left out, and a visible one remains;
+  - a **hidden source** id in `productIds` yields no suggestions and does not appear in `suggestedBy`
+    (Q-13, S2);
+  - an invalid body and no `catalog:read` → 403 (S10);
+  - extend `CTT/quote_requests/line-catalog.test.ts`: a restricted admin gets the neutral entry
+    (`exists: false`, no thumbnail, no values) for a hidden product from both `GET :id/line-catalog`
+    and `POST line-catalog`, identical to an unknown id's (Q-13, S2).
 - [ ] T044 [US4] Implement `QR/src/backend/services/accessory-suggestions.ts` and the route
   `POST /api/v1/admin/quote-requests/accessory-suggestions`.
-- [ ] T045 [US4] Filter the suggestions through 202's `QR/src/backend/services/admin-product-visibility.ts`.
-  This task is unconditional: phase 18 starts only after #2388 has merged.
+- [ ] T045 [US4] Apply 202's `QR/src/backend/services/admin-product-visibility.ts` in three places:
+  - suggestion targets are filtered;
+  - hidden **source** ids are dropped from the request before links are read (S2);
+  - both line-catalogue routes answer a hidden product with the neutral entry (Q-13, S2; the injected
+    predicate of T039).
+
+  This task is unconditional: phase 18 starts only after #2388 has merged. Before 202 nothing can be
+  hidden, so PR 3 (plan § Delivery) is correct without it.
 
 **Verification**: T043 [PG].
 
@@ -590,7 +660,9 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - flat mode: global order, including a trailing divider;
   - field grouping (by `attributes.x` and by `sku`): no divider row;
   - row numbers, `showItemCount`, subtotals and totals are unchanged by dividers;
-  - a registration without `dividers` renders exactly as today.
+  - a registration without `dividers` renders exactly as today;
+  - a divider label `'{{customerName}} <script>x</script>'` is printed literally: it never passes
+    through merge-field `interpolate` (S9).
 - [ ] T049 [US5] Implement:
   - the optional `dividers` / `sampleDividers` on the collection registration
     (`DT/src/backend/registry/document-type-registry.ts`);
@@ -608,11 +680,20 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - a template with `detailRow.enabled = false` is left unchanged;
   - a template with no `detailRow` is left unchanged and gets no row.
 
-  The test also asserts that the migration logs the ids of the rows it skipped.
+  The test also asserts that the migration logs the ids of the rows it skipped, and (F13):
+  - it walks `content` **and** every `zones` entry of each language tree;
+  - it inserts after `lineNote`, else at the end;
+  - a re-run changes nothing and keeps `version` and `updated_at`;
+  - every rewritten template still validates. That requires `lineDescription` in the quote field
+    registry, which T053 adds. Phases 21 and 22 ship in the same PR (plan § Delivery, PR 1), and the
+    validation assertion is switched on once T053 has landed, so no merge carries the migration without
+    the field.
 - [ ] T051 [US1] Scaffold `migration:new -- --module document_templates --name quote_line_description_detail`,
   modelled on `DT/src/migrations/20261107T110328_document_templates_invoice_seeded_labels.ts`. The header
   states ownership, the frozen literals and the no-op `down()`. Register it and run `composer:generate`.
-  The release note (A-04) is written in T076 and T077.
+  The release note (A-04) is written in T076 and T077. The header explains the label choice: the
+  built-in layout's own label per language tree ('Opis' for `pl*`, else 'Description'), frozen as
+  literals so later copy edits do not change what the migration wrote (F13).
 
 **Verification**: T050 [PG]; `pnpm --filter backend exec vitest run test/integration/document_templates/invoice-seeded-labels-migration.test.ts` [PG].
 
@@ -626,7 +707,9 @@ standing in for the picker. R2 follows on the same branch (N-01).
     - the built-in layout's detail row has the note, then the labelled description, in both trees;
     - the collection's `dividers` maps `lineIndex` to `beforeItemIndex`, including the section end;
     - separators of line-less groups are dropped (FR-023 as amended);
-    - sample dividers exist.
+    - sample dividers exist;
+    - a description and a separator title holding `<script>` and `{{customerName}}` reach the PDF as
+      literal text (S9).
 - [ ] T053 [US1] [US5] Implement in `QR/src/backend/document/{quote-lines,data-builder,built-in-layout,texts,sample}.ts`
   and `quote-request-document-type.ts` (register `dividers`). `document-service.ts` loads separators
   beside `loadArrangedQuoteLines`.
@@ -653,7 +736,10 @@ standing in for the picker. R2 follows on the same branch (N-01).
     `interleaveSeparators`. The same literal is reused by T052's PDF case;
   - no thumbnail and no per-kind summary appear;
   - section totals are unchanged;
-  - the separator row and the description label use no raw colour class (assert the class lists, A-16).
+  - the separator row and the description label use no raw colour class (assert the class lists, A-16);
+  - the separator band uses the storefront tokens of `contracts/admin-ui.md` §4
+    (`bg-surface-alt text-fg … border-line`) and `break-words`, so a 120-character title wraps at 360 px (U3);
+  - a description and a separator title holding `<script>` and `{{customerName}}` render as text (S9).
 - [ ] T056 [US1] [US5] Implement:
   - `storefront/lib/api/rfq.ts` types;
   - `storefront/components/line-groups/GroupedLineRows.tsx` (optional `separators`, `interleaveSeparators`);
@@ -684,7 +770,10 @@ standing in for the picker. R2 follows on the same branch (N-01).
       filter changes;
     - the selection view lists all picks, with quantity edit and remove;
     - confirm passes `{...item, quantity}` in pick order;
-    - quantity `0`, `1.5` or empty refuses confirm, naming those products, and keeps the selection;
+    - quantity `0`, `1.5` or empty refuses confirm, naming those products ("enter a whole number of 1
+      or more"), and keeps the selection;
+    - a "Selected (n)" toggle shows the selection view; the confirm button is sticky and reads
+      "Add n products"; below `sm` the dialog is full-screen (U5);
     - without `quantities` the dialog behaves exactly as today;
   - `AT/kit/kit-product-browser-selectability.test.ts`: `alreadyAddedSelectable` keeps the marker and
     allows selection.
@@ -707,6 +796,8 @@ standing in for the picker. R2 follows on the same branch (N-01).
     - a 400 `FILTER_NOT_ALLOWED` shows a non-blocking error and keeps the selection;
     - "no matches" keeps the selection;
     - chips are removable;
+    - filters are collapsed behind "Filters (n)"; the *Variant* group carries the help line "All variant
+      filters must match the same variant" (U5);
   - `AT/kit/kit-product-browser-api.test.ts`: serialisation of `attributeFilters`.
 - [ ] T061 [US3] Implement `AK/product-browser/AttributeFilterBar.tsx` (new), wire it behind
   `attributeFilters`, and extend `product-browser-api.ts`. Create
@@ -743,7 +834,10 @@ standing in for the picker. R2 follows on the same branch (N-01).
     - when every line is priced, that sum equals `quoteNet`;
     - **an unpriced line** (A-06) counts in quantity, adds nothing to value, and leaves the per-kind value
       sum equal to the priced-lines net, not to a quote total;
-    - *Unclassified* collects lines without a kind value, and an unknown option counts as *Unclassified*.
+    - *Unclassified* collects lines without a kind value, and an unknown option counts as *Unclassified*;
+    - a line whose product is hidden from the admin (Q-13) arrives with `kindValue: null` and counts
+      under *Unclassified*, with its quantity and (if priced) its value — a reading of Q-13, not a spec
+      change.
 - [ ] T065 [US5] [US6] Implement `QR/src/admin/lines/{separators,kind-summary}.ts`.
 - [ ] T066 [US1] [US2] [US5] [US6] Implement the components and hook in `QR/src/admin/lines/`
   (`contracts/admin-ui.md` §1), test-first in `AT/modules/quote_requests/lines-components.test.tsx`:
@@ -753,7 +847,21 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - empty attribute cells;
   - the description counter and error slot;
   - separator title validation, 1–120 characters;
-  - `KindSummary` hidden when `kind` is null, and its total row labelled as the priced-lines total.
+  - `KindSummary` hidden when `kind` is null, and its total row labelled as the priced-lines total;
+  - `KindSummary` is a `<table>` with a `<caption>`, `tabular-nums` cells, *Unclassified* last, and the
+    total row "Priced lines total" (U5);
+  - a line whose product is hidden from the admin (`exists: false`, Q-13) shows the placeholder, no
+    attribute values, no link, keeps its stored name, and counts under *Unclassified* (Q-13, S2);
+  - thumbnails are 40 px, `alt=""`, `loading="lazy"`; the product link's `aria-label` ends with
+    "(opens in a new tab)" (U5);
+  - `LineDescriptionField`: its label differs from the customer note's and carries the hint "Visible to
+    the customer"; the counter appears only from 1800 characters (U4);
+  - `SeparatorRow` edit mode: `aria-label` on the title input, counter and error linked through
+    `aria-describedby` / `aria-invalid`, validation on blur and on save, a 44 px drag handle, and moves
+    announced through the editor's existing live region (U4);
+  - `AccessorySuggestions` renders inline below the section footer, never moves focus, announces through
+    `role="status"`, uses `outline` Add buttons and "already on the quote" as text, and has loading,
+    error (with *Retry*) and empty states (U5).
 
   Create **every** `quoteLines.*` key of `contracts/admin-ui.md` §5 in **both** `QR/i18n/en.json` and
   `pl.json` here (A-15), including `accessories.*` and `picker.*`. H2 and H3 may then land in either
@@ -768,9 +876,18 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - thumbnail or placeholder; product code; link with and without `catalog:read`; a deleted product;
   - the description labelled beside the unchanged note;
   - separators at their positions;
-  - the summary present with a kind and absent without one.
+  - the summary present with a kind and absent without one;
+  - with 0, 2 and 4 attribute columns, every spanning row (group heading, separator, section totals,
+    grand total) has `colSpan` equal to the rendered column count (U2);
+  - the identity column is sticky-left and the line total sticky-right (`sticky … bg-background`), each
+    attribute column has a `min-w`, and the scroll container shows a scroll affordance (Q-16, U1);
+  - a separator in a group with no product line carries the cue "Hidden from the customer: empty
+    group" (U5).
 - [ ] T068 [US1] [US2] [US5] [US6] Move the read table body (RfqDetail L1076–1200) into
-  `QR/src/admin/lines/QuoteLinesReadTable.tsx`, and render it from `RfqDetail.tsx` (wiring only).
+  `QR/src/admin/lines/QuoteLinesReadTable.tsx`, and render it from `RfqDetail.tsx` (wiring only). Replace
+  the hard-coded `colSpan` values at RfqDetail L1091, L1149, L1172, L1180 and L1190 with
+  `columnCount = base + attributeColumns.length` passed to every spanning row (U2). Price columns stay
+  separate in this spec (U1).
 
 **Verification**: T067; `pnpm --filter admin exec vitest run test/modules/quote_requests/RfqDetail.reference.test.tsx test/modules/quote_requests/RfqDetail.minimum-warning.test.tsx test/modules/quote_requests/RfqDetail.groups.test.tsx`.
 
@@ -801,6 +918,9 @@ standing in for the picker. R2 follows on the same branch (N-01).
     - dismissing adds nothing;
     - adding an accessory triggers no further suggestions.
   - **US6:** the summary follows unsaved quantity and price edits.
+  - **Layout** (U1, U2): with 4 attribute columns the editor keeps identity sticky-left and line total
+    sticky-right, and every spanning editor row spans the rendered column count; an empty group's
+    separator shows the "Hidden from the customer" cue.
 - [ ] T070 [US1] [US3] [US4] [US5] [US6] Wire `ModifyCard` (`RfqDetail.tsx` ~L1487–2140):
   - the `renderLine` pieces;
   - separator lines with `isSpanning`;
@@ -812,7 +932,8 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
   Uses only keys T066 created.
 - [ ] T071 [US1] [US5] Test-first in `AT/modules/quote_requests/RfqDetail.history.test.tsx` (extend), then:
-  - add the five sentences to `QR/src/admin/pages/RfqHistory.tsx` `changeSentence`;
+  - add the five sentences to `QR/src/admin/pages/RfqHistory.tsx` `changeSentence`; the test feeds a
+    title and a description holding `<script>` and `{{customerName}}` and asserts literal text (S9);
   - add the keys to `QR/i18n/{en,pl}.json`, both languages.
 
 **Verification**: T069, T071; `pnpm --filter admin exec vitest run test/modules/quote_requests/RfqDetail.modify-payload.test.tsx test/modules/quote_requests/RfqDetail.modify-draft.test.tsx test/modules/quote_requests/RfqDetail.modify-save-bar.test.tsx`.
@@ -845,7 +966,9 @@ two worktrees. Only H2 (T071, history) adds keys to `QR/i18n/{en,pl}.json`; H3 a
 - [ ] T074 [US4] Failing test `AT/modules/catalog/ProductEditor.accessory-links.test.tsx`:
   - an *Accessories* sub-table, with the same add and remove as the other kinds;
   - the kind select offers *Accessory*;
-  - a cross-sell link to the same product is independent.
+  - a cross-sell link to the same product is independent;
+  - the sub-table reuses the related-products sub-table component and shows an empty-state line
+    explaining that accessories are suggested on admin quotes and never shown to customers (U5).
 - [ ] T075 [US4] Add `'accessory'` to `LINK_KINDS` (`CAT/src/admin/pages/ProductEditor.tsx` L1922) and
   extend `byKind`. Add `productEditor.links.kind.accessory` to `CAT/i18n/{en,pl}.json`, both languages.
 
@@ -892,8 +1015,13 @@ not once at the end.
   - `.changeset/208-settings-reference-input.md` (`@endora-commerce/mod-settings`);
   - `.changeset/208-admin-kit-product-browser.md` (minor: opt-in props; `LineGroupsEditor.isSpanning`);
   - `.changeset/208-i18n-product-browser.md` (`@endora-commerce/mod-i18n`: the `productBrowser.*` keys, A-11);
-  - `.changeset/208-catalog-accessory-links.md` (also the two GIN indexes with their write-lock
-    upgrade note, and the attribute picker contribution);
+  - `.changeset/208-catalog-accessory-links.md` (also the attribute picker contribution, and the two GIN
+    indexes with their upgrade note, F5: the build locks writes on `products` / `product_variants` for
+    the whole migrate run; to avoid it, ops may run beforehand, under the exact names,
+    `create index concurrently if not exists "products_attribute_values_gin" on "products" using gin ("attribute_values" jsonb_path_ops);`
+    and
+    `create index concurrently if not exists "product_variants_variant_attribute_values_gin" on "product_variants" using gin ("variant_attribute_values" jsonb_path_ops);`
+    after which the migration is a no-op);
   - `.changeset/208-document-templates-dividers.md`, with the template rewrite note: templates whose
     detail row is off, absent or full are not changed (A-04);
   - `.changeset/208-quote-requests-line-editing.md`.
@@ -913,7 +1041,10 @@ not once at the end.
     `SettingValueType` / `valueType` (a closed set gaining members), **stop and ask for a ruling**; do
     not add an `@extensible` marker or a ledger row to silence it (N-02, plan § Constraints);
   - `pnpm --filter backend exec vitest run test/unit/db/migrations-registry.test.ts test/unit/db/fk-dependency-drift.test.ts test/unit/kernel/module-removal.test.ts test/unit/kernel/published-surface.test.ts`;
-  - `pnpm --filter backend run manifests:check` if any package manifest moved.
+  - `pnpm --filter backend run manifests:check` if any package manifest moved. Settings manifest entries
+    live in `src/manifest.ts` and are not generated; `package.json` is. If a package gains a workspace
+    import (for example `settings` or `catalog` importing a new `admin-kit` subpath), run
+    `manifests:generate` and `pnpm install --lockfile-only` and commit both (F14).
 
   Do not re-record a read size the band accepts (AGENTS.md traps).
 

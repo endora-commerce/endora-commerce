@@ -124,6 +124,11 @@ export const quoteLineCatalogSchema = z.object({
   `salesChannelId`, else the body's, else the platform default channel.
 - The POST refuses ids it cannot vet: archived or deleted products answer `exists: false`. With 202
   merged, products the admin may not see also answer `exists: false`.
+- The GET does the same for hidden products (Q-13). The entry is byte-identical to an unknown id's, so
+  visibility cannot be probed (S2).
+- Guards are a `preHandler` array (`rfqs:handle`, then `catalog:read` for the POST), so a bad body
+  without permission is 403, not 400. The GET loads the quote through `findVisibleForAdmin` before any
+  catalogue read (S10).
 - Module off → 404/503 as every module route (`defineModuleRoutes`).
 
 ## 4. Accessory suggestions (R-10)
@@ -136,5 +141,6 @@ POST /api/v1/admin/quote-requests/accessory-suggestions        guard rfqs:handle
 
 - Each accessory appears once. Order: by the first suggesting product's index in `productIds`, then
   link `position`. Accessories that are inactive, archived, deleted or (202) invisible to the admin are
-  left out. An empty list is the "no suggestion" case.
+  left out. Hidden **source** ids are dropped before links are read, so they yield nothing (Q-13, S2).
+  An empty list is the "no suggestion" case.
 - Nothing is written, nothing is audited, and the route is not rate-limited beyond the admin default.

@@ -19,6 +19,11 @@ ids from a `catalog:read` admin's picker batch or from its own quote's lines.
 
 ### 1.1 Readers and their kind filtering after the change
 
+"Excludes" below is **structural** (S3). Every non-admin reader goes through one shared helper,
+`PUBLIC_LINK_KINDS`, a positive allow-list `kind in ('related','up_sell','cross_sell')`. It is never
+written as `kind <> 'accessory'`, so a future stored kind is private by default. The FR-035 canary
+group in T029 calls every reader below with one accessory seeded.
+
 | Reader | No-kind behaviour after 208 |
 | --- | --- |
 | `ProductLinkService.listForStorefront` (public `/links`, PDP detail, external API detail) | excludes `accessory` |
@@ -75,7 +80,12 @@ filter[attr.<key>]=<value>      repeatable; OR within a key, AND across keys and
 - Product- and variant-level predicates are AND-ed. A product is listed once.
 - `pagination.total` and `counts` honour the filter. `resolveProductIds` (bulk "select all matching")
   shares it.
-- The 202 admin visibility rules (after #2388) apply as to any request of this route.
+- The 202 admin visibility rules (after #2388) apply as to any request of this route, and the variant
+  `EXISTS` ANDs 202's variant-qualification predicate (202 FR-040), so a hidden variant cannot make its
+  product match (S1). `resolveProductIds` and `counts` use the same predicate.
+- Attribute lookup is exact (a `Map` of `listAll()`; a dotted key or `__proto__` is never a prototype
+  hit). There are at most 50 value terms per request in total, and the list and counts queries run
+  under `set local statement_timeout = '5s'`. All values are bound parameters (S8).
 - `GET /api/v1/admin/catalog/attributes/by-flag?flag=isFilterable` already returns `isVariantAxis`
   (`routes.admin.ts` L1122–1130). The filter bar groups on it, so no change is needed there.
 - `ProductBrowserQuery` (`AK/product-browser/product-browser-api.ts`) gains

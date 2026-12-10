@@ -284,6 +284,32 @@ keeps the module off-state green for what it adds.
   `208-quote-requests-descriptions-separators.md` in PR 1 and `208-quote-requests-line-settings.md` in
   PR 2).
 
+## Review findings folded in (2026-12-10: schema, threat model, UI; owner answers Q-13 … Q-16)
+
+- **Q-13, hidden products.**
+  - A line whose product is hidden from the admin's role gets the deleted-product treatment:
+    placeholder, empty attribute cells, no link, the stored name.
+  - Its line-catalogue entry is identical to an unknown id's, from both GET and POST (S2).
+  - **Per-kind summary:** the hidden line arrives with `kindValue: null`, so it counts under
+    *Unclassified*, with its quantity and, if priced, its value. This is a reading of Q-13, not a spec
+    change (T064, T066).
+  - Hidden sources yield no suggestions (T045).
+  - All of this needs 202's visibility service, so it lands in phase 18 (T045) after #2388. Before 202
+    nothing can be hidden, so PR 3 is correct without it.
+- **Q-14.** The columns setting's description warns that every quote handler sees the values (T036).
+- **Q-15.** References are stored by key, and a re-created key re-binds. The former hole S-2 is closed as
+  an owner decision.
+- **Q-16.** There is no column cap beyond the 50-entry schema limit. The tables keep identity and line
+  total sticky, and the setting hints above 4 entries (contracts/admin-ui.md §2a; T027, T067, T069).
+- **S11, customer revision comparison.** `RfqService` `diffRevisions` (`rfq-service.ts` ~L939, ~L1619)
+  is unchanged. The customer's revision comparison does **not** show separator or description diffs:
+  they appear in the admin history only (R-4).
+- **Rejected: none.**
+  - Partly not applicable: U3's "mobile card variant of `GroupedLineRows`". Measured, there is none; the
+    component renders table rows only. T055 instead asserts that the separator row wraps at 360 px.
+  - Partly not applicable: F14. Settings manifest entries are hand-written `src/manifest.ts`, not
+    generated. Only a new workspace import would need `manifests:generate` (T078).
+
 ## Complexity Tracking
 
 | Addition | Why needed | Simpler alternative rejected because |
@@ -309,11 +335,7 @@ New holes:
   - Default: a read-only count ("2 attributes chosen") with a reason, and no editable field.
   - Values are kept.
   - The admin cannot change these two settings without `catalog:read`.
-- **S-2 (FR-026, Q-11 "stays listed as unavailable").** Attribute keys are unique
-  (`product_attributes_key_unique`), but a deleted attribute's key may be reused by a new attribute.
-  - A stored reference then resolves to the **new** attribute; it is no longer "unavailable".
-  - Default: references are by key, so the new attribute is used. Storing ids instead was rejected (R-6).
-  - The product owner should confirm, or ask for ids.
+- **S-2.** Closed by Q-15: references are by key, and a re-created key re-binds.
 - **S-3 (FR-011, Q-10).** Variant-level is read from the attribute's `isVariantAxis` flag. The spec
   does not say whether a simple product (no variants) that holds a value of an axis attribute in its own
   product-level values should match.
@@ -341,7 +363,10 @@ New holes:
 - **Variant `EXISTS` cost** (new). The bar for the variant-level filter on 150k variants is not yet
   measured. T034 stops the block if it fails; the fallback is a design change, not a silent sequential
   scan.
-- **Reference by key** (new, S-2). A reused key silently re-binds a stored setting.
+- **Reference by key** (Q-15, accepted). A reused key re-binds a stored setting; this is documented in
+  the setting docs (T076).
+- **Upgrade lock** (F5). Each GIN build holds a SHARE lock for the whole migrate run. The changeset gives
+  ops the `CONCURRENTLY` statements to pre-create the indexes.
 - **New zone semantics** (new). `settings.setting.input` is the first zone whose contribution edits a
   host-owned value. It follows the `product.content.editor` contract (`onChange`, the host saves), but
   reviewers should check that a contribution cannot bypass `readOnly`.

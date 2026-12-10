@@ -150,7 +150,8 @@ hook data, webhook or event carries lines (measured: hook data has `itemCount` o
 - **`ProductLinkKind` / `productLinkKindSchema` (`CT/catalog.ts` L2110) keep their three members.**
 - New `adminProductLinkKindSchema = z.enum(['related','up_sell','cross_sell','accessory'])` is used only
   by the admin HTTP schemas: `bulkCreateLinksRequestSchema` and the admin link reply. It is a new export.
-- Every existing reader excludes accessories when no kind is named:
+- Every existing reader excludes accessories when no kind is named. The exclusion is a positive
+  allow-list of the three public kinds in one shared helper, never `kind <> 'accessory'` (S3):
   - `ProductLinkService.listForStorefront` (`product-link.service.ts` L362);
   - `listForAdmin` as the port answers it;
   - `CatalogProductReadService.listLinksBySourceIds` (`catalog-product-read.service.ts` L241).

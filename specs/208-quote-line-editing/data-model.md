@@ -64,6 +64,22 @@ export class QuoteRequestSeparator {
 
 Register it in the module's entity list and the generated entity registry (`composer:generate`).
 
+**Design notes from the schema review.**
+- **F3: no database tie of `group_id` to the same quote.** This mirrors `quote_request_items.group_id`
+  today. A composite FK `(quote_request_id, group_id)` would need a matching unique key on groups that
+  no other table uses. Writes happen only inside the quote's row lock, from groups resolved on that
+  quote (I-S1).
+- **F4: no unique index on `(quote_request_id, group_id, line_index, ordinal)`.** Ordinals are rewritten
+  as a set on every write inside the row lock. A unique index would need deferrable constraints to let
+  that set be rewritten, and would add nothing the lock does not give. The read order is total and
+  stable: group position (ungrouped last, as lines), then `line_index`, `ordinal`, `created_at`, `id`.
+- **F2: a deleted group.**
+  - The `on delete set null` FK makes the group's separators ungrouped.
+  - On the write path, `planSeparators` places them at the end of the ungrouped section in their old
+    order, inside the row lock.
+  - On the read path, `interleaveSeparators` clamps `line_index = min(line_index, k)`, so a stale index
+    never drops or misplaces a row.
+
 **Invariants** (service-enforced, proven by unit tests of `planSeparators`):
 - **I-S1** `group_id`, when set, names a group of the same quote.
 - **I-S2** `0 ≤ line_index ≤ k`, where `k` is the number of product lines in the separator's section;
@@ -77,7 +93,7 @@ Register it in the module's entity list and the generated entity registry (`comp
 
 | Column | Type | Null | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `separators_snapshot` | jsonb | yes | `null` | `[{ id, title, groupId, lineIndex, ordinal }]` as stored at the revision; `null` = recorded before 208 = none |
+| `separators_snapshot` | jsonb | yes | `null` | `[{ id, title, groupId, lineIndex, ordinal }]` as stored at the revision. After 208 a revision with no separators writes `[]`; `null` means only "recorded before 208" (F12) |
 
 - `QuoteRequestRevisionLine` (jsonb `items_snapshot`, no migration) gains optional
   `lineDescription?: string | null`. An absent key reads as `null`.
@@ -124,6 +140,10 @@ alter table "quote_request_revisions" add column "separators_snapshot" jsonb nul
 
 - Stored values are attribute **keys**, which are immutable and unique
   (`product_attributes_key_unique`). The operator never sees them (Q-11).
+- If an attribute is deleted and re-created under the same key, the setting re-binds to the new
+  attribute (Q-15, an owner decision). For the kind setting, a re-created attribute that is not
+  single-select shows as unavailable.
+- Only the all-channels value is used. The validator refuses channel-targeted writes (N-03).
 - `QR/backend/services/line-settings-validator.ts` is a `SettingWriteValidator` for the two codes. Relative
   to `currentValues`, it refuses a key the write newly introduces when that key is unknown, and for the
   kind setting a key whose attribute is not single-select (stored `valueType` `enum` or `select`, i.e.
@@ -158,6 +178,11 @@ alter table "settings" add column "reference_source" varchar(64) null,
 
 - `down()` maps the new types back to `string` / `string_list` before narrowing the enum, then drops
   the columns. A `reference_list` value is already a JSON string array, so no data rewrite is needed.
+- **Rollback needs the code rolled back too (F10).** While a manifest still declares `reference`, the
+  reconciler's `?::"setting_value_type"` cast fails after `down()`. The header says so.
+- No database check ties `reference_source` to `value_type`; the manifest refine is the only guard (F10).
+- The reconciler writes the two columns in its raw insert (`manifest-reconciler.ts` L596–620) and keeps
+  them in sync on existing rows beside `configurationType` (L422–426) (F9).
 - Entity: `packages/platform/src/kernel/settings/setting.entity.ts` gains `SETTING_VALUE_TYPES` members,
   `referenceSource`, and `referenceFilter`.
 - The reconciler upserts both columns from the manifest, as it does `configuration_type`.
@@ -214,8 +239,12 @@ create index if not exists "product_variants_variant_attribute_values_gin"
   - `product_variants.variant_attribute_values`: `jsonb not null default '{}'` in
     `packages/platform/src/migrations/20260424T165847_core_foundation_init.ts` L161. No cast and no
     column change is needed.
-- Each index is a plain build inside the migrate transaction, so it locks writes on its table for its
-  duration. The catalog changeset carries that upgrade note.
+- Each index is a plain build inside the single `allOrNothing` migrate transaction, so `CONCURRENTLY` is
+  impossible and the SHARE lock on its table lasts the whole migrate run (F5).
+  - Each migration header copies the note of
+    `packages/modules/analytics/src/migrations/20260912T125655_analytics_events_tenant_scope_indexes.ts`.
+  - The catalog changeset gives the two `create index concurrently if not exists …` statements under
+    the exact names, for ops to pre-create the indexes; the migration then does nothing.
 - The variant EXISTS probes `product_variants_parent_product_id_index` (same file, L171) or the new GIN
   index, whichever the planner picks. T034 records which.
 
