@@ -31,7 +31,15 @@ export type TranslationOverrideStatus = 'current' | 'base_changed' | 'incompatib
   properties: ['surface', 'language', 'salesChannelId'],
 })
 export class TranslationOverride {
-  [OptionalProps]?: 'id' | 'status' | 'revision' | 'createdAt' | 'updatedAt' | 'updatedBy' | 'salesChannelId';
+  [OptionalProps]?:
+    | 'id'
+    | 'status'
+    | 'revision'
+    | 'createdAt'
+    | 'updatedAt'
+    | 'updatedBy'
+    | 'salesChannelId'
+    | 'baseFormsAtSave';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -63,6 +71,14 @@ export class TranslationOverride {
   /** sha256 of the inherited text at save time (`baseHashOf`). */
   @Property({ type: 'string', columnType: 'char(64)', length: 64 })
   baseHash!: string;
+
+  /**
+   * The inherited text `baseHash` was taken from, `{ other }` for a message
+   * (WP-3). Served as the editor's `previousBase` for a `base_changed`
+   * override; `null` for a row saved before it was recorded.
+   */
+  @Property({ type: 'json', columnType: 'jsonb', nullable: true })
+  baseFormsAtSave: Record<string, string> | null = null;
 
   @Property({ type: 'string', length: 16, default: 'current' })
   status: TranslationOverrideStatus = 'current';

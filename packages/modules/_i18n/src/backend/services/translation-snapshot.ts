@@ -45,7 +45,7 @@ export interface TranslationSnapshot {
   readonly language: string;
   /** `max(version)` of the language's bundle rows; `0` when no module ships it. */
   readonly bundleVersion: number;
-  /** `translation_overrides_revision_seq` when the snapshot was read. */
+  /** `translation_override_revision` as the same statement as the instance rows read it. */
   readonly overrideRevision: number;
   readonly bundles: ReadonlyMap<string, TranslationBundleEntries>;
   readonly overlay: ReadonlyMap<string, TranslationBundleEntries>;
@@ -269,6 +269,11 @@ export class TranslationSnapshotStore {
     return this.subscribed && this.subscriber !== null && this.subscriber.status === 'ready';
   }
 
+  /** Whether a module's keys are served — what the editor's catalogue lists. */
+  isNamespacePresent(namespace: string): boolean {
+    return this.isPresent(namespace);
+  }
+
   private isPresent(namespace: string): boolean {
     return this.options.isPresent ? this.options.isPresent(namespace) : true;
   }
@@ -286,14 +291,18 @@ export class TranslationSnapshotStore {
       `select "module_id", "entries", "version" from "translation_bundles" where "language_code" = ?`,
       [language],
     )) as Array<{ module_id: string; entries: TranslationBundleEntries; version: string | number }>;
-    const overrideRows = (await em.execute(
-      `select "namespace", "key", "shape", "forms", "status" from "translation_overrides" ` +
-        `where "surface" = 'platform' and "language" = ? and "sales_channel_id" is null`,
+    // The counter and the rows in one statement, so one MVCC snapshot: a
+    // commit that bumped the revision is seen with its rows or not at all, and
+    // a fill never keeps rows from before a write under that write's revision.
+    const joined = (await em.execute(
+      `select r."value" as "revision", o."namespace", o."key", o."shape", o."forms", o."status" ` +
+        `from "translation_override_revision" r ` +
+        `left join "translation_overrides" o on o."surface" = 'platform' and o."language" = ? ` +
+        `and o."sales_channel_id" is null ` +
+        `where r."id" = 1`,
       [language],
-    )) as ChannelOverrideRow[];
-    const sequence = (await em.execute(
-      `select "last_value", "is_called" from "translation_overrides_revision_seq"`,
-    )) as Array<{ last_value: string | number; is_called: boolean }>;
+    )) as Array<{ revision: string | number } & { [K in keyof ChannelOverrideRow]: ChannelOverrideRow[K] | null }>;
+    const overrideRows = joined.filter((row) => row.namespace !== null) as unknown as ChannelOverrideRow[];
 
     const bundles = new Map<string, TranslationBundleEntries>();
     let bundleVersion = 0;
@@ -309,11 +318,10 @@ export class TranslationSnapshotStore {
     for (const [namespace, entries] of this.mergedOverlay().entries.get(language) ?? []) {
       if (this.isPresent(namespace)) overlay.set(namespace, entries);
     }
-    const head = sequence[0];
     return {
       language,
       bundleVersion,
-      overrideRevision: head && head.is_called ? Number(head.last_value) : 0,
+      overrideRevision: joined[0] ? Number(joined[0].revision) : 0,
       bundles,
       overlay,
       instance,

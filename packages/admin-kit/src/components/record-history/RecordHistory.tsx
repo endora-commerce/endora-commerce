@@ -151,8 +151,11 @@ export interface RecordHistoryCopy {
    * Above the list: a rule about this history the entries do not show. Omit it
    * when there is none — a history that only says what a history is adds
    * noise, not information (UX audit 2026-11-17, WORK-17).
+   *
+   * A node, so the hint may carry a secondary text link (where the rest of a
+   * record's history lives, say).
    */
-  hint?: string;
+  hint?: ReactNode;
   /** Nothing recorded yet. */
   empty: string;
   /** Under the last page of a history that is whole. */

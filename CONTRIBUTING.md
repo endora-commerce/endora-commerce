@@ -311,6 +311,30 @@ reviewable on their own terms.
 
 ---
 
+## Claiming an issue
+
+Before you start on an issue, claim it, so that nobody else spends the same effort on it in
+parallel. Outside contributors cannot assign themselves on GitHub, so a bot does it for you:
+
+- **`/take`** — comment exactly `/take` on an open issue and you are assigned to it. The bot
+  replies once to confirm. It refuses, and says why, when the issue already has an assignee
+  (ask in the thread — they may be glad to hand it over), when you already hold **two** open
+  issues here (finish one or `/drop` it first), or when the issue carries a label meaning it is
+  not open for contributors yet: `needs owner decision`, `blocking instance`, `wontfix`,
+  `duplicate` or `invalid`.
+- **`/drop`** — comment exactly `/drop` to hand an issue back. No explanation needed.
+- **The 7-day rule** — a claim with no activity from you for **7 days** is released, with a
+  polite comment, so the issue is free for somebody else; you get a reminder two days before.
+  Activity is a comment of yours on the issue, or an open pull request of yours that references
+  it (`Fixes #123` in its description). Nothing is lost: comment `/take` again if you are still
+  on it.
+
+Opening a pull request for an issue somebody else has claimed is not blocked — the bot only
+leaves a note, so the two of you can coordinate. Maintainers assign issues directly; the bot
+never releases a maintainer's assignment.
+
+---
+
 ## Governance
 
 **The project owner decides.** Endora Commerce is maintained by Endora sp. z o.o., and the owner

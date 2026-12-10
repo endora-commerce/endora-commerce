@@ -81,12 +81,9 @@ describe('book header — what can and cannot change', () => {
     expect(within(channels).getByText('Inactive — the channel no longer offers PLN')).toBeInTheDocument();
   });
 
-  it('links the book’s history to the audit log filtered to it', async () => {
+  it('links the book’s history to its own price history (#470 stage 4)', async () => {
     await open();
-    expect(screen.getByRole('link', { name: 'View history' })).toHaveAttribute(
-      'href',
-      `/audit-log?objectType=price_list&objectId=${book.id}`,
-    );
+    expect(screen.getByRole('link', { name: 'Price history' })).toHaveAttribute('href', `/price-lists/${book.id}?tab=history`);
   });
 });
 
@@ -206,6 +203,6 @@ describe('book header — not found, accessibility, Polish', () => {
   it('speaks Polish', async () => {
     await open(PLATFORM_ADMIN, 'pl');
     expect(screen.getByRole('button', { name: 'Zapisz zmiany' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Zobacz historię' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Historia cen' })).toBeInTheDocument();
   });
 });

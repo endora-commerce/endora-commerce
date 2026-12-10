@@ -195,7 +195,8 @@ export class I18nService {
   async getCoverageSnapshot(
     filter: {
       moduleIds?: string[];
-      languageCodes?: SupportedAdminLanguage[];
+      /** Translation languages (spec 206); every enabled one when absent. */
+      languageCodes?: string[];
       includeKeys?: 'missing' | 'all';
     } = {},
     em?: EntityManager,
@@ -212,21 +213,21 @@ export class I18nService {
     // module-language pair); a full scan is fine for a diagnostic that runs
     // at admin-review cadence.
     const rows = await targetEm.find(TranslationBundle, {});
-    const byModule = new Map<string, Map<SupportedAdminLanguage, TranslationBundleEntries>>();
+    const byModule = new Map<string, Map<string, TranslationBundleEntries>>();
     for (const row of rows) {
       const exposedId = exposedBundleNamespace(row.moduleId);
       if (moduleFilter && !moduleFilter.has(exposedId)) continue;
       const langs = byModule.get(exposedId) ?? new Map();
-      langs.set(row.languageCode as SupportedAdminLanguage, row.entries);
+      langs.set(row.languageCode, row.entries);
       byModule.set(exposedId, langs);
     }
 
     // Index the accumulator by (moduleId, languageCode) → Set<key>.
-    const runtimeMissing = new Map<string, Map<SupportedAdminLanguage, Set<string>>>();
-    const runtimeFellBackToEn = new Map<string, Map<SupportedAdminLanguage, Set<string>>>();
+    const runtimeMissing = new Map<string, Map<string, Set<string>>>();
+    const runtimeFellBackToEn = new Map<string, Map<string, Set<string>>>();
     for (const entry of this.missingKeyLogger.snapshot()) {
       if (moduleFilter && !moduleFilter.has(entry.moduleId)) continue;
-      const lang = entry.languageCode as SupportedAdminLanguage;
+      const lang = entry.languageCode;
       if (langFilter && !langFilter.has(lang)) continue;
       const missingMap = runtimeMissing.get(entry.moduleId) ?? new Map();
       const missingSet = missingMap.get(lang) ?? new Set<string>();
@@ -242,6 +243,12 @@ export class I18nService {
       }
     }
 
+    // Spec 206 — every enabled translation language, English first; without
+    // the language set (a bare service), English and Polish as before.
+    const coverageLanguages: readonly string[] = this.translationLanguages
+      ? this.translationLanguages.list().map((language) => language.code)
+      : SUPPORTED_LANGUAGES;
+
     const allModuleIds = new Set<string>([
       ...byModule.keys(),
       ...runtimeMissing.keys(),
@@ -251,7 +258,7 @@ export class I18nService {
     for (const moduleId of Array.from(allModuleIds).sort()) {
       const langs = byModule.get(moduleId) ?? new Map();
       const languages: I18nCoverageLanguage[] = [];
-      for (const lang of SUPPORTED_LANGUAGES) {
+      for (const lang of coverageLanguages) {
         if (langFilter && !langFilter.has(lang)) continue;
         const entries = langs.get(lang) ?? {};
         const otherEntries = lang === LANGUAGE_FALLBACK
