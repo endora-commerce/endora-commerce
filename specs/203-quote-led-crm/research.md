@@ -245,7 +245,10 @@ assignment → `QuoteLedReconcileService.reconcile(pair)` at once.
 **Decision — the sweep stays as the safety net.** Up to 200 `created` pairs per tick, least
 recently reconciled first (`reconciled_at nulls first`), one `quoteRequestReadPort.findByIds`
 call; it catches a handler the best-effort bus dropped. The events meet the one-minute rule; the
-sweep bounds a lost event.
+sweep bounds a lost event. *Amended 2026-12-09 (checkpoint B):* the tick still runs every 60 s,
+but a pair is due for reconcile only when never reconciled or last reconciled over an hour ago
+(`RECONCILE_DUE_AFTER_SECONDS`), and a follow that changed nothing stamps `reconciled_at` only
+when the stamp is older than that or the pair names another Organization.
 
 **Reconcile rule.** One Command `crm.opportunity.follow_quote`, audited, one history entry per
 changed field: Organization (buyer), contact, payer, owner (only when the quote's assignee is set

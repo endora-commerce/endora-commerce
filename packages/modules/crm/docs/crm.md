@@ -1576,6 +1576,135 @@ An opportunity for a quote request has no sales channel, and its setting is
 read for the whole platform rather than per channel: the Quote Requests module
 does not publish the channel a request was submitted on.
 
+## Quote-led mode: one opportunity per quote {#quote-led-mode}
+
+In quote-led mode every sale starts with a quote. Each new quote gets one opportunity of its own,
+created and moved by the system, and the operator works the sale on the quote's own page. The
+mode is the setting `crm.quote_led_mode` (*One opportunity per quote (quote-led mode)*) in the
+*CRM* group of the platform's **Settings** screen. It is **off** by default, it is read for the
+whole platform, and it needs the Quote Requests module.
+
+While it is off, the CRM works exactly as the rest of this page describes. Nothing on this page
+changes until an administrator switches it on.
+
+### What the mode does
+
+- **Every quote created from then on gets one opportunity**: a quote a customer submits, a quote
+  an administrator saves or creates and shares, a quote another module creates, an order's
+  *Clone to quote*, and a customer's *Submit again*. The opportunity is linked to that quote
+  only, and a quote never gets a second one.
+- **Quotes that already exist get none**, now or later. Switching the mode on creates nothing
+  for them.
+- The opportunity takes from the quote its organization, its contact (the quote's customer
+  account), its payer, its currency, its sales channel, its project and the custom-field values
+  whose field exists on opportunities under the same code. Its title is the quote's number and
+  the organization's name, and its value is computed from the quote and from an order placed
+  from it, counted once.
+- **The owner is the quote's assigned operator**, else the operator who created the quote, else
+  the organization's default assignment rule (a customer's request, *Clone to quote*). The owner
+  follows every later reassignment of the quote, and the contact, buyer, payer and project links
+  follow the quote's within a minute. Each change is written to the opportunity's history.
+- The setting `crm.auto_create_from_quote_requests` is not read while the mode is on: the mode
+  includes it, and the settings screen says so. `crm.auto_create_from_orders` still works for
+  orders not placed from a quote.
+- A quote whose opportunity cannot be created (it has no currency, or the create failed) is
+  still created. The failure is logged in full and retried in the background, with a growing
+  pause, for up to a day; the quote's page shows that it has no sales record.
+
+### On the quote's page
+
+An operator who may open the quote and holds `crm:read` sees the opportunity's tabs on the quote:
+*Events* (with reminders), *Notes*, *Messages*, *Attachments*, the CRM's change history, and every
+other tab a module adds to the opportunity's screen. They behave as on the opportunity's screen:
+`crm:write` adds and changes, mentions and reminders work the same. The quote's sidebar shows the
+opportunity's stage, owner, value, tags and custom fields; tags and custom fields are edited
+there. An operator without `crm:read` sees the quote page as without the CRM.
+
+**The opportunity's attachments are private.** An operator may attach any file there, the
+customer's original inquiry included. No note, message, attachment or attachment name reaches the
+customer: not the storefront, not a customer e-mail, not the quote PDF, not a webhook.
+
+### What operators can no longer do
+
+- There is no *New opportunity*: the sidebar's *Opportunities* entry becomes **Quotes board**,
+  the command palette offers *Quotes board* instead of the list, the board and *New opportunity*,
+  and the opportunities list opens the board. A link to a quote's opportunity — a mention, the
+  organization's and the order's panels, the palette — opens its quote. An operator who may not
+  open quotes sees the quote's number without a link.
+- The server refuses, with `409` and the code `CRM_QUOTE_LED_MANAGED` (`details.code` names the
+  act): creating an opportunity (`create`), linking a document to one (`link`), and, on a quote's
+  opportunity, changing the owner (`owner`), entering a value by hand (`value`), changing a field
+  the quote manages (`managed_field`), moving it into a closing stage (`closing_stage`) or
+  deleting it (`delete`). The board moves a quote's card only between open stages.
+- An opportunity that existed before the mode is a **classic** one and stays workable: it is
+  edited, reassigned, moved and closed by hand. Only `create` and `link` are refused for it.
+- The board, the calendar and analytics stay. An opportunity in a stage of kind *closed* counts
+  in analytics as neither won nor lost.
+
+### Stages follow the quote: quote triggers
+
+The quote's progress moves its opportunity through the **trigger mapping**, on the *Quote
+triggers* tab of **CRM → Configuration** (`crm:configure`):
+
+| Trigger | Fires when | Seeded stage |
+| --- | --- | --- |
+| `shared` | an operator shares the quote, or first answers a customer's request | *Quote shared* (open) |
+| `accepted` | the customer accepts, or an operator approves | *Won* |
+| `converted` | an order is placed from the quote | *Won* |
+| `rejected` | the customer rejects the quote | *Lost* |
+| `canceled` | an operator cancels a quote the customer has seen | *Lost* |
+| `draft_discarded` | an operator cancels a draft never shared | *Draft discarded* (closed) |
+| `expired` | the quote expires | *Quote expired* (lost) |
+
+Another module may add a trigger of its own. A trigger with no stage moves nothing. Each move
+names its trigger in the opportunity's history; a move the workflow does not permit is recorded
+and skipped. A closed opportunity is never reopened by a trigger, and the first closing stage
+reached — by a trigger or by the order-status mapping — is final.
+
+**The first switch-on seeds what is missing**, once: the stages *Quote shared*, *Won*, *Lost*,
+*Quote expired*, *Superseded* and *Draft discarded*, the mapping above, and the transitions from
+every open stage that the mapping needs. A stage that already exists under the same code is used
+and not changed. Switching the mode off and on again seeds nothing, even if a seeded stage was
+deleted. A stage a trigger maps to cannot be deleted (`409 CRM_STATUS_IN_TRIGGER_MAPPING`).
+
+**Closed (no outcome)** is a fourth stage kind, beside open, won and lost: it closes the
+opportunity neither won nor lost (*Superseded*, *Draft discarded*). A stage of this kind can be
+created only while the mode is on.
+
+### Switching the mode off, and on again
+
+- **Off**: nothing is deleted, closed, reassigned or unlinked. Each quote keeps its opportunity,
+  which becomes an ordinary one: it is listed, moved, closed and reassigned by hand, and triggers
+  no longer move it. The quote's page shows the sidebar panel described in *The opportunity on the
+  order's and the quote request's screen* and no CRM tabs. Quotes created while the mode is off
+  get no opportunity, then or later.
+- **On again**: the earlier pairs are quotes' opportunities again, and what was done to them
+  while the mode was off (another document, a value entered by hand, a close) is kept. New quotes
+  get opportunities.
+- **With the CRM module switched off** the mode has no effect: no opportunity is created, the
+  quote's page shows nothing of the CRM, and nothing is created afterwards for the quotes created
+  meanwhile.
+
+### For integrators
+
+- Every status change sends `crm.opportunity.status_changed.v2` beside `.v1`, and a closing one
+  `crm.opportunity.closed.v2` beside `.v1`, whatever the mode. See *Telling other systems:
+  webhooks*.
+- `GET /api/v1/admin/crm/quote-requests/:quoteRequestId/pairing` (`crm:read`) answers the
+  quote's opportunity: `state` `off` while the mode is off, `none`, `created` with
+  `opportunityId`, or the state of a pairing still pending, failed, skipped, abandoned or
+  detached. A classic opportunity linked to the quote is answered as `none` with `legacy: true`.
+- `GET` and `PUT /api/v1/admin/crm/quote-trigger-mappings` (`crm:configure`) read and set the
+  mapping. While the mode is off, or without Quote Requests, both answer `409 CRM_QUOTE_LED_OFF`.
+- An opportunity's replies gain `quoteRequest` and `quoteLed: true` for a quote's opportunity in
+  the mode, and `payerOrganization` when it has a payer. A classic opportunity's replies are
+  unchanged.
+- The stage kind in the admin API (a status's `kind`, the list's `state` filter, `closedKind`)
+  may be `closed`. A client meets it only after an operator created such a stage in the mode.
+- `opportunityCommandPort.applyQuoteTrigger(quoteRequestId, trigger)` applies a trigger another
+  module registered and answers its outcome. The seven built-in triggers fire only from the
+  quote's own events.
+
 ## Creating an order or a quote request from an opportunity
 
 On the **Links** tab of an opportunity, the *Linked orders* section has a
@@ -2033,9 +2162,20 @@ webhook — signed, retried, listed among the deliveries.
 | `crm.opportunity.created.v1` | an opportunity is created — by hand or automatically |
 | `crm.opportunity.status_changed.v1` | an opportunity moves to another status, whatever moved it |
 | `crm.opportunity.closed.v1` | an opportunity enters a status that closes it, won or lost |
+| `crm.opportunity.status_changed.v2` | beside every `status_changed.v1`, with the stage kind `closed` and the cause `quote_trigger` as they are |
+| `crm.opportunity.closed.v2` | beside every `closed.v1`; `outcome` may be `closed` (neither won nor lost) |
 
 Closing as won and closing as lost are **one** event: `outcome` says which. A
 move into a closing status sends both `status_changed` and `closed`.
+
+**`.v1` and `.v2`.** The `.v2` events carry the same fields as `.v1`, read without the legacy
+projection: `fromKind`/`toKind` may be `closed`, `cause` may be `quote_trigger` (then
+`causeTrigger` and `causeQuoteRequestId` name the trigger and the quote), and `reasonKind` says
+where a trigger's `reason` came from: `operator_cancellation`, `trigger` (the trigger's own
+sentence) or `customer_rejection`, whose text is never sent (`reason` is `null`).
+`.v1` is unchanged: a `closed` stage reads `lost` there and `quote_trigger` reads `system`. Both
+are sent whatever the quote-led mode; with the mode never switched on, `.v2` carries nothing
+`.v1` could not.
 
 **What is sent is the event itself**, exactly these fields and no other:
 
@@ -2583,6 +2723,7 @@ there are in English only.
 | `crm.enabled` | on | The switch described above. |
 | `crm.auto_create_from_orders` | off | Every order placed from then on gets an opportunity of its own. The setting can differ per sales channel; the order's channel decides. |
 | `crm.auto_create_from_quote_requests` | off | Every quote request created from then on — submitted by a customer or prepared by an administrator — gets an opportunity of its own. Needs the Quote Requests module to be on. |
+| `crm.quote_led_mode` | off | Quote-led mode: every quote created from then on gets one opportunity, created and moved by the system (see *Quote-led mode: one opportunity per quote*). Read for the whole platform. Needs the Quote Requests module. |
 | `crm.board_card_fields` | number, organization, value, sales rep, tags | The fields a board card shows, in order, as a list of field references. Change it on the **Board card** tab of **CRM → Configuration**, which offers the fields that exist, rather than here. |
 
 Events, reminders and the calendar add no setting. The reminder e-mail is
