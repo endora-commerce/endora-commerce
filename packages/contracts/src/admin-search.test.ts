@@ -81,8 +81,9 @@ describe('AdminSearchQuerySchema', () => {
     ).toBe(false);
   });
 
-  it('refuses an unsupported language', () => {
-    expect(AdminSearchQuerySchema.safeParse({ q: 'x', language: 'de' }).success).toBe(false);
+  // Spec 206 — any translation language by form; an enabled one is the route's check.
+  it('refuses a value that is not a language code', () => {
+    expect(AdminSearchQuerySchema.safeParse({ q: 'x', language: 'de-DE' }).success).toBe(false);
   });
 });
 
