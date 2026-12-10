@@ -98,8 +98,23 @@ describe('the translations editor API (spec 206 WP-3)', () => {
     }>;
   }
 
+  /** A module that was never installed here: its overrides outlived it. */
+  const GONE_MODULE = `tr_gone_module_${Date.now()}`;
+
   async function clear(): Promise<void> {
-    await h.em().execute(`delete from "translation_overrides" where "namespace" = ?`, [NS]);
+    await h.em().execute(`delete from "translation_overrides" where "namespace" in (?, ?)`, [NS, GONE_MODULE]);
+  }
+
+  /** An override row as a removed key, a deleted channel or an uninstalled module leaves it. */
+  async function orphan(namespace: string, key: string, language: string, salesChannelId: string | null): Promise<string> {
+    const id = randomUUID();
+    await h.em().execute(
+      `insert into "translation_overrides" ("id", "surface", "namespace", "key", "language", "sales_channel_id", "shape", ` +
+        `"forms", "base_hash", "base_forms_at_save", "status", "revision", "created_at", "updated_at") ` +
+        `values (?, 'platform', ?, ?, ?, ?, 'message', ?::jsonb, ?, null, 'orphaned', 1, now(), now())`,
+      [id, namespace, key, language, salesChannelId, JSON.stringify({ other: `Sierota ${key}` }), 'e'.repeat(64)],
+    );
+    return id;
   }
 
   beforeAll(async () => {
@@ -411,6 +426,113 @@ describe('the translations editor API (spec 206 WP-3)', () => {
       expect(res.status).toBe(204);
       expect(await rowOf(MSG, 'pl')).toBeNull();
       expect((await auditOf(kept.id)).at(-1)!.action).toBe('i18n.translation_override.deleted');
+    });
+  });
+  /**
+   * Review of #2448 — an orphaned override has no key in the catalogue (the key
+   * or its module is gone) or no live scope (its channel is gone), yet the
+   * summary counts it, and only the editor can delete it. Each kind is listed
+   * under `filter=status:orphaned`, opens as an entry, and can be deleted.
+   */
+  describe('orphaned overrides are listed, open and can be deleted (FR-044)', () => {
+    async function orphanRows(session: Session = READER, scope = 'instance') {
+      const res = await call('GET', `${BASE}/translations?languages=pl&filter=status:orphaned&scope=${scope}&pageSize=100`, session);
+      expect(res.status).toBe(200);
+      expect(ListTranslationsResponseSchema.safeParse(res.body).success).toBe(true);
+      return res.body.data.items as Array<Record<string, any>>;
+    }
+
+    it('a removed key: listed with its stored text and no default, opens, and is deleted', async () => {
+      await clear();
+      const id = await orphan(NS, 'removed.long.ago', 'pl', null);
+      const row = (await orphanRows()).find((item) => item.namespace === NS && item.key === 'removed.long.ago');
+      expect(row).toBeDefined();
+      expect(row!.perLanguage.pl.override).toMatchObject({ forms: { other: 'Sierota removed.long.ago' }, status: 'orphaned', revision: 1 });
+      expect(row!.perLanguage.pl.effective).toBeNull();
+
+      const entry = await call('GET', `${BASE}/translations/entry?surface=platform&namespace=${NS}&key=removed.long.ago`, READER);
+      expect(entry.status).toBe(200);
+      expect(GetTranslationEntryResponseSchema.safeParse(entry.body).success).toBe(true);
+      expect(entry.body.data.perLanguage.pl.override.status).toBe('orphaned');
+      expect(entry.body.data.reference).toEqual([]);
+
+      const res = await call('DELETE', `${BASE}/translations/orphan`, WRITER, identity('removed.long.ago', 'pl'));
+      expect(res.status).toBe(204);
+      expect((await auditOf(id)).at(-1)!.action).toBe('i18n.translation_override.deleted');
+    });
+
+    it("a deleted channel: listed at the instance scope with its channel, opens at that channel's scope, and is deleted", async () => {
+      await clear();
+      const gone = randomUUID();
+      await orphan(NS, MSG, 'pl', gone);
+      const row = (await orphanRows()).find(
+        (item) => item.key === MSG && item.perLanguage.pl.override?.salesChannelId === gone,
+      );
+      expect(row).toBeDefined();
+      expect(row!.perLanguage.pl.override.status).toBe('orphaned');
+
+      const entry = await call('GET', `${BASE}/translations/entry?surface=platform&namespace=${NS}&key=${MSG}&scope=${gone}`, READER);
+      expect(entry.status).toBe(200);
+      expect(entry.body.data.perLanguage.pl.override.status).toBe('orphaned');
+      // The channel's own list serves it too.
+      expect((await orphanRows(READER, gone)).some((item) => item.key === MSG)).toBe(true);
+
+      const res = await call('DELETE', `${BASE}/translations/orphan`, WRITER, identity(MSG, 'pl', gone));
+      expect(res.status).toBe(204);
+    });
+
+    it('an uninstalled module: listed, counted in the summary, opens, and is deleted', async () => {
+      await clear();
+      await orphan(GONE_MODULE, 'detail.title', 'pl', null);
+      const row = (await orphanRows()).find((item) => item.namespace === GONE_MODULE);
+      expect(row).toBeDefined();
+      expect(row!.key).toBe('detail.title');
+
+      const summary = await call('GET', `${BASE}/translations/summary`, READER);
+      const pl = (summary.body.data.languages as Array<Record<string, any>>).find((entry) => entry.language === 'pl')!;
+      expect(pl.statusCounts.orphaned).toBeGreaterThanOrEqual(1);
+
+      const entry = await call('GET', `${BASE}/translations/entry?surface=platform&namespace=${GONE_MODULE}&key=detail.title`, READER);
+      expect(entry.status).toBe(200);
+
+      const res = await call('DELETE', `${BASE}/translations/orphan`, WRITER, {
+        ...identity('detail.title', 'pl'),
+        namespace: GONE_MODULE,
+      });
+      expect(res.status).toBe(204);
+    });
+
+    it('a channel scope with no channel and no orphan is still 404', async () => {
+      const res = await call('GET', `${BASE}/translations?languages=pl&scope=${randomUUID()}`, READER);
+      expect(res.status).toBe(404);
+    });
+  });
+
+  describe('review of #2448 — consistency of the answers', () => {
+    it('answers 409 when DELETE or review names an override that is gone, as PUT does for a stale revision', async () => {
+      await clear();
+      const removed = await call('DELETE', `${BASE}/translations/override`, WRITER, { ...identity(MSG, 'pl'), revision: 1 });
+      expect(removed.status).toBe(409);
+      expect(removed.body.error.code).toBe('VERSION_CONFLICT');
+      const reviewed = await call('POST', `${BASE}/translations/override/review`, WRITER, { ...identity(MSG, 'pl'), revision: 1 });
+      expect(reviewed.status).toBe(409);
+      const orphanGone = await call('DELETE', `${BASE}/translations/orphan`, WRITER, identity(MSG, 'pl'));
+      expect(orphanGone.status).toBe(409);
+    });
+
+    it('refuses a disabled language in missingIn as it does in languages[]', async () => {
+      const inList = await call('GET', `${BASE}/translations?languages=xx`, READER);
+      expect(inList.status).toBe(422);
+      expect(inList.body.error.code).toBe('TRANSLATION_LANGUAGE_DISABLED');
+      const inFilter = await call('GET', `${BASE}/translations?filter=missingIn:xx`, READER);
+      expect(inFilter.status).toBe(422);
+      expect(inFilter.body.error.code).toBe('TRANSLATION_LANGUAGE_DISABLED');
+    });
+
+    it('lists the storefront surface as empty until its catalogue exists', async () => {
+      const res = await call('GET', `${BASE}/translations?surface=storefront`, READER);
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({ items: [], total: 0 });
     });
   });
 });

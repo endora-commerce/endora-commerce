@@ -327,14 +327,14 @@ export type ModuleActionsManifest = z.infer<typeof ModuleActionsManifestSchema>;
 // HTTP — GET /api/v1/admin/admin-actions
 // ---------------------------------------------------------------------------
 
-// Imported via re-export from admin-i18n.ts to avoid a circular import.
-// The HTTP handler validates the language enum the same way the i18n
-// endpoint does (feature 019).
+// Any translation language by form (spec 206, WP-6); whether it is **enabled**
+// is the route's runtime check, the rule the bundle route applies (feature 019,
+// spec 206 B-1).
 
-import { SupportedAdminLanguageSchema } from './admin-i18n.js';
+import { TranslationLanguageSchema } from './platform-language.js';
 
 export const GetAdminActionsQuerySchema = z.object({
-  language: SupportedAdminLanguageSchema,
+  language: TranslationLanguageSchema,
 });
 export type GetAdminActionsQuery = z.infer<typeof GetAdminActionsQuerySchema>;
 
@@ -361,7 +361,7 @@ export type AdminActionView = z.infer<typeof AdminActionViewSchema>;
 export const GetAdminActionsResponseSchema = z.object({
   data: z.array(AdminActionViewSchema),
   meta: z.object({
-    language: SupportedAdminLanguageSchema,
+    language: TranslationLanguageSchema,
     total: z.number().int().nonnegative(),
     /** MAX(version) across the visible rows; 0 when `data` is empty. */
     registryVersion: z.number().int().nonnegative(),

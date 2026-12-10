@@ -3,7 +3,7 @@ import type {
   AdminSearchProvider,
   AdminSearchProviderQuery,
   ProjectSummary,
-  SupportedAdminLanguage,
+  TranslationLanguage,
 } from '@endora-commerce/contracts';
 
 /**
@@ -29,7 +29,7 @@ export interface ProjectAdminSearchProviderDeps {
   /** The Projects the caller may see that match, ranked — `ProjectReadService.searchForAdmin`. */
   search(query: ProjectAdminSearchQuery): Promise<{ rows: ProjectSummary[]; hasMore: boolean }>;
   /** A sentence of this module's bundle in the reader's language. */
-  translate(key: string, language: SupportedAdminLanguage): Promise<string>;
+  translate(key: string, language: TranslationLanguage): Promise<string>;
 }
 
 /**

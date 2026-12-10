@@ -125,6 +125,17 @@ export function normalise(tag: string | null | undefined): TranslationLanguage |
 }
 
 /**
+ * Whether a route may answer in `code` (spec 206): a lower-case primary subtag
+ * of an enabled translation language — the rule the bundle route applies to its
+ * `?language=`. Unlike {@link normalise} it reduces nothing: a query value is a
+ * language code the client chose from the enabled list, not a header to read a
+ * language out of, so `de-AT` and `DE` are refused rather than answered as `de`.
+ */
+export function isEnabledTranslationLanguage(code: string): boolean {
+  return normalise(code) === code;
+}
+
+/**
  * The ladder in this file's header, as a function of the request.
  *
  * Every rung that cannot *answer* falls to the next, and the last always

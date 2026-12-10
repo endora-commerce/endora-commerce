@@ -24,7 +24,9 @@ Operator-editable module translations, backend core (`specs/206-module-translati
   records, still answers English or Polish.
 - Overlay modules may declare `i18n.overridesDir` with `<namespace>.<language>.json` files laid over
   other modules' keys at instance scope; a core module or an installed package declaring it is
-  refused at composition with `I18N_OVERRIDES_NOT_OFFERED`.
+  refused at composition with `I18N_OVERRIDES_NOT_OFFERED`. An overlay that ships override files
+  and no `<lang>.json` bundle of its own is counted as `skipped` in the
+  `[i18n] reconcile complete` line.
 - `AdminI18nTranslatePort` (`contracts`): `language` widens to `TranslationLanguage`, `translate`
   takes an optional `options: { channel?: string | null }`, and the port gains `translatePlural` and
   `translateRich`. Existing calls compile unchanged; an implementation or test double of the port

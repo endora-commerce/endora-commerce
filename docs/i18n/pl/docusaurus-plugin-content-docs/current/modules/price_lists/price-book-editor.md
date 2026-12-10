@@ -15,7 +15,7 @@ przeczytaj jej pierwsze sekcje, zanim zaczniesz konfigurować ceny.
 | --- | --- | --- |
 | **Cenniki** — lista | pasek boczny *Cenniki*, `/price-lists`, ⌘K / CTRL+K *Cenniki* | `price_lists:read` |
 | **Nowy cennik** | przycisk *Nowy cennik* na liście, `/price-lists/new`, ⌘K *Nowy cennik* | `price_lists:write` |
-| **Cennik** — zakładki *Ustawienia* i *Ceny* | `/price-lists/<id>`, `?tab=prices` dla siatki | `price_lists:read`; zmiany wymagają `price_lists:write` |
+| **Cennik** — zakładki *Ustawienia*, *Ceny* i *Historia cen* | `/price-lists/<id>`, `?tab=prices` dla siatki, `?tab=history` dla historii cen | `price_lists:read`; zmiany wymagają `price_lists:write` |
 | **Wyjaśnienie ceny** | `/price-lists/explain`, ⌘K *Wyjaśnienie ceny* oraz odnośniki z cennika, komórki siatki, produktu i organizacji | `price_lists:read` |
 | **Ustawienia cenowe** | odnośnik *Ustawienia cenowe* na liście, `/price-lists/display-modes`, ⌘K *Ustawienia cenowe* | `price_lists:read`; zmiany wymagają `price_lists:write` |
 | **Ceny bazowe** w produkcie | *Katalog → Produkty → (produkt) → Pricing* | `price_lists:read`; zmiany wymagają `price_lists:write` |
@@ -59,8 +59,8 @@ Handlowiec ma do wyboru tylko *Organizacje*, i tylko własne organizacje.
 
 Nagłówek pokazuje nazwę cennika, oznaczenie cennika cen bazowych (jeśli nim jest), stan, typ i walutę
 oraz trzy akcje: **Duplikuj**, **Wyjaśnij cenę** (wyjaśnienie ceny wypełnione kanałem i walutą tego
-cennika oraz — dla cennika z jedną organizacją — tą organizacją) i **Zobacz historię** (dziennik
-audytu przefiltrowany do tego cennika).
+cennika oraz — dla cennika z jedną organizacją — tą organizacją) i **Historia cen** (zakładka
+*Historia cen* tego cennika).
 
 Zakładka *Ustawienia* pozwala zmienić nazwę, kanały sprzedaży, odbiorców, harmonogram i priorytet, a
 zapisuje je przycisk **Zapisz zmiany**. Waluta jest widoczna, ale nigdy nie można jej edytować — aby
@@ -227,6 +227,32 @@ proponowany jest nowy podgląd. Importu nie można wykonać, gdy siatka ma nieza
 cennika — najpierw je zapisz albo odrzuć. Wyeksportowany cennik zaimportowany bez zmian daje podgląd
 *Brak zmian*.
 
+## Zakładka *Historia cen* cennika
+
+Zakładka *Historia cen* wymienia każdą zmianę wartości cen w cenniku, od najnowszej, po jednej
+stronie naraz (**Pokaż wcześniejsze zmiany**). Przy każdej zmianie widać, kto ją wprowadził i kiedy —
+*System* przy zmianie, której nie wprowadził administrator (klucz API, zadanie automatyczne), *Były administrator* przy koncie, którego już nie ma — oraz co
+zrobiła: *Utworzono cennik*, *Zmieniono ustawienia*, *Zmieniono ceny*, *Utworzono jako kopię*,
+*Ustawiono ceny bazowe*, *Ustawiono ceny produktu* albo *Usunięto ceny produktu*.
+
+- **Ustawienia** zmienione przez zmianę są pokazane jako przed → po: nazwa, priorytet, dla kogo są
+  ceny oraz — przy kopii — mnożnik zastosowany do cen stałych. Handlowiec widzi z nazwy organizacje,
+  którymi się opiekuje; pozostałe są liczone (*jeszcze 2 poza Twoim zasięgiem*), a nie nazywane.
+- **Linie cen**: zmiana, która ustawiła ceny, ma przycisk **Pokaż linie cen (N)**, otwierający tabelę
+  jej linii — czego dotyczy, czy linię dodano, zmieniono czy usunięto, zakres ilości oraz cenę przed i
+  po. Kwoty są pokazane dokładnie tak, jak zapisano, nigdy niezaokrąglone. Produkt, wariant albo
+  kategoria usunięte później z katalogu zachowują swoją linię, nazwaną *Usunięty produkt*,
+  *Usunięty wariant* albo *Usunięta kategoria*.
+- **Historia jednego produktu**: produkt albo wariant w linii prowadzi do historii tego produktu,
+  `?tab=history&product=<id>` — każdej zmiany jego linii i linii jego wariantów w tym cenniku. Linia
+  kategorii albo atrybutu, która również obejmuje produkt, nie jest tu pokazywana. **Wszystkie zmiany
+  cen** wraca do pełnej listy cennika.
+
+Historia zawiera tylko wartości cen. Zmiany stanu, kanałów sprzedaży, harmonogramu i aktywacji są w
+dzienniku audytu. **Zmiany cen są zapisywane od wydania 0.111.0, a zmiany ustawień cennika od
+0.112.0**; cennik zmieniany tylko wcześniej pokazuje *Nie zapisano jeszcze zmian cen*, a koniec listy
+powtarza, od kiedy sięga historia. Usunięcie cennika usuwa jego historię.
+
 ## Duplikowanie cennika
 
 **Duplikuj** otwiera okno wypełnione danymi cennika: nazwą z dopiskiem *(kopia)*, tymi samymi
@@ -260,7 +286,8 @@ moduł. Jest dostępny, gdy produkt już istnieje.
   zakresu — **Zapisz i kontynuuj**, **Odrzuć zmiany** albo **Zostań tutaj** — zachowuje lub odrzuca ceny bazowe razem z pozostałymi
   zmianami produktu.
 - **Otwórz ceny bazowe** otwiera siatkę cennika cen bazowych; **Skąd ta cena?** otwiera wyjaśnienie
-  ceny dla tego produktu.
+  ceny dla tego produktu. **Historia cen w PLN** (po jednym dla każdej waluty z cennikiem cen
+  bazowych) otwiera historię cen tego produktu w cenniku cen bazowych.
 
 Pod nim, tylko do odczytu, **Cenniki ustalające cenę tego produktu** wymieniają każdy cennik z
 wierszem wskazującym bezpośrednio ten produkt albo jeden z jego wariantów — cennik, jego odbiorców i

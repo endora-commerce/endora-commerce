@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyRequest } from 'fastify';
 import {
   createRequestLanguageResolver,
+  isEnabledTranslationLanguage,
   normalise,
   registerTranslationLanguageProvider,
 } from './request-language.js';
@@ -107,5 +108,30 @@ describe('createRequestLanguageResolver — answers in an enabled language (B-1,
     unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl']));
     const resolve = createRequestLanguageResolver({ adminPreferredLanguage: async () => 'de' });
     expect(await resolve(requestWith({ actor: { kind: 'admin', adminUserId: 'a-1' } }))).toBe('en');
+  });
+});
+
+/**
+ * Spec 206 (WP-6) — the predicate a route applies to a `?language=` it is
+ * handed: the bundle route's rule, for the palette and global search. A
+ * lower-case primary subtag in the enabled set; never a tag it would have to
+ * reduce first, because a query value is a code, not an `Accept-Language`.
+ */
+describe('isEnabledTranslationLanguage — a language code a route may answer in', () => {
+  it('accepts the shipped languages with no provider registered', () => {
+    expect(isEnabledTranslationLanguage('en')).toBe(true);
+    expect(isEnabledTranslationLanguage('pl')).toBe(true);
+    expect(isEnabledTranslationLanguage('de')).toBe(false);
+  });
+
+  it('accepts an enabled language and refuses one that is not', () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    expect(isEnabledTranslationLanguage('de')).toBe(true);
+    expect(isEnabledTranslationLanguage('fr')).toBe(false);
+  });
+
+  it('refuses a tag or a spelling it would have to reduce', () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    for (const value of ['de-AT', 'DE', 'de_AT', '', ' de']) expect(isEnabledTranslationLanguage(value), value).toBe(false);
   });
 });
