@@ -155,6 +155,16 @@ export class TranslationCatalogue {
       if (filter !== undefined && !this.passes(row, key, filter, channelId, loaded)) continue;
       rows.push(row);
     }
+    // Orphans with no ordinary row (their key, module or channel is gone):
+    // listed so they can be opened and deleted. Every channel's are listed at
+    // the instance scope under `status:orphaned`.
+    if (filter === undefined || filter === 'overridden' || filter === 'status:orphaned') {
+      const everyChannel = channelId === null && filter === 'status:orphaned';
+      for (const row of await this.orphanRows(languages, channelId, everyChannel, namespaces, loaded.snapshots)) {
+        if (needle !== undefined && needle !== '' && !matches(row, needle)) continue;
+        rows.push(row);
+      }
+    }
     const start = (query.page - 1) * query.pageSize;
     return { items: rows.slice(start, start + query.pageSize), total: rows.length, page: query.page, pageSize: query.pageSize };
   }
@@ -179,7 +189,7 @@ export class TranslationCatalogue {
     const channelId = query.scope === 'instance' ? null : query.scope;
     const loaded = await this.load(languages, { namespace: query.namespace, key: query.key, channel: channelId });
     const key = this.find(loaded.snapshots, query.namespace, query.key);
-    if (key === null) return null;
+    if (key === null) return this.orphanEntry(query, languages, channelId, loaded.snapshots);
     const row = this.rowOf(key, languages, channelId, loaded);
 
     const perLanguage: TranslationEntry['perLanguage'] = {};
@@ -221,7 +231,7 @@ export class TranslationCatalogue {
         number
       >;
       for (const row of rows) {
-        if (row.language === language && this.deps.isPresent(row.namespace)) statusCounts[row.status] += 1;
+        if (row.language === language && !this.isHidden(row.namespace, loaded.snapshots)) statusCounts[row.status] += 1;
       }
       summaries.push({
         language,
@@ -270,7 +280,80 @@ export class TranslationCatalogue {
     return formsOf(key, chain)?.forms ?? null;
   }
 
+  /** Whether `salesChannelId` holds an orphaned override: its scope stays readable after the channel is gone. */
+  async hasOrphansIn(salesChannelId: string): Promise<boolean> {
+    const rows = await this.deps.readOverrides({ channel: salesChannelId });
+    return rows.some((row) => row.salesChannelId === salesChannelId && row.status === 'orphaned');
+  }
+
   // -------------------------------------------------------------------------
+
+  /**
+   * A module that is installed but off: its keys and overrides are hidden and
+   * kept (FR-062). A module that is not installed has no bundle at all; its
+   * overrides are orphans, shown so that they can be deleted.
+   */
+  private isHidden(namespace: string, snapshots: ReadonlyMap<string, CatalogueLanguageSnapshot>): boolean {
+    if (this.deps.isPresent(namespace)) return false;
+    return snapshots.get('en')?.bundles.has(namespace) ?? false;
+  }
+
+  /**
+   * The orphaned overrides no ordinary row shows, one row per key and scope:
+   * the stored text only — no default, no effective text, nothing inherited.
+   * With `everyChannel`, every scope's; otherwise the requested scope's.
+   */
+  private async orphanRows(
+    languages: readonly string[],
+    channelId: string | null,
+    everyChannel: boolean,
+    namespaces: ReadonlySet<string> | undefined,
+    snapshots: ReadonlyMap<string, CatalogueLanguageSnapshot>,
+  ): Promise<TranslationRow[]> {
+    const stored = await this.deps.readOverrides({
+      ...(namespaces?.size === 1 ? { namespace: [...namespaces][0]! } : {}),
+      channel: everyChannel ? 'all' : channelId,
+    });
+    const shown = new Set(languages);
+    const groups = new Map<string, CatalogueOverrideRow[]>();
+    for (const row of stored) {
+      if (row.status !== 'orphaned' || !shown.has(row.language)) continue;
+      if (namespaces !== undefined && !namespaces.has(row.namespace)) continue;
+      if (!everyChannel && row.salesChannelId !== channelId) continue;
+      if (this.isHidden(row.namespace, snapshots)) continue;
+      // Held at the requested scope under a key the catalogue has: the ordinary row shows it.
+      if (row.salesChannelId === channelId && this.find(snapshots, row.namespace, row.key) !== null) continue;
+      const id = `${row.namespace}\u0000${row.key}\u0000${row.salesChannelId ?? ''}`;
+      const group = groups.get(id) ?? [];
+      group.push(row);
+      groups.set(id, group);
+    }
+    return [...groups.keys()].sort(compare).map((id) => orphanRowOf(groups.get(id)!, languages, channelId));
+  }
+
+  /** The entry of an orphan whose key or module is gone, at its own scope; `null` when there is none. */
+  private async orphanEntry(
+    query: TranslationEntryQuery,
+    languages: readonly string[],
+    channelId: string | null,
+    snapshots: ReadonlyMap<string, CatalogueLanguageSnapshot>,
+  ): Promise<TranslationEntry | null> {
+    if (this.isHidden(query.namespace, snapshots)) return null;
+    const rows = (await this.deps.readOverrides({ namespace: query.namespace, key: query.key, channel: channelId })).filter(
+      (row) => row.status === 'orphaned' && row.salesChannelId === channelId,
+    );
+    if (rows.length === 0) return null;
+    const row = orphanRowOf(rows, languages, channelId);
+    const perLanguage: TranslationEntry['perLanguage'] = {};
+    for (const language of languages) {
+      perLanguage[language] = {
+        ...row.perLanguage[language]!,
+        requiredCategories: row.shape === 'plural' ? requiredCategories(language) : ['other'],
+        chain: [],
+      };
+    }
+    return { ...row, reference: [], perLanguage };
+  }
 
   private async snapshotsOf(languages: readonly string[]): Promise<Map<string, CatalogueLanguageSnapshot>> {
     const codes = new Set(['en', ...languages]);
@@ -457,6 +540,49 @@ export class TranslationCatalogue {
 
 // ---------------------------------------------------------------------------
 
+/** One orphan row: the stored overrides of one key at one scope, nothing else. */
+function orphanRowOf(
+  group: readonly CatalogueOverrideRow[],
+  languages: readonly string[],
+  channelId: string | null,
+): TranslationRow {
+  const first = group[0]!;
+  const perLanguage: TranslationRow['perLanguage'] = {};
+  for (const language of languages) {
+    const own = group.find((row) => row.language === language);
+    perLanguage[language] = {
+      effective: null,
+      inheritedFrom: null,
+      ...(own === undefined
+        ? {}
+        : {
+            override: {
+              forms: own.forms as TranslationForms,
+              status: own.status,
+              revision: own.revision,
+              ...(own.salesChannelId === channelId ? {} : { salesChannelId: own.salesChannelId }),
+            },
+          }),
+    };
+  }
+  return {
+    surface: 'platform',
+    namespace: first.namespace,
+    key: first.key,
+    shape: first.shape,
+    source: 'module',
+    placeholders: [],
+    tags: [],
+    perLanguage,
+  };
+}
+
+function matchesOverride(row: TranslationRow, needle: string): boolean {
+  return Object.values(row.perLanguage).some((cell) =>
+    Object.values(cell.override?.forms ?? {}).some((text) => text !== undefined && text.toLowerCase().includes(needle)),
+  );
+}
+
 function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
@@ -544,6 +670,7 @@ function tagsOf(text: string | undefined): string[] {
 
 function matches(row: TranslationRow, needle: string): boolean {
   if (row.key.toLowerCase().includes(needle)) return true;
+  if (matchesOverride(row, needle)) return true;
   for (const cell of Object.values(row.perLanguage)) {
     for (const text of Object.values(cell.effective ?? {})) {
       if (text !== undefined && text.toLowerCase().includes(needle)) return true;

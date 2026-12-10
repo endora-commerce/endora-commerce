@@ -52,23 +52,31 @@ export async function registerTranslationEditorRoutes(app: FastifyInstance, deps
   const read = deps.requireAdmin('translations:read');
   const write = deps.requireAdmin('translations:write');
 
+  /**
+   * A channel scope must name an active channel — or, for a read, one that
+   * still holds orphaned overrides (a deleted channel's), so they can be
+   * opened and deleted.
+   */
   async function requireScope(scope: TranslationScope): Promise<void> {
-    if (scope !== 'instance' && !(await deps.isChannelActive(scope))) {
-      throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'No such active sales channel.');
+    if (scope === 'instance' || (await deps.isChannelActive(scope))) return;
+    if (await deps.catalogue.hasOrphansIn(scope)) return;
+    throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'No such active sales channel.');
+  }
+
+  function requireEnabled(language: string): void {
+    if (!deps.isLanguageEnabled(language)) {
+      throw new HttpError(
+        422,
+        i18nErrorCodes.TRANSLATION_LANGUAGE_DISABLED,
+        `Language "${language}" is not an enabled translation language.`,
+      );
     }
   }
 
   app.get(BASE, { preHandler: read }, async (request): Promise<{ data: TranslationListPage }> => {
     const query = ListTranslationsQuerySchema.parse(request.query ?? {});
-    for (const language of query.languages ?? []) {
-      if (!deps.isLanguageEnabled(language)) {
-        throw new HttpError(
-          422,
-          i18nErrorCodes.TRANSLATION_LANGUAGE_DISABLED,
-          `Language "${language}" is not an enabled translation language.`,
-        );
-      }
-    }
+    for (const language of query.languages ?? []) requireEnabled(language);
+    if (query.filter?.startsWith('missingIn:')) requireEnabled(query.filter.slice('missingIn:'.length));
     await requireScope(query.scope);
     return { data: await deps.catalogue.list(query) };
   });
