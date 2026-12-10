@@ -386,10 +386,30 @@ describe('the storefront surface (spec 206 WP-7)', () => {
       expect(res.body['error']?.code).toBe('UNKNOWN_SALES_CHANNEL');
     });
 
-    it('applies the feature-154 access rule: an anonymous read of a sign-in channel is refused', async () => {
-      const res = await delivered(`language=pl&salesChannel=${codeClosed}`);
-      expect(res.status).toBe(403);
-      expect(res.body['error']?.code).toBe('SALES_CHANNEL_SIGN_IN_REQUIRED');
+    it('serves a sign-in-only channel its own wording anonymously, and never another channel’s', async () => {
+      // The route is open (coordinator ruling on #2449): interface wording is not protected
+      // content, and a sign-in page needs its channel's texts. Open lifts only the anonymous
+      // gate — the channel is still the one the middleware resolved.
+      await put('wp7.nav.home', 'pl', { other: 'Panel B2B' }, channelClosed);
+      const closed = await delivered(`language=pl&salesChannel=${codeClosed}`);
+      expect(closed.status, JSON.stringify(closed.body)).toBe(200);
+      const onClosed = StorefrontTranslationOverridesResponseSchema.parse(closed.body).data;
+      expect(onClosed.channel).toBe(codeClosed);
+      expect(onClosed.entries['wp7.nav.home']).toBe('Panel B2B');
+      // Channel A's wording of the same surface stays on A.
+      expect(onClosed.entries['wp7.cart.add']).not.toBe('Kup teraz');
+      const viaHeader = StorefrontTranslationOverridesResponseSchema.parse(
+        (await delivered('language=pl', { 'x-sales-channel': codeClosed })).body,
+      ).data;
+      expect(viaHeader.channel).toBe(codeClosed);
+      expect(viaHeader.entries['wp7.nav.home']).toBe('Panel B2B');
+      // …and the sign-in channel's wording never reaches an open channel.
+      const onA = StorefrontTranslationOverridesResponseSchema.parse((await delivered(`language=pl&salesChannel=${codeA}`)).body).data;
+      expect(onA.entries['wp7.nav.home']).toBeUndefined();
+      await h.em().execute(
+        `delete from "translation_overrides" where "surface" = 'storefront' and "key" = 'wp7.nav.home' and "sales_channel_id" = ?`,
+        [channelClosed],
+      );
     });
 
     it('answers a disabled language with no entries', async () => {
