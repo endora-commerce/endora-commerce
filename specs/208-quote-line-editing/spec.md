@@ -2,9 +2,7 @@
 
 **Feature Branch**: `feat/208-quote-line-editing`
 **Created**: 2026-12-10
-**Status**: Draft — clarify session 2026-12-10 recorded Q-1 … Q-5; follow-up questions Q-6 … Q-9
-open as `[NEEDS CLARIFICATION]` markers in FR-002, FR-006, FR-023, FR-026 and FR-033; next step is
-another `speckit.clarify` round
+**Status**: Draft — clarified (session 2026-12-10, Q-1 … Q-9); ready for `speckit.plan`
 **Input**: A B2B sales representative builds an offer (a quote request) for a customer in the Admin
 UI. The offer already exists as an unshared draft with product search and bulk add
 (`specs/192-quote-request-draft-share/`). The representative needs each offer line to carry more
@@ -92,6 +90,17 @@ Measured at `origin/master` `6f182daa57`. Module paths are relative to
 - Q-5: Is a separator a titled heading row, and does the customer see it? → A: A titled heading row
   (1–120 characters), visible to the customer on the storefront offer and in the PDF at the same
   positions; it adds nothing to totals and is not carried to the order.
+- Q-6: Is the product editor the only way to maintain accessory links, or do catalogue
+  import/export and the PIM connector carry them too? → A: The admin product editor only;
+  import/export and PIM-connector sync of product links are a later catalogue feature.
+- Q-7: Does the accessory link kind surface anywhere on the storefront? → A: No storefront surface;
+  accessory links drive admin quote suggestions only.
+- Q-8: Do quote PDF templates an operator has already customised show the description and
+  separators without the operator editing them? → A: The representative description is added
+  automatically to every template's line detail row (the operator can remove it); separators always
+  render at their positions; a template that groups lines by attribute drops them.
+- Q-9: Are the extra line-column setting and the kind-attribute setting store-wide or per sales
+  channel? → A: Both are store-wide.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -125,6 +134,9 @@ appear, the note unchanged.
    **Then** the save is refused with a message on that line and nothing is stored.
 6. **Given** a line with a customer's note, **When** the representative works on the line on any
    admin screen, **Then** the Admin UI offers no way to change that note.
+7. **Given** a quote template an operator customised before this feature, **When** the PDF of a quote
+   with a description is produced, **Then** the description appears in that line's detail row; once
+   the operator removes it from the template, it no longer appears there.
 
 ---
 
@@ -256,6 +268,9 @@ the admin view, the storefront offer and the PDF.
    **Then** the separators appear at the same positions as in the Admin UI.
 6. **Given** a quote with separators, **When** it is converted to a basket or an order, **Then**
    no separator becomes a basket or order line, and the conversion otherwise behaves as today.
+7. **Given** a quote PDF template that groups lines by a product attribute, **When** the PDF of a
+   quote with separators is produced, **Then** the PDF shows no separators and is otherwise
+   unchanged; the storefront offer still shows them.
 
 ---
 
@@ -352,9 +367,9 @@ quote total, then open the offer and the PDF and see no summary.
   customer's storefront offer once the quote is shared, and on the quote PDF; the description MUST
   carry a label that tells it apart from the customer's line note, which stays shown as today. On
   the PDF the description MUST be available to the quote template as a line value of its own and
-  MUST be shown by the built-in layout under its line. [NEEDS CLARIFICATION: Q-8 — Do quote PDF
-  templates an operator has already customised show the description (and separators) without the
-  operator editing them?]
+  MUST be in the line detail row of the built-in layout and of every existing quote template,
+  added automatically when this feature arrives; an operator MAY remove it from a template, and that
+  removal MUST be kept.
 - **FR-003**: Changing a description on a shared quote MUST be a revision recorded in the history as
   a description change, old → new, and notified as any revision is; on an unshared draft it MUST be
   recorded and nobody told, as for any draft edit.
@@ -368,7 +383,7 @@ quote total, then open the offer and the PDF and see no summary.
   MUST show the product code of the line's product or variant.
 - **FR-006**: An operator MUST be able to choose, in the quote requests settings, an ordered list of
   product attributes to show as extra columns on admin quote lines; the default is none.
-  [NEEDS CLARIFICATION: Q-9 — Is this setting store-wide, or per sales channel?]
+  The setting is store-wide: one value for every sales channel.
 - **FR-007**: A chosen attribute column MUST show the line product's (or variant's) current value
   from the catalogue, formatted and labelled in the admin's language; a missing value MUST show as
   an empty cell.
@@ -422,8 +437,8 @@ quote total, then open the offer and the PDF and see no summary.
 - **FR-022**: Separators MUST take part in the existing ordering — drag, keyboard and *move to
   group* — and their insertion, renaming, move and removal MUST be recorded in the history.
 - **FR-023**: Once shared, separators MUST be shown to the customer on the storefront offer and on
-  the PDF at the same positions as in the Admin UI. [NEEDS CLARIFICATION: Q-8 — see FR-002;
-  a customised template, including one that groups lines by an attribute.]
+  the PDF at the same positions as in the Admin UI, whatever the PDF template, except that a
+  template which groups lines by a product attribute MUST omit separators from the PDF.
 - **FR-024**: Converting a quote to a basket or order MUST skip separators; no other conversion
   behaviour changes. Separators MUST NOT be carried to the order.
 - **FR-025**: Every reader of quote lines outside this module (published ports, webhooks, events)
@@ -435,8 +450,7 @@ quote total, then open the offer and the PDF and see no summary.
 - **FR-026**: An operator MUST be able to choose, in the quote requests settings, one product
   attribute of single-select type as the kind attribute; its options are the kinds, labelled in the
   admin's language. With none chosen, or with the chosen attribute deleted or no longer
-  single-select, no summary is shown. [NEEDS CLARIFICATION: Q-9 — Is this setting store-wide, or
-  per sales channel?]
+  single-select, no summary is shown. The setting is store-wide: one value for every sales channel.
 - **FR-027**: The admin quote screens MUST show, when a kind attribute is chosen, the line value
   and quantity totals per kind, plus *Unclassified* for lines whose product (or variant) has no
   value for it; per-kind values MUST add up to the quote's net total and per-kind quantities to its
@@ -462,10 +476,10 @@ quote total, then open the offer and the PDF and see no summary.
 - **FR-033**: The catalogue MUST offer an *accessory* product-link kind beside related, up-sell and
   cross-sell, maintained per product in the admin product editor with the same add, remove and
   order operations as the existing kinds; it MUST be independent of cross-sell (an accessory link
-  never makes a cross-sell, nor the reverse). [NEEDS CLARIFICATION: Q-6 — Is the product editor
-  the only way to maintain accessory links, or do catalogue import/export and the PIM connector
-  carry them too?] [NEEDS CLARIFICATION: Q-7 — Does the accessory kind surface anywhere on the
-  storefront?]
+  never makes a cross-sell, nor the reverse). The product editor is the only way to maintain it;
+  catalogue import/export and the PIM connector do not carry it.
+- **FR-035**: Accessory links MUST NOT surface on the storefront: no product page, cart or other
+  storefront section shows them, and no storefront-facing product read returns them.
 - **FR-034**: Existing link kinds and their storefront surfaces MUST behave as today.
 
 ### Key Entities
@@ -493,7 +507,8 @@ quote total, then open the offer and the PDF and see no summary.
 - **SC-003**: For every quote, the per-kind values sum to the quote's net total and the per-kind
   quantities to its total quantity, to the cent.
 - **SC-004**: Separators appear at identical positions on the admin view, the storefront offer and
-  the PDF, and no separator ever reaches a basket, an order or a total.
+  the PDF (any template that does not group lines by attribute), and no separator ever reaches a
+  basket, an order or a total.
 - **SC-005**: Adding a suggested accessory takes one action from the suggestion.
 - **SC-006**: A representative reaches a line's product page in one action from any admin quote
   screen.
@@ -506,6 +521,9 @@ quote total, then open the offer and the PDF and see no summary.
   warnings they give on the *Modify* tab and refuse nothing.
 - A description change after sharing is an ordinary revision (customer notified), consistent with
   `specs/192-quote-request-draft-share/` (no un-share; later changes are revisions).
+- The description is added once to the existing templates' line detail row, after the line note
+  entry; a template whose line detail row is switched off stays switched off (the operator's
+  choice), and templates created later start from the built-in layout, which carries it.
 - Extra attribute columns are an admin-only setting, the same for every admin (not per user); the
   PDF already has its own attribute columns, limited to attributes flagged visible on the product
   page. Any product attribute may be chosen as a column.
@@ -561,3 +579,8 @@ quote total, then open the offer and the PDF and see no summary.
 - Separators on orders, baskets or order documents.
 - A per-kind summary for the customer (storefront offer or PDF).
 - Classifying kinds by catalogue categories or by more than one attribute.
+- Import/export and PIM-connector sync of accessory links (and of product links generally) — a
+  later catalogue feature.
+- Any storefront surface for accessory links.
+- Per-sales-channel values for the line-column and kind-attribute settings.
+- Separators inside PDF templates that group lines by a product attribute.

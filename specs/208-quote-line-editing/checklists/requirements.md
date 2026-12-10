@@ -14,11 +14,8 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain — Q-1 … Q-5 answered and encoded (session
-      2026-12-10); Q-6 … Q-9 open in FR-002, FR-006, FR-023, FR-026 and FR-033; another
-      `speckit.clarify` round is needed
-- [ ] Requirements are testable and unambiguous — not yet for FR-002 / FR-023 (customised PDF templates),
-      FR-006 / FR-026 (setting scope) and FR-033 (maintenance paths, storefront surface)
+- [x] No [NEEDS CLARIFICATION] markers remain — Q-1 … Q-9 answered and encoded (session 2026-12-10)
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
@@ -28,7 +25,7 @@
 
 ## Feature Readiness
 
-- [x] All functional requirements have clear acceptance criteria (except the open points above)
+- [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
@@ -42,4 +39,7 @@
   labelling of the description, no basket/order carry of the description, thumbnail and attribute cells not permission-gated, thumbnail not snapshotted, single-select kind attribute,
   suggestion triggers) and Edge Cases (customer draft edit, resubmit copy, deleted kind attribute
   or option, deleted accessory target).
-- Not ready for `speckit.plan` until Q-6 … Q-9 are answered.
+- Q-6 … Q-9 (accessory maintenance, storefront surface, customised PDF templates, setting scope)
+  answered in the same session; the scope they exclude is listed under *Out of Scope*.
+- A final coverage scan found no material ambiguity; performance and scale targets for the
+  filtered picker are left to `speckit.plan`. Ready for `speckit.plan`.
