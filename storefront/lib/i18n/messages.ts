@@ -10,6 +10,7 @@ import type { ReactNode } from 'react';
 import {
   formatPlain,
   hasMessageTags,
+  isSourcePluralGroup,
   PLURAL_CATEGORIES,
   resolvePluralGroup,
   type PluralCategory,
@@ -93,7 +94,9 @@ export interface Translator {
    * first language that has the group — the page's, then English — answers it whole, and the form
    * is selected with that language's plural rules, so forms are never mixed across languages
    * (FR-015). `{count}` is the number formatted for the page's locale unless `values` gives it.
-   * A group no language has answers its base key.
+   * Whether `base` is a group is decided by the English source (`isSourcePluralGroup`: `.other`
+   * and at least one other category); a key that is not one reads as the message `<base>.other`,
+   * and a key with neither answers its base.
    */
   plural(base: string, count: number, values?: Readonly<Record<string, string>>): string;
   /**
@@ -117,7 +120,7 @@ const warnedPlainReads = new Set<string>();
  *
  *  - **Server components** pass nothing. What `loadTranslationOverrides()` (`./overrides`) loaded
  *    in this request — `getServerContext()` loads it for the page's locale and channel — is merged
- *    in. Nothing here reads the request, so a page that was static stays static.
+ *    in. Nothing here reads the request, so translating adds no request-time dependency.
  *  - **Client components** call `useTranslator(locale)` (`./translation-overrides`), which passes
  *    the overrides `TranslationOverridesProvider` holds. A client component calling `tForLocale`
  *    directly shows the shipped text.
@@ -144,6 +147,13 @@ export function tForLocale(locale: string, overrides?: TranslationOverrides): Tr
   }) as Translator;
 
   t.plural = (base, count, values) => {
+    const filled = { count: formatNumber(count, locale), ...values };
+    // Whether `base` is a group is the English source's answer, never an override's: a lone
+    // `<base>.other` (or keys only an override has) is an ordinary message, read as one.
+    if (!isSourcePluralGroup(english, base)) {
+      const single = message(`${base}.other`);
+      return single === undefined ? base : formatPlain(single, filled);
+    }
     const group = (read: (key: string) => string | undefined): PluralForms => {
       const forms: Partial<Record<PluralCategory, string>> = {};
       for (const category of PLURAL_CATEGORIES) {
@@ -155,7 +165,7 @@ export function tForLocale(locale: string, overrides?: TranslationOverrides): Tr
     const chain = locale === 'en-US' ? ['en-US'] : [locale, 'en-US'];
     const resolved = resolvePluralGroup(chain, (language) => group(language === locale ? own : inEnglish), count);
     if (resolved === undefined) return base;
-    return formatPlain(resolved.text, { count: formatNumber(count, locale), ...values });
+    return formatPlain(resolved.text, filled);
   };
 
   t.rich = (key, options) => renderRich(message(key) ?? key, options);

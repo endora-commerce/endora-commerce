@@ -26,14 +26,19 @@ import { rememberRequestOverrides, type TranslationOverrides } from './overrides
  * channel its middleware resolves from either, and the URL is what makes the cache entry the
  * channel's own (constitution XII).
  *
- * Nothing here reads the request — the caller names the locale and the channel — and the read
- * is cached, so loading overrides never turns a static page dynamic (constitution VII).
+ * Nothing here reads the request — the caller names the locale and the channel — so this read adds
+ * no request-time dependency of its own: the reference pages are already dynamic, reading the
+ * request's headers and cookies (root layout, `getServerContext()`), and a theme page that opts into
+ * static rendering keeps it. The read itself is served from Next's data cache (300 s, and the tags).
  *
- * Every failure — the endpoint absent on an older backend, the backend down, a malformed answer
- * — is "no overrides": the page renders the shipped catalogue, as it did before overrides existed.
+ * Every failure — the endpoint absent on an older backend, the backend down or slower than
+ * `TRANSLATION_OVERRIDES_TIMEOUT_MS`, a malformed answer — is "no overrides": the page renders the
+ * shipped catalogue, as it did before overrides existed. The read sits on every page's critical
+ * path (`getServerContext()`), so a slow backend costs a page at most that long, never a hang.
  */
 
 export const TRANSLATION_OVERRIDES_REVALIDATE_SECONDS = 300;
+export const TRANSLATION_OVERRIDES_TIMEOUT_MS = 1500;
 
 /**
  * The overrides of `locale` on `salesChannelCode`, also remembered for the rest of the request so
@@ -76,6 +81,7 @@ async function readEntries(
   try {
     const response = await fetch(`${backendBaseUrl()}/api/v1/i18n/storefront-overrides?${query.toString()}`, {
       method: 'GET',
+      signal: AbortSignal.timeout(TRANSLATION_OVERRIDES_TIMEOUT_MS),
       headers: { Accept: 'application/json', ...channelHeaders(salesChannelCode) },
       next: {
         revalidate: TRANSLATION_OVERRIDES_REVALIDATE_SECONDS,
