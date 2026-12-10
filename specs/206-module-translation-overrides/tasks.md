@@ -174,7 +174,10 @@ explicitly (the contact form and the registration e-mail are sent inside a buyer
 ambient scope would be its channel). The ruling on the palette widened
 `GET /api/v1/admin/admin-actions` and global search to every enabled language, through
 `isEnabledTranslationLanguage` on the kernel barrel. Documents (order, invoice and quote PDFs) and
-rich rendering of the forms e-mails are left for a follow-up, #2444.
+rich rendering of the forms e-mails are left for a follow-up, #2444. After review: the in-code order confirmation
+passes the order's channel; an invitation's role label passes the channel its accept link is built
+on; `_i18n` announces a full drop as `scope: 'all'`, and the palette keeps no result a change
+overtook and expires its snapshots after five minutes.
 
 ---
 

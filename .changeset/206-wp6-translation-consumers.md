@@ -12,6 +12,8 @@
 "@endora-commerce/mod-crm": patch
 "@endora-commerce/mod-customers": patch
 "@endora-commerce/mod-organizations": minor
+"@endora-commerce/mod-i18n": minor
+"@endora-commerce/mod-orders": patch
 "@endora-commerce/mod-projects": patch
 "@endora-commerce/mod-tasks": patch
 ---
@@ -22,12 +24,18 @@ Backend consumers of operator-edited translations (`specs/206-module-translation
   `AdminSearchCapabilityQuerySchema`, `AdminSearchQuerySchema` and
   `AdminSearchProviderQuery.language` take a `TranslationLanguage` instead of `'en' | 'pl'`. A
   global-search provider that switches on the two values must handle any language code.
+- `contracts`: `TranslationsChangedEventPayloadSchema` gains a second shape, `{ scope: 'all' }`, with
+  no `language` and no `surface`; a consumer narrows on `scope` before reading them.
+- `mod-i18n`: every full drop of the translation snapshots — a subscriber reconnect, an unreadable
+  message, a reset after a reconcile — announces `i18n.translations.changed` with `scope: 'all'`.
 - `platform`: `isEnabledTranslationLanguage(code)` on `./kernel` — whether a route may answer in a
   language code; the rule the `_i18n` bundle route applies to `?language=`.
 - `mod-admin-actions`: `GET /api/v1/admin/admin-actions` accepts any enabled translation language
   (400 for one that is not enabled). The palette asks for instance wording and, on
   `i18n.translations.changed` with `scope: 'instance'`, drops the snapshots of that language — every
-  language's for English; channel and storefront changes leave it alone.
+  language's for English — and everything on `scope: 'all'`; channel and storefront changes leave it
+  alone. A palette built while a change arrived is not kept, and a snapshot expires after five
+  minutes (`ADMIN_ACTIONS_CACHE_TTL_MS`).
 - `mod-admin-search`: the capability, search and configuration routes accept any enabled translation
   language and hand it to providers.
 - `mod-cms`: the contact-form e-mail looks its sentences up with `translateRich` and renders them
@@ -42,6 +50,9 @@ Backend consumers of operator-edited translations (`specs/206-module-translation
   channel of a request raised with none.
 - `mod-organizations`: the new-registration e-mail to the shop's recipients asks for instance
   wording (it is sent inside the buyer's registration request); `organizationsProse` and
-  `OrganizationsTranslate` take optional translate options.
+  `OrganizationsTranslate` take optional translate options. An invitation's role label is worded for
+  the channel the invitation is for (its accept link's), also when an operator invites.
+- `mod-orders`: the in-code order confirmation is worded for the order's channel;
+  `ordersProseTable` and `OrdersTranslate` take optional translate options.
 - `mod-catalog`, `mod-crm`, `mod-customers`, `mod-organizations`, `mod-projects`, `mod-tasks`: their
   global-search providers take any translation language.
