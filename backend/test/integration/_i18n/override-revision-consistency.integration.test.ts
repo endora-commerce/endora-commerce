@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { MikroORM, type EntityManager } from '@mikro-orm/postgresql';
-import { TranslationSnapshotStore } from '@endora-commerce/mod-i18n';
-import mikroOrmConfig from '../../../src/db/mikro-orm.config.js';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import { TranslationSnapshotStore } from '@endora-commerce/mod-i18n/backend';
+import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { bumpOverrideRevision, deleteOverrides } from '../../helpers/i18n-override-composition.js';
 
 /**
@@ -19,17 +19,21 @@ import { bumpOverrideRevision, deleteOverrides } from '../../helpers/i18n-overri
 
 const NAMESPACE = 'i18n_rev_consistency';
 
-let orm: MikroORM;
-const em = (): EntityManager => orm.em.fork() as EntityManager;
+// Two connections — a writer holding its transaction open and a reader — so
+// not the test-transaction `em`, which would see its own uncommitted write.
+let db: TestDb;
+const em = (): EntityManager => db.orm.em.fork() as EntityManager;
 
 beforeAll(async () => {
-  orm = await MikroORM.init(mikroOrmConfig);
+  db = await setupTestDb();
   await deleteOverrides(em(), [NAMESPACE]);
 });
 
 afterAll(async () => {
-  await deleteOverrides(em(), [NAMESPACE]);
-  await orm.close(true);
+  if (db) {
+    await deleteOverrides(em(), [NAMESPACE]);
+    await db.close();
+  }
 });
 
 describe('the snapshot pairs rows and revision from one committed state', () => {

@@ -80,8 +80,11 @@ describe('GET /api/v1/admin/i18n/coverage', () => {
     expect(env.data.modules).toEqual([]);
   });
 
-  it('returns 400 VALIDATION_FAILED for an unsupported language code', async () => {
-    const r = await get('language=de');
+  // Spec 206 WP-3 — `language` is any translation language (a lower-case
+  // primary subtag); one that is not well formed is refused.
+  it('accepts a translation language, and answers 400 VALIDATION_FAILED for a malformed code', async () => {
+    expect((await get('language=de')).status).toBe(200);
+    const r = await get('language=Deutsch');
     expect(r.status).toBe(400);
     const env = r.body as { error: { code: string } };
     expect(env.error.code).toBe(ERROR_CODES.VALIDATION_FAILED);

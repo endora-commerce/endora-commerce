@@ -177,8 +177,19 @@ export async function insertOverride(
       row.status ?? 'current',
     ],
   )) as Array<{ id: string }>;
-  await em.execute(`select nextval('translation_overrides_revision_seq')`);
+  await bumpOverrideRevision(em);
   return rows[0]!.id;
+}
+
+/**
+ * Bump the override revision as an override Command does: one counter row,
+ * updated on the caller's connection, so it commits with the caller's rows.
+ */
+export async function bumpOverrideRevision(em: EntityManager): Promise<number> {
+  const rows = (await em.execute(
+    `update "translation_override_revision" set "value" = "value" + 1 where "id" = 1 returning "value"`,
+  )) as Array<{ value: string | number }>;
+  return Number(rows[0]!.value);
 }
 
 /** Remove every override row of the given namespaces. */
