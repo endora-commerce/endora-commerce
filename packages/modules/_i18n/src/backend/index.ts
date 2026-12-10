@@ -283,6 +283,9 @@ export function registerModule(ctx: ModuleContext): void {
             baseUrl: () => process.env['STOREFRONT_BASE_URL'],
             // FR-041 — the references moved: re-derive the storefront rows.
             onChanged: () => afterStorefrontCatalogueChange(ctx),
+            onStoreFailed: (err) => {
+              ctx.log.warn({ err }, '[i18n] the pulled storefront catalogue was not stored; the table keeps its copy');
+            },
           }),
       )
       .singleton(),
@@ -483,17 +486,23 @@ async function revalidateStorefront(
   ctx: ModuleContext,
   change: { language: string; salesChannelId: string | null },
 ): Promise<void> {
-  let code: string | null = null;
-  if (change.salesChannelId !== null) {
-    const channel = await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(
-      change.salesChannelId,
-    );
-    if (channel === null) return;
-    code = channel.code;
+  // After the commit: a failure here is logged and never turns a saved write
+  // into an error; the storefront's entries age out within its window.
+  try {
+    let code: string | null = null;
+    if (change.salesChannelId !== null) {
+      const channel = await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(
+        change.salesChannelId,
+      );
+      if (channel === null) return;
+      code = channel.code;
+    }
+    await ctx
+      .cradle<AdminI18nCradle>()
+      .i18nStorefrontRevalidator.revalidate(storefrontRevalidationTags(change.language, code));
+  } catch (err) {
+    ctx.log.warn({ err, change }, '[i18n] storefront revalidation after a translation change did not run');
   }
-  await ctx
-    .cradle<AdminI18nCradle>()
-    .i18nStorefrontRevalidator.revalidate(storefrontRevalidationTags(change.language, code));
 }
 
 /**

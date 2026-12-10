@@ -29,6 +29,14 @@ export const STOREFRONT_CATALOGUE_MAX_AGE_MS = 5 * 60_000;
 export const STOREFRONT_CATALOGUE_TIMEOUT_MS = 5_000;
 /** How long a process trusts its in-memory copy before re-reading the table (another process may have pulled). */
 export const STOREFRONT_CATALOGUE_MEMORY_MS = 30_000;
+/**
+ * After a failed pull, how long the editor serves the stored copy without
+ * trying again — so a storefront that is down does not hold every list
+ * request for the full timeout. The explicit refresh never backs off.
+ */
+export const STOREFRONT_CATALOGUE_RETRY_AFTER_MS = 60_000;
+/** The largest catalogue answer read; the reference storefront's is well under 1 MB. */
+export const STOREFRONT_CATALOGUE_MAX_BYTES = 5 * 1024 * 1024;
 
 export interface StoredCatalogue {
   /** The storefront's content hash, sent back as `If-None-Match`. */
@@ -61,8 +69,14 @@ export interface StorefrontCatalogueOptions {
   readonly timeoutMs?: number;
   readonly maxAgeMs?: number;
   readonly now?: () => number;
+  readonly maxBytes?: number;
   /** After a pull stored a different catalogue: re-derive statuses, drop caches. */
   readonly onChanged?: () => Promise<void>;
+  /**
+   * The pulled copy could not be stored — typically another process stored the
+   * same pull first. The copy read is still answered; the table keeps the other.
+   */
+  readonly onStoreFailed?: (err: unknown) => void;
 }
 
 /** Locale tag → translation language; the first locale of a language wins. */
@@ -82,8 +96,8 @@ export class StorefrontCatalogue {
   private cached: StoredCatalogue | null | undefined;
   private readAt = 0;
   private pulling: Promise<StoredCatalogue> | null = null;
-  /** Whether the last pull this process made failed. */
-  private lastPullFailed = false;
+  /** When the last pull this process made failed, or `null` when it succeeded. */
+  private lastFailedAt: number | null = null;
   private readonly now: () => number;
 
   constructor(private readonly options: StorefrontCatalogueOptions) {
@@ -112,7 +126,10 @@ export class StorefrontCatalogue {
     const stored = await this.current();
     const maxAge = this.options.maxAgeMs ?? STOREFRONT_CATALOGUE_MAX_AGE_MS;
     if (stored !== null && this.now() - stored.fetchedAt.getTime() < maxAge) {
-      return { catalogue: stored, reachable: !this.lastPullFailed };
+      return { catalogue: stored, reachable: this.lastFailedAt === null };
+    }
+    if (this.lastFailedAt !== null && this.now() - this.lastFailedAt < STOREFRONT_CATALOGUE_RETRY_AFTER_MS) {
+      return { catalogue: stored, reachable: false };
     }
     try {
       return { catalogue: await this.refresh(), reachable: true };
@@ -133,10 +150,7 @@ export class StorefrontCatalogue {
   private async pull(): Promise<StoredCatalogue> {
     const stored = await this.current();
     const baseUrl = this.options.baseUrl();
-    if (!baseUrl) {
-      this.lastPullFailed = true;
-      throw new StorefrontCatalogueUnavailable('STOREFRONT_BASE_URL is not configured.');
-    }
+    if (!baseUrl) throw this.failed('STOREFRONT_BASE_URL is not configured.');
     const fetchFn = this.options.fetchFn ?? globalThis.fetch;
     let response: Response;
     try {
@@ -146,49 +160,80 @@ export class StorefrontCatalogue {
           Accept: 'application/json',
           ...(stored === null ? {} : { 'If-None-Match': `"${stored.hash}"` }),
         },
+        // The URL is the deployment's own setting; an answer that sends the
+        // request elsewhere is refused rather than followed.
+        redirect: 'error',
         signal: AbortSignal.timeout(this.options.timeoutMs ?? STOREFRONT_CATALOGUE_TIMEOUT_MS),
       });
     } catch (err) {
-      this.lastPullFailed = true;
-      throw new StorefrontCatalogueUnavailable('The storefront catalogue could not be read.', { cause: err });
+      throw this.failed('The storefront catalogue could not be read.', err);
     }
 
     const fetchedAt = new Date(this.now());
     if (response.status === 304 && stored !== null) {
-      await this.options.storage.touch(fetchedAt);
+      try {
+        await this.options.storage.touch(fetchedAt);
+      } catch (err) {
+        this.options.onStoreFailed?.(err);
+      }
       this.cached = { ...stored, fetchedAt };
       this.readAt = this.now();
-      this.lastPullFailed = false;
+      this.lastFailedAt = null;
       return this.cached;
     }
-    if (!response.ok) {
-      this.lastPullFailed = true;
-      throw new StorefrontCatalogueUnavailable(`The storefront answered ${response.status} for its catalogue.`);
-    }
+    if (!response.ok) throw this.failed(`The storefront answered ${response.status} for its catalogue.`);
     let body: unknown;
     try {
-      body = await response.json();
+      body = JSON.parse(await readCapped(response, this.options.maxBytes ?? STOREFRONT_CATALOGUE_MAX_BYTES));
     } catch (err) {
-      this.lastPullFailed = true;
-      throw new StorefrontCatalogueUnavailable('The storefront catalogue is not JSON.', { cause: err });
+      throw this.failed('The storefront catalogue is too large or not JSON.', err);
     }
     const parsed = StorefrontCatalogueResponseSchema.safeParse(body);
-    if (!parsed.success) {
-      this.lastPullFailed = true;
-      throw new StorefrontCatalogueUnavailable('The storefront catalogue has an unexpected shape.');
-    }
+    if (!parsed.success) throw this.failed('The storefront catalogue has an unexpected shape.');
     const next: StoredCatalogue = {
       hash: parsed.data.hash,
       fetchedAt,
       languages: catalogueLanguagesOf(parsed.data.locales),
     };
-    await this.options.storage.replace(next);
+    try {
+      await this.options.storage.replace(next);
+    } catch (err) {
+      // Another process stored a pull first (the primary key); what was read
+      // is still the storefront's catalogue, so it is answered.
+      this.options.onStoreFailed?.(err);
+    }
     this.cached = next;
     this.readAt = this.now();
-    this.lastPullFailed = false;
+    this.lastFailedAt = null;
     if (stored?.hash !== next.hash) await this.options.onChanged?.();
     return next;
   }
+
+  private failed(message: string, cause?: unknown): StorefrontCatalogueUnavailable {
+    this.lastFailedAt = this.now();
+    return new StorefrontCatalogueUnavailable(message, cause === undefined ? undefined : { cause });
+  }
+}
+
+/** The body as text, refused past `maxBytes` — by its declared length, or as it arrives. */
+async function readCapped(response: Response, maxBytes: number): Promise<string> {
+  const declared = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) throw new Error(`The answer declares ${declared} bytes.`);
+  if (response.body === null) return '';
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      throw new Error(`The answer is larger than ${maxBytes} bytes.`);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 /** The surface the table holds rows for today. */

@@ -387,9 +387,9 @@ describe('the storefront surface (spec 206 WP-7)', () => {
     });
 
     it('serves a sign-in-only channel its own wording anonymously, and never another channel’s', async () => {
-      // The route is open (coordinator ruling on #2449): interface wording is not protected
-      // content, and a sign-in page needs its channel's texts. Open lifts only the anonymous
-      // gate — the channel is still the one the middleware resolved.
+      // The route is open (ruling on #2449): it skips the channel access check, so anyone may
+      // name any active channel — accepted, interface wording is not protected content. What
+      // still holds is that the answer is the named (resolved) channel's wording and no other's.
       await put('wp7.nav.home', 'pl', { other: 'Panel B2B' }, channelClosed);
       const closed = await delivered(`language=pl&salesChannel=${codeClosed}`);
       expect(closed.status, JSON.stringify(closed.body)).toBe(200);

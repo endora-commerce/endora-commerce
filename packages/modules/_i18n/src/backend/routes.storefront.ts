@@ -16,16 +16,18 @@ import type { StorefrontDelta } from './services/storefront-delta.js';
  * language — overlay files, instance overrides and the channel's overrides,
  * plural groups expanded — never a shipped default, an English fallback or a
  * platform key. The channel is the one the sales-channel middleware resolved
- * and access-checked for this request (`X-Sales-Channel`, or the
- * `salesChannel` query it already honours on non-admin paths; Principle XII):
- * this route never reads a channel of its own. The route is open to anonymous
- * readers (`salesChannelAccess: 'open'`, ruling on #2449): interface wording
- * is not protected content, a sign-in-only channel needs its texts on the
- * sign-in page, and the storefront reads this anonymously through its shared
- * data cache — as `dictionary`, `i18n/config` and the brand tokens are read.
- * Open lifts only feature 154's anonymous gate: the channel is still the
- * resolved one, so a reader gets that channel's wording and never another
- * channel's. Whoever the caller is, the resolved
+ * for this request (`X-Sales-Channel`, or the `salesChannel` query it already
+ * honours on non-admin paths; Principle XII): this route never reads a
+ * channel of its own.
+ *
+ * The route is `salesChannelAccess: 'open'` (ruling on #2449), which skips
+ * feature 154's channel access check entirely: **any caller can name any
+ * active channel** and read that channel's override wording. That is
+ * accepted because interface wording is not protected content — a sign-in-only
+ * channel needs its texts on its sign-in page, and the storefront reads them
+ * anonymously through its shared data cache, as it reads `dictionary`,
+ * `i18n/config` and the brand tokens. It follows that operators must not put
+ * confidential information into storefront translation overrides. Whoever the caller is, the resolved
  * channel is used — R16's administrator rule is about API replies, and this is
  * the storefront surface (owner ruling on WP-7).
  *
@@ -53,10 +55,17 @@ export async function registerStorefrontDeliveryRoutes(app: FastifyInstance, dep
       // The channel's code is part of the answer, so of its tag.
       const etag = `"${delta.etag.slice(1, -1)}.${channel?.code ?? '-'}"`;
       reply.header('ETag', etag);
-      reply.header('Cache-Control', 'public, max-age=60');
       // The answer follows the resolved channel, which the header or the host
       // map can name without changing the URL; a shared cache must key on both.
-      reply.header('Vary', 'X-Sales-Channel, Host');
+      // A bound API key resolves it from its binding, which nothing in the
+      // request but its credential shows: that answer is never shared.
+      if (boundApiKey(request)) {
+        reply.header('Cache-Control', 'private, max-age=60');
+        reply.header('Vary', 'X-Sales-Channel, Host, Authorization');
+      } else {
+        reply.header('Cache-Control', 'public, max-age=60');
+        reply.header('Vary', 'X-Sales-Channel, Host');
+      }
       if (ifNoneMatchHits(request, etag)) {
         reply.code(304).send();
         return undefined;
@@ -71,6 +80,12 @@ export async function registerStorefrontDeliveryRoutes(app: FastifyInstance, dep
       };
     },
   );
+}
+
+/** Whether a bound API key is the actor — the middleware's step 0 resolves its channel from the binding. */
+function boundApiKey(request: FastifyRequest): boolean {
+  const actor = (request as FastifyRequest & { actor?: { kind?: string; salesChannelId?: string | null } }).actor;
+  return actor?.kind === 'api_key' && Boolean(actor.salesChannelId);
 }
 
 /** `If-None-Match` names `etag`, by weak comparison (RFC 9110 §13.1.2), as the bundle route reads it. */
