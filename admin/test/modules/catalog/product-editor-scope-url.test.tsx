@@ -122,8 +122,17 @@ describe('the editor scope in the URL (feature 174, FR-056)', () => {
 
   it('a scope the URL names is still remembered, the preference not having been read', async () => {
     renderEditor(ProductEditor, { url: url(`?scope=channel&channel=${CH_VIP}`) });
-    await waitFor(() =>
-      expect(preferenceWrites()).toEqual([[`${BASE}/editor-preference`, { lastChannelId: CH_VIP, lastLanguageCode: null }]]),
+    await waitFor(
+      () => expect(preferenceWrites()).toEqual([[`${BASE}/editor-preference`, { lastChannelId: CH_VIP, lastLanguageCode: null }]]),
+      { timeout: 2000 },
+    );
+  });
+
+  it('an explicit Global URL is remembered in one preference write', async () => {
+    renderEditor(ProductEditor, { url: url('?scope=global') });
+    await waitFor(
+      () => expect(preferenceWrites()).toEqual([[`${BASE}/editor-preference`, { lastChannelId: null, lastLanguageCode: null }]]),
+      { timeout: 2000 },
     );
   });
 

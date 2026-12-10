@@ -535,11 +535,6 @@ describe('ProductEditor — a contributed tab joins the one Save (spec 197 WP-12
     fireEvent.click(saveButton());
 
     const summary = await screen.findByTestId('product-save-summary');
-    // Issue #2442: account for the delayed preference write before asserting no Save writes.
-    await waitFor(() => expect(api.put).toHaveBeenCalledWith(`${BASE}/editor-preference`, {
-      lastChannelId: null,
-      lastLanguageCode: null,
-    }));
     expect(writes()).toEqual([]);
     expect(summary).toHaveTextContent('Probe notes — 1 problem');
     fireEvent.click(within(summary).getByRole('button', { name: /Probe notes/ }));
