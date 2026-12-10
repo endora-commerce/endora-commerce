@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/208-quote-line-editing`
 **Created**: 2026-12-10
-**Status**: Clarified (session 2026-12-10, Q-1 … Q-12); plan to be revised for Q-10/Q-11/Q-12
+**Status**: Clarified and analysed (clean); ready to implement
 **Input**: A B2B sales representative builds an offer (a quote request) for a customer in the Admin
 UI. The offer already exists as an unshared draft with product search and bulk add
 (`specs/192-quote-request-draft-share/`). The representative needs each offer line to carry more
@@ -423,7 +423,9 @@ quote total, then open the offer and the PDF and see no summary.
   from a list of the catalogue's attributes (every attribute type; labelled in the admin's
   language, searchable), never by typing keys; the chosen entries show in the chosen order and the
   operator can reorder and remove them; an attribute cannot be chosen twice. An entry whose
-  attribute was deleted stays listed, marked as unavailable, until removed.
+  attribute was deleted stays listed, marked as unavailable, until removed. An admin who may change
+  settings but may not view the catalogue's attributes sees the current choice as a read-only count
+  with the reason, cannot change it, and the stored values are kept.
 - **FR-007**: A chosen attribute column MUST show the line product's (or variant's) current value
   from the catalogue, formatted and labelled in the admin's language; a missing value MUST show as
   an empty cell.
@@ -443,7 +445,8 @@ quote total, then open the offer and the PDF and see no summary.
   per variant. Product-level filters match the product's default (Global) values as the product
   editor shows them; a variant-level filter matches a product when any of its variants has the
   value; with several variant-level filters one and the same variant MUST have all the chosen
-  values. All filters combine with AND and combine with search, status and type.
+  values. A variant-level filter looks only at the variants' own values: a product's own value for
+  such an attribute is not consulted, and a product with no variants never matches it. All filters combine with AND and combine with search, status and type.
 - **FR-012**: The picker MUST let the representative set a whole quantity of at least 1 on each
   picked product, defaulting to 1, and keep it across result pages and filter changes.
 - **FR-013**: The picker MUST show the current selection with quantities on one view, where a
@@ -499,7 +502,9 @@ quote total, then open the offer and the PDF and see no summary.
   The operator picks the attribute from a list of the catalogue's single-select attributes
   (labelled in the admin's language, searchable; attributes of any other type are not offered),
   never by typing a key, and can clear the choice. A stored attribute that was deleted or is no
-  longer single-select stays shown, marked as unavailable, until replaced or cleared.
+  longer single-select stays shown, marked as unavailable, until replaced or cleared. An admin who
+  may change settings but may not view the catalogue's attributes sees the current choice read-only,
+  with the reason, and cannot change it.
 - **FR-027**: The admin quote screens MUST show, when a kind attribute is chosen, the line value
   and quantity totals per kind, plus *Unclassified* for lines whose product (or variant) has no
   value for it; per-kind values MUST add up to the net total of the priced lines (the quote's net
@@ -595,6 +600,11 @@ quote total, then open the offer and the PDF and see no summary.
 - The product code shown is the variant's where the line has a variant, otherwise the product's.
 - The picker's attribute filters reuse the catalogue's filterable flag; no new per-quote filter
   configuration.
+- An attribute is variant-level when the catalogue marks it as a variant axis; every other filterable
+  attribute is product-level.
+- A chosen attribute (column or kind) is identified by its key. If an attribute is deleted and a new
+  attribute is later created with the same key, the stored choice applies to the new attribute; for
+  the kind attribute, if the new one is not single-select it is shown as unavailable.
 - The settings attribute pickers read the catalogue's attributes; the chosen values are stored as
   attribute references the operator never sees as keys.
 - Accessory suggestions apply to admin-built quotes only; the storefront's own quote flow is
