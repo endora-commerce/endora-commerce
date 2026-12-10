@@ -39,3 +39,27 @@ export function supportedLanguageOf(tag: string | null | undefined): SupportedLa
     ? (primary as SupportedLanguage)
     : LANGUAGE_FALLBACK;
 }
+
+/**
+ * A **translation language** — a lower-case primary language subtag (`en`,
+ * `pl`, `de`, `fil`) that wording can be translated into
+ * (`specs/206-module-translation-overrides/contracts/message-format.md` § 5).
+ *
+ * Wider than {@link SupportedLanguageSchema}, which stays the set of languages
+ * modules ship bundles in. Whether a value is *enabled* — English, Polish and
+ * every active language of the instance — is a runtime fact `_i18n` holds,
+ * never a schema fact, so this schema checks the form only.
+ */
+export const TranslationLanguageSchema = z.string().regex(/^[a-z]{2,3}$/);
+export type TranslationLanguage = z.infer<typeof TranslationLanguageSchema>;
+
+/**
+ * The translation language a BCP-47 tag is written in: its lower-cased
+ * primary subtag (`de-AT` → `de`, `pt_BR` → `pt`), or `null` when the tag has
+ * no two- or three-letter primary subtag (`x-private`, `*`, empty). Says
+ * nothing about whether that language is enabled.
+ */
+export function translationLanguageOf(tag: string | null | undefined): TranslationLanguage | null {
+  const primary = (tag ?? '').split(/[-_]/, 1)[0]?.trim().toLowerCase() ?? '';
+  return TranslationLanguageSchema.safeParse(primary).success ? primary : null;
+}
