@@ -550,10 +550,9 @@ export interface ScopeRowSet {
 export async function loadScopeRows(em: EntityManager, productIds: readonly string[]): Promise<ScopeRowSet> {
   const ids = [...new Set(productIds)];
   if (ids.length === 0) return { channelRows: [], languageRows: [] };
-  const [channelRows, languageRows] = await Promise.all([
-    em.find(ProductChannelScope, { productId: { $in: ids } }),
-    em.find(ProductChannelLanguageScope, { productId: { $in: ids } }),
-  ]);
+  // In turn, not `Promise.all`: `em` is the caller's transactional manager (issue #1634).
+  const channelRows = await em.find(ProductChannelScope, { productId: { $in: ids } });
+  const languageRows = await em.find(ProductChannelLanguageScope, { productId: { $in: ids } });
   return { channelRows, languageRows };
 }
 
@@ -917,11 +916,10 @@ export class ProductScopesService {
           { lockMode: LockMode.PESSIMISTIC_WRITE },
         );
         if (!product) throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
-        const [members, channelRows, languageRows] = await Promise.all([
-          this.membership.listChannelsForEntity('product', productId),
-          em.find(ProductChannelScope, { productId }),
-          em.find(ProductChannelLanguageScope, { productId }),
-        ]);
+        // In turn, not `Promise.all`: `em` holds one pg client for the transaction (issue #1634).
+        const members = await this.membership.listChannelsForEntity('product', productId);
+        const channelRows = await em.find(ProductChannelScope, { productId });
+        const languageRows = await em.find(ProductChannelLanguageScope, { productId });
         const plan = planProductScopeWrite(
           {
             productId,

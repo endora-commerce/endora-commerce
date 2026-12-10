@@ -7,7 +7,8 @@ export type LinkableAssetReader = Pick<AssetReadPort, 'findById' | 'visibleToCal
 /**
  * Refuse a main image the caller may not link: a missing file and one the
  * library hides from the caller answer alike, byte for byte
- * (`specs/166-asset-reference-visibility/` FR-006, review T055 F-2).
+ * (`specs/166-asset-reference-visibility/` FR-006, review T055 F-2). Answers
+ * `404 ASSET_NOT_FOUND` with `details.assetId`, like `assets_library`.
  *
  * A post's or a category's main image is an unrestricted reference: linking a
  * hidden file would show it to every library reader (FR-001 b), and refusing
@@ -21,7 +22,7 @@ export async function assertLinkableAsset(assets: LinkableAssetReader | undefine
   if (!assets) throw new Error('blog: the asset read port is not wired — a main image cannot be linked.');
   const asset = await assets.findById(assetId);
   if (asset && (await assets.visibleToCaller([asset.id])).has(asset.id)) return;
-  throw new HttpError(404, ERROR_CODES.NOT_FOUND, `Asset ${assetId} not found.`);
+  throw new HttpError(404, ERROR_CODES.ASSET_NOT_FOUND, `Asset ${assetId} not found.`, { assetId });
 }
 
 /**
