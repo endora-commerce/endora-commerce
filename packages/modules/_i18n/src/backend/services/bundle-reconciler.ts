@@ -145,6 +145,12 @@ export async function reconcileBundles(
       );
       if (result.installed.length > 0) {
         installed += 1;
+      } else if (entry.origin === 'overlay' && i18n.overridesDir !== undefined) {
+        // Spec 206 — an overlay that ships override files and no bundle of its
+        // own has nothing to install, so it is skipped. Any other module that
+        // installed nothing stays counted nowhere: the boot gate reads that gap
+        // as bundles the built tree does not carry.
+        skipped += 1;
       }
     } catch (err) {
       failed += 1;
