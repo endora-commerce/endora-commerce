@@ -20,8 +20,9 @@ The storefront surface of the translations editor (`specs/206-module-translation
 - New public route `GET /api/v1/i18n/storefront-overrides?language=` — the operator's storefront wording
   of one language on the channel the request resolves (overlay files, instance overrides, channel
   overrides; plural groups as `key.<category>`), and nothing else. `ETag` with weak `If-None-Match`,
-  `Cache-Control: public, max-age=60`; a language that is not enabled answers no entries; the channel
-  access rules apply.
+  `Cache-Control: public, max-age=60`; a language that is not enabled answers no entries. Open to
+  anonymous readers on every channel (a sign-in-only one included); the channel is still the
+  resolved one.
 - Every storefront write posts `i18n:storefront:<language>` (instance) or
   `i18n:storefront:<language>:<channel code>` (channel) through `StorefrontRevalidator`.
 - `@endora-commerce/contracts`: `ERROR_CODES.STOREFRONT_CATALOGUE_UNAVAILABLE` is new, and

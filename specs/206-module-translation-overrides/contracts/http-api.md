@@ -47,7 +47,9 @@ channel is the one the sales-channel middleware resolves (the storefront's `X-Sa
 and so Next's cache key, differ per channel). Answers `{ language, channel, revision, entries:
 Record<key, string> }` — layers 3–5, plural groups expanded, only keys with an effective override.
 `Cache-Control: public, max-age=60`, `ETag` over the answer with `If-None-Match` compared weakly.
-Channel access rules (feature 154) apply as on every storefront read. A language that is not enabled
+The route is open to anonymous readers (`salesChannelAccess: 'open'`, ruling on #2449): interface
+wording is not protected content, and a sign-in-only channel needs its texts on the sign-in page.
+Open lifts only feature 154's anonymous gate; the channel is still the resolved one. A language that is not enabled
 answers 200 with no entries (owner ruling on WP-7). The resolved channel is used whoever the caller
 is: R16's administrator rule is about API replies, not this storefront surface (owner ruling on WP-7).
 

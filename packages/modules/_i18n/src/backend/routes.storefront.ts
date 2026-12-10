@@ -18,8 +18,14 @@ import type { StorefrontDelta } from './services/storefront-delta.js';
  * platform key. The channel is the one the sales-channel middleware resolved
  * and access-checked for this request (`X-Sales-Channel`, or the
  * `salesChannel` query it already honours on non-admin paths; Principle XII):
- * this route never reads a channel of its own, and feature 154's access rule
- * applies as on every storefront read. Whoever the caller is, the resolved
+ * this route never reads a channel of its own. The route is open to anonymous
+ * readers (`salesChannelAccess: 'open'`, ruling on #2449): interface wording
+ * is not protected content, a sign-in-only channel needs its texts on the
+ * sign-in page, and the storefront reads this anonymously through its shared
+ * data cache — as `dictionary`, `i18n/config` and the brand tokens are read.
+ * Open lifts only feature 154's anonymous gate: the channel is still the
+ * resolved one, so a reader gets that channel's wording and never another
+ * channel's. Whoever the caller is, the resolved
  * channel is used — R16's administrator rule is about API replies, and this is
  * the storefront surface (owner ruling on WP-7).
  *
@@ -39,6 +45,7 @@ export interface StorefrontDeliveryDeps {
 export async function registerStorefrontDeliveryRoutes(app: FastifyInstance, deps: StorefrontDeliveryDeps): Promise<void> {
   app.get(
     STOREFRONT_OVERRIDES_PATH,
+    { config: { salesChannelAccess: 'open' } },
     async (request, reply: FastifyReply): Promise<{ data: StorefrontTranslationOverridesResponse['data'] } | undefined> => {
       const { language } = StorefrontTranslationOverridesQuerySchema.parse(request.query ?? {});
       const channel = currentSalesChannel();
