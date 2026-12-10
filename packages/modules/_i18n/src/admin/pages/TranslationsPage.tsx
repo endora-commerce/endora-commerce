@@ -22,7 +22,7 @@ import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Badge, Button, EmptyState, Label, Select } from '@endora-commerce/admin-kit/ui';
 import {
-  getSalesChannelName,
+  listSalesChannelNames,
   getTranslationSummary,
   listModuleNames,
   listTranslationLanguages,
@@ -30,7 +30,7 @@ import {
   type TranslationKeyRef,
   type TranslationSummary,
 } from '../api.js';
-import { TranslationEditor } from '../components/TranslationEditor.js';
+import { TranslationEditor, type OrphanedOverride } from '../components/TranslationEditor.js';
 import { inheritanceLabelKey } from '../lib/editor-model.js';
 import { countLabel, formatPercent, type Translate } from '../lib/labels.js';
 
@@ -60,9 +60,23 @@ function lineOf(row: TranslationRow, language: string): string | null {
   return effective.other ?? Object.values(effective).find((text) => typeof text === 'string') ?? null;
 }
 
-function TextCell({ row, language, t, badges }: { row: TranslationRow; language: string; t: Translate; badges: boolean }): ReactNode {
+/** The channel an override is held at when the list names one: WP-3's `override.salesChannelId`. */
+function overrideChannel(row: TranslationRow, language: string): string | null {
+  return row.perLanguage[language]?.override?.salesChannelId ?? null;
+}
+
+function TextCell(props: {
+  row: TranslationRow;
+  language: string;
+  t: Translate;
+  badges: boolean;
+  channelName: (id: string) => string;
+}): ReactNode {
+  const { row, language, t, badges, channelName } = props;
   const state = row.perLanguage[language];
-  const text = lineOf(row, language);
+  // An orphan resolves to nothing; its stored text is what there is to show.
+  const text = lineOf(row, language) ?? (state?.override?.status === 'orphaned' ? (state.override.forms.other ?? null) : null);
+  const heldAt = overrideChannel(row, language);
   const status = state?.override?.status;
   return (
     <div className="space-y-1">
@@ -86,6 +100,7 @@ function TextCell({ row, language, t, badges }: { row: TranslationRow; language:
           {status !== undefined && status !== 'current' ? (
             <Badge variant={status === 'base_changed' ? 'warning' : 'destructive'}>{t(`translations.status.${status}`)}</Badge>
           ) : null}
+          {heldAt !== null ? <Badge variant="secondary">{channelName(heldAt)}</Badge> : null}
         </div>
       ) : null}
     </div>
@@ -187,13 +202,13 @@ export function TranslationsPage(): ReactNode {
   const [load, setLoad] = useState<ListPageLoad>({ kind: 'loading' });
   const [busy, setBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  const [editing, setEditing] = useState<TranslationKeyRef | null>(null);
+  const [editing, setEditing] = useState<(TranslationKeyRef & { orphan?: OrphanedOverride }) | null>(null);
   const [completenessOpen, setCompletenessOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const languageId = useId();
   const scopeId = useId();
   const [moduleNames, setModuleNames] = useState<ReadonlyMap<string, string>>(new Map());
-  const [channelName, setChannelName] = useState<string | null>(null);
+  const [channelNames, setChannelNames] = useState<ReadonlyMap<string, string> | null>(null);
 
   const scope = channelId ?? 'instance';
   const labelOf = useCallback(
@@ -283,20 +298,28 @@ export function TranslationsPage(): ReactNode {
     };
   }, [canRead, canReadModules]);
 
-  // The channel's name, for the editor's title.
+  // Channel names — for the editor's title and the channel an orphan belongs to — read
+  // once, when a channel is first in view.
+  const needsChannelNames = channelId !== null || items.some((row) => overrideChannel(row, language ?? 'en') !== null);
   useEffect(() => {
-    setChannelName(null);
-    if (channelId === null) return;
+    if (!needsChannelNames || channelNames !== null) return;
     let alive = true;
-    getSalesChannelName(channelId, uiLanguage)
-      .then((name) => {
-        if (alive) setChannelName(name);
+    listSalesChannelNames(uiLanguage)
+      .then((names) => {
+        if (alive) setChannelNames(names);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (alive) setChannelNames(new Map());
+      });
     return (): void => {
       alive = false;
     };
-  }, [channelId, uiLanguage]);
+  }, [needsChannelNames, channelNames, uiLanguage]);
+  /** A channel's name; one the list no longer has was deleted. */
+  const channelName = useCallback(
+    (id: string): string => channelNames?.get(id) ?? t('translations.orphan.deletedChannel'),
+    [channelNames, t],
+  );
 
   const moduleName = useCallback((id: string): string => moduleNames.get(id) ?? id, [moduleNames]);
   const languageSummary = summary?.languages.find((entry) => entry.language === language);
@@ -510,7 +533,23 @@ export function TranslationsPage(): ReactNode {
                     type="button"
                     className="break-all text-start font-mono text-sm font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     aria-label={t(canWrite ? 'translations.openKey' : 'translations.viewKey', { key: row.key })}
-                    onClick={(): void => setEditing({ surface: row.surface, namespace: row.namespace, key: row.key })}
+                    onClick={(): void => {
+                      const override = row.perLanguage[edited]?.override;
+                      setEditing({
+                        surface: row.surface,
+                        namespace: row.namespace,
+                        key: row.key,
+                        ...(override?.status === 'orphaned'
+                          ? {
+                              orphan: {
+                                forms: override.forms,
+                                revision: override.revision,
+                                salesChannelId: override.salesChannelId !== undefined ? override.salesChannelId : channelId,
+                              },
+                            }
+                          : {}),
+                      });
+                    }}
                   >
                     {row.key}
                   </button>
@@ -525,7 +564,7 @@ export function TranslationsPage(): ReactNode {
             {
               id: 'en',
               header: labelOf('en'),
-              render: (row) => <TextCell row={row} language="en" t={t} badges={edited === 'en'} />,
+              render: (row) => <TextCell row={row} language="en" t={t} badges={edited === 'en'} channelName={channelName} />,
             },
             ...(edited === 'en'
               ? []
@@ -533,7 +572,7 @@ export function TranslationsPage(): ReactNode {
                   {
                     id: edited,
                     header: labelOf(edited),
-                    render: (row: TranslationRow) => <TextCell row={row} language={edited} t={t} badges />,
+                    render: (row: TranslationRow) => <TextCell row={row} language={edited} t={t} badges channelName={channelName} />,
                   },
                 ]),
           ]}
@@ -544,7 +583,11 @@ export function TranslationsPage(): ReactNode {
           target={editing}
           language={edited}
           scope={scope}
-          scopeLabel={channelName ?? undefined}
+          scopeLabel={(() => {
+            const heldAt = editing.orphan ? editing.orphan.salesChannelId : channelId;
+            return heldAt === null ? undefined : channelName(heldAt);
+          })()}
+          orphan={editing.orphan}
           languages={languages}
           onClose={(): void => setEditing(null)}
           onChanged={reload}

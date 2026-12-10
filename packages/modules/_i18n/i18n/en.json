@@ -3044,5 +3044,7 @@
   "translations.editor.conflict.theirs": "Current text",
   "errors.I18N_OVERRIDES_NOT_OFFERED": "Only an overlay module may ship translation override files. Move the files into this deployment's overlay module, or remove the declaration.",
   "errors.TRANSLATION_LANGUAGE_DISABLED": "This language is not enabled on this platform. Activate it on the Languages screen first.",
-  "errors.TRANSLATION_OVERRIDE_INVALID": "This translation cannot be saved. Correct the problems shown next to the text and try again."
+  "errors.TRANSLATION_OVERRIDE_INVALID": "This translation cannot be saved. Correct the problems shown next to the text and try again.",
+  "translations.editor.storedText": "Stored text",
+  "translations.orphan.deletedChannel": "Deleted sales channel"
 }

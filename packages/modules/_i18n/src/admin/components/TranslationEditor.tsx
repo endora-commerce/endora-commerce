@@ -56,13 +56,43 @@ export interface TranslationEditorProps {
   readonly language: string;
   /** `instance`, or the id of one sales channel. */
   readonly scope: string;
-  /** The channel's name, for the title, when `scope` is a channel. */
+  /** The channel's name, for the title, when `scope` is a channel (or the orphan's channel). */
   readonly scopeLabel?: string | undefined;
+  /**
+   * An orphaned override, opened from its list row. The key no longer resolves —
+   * no reference, no chain — so there is no entry to read: the panel shows the
+   * stored text and, with `translations:write`, deletes it for its own scope.
+   * `salesChannelId` is WP-3's `override.salesChannelId` when the list was asked
+   * at another scope (every channel's orphans at the instance scope).
+   */
+  readonly orphan?: OrphanedOverride | undefined;
   /** The translation languages, for their native labels. */
   readonly languages: readonly TranslationLanguageEntry[];
   readonly onClose: () => void;
   /** After any write, so the list can refresh. */
   readonly onChanged: () => void;
+}
+
+export interface OrphanedOverride {
+  readonly forms: TranslationForms;
+  readonly revision: number;
+  readonly salesChannelId: string | null;
+}
+
+/** An orphan's stored text — one line per form, labelled when it is a plural group. */
+function OrphanText({ t, forms }: { t: Translate; forms: TranslationForms }): ReactNode {
+  const entries = Object.entries(forms).filter((pair): pair is [string, string] => typeof pair[1] === 'string');
+  if (entries.length === 1 && entries[0]![0] === 'other') return <p className="whitespace-pre-wrap break-words">{entries[0]![1]}</p>;
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+      {entries.map(([category, text]) => (
+        <div key={category} className="contents">
+          <dt className="text-muted-foreground">{formLabel(t, 'plural', category)}</dt>
+          <dd className="whitespace-pre-wrap break-words">{text}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 type Load = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; entry: TranslationEntry };
@@ -146,7 +176,7 @@ function FindingList(props: {
 }
 
 export function TranslationEditor(props: TranslationEditorProps): ReactNode {
-  const { target, language, scope, scopeLabel, languages, onClose, onChanged } = props;
+  const { target, language, scope, scopeLabel, orphan, languages, onClose, onChanged } = props;
   const t = useTranslation('core');
   const { hasPermission } = useAuth();
   const canWrite = hasPermission(WRITE_PERMISSION);
@@ -175,8 +205,9 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
   const focusSummary = useRef(false);
   const focusedFirstField = useRef(false);
 
-  const scopeKind: ScopeKind = scope === 'instance' ? 'instance' : 'channel';
-  const salesChannelId = scope === 'instance' ? null : scope;
+  // An orphan is held at its own scope, which may not be the one the list was asked at.
+  const salesChannelId = orphan ? orphan.salesChannelId : scope === 'instance' ? null : scope;
+  const scopeKind: ScopeKind = salesChannelId === null ? 'instance' : 'channel';
   const languageLabel = languages.find((entry) => entry.code === language)?.nativeLabel ?? language;
 
   function applyEntry(entry: TranslationEntry, categories: readonly PluralCategory[]): void {
@@ -192,6 +223,7 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
   }
 
   useEffect(() => {
+    if (orphan) return undefined;
     let alive = true;
     setLoad((prev) => (prev.kind === 'ready' ? prev : { kind: 'loading' }));
     getTranslationEntry({ ...target, scope })
@@ -449,7 +481,27 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
         dismissOnScrim={false}
         footer={footer}
       >
-        {load.kind === 'loading' ? (
+        {orphan ? (
+          <div className="space-y-5">
+            <p className="break-all font-mono text-sm">
+              {target.namespace} · {target.key}
+            </p>
+            <Alert variant="warning">
+              <AlertDescription className="space-y-3">
+                <p>{t('translations.editor.status.orphaned')}</p>
+                {canWrite ? (
+                  <Button type="button" variant="outline" size="sm" disabled={busy} onClick={(): void => void deleteOrphan()}>
+                    {t('translations.editor.deleteOrphan')}
+                  </Button>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+            <section className="space-y-1 text-sm">
+              <h3 className="font-medium">{t('translations.editor.storedText')}</h3>
+              <OrphanText t={t} forms={orphan.forms} />
+            </section>
+          </div>
+        ) : load.kind === 'loading' ? (
           <div className="space-y-3" aria-busy="true">
             <Skeleton className="h-5 w-2/3" />
             <Skeleton className="h-24 w-full" />

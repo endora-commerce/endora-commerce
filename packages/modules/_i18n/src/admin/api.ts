@@ -99,12 +99,18 @@ export async function listModuleNames(): Promise<Map<string, string>> {
 }
 
 /**
- * A sales channel's name in the admin language, for the editor's title — the
- * picker's own rule: the admin locale, then `en-US`, then any name, then the code.
+ * Every sales channel's name in the admin language, by id — for the editor's
+ * title and for the channel an orphan belongs to. The picker's own rule: the
+ * admin locale, then `en-US`, then any name, then the code. Inactive channels
+ * are included; a deleted one is simply absent.
  */
-export async function getSalesChannelName(id: string, language: string): Promise<string | null> {
+export async function listSalesChannelNames(language: string): Promise<Map<string, string>> {
   const res = await apiClient.get<SalesChannelListResponse>('/api/v1/admin/sales-channels?pageSize=200&activeOnly=false');
-  const channel = res.items.find((item) => item.id === id);
-  if (!channel) return null;
-  return channel.name[adminLanguageToLocale(language)] ?? channel.name['en-US'] ?? Object.values(channel.name)[0] ?? channel.code;
+  const locale = adminLanguageToLocale(language);
+  return new Map(
+    res.items.map((channel) => [
+      channel.id,
+      channel.name[locale] ?? channel.name['en-US'] ?? Object.values(channel.name)[0] ?? channel.code,
+    ]),
+  );
 }

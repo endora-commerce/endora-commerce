@@ -3044,5 +3044,7 @@
   "translations.editor.conflict.theirs": "Obecny tekst",
   "errors.I18N_OVERRIDES_NOT_OFFERED": "Pliki nadpisań tłumaczeń może dostarczać tylko moduł nakładki (overlay). Przenieś pliki do modułu nakładki tego wdrożenia albo usuń tę deklarację.",
   "errors.TRANSLATION_LANGUAGE_DISABLED": "Ten język nie jest włączony na tej platformie. Najpierw aktywuj go na ekranie Języki.",
-  "errors.TRANSLATION_OVERRIDE_INVALID": "Nie można zapisać tego tłumaczenia. Popraw problemy wskazane przy tekście i spróbuj ponownie."
+  "errors.TRANSLATION_OVERRIDE_INVALID": "Nie można zapisać tego tłumaczenia. Popraw problemy wskazane przy tekście i spróbuj ponownie.",
+  "translations.editor.storedText": "Zapisany tekst",
+  "translations.orphan.deletedChannel": "Usunięty kanał sprzedaży"
 }
