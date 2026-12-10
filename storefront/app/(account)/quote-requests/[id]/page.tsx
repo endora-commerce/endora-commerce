@@ -258,6 +258,7 @@ export default async function QuoteRequestDetailPage({
             <GroupedLineRows
               groups={rfq.itemGroups ?? []}
               lines={rfq.items}
+              separators={rfq.separators ?? []}
               columnCount={5}
               locale={locale}
               currency={currency}
@@ -274,6 +275,12 @@ export default async function QuoteRequestDetailPage({
                     <td>
                       <strong>{it.productName}</strong>
                       {it.lineNote ? <div className="muted" style={{ fontSize: 11 }}>{it.lineNote}</div> : null}
+                      {/* Spec 208 (FR-002) — the representative's description, after the customer's note. */}
+                      {it.lineDescription ? (
+                        <div className="line-description text-sm text-fg break-words">
+                          <span className="text-muted">{t('account.quote.lineDescriptionLabel')}</span> {it.lineDescription}
+                        </div>
+                      ) : null}
                     </td>
                     <td>{it.quantity}</td>
                     <td>{it.desiredUnitPrice !== null ? fmtUnit(it.desiredUnitPrice, it.lineCurrency) : '—'}</td>

@@ -36,6 +36,8 @@ export interface RfqItem {
   desiredUnitPrice: number | null;
   agreedUnitPrice: number | null;
   lineNote: string | null;
+  /** Spec 208 — the representative's description; absent on an older backend. */
+  lineDescription?: string | null;
   lineCurrency: string;
   discountPercent: number | null;
   /** VAT rate (fraction, e.g. 0.23) applied to this line's net price. */
@@ -51,6 +53,15 @@ export interface RfqItemGroup {
   id: string;
   name: string;
   position: number;
+}
+
+/** Spec 208 — a separator: a titled band before the `lineIndex`-th line of its group's section. */
+export interface RfqSeparator {
+  id: string;
+  title: string;
+  groupId: string | null;
+  lineIndex: number;
+  ordinal: number;
 }
 
 export interface RfqEvent {
@@ -113,6 +124,8 @@ export interface RfqDetail {
   cancellationReason: string | null;
   /** Feature 159 — the groups holding a line, in order; absent on an older backend. */
   itemGroups?: RfqItemGroup[];
+  /** Spec 208 — the representative's separators among the lines; absent on an older backend. */
+  separators?: RfqSeparator[];
   /** In display order. */
   items: RfqItem[];
   events: RfqEvent[];
