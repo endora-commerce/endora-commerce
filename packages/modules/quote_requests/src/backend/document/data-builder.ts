@@ -12,10 +12,12 @@ import type {
   OrganizationDetailsPort,
   QuoteRequestDocumentData,
   QuoteRequestParties,
+  QuoteRequestSeparator,
 } from '@endora-commerce/contracts';
 import {
   arrangeLineGroups,
   flattenSections,
+  interleaveSeparators,
   organizationCompanyTaxId,
   productPath,
   scopeLanguageOf,
@@ -24,6 +26,7 @@ import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kerne
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
 import type { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
 import { localized } from './texts.js';
+import { displayAttributeValue, mergedAttributeValues } from '../services/line-attribute-values.js';
 import type { PartiesQuote } from '../services/party-candidates-service.js';
 
 /**
@@ -116,10 +119,10 @@ export type QuoteDocumentLine = Pick<
   | 'lineCurrency'
   | 'lineNote'
 > &
+  /** Spec 208 — absent reads as no description. */
+  Partial<Pick<QuoteRequestItem, 'lineDescription'>> &
   /** Feature 159 — absent reads as ungrouped at position 0. */
   Partial<Pick<QuoteRequestItem, 'groupId' | 'position'>>;
-
-const BOOLEAN_TEXT: Readonly<Record<'en' | 'pl', readonly [string, string]>> = { en: ['Yes', 'No'], pl: ['Tak', 'Nie'] };
 
 const decimal = (value: string | number | null | undefined): number | null => {
   if (value === null || value === undefined || value === '') return null;
@@ -131,41 +134,6 @@ const fullName = (first: string | null | undefined, last: string | null | undefi
   const name = [first, last].map((part) => (part ?? '').trim()).filter((part) => part !== '').join(' ');
   return name === '' ? null : name;
 };
-
-function booleanText(value: boolean, language: string): string {
-  const pair = language.split('-')[0]?.toLowerCase() === 'pl' ? BOOLEAN_TEXT.pl : BOOLEAN_TEXT.en;
-  return value ? pair[0] : pair[1];
-}
-
-type Option = { value: string; label: Record<string, string>; labelDefault: string };
-
-/** A stored value as a reader of `language` should see it — option labels resolved, per-locale values picked. */
-function displayValue(raw: unknown, options: readonly Option[], language: string): string {
-  if (raw === null || raw === undefined) return '';
-  const optionLabel = (value: string): string => {
-    const option = options.find((candidate) => candidate.value === value);
-    return option ? localized(option.label, language, option.labelDefault || value) : value;
-  };
-  if (Array.isArray(raw)) {
-    return raw
-      .map((entry) => displayValue(entry, options, language))
-      .filter((text) => text !== '')
-      .join(', ');
-  }
-  if (typeof raw === 'boolean') return booleanText(raw, language);
-  if (typeof raw === 'number') return Number.isFinite(raw) ? new Intl.NumberFormat(language).format(raw) : '';
-  if (typeof raw === 'string') return optionLabel(raw);
-  if (typeof raw === 'object') {
-    // A language-scoped value: `{ 'pl-PL': '…', 'en-US': '…' }`.
-    const values = raw as Record<string, unknown>;
-    const strings = Object.fromEntries(
-      Object.entries(values).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
-    );
-    if (Object.keys(strings).length === 0) return '';
-    return optionLabel(localized(strings, language, Object.values(strings)[0] ?? ''));
-  }
-  return '';
-}
 
 export class QuoteDocumentDataBuilder {
   private readonly now: () => Date;
@@ -189,6 +157,8 @@ export class QuoteDocumentDataBuilder {
     readonly language: string;
     /** The customer's proposal per line from the submission record, where the row lost it (146 R4). */
     readonly proposals?: ReadonlyMap<string, number | null>;
+    /** Spec 208 — the quote's stored separators; those of a section with no line are not printed (FR-023). */
+    readonly separators?: readonly QuoteRequestSeparator[];
   }): Promise<QuoteRequestDocumentData> {
     const { quote, language } = input;
     // Feature 159 (FR-011) — the one display order; only groups holding a line
@@ -235,10 +205,10 @@ export class QuoteDocumentDataBuilder {
       const product = productById.get(line.productId);
       if (!product) return {};
       const variant = line.variantId ? variantById.get(line.variantId) : undefined;
-      const values: Record<string, unknown> = { ...(product.attributeValues ?? {}), ...(variant?.variantAttributeValues ?? {}) };
+      const values = mergedAttributeValues(product, variant);
       const out: Record<string, string> = {};
       for (const attribute of attributes as readonly CatalogAttributeView[]) {
-        const text = displayValue(values[attribute.key], attribute.options ?? [], language);
+        const text = displayAttributeValue(values[attribute.key], attribute.options ?? [], language);
         if (text !== '') out[attribute.key] = text;
       }
       return out;
@@ -250,7 +220,7 @@ export class QuoteDocumentDataBuilder {
       .sort((a, b) => a.definition.sortOrder - b.definition.sortOrder)
       .map(({ definition, options }) => ({
         label: localized(definition.label, language, definition.labelDefault || definition.key),
-        value: displayValue(bag[definition.key], options ?? [], language),
+        value: displayAttributeValue(bag[definition.key], options ?? [], language),
       }))
       .filter((detail) => detail.value.trim() !== '');
 
@@ -310,6 +280,7 @@ export class QuoteDocumentDataBuilder {
       salesRep: rep ? { name: fullName(rep.firstName, rep.lastName) ?? rep.email, email: rep.email } : null,
       details,
       groups,
+      separators: printedSeparators(sections, input.separators ?? []),
       lines: lines.map((line) => {
         const product = productById.get(line.productId);
         const variant = line.variantId ? variantById.get(line.variantId) : undefined;
@@ -328,6 +299,7 @@ export class QuoteDocumentDataBuilder {
           referenceCurrency: line.referenceCurrency ?? null,
           lineCurrency: line.lineCurrency,
           lineNote: line.lineNote ?? null,
+          lineDescription: line.lineDescription?.trim() ? line.lineDescription : null,
           attributes: attributeValues(line),
           groupId: groups.some((group) => group.id === line.groupId) ? (line.groupId ?? null) : null,
           position: line.position ?? 0,
@@ -385,3 +357,30 @@ type ScopeChannel = {
 };
 
 const baseLanguage = (tag: string): string => tag.split('-')[0]!.toLowerCase();
+
+/**
+ * Spec 208 (FR-023) — the separators the document prints, in display order:
+ * those of a section holding a line, placed as `interleaveSeparators` reads
+ * them — a group no longer printed reads as ungrouped, an index past the end
+ * as the end — so `lineIndex` counts the lines of `groupId`'s section.
+ */
+function printedSeparators(
+  sections: Parameters<typeof interleaveSeparators>[0],
+  separators: readonly QuoteRequestSeparator[],
+): QuoteRequestSeparator[] {
+  return interleaveSeparators(sections, separators, { omitEmptyGroups: true }).flatMap((section) =>
+    section.rows.flatMap((row) =>
+      row.kind === 'separator'
+        ? [
+            {
+              id: row.separator.id,
+              title: row.separator.title,
+              groupId: section.group?.id ?? null,
+              lineIndex: Math.min(row.separator.lineIndex, section.lines.length),
+              ordinal: row.separator.ordinal,
+            },
+          ]
+        : [],
+    ),
+  );
+}

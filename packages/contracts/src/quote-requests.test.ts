@@ -50,6 +50,11 @@ import {
   adminQuoteRequestBranchSearchQuerySchema,
   adminQuoteRequestBranchSearchResponseSchema,
   quoteRequestPartiesSchema,
+  quoteRequestSeparatorSchema,
+  quoteLineCatalogSchema,
+  quoteLineCatalogRequestSchema,
+  quoteAccessorySuggestionsRequestSchema,
+  quoteAccessorySuggestionsResponseSchema,
 } from './quote-requests.js';
 import { ERROR_CODES } from './errors.js';
 
@@ -193,6 +198,12 @@ describe('quote request history — changes', () => {
     { kind: 'group_renamed', groupId: ID(40), before: 'First floor', after: 'Floor 1' },
     { kind: 'line_group', line: LINE_REF, before: 'Ground floor', after: null },
     { kind: 'line_order' },
+    // Spec 208 — the description and the separator kinds.
+    { kind: 'line_description', line: LINE_REF, before: null, after: 'For the north wing' },
+    { kind: 'separator_added', separator: { id: ID(41), title: 'Lighting' } },
+    { kind: 'separator_removed', separator: { id: ID(41), title: 'Lighting' } },
+    { kind: 'separator_renamed', separatorId: ID(41), before: 'Lighting', after: 'Lamps' },
+    { kind: 'separator_group', separator: { id: ID(41), title: 'Lighting' }, before: null, after: 'Ground floor' },
   ];
 
   it('a line reference may name its group — `null` = ungrouped — where one product sits on several lines (N-32)', () => {
@@ -516,7 +527,9 @@ describe('quote PDF — the remembered template and the choices (T020)', () => {
       ...data,
       payer: null,
       groups: [],
-      lines: data.lines.map((l) => ({ ...l, groupId: null, position: 0, productUrl: null })),
+      // Spec 208 — `separators` and each line's `lineDescription`, defaulted likewise.
+      separators: [],
+      lines: data.lines.map((l) => ({ ...l, groupId: null, position: 0, productUrl: null, lineDescription: null })),
     });
   });
 });
@@ -1374,5 +1387,176 @@ describe('199 — quote request parties (contracts/admin-api.md §1–§6, §10)
     ]) {
       expect((ERROR_CODES as Record<string, string>)[code]).toBe(code);
     }
+  });
+});
+
+describe('208 — the representative description and separators (contracts/quote-line-api.md §1–§4)', () => {
+  const S1 = ID(70);
+  const G = ID(50);
+  const createBase = {
+    organizationId: ID(1),
+    customerAccountId: ID(2),
+    items: [{ productId: ID(3), quantity: 1 }],
+  };
+  const paths = (result: { error?: { issues: { path: PropertyKey[] }[] } }) =>
+    (result.error?.issues ?? []).map((issue) => issue.path.join('.'));
+
+  it('admin create and patch lines carry an optional, nullable description of at most 2000 characters', () => {
+    const created = adminCreateQuoteRequestSchema.parse({
+      ...createBase,
+      items: [{ productId: ID(3), quantity: 1, lineDescription: 'For the north wing' }],
+    });
+    expect(created.items[0]!.lineDescription).toBe('For the north wing');
+    expect(
+      adminCreateQuoteRequestSchema.parse({ ...createBase, items: [{ productId: ID(3), quantity: 1, lineDescription: null }] })
+        .items[0]!.lineDescription,
+    ).toBeNull();
+    expect(adminCreateQuoteRequestSchema.parse(createBase).items[0]).not.toHaveProperty('lineDescription');
+    expect(
+      paths(adminCreateQuoteRequestSchema.safeParse({ ...createBase, items: [{ productId: ID(3), quantity: 1, lineDescription: 'x'.repeat(2001) }] })),
+    ).toEqual(['items.0.lineDescription']);
+    expect(adminPatchQuoteRequestSchema.parse({ items: [{ ...line(1), lineDescription: 'x'.repeat(2000) }] }).items![0]!.lineDescription).toHaveLength(2000);
+    expect(paths(adminPatchQuoteRequestSchema.safeParse({ items: [{ ...line(1), lineDescription: 'x'.repeat(2001) }] }))).toEqual([
+      'items.0.lineDescription',
+    ]);
+    expect(adminPatchQuoteRequestSchema.parse({ items: [{ ...line(1), lineDescription: null }] }).items![0]!.lineDescription).toBeNull();
+  });
+
+  it('both admin wrappers carry strict separators: title trimmed 1–120, lineIndex ≥ 0, at most 100', () => {
+    const parsed = adminPatchQuoteRequestSchema.parse({
+      items: [line(1)],
+      separators: [{ id: S1, title: '  Lighting  ', groupKey: null, lineIndex: 0 }, { title: 'Extras', groupKey: null, lineIndex: 1 }],
+    });
+    expect(parsed.separators).toEqual([
+      { id: S1, title: 'Lighting', groupKey: null, lineIndex: 0 },
+      { title: 'Extras', groupKey: null, lineIndex: 1 },
+    ]);
+    const bad = (separator: Record<string, unknown>) =>
+      paths(adminPatchQuoteRequestSchema.safeParse({ items: [line(1)], separators: [separator] }));
+    expect(bad({ title: '   ', groupKey: null, lineIndex: 0 })).toEqual(['separators.0.title']);
+    expect(bad({ title: 'x'.repeat(121), groupKey: null, lineIndex: 0 })).toEqual(['separators.0.title']);
+    expect(bad({ title: 'A', groupKey: null, lineIndex: -1 })).toEqual(['separators.0.lineIndex']);
+    expect(bad({ title: 'A', groupKey: null, lineIndex: 0.5 })).toEqual(['separators.0.lineIndex']);
+    expect(bad({ title: 'A', groupKey: null, lineIndex: 0, position: 3 })).toEqual(['separators.0']);
+    expect(bad({ title: 'A', groupKey: null, lineIndex: 0, id: 'nope' })).toEqual(['separators.0.id']);
+    const many = Array.from({ length: 101 }, () => ({ title: 'A', groupKey: null, lineIndex: 0 }));
+    expect(paths(adminPatchQuoteRequestSchema.safeParse({ items: [line(1)], separators: many }))).toContain('separators');
+    expect(
+      adminCreateQuoteRequestSchema.parse({ ...createBase, separators: [{ title: 'A', groupKey: null, lineIndex: 1 }] }).separators,
+    ).toHaveLength(1);
+    expect(paths(adminCreateQuoteRequestSchema.safeParse({ ...createBase, separators: many }))).toContain('separators');
+  });
+
+  it('a separator groupKey must name a group of the body when the body carries groups', () => {
+    expect(
+      paths(
+        adminPatchQuoteRequestSchema.safeParse({
+          groups: [{ key: 'g1', id: G, name: 'A' }],
+          items: [{ ...line(1), groupKey: 'g1' }],
+          separators: [
+            { title: 'ok', groupKey: 'g1', lineIndex: 0 },
+            { title: 'bad', groupKey: 'nope', lineIndex: 0 },
+          ],
+        }),
+      ),
+    ).toEqual(['separators.1.groupKey']);
+    // A create has no stored groups: a groupKey must name one of the body's.
+    expect(
+      paths(adminCreateQuoteRequestSchema.safeParse({ ...createBase, separators: [{ title: 'bad', groupKey: 'g', lineIndex: 0 }] })),
+    ).toEqual(['separators.0.groupKey']);
+    // A PATCH without groups names a stored group by its id; the service resolves it.
+    expect(
+      adminPatchQuoteRequestSchema.safeParse({ items: [line(1)], separators: [{ title: 'A', groupKey: G, lineIndex: 0 }] }).success,
+    ).toBe(true);
+  });
+
+  it('separators travel with the lines, and a body with separators and no line is refused as today', () => {
+    expect(paths(adminPatchQuoteRequestSchema.safeParse({ separators: [] }))).toEqual(['separators']);
+    expect(
+      adminPatchQuoteRequestSchema.safeParse({ items: [], separators: [{ title: 'A', groupKey: null, lineIndex: 0 }] }).success,
+    ).toBe(false);
+    expect(
+      adminCreateQuoteRequestSchema.safeParse({ ...createBase, items: [], separators: [{ title: 'A', groupKey: null, lineIndex: 0 }] })
+        .success,
+    ).toBe(false);
+  });
+
+  it('customer schemas never carry them: create strips lineDescription, PATCH refuses separators and strips lineDescription', () => {
+    const created = createQuoteRequestSchema.parse({ items: [{ ...line(1), lineDescription: 'mine' }], separators: [] });
+    expect(created.items[0]).not.toHaveProperty('lineDescription');
+    expect(created).not.toHaveProperty('separators');
+    expect(
+      patchQuoteRequestSchema.safeParse({ items: [line(1)], separators: [{ title: 'A', groupKey: null, lineIndex: 0 }] }).success,
+    ).toBe(false);
+    expect(patchQuoteRequestSchema.parse({ items: [{ ...line(1), lineDescription: 'x' }] }).items?.[0]).not.toHaveProperty(
+      'lineDescription',
+    );
+  });
+
+  it('replies: an item may carry lineDescription, the quote its separators; older replies parse without', () => {
+    expect(quoteRequestItemSchema.parse(ITEM)).not.toHaveProperty('lineDescription');
+    expect(quoteRequestItemSchema.parse({ ...ITEM, lineDescription: null }).lineDescription).toBeNull();
+    expect(quoteRequestItemSchema.parse({ ...ITEM, lineDescription: 'For the north wing' }).lineDescription).toBe('For the north wing');
+    expect(quoteRequestSchema.parse(QUOTE)).not.toHaveProperty('separators');
+    const separators = [{ id: S1, title: 'Lighting', groupId: null, lineIndex: 0, ordinal: 0 }];
+    expect(quoteRequestSchema.parse({ ...QUOTE, separators }).separators).toEqual(separators);
+    expect(quoteRequestSchema.safeParse({ ...QUOTE, separators: [{ ...separators[0], ordinal: -1 }] }).success).toBe(false);
+    expect(quoteRequestSeparatorSchema.parse({ id: S1, title: 'A', groupId: G, lineIndex: 2, ordinal: 1 }).groupId).toBe(G);
+  });
+
+  it('history gains the description and the four separator kinds', () => {
+    const changes = [
+      { kind: 'line_description', line: LINE_REF, before: null, after: 'For the north wing' },
+      { kind: 'separator_added', separator: { id: S1, title: 'Lighting' } },
+      { kind: 'separator_removed', separator: { id: S1, title: 'Lighting' } },
+      { kind: 'separator_renamed', separatorId: S1, before: 'Lighting', after: 'Lamps' },
+      { kind: 'separator_group', separator: { id: S1, title: 'Lighting' }, before: null, after: 'Ground floor' },
+    ];
+    for (const change of changes) expect(quoteRequestHistoryChangeSchema.parse(change)).toEqual(change);
+    expect(quoteRequestHistoryChangeSchema.safeParse({ kind: 'separator_renamed', separatorId: 'x', before: 'a', after: 'b' }).success).toBe(
+      false,
+    );
+  });
+
+  it('the line catalogue reply and request (§3)', () => {
+    const catalog = {
+      columns: [{ key: 'ean', label: 'EAN' }],
+      kind: { key: 'kind', label: 'Kind', options: [{ value: 'lamp', label: 'Lamp' }] },
+      entries: {
+        [`${ID(3)}:-`]: { exists: true, sku: 'B-1', thumbnailUrl: '/media/b.jpg', values: { ean: '590' }, kindValue: 'lamp' },
+        [`${ID(4)}:${ID(5)}`]: { exists: false, sku: null, thumbnailUrl: null, values: { ean: null }, kindValue: null },
+      },
+    };
+    expect(quoteLineCatalogSchema.parse(catalog)).toEqual(catalog);
+    expect(quoteLineCatalogSchema.parse({ ...catalog, kind: null }).kind).toBeNull();
+    const body = { lines: [{ productId: ID(3), variantId: null }] };
+    expect(quoteLineCatalogRequestSchema.parse(body)).toEqual(body);
+    expect(quoteLineCatalogRequestSchema.safeParse({ ...body, salesChannelId: ID(6) }).success).toBe(true);
+    expect(quoteLineCatalogRequestSchema.safeParse({ lines: [] }).success).toBe(false);
+    expect(
+      quoteLineCatalogRequestSchema.safeParse({ lines: Array.from({ length: 201 }, () => body.lines[0]) }).success,
+    ).toBe(false);
+    expect(quoteLineCatalogRequestSchema.safeParse({ ...body, extra: 1 }).success).toBe(false);
+  });
+
+  it('the accessory suggestions request and reply (§4)', () => {
+    expect(quoteAccessorySuggestionsRequestSchema.parse({ productIds: [ID(3)] })).toEqual({ productIds: [ID(3)] });
+    expect(quoteAccessorySuggestionsRequestSchema.safeParse({ productIds: [] }).success).toBe(false);
+    expect(quoteAccessorySuggestionsRequestSchema.safeParse({ productIds: Array.from({ length: 201 }, () => ID(3)) }).success).toBe(false);
+    expect(quoteAccessorySuggestionsRequestSchema.safeParse({ productIds: [ID(3)], more: true }).success).toBe(false);
+    const reply = {
+      suggestions: [{ product: { id: ID(8), sku: 'A-1', name: 'Bulb', slug: 'bulb' }, suggestedBy: [ID(3)] }],
+    };
+    expect(quoteAccessorySuggestionsResponseSchema.parse(reply)).toEqual(reply);
+    expect(quoteAccessorySuggestionsResponseSchema.parse({ suggestions: [] }).suggestions).toEqual([]);
+  });
+
+  it('the document data: each line a description, the document its separators (defaulted)', () => {
+    const line = quoteRequestDocumentDataSchema.shape.lines.element;
+    expect(line.shape.lineDescription.parse(undefined)).toBeNull();
+    expect(line.shape.lineDescription.parse('Text')).toBe('Text');
+    expect(quoteRequestDocumentDataSchema.shape.separators.parse(undefined)).toEqual([]);
+    const separators = [{ id: S1, title: 'Lighting', groupId: null, lineIndex: 0, ordinal: 0 }];
+    expect(quoteRequestDocumentDataSchema.shape.separators.parse(separators)).toEqual(separators);
   });
 });

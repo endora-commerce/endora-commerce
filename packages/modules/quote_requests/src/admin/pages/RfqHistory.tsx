@@ -214,6 +214,25 @@ function changeSentence(f: Formatters, change: QuoteRequestHistoryChange): strin
       });
     case 'line_order':
       return t('change.line_order');
+    // Spec 208 — the representative's description, and separators as recorded;
+    // titles are operator content, shown as typed (text, never markup).
+    case 'line_description':
+      return t('change.line_description', {
+        line: lineLabel(t, change.line),
+        before: text(change.before),
+        after: text(change.after),
+      });
+    case 'separator_added':
+    case 'separator_removed':
+      return t(`change.${change.kind}`, { title: change.separator.title });
+    case 'separator_renamed':
+      return t('change.separator_renamed', { before: change.before, after: change.after });
+    case 'separator_group':
+      return t('change.separator_group', {
+        title: change.separator.title,
+        before: change.before ?? t('ungrouped'),
+        after: change.after ?? t('ungrouped'),
+      });
   }
 }
 

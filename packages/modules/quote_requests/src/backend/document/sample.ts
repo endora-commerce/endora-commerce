@@ -56,6 +56,7 @@ export function sampleQuoteRequestData(language: string): QuoteRequestDocumentDa
       { id: SAMPLE_GROUP_FASTENERS, name: texts.groupFasteners, position: 0 },
       { id: SAMPLE_GROUP_MOUNTING, name: texts.groupMounting, position: 1 },
     ],
+    separators: [],
     lines: [
       line(1, 'Hex bolt M8×40', 'HB-M8-40', 500, 0.42, 0.5, { groupId: SAMPLE_GROUP_FASTENERS, position: 0 }),
       line(2, 'Hex nut M8', 'HN-M8', 500, 0.12, 0.12, { groupId: SAMPLE_GROUP_FASTENERS, position: 1 }),
@@ -99,6 +100,7 @@ function line(
     referenceCurrency: 'PLN',
     lineCurrency: 'PLN',
     lineNote: null,
+    lineDescription: null,
     attributes: {},
     groupId: null,
     position: n - 1,

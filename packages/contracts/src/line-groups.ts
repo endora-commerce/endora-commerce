@@ -36,10 +36,37 @@ export type LineGroupInput = z.infer<typeof lineGroupInputSchema>;
 export const newLineGroupInputSchema = lineGroupInputSchema.omit({ id: true }).strict();
 export type NewLineGroupInput = z.infer<typeof newLineGroupInputSchema>;
 
+// ---------------------------------------------------------------------------
+// Separators (`specs/208-quote-line-editing/`, research R-2, R-3)
+// ---------------------------------------------------------------------------
+
+/** The most separators one quote holds (data-model I-S3). */
+export const QUOTE_SEPARATORS_MAX = 100;
+
+/**
+ * A separator in an admin write: a titled heading row sitting before the
+ * `lineIndex`-th product line of its section (`= k`: after the last of `k`
+ * lines). `id` keeps a stored separator's identity; absent = a new one.
+ * `groupKey` names a group of the body's `groups` — or, in an edit whose body
+ * carries no `groups`, a stored group by its id; `null` = ungrouped. The title
+ * is plain operator text, never translated.
+ */
+export const separatorInputSchema = z
+  .object({
+    id: uuidSchema.optional(),
+    title: z.string().trim().min(1).max(LINE_GROUP_LIMITS.maxNameLength),
+    groupKey: lineGroupKeySchema.nullable(),
+    lineIndex: z.number().int().nonnegative(),
+  })
+  .strict();
+export type SeparatorInput = z.infer<typeof separatorInputSchema>;
+
 /** The body shape `refineLineGrouping` judges: any request carrying groups and lines. */
 export interface LineGroupingBody {
   readonly groups?: readonly { readonly key: string; readonly id?: string | undefined }[] | undefined;
   readonly items?: readonly { readonly groupKey?: string | null | undefined }[] | undefined;
+  /** Spec 208 — a quote body's separators; they name groups as lines do. */
+  readonly separators?: readonly { readonly groupKey: string | null }[] | undefined;
 }
 
 /**
@@ -97,6 +124,27 @@ export function refineLineGrouping(ctx: z.RefinementCtx, body: LineGroupingBody)
       });
     }
   });
+  // Spec 208 — separators are placed among the lines, so they are saved with
+  // them. A body without `groups` names a stored group by its id, which only
+  // the service can judge.
+  if (body.separators !== undefined && body.items === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['separators'],
+      message: 'Separators are saved together with the lines.',
+    });
+  }
+  if (groups !== undefined) {
+    body.separators?.forEach((separator, index) => {
+      if (separator.groupKey !== null && !declared.has(separator.groupKey)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['separators', index, 'groupKey'],
+          message: 'No group has this key.',
+        });
+      }
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -171,4 +219,75 @@ export function arrangeLineGroups<T extends ArrangeableLine>(
 /** The display order: every section's lines, in section order. */
 export function flattenSections<T>(sections: readonly LineSection<T>[]): T[] {
   return sections.flatMap((section) => [...section.lines]);
+}
+
+// ---------------------------------------------------------------------------
+// Separators among the lines (spec 208, research R-3)
+// ---------------------------------------------------------------------------
+
+/** A stored separator as every reader places it. */
+export interface PlaceableSeparator {
+  /** `null` = ungrouped. */
+  readonly groupId: string | null;
+  /** Before the `lineIndex`-th line of its section; `>= k` = after the last. */
+  readonly lineIndex: number;
+  /** Order among the separators of one slot. */
+  readonly ordinal: number;
+}
+
+export type InterleavedRow<T, S> = { readonly kind: 'line'; readonly line: T } | { readonly kind: 'separator'; readonly separator: S };
+
+/** A section with its display rows: its lines with its separators among them. */
+export interface InterleavedSection<T, S> extends LineSection<T> {
+  readonly rows: readonly InterleavedRow<T, S>[];
+}
+
+export interface InterleaveSeparatorsOptions {
+  /**
+   * Leave out the separators of a section holding no line — a group, or the
+   * ungrouped section — and the empty group with them: what the customer's
+   * offer and the PDF show (FR-023). The admin keeps them. Default `false`.
+   */
+  readonly omitEmptyGroups?: boolean;
+}
+
+/**
+ * The one display order of lines and separators (research R-3): each section's
+ * separators before the `lineIndex`-th of its lines, several at one slot by
+ * `ordinal` then input order, an index past the end clamped to the end. A
+ * separator naming no section's group is read as ungrouped, and the ungrouped
+ * section is added, last, when it was absent. Pure and total.
+ */
+export function interleaveSeparators<T, S extends PlaceableSeparator>(
+  sections: readonly LineSection<T>[],
+  separators: readonly S[],
+  options: InterleaveSeparatorsOptions = {},
+): InterleavedSection<T, S>[] {
+  const groupIds = new Set(sections.flatMap((section) => (section.group ? [section.group.id] : [])));
+  const bySection = new Map<string | null, S[]>();
+  for (const separator of separators) {
+    const key = separator.groupId !== null && groupIds.has(separator.groupId) ? separator.groupId : null;
+    const bucket = bySection.get(key) ?? [];
+    bucket.push(separator);
+    bySection.set(key, bucket);
+  }
+  const all: LineSection<T>[] = [...sections];
+  if ((bySection.get(null)?.length ?? 0) > 0 && !sections.some((section) => section.group === null)) {
+    all.push({ kind: 'ungrouped', group: null, lines: [] });
+  }
+  const result: InterleavedSection<T, S>[] = [];
+  for (const section of all) {
+    if (options.omitEmptyGroups && section.lines.length === 0) continue;
+    const own = stableSortBy(bySection.get(section.group?.id ?? null) ?? [], (s) => s.ordinal);
+    const at = (slot: number): S[] =>
+      own.filter((s) => Math.min(Math.max(s.lineIndex, 0), section.lines.length) === slot);
+    const rows: InterleavedRow<T, S>[] = [];
+    section.lines.forEach((line, index) => {
+      for (const separator of at(index)) rows.push({ kind: 'separator', separator });
+      rows.push({ kind: 'line', line });
+    });
+    for (const separator of at(section.lines.length)) rows.push({ kind: 'separator', separator });
+    result.push({ ...section, rows });
+  }
+  return result;
 }

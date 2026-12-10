@@ -30,6 +30,7 @@ const line = (over: Partial<Line> = {}): Line => ({
   referenceCurrency: 'PLN',
   lineCurrency: 'PLN',
   lineNote: null,
+  lineDescription: null,
   attributes: {},
   groupId: null,
   position: 0,
@@ -58,6 +59,7 @@ const data = (lines: Line[], taxRate = 0.23): QuoteRequestDocumentData => ({
   salesRep: null,
   details: [],
   groups: [],
+  separators: [],
   lines,
 });
 

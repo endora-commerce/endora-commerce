@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
   LINE_GROUP_LIMITS,
+  QUOTE_SEPARATORS_MAX,
   arrangeLineGroups,
+  interleaveSeparators,
+  separatorInputSchema,
   flattenSections,
   lineGroupInputSchema,
   lineGroupKeySchema,
@@ -247,5 +250,94 @@ describe('arrangeLineGroups', () => {
     const tiedB: LineGroup = { id: G2, name: 'B', position: 0 };
     const sections = arrangeLineGroups([tiedB, tiedA], [], { includeEmptyGroups: true });
     expect(sections.map((s) => s.group?.name)).toEqual(['B', 'A']);
+  });
+});
+
+describe('208 — separators: QUOTE_SEPARATORS_MAX, separatorInputSchema', () => {
+  it('caps a quote at 100 separators', () => {
+    expect(QUOTE_SEPARATORS_MAX).toBe(100);
+  });
+
+  it('a separator input is strict, its title trimmed to 1–120 characters, its index a whole number ≥ 0', () => {
+    expect(separatorInputSchema.parse({ title: '  Lighting ', groupKey: null, lineIndex: 0 })).toEqual({
+      title: 'Lighting',
+      groupKey: null,
+      lineIndex: 0,
+    });
+    expect(separatorInputSchema.parse({ id: G1, title: 'A', groupKey: 'g1', lineIndex: 3 }).id).toBe(G1);
+    expect(separatorInputSchema.safeParse({ title: ' ', groupKey: null, lineIndex: 0 }).success).toBe(false);
+    expect(separatorInputSchema.safeParse({ title: 'x'.repeat(121), groupKey: null, lineIndex: 0 }).success).toBe(false);
+    expect(separatorInputSchema.safeParse({ title: 'x'.repeat(120), groupKey: null, lineIndex: 0 }).success).toBe(true);
+    expect(separatorInputSchema.safeParse({ title: 'A', groupKey: null, lineIndex: -1 }).success).toBe(false);
+    expect(separatorInputSchema.safeParse({ title: 'A', groupKey: null, lineIndex: 1.5 }).success).toBe(false);
+    expect(separatorInputSchema.safeParse({ title: 'A', lineIndex: 0 }).success).toBe(false);
+    expect(separatorInputSchema.safeParse({ title: 'A', groupKey: null, lineIndex: 0, ordinal: 0 }).success).toBe(false);
+  });
+});
+
+describe('208 — interleaveSeparators', () => {
+  const groupA: LineGroup = { id: G1, name: 'A', position: 0 };
+  const groupB: LineGroup = { id: G2, name: 'B', position: 1 };
+  const sep = (id: string, groupId: string | null, lineIndex: number, ordinal = 0) => ({ id, title: id, groupId, lineIndex, ordinal });
+  /** A section's rows as `line:<id>` / `sep:<id>`. */
+  const rowKeys = (section: { rows: readonly ({ kind: 'line'; line: Line } | { kind: 'separator'; separator: { id: string } })[] }) =>
+    section.rows.map((row) => (row.kind === 'line' ? `line:${row.line.id}` : `sep:${row.separator.id}`));
+
+  it('places separators before line 0, between lines and after the last, several at one slot by ordinal', () => {
+    const sections = arrangeLineGroups<Line>([], [{ id: 'l1' }, { id: 'l2' }]);
+    const result = interleaveSeparators(sections, [
+      sep('end', null, 2),
+      sep('mid', null, 1),
+      sep('first-b', null, 0, 1),
+      sep('first-a', null, 0, 0),
+    ]);
+    expect(result).toHaveLength(1);
+    expect(rowKeys(result[0]!)).toEqual(['sep:first-a', 'sep:first-b', 'line:l1', 'sep:mid', 'line:l2', 'sep:end']);
+    expect(result[0]!.lines.map((line) => line.id)).toEqual(['l1', 'l2']);
+  });
+
+  it('keeps each separator in its own section; the ungrouped section included', () => {
+    const sections = arrangeLineGroups([groupA, groupB], [
+      { id: 'a1', groupId: G1 },
+      { id: 'b1', groupId: G2 },
+      { id: 'u1', groupId: null },
+    ]);
+    const result = interleaveSeparators(sections, [sep('sb', G2, 1), sep('sa', G1, 0), sep('su', null, 0)]);
+    expect(result.map((section) => section.group?.id ?? null)).toEqual([G1, G2, null]);
+    expect(result.map(rowKeys)).toEqual([['sep:sa', 'line:a1'], ['line:b1', 'sep:sb'], ['sep:su', 'line:u1']]);
+  });
+
+  it('reads a separator of an unknown group as ungrouped, adding the ungrouped section when absent', () => {
+    const sections = arrangeLineGroups([groupA], [{ id: 'a1', groupId: G1 }]);
+    const result = interleaveSeparators(sections, [sep('lost', G3, 0)]);
+    expect(result.map((section) => section.kind)).toEqual(['group', 'ungrouped']);
+    expect(rowKeys(result[1]!)).toEqual(['sep:lost']);
+  });
+
+  it('clamps an index past the section end to the end', () => {
+    const sections = arrangeLineGroups<Line>([], [{ id: 'l1' }]);
+    expect(rowKeys(interleaveSeparators(sections, [sep('far', null, 9)])[0]!)).toEqual(['line:l1', 'sep:far']);
+  });
+
+  it('keeps an empty group with its separators, and drops both with omitEmptyGroups (FR-023)', () => {
+    const sections = arrangeLineGroups([groupA, groupB], [{ id: 'b1', groupId: G2 }], { includeEmptyGroups: true });
+    const separators = [sep('in-empty', G1, 0), sep('in-b', G2, 0)];
+    expect(interleaveSeparators(sections, separators).map(rowKeys)).toEqual([['sep:in-empty'], ['sep:in-b', 'line:b1']]);
+    const customer = interleaveSeparators(sections, separators, { omitEmptyGroups: true });
+    expect(customer.map((section) => section.group?.id ?? null)).toEqual([G2]);
+    expect(customer.map(rowKeys)).toEqual([['sep:in-b', 'line:b1']]);
+  });
+
+  it('with omitEmptyGroups, separators of a section holding no line — the ungrouped one too — are not shown', () => {
+    const sections = arrangeLineGroups([groupA], [{ id: 'a1', groupId: G1 }]);
+    const result = interleaveSeparators(sections, [sep('tail', null, 0), sep('lost', G3, 0)], { omitEmptyGroups: true });
+    expect(result.map(rowKeys)).toEqual([['line:a1']]);
+  });
+
+  it('answers the sections unchanged, one line row each, with no separator', () => {
+    const sections = arrangeLineGroups<Line>([groupA], [{ id: 'a1', groupId: G1 }, { id: 'u1' }]);
+    const result = interleaveSeparators(sections, []);
+    expect(result.map(rowKeys)).toEqual([['line:a1'], ['line:u1']]);
+    expect(result.map((section) => section.group)).toEqual(sections.map((section) => section.group));
   });
 });
