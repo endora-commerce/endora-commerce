@@ -112,6 +112,23 @@ describe('judgeQuoteRequestSource', () => {
     ).toEqual({ accepted: true });
   });
 
+  // `specs/205-quote-conversion-line-consolidation/` FR-015 — a basket line merged from two quote
+  // lines of one product at one price still vouches for the quote: the judge matches product,
+  // variant and price, never quantity.
+  it('accepts one merged basket line X×8 against the quote lines X×5 and X×3 at one price (205)', () => {
+    expect(
+      judgeQuoteRequestSource(
+        claim({
+          quoteRequestLines: [
+            { productId: PRODUCT, variantId: null, agreedUnitPrice: '10' },
+            { productId: PRODUCT, variantId: null, agreedUnitPrice: '10' },
+          ],
+          basketLines: [{ productId: PRODUCT, variantId: null, unitPrice: '10.0000' }],
+        }),
+      ),
+    ).toEqual({ accepted: true });
+  });
+
   it('refuses an empty basket', () => {
     expect(judgeQuoteRequestSource(claim({ basketLines: [] }))).toEqual({ accepted: false, reason: 'no-agreed-line' });
   });

@@ -22,9 +22,18 @@ WORKDIR /app
 # asks pnpm instead of keeping a second copy of the answer here. The list this replaced had
 # already drifted twice in `backend/Dockerfile` and was missing two members here, and 63 more
 # module packages are coming. See `scripts/collect-workspace-manifests.sh`.
+#
+# The collector runs over the paths this image builds from — the workspace description, the
+# admin and every package under `packages/` — and not over the whole build context, so the
+# backend's and the storefront's sources never enter this build. The members it does not see
+# are members the install below does not ask for (`--filter admin...`), and a member added
+# under `packages/` is still found with nothing edited here.
 FROM base AS manifests
 WORKDIR /ctx
-COPY . .
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY scripts/collect-workspace-manifests.sh scripts/
+COPY admin/package.json admin/
+COPY packages/ packages/
 RUN sh scripts/collect-workspace-manifests.sh /manifests
 
 FROM base AS build
@@ -72,6 +81,13 @@ RUN origin="${VITE_API_BASE_URL:-http://localhost:3001}" && sed "s|\${ADMIN_API_
 
 # --- Runtime: static files behind nginx ---
 FROM nginx:1.27-alpine AS run
+# nginx runs as the image's own unprivileged `nginx` user rather than as root. Three things
+# follow: the `user` directive goes (only root can switch users), the pid file moves to
+# /tmp, and the cache directory that holds nginx's temporary files becomes that user's.
+# The server listens on 8080, because only root may bind a port below 1024.
+RUN sed -i -e '/^user /d' -e 's|^pid .*|pid /tmp/nginx.pid;|' /etc/nginx/nginx.conf \
+  && chown -R nginx:nginx /var/cache/nginx
 COPY --from=build /tmp/admin-nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/admin/dist /usr/share/nginx/html
-EXPOSE 80
+USER nginx
+EXPOSE 8080
