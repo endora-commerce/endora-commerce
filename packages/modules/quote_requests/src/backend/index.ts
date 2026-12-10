@@ -658,8 +658,8 @@ export function registerModule(ctx: ModuleContext): void {
             bell: lazyPort<AdminNotificationRecordPort<EntityManager>>(ctx, 'adminNotificationRecordPort'),
             centre: lazyPort<CustomerNotificationRecordPort<EntityManager>>(ctx, 'customerNotificationRecordPort'),
             push: lazyPort<CustomerPushPort>(ctx, 'customerPushPort'),
-            translate: (key, language, params) =>
-              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('quote_requests', key, language, params),
+            translate: (key, language, params, options) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('quote_requests', key, language, params, options),
             sender: () => ctx.cradle<QuoteRequestsCradle>().transactionalEmailSenderAccessor(),
             salesChannels: {
               getById: (id) => ctx.cradle<QuoteRequestsCradle>().salesChannelResolutionPort.getById(id),

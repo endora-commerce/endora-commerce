@@ -120,6 +120,13 @@ export interface InvitationServiceDeps {
    */
   readonly resolveEmailLanguage?: () => Promise<SupportedLanguage>;
   /**
+   * The sales channel the invitation is for — the one its accept link is built
+   * on, `currentSalesChannel()` by default — whose wording its role label uses
+   * (spec 206, FR-008). Named explicitly: an operator invites from an admin
+   * path, whose ambient scope is the instance, and the invitee is a buyer.
+   */
+  readonly invitationChannel?: () => string | null;
+  /**
    * `specs/189-command-middleware/` D-296.15 — this module's grant to claim
    * `customer_account.create` as the invitee's own write, from
    * `ctx.buyerSelfServiceCallGrant` in `registerModule`. Passed as the
@@ -299,7 +306,8 @@ export class InvitationService {
     const english = PREDEFINED_ROLE_ENGLISH_NAMES[role.kind];
     if (!this.deps.translate) return english;
     const key = `organizationRoles.${role.kind}.name`;
-    const text = await this.deps.translate(key, language);
+    const channel = this.deps.invitationChannel ? this.deps.invitationChannel() : (currentSalesChannel()?.id ?? null);
+    const text = await this.deps.translate(key, language, undefined, { channel });
     return text === key || text === `organizations.${key}` ? english : text;
   }
 

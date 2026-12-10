@@ -371,12 +371,20 @@ export const ImportTranslationsResponseSchema = dataEnvelope(
  */
 export const TRANSLATIONS_CHANGED_EVENT = 'i18n.translations.changed';
 
-export const TranslationsChangedEventPayloadSchema = z.object({
-  surface: TranslationSurfaceSchema,
-  language: TranslationLanguageSchema,
-  /** A consumer caching instance wording ignores `channel`. */
-  scope: z.enum(['instance', 'channel']),
-});
+export const TranslationsChangedEventPayloadSchema = z.union([
+  z.object({
+    surface: TranslationSurfaceSchema,
+    language: TranslationLanguageSchema,
+    /** A consumer caching instance wording ignores `channel`. */
+    scope: z.enum(['instance', 'channel']),
+  }),
+  /**
+   * A full drop (spec 206, WP-6): a reconnect that may have missed messages, a
+   * message `_i18n` could not read, a reset after a reconcile. It names no
+   * language and no surface; every derived cache drops everything.
+   */
+  z.object({ scope: z.literal('all') }).strict(),
+]);
 export type TranslationsChangedEventPayload = z.infer<typeof TranslationsChangedEventPayloadSchema>;
 
 /** The cross-process message `_i18n` publishes after an override Command commits. */

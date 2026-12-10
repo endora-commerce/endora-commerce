@@ -6,6 +6,7 @@ import {
   type AdminNotificationRecordPort,
   type EmailMailerPort,
   type SupportedLanguage,
+  type TranslateOptions,
 } from '@endora-commerce/contracts';
 import { noopOrgTemplateEmail, type OrgTemplateEmail } from './org-template-email.js';
 import { organizationsProse, type OrganizationsTranslate } from './organizations-prose.js';
@@ -44,6 +45,14 @@ export interface OrgRegistrationNotifierDeps {
   /** The language the e-mail is written in. Absent, `LANGUAGE_FALLBACK`. */
   resolveLanguage?: () => Promise<SupportedLanguage>;
 }
+
+/**
+ * Spec 206 (FR-008, research R16) — the e-mail goes to the shop's recipients,
+ * which FR-008 puts at instance scope with every message addressed to
+ * administrators. It is sent while the buyer's registration request is open,
+ * whose ambient scope would be that request's channel, so it says so.
+ */
+const STAFF_WORDING: TranslateOptions = { channel: null };
 
 export class OrgRegistrationNotifier {
   constructor(private readonly deps: OrgRegistrationNotifierDeps) {}
@@ -124,12 +133,15 @@ export class OrgRegistrationNotifier {
         ? 'notifications.newRegistration.status.pending'
         : 'notifications.newRegistration.status.active',
       language,
+      undefined,
+      STAFF_WORDING,
     );
     const subject = await organizationsProse(
       this.deps.translate,
       'notifications.newRegistration.title',
       language,
       { name: org.name },
+      STAFF_WORDING,
     );
     const text = await organizationsProse(
       this.deps.translate,
@@ -137,6 +149,7 @@ export class OrgRegistrationNotifier {
       language,
       // A registration creates a company, which always has a tax ID.
       { name: org.name, taxId: org.taxId ?? '', status: statusLabel, linkPath: `/organizations/${org.id}` },
+      STAFF_WORDING,
     );
     for (const to of recipients) {
       const messageId = `organization.registered.${org.id}.${to.toLowerCase()}`;
