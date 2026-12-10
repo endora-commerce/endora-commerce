@@ -2,9 +2,8 @@
 
 **Feature Branch**: `feat/209-quote-led-crm`
 **Created**: 2026-12-08
-**Status**: Accepted 2026-12-10 by the product owner, with one condition before merge: FR-023's
-editing of tags and custom fields on the quote page is built but not asserted by a test (tasks.md
-T081). Every other FR, user story and success criterion is accepted against the code and its
+**Status**: Accepted 2026-12-10 by the product owner. The one condition before merge, a test for
+FR-023's editing of tags and custom fields on the quote page (tasks.md T081), is met. Every other FR, user story and success criterion is accepted against the code and its
 tests (tasks.md *FR → test*). 143 is amended as § *Amendment of 143* says (T080).
 History: Draft until then. The owner's decisions of 2026-12-08 are carried in *Clarifications*. Clarify
 round 1 (Q1 – Q12) was answered by the owner on 2026-12-08 and is folded into the requirements.
