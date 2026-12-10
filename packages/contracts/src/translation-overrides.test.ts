@@ -31,6 +31,7 @@ import {
   TranslationsChangedEventPayloadSchema,
   TranslationsChangedSignalSchema,
   TranslationSummaryResponseSchema,
+  storefrontTranslationCacheTags,
 } from './translation-overrides.js';
 
 const CHANNEL = '0b6f3f5e-2c1d-4d6e-9a3b-6a1f0c2d3e4f';
@@ -341,5 +342,19 @@ describe('TranslationFormsSchema — the per-form length limit', () => {
 
   it('refuses a 5 MB form without reading it as a message', () => {
     expect(TranslationFormsSchema.safeParse({ other: 'x'.repeat(5_000_000) }).success).toBe(false);
+  });
+});
+
+// One spelling of the storefront's cache tags, shared by the storefront's read (WP-8) and the
+// backend's revalidation (WP-7).
+describe('storefrontTranslationCacheTags', () => {
+  it('names the language, and the channel when there is one', () => {
+    expect(storefrontTranslationCacheTags('pl', 'b2b')).toEqual(['i18n:storefront:pl', 'i18n:storefront:pl:b2b']);
+  });
+
+  it('names the language alone for instance wording', () => {
+    expect(storefrontTranslationCacheTags('de', undefined)).toEqual(['i18n:storefront:de']);
+    expect(storefrontTranslationCacheTags('de', null)).toEqual(['i18n:storefront:de']);
+    expect(storefrontTranslationCacheTags('de', '')).toEqual(['i18n:storefront:de']);
   });
 });
