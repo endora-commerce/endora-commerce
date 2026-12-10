@@ -167,13 +167,14 @@ FR-055 · US2-5.
 **Verify**: targeted module tests for each touched module;
 `pnpm --filter backend exec vitest run test/integration/customer_notifications test/integration/admin_actions`.
 
-**As built (WP-6)**: the T060 inventory is in the PR. FR-008's last sentence decides two senders the
-task list did not name: the contact-form e-mail and the forms shop notification go to the shop's
-recipients and are asked for instance wording explicitly (the contact form is sent inside a
-storefront request, whose ambient scope would be its channel). The ruling on the palette widened
+**As built (WP-6)**: the T060 inventory is in the PR. FR-008's last sentence decides three senders the
+task list did not name: the contact-form e-mail, the forms shop notification and the
+organization-registration e-mail go to the shop's recipients and are asked for instance wording
+explicitly (the contact form and the registration e-mail are sent inside a buyer's request, whose
+ambient scope would be its channel). The ruling on the palette widened
 `GET /api/v1/admin/admin-actions` and global search to every enabled language, through
 `isEnabledTranslationLanguage` on the kernel barrel. Documents (order, invoice and quote PDFs) and
-the organization-registration notifier are left for a follow-up, #2444.
+rich rendering of the forms e-mails are left for a follow-up, #2444.
 
 ---
 

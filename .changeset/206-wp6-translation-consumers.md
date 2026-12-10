@@ -11,7 +11,7 @@
 "@endora-commerce/mod-catalog": patch
 "@endora-commerce/mod-crm": patch
 "@endora-commerce/mod-customers": patch
-"@endora-commerce/mod-organizations": patch
+"@endora-commerce/mod-organizations": minor
 "@endora-commerce/mod-projects": patch
 "@endora-commerce/mod-tasks": patch
 ---
@@ -40,5 +40,8 @@ Backend consumers of operator-edited translations (`specs/206-module-translation
 - `mod-pwa`: an order status push is worded for the channel it is sent on.
 - `mod-quote-requests`: a quote push is worded for the request's channel, or for the system default
   channel of a request raised with none.
+- `mod-organizations`: the new-registration e-mail to the shop's recipients asks for instance
+  wording (it is sent inside the buyer's registration request); `organizationsProse` and
+  `OrganizationsTranslate` take optional translate options.
 - `mod-catalog`, `mod-crm`, `mod-customers`, `mod-organizations`, `mod-projects`, `mod-tasks`: their
   global-search providers take any translation language.
