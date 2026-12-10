@@ -211,4 +211,70 @@ describe('StorefrontCatalogue — ensureFresh, what the editor calls', () => {
     await Promise.all([catalogue.ensureFresh(), catalogue.ensureFresh(), catalogue.ensureFresh()]);
     expect(calls).toHaveLength(1);
   });
+
+  it('backs off for a minute after a failed pull, serving the stored copy without waiting', async () => {
+    let now = 10 * 60_000;
+    const storage = memoryStorage({ hash: PAYLOAD.hash, fetchedAt: new Date(0), languages: catalogueLanguagesOf(PAYLOAD.locales) });
+    const { fetchFn, calls } = storefront(() => new Response('down', { status: 503 }));
+    const catalogue = new StorefrontCatalogue({ storage, baseUrl: () => BASE, fetchFn, now: () => now });
+    expect((await catalogue.ensureFresh()).reachable).toBe(false);
+    expect(calls).toHaveLength(1);
+    now += 30_000;
+    const during = await catalogue.ensureFresh();
+    expect(calls).toHaveLength(1);
+    expect(during.reachable).toBe(false);
+    expect(during.catalogue?.hash).toBe(PAYLOAD.hash);
+    now += 30_001;
+    await catalogue.ensureFresh();
+    expect(calls).toHaveLength(2);
+  });
+
+  it('the explicit refresh does not back off', async () => {
+    const { fetchFn, calls } = storefront(() => new Response('down', { status: 503 }));
+    const catalogue = new StorefrontCatalogue({ storage: memoryStorage(), baseUrl: () => BASE, fetchFn, now: () => 0 });
+    await expect(catalogue.refresh()).rejects.toBeInstanceOf(StorefrontCatalogueUnavailable);
+    await expect(catalogue.refresh()).rejects.toBeInstanceOf(StorefrontCatalogueUnavailable);
+    expect(calls).toHaveLength(2);
+  });
+});
+
+describe('StorefrontCatalogue — a hostile or broken storefront answer', () => {
+  it('refuses to follow a redirect', async () => {
+    const inits: RequestInit[] = [];
+    const fetchFn = (async (_input: string | URL | Request, init?: RequestInit) => {
+      inits.push(init ?? {});
+      return ok();
+    }) as typeof fetch;
+    await new StorefrontCatalogue({ storage: memoryStorage(), baseUrl: () => BASE, fetchFn }).refresh();
+    expect(inits[0]!.redirect).toBe('error');
+  });
+
+  it('refuses a body over the size cap, by its declared length or by what arrives', async () => {
+    const big = JSON.stringify(PAYLOAD);
+    for (const headers of [{ 'Content-Length': String(big.length) }, {}]) {
+      const { fetchFn } = storefront(() => new Response(big, { status: 200, headers }));
+      const storage = memoryStorage();
+      const catalogue = new StorefrontCatalogue({ storage, baseUrl: () => BASE, fetchFn, maxBytes: 64 });
+      await expect(catalogue.refresh()).rejects.toBeInstanceOf(StorefrontCatalogueUnavailable);
+      expect(storage.writes).toBe(0);
+    }
+  });
+
+  it('keeps a pulled catalogue when storing it fails (another process stored it first), and reports it', async () => {
+    const storage = memoryStorage();
+    storage.replace = async () => {
+      throw new Error('duplicate key value violates unique constraint');
+    };
+    const failures: unknown[] = [];
+    const { fetchFn } = storefront(() => ok());
+    const catalogue = new StorefrontCatalogue({
+      storage,
+      baseUrl: () => BASE,
+      fetchFn,
+      onStoreFailed: (err) => failures.push(err),
+    });
+    const stored = await catalogue.refresh();
+    expect(stored.hash).toBe(PAYLOAD.hash);
+    expect(failures).toHaveLength(1);
+  });
 });
