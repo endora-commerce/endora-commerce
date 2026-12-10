@@ -10,6 +10,9 @@ body:
         change. A larger feature is designed as a specification before it is built;
         [CONTRIBUTING.md](https://github.com/endora-commerce/endora-commerce/blob/master/CONTRIBUTING.md)
         explains how that works and which changes need it.
+
+        Want to build it yourself? Comment `/take` on the issue to claim it — see
+        [Claiming an issue](https://github.com/endora-commerce/endora-commerce/blob/master/CONTRIBUTING.md#claiming-an-issue).
   - type: textarea
     id: problem
     attributes:

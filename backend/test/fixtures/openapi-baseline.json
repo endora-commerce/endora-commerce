@@ -4082,6 +4082,15 @@
         }
       }
     },
+    "/api/v1/admin/i18n/languages": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/i18n/reload": {
       "post": {
         "responses": {
