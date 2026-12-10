@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { describe, expect, it } from 'vitest';
-import { TranslationSnapshotStore } from './translation-snapshot.js';
+import { TRANSLATIONS_CHANGED_CHANNEL, TranslationSnapshotStore } from './translation-snapshot.js';
 
 /**
  * Spec 206 (FR-050, `plan.md` § Cache design) — a cold or just-invalidated
@@ -115,5 +115,79 @@ describe('TranslationSnapshotStore — the overlay layer is merged once per inva
     present = false;
     store.invalidateAll();
     expect(store.overlayFor('pl', 'orders')).toBeUndefined();
+  });
+});
+
+/**
+ * Review of #2443 — `languages.changed` reaches only the EventBus of the
+ * process that wrote, so that process tells the others over the translations
+ * channel and each re-reads its enabled set.
+ */
+describe('TranslationSnapshotStore — a change of the enabled languages reaches every process', () => {
+  const em = () => ({ execute: async () => [] }) as unknown as EntityManager;
+
+  it('publishes a languages signal on the translations channel', async () => {
+    const sent: Array<[string, string]> = [];
+    const store = new TranslationSnapshotStore({
+      em,
+      publisher: { publish: async (channel, message) => sent.push([channel, message]) },
+    });
+    await store.publishLanguagesChanged();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]![0]).toBe(TRANSLATIONS_CHANGED_CHANNEL);
+    expect(JSON.parse(sent[0]![1])).toMatchObject({ languages: true });
+  });
+
+  it("re-reads the languages on another process's signal, and not on its own", async () => {
+    let refreshed = 0;
+    const sent: string[] = [];
+    const a = new TranslationSnapshotStore({ em, publisher: { publish: async (_c, m) => sent.push(m) } });
+    const b = new TranslationSnapshotStore({ em, onLanguagesChanged: () => void (refreshed += 1) });
+    await a.publishLanguagesChanged();
+    b.handleMessage(sent[0]!);
+    expect(refreshed).toBe(1);
+    // Redis echoes a message to its publisher too; the origin tells it apart.
+    const own: string[] = [];
+    const self = new TranslationSnapshotStore({
+      em,
+      publisher: { publish: async (_c, m) => own.push(m) },
+      onLanguagesChanged: () => void (refreshed += 10),
+    });
+    await self.publishLanguagesChanged();
+    self.handleMessage(own[0]!);
+    expect(refreshed).toBe(1);
+  });
+
+  it('keeps the snapshots it holds on a languages signal', async () => {
+    let reads = 0;
+    const execute = async (sql: string): Promise<unknown[]> => {
+      if (sql.includes('"translation_bundles"')) reads += 1;
+      return [];
+    };
+    const store = new TranslationSnapshotStore({ em: () => ({ execute }) as unknown as EntityManager });
+    await store.get('pl');
+    store.handleMessage(JSON.stringify({ languages: true, origin: 'another-process' }));
+    await store.get('pl');
+    expect(reads).toBe(1);
+  });
+});
+
+describe('TranslationSnapshotStore — only enabled languages get a snapshot', () => {
+  it('answers an empty snapshot for a language that is not enabled, without reading or keeping one', async () => {
+    let reads = 0;
+    const execute = async (sql: string): Promise<unknown[]> => {
+      if (sql.includes('"translation_bundles"')) reads += 1;
+      return [];
+    };
+    const store = new TranslationSnapshotStore({
+      em: () => ({ execute }) as unknown as EntityManager,
+      isLanguageEnabled: (language) => language === 'en' || language === 'pl',
+    });
+    const snapshot = await store.get('zz');
+    expect(snapshot.bundles.size).toBe(0);
+    expect(snapshot.instance.size).toBe(0);
+    expect(reads).toBe(0);
+    await store.get('pl');
+    expect(reads).toBe(1);
   });
 });
