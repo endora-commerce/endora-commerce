@@ -159,6 +159,100 @@ describe('CommandMiddlewareRegistry — register and seal (189 T010)', () => {
   });
 });
 
+/**
+ * Issue #1977: sealing applies the manifest rules to every composed
+ * declaration, so a manifest that never went through `defineModuleManifest`
+ * is held to the same budgets and filter grammar.
+ */
+describe('CommandMiddlewareRegistry — declaration rules at seal (issue #1977)', () => {
+  // Declarations as a hand-built manifest might carry them: unchecked shapes.
+  const unchecked = (declaration: Record<string, unknown>): Declared => declaration as unknown as Declared;
+
+  it('refuses an admit timeoutMs above the admit maximum, naming the module', () => {
+    const registry = new CommandMiddlewareRegistry();
+    registry.register('acme_hold', [admit('hold')]);
+    const error = catchError(() =>
+      registry.seal(input([{ moduleId: 'acme_hold', id: 'hold', phase: 'admit', actions: '*', timeoutMs: 501 }])),
+    );
+    expect(error.message).toMatch(/acme_hold.*hold.*timeoutMs of 501.*500 ms/);
+  });
+
+  it('refuses an observe timeoutMs above the observe maximum, naming the module', () => {
+    const registry = new CommandMiddlewareRegistry();
+    registry.register('acme_pkg', [observe('timing')]);
+    const error = catchError(() =>
+      registry.seal(
+        input([{ moduleId: 'acme_pkg', id: 'timing', phase: 'observe', actions: '*', timeoutMs: 5001 }], {
+          origins: { acme_pkg: 'package' },
+        }),
+      ),
+    );
+    expect(error.message).toMatch(/acme_pkg.*timing.*timeoutMs of 5001.*5000 ms/);
+  });
+
+  it.each([
+    ['an entry outside the filter grammar', { actions: ['Organization.Register'] }],
+    ['an empty filter list', { actions: [] }],
+    ['a non-positive timeoutMs', { actions: '*', timeoutMs: 0 }],
+    ['an unknown key', { actions: '*', retries: 3 }],
+  ])('refuses a declaration with %s, naming the module and the middleware', (_label, shape) => {
+    const registry = new CommandMiddlewareRegistry();
+    registry.register('acme_pkg', [observe('timing')]);
+    const error = catchError(() =>
+      registry.seal(input([unchecked({ moduleId: 'acme_pkg', id: 'timing', phase: 'observe', ...shape })])),
+    );
+    expect(error.message).toMatch(/acme_pkg.*timing/);
+  });
+
+  it('refuses one id declared twice by a module, though it registered once', () => {
+    const registry = new CommandMiddlewareRegistry();
+    registry.register('acme_pkg', [observe('timing')]);
+    const error = catchError(() =>
+      registry.seal(
+        input([
+          { moduleId: 'acme_pkg', id: 'timing', phase: 'observe', actions: '*' },
+          { moduleId: 'acme_pkg', id: 'timing', phase: 'observe', actions: ['organization.'] },
+        ]),
+      ),
+    );
+    expect(error.message).toMatch(/acme_pkg.*timing.*twice/);
+  });
+
+  it('refuses a filter entry a shorter prefix in the same list covers', () => {
+    const registry = new CommandMiddlewareRegistry();
+    registry.register('acme_pkg', [observe('timing')]);
+    const error = catchError(() =>
+      registry.seal(
+        input([{ moduleId: 'acme_pkg', id: 'timing', phase: 'observe', actions: ['organization.', 'organization.register'] }]),
+      ),
+    );
+    expect(error.message).toMatch(/acme_pkg.*timing.*already covers/);
+  });
+
+  it('accepts a declaration at the phase maximum', () => {
+    const registry = new CommandMiddlewareRegistry();
+    registry.register('acme_hold', [admit('hold'), observe('timing')]);
+    registry.seal(
+      input([
+        { moduleId: 'acme_hold', id: 'hold', phase: 'admit', actions: ['organization.register'], timeoutMs: 500 },
+        { moduleId: 'acme_hold', id: 'timing', phase: 'observe', actions: '*', timeoutMs: 5000 },
+      ]),
+    );
+    expect(registry.isSealed).toBe(true);
+  });
+
+  it('does not judge the declarations of a module this composition does not compose', () => {
+    const registry = new CommandMiddlewareRegistry();
+    expect(() =>
+      registry.seal({
+        declarations: [{ moduleId: 'acme_absent', id: 'timing', phase: 'observe', actions: '*', timeoutMs: 9000 }],
+        moduleDependencies: {},
+        origins: {},
+      }),
+    ).not.toThrow();
+  });
+});
+
 describe('CommandMiddlewareRegistry — admit order (189 T010, FR-030, FR-031)', () => {
   function twoAdmits(
     a: CommandMiddlewareDeclaration['actions'],
@@ -295,9 +389,12 @@ describe('CommandMiddlewareRegistry — declared erasures (189 D-296.11, FR-063;
   });
 
   it('refuses an erasure an admit names exactly — a legal hold — and only that one', () => {
-    const registry = refusingAll(['customer_account.', 'customer_account.anonymized']);
+    // A prefix beside the exact listing: the manifest rules refuse an entry a
+    // prefix in the same list covers, so the prefix is another object type's.
+    const registry = refusingAll(['organization.', 'customer_account.anonymized']);
     expect(refusedBy(registry, 'customer_account.anonymized')).toBe(REFUSE);
     expect(refusedBy(registry, 'organization.anonymized')).toBeNull();
+    expect(refusedBy(registry, 'organization.update')).toBe(REFUSE);
   });
 
   it('applies only exact listings to a Command running under an erasure', () => {
@@ -319,7 +416,7 @@ describe('CommandMiddlewareRegistry — declared erasures (189 D-296.11, FR-063;
     expect(refusingAll('*').plan()[0]!.erasures).toEqual([]);
     expect(refusingAll(['customer_account.', 'organization.']).plan()[0]!.erasures).toEqual([]);
     expect(
-      refusingAll(['organization.anonymized', 'customer_account.', 'customer_account.anonymized']).plan()[0]!.erasures,
+      refusingAll(['organization.anonymized', 'address.', 'customer_account.anonymized']).plan()[0]!.erasures,
     ).toEqual(['customer_account.anonymized', 'organization.anonymized']);
   });
 
