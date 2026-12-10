@@ -71,6 +71,12 @@ export interface CatalogueLanguageSnapshot {
 }
 
 export interface TranslationCatalogueDeps {
+  /**
+   * Which surface this catalogue answers (spec 206 WP-7): `platform` — module
+   * bundles, by module id; `storefront` — the storefront catalogue, one
+   * namespace `storefront`. Default `platform`.
+   */
+  readonly surface?: TranslationSurface;
   /** The owner bundles and overlay files of a language (the snapshot store). */
   readonly snapshot: (language: string) => Promise<CatalogueLanguageSnapshot>;
   /** Whether a module's keys are served (both presence axes). */
@@ -111,6 +117,50 @@ export interface TranslationLanguageSummary {
   readonly statusCounts: Record<TranslationOverrideStatus, number>;
 }
 
+/** A language's summary with the counts behind its ratios. */
+export interface CountedLanguageSummary extends TranslationLanguageSummary {
+  readonly keyCount: number;
+  readonly translatedCount: number;
+}
+
+/**
+ * One summary over several surfaces (spec 206 WP-7): `overall` over every
+ * key of every surface, `bySurface` one entry each, modules and status counts
+ * side by side (a module id is never `storefront`'s namespace).
+ */
+export function mergeLanguageSummaries(
+  surfaces: ReadonlyArray<readonly CountedLanguageSummary[]>,
+): { languages: TranslationLanguageSummary[] } {
+  const byLanguage = new Map<string, CountedLanguageSummary[]>();
+  for (const summaries of surfaces) {
+    for (const summary of summaries) {
+      const list = byLanguage.get(summary.language) ?? [];
+      list.push(summary);
+      byLanguage.set(summary.language, list);
+    }
+  }
+  const languages: TranslationLanguageSummary[] = [];
+  for (const [language, parts] of byLanguage) {
+    let keys = 0;
+    let translated = 0;
+    const bySurface: Partial<Record<TranslationSurface, number>> = {};
+    const byModule: Record<string, number> = {};
+    const statusCounts = Object.fromEntries(TRANSLATION_OVERRIDE_STATUSES.map((status) => [status, 0])) as Record<
+      TranslationOverrideStatus,
+      number
+    >;
+    for (const part of parts) {
+      keys += part.keyCount;
+      translated += part.translatedCount;
+      Object.assign(bySurface, part.completeness.bySurface);
+      Object.assign(byModule, part.completeness.byModule);
+      for (const status of TRANSLATION_OVERRIDE_STATUSES) statusCounts[status] += part.statusCounts[status];
+    }
+    languages.push({ language, completeness: { overall: ratio(translated, keys), bySurface, byModule }, statusCounts });
+  }
+  return { languages };
+}
+
 type Forms = Readonly<Record<string, string>>;
 
 /** Override rows of one scope, by namespace, language and base key. */
@@ -131,12 +181,16 @@ const LAYER_ORDER: readonly ('channel' | 'instance' | 'overlay' | 'default')[] =
 ];
 
 export class TranslationCatalogue {
-  constructor(private readonly deps: TranslationCatalogueDeps) {}
+  readonly surface: TranslationSurface;
+
+  constructor(private readonly deps: TranslationCatalogueDeps) {
+    this.surface = deps.surface ?? 'platform';
+  }
 
   /** The rows of the list, filtered, searched and paged (FR-020, FR-021). */
   async list(query: ListTranslationsQuery): Promise<TranslationListPage> {
     const empty = { items: [], total: 0, page: query.page, pageSize: query.pageSize };
-    if (query.surface !== 'platform') return empty;
+    if (query.surface !== this.surface) return empty;
     const languages = query.languages ?? [...this.deps.enabledLanguages()];
     const namespaces = query.namespace === undefined ? undefined : new Set(query.namespace);
     const channelId = query.scope === 'instance' ? null : query.scope;
@@ -174,7 +228,7 @@ export class TranslationCatalogue {
 
   /** One key with its references, required forms and layer chain per language. */
   async entry(query: TranslationEntryQuery): Promise<TranslationEntry | null> {
-    if (query.surface !== 'platform') return null;
+    if (query.surface !== this.surface) return null;
     const languages = [...this.deps.enabledLanguages()];
     const channelId = query.scope === 'instance' ? null : query.scope;
     const loaded = await this.load(languages, { namespace: query.namespace, key: query.key, channel: channelId });
@@ -197,12 +251,18 @@ export class TranslationCatalogue {
 
   /** Completeness and status counts per enabled language (FR-012, FR-043). */
   async summary(): Promise<{ languages: TranslationLanguageSummary[] }> {
+    const counted = await this.summaryWithCounts();
+    return { languages: counted.map(({ keyCount: _keyCount, translatedCount: _translatedCount, ...summary }) => summary) };
+  }
+
+  /** The summary with the counts its ratios came from, so two surfaces can be merged. */
+  async summaryWithCounts(): Promise<CountedLanguageSummary[]> {
     const languages = [...this.deps.enabledLanguages()];
     const loaded = await this.load(languages, { channel: 'all' });
     const keys = this.keysOf(loaded.snapshots, undefined);
     const rows = await this.deps.readOverrides({ channel: 'all' });
 
-    const summaries: TranslationLanguageSummary[] = [];
+    const summaries: CountedLanguageSummary[] = [];
     for (const language of languages) {
       const perModule = new Map<string, { translated: number; total: number }>();
       let translated = 0;
@@ -227,13 +287,15 @@ export class TranslationCatalogue {
         language,
         completeness: {
           overall,
-          bySurface: { platform: overall },
+          bySurface: { [this.surface]: overall },
           byModule: Object.fromEntries([...perModule].map(([namespace, c]) => [namespace, ratio(c.translated, c.total)])),
         },
         statusCounts,
+        keyCount: keys.length,
+        translatedCount: translated,
       });
     }
-    return { languages: summaries };
+    return summaries;
   }
 
   /**
@@ -353,7 +415,7 @@ export class TranslationCatalogue {
       };
     }
     return {
-      surface: 'platform',
+      surface: this.surface,
       namespace: key.namespace,
       key: key.key,
       shape: key.shape,

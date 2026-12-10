@@ -10,6 +10,7 @@ import {
 import { enterSystemScope, subscribeWhenReady, type HandshakeAwareSubscriber } from '@endora-commerce/platform/kernel';
 import { ChannelDeltaCache, groupOverrideRows, type ChannelOverrideRow } from './channel-delta.js';
 import { mergeOverlayOverrides, type OverlayOverrideSource } from './overlay-override-loader.js';
+import { StorefrontDeltaCache, type StorefrontOverrideRow } from './storefront-delta.js';
 import type { OverrideLayer } from './translation-resolver.js';
 
 /**
@@ -37,6 +38,8 @@ import type { OverrideLayer } from './translation-resolver.js';
  */
 
 export const TRANSLATIONS_CHANGED_CHANNEL = 'b2b:_i18n:translations-changed';
+/** The one namespace of the storefront surface — overlay files name it `storefront.<language>.json`. */
+export const STOREFRONT_NAMESPACE = 'storefront';
 export { TRANSLATIONS_CHANGED_EVENT };
 /** Degraded-mode fallback, `custom-field-definitions-cache.ts`' figure. */
 export const TRANSLATION_SNAPSHOT_TTL_MS = 5_000;
@@ -95,6 +98,8 @@ interface Entry {
 
 export class TranslationSnapshotStore {
   readonly channelDeltas: ChannelDeltaCache;
+  /** Spec 206 WP-7 — what the storefront delivery route serves, per language and channel. */
+  readonly storefrontDeltas: StorefrontDeltaCache;
   private readonly entries = new Map<string, Entry>();
   /** The fill under way per language, and the generation it started under. */
   private readonly inflight = new Map<string, { generation: number; promise: Promise<TranslationSnapshot> }>();
@@ -112,6 +117,13 @@ export class TranslationSnapshotStore {
     this.now = options.now ?? (() => Date.now());
     this.channelDeltas = new ChannelDeltaCache({
       load: (language, salesChannelId) => this.loadChannelRows(language, salesChannelId),
+      maxAgeMs: () => (this.isLive() ? null : TRANSLATION_SNAPSHOT_TTL_MS),
+      now: this.now,
+    });
+    this.storefrontDeltas = new StorefrontDeltaCache({
+      load: (language, salesChannelId) => this.loadStorefrontRows(language, salesChannelId),
+      overlay: (language) => this.mergedOverlay().entries.get(language)?.get(STOREFRONT_NAMESPACE),
+      isLanguageEnabled: (language) => this.options.isLanguageEnabled?.(language) ?? true,
       maxAgeMs: () => (this.isLive() ? null : TRANSLATION_SNAPSHOT_TTL_MS),
       now: this.now,
     });
@@ -170,6 +182,7 @@ export class TranslationSnapshotStore {
   invalidateAll(): void {
     this.invalidate();
     this.channelDeltas.invalidate();
+    this.storefrontDeltas.invalidate();
   }
 
   /**
@@ -242,6 +255,8 @@ export class TranslationSnapshotStore {
     if (change.surface === 'platform') {
       if (change.salesChannelId === null) this.invalidate(change.language);
       else this.channelDeltas.invalidate({ language: change.language, salesChannelId: change.salesChannelId });
+    } else {
+      this.storefrontDeltas.invalidate({ language: change.language, salesChannelId: change.salesChannelId });
     }
     this.options.emit?.({
       surface: change.surface,
@@ -321,6 +336,38 @@ export class TranslationSnapshotStore {
       overlay,
       instance,
     };
+  }
+
+  /**
+   * The override revision and the storefront rows of a language — the
+   * instance rows and, with a channel, that channel's — in one statement, so
+   * the revision and the rows come from one MVCC snapshot.
+   */
+  private async loadStorefrontRows(
+    language: string,
+    salesChannelId: string | null,
+  ): Promise<{ revision: number; rows: StorefrontOverrideRow[] }> {
+    const joined = (await this.options.em().execute(
+      `select r."value" as "revision", o."key", o."shape", o."forms", o."status", o."sales_channel_id" ` +
+        `from "translation_override_revision" r ` +
+        `left join "translation_overrides" o on o."surface" = 'storefront' and o."language" = ? ` +
+        `and (o."sales_channel_id" is null or o."sales_channel_id" = ?) ` +
+        `where r."id" = 1`,
+      [language, salesChannelId],
+    )) as Array<{
+      revision: string | number;
+      key: string | null;
+      shape: StorefrontOverrideRow['shape'];
+      forms: Record<string, string>;
+      status: StorefrontOverrideRow['status'];
+      sales_channel_id: string | null;
+    }>;
+    const rows: StorefrontOverrideRow[] = [];
+    for (const row of joined) {
+      if (row.key === null) continue;
+      rows.push({ key: row.key, shape: row.shape, forms: row.forms, status: row.status, salesChannelId: row.sales_channel_id });
+    }
+    return { revision: joined[0] ? Number(joined[0].revision) : 0, rows };
   }
 
   private async loadChannelRows(language: string, salesChannelId: string): Promise<ChannelOverrideRow[]> {

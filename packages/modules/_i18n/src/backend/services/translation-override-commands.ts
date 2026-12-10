@@ -11,6 +11,7 @@ import {
   type TranslationOverrideStatus,
   type TranslationRow,
   type TranslationShape,
+  type TranslationSurface,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -55,7 +56,8 @@ type Forms = Readonly<Record<string, string>>;
 export interface TranslationOverrideCommandsDeps {
   readonly commandBus: Pick<CommandBus, 'run'>;
   readonly em: () => EntityManager;
-  readonly catalogue: TranslationCatalogue;
+  /** The catalogue of a surface: module bundles, or the storefront's (spec 206 WP-7). */
+  readonly catalogueFor: (surface: TranslationSurface) => TranslationCatalogue;
   readonly isLanguageEnabled: (language: string) => boolean;
   /** Whether a sales channel exists and is active. */
   readonly isChannelActive: (salesChannelId: string) => Promise<boolean>;
@@ -63,6 +65,11 @@ export interface TranslationOverrideCommandsDeps {
   readonly publishChange: (change: TranslationChange) => Promise<void>;
   /** Re-derive statuses after an instance write (the channel rows beneath it). */
   readonly deriveStatuses: (scope: OverrideStatusScope) => Promise<OverrideStatusRunResult>;
+  /**
+   * After a storefront change committed: post the storefront's cache tags
+   * (spec 206 WP-7, FR-052). Best effort; never fails the write.
+   */
+  readonly revalidateStorefront?: (change: { language: string; salesChannelId: string | null }) => Promise<void>;
 }
 
 interface OverrideRecord {
@@ -101,7 +108,7 @@ export class TranslationOverrideCommands {
     await this.requireChannel(body.salesChannelId);
     const key = await this.requireKey(body);
 
-    const reference = await this.deps.catalogue.referenceFor(key, body.language);
+    const reference = await this.deps.catalogueFor(body.surface).referenceFor(key, body.language);
     const findings = validateOverride({ language: body.language, shape: key.shape, forms: body.forms, reference });
     if (findings.errors.length > 0) {
       throw new HttpError(422, i18nErrorCodes.TRANSLATION_OVERRIDE_INVALID, 'The override does not pass validation.', {
@@ -129,10 +136,11 @@ export class TranslationOverrideCommands {
           const inserted = (await tx.execute(
             `insert into "translation_overrides" ("id", "surface", "namespace", "key", "language", "sales_channel_id", ` +
               `"shape", "forms", "base_hash", "base_forms_at_save", "status", "revision", "created_at", "updated_at", "updated_by") ` +
-              `values (?, 'platform', ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, 'current', 1, now(), now(), ?) ` +
+              `values (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, 'current', 1, now(), now(), ?) ` +
               `on conflict do nothing returning ${COLUMNS}`,
             [
               objectId,
+              body.surface,
               body.namespace,
               body.key,
               body.language,
@@ -161,7 +169,7 @@ export class TranslationOverrideCommands {
       },
     });
     await this.afterCommit(body, revision);
-    const row = await this.deps.catalogue.row(body.namespace, body.key, body.salesChannelId ?? 'instance');
+    const row = await this.deps.catalogueFor(body.surface).row(body.namespace, body.key, body.salesChannelId ?? 'instance');
     return { row: row!, warnings: findings.warnings };
   }
 
@@ -207,7 +215,6 @@ export class TranslationOverrideCommands {
 
   /** `DELETE …/translations/orphan` — only an `orphaned` override; its key may be gone. */
   async deleteOrphan(body: TranslationOverrideIdentity): Promise<void> {
-    if (body.surface !== 'platform') throw notFound();
     await this.deleteWith(body, TRANSLATION_OVERRIDE_ACTIONS.deleted, (row) => {
       if (row.status !== 'orphaned') throw conflict();
     });
@@ -242,17 +249,21 @@ export class TranslationOverrideCommands {
 
   private async afterCommit(identity: TranslationOverrideIdentity, revision: number): Promise<void> {
     const change = {
-      surface: 'platform' as const,
+      surface: identity.surface,
       namespace: identity.namespace,
       language: identity.language,
       salesChannelId: identity.salesChannelId,
       revision,
     };
     await this.deps.publishChange(change);
+    if (identity.surface === 'storefront') {
+      await this.deps.revalidateStorefront?.({ language: identity.language, salesChannelId: identity.salesChannelId });
+    }
     if (identity.salesChannelId !== null) return;
     // What the channel overrides of this key inherit has moved: re-derive them,
     // and drop every process's delta of a channel whose row changed status.
     const result = await this.deps.deriveStatuses({
+      surface: identity.surface,
       namespace: identity.namespace,
       key: identity.key,
       language: identity.language,
@@ -260,6 +271,9 @@ export class TranslationOverrideCommands {
     for (const touched of result.touched) {
       if (touched.salesChannelId === null) continue;
       await this.deps.publishChange({ ...change, namespace: touched.namespace, salesChannelId: touched.salesChannelId });
+      if (identity.surface === 'storefront') {
+        await this.deps.revalidateStorefront?.({ language: touched.language, salesChannelId: touched.salesChannelId });
+      }
     }
   }
 
@@ -271,7 +285,7 @@ export class TranslationOverrideCommands {
 
   /** The catalogue key the identity names; a module that is off has none (404). */
   private async requireKey(identity: TranslationOverrideIdentity): Promise<CatalogueKey> {
-    const key = identity.surface === 'platform' ? await this.deps.catalogue.keyOf(identity.namespace, identity.key) : null;
+    const key = await this.deps.catalogueFor(identity.surface).keyOf(identity.namespace, identity.key);
     if (key === null) throw notFound();
     return key;
   }
@@ -326,7 +340,7 @@ export class TranslationOverrideCommands {
         return key.shape === 'plural' ? instance.forms : { other: instance.forms['other'] ?? '' };
       }
     }
-    const shipped = await this.deps.catalogue.shippedFormsOf(key, identity.language);
+    const shipped = await this.deps.catalogueFor(identity.surface).shippedFormsOf(key, identity.language);
     if (shipped === null) throw notFound();
     return shipped;
   }

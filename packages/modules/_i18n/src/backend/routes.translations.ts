@@ -11,11 +11,18 @@ import {
   type TranslationFinding,
   type TranslationRow,
   type TranslationScope,
+  type TranslationSurface,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { i18nErrorCodes } from '../manifest.js';
-import type { TranslationCatalogue, TranslationLanguageSummary, TranslationListPage } from './services/translation-catalogue.js';
+import {
+  mergeLanguageSummaries,
+  type TranslationCatalogue,
+  type TranslationLanguageSummary,
+  type TranslationListPage,
+} from './services/translation-catalogue.js';
+import { StorefrontCatalogueUnavailable, type StorefrontCatalogue } from './services/storefront-catalogue.js';
 import type { TranslationOverrideCommands } from './services/translation-override-commands.js';
 
 /**
@@ -29,6 +36,12 @@ import type { TranslationOverrideCommands } from './services/translation-overrid
  *   DELETE /api/v1/admin/i18n/translations/override         translations:write
  *   POST   /api/v1/admin/i18n/translations/override/review  translations:write
  *   DELETE /api/v1/admin/i18n/translations/orphan           translations:write
+ *   POST   /api/v1/admin/i18n/translations/storefront-catalogue/refresh
+ *                                                           translations:write (WP-7)
+ *
+ * Every route takes `surface=storefront` as well (spec 206 WP-7): its keys are
+ * the storefront catalogue's stored copy, which the list pulls afresh when it
+ * is older than its maximum age.
  *
  * The permission gate is the `preHandler`; the query or body is parsed in the
  * handler, after it, so a caller without the code is answered 403 whatever it
@@ -37,7 +50,10 @@ import type { TranslationOverrideCommands } from './services/translation-overrid
  */
 
 export interface TranslationEditorDeps {
-  readonly catalogue: TranslationCatalogue;
+  /** The catalogue of each surface. */
+  readonly catalogues: Readonly<Record<TranslationSurface, TranslationCatalogue>>;
+  /** The storefront key catalogue's pull and stored copy (WP-7). */
+  readonly storefrontCatalogue: StorefrontCatalogue;
   readonly commands: TranslationOverrideCommands;
   readonly requireAdmin: RequireAdminFactory;
   readonly resolveAdminContext: (req: FastifyRequest) => { adminUserId: string };
@@ -58,7 +74,14 @@ export async function registerTranslationEditorRoutes(app: FastifyInstance, deps
     }
   }
 
-  app.get(BASE, { preHandler: read }, async (request): Promise<{ data: TranslationListPage }> => {
+  app.get(
+    BASE,
+    { preHandler: read },
+    async (
+      request,
+    ): Promise<{
+      data: TranslationListPage & { storefrontCatalogue?: { fetchedAt: string | null; reachable: boolean } };
+    }> => {
     const query = ListTranslationsQuerySchema.parse(request.query ?? {});
     for (const language of query.languages ?? []) {
       if (!deps.isLanguageEnabled(language)) {
@@ -70,13 +93,26 @@ export async function registerTranslationEditorRoutes(app: FastifyInstance, deps
       }
     }
     await requireScope(query.scope);
-    return { data: await deps.catalogue.list(query) };
-  });
+    if (query.surface === 'storefront') {
+      // US7 — a stale or absent copy is pulled now; an unreachable storefront
+      // leaves the last known catalogue listed, with the notice.
+      const { catalogue, reachable } = await deps.storefrontCatalogue.ensureFresh();
+      const page = await deps.catalogues.storefront.list(query);
+      return {
+        data: {
+          ...page,
+          storefrontCatalogue: { fetchedAt: catalogue?.fetchedAt.toISOString() ?? null, reachable },
+        },
+      };
+    }
+    return { data: await deps.catalogues.platform.list(query) };
+  },
+  );
 
   app.get(`${BASE}/entry`, { preHandler: read }, async (request): Promise<{ data: TranslationEntry }> => {
     const query = GetTranslationEntryQuerySchema.parse(request.query ?? {});
     await requireScope(query.scope);
-    const entry = await deps.catalogue.entry(query);
+    const entry = await deps.catalogues[query.surface].entry(query);
     if (entry === null) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'No such translation key.');
     return { data: entry };
   });
@@ -85,9 +121,36 @@ export async function registerTranslationEditorRoutes(app: FastifyInstance, deps
     `${BASE}/summary`,
     { preHandler: read },
     async (): Promise<{ data: { languages: TranslationLanguageSummary[] } }> => ({
-      data: await deps.catalogue.summary(),
+      data: mergeLanguageSummaries(
+        await Promise.all([
+          deps.catalogues.platform.summaryWithCounts(),
+          deps.catalogues.storefront.summaryWithCounts(),
+        ]),
+      ),
     }),
   );
+
+  // WP-7 — pull the storefront catalogue now. Not a Command (owner ruling):
+  // it refreshes a cached copy of what the storefront ships, so it is logged
+  // and not audited.
+  app.post(`${BASE}/storefront-catalogue/refresh`, { preHandler: write }, async (request) => {
+    try {
+      const catalogue = await deps.storefrontCatalogue.refresh();
+      request.log.info(
+        { adminUserId: deps.resolveAdminContext(request).adminUserId, hash: catalogue.hash },
+        '[i18n] storefront catalogue refreshed',
+      );
+      return { data: { hash: catalogue.hash, fetchedAt: catalogue.fetchedAt.toISOString() } };
+    } catch (err) {
+      if (!(err instanceof StorefrontCatalogueUnavailable)) throw err;
+      request.log.warn({ err }, '[i18n] storefront catalogue refresh failed; the stored copy is kept');
+      throw new HttpError(
+        502,
+        i18nErrorCodes.STOREFRONT_CATALOGUE_UNAVAILABLE,
+        'The storefront catalogue could not be read; the stored copy is kept.',
+      );
+    }
+  });
 
   app.put(
     `${BASE}/override`,

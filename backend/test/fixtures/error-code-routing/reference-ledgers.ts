@@ -2927,6 +2927,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'in `details.findings` — the editor save today, the CSV import of WP-9 next. Sits in the ' +
       'platform block.',
   },
+  // `specs/206-module-translation-overrides/` WP-7 — the storefront surface.
+  STOREFRONT_CATALOGUE_UNAVAILABLE: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 206 WP-7 (FR-003) for a refresh of the storefront key catalogue that could not ' +
+      'read the running storefront (502); the stored copy stays. Sits in the platform block.',
+  },
 };
 
 /**
@@ -4181,5 +4188,14 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'belongs to whichever module ships it — every module\'s keys can be overridden, so the refusal ' +
       'is about texts of any owner and no module owns it. The platform\'s translation layer validates ' +
       'it with the contracts\' `validateOverride`.',
+  },
+
+  // ---- Spec 206 (WP-7) — the storefront surface (1).
+  STOREFRONT_CATALOGUE_UNAVAILABLE: {
+    tier: 'T3',
+    reason:
+      'The storefront key catalogue could not be read from the running storefront. The noun is the ' +
+      'storefront\'s message catalogue, which the storefront app ships and the platform\'s translation ' +
+      'layer copies — no backend module owns the storefront, so no module owns the refusal.',
   },
 };

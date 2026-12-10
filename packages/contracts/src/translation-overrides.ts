@@ -162,6 +162,14 @@ export const ListTranslationsResponseSchema = dataEnvelope(
     total: z.number().int().nonnegative(),
     page: z.number().int().min(1),
     pageSize: z.number().int().min(1).max(TRANSLATION_LIST_PAGE_SIZE_MAX),
+    /**
+     * `surface=storefront` only (WP-7): the stored copy of the storefront catalogue the rows
+     * come from — when it was read (`null`: never), and whether the storefront answered the
+     * last time it was asked. `reachable: false` is the editor's "last known texts" notice.
+     */
+    storefrontCatalogue: z
+      .object({ fetchedAt: isoDateTimeSchema.nullable(), reachable: z.boolean() })
+      .optional(),
   }),
 );
 export type ListTranslationsResponse = z.infer<typeof ListTranslationsResponseSchema>;
