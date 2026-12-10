@@ -59,6 +59,11 @@ export interface QuoteRequestRevisionSeparator {
   title: string;
   /** `null` = ungrouped. */
   groupId: string | null;
+  /**
+   * The group's name at this revision, so the History can name a group that
+   * held no line then (`separator_group`); absent reads as unknown.
+   */
+  groupName?: string | null;
   lineIndex: number;
   ordinal: number;
 }

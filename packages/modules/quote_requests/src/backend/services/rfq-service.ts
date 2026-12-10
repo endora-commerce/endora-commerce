@@ -41,6 +41,7 @@ import {
 import type { AssigneeEligibility } from './assignee-eligibility.js';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
+import type { QuoteRequestSeparator } from '../entities/quote-request-separator.entity.js';
 import {
   QuoteRequestEvent,
   type QuoteRequestEventType,
@@ -73,6 +74,14 @@ import { consolidateSeedLines } from './conversion-consolidation.js';
 import { convertToOrderAuditState } from './quote-request-audit-state.js';
 import { LINE_STORAGE_ORDER, loadArrangedQuoteLines, nonEmptyGroups, toLineGroup } from './line-order.js';
 import { planLineGrouping, type PlannedLineGroup } from './line-grouping.js';
+import { planSeparators, type SeparatorPlan } from './separator-placement.js';
+import {
+  customerSeparators,
+  loadQuoteSeparators,
+  orderSeparators,
+  toSeparatorReply,
+  writeSeparators,
+} from './quote-separators.js';
 import type { NegotiationPolicyService } from './negotiation-policy-service.js';
 import {
   CUSTOMER_EVENT_KEYS,
@@ -774,7 +783,12 @@ export class RfqService {
     // for the row's own write only. What was read here is what is rewritten —
     // every write to a request bumps its `version`, and `underRowLock` refuses
     // the change if the version it locks is not the one read here.
-    let rewrite: { existing: QuoteRequestItem[]; lines: QuoteRequestItemDraft[] } | null = null;
+    let rewrite: {
+      existing: QuoteRequestItem[];
+      lines: QuoteRequestItemDraft[];
+      separators: QuoteRequestSeparator[];
+      separatorPlan: SeparatorPlan;
+    } | null = null;
     if (body.items) {
       const productById = await this.#acquirableProductsById(
         body.items.map((it) => it.productId),
@@ -850,6 +864,17 @@ export class RfqService {
       // paired line keeps its group, a new line is ungrouped, no group changes;
       // positions follow the body order within each section.
       const grouping = planLineGrouping({ storedGroups, body: { items: body.items.map(() => ({})) }, pairedRows: paired });
+      // Spec 208 (research R-3, FR-022) — a customer body carries no
+      // separators: the stored ones are re-anchored to the lines they preceded.
+      const separators = await loadQuoteSeparators(em, rfq.id);
+      const separatorPlan = planSeparators({
+        storedGroups,
+        storedLines: existing,
+        storedSeparators: separators,
+        pairedRows: paired,
+        grouping,
+        body: {},
+      });
       const lines = body.items.map((lineInput, index): QuoteRequestItemDraft => {
         const product = productById.get(lineInput.productId)!;
         const row = paired[index] ?? null;
@@ -875,13 +900,16 @@ export class RfqService {
           // Threat model T5 — an omitted proposal on a paired line is kept.
           desiredUnitPrice: carriedProposal(lineInput.desiredUnitPrice, row),
           lineNote: lineInput.lineNote ?? null,
+          // Spec 208 (FR-002) — the representative's description is not the
+          // customer's to write: a paired line keeps it, a new line has none.
+          lineDescription: row?.lineDescription ?? null,
           lineCurrency,
           ...references[index]!,
           groupId: plannedGroupId(grouping.lines[index]!.group),
           position: grouping.lines[index]!.position,
         };
       });
-      rewrite = { existing, lines };
+      rewrite = { existing, lines, separators, separatorPlan };
     }
 
     await underRowLock(em, rfq, async () => {
@@ -911,6 +939,10 @@ export class RfqService {
         // `specs/199-quote-request-parties/` data-model I-1 — must never fire.
         assertLineCurrencies(rfq.currency, items);
         await em.persist(items).flush();
+        // No group changes on this path, so a planned group is a stored one.
+        await writeSeparators(em, rfq.id, rewrite.separators, rewrite.separatorPlan, (group) =>
+          group === null ? null : group.kind === 'existing' ? group.id : null,
+        );
       }
 
       rfq.currentRevisionNumber += 1;
@@ -1588,6 +1620,7 @@ export class RfqService {
     // order at all before (research R-1).
     const arranged = await loadArrangedQuoteLines(em, rfq.id);
     const items = arranged.lines;
+    const separators = orderSeparators(await loadQuoteSeparators(em, rfq.id), arranged.groups);
     const taxRate = await this.taxRateForOrganization(rfq.organizationId);
     const events = await em.find(
       QuoteRequestEvent,
@@ -1659,6 +1692,9 @@ export class RfqService {
       // Feature 159 — the admin editor needs every group, empty ones included;
       // a customer is shown only the groups holding a line (D2, FR-034).
       itemGroups: forAdmin ? arranged.groups.map(toLineGroup) : nonEmptyGroups(arranged),
+      // Spec 208 (contract §1.3) — in display order; a customer is shown none
+      // of a section holding no line (FR-023 as amended, D2).
+      separators: (forAdmin ? separators : customerSeparators(separators, items)).map(toSeparatorReply),
       // Feature 146 (threat model T7): the customer reply is built from an
       // explicit allow-list of item, event and payload keys — a key added to
       // the admin projection, or one that reaches a stored payload, never
@@ -1675,6 +1711,8 @@ export class RfqService {
           desiredUnitPrice: it.desiredUnitPrice != null ? Number(it.desiredUnitPrice) : null,
           agreedUnitPrice: it.agreedUnitPrice != null ? Number(it.agreedUnitPrice) : null,
           lineNote: it.lineNote ?? null,
+          // Spec 208 (FR-001, FR-008) — both replies; the customer reads it on the offer.
+          lineDescription: it.lineDescription ?? null,
           lineCurrency: it.lineCurrency,
           discountPercent: it.discountPercent != null ? Number(it.discountPercent) : null,
           taxRate,
@@ -1873,6 +1911,7 @@ type QuoteRequestItemDraft = Pick<
   | 'packagingUnitBaseQuantity'
   | 'desiredUnitPrice'
   | 'lineNote'
+  | 'lineDescription'
   | 'lineCurrency'
   | 'groupId'
   | 'position'

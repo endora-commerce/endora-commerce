@@ -302,3 +302,112 @@ describe('historyDiff — grouping', () => {
     for (const change of changes) expect(quoteRequestHistoryChangeSchema.safeParse(change).success).toBe(true);
   });
 });
+
+/**
+ * `specs/208-quote-line-editing/` T016 — the representative's description and
+ * the separators (contract `quote-line-api.md` §2). Separators pair by id; a
+ * move inside their section folds into `line_order`.
+ */
+describe('historyDiff — spec 208 descriptions and separators', () => {
+  const G1 = '55555555-5555-4555-8555-555555555551';
+  const S1 = '66666666-6666-4666-8666-666666666661';
+  const S2 = '66666666-6666-4666-8666-666666666662';
+  const ground = { groupId: G1, groupName: 'Ground floor', groupPosition: 0 };
+  const refQ = { productId: Q, variantId: null, productName: 'Product Q', variantLabel: null };
+  const sep = (extra: Partial<NonNullable<HistorySnapshot['separators']>[number]> = {}) => ({
+    id: S1,
+    title: 'Kitchen',
+    groupId: null,
+    lineIndex: 0,
+    ordinal: 0,
+    ...extra,
+  });
+  const withSeparators = (
+    items: QuoteRequestRevisionLine[],
+    separators: NonNullable<HistorySnapshot['separators']> | null,
+  ): HistorySnapshot => ({ headerNote: null, items, separators });
+  const pq = () => [
+    line({ position: 0 }),
+    line({ productId: Q, productName: 'Product Q', position: 1 }),
+  ];
+
+  it('lists a description change old → new, apart from the note', () => {
+    const changes = historyDiff(
+      snap([line({ lineDescription: 'Old', lineNote: 'n' })]),
+      snap([line({ lineDescription: 'New', lineNote: 'n' })]),
+    );
+    expect(changes).toEqual([{ kind: 'line_description', line: refP, before: 'Old', after: 'New' }]);
+  });
+
+  it('reads a snapshot without the key as no description', () => {
+    expect(historyDiff(snap([line()]), snap([line({ lineDescription: null })]))).toEqual([]);
+    expect(historyDiff(snap([line()]), snap([line({ lineDescription: 'D' })]))).toEqual([
+      { kind: 'line_description', line: refP, before: null, after: 'D' },
+    ]);
+  });
+
+  it('lists a separator added, removed and renamed, paired by id', () => {
+    const changes = historyDiff(
+      withSeparators(pq(), [sep(), sep({ id: S2, title: 'Hall', lineIndex: 1 })]),
+      withSeparators(pq(), [sep({ title: 'Kitchen 2' }), sep({ id: '66666666-6666-4666-8666-666666666663', title: 'Bath', lineIndex: 2 })]),
+    );
+    expect(changes).toEqual([
+      { kind: 'separator_added', separator: { id: '66666666-6666-4666-8666-666666666663', title: 'Bath' } },
+      { kind: 'separator_removed', separator: { id: S2, title: 'Hall' } },
+      { kind: 'separator_renamed', separatorId: S1, before: 'Kitchen', after: 'Kitchen 2' },
+    ]);
+  });
+
+  it('lists a separator moved between groups by group names', () => {
+    const items = [line({ position: 0, ...ground }), line({ productId: Q, productName: 'Product Q', position: 0 })];
+    const changes = historyDiff(
+      withSeparators(items, [sep({ groupId: G1, groupName: 'Ground floor' })]),
+      withSeparators(items, [sep({ groupId: null })]),
+    );
+    expect(changes).toEqual([
+      { kind: 'separator_group', separator: { id: S1, title: 'Kitchen' }, before: 'Ground floor', after: null },
+    ]);
+  });
+
+  it('folds a move inside the section into one line_order', () => {
+    const changes = historyDiff(withSeparators(pq(), [sep({ lineIndex: 0 })]), withSeparators(pq(), [sep({ lineIndex: 1 })]));
+    expect(changes).toEqual([{ kind: 'line_order' }]);
+  });
+
+  it('lists line_order once when the lines and a separator both moved', () => {
+    const before = pq();
+    const after = [line({ productId: Q, productName: 'Product Q', position: 0 }), line({ position: 1 })];
+    const changes = historyDiff(withSeparators(before, [sep({ lineIndex: 0 })]), withSeparators(after, [sep({ lineIndex: 2 })]));
+    expect(changes).toEqual([{ kind: 'line_order' }]);
+  });
+
+  it('is no move when a line was removed or added around the separator', () => {
+    const removed = historyDiff(
+      withSeparators(pq(), [sep({ lineIndex: 1 })]),
+      withSeparators([line({ position: 0 })], [sep({ lineIndex: 1 })]),
+    );
+    expect(removed).toEqual([{ kind: 'line_removed', line: refQ }]);
+    const added = historyDiff(
+      withSeparators([line({ position: 0 })], [sep({ lineIndex: 0 })]),
+      withSeparators(
+        [line({ productId: Q, productName: 'Product Q', position: 0 }), line({ position: 1 })],
+        [sep({ lineIndex: 1 })],
+      ),
+    );
+    expect(added.map((change) => change.kind)).toEqual(['line_added']);
+  });
+
+  it('lists no separator change against a snapshot recorded before separators (null)', () => {
+    expect(historyDiff(withSeparators(pq(), null), withSeparators(pq(), [sep()]))).toEqual([]);
+    expect(historyDiff(snap(pq()), withSeparators(pq(), [sep()]))).toEqual([]);
+  });
+
+  it('every new change parses against the contract', () => {
+    const changes = historyDiff(
+      withSeparators([line({ lineDescription: 'a', ...ground })], [sep({ groupId: G1, groupName: 'Ground floor' }), sep({ id: S2 })]),
+      withSeparators([line({ lineDescription: 'b', ...ground })], [sep({ title: 'X' })]),
+    );
+    expect(changes.length).toBeGreaterThan(0);
+    for (const change of changes) expect(quoteRequestHistoryChangeSchema.safeParse(change).success).toBe(true);
+  });
+});
