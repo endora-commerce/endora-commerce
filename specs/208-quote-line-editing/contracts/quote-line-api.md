@@ -1,0 +1,140 @@
+# Contract: quote line API (`quote_requests`)
+
+Source of truth: Zod in `packages/contracts/src/quote-requests.ts` and
+`packages/contracts/src/line-groups.ts`. Every change below is **additive**: a new optional
+request key, a new reply key or a new route. No existing key changes type. The published port
+`QuoteRequestLineRecord` is **not** changed (R-2).
+
+## 1. Admin writes — `POST /api/v1/admin/quote-requests`, `PATCH /api/v1/admin/quote-requests/:id`
+
+Guard `rfqs:handle` (unchanged). Commands `quote_request.create_on_behalf` / `quote_request.modify` (unchanged ids).
+
+### 1.1 Line (`adminCreateQuoteRequestLineSchema`, `adminPatchQuoteRequestLineSchema`)
+
+```ts
+lineDescription: z.string().max(2000).nullable().optional(), // trimmed by the service; '' → null
+```
+
+- Key absent on a paired line keeps the stored value, as `lineNote` (R-1).
+- `splitFromId` copies the source's `lineDescription` unless the body sends the key.
+- More than 2000 characters → 400 `VALIDATION_ERROR`, `details[].path = ['items', i, 'lineDescription']`.
+  The admin maps the path to that line (US1-5). Nothing is stored.
+
+### 1.2 Separators (both wrappers, sibling of `items`)
+
+```ts
+export const QUOTE_SEPARATORS_MAX = 100; // line-groups.ts
+export const separatorInputSchema = z.object({
+  id: uuidSchema.optional(),              // a stored separator of this quote; absent = new
+  title: z.string().trim().min(1).max(120),
+  groupKey: z.string().min(1).nullable(), // a key of this body's `groups`; null = ungrouped
+  lineIndex: z.number().int().nonnegative(),
+}).strict();
+separators: z.array(separatorInputSchema).max(QUOTE_SEPARATORS_MAX).optional(),
+```
+
+- **Present** → replaces the quote's separators: an `id` keeps identity, a stored id the body omits is
+  deleted. `lineIndex` must be ≤ the number of body lines in that section, otherwise 400
+  `VALIDATION_ERROR` at `['separators', i, 'lineIndex']`. A `groupKey` that names no group → 400 at
+  `['separators', i, 'groupKey']`. An `id` that is not this quote's → 400 at `['separators', i, 'id']`.
+- **Absent** → stored separators are kept and re-anchored (R-3).
+- The `superRefine(refineLineGrouping)` gains the `groupKey` check. A body with `separators` but no
+  `groups` resolves `groupKey` against the stored groups' ids, mirroring how lines behave.
+- `items.min(1)` is unchanged. A body with separators and no line is refused exactly as today.
+
+### 1.3 Reply additions (`quoteRequestSchema`; admin **and** customer replies)
+
+```ts
+// on each item
+lineDescription: z.string().nullable().optional(),
+// top level
+separators: z.array(z.object({
+  id: uuidSchema,
+  title: z.string(),
+  groupId: uuidSchema.nullable(),
+  lineIndex: z.number().int().nonnegative(),
+  ordinal: z.number().int().nonnegative(),
+})).optional(),
+```
+
+- Customer reply: `lineDescription` is added to `CUSTOMER_ITEM_KEYS`
+  (`QR/backend/services/customer-projection.ts` L9). The customer reply carries `separators` only for a
+  shared quote (unshared quotes already answer 404). Separators whose group holds no product line are
+  omitted from the customer reply (D2, spec hole H-3).
+- Admin reply: every separator, including those in empty groups.
+
+### 1.4 Customer writes — unchanged schemas
+
+`createQuoteRequestLineSchema` / `patchQuoteRequestSchema` gain nothing. A customer body carrying
+`lineDescription` or `separators` is stripped by Zod (non-strict line schema) or refused (strict
+wrapper, `patchQuoteRequestSchema.strict()` → 400). That is today's behaviour for unknown keys and is
+pinned by tests. `patchDraft` re-anchors separators and keeps each paired line's `lineDescription`.
+
+## 2. History — `GET /api/v1/admin/quote-requests/:id/history`
+
+`quoteRequestHistoryChangeSchema` gains:
+
+```ts
+z.object({ kind: z.literal('line_description'), line: quoteRequestHistoryLineRefSchema,
+           before: z.string().nullable(), after: z.string().nullable() }),
+z.object({ kind: z.literal('separator_added'), separator: z.object({ id: uuidSchema, title: z.string() }) }),
+z.object({ kind: z.literal('separator_removed'), separator: z.object({ id: uuidSchema, title: z.string() }) }),
+z.object({ kind: z.literal('separator_renamed'), separatorId: uuidSchema, before: z.string(), after: z.string() }),
+z.object({ kind: z.literal('separator_group'), separator: z.object({ id: uuidSchema, title: z.string() }),
+           before: z.string().nullable(), after: z.string().nullable() }),
+```
+
+Pairing across snapshots is by separator `id`. A move inside its section with no other change folds
+into the existing `line_order`. Bundle keys `rfq.detail.history.change.<kind>` go in the module bundle.
+
+## 3. Line catalogue — admin-only identification data (R-7)
+
+```text
+GET  /api/v1/admin/quote-requests/:id/line-catalog            guard rfqs:handle (+ quote reach, as GET :id)
+POST /api/v1/admin/quote-requests/line-catalog                guard rfqs:handle AND catalog:read
+     body { salesChannelId?: uuid, lines: [{ productId: uuid, variantId: uuid | null }] }  (1–200, strict)
+```
+
+Reply (both):
+
+```ts
+export const quoteLineCatalogSchema = z.object({
+  /** The configured extra columns that resolve, in setting order. */
+  columns: z.array(z.object({ key: z.string(), label: z.string() })),
+  /** null = no summary (none chosen, missing, or not single-select). */
+  kind: z.object({
+    key: z.string(), label: z.string(),
+    options: z.array(z.object({ value: z.string(), label: z.string() })),
+  }).nullable(),
+  /** Keyed `${productId}:${variantId ?? '-'}`. */
+  entries: z.record(z.string(), z.object({
+    exists: z.boolean(),                       // false: product deleted (no link, placeholder, empty cells)
+    sku: z.string().nullable(),                // variant's, else product's
+    thumbnailUrl: z.string().nullable(),       // product's primary image chain; null = placeholder
+    values: z.record(z.string(), z.string().nullable()), // per column key, formatted label text
+    kindValue: z.string().nullable(),          // option value of the kind attribute, null = Unclassified
+  })),
+});
+```
+
+- Labels are in the request's admin language, falling back to the default locale.
+- Values merge product and variant: the variant's own value wins (data-builder rule).
+- Multiselect values are joined with `, `; booleans use the admin bundle's yes/no.
+- `thumbnailUrl` is an absolute URL (`toAbsoluteAssetUrl` client-side). The channel is the quote's
+  `salesChannelId`, else the body's, else the platform default channel.
+- The POST refuses ids it cannot vet: archived or deleted products answer `exists: false`. With 202
+  merged, products the admin may not see also answer `exists: false`.
+- Module off → 404/503 as every module route (`defineModuleRoutes`).
+
+## 4. Accessory suggestions (R-10)
+
+```text
+POST /api/v1/admin/quote-requests/accessory-suggestions        guard rfqs:handle AND catalog:read
+     body { productIds: uuid[] (1–200, strict) }
+→ 200 { suggestions: [{ product: { id, sku, name, slug }, suggestedBy: uuid[] }] }
+```
+
+- Each accessory appears once. Order: by the first suggesting product's index in `productIds`, then
+  link `position`. Accessories that are inactive, archived, deleted or (202) invisible to the admin are
+  left out. An empty list is the "no suggestion" case.
+- Nothing is written, nothing is audited, and the route is not rate-limited beyond the admin default.
