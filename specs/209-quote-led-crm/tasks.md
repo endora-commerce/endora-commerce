@@ -584,8 +584,13 @@ green by the reviewer, not the author.
   projection, the deprecations, admin kind widening, the seeded stages and edges.
 - [x] T078 [A] Regenerate: `composer:generate`, `manifests:generate`, `pnpm install --lockfile-only`;
   `.specify/scripts/bash/update-agent-context.sh` (no new dependency; recent changes only).
-- [ ] T079 [A] Re-run drift (research R-16); rebase; run the checks of plan § *Checks the merge
-  request must pass*.
+- [x] T079 [A] Re-run drift (research R-16); rebase; run the checks of plan § *Checks the merge
+  request must pass*. *Done 2026-12-10:* rebased onto `origin/master`, renumbered 203 → 209
+  (research R-16). Named checks, `check:naming`, `check:language`, the four unit tests,
+  `composer:generate` / `manifests:generate` (no change), `pnpm install --lockfile-only` pass;
+  typecheck and lint pass in every touched workspace (the rebase broke one test stub of
+  `admin_actions`, fixed); the touched workspaces' package tests, 48 admin test files and the
+  32 contract/integration files of the feature pass on the test Postgres.
 - [x] T080 [PO] At acceptance: dated amendment lines in `specs/143-crm-sales-opportunities/spec.md`
   per spec § *Amendment of 143* (2026-12-10: Vocabulary *Opportunity Status*, User Stories 9, 10
   and 17, FR-071).
