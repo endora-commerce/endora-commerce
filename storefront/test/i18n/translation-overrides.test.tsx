@@ -157,6 +157,28 @@ describe('loadTranslationOverrides — the fetch (FR-052)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('gives up after 1.5 s and renders the shipped text — the read is on every page’s critical path', async () => {
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    fetchMock.mockImplementationOnce(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('The operation timed out.', 'TimeoutError')));
+        }),
+    );
+
+    const pending = loadTranslationOverrides('pl-PL', 'b2b');
+    deadline.abort();
+
+    expect(await pending).toEqual({ locale: 'pl-PL', entries: {}, fallback: {} });
+    expect(timeout).toHaveBeenCalledWith(1500);
+    expect((fetchMock.mock.calls[0]![1] as RequestInit).signal).toBe(deadline.signal);
+    expect(tForLocale('pl-PL')('nav.cart')).toBe(MESSAGES['pl-PL']!['nav.cart']);
+    timeout.mockRestore();
+    warn.mockRestore();
+  });
+
   it('asks once per request, however many components load it', async () => {
     answers.set('pl|b2b', delta('pl', 'b2b', { 'nav.cart': 'Wózek' }));
     await Promise.all([loadTranslationOverrides('pl-PL', 'b2b'), loadTranslationOverrides('pl-PL', 'b2b')]);
@@ -328,15 +350,41 @@ describe('client module graph — no bare tForLocale', () => {
       if (/lib[\\/]i18n[\\/](messages\.ts|translation-overrides\.tsx)$/.test(file)) continue;
       const source = readFileSync(file, 'utf8');
       for (const match of source.matchAll(/\btForLocale\(/g)) {
-        const before = source.slice(Math.max(0, match.index - 4), match.index);
-        if (!/(=|\?\?)\s*$/.test(before)) {
+        if (!isTranslatorFallback(source, match.index)) {
           offenders.push(`${relative(ROOT, file)}:${source.slice(0, match.index).split('\n').length}`);
         }
       }
     }
     expect(offenders).toEqual([]);
   });
+
+  it.each([
+    ['a parameter default', 'function f(locale: string, t: Translator = tForLocale(locale)): string {', true],
+    ['a destructured parameter default', '  t = tForLocale(locale),', true],
+    ['the fallback of a supplied translator', '  const t = props.t ?? tForLocale(props.locale);', true],
+    ['a declaration', '  const t = tForLocale(locale);', false],
+    ['a let declaration', '  let t = tForLocale(locale);', false],
+    ['an assignment', '  t = tForLocale(locale);', false],
+    ['a call in markup', '        {tForLocale(locale)(\'common.quantity\')}', false],
+  ])('the guard reads %s as allowed=%s', (_label, line, allowed) => {
+    expect(isTranslatorFallback(line, line.indexOf('tForLocale('))).toBe(allowed);
+  });
 });
+
+/**
+ * Whether the `tForLocale(` at `index` is a translator fallback: after `??`, or a parameter
+ * default — `= tForLocale(…)` that is not a declaration and is followed by `,` or `)`, as a
+ * parameter list goes on or ends (a statement would end in `;` or nothing).
+ */
+function isTranslatorFallback(source: string, index: number): boolean {
+  const lineStart = source.lastIndexOf('\n', index - 1) + 1;
+  const before = source.slice(lineStart, index);
+  if (/\?\?\s*$/.test(before)) return true;
+  if (!/=\s*$/.test(before) || /^\s*(?:export\s+)?(?:const|let|var)\s/.test(before)) return false;
+  const close = source.indexOf(')', index);
+  const after = close === -1 ? '' : source.slice(close + 1).trimStart();
+  return after.startsWith(',') || after.startsWith(')');
+}
 
 describe('the delta is the only extra payload (FR-054)', () => {
   it('hands the client exactly the overridden entries, never the catalogue', async () => {

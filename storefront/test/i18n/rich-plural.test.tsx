@@ -77,6 +77,17 @@ describe('t.plural — group fallback (FR-015)', () => {
   it('answers the base key for a group no language has', () => {
     expect(tForLocale('pl-PL', none('pl-PL')).plural('no.such.group', 2)).toBe('no.such.group');
   });
+
+  it('takes the group’s shape from the English source, never from the overrides (isSourcePluralGroup)', () => {
+    // Not a group in the English catalogue: overrides cannot make it one, so `.one` is never
+    // selected and the key reads as the ordinary message `<base>.other`.
+    const t = tForLocale('pl-PL', {
+      locale: 'pl-PL',
+      entries: { 'operator.made.one': 'jeden', 'operator.made.other': '{count} wiele' },
+      fallback: {},
+    });
+    expect(t.plural('operator.made', 1)).toBe('1 wiele');
+  });
 });
 
 describe('t.rich — formatted messages as elements (FR-039)', () => {
