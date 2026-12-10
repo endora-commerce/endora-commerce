@@ -5,9 +5,11 @@ import type {
   AdminI18nTranslatePort,
   KnownIconName,
   PermissionReadPort,
-  SupportedAdminLanguage,
+  TranslateOptions,
+  TranslationLanguage,
+  TranslationsChangedEventPayload,
 } from '@endora-commerce/contracts';
-import { parseBundleKeywords } from '@endora-commerce/contracts';
+import { LANGUAGE_FALLBACK, parseBundleKeywords } from '@endora-commerce/contracts';
 import { inProcessCaches } from '@endora-commerce/platform/kernel';
 
 /**
@@ -63,7 +65,20 @@ import { inProcessCaches } from '@endora-commerce/platform/kernel';
  * subscriber, in this process, drops it on receipt. Naming the Redis channel
  * here (as this file used to) made a transport detail this module's business,
  * for a payload it never read.
+ *
+ * **A third drops it: an operator's translation override** (spec 206, FR-055).
+ * Neither of the two above moves when an administrator edits a label on
+ * Settings → Translations, so `_i18n` announces `i18n.translations.changed` in
+ * every process and {@link AdminActionsService.onTranslationsChanged} drops the
+ * snapshots of the language that changed — every language when it is English,
+ * which every other language falls back to key by key. The palette is an admin
+ * surface and reads instance wording only (research R16), so a channel change
+ * and a storefront change leave it alone; the lookups name instance scope
+ * explicitly, because a cached palette must never hold another reader's text.
  */
+
+/** Every palette lookup is instance wording (spec 206, FR-008: an admin surface). */
+const INSTANCE_WORDING: TranslateOptions = { channel: null };
 
 interface ModuleActionRow {
   module_id: string;
@@ -229,6 +244,25 @@ export class AdminActionsService {
   }
 
   /**
+   * Spec 206 (FR-055) — an override changed wording somewhere. Drops the
+   * snapshots it can have made stale: the language's own, or every language's
+   * for English. Ignores a channel-scope change and a storefront change, which
+   * no palette text is read from.
+   */
+  onTranslationsChanged(change: Pick<TranslationsChangedEventPayload, 'surface' | 'language' | 'scope'>): void {
+    if (change.surface !== 'platform' || change.scope !== 'instance') return;
+    if (change.language === LANGUAGE_FALLBACK) {
+      this.invalidate();
+      return;
+    }
+    const prefix = `${change.language}::`;
+    for (const key of [...this.cache.keys()]) {
+      if (key.startsWith(prefix)) this.cache.delete(key);
+    }
+    this.stats.invalidations += 1;
+  }
+
+  /**
    * List the actions an operator may see in the command palette.
    *
    * Permissions are loaded via the admin_roles `PermissionService`. The
@@ -237,7 +271,7 @@ export class AdminActionsService {
    * `requiredPermission` (if any) must be present in the role's array.
    */
   async listVisibleForOperator(args: {
-    language: SupportedAdminLanguage;
+    language: TranslationLanguage;
     adminUserId: string;
   }): Promise<ListVisibleResult> {
     // Issue #225 — before anything is served from the snapshot, ask whether the
@@ -305,6 +339,8 @@ export class AdminActionsService {
         row.module_id,
         row.label_key,
         args.language,
+        undefined,
+        INSTANCE_WORDING,
       );
       let description: string | null = null;
       if (row.description_key) {
@@ -312,6 +348,8 @@ export class AdminActionsService {
           row.module_id,
           row.description_key,
           args.language,
+          undefined,
+          INSTANCE_WORDING,
         );
         // The resolver returns `${moduleId}.${key}` as a placeholder when
         // the key is missing — surface that as `null` rather than a
@@ -350,10 +388,10 @@ export class AdminActionsService {
    * the `moduleId.key` placeholder contributes nothing, as a missing
    * `descriptionKey` does above.
    */
-  private async keywordsOf(row: ModuleActionRow, language: SupportedAdminLanguage): Promise<string[]> {
+  private async keywordsOf(row: ModuleActionRow, language: TranslationLanguage): Promise<string[]> {
     const declared = Array.isArray(row.keywords) ? row.keywords : [];
     if (!row.keywords_key) return declared;
-    const value = await this.i18nService.translate(row.module_id, row.keywords_key, language);
+    const value = await this.i18nService.translate(row.module_id, row.keywords_key, language, undefined, INSTANCE_WORDING);
     if (value === `${row.module_id}.${row.keywords_key}`) return declared;
     return [...new Set([...declared, ...parseBundleKeywords(value)])];
   }
