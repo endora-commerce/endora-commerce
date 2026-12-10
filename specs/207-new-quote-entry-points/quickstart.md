@@ -15,17 +15,19 @@ Prepare:
 
 1. Open P1 → *Linked records*. The Quote Requests group shows the picker and **New quote
    request**.
-2. Choose it. The create form opens with A as the branch, contact and payer preset, and a Back
-   link to P1.
+2. Choose it. The create form opens with A as the branch and the payer preset; pick the
+   contact. A Back link leads to P1.
 3. Add one line and choose **Save**. You land on P1 → *Linked records*. The notice says
-   "Linked as <number>" (it may first say "Linking…" for an instant), and the Quote Request is
+   "Quote request <number> was created and linked to this project." (it may first say
+   "Linking the new quote request to this project…" for an instant), and the Quote Request is
    listed in the group.
 4. Open P1 → *History*. One "linked" entry, by you. In *Audit logs* the
    `projects.project.link_add` entry has `source: quote_request_origin` in its after-state.
 5. Open P2 → **New quote request**. No branch is preselected. Pick **B** and save. It is linked
    to P2.
 6. Open P1 → **New quote request**, pick **B** (not one of P1's Organizations), and save. The
-   notice says "Created, but not linked to this project" with **Open**, which opens the new
+   notice says "The quote request was created but is not linked to this project. It may belong
+   to an organization outside the project." with **Open**, which opens the new
    Quote Request. P1 does not list it.
 7. Open P0. No **New quote request** action.
 8. Log in as an administrator with `projects:read` only, or without `rfqs:handle`. Open P1. No
@@ -34,8 +36,8 @@ Prepare:
 ## 2 — "The form opened from the Organization screen has that Organization as its buyer" (US2)
 
 1. Open Organization A → *Sales*. A *Quote requests* panel shows **New quote request**.
-2. Choose it. The form opens with A as the branch (contact and payer preset by the rules of
-   spec 199), and a Back link to A.
+2. Choose it. The form opens with A as the branch and the payer preset by the rules of
+   spec 199; pick the contact. A Back link leads to A.
 3. Save. You land on A → *Sales*. The panel says "Quote request <number> created." with
    **Open**.
 4. Switch `crm` and `projects` off on `/platform/modules`. Reload A. The *Sales* tab is still

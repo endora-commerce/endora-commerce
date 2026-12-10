@@ -23,8 +23,10 @@ Measured on `origin/master` `8b4de619a5` (2026-12-09). Module paths are relative
   reads `originType` + `originId`, `organizationId`, `customerAccountId` and `returnTo` from its
   query string (`quote_requests/src/admin/pages/RfqCreatePage.tsx:113-142`;
   `quote_requests/docs/quote_requests.md`, § create request, `:1775`). With `organizationId` it
-  preselects the branch and presets contact and payer from the party candidates under the rules
-  of `specs/199-quote-request-parties/` (payer preset only when unambiguous). Both *Save* and
+  preselects the branch and presets the payer from the party candidates under the rules of
+  `specs/199-quote-request-parties/` (payer preset only when unambiguous). The contact is preset
+  only when the screen is opened with `customerAccountId`; opened with `organizationId` alone, the
+  representative picks it. Both *Save* and
   *Create and share* send one create request carrying the origin (`RfqCreatePage.tsx:798`).
   After a create it returns to `returnTo` and hands the new id over as `createdDocument`
   (`:702-708`); only when a share is refused does it land on the new Quote Request instead,
@@ -103,6 +105,14 @@ material ambiguity. Clarify exhausted.
   after its Opportunity exists is followed through the link event, and one made before is caught
   by its periodic reconcile.
 
+### Manual walk 2026-12-10 (owner decision)
+
+- Q: The walk found the contact not preset when the form opens from a Project or an Organization
+  (the screen presets it only when opened with a customer account). Preset a sole contact, or
+  correct the spec? → A: correct the spec. The representative picks the contact; the create
+  screen does not change. Buyer and payer prefill, which the owner asked for, behave as
+  specified.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 — New Quote Request from a Project (Priority: P1)
@@ -122,8 +132,8 @@ draft; the Project lists the Quote Request among its linked records.
 
 1. **Given** a Project with exactly one Organization that the representative may link records
    to, **When** they choose *New quote request*, **Then** the create form opens with that
-   Organization as the branch, contact and payer preset by the existing rules, and a Back link to
-   the Project.
+   Organization as the branch, the payer preset by the existing rules (the representative picks
+   the contact), and a Back link to the Project.
 2. **Given** that form, **When** the representative saves a draft without changing the branch,
    **Then** they return to the Project, are told the Quote Request is being linked and then that
    it was linked, and the Project's Quote Requests list it.
@@ -154,8 +164,8 @@ Organization as the branch.
 1. **Given** an Organization the representative may see and a holder of `rfqs:handle`, **When**
    they open its Sales tab, **Then** a *New quote request* action is there.
 2. **When** they choose it, **Then** the create form opens with that Organization as the branch,
-   the contact and payer preset by the rules of `specs/199-quote-request-parties/` (payer only
-   when unambiguous), and a Back link to the Organization.
+   the payer preset by the rules of `specs/199-quote-request-parties/` (only when unambiguous;
+   the representative picks the contact), and a Back link to the Organization.
 3. **When** they save, **Then** they return to the Organization's Sales tab and are told the
    Quote Request was created, with a way to open it.
 4. **Given** `crm` and `projects` both off, **When** the representative opens the Organization,
