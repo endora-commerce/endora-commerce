@@ -41,6 +41,12 @@ function emReturning(rows: unknown[]): () => EntityManager {
 
 const i18n: AdminI18nTranslatePort = {
   translate: async (moduleId, key, language) => BUNDLES[language]?.[key] ?? `${moduleId}.${key}`,
+  translatePlural: async () => {
+    throw new Error('translatePlural is not used here');
+  },
+  translateRich: async () => {
+    throw new Error('translateRich is not used here');
+  },
 };
 
 async function served(
