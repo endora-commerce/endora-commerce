@@ -372,7 +372,7 @@ describe('TranslationCsv.import — every finding per row (T090)', () => {
       [4, 'VERSION_CONFLICT'],
     ]);
     const current = await csv.import(
-      file([row({ key: 'detail.title', form: 'other', override: 'Zlecenie nowe', revision: '3' })]),
+      file([row({ key: 'detail.title', form: 'other', override: 'Zlec.', revision: '3' })]),
       { dryRun: true, actorId: null },
     );
     expect(current).toMatchObject({ overridesChanged: 1, findings: [] });

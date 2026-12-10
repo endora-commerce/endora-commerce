@@ -19,9 +19,10 @@ import { baseHashOf, type OverrideStatusRunResult, type OverrideStatusScope } fr
 import { isOverrideApplied } from './translation-resolver.js';
 import type { CatalogueKey, TranslationCatalogue } from './translation-catalogue.js';
 import type { TranslationChange } from './translation-snapshot.js';
+import type { TranslationImportChange } from './translation-csv.js';
 
 /**
- * Spec 206 WP-3 (FR-023, FR-030–FR-037, FR-044, FR-051) — the five override
+ * Spec 206 WP-3 (FR-023, FR-030–FR-037, FR-044, FR-051) — the override
  * Commands, each through `CommandBus.run`, so every write is audited alike:
  *
  *   i18n.translation_override.set       create or update, at a scope
@@ -29,6 +30,9 @@ import type { TranslationChange } from './translation-snapshot.js';
  *   i18n.translation_override.reset     delete a channel override (Reset to inherited)
  *   i18n.translation_override.reviewed  base_changed → current, the base re-recorded
  *   i18n.translation_override.deleted   delete an orphaned override
+ *   i18n.translation_override.imported  create or update from a CSV row (WP-9), one per
+ *                                       changed override, children of one batch
+ *   i18n.translation_override.renamed   move to a module's renamed key (WP-9), system
  *
  * The audit state is the whole row, forms included, with `changedFields`
  * (`audit-state.md` § 5: a platform-global record of instance configuration).
@@ -46,7 +50,17 @@ export const TRANSLATION_OVERRIDE_ACTIONS = {
   reset: 'i18n.translation_override.reset',
   reviewed: 'i18n.translation_override.reviewed',
   deleted: 'i18n.translation_override.deleted',
+  imported: 'i18n.translation_override.imported',
+  renamed: 'i18n.translation_override.renamed',
 } as const;
+
+/**
+ * The batch an import runs its `.imported` Commands in (WP-9): one transaction,
+ * so a file is written whole or not at all. It records no audit entry of its
+ * own — each override's Command records one, carrying the batch's `importId`.
+ */
+export const TRANSLATION_IMPORT_BATCH_ACTION = 'i18n.translation_import.batch';
+const TRANSLATION_IMPORT_OBJECT_TYPE = 'translation_import';
 
 type DeleteBody = ReturnType<typeof DeleteTranslationOverrideBodySchema.parse>;
 type ReviewBody = ReturnType<typeof ReviewTranslationOverrideBodySchema.parse>;
@@ -87,6 +101,8 @@ interface OverrideRecord {
 
 /** The fields the audit state carries, and the ones `changedFields` compares. */
 const COMPARED = ['shape', 'forms', 'baseHash', 'baseFormsAtSave', 'status', 'revision'] as const;
+/** A rename also moves the key. */
+const RENAME_COMPARED = [...COMPARED, 'key'] as const;
 
 export class TranslationOverrideCommands {
   constructor(private readonly deps: TranslationOverrideCommandsDeps) {}
@@ -122,47 +138,9 @@ export class TranslationOverrideCommands {
       objectType: TRANSLATION_OVERRIDE_OBJECT_TYPE,
       objectId,
       run: async ({ em }) => {
-        const tx = em as EntityManager;
-        const current = await this.find(tx, body, true);
-        if ((current?.id ?? null) !== (existing?.id ?? null) || current?.revision !== body.revision) {
-          throw conflict();
-        }
-        const base = await this.inheritedForms(tx, key, body);
-        const forms = { ...body.forms } as Record<string, string>;
-        let after: OverrideRecord;
-        if (current === undefined) {
-          const inserted = (await tx.execute(
-            `insert into "translation_overrides" ("id", "surface", "namespace", "key", "language", "sales_channel_id", ` +
-              `"shape", "forms", "base_hash", "base_forms_at_save", "status", "revision", "created_at", "updated_at", "updated_by") ` +
-              `values (?, 'platform', ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, 'current', 1, now(), now(), ?) ` +
-              `on conflict do nothing returning ${COLUMNS}`,
-            [
-              objectId,
-              body.namespace,
-              body.key,
-              body.language,
-              body.salesChannelId,
-              key.shape,
-              JSON.stringify(forms),
-              hashOf(key, base),
-              JSON.stringify(base),
-              actorId,
-            ],
-          )) as OverrideRecord[];
-          // Another first save of the same override committed in between.
-          if (inserted[0] === undefined) throw conflict();
-          after = inserted[0];
-        } else {
-          after = await this.update(tx, current.id, {
-            shape: key.shape,
-            forms,
-            baseHash: hashOf(key, base),
-            baseFormsAtSave: base,
-            actorId,
-          });
-        }
-        revision = await bumpRevision(tx);
-        return { result: undefined, before: current ? stateOf(current) : null, after: stateAfter(after, current) };
+        const written = await this.write(em as EntityManager, key, body, body.forms, body.revision, actorId, objectId, existing?.id ?? null);
+        revision = written.revision;
+        return { result: undefined, before: written.before, after: written.after };
       },
     });
     await this.afterCommit(body, revision);
@@ -218,7 +196,191 @@ export class TranslationOverrideCommands {
     });
   }
 
+  /**
+   * WP-9 — the changed overrides of a CSV import, one `.imported` Command
+   * each, all in one transaction: a conflict on any of them (a row another
+   * administrator saved since the file was checked) answers 409 and writes
+   * none. The texts were validated by the import; the revision each names is
+   * checked again here, under the row lock.
+   */
+  async importBatch(changes: readonly TranslationImportChange[], actorId: string | null): Promise<void> {
+    if (changes.length === 0) return;
+    const keyed: Array<{ change: TranslationImportChange; key: CatalogueKey }> = [];
+    for (const change of changes) {
+      if (change.identity.salesChannelId !== null) await this.requireChannel(change.identity.salesChannelId);
+      keyed.push({ change, key: await this.requireKey(change.identity) });
+    }
+    const importId = randomUUID();
+    const revisions: Array<{ identity: TranslationOverrideIdentity; revision: number }> = [];
+    await this.deps.commandBus.run<void>({
+      action: TRANSLATION_IMPORT_BATCH_ACTION,
+      objectType: TRANSLATION_IMPORT_OBJECT_TYPE,
+      objectId: importId,
+      run: async (ctx) => {
+        if (ctx.run === undefined) throw new Error('[i18n] a translation import needs the Command Bus to run its Commands');
+        const tx = ctx.em as EntityManager;
+        for (const { change, key } of keyed) {
+          const existing = await this.find(tx, change.identity, true);
+          const objectId = existing?.id ?? randomUUID();
+          await ctx.run<void>({
+            action: TRANSLATION_OVERRIDE_ACTIONS.imported,
+            objectType: TRANSLATION_OVERRIDE_OBJECT_TYPE,
+            objectId,
+            run: async ({ em }) => {
+              const written = await this.write(
+                em as EntityManager,
+                key,
+                change.identity,
+                change.forms,
+                change.revision,
+                actorId,
+                objectId,
+                existing?.id ?? null,
+              );
+              revisions.push({ identity: change.identity, revision: written.revision });
+              return { result: undefined, before: written.before, after: { ...written.after, importId } };
+            },
+          });
+        }
+        // The batch itself writes nothing: each override's Command records its entry.
+        return { result: undefined, skipAudit: true };
+      },
+    });
+    await this.afterBatch(revisions);
+  }
+
+  /**
+   * WP-9 (FR-071) — move one override to the key its module renamed it to:
+   * `.renamed`, run by the system on reconcile. Answers whether it moved: a row
+   * that is gone, already moved or whose target slot is taken stays as it is,
+   * and nothing is recorded for it.
+   */
+  async rename(move: { readonly id: string; readonly from: string; readonly to: string }): Promise<boolean> {
+    return this.deps.commandBus.run<boolean>({
+      action: TRANSLATION_OVERRIDE_ACTIONS.renamed,
+      objectType: TRANSLATION_OVERRIDE_OBJECT_TYPE,
+      objectId: move.id,
+      run: async ({ em }) => {
+        const tx = em as EntityManager;
+        const rows = (await tx.execute(`select ${COLUMNS} from "translation_overrides" where "id" = ? for update`, [move.id])) as OverrideRecord[];
+        const current = rows[0];
+        if (current === undefined || current.key !== move.from) return { result: false, skipAudit: true };
+        const target = await this.find(tx, {
+          surface: current.surface as TranslationOverrideIdentity['surface'],
+          namespace: current.namespace,
+          key: move.to,
+          language: current.language,
+          salesChannelId: current.sales_channel_id,
+        });
+        if (target !== undefined) return { result: false, skipAudit: true };
+        const updated = (await tx.execute(
+          `update "translation_overrides" set "key" = ?, "revision" = "revision" + 1, "updated_at" = now(), "updated_by" = null ` +
+            `where "id" = ? returning ${COLUMNS}`,
+          [move.to, current.id],
+        )) as OverrideRecord[];
+        await bumpRevision(tx);
+        return { result: true, before: stateOf(current), after: stateAfter(updated[0]!, current, RENAME_COMPARED) };
+      },
+    });
+  }
+
   // -------------------------------------------------------------------------
+
+  /**
+   * Create or update the override at `identity` inside a Command, at the
+   * revision the caller opened (`undefined` for a first save): the shared body
+   * of `.set` and `.imported`.
+   */
+  private async write(
+    tx: EntityManager,
+    key: CatalogueKey,
+    identity: TranslationOverrideIdentity,
+    submitted: Forms,
+    expectedRevision: number | undefined,
+    actorId: string | null,
+    objectId: string,
+    readId: string | null,
+  ): Promise<{ before: Record<string, unknown> | null; after: Record<string, unknown>; revision: number }> {
+    const current = await this.find(tx, identity, true);
+    if ((current?.id ?? null) !== readId || current?.revision !== expectedRevision) {
+      throw conflict();
+    }
+    const base = await this.inheritedForms(tx, key, identity);
+    const forms = { ...submitted } as Record<string, string>;
+    let after: OverrideRecord;
+    if (current === undefined) {
+      const inserted = (await tx.execute(
+        `insert into "translation_overrides" ("id", "surface", "namespace", "key", "language", "sales_channel_id", ` +
+          `"shape", "forms", "base_hash", "base_forms_at_save", "status", "revision", "created_at", "updated_at", "updated_by") ` +
+          `values (?, 'platform', ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, 'current', 1, now(), now(), ?) ` +
+          `on conflict do nothing returning ${COLUMNS}`,
+        [
+          objectId,
+          identity.namespace,
+          identity.key,
+          identity.language,
+          identity.salesChannelId,
+          key.shape,
+          JSON.stringify(forms),
+          hashOf(key, base),
+          JSON.stringify(base),
+          actorId,
+        ],
+      )) as OverrideRecord[];
+      // Another first save of the same override committed in between.
+      if (inserted[0] === undefined) throw conflict();
+      after = inserted[0];
+    } else {
+      after = await this.update(tx, current.id, {
+        shape: key.shape,
+        forms,
+        baseHash: hashOf(key, base),
+        baseFormsAtSave: base,
+        actorId,
+      });
+    }
+    const revision = await bumpRevision(tx);
+    return { before: current ? stateOf(current) : null, after: stateAfter(after, current), revision };
+  }
+
+  /**
+   * After an import's commit: one announcement per namespace, language and
+   * scope it wrote, and one re-derivation of the channel rows beneath each
+   * namespace and language it wrote at the instance.
+   */
+  private async afterBatch(written: ReadonlyArray<{ identity: TranslationOverrideIdentity; revision: number }>): Promise<void> {
+    const revision = Math.max(0, ...written.map((entry) => entry.revision));
+    const announced = new Map<string, TranslationChange>();
+    const derived = new Map<string, TranslationOverrideIdentity>();
+    for (const { identity } of written) {
+      announced.set(`${identity.namespace}\u0000${identity.language}\u0000${identity.salesChannelId ?? ''}`, {
+        surface: 'platform',
+        namespace: identity.namespace,
+        language: identity.language,
+        salesChannelId: identity.salesChannelId,
+        revision,
+      });
+      if (identity.salesChannelId === null) derived.set(`${identity.namespace}\u0000${identity.language}`, identity);
+    }
+    for (const change of announced.values()) {
+      await this.safely({ ...change, key: '*' }, () => this.deps.publishChange(change));
+    }
+    for (const identity of derived.values()) {
+      await this.safely(identity, async () => {
+        const result = await this.deps.deriveStatuses({ namespace: identity.namespace, language: identity.language });
+        for (const touched of result.touched) {
+          if (touched.salesChannelId === null) continue;
+          await this.deps.publishChange({
+            surface: 'platform',
+            namespace: touched.namespace,
+            language: touched.language,
+            salesChannelId: touched.salesChannelId,
+            revision,
+          });
+        }
+      });
+    }
+  }
 
   private async deleteWith(
     body: TranslationOverrideIdentity,
@@ -392,10 +554,14 @@ function stateOf(row: OverrideRecord): Record<string, unknown> {
 }
 
 /** The state after a write, with the sorted names of what it changed (all of them for a new row). */
-function stateAfter(row: OverrideRecord, previous: OverrideRecord | undefined): Record<string, unknown> {
+function stateAfter(
+  row: OverrideRecord,
+  previous: OverrideRecord | undefined,
+  compared: readonly string[] = COMPARED,
+): Record<string, unknown> {
   const state = stateOf(row);
   const before = previous === undefined ? null : stateOf(previous);
-  state['changedFields'] = COMPARED.filter(
+  state['changedFields'] = compared.filter(
     (field) => before === null || JSON.stringify(before[field]) !== JSON.stringify(state[field]),
   ).sort();
   return state;

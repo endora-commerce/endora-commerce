@@ -91,6 +91,7 @@ const FAULTY = {
 };
 
 async function chooseFile(text = 'surface,namespace\n'): Promise<HTMLElement> {
+  renderPage();
   fireEvent.click(await screen.findByRole('button', { name: 'Import CSV' }));
   const dialog = await screen.findByRole('dialog', { name: 'Import translations from CSV' });
   const input = within(dialog).getByLabelText('CSV file');
@@ -185,6 +186,7 @@ describe('Settings → Translations — CSV export and import (spec 206 WP-9)', 
     });
 
     it('refuses a file over 5 MB before sending it', async () => {
+      renderPage();
       fireEvent.click(await screen.findByRole('button', { name: 'Import CSV' }));
       const dialog = await screen.findByRole('dialog', { name: 'Import translations from CSV' });
       const big = new File(['x'], 'big.csv', { type: 'text/csv' });

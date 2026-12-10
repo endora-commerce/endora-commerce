@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MikroORM, type EntityManager } from '@mikro-orm/postgresql';
 import { Redis } from 'ioredis';
+import { registryCache } from '@endora-commerce/platform/composition';
 import { I18nService } from '@endora-commerce/mod-i18n/backend';
 import mikroOrmConfig from '../../../src/db/mikro-orm.config.js';
 import {
@@ -38,7 +39,8 @@ async function keys(): Promise<string[]> {
 }
 
 beforeAll(async () => {
-  orm = await MikroORM.init(mikroOrmConfig);
+  registryCache.__setEnabledForTesting(['_i18n', MODULE_ID]);
+  orm = await MikroORM.init(await mikroOrmConfig());
 }, 60_000);
 
 beforeEach(async () => {

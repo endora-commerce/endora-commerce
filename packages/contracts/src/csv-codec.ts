@@ -1,7 +1,13 @@
-import { csvCell } from '@endora-commerce/contracts';
+import { csvCell } from './csv-cell.js';
 
 /**
  * Minimal RFC 4180 CSV codec (Constitution Principle IV — no new dep).
+ *
+ * Shared since spec 206 WP-9: `import_export` and `_i18n`'s translations CSV
+ * both read and write files through it. It lived in `import_export`'s
+ * services until then; a second module reaching into that module's internals
+ * would have broken Principle I, and a copy would have been a second codec to
+ * keep in step.
  *
  * Handles quoted fields containing commas, double-quotes, and newlines.
  * Trades feature breadth for zero dependencies; if a real-world CSV
