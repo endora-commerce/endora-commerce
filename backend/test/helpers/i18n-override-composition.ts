@@ -57,6 +57,12 @@ export interface I18nCompositionOptions {
   readonly redisSubscriber: Redis;
   readonly manifests?: () => readonly I18nManifestEntryFixture[];
   readonly activeLanguages?: () => LanguageRecord[];
+  /**
+   * The Command Bus a write resolves (spec 206 WP-9: a key rename on
+   * reconcile). Absent, the composition has none, as before: a test that
+   * writes nothing through a Command needs none.
+   */
+  readonly commandBus?: unknown;
 }
 
 export interface ComposedI18n {
@@ -104,6 +110,7 @@ export async function composeI18n(opts: I18nCompositionOptions): Promise<Compose
     requireAdmin: asValue(() => async () => undefined),
     adminContextResolver: asValue(() => ({ adminUserId: 'test-admin' })),
     adminUserPreferencePort: asValue({ setPreferredLanguage: async () => ({}) }),
+    ...(opts.commandBus === undefined ? {} : { commandBus: asValue(opts.commandBus) }),
   });
 
   const ctx = createModuleContext({

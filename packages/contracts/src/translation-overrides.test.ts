@@ -25,7 +25,15 @@ import {
   StorefrontTranslationOverridesQuerySchema,
   StorefrontTranslationOverridesResponseSchema,
   TRANSLATION_CSV_COLUMNS,
+  TRANSLATION_CSV_FILE_REFUSALS,
+  TRANSLATION_CSV_IMPORT_COLUMNS,
+  TRANSLATION_CSV_MAX_BYTES,
+  TRANSLATION_IMPORT_ROW_CODES,
   TRANSLATIONS_CHANGED_EVENT,
+  ExportTranslationsQuerySchema,
+  ImportTranslationsRefusedDetailsSchema,
+  TranslationImportFindingSchema,
+  TranslationKeyRenamesSchema,
   TranslationFindingSchema,
   TranslationOverrideInvalidDetailsSchema,
   TranslationsChangedEventPayloadSchema,
@@ -277,8 +285,49 @@ describe('storefront surface', () => {
 });
 
 describe('CSV', () => {
-  it('names the columns in order', () => {
-    expect(TRANSLATION_CSV_COLUMNS).toEqual(['surface', 'namespace', 'key', 'form', 'language', 'channel', 'reference', 'current', 'override']);
+  it('names the columns in order: identity, context for the translator, the override and its revision', () => {
+    expect(TRANSLATION_CSV_COLUMNS).toEqual([
+      'surface',
+      'namespace',
+      'key',
+      'form',
+      'language',
+      'channel',
+      'placeholders',
+      'reference',
+      'current',
+      'override',
+      'status',
+      'revision',
+    ]);
+  });
+
+  it('reads only the identity, the override and the revision on import; the context columns are ignored', () => {
+    expect(TRANSLATION_CSV_IMPORT_COLUMNS).toEqual(['surface', 'namespace', 'key', 'form', 'language', 'channel', 'override', 'revision']);
+    for (const column of TRANSLATION_CSV_IMPORT_COLUMNS) expect(TRANSLATION_CSV_COLUMNS).toContain(column);
+  });
+
+  it('caps an imported file at 5 MB', () => {
+    expect(TRANSLATION_CSV_MAX_BYTES).toBe(5 * 1024 * 1024);
+  });
+
+  it('export query: the list query without paging', () => {
+    const parsed = ExportTranslationsQuerySchema.parse({
+      languages: 'de',
+      namespace: ['orders', 'carts'],
+      scope: CHANNEL,
+      filter: 'status:base_changed',
+    });
+    expect(parsed).toEqual({
+      surface: 'platform',
+      languages: ['de'],
+      namespace: ['orders', 'carts'],
+      scope: CHANNEL,
+      filter: 'status:base_changed',
+    });
+    expect(ExportTranslationsQuerySchema.parse({})).toEqual({ surface: 'platform', scope: 'instance' });
+    expect(Object.keys(ExportTranslationsQuerySchema.shape)).not.toContain('page');
+    expect(ExportTranslationsQuerySchema.safeParse({ filter: 'nonsense' }).success).toBe(false);
   });
 
   it('import query: dryRun from the query string, defaulting to a dry run', () => {
@@ -288,16 +337,77 @@ describe('CSV', () => {
     expect(ImportTranslationsQuerySchema.safeParse({ dryRun: 'yes' }).success).toBe(false);
   });
 
-  it('import response: every finding per row', () => {
+  it('import response: the counts and every finding per row, named by its spreadsheet row', () => {
     const response = {
       data: {
         dryRun: true,
+        applied: false,
         rowsRead: 3,
-        rowsChanged: 0,
-        findings: [{ row: 2, code: 'PLACEHOLDER_UNKNOWN', severity: 'error', form: 'other', placeholder: 'x' }],
+        overridesChanged: 1,
+        overridesUnchanged: 0,
+        rowsWithErrors: 1,
+        findings: [
+          {
+            row: 2,
+            code: 'PLACEHOLDER_UNKNOWN',
+            severity: 'error',
+            namespace: 'orders',
+            key: 'detail.title',
+            language: 'de',
+            form: 'other',
+            placeholder: 'x',
+          },
+          { row: 3, code: 'VERSION_CONFLICT', severity: 'error' },
+        ],
       },
     };
     expect(ImportTranslationsResponseSchema.parse(response)).toEqual(response);
+  });
+
+  it('import finding: a validation code or a row refusal, never another string; the header is row 1', () => {
+    for (const code of TRANSLATION_IMPORT_ROW_CODES) {
+      expect(TranslationImportFindingSchema.safeParse({ row: 2, code, severity: 'error' }).success, code).toBe(true);
+    }
+    expect(TRANSLATION_IMPORT_ROW_CODES).toEqual([
+      'SURFACE_UNSUPPORTED',
+      'KEY_UNKNOWN',
+      'LANGUAGE_DISABLED',
+      'CHANNEL_UNKNOWN',
+      'FORM_UNKNOWN',
+      'ROW_DUPLICATE',
+      'REVISION_INVALID',
+      'VERSION_CONFLICT',
+    ]);
+    expect(TranslationImportFindingSchema.safeParse({ row: 2, code: 'PLACEHOLDER_OMITTED', severity: 'warning' }).success).toBe(true);
+    expect(TranslationImportFindingSchema.safeParse({ row: 2, code: 'SOMETHING_ELSE', severity: 'error' }).success).toBe(false);
+    expect(TranslationImportFindingSchema.safeParse({ row: 1, code: 'KEY_UNKNOWN', severity: 'error' }).success).toBe(false);
+  });
+
+  it('a refused real import carries its findings in the 422 details', () => {
+    const details = { findings: [{ row: 4, code: 'EMPTY', severity: 'error', form: 'few' }] };
+    expect(ImportTranslationsRefusedDetailsSchema.parse(details)).toEqual(details);
+  });
+
+  it('a refused file names why in details.code', () => {
+    expect(TRANSLATION_CSV_FILE_REFUSALS).toEqual(['csv_empty', 'csv_columns_missing', 'csv_columns_duplicate', 'csv_too_large']);
+  });
+});
+
+describe('key renames', () => {
+  it('renames.json is a flat map of old key to new key', () => {
+    expect(TranslationKeyRenamesSchema.parse({ 'cart.count_one': 'cart.count', 'a.b': 'a.c' })).toEqual({
+      'cart.count_one': 'cart.count',
+      'a.b': 'a.c',
+    });
+  });
+
+  it.each([
+    ['a nested value', { a: { b: 'c' } }],
+    ['an empty target', { a: '' }],
+    ['a key renamed to itself', { a: 'a' }],
+    ['an array', ['a', 'b']],
+  ])('refuses %s', (_label, value) => {
+    expect(TranslationKeyRenamesSchema.safeParse(value).success).toBe(false);
   });
 });
 
