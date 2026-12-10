@@ -113,12 +113,16 @@ describe('create flow — order and steps', () => {
     const priority = screen.getByLabelText('Priority');
     await user.clear(priority);
     await user.type(priority, '5');
+    await waitFor(() => expect(priority).toHaveValue('5'));
     fireEvent.change(screen.getByLabelText('Starts'), { target: { value: '2026-11-01T10:00' } });
     fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '2026-10-01T10:00' } });
+    expect(priority).toHaveValue('5');
     await user.click(screen.getByRole('button', { name: 'Create draft' }));
     expect(screen.getByText('The end must be after the start.')).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
+    expect(priority).toHaveValue('5');
     fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '2026-12-31T18:00' } });
+    expect(priority).toHaveValue('5');
     await user.click(screen.getByRole('button', { name: 'Create draft' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
     expect(api.post).toHaveBeenCalledWith(B, {
@@ -132,6 +136,30 @@ describe('create flow — order and steps', () => {
       endsAt: new Date('2026-12-31T18:00').toISOString(),
     });
     await waitFor(() => expect(currentLocation()).toBe(`/price-lists/${CREATED.id}`));
+  });
+
+  it('keeps a typed priority after leaving and returning to the schedule step', async () => {
+    const user = userEvent.setup();
+    mountScreen({ path: '/price-lists/new', session: PLATFORM_ADMIN });
+    await throughCurrency(user, 'EUR');
+    await user.click(next());
+    await step(4, 'Audience');
+    await user.click(next());
+    await step(5, 'Schedule and priority');
+    const priority = screen.getByLabelText('Priority');
+    await user.clear(priority);
+    await user.type(priority, '5');
+    await waitFor(() => expect(priority).toHaveValue('5'));
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await step(4, 'Audience');
+    expect(screen.queryByLabelText('Priority')).toBeNull();
+    await user.click(next());
+    await step(5, 'Schedule and priority');
+    expect(screen.getByLabelText('Priority')).toHaveValue('5');
+
+    await user.click(screen.getByRole('button', { name: 'Create draft' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(B, expect.objectContaining({ priority: 5 })));
   });
 
   it('picks customer groups for a group book and none for everyone', async () => {
