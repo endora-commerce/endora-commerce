@@ -32,7 +32,15 @@ const rows = [
   row('open-quotes-board', { code: 'crm.quote_led_mode', equals: true }),
 ];
 
-const i18n: AdminI18nTranslatePort = { translate: async (_m, key) => key };
+const i18n: AdminI18nTranslatePort = {
+  translate: async (_m, key) => key,
+  translatePlural: async () => {
+    throw new Error('translatePlural is not used here');
+  },
+  translateRich: async () => {
+    throw new Error('translateRich is not used here');
+  },
+};
 const permissions: Pick<PermissionReadPort, 'listPermissions'> = {
   listPermissions: async () => ['*'],
 };
