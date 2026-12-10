@@ -24,8 +24,8 @@ function stubErrorEnvelope(app: FastifyInstance): void {
  *
  *   - `ETag: "<language>.<bundleVersion>.<overrideRevision>"` — the bundle
  *     version is today's `translation_bundles` max version, the override
- *     revision is `translation_overrides_revision_seq`'s value the snapshot was
- *     built under; both come from `getMergedBundleForLanguage`.
+ *     revision is the `translation_override_revision` counter the snapshot
+ *     read with its rows; both come from `getMergedBundleForLanguage`.
  *   - `Cache-Control: private, no-cache` — the browser keeps it and asks every
  *     time; a shared cache never holds an operator's bundle.
  *   - `If-None-Match` equal to the current tag → 304, no body.

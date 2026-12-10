@@ -2919,6 +2919,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'translation language (422) — the admin preferred-language write today, the override writes ' +
       'of WP-3 next. Sits in the platform block.',
   },
+  // `specs/206-module-translation-overrides/` WP-3 — the translations editor.
+  TRANSLATION_OVERRIDE_INVALID: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 206 WP-3 (FR-030) for an override the validator refuses (422), the findings ' +
+      'in `details.findings` — the editor save today, the CSV import of WP-9 next. Sits in the ' +
+      'platform block.',
+  },
 };
 
 /**
@@ -4163,5 +4171,15 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'A language code that is not an enabled translation language. The noun is a translation ' +
       'language, which `languages` (whether the row is active) and the platform\'s translation ' +
       'layer (whether any text is served in it) both claim — two claimants, so by D-122 neither owns it.',
+  },
+
+  // ---- Spec 206 (WP-3) — the translations editor (1).
+  TRANSLATION_OVERRIDE_INVALID: {
+    tier: 'T3',
+    reason:
+      'An override text the validator refuses. The noun is a translated text of a key, and the key ' +
+      'belongs to whichever module ships it — every module\'s keys can be overridden, so the refusal ' +
+      'is about texts of any owner and no module owns it. The platform\'s translation layer validates ' +
+      'it with the contracts\' `validateOverride`.',
   },
 };
