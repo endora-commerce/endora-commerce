@@ -1134,3 +1134,92 @@ const FLAT_153: Record<string, unknown> = {
     ]
   }
 };
+
+// ---------------------------------------------------------------------------
+// `specs/208-quote-line-editing/` T048 — divider rows (contract `document.md` §2)
+// ---------------------------------------------------------------------------
+
+describe('renderItemsTable — dividers (208 FR-023)', () => {
+  const divider = (key: string, beforeItemIndex: number, sectionKey = 'ungrouped', label = `Div ${key}`) => ({
+    key,
+    label,
+    sectionKey,
+    beforeItemIndex,
+  });
+  const props = {
+    columns: [column('c1', 'row.number'), column('c2', 'name'), column('c3', 'price')],
+    totals: [{ field: 'net', label: 'Net', visibleWhen: { op: 'has_value' } }],
+    grouping: null,
+    headerBackground: '#eeeeee',
+  };
+
+  it('sections: before an item, at a section’s end before its totals, and in the ungrouped section', () => {
+    const table = tableOf(
+      render(props, {
+        sections: GROUPED,
+        dividers: [divider('a', 0, 'g-a'), divider('b', 2, 'g-a'), divider('c', 2), divider('d', 3)],
+      }),
+    );
+    expect(rowTexts(table.table.body)).toEqual([
+      ['L:row.number', 'L:name', 'L:price'],
+      ['Hall A · 2 items', '', ''],
+      ['Div a', '', ''],
+      ['1', 'Bolt', 'PLN 10.00'],
+      ['2', 'Nut', 'PLN 2.50'],
+      ['Div b', '', ''],
+      ['Net', '', 'PLN 12.50'],
+      ['Other items · 1 item', '', ''],
+      ['Div c', '', ''],
+      ['3', 'Washer', ''],
+      ['Div d', '', ''],
+    ]);
+    // A heading, lighter than a group's: bold, across the row, no fill.
+    expect(table.table.body[2]![0]).toEqual({ text: 'Div a', colSpan: 3, bold: true });
+  });
+
+  it('flat: global order, including a trailing divider', () => {
+    const table = tableOf(
+      render({ ...props, grouping: { by: 'none' } }, {
+        sections: GROUPED,
+        dividers: [divider('a', 0, 'g-a'), divider('c', 2), divider('d', 3)],
+      }),
+    );
+    expect(rowTexts(table.table.body).map((row) => row[0])).toEqual(['L:row.number', 'Div a', '1', '2', 'Div c', '3', 'Div d']);
+    const noSections = tableOf(render(props, { dividers: [divider('x', 1), divider('y', 3)] }));
+    expect(rowTexts(noSections.table.body).map((row) => row[0])).toEqual(['L:row.number', '1', 'Div x', '2', '3', 'Div y']);
+  });
+
+  it('field grouping (by an attribute and by sku): no divider row', () => {
+    for (const fieldPath of ['attributes.colour', 'sku']) {
+      const grouped = { ...FLAT_CASES['byField']!, grouping: { by: 'field', field: fieldPath, emptyLabel: 'Other' } };
+      expect(asJson(render(grouped, { dividers: [divider('a', 0), divider('b', 3)] }))).toEqual(asJson(render(grouped)));
+    }
+    expect(asJson(render(FLAT_CASES['byField']!, { sections: GROUPED, dividers: [divider('a', 0, 'g-a')] }))).toEqual(
+      recorded()['byField'],
+    );
+  });
+
+  it('row numbers, the item count, stripes, subtotals and totals are unchanged by dividers', () => {
+    const striped = { ...props, stripedRows: true, stripeColor: '#fafafa' };
+    const plain = tableOf(render(striped, { sections: GROUPED }));
+    const marked = tableOf(render(striped, { sections: GROUPED, dividers: [divider('a', 0, 'g-a'), divider('b', 1, 'g-a'), divider('c', 3)] }));
+    const withoutDividers = marked.table.body.filter((row) => !String(row[0]?.text ?? '').startsWith('Div '));
+    expect(asJson(withoutDividers)).toEqual(asJson(plain.table.body));
+    const node = render(props, { sections: GROUPED, dividers: [divider('a', 0, 'g-a')] });
+    const totals = node.stack[1] as { columns: [unknown, { table: { body: Cell[][] } }] };
+    expect(rowTexts(totals.columns[1].table.body)[0]).toEqual(['Net', 'PLN 17.50']);
+  });
+
+  it('a registration without dividers renders exactly as before', () => {
+    for (const name of Object.keys(FLAT_CASES)) {
+      expect(asJson(render(FLAT_CASES[name]!, { dividers: [] }))).toEqual(recorded()[name]);
+    }
+    expect(asJson(render(props, { sections: GROUPED, dividers: [] }))).toEqual(asJson(render(props, { sections: GROUPED })));
+  });
+
+  it('a divider label is printed literally, never interpolated (S9)', () => {
+    const label = '{{who}} {{customerName}} <script>x</script>';
+    const table = tableOf(render(props, { dividers: [divider('a', 0, 'ungrouped', label)] }));
+    expect(table.table.body[1]![0]!.text).toBe(label);
+  });
+});

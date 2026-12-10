@@ -56,9 +56,16 @@ export function sampleQuoteRequestData(language: string): QuoteRequestDocumentDa
       { id: SAMPLE_GROUP_FASTENERS, name: texts.groupFasteners, position: 0 },
       { id: SAMPLE_GROUP_MOUNTING, name: texts.groupMounting, position: 1 },
     ],
-    separators: [],
+    // Spec 208 — one separator, so the editor and the preview show a divider row.
+    separators: [
+      { id: '00000000-0000-4000-8000-000000000401', title: texts.separator, groupId: SAMPLE_GROUP_FASTENERS, lineIndex: 2, ordinal: 0 },
+    ],
     lines: [
-      line(1, 'Hex bolt M8×40', 'HB-M8-40', 500, 0.42, 0.5, { groupId: SAMPLE_GROUP_FASTENERS, position: 0 }),
+      line(1, 'Hex bolt M8×40', 'HB-M8-40', 500, 0.42, 0.5, {
+        lineDescription: texts.lineDescription,
+        groupId: SAMPLE_GROUP_FASTENERS,
+        position: 0,
+      }),
       line(2, 'Hex nut M8', 'HN-M8', 500, 0.12, 0.12, { groupId: SAMPLE_GROUP_FASTENERS, position: 1 }),
       line(3, 'Washer 8.4 mm', 'W-84', 1200, 0.05, 0.06, {
         packagingUnitName: texts.packaging,

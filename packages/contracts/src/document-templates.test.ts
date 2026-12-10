@@ -30,6 +30,9 @@ import {
   itemsTableGroupingMode,
   documentItemSectionSchema,
   isValidSectionPartition,
+  documentItemDividerSchema,
+  placeDocumentDividers,
+  documentCollectionDetailSchema as collectionDetailFor208,
   documentSectionTexts,
   type DocumentItemSection,
 } from './document-templates.js';
@@ -587,5 +590,58 @@ describe('route 2 — sampleSections (159 §4)', () => {
     expect(
       documentTypeDetailSchema.parse({ ...base, collections: [{ ...collection, sampleSections: sections }] }).collections[0]!.sampleSections,
     ).toEqual(sections);
+  });
+});
+
+describe('documentItemDividerSchema and placeDocumentDividers (208 data-model §3.2)', () => {
+  const divider = (key: string, beforeItemIndex: number, sectionKey = 'ungrouped') => ({
+    key,
+    label: `Label ${key}`,
+    sectionKey,
+    beforeItemIndex,
+  });
+
+  it('accepts a divider and refuses an empty or over-long label, a negative index and unknown keys', () => {
+    expect(documentItemDividerSchema.safeParse(divider('a', 0)).success).toBe(true);
+    expect(documentItemDividerSchema.safeParse({ ...divider('a', 0), label: '' }).success).toBe(false);
+    expect(documentItemDividerSchema.safeParse({ ...divider('a', 0), label: 'x'.repeat(201) }).success).toBe(false);
+    expect(documentItemDividerSchema.safeParse({ ...divider('a', 0), beforeItemIndex: -1 }).success).toBe(false);
+    expect(documentItemDividerSchema.safeParse({ ...divider('a', 0), key: '' }).success).toBe(false);
+    expect(documentItemDividerSchema.safeParse({ ...divider('a', 0), sectionKey: '' }).success).toBe(false);
+  });
+
+  it('a collection detail without sampleDividers reads as none', () => {
+    const parsed = collectionDetailFor208.parse({
+      key: 'lines',
+      labelKey: 'x',
+      ownerModule: 'm',
+      fields: [],
+      summaryFields: [],
+      sampleItems: [],
+      sampleSummary: {},
+    });
+    expect(parsed.sampleDividers).toEqual([]);
+  });
+
+  it('flat: every divider by its global index, in order, the trailing ones at the end', () => {
+    const placed = placeDocumentDividers([divider('a', 0), divider('b', 2, 'g'), divider('c', 0), divider('d', 3)], { itemCount: 3 });
+    expect([...placed.before.entries()].map(([index, list]) => [index, list.map((d) => d.key)])).toEqual([
+      [0, ['a', 'c']],
+      [2, ['b']],
+    ]);
+    expect(placed.end.map((d) => d.key)).toEqual(['d']);
+  });
+
+  it('a section: only its dividers; one past its last item is at its end', () => {
+    const section = { key: 'g', itemIndexes: [2, 3] };
+    const placed = placeDocumentDividers([divider('a', 0), divider('b', 3, 'g'), divider('c', 4, 'g'), divider('d', 2, 'g')], {
+      itemCount: 5,
+      section,
+    });
+    expect([...placed.before.entries()].map(([index, list]) => [index, list.map((d) => d.key)])).toEqual([
+      [3, ['b']],
+      [2, ['d']],
+    ]);
+    expect(placed.end.map((d) => d.key)).toEqual(['c']);
   });
 });

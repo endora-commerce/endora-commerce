@@ -368,7 +368,11 @@ function printedSeparators(
   sections: Parameters<typeof interleaveSeparators>[0],
   separators: readonly QuoteRequestSeparator[],
 ): QuoteRequestSeparator[] {
-  return interleaveSeparators(sections, separators, { omitEmptyGroups: true }).flatMap((section) =>
+  // A separator of a group holding no line is hidden with that group; read as
+  // ungrouped it would print under someone else's heading.
+  const shown = new Set(sections.flatMap((section) => (section.lines.length > 0 ? [section.group?.id ?? null] : [])));
+  const printable = separators.filter((separator) => shown.has(separator.groupId ?? null));
+  return interleaveSeparators(sections, printable, { omitEmptyGroups: true }).flatMap((section) =>
     section.rows.flatMap((row) =>
       row.kind === 'separator'
         ? [

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CatalogAttributeView, DocumentValue, QuoteRequestDocumentData } from '@endora-commerce/contracts';
-import { createQuoteLinesCollection, quoteLineItems, quoteLineSections, quoteSummary } from './quote-lines.js';
+import { createQuoteLinesCollection, quoteLineDividers, quoteLineItems, quoteLineSections, quoteSummary } from './quote-lines.js';
 import { sampleQuoteRequestData } from './sample.js';
-import { formatDocumentValue, isValidSectionPartition } from '@endora-commerce/contracts';
+import { formatDocumentValue, isValidSectionPartition, placeDocumentDividers } from '@endora-commerce/contracts';
 import { QUOTE_DOCUMENT_TEXTS } from './texts.js';
 import { summarize } from '../services/summarize.js';
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
@@ -251,7 +251,7 @@ describe('the lines collection — catalogue', () => {
     expect(pl.map((f) => f.path)).toEqual([
       'productName', 'variant', 'sku', 'quantity', 'packagingUnit', 'packagingQuantity',
       'listUnitPrice', 'proposedUnitPrice', 'unitPrice', 'unitGrossPrice', 'discountPercent', 'unitDiscount',
-      'lineDiscount', 'lineListValue', 'lineNet', 'vatRate', 'lineVat', 'lineGross', 'lineNote', 'productUrl',
+      'lineDiscount', 'lineListValue', 'lineNet', 'vatRate', 'lineVat', 'lineGross', 'lineNote', 'lineDescription', 'productUrl',
     ]);
     expect(pl.find((f) => f.path === 'unitPrice')?.label).toBe(QUOTE_DOCUMENT_TEXTS['pl-PL'].fields['unitPrice']);
     expect((await collection.fields('en-US')).find((f) => f.path === 'unitPrice')?.label).toBe('Price after discount');
@@ -426,5 +426,103 @@ describe('quote document amounts — exact decimal (#417)', () => {
   it('takes the summary VAT on the exact net total (T1 at 5 %)', () => {
     const summary = quoteSummary(data([line({ quantity: 1, agreedUnitPrice: 0.7, referenceUnitPrice: null })], 0.05));
     expect([amount(summary.netTotal!), amount(summary.vatTotal!), amount(summary.grossTotal!)]).toEqual([0.7, 0.04, 0.74]);
+  });
+});
+
+/**
+ * `specs/208-quote-line-editing/` T052 (FR-001, FR-023; contract `document.md`
+ * §1, §2) — the representative's description as a line value, and the
+ * separators as the collection's divider rows.
+ */
+describe('208 — the description value and the separator dividers', () => {
+  const G1 = '00000000-0000-4000-8000-0000000208a1';
+  const G2 = '00000000-0000-4000-8000-0000000208a2';
+  const G3 = '00000000-0000-4000-8000-0000000208a3';
+  const G4 = '00000000-0000-4000-8000-0000000208a4';
+  const sep = (id: string, groupId: string | null, lineIndex: number, ordinal = 0) => ({ id, title: `Sep ${id}`, groupId, lineIndex, ordinal });
+
+  it('lineDescription follows lineNote in the catalogue, labelled Description / Opis, a customer line field', async () => {
+    const collection = createQuoteLinesCollection({ attributes: async () => [] });
+    const en = await collection.fields('en-US');
+    const pl = await collection.fields('pl-PL');
+    const paths = en.map((f) => f.path);
+    expect(paths.indexOf('lineDescription')).toBe(paths.indexOf('lineNote') + 1);
+    expect(en.find((f) => f.path === 'lineDescription')).toMatchObject({ label: 'Description', valueKind: 'text', group: 'line', audience: 'customer' });
+    expect(pl.find((f) => f.path === 'lineDescription')?.label).toBe('Opis');
+  });
+
+  it('the item value is the description as text; none and blank are null', () => {
+    const items = quoteLineItems(data([line({ lineDescription: 'Oak, matt' }), line({ id: 'l2' }), line({ id: 'l3', lineDescription: '' })]));
+    expect(items.map((item) => item.values['lineDescription'])).toEqual([{ kind: 'text', value: 'Oak, matt' }, null, null]);
+  });
+
+  /**
+   * The parity literal (A-18, N-05): a 10-line quote with three groups and four
+   * separators (and one more in an empty group) prints its rows in exactly this
+   * order. The storefront's offer test pins the same literal.
+   */
+  const PARITY_ROWS = [
+    'g1:head', 'sep:A', 'line:1', 'line:2', 'sep:B', 'line:3',
+    'g2:head', 'line:4', 'line:5', 'line:6', 'sep:C',
+    'g3:head', 'line:7', 'line:8',
+    'ungrouped:head', 'line:9', 'sep:D', 'line:10',
+  ];
+
+  function parityData(): QuoteRequestDocumentData {
+    const groupOf = [G1, G1, G1, G2, G2, G2, G3, G3, null, null];
+    const positions = [0, 1, 2, 0, 1, 2, 0, 1, 0, 1];
+    return {
+      ...data(groupOf.map((groupId, i) => line({ id: `line:${i + 1}`, groupId, position: positions[i]! }))),
+      groups: [
+        { id: G1, name: 'g1', position: 0 },
+        { id: G2, name: 'g2', position: 1 },
+        { id: G3, name: 'g3', position: 2 },
+      ],
+      separators: [sep('B', G1, 2), sep('A', G1, 0), sep('C', G2, 3), sep('D', null, 1), sep('E', G4, 0)],
+    };
+  }
+
+  it('maps lineIndex to the global item index, the section end included, and drops a line-less group’s separator', () => {
+    expect(quoteLineDividers(parityData())).toEqual([
+      { key: 'A', label: 'Sep A', sectionKey: G1, beforeItemIndex: 0 },
+      { key: 'B', label: 'Sep B', sectionKey: G1, beforeItemIndex: 2 },
+      { key: 'C', label: 'Sep C', sectionKey: G2, beforeItemIndex: 6 },
+      { key: 'D', label: 'Sep D', sectionKey: 'ungrouped', beforeItemIndex: 9 },
+    ]);
+  });
+
+  it('prints the rows in the parity order', () => {
+    const quote = parityData();
+    const dividers = quoteLineDividers(quote);
+    const sections = quoteLineSections(quote);
+    const items = quoteLineItems(quote);
+    expect(isValidSectionPartition(sections, items.length)).toBe(true);
+    const rows: string[] = [];
+    for (const section of sections) {
+      rows.push(`${section.label ?? 'ungrouped'}:head`);
+      const placed = placeDocumentDividers(dividers, { itemCount: items.length, section });
+      for (const index of section.itemIndexes) {
+        for (const divider of placed.before.get(index) ?? []) rows.push(`sep:${divider.key}`);
+        rows.push(quote.lines[index]!.id);
+      }
+      for (const divider of placed.end) rows.push(`sep:${divider.key}`);
+    }
+    expect(rows).toEqual(PARITY_ROWS);
+  });
+
+  it('the sample carries a described line and a divider', () => {
+    for (const language of ['en-US', 'pl-PL']) {
+      const sample = sampleQuoteRequestData(language);
+      expect(quoteLineItems(sample).some((item) => item.values['lineDescription'] !== null)).toBe(true);
+      expect(quoteLineDividers(sample)).toHaveLength(1);
+      expect(quoteLineDividers(sample)[0]!.label).toBe(QUOTE_DOCUMENT_TEXTS[language as 'en-US' | 'pl-PL'].sample.separator);
+    }
+  });
+
+  it('a description and a separator title holding markup and a merge field reach the PDF data as typed (S9)', () => {
+    const typed = '<script>x</script> {{customerName}}';
+    const quote = { ...data([line({ lineDescription: typed })]), separators: [{ ...sep('S', null, 0), title: typed }] };
+    expect(quoteLineItems(quote)[0]!.values['lineDescription']).toEqual({ kind: 'text', value: typed });
+    expect(quoteLineDividers(quote)[0]!.label).toBe(typed);
   });
 });

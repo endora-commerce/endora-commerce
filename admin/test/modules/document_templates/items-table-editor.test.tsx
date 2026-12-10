@@ -392,4 +392,35 @@ describe('the canvas — the sample’s groups (159 §4)', () => {
       ['2', 'Nut'],
     ]);
   });
+  /** `specs/208-quote-line-editing/` T049 — the sample's dividers, by the renderer's rule. */
+  const divided: DocumentCollectionDetail = {
+    ...grouped,
+    sampleDividers: [
+      { key: 'd1', label: 'Kitchen', sectionKey: 'g1', beforeItemIndex: 0 },
+      { key: 'd2', label: '{{customerName}} <b>end</b>', sectionKey: 'ungrouped', beforeItemIndex: 2 },
+    ],
+  };
+
+  it('208 — shows a sample divider in sections and flat modes, as typed', () => {
+    expect(rows(canvas({ grouping: null, totals: [] }, divided))).toEqual([
+      ['Hall A · 1 item'],
+      ['Kitchen'],
+      ['1', 'Bolt'],
+      ['Other items · 1 item'],
+      ['2', 'Nut'],
+      ['{{customerName}} <b>end</b>'],
+    ]);
+    expect(rows(canvas({ grouping: { by: 'none' } }, divided))).toEqual([
+      ['Kitchen'],
+      ['1', 'Bolt'],
+      ['2', 'Nut'],
+      ['{{customerName}} <b>end</b>'],
+    ]);
+  });
+
+  it('208 — hides the dividers when the table groups by a field', () => {
+    const container = canvas({ grouping: { field: 'attributes.brand' } }, divided);
+    expect(container.querySelectorAll('[data-divider]')).toHaveLength(0);
+    expect(rows(container).flat()).not.toContain('Kitchen');
+  });
 });
