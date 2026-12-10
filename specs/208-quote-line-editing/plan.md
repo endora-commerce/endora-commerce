@@ -82,6 +82,12 @@ ports (`catalogProductReadPort`, `catalogAttributeReadPort`, `galleryService`). 
 - FR-024/025: no published port, hook data, webhook or event shape changes (R-2).
 - D-302: `ProductLinkKind` is unchanged (R-5). `SettingValueType` widens only in its manifest, a `write`
   position, which is compatible (R-6).
+  - That compatibility rests on the **direction rule** of `specs/conventions/contract-surface.md` (a
+    manifest extension field is `write`: accepted values may widen). It does not rest on any ledger
+    row or `@extensible` marker.
+  - The admin HTTP reply `SettingDto.valueType` also gains the two members. That is an OpenAPI change,
+    stated in the contracts changeset (T077).
+  - If `check:release-intent` reads it otherwise, T078 stops for a ruling (N-02).
 - Audit state carries counts only (audit-state list 2).
 - Orders, price lists and the picker's other callers stay unchanged (R-9).
 - Module off ⇒ every new quote route, setting row and admin surface is absent (XVII).
@@ -234,6 +240,49 @@ rewrites, and because FR-015 needs 202's rules inside the same query.
 
 203 and 207 impose no order. 206: new quote copy goes in the module bundle, and kit copy is appended
 to the end of its key family in `core`.
+
+## Delivery — branches and pull requests
+
+Precedent: spec 206 shipped as one PR per work package. Each PR below is green on its own, carries its
+own changesets and docs (the T076/T077 slice for what it ships), runs T078 on its own filters, and
+keeps the module off-state green for what it adds.
+
+| # | Branch | Base | Blocks (tasks) | Merge order |
+| --- | --- | --- | --- | --- |
+| 0 | `feat/208-quote-line-editing` (this spec branch) | `master` | spec docs only: `specs/208-quote-line-editing/**`, `AGENTS.md` appendix, `.specify/feature.json` | 1st |
+| 1 | `feat/208-a-quote-lines-backend` | `master` (after PR 0) | A + B + E + F (T001–T020, T047–T057) — the MVP | 2nd, either order with PR 2 |
+| 2 | `feat/208-r-reference-settings` | `master` (after PR 0) | R + D1 (T021–T027, T036–T038) | 2nd, either order with PR 1 |
+| 3 | `feat/208-c-line-catalogue` | `master` (after PRs 1 and 2) | C1 phase 14 + D2 phase 17 (T031–T032, T039–T042), plus T046's line-catalogue route cases | 3rd |
+| 4 | `feat/208-c-accessories-filter` | `master` (after #2388 and PRs 2 and 3) | C1 phases 13 and 15 + D2 phases 18–19 + C2 (T028–T030, T033–T035, T043–T046, T074–T075) | 4th, either order with PR 5 |
+| 5 | `feat/208-g-picker-kit` | `master` (after #2388) | G (T058–T063) | 4th, either order with PR 4 |
+| 6 | `feat/208-h1-quote-lines-ui` | `master` (after PRs 1, 3, 4 and 5) | H1 (T064–T068) | 5th |
+| 7 | `feat/208-h2-modify-tab` | `master` (after PR 6) | H2 (T069–T071) | 6th, either order with PR 8 |
+| 8 | `feat/208-h3-create-screen` | `master` (after PR 6) | H3 (T072–T073) | 6th, either order with PR 7 |
+
+**Decisions.**
+- **The spec rides alone, first (PR 0).** It is reviewable in minutes, and every builder PR then cites
+  merged documents. PR 2 does not depend on PR 1, so neither of them is the natural carrier of the
+  spec. [Rejected: spec docs in PR 1, which would make PR 2 either wait for PR 1 or carry a second copy
+  of the docs.]
+- **Builders branch off `origin/master` once PR 0 has merged, never off each other.** Stacked branches
+  were rejected: each dependency above is a merge-order rule, not a code stack, and stacking would put
+  one PR's review state into another's diff. A builder that must start before PR 0 merges branches off
+  this spec branch's tip and rebases onto `master` before opening its PR; the spec files are
+  identical, so the rebase is empty for them.
+- **Block R ships with D1 (PR 2), not alone.** R adds a platform type that nothing in the platform uses
+  until D1 declares the two settings, so the PR shows the type working end to end. If R overruns, its
+  R1/R2 split (tasks.md, N-01) stays on that one branch.
+- **D1 needs nothing from PR 1.** The "A" dependency in the tasks table is file order inside stream Q.
+  PRs 1 and 2 both touch `QR/i18n/*` and `QR/backend/index.ts` textually; whichever merges second
+  rebases.
+- **#2388 splits the delivery.** PRs 0–3 can all land before it. PRs 4–8 start only after it merges.
+- **H is three PRs.** H1 holds every shared component and all `quoteLines.*` keys. H2 and H3 then wire
+  two different pages in parallel. [Rejected: one H PR, which would serialise the two page builders and
+  produce the largest diff of the feature on the two files 202 also rewrites.]
+- **Changesets are split by PR.** T077's files are distributed so that each PR carries its own. The
+  `quote_requests` changeset is one file per PR, named by what that PR adds (for example
+  `208-quote-requests-descriptions-separators.md` in PR 1 and `208-quote-requests-line-settings.md` in
+  PR 2).
 
 ## Complexity Tracking
 

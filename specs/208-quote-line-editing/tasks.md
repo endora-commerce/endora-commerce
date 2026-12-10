@@ -62,7 +62,7 @@ One block = one builder session, ending green on its Verification lines.
 | B Quote backend | 6–9 | Q | A | `QR/src/backend/commands/quote-request-admin-commands.ts`, `QR/src/backend/services/{rfq-service,rfq-admin-service,rfq-revision-service,line-carry-over,customer-projection,quote-request-audit-state}.ts`, `QR/src/backend/services/history/*` |
 | R Platform reference settings + attribute picker | 10–12 | R | — (no #2388) | `CT/settings.ts`, `CT/admin-contributions.ts`, `packages/platform/src/migrations/*` (one new file), `packages/platform/src/kernel/settings/{setting.entity,manifest-reconciler}.ts`, `packages/modules/settings/src/**`, `packages/modules/settings/i18n/*`, `CAT/src/admin/zones/AttributeReferenceInput.tsx`, `CAT/src/admin/index.ts`, `CAT/i18n/*` (`settingsAttributeInput.*` only) |
 | C1 Catalog backend | 13–15 | C | phases 13 and 15: #2388 merged; phase 14: none | `CT/catalog.ts`, `CAT/src/migrations/*`, `CAT/src/backend/**` |
-| D1 Quote settings | 16 | Q | A; R phase 10 | `QR/src/manifest.ts`, `QR/src/backend/services/line-settings-validator.ts`, `QR/src/backend/index.ts` (readers, validator registration), `QR/i18n/*` (`settingLabels.*` only) |
+| D1 Quote settings | 16 | Q | R phase 10 (A only as file order within one stream; separate branches rebase, plan § Delivery) | `QR/src/manifest.ts`, `QR/src/backend/services/line-settings-validator.ts`, `QR/src/backend/index.ts` (readers, validator registration), `QR/i18n/*` (`settingLabels.*` only) |
 | D2 Quote catalogue reads, suggestions, off-state | 17–19 | Q | A (T009); D1; C1 phase 14 for phase 17; C1 phase 13 and #2388 for phase 18 | `QR/src/backend/{index.ts,plugin.ts,routes.admin.ts}`, `QR/src/backend/services/{line-catalog,accessory-suggestions}.ts`, `IT/quote_requests/off-state.test.ts` |
 | E PDF | 20–22 | P | phase 22: A (with T009) | `CT/document-templates.ts`, `DT/src/**`, `QR/src/backend/document/*` |
 | F Storefront | 23 | S | B | `storefront/**` listed in phase 23 |
@@ -274,6 +274,10 @@ Three files are touched by more than one block, and each is sequenced:
 No #2388 gate. Phases 10–11 own platform and `settings` files that no other 208 stream edits. Phase 12
 owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
 
+If a session overruns, Block R may split into **R1** (phases 10–11, platform and `settings`) and **R2**
+(phase 12, the `catalog` contribution). R1 ends green on its own, with the read-only fallback of T024
+standing in for the picker. R2 follows on the same branch (N-01).
+
 ### Phase 10 — Reference value types in the platform (US2, US6; FR-006, FR-026, FR-029)
 
 - [ ] T021 [P] [US2] [US6] Failing tests in `CT/settings.test.ts` (extend):
@@ -328,6 +332,9 @@ owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
       and `referenceFilter`; a `reference` row with `multiple: false` and the string;
     - the contributor's `onChange` makes the row dirty, and Save sends the array (or string) body;
     - without `settings:write` the zone gets `readOnly: true`;
+    - **channel context** (N-03): with a sales channel selected, a `reference` / `reference_list` row
+      gets `readOnly: true` and shows one line, "Applies to all sales channels; edit it in the
+      all-channels view". No per-channel Save or Reset is offered;
     - with no contribution registered for the source (the `useAdminZone` probe is empty, as for an admin
       without `catalog:read`), the row shows the count ("2 attributes chosen", "None") and the reason,
       with no text input and no Reset.
@@ -336,7 +343,9 @@ owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
     `settings.setting.after`, L783–800; `contracts/admin-ui.md` §1);
   - the branch in `packages/modules/settings/src/admin/components/SettingRowEditor.tsx` (L270–300): a
     `useAdminZone` probe, then `<AdminZone>` or the fallback. No admin-kit change;
-  - copy `settingReference.{count_one,count_other,none,unavailableReason}` in
+  - the channel-context rule (N-03): the two reference types are edited at the all-channels level only,
+    and in a channel context the host passes `readOnly: true` and renders the reason line;
+  - copy `settingReference.{count_one,count_other,none,unavailableReason,allChannelsOnly}` in
     `packages/modules/settings/i18n/{en,pl}.json`, both languages.
 
 **Verification**: T024; `pnpm --filter admin exec vitest run test/modules/settings/setting-row-zone.test.tsx test/modules/settings/setting-row-labels.test.tsx test/modules/settings/SettingsPage.write-permission.test.tsx` (unmodified, green).
@@ -346,8 +355,9 @@ owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
 - [ ] T026 [US2] [US6] Failing test `AT/modules/catalog/AttributeReferenceInput.test.tsx` (new), mounted
   with zone props and a fetch fake of `/api/v1/admin/catalog/attributes`:
   - labels are in the admin's language, and the search matches label and key;
-  - multiple: add three, reorder with *Move up* and *Move down* (keyboard), remove one. `onChange`
-    receives the ordered array, and an attribute already chosen is not offered;
+  - multiple: attributes of every type are offered, including a `multiselect` and a text (`string`)
+    attribute (FR-006, N-04). Add three, reorder with *Move up* and *Move down* (keyboard), remove one.
+    `onChange` receives the ordered array, and an attribute already chosen is not offered;
   - single + `single_select`: only single-select attributes are offered (stored `enum` and `select`;
     not `multiselect`), and *Clear* sends `''`;
   - a stored unknown key, and (single) a stored key that is not single-select, show as *Unavailable
@@ -487,6 +497,8 @@ owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
   - after the stored column attribute is deleted, re-saving the same list (with the now-unknown key)
     → 200, so the entry stays until it is removed;
   - removing it → 200;
+  - a channel-targeted write (`scope` naming sales channels) to either code → 400, nothing stored (N-03:
+    the settings are store-wide and a per-channel value would be silently ignored);
   - module off → the validator is absent and the settings are not editable (as T046).
 - [ ] T038 [US2] [US6] Implement:
   - the two entries and `QUOTE_REQUESTS_SETTING_CODES.{LINE_ATTRIBUTE_COLUMNS,KIND_ATTRIBUTE}` in
@@ -495,7 +507,8 @@ owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
   - the global readers in `QR/src/backend/index.ts` (the `default_validity_days` pattern, ~L626);
   - `QR/src/backend/services/line-settings-validator.ts`, registered on the `SettingWriteValidator`
     registry from the module's boot hook (precedent: `settings`' `shop-logo-validator.ts`), reading
-    attributes through `catalogAttributeReadPort.listAll()`.
+    attributes through `catalogAttributeReadPort.listAll()`. It refuses any write with a non-empty
+    `targetedChannelIds` (N-03).
 
 **Verification**: T036, T037 [PG]; `pnpm --filter @endora-commerce/mod-quote-requests run typecheck`.
 
@@ -634,8 +647,10 @@ owns two `catalog` admin files and appends to `CAT/i18n` before C2 does.
   - the description shows under its line, with its label, after the customer note;
   - separators render at their positions in grouped and flat offers;
   - a separator in a group with no product line is hidden with that group (FR-023 as amended);
-  - **parity** (A-18): on a 10-line quote with three groups and four separators, the rendered row order
-    equals `interleaveSeparators(sections, separators, { omitEmptyGroups: true })`;
+  - **parity** (A-18, N-05): on a 10-line quote with three groups and four separators, the rendered row
+    order equals a **fixed literal** of expected row keys written in the test (for example
+    `['g1:head','sep:A','line:1','line:2','sep:B','line:3', …]`), not the output of
+    `interleaveSeparators`. The same literal is reused by T052's PDF case;
   - no thumbnail and no per-kind summary appear;
   - section totals are unchanged;
   - the separator row and the description label use no raw colour class (assert the class lists, A-16).
@@ -842,6 +857,10 @@ two worktrees. Only H2 (T071, history) adds keys to `QR/i18n/{en,pl}.json`; H3 a
 
 ### Phase 32 — Documentation and changesets
 
+Delivery is several PRs (plan § *Delivery*). Each PR carries the T076 docs and the T077 changesets
+for what it ships, and runs T078 on its own package filters. Block I is therefore done once per PR,
+not once at the end.
+
 - [ ] T076 [X] Docs:
   - `QR/docs/quote_requests.md`: the description, separators, line columns, picker (including variant
     filters and the one-variant rule), accessory suggestions, the kind summary (priced lines), and the
@@ -852,7 +871,10 @@ two worktrees. Only H2 (T071, history) adds keys to `QR/i18n/{en,pl}.json`; H3 a
     dividers, and the upgrade note that a quote template whose line detail row is switched off, absent
     or full did not get the description automatically;
   - `packages/modules/settings/docs/settings/index.md`: the `reference` / `reference_list` value types,
-    the `settings.setting.input` zone, and the read-only fallback;
+    the `settings.setting.input` zone, the read-only fallback, and that these types are edited for all
+    sales channels only (read-only with a reason in a channel view, N-03);
+  - `QR/docs/quote_requests.md` also says that the two settings are store-wide and cannot be set per
+    channel (N-03);
   - the Polish materialisations of all four, per `docs/docs/contributing/documentation-i18n.md`
     (`docs/i18n/pl/docusaurus-plugin-content-docs/current/modules/{quote_requests.md,catalog.md,document-templates.md,settings/index.md}`);
   - run `composer:generate` for the module-reference pages.
@@ -863,7 +885,9 @@ two worktrees. Only H2 (T071, history) adds keys to `QR/i18n/{en,pl}.json`; H3 a
   - `.changeset/208-contracts-document-dividers.md` (minor);
   - `.changeset/208-contracts-settings-reference.md` (minor: `SettingValueTypeSchema` gains `reference`
     and `reference_list`, a write-position widening per `contract-surface.md`; `referenceSource`,
-    `referenceFilter`; zone `settings.setting.input` and `SettingsSettingInputZoneProps`);
+    `referenceFilter`; zone `settings.setting.input` and `SettingsSettingInputZoneProps`). The body
+    also says that the admin reply `SettingDto.valueType` can now carry `reference` and `reference_list`,
+    which is an OpenAPI change for HTTP clients that switch over it (N-02);
   - `.changeset/208-platform-settings-reference.md` (minor: migration, entity, reconciler);
   - `.changeset/208-settings-reference-input.md` (`@endora-commerce/mod-settings`);
   - `.changeset/208-admin-kit-product-browser.md` (minor: opt-in props; `LineGroupsEditor.isSpanning`);
@@ -885,7 +909,9 @@ two worktrees. Only H2 (T071, history) adds keys to `QR/i18n/{en,pl}.json`; H3 a
   - `pnpm run check:naming && pnpm run check:language`;
   - `pnpm --filter backend run i18n:hardcoded`;
   - `pnpm --filter backend run check:text-budget`;
-  - `pnpm --filter backend run check:release-intent -- --since origin/master`;
+  - `pnpm --filter backend run check:release-intent -- --since origin/master`. If it flags
+    `SettingValueType` / `valueType` (a closed set gaining members), **stop and ask for a ruling**; do
+    not add an `@extensible` marker or a ledger row to silence it (N-02, plan § Constraints);
   - `pnpm --filter backend exec vitest run test/unit/db/migrations-registry.test.ts test/unit/db/fk-dependency-drift.test.ts test/unit/kernel/module-removal.test.ts test/unit/kernel/published-surface.test.ts`;
   - `pnpm --filter backend run manifests:check` if any package manifest moved.
 
