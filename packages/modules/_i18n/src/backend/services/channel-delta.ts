@@ -46,6 +46,8 @@ export function groupOverrideRows(
 
 export class ChannelDeltaCache {
   private readonly entries = new Map<string, { delta: ChannelDelta; loadedAt: number }>();
+  /** The fill under way per key, and the generation it started under. */
+  private readonly inflight = new Map<string, { generation: number; promise: Promise<ChannelDelta> }>();
   private generation = 0;
   private readonly now: () => number;
 
@@ -59,12 +61,24 @@ export class ChannelDeltaCache {
     const cached = this.entries.get(cacheKey);
     const maxAge = this.options.maxAgeMs?.() ?? null;
     if (cached && (maxAge === null || this.now() - cached.loadedAt < maxAge)) return cached.delta;
+    // One fill per key: concurrent lookups share it. An invalidation that
+    // overtook a fill makes it stale: it is served to the callers that joined
+    // it, but not kept, and no later caller joins it.
+    const running = this.inflight.get(cacheKey);
+    if (running && running.generation === this.generation) return running.promise;
     const generation = this.generation;
-    const delta = groupOverrideRows(await this.options.load(language, salesChannelId));
-    // An invalidation that overtook this fill makes it stale: serve it to this
-    // caller, but do not keep it.
-    if (generation === this.generation) this.entries.set(cacheKey, { delta, loadedAt: this.now() });
-    return delta;
+    const promise = this.options
+      .load(language, salesChannelId)
+      .then((rows) => {
+        const delta: ChannelDelta = groupOverrideRows(rows);
+        if (generation === this.generation) this.entries.set(cacheKey, { delta, loadedAt: this.now() });
+        return delta;
+      })
+      .finally(() => {
+        if (this.inflight.get(cacheKey)?.promise === promise) this.inflight.delete(cacheKey);
+      });
+    this.inflight.set(cacheKey, { generation, promise });
+    return promise;
   }
 
   /**

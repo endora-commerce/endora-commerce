@@ -86,6 +86,8 @@ interface Entry {
 export class TranslationSnapshotStore {
   readonly channelDeltas: ChannelDeltaCache;
   private readonly entries = new Map<string, Entry>();
+  /** The fill under way per language, and the generation it started under. */
+  private readonly inflight = new Map<string, { generation: number; promise: Promise<TranslationSnapshot> }>();
   private generation = 0;
   private overlaySources: readonly OverlayOverrideSource[] = [];
   private subscriber: TranslationChangeSubscriber | null = null;
@@ -109,10 +111,21 @@ export class TranslationSnapshotStore {
     if (hit && (this.isLive() || this.now() - hit.loadedAt < TRANSLATION_SNAPSHOT_TTL_MS)) {
       return hit.snapshot;
     }
+    // One fill per language: concurrent lookups after a reset share it. A fill
+    // that an invalidation overtook is not joined; the next lookup reads again.
+    const running = this.inflight.get(language);
+    if (running && running.generation === this.generation) return running.promise;
     const generation = this.generation;
-    const snapshot = await this.load(language);
-    if (generation === this.generation) this.entries.set(language, { snapshot, loadedAt: this.now() });
-    return snapshot;
+    const promise = this.load(language)
+      .then((snapshot) => {
+        if (generation === this.generation) this.entries.set(language, { snapshot, loadedAt: this.now() });
+        return snapshot;
+      })
+      .finally(() => {
+        if (this.inflight.get(language)?.promise === promise) this.inflight.delete(language);
+      });
+    this.inflight.set(language, { generation, promise });
+    return promise;
   }
 
   /** Channel overrides of `(language, channel)`; no channel reads nothing. */
