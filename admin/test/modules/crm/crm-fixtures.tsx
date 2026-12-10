@@ -38,6 +38,8 @@ const CRM_BUNDLE = shippedBundle('../packages/modules/crm/i18n/en.json');
 /** The shipped English bundle, for a test that mounts a zone rather than a screen. */
 export const CRM_BUNDLE_EN = CRM_BUNDLE;
 const CORE_BUNDLE = shippedBundle('../packages/modules/_i18n/i18n/en.json');
+/** `_i18n`'s shipped English bundle, beside {@link CRM_BUNDLE_EN} for a zone that uses kit components. */
+export const CORE_BUNDLE_EN = CORE_BUNDLE;
 const CRM_BUNDLE_PL = shippedBundle('../packages/modules/crm/i18n/pl.json');
 const CORE_BUNDLE_PL = shippedBundle('../packages/modules/_i18n/i18n/pl.json');
 

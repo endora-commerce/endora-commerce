@@ -589,7 +589,7 @@ green by the reviewer, not the author.
 - [x] T080 [PO] At acceptance: dated amendment lines in `specs/143-crm-sales-opportunities/spec.md`
   per spec § *Amendment of 143* (2026-12-10: Vocabulary *Opportunity Status*, User Stories 9, 10
   and 17, FR-071).
-- [ ] T081 [A] Before merge (acceptance 2026-12-10, FR-023): assert that tags and custom fields are
+- [x] T081 [A] Before merge (acceptance 2026-12-10, FR-023): assert that tags and custom fields are
   editable from the quote page. (a) `admin/test/modules/crm/linked-opportunity-panel.test.tsx`,
   quote-led block: with a tag and an opportunity custom-field definition in the answers, a reader
   with `crm:write` gets the tag picker and the field editor, one with `crm:read` only gets the
@@ -614,7 +614,7 @@ green by the reviewer, not the author.
 | FR-016 | read port + components (T048, T064) |
 | FR-019 | `party-assign-events`, `quote-led-follow` (T039a, T042) |
 | FR-020, FR-022, FR-024 (tabs) | `admin/test/modules/crm/quote-page-tabs.test.tsx` (T061, T065); the CRM history tab's quote entries `admin/test/modules/crm/history.test.tsx` (T062) |
-| FR-023, FR-024 (panel) | `admin/test/modules/crm/linked-opportunity-panel.test.tsx` (T063, T064); the editors themselves `tags.test.tsx`, `custom-fields.test.tsx` — partial: their wiring on the quote page with `crm:write`, and the server accepting `customFields` there, are T081 (required before merge) |
+| FR-023, FR-024 (panel) | `admin/test/modules/crm/linked-opportunity-panel.test.tsx` (T063, T064; tag picker and field editor with `crm:write`, values only without — T081); `quote-led-refusals` (custom-fields PATCH answered 200 and stored — T081); the editors themselves `tags.test.tsx`, `custom-fields.test.tsx` |
 | FR-025 | no screen of its own: `admin/test/modules/crm/quote-led-redirects.test.tsx` (T067); tabs and panel as FR-020, FR-023; title, value and owner as FR-017, FR-018 |
 | FR-021 | `crm-privacy` (T076) |
 | FR-026 | `quote-led-reach` (T043); A-4 plain number `quote-led-plain-number` (T069a) |

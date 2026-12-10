@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { OpportunityCommandPort } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
@@ -14,6 +15,7 @@ import {
   CRM_ADMIN,
   CRM_API,
   createCrmOpportunity,
+  defineCrmCustomField,
   placeCrmOrder,
   restoreDefaultCrmWorkflow,
   seedCrmAdmin,
@@ -240,6 +242,26 @@ describe('crm quote-led mode — what an operator may not do (US4)', () => {
 
     const tags = await h.app.inject({ method: 'PUT', url: `${OPPORTUNITIES}/${paired}/tags`, cookies: CRM_ADMIN, payload: { tagIds: [] } });
     expect(tags.statusCode, tags.body).toBe(200);
+
+    // FR-023: the quote sets no custom field, so the operator keeps them on its Opportunity.
+    const key = `cfc_${randomUUID().slice(0, 8)}_quote_led`;
+    const definition = await defineCrmCustomField(h, { key, valueType: 'text' });
+    try {
+      const fields = await h.app.inject({
+        method: 'PATCH',
+        url: `${OPPORTUNITIES}/${paired}`,
+        cookies: CRM_ADMIN,
+        payload: { customFieldValues: { [key]: 'Globex' } },
+      });
+      expect(fields.statusCode, fields.body).toBe(200);
+      const read = await h.app.inject({ method: 'GET', url: `${OPPORTUNITIES}/${paired}`, cookies: CRM_ADMIN });
+      expect(read.statusCode, read.body).toBe(200);
+      expect((read.json() as { data: { customFieldValues: Record<string, unknown> } }).data.customFieldValues).toMatchObject({
+        [key]: 'Globex',
+      });
+    } finally {
+      await h.app.inject({ method: 'DELETE', url: `/api/v1/admin/custom-fields/definitions/${definition.id}`, cookies: CRM_ADMIN });
+    }
   });
 
   it('a move into a closing stage is the quote’s to make (board, route, port); an open move is not refused', async () => {

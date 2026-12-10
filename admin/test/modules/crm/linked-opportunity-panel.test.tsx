@@ -8,10 +8,12 @@ import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import {
   ADMIN_ID,
+  CORE_BUNDLE_EN,
   CRM_BUNDLE_EN,
   OPPORTUNITY_ID,
   ORDER_ID,
   ORGANIZATION_ID,
+  core,
   en,
   summary,
 } from './crm-fixtures';
@@ -231,6 +233,25 @@ describe('crm on the quote page sidebar, in quote-led mode', () => {
   const DETAIL_URL = `/api/v1/admin/crm/opportunities/${OPPORTUNITY_ID}`;
   let pairingAnswer: unknown;
   let payer: { id: string; name: string } | undefined;
+  // FR-023: what the quote does not set — a tag and an operator-defined field on its record.
+  const KEY_ACCOUNT = { id: '00000000-0000-4000-8000-0000000007a1', name: 'Key account', color: '#0ea5e9' };
+  const COMPETITOR = {
+    id: '00000000-0000-4000-8000-00000000d102',
+    entityType: 'opportunity',
+    key: 'competitor',
+    label: { en: 'Competitor' },
+    labelDefault: 'Competitor',
+    valueType: 'text',
+    required: false,
+    sortOrder: 0,
+    config: {},
+    options: [],
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+  let recordTags: unknown[] = [];
+  let recordFields: Record<string, unknown> = {};
+  let definitions: unknown[] = [];
 
   beforeEach(() => {
     quoteNumber += 1;
@@ -239,6 +260,9 @@ describe('crm on the quote page sidebar, in quote-led mode', () => {
     QUOTE_DOCUMENT_URL = `/api/v1/admin/crm/documents/quote_request/${QUOTE_ID}/opportunity`;
     pairingAnswer = { state: 'created', opportunityId: OPPORTUNITY_ID };
     payer = { id: '00000000-0000-4000-8000-0000000000a9', name: 'Acme Holding' };
+    recordTags = [];
+    recordFields = {};
+    definitions = [];
     getSpy.mockReset();
     getSpy.mockImplementation((url: string) => {
       if (url === PAIRING_URL) return Promise.resolve({ data: pairingAnswer });
@@ -254,13 +278,15 @@ describe('crm on the quote page sidebar, in quote-led mode', () => {
             upcomingEventCount: 0,
             quoteRequest: { id: QUOTE_ID, businessId: 'RFQ-0042' },
             quoteLed: true,
+            tags: recordTags,
+            customFieldValues: recordFields,
             ...(payer === undefined ? {} : { payerOrganization: payer }),
           },
         });
       }
       if (url === QUOTE_DOCUMENT_URL) return Promise.resolve({ data: null });
-      if (url.startsWith('/api/v1/admin/crm/tags')) return Promise.resolve({ data: [] });
-      if (url.startsWith('/api/v1/admin/custom-fields')) return Promise.resolve({ data: [] });
+      if (url.startsWith('/api/v1/admin/crm/tags')) return Promise.resolve({ data: [{ ...KEY_ACCOUNT, usageCount: 1 }] });
+      if (url.startsWith('/api/v1/admin/custom-fields')) return Promise.resolve({ data: definitions });
       return Promise.reject(new Error(`unexpected GET ${url}`));
     });
   });
@@ -284,7 +310,7 @@ describe('crm on the quote page sidebar, in quote-led mode', () => {
           contributions: REGISTRY,
         },
       ),
-      { crm: CRM_BUNDLE_EN },
+      { core: CORE_BUNDLE_EN, crm: CRM_BUNDLE_EN },
     );
   }
 
@@ -315,6 +341,32 @@ describe('crm on the quote page sidebar, in quote-led mode', () => {
     const panel = await screen.findByRole('region', { name: en('quotePanel.title') });
     await within(panel).findByText('Proposal');
     expect(within(panel).queryByText(en('opportunity.field.payer'))).toBeNull();
+  });
+
+  it('lets a crm:write holder change the tags and custom fields, and a reader only see them (FR-023)', async () => {
+    recordTags = [KEY_ACCOUNT];
+    recordFields = { competitor: 'Globex' };
+    definitions = [COMPETITOR];
+
+    renderQuoteZone({ permissions: ['crm:read', 'crm:write', 'rfqs:handle', 'custom_fields:read'] });
+    let panel = await screen.findByRole('region', { name: en('quotePanel.title') });
+    let tags = await within(panel).findByRole('group', { name: en('tags.section') });
+    // The chip, and the picker naming its selection.
+    expect(within(tags).getAllByText('Key account').length).toBeGreaterThan(0);
+    expect(within(tags).getByRole('button', { name: en('tags.change') })).toBeTruthy();
+    expect(await within(panel).findByLabelText('Competitor')).toHaveValue('Globex');
+    expect(within(panel).getByRole('button', { name: core('customFields.save') })).toBeTruthy();
+
+    cleanup();
+    renderQuoteZone({ permissions: ['crm:read', 'rfqs:handle', 'custom_fields:read'] });
+    panel = await screen.findByRole('region', { name: en('quotePanel.title') });
+    tags = await within(panel).findByRole('group', { name: en('tags.section') });
+    expect(within(tags).getByText('Key account')).toBeTruthy();
+    expect(within(tags).queryByRole('button', { name: en('tags.change') })).toBeNull();
+    expect(await within(panel).findByText('Globex')).toBeTruthy();
+    expect(within(panel).getByText('Competitor')).toBeTruthy();
+    expect(within(panel).queryByLabelText('Competitor')).toBeNull();
+    expect(within(panel).queryByRole('button', { name: core('customFields.save') })).toBeNull();
   });
 
   it.each(['pending', 'failed', 'skipped', 'abandoned', 'detached', 'none'])(
