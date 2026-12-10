@@ -665,11 +665,10 @@ export class CatalogAdminService {
     mode: ScopeCompletenessGateMode,
   ): Promise<ScopeWarning[]> {
     const gate = this.completenessGate!;
-    const [channelRows, languageRows, channels] = await Promise.all([
-      em.find(ProductChannelScope, { productId: product.id }),
-      em.find(ProductChannelLanguageScope, { productId: product.id }),
-      gate.memberChannels(product.id),
-    ]);
+    // In turn, not `Promise.all`: `em` holds one pg client for the transaction (issue #1634).
+    const channelRows = await em.find(ProductChannelScope, { productId: product.id });
+    const languageRows = await em.find(ProductChannelLanguageScope, { productId: product.id });
+    const channels = await gate.memberChannels(product.id);
     const before = {
       global: globalScopeFields(product),
       channelRows: channelRows.map(toChannelRecord),

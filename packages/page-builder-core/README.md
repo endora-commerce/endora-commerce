@@ -37,7 +37,7 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 **Bundled dependencies**
 
 - `@endora-commerce/contracts`
-- `postcss` ^8.5.33
+- `postcss` ^8.5.34
 
 ## What the tarball carries
 

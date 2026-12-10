@@ -11,7 +11,7 @@ import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18
  */
 
 const bundle = passthroughBundle('product_feeds', [
-  'builder.needsAttention',
+  'builder.needsAttention.other',
   'builder.needsAttention.one',
   'builder.needsAttention.showAll',
   'builder.needsAttention.showOnly',
@@ -55,7 +55,7 @@ describe('NeedsAttentionBar — template problems versus field problems', () => 
     const texts = [...screen.getByRole('alert').querySelectorAll('span')].map(
       (span) => span.textContent,
     );
-    expect(texts).not.toContain('builder.needsAttention');
+    expect(texts).not.toContain('builder.needsAttention.other');
     expect(texts).not.toContain('builder.needsAttention.one');
     expect(texts).toContain('builder.error.nameRequired');
   });

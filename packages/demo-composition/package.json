@@ -115,7 +115,7 @@
     "@endora-commerce/platform": "workspace:*",
     "@mikro-orm/core": "^7.2.13",
     "@mikro-orm/postgresql": "^7.2.13",
-    "@types/node": "^22.9.0",
+    "@types/node": "^22.20.7",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
   }

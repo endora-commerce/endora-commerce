@@ -141,6 +141,47 @@ describe('the image build context leaves out .env files', () => {
     expect(lines).toContain('COPY backend/ backend/');
   });
 
+  it('the admin image copies what its build reads, not the whole tree', () => {
+    const lines = instructions(fileAt(withAdmin(), 'deploy/Dockerfile.admin'));
+    expect(lines.filter((line) => /^COPY\s+(--\S+\s+)*\.\s/.test(line))).toEqual([]);
+    expect(lines).toContain('COPY apps/ apps/');
+    expect(lines).toContain('COPY admin/ admin/');
+    // The backend's sources are not an input of the admin bundle.
+    expect(lines).not.toContain('COPY backend/ backend/');
+  });
+
+  it("the admin image runs nginx as the image's `nginx` user, on an unprivileged port", () => {
+    const text = fileAt(withAdmin(), 'deploy/Dockerfile.admin');
+    // A `RUN` continued over several lines is one instruction.
+    const run = instructions(text.slice(text.indexOf('FROM nginx')).replace(/\\\n\s*/g, ' '));
+    expect(run.filter((line) => line.startsWith('USER '))).toEqual(['USER nginx']);
+    expect(run.slice(run.indexOf('USER nginx') + 1).filter((line) => line.startsWith('RUN '))).toEqual([]);
+    const prepared = run.filter((line) => line.startsWith('RUN ')).join('\n');
+    expect(prepared).toMatch(/pid\s+\/tmp\//);
+    expect(prepared).toMatch(/chown[^\n]*nginx:nginx[^\n]*\/var\/cache\/nginx/);
+    expect(run.filter((line) => line.startsWith('EXPOSE '))).toEqual(['EXPOSE 8080']);
+    expect(text).toMatch(/^\s*listen 8080;$/m);
+    expect(text).not.toMatch(/^\s*listen 80;$/m);
+  });
+
+  for (const [label, input] of [
+    ['single host', withAdmin()],
+    ['three hosts', { ...withAdmin(), topology: 'three-host' as const }],
+  ] as const) {
+    it(`${label}: every compose example publishes and probes the port the admin image exposes`, () => {
+      const composes = planInstance(input).files.filter(
+        (file) => /^deploy\/.*compose[^/]*\.ya?ml$/.test(file.path) && /^ {2}admin:$/m.test(file.content),
+      );
+      expect(composes.length, 'no compose example carries an admin service').toBeGreaterThan(0);
+      for (const { path, content } of composes) {
+        const document = parseComposeYaml(content);
+        const admin = (document['services'] as YamlMapping)['admin'] as YamlMapping;
+        expect((admin['ports'] as readonly unknown[]).map(String), path).toEqual(['${ADMIN_HOST_PORT}:8080']);
+        expect(JSON.stringify(admin['healthcheck']), path).toContain('http://127.0.0.1:8080/');
+      }
+    });
+  }
+
   it('the backend image runs as a user other than root', () => {
     const lines = instructions(fileAt(planInput(), 'deploy/Dockerfile.backend'));
     const users = lines.filter((line) => line.startsWith('USER '));

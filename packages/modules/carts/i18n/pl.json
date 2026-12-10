@@ -38,8 +38,8 @@
   "minicart.empty": "Twój koszyk jest pusty.",
   "minicart.view_full": "Otwórz koszyk",
   "minicart.checkout": "Do kasy",
-  "minicart.item_count_one": "{count} pozycja",
-  "minicart.item_count_other": "{count} pozycji",
+  "minicart.item_count.one": "{count} pozycja",
+  "minicart.item_count.other": "{count} pozycji",
 
   "dropped.not_purchasable": "Pominięto — produkt jest niedostępny.",
   "dropped.out_of_stock": "Pominięto — produkt jest niedostępny w magazynie.",

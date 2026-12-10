@@ -378,7 +378,7 @@
   "builder.description": "Description",
   "builder.description.hint": "Optional. Only shown to your team, never sent to the provider.",
   "builder.error.saveFailed": "This template could not be saved.",
-  "builder.needsAttention": "{count} fields need attention",
+  "builder.needsAttention.other": "{count} fields need attention",
   "builder.needsAttention.one": "1 field needs attention",
   "builder.needsAttention.showOnly": "Show only these",
   "builder.needsAttention.showAll": "Show every field",
