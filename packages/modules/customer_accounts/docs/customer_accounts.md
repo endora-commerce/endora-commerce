@@ -60,8 +60,12 @@ address would let one shopper's typos hold up every other. The storefront
 forwards the browser's `b2b_customer_device` cookie with the sign-in, the second
 step and the reset request, and stores the one the backend sets.
 
-When a delay starts for an existing account, one audit entry
-`customer_account.authentication_throttled` is written. If Redis does not
+When a delay starts for an existing account, one audit log entry
+`customer_account.authentication_throttled` is written — for wrong passwords and
+second-factor codes. A reset request reads no account, so for reset requests
+the entry is written asynchronously by the worker process: the first request
+refused in a delay queues one job, and the worker writes the entry when an
+account has the address. If Redis does not
 answer within three seconds the attempt is refused with **503
 `CUSTOMER_AUTHENTICATION_UNAVAILABLE`**.
 

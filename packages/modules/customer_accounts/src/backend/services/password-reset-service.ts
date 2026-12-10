@@ -17,6 +17,7 @@ import { PasswordResetToken } from '../entities/password-reset-token.entity.js';
 import { recordAuditFromContext } from '@endora-commerce/platform/commands';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { retireResetTokens, withdrawCustomerCredentials } from './credential-withdrawal.js';
+import { CUSTOMER_THROTTLE_PROFILE } from './customer-authentication-throttle.js';
 
 /**
  * Password reset flow (FR-045 / T119).
@@ -28,6 +29,9 @@ import { retireResetTokens, withdrawCustomerCredentials } from './credential-wit
  *     returned for the email body. Requests are counted per folded e-mail
  *     address in the customer authentication throttle, known account or
  *     not, and refused with 429 once one address has asked too often.
+ *     The storefront's request splits the two (issue #1422): it only counts
+ *     (`countResetRequest`), and the queue consumer looks the address up and
+ *     mints (`issueResetToken`).
  *   - confirm: validates token (one-shot, expiry), rehashes the new password,
  *     marks the token and every other outstanding token of the account
  *     consumed, then ends all of the account's sessions and withdraws the
@@ -77,6 +81,57 @@ export class PasswordResetService {
       },
     );
     return { rawToken: issued.rawToken };
+  }
+
+  /**
+   * Issue #1422 — the storefront request's half: count the folded address and
+   * read nothing else. The account lookup and the token belong to
+   * {@link issueResetToken}, which the queue consumer runs, so the request does
+   * the same work for every address.
+   */
+  async countResetRequest(email: string, context: CustomerAuthenticationOrigin = {}): Promise<void> {
+    if (!this.throttle) return;
+    await this.throttle.verify(
+      {
+        factor: 'password_reset',
+        account: normalizeEmailAddress(email),
+        ...(context.knownDevice !== undefined ? { knownDevice: context.knownDevice } : {}),
+      },
+      // Never "successful", as in `requestReset`: only the end of the window clears it.
+      async () => ({ ok: false }),
+    );
+  }
+
+  /** Issue #1422 — the queue consumer's half: the lookup and the token, not counted. */
+  async issueResetToken(email: string): Promise<{ rawToken: string | null }> {
+    const { rawToken } = await this.issueToken(normalizeEmailAddress(email));
+    return { rawToken };
+  }
+
+  /**
+   * Owner ruling of 2026-12-09 — the audit entry for a reset request the
+   * throttle refused, written by the queue consumer rather than the request:
+   * the request reads no account, so only the consumer can tell whether one
+   * has the address. One entry per queued job; the request side queues at most
+   * one per address per delay. Not counted in the throttle.
+   */
+  async recordResetRequestThrottled(
+    email: string,
+    details: { readonly retryAfterSeconds: number },
+  ): Promise<{ recorded: boolean }> {
+    if (!this.auditLog) return { recorded: false };
+    const customer = await this.emFactory().findOne(CustomerAccount, {
+      email: normalizeEmailAddress(email),
+      deletedAt: null,
+    });
+    if (!customer) return { recorded: false };
+    await this.auditLog.record({
+      action: CUSTOMER_THROTTLE_PROFILE.auditActions.throttled,
+      objectType: CUSTOMER_THROTTLE_PROFILE.objectType,
+      objectId: customer.id,
+      stateAfter: { factor: 'password_reset', retryAfterSeconds: details.retryAfterSeconds },
+    });
+    return { recorded: true };
   }
 
   private async issueToken(
