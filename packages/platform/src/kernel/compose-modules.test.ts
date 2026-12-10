@@ -1,4 +1,4 @@
-import { definePolicyPoint, toPolicyPointDeclaration } from '@endora-commerce/contracts';
+import { definePolicyPoint, toPolicyPointDeclaration, type ModuleManifest } from '@endora-commerce/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { PolicyRegistry } from './policies/registry.js';
@@ -7,6 +7,7 @@ import { CommandMiddlewareOriginError } from '../commands/middleware/errors.js';
 import { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
 import { EventBus } from '../events/index.js';
 import { getTenantContext } from '../tenancy/tenant-context.js';
+import { commandMiddlewareFrom } from './lifecycle/command-hook-inputs.js';
 import { createRootContainer, registerValues } from './container.js';
 import {
   DuplicateRegistrationError,
@@ -578,6 +579,71 @@ describe('composeModules — command middleware (189 T015, FR-002, FR-034)', () 
         },
       ),
     ).toThrow(CommandMiddlewareOriginError);
+  });
+});
+
+/**
+ * Issue #1977: the composer applies the manifest rules for command middleware
+ * to every declaration it seals, whether or not the manifest went through
+ * `defineModuleManifest`. The fixture is an installed package whose manifest is
+ * a plain object, read by the root through `commandMiddlewareFrom`.
+ */
+describe('composeModules — command middleware from a plain-object manifest (issue #1977)', () => {
+  const handBuilt = (commandMiddleware: readonly Record<string, unknown>[]): ModuleManifest =>
+    ({ id: 'acme_pkg', version: '1.0.0', commandMiddleware }) as unknown as ModuleManifest;
+
+  function composeHandBuilt(manifest: ModuleManifest, ids: readonly string[]): CommandMiddlewareRegistry {
+    const registry = new CommandMiddlewareRegistry({ log: log() });
+    composeModules(
+      [
+        {
+          ...entry('acme_pkg', (ctx) =>
+            ctx.commandMiddleware(ids.map((id) => ({ id, phase: 'observe' as const, observe: () => undefined }))),
+          ),
+          installedPackage: true,
+        },
+      ],
+      {
+        container: createRootContainer(),
+        eventBus: new EventBus(),
+        log: log(),
+        commandMiddlewareRegistry: registry,
+        commandMiddleware: { declarations: commandMiddlewareFrom([manifest]), moduleDependencies: {} },
+      },
+    );
+    return registry;
+  }
+
+  it('refuses a timeoutMs above the phase maximum, naming the module', () => {
+    const manifest = handBuilt([{ id: 'timing', phase: 'observe', actions: '*', timeoutMs: 6000 }]);
+    expect(() => composeHandBuilt(manifest, ['timing'])).toThrow(/acme_pkg.*timing.*timeoutMs of 6000.*5000 ms/);
+  });
+
+  it('refuses an action filter outside the filter grammar, naming the module', () => {
+    const manifest = handBuilt([{ id: 'timing', phase: 'observe', actions: ['Organization..register'] }]);
+    expect(() => composeHandBuilt(manifest, ['timing'])).toThrow(/acme_pkg.*timing.*actions/);
+  });
+
+  it('refuses a filter entry a prefix in the same list already covers, naming the module', () => {
+    const manifest = handBuilt([{ id: 'timing', phase: 'observe', actions: ['organization.', 'organization.register'] }]);
+    expect(() => composeHandBuilt(manifest, ['timing'])).toThrow(/acme_pkg.*timing.*already covers/);
+  });
+
+  it('refuses one middleware id declared twice, naming the module', () => {
+    const manifest = handBuilt([
+      { id: 'timing', phase: 'observe', actions: '*' },
+      { id: 'timing', phase: 'observe', actions: ['organization.'] },
+    ]);
+    expect(() => composeHandBuilt(manifest, ['timing'])).toThrow(/acme_pkg.*timing.*twice/);
+  });
+
+  it('composes a plain-object manifest whose declarations keep the rules', () => {
+    const manifest = handBuilt([{ id: 'timing', phase: 'observe', actions: ['organization.'], timeoutMs: 5000 }]);
+    const registry = composeHandBuilt(manifest, ['timing']);
+    expect(registry.isSealed).toBe(true);
+    expect(registry.plan()).toEqual([
+      { moduleId: 'acme_pkg', id: 'timing', phase: 'observe', origin: 'package', position: null, actions: ['organization.'], erasures: [] },
+    ]);
   });
 });
 

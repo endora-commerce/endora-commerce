@@ -11,7 +11,6 @@
  * `custom_fields:read` gate are the integration suite's
  * (`backend/test/integration/crm/opportunity-value-changes.test.ts`).
  */
-import { AssertionError } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -19,6 +18,7 @@ import { CommandBus } from '@endora-commerce/platform/commands';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { ERROR_CODES } from '@endora-commerce/contracts';
+import { expectNoAuditValues, type AuditSentinel } from '@endora-commerce/test-kit/audit';
 import { CrmOpportunity } from '../entities/crm-opportunity.entity.js';
 import { CrmOpportunityLink } from '../entities/crm-opportunity-link.entity.js';
 import { CrmOpportunityStatus } from '../entities/crm-opportunity-status.entity.js';
@@ -30,49 +30,6 @@ import { OpportunityLinkService } from './opportunity-link-service.js';
 import { OpportunityService } from './opportunity-service.js';
 import { OpportunityTransitionService } from './opportunity-transition-service.js';
 import { OrderStatusPropagationService } from './order-status-propagation-service.js';
-
-// ---------------------------------------------------------------------------
-// The sentinel assertion. A local copy of `expectNoAuditValues` from
-// `@endora-commerce/test-kit/audit` (#1004): this branch is not stacked on it.
-// Replace this block with the import once #1004 has merged.
-// ---------------------------------------------------------------------------
-type Sentinel = string | number;
-
-function leaksOf(entries: readonly RecordAuditInput[], sentinels: readonly Sentinel[]): string[] {
-  const leaks: string[] = [];
-  const hit = (text: string, sentinel: Sentinel) =>
-    typeof sentinel === 'number' ? text.includes(String(sentinel)) : text.toLowerCase().includes(sentinel.toLowerCase());
-  const walk = (value: unknown, path: string): void => {
-    if (value === null || value === undefined || value instanceof Date) return;
-    if (Array.isArray(value)) return value.forEach((item, index) => walk(item, `${path}[${index}]`));
-    if (typeof value === 'object') {
-      for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-        for (const sentinel of sentinels) if (typeof sentinel === 'string' && hit(key, sentinel)) leaks.push(`${path}{${key}}`);
-        walk(child, `${path}.${key}`);
-      }
-      return;
-    }
-    for (const sentinel of sentinels) {
-      if (typeof value === 'number' ? value === sentinel : hit(String(value), sentinel)) {
-        leaks.push(`${path} = ${JSON.stringify(value)}`);
-      }
-    }
-  };
-  entries.forEach((entry, index) => {
-    walk(entry.stateBefore, `[${index}] ${entry.action} stateBefore`);
-    walk(entry.stateAfter, `[${index}] ${entry.action} stateAfter`);
-  });
-  return leaks;
-}
-
-function expectNoAuditValues(entries: readonly RecordAuditInput[], sentinels: readonly Sentinel[]): void {
-  if (entries.length === 0) throw new AssertionError({ message: 'no audit entry to inspect' });
-  const leaks = leaksOf(entries, sentinels);
-  if (leaks.length > 0) {
-    throw new AssertionError({ message: `the audit log carries tenant-scoped values:\n  ${leaks.join('\n  ')}` });
-  }
-}
-// ---------------------------------------------------------------------------
 
 const ADMIN = '00000000-0000-4000-8000-0000000004a1';
 const ORG = randomUUID();
@@ -98,7 +55,7 @@ const S = {
   reason: 'S470-REASON',
 } as const;
 
-const SENTINELS: readonly Sentinel[] = [
+const SENTINELS: readonly AuditSentinel[] = [
   ...Object.values(S),
   470470.47,
   470471.47,
@@ -563,12 +520,13 @@ describe('crm audit state carries names, never values (#470)', () => {
   });
 
   it('the sentinel check itself catches a leak — a check that cannot fail proves nothing', () => {
-    expect(() =>
-      expectNoAuditValues(
-        [{ action: 'x', objectType: 'crm_opportunity', objectId: 'id', stateAfter: { title: S.title } }],
-        SENTINELS,
-      ),
-    ).toThrow(/stateAfter\.title/);
+    const leaking: RecordAuditInput = {
+      action: 'x',
+      objectType: 'crm_opportunity',
+      objectId: 'id',
+      stateAfter: { title: S.title },
+    };
+    expect(() => expectNoAuditValues([leaking], SENTINELS)).toThrow(/stateAfter\.title/);
     expect(() => expectNoAuditValues([], SENTINELS)).toThrow(/no audit entry/);
   });
 

@@ -986,6 +986,25 @@ describe('the scaffolded Dockerfile builds in the scaffolded tree', () => {
     expect(reference.split('\n').filter((line) => /^CMD\s/.test(line))).toEqual(commands);
   });
 
+  it('runs the server as the image\'s `node` user, which owns what Next.js writes at run time', () => {
+    const dockerfile = fileOf(planned(), 'Dockerfile');
+    const run = dockerfile
+      .slice(dockerfile.indexOf('FROM base AS run'))
+      .split('\n')
+      .filter((line) => line !== '' && !line.startsWith('#'));
+    expect(run.filter((line) => line.startsWith('USER '))).toEqual(['USER node']);
+    expect(run.indexOf('USER node')).toBeLessThan(run.findIndex((line) => line.startsWith('CMD ')));
+    // The standalone server writes its cache under `.next`, so that tree is the user's.
+    for (const tree of ['/app/storefront/.next/standalone', '/app/storefront/.next/static']) {
+      const copy = run.find((line) => line.includes(`--from=build ${tree}`) || line.includes(tree));
+      expect(copy, `the run stage copies ${tree}`).toBeDefined();
+      expect(copy).toContain('--chown=node:node');
+    }
+    // The reference image does the same, so the two cannot drift apart.
+    const reference = readFileSync(join(REPO_ROOT, 'storefront', 'Dockerfile'), 'utf8');
+    expect(reference.split('\n').filter((line) => /^USER\s/.test(line))).toEqual(['USER node']);
+  });
+
   it('keeps the environment file and installed trees out of the build context', () => {
     const ignore = fileOf(planned(), '.dockerignore').split('\n');
     // `.env` holds this storefront's REVALIDATE_SECRET: in the context, it would be in the image.

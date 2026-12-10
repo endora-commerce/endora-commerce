@@ -144,6 +144,13 @@ export interface DefineModuleWorkerOptions {
    * a queue is actually consuming jobs (and see why one fails or stalls).
    */
   logger?: PlatformLogger;
+  /**
+   * Whether the `queue job active` and `queue job failed` lines carry the job's
+   * `data`. Defaults to `true`. A queue whose jobs hold a personal detail — an
+   * e-mail address, say — passes `false`, and its lines name the job by id and
+   * name only.
+   */
+  logJobData?: boolean;
 }
 
 /**
@@ -151,15 +158,21 @@ export interface DefineModuleWorkerOptions {
  * gets the same shape of log line — `{ module, queue, jobId, jobName, ... }` —
  * so the `worker` process output reads consistently across modules.
  */
-function attachWorkerLogging(moduleId: string, worker: Worker, logger: PlatformLogger): void {
+function attachWorkerLogging(
+  moduleId: string,
+  worker: Worker,
+  logger: PlatformLogger,
+  logJobData: boolean,
+): void {
   const queue = worker.name;
   const base = { module: moduleId, queue };
+  const dataOf = (job: { data?: unknown } | undefined) => (logJobData ? { data: job?.data } : {});
   logger.info(base, 'queue consumer registered');
   worker.on('ready', () => {
     logger.info(base, 'queue consumer ready (connected to Redis)');
   });
   worker.on('active', (job) => {
-    logger.info({ ...base, jobId: job.id, jobName: job.name, data: job.data }, 'queue job active');
+    logger.info({ ...base, jobId: job.id, jobName: job.name, ...dataOf(job) }, 'queue job active');
   });
   worker.on('completed', (job) => {
     const durationMs =
@@ -177,7 +190,7 @@ function attachWorkerLogging(moduleId: string, worker: Worker, logger: PlatformL
         ...base,
         jobId: job?.id,
         jobName: job?.name,
-        data: job?.data,
+        ...dataOf(job),
         attemptsMade: job?.attemptsMade,
         err,
       },
@@ -398,7 +411,7 @@ export function defineModuleWorker<W extends Worker>(
   set.add(worker);
   moduleWorkers.set(moduleId, set);
   if (options?.logger) {
-    attachWorkerLogging(moduleId, worker, options.logger);
+    attachWorkerLogging(moduleId, worker, options.logger, options.logJobData ?? true);
   }
   installWorkGate(moduleId, worker);
   armWorkerReconciler();
