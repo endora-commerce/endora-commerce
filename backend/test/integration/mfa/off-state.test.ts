@@ -8,6 +8,11 @@ import {
 import { expectModuleAbsent, withModuleOff } from '../../helpers/off-state.js';
 import { STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
 import { PasswordResetToken } from '../../helpers/package-entities.js';
+import {
+  capturePasswordResetJobs,
+  processPasswordResetJobsFor,
+  type CapturedPasswordResetJob,
+} from '../../helpers/password-reset-jobs.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { MfaEnrolment } from '../../helpers/package-entities.js';
 import {
@@ -72,9 +77,11 @@ describe('mfa off-state — login degrades to password-only (D-96, FR-033)', () 
   let customerSecret = '';
   let adminEnrolmentId = '';
   let customerEnrolmentId = '';
+  /** Issue #1422 — the reset request is queued; the harness has no consumer, so the case runs its job. */
+  const resetJobs: CapturedPasswordResetJob[] = [];
 
   beforeAll(async () => {
-    h = await setupBackendServer();
+    h = await setupBackendServer({ moduleOverrides: capturePasswordResetJobs(resetJobs) });
     for (const code of [
       'mfa.admin.totp_enabled',
       'mfa.storefront.totp_enabled',
@@ -287,6 +294,7 @@ describe('mfa off-state — login degrades to password-only (D-96, FR-033)', () 
         payload: { email: SOCIAL_EMAIL },
       });
       expect(reset.statusCode).toBe(202);
+      await processPasswordResetJobsFor(h, resetJobs, SOCIAL_EMAIL);
 
       // 202 is unconditional (account-enumeration defence), so the proof that
       // the account is reachable is the token row, not the status code.
