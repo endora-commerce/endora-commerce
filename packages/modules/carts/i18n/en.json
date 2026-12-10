@@ -38,8 +38,8 @@
   "minicart.empty": "Your cart is empty.",
   "minicart.view_full": "View cart",
   "minicart.checkout": "Checkout",
-  "minicart.item_count_one": "{count} item",
-  "minicart.item_count_other": "{count} items",
+  "minicart.item_count.one": "{count} item",
+  "minicart.item_count.other": "{count} items",
 
   "dropped.not_purchasable": "Removed because it is no longer available.",
   "dropped.out_of_stock": "Removed because it is out of stock.",

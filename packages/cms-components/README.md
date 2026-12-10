@@ -42,7 +42,7 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@tiptap/react` ^3.35.1
 - `@tiptap/starter-kit` ^3.35.1
 - `leaflet` ^1.9.4
-- `lucide-react` ^1.82.0
+- `lucide-react` ^1.87.0
 - `react-icons` ^5.5.0
 
 ## What the tarball carries

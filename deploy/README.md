@@ -18,7 +18,7 @@ of their own — performs.
                  ┌──────────────────────── VPS ────────────────────────┐
  Internet ──▶ host nginx (:80/:443, Let's Encrypt — already installed)  │
                  ├─ example.com        → 127.0.0.1:3000 → storefront:3000 (Next.js SSR)
-                 ├─ admin.example.com  → 127.0.0.1:8080 → admin:80        (nginx static SPA)
+                 ├─ admin.example.com  → 127.0.0.1:8080 → admin:8080      (nginx static SPA)
                  └─ api.example.com    → 127.0.0.1:3001 → backend:3001    (Fastify + workers)
                       backend ─▶ postgres / redis / meilisearch (named volumes)
                  └─────────────────────────────────────────────────────┘

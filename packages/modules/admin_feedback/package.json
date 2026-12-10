@@ -54,7 +54,7 @@
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
     "@fastify/rate-limit": "^10.3.0",
-    "@types/node": "^22.9.0",
+    "@types/node": "^22.20.7",
     "fastify": "^5.12.8",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12",

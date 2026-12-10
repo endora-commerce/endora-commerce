@@ -61,7 +61,9 @@ export async function useTargetAttributeSet(
   if (!(await attributeSetExists(em, attributeSetId))) {
     throw invalid([{ field: 'product.attributeSetId', scope: GLOBAL, reason: 'subject_not_found' }]);
   }
-  const [views, definitions] = await Promise.all([deps.listAttributes(), attributeSetDefinitionIds(em, attributeSetId)]);
+  // In turn, not `Promise.all`: `em` is the Command's transactional manager (issue #1634).
+  const views = await deps.listAttributes();
+  const definitions = await attributeSetDefinitionIds(em, attributeSetId);
   state.attributes = scopedAttributesOf(views, definitions);
 }
 
