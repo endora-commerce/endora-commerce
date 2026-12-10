@@ -101,6 +101,8 @@
   "adminRoles.permission.taxes:write": "Konfiguracja reguł podatkowych",
   "adminRoles.permission.transactional_emails:read": "Podgląd maili transakcyjnych",
   "adminRoles.permission.transactional_emails:write": "Zarządzanie mailami transakcyjnymi, blokami, szablonami i brandingiem",
+  "adminRoles.permission.translations:read": "Przeglądanie i wyszukiwanie tłumaczeń modułów",
+  "adminRoles.permission.translations:write": "Edycja tłumaczeń modułów",
   "adminRoles.permissionsHeading": "Uprawnienia",
   "adminRoles.requires": "wymaga: {permissions}",
   "adminRoles.save": "Zapisz",
@@ -2926,5 +2928,6 @@
   "errors.RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED": "Scalania nie można cofnąć. Potwierdź, że to rozumiesz, zanim je rozpoczniesz.",
   "errors.RECORD_MERGE_RESIDUE": "Po przeniesieniu rekordów niektóre z nich nadal wskazywały na duplikat, więc scalanie zostało zatrzymane. Wznów je, aby je przenieść.",
   "errors.I18N_OVERRIDES_NOT_OFFERED": "Pliki nadpisań tłumaczeń może dostarczać tylko moduł nakładki (overlay). Przenieś pliki do modułu nakładki tego wdrożenia albo usuń tę deklarację.",
-  "errors.TRANSLATION_LANGUAGE_DISABLED": "Ten język nie jest włączony na tej platformie. Najpierw aktywuj go na ekranie Języki."
+  "errors.TRANSLATION_LANGUAGE_DISABLED": "Ten język nie jest włączony na tej platformie. Najpierw aktywuj go na ekranie Języki.",
+  "errors.TRANSLATION_OVERRIDE_INVALID": "Nie można zapisać tego tłumaczenia. Popraw problemy wskazane przy tekście i spróbuj ponownie."
 }

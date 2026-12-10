@@ -15,7 +15,7 @@ interface Gate {
   readonly em: () => EntityManager;
 }
 
-/** An entity manager whose bundle read waits until `release()`; overrides and the sequence answer at once. */
+/** An entity manager whose bundle read waits until `release()`; the revision and its overrides answer at once. */
 function gatedEm(): Gate {
   let reads = 0;
   let open!: () => void;
@@ -28,7 +28,9 @@ function gatedEm(): Gate {
       await gate;
       return [{ module_id: 'orders', entries: { title: `read ${reads}` }, version: reads }];
     }
-    if (sql.includes('translation_overrides_revision_seq')) return [{ last_value: 1, is_called: true }];
+    if (sql.includes('"translation_override_revision"')) {
+      return [{ revision: 1, namespace: null, key: null, shape: null, forms: null, status: null }];
+    }
     return [];
   };
   return {

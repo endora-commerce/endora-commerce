@@ -133,6 +133,12 @@ export const TranslationOverrideStateSchema = z.object({
   forms: TranslationFormsSchema,
   status: TranslationOverrideStatusSchema,
   revision: z.number().int().min(1),
+  /**
+   * The scope the override is held at, given only when it differs from the
+   * requested one: an orphaned channel override listed at the instance scope
+   * under `filter=status:orphaned`, whose channel no longer exists.
+   */
+  salesChannelId: z.string().uuid().nullable().optional(),
 });
 
 export const TranslationRowLanguageSchema = z.object({

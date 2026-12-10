@@ -88,7 +88,8 @@ export type UnsupportedLanguageError = z.infer<typeof UnsupportedLanguageErrorSc
 // ---------------------------------------------------------------------------
 
 export const I18nCoverageLanguageSchema = z.object({
-  languageCode: SupportedAdminLanguageSchema,
+  /** A translation language (spec 206): English, Polish or an activated one. */
+  languageCode: TranslationLanguageSchema,
   totalKeysSeen: z.number().int().nonnegative(),
   missingCount: z.number().int().nonnegative(),
   missingKeys: z.array(z.string()),
@@ -112,7 +113,7 @@ export type I18nCoverageResponse = z.infer<typeof I18nCoverageResponseSchema>;
 export const I18nCoverageQuerySchema = z.object({
   module: z.union([z.string(), z.array(z.string())]).optional(),
   language: z
-    .union([SupportedAdminLanguageSchema, z.array(SupportedAdminLanguageSchema)])
+    .union([TranslationLanguageSchema, z.array(TranslationLanguageSchema)])
     .optional(),
   includeKeys: z.enum(['missing', 'all']).default('missing').optional(),
 });

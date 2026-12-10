@@ -158,16 +158,27 @@ an unchanged bundle — a 304 regardless.
 | WP | Module | Migration | Contents |
 | --- | --- | --- | --- |
 | WP-2 | `_i18n` | `migration:new` "translation overrides" | `translation_overrides`, its indexes and checks, `translation_overrides_revision_seq` |
+| WP-3 | `_i18n` | `migration:new` "translation override editor" | `translation_overrides.base_forms_at_save` (jsonb, null); the one-row counter `translation_override_revision`, seeded from the sequence, which it drops |
 | WP-7 | `_i18n` | `migration:new` "translation catalogue snapshots" | `translation_catalogue_snapshots` |
 
-Both: `pnpm --filter backend run composer:generate` and commit the regenerated registry in the same
+Each: `pnpm --filter backend run composer:generate` and commit the regenerated registry in the same
 PR (an unregistered migration silently does not run). No backfill.
 
 ## Commands
 
 `i18n.translation_override.set`, `.reverted` (instance), `.reset` (channel), `.reviewed`, `.deleted`
 (orphan) — WP-3; `.imported`, `.renamed` (system) — WP-9. Each records surface, namespace, key,
-language, `salesChannelId`, and the full row before and after.
+language, `salesChannelId`, and the full row before and after, forms included, with `changedFields`
+in `stateAfter`.
+
+- `.set` writes, beside `base_hash`, the inherited text it was taken from in `base_forms_at_save`;
+  `.reviewed` re-records both. The entry route serves `previousBase` of a `base_changed` override
+  from that column — the audit trail is never read back for it.
+- Each Command bumps the override revision (`translation_override_revision`, one row) inside its own
+  transaction, so the revision commits with the rows; the snapshot reads the counter and the instance
+  rows in one statement, so a fill never pairs rows from before a write with that write's revision.
+  The cross-process message is published after the commit.
+- An instance write re-derives the channel overrides of the same key and language beneath it.
 
 ## Contract changes (WP-1 first)
 
