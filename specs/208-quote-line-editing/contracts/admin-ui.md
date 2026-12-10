@@ -18,8 +18,39 @@ packages/modules/quote_requests/src/admin/lines/
   KindSummary.tsx              # table under the totals; hidden when kind is null
   AccessorySuggestions.tsx     # non-modal panel after an add; per-accessory quantity + Add; dismiss
   useAccessorySuggestions.ts   # POST accessory-suggestions for the batch just added
-packages/modules/quote_requests/src/admin/zones/AttributeSettingPreview.tsx   # settings.setting.after
 ```
+
+Settings (Q-11, research R-6):
+
+```text
+packages/modules/settings/src/admin/components/SettingRowEditor.tsx   # reference / reference_list → zone settings.setting.input; read-only fallback
+packages/contracts/src/admin-contributions.ts                         # 'settings.setting.input' + SettingsSettingInputZoneProps
+packages/modules/catalog/src/admin/zones/AttributeReferenceInput.tsx  # the catalogue attribute picker (contracts/catalog.md §4)
+```
+
+`SettingsSettingInputZoneProps`:
+
+```ts
+export interface SettingsSettingInputZoneProps {
+  readonly settingCode: string;                 // matchable
+  readonly ownerModule: string;                 // matchable
+  readonly referenceSource: string;             // matchable, e.g. 'catalog.attribute'
+  readonly referenceFilter: string | null;
+  readonly multiple: boolean;                   // true for reference_list
+  readonly value: string | readonly string[];   // string when !multiple ('' = none), string[] when multiple
+  readonly onChange: (next: string | readonly string[]) => void; // the host saves; the contributor never does
+  readonly readOnly: boolean;                   // no settings:write, or inherited channel view
+  readonly invalid: boolean;
+  readonly describedById: string | undefined;   // the row's error/description id, for aria-describedby
+}
+```
+
+- The host renders the **first** matching contribution only. Two contributions for one source is a
+  composition error, logged once.
+- When none renders (source module off, or no `catalog:read`), the host shows the stored count
+  ("2 attributes chosen" / "1 attribute chosen" / "None") and the reason "The list of attributes is not
+  available to you". It offers no editable field and no Reset. Copy goes in
+  `packages/modules/settings/i18n/{en,pl}.json` under `settingReference.*`.
 
 ## 2. Screens
 
@@ -29,7 +60,7 @@ packages/modules/quote_requests/src/admin/zones/AttributeSettingPreview.tsx   # 
 | `RfqDetail.tsx` `ModifyCard` | `renderLine` uses `LineIdentityCell`, `LineAttributeCells` and `LineDescriptionField`. The `LineGroupsEditor` line list carries separators as lines of kind `separator` (see §3). Per section footer: *Add products* (dialog with `quantities`, `attributeFilters`, `alreadyAddedSelectable`) beside today's *Add line*, plus *Add separator*. `KindSummary` follows the draft. Body adds `lineDescription` and `separators`. `AccessorySuggestions` after any add. |
 | `RfqCreatePage.tsx` | Same `renderLine` pieces, description field, separators, dialog flags, quantities from the picker, suggestions, kind summary. |
 | Product editor (catalog) | `accessory` link sub-table (contracts/catalog.md §1.2). |
-| Generic Settings screen | Two rows from the manifest; `AttributeSettingPreview` under each. |
+| Generic Settings screen | Two rows from the manifest, each edited through `settings.setting.input` → `AttributeReferenceInput` (Q-11). An entry that has become unavailable stays listed and marked until it is removed. |
 | `RfqHistory.tsx` | Five new change sentences. |
 
 ## 3. `LineGroupsEditor` and separators
@@ -59,6 +90,10 @@ separator → `{ id?, title, groupKey, lineIndex = number of product lines befor
   note comes first.
 - `storefront/components/rfq/RfqDraftView.tsx`: separators shown read-only at their positions. The
   description is shown read-only. Neither is editable and neither is sent.
+- A separator in a group that holds no product line is hidden together with that group, on the offer
+  and in the draft view (FR-023 as amended). The Admin UI still shows it.
+- No raw colour class on the separator row or on the description label, on either the offer or the draft
+  view.
 
 ## 5. Copy (en / pl), module bundle `QR/i18n/*.json` unless noted
 
@@ -66,12 +101,20 @@ Keys under `quoteLines.*`: `description.label`, `description.placeholder`, `desc
 `description.customerNoteLabel`, `separator.add`, `separator.titleLabel`, `separator.titleRequired`,
 `separator.remove`, `separator.ariaRow`, `identity.productCode`, `identity.openProduct`,
 `identity.noImage`, `kindSummary.title`, `kindSummary.unclassified`, `kindSummary.value`,
-`kindSummary.quantity`, `accessories.title`, `accessories.suggestedBy`, `accessories.alreadyOnQuote`,
-`accessories.add`, `accessories.dismiss`, `picker.addProducts`, `settingsPreview.*`; history
+`kindSummary.quantity`, `kindSummary.pricedLinesTotal`, `accessories.title`, `accessories.suggestedBy`, `accessories.alreadyOnQuote`,
+`accessories.add`, `accessories.dismiss`, `picker.addProducts`; history
 `rfq.detail.history.change.{line_description,separator_added,separator_removed,separator_renamed,separator_group}`;
 `settingLabels.quote_requests.line_attribute_columns.{name,description}`,
 `settingLabels.quote_requests.kind_attribute.{name,description}`.
 
-Kit strings (`core` bundle, `packages/modules/_i18n/i18n/*.json`): `productBrowser.quantity`,
-`productBrowser.quantityInvalid`, `productBrowser.selectionView`, `productBrowser.filters.*`,
-`productBrowser.alreadyAddedMarker`.
+Kit strings (`core` bundle, `packages/modules/_i18n/i18n/{en,pl}.json`, published as
+`@endora-commerce/mod-i18n`):
+- `productBrowser.quantity`, `productBrowser.quantityInvalid`, `productBrowser.selectionView`,
+  `productBrowser.alreadyAddedMarker`;
+- `productBrowser.filters.{title,productGroup,variantGroup,yes,no,valuePlaceholder,clearAll,remove,noMatches}`.
+
+Settings strings: `packages/modules/settings/i18n/{en,pl}.json` `settingReference.{count_one,count_other,none,unavailableReason}`.
+Catalogue picker strings: `CAT/i18n/{en,pl}.json` `settingsAttributeInput.{search,add,remove,moveUp,moveDown,clear,unavailable,noResults}`.
+
+Every key listed in this section is created in **both** `en` and `pl` by the task that first uses it
+(tasks name them).

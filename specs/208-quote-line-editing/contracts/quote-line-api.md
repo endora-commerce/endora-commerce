@@ -60,7 +60,7 @@ separators: z.array(z.object({
 - Customer reply: `lineDescription` is added to `CUSTOMER_ITEM_KEYS`
   (`QR/backend/services/customer-projection.ts` L9). The customer reply carries `separators` only for a
   shared quote (unshared quotes already answer 404). Separators whose group holds no product line are
-  omitted from the customer reply (D2, spec hole H-3).
+  omitted from the customer reply (D2; FR-023 as amended).
 - Admin reply: every separator, including those in empty groups.
 
 ### 1.4 Customer writes — unchanged schemas
@@ -101,7 +101,7 @@ Reply (both):
 export const quoteLineCatalogSchema = z.object({
   /** The configured extra columns that resolve, in setting order. */
   columns: z.array(z.object({ key: z.string(), label: z.string() })),
-  /** null = no summary (none chosen, missing, or not single-select). */
+  /** null = no summary (none chosen, missing, or no longer single-select — FR-026: the Settings screen shows it unavailable). */
   kind: z.object({
     key: z.string(), label: z.string(),
     options: z.array(z.object({ value: z.string(), label: z.string() })),
@@ -110,7 +110,7 @@ export const quoteLineCatalogSchema = z.object({
   entries: z.record(z.string(), z.object({
     exists: z.boolean(),                       // false: product deleted (no link, placeholder, empty cells)
     sku: z.string().nullable(),                // variant's, else product's
-    thumbnailUrl: z.string().nullable(),       // product's primary image chain; null = placeholder
+    thumbnailUrl: z.string().nullable(),       // the product's primary image chain (no variant images exist, FR-010); null = placeholder
     values: z.record(z.string(), z.string().nullable()), // per column key, formatted label text
     kindValue: z.string().nullable(),          // option value of the kind attribute, null = Unclassified
   })),

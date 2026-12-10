@@ -1,7 +1,9 @@
 # Implementation Plan: Quote line editing for the sales representative's offer
 
 **Branch**: `feat/208-quote-line-editing` | **Date**: 2026-12-10 | **Spec**: [spec.md](./spec.md)
-**Input**: `specs/208-quote-line-editing/spec.md`, clarified (session 2026-12-10, Q-1 … Q-9).
+**Input**: `specs/208-quote-line-editing/spec.md`, clarified (session 2026-12-10, Q-1 … Q-12).
+**Revision 2026-12-10 (b)**: Q-10/Q-12 (variant-level picker filters, one variant for all), Q-11
+(attribute picker settings, new platform value types), analyze findings A-01 … A-20.
 **Measured against**: `origin/master` `6f182daa57`. Every cited file was read there. In-flight
 branches were measured the same day (research R-14).
 
@@ -26,14 +28,25 @@ Six capabilities on the admin quote screens, delivered by three owning modules p
    (no snapshot), plus a new gallery port method for the primary image.
 4. **Picker.** The kit's product browser gains opt-in quantities, a selection view, attribute filters
    and "already on the quote but selectable". The filter is served by a new `filter[attr.<key>]` on
-   the SQL admin product list and a GIN index.
+   the SQL admin product list:
+   - product-level attributes match the Global values;
+   - variant-level (axis) attributes must all hold on one and the same variant, through a single
+     `EXISTS` (Q-10, Q-12);
+   - two GIN indexes serve it.
 5. **Accessories.** A new catalogue link kind `accessory` is kept outside the published three-member
    `ProductLinkKind`, so no storefront read can return it. It has a dedicated port method and a quote
    suggestion route and panel.
 6. **Per-kind summary.** Computed client-side from per-line kind values, with exact money helpers.
 
-Two store-wide settings live on the generic Settings screen, with a read-only resolver panel. No new
-dependency.
+Two store-wide settings live on the generic Settings screen. The operator picks attributes there from
+a searchable list, never by typing keys (Q-11):
+- the platform gains two setting value types, `reference` and `reference_list`, plus a
+  `referenceSource`;
+- `settings` renders a value-editing zone `settings.setting.input` for them;
+- `catalog` contributes the attribute picker to that zone;
+- `quote_requests` validates the writes through the existing `SettingWriteValidator` seam (R-6).
+
+No new dependency.
 
 ## Technical Context
 
@@ -42,8 +55,8 @@ dependency.
 `LineGroupsEditor`), pdfmake (behind `document_templates`), the platform settings reader, catalogue
 ports (`catalogProductReadPort`, `catalogAttributeReadPort`, `galleryService`). **No new dependency.**
 **Storage**: PostgreSQL. `quote_requests`: one migration (column + table + revision column).
-`catalog`: two (link-kind check, GIN index). `document_templates`: one data migration. Settings: two
-manifest entries, no table.
+`catalog`: three (link-kind check, two GIN indexes). `document_templates`: one data migration. `core`
+(platform settings): one (enum recreate plus two columns). Settings: two manifest entries.
 **Testing**: Vitest.
 - Module co-located `*.test.ts`, run with `pnpm --filter <pkg> exec vitest run <path>`.
 - `backend/test/{contract,integration}/…` [PG], run with
@@ -54,24 +67,33 @@ manifest entries, no table.
   a PR, so the builder runs them locally and reports which ran.
 
 **Target Platform**: backend API, admin SPA, storefront (Next.js SSR).
-**Project Type**: modular monorepo. Owning modules: `quote_requests`, `catalog`, `document_templates`;
-shared packages `@endora-commerce/contracts` and `@endora-commerce/admin-kit`.
+**Project Type**: modular monorepo. Owning modules: `quote_requests`, `catalog`, `document_templates`,
+`settings`; the platform's settings kernel; shared packages `@endora-commerce/contracts`,
+`@endora-commerce/admin-kit` and `@endora-commerce/mod-i18n` (kit copy).
 **Performance Goals**:
 - Line catalogue: one batched read per screen (≤ 200 lines → 4 port calls + 1 gallery call).
 - Summary: O(n) client pass.
-- Picker filter: index-served containment on `products.attribute_values` (GIN `jsonb_path_ops`), within
-  the < 200 ms p95 search target at 10^5 products. T026 measures with `explain analyze` on a seeded
-  50k-product dataset and records the plan in the PR.
+- Picker filter: index-served containment on `products.attribute_values` and, inside one `EXISTS`, on
+  `product_variants.variant_attribute_values` (both GIN `jsonb_path_ops`). The target is < 200 ms p95
+  at 10^5 products. T034 records `explain (analyze, buffers)` on a seeded dataset of 50k products and
+  150k variants for four request shapes. Its bar is no sequential scan of `product_variants`.
 
 **Constraints**:
 - FR-024/025: no published port, hook data, webhook or event shape changes (R-2).
-- D-302: `ProductLinkKind` unchanged (R-5).
+- D-302: `ProductLinkKind` is unchanged (R-5). `SettingValueType` widens only in its manifest, a `write`
+  position, which is compatible (R-6).
 - Audit state carries counts only (audit-state list 2).
 - Orders, price lists and the picker's other callers stay unchanged (R-9).
 - Module off ⇒ every new quote route, setting row and admin surface is absent (XVII).
 
-**Scale/Scope**: ≤ 200 lines and ≤ 100 separators per quote; 2 settings; 4 migrations; ~10 new admin
-files; 4 contracts files; en + pl copy; docs for `quote_requests` and `catalog`.
+**Scale/Scope**:
+- ≤ 200 lines and ≤ 100 separators per quote;
+- 2 settings and 2 new setting value types;
+- 6 migrations;
+- ~12 new admin files;
+- 4 contracts files;
+- en + pl copy;
+- docs for `quote_requests`, `catalog`, `document_templates` and `settings`.
 
 ## Constitution Check
 
@@ -79,10 +101,10 @@ files; 4 contracts files; en + pl copy; docs for `quote_requests` and `catalog`.
 
 | Principle | Verdict | How |
 | --- | --- | --- |
-| I. Modular architecture (NN) | Pass | Each module writes its own tables. `quote_requests` reads the catalogue through published ports only: `catalogProductReadPort` (+ new `listAccessoryLinksBySourceIds`), `catalogAttributeReadPort`, `galleryService` (+ new `primaryImageUrls`). `document_templates` rewrites only its own rows (R-12, precedent `20261107T110328`). No new FK across modules, so no `dependencies` change. |
-| II. API-first | Pass | Every shape is in `CT/quote-requests.ts`, `CT/line-groups.ts`, `CT/catalog.ts` and `CT/document-templates.ts` first (Block A, C1, E1 start with the contract). All additive; see `contracts/*.md`. |
+| I. Modular architecture (NN) | Pass | `settings` learns only "a reference to source X". The catalogue picker is `catalog`'s contribution, and the legality rule is `quote_requests`' validator (R-6). Each module writes its own tables. `quote_requests` reads the catalogue through published ports only: `catalogProductReadPort` (+ new `listAccessoryLinksBySourceIds`), `catalogAttributeReadPort`, `galleryService` (+ new `primaryImageUrls`). `document_templates` rewrites only its own rows (R-12, precedent `20261107T110328`). No new FK across modules, so no `dependencies` change. |
+| II. API-first | Pass | Every shape is in `CT/quote-requests.ts`, `CT/line-groups.ts`, `CT/catalog.ts`, `CT/document-templates.ts`, `CT/settings.ts` and `CT/admin-contributions.ts` first (Blocks A, S, C1 and E start with the contract). All additive; see `contracts/*.md`. |
 | III. TDD (NN) | Pass | Every task block starts with a failing test, and tasks.md § *FR → test map* names a test per FR. |
-| IV. YAGNI / dependencies | Pass | No dependency. One new generic concept (`DocumentItemDivider`) because the alternative leaks quote meaning into `document_templates` (XIV). One new index, justified by the scale target. |
+| IV. YAGNI / dependencies | Pass | No dependency. One new generic concept (`DocumentItemDivider`) because the alternative leaks quote meaning into `document_templates` (XIV). Two new indexes, justified by the scale target. Two new setting value types, required by Q-11. |
 | V/VI. TypeScript, naming (NN) | Pass | Setting codes follow `settingCodeRe`. Tables and columns are snake_case; identifiers camelCase; migration class tails start with the module segment (scaffolder). `check:naming` is in Block I. |
 | VII. SEO / storefront | Pass | The offer page stays a Server Component; separators and the description are server-rendered rows. |
 | VIII. English (NN) | Pass | Code, docs and commits in English; Polish only in `pl` bundles and Polish docs. |
@@ -90,15 +112,15 @@ files; 4 contracts files; en + pl copy; docs for `quote_requests` and `catalog`.
 | X. Queue consumers | N/A | No background work. The template rewrite is a migration (bounded rows). |
 | XI. Multi-tenant isolation (NN) | Pass | `QuoteRequestSeparator` is `@TransitivelyScoped('QuoteRequest', …)` like groups, read only after the scoped quote load. The quote-scoped line catalogue reads after `findVisibleForAdmin`. The free-id POST routes need `catalog:read` (global catalogue data, no tenant data). |
 | XII. Sales-channel scoping (NN) | Pass | Settings are store-wide by owner answer Q-9 and read through the module's global `setting()`. Thumbnails use the quote's own channel. The picker's Global-value filter is admin-side, where there is no request channel (R-8). |
-| XIII. Command Bus auditing (NN) | Pass | Descriptions and separators go through `quote_request.modify` / `create_on_behalf` (existing Commands), with `separatorCount` / `lineDescriptionCount` in state and sentinel tests. Accessory links use the existing `product_link.*` Commands. Settings use the generic settings Command. The template rewrite is a migration, as its precedent. `patchDraft` stays hand-audited as today, with no new values. |
+| XIII. Command Bus auditing (NN) | Pass | Settings writes of the new types go through the generic settings Command and are audited once (T022). Descriptions and separators go through `quote_request.modify` / `create_on_behalf` (existing Commands), with `separatorCount` / `lineDescriptionCount` in state and sentinel tests. Accessory links use the existing `product_link.*` Commands. Settings use the generic settings Command. The template rewrite is a migration, as its precedent. `patchDraft` stays hand-audited as today, with no new values. |
 | XIV. Extensibility | Pass | The description is a first-class column (R-1). The PDF divider is entity-agnostic. Kinds and columns are operator data (FR-032). |
 | XV. Untouched core / overlay | Pass | Core changes by owners; no deployment-specific attribute in code or defaults. |
 | XVI. Command palette | Pass | No new admin page. The quote and product screens are already reachable. |
-| XVII. Operator-toggleable modules (NN) | Pass | New routes register inside `quote_requests`' `defineModuleRoutes`. Settings rows and the `settings.setting.after` contribution vanish with the module. The off-state test is extended (T039), and the catalogue accessory kind stays editable with quotes off. |
+| XVII. Operator-toggleable modules (NN) | Pass | New routes register inside `quote_requests`' `defineModuleRoutes`. Settings rows and the validator vanish with the module. The off-state test is extended (T046), and the catalogue accessory kind stays editable with quotes off. The attribute picker vanishes with `catalog`, and the settings rows then fall back to a read-only count (T024). |
 
 **Performance flag (constitution § Performance & Scale Targets)**: the picker filter at 10^5 products
-depends on the new GIN index. Without it, the measured storefront-style predicate is a sequential scan.
-T026 records `explain analyze` evidence. No other target is at risk.
+depends on the two GIN indexes. The variant `EXISTS` is the new risk (R-8). T034 records the evidence
+and stops the block if the bar is missed. No other target is at risk.
 
 **Gate verdict (pre-research)**: pass. **Post-design re-check**: pass. Complexity Tracking has two entries.
 
@@ -111,12 +133,12 @@ specs/208-quote-line-editing/
 ├── spec.md                 # product-owner; clarified
 ├── plan.md                 # this file
 ├── research.md             # R-1 … R-14
-├── data-model.md           # 4 migrations, settings, audit keys
+├── data-model.md           # 6 migrations, settings, platform settings schema, audit keys
 ├── contracts/
 │   ├── quote-line-api.md   # admin/customer HTTP, history kinds, line catalogue, suggestions
-│   ├── catalog.md          # accessory kind, gallery port, admin list attribute filter
+│   ├── catalog.md          # accessory kind, gallery port, admin list attribute filter, attribute picker zone
 │   ├── document.md         # PDF value, dividers, template rewrite
-│   └── admin-ui.md         # files, screens, storefront, copy keys
+│   └── admin-ui.md         # files, settings input zone, screens, storefront, copy keys
 ├── quickstart.md
 ├── checklists/requirements.md
 └── tasks.md
@@ -129,7 +151,17 @@ packages/contracts/src/
 ├── quote-requests.ts          # lineDescription, separators, history kinds, line-catalog + suggestions schemas, document data
 ├── line-groups.ts             # QUOTE_SEPARATORS_MAX, separatorInputSchema, interleaveSeparators
 ├── catalog.ts                 # adminProductLinkKindSchema, CatalogAccessoryLinkRow, port methods, list filter
-└── document-templates.ts      # documentItemDividerSchema
+├── document-templates.ts      # documentItemDividerSchema
+├── settings.ts                # reference / reference_list, referenceSource, referenceFilter
+└── admin-contributions.ts     # zone 'settings.setting.input' + SettingsSettingInputZoneProps
+
+packages/platform/src/
+├── migrations/<stamp>_core_settings_reference_value_types.ts
+└── kernel/settings/{setting.entity,manifest-reconciler}.ts
+
+packages/modules/settings/
+├── src/admin/components/SettingRowEditor.tsx                  # zone mount + read-only fallback; parseValue
+├── src/backend/services/settings-admin.service.ts · i18n/{en,pl}.json · docs/settings/index.md
 
 packages/modules/quote_requests/
 ├── src/migrations/<stamp>_quote_requests_quote_line_description_and_separators.ts
@@ -140,13 +172,15 @@ packages/modules/quote_requests/
 ├── src/backend/commands/quote-request-admin-commands.ts      # modify, create_on_behalf
 ├── src/backend/routes.admin.ts                                # line-catalog ×2, accessory-suggestions
 ├── src/backend/document/{quote-lines,data-builder,built-in-layout,texts,sample}.ts
-├── src/manifest.ts                                            # 2 settings
-├── src/admin/lines/* (new) · src/admin/zones/AttributeSettingPreview.tsx (new) · src/admin/index.ts
+├── src/manifest.ts                                            # 2 settings (reference_list, reference)
+├── src/backend/services/line-settings-validator.ts (new)      # SettingWriteValidator for both codes
+├── src/admin/lines/* (new)
 ├── src/admin/pages/{RfqDetail,RfqCreatePage,RfqHistory}.tsx   # wiring only
 ├── i18n/{en,pl}.json · docs/quote_requests.md
 
 packages/modules/catalog/
-├── src/migrations/<stamp>_catalog_product_link_accessory_kind.ts · <stamp>_catalog_products_attribute_values_gin.ts
+├── src/migrations/<stamp>_catalog_product_link_accessory_kind.ts · <stamp>_catalog_products_attribute_values_gin.ts · <stamp>_catalog_product_variants_attribute_values_gin.ts
+├── src/admin/zones/AttributeReferenceInput.tsx (new) · src/admin/index.ts   # settings.setting.input contribution
 ├── src/backend/entities/product-link.entity.ts
 ├── src/backend/services/{product-link.service,catalog-product-read.service,catalog-admin.service,gallery*}.ts
 ├── src/backend/routes.admin.ts                                # list filter; links accept accessory
@@ -167,7 +201,7 @@ storefront/
 └── app/(account)/quote-requests/[id]/page.tsx
 
 backend/src/db/migrations-registry.generated.ts (+ entity registry)   # composer:generate
-.changeset/208-*.md                                                    # contracts, admin-kit, catalog, quote_requests, document_templates
+.changeset/208-*.md                                                    # contracts, platform, settings, admin-kit, mod-i18n, catalog, quote_requests, document_templates
 ```
 
 **Structure Decision**: extend the three owning modules and the two shared packages. No new module.
@@ -180,16 +214,23 @@ Full table in research R-14. Operational summary:
 
 | Block | Touches 202 files? | Rule |
 | --- | --- | --- |
-| A contracts + quote schema | `CT/quote-requests.ts` (different regions) | land any time |
+| A contracts + quote schema (+ T009 extraction) | `CT/quote-requests.ts` (different regions) | land any time |
 | B quote backend | `quote-request-admin-commands.ts`, `rfq-service.ts`, `rfq-admin-service.ts` (different functions) | land any time; rebase textually |
-| C1 catalog backend | phases 9 and 11: `product-link.service.ts`, `routes.admin.ts`, `CT/catalog.ts` | phases 9 and 11 **after #2388 merges**; phase 10 (gallery port; no 202 file) any time |
-| D quote catalogue reads, settings, suggestions | `QR/backend/index.ts`, `routes.admin.ts` | after A and C1 phase 10 (phase 13 needs `primaryImageUrls`); phase 14 after C1 phase 9; T038 after #2388 |
-| E PDF | none | phases 16–17 any time; phase 18 after A and T031 (which edits `data-builder.ts` first) |
+| S platform reference settings + attribute picker | `CT/admin-contributions.ts` (different members) | **no #2388 gate**; land any time. 203 edits the same `CT/settings.ts` manifest object and `CT/admin-contributions.ts` (R-14): the second to land rebases |
+| C1 catalog backend | phases 13 and 15: `product-link.service.ts`, `routes.admin.ts`, `CT/catalog.ts`, `catalog-admin.service.ts` | phases 13 and 15 **after #2388 merges**; phase 14 (gallery port; no 202 file) any time |
+| D1 quote settings | none | after A and S phase 10 |
+| D2 line catalogue, suggestions, off-state | `QR/backend/index.ts`, `routes.admin.ts` | phase 17 after D1 and C1 phase 14; phase 18 after C1 phase 13 **and #2388** (T045 is unconditional) |
+| E PDF | none | phases 20–21 any time; phase 22 after A (T009 is in A now) |
 | F storefront | none | after B |
 | G kit picker | `ProductBrowserDialog.tsx`, `product-browser-api.ts`, `types.ts` | **after #2388 merges** |
-| H admin quote UI | `RfqDetail.tsx`, `RfqCreatePage.tsx` | **after #2388 merges**, after B, D, G |
-| C2 product editor | `ProductEditor.tsx` (not in 202) | after C1 |
+| H1 / H2 / H3 admin quote UI | `RfqDetail.tsx`, `RfqCreatePage.tsx` | **after #2388 merges**; H1 after B, D2 phase 17 and G; H2 and H3 after H1 and D2 phase 18, in parallel |
+| C2 product editor | `ProductEditor.tsx` (not in 202) | after C1 phase 13 and S phase 12 |
 | I docs, changesets, checks | — | last |
+
+**#2388 dependency of the new pieces:** none for the settings picker (Block S, D1). It reads
+`/attributes` and writes settings, and 202 changes neither. The variant-level list filter (C1 phase 15)
+stays behind #2388, because it edits `catalog-admin.service.ts` and `routes.admin.ts`, which 202
+rewrites, and because FR-015 needs 202's rules inside the same query.
 
 203 and 207 impose no order. 206: new quote copy goes in the module bundle, and kit copy is appended
 to the end of its key family in `core`.
@@ -199,41 +240,69 @@ to the end of its key family in `core`.
 | Addition | Why needed | Simpler alternative rejected because |
 | --- | --- | --- |
 | `DocumentItemDivider` hook in `document_templates` | FR-023 needs heading rows at positions in a generic renderer | Separators as items would be numbered, counted and summed; a quote branch in the core violates XIV (R-11) |
-| GIN index on `products.attribute_values` | Picker attribute filter at 10^5 products (constitution performance target) | The storefront predicate scans; Meilisearch lacks drafts, archived products and admin visibility (R-8) |
+| GIN indexes on `products.attribute_values` and `product_variants.variant_attribute_values` | Picker attribute filter at 10^5 products, product- and variant-level (constitution performance target) | The storefront predicate scans; Meilisearch lacks drafts, archived products and admin visibility (R-8) |
+| Two platform setting value types plus a value-editing zone | Q-11: a picker, not typed keys, "a new setting value type in the platform" | `string_list` + a `referenceSource` hint gives no type-level dedup or rendering guarantee; an `attribute_ref` type inside `settings` breaks Principle I (R-6) |
 
 ## Spec holes found (for product-owner; none blocks planning, each has a stated default)
 
-- **H-1 (FR-010).** The catalogue has no variant images (no `variant_id` on any gallery entity). The
-  thumbnail is always the product's. Default: product image, which the spec already names as the fallback.
-- **H-2 (FR-002, Q-8).** A stored template whose detail row already holds the maximum 8 entries cannot
-  receive the description. Default: leave it unchanged and log its id in the migration output.
-- **H-3 (FR-023 vs D2 of 159).** A group with only separators is hidden from the customer and the PDF
-  (a group shows only when it holds a product line). Default: its separators are hidden there too, so
-  the positions differ from the admin, which shows the empty group.
-- **H-4 (FR-027 / SC-003).** When any line is unpriced the admin shows no quote net total
-  (`quoteTotals` returns `null`). Default: per-kind values sum the priced lines, which equals the
-  priced-lines net the read view already shows per section.
-- **H-5 (FR-001).** "No admin surface changes the customer's note" is met in the UI. The admin API
-  still accepts `lineNote`; narrowing a published input is out of scope.
-- **H-6 (FR-011).** Attribute filters use Global values and exclude variant-axis attributes (their
-  values live on variants). Default as stated; PO to confirm.
+H-1 … H-4 and H-6 of the first plan are closed by the spec amendments: FR-010 product image, FR-002
+skip rule, FR-023 hidden line-less groups, FR-027/SC-003 priced lines, and Q-10/Q-12. One hole is left
+from that list:
+- **H-5 (FR-001).** "The Admin UI offers no way to change the customer's note" is met. The admin API
+  input is unchanged, as the amended FR-001 says, so this hole is closed too.
+
+New holes:
+- **S-1 (FR-006, FR-026, Q-11).** The spec does not say what the Settings screen shows when the
+  attribute picker cannot render: `catalog` is switched off, or the admin has `settings:write` but not
+  `catalog:read`.
+  - Default: a read-only count ("2 attributes chosen") with a reason, and no editable field.
+  - Values are kept.
+  - The operator cannot change the settings until both conditions hold.
+- **S-2 (FR-026, Q-11 "stays listed as unavailable").** Attribute keys are unique
+  (`product_attributes_key_unique`), but a deleted attribute's key may be reused by a new attribute.
+  - A stored reference then resolves to the **new** attribute; it is no longer "unavailable".
+  - Default: references are by key, so the new attribute is used. Storing ids instead was rejected (R-6).
+  - The product owner should confirm, or ask for ids.
+- **S-3 (FR-011, Q-10).** Variant-level is read from the attribute's `isVariantAxis` flag. The spec
+  does not say whether a simple product (no variants) that holds a value of an axis attribute in its own
+  product-level values should match.
+  - Default: per the spec's edge case, "a product with no variants … does not match"; the
+    product-level value is not consulted for an axis attribute.
 
 ## Risks
 
-- **202 merge timing** gates C1 phases 9 and 11, G and H (most of the UI). If #2388 slips, A, B, C1
-  phase 10, D (minus phase 14), E and F still ship value: description, separators and PDF on the read
-  side, and the line catalogue API.
+- **202 merge timing** gates C1 phases 13 and 15, D2 phase 18, G and H1–H3 (most of the UI). If #2388
+  slips, two slices still ship value:
+  - A, B, E and F: description, separators and PDF on the read side;
+  - S, D1, C1 phase 14 and D2 phase 17: the attribute picker settings and the line-catalogue API.
 - **Template rewrite** touches every operator's stored quote template. The precedent and an
   idempotence test reduce the risk; `version` bump guards concurrent editors.
 - **Customer re-anchoring** is the subtle rule. It is pure and table-tested (T007), and integration
-  tests cover the customer edit (T013).
+  tests cover the customer edit (T014).
 - **`LineGroupsEditor` spanning rows** change a kit primitive used by orders. The prop is opt-in, and
   the orders tests stay unmodified.
-- **Settings UX**: attribute keys are typed into a `string_list` row. The resolver panel mitigates
-  this; the designer may ask for a picker later (a new setting value type is out of scope).
+- **Platform settings change** (new). Q-11 widens a kernel enum and the settings row editor, so it is
+  the first cross-cutting platform change in this feature.
+  - The enum recreate follows the `credential_ref` precedent exactly. `down()` maps values back.
+  - The exhaustive `switch` statements over `valueType` in the admin are found by the type checker.
+  - 203 (`specs/209-quote-led-crm/`) edits the same manifest object (`surfaceFlag`) and
+    `CT/admin-contributions.ts`, so a textual rebase is expected.
+- **Variant `EXISTS` cost** (new). The bar for the variant-level filter on 150k variants is not yet
+  measured. T034 stops the block if it fails; the fallback is a design change, not a silent sequential
+  scan.
+- **Reference by key** (new, S-2). A reused key silently re-binds a stored setting.
+- **New zone semantics** (new). `settings.setting.input` is the first zone whose contribution edits a
+  host-owned value. It follows the `product.content.editor` contract (`onChange`, the host saves), but
+  reviewers should check that a contribution cannot bypass `readOnly`.
 
 ## Handoff
 
-Next: `product-owner` runs `speckit.analyze` against spec.md, plan.md and tasks.md. The PO resolves
-or accepts H-1 … H-6 before implementation. Builders follow tasks.md blocks in the order above; review
-checkpoints are after the backend blocks (A, B, C1, D, E) and after the UI blocks (C2, F, G, H).
+Next: `product-owner` re-runs `speckit.analyze` against spec.md, plan.md and tasks.md, and resolves or
+accepts S-1 … S-3 before implementation. Builders follow the tasks.md blocks in the order above.
+
+Review checkpoints:
+- after the backend blocks A, B, S, C1, D1, D2 and E;
+- after the UI blocks F, G, H1, H2, H3 and C2.
+
+`tasks.md` ends with an old → new task id map, so that analyze findings can be traced across the
+renumbering.

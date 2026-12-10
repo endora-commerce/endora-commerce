@@ -45,11 +45,17 @@ Data rewrite in `DT/migrations/<stamp>_document_templates_quote_line_description
 research R-12. Proven by `backend/test/integration/document_templates/quote-line-description-detail-migration.test.ts` [PG]:
 - entry inserted after `lineNote`;
 - appended when `lineNote` is absent;
-- `enabled: false` stays false;
-- no `detailRow` → created disabled;
+- `enabled: false` → unchanged (FR-002 as amended);
+- no `detailRow` → unchanged, and no row is created (FR-002 as amended);
 - 8 entries → unchanged;
+- the ids of the rows left unchanged because their row was off, absent or full are logged;
 - already present → unchanged and `version` unchanged;
 - a non-quote `document_type` → unchanged;
 - `zones` walked;
 - `pl-PL` tree gets `Opis`, others `Description`;
 - second run is a no-op.
+
+The release note required by FR-002 goes in two places, `.changeset/208-document-templates-dividers.md`
+and `packages/modules/document_templates/docs/document-templates.md` (plus its pl materialisation). It
+says that a template whose line detail row is switched off, absent or full (8 entries) did not get the
+description, and that the operator adds it by hand.

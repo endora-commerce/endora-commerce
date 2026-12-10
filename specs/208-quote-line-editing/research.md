@@ -193,36 +193,108 @@ hook data, webhook or event carries lines (measured: hook data has `itemCount` o
 - *A separate `product_accessories` table.* Duplicates the link service's add, remove, order, audit and
   cascade behaviour that FR-033 asks to be "the same".
 
-## R-6 — Two store-wide settings on the generic Settings screen, values are attribute keys
+## R-6 — Two store-wide settings of two new platform value types, edited with a catalogue attribute picker (Q-11)
 
-**Decision.** `quote_requests` declares in its settings manifest (`QR/manifest.ts` L36–128):
-- `quote_requests.line_attribute_columns`: `valueType: 'string_list'`, default `[]`. An ordered list of
-  catalogue attribute keys.
-- `quote_requests.kind_attribute`: `valueType: 'string'`, default `''`. One attribute key; `''` = none.
+**Decision.**
+- **Platform value types.** `SettingValueTypeSchema` (`CT/settings.ts` L16) gains `reference` (one
+  referenced record, stored as its stable key string, `''` = none) and `reference_list` (an ordered list
+  of distinct keys). A manifest entry of either type must declare `referenceSource` (a
+  `<module>.<kind>` string such as `catalog.attribute`; required for these two types and forbidden
+  otherwise, mirroring `configurationType`'s refine at L170). It may declare `referenceFilter`, an opaque
+  string the source's control interprets (`single_select` here). `settings` never reads meaning into
+  either.
+  - Storage: a `core` migration recreates the `setting_value_type` enum with the two values and adds
+    `settings.reference_source varchar(64) null` and `settings.reference_filter varchar(64) null`. This is
+    the exact shape of `packages/platform/src/migrations/20260721T011510_core_settings_credential_ref_value_type.ts`.
+    `manifest-reconciler.ts` upserts both columns, and `SettingDtoSchema` serves them.
+  - Generic write checks in `valueSchemaForType` and the settings admin service: `reference` is a string
+    ≤ 200; `reference_list` is an array of non-empty strings ≤ 200, at most 50 entries, with no
+    duplicates (400 naming the duplicate).
+- **Admin control through a new zone.** `settings`' `SettingRowEditor.tsx` (L270–300, the branch
+  where `credential_ref` renders `ConfigurationReferenceInput`) renders the new zone
+  `settings.setting.input` for both types. Props:
+  `{ settingCode, ownerModule, referenceSource, referenceFilter, multiple, value, onChange, readOnly, invalid, describedById }`.
+  - `value` and `onChange` take a `string` (`''` = none) when `multiple` is false, and a
+    `readonly string[]` when it is true.
+  - The host keeps its draft as text, as for every type. A `reference_list` draft is the JSON array
+    text, so `parseValue` gains `JSON.parse` for that type: keys are never split on commas.
+  - `referenceSource` is a prop, so `match: { referenceSource: 'catalog.attribute' }` works with no
+    schema change, because `AdminZoneContributionSchema.match` is an open string record
+    (`CT/admin-contributions.ts` L1766).
+  The contributor reports the value and the host saves, which is the contract of
+  `product.content.editor` (`CT/admin-contributions.ts` L1278–1288). It is not a writing zone panel in
+  the sense of *Zone-panel editors save once*, because it calls no API of its own.
+  - `catalog` contributes `CAT/src/admin/zones/AttributeReferenceInput.tsx` with
+    `match: { referenceSource: 'catalog.attribute' }` and `requiredPermission: 'catalog:read'`.
+  - It reads `GET /api/v1/admin/catalog/attributes`: a searchable list labelled in the admin's language.
+  - `multiple`: chosen entries are an ordered list (move up/down and drag through the kit's reorder
+    primitive), removable, and an attribute already chosen is not offered again.
+  - Single with `referenceFilter = 'single_select'`: only attributes whose API type is `select` are
+    offered, and a *Clear* action is available.
+  - A stored key that no longer resolves, or (single, filtered) is no longer single-select, is shown as
+    a chip *Unavailable attribute* and stays until the operator removes or replaces it. The operator
+    never sees a key.
+  - **No contributor rendered**: the source module is off, or the admin lacks `catalog:read`. `settings`
+    shows a read-only summary such as "2 chosen", with the reason, and no editable field (spec hole S-1).
+- **Server validation through the existing seam.** `quote_requests` registers a `SettingWriteValidator`
+  (`CT/settings.ts` L688; precedent `shop-logo-validator`) for its two codes. It refuses only values the
+  write **newly introduces**, compared with `currentValues`: an unknown attribute key, and for the kind
+  setting a non-`select` attribute. Re-saving a stored entry that became unavailable is accepted, so the
+  "stays listed until removed" rule holds.
+- **The two settings** (`QR/manifest.ts`):
+  - `quote_requests.line_attribute_columns`: `reference_list`, `referenceSource: 'catalog.attribute'`,
+    default `[]`;
+  - `quote_requests.kind_attribute`: `reference`, `referenceSource: 'catalog.attribute'`,
+    `referenceFilter: 'single_select'`, default `''`.
 
-Both are read through the module's global `setting()` reader (the `default_validity_days` precedent,
-`QR/backend/index.ts` ~L626), never per channel (Q-9).
-- Write permission is the generic `settings:write`. No quote_requests setting declares
-  `writePermission` (measured), and FR-029 asks for "the permission that already guards" them.
-- A read-only `settings.setting.after` zone contribution from `quote_requests`
-  (`QR/admin/zones/AttributeSettingPreview.tsx`) resolves the draft keys against
-  `GET /api/v1/admin/catalog/attributes` and lists each key's admin-language label and type. It flags
-  unknown keys, and for the kind setting a type that is not single-select.
-- At read time unknown keys are dropped, and a kind attribute that is missing or not `select` disables
-  the summary (spec edge cases).
+  Both are read through the module's global `setting()` reader (Q-9). Write permission is the generic
+  `settings:write` (FR-029), and writes are audited by the settings Command as every setting write is.
+  Values are attribute **keys**, which are immutable (`CT/admin-contributions.ts` L1280 "its immutable
+  key") and are already the PDF's `attributes.<key>` path.
+- Read-side tolerance is unchanged: unknown keys are dropped from the columns, and a missing or
+  non-`select` kind attribute hides the summary.
+
+**Contract-surface judgement** (`specs/conventions/contract-surface.md` § *Closed sets a consumer reads*, D-302):
+- `SettingValueType` is a closed set (`z.infer` of an exported `z.enum`), and it carries no `@extensible`
+  marker. D-302 relaxes nothing for it, but it applies only to **read** positions.
+- Measured across `packages/`, `admin/`, `backend/src` and `storefront/`, the type is imported only by
+  `packages/platform/src/kernel/settings/manifest-reconciler.ts` and
+  `packages/modules/settings/src/backend/services/settings-admin.service.ts`. It reaches no port
+  signature, hook data or outbox data.
+- Its one contract-surface position is `SettingManifestEntrySchema.valueType`, a manifest declaration
+  field. That is the *Manifest extension fields* kind, tier **stable**, direction **write**: a module
+  supplies the value, so accepted values may widen. The widening is therefore compatible.
+- `SettingDtoSchema.valueType` is an HTTP admin reply, not a contract-surface entry. The admin app is in
+  this repository and switches over it, so the type checker finds every switch.
+- The new zone name is an additive `AdminZoneNameSchema` member (stable, identity), and its props an
+  additive `AdminZonePropsMap` entry. Changesets: contracts (minor), platform (minor), `mod-settings`,
+  `mod-catalog`, `mod-quote-requests`.
 
 **Rationale.**
-- Precedents: `string_list` settings in `orders`, `returns`, `cms`; `settings.setting.after` contributions
-  in `seo` and `organizations`.
-- Keys are stable identifiers; `CatalogAttributeReadPort.getByIdOrKey` resolves them.
-- Tolerant reads give the spec's "keeps its value until the operator changes it" behaviour for free.
+- Q-11 rules out typed keys and names a new platform value type.
+- `credential_ref` is the precedent for a type whose control picks a record from another source, and
+  `product.content.editor` for a control contributed by the module that owns the data.
+- `settings` stays ignorant of catalogue attributes (Principles I, XIV): it knows only "a reference to
+  source X".
 
 **Alternatives rejected.**
-- *`hidden: true` settings plus a dedicated quote settings page with attribute pickers.* A second place
-  to manage settings, a new admin page, and FR-029 ties the permission to the generic screen.
-- *A typed attribute picker inside the generic `SettingRowEditor`.* `settings` would learn about
-  catalogue attributes (Principle I/XIV), and its value-type registry has no such type.
-- *Attribute ids.* Unreadable on the generic screen; ids survive renames, but keys do not change.
+- *`string_list` / `string` with typed keys and a preview panel* (the first plan). Refused by Q-11.
+- *Keep `string` / `string_list` and add only a `referenceSource` manifest field* (no enum widening, no
+  enum recreate). It is cheaper, but it gives no type-level guarantee:
+  - `string_list` allows duplicates and splits on commas;
+  - the generic text input would still render wherever the zone is absent.
+
+  Q-11 names "a new setting value type in the platform". Rejected on that answer, not on cost.
+- *An `attribute_ref` value type with the attribute picker inside `settings`.* `settings` would import
+  catalogue knowledge, a Principle I breach, and the next reference type would need another platform
+  change.
+- *`hidden: true` settings plus a quote-owned settings page.* A second place for settings, and FR-029
+  ties the permission to the generic screen.
+- *A cross-module resolver port that `settings` calls on write.* The owner-module
+  `SettingWriteValidator` seam already exists for exactly this split ("settings answers what the value
+  would be, the owning module answers whether it is legal").
+- *Storing attribute ids.* Keys are immutable, so ids add a translation step to every reader (line
+  catalogue, PDF) for no stability gain.
 
 ## R-7 — Line identification (thumbnail, product code, attribute cells, kind) is read at display time through two module routes
 
@@ -263,48 +335,73 @@ Both are read through the module's global `setting()` reader (the `default_valid
   reader and has no images or option labels.
 - *`CatalogGalleryPort.baseImageUrls`.* Base image only, no thumbnail fallback (measured).
 
-## R-8 — Picker attribute filter: the SQL admin product list gains `filter[attr.<key>]`, served by a GIN index
+## R-8 — Picker attribute filter: the SQL admin product list gains product- and variant-level `filter[attr.<key>]` (Q-10, Q-12)
 
 **Decision.**
 - `GET /api/v1/admin/catalog/products` (`CAT/backend/routes.admin.ts` L657–740) accepts
   `filter[attr.<key>]=<value>` (repeatable). Values for one key are OR-ed, keys are AND-ed, and the whole
-  is AND-ed with `status`, `type`, `q`, `archived`, … as today.
-- Only attributes with `isFilterable` and not `isVariantAxis` are accepted. Anything else answers
-  400 `VALIDATION_ERROR` naming the key, the storefront rule of `catalog-query.service.ts` L1132–1150.
-- The predicate is JSON containment on Global values, OR-ed over every stored spelling of the value,
-  each in scalar form `{key: v}` and array form `{key: [v]}`:
+  is AND-ed with `status`, `type`, `q`, `archived` and the rest as today. A product is listed once.
+- Accepted keys are attributes with `isFilterable = true`. Any other key → 400 `FILTER_NOT_ALLOWED` with
+  path `filter[attr.<key>]`, the storefront's error. This is the storefront rule of `catalog-query.service.ts` L1132–1150, which checks `isFilterable`
+  only; the first plan's variant-axis exclusion is withdrawn (Q-10).
+- **Level.** An attribute with `isVariantAxis = true` is **variant-level**: its values live in
+  `product_variants.variant_attribute_values` (jsonb, `core_foundation_init` L161; only axis keys,
+  `product-variant.entity.ts` L8). Every other filterable attribute is **product-level**.
+- **Predicate.** Each key's values expand to containment disjuncts over every stored spelling, in scalar
+  `{key: v}` and array `{key: [v]}` form:
   - string, select and multiselect: the string;
-  - number: the JSON number **and** its decimal string;
-  - boolean: `true`/`false` **and** `"true"`/`"false"`.
+  - number: the JSON number and its decimal string;
+  - boolean: `true` / `false` and `"true"` / `"false"`.
 
-  The product write path is not proven to normalise these types; the storefront predicate's
-  `jsStringOfJsonb` (`catalog-query.service.ts` L569) compares through a string rendering for that
-  reason. Every disjunct is a `@>` the GIN index serves.
-- A new `catalog` migration adds a plain `create index if not exists "products_attribute_values_gin" on
-  "products" using gin ("attribute_values" jsonb_path_ops)`. No `concurrently`: migrations run inside
-  the migrate transaction, and no module migration uses it. The build takes a write lock on `products`
-  for its duration, which is stated in the changeset as an upgrade note.
-- The picker offers filterable attributes from `GET /api/v1/admin/catalog/attributes/by-flag?flag=isFilterable`.
-  Select and multiselect attributes get their options, booleans get yes/no, other types get a typed
-  exact value.
+  The write path is not proven to normalise these types; the storefront compares through
+  `jsStringOfJsonb` (`catalog-query.service.ts` L569) for that reason.
+  - Product-level: `(p.attribute_values @> $a or …)` per key, AND-ed.
+  - Variant-level, **all keys on one row** (Q-12):
+    `exists (select 1 from product_variants v where v.parent_product_id = p.id and v.deleted_at is null and (v.variant_attribute_values @> $x or …) and (v.variant_attribute_values @> $y or …))`.
+    A product with an L-blue and an M-red variant does not match L + red. A product with no live variant
+    does not match. EXISTS keeps one row per product.
+- **Indexes**, in two new `catalog` migrations (plain `create index if not exists`; migrations run in the
+  migrate transaction, and no module migration uses `concurrently`):
+  - `products_attribute_values_gin` on `products using gin (attribute_values jsonb_path_ops)`;
+  - `product_variants_variant_attribute_values_gin` on
+    `product_variants using gin (variant_attribute_values jsonb_path_ops)`.
+
+  Each build locks writes on its table for its duration. The changeset carries the upgrade note.
+- **Plan evidence (T034).** On a seeded dataset of 50k products with 150k variants, record
+  `explain (analyze, buffers)` in the PR for four requests:
+  - (a) two product-level keys;
+  - (b) two variant-level keys;
+  - (c) one product-level and two variant-level keys with `status` and `q`;
+  - (d) the same page's `count`.
+
+  The bar: no sequential scan of `product_variants` in (b) and (c), whether the planner drives from the
+  variant GIN bitmap into the products, or probes `product_variants_parent_product_id_index` per
+  candidate product. p95 of five runs is under 200 ms (constitution § Performance). If (b) misses the
+  bar, stop and report before changing the query shape.
+- **Filter bar.** The picker reads `GET /api/v1/admin/catalog/attributes/by-flag?flag=isFilterable` and
+  shows two groups, *Product* and *Variant* (by `isVariantAxis`). Select and multiselect attributes get
+  their options, booleans yes/no, and other types a typed exact value.
+- With 202 merged, the route already applies the requesting admin's visibility rules. The filter
+  composes with them; T033 proves it with a restricted admin (FR-015).
 
 **Rationale.**
-- The admin picker must list drafts, inactive and archived products (status tabs) and, once 202 lands,
-  apply the requesting admin's visibility rules inside that same route. The Meilisearch index
-  (`packages/modules/search`, `search-indexer.ts` L796) is the storefront's: channel-scoped, published
-  products, eventual consistency, and no 202 admin rules.
-- The catalogue target is hundreds of thousands of products (constitution § *Performance & Scale*). The
-  storefront's `jsonb_array_elements` condition (`catalog-query.service.ts` L1336) cannot use an index.
-  Containment with `jsonb_path_ops` can, so the filtered list stays index-driven and paging keeps its
-  count.
-- Excluding variant-axis attributes keeps the filter honest: their values live on
-  `product_variants.variant_attribute_values`, not on the product row.
+- The admin picker must list drafts, inactive and archived products and apply 202's admin visibility,
+  which only the SQL admin list does. The Meilisearch index (`packages/modules/search`,
+  `search-indexer.ts` L796) is the storefront's: channel-scoped, published products only, eventually
+  consistent, without 202's admin rules.
+- Q-12 is satisfiable only with all variant predicates on one row, so a single EXISTS is required.
+  Per-key EXISTS would give the "any variant per filter" reading the owner rejected.
+- At 10^5 products the storefront's `jsonb_array_elements` condition (L1336) scans. Containment with
+  `jsonb_path_ops` is index-servable on both tables.
 
 **Alternatives rejected.**
 - *Search module / Meilisearch.* Reasons above.
-- *Reuse the storefront `#attributeCondition`.* Sequential scan with per-row JSON expansion at 10^5 rows.
-- *Channel-override values.* The admin list has no request channel; Global values are what the admin
-  product editor shows.
+- *One EXISTS per variant-level key.* It is the semantics Q-12 rejected.
+- *A join to variants with `distinct`.* Duplicates rows before the distinct, costs a sort, and breaks
+  the list's existing paging count.
+- *Reuse the storefront `#attributeCondition`.* Sequential scan with per-row JSON expansion.
+- *Channel-override values.* The admin list has no request channel; Global values are what the product
+  editor shows (FR-011).
 
 ## R-9 — The product browser dialog grows three opt-in capabilities; other callers are unchanged
 
@@ -339,7 +436,7 @@ primitive, do not fork it). The cap stays `ADMIN_PRODUCT_SELECTION_MAX = 200`.
 - Read through `listAccessoryLinksBySourceIds` + `findByIds`. Kept only when:
   - the target is `active`, not archived, not deleted;
   - it is visible to the requesting admin once 202's `QR/backend/services/admin-product-visibility.ts`
-    exists (T038 wires it; until 202 merges the rule is status + archived only).
+    exists (T045 wires it, unconditionally: phase 18 starts after #2388).
 - Nothing is written. The admin `AccessorySuggestions` panel (`QR/admin/lines/AccessorySuggestions.tsx`):
   - shows "already on the quote" markers computed client-side from the current lines;
   - adds a chosen accessory with a quantity (default 1) after the line of the first suggesting product,
@@ -393,12 +490,15 @@ For every row with `document_type = 'quote_requests.quote_request'`, it walks ev
 `content` and `zones`. In every node of type `document_templates.ItemsTable` with
 `props.collection = 'lines'`:
 - if `props.detailRow.entries` already holds `field = 'lineDescription'` → unchanged (idempotent);
-- else if it holds 8 entries (`ITEMS_TABLE_LIMITS.maxDetailEntries`) → unchanged, and the row id is
-  logged (spec hole H-2);
+- if `props.detailRow` is absent, or `detailRow.enabled !== true` → unchanged (FR-002 as amended: the
+  operator's choice stands);
+- else if it holds 8 entries (`ITEMS_TABLE_LIMITS.maxDetailEntries`) → unchanged (FR-002);
 - else insert `{ field: 'lineDescription', label: <'Opis' for a `pl*` tree, else 'Description'>,
-  visibleWhen: { op: 'has_value' } }` right after the `lineNote` entry, or at the end when there is none;
-- if `props.detailRow` is absent → create `{ enabled: false, entries: [<that entry>] }`;
-- `detailRow.enabled` is **never** changed (assumption: "a switched-off detail row stays switched off").
+  visibleWhen: { op: 'has_value' } }` right after the `lineNote` entry, or at the end when there is none.
+
+The migration logs how many nodes it changed and the ids of the rows it left unchanged because their
+row was off, absent or full. The `document_templates` changeset and docs carry the release note
+FR-002 requires.
 
 `version` advances and `updated_at` moves only on changed rows. `down()` is a no-op, with the reason
 written, as in the precedent. The literals are frozen in the migration.
@@ -422,8 +522,13 @@ written, as in the precedent. The literals are frozen in the migration.
   each entry's `kindValue: string | null`.
 - New pure `QR/admin/lines/kind-summary.ts` `kindSummary(lines, kindOf)` sums quantities, and values with
   `lineAmountHalfUp` / `moneySum` (the `quote-totals.ts` helpers), per option in option order, plus
-  *Unclassified*. Separators never enter (they are not lines). Unpriced lines add quantity only. An
+  *Unclassified*. Separators never enter (they are not lines). Unpriced lines add quantity only, so the
+  value column sums to the net of the **priced** lines. That equals the quote's net total only when
+  every line is priced (FR-027, SC-003 as amended), and the summary's total row says "priced lines". An
   unknown option value counts as *Unclassified*.
+- `kind` is `null`, and the summary is hidden, when the stored attribute is missing or is no longer
+  single-select. That is the same condition under which the Settings picker shows it as unavailable
+  (FR-026).
 - The *Modify* tab passes its draft lines, so the summary follows unsaved edits (FR-028).
 
 **Rationale.** Lines are capped at 200 (`REQUEST_LINE_ITEMS_MAX`). An O(n) client pass over exact
@@ -442,5 +547,6 @@ Measured with `git diff origin/master...<branch> --name-only` on 2026-12-10.
 | --- | --- | --- |
 | `feat/202-product-visibility-rules` (PR #2388, `fork/`) | `AK/product-browser/{ProductBrowserDialog.tsx,product-browser-api.ts,types.ts}`, `AK/product-picker/ProductPicker.tsx`, `QR/admin/pages/RfqDetail.tsx` (13 hunks, mostly `ModifyCard`), `QR/admin/pages/RfqCreatePage.tsx` (14 hunks), `CAT/backend/routes.admin.ts`, `CAT/backend/services/product-link.service.ts`, `CT/catalog.ts`, `CT/quote-requests.ts`, `QR/backend/{index.ts,plugin.ts,routes.document.ts}`, `QR/backend/services/{rfq-admin-service.ts,rfq-service.ts,admin-product-visibility.ts (new)}`, `QR/backend/commands/quote-request-admin-commands.ts`, `QR/manifest.ts` | **Hard dependency for blocks C, G, H.** Blocks A, B, E and F do not touch the 202 files in ways that conflict (B edits `modify`, `create_on_behalf` and `patchDraft` bodies; 202 edits product-admission paths in the same files, so expect textual rebases, not semantic ones). Blocks C, G and H start only after #2388 merges and the branch is rebased. New admin UI goes into new files under `QR/admin/lines/`; the two pages get wiring only. |
 | `feat/203-quote-led-crm` (local `wt-203-quote-led-crm`, being renumbered to 209 in its worktree) | `CT/quote-requests.ts` (port record ~L1447, webhook schemas ~L1915), `CT/settings.ts`, `QR/backend/commands/{quote-request-admin-commands.ts (cancel/assign), quote-request-buyer-commands.ts (create/resubmit), share-command.ts, party-commands.ts}`, `QR/backend/services/quote-request-read-port.ts`, `packages/modules/settings/src/admin/pages/SettingsPage.tsx` | No `RfqDetail.tsx` overlap (its tabs are record-tab zones). 208 edits other functions of the same command files and appends to different regions of `CT/quote-requests.ts`. Land in either order; whoever lands second rebases. 208 does not touch the read port. |
+| `feat/202` and `feat/203` on settings/zones | 202: `CT/admin-contributions.ts`, `CAT/backend/services/catalog-admin.service.ts` (admin list, which T035 edits). 203: `CT/settings.ts` (adds `surfaceFlag` with a refine to the same manifest entry object block S edits), `CT/admin-contributions.ts`, `packages/modules/settings/src/admin/pages/SettingsPage.tsx` | Block S is **not gated** on #2388 or 203. It edits the same schema objects textually (a new field and refine beside `surfaceFlag`; a new zone name and props entry), so whoever lands second rebases. Block S does not touch `SettingsPage.tsx` (only `SettingRowEditor.tsx`). T030 (list filter) edits `catalog-admin.service.ts` after #2388 (gated already). |
 | `feat/206-*` (wp3–wp8 open; wp1, wp2 merged) | `packages/modules/_i18n/i18n/{en,pl}.json` (wp3, wp4, wp5, wp7, wp8), `QR/admin/line-groups.tsx`, `RfqCreatePage.tsx`, `RfqDetail.tsx` (wp5 plural: single-line hunks), `packages/admin-kit/src/i18n/*` (wp5), `storefront/lib/i18n/*` (wp8) | New quote strings go into the module bundle `packages/modules/quote_requests/i18n/{en,pl}.json`, not `core`. Kit strings (picker, `LineGroupsEditor`) must be in `core` (module-i18n) and are appended at the end of their key family to keep JSON conflicts mechanical. If wp5 lands first, use its plural API for counts ("{count} lines"). |
 | `feat/207-quote-entry-points` (PR #2452, `fork/`) | `RfqCreatePage.tsx` (2 hunks, imports + L132–145 origin parsing), `QR/admin/index.ts`, `QR/i18n/{en,pl}.json` | Trivial; no sequencing constraint. |

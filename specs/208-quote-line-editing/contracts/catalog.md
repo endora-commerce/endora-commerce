@@ -47,7 +47,7 @@ ids from a `catalog:read` admin's picker batch or from its own quote's lines.
 primaryImageUrls(productIds: readonly string[], channelId: string, languageCode?: string): Promise<Map<string, string>>;
 ```
 
-## 3. Admin product list attribute filter (R-8)
+## 3. Admin product list attribute filter (R-8, Q-10, Q-12)
 
 `GET /api/v1/admin/catalog/products` (`catalog:read`) accepts, in addition to today's parameters:
 
@@ -55,15 +55,54 @@ primaryImageUrls(productIds: readonly string[], channelId: string, languageCode?
 filter[attr.<key>]=<value>      repeatable; OR within a key, AND across keys and with every other filter
 ```
 
-- `<key>` must name an attribute with `isFilterable = true` and `isVariantAxis = false`; otherwise 400
-  `VALIDATION_ERROR` with `details[].path = ['filter', 'attr.<key>']`.
-- At most 10 keys and 20 values per key; more → 400.
-- `<value>` is validated by the attribute's type: number must parse (else 400), boolean must be
-  `true`/`false` (else 400), select/multiselect is an option value, otherwise any string.
-- Matching is containment on Global `products.attribute_values`, OR-ed over the stored spellings
-  (number: JSON number and decimal string; boolean: JSON boolean and string), each in scalar and array
-  form (research R-8).
+- `<key>` must name an attribute with `isFilterable = true`, as on the storefront
+  (`catalog-query.service.ts` L1132–1150 checks `isFilterable` only). Otherwise the reply is 400
+  `FILTER_NOT_ALLOWED` with `details[].path = 'filter[attr.<key>]'`.
+- At most 10 keys and 20 values per key; more → 400 `VALIDATION_ERROR`.
+- `<value>` is validated by the attribute's type:
+  - number must parse (else 400);
+  - boolean must be `true`/`false` (else 400);
+  - select/multiselect must be an option value;
+  - any other type takes any string.
+- **Level** is decided by the attribute's `isVariantAxis`:
+  - **product-level** (`false`): containment on Global `products.attribute_values`;
+  - **variant-level** (`true`): containment on `product_variants.variant_attribute_values`. All
+    variant-level keys of the request must hold on **one and the same** live variant (one `EXISTS` with
+    every variant predicate, Q-12). A product without such a variant does not match.
+- Each key's predicate is OR-ed over the stored spellings, each in scalar and array form:
+  - number: JSON number and decimal string;
+  - boolean: JSON boolean and string.
+- Product- and variant-level predicates are AND-ed. A product is listed once.
 - `pagination.total` and `counts` honour the filter. `resolveProductIds` (bulk "select all matching")
   shares it.
+- The 202 admin visibility rules (after #2388) apply as to any request of this route.
+- `GET /api/v1/admin/catalog/attributes/by-flag?flag=isFilterable` already returns `isVariantAxis`
+  (`routes.admin.ts` L1122–1130). The filter bar groups on it, so no change is needed there.
 - `ProductBrowserQuery` (`AK/product-browser/product-browser-api.ts`) gains
-  `attributeFilters?: Record<string, string[]>`, serialised as above.
+  `attributeFilters?: Record<string, string[]>`, serialised as above. Level is the server's business;
+  the client does not send it.
+
+## 4. Attribute reference input (admin zone contribution, R-6, Q-11)
+
+`CAT/src/admin/zones/AttributeReferenceInput.tsx` is registered in `CAT/src/admin/index.ts` as:
+
+```ts
+zoneComponent('settings.setting.input', () => import('./zones/AttributeReferenceInput.js'), {
+  match: { referenceSource: 'catalog.attribute' },
+  requiredPermission: 'catalog:read',
+})
+```
+
+- Data: `GET /api/v1/admin/catalog/attributes`. Labels come from the admin's language, falling back to
+  the default; the search matches the label and the key.
+- Multiple:
+  - the chosen attributes form an ordered list, which the operator can reorder (drag, and buttons for
+    keyboard users) and remove from;
+  - an attribute already in the list is not offered again.
+- Single with `referenceFilter = 'single_select'`:
+  - only `select` attributes are offered;
+  - *Clear* sets `''`.
+- A stored key that does not resolve, or that resolves to a non-`select` attribute where
+  `single_select` is asked for, shows as an *Unavailable attribute* chip with a remove action. It is
+  never dropped silently, and the key is never shown as the label.
+- Copy lives in `CAT/i18n/{en,pl}.json` under `settingsAttributeInput.*`.

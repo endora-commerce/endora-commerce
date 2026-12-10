@@ -115,15 +115,21 @@ alter table "quote_request_revisions" add column "separators_snapshot" jsonb nul
 
 `down()` drops, in reverse: the revisions column, both indexes, the table, the constraint and the column.
 
-### 1.5 Settings (no table; settings manifest) — R-6
+### 1.5 Settings (no table; settings manifest) — R-6, Q-11
 
-| Code | valueType | Default | Read |
-| --- | --- | --- | --- |
-| `quote_requests.line_attribute_columns` | `string_list` | `[]` | global `setting()`; unknown keys dropped; order kept |
-| `quote_requests.kind_attribute` | `string` | `''` | global `setting()`; `''`, unknown or not `select` ⇒ no summary |
+| Code | valueType | referenceSource | referenceFilter | Default | Read |
+| --- | --- | --- | --- | --- | --- |
+| `quote_requests.line_attribute_columns` | `reference_list` | `catalog.attribute` | — | `[]` | global `setting()`; unknown keys dropped; order kept |
+| `quote_requests.kind_attribute` | `reference` | `catalog.attribute` | `single_select` | `''` | global `setting()`; `''`, unknown or not `select` ⇒ no summary |
 
-Both get `settingLabels.<code>.name` / `.description` in `QR/i18n/{en,pl}.json`, each description at
-most 120 characters (`check:text-budget`).
+- Stored values are attribute **keys**, which are immutable and unique
+  (`product_attributes_key_unique`). The operator never sees them (Q-11).
+- `QR/backend/services/line-settings-validator.ts` is a `SettingWriteValidator` for the two codes. Relative
+  to `currentValues`, it refuses a key the write newly introduces when that key is unknown, and for the
+  kind setting a key whose attribute is not `select`. A stored entry that has become unavailable is
+  accepted on re-save. Both refusals are 400 `VALIDATION_ERROR`, with the path `value[i]` or `value`.
+- Both settings get `settingLabels.<code>.name` / `.description` in `QR/i18n/{en,pl}.json`, each
+  description at most 120 characters (`check:text-budget`).
 
 ### 1.6 Audit state (no table) — `specs/conventions/audit-state.md`
 
@@ -131,6 +137,37 @@ most 120 characters (`check:text-budget`).
 `separatorCount` (count) and `lineDescriptionCount` (count of lines with a description). Both are list 1.
 `quote_request.modify` puts them in `before` and `after`, and `quote_request.create_on_behalf` in `after`.
 Titles and descriptions never enter audit state; history reads them from revision snapshots (§1.3).
+
+### 1.7 Platform settings schema (`core` migration; owner `settings` / kernel) — R-6, Q-11
+
+`migration:new -- --module core --name settings_reference_value_types`. This is the platform's own
+`migrations/` directory (`module-migrations.md`), as in
+`20260721T011510_core_settings_credential_ref_value_type.ts`:
+
+```sql
+alter type "setting_value_type" rename to "setting_value_type_old";
+create type "setting_value_type" as enum
+  ('string','number','boolean','json','string_list','secret','credential_ref','reference','reference_list');
+alter table "settings" alter column "value_type" type "setting_value_type"
+  using "value_type"::text::"setting_value_type";
+drop type "setting_value_type_old";
+alter table "settings" add column "reference_source" varchar(64) null,
+                       add column "reference_filter" varchar(64) null;
+```
+
+- `down()` maps the new types back to `string` / `string_list` before narrowing the enum, then drops
+  the columns. A `reference_list` value is already a JSON string array, so no data rewrite is needed.
+- Entity: `packages/platform/src/kernel/settings/setting.entity.ts` gains `SETTING_VALUE_TYPES` members,
+  `referenceSource`, and `referenceFilter`.
+- The reconciler upserts both columns from the manifest, as it does `configuration_type`.
+- Value rules (`valueSchemaForType`):
+  - `reference`: a string of at most 200 characters, `''` = none;
+  - `reference_list`: an array of at most 50 distinct non-empty strings, each at most 200 characters.
+    A duplicate is refused with 400.
+- Manifest refines:
+  - `referenceSource` matches `^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`. It is required exactly when
+    `valueType` is a reference type and forbidden otherwise.
+  - `referenceFilter` is allowed only with `reference`.
 
 ---
 
@@ -156,18 +193,30 @@ down loses accessory links by design.
 - Unique `(source, target, kind)` is unchanged, so a product may be both cross-sell and accessory of
   the same source (FR-033 independence).
 
-### 2.2 New index on `products` — picker attribute filter (R-8)
+### 2.2 New GIN indexes — picker attribute filter (R-8, Q-10, Q-12)
 
-`migration:new -- --module catalog --name products_attribute_values_gin`:
+Two migrations:
+- `migration:new -- --module catalog --name products_attribute_values_gin`;
+- `migration:new -- --module catalog --name product_variants_attribute_values_gin`.
 
 ```sql
 create index if not exists "products_attribute_values_gin"
   on "products" using gin ("attribute_values" jsonb_path_ops);
+create index if not exists "product_variants_variant_attribute_values_gin"
+  on "product_variants" using gin ("variant_attribute_values" jsonb_path_ops);
 ```
 
-`down()` drops it. The column is `jsonb` (measured: `jsonb_set` on it in
-`20261030T113855_catalog_scope_model_texts.ts`). It is a plain build inside the migrate transaction, so
-it locks `products` writes for its duration; the changeset carries that upgrade note.
+- Each `down()` drops its index.
+- Both columns are `jsonb`:
+  - `products.attribute_values`: measured through `jsonb_set` on it in
+    `20261030T113855_catalog_scope_model_texts.ts`;
+  - `product_variants.variant_attribute_values`: `jsonb not null default '{}'` in
+    `packages/platform/src/migrations/20260424T165847_core_foundation_init.ts` L161. No cast and no
+    column change is needed.
+- Each index is a plain build inside the migrate transaction, so it locks writes on its table for its
+  duration. The catalog changeset carries that upgrade note.
+- The variant EXISTS probes `product_variants_parent_product_id_index` (same file, L171) or the new GIN
+  index, whichever the planner picks. T034 records which.
 
 ---
 
@@ -177,7 +226,9 @@ it locks `products` writes for its duration; the changeset carries that upgrade 
 
 `migration:new -- --module document_templates --name quote_line_description_detail`. It has no schema
 change. It rewrites `document_templates.content` for `document_type = 'quote_requests.quote_request'`
-as R-12 states, bumps `version` on changed rows, and has a no-op `down()`.
+as R-12 states, bumps `version` on changed rows, and has a no-op `down()`. It leaves a template untouched
+when its detail row is absent, switched off, or already holds 8 entries (FR-002 as amended), and it
+logs those rows' ids.
 
 ### 3.2 Contract addition (no table)
 
@@ -207,6 +258,8 @@ The collection registration (`DT/backend/registry/document-type-registry.ts`) ga
 - **Line catalogue entry** (`contracts/quote-line-api.md` §3): `{ exists, sku, thumbnailUrl, values:
   Record<attributeKey, string | null>, kindValue }`, per `productId:variantId|-`.
 - **Accessory suggestion**: `{ product, suggestedBy[] }` (R-10).
+- **Settings row draft for a reference type**: `reference` is the key text. `reference_list` is the JSON
+  array text, parsed with `JSON.parse` and never split on commas (R-6).
 
 ---
 
