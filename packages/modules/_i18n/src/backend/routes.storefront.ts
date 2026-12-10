@@ -47,7 +47,9 @@ export async function registerStorefrontDeliveryRoutes(app: FastifyInstance, dep
       const etag = `"${delta.etag.slice(1, -1)}.${channel?.code ?? '-'}"`;
       reply.header('ETag', etag);
       reply.header('Cache-Control', 'public, max-age=60');
-      reply.header('Vary', 'X-Sales-Channel');
+      // The answer follows the resolved channel, which the header or the host
+      // map can name without changing the URL; a shared cache must key on both.
+      reply.header('Vary', 'X-Sales-Channel, Host');
       if (ifNoneMatchHits(request, etag)) {
         reply.code(304).send();
         return undefined;
