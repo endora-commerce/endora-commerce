@@ -90,8 +90,17 @@ export async function composeI18n(opts: I18nCompositionOptions): Promise<Compose
       version: (): number => registryCache.presenceVersion(),
     }),
     // The kernel's channel resolver, which a root contributes: every channel
-    // id exists here, so a composed reconcile orphans no channel override.
-    salesChannelResolutionPort: asValue({ getById: async (id: string) => ({ id }) }),
+    // id an override names exists here, so a composed reconcile orphans no
+    // channel override. The deriver reads the whole list once per run.
+    salesChannelResolutionPort: asValue({
+      getById: async (id: string) => ({ id }),
+      listAll: async () => {
+        const rows = (await opts.em().execute(
+          `select distinct "sales_channel_id" as id from "translation_overrides" where "sales_channel_id" is not null`,
+        )) as Array<{ id: string }>;
+        return rows.map((row) => ({ id: row.id }));
+      },
+    }),
     requireAdmin: asValue(() => async () => undefined),
     adminContextResolver: asValue(() => ({ adminUserId: 'test-admin' })),
     adminUserPreferencePort: asValue({ setPreferredLanguage: async () => ({}) }),
