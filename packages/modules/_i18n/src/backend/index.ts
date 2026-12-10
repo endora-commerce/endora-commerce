@@ -183,11 +183,11 @@ export function registerModule(ctx: ModuleContext): void {
           new OverrideStatusDeriver({
             em: emFactory,
             // FR-040 — a channel override whose channel is gone is orphaned.
+            // One read of the (cached) channel list, not one lookup per id.
             channelExists: async (ids) => {
               const channels = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
-              const live = new Set<string>();
-              for (const id of ids) if ((await channels.getById(id)) !== null) live.add(id);
-              return live;
+              const known = new Set((await channels.listAll()).map((channel) => channel.id));
+              return new Set(ids.filter((id) => known.has(id)));
             },
             overlay: (language, namespace) => translationSnapshotStore.overlayFor(language, namespace),
             onOverrideFailed: (override, err) => {

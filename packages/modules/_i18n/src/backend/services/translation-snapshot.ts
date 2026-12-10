@@ -90,6 +90,8 @@ export class TranslationSnapshotStore {
   private readonly inflight = new Map<string, { generation: number; promise: Promise<TranslationSnapshot> }>();
   private generation = 0;
   private overlaySources: readonly OverlayOverrideSource[] = [];
+  /** The overlays that are on, merged; dropped with every invalidation. */
+  private overlayMerge: ReturnType<typeof mergeOverlayOverrides> | null = null;
   private subscriber: TranslationChangeSubscriber | null = null;
   private subscribed = false;
   /** Tells this process's own messages apart from another's. */
@@ -147,6 +149,8 @@ export class TranslationSnapshotStore {
   /** Drop one language's instance snapshot, or every one. */
   invalidate(language?: string): void {
     this.generation += 1;
+    // Presence may have moved, so the overlays that are on may have too.
+    this.overlayMerge = null;
     if (language === undefined) this.entries.clear();
     else this.entries.delete(language);
   }
@@ -242,7 +246,10 @@ export class TranslationSnapshotStore {
   }
 
   private mergedOverlay(): ReturnType<typeof mergeOverlayOverrides> {
-    return mergeOverlayOverrides(this.overlaySources.filter((source) => this.isPresent(source.overlayId)));
+    this.overlayMerge ??= mergeOverlayOverrides(
+      this.overlaySources.filter((source) => this.isPresent(source.overlayId)),
+    );
+    return this.overlayMerge;
   }
 
   private async load(language: string): Promise<TranslationSnapshot> {
