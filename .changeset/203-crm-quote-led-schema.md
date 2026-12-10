@@ -8,7 +8,9 @@ Quote-led mode schema (`specs/203-quote-led-crm/`), one migration:
   stage kind and closing kind take `closed` and the history cause takes `quote_trigger`, with
   `cause_quote_request_id` and `cause_trigger` on the history row — the widened checks are
   re-added validated under a 3 s `lock_timeout`; new tables `crm_quote_opportunities`,
-  `crm_quote_trigger_mappings`, `crm_quote_trigger_outcomes` and `crm_seed_marks`. Its `down()`
+  `crm_quote_trigger_mappings`, `crm_quote_trigger_outcomes` and `crm_seed_marks`, with the partial
+  index `crm_quote_opportunities_last_error_updated_at_index` (the purge of a skipped or abandoned
+  pairing's error). Its `down()`
   refuses, naming the counts and changing nothing, while a `closed` stage or Opportunity, a
   `quote_trigger` history row or a pairing exists.
 - An Organization merge also re-points the loser as an Opportunity's payer and its quote-led

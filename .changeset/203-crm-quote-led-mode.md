@@ -22,6 +22,9 @@ Quote-led mode (`specs/203-quote-led-crm/`), off by default — setting `crm.quo
   `CRM_QUOTE_LED_MANAGED` with the refused act in `details.code`. A classic Opportunity stays
   workable. With the mode off, deleting a quote's Opportunity detaches its pairing.
 - Deleting a stage a trigger maps to answers 409 `CRM_STATUS_IN_TRIGGER_MAPPING`.
+- A `PUT` of the trigger mapping that races the delete of a stage it names is refused 422
+  `CRM_WORKFLOW_INVALID` (`trigger_mapping_unknown_status`), as one sent after the delete is,
+  instead of a bare 500.
 - A stage of kind `closed` may be created in the mode; moving into it closes the Opportunity with
   `closedKind: 'closed'`.
 - Every transition emits `crm.opportunity.status_changed.v2` beside v1, and a closing one

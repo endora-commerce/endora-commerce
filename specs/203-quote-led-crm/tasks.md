@@ -605,7 +605,9 @@ green by the reviewer, not the author.
 | FR-014 | `quote-led-retry`, `quote-led-pairing-service.test.ts` (T022, T026) |
 | FR-016 | read port + components (T048, T064) |
 | FR-019 | `party-assign-events`, `quote-led-follow` (T039a, T042) |
-| FR-020 – FR-025 | `QuoteRequestCrmTab.test.tsx`, panel tests (T061–T064) |
+| FR-020, FR-022, FR-024 (tabs) | `admin/test/modules/crm/quote-page-tabs.test.tsx` (T061, T065); the CRM history tab's quote entries `admin/test/modules/crm/history.test.tsx` (T062) |
+| FR-023, FR-024 (panel) | `admin/test/modules/crm/linked-opportunity-panel.test.tsx` (T063, T064) |
+| FR-025 | no screen of its own: `admin/test/modules/crm/quote-led-redirects.test.tsx` (T067); tabs and panel as FR-020, FR-023; title, value and owner as FR-017, FR-018 |
 | FR-021 | `crm-privacy` (T076) |
 | FR-026 | `quote-led-reach` (T043); A-4 plain number `quote-led-plain-number` (T069a) |
 | FR-030, FR-032 | nav/palette/redirect/board tests (T066–T069), `quote-led-links` (T044) |

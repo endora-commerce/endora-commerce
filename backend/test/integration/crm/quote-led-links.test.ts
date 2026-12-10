@@ -223,16 +223,42 @@ describe('crm quote-led mode — where a quote’s opportunity is shown (R-13)',
     ]);
   });
 
-  it('a reader who may not open quotes is given the quote number, never its id (Checkpoint B)', async () => {
-    const asRep = async (path: string) => {
-      const res = await h.app.inject({ method: 'GET', url: `${CRM_API}${path}`, cookies: rep.cookies });
-      expect(res.statusCode, `${path}: ${res.body}`).toBe(200);
-      return res.json() as unknown;
+  it('a reader who may not open quotes is given the quote number, never its id; one who may is given both (Checkpoint B)', async () => {
+    const quoteRequestAs = async (cookies: Record<string, string>) => {
+      const read = async (path: string) => {
+        const res = await h.app.inject({ method: 'GET', url: `${CRM_API}${path}`, cookies });
+        expect(res.statusCode, `${path}: ${res.body}`).toBe(200);
+        return res.json() as unknown;
+      };
+      const calendarPath = `/calendar/events?${new URLSearchParams({ from: '2041-03-01T00:00:00.000Z', to: '2041-03-31T00:00:00.000Z' })}`;
+      const [detail, list, board, events] = await Promise.all([
+        read(`/opportunities/${quote.opportunityId}`),
+        read('/opportunities?limit=100'),
+        read('/board'),
+        read(calendarPath),
+      ]);
+      const event = objectsWithId(events, quote.opportunityId)[0];
+      expect(event, 'the quote’s opportunity is on the calendar').toBeDefined();
+      return {
+        detail: (detail as { data: Record<string, unknown> }).data['quoteRequest'],
+        list: one(list, quote.opportunityId)['quoteRequest'],
+        board: one(board, quote.opportunityId)['quoteRequest'],
+        calendar: event!['quoteRequest'],
+      };
     };
-    const detail = (await asRep(`/opportunities/${quote.opportunityId}`)) as { data: Record<string, unknown> };
-    expect(detail.data['quoteRequest']).toEqual({ businessId: quote.businessId });
-    const list = one(await asRep('/opportunities?limit=100'), quote.opportunityId);
-    expect(list['quoteRequest']).toEqual({ businessId: quote.businessId });
+    const handler = await seedCrmAdmin(h.em(), 'quote-led-links-reader', ['crm:read', 'rfqs:handle']);
+    try {
+      // rep holds crm:read and crm:write, never rfqs:handle.
+      for (const [place, quoteRequest] of Object.entries(await quoteRequestAs(rep.cookies))) {
+        expect(quoteRequest, place).toEqual({ businessId: quote.businessId });
+        expect(quoteRequest, place).not.toHaveProperty('id');
+      }
+      for (const [place, quoteRequest] of Object.entries(await quoteRequestAs(handler.cookies))) {
+        expect(quoteRequest, place).toEqual({ id: quote.id, businessId: quote.businessId });
+      }
+    } finally {
+      handler.undo();
+    }
   });
 
   it('with the mode off the quote’s opportunity reads as a classic one', async () => {

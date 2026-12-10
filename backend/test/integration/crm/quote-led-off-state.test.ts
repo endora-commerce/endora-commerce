@@ -21,7 +21,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { TEST_ADMIN_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { CustomerAccount, Webhook } from '../../helpers/package-entities.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import type { WebhookJobData } from '../../../../packages/modules/webhooks/src/backend/services/webhook-queue.js';
@@ -286,6 +286,21 @@ describe('crm quote-led mode off — today’s behaviour (FR-003, US5 1)', () =>
         expect(row).toMatchObject({ source: 'quote_request', payer_organization_id: null, customer_account_id: null });
       }
       expect(await pairingRows()).toBe(0);
+
+      // The classic owner rule: the owner is still handed over by hand (no quote-led 422).
+      const opportunityId = (await linkOf(submitted.id))!;
+      const ownerOf = async () =>
+        (await sql<{ owner: string | null }>(`select "assigned_admin_user_id" as "owner" from "crm_opportunities" where "id" = ?`, [opportunityId]))[0]
+          ?.owner;
+      const next = (await ownerOf()) === rep.adminUserId ? TEST_ADMIN_ID : rep.adminUserId;
+      const assigned = await h.app.inject({
+        method: 'POST',
+        url: `${CRM_API}/opportunities/${opportunityId}/assign`,
+        cookies: CRM_ADMIN,
+        payload: { adminUserId: next },
+      });
+      expect(assigned.statusCode, assigned.body).toBe(200);
+      expect(await ownerOf()).toBe(next);
     });
 
     it('*Submit again* gets none, as before this feature (it never announced rfq.created.v1)', async () => {
