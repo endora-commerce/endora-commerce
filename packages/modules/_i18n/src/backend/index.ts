@@ -298,10 +298,18 @@ export function registerModule(ctx: ModuleContext): void {
 
   // `languages.changed` reaches only this process's EventBus: re-read here,
   // then tell the other processes over the translations channel.
-  ctx.subscribe(LANGUAGE_CHANGED_EVENT, async () => {
+  //
+  // Not awaited. The EventBus runs a name's handlers one after another, each
+  // awaited, so a handler that waits on a port read and a Redis round trip
+  // holds back every subscriber registered after it — `dictionaries`' validator
+  // drop among them, which must take effect at once
+  // (`test/integration/languages/dictionary-invalidation.test.ts`).
+  ctx.subscribe(LANGUAGE_CHANGED_EVENT, () => {
     const { translationLanguages, translationSnapshotStore } = ctx.cradle<AdminI18nCradle>();
-    await translationLanguages.refresh();
-    await translationSnapshotStore.publishLanguagesChanged();
+    void translationLanguages
+      .refresh()
+      .then(() => translationSnapshotStore.publishLanguagesChanged())
+      .catch((err: unknown) => ctx.log.warn({ err }, '[i18n] translation languages not re-read after languages.changed'));
   });
 
   // A channel move or delete changes which channel deltas can be asked for and
