@@ -1453,6 +1453,18 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   /**
+   * Issue #1971 — a created or deleted category reaches the navigation tree at
+   * once rather than when the tag's TTL runs out. Search re-indexes a deleted
+   * category's products on `category.deleted.v1` in its own subscription.
+   */
+  ctx.subscribe('category.created.v1', () => {
+    void cradle().catalogCategoryRevalidator.revalidate(['catalog:categories']);
+  });
+  ctx.subscribe('category.deleted.v1', () => {
+    void cradle().catalogCategoryRevalidator.revalidate(['catalog:categories']);
+  });
+
+  /**
    * Feature 163 (T155 finding CACHE-1) — a product's storefront page follows its
    * availability at once. Every committed write that can change whether or where a
    * product is available announces `product.updated.v1` (status at any scope, window,

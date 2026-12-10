@@ -87,6 +87,7 @@ const sidebars = {
         'operations/health-endpoint',
         'operations/queue-consumers',
         'operations/warden',
+        'operations/encryption-keys',
         {
           type: 'category',
           key: 'runbooks',

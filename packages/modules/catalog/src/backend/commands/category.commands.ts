@@ -12,6 +12,7 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { Command, CommandEvent } from '@endora-commerce/platform/commands';
+import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { Category } from '../entities/category.entity.js';
 import type { CategoryEvents } from '../services/category-admin.service.js';
 import {
@@ -48,6 +49,20 @@ export type CategoryCustomFieldPatchMerge = (
 function categoryUpdatedEvent(categoryId: string): CommandEvent<CategoryEvents['category.updated.v1']> {
   return {
     eventName: 'category.updated.v1',
+    payload: { eventId: randomUUID(), occurredAt: new Date().toISOString(), categoryId },
+  };
+}
+
+function categoryCreatedEvent(categoryId: string): CommandEvent<CategoryEvents['category.created.v1']> {
+  return {
+    eventName: 'category.created.v1',
+    payload: { eventId: randomUUID(), occurredAt: new Date().toISOString(), categoryId },
+  };
+}
+
+function categoryDeletedEvent(categoryId: string): CommandEvent<CategoryEvents['category.deleted.v1']> {
+  return {
+    eventName: 'category.deleted.v1',
     payload: { eventId: randomUUID(), occurredAt: new Date().toISOString(), categoryId },
   };
 }
@@ -99,9 +114,23 @@ async function assertNoCycle(em: EntityManager, movedId: string, newParentId: st
   }
 }
 
-/** `category.create` — the admin create (`POST …/categories`). */
+/**
+ * `category.create` — the admin create (`POST …/categories`), and the port's
+ * `create`. Binds the new category to the system-default sales channel inside
+ * the Command's transaction (feature 005 / FR-011, issue #1970), so a create
+ * that fails after the bind leaves neither the category nor its membership,
+ * and the membership's own audit entry goes with them. Emits
+ * `category.created.v1` on commit: the storefront's category cache is flushed.
+ */
 export function makeCreateCategoryCommand(
-  deps: { mergeCustomFields: CategoryCustomFieldPatchMerge },
+  deps: {
+    mergeCustomFields: CategoryCustomFieldPatchMerge;
+    /**
+     * The kernel's membership writer. Optional so narrow tests can construct
+     * the Command without sales channels; every composition provides it.
+     */
+    salesChannelMembership?: Pick<SalesChannelMembershipPort, 'bindToDefaultIfEmpty'> | undefined;
+  },
   input: CreateCategoryRequest,
 ): Command<Category> {
   const id = randomUUID();
@@ -109,7 +138,7 @@ export function makeCreateCategoryCommand(
     action: 'category.create',
     objectType: 'category',
     objectId: id,
-    run: async ({ em }) => {
+    run: async ({ em, actor }) => {
       if (input.parentCategoryId) await assertParentExists(em, input.parentCategoryId);
       // Feature 175 (FR-015, FR-016) — validated as a merge onto an empty bag,
       // inside this Command: a refusal rolls the create back, a `required`
@@ -137,6 +166,13 @@ export function makeCreateCategoryCommand(
         }
         throw err;
       }
+      // After the row is written, on this `em`: the writer enlists in the open
+      // transaction, so the bridge row and its audit entry commit or roll back
+      // with the category.
+      await deps.salesChannelMembership?.bindToDefaultIfEmpty('category', created.id, {
+        em,
+        actorAdminUserId: actor.actorAdminUserId,
+      });
       return {
         result: created,
         before: null,
@@ -150,6 +186,7 @@ export function makeCreateCategoryCommand(
         },
       };
     },
+    event: (cat) => categoryCreatedEvent(cat.id),
   };
 }
 
@@ -244,7 +281,13 @@ export function makeUpdateCategoryCommand(
   };
 }
 
-/** `category.delete` — the admin soft delete (`DELETE …/categories/:id`). */
+/**
+ * `category.delete` — the admin soft delete (`DELETE …/categories/:id`), and
+ * the port's `delete`. Emits `category.deleted.v1` on commit: the storefront's
+ * category cache is flushed, and search re-indexes the category's products so
+ * their documents drop its slug. A category with live children is refused, so
+ * the deleted subtree is the category itself.
+ */
 export function makeDeleteCategoryCommand(input: { categoryId: string }): Command<Category> {
   const id = input.categoryId;
   return {
@@ -266,6 +309,7 @@ export function makeDeleteCategoryCommand(input: { categoryId: string }): Comman
       await em.flush();
       return { result: cat, before: { name: cat.name, slug: cat.slug }, after: { deletedAt: cat.deletedAt } };
     },
+    event: (cat) => categoryDeletedEvent(cat.id),
   };
 }
 

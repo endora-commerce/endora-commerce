@@ -202,14 +202,21 @@ integrators).**
 **B-2 — Replies follow every enabled language (WP-2, API clients).**
 
 > EN: A buyer or API request whose `Accept-Language` names an enabled language other than English
-> or Polish is now answered in that language where an operator has translated the message, and in
-> English otherwise. Before, such requests were answered in the sales channel's default language or
-> in English.
+> or Polish now gets module wording and error replies in that language where an operator has
+> translated the message, and in English otherwise. Before, such requests were answered in the sales
+> channel's default language or in English. Replies that take labels from a module's own records —
+> for example project stages or custom field options — are still answered in English or Polish in
+> this release.
 >
 > PL: Żądanie kupującego lub klienta API, którego `Accept-Language` wskazuje włączony język inny niż
-> angielski i polski, dostaje teraz odpowiedź w tym języku tam, gdzie operator przetłumaczył
-> komunikat, a w pozostałych miejscach po angielsku. Wcześniej takie żądania dostawały odpowiedź w
-> domyślnym języku kanału sprzedaży albo po angielsku.
+> angielski i polski, dostaje teraz teksty modułów i komunikaty błędów w tym języku tam, gdzie
+> operator przetłumaczył komunikat, a w pozostałych miejscach po angielsku. Wcześniej takie żądania
+> dostawały odpowiedź w domyślnym języku kanału sprzedaży albo po angielsku. Odpowiedzi, które biorą
+> etykiety z rekordów modułu — na przykład etapy projektów albo opcje pól niestandardowych — w tym
+> wydaniu nadal są po angielsku albo po polsku.
+>
+> *Narrowed during WP-2:* `request.responseLanguage()` still answers a shipped language, because the
+> modules reading it pick labels from their own records; widening it is #2437.
 
 **B-3 — Admin kit language types widen (WP-5, module and overlay authors).**
 
