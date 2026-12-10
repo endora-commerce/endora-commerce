@@ -28,7 +28,7 @@ import { carryIntoOpportunityBestEffort, type OpportunityCarrySource } from './o
 import { assertMayReadQuoteRequests, type OwnerReadChecks } from './owner-read-permissions.js';
 
 export interface OpportunityLinkServiceDeps {
-  /** `specs/203-quote-led-crm/` research R-10 — an operator's link acts are refused in the mode. */
+  /** `specs/209-quote-led-crm/` research R-10 — an operator's link acts are refused in the mode. */
   quoteLed?: Pick<QuoteLedGuard, 'refuseInMode'>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;

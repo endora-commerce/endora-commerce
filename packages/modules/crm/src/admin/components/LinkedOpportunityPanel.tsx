@@ -103,7 +103,7 @@ export function LinkedOpportunityPanel(props: LinkedOpportunityPanelProps): Reac
       {opportunity ? (
         <div className="space-y-3 text-sm">
           <p>
-            {/* `specs/203-quote-led-crm/` R-13, A-4 — a quote's Opportunity leads to the quote. */}
+            {/* `specs/209-quote-led-crm/` R-13, A-4 — a quote's Opportunity leads to the quote. */}
             <OpportunityLink opportunity={opportunity} label={opportunity.number} />{' '}
             <span>{opportunity.title}</span>
           </p>

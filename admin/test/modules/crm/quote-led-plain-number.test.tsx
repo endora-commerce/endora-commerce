@@ -1,5 +1,5 @@
 /**
- * `specs/203-quote-led-crm/` T069a, A-4 — a quote's Opportunity reads as its quote number
+ * `specs/209-quote-led-crm/` T069a, A-4 — a quote's Opportunity reads as its quote number
  * everywhere CRM names it, and opens the quote only for a reader who may open quotes
  * (`rfqs:handle`); for any other it is plain text, with no link to a screen that would refuse
  * them. The board card, the calendar and the analytics top list have their own cases in their

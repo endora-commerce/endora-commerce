@@ -24,7 +24,7 @@ import {
  *   crm.opportunity.status.from_<x>.before          before the write — passive
  *   — the write commits; Order propagation runs —
  *   crm.opportunity.status_changed.v1               after commit
- *   crm.opportunity.status_changed.v2               after commit (`specs/203-quote-led-crm/`)
+ *   crm.opportunity.status_changed.v2               after commit (`specs/209-quote-led-crm/`)
  *   crm.opportunity.status.from_<x>_to_<y>.after    after commit
  *   crm.opportunity.status.to_<y>.after             after commit
  *   crm.opportunity.closed.v1                       after commit, when `y` closes
@@ -67,7 +67,7 @@ export interface OpportunityStatusEventInput {
   salesChannelId: string | null;
   from: string;
   to: string;
-  /** The true stage kinds (`specs/203-quote-led-crm/`); the legacy fields are projected. */
+  /** The true stage kinds (`specs/209-quote-led-crm/`); the legacy fields are projected. */
   fromKind: OpportunityStageKind;
   toKind: OpportunityStageKind;
   actor: OpportunityStatusActor;
@@ -94,7 +94,7 @@ export function buildOpportunityStatusEvent(input: OpportunityStatusEventInput):
     cause: legacyTransitionCause(input.cause),
     ...(input.causeOrderId ? { causeOrderId: input.causeOrderId } : {}),
     reason: input.reason,
-    // `specs/203-quote-led-crm/` §4 — the true kinds and cause beside the legacy projection.
+    // `specs/209-quote-led-crm/` §4 — the true kinds and cause beside the legacy projection.
     fromStageKind: input.fromKind,
     toStageKind: input.toKind,
     stageCause: input.cause,
@@ -114,7 +114,7 @@ export function emitOpportunityStatusBefore(events: OpportunityEventSink, event:
   }
 }
 
-/** What a quote trigger's move says about its reason (`specs/203-quote-led-crm/` SEC-1 = A). */
+/** What a quote trigger's move says about its reason (`specs/209-quote-led-crm/` SEC-1 = A). */
 export type OpportunityReasonKind = NonNullable<OpportunityStatusChangedEventV2['reasonKind']>;
 
 /**
@@ -128,7 +128,7 @@ export function emitOpportunityStatusAfter(
   opportunity: { number: string; value: string | null; currency: string },
   reasonKind?: OpportunityReasonKind,
 ): void {
-  // The v1 payload is strict and keeps its fields (`specs/203-quote-led-crm/` AQ-1 = A): the
+  // The v1 payload is strict and keeps its fields (`specs/209-quote-led-crm/` AQ-1 = A): the
   // guard event's stage fields are not part of it.
   const {
     fromStageKind: _fromStageKind,

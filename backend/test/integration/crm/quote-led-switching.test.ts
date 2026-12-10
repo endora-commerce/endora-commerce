@@ -21,7 +21,7 @@ import {
 } from '../../helpers/seed-crm.js';
 
 /**
- * `specs/203-quote-led-crm/` T075 (US5 3–5, FR-005, FR-013, A-10) — switching the mode changes no
+ * `specs/209-quote-led-crm/` T075 (US5 3–5, FR-005, FR-013, A-10) — switching the mode changes no
  * record. On, quotes are paired; off, every pair stays linked and its opportunity is an ordinary
  * one — listed, its owner changed by hand, a document linked to it, closed by hand — and the
  * quote's triggers move nothing; on again, the old pairs are quotes' opportunities again (a

@@ -202,7 +202,7 @@ describe('crm audit coverage — every Opportunity Command is recorded against t
     await expectRecorded(id, 'crm.opportunity.delete');
   });
 
-  it('quote-led mode: a quote’s opportunity following its quote (`specs/203-quote-led-crm/` T039)', async () => {
+  it('quote-led mode: a quote’s opportunity following its quote (`specs/209-quote-led-crm/` T039)', async () => {
     await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, true);
     try {
       const quote = await whenCrmEventSettled(h, 'rfq.created.v1', () => true, () => submitCrmQuoteRequest(h));
@@ -217,9 +217,9 @@ describe('crm audit coverage — every Opportunity Command is recorded against t
       const em = h.em().fork();
       const contact = em.create(CustomerAccount, {
         organizationId: TEST_ORGANIZATION_ID,
-        email: `203-audit-${randomUUID().slice(0, 8)}@audit.example`,
+        email: `209-audit-${randomUUID().slice(0, 8)}@audit.example`,
         passwordHash: 'x',
-        firstName: '203',
+        firstName: '209',
         lastName: 'Audit',
       });
       await em.persist(contact).flush();

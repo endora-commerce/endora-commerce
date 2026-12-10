@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createOpportunityLinkTargets } from './opportunity-link-target.js';
 
 /**
- * `specs/203-quote-led-crm/` research R-13, A-4 — where the bell's and the reminder e-mail's link to
+ * `specs/209-quote-led-crm/` research R-13, A-4 — where the bell's and the reminder e-mail's link to
  * an Opportunity leads, decided for the **recipient**: a classic Opportunity keeps the CRM's page
  * (nothing asked of the permissions), an active quote's leads to its quote for a recipient who
  * holds `rfqs:handle` (or `*`), and to nothing for anybody else.

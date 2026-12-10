@@ -12,7 +12,7 @@ import { useQuotePairingScope } from './quote-pairing.js';
  * is the component the Order screen has; this file says the document is a
  * Quote Request and how a Quote Request's Organization is read.
  *
- * `specs/203-quote-led-crm/` T063 — in quote-led mode the quote has its own Opportunity, shown
+ * `specs/209-quote-led-crm/` T063 — in quote-led mode the quote has its own Opportunity, shown
  * by `QuoteLedOpportunityPanel` (no link, create or open). With the mode off the panel is the
  * one it always was. The flag is a display rule: the server refuses a link in the mode anyway.
  */

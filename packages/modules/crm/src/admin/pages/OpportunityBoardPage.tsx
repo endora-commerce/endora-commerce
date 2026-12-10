@@ -483,7 +483,7 @@ export function OpportunityBoardPage(): ReactNode {
   return (
     <>
       <PageHeader
-        // `specs/203-quote-led-crm/` FR-032, Q3 — in quote-led mode the board is the *Quotes board*
+        // `specs/209-quote-led-crm/` FR-032, Q3 — in quote-led mode the board is the *Quotes board*
         // and the one view: the list is withdrawn, and a sale starts with a quote (FR-030).
         title={quoteLed ? t('nav.quotesBoard.label') : t('opportunity.list.title')}
         // Checkpoint B — why a quote card stops short of the closing columns, said before a drag.

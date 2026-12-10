@@ -621,7 +621,7 @@ describe('WorkflowConfigPage', () => {
 });
 
 /**
- * `specs/203-quote-led-crm/` T071, FR-040, FR-056 — *Quote triggers* (quote-led mode only) and the
+ * `specs/209-quote-led-crm/` T071, FR-040, FR-056 — *Quote triggers* (quote-led mode only) and the
  * `closed` kind (offered in the mode only).
  */
 describe('WorkflowConfigPage — quote-led mode', () => {

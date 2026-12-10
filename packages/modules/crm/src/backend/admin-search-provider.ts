@@ -38,7 +38,7 @@ export interface OpportunityAdminSearchProviderDeps {
     language: SupportedAdminLanguage,
   ): Promise<{ rows: OpportunityAdminSearchRow[]; hasMore: boolean }>;
   /**
-   * `specs/203-quote-led-crm/` research R-13 — an active quote's Opportunity is shown on its
+   * `specs/209-quote-led-crm/` research R-13 — an active quote's Opportunity is shown on its
    * quote's page, so its hit leads there; absent, every hit leads to the CRM's page.
    */
   activeQuotes?: ActiveQuotesOf;

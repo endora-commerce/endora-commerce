@@ -41,7 +41,7 @@ const CRM_OPPORTUNITY_CHILDREN = [
   'CrmOpportunityTag',
   // Issue #470 — the values the platform audit log no longer carries.
   'CrmOpportunityValueChange',
-  // `specs/203-quote-led-crm/` — what each quote trigger did to the Opportunity.
+  // `specs/209-quote-led-crm/` — what each quote trigger did to the Opportunity.
   'CrmQuoteTriggerOutcome',
   'CrmStatusPropagation',
 ] as const;

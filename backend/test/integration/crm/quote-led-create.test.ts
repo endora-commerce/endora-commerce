@@ -29,7 +29,7 @@ import { withModuleOff } from '../../helpers/off-state.js';
 import { callProjects, createProject, deleteProjects } from '../projects/helpers.js';
 
 /**
- * `specs/203-quote-led-crm/` T024, T024a, T025, T027 (US1) — in quote-led mode every new quote
+ * `specs/209-quote-led-crm/` T024, T024a, T025, T027 (US1) — in quote-led mode every new quote
  * gets exactly one Opportunity, paired with it: whoever creates the quote (a customer's
  * submission, an operator's save, *Create and share*, *Submit again*), inheriting the quote's
  * Organization, contact, payer, currency and owner. A quote that existed before the mode gets

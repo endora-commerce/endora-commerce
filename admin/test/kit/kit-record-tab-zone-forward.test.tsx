@@ -14,7 +14,7 @@ import { adminSession, modulePresence, withSession } from '../helpers/render-wit
 
 /**
  * RT17 — `recordTabForward` (`specs/197-universal-record-tabs/contracts/record-tab-hosts.md`,
- * `specs/203-quote-led-crm/contracts/admin-surfaces.md` §3 and §4). A forward contributed to the
+ * `specs/209-quote-led-crm/contracts/admin-surfaces.md` §3 and §4). A forward contributed to the
  * quote's strip draws the visible tabs of `opportunity.detail.tabs`, with the props its resolver
  * derived: each forwarded tab is judged by its own presence, permission, `whenSetting` and
  * `match`, rendered and counted with those props, and carries its own module. The forward's own

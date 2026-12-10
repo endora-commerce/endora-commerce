@@ -236,7 +236,7 @@ export type AdminZoneFindingKind =
   | 'record-tab-id-not-namespaced'
   // Spec 197 layer 2b (P3, FR-041) — a tab's scopes.
   | 'record-tab-scopes-unscoped'
-  // `specs/203-quote-led-crm/` R-11 — record-tab forwards (RT17) and surface flags.
+  // `specs/209-quote-led-crm/` R-11 — record-tab forwards (RT17) and surface flags.
   | 'record-tab-forward-unreadable'
   | 'record-tab-forward-wrong-zone'
   | 'whenSetting-undeclared';
@@ -337,7 +337,7 @@ export interface RecordTabForwardListed {
 
 /**
  * One `whenSetting` written in an admin declaration or a manifest action
- * (`specs/203-quote-led-crm/` R-11): the setting code, or `null` when the
+ * (`specs/209-quote-led-crm/` R-11): the setting code, or `null` when the
  * condition is an inline object whose `code` is not a string literal.
  */
 export interface SurfaceConditionSite {
@@ -1133,7 +1133,7 @@ function literalOf(holder: ts.ObjectLiteralExpression, key: string): string | nu
 
 /**
  * Every `whenSetting: { code: … }` written as an inline object in one source
- * (`specs/203-quote-led-crm/` R-11) — on a nav entry, a zone or record-tab
+ * (`specs/209-quote-led-crm/` R-11) — on a nav entry, a zone or record-tab
  * contribution, a forward. A `whenSetting` passed through from a variable
  * (`{ whenSetting: options.whenSetting }`, the kit's own helpers) is not a
  * declaration and is not read.
@@ -1773,7 +1773,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  // `specs/203-quote-led-crm/` R-11 — every `whenSetting`: the inline ones in
+  // `specs/209-quote-led-crm/` R-11 — every `whenSetting`: the inline ones in
   // the admin declarations, read from source; a manifest's palette actions, read
   // from the manifests themselves (a code there may be a constant). Judged
   // against the settings the manifests declare as surface flags.

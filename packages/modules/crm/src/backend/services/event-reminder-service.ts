@@ -78,7 +78,7 @@ export interface EventReminderServiceDeps {
   sessions: Pick<AuthSessionReadPort, 'lastSeenByAdminUser'>;
   notifier: CrmNotifier;
   email: EventReminderEmail;
-  /** `specs/203-quote-led-crm/` R-13 — where the e-mail's link leads for the recipient; absent, the CRM's page. */
+  /** `specs/209-quote-led-crm/` R-13 — where the e-mail's link leads for the recipient; absent, the CRM's page. */
   linkTarget?: OpportunityLinkTargetOf;
   /** Where a delivery that had to be given back is reported. */
   log: (message: string, context: Record<string, unknown>) => void;
@@ -364,7 +364,7 @@ export class EventReminderService {
   }
 
   /**
-   * Where the e-mail's link leads for the recipient (`specs/203-quote-led-crm/` R-13). The bell is
+   * Where the e-mail's link leads for the recipient (`specs/209-quote-led-crm/` R-13). The bell is
    * already written, so a failure here must not cost the e-mail: it is logged in full and the
    * link is the CRM's own, as before the mode.
    */

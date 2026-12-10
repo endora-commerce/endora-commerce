@@ -16,7 +16,7 @@ import {
 import { MODULE_ADMIN_CONTRIBUTIONS } from '../../src/modules.generated.js';
 
 /**
- * `specs/203-quote-led-crm/` R-11 (contracts/admin-surfaces.md §1) — a module's sidebar entry
+ * `specs/209-quote-led-crm/` R-11 (contracts/admin-surfaces.md §1) — a module's sidebar entry
  * conditioned on a surface flag (`whenSetting`) goes through the one predicate: shown while the
  * flag has the value it asks for, hidden otherwise and while the session carries no flag. A
  * re-read of the presence payload — what the Settings screen does after a write — re-renders the

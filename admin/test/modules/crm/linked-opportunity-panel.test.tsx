@@ -219,7 +219,7 @@ describe('crm contributes the order detail zone', () => {
 });
 
 /**
- * `specs/203-quote-led-crm/` T063, T064 (US2 5, 7, 8; FR-023, FR-024, FR-016) — in quote-led
+ * `specs/209-quote-led-crm/` T063, T064 (US2 5, 7, 8; FR-023, FR-024, FR-016) — in quote-led
  * mode the quote page's sidebar shows the quote's own sales record: stage, owner, value, the
  * payer when set, its tags and custom fields — and no link, create or open. Without a record it
  * says so, never why. With the mode off the panel is the classic one.

@@ -37,7 +37,7 @@ describe('workflowSectionForHash', () => {
   });
 });
 
-/** `specs/203-quote-led-crm/` T071 — *Quote triggers* is offered in quote-led mode only. */
+/** `specs/209-quote-led-crm/` T071 — *Quote triggers* is offered in quote-led mode only. */
 describe('offeredWorkflowSectionTabs', () => {
   const sections = (flags: Record<string, boolean>): string[] =>
     offeredWorkflowSectionTabs((code) => (code in flags ? flags[code] : undefined)).map((tab) => tab.section);

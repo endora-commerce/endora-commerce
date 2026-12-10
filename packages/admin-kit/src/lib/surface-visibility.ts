@@ -55,7 +55,7 @@ export interface GatedSurface {
    */
   readonly requiredPermission?: PermissionRequirement;
   /**
-   * `specs/203-quote-led-crm/` R-11 — shown only while the session's surface flag `code` is
+   * `specs/209-quote-led-crm/` R-11 — shown only while the session's surface flag `code` is
    * present and equals `equals`. A flag the session does not carry (undeclared, owner absent,
    * read failed, payload not loaded) hides the surface whichever value it asks for: fail closed.
    */

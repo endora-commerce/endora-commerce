@@ -36,7 +36,7 @@
  *   `scopeLevel` option, a tab whose `scopes` leave that level out reports
  *   `availableAtScope: false` and `renderPanel` returns `null` for it; the host shows its own
  *   notice in the body.
- * - **RT16, `available`** (`specs/203-quote-led-crm/` R-11): a tab whose contribution declares an
+ * - **RT16, `available`** (`specs/209-quote-led-crm/` R-11): a tab whose contribution declares an
  *   availability probe is drawn only once the probe, imported only after presence, permission,
  *   `whenSetting` and `match` passed, answers `true` for these props. Pending, `false` or a
  *   rejection leave it out of `tabs` (no count is read, `renderPanel` answers `null`), so a

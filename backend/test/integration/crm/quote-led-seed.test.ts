@@ -8,7 +8,7 @@ import { CRM_SETTING_CODES } from '../../../../packages/modules/crm/src/manifest
 import { CRM_ADMIN, CRM_API, restoreDefaultCrmWorkflow, setCrmSetting } from '../../helpers/seed-crm.js';
 
 /**
- * `specs/203-quote-led-crm/` T034 (US5 5, FR-049, research R-05) — the quote-led defaults are
+ * `specs/209-quote-led-crm/` T034 (US5 5, FR-049, research R-05) — the quote-led defaults are
  * seeded on the first switch-on, once per installation: stages recognised by code, the trigger
  * mapping, and the edges that let a trigger move a stock workflow's opportunity. Never in a
  * migration, never by a read route.

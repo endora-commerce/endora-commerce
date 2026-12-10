@@ -6,7 +6,7 @@ import { randomUUID } from 'crypto';
 export type CrmQuoteTriggerOutcomeKind = 'applied' | 'unmapped' | 'ignored_closed' | 'skipped';
 
 /**
- * What one quote trigger did to a quote's Opportunity (`specs/203-quote-led-crm/`
+ * What one quote trigger did to a quote's Opportunity (`specs/209-quote-led-crm/`
  * data-model.md §2, research R-06): moved it (`applied`), found no stage mapped (`unmapped`),
  * found it closed (`ignored_closed`) or was refused (`skipped`, `detail` the refusal code).
  *

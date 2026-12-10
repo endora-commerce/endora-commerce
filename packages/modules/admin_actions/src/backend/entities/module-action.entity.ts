@@ -65,7 +65,7 @@ export class ModuleAction {
   keywordsKey: string | null = null;
 
   /**
-   * `specs/203-quote-led-crm/` T057 — the manifest action's `whenSetting`, `{ code, equals }`;
+   * `specs/209-quote-led-crm/` T057 — the manifest action's `whenSetting`, `{ code, equals }`;
    * `null` for an unconditioned action. Judged per request against the surface flags.
    */
   @Property({ type: 'json', columnType: 'jsonb', nullable: true })

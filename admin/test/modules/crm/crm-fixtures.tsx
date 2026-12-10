@@ -109,7 +109,7 @@ export function renderCrm(
     /** The operator's language; English unless a test reads the Polish copy. */
     readonly language?: 'en' | 'pl';
     /**
-     * `specs/203-quote-led-crm/` — the session's surface flags. Omitted, quote-led mode reads as
+     * `specs/209-quote-led-crm/` — the session's surface flags. Omitted, quote-led mode reads as
      * off (`crm.quote_led_mode: false`), as every installation that has not switched it on.
      */
     readonly surfaceFlags?: Readonly<Record<string, boolean>>;

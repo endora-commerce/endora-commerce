@@ -26,7 +26,7 @@ const QR = '/api/v1/admin/quote-requests';
 type Reconcile = { reconcile(id: string, system: symbol): Promise<string>; hasWork(): Promise<boolean> };
 
 /**
- * `specs/203-quote-led-crm/` T039 – T042 (research R-07, R-08; US1 5, 11, 12; FR-017, FR-019) — a
+ * `specs/209-quote-led-crm/` T039 – T042 (research R-07, R-08; US1 5, 11, 12; FR-017, FR-019) — a
  * quote's Opportunity follows its quote: the contact, the branch, the payer and the owner follow
  * **in the quote event's own dispatch**, each change one `crm.opportunity.follow_quote` entry
  * naming the fields; a cleared assignee keeps the owner; the quote's Project is followed; the
@@ -95,9 +95,9 @@ describe('crm quote-led mode — the opportunity follows its quote', () => {
     const em = h.em().fork();
     const created = em.create(CustomerAccount, {
       organizationId,
-      email: `203-follow-${randomUUID().slice(0, 8)}@follow.example`,
+      email: `209-follow-${randomUUID().slice(0, 8)}@follow.example`,
       passwordHash: 'x',
-      firstName: '203',
+      firstName: '209',
       lastName: 'Follow',
     });
     await em.persist(created).flush();
@@ -155,7 +155,7 @@ describe('crm quote-led mode — the opportunity follows its quote', () => {
 
   it('a branch change moves the opportunity and its pairing; the payer follows (US1 12)', async () => {
     const { id, opportunityId } = await quote();
-    const branch = await makeOrganization(h.em(), `203 follow ${id.slice(0, 8)}`);
+    const branch = await makeOrganization(h.em(), `209 follow ${id.slice(0, 8)}`);
     const contact = await account(branch);
     // The quote desk's own rules for a branch change are its tests'; what CRM follows is the record.
     await sql(
@@ -236,7 +236,7 @@ describe('crm quote-led mode — the opportunity follows its quote', () => {
 
   it('a pairing stamp naming an Organization a merge has frozen waits for the merge (FR-047)', async () => {
     const { id } = await quote();
-    const frozen = await makeOrganization(h.em(), `203 frozen ${id.slice(0, 8)}`);
+    const frozen = await makeOrganization(h.em(), `209 frozen ${id.slice(0, 8)}`);
     // The stamp is stale and names the frozen loser: the opportunity already matches its quote,
     // so only the SQL stamp would write — it moves the row off the frozen record, which is refused.
     await sql(`update "crm_quote_opportunities" set "organization_id" = ? where "quote_request_id" = ?`, [frozen, id]);

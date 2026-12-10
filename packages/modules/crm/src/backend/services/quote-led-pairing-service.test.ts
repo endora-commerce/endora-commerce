@@ -10,7 +10,7 @@ import {
 } from './quote-led-pairing-service.js';
 
 /**
- * `specs/203-quote-led-crm/` T022 (research R-03) — the pairing row's writes, over a fake
+ * `specs/209-quote-led-crm/` T022 (research R-03) — the pairing row's writes, over a fake
  * Command bus whose `em.execute` answers from a script and records every statement.
  */
 const QUOTE = { id: '11111111-1111-4111-8111-111111111111', businessId: 'QR-1', organizationId: '22222222-2222-4222-8222-222222222222' };

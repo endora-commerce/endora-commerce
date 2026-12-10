@@ -333,7 +333,7 @@ describe('quote_request.assign', () => {
       stateAfter: { assignedAdminUserId: ADMIN },
     });
     expect(h.recorded).toEqual([]);
-    // `specs/203-quote-led-crm/` T039a — the one event is the in-process `rfq.assigned.v1`.
+    // `specs/209-quote-led-crm/` T039a — the one event is the in-process `rfq.assigned.v1`.
     expect(h.emitted.map((event: { name: string }) => event.name)).toEqual(['rfq.assigned.v1']);
   });
 

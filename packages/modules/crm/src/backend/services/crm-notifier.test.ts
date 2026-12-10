@@ -218,7 +218,7 @@ describe('the refused automatic creation’s notice (D-300.60)', () => {
   });
 });
 
-describe('a link to a quote’s opportunity (`specs/203-quote-led-crm/` R-13, A-4)', () => {
+describe('a link to a quote’s opportunity (`specs/209-quote-led-crm/` R-13, A-4)', () => {
   const id = '00000000-0000-4000-8000-0000000000aa';
   const eventId = '00000000-0000-4000-8000-0000000000ee';
   const quoteRequestId = '00000000-0000-4000-8000-0000000000bb';

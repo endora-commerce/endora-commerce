@@ -78,7 +78,7 @@ import { withCallerOptions, type CallerOptions } from '../commands/caller-option
 import type { WorkflowReadService } from './workflow-read-service.js';
 
 export interface OpportunityServiceDeps {
-  /** `specs/203-quote-led-crm/` research R-10 — the operator acts quote-led mode refuses. */
+  /** `specs/209-quote-led-crm/` research R-10 — the operator acts quote-led mode refuses. */
   quoteLed?: Pick<QuoteLedGuard, 'refuseInMode' | 'refuseForQuote' | 'modeOn' | 'isQuoteOpportunity' | 'activeQuotesOf' | 'quotesForReader'>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;
@@ -174,7 +174,7 @@ export interface AutomaticOpportunityInput {
    */
   carry?: OpportunityCarrySource;
   /**
-   * `specs/203-quote-led-crm/` research R-04 — a quote's Opportunity in quote-led mode: the
+   * `specs/209-quote-led-crm/` research R-04 — a quote's Opportunity in quote-led mode: the
    * quote's contact and payer, the owner it names (resolved by `resolveQuoteLedOwner`, the
    * default rule otherwise), and the pairing row the create marks `created` in its own
    * transaction. Absent for every other automatic creation.
@@ -192,7 +192,7 @@ interface CreateOptions {
   source: OpportunitySource;
   /** CRM's capability (research R-10): the creation for a document; absent, quote-led mode refuses. */
   system?: QuoteLedSystem;
-  /** `specs/203-quote-led-crm/` — the payer, and the pairing row marked `created` in this transaction. */
+  /** `specs/209-quote-led-crm/` — the payer, and the pairing row marked `created` in this transaction. */
   quoteLed?: { payerOrganizationId: string | null; quoteRequestId: string };
   /** A document linked to the Opportunity in the same transaction (`link_source = 'auto'`). */
   document?: { kind: OpportunityDocumentKind; id: string };
@@ -1310,7 +1310,7 @@ export class OpportunityService {
     card?: readonly OpportunityBoardCardField[],
   ): Promise<OpportunitySummary[]> {
     if (rows.length === 0) return [];
-    // `specs/203-quote-led-crm/` FR-016 — the payer is named as an Organization, in the same read.
+    // `specs/209-quote-led-crm/` FR-016 — the payer is named as an Organization, in the same read.
     const organizationIds = [
       ...new Set(rows.flatMap((row) => (row.payerOrganizationId ? [row.organizationId, row.payerOrganizationId] : [row.organizationId]))),
     ];

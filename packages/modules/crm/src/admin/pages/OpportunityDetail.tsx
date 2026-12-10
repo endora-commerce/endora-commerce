@@ -324,7 +324,7 @@ export function OpportunityDetail(): ReactNode {
     );
   }
 
-  // `specs/203-quote-led-crm/` T067, research R-09 — a quote's Opportunity in quote-led mode is
+  // `specs/209-quote-led-crm/` T067, research R-09 — a quote's Opportunity in quote-led mode is
   // worked on the quote's page: once the read succeeded (CRM's own access check, so no quote id
   // reaches a reader who could not read the Opportunity), the address leads there, its tab and
   // Event mapped. A reader who may not open quotes (A-4) stays here.

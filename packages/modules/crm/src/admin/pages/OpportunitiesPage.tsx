@@ -21,7 +21,7 @@ export function OpportunitiesPage(): ReactNode {
   const { view } = useOpportunityAddress();
   const { search } = useLocation();
   const quoteLed = useModulePresence().surfaceFlag('crm.quote_led_mode') === true;
-  // `specs/203-quote-led-crm/` FR-032, Q3 — the list is withdrawn in quote-led mode: both views
+  // `specs/209-quote-led-crm/` FR-032, Q3 — the list is withdrawn in quote-led mode: both views
   // of this page lead to the Quotes board.
   if (quoteLed) {
     return <Navigate replace to={quotesBoardAddress(search)} state={{ [QUOTE_LED_NOTICE]: 'list' }} />;

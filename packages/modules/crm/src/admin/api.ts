@@ -299,7 +299,7 @@ export const crmApi = {
    * screen holds by construction.
    */
   /**
-   * `specs/203-quote-led-crm/` — where a quote stands with its Opportunity
+   * `specs/209-quote-led-crm/` — where a quote stands with its Opportunity
    * (`GET quote-requests/:id/pairing`, `crm:read` and the quote's own read). A 404 means the
    * caller may not read the quote; callers go through `zones/quote-pairing.ts`.
    */
@@ -312,7 +312,7 @@ export const crmApi = {
     );
   },
 
-  /** `specs/203-quote-led-crm/` FR-040 — the quote trigger → stage mapping (`crm:configure`). */
+  /** `specs/209-quote-led-crm/` FR-040 — the quote trigger → stage mapping (`crm:configure`). */
   getQuoteTriggerMappings(): Promise<QuoteTriggerMappings> {
     return data(apiClient.get<{ data: QuoteTriggerMappings }>(`${BASE}/quote-trigger-mappings`));
   },

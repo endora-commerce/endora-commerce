@@ -17,7 +17,7 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
 const QR = '/api/v1/admin/quote-requests';
 
 /**
- * `specs/203-quote-led-crm/` T039a (A-1, FR-017, FR-019) — `quote_request.change_parties` announces
+ * `specs/209-quote-led-crm/` T039a (A-1, FR-017, FR-019) — `quote_request.change_parties` announces
  * `rfq.parties_changed.v1` and `quote_request.assign` announces `rfq.assigned.v1`: once, after
  * commit, ids only; nothing for a refused write or a no-op; neither is offered to webhooks.
  */
@@ -66,9 +66,9 @@ describe('rfq.parties_changed.v1 and rfq.assigned.v1', () => {
     const em = h.em();
     const created = em.create(CustomerAccount, {
       organizationId: TEST_ORGANIZATION_ID,
-      email: `203-party-${randomUUID().slice(0, 8)}@party-events.example`,
+      email: `209-party-${randomUUID().slice(0, 8)}@party-events.example`,
       passwordHash: 'x',
-      firstName: '203',
+      firstName: '209',
       lastName: 'Contact',
     });
     await em.persist(created).flush();

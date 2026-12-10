@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CRM_SETTING_CODES } from '../../manifest.js';
 import { createQuoteLedAutoCreateNotice, INCLUDED_IN_QUOTE_LED_MODE, isQuoteLedMode } from './quote-led-mode.js';
 
-/** `specs/203-quote-led-crm/` T021 — the mode's one reader and the notice it puts beside the old setting. */
+/** `specs/209-quote-led-crm/` T021 — the mode's one reader and the notice it puts beside the old setting. */
 function settings(value: unknown) {
   return { get: vi.fn(async () => value) } as never as { get: ReturnType<typeof vi.fn> };
 }

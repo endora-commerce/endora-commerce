@@ -6,7 +6,7 @@ const QUOTE = '00000000-0000-4000-8000-0000000000a1';
 const OPP = '00000000-0000-4000-8000-0000000000b1';
 
 /**
- * `specs/203-quote-led-crm/` research R-06 — a trigger's move the workflow refuses is recorded as
+ * `specs/209-quote-led-crm/` research R-06 — a trigger's move the workflow refuses is recorded as
  * `skipped` once. The same refusal asked again (the sweep's catch-up asks every tick) writes no
  * second row and logs nothing; a different refusal is a new fact and is recorded and logged.
  */

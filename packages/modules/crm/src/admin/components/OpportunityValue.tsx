@@ -58,7 +58,7 @@ export interface OpportunityValueProps {
 export function OpportunityValue(props: OpportunityValueProps): ReactNode {
   const returnHere = useReturnHere();
   const { opportunity, onChange, reload } = props;
-  // `specs/203-quote-led-crm/` T070 — a quote's value is computed from the quote and its order:
+  // `specs/209-quote-led-crm/` T070 — a quote's value is computed from the quote and its order:
   // shown, never edited, and its mode is not offered.
   const canWrite = props.canWrite && opportunity.quoteRequest === undefined;
   const t = useTranslation('crm');

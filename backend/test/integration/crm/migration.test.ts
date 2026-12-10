@@ -221,7 +221,7 @@ describe('crm init migration', () => {
         'crm_opportunity_status_history',
         'crm_opportunity_tags',
         'crm_opportunity_value_changes',
-        // `specs/203-quote-led-crm/` — the pairing outlives its Opportunity (`set null`); the outcomes do not.
+        // `specs/209-quote-led-crm/` — the pairing outlives its Opportunity (`set null`); the outcomes do not.
         'crm_quote_opportunities',
         'crm_quote_trigger_outcomes',
         'crm_status_propagations',
@@ -717,7 +717,7 @@ describe('crm migration — a Quote Request and a Task as reference targets, up 
 });
 
 /**
- * `20261208T130308_crm_quote_led_mode` and `…_validate` (`specs/203-quote-led-crm/`
+ * `20261208T130308_crm_quote_led_mode` and `…_validate` (`specs/209-quote-led-crm/`
  * data-model.md §4, T015), in a transaction that is rolled back as the cases above are. The
  * migrator runs every pending migration in one transaction, so the two run in one here too.
  */

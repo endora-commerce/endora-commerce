@@ -65,7 +65,7 @@ export interface ZoneComponentOptions {
     readonly [K in keyof AdminZoneProps<AdminZoneName> & string]?: string | readonly string[];
   } & Readonly<Record<string, string | readonly string[]>>;
   /**
-   * `specs/203-quote-led-crm/` R-11 — shown only while the session's surface flag `code` (a
+   * `specs/209-quote-led-crm/` R-11 — shown only while the session's surface flag `code` (a
    * boolean setting declared `surfaceFlag: true`) is present and equals `equals`; decided with
    * presence and permission, before any chunk is touched. A flag the session lacks hides it.
    */

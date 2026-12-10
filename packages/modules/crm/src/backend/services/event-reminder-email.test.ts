@@ -157,7 +157,7 @@ describe('the event reminder e-mail’s link into the admin panel', () => {
     expect(sent[0]?.variables?.['event']).not.toHaveProperty('adminUrl');
   });
 
-  // `specs/203-quote-led-crm/` R-13, A-4 — an active quote's Opportunity is shown on its quote's page.
+  // `specs/209-quote-led-crm/` R-13, A-4 — an active quote's Opportunity is shown on its quote's page.
   const QUOTE = '00000000-0000-4000-8000-00000000b0b0';
 
   it('links to the Event on its quote’s CRM events tab for a quote’s opportunity', async () => {

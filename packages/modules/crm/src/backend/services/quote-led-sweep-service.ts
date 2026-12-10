@@ -10,7 +10,7 @@ import {
 import { LAST_ERROR_EXPIRED_WHERE, RETRY_DUE_WHERE } from './quote-led-sweep-probe.js';
 
 /**
- * The retry branch of quote-led mode's sweep (`specs/203-quote-led-crm/` research R-03 §4–5):
+ * The retry branch of quote-led mode's sweep (`specs/209-quote-led-crm/` research R-03 §4–5):
  * the `failed` rows that are due and the `pending` rows older than five minutes (a crash between
  * the claim and the create), **one row at a time** — each claimed by `for update skip locked
  * limit 1` in a Command of its own, which leases it and counts the run as an attempt — at most

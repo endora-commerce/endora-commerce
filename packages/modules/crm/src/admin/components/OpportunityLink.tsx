@@ -9,7 +9,7 @@ import {
 } from '../lib/opportunity-address.js';
 
 /**
- * A link to one Opportunity, wherever a screen names one (`specs/203-quote-led-crm/` research
+ * A link to one Opportunity, wherever a screen names one (`specs/209-quote-led-crm/` research
  * R-13, A-4). `opportunityHref` decides where it leads: the Opportunity's page, or — for an
  * active quote's Opportunity in quote-led mode — the quote's page, named by the quote's number.
  * A reader who may not open quotes sees that number as plain text: no link, nothing opened.

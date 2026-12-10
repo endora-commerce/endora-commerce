@@ -165,7 +165,7 @@ export function makeBuyerCreateQuoteRequestCommand(
  * from the lines of `sourceQuoteRequestId` (copied by `RfqService.resubmit`,
  * which refuses before building this), with the `created` entry naming its
  * source, the `re-submitted` entry and the `resubmitted` notification records.
- * It announces `rfq.resubmitted.v1` after commit (`specs/203-quote-led-crm/` A-1, FR-010) —
+ * It announces `rfq.resubmitted.v1` after commit (`specs/209-quote-led-crm/` A-1, FR-010) —
  * not `rfq.created.v1`, which it never sent, so the classic auto-create still ignores it; not
  * offered to webhooks. Hookable as
  * `QUOTE_REQUEST_HOOKABLE_ACTIONS.resubmit`, with the same `assign` as the

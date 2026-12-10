@@ -109,7 +109,7 @@ describe('opportunityCommandPort — the extensions pre-check on the other metho
   });
 });
 
-describe('opportunityCommandPort.applyQuoteTrigger (203 FR-047)', () => {
+describe('opportunityCommandPort.applyQuoteTrigger (209 FR-047)', () => {
   it('refuses a code no present module registered, before it reads anything', async () => {
     const fire = vi.fn();
     const { port, untouched } = portWith({ quoteTriggerRegistry: { has: () => false }, quoteTriggers: () => ({ fire }) });
@@ -135,7 +135,7 @@ describe('opportunityCommandPort.applyQuoteTrigger (203 FR-047)', () => {
   });
 });
 
-describe('opportunityCommandPort.applyQuoteTrigger — only a registered trigger (`specs/203-quote-led-crm/` FR-047)', () => {
+describe('opportunityCommandPort.applyQuoteTrigger — only a registered trigger (`specs/209-quote-led-crm/` FR-047)', () => {
   const QUOTE = '00000000-0000-4000-8000-0000000000a1';
 
   it.each(['shared', 'accepted', 'converted', 'rejected', 'canceled', 'draft_discarded', 'expired'])(

@@ -6,7 +6,7 @@ import { CRM_SETTING_CODES } from '../../manifest.js';
 const booleanSetting = z.boolean();
 
 /**
- * Whether quote-led mode is on (`specs/203-quote-led-crm/` FR-001, research R-02): the one
+ * Whether quote-led mode is on (`specs/209-quote-led-crm/` FR-001, research R-02): the one
  * reader of `crm.quote_led_mode`, platform-wide. Asked per use, never cached in a singleton, so
  * an operator's switch takes effect on the next event, request or sweep tick.
  */

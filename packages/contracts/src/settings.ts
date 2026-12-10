@@ -158,7 +158,7 @@ export const SettingManifestEntrySchema = z
      */
     writePermission: z.string().min(1).optional(),
     /**
-     * `specs/203-quote-led-crm/` R-11 — publish this setting's **global** value to every admin
+     * `specs/209-quote-led-crm/` R-11 — publish this setting's **global** value to every admin
      * session as a surface flag, so a nav entry, palette action, zone or record-tab contribution
      * can be shown or hidden by it (`whenSetting`). Booleans only. The value travels on the
      * authenticated presence payload (`AdminModulePresenceResponse.surfaceFlags`), so declare it
@@ -208,7 +208,7 @@ export const ModuleSettingsManifestSchema = z.object({
 export type ModuleSettingsManifest = z.infer<typeof ModuleSettingsManifestSchema>;
 
 // ---------------------------------------------------------------------------
-// Surface flags — `specs/203-quote-led-crm/` R-11
+// Surface flags — `specs/209-quote-led-crm/` R-11
 // ---------------------------------------------------------------------------
 
 /**
@@ -271,7 +271,7 @@ export function surfaceConditionHolds(
 
 /**
  * The declared surface flags' current global values, read per call — the same reading the
- * module-presence payload serves the admin (`specs/203-quote-led-crm/` R-11). Registered by
+ * module-presence payload serves the admin (`specs/209-quote-led-crm/` R-11). Registered by
  * `_lifecycle`. A flag whose read failed is left out (logged by the provider), so a condition
  * on it does not hold.
  *

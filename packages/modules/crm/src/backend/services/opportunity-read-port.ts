@@ -58,7 +58,7 @@ export class OpportunityReadPortService implements OpportunityReadPort {
     private readonly comments: () => Pick<OpportunityCommentService, 'listNotes'>,
     /** The kernel's `entityExtensionReads`; absent in a hand-built service, which has no loader to offer. */
     private readonly extensionReads: EntityExtensionReads = lazyEntityExtensionReads(() => undefined),
-    /** `specs/203-quote-led-crm/` FR-032a — whether quote-led mode is on; absent reads as off. */
+    /** `specs/209-quote-led-crm/` FR-032a — whether quote-led mode is on; absent reads as off. */
     private readonly quoteLedMode: () => Promise<boolean> = async () => false,
   ) {}
 
@@ -157,7 +157,7 @@ export class OpportunityReadPortService implements OpportunityReadPort {
       const stageKind = graph.kindOf(row.statusCode) ?? 'open';
       return {
         ...opportunityRecordOf(row, stageKind),
-        // `specs/203-quote-led-crm/` contracts/events-and-ports.md §6.
+        // `specs/209-quote-led-crm/` contracts/events-and-ports.md §6.
         stageKind,
         quoteRequestId: quotes.get(row.id) ?? null,
         payerOrganizationId: row.payerOrganizationId ?? null,

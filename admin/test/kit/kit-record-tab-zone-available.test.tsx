@@ -13,7 +13,7 @@ import { adminSession, modulePresence, withSession } from '../helpers/render-wit
 
 /**
  * RT16 — a record tab's `available` probe (`specs/197-universal-record-tabs/contracts/record-tab-hosts.md`,
- * `specs/203-quote-led-crm/contracts/admin-surfaces.md` §2 and §4). The tab is drawn only after the
+ * `specs/209-quote-led-crm/contracts/admin-surfaces.md` §2 and §4). The tab is drawn only after the
  * probe answers `true` for these props; pending, `false` or a rejection leave it out of the strip,
  * no count is read before `true`, and a `?tab=` naming it renders no panel (the host falls back to
  * its default tab). The probe is imported only for a tab that passed every gate.

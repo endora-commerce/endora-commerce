@@ -1266,7 +1266,7 @@ export interface ProjectReadPort {
     options?: EntityExtensionReadOptions,
   ): Promise<WithEntityExtensions<ProjectRecord> | null>;
   /**
-   * `specs/203-quote-led-crm/` research R-08 — the link holding record `kind`/`id`, if the
+   * `specs/209-quote-led-crm/` research R-08 — the link holding record `kind`/`id`, if the
    * caller may see its Project; `null` for a record in no Project and for one in a Project out
    * of sight alike, as {@link findByRecord}. What a module that linked a record needs to unlink
    * it through `projectCommandPort.unlink`.

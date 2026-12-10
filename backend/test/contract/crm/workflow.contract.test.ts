@@ -231,7 +231,7 @@ describe('crm workflow configuration (contract)', () => {
       expect((await workflow()).statuses.map((status) => status.code)).not.toContain('closed_start');
     });
 
-    // `specs/203-quote-led-crm/` FR-056 — the `closed` kind is offered only in quote-led mode,
+    // `specs/209-quote-led-crm/` FR-056 — the `closed` kind is offered only in quote-led mode,
     // which is off here, so creating such a stage writes nothing.
     it('refuses a stage of kind closed while quote-led mode is off — 422 closed_kind_not_offered', async () => {
       const response = await call('POST', '/statuses', { code: 'parked', defaultName: 'Parked', kind: 'closed' });
@@ -586,7 +586,7 @@ describe('crm workflow configuration (contract)', () => {
       expect(response.statusCode, response.body).toBe(404);
     });
   });
-  // `specs/203-quote-led-crm/` T045, FR-056 — in quote-led mode a stage may close an Opportunity
+  // `specs/209-quote-led-crm/` T045, FR-056 — in quote-led mode a stage may close an Opportunity
   // neither won nor lost; moving into it stamps `closedKind: 'closed'`. With the mode off again the
   // existing stage keeps working, while a new one is refused. Last in the file: switching the mode on
   // seeds the quote-led stages and trigger mappings, which `afterAll` clears.

@@ -84,7 +84,7 @@ describe('crm admin search provider — mapping', () => {
   });
 });
 
-describe('crm admin search provider — a quote’s opportunity (`specs/203-quote-led-crm/` R-13)', () => {
+describe('crm admin search provider — a quote’s opportunity (`specs/209-quote-led-crm/` R-13)', () => {
   it('leads an active quote’s opportunity to its quote, and every other one to its own screen', async () => {
     const classic: OpportunityAdminSearchRow = { ...row, id: 'o2', number: 'SZ-0002' };
     const activeQuotes = vi.fn(async () => new Map([['o1', { id: 'q1', businessId: 'ZO/2026/000001' }]]));

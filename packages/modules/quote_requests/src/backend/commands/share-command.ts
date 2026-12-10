@@ -45,7 +45,7 @@ import { payerFreezeRefusal } from '../services/party-rules.js';
  * R-03); the customer may be a head-office account holding roll-up (R-05). The row is read `for update`, so concurrent shares serialise and
  * the second reads it shared (FR-024, R-6).
  *
- * `specs/203-quote-led-crm/` T016 — the share announces `rfq.shared.v1` once it committed;
+ * `specs/209-quote-led-crm/` T016 — the share announces `rfq.shared.v1` once it committed;
  * a refusal or a hook's veto rolls back and announces nothing. Not offered to webhooks.
  */
 

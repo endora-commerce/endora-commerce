@@ -77,7 +77,7 @@ export class RecordProjectService {
   }
 
   /**
-   * `projectReadPort.findLinkByRecord` (`specs/203-quote-led-crm/` research R-08): the link
+   * `projectReadPort.findLinkByRecord` (`specs/209-quote-led-crm/` research R-08): the link
    * holding a record, under the same reach as {@link findByRecord} — `null` for a record in no
    * Project and for one in a Project out of sight alike.
    */

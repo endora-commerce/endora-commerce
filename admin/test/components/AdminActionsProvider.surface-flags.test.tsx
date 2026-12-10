@@ -6,7 +6,7 @@ import { ModulePresenceProvider, useModulePresenceRefresh } from '@endora-commer
 import { modulePresence } from '../helpers/render-with-session';
 
 /**
- * `specs/203-quote-led-crm/` T057 — `admin_actions` drops a palette action whose `whenSetting`
+ * `specs/209-quote-led-crm/` T057 — `admin_actions` drops a palette action whose `whenSetting`
  * does not hold, so the palette's list is re-read when the surface flags change (the Settings
  * screen re-reads presence after a write). Without a change, nothing is fetched again.
  */

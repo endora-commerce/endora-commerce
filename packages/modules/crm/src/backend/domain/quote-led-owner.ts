@@ -1,5 +1,5 @@
 /**
- * Who owns a quote's Opportunity at creation (`specs/203-quote-led-crm/` FR-017, research
+ * Who owns a quote's Opportunity at creation (`specs/209-quote-led-crm/` FR-017, research
  * R-04): the quote's assignee, else its creating administrator, else the Organization's default
  * rule. The named owner is written without the Sales-Rep check of an operator's assignment —
  * the quote's own assignment already passed its eligibility rule — but one CRM cannot hand an

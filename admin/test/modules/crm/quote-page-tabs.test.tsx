@@ -10,7 +10,7 @@ import { AppLanguageContext } from '@endora-commerce/admin-kit/i18n';
 import { CRM_BUNDLE_EN as CRM_BUNDLE, OPPORTUNITY_ID, WORKFLOW, crmLookupResponse, detail, en } from './crm-fixtures';
 
 /**
- * `specs/203-quote-led-crm/` T061, T065 (US2 1, 2, 4–6; contracts/admin-surfaces.md §5) — in
+ * `specs/209-quote-led-crm/` T061, T065 (US2 1, 2, 4–6; contracts/admin-surfaces.md §5) — in
  * quote-led mode the quote's own Opportunity is worked on the quote's page: five CRM tabs and the
  * Opportunity's contributed tabs (forwarded), drawn only for a quote that has one, only for a
  * reader with `crm:read`, and never with the mode off. Without `crm:write` they read. The panels

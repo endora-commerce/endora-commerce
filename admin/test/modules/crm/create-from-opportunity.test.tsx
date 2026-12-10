@@ -344,7 +344,7 @@ describe('coming back from the create-quote-request screen', () => {
 });
 
 /**
- * `specs/203-quote-led-crm/` T070, FR-030 — in quote-led mode a document is not created from an
+ * `specs/209-quote-led-crm/` T070, FR-030 — in quote-led mode a document is not created from an
  * Opportunity, and a quote's Opportunity keeps its title, owner and value read only wherever it
  * is still reached (a reader without rfqs:handle stays on its page, A-4).
  */

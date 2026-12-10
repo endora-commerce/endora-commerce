@@ -506,7 +506,7 @@ describe('the task.detail.tabs record-tab zone', () => {
 });
 
 /**
- * `specs/203-quote-led-crm/` R-11, contracts/admin-surfaces.md §1 and §3 — `whenSetting` on nav
+ * `specs/209-quote-led-crm/` R-11, contracts/admin-surfaces.md §1 and §3 — `whenSetting` on nav
  * entries and zone contributions, and the record-tab `forward`.
  */
 describe('whenSetting — a surface conditioned on a surface flag', () => {

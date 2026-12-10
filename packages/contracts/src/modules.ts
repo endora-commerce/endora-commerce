@@ -2889,7 +2889,7 @@ export const AdminModulePresenceResponseSchema = z.object({
    */
   degraded: z.boolean(),
   /**
-   * `specs/203-quote-led-crm/` R-11 — the global value of every boolean setting a **present**
+   * `specs/209-quote-led-crm/` R-11 — the global value of every boolean setting a **present**
    * module declares `surfaceFlag: true`, by code. Read by `whenSetting` on nav entries, palette
    * actions and zone contributions; a code absent here hides every surface conditioned on it.
    * Display only: the routes behind those surfaces enforce the setting themselves.

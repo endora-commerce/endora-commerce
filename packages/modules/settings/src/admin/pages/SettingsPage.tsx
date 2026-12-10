@@ -88,7 +88,7 @@ export function SettingsPage(): ReactNode {
   // context it is read in has to be the current one. Written where the state
   // is set, in `switchChannelContext`.
   const channelContextRef = useRef<string | null>(channelContext);
-  // `specs/203-quote-led-crm/` R-11 — a setting declared `surfaceFlag: true` travels on the
+  // `specs/209-quote-led-crm/` R-11 — a setting declared `surfaceFlag: true` travels on the
   // presence payload, so a write re-reads it: the sidebar and the palette follow the new value
   // without a reload. A no-op where no presence provider is mounted.
   const refreshPresence = useModulePresenceRefresh();

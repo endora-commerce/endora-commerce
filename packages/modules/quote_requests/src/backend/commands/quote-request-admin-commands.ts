@@ -344,7 +344,7 @@ export function makeCancelQuoteRequestCommand(
  * Clearing is always allowed.
  */
 /**
- * `rfq.assigned.v1` (`specs/203-quote-led-crm/` A-1, FR-017) — ids only, in-process, not offered
+ * `rfq.assigned.v1` (`specs/209-quote-led-crm/` A-1, FR-017) — ids only, in-process, not offered
  * to webhooks; `undefined` for a no-op (the assignee did not change), so nothing is sent.
  */
 export function rfqAssignedEvent(rfq: QuoteRequest, previousAdminUserId: string | null): CommandEvent | undefined {

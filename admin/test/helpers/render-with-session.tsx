@@ -125,7 +125,7 @@ export function modulePresence(options: {
   readonly absent?: readonly string[];
   readonly degraded?: boolean;
   /**
-   * `specs/203-quote-led-crm/` R-11 — the surface flags the payload carries. Omitted, the
+   * `specs/209-quote-led-crm/` R-11 — the surface flags the payload carries. Omitted, the
    * projection carries none, as a server whose modules declare none answers: every surface
    * conditioned on a flag is then hidden.
    */

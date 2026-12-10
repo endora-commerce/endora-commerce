@@ -13,7 +13,7 @@ import { zoneComponent } from '@endora-commerce/admin-kit/contributions';
 import { adminSession, modulePresence, withSession } from '../helpers/render-with-session';
 
 /**
- * `whenSetting` in the one predicate (`specs/203-quote-led-crm/` R-11, contracts/admin-surfaces.md
+ * `whenSetting` in the one predicate (`specs/209-quote-led-crm/` R-11, contracts/admin-surfaces.md
  * §1 and §4): a surface conditioned on a surface flag is visible only while the session carries
  * the flag with the value it asks for. A flag the session lacks hides it whichever value it asks
  * for — fail closed — and a surface with no condition is judged exactly as before.

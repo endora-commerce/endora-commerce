@@ -30,7 +30,7 @@ const WITHDRAWN = 'test_contract_withdrawn';
 const CLOSED_LATER = 'test_contract_archived';
 
 /**
- * `specs/203-quote-led-crm/` T032, T033 (contracts/admin-api.md §2–4, FR-040, FR-047, A-2) —
+ * `specs/209-quote-led-crm/` T032, T033 (contracts/admin-api.md §2–4, FR-040, FR-047, A-2) —
  * the trigger mapping routes, the refusal to delete a mapped stage, and
  * `OpportunityCommandPort.applyQuoteTrigger`'s outcomes.
  */

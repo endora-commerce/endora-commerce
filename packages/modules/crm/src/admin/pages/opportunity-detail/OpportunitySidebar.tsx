@@ -133,7 +133,7 @@ export function OpportunitySidebar(props: OpportunitySidebarProps): ReactNode {
               {opportunity.organization.name}
             </Link>
           </Fact>
-          {/* `specs/203-quote-led-crm/` FR-016 — who pays, beside who buys, only when it is set. */}
+          {/* `specs/209-quote-led-crm/` FR-016 — who pays, beside who buys, only when it is set. */}
           {opportunity.payerOrganization ? (
             <Fact label={t('opportunity.field.payer')}>
               <Link

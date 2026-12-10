@@ -135,7 +135,7 @@ describe('webhooks — the bridged set equals the offered set', () => {
       'crm.opportunity.status_changed.v1',
       'crm.opportunity.created.v1',
       'crm.opportunity.closed.v1',
-      // `specs/203-quote-led-crm/` (AQ-1 = A) — the v2 successors, beside v1.
+      // `specs/209-quote-led-crm/` (AQ-1 = A) — the v2 successors, beside v1.
       'crm.opportunity.status_changed.v2',
       'crm.opportunity.closed.v2',
       'product.created.v1',

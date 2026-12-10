@@ -1031,7 +1031,7 @@ describe('check-admin-zones — multiplicity is not a finding', () => {
   });
 });
 
-describe('check-admin-zones — record-tab forwards and surface flags (specs/203-quote-led-crm/ R-11)', () => {
+describe('check-admin-zones — record-tab forwards and surface flags (specs/209-quote-led-crm/ R-11)', () => {
   const TO = 'quote_request.detail.tabs';
   const FROM = 'opportunity.detail.tabs';
   const hosts: AdminZoneFixtureFile[] = [

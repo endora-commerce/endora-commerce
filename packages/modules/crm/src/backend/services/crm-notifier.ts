@@ -151,7 +151,7 @@ export interface CrmNotifier {
  * Admin UI — on the Events tab with one Event marked, when the entry is about
  * an Event. A tab id is part of an address (`src/admin/pages/opportunity-detail/tabs.ts`).
  *
- * `specs/203-quote-led-crm/` research R-13 — an active quote's Opportunity
+ * `specs/209-quote-led-crm/` research R-13 — an active quote's Opportunity
  * (`quote`, resolved by `opportunity-link-target.ts`) is shown on its quote's
  * page, on the quote's CRM events tab for an Event; for a reader who may not
  * open quotes there is no link at all (`null`, A-4). Pure: the caller resolves.
@@ -207,7 +207,7 @@ export function createCrmNotifier(
   adminNotifications: AdminNotificationRecordPort,
   /** Whether a module is present — the platform's effective state; a test's own. */
   isPresent: (moduleId: string) => boolean = (moduleId) => effectiveState.isPresent(moduleId),
-  /** `specs/203-quote-led-crm/` R-13 — where a link leads for the entry's recipient; absent, the CRM's page. */
+  /** `specs/209-quote-led-crm/` R-13 — where a link leads for the entry's recipient; absent, the CRM's page. */
   linkTarget: OpportunityLinkTargetOf = async () => null,
 ): CrmNotifier {
   return {

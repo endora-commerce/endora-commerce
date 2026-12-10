@@ -25,7 +25,7 @@ function service(overrides: Partial<OpportunityAutoCreateServiceDeps> = {}) {
   const deps = {
     orders: { findById: vi.fn(async () => order) },
     organizations: { findById: vi.fn(async () => ({ id: ORGANIZATION_ID, name: 'Acme' })) },
-    // Every switch on except quote-led mode (feature 203), which has its own tests.
+    // Every switch on except quote-led mode (feature 209), which has its own tests.
     settings: { get: vi.fn(async (code: string) => code !== 'crm.quote_led_mode') },
     quoteRequests: {
       isPresent: vi.fn(() => true),
@@ -258,12 +258,12 @@ describe('OpportunityAutoCreateService — a document created from an Opportunit
       createdByAdminUserId: null,
     });
     expect(deps.links.linkOrderPlacedFromQuoteRequest).not.toHaveBeenCalled();
-    // Only quote-led mode is asked (feature 203); no auto-create setting.
+    // Only quote-led mode is asked (feature 209); no auto-create setting.
     expect(deps.settings.get).not.toHaveBeenCalledWith('crm.auto_create_from_orders', expect.anything(), expect.anything());
     expect(deps.createForDocument).not.toHaveBeenCalled();
   });
 
-  it('in quote-led mode the origin is not followed: logged, and the Order meets today’s rule (203 R-10)', async () => {
+  it('in quote-led mode the origin is not followed: logged, and the Order meets today’s rule (209 R-10)', async () => {
     const linkByOrigin = vi.fn(async () => 'linked' as const);
     const warn = vi.fn();
     const { subject } = service({
@@ -318,7 +318,7 @@ describe('OpportunityAutoCreateService — a document created from an Opportunit
       organizationId: ORGANIZATION_ID,
       createdByAdminUserId: ADMIN_ID,
     });
-    // Quote-led mode (feature 203) is asked first; the classic setting is not.
+    // Quote-led mode (feature 209) is asked first; the classic setting is not.
     expect(deps.settings.get).not.toHaveBeenCalledWith('crm.auto_create_from_quote_requests', null, expect.anything());
     expect(deps.createForDocument).not.toHaveBeenCalled();
   });

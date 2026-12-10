@@ -21,7 +21,7 @@ function sources(dir: string): string[] {
 type CanCarry<T> = QuoteLedSystem extends T ? true : false;
 
 /**
- * `specs/203-quote-led-crm/` T036 (research R-10) — the quote-led exemption is keyed on a
+ * `specs/209-quote-led-crm/` T036 (research R-10) — the quote-led exemption is keyed on a
  * module-private value no request, port input or event can carry.
  */
 describe('quoteLedSystem — CRM’s private capability', () => {

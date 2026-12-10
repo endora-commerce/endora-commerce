@@ -39,7 +39,7 @@ const CALENDAR_PATH = '/crm/calendar';
 
 /**
  * Where a press on one of this Opportunity's Events leads: this tab, with the Event marked — on
- * the quote's page for a quote's Opportunity in quote-led mode (`specs/203-quote-led-crm/`
+ * the quote's page for a quote's Opportunity in quote-led mode (`specs/209-quote-led-crm/`
  * R-13). A reader who may not open the quote is on the Opportunity's own page, and stays there.
  */
 function eventHref(

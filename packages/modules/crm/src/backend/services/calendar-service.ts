@@ -18,7 +18,7 @@ export interface CalendarServiceDeps {
   emFactory: () => EntityManager;
   /** `admin_users`' port — lazy, resolved per call, never captured. */
   adminUsers: AdminUserReadPort;
-  /** `specs/203-quote-led-crm/` research R-13 — which Opportunities are an active quote's. */
+  /** `specs/209-quote-led-crm/` research R-13 — which Opportunities are an active quote's. */
   quoteLed?: Pick<QuoteLedGuard, 'quotesForReader'>;
 }
 

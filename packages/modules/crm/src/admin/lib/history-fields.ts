@@ -28,10 +28,10 @@ export const SILENT_HISTORY_FIELDS: ReadonlySet<string> = new Set([
   // A status change says its status and its cause as a sentence of its own.
   'cause',
   'causeOrderId',
-  // Feature 203 — a quote trigger's move: its sentence names the quote and the trigger.
+  // Feature 209 — a quote trigger's move: its sentence names the quote and the trigger.
   'causeQuoteRequestId',
   'causeTrigger',
-  // Feature 203 (T062) — a quote trigger that moved nothing says so as one sentence of its own.
+  // Feature 209 (T062) — a quote trigger that moved nothing says so as one sentence of its own.
   'triggerOutcome',
   'triggerCode',
   'triggerQuoteRequestId',
@@ -44,7 +44,7 @@ export const SILENT_HISTORY_FIELDS: ReadonlySet<string> = new Set([
   'valueChangeId',
   'changedFields',
   'changedCustomFields',
-  // Feature 203 — the Quote Request a quote-led Opportunity was created for is its linked
+  // Feature 209 — the Quote Request a quote-led Opportunity was created for is its linked
   // document, shown as such.
   'quoteRequestId',
 ]);
@@ -61,7 +61,7 @@ export const LABELLED_HISTORY_FIELDS: ReadonlySet<string> = new Set([
   'expectedCloseDate',
   'currency',
   'organizationId',
-  // Feature 203 — who pays on a quote-led Opportunity.
+  // Feature 209 — who pays on a quote-led Opportunity.
   'payerOrganizationId',
   'number',
   'source',

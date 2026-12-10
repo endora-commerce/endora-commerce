@@ -63,7 +63,7 @@ describe('events offered to outbound webhooks by catalog, quote_requests and cre
       ...contracts.QUOTE_REQUEST_WEBHOOK_EVENT_TYPES,
       ...contracts.CREDIT_LIMIT_WEBHOOK_EVENT_TYPES,
     ]);
-    // 203 (AQ-1 = A) added the two CRM v2 events.
+    // 209 (AQ-1 = A) added the two CRM v2 events.
     expect(all).toHaveLength(13);
     expect(new Set(all).size).toBe(13);
   });

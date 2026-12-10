@@ -541,7 +541,7 @@ describe('Organization merge — end to end (T072)', () => {
     for (let n = 0; n < 2; n += 1) {
       await seedAnalyticsOpportunity(h.em().fork(), { organizationId: loserId, statuses: [['new', new Date().toISOString()]] });
     }
-    // crm, `specs/203-quote-led-crm/`: the loser as an Opportunity's payer, and a quote-led pairing
+    // crm, `specs/209-quote-led-crm/`: the loser as an Opportunity's payer, and a quote-led pairing
     const paid = await seedAnalyticsOpportunity(h.em().fork(), {
       organizationId: loserId,
       statuses: [['new', new Date().toISOString()]],

@@ -40,7 +40,7 @@ export interface OpportunityTabProps {
    */
   orderStatuses: readonly OrderStatusOption[];
   /**
-   * `specs/203-quote-led-crm/` T061 — where the tab is drawn: the Opportunity's own page
+   * `specs/209-quote-led-crm/` T061 — where the tab is drawn: the Opportunity's own page
    * (omitted) or the quote's page, where a tab words itself for that page (the messages are
    * *Internal messages*, beside the customer's quote messages).
    */

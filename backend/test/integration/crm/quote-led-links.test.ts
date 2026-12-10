@@ -20,7 +20,7 @@ import {
 } from '../../helpers/seed-crm.js';
 
 /**
- * `specs/203-quote-led-crm/` T044 (research R-13, FR-016, FR-032) — an active quote's
+ * `specs/209-quote-led-crm/` T044 (research R-13, FR-016, FR-032) — an active quote's
  * Opportunity names its quote and its payer wherever an Opportunity is rendered: the list, the
  * board, the detail, the document's Opportunity and the calendar. A classic Opportunity, and any
  * Opportunity while the mode is off, reads exactly as before: the fields are omitted (FR-003).

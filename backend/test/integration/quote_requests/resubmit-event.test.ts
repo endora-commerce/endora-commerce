@@ -12,7 +12,7 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
 const CUSTOMER = { b2b_session: 'stub-customer-session' };
 
 /**
- * `specs/203-quote-led-crm/` T024a (A-1, FR-010) — *Submit again* announces
+ * `specs/209-quote-led-crm/` T024a (A-1, FR-010) — *Submit again* announces
  * `rfq.resubmitted.v1` once, after commit, naming the new request and its source; a refused
  * resubmit announces nothing; `rfq.created.v1` is still not sent for it; the event is not
  * offered to webhooks.

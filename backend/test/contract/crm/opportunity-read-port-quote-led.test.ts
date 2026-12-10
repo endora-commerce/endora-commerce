@@ -14,7 +14,7 @@ import {
 } from '../../helpers/seed-crm.js';
 
 /**
- * `specs/203-quote-led-crm/` T048 (contracts/events-and-ports.md §6, FR-016, FR-032a, FR-055) —
+ * `specs/209-quote-led-crm/` T048 (contracts/events-and-ports.md §6, FR-016, FR-032a, FR-055) —
  * `opportunityReadPort` records carry the stage's true kind beside its legacy projection, the
  * quote a quote's Opportunity belongs to (only while the mode is on) and the payer.
  */

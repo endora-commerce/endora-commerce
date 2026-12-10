@@ -9,7 +9,7 @@ const CUSTOMER = { b2b_session: 'stub-customer-session' };
 const QR = '/api/v1/admin/quote-requests';
 
 /**
- * `specs/203-quote-led-crm/` T017 — the read port answers when an operator shared a quote
+ * `specs/209-quote-led-crm/` T017 — the read port answers when an operator shared a quote
  * (`sharedAt`) and who cancelled it (`canceledBy`, from the cancellation's history entry): the
  * customer's rejection reads `customer`; an operator's cancel reads `admin`, of a shared quote
  * and of an unshared draft alike; a quote not cancelled reads `null`. `findById`,

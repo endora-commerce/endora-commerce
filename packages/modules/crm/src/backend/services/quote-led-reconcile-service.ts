@@ -11,7 +11,7 @@ import { isQuoteLedSystem, type QuoteLedSystem } from './quote-led-system.js';
 import { RECONCILE_DUE_AFTER_SECONDS, RECONCILE_NEVER_WHERE, RECONCILE_STALE_WHERE } from './quote-led-sweep-probe.js';
 
 /**
- * `specs/203-quote-led-crm/` research R-07 — a quote's Opportunity follows its quote: the buyer's
+ * `specs/209-quote-led-crm/` research R-07 — a quote's Opportunity follows its quote: the buyer's
  * Organization, the contact, the payer and the owner. Values come **only** from the quote's
  * record read through `quoteRequestReadPort`, never from an event payload. The owner follows the
  * quote's assigned operator when one is set and differs; a cleared assignee keeps the owner

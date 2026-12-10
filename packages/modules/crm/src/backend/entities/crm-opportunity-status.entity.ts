@@ -4,7 +4,7 @@ import { GlobalEntity } from '@endora-commerce/platform/tenancy';
 import type { OpportunityStageKind } from '@endora-commerce/contracts';
 import { randomUUID } from 'crypto';
 
-/** The stage kind (`specs/203-quote-led-crm/` FR-053): `closed` is neither won nor lost. */
+/** The stage kind (`specs/209-quote-led-crm/` FR-053): `closed` is neither won nor lost. */
 export type CrmOpportunityStatusKind = OpportunityStageKind;
 
 /**

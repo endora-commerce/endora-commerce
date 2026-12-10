@@ -5,7 +5,7 @@ import { randomUUID } from 'crypto';
 
 export type CrmOpportunityValueMode = 'manual' | 'computed';
 export type CrmOpportunitySource = 'manual' | 'order' | 'quote_request';
-/** `closed` — neither won nor lost — since `specs/203-quote-led-crm/` (FR-053). */
+/** `closed` — neither won nor lost — since `specs/209-quote-led-crm/` (FR-053). */
 export type CrmOpportunityClosedKind = 'won' | 'lost' | 'closed';
 
 /**
@@ -108,7 +108,7 @@ export class CrmOpportunity {
   source: CrmOpportunitySource = 'manual';
 
   /**
-   * The Organization that pays (`specs/203-quote-led-crm/` FR-016) — a foreign key
+   * The Organization that pays (`specs/209-quote-led-crm/` FR-016) — a foreign key
    * (`on delete restrict`), set only for an Opportunity created in quote-led mode with a payer;
    * `null` for every other. Moved by an Organization merge as `organizationId` is.
    */

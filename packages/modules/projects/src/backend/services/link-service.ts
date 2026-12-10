@@ -299,7 +299,7 @@ export class LinkService {
     const linkers = new Map(
       (linkerIds.length > 0 ? await this.deps.adminUsers.findByIds(linkerIds) : []).map((admin) => [admin.id, admin]),
     );
-    // `specs/203-quote-led-crm/` FR-032a — in the list, a quote's Opportunity in quote-led mode
+    // `specs/209-quote-led-crm/` FR-032a — in the list, a quote's Opportunity in quote-led mode
     // is shown as its quote: its own row is not. Only an Opportunity the owner answered is
     // dropped, so with CRM absent (or the mode off, where `quoteRequestId` is `null`) nothing
     // changes. The answer to the link write itself still renders the row it wrote.

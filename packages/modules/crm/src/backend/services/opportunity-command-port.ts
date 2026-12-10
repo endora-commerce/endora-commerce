@@ -72,7 +72,7 @@ export interface OpportunityCommandServiceDeps {
   readonly comments: () => Pick<OpportunityCommentService, 'add'>;
   /** `opportunityReadPort`, whose mapper answers the record. */
   readonly records: Pick<OpportunityReadPort, 'findById'>;
-  /** `specs/203-quote-led-crm/` FR-047 — the trigger codes a fired trigger is held to. */
+  /** `specs/209-quote-led-crm/` FR-047 — the trigger codes a fired trigger is held to. */
   readonly quoteTriggerRegistry: Pick<QuoteTriggerRegistry, 'has'>;
   readonly quoteTriggers: () => Pick<QuoteTriggerService, 'fire'>;
 }
@@ -267,7 +267,7 @@ export class OpportunityCommandService implements OpportunityCommandPort {
   }
 
   /**
-   * `specs/203-quote-led-crm/` FR-047 — the trigger service's rules, for a trigger a module
+   * `specs/209-quote-led-crm/` FR-047 — the trigger service's rules, for a trigger a module
    * registered. The Opportunity is the one the quote's pairing names; the caller never names a
    * stage, so this cannot move an Opportunity anywhere the trigger mapping does not say.
    */

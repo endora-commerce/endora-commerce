@@ -5,7 +5,7 @@ import { randomUUID } from 'crypto';
 
 /**
  * One quote trigger mapped to the stage it moves a quote's Opportunity to
- * (`specs/203-quote-led-crm/` data-model.md §2, FR-040). A trigger mapped to nothing has no
+ * (`specs/209-quote-led-crm/` data-model.md §2, FR-040). A trigger mapped to nothing has no
  * row. Platform-wide configuration, as the order-status mapping is; kept while the mode is off.
  *
  * `opportunityStatusCode` is a foreign key to `crm_opportunity_statuses(code)`

@@ -1,7 +1,7 @@
 import { Migration } from '@mikro-orm/migrations';
 
 /**
- * `specs/203-quote-led-crm/` T057 — a manifest action's `whenSetting` (`{ code, equals }`), so
+ * `specs/209-quote-led-crm/` T057 — a manifest action's `whenSetting` (`{ code, equals }`), so
  * the palette hides an action while a surface flag does not have the value it asks for. The
  * boot reconcile rewrites every row, so an upgraded installation carries the condition from its
  * first start on this version.

@@ -15,7 +15,7 @@ import { auditSnapshot, type ValueChangeKeys } from './opportunity-audit-state.j
  * mapping `opportunityReadPort` answers with and `crm.opportunity.create` /
  * `.update` hand their hooks. `stageKind` is the caller's to resolve: the
  * read port from the workflow graph, a Command from the status row it holds;
- * the record's `statusKind` is its legacy projection (`specs/203-quote-led-crm/`,
+ * the record's `statusKind` is its legacy projection (`specs/209-quote-led-crm/`,
  * `closed` reads as `lost`).
  */
 export function opportunityRecordOf(row: CrmOpportunity, stageKind: OpportunityStageKind): OpportunityRecord {

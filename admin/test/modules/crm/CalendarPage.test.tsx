@@ -378,7 +378,7 @@ describe('CalendarPage — under 640 px', () => {
   });
 });
 
-/** `specs/203-quote-led-crm/` T069, T069a — a quote's Event on the calendar. */
+/** `specs/209-quote-led-crm/` T069, T069a — a quote's Event on the calendar. */
 describe('CalendarPage — a quote’s Event', () => {
   const QUOTE_ID = '00000000-0000-4000-8000-0000000009cc';
   const QUOTED = [

@@ -20,7 +20,7 @@ const HOOK_MODULE = 'acme_approvals';
 const ACME = defineModuleErrorCodes(['TEST_VETO']);
 
 /**
- * `specs/203-quote-led-crm/` T016 (contracts/events-and-ports.md §1) — the operator's share
+ * `specs/209-quote-led-crm/` T016 (contracts/events-and-ports.md §1) — the operator's share
  * announces `rfq.shared.v1` once, after it committed, in the published shape. A share the
  * module refuses, or one a `beforeCommit` hook vetoes, announces nothing. The event is the
  * quote module's own, so it is emitted whether CRM is on or not.

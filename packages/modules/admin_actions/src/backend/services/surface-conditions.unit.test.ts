@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AdminActionsService } from './admin-actions-service.js';
 
 /**
- * `specs/203-quote-led-crm/` T057 — a manifest action's `whenSetting` reaches the palette: the
+ * `specs/209-quote-led-crm/` T057 — a manifest action's `whenSetting` reaches the palette: the
  * row's condition is judged on every read against the surface flags of that moment, and a flag
  * that is missing or could not be read hides the conditioned action only (fail closed).
  */

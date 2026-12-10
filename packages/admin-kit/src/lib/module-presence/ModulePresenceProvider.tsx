@@ -48,7 +48,7 @@ export interface ModulePresenceContextValue {
    */
   degraded: boolean;
   /**
-   * `specs/203-quote-led-crm/` R-11 — the session's surface flags, setting code → global value,
+   * `specs/209-quote-led-crm/` R-11 — the session's surface flags, setting code → global value,
    * as the presence payload carried them. Read through {@link surfaceFlag}.
    */
   surfaceFlags: Readonly<SurfaceFlags>;
@@ -162,7 +162,7 @@ export function useOptionalModulePresence(): ModulePresenceContextValue | null {
 
 /**
  * Re-read the presence payload — and with it the surface flags — after a write that may change
- * them (`specs/203-quote-led-crm/` R-11: a settings write). A no-op where no provider is mounted,
+ * them (`specs/209-quote-led-crm/` R-11: a settings write). A no-op where no provider is mounted,
  * so a screen rendered on its own (a test, a storybook) does not have to mount one to save.
  */
 export function useModulePresenceRefresh(): () => Promise<void> {
@@ -173,7 +173,7 @@ export function useModulePresenceRefresh(): () => Promise<void> {
 const noRefresh = async (): Promise<void> => {};
 
 /**
- * A key that changes exactly when the surface flags change (`specs/203-quote-led-crm/` T057) —
+ * A key that changes exactly when the surface flags change (`specs/209-quote-led-crm/` T057) —
  * for a provider that holds a server-filtered list conditioned on them (the command palette's
  * actions) and must re-read it. `''` where no provider is mounted.
  */

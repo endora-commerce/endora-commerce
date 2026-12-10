@@ -81,7 +81,7 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
     props;
   const t = useTranslation('crm');
   /**
-   * `specs/203-quote-led-crm/` FR-045 — a quote's Opportunity moves between open stages only:
+   * `specs/209-quote-led-crm/` FR-045 — a quote's Opportunity moves between open stages only:
    * its closing stage is set by the quote's progress. The server refuses it anyway
    * (`closing_stage`); the board neither offers nor accepts such a drop.
    */
@@ -155,7 +155,7 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
             drag, so a block-level one would take the whole first row of the
             card away from the pointer. */}
         <p className="break-words text-sm font-medium">
-          {/* `specs/203-quote-led-crm/` FR-032, A-4 — a quote's card reads the quote's number and
+          {/* `specs/209-quote-led-crm/` FR-032, A-4 — a quote's card reads the quote's number and
               opens the quote; a reader who may not open quotes reads the number alone. */}
           <OpportunityLink
             opportunity={item}

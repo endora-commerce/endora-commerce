@@ -3,7 +3,7 @@ import { ApiError, onUnauthorized, useAuth, useSurfaceFlagsKey } from '@endora-c
 import { crmApi } from '../api.js';
 
 /**
- * `specs/203-quote-led-crm/` contracts/admin-surfaces.md §5 — which Opportunity a quote's page
+ * `specs/209-quote-led-crm/` contracts/admin-surfaces.md §5 — which Opportunity a quote's page
  * shows. Every CRM surface on the quote page (five record tabs, the forwarded tabs, the
  * sidebar panel, the open panel) asks this one question, so a page asks the server **once** per
  * quote id: the callers share one request — while it is in flight, and for a few seconds after,

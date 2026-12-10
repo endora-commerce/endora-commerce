@@ -1448,13 +1448,13 @@ export interface QuoteRequestRecord {
   /** When the payer was fixed (the share, or the first operator response); `null` = still open. */
   payerFixedAt: Date | null;
   /**
-   * `specs/203-quote-led-crm/` — when an operator shared this quote (192); `null` for a
+   * `specs/209-quote-led-crm/` — when an operator shared this quote (192); `null` for a
    * customer request or an unshared draft. Optional on the type so a test double still
    * compiles; always filled by `quote_requests`.
    */
   sharedAt?: Date | null;
   /**
-   * `specs/203-quote-led-crm/` — who cancelled it, from the cancellation's history entry;
+   * `specs/209-quote-led-crm/` — who cancelled it, from the cancellation's history entry;
    * `null` while not cancelled. Optional on the type; always filled by `quote_requests`.
    */
   canceledBy?: 'customer' | 'admin' | null;
@@ -1916,7 +1916,7 @@ export const QUOTE_REQUEST_WEBHOOK_EVENT_SCHEMAS = {
 } as const;
 
 // ---------------------------------------------------------------------------
-// In-process quote events for quote-led CRM (`specs/203-quote-led-crm/`
+// In-process quote events for quote-led CRM (`specs/209-quote-led-crm/`
 // contracts/events-and-ports.md §1, §1a)
 // ---------------------------------------------------------------------------
 //

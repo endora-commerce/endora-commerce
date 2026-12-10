@@ -12,7 +12,7 @@ function links(state: { project: string | null; link: { projectId: string; linkI
 }
 const pair = { quoteRequestId: 'q', opportunityId: 'o' };
 
-/** `specs/203-quote-led-crm/` T041 (research R-08) — the Opportunity follows its quote's Project. */
+/** `specs/209-quote-led-crm/` T041 (research R-08) — the Opportunity follows its quote's Project. */
 describe('followQuoteProject', () => {
   it('links the Opportunity to the quote’s Project', async () => {
     const l = links({ project: 'p', link: null });

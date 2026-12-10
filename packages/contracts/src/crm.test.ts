@@ -45,7 +45,7 @@ describe('§1 opportunities', () => {
   });
 
   it('list query: rejects an unknown state, sort and assignee token', () => {
-    // `closed` is a stage kind since 203 (FR-053) and filters like the others.
+    // `closed` is a stage kind since 209 (FR-053) and filters like the others.
     rejects(crm.OpportunityListQuerySchema, { state: 'archived' });
     rejects(crm.OpportunityListQuerySchema, { sort: 'title' });
     rejects(crm.OpportunityListQuerySchema, { assignedAdminUserId: 'nobody' });
@@ -156,7 +156,7 @@ describe('§4 workflow configuration', () => {
       defaultName: 'In delivery',
       kind: 'open',
     });
-    // `closed` is a stage kind since 203 (FR-053); the service refuses it while
+    // `closed` is a stage kind since 209 (FR-053); the service refuses it while
     // quote-led mode is off (`closed_kind_not_offered`), not the schema.
     rejects(crm.CreateOpportunityStatusRequestSchema, {
       code: 'in_delivery',
@@ -568,7 +568,7 @@ describe('outbound webhook event schemas (events-and-ports.md §6)', () => {
     ['crm.opportunity.status_changed.v1', crm.OpportunityStatusChangedEventV1Schema, statusChanged],
     ['crm.opportunity.created.v1', crm.OpportunityCreatedEventV1Schema, created],
     ['crm.opportunity.closed.v1', crm.OpportunityClosedEventV1Schema, closed],
-    // `specs/203-quote-led-crm/` (AQ-1 = A) — the v2 successors, offered beside v1.
+    // `specs/209-quote-led-crm/` (AQ-1 = A) — the v2 successors, offered beside v1.
     ['crm.opportunity.status_changed.v2', crm.OpportunityStatusChangedEventV2Schema, statusChanged],
     ['crm.opportunity.closed.v2', crm.OpportunityClosedEventV2Schema, closed],
   ] as const;
@@ -1079,7 +1079,7 @@ describe('§3 links — issue #456, how far a Quote Request is agreed', () => {
   });
 });
 
-describe('203 — stage kind and cause (events-and-ports.md §3, research R-01)', () => {
+describe('209 — stage kind and cause (events-and-ports.md §3, research R-01)', () => {
   it('the stage kind has four members; the legacy kind keeps three', () => {
     for (const kind of ['open', 'won', 'lost', 'closed']) accepts(crm.opportunityStageKindSchema, kind);
     rejects(crm.opportunityStageKindSchema, 'archived');
@@ -1117,7 +1117,7 @@ describe('203 — stage kind and cause (events-and-ports.md §3, research R-01)'
   });
 });
 
-describe('203 — webhook events v2 (events-and-ports.md §5; AQ-1 = A, SEC-1 = A)', () => {
+describe('209 — webhook events v2 (events-and-ports.md §5; AQ-1 = A, SEC-1 = A)', () => {
   const envelope = { eventId: 'evt-1', occurredAt: '2026-12-08T12:00:00.000Z' };
   const statusChangedV1 = {
     ...envelope,
@@ -1205,7 +1205,7 @@ describe('203 — webhook events v2 (events-and-ports.md §5; AQ-1 = A, SEC-1 = 
   });
 });
 
-describe('203 — quote triggers (events-and-ports.md §7–§8)', () => {
+describe('209 — quote triggers (events-and-ports.md §7–§8)', () => {
   it('names the seven built-in triggers', () => {
     expect(crm.BUILT_IN_QUOTE_TRIGGERS).toEqual([
       'shared',
@@ -1229,7 +1229,7 @@ describe('203 — quote triggers (events-and-ports.md §7–§8)', () => {
   });
 });
 
-describe('203 — admin shapes of quote-led mode (admin-api.md §2–§3, data-model.md §6)', () => {
+describe('209 — admin shapes of quote-led mode (admin-api.md §2–§3, data-model.md §6)', () => {
   const summary = {
     id: UUID_A,
     number: 'OPP-000123',

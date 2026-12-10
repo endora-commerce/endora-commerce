@@ -12,7 +12,7 @@ import { withModuleOff } from '../../helpers/off-state.js';
 import { callProjects, createProject, deleteProjects } from './helpers.js';
 
 /**
- * `specs/203-quote-led-crm/` T019 (FR-032a, research R-12) — a Project lists a quote's
+ * `specs/209-quote-led-crm/` T019 (FR-032a, research R-12) — a Project lists a quote's
  * Opportunity in quote-led mode only as its quote: the Opportunity's own row is dropped when its
  * record carries a `quoteRequestId`. A classic Opportunity is listed as before. With CRM absent
  * the Opportunity rows read unavailable, as before, and nothing is dropped.

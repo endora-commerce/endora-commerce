@@ -2,7 +2,7 @@ import type { BuiltInQuoteTrigger } from './quote-triggers.js';
 
 /**
  * The sentence a built-in trigger's move records as its reason when the quote carries no text
- * of its own (`specs/203-quote-led-crm/` FR-044, research R-06), resolved at write time in the
+ * of its own (`specs/209-quote-led-crm/` FR-044, research R-06), resolved at write time in the
  * platform default language. They are `quoteLed.trigger.<code>.reason` of this module's bundles;
  * `quote-trigger-sentences.test.ts` holds this table equal to them.
  */

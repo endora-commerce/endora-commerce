@@ -33,7 +33,7 @@ import type { WorkflowReadService } from './workflow-read-service.js';
 
 export interface OpportunityTransitionServiceDeps {
   /**
-   * `specs/203-quote-led-crm/` research R-10 — a quote's progress sets its Opportunity's closing
+   * `specs/209-quote-led-crm/` research R-10 — a quote's progress sets its Opportunity's closing
    * stages: any other move into or out of one is refused while the mode is on.
    */
   quoteLed?: Pick<QuoteLedGuard, 'refuseForQuote'>;
@@ -57,7 +57,7 @@ export interface OpportunityTransitionRequest {
   /** The Order whose status caused the move, when `cause` is `order_status`. */
   causeOrderId?: string | undefined;
   /**
-   * `specs/203-quote-led-crm/` — set exactly when `cause` is `quote_trigger`. `reason` is then
+   * `specs/209-quote-led-crm/` — set exactly when `cause` is `quote_trigger`. `reason` is then
    * what the events may carry; `storedReason` is what the history row keeps (SEC-1 = A: a
    * customer's rejection text stays in CRM).
    */

@@ -41,7 +41,7 @@ export interface LinkedRecordView {
   /** The record's own admin screen. */
   href: string;
   /**
-   * An Opportunity only: it is a quote's Opportunity in quote-led mode (`specs/203-quote-led-crm/`
+   * An Opportunity only: it is a quote's Opportunity in quote-led mode (`specs/209-quote-led-crm/`
    * FR-032a, research R-12) — the Project lists it as its quote, so its own row is dropped.
    */
   quoteLed?: true;

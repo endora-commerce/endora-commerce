@@ -60,7 +60,7 @@ describe('crm admin contributions', () => {
       ['/crm/workflow/order-sync', 'crm:configure'],
       ['/crm/workflow/value', 'crm:configure'],
       ['/crm/workflow/board-card', 'crm:configure'],
-      // `specs/203-quote-led-crm/` T071 — offered as a tab in quote-led mode only.
+      // `specs/209-quote-led-crm/` T071 — offered as a tab in quote-led mode only.
       ['/crm/workflow/quote-triggers', 'crm:configure'],
       // The board's former address, redirecting to `?view=board` (issue #1558).
       ['/crm/board', 'crm:read'],
@@ -90,7 +90,7 @@ describe('crm admin contributions', () => {
     ).toEqual([
       // One row for the list and the board since issue #1558 (DEC-13).
       ['/crm/opportunities', 'crm', 'crm:read'],
-      // Its quote-led twin (`specs/203-quote-led-crm/` FR-032): one of the two is shown.
+      // Its quote-led twin (`specs/209-quote-led-crm/` FR-032): one of the two is shown.
       ['/crm/board', 'crm', 'crm:read'],
       // The screens of every day first, then the manager's, then the one
       // configuration row (Workflow | Tags since issue #1557).
@@ -109,7 +109,7 @@ describe('crm admin contributions', () => {
     }
   });
 
-  it('swaps Opportunities for the Quotes board in quote-led mode, in the sidebar and the palette (`specs/203-quote-led-crm/` FR-030, FR-032)', () => {
+  it('swaps Opportunities for the Quotes board in quote-led mode, in the sidebar and the palette (`specs/209-quote-led-crm/` FR-030, FR-032)', () => {
     const mode = (equals: boolean) => ({ code: 'crm.quote_led_mode', equals });
     const nav = new Map((contributions.nav ?? []).map((row) => [row.labelKey, row]));
     expect(nav.get('nav.opportunities.label')?.whenSetting).toEqual(mode(false));
@@ -156,7 +156,7 @@ describe('crm admin contributions', () => {
       'open-opportunities',
       'new-opportunity',
       'open-opportunity-board',
-      // `specs/203-quote-led-crm/` FR-032 — shown instead of the three above in quote-led mode.
+      // `specs/209-quote-led-crm/` FR-032 — shown instead of the three above in quote-led mode.
       'open-quotes-board',
       'open-crm-analytics',
       // Added with its route, never before (Principle XVI).
@@ -330,7 +330,7 @@ describe('crm admin copy', () => {
     // `backend/test/unit/_i18n/manifest-prose-bundles.test.ts`.
     // `quoteLed.trigger` is the eleventh: a quote trigger's label, which the
     // trigger registry names as `quoteLed.trigger.<code>.label`
-    // (`backend/services/quote-trigger-registry.ts`, `specs/203-quote-led-crm/`), held below.
+    // (`backend/services/quote-trigger-registry.ts`, `specs/209-quote-led-crm/`), held below.
     // Its `.reason` sentences are the backend's (`backend/domain/quote-trigger-sentences.ts`). And
     // `seed.stage` is the twelfth: the names of the stages quote-led mode seeds, copied into the
     // stage by the backend (`backend/domain/quote-led-seed.ts`); both are held by their tests.
@@ -351,7 +351,7 @@ describe('crm admin copy', () => {
     expect(unused).toEqual([]);
   });
 
-  it('names every built-in quote trigger in both languages (`specs/203-quote-led-crm/`)', () => {
+  it('names every built-in quote trigger in both languages (`specs/209-quote-led-crm/`)', () => {
     for (const code of BUILT_IN_QUOTE_TRIGGERS) {
       expect(en[`quoteLed.trigger.${code}.label`], `en ${code}`).toEqual(expect.any(String));
       expect(pl[`quoteLed.trigger.${code}.label`], `pl ${code}`).toEqual(expect.any(String));

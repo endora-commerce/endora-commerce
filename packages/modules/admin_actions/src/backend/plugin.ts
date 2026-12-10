@@ -82,7 +82,7 @@ export interface AdminActionsModuleDeps {
    * from the lifecycle singleton, and why the two halves are one value.
    */
   presence: ModulePresenceProbe;
-  /** `specs/203-quote-led-crm/` T057 — the flags an action's `whenSetting` is judged against. */
+  /** `specs/209-quote-led-crm/` T057 — the flags an action's `whenSetting` is judged against. */
   surfaceFlags?: SurfaceFlagsReadPort;
 }
 

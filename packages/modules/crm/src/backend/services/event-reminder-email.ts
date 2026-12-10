@@ -39,7 +39,7 @@ export interface EventReminderEmailInput {
   /** When the Event starts, already worded (`domain/event-time.ts`). */
   when: string;
   /**
-   * `specs/203-quote-led-crm/` R-13 — for an active quote's Opportunity, its quote and whether the
+   * `specs/209-quote-led-crm/` R-13 — for an active quote's Opportunity, its quote and whether the
    * recipient may open quotes; absent or `null`, the CRM's own page.
    */
   quote?: OpportunityQuoteTarget | null;

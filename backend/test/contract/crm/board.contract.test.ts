@@ -154,7 +154,7 @@ describe('crm board (contract)', () => {
       value: '1000.00',
       currency: 'PLN',
     });
-    // `specs/203-quote-led-crm/` T044 — fields omitted when empty: no card here is a quote's.
+    // `specs/209-quote-led-crm/` T044 — fields omitted when empty: no card here is a quote's.
     for (const key of ['quoteRequest', 'quoteLed', 'payerOrganization']) expect(card).not.toHaveProperty(key);
   });
 

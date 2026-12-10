@@ -23,7 +23,7 @@ import type {
  * writes (R-8).
  */
 describe('OpportunityCommandPort (186 US9)', () => {
-  it('publishes exactly the ten operations of the Opportunity aggregate, and the quote trigger (203 FR-047)', () => {
+  it('publishes exactly the ten operations of the Opportunity aggregate, and the quote trigger (209 FR-047)', () => {
     expectTypeOf<keyof OpportunityCommandPort>().toEqualTypeOf<
       | 'create'
       | 'update'
@@ -39,7 +39,7 @@ describe('OpportunityCommandPort (186 US9)', () => {
     >();
   });
 
-  it('fires a quote trigger by code and answers its outcome (203 FR-047)', () => {
+  it('fires a quote trigger by code and answers its outcome (209 FR-047)', () => {
     expectTypeOf<OpportunityCommandPort['applyQuoteTrigger']>().toEqualTypeOf<
       (
         quoteRequestId: string,

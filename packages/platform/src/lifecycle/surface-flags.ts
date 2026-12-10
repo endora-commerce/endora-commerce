@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { declaredSurfaceFlags, type SurfaceFlagManifestSource, type SurfaceFlags } from '@endora-commerce/contracts';
 
 /**
- * `specs/203-quote-led-crm/` R-11 — the `surfaceFlags` of `GET /api/v1/admin/module-presence`.
+ * `specs/209-quote-led-crm/` R-11 — the `surfaceFlags` of `GET /api/v1/admin/module-presence`.
  *
  * The global value of every boolean setting a **present** module declares `surfaceFlag: true`,
  * keyed by code. Declared flags only, booleans only, global values only: the payload goes to every

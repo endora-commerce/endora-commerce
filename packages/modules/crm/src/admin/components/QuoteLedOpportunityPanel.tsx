@@ -10,7 +10,7 @@ import { TagsSection } from './TagsSection.js';
 import { QuoteLedNotice, useQuoteLedNoticeReason } from './QuoteLedNotice.js';
 
 /**
- * `specs/203-quote-led-crm/` T063, FR-023, FR-024 — the quote's own Opportunity in the quote
+ * `specs/209-quote-led-crm/` T063, FR-023, FR-024 — the quote's own Opportunity in the quote
  * page's sidebar, in quote-led mode. The quote *is* the record here, so the panel names no
  * Opportunity to open and offers nothing to link or create (FR-030): it says where the sale
  * stands — stage, owner, value, payer — and lets a holder of `crm:write` keep its tags and

@@ -2,7 +2,7 @@ import type { ProjectCommandPort, ProjectReadPort } from '@endora-commerce/contr
 import { effectiveState } from '@endora-commerce/platform/kernel';
 
 /**
- * A quote's Opportunity follows the quote's Project (`specs/203-quote-led-crm/` research R-08,
+ * A quote's Opportunity follows the quote's Project (`specs/209-quote-led-crm/` research R-08,
  * FR-015, FR-019): through `projects`' own ports, read and command. `projects` is
  * operator-switchable and this module only degrades without it (the manifest's
  * `degrades-without` edges): every caller asks {@link CrmProjectLinks.isPresent} first, and
@@ -35,7 +35,7 @@ export function createCrmProjectLinks(read: ProjectReadPort, command: ProjectCom
 }
 
 /**
- * `specs/203-quote-led-crm/` research R-08 — a quote's Opportunity sits in its quote's Project:
+ * `specs/209-quote-led-crm/` research R-08 — a quote's Opportunity sits in its quote's Project:
  * linked when the quote is, moved when the quote moved, unlinked when the quote left. Answers
  * what it did. Only while `projects` is present.
  */

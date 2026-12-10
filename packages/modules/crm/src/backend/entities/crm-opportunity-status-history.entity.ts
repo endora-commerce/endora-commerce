@@ -3,7 +3,7 @@ import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legac
 import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 
-/** `quote_trigger` — a quote's progress in quote-led mode (`specs/203-quote-led-crm/` FR-042). */
+/** `quote_trigger` — a quote's progress in quote-led mode (`specs/209-quote-led-crm/` FR-042). */
 export type CrmStatusChangeCause = 'manual' | 'order_status' | 'system' | 'created' | 'quote_trigger';
 
 /**

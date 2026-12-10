@@ -5,7 +5,7 @@ import { CrmOpportunityStatus } from '../entities/crm-opportunity-status.entity.
 import { WorkflowConfigService } from './workflow-config-service.js';
 
 /**
- * `specs/203-quote-led-crm/` FR-040 — a quote trigger mapping inserted while its stage is deleted.
+ * `specs/209-quote-led-crm/` FR-040 — a quote trigger mapping inserted while its stage is deleted.
  * The delete holds the stage `for update`, so the insert waits for it and the foreign key finds
  * the stage gone: the answer is the one a request sent after the delete gets, not a bare 500.
  */

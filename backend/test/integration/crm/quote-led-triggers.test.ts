@@ -26,7 +26,7 @@ import { checkOutBasket, convertQuoteRequestToCart } from '../../helpers/quote-c
 import { topUpStock } from '../../helpers/seed-commerce.js';
 
 /**
- * `specs/203-quote-led-crm/` T035 (US3, FR-040 – FR-048, research R-06) — in quote-led mode a
+ * `specs/209-quote-led-crm/` T035 (US3, FR-040 – FR-048, research R-06) — in quote-led mode a
  * quote's progress moves its Opportunity through the trigger mapping: shared, accepted,
  * converted, rejected, canceled, draft discarded, expired. Every trigger leaves an outcome row;
  * a closed Opportunity is never reopened; an Opportunity not created for the quote never moves.

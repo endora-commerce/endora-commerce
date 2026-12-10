@@ -41,7 +41,7 @@ export interface QuoteLedRoutesDeps {
 const languageQuerySchema = z.object({ language: SupportedAdminLanguageSchema.optional() });
 
 /**
- * The quote trigger mapping (`specs/203-quote-led-crm/` contracts/admin-api.md §2). Both routes
+ * The quote trigger mapping (`specs/209-quote-led-crm/` contracts/admin-api.md §2). Both routes
  * answer 409 `CRM_QUOTE_LED_OFF` while the mode is off, or while `quote_requests` is absent
  * (`details.reason = 'quote_requests_absent'`). The GET seeds nothing: seeding runs on the
  * settings change and in the sweep.
@@ -77,7 +77,7 @@ export async function registerCrmQuoteLedRoutes(app: FastifyInstance, deps: Quot
     return { data: { triggers, mappings: await deps.workflowReadService.quoteTriggerMappings() } };
   };
 
-  // `specs/203-quote-led-crm/` contracts/admin-api.md §1 (research R-09) — what the quote page
+  // `specs/209-quote-led-crm/` contracts/admin-api.md §1 (research R-09) — what the quote page
   // asks before it draws its CRM tabs. The quote is read first under the caller's own scope; a
   // quote they cannot see, or a caller without the quote desk's read code, is 404 — the same as
   // one that does not exist.

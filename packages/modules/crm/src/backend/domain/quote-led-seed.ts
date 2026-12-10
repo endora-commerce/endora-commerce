@@ -2,7 +2,7 @@ import type { CrmOpportunityStatusKind } from '../entities/crm-opportunity-statu
 import type { BuiltInQuoteTrigger } from './quote-triggers.js';
 
 /**
- * The quote-led defaults seeded on the first switch-on (`specs/203-quote-led-crm/` FR-049,
+ * The quote-led defaults seeded on the first switch-on (`specs/209-quote-led-crm/` FR-049,
  * research R-05) — pure. Stages are recognised **by code**; one that exists is used and never
  * touched, and one that exists with another kind is used for nothing (its trigger stays unmapped,
  * the seed names it as a kind mismatch).

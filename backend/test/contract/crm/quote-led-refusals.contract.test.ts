@@ -27,7 +27,7 @@ import {
 const OPPORTUNITIES = `${CRM_API}/opportunities`;
 
 /**
- * `specs/203-quote-led-crm/` T037, T038 (research R-10, FR-031 – FR-036, A-5) — in quote-led mode
+ * `specs/209-quote-led-crm/` T037, T038 (research R-10, FR-031 – FR-036, A-5) — in quote-led mode
  * an operator cannot create or link an Opportunity, nor set what the quote sets on a quote's
  * Opportunity; each refusal is 409 `CRM_QUOTE_LED_MANAGED` naming the act, sent directly and
  * through `opportunityCommandPort` (also under `withSystemScope`), and writes nothing. A classic

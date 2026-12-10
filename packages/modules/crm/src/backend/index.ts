@@ -130,7 +130,7 @@ import { QuoteLedSweepService } from './services/quote-led-sweep-service.js';
 import { quoteLedSystem } from './services/quote-led-system.js';
 import { quoteLedSweepTick, startQuoteLedSweep } from './workers/quote-led-sweep-worker.js';
 
-/** `specs/203-quote-led-crm/` — the quote-led services. */
+/** `specs/209-quote-led-crm/` — the quote-led services. */
 interface QuoteLedCradle {
   readonly crmQuoteLedPairingService: QuoteLedPairingService;
   readonly crmProjectLinks: CrmProjectLinks;
@@ -235,14 +235,14 @@ interface CrmCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
-  // `specs/203-quote-led-crm/` research R-10 — the operator acts quote-led mode refuses, asked by
+  // `specs/209-quote-led-crm/` research R-10 — the operator acts quote-led mode refuses, asked by
   // the services' operator methods (the routes and `opportunityCommandPort` alike).
   const crmQuoteLedGuard = new QuoteLedGuard(
     lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
     () => effectiveState.isPresent('quote_requests'),
     (adminUserId) => createMayOpenQuotes(lazyPort<PermissionReadPort>(ctx, 'permissionService'))(adminUserId),
   );
-  // `specs/203-quote-led-crm/` research R-13 — where a link to an Opportunity leads, for a recipient.
+  // `specs/209-quote-led-crm/` research R-13 — where a link to an Opportunity leads, for a recipient.
   const crmActiveQuotesOf: ActiveQuotesOf = (opportunityIds) =>
     crmQuoteLedGuard.activeQuotesOf(ctx.cradle<{ emFactory: () => EntityManager }>().emFactory(), opportunityIds);
   const crmPermissionsOf = lazyPort<PermissionReadPort>(ctx, 'permissionService');
@@ -336,7 +336,7 @@ export function registerModule(ctx: ModuleContext): void {
         () => new OpportunityTransitionGuardRegistry((moduleId) => effectiveState.isPresent(moduleId)),
       )
       .singleton(),
-    // `specs/203-quote-led-crm/` FR-047 — the quote triggers the trigger mapping offers: a
+    // `specs/209-quote-led-crm/` FR-047 — the quote triggers the trigger mapping offers: a
     // contribution seam like the guard registry, so registered ungated. A trigger whose owner is
     // not effectively present is not listed.
     quoteTriggerRegistry: ctx
@@ -765,7 +765,7 @@ export function registerModule(ctx: ModuleContext): void {
   //
   // An Order's status is followed by the handler of the reverse-mapping
   // section above, which recalculates before it moves the Opportunity.
-  // `specs/203-quote-led-crm/` research R-06 — a quote event's triggers, in a system scope. A
+  // `specs/209-quote-led-crm/` research R-06 — a quote event's triggers, in a system scope. A
   // failure is logged in full and not rethrown: the sweep's catch-up applies what it owed.
   async function quoteTrigger(kind: QuoteEventKind, quoteRequestId: string): Promise<void> {
     try {
@@ -795,7 +795,7 @@ export function registerModule(ctx: ModuleContext): void {
           ),
         );
       } finally {
-        // `specs/203-quote-led-crm/` research R-06, R-07 — the value first, then the
+        // `specs/209-quote-led-crm/` research R-06, R-07 — the value first, then the
         // Opportunity follows its quote, then the quote's trigger, as the order-status handler
         // moves after it recalculates.
         await followQuote(quoteRequestId, 'crm: an opportunity follows its quote');
@@ -803,7 +803,7 @@ export function registerModule(ctx: ModuleContext): void {
       }
     });
   }
-  // `specs/203-quote-led-crm/` research R-05 — the mode switched on seeds the defaults (once).
+  // `specs/209-quote-led-crm/` research R-05 — the mode switched on seeds the defaults (once).
   ctx.subscribe('settings.value_changed', async (payload) => {
     const settingCode = (payload as { settingCode?: unknown } | null)?.settingCode;
     if (settingCode !== CRM_SETTING_CODES.QUOTE_LED_MODE) return;
@@ -815,7 +815,7 @@ export function registerModule(ctx: ModuleContext): void {
       ctx.log.error({ err: error }, 'crm: seeding the quote-led defaults failed; the sweep retries');
     }
   });
-  // `specs/203-quote-led-crm/` FR-050 — a quote shared with its customer: the `shared` trigger.
+  // `specs/209-quote-led-crm/` FR-050 — a quote shared with its customer: the `shared` trigger.
   ctx.subscribe('rfq.shared.v1', async (payload) => {
     const quoteRequestId = readEventId(payload, 'rfqId');
     if (quoteRequestId) await quoteTrigger('shared', quoteRequestId);
@@ -892,7 +892,7 @@ export function registerModule(ctx: ModuleContext): void {
           }),
       )
       .singleton(),
-    // `specs/203-quote-led-crm/` research R-03, R-08.
+    // `specs/209-quote-led-crm/` research R-03, R-08.
     crmQuoteLedPairingService: ctx
       .asFunction(
         ({ commandBus }: CrmCradle) =>
@@ -944,7 +944,7 @@ export function registerModule(ctx: ModuleContext): void {
         }),
       )
       .singleton(),
-    // `specs/203-quote-led-crm/` research R-05 — the defaults, seeded once.
+    // `specs/209-quote-led-crm/` research R-05 — the defaults, seeded once.
     crmQuoteLedSeedService: ctx
       .asFunction(
         ({ commandBus, emFactory }: CrmCradle) =>
@@ -955,7 +955,7 @@ export function registerModule(ctx: ModuleContext): void {
           }),
       )
       .singleton(),
-    // `specs/203-quote-led-crm/` research R-06 — quote triggers onto the quote's Opportunity.
+    // `specs/209-quote-led-crm/` research R-06 — quote triggers onto the quote's Opportunity.
     crmQuoteTriggerService: ctx
       .asFunction(
         ({ emFactory, commandBus, crmOpportunityTransitionService }: CrmCradle) =>
@@ -978,7 +978,7 @@ export function registerModule(ctx: ModuleContext): void {
         ),
       )
       .singleton(),
-    // `specs/203-quote-led-crm/` research R-07, R-08 — a quote's Opportunity follows its quote.
+    // `specs/209-quote-led-crm/` research R-07, R-08 — a quote's Opportunity follows its quote.
     crmQuoteLedReconcileService: ctx
       .asFunction(
         ({ commandBus, emFactory }: CrmCradle) =>
@@ -1002,7 +1002,7 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
   });
-  // `specs/203-quote-led-crm/` research R-07 (A-1, FR-017, FR-019) — a quote's parties or its
+  // `specs/209-quote-led-crm/` research R-07 (A-1, FR-017, FR-019) — a quote's parties or its
   // assignee changed: its Opportunity follows at once, in a system scope (the service reads the
   // quote's record, never the payload). Mode off: nothing. A failure is logged in full; the
   // sweep's reconcile catches it up.
@@ -1048,7 +1048,7 @@ export function registerModule(ctx: ModuleContext): void {
       ctx.cradle<PlacedDocumentsCradle>().crmOpportunityAutoCreateService.onQuoteRequestCreated(quoteRequestId),
     );
   });
-  // `specs/203-quote-led-crm/` T024a — a quote submitted again is a new quote; quote-led only.
+  // `specs/209-quote-led-crm/` T024a — a quote submitted again is a new quote; quote-led only.
   ctx.subscribe(RFQ_RESUBMITTED_EVENT, async (payload) => {
     const quoteRequestId = readEventId(payload, 'rfqId');
     if (!quoteRequestId) return;
@@ -1218,7 +1218,7 @@ export function registerModule(ctx: ModuleContext): void {
   });
   // --- end of Outbound webhooks --------------------------------------------------
 
-  // --- Quote-led mode (`specs/203-quote-led-crm/`) ------------------------------
+  // --- Quote-led mode (`specs/209-quote-led-crm/`) ------------------------------
   // FR-002, research R-02 — while the mode is on, the Settings screen shows the old
   // per-quote auto-create setting as included in it.
   ctx.onBoot(() => {
@@ -1598,7 +1598,7 @@ export function registerModule(ctx: ModuleContext): void {
       attach: (worker) => ctx.worker(worker, { logger: app.log }),
       onClose: (close) => app.addHook('onClose', close),
     });
-    // `specs/203-quote-led-crm/` T026 — quote-led mode's sweep, on the same terms.
+    // `specs/209-quote-led-crm/` T026 — quote-led mode's sweep, on the same terms.
     await startQuoteLedSweep({
       tick: ctx.cradle<QuoteLedCradle>().crmQuoteLedSweepTick,
       isPresent: () => effectiveState.isPresent('crm'),
@@ -1640,7 +1640,7 @@ export function registerModule(ctx: ModuleContext): void {
       workflowConfigService: cradle.crmWorkflowConfigService,
       requireAdmin,
     });
-    // `specs/203-quote-led-crm/` contracts/admin-api.md §2 — the quote trigger mapping.
+    // `specs/209-quote-led-crm/` contracts/admin-api.md §2 — the quote trigger mapping.
     await registerCrmQuoteLedRoutes(app, {
       requireAdmin,
       workflowReadService: cradle.crmWorkflowReadService,
@@ -1797,7 +1797,7 @@ const QUOTE_REQUEST_VALUE_EVENTS = [
   'rfq.expired.v1',
 ] as const;
 
-/** `specs/203-quote-led-crm/` research R-06 — the quote event each value event also is. */
+/** `specs/209-quote-led-crm/` research R-06 — the quote event each value event also is. */
 const QUOTE_REQUEST_TRIGGER_EVENTS: Readonly<Record<(typeof QUOTE_REQUEST_VALUE_EVENTS)[number], QuoteEventKind>> = {
   'rfq.approved.v1': 'approved',
   'rfq.canceled.v1': 'canceled',
@@ -1845,7 +1845,7 @@ function readOrderStatusChange(payload: unknown): OrderStatusChange | null {
  * `CrmOpportunityValueChange`, holds the values the platform audit log no
  * longer carries (issue #470). The eighteenth, a seventh global table,
  * `CrmOpportunityListSavedView`, holds the page's saved views (issue #1734).
- * Quote-led mode (`specs/203-quote-led-crm/`) brought four: the pairing
+ * Quote-led mode (`specs/209-quote-led-crm/`) brought four: the pairing
  * `CrmQuoteOpportunity` (`@OrgScoped` on the quote's buyer), an eleventh child,
  * `CrmQuoteTriggerOutcome`, and two global tables, the trigger mapping
  * `CrmQuoteTriggerMapping` and the one-off `CrmSeedMark`.

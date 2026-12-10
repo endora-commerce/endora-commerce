@@ -131,7 +131,7 @@ export function EventChip(props: EventChipProps): ReactNode {
     </>
   );
 
-  // `specs/203-quote-led-crm/` A-4 — an Event of a quote the reader may not open is shown, and
+  // `specs/209-quote-led-crm/` A-4 — an Event of a quote the reader may not open is shown, and
   // opens nothing: no link to follow, the same words for a screen reader.
   if (entry.href === null) {
     return (

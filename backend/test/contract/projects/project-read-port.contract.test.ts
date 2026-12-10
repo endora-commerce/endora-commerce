@@ -134,7 +134,7 @@ describe('projects (contract) — projectReadPort', () => {
     expect(await as(member.adminUserId, () => port().findByRecord('order', 'not-an-id'))).toBeNull();
   });
 
-  // `specs/203-quote-led-crm/` research R-08 — the link a record is held by, so a module that
+  // `specs/209-quote-led-crm/` research R-08 — the link a record is held by, so a module that
   // linked it (CRM following a quote's Project) can unlink it again through the command port.
   it('finds the link holding a record, only for a reader who may see its Project', async () => {
     expect(await as(member.adminUserId, () => port().findLinkByRecord('order', order))).toEqual({

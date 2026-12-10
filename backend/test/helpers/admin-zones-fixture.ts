@@ -71,7 +71,7 @@ export interface AdminZoneFixture {
    */
   readonly recordTabHosts?: RecordTabHosts;
   /**
-   * `specs/203-quote-led-crm/` R-11 — the setting codes the manifests declare as surface flags,
+   * `specs/209-quote-led-crm/` R-11 — the setting codes the manifests declare as surface flags,
    * and the conditions a manifest's palette actions carry. None by default.
    */
   readonly surfaceFlags?: readonly string[];

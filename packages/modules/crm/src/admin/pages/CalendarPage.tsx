@@ -131,7 +131,7 @@ export function CalendarPage(): ReactNode {
         startsAt: event.startsAt,
         endsAt: event.endsAt,
         allDayDate: event.allDayDate,
-        // `specs/203-quote-led-crm/` R-13, A-4 — a quote's Event opens on the quote page; a reader
+        // `specs/209-quote-led-crm/` R-13, A-4 — a quote's Event opens on the quote page; a reader
         // who may not open quotes gets an entry that opens nothing.
         href: opportunityHref(event.opportunity, hasPermission, { tab: 'events', event: event.id }),
         // Under *All* an entry is somebody's: say whose. Under *Mine* it is the reader's.

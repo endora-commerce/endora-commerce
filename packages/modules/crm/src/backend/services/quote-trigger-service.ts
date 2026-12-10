@@ -52,7 +52,7 @@ export interface FireOptions {
 }
 
 /**
- * Applies quote triggers to a quote's Opportunity (`specs/203-quote-led-crm/` FR-040 – FR-048,
+ * Applies quote triggers to a quote's Opportunity (`specs/209-quote-led-crm/` FR-040 – FR-048,
  * research R-06). The rules, in order — each one that stops records why, except the first two,
  * which have no Opportunity to record against:
  *

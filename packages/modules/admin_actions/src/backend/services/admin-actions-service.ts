@@ -121,7 +121,7 @@ export interface AdminActionsServiceDeps {
    */
   presence?: ModulePresenceProbe;
   /**
-   * `specs/203-quote-led-crm/` T057 — the surface flags an action's `whenSetting` is judged
+   * `specs/209-quote-led-crm/` T057 — the surface flags an action's `whenSetting` is judged
    * against, read per request (never cached: a settings write in another process drops no
    * snapshot here). Omitted, or a failed read ⇒ no flag holds, so every **conditioned** action is
    * hidden and every unconditioned one is served (fail closed, for the conditioned ones only).
@@ -373,7 +373,7 @@ export class AdminActionsService {
   }
 
   /**
-   * `specs/203-quote-led-crm/` T057 — drop every action whose `whenSetting` does not hold under
+   * `specs/209-quote-led-crm/` T057 — drop every action whose `whenSetting` does not hold under
    * the surface flags read now. The flags are read only when some action is conditioned, and a
    * read that fails is logged with its full error and treated as "no flag", which hides the
    * conditioned actions and nothing else.

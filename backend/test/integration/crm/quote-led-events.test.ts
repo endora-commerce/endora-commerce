@@ -31,7 +31,7 @@ import {
 type Emitted = { name: string; payload: Record<string, unknown> };
 
 /**
- * `specs/203-quote-led-crm/` T046 (AQ-1 = A, SEC-1 = A, FR-044, FR-053) — every transition sends
+ * `specs/209-quote-led-crm/` T046 (AQ-1 = A, SEC-1 = A, FR-044, FR-053) — every transition sends
  * `status_changed.v2` beside v1, and a closing one `closed.v2` beside v1: v1 keeps the legacy
  * projection (`closed` as `lost`, `quote_trigger` as `system`), v2 the true kind, cause and
  * trigger. A customer's rejection text leaves CRM in no event at all — v1, v2, the templated
@@ -137,7 +137,7 @@ describe('crm quote-led mode — the status events v1 and v2', () => {
     // would be posted — is observed and nothing reaches Redis or the network.
     const em = h.em();
     em.create(Webhook, {
-      name: `CRM 203 ${randomUUID().slice(0, 8)}`,
+      name: `CRM 209 ${randomUUID().slice(0, 8)}`,
       url: `https://example.invalid/${randomUUID()}`,
       secret: 'shhh',
       eventTypes: [...CRM_WEBHOOK_EVENT_TYPES],

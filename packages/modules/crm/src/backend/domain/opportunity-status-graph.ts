@@ -16,7 +16,7 @@
 import type { OpportunityStageKind } from '@endora-commerce/contracts';
 
 /**
- * A stage's true kind (`specs/203-quote-led-crm/` FR-053): `closed` closes an Opportunity
+ * A stage's true kind (`specs/209-quote-led-crm/` FR-053): `closed` closes an Opportunity
  * neither won nor lost. What leaves the module in a legacy position is projected with
  * `legacyStatusKind` (`closed` reads as `lost`).
  */
@@ -54,9 +54,9 @@ export type OpportunityWorkflowRule =
   | 'mapping_unknown_status'
   | 'mapping_duplicate'
   | 'mapping_duplicate_order_status'
-  // `specs/203-quote-led-crm/` FR-056 — a `closed` stage is offered only in quote-led mode.
+  // `specs/209-quote-led-crm/` FR-056 — a `closed` stage is offered only in quote-led mode.
   | 'closed_kind_not_offered'
-  // `specs/203-quote-led-crm/` FR-040 — the quote trigger mapping.
+  // `specs/209-quote-led-crm/` FR-040 — the quote trigger mapping.
   | 'trigger_mapping_unknown_status'
   | 'trigger_mapping_unknown_trigger'
   | 'trigger_mapping_duplicate';

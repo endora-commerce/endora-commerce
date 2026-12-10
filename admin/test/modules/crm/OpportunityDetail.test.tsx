@@ -1030,7 +1030,7 @@ describe('OpportunityDetail — loading and failure', () => {
 });
 
 /**
- * `specs/203-quote-led-crm/` T064, FR-016 — who pays is shown beside who buys, in the facts,
+ * `specs/209-quote-led-crm/` T064, FR-016 — who pays is shown beside who buys, in the facts,
  * only when it is set: an Opportunity without a payer shows the facts it always did.
  */
 describe('the payer', () => {

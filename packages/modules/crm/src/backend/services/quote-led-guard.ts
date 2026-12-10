@@ -5,7 +5,7 @@ import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { isQuoteLedMode } from '../domain/quote-led-mode.js';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
 
-/** The acts quote-led mode refuses an operator (`specs/203-quote-led-crm/` research R-10). */
+/** The acts quote-led mode refuses an operator (`specs/209-quote-led-crm/` research R-10). */
 export type QuoteLedManagedToken =
   | 'create'
   | 'link'
@@ -34,7 +34,7 @@ export function quoteLedManaged(token: QuoteLedManagedToken, opportunityId?: str
 }
 
 /**
- * Whether quote-led mode is on and whether an Opportunity is a quote's (`specs/203-quote-led-crm/`
+ * Whether quote-led mode is on and whether an Opportunity is a quote's (`specs/209-quote-led-crm/`
  * research R-10). The refusals live in the services' operator methods, so the admin routes and
  * `opportunityCommandPort` meet the same check; the system paths (creation for a document, the
  * order joining its quote's Opportunity, trigger and order-status moves) are other methods and are
@@ -67,7 +67,7 @@ export class QuoteLedGuard {
   }
 
   /**
-   * `specs/203-quote-led-crm/` research R-13 — the quote each of `opportunityIds` belongs to, for
+   * `specs/209-quote-led-crm/` research R-13 — the quote each of `opportunityIds` belongs to, for
    * the ones that are an **active quote's Opportunity**: the mode is on, `quote_requests` is
    * present and the pair is `created`. Empty otherwise, so every caller renders as today (FR-003).
    * One statement for the batch; the quote's number is the one the pair recorded.

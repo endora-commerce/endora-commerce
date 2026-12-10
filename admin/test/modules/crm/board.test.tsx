@@ -598,7 +598,7 @@ describe('OpportunityBoardPage — loading, failure and more cards', () => {
 });
 
 /**
- * `specs/203-quote-led-crm/` T068, FR-032, Q3 — the board as the *Quotes board* in quote-led
+ * `specs/209-quote-led-crm/` T068, FR-032, Q3 — the board as the *Quotes board* in quote-led
  * mode: its own header, no list toggle and no create; a quote's card reads the quote number and
  * opens the quote; a quote's card moves between open stages only; a quote-led refusal is worded
  * by its code, never by the server's message.

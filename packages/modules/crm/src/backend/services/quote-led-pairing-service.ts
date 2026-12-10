@@ -4,7 +4,7 @@ import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import type { CrmQuoteOpportunitySkipReason, CrmQuoteOpportunityState } from '../entities/crm-quote-opportunity.entity.js';
 
 /**
- * The quote ↔ Opportunity pairing of quote-led mode (`specs/203-quote-led-crm/` research R-03):
+ * The quote ↔ Opportunity pairing of quote-led mode (`specs/209-quote-led-crm/` research R-03):
  * one `crm_quote_opportunities` row per quote, the durable record of its creation and the retry
  * queue of a failed one. The bus is best-effort, so the row is claimed first, in a Command of its
  * own, and the create that follows marks it `created` in its own transaction

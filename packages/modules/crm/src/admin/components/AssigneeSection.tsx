@@ -39,7 +39,7 @@ export function AssigneeSection(props: AssigneeSectionProps): ReactNode {
   return (
     <InlineEdit<string | null>
       label={label}
-      // `specs/203-quote-led-crm/` T070 — a quote's owner follows the quote's assigned operator.
+      // `specs/209-quote-led-crm/` T070 — a quote's owner follows the quote's assigned operator.
       canEdit={canWrite && opportunity.quoteRequest === undefined}
       {...(props.help === undefined ? {} : { help: props.help })}
       display={<AssigneeName assignee={assignee} />}

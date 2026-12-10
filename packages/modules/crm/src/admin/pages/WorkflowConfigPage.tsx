@@ -311,7 +311,7 @@ export function WorkflowConfigPage(): ReactNode {
         />
       ) : null}
 
-      {/* --- `specs/203-quote-led-crm/` T071: the stage each quote trigger moves to --- */}
+      {/* --- `specs/209-quote-led-crm/` T071: the stage each quote trigger moves to --- */}
       {section === 'quoteTriggers' ? <QuoteTriggerMappings workflow={workflow} language={language} /> : null}
 
       {/* --- User Story 8: which statuses count towards a computed value --- */}

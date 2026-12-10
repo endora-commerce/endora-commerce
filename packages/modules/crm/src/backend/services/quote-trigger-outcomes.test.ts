@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { quoteTriggerOutcomeCommand, type QuoteTriggerOutcomeRow } from './quote-trigger-outcomes.js';
 
 /**
- * `specs/203-quote-led-crm/` T062 — a quote trigger that moved nothing is in the Opportunity's
+ * `specs/209-quote-led-crm/` T062 — a quote trigger that moved nothing is in the Opportunity's
  * history only when an operator can act on it: a refused move (`skipped`, with the refusal's
  * code) or an Opportunity already closed (`ignored_closed`). `unmapped` is not shown, and a row
  * that was not written (already settled) records nothing.

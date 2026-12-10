@@ -4,7 +4,7 @@ import type { BUILT_IN_QUOTE_TRIGGERS } from '@endora-commerce/contracts';
 export type BuiltInQuoteTrigger = (typeof BUILT_IN_QUOTE_TRIGGERS)[number];
 
 /**
- * Which quote triggers a quote event fires (`specs/203-quote-led-crm/` research R-06, R-07) —
+ * Which quote triggers a quote event fires (`specs/209-quote-led-crm/` research R-06, R-07) —
  * pure. The table:
  *
  * | trigger           | fires on                                                                 |

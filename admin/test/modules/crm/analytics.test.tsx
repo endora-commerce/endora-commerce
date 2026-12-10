@@ -487,7 +487,7 @@ describe('the CRM analytics screen', () => {
   });
 });
 
-/** `specs/203-quote-led-crm/` T069, T069a — a quote's Opportunity in the top list. */
+/** `specs/209-quote-led-crm/` T069, T069a — a quote's Opportunity in the top list. */
 describe('AnalyticsPage — a quote’s Opportunity in the top list', () => {
   const QUOTE_ID = '00000000-0000-4000-8000-0000000009dd';
   const quoted = (): OpportunitySummary[] => [

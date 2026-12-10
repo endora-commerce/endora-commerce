@@ -10,7 +10,7 @@ vi.mock('@endora-commerce/platform/tenancy', async () => ({
 import { QuoteLedGuard, quoteLedManaged, type QuoteLedManagedToken } from './quote-led-guard.js';
 
 /**
- * `specs/203-quote-led-crm/` FR-003, FR-031, FR-032 (Q13), FR-005 (Q7) — the guard behind every
+ * `specs/209-quote-led-crm/` FR-003, FR-031, FR-032 (Q13), FR-005 (Q7) — the guard behind every
  * operator refusal: with the mode off it refuses nothing and reads nothing; with it on it refuses
  * a quote's opportunity only, never a classic one.
  */

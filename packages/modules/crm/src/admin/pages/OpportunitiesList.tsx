@@ -311,7 +311,7 @@ export function OpportunitiesList(): ReactNode {
       primary: true,
       // Issue #1808 — "OPP-000002" wrapped onto two lines at 1525 px.
       className: 'whitespace-nowrap',
-      // `specs/203-quote-led-crm/` R-13, A-4 — a quote's Opportunity leads to the quote.
+      // `specs/209-quote-led-crm/` R-13, A-4 — a quote's Opportunity leads to the quote.
       render: (row) => <OpportunityLink opportunity={row} label={row.number} />,
       meta: (row) => row.organization.name,
     },

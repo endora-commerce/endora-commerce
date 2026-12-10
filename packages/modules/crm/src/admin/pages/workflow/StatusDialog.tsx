@@ -95,7 +95,7 @@ export function StatusDialog(props: StatusDialogProps): ReactNode {
   const [defaultName, setDefaultName] = useState(status?.defaultName ?? '');
   const [names, setNames] = useState<Record<string, string>>({ ...(status?.name ?? {}) });
   const [kind, setKind] = useState<OpportunityStageKind>(status?.kind ?? 'open');
-  // `specs/203-quote-led-crm/` FR-056 — `closed` (no outcome) is offered only in quote-led mode,
+  // `specs/209-quote-led-crm/` FR-056 — `closed` (no outcome) is offered only in quote-led mode,
   // where a quote's progress uses it; a stage that already has it keeps showing it.
   const quoteLed = useModulePresence().surfaceFlag('crm.quote_led_mode') === true;
   const kindsOffered: readonly OpportunityStageKind[] =

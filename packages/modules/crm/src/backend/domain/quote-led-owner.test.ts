@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { resolveQuoteLedOwner } from './quote-led-owner.js';
 
-/** `specs/203-quote-led-crm/` T023 (FR-017) — assigned → creator → default rule. */
+/** `specs/209-quote-led-crm/` T023 (FR-017) — assigned → creator → default rule. */
 const ORG = 'org';
 
 function deps(assignable: readonly string[]) {

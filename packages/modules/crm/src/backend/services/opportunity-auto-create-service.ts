@@ -56,14 +56,14 @@ export interface OpportunityAutoCreateServiceDeps {
   stillPresent: () => boolean;
   /** Injected so a test does not wait; `setTimeout` in the composed module. */
   sleep?: (milliseconds: number) => Promise<void>;
-  /** `specs/203-quote-led-crm/` research R-03 — the pairing row of a quote in quote-led mode. */
+  /** `specs/209-quote-led-crm/` research R-03 — the pairing row of a quote in quote-led mode. */
   pairing?: Pick<QuoteLedPairingService, 'claim' | 'recordFailure' | 'settle'>;
   /** Research R-08 — a quote's Opportunity joins the quote's Project. Absent in a composition without one. */
   projectLinks?: CrmProjectLinks;
   /** Logged, never thrown: a Project link that could not be written. */
   warn?: (fields: Record<string, unknown>, message: string) => void;
   /**
-   * `specs/203-quote-led-crm/` research R-06 — the `converted` trigger, fired when an Order
+   * `specs/209-quote-led-crm/` research R-06 — the `converted` trigger, fired when an Order
    * placed from a paired quote joins its Opportunity. Asked after the join; it applies only in
    * quote-led mode, and a failure is logged without undoing the join.
    */
@@ -183,7 +183,7 @@ export class OpportunityAutoCreateService {
   }
 
   async #placedOrder(order: OrderRecord, origin: OriginReference | null): Promise<AutoCreateOutcome> {
-    // `specs/203-quote-led-crm/` research R-10 — in quote-led mode nobody links by hand, so the
+    // `specs/209-quote-led-crm/` research R-10 — in quote-led mode nobody links by hand, so the
     // origin is not followed: the Order joins its quote's Opportunity or meets today's rule.
     if (origin && (await isQuoteLedMode(this.deps.settings))) {
       this.deps.warn?.(
@@ -255,7 +255,7 @@ export class OpportunityAutoCreateService {
   ): Promise<AutoCreateOutcome> {
     const { record } = quoteRequest;
 
-    // `specs/203-quote-led-crm/` research R-04 — the mode first. In it the origin branch is not
+    // `specs/209-quote-led-crm/` research R-04 — the mode first. In it the origin branch is not
     // taken and the old setting is not read: every new quote gets its own Opportunity.
     if (await isQuoteLedMode(this.deps.settings)) return this.#quoteLed(quoteRequest, 'claim');
 
@@ -295,7 +295,7 @@ export class OpportunityAutoCreateService {
   }
 
   /**
-   * `rfq.resubmitted.v1` (`specs/203-quote-led-crm/` A-1, FR-010) — *Submit again* makes a new
+   * `rfq.resubmitted.v1` (`specs/209-quote-led-crm/` A-1, FR-010) — *Submit again* makes a new
    * quote. In quote-led mode it gets its own Opportunity as any new quote does; with the mode
    * off nothing happens, and the classic setting still ignores a resubmit, as it always has.
    */

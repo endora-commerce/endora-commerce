@@ -170,7 +170,7 @@ export const QUOTE_LED_NOTICE = 'quoteLedNotice';
 export type QuoteLedNoticeReason = 'create' | 'list' | 'opportunity';
 
 /**
- * `specs/203-quote-led-crm/` FR-032, Q3 — where the Opportunities page sends a reader in
+ * `specs/209-quote-led-crm/` FR-032, Q3 — where the Opportunities page sends a reader in
  * quote-led mode: the Quotes board, at its own address (so its sidebar row is the current one),
  * with the filters the address carried and without the view, which the board does not need.
  */
@@ -241,7 +241,7 @@ export function fromSavedOpportunityView(view: SavedOpportunityView, params: URL
 }
 
 // ---------------------------------------------------------------------------
-// `specs/203-quote-led-crm/` research R-13, A-4 — where a link to one Opportunity leads
+// `specs/209-quote-led-crm/` research R-13, A-4 — where a link to one Opportunity leads
 // ---------------------------------------------------------------------------
 
 /** The quote page, `quote_requests`' detail route. */

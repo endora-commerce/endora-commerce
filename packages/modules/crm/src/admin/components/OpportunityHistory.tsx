@@ -509,7 +509,7 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
       return <p className="text-sm text-muted-foreground">{t('history.cause.system')}</p>;
     }
     if (after.cause === 'quote_trigger') {
-      // `specs/203-quote-led-crm/` T062 — the quote's progress moved it: which step, and the quote.
+      // `specs/209-quote-led-crm/` T062 — the quote's progress moved it: which step, and the quote.
       return (
         <p className="text-sm text-muted-foreground">
           {t('history.cause.quote', { trigger: triggerName(after.causeTrigger) })} {quote(after.causeQuoteRequestId)}

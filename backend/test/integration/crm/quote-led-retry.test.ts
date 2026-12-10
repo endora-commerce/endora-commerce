@@ -14,7 +14,7 @@ import { runQuoteLedSweepJob } from '../../../../packages/modules/crm/src/backen
 import { QuoteLedSweepService } from '../../../../packages/modules/crm/src/backend/services/quote-led-sweep-service.js';
 
 /**
- * `specs/203-quote-led-crm/` T026 (research R-03) — a quote whose Opportunity could not be
+ * `specs/209-quote-led-crm/` T026 (research R-03) — a quote whose Opportunity could not be
  * created is retried by the sweep: the next tick creates it; a stale `pending` row is picked up
  * and counted; the mode switched off before the retry abandons the row (`mode_off`); ten
  * attempts abandon it; the stored error is capped and emptied on success; with CRM off the sweep

@@ -1,7 +1,7 @@
 import { Migration } from '@mikro-orm/migrations';
 
 /**
- * Quote-led mode (`specs/203-quote-led-crm/` data-model.md §1, §2, §4).
+ * Quote-led mode (`specs/209-quote-led-crm/` data-model.md §1, §2, §4).
  *
  * 1. `crm_opportunities.payer_organization_id` — the Organization that pays, set only for an
  *    Opportunity created in quote-led mode (FR-016); `on delete restrict`, as Organizations are

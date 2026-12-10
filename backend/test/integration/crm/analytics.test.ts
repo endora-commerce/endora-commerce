@@ -193,7 +193,7 @@ describe('crm analytics', () => {
     await teardownBackendServer(h);
   });
 
-  // `specs/203-quote-led-crm/` T047 (FR-054, research R-15) — an Opportunity in a *closed (not
+  // `specs/209-quote-led-crm/` T047 (FR-054, research R-15) — an Opportunity in a *closed (not
   // lost)* stage is neither won nor lost in any split by outcome, and counts only as closed.
   // Range 2026-07: W won after 10 days, C closed after 20 days, both R1's in A.
   describe('the closed kind (FR-054)', () => {

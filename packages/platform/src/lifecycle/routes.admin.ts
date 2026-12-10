@@ -141,7 +141,7 @@ export interface ModulePresenceAdminDeps {
    */
   mfaDeactivationGuard: MfaDeactivationGuardPort;
   /**
-   * `specs/203-quote-led-crm/` R-11 — the declared surface flags' global values
+   * `specs/209-quote-led-crm/` R-11 — the declared surface flags' global values
    * (`./surface-flags.ts`, which never throws). Omitted in a composition that
    * reads no settings: the payload then carries none, and every surface
    * conditioned on a flag stays hidden.

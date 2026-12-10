@@ -59,8 +59,8 @@ export type OpportunityClosedKind = z.infer<typeof opportunityClosedKindSchema>;
 export const opportunityStageKindSchema = z.enum(['open', 'won', 'lost', 'closed']);
 /**
  * What a stage means for the Opportunity: still worked, or closed — won, lost, or closed
- * neither won nor lost (`specs/203-quote-led-crm/` FR-053). The successor of
- * {@link OpportunityStatusKind}, whose three members a pre-203 consumer reads through
+ * neither won nor lost (`specs/209-quote-led-crm/` FR-053). The successor of
+ * {@link OpportunityStatusKind}, whose three members a pre-209 consumer reads through
  * {@link legacyStatusKind}.
  *
  * @extensible unknown values: treat it as closed, neither won nor lost.
@@ -72,18 +72,18 @@ export const opportunityStageTransitionCauseSchema = z.enum(['manual', 'order_st
 /**
  * What moved an Opportunity from one stage to another. The successor of
  * {@link OpportunityTransitionCause}; `quote_trigger` is a quote's progress in quote-led
- * mode (`specs/203-quote-led-crm/` FR-042).
+ * mode (`specs/209-quote-led-crm/` FR-042).
  *
  * @extensible unknown values: treat it as system.
  */
 export type OpportunityStageTransitionCause = z.infer<typeof opportunityStageTransitionCauseSchema>;
 
-/** The three-member reading a pre-203 consumer understands: `closed` reads as `lost`. */
+/** The three-member reading a pre-209 consumer understands: `closed` reads as `lost`. */
 export function legacyStatusKind(kind: OpportunityStageKind): OpportunityStatusKind {
   return kind === 'closed' ? 'lost' : kind;
 }
 
-/** The three-member reading a pre-203 consumer understands: `quote_trigger` reads as `system`. */
+/** The three-member reading a pre-209 consumer understands: `quote_trigger` reads as `system`. */
 export function legacyTransitionCause(cause: OpportunityStageTransitionCause): OpportunityTransitionCause {
   return cause === 'quote_trigger' ? 'system' : cause;
 }
@@ -222,7 +222,7 @@ export {
 // §1 Opportunities
 // ---------------------------------------------------------------------------
 
-/** The list's `state` filter: a stage kind (`closed` since 203, FR-053). */
+/** The list's `state` filter: a stage kind (`closed` since 209, FR-053). */
 export const opportunityStateSchema = opportunityStageKindSchema;
 
 export const opportunitySortSchema = z.enum([
@@ -511,22 +511,22 @@ export const OpportunitySummarySchema = z.object({
   expectedCloseDate: z.string().nullable(),
   tags: z.array(OpportunityTagRefSchema),
   closedAt: isoTimestampSchema.nullable(),
-  /** A stage kind other than `open` (`closed` since 203, FR-053). */
+  /** A stage kind other than `open` (`closed` since 209, FR-053). */
   closedKind: z.enum(['won', 'lost', 'closed']).nullable(),
   createdAt: isoTimestampSchema,
   updatedAt: isoTimestampSchema,
   /**
-   * `specs/203-quote-led-crm/` FR-016 — the Organization that pays, for an Opportunity created
+   * `specs/209-quote-led-crm/` FR-016 — the Organization that pays, for an Opportunity created
    * in quote-led mode with a payer; omitted otherwise (FR-003).
    */
   payerOrganization: z.object({ id: z.string().uuid(), name: z.string() }).optional(),
   /**
-   * `specs/203-quote-led-crm/` FR-048 — the quote this Opportunity belongs to, only while
+   * `specs/209-quote-led-crm/` FR-048 — the quote this Opportunity belongs to, only while
    * quote-led mode is on and the Opportunity was created for it; omitted otherwise. `id` only for
    * a reader who may open quotes (`rfqs:handle`); the number always (A-11).
    */
   quoteRequest: z.object({ id: z.string().uuid().optional(), businessId: z.string() }).optional(),
-  /** `specs/203-quote-led-crm/` — `true` for an active quote's Opportunity; omitted otherwise. */
+  /** `specs/209-quote-led-crm/` — `true` for an active quote's Opportunity; omitted otherwise. */
   quoteLed: z.literal(true).optional(),
   /**
    * §12c — the values of the board card's chosen fields this summary does not
@@ -1456,7 +1456,7 @@ export const CalendarEventSchema = z.object({
     title: z.string(),
     assignee: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
     /**
-     * `specs/203-quote-led-crm/` research R-13 — the quote an active quote's Opportunity belongs
+     * `specs/209-quote-led-crm/` research R-13 — the quote an active quote's Opportunity belongs
      * to, so the calendar leads to the quote page; omitted otherwise (FR-003).
      */
     /** As on the summary: `id` only for a reader who may open quotes. */
@@ -1484,7 +1484,7 @@ export const CalendarEventsResponseSchema = z.object({
 export type CalendarEventsResponse = z.infer<typeof CalendarEventsResponseSchema>;
 
 // ---------------------------------------------------------------------------
-// §14 Quote-led mode (`specs/203-quote-led-crm/` contracts/admin-api.md §2)
+// §14 Quote-led mode (`specs/209-quote-led-crm/` contracts/admin-api.md §2)
 // ---------------------------------------------------------------------------
 
 /**
@@ -1607,9 +1607,9 @@ export const CRM_EVENTS = {
   CLOSED: 'crm.opportunity.closed.v1',
   ASSIGNED: 'crm.opportunity.assigned.v1',
   DOCUMENT_LINKED: 'crm.opportunity.document_linked.v1',
-  /** `specs/203-quote-led-crm/` (AQ-1 = A) — the true stage kind and cause, beside v1. */
+  /** `specs/209-quote-led-crm/` (AQ-1 = A) — the true stage kind and cause, beside v1. */
   STATUS_CHANGED_V2: 'crm.opportunity.status_changed.v2',
-  /** `specs/203-quote-led-crm/` (AQ-1 = A) — `outcome` may be `closed`, beside v1. */
+  /** `specs/209-quote-led-crm/` (AQ-1 = A) — `outcome` may be `closed`, beside v1. */
   CLOSED_V2: 'crm.opportunity.closed.v2',
 } as const;
 
@@ -1637,11 +1637,11 @@ export interface OpportunityStatusEvent extends CrmEventEnvelope {
   cause: OpportunityTransitionCause;
   causeOrderId?: string;
   reason: string | null;
-  /** `specs/203-quote-led-crm/` — the true kind of the stage left. */
+  /** `specs/209-quote-led-crm/` — the true kind of the stage left. */
   fromStageKind: OpportunityStageKind;
-  /** `specs/203-quote-led-crm/` — the true kind of the stage entered. */
+  /** `specs/209-quote-led-crm/` — the true kind of the stage entered. */
   toStageKind: OpportunityStageKind;
-  /** `specs/203-quote-led-crm/` — the true cause. */
+  /** `specs/209-quote-led-crm/` — the true cause. */
   stageCause: OpportunityStageTransitionCause;
   /** The quote whose progress moved the Opportunity, with `stageCause` `quote_trigger`. */
   causeQuoteRequestId?: string;
@@ -1720,7 +1720,7 @@ export const OpportunityClosedEventV1Schema = z
 export type OpportunityClosedEvent = z.infer<typeof OpportunityClosedEventV1Schema>;
 
 /**
- * Payload of `crm.opportunity.status_changed.v2` (`specs/203-quote-led-crm/` AQ-1 = A) — v1 with
+ * Payload of `crm.opportunity.status_changed.v2` (`specs/209-quote-led-crm/` AQ-1 = A) — v1 with
  * the true stage kinds and cause. Emitted for every transition beside v1, whatever the mode.
  */
 export const OpportunityStatusChangedEventV2Schema = OpportunityStatusChangedEventV1Schema.omit({
@@ -1737,7 +1737,7 @@ export const OpportunityStatusChangedEventV2Schema = OpportunityStatusChangedEve
     /** The trigger code, when `cause` is `quote_trigger`. */
     causeTrigger: z.string().min(1).max(64).optional(),
     /**
-     * Set when `reason` is withheld (`specs/203-quote-led-crm/` SEC-1 = A): a customer-caused
+     * Set when `reason` is withheld (`specs/209-quote-led-crm/` SEC-1 = A): a customer-caused
      * move carries `reason: null` and this code instead of the customer's text, which stays in
      * CRM.
      */
@@ -1850,12 +1850,12 @@ export interface OpportunityRecord {
   /** The legacy projection of {@link stageKind} (`closed` reads as `lost`). */
   statusKind: OpportunityStatusKind;
   /**
-   * `specs/203-quote-led-crm/` — the stage's true kind. Always filled by `crm`; optional on the
+   * `specs/209-quote-led-crm/` — the stage's true kind. Always filled by `crm`; optional on the
    * type so a consumer's test double still compiles (the R-21.4 precedent).
    */
   stageKind?: OpportunityStageKind;
   /**
-   * The quote this Opportunity belongs to in quote-led mode (`specs/203-quote-led-crm/`
+   * The quote this Opportunity belongs to in quote-led mode (`specs/209-quote-led-crm/`
    * FR-032a): set only while the mode is on and the Opportunity was created for that quote;
    * `null` otherwise. A consumer listing records beside the quote shows the quote only.
    */
@@ -2150,7 +2150,7 @@ export interface OpportunityCommandPort {
   /** `crm.opportunity.delete` — `DELETE /opportunities/:id`, its children with it. */
   delete(id: string, options?: AggregateCommandOptions): Promise<void>;
   /**
-   * `specs/203-quote-led-crm/` FR-047 — fire quote trigger `trigger` for the quote's
+   * `specs/209-quote-led-crm/` FR-047 — fire quote trigger `trigger` for the quote's
    * Opportunity: runs `crm.opportunity.transition` with cause `quote_trigger` when the trigger
    * is mapped, the mode is on, the Opportunity was created for the quote and is open; otherwise
    * records the outcome and moves nothing. Never refused for an unknown pairing: answers
@@ -2177,7 +2177,7 @@ export type QuoteTriggerOutcome =
   | { outcome: 'skipped'; opportunityId: string; code: string };
 
 // ---------------------------------------------------------------------------
-// Quote triggers (`specs/203-quote-led-crm/` contracts/events-and-ports.md §8)
+// Quote triggers (`specs/209-quote-led-crm/` contracts/events-and-ports.md §8)
 // ---------------------------------------------------------------------------
 
 /** Codes: {@link quoteTriggerCodeSchema} (§14). */

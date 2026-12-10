@@ -4,7 +4,7 @@ import { crmApi } from '../api.js';
 import { pairedOpportunityId, readQuotePairing, useQuotePairingScope } from './quote-pairing.js';
 
 /**
- * `specs/203-quote-led-crm/` T061, T063 — the quote's own Opportunity, read for a CRM surface on
+ * `specs/209-quote-led-crm/` T061, T063 — the quote's own Opportunity, read for a CRM surface on
  * the quote page: the pairing first (through the shared request), then the Opportunity's detail
  * through CRM's own route, so CRM's reach and permission decide what is shown (R-09).
  *

@@ -3,7 +3,7 @@ import { BUILT_IN_QUOTE_TRIGGERS } from '@endora-commerce/contracts';
 import { QuoteTriggerRegistry } from './quote-trigger-registry.js';
 
 /**
- * `specs/203-quote-led-crm/` T029, contracts/events-and-ports.md §8 — the trigger registry: the
+ * `specs/209-quote-led-crm/` T029, contracts/events-and-ports.md §8 — the trigger registry: the
  * seven built-ins, a trigger another module registers, and the enumeration policy (an absent
  * owner's trigger is not listed).
  */

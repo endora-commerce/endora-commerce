@@ -85,7 +85,7 @@ describe('crm document → opportunity (contract)', () => {
     expect(data).not.toHaveProperty('description');
     expect(data).not.toHaveProperty('links');
     expect(data).not.toHaveProperty('customFieldValues');
-    // `specs/203-quote-led-crm/` T044 — a classic Opportunity carries none of the quote-led fields.
+    // `specs/209-quote-led-crm/` T044 — a classic Opportunity carries none of the quote-led fields.
     for (const key of ['quoteRequest', 'quoteLed', 'payerOrganization']) expect(data).not.toHaveProperty(key);
   });
 

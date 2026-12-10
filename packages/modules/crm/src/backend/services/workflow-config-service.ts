@@ -53,7 +53,7 @@ function isTriggerMappingStageGone(error: unknown): boolean {
 }
 
 /**
- * `specs/203-quote-led-crm/` FR-056, research R-15 — a stage of kind `closed` (neither won nor
+ * `specs/209-quote-led-crm/` FR-056, research R-15 — a stage of kind `closed` (neither won nor
  * lost) is offered only in quote-led mode; an existing one keeps working. With the mode off,
  * creating such a stage or changing a kind to it is refused.
  */
@@ -102,7 +102,7 @@ export class WorkflowConfigService {
      * request's.
      */
     private readonly requestValueRecalculation: () => Promise<unknown> = async () => undefined,
-    /** Whether quote-led mode is on (`specs/203-quote-led-crm/` FR-056); absent means off. */
+    /** Whether quote-led mode is on (`specs/209-quote-led-crm/` FR-056); absent means off. */
     private readonly quoteLed: { modeOn(): Promise<boolean> } | null = null,
   ) {}
 
@@ -307,7 +307,7 @@ export class WorkflowConfigService {
             { statusCode: code, count: inUse },
           );
         }
-        // `specs/203-quote-led-crm/` A-2, hole H-3 — a stage a quote trigger moves to is
+        // `specs/209-quote-led-crm/` A-2, hole H-3 — a stage a quote trigger moves to is
         // refused before anything cascades, mode on or off; the foreign key's `restrict` is the
         // backstop. The order-status mappings still go with the stage (FR-003).
         const triggerMappings = await em.find(CrmQuoteTriggerMapping, { opportunityStatusCode: code });
@@ -475,7 +475,7 @@ export class WorkflowConfigService {
   }
 
   /**
-   * `PUT /crm/quote-trigger-mappings` (`specs/203-quote-led-crm/` FR-040): replaces the whole
+   * `PUT /crm/quote-trigger-mappings` (`specs/209-quote-led-crm/` FR-040): replaces the whole
    * set, one Command `crm.quote_trigger_mapping.set`. A trigger maps to one stage at most; a
    * trigger mapped to nothing has no row. `isOffered` is the trigger registry's `has`: a code no
    * present module offers is refused. Whether the mode is on is the route's to ask.

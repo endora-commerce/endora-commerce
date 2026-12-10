@@ -8,7 +8,7 @@ import type { Command } from '@endora-commerce/platform/commands';
  * participant of an Organization merge, as one Command: at most `batchSize`
  * references to the loser re-pointed at the survivor — an Opportunity's
  * Organization, then its payer Organization and the quote-led pairings
- * (`specs/203-quote-led-crm/` data-model §2), in that order, sharing the batch.
+ * (`specs/209-quote-led-crm/` data-model §2), in that order, sharing the batch.
  * Each update is the loser-side consume (R-3), so a re-run finds only what is left.
  *
  * Irreversible, no event (R-13). Audit: `objectType` = `organization`,

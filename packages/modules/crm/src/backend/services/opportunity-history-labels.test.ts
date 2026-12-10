@@ -21,7 +21,7 @@ const NEVER_AUDITED = new Set([
   'crm.event_reminder.expire',
   'crm.event_reminder.claim',
   'crm.event_reminder.record',
-  // Feature 203 — the retry sweep taking a due pairing row.
+  // Feature 209 — the retry sweep taking a due pairing row.
   'crm.quote_opportunity.sweep_claim',
   // The sweep's reconcile stamp and the error-text retention: bookkeeping of the pairing row.
   'crm.quote_opportunity.reconciled',

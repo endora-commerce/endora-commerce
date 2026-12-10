@@ -19,7 +19,7 @@ export interface QuoteLedSeedServiceDeps {
 export type SeedOutcome = 'seeded' | 'already-seeded' | 'mode-off';
 
 /**
- * Seeds the quote-led defaults once per installation (`specs/203-quote-led-crm/` FR-049,
+ * Seeds the quote-led defaults once per installation (`specs/209-quote-led-crm/` FR-049,
  * research R-05): the stages, the trigger mapping and the edges `planQuoteLedSeed` plans.
  *
  * One Command, `crm.workflow.seed_quote_led`, under a transaction-level advisory lock; it

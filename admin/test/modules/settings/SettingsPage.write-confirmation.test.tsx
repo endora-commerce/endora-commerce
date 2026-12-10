@@ -218,7 +218,7 @@ describe('SettingsPage — a write the owning module asks to confirm', () => {
 });
 
 /**
- * `specs/203-quote-led-crm/` R-11 — a setting declared `surfaceFlag: true` travels on the presence
+ * `specs/209-quote-led-crm/` R-11 — a setting declared `surfaceFlag: true` travels on the presence
  * payload, so a saved write re-reads that payload and the sidebar and palette follow it without a
  * reload. A declined write reads nothing.
  */

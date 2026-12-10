@@ -86,7 +86,7 @@ function auditState(row: PartyRow, version: number): Record<string, unknown> {
 }
 
 /**
- * `rfq.parties_changed.v1` (`specs/203-quote-led-crm/` A-1, FR-019) — ids only, in-process, not
+ * `rfq.parties_changed.v1` (`specs/209-quote-led-crm/` A-1, FR-019) — ids only, in-process, not
  * offered to webhooks; sent after commit by the Command that wrote the change, never for a no-op.
  */
 function partiesChanged(

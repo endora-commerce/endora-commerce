@@ -22,7 +22,7 @@ const MAPPINGS = `${CRM_API}/quote-trigger-mappings`;
 const TRIGGER = 'contract_signed';
 
 /**
- * `specs/203-quote-led-crm/` T049 (US6 scenario 3, FR-047) — a module other than CRM registers
+ * `specs/209-quote-led-crm/` T049 (US6 scenario 3, FR-047) — a module other than CRM registers
  * its own quote trigger through the `quoteTriggerRegistry` seam: the trigger mapping lists it
  * under its owner, an operator maps it to a stage, and the module fires it through
  * `opportunityCommandPort.applyQuoteTrigger`, which moves the quote's Opportunity with cause

@@ -176,7 +176,7 @@ async function startRecordMergeRunner(ctx: ModuleContext, app: FastifyInstance):
 }
 
 /**
- * `specs/203-quote-led-crm/` R-11 — the declared surface flags' global values, read per call.
+ * `specs/209-quote-led-crm/` R-11 — the declared surface flags' global values, read per call.
  * Declarations come from the resolved registry, the values through the kernel's settings reader;
  * a failed read is logged with the full error and leaves that flag out (fail closed).
  */
@@ -263,7 +263,7 @@ export function registerModule(ctx: ModuleContext): void {
         // are required to use a second factor is refused, so the requirement
         // is turned off as its own change first.
         mfaDeactivationGuard: lazyPort<MfaDeactivationGuardPort>(ctx, 'mfaDeactivationGuardPort'),
-        // `specs/203-quote-led-crm/` R-11 — the declared surface flags' global
+        // `specs/209-quote-led-crm/` R-11 — the declared surface flags' global
         // values, read per request so a settings write shows on the next
         // presence refresh. Declarations come from the resolved registry, the
         // values through the kernel's settings reader; a failure is logged and

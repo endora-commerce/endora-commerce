@@ -31,7 +31,7 @@ export function OpportunityTitle(props: OpportunityTitleProps): ReactNode {
       {...header}
       value={opportunity.title}
       label={t('opportunity.field.title')}
-      // `specs/203-quote-led-crm/` T070 — a quote's Opportunity takes its title from the quote.
+      // `specs/209-quote-led-crm/` T070 — a quote's Opportunity takes its title from the quote.
       canEdit={canWrite && opportunity.quoteRequest === undefined}
       maxLength={TITLE_MAX_LENGTH}
       validate={(draft): string | null => (draft === '' ? t('opportunity.create.error.title') : null)}

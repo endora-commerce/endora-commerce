@@ -3,7 +3,7 @@ import type { Redis } from 'ioredis';
 import { enterSystemScope, rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
 
 /**
- * Quote-led mode's sweep (`specs/203-quote-led-crm/` research R-03 §4, T026): a BullMQ job
+ * Quote-led mode's sweep (`specs/209-quote-led-crm/` research R-03 §4, T026): a BullMQ job
  * scheduler every 60 s, consumed through `ctx.worker` so it stops with the module, in the
  * pattern of `event-reminder-worker.ts`. With CRM off nothing is read (FR-004). This tick runs
  * the retry branch; the reconcile and catch-up branches join it in T040.

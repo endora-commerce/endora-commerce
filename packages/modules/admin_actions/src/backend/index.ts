@@ -98,7 +98,7 @@ export function registerModule(ctx: ModuleContext): void {
               ctx.cradle<AdminActionsCradle>().modulePresenceProbe.isActivated(moduleId),
             version: () => ctx.cradle<AdminActionsCradle>().modulePresenceProbe.version(),
           },
-          // `specs/203-quote-led-crm/` T057 — `_lifecycle`'s reader, the one the sidebar's
+          // `specs/209-quote-led-crm/` T057 — `_lifecycle`'s reader, the one the sidebar's
           // presence payload is built from, resolved per read.
           surfaceFlags: { read: () => lazyPort<SurfaceFlagsReadPort>(ctx, 'surfaceFlagsReadPort').read() },
         }),

@@ -167,7 +167,7 @@ finding has a red proof (`specs/conventions/check-estate.md`). The registered-bu
 (`backend/test/unit/_i18n/registered-bundles-shape.test.ts`) holds every `labelKey` and
 `countLabelKey` to both shipped languages of the contributor's bundle.
 
-**Amendment 2026-12-09 (`specs/203-quote-led-crm/contracts/admin-surfaces.md` §2–§4, R-11):**
+**Amendment 2026-12-09 (`specs/209-quote-led-crm/contracts/admin-surfaces.md` §2–§4, R-11):**
 **RT16** — a record tab may declare `available` (`recordTabComponent(…, { available })`), a chunk
 `(props, signal) => Promise<boolean>` imported only for a tab that passed presence, permission,
 `whenSetting` and `match`, run once per props value; the tab is drawn only after `true` (pending,

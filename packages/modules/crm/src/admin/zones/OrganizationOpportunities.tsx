@@ -58,7 +58,7 @@ export function OrganizationOpportunities({ organizationId }: OrganizationOpport
       title={t('organizationPanel.title')}
       description={t('organizationPanel.description')}
       action={
-        // `specs/203-quote-led-crm/` FR-030 — in quote-led mode a sale starts with a quote.
+        // `specs/209-quote-led-crm/` FR-030 — in quote-led mode a sale starts with a quote.
         hasPermission('crm:write') && !quoteLed ? (
           <Link
             to={`/crm/opportunities/new?organizationId=${organizationId}`}
@@ -103,7 +103,7 @@ export function OrganizationOpportunities({ organizationId }: OrganizationOpport
               {state.rows.map((row) => (
                 <tr key={row.id} className="border-t">
                   <td className="py-2 pr-4">
-                    {/* `specs/203-quote-led-crm/` R-13, A-4 — a quote's Opportunity leads to the quote. */}
+                    {/* `specs/209-quote-led-crm/` R-13, A-4 — a quote's Opportunity leads to the quote. */}
                     <OpportunityLink opportunity={row} label={row.number} />{' '}
                     <span>{row.title}</span>
                   </td>

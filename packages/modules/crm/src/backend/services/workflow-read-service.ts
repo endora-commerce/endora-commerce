@@ -21,7 +21,7 @@ export class WorkflowReadService {
   constructor(private readonly emFactory: () => EntityManager) {}
 
   /** The configured statuses and transitions, as the pure graph. */
-  /** `specs/203-quote-led-crm/` FR-040 — the quote trigger mapping as it stands; reads only, seeds nothing. */
+  /** `specs/209-quote-led-crm/` FR-040 — the quote trigger mapping as it stands; reads only, seeds nothing. */
   async quoteTriggerMappings(): Promise<Array<{ triggerCode: string; opportunityStatusCode: string }>> {
     const rows = await this.emFactory().find(CrmQuoteTriggerMapping, {}, { orderBy: { triggerCode: 'asc' } });
     return rows.map((row) => ({ triggerCode: row.triggerCode, opportunityStatusCode: row.opportunityStatusCode }));

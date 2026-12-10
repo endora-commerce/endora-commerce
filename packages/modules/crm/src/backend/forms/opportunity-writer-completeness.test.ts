@@ -79,7 +79,7 @@ const LEDGERED: Readonly<
   'crm.opportunity.follow_quote': {
     writes: ['organizationId', 'customerAccountId', 'assignedAdminUserId'],
     systemOnly: true,
-    reason: 'Writes the quote’s buyer, contact and owner onto its Opportunity (`specs/203-quote-led-crm/` research R-07): fields that accept no server-enforced kind (D-300.62); a system write CRM alone makes. Not hookable.',
+    reason: 'Writes the quote’s buyer, contact and owner onto its Opportunity (`specs/209-quote-led-crm/` research R-07): fields that accept no server-enforced kind (D-300.62); a system write CRM alone makes. Not hookable.',
   },
   'crm.opportunity.merge_reassign': {
     writes: ['organizationId'],
@@ -124,7 +124,7 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'crm.event_reminder.expire': 'An Event reminder’s delivery state.',
   'crm.event_reminder.claim': 'An Event reminder’s delivery state.',
   'crm.event_reminder.record': 'An Event reminder’s delivery state.',
-  // Feature 203 — the quote-led pairing row: which Opportunity a quote has, and its retries.
+  // Feature 209 — the quote-led pairing row: which Opportunity a quote has, and its retries.
   'crm.quote_opportunity.claim': 'A quote’s pairing row, no field of the set.',
   'crm.quote_opportunity.record_failure': 'A quote’s pairing row, no field of the set.',
   'crm.quote_opportunity.settle': 'A quote’s pairing row, no field of the set.',
@@ -347,7 +347,7 @@ describe('the opportunity field set’s writers are complete (D-300.49)', () => 
   });
 
   it('gives no field an unregistered writer writes a server-enforced kind (I-5)', () => {
-    // D-300.62 confirms the first three; `follow_quote` (`specs/203-quote-led-crm/` T039) is the
+    // D-300.62 confirms the first three; `follow_quote` (`specs/209-quote-led-crm/` T039) is the
     // same kind — a system writer of fields that accept no server-enforced kind — and awaits the
     // checkpoint review's confirmation.
     expect(Object.keys(LEDGERED).sort()).toEqual([

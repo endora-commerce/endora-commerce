@@ -13,7 +13,7 @@ export type CrmQuoteOpportunitySkipReason =
 
 /**
  * The pairing of a quote with its Opportunity in quote-led mode
- * (`specs/203-quote-led-crm/` data-model.md §2, research R-03): one row per quote created in
+ * (`specs/209-quote-led-crm/` data-model.md §2, research R-03): one row per quote created in
  * the mode, written before the Opportunity exists. It is the marker of a quote's Opportunity
  * (FR-048), the retry queue of a failed create (FR-014), the "first response already fired"
  * memory (`sharedTriggerAt`) and the answer the projects module asks (FR-032a).

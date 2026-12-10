@@ -80,7 +80,7 @@ const DEFAULT_TRANSITIONS: ReadonlyArray<readonly [string, string]> = [
 export async function restoreDefaultCrmWorkflow(em: EntityManager): Promise<void> {
   const conn = em.getConnection();
   await conn.execute('delete from "crm_order_status_mappings"');
-  // `specs/203-quote-led-crm/` — the trigger mapping holds its stages (`on delete restrict`), and
+  // `specs/209-quote-led-crm/` — the trigger mapping holds its stages (`on delete restrict`), and
   // the seed mark would stop the next file's switch-on from seeding.
   await conn.execute('delete from "crm_quote_trigger_mappings"');
   await conn.execute('delete from "crm_seed_marks"');

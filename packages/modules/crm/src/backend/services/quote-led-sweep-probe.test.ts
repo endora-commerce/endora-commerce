@@ -9,7 +9,7 @@ import {
 } from './quote-led-sweep-probe.js';
 
 /**
- * `specs/203-quote-led-crm/` — the one bit quote-led mode's sweep asks before a tick (issue #120).
+ * `specs/209-quote-led-crm/` — the one bit quote-led mode's sweep asks before a tick (issue #120).
  * Its row sources are the passes' own predicates; with the mode off only the retry (which
  * abandons) and the retention purge can be work.
  */

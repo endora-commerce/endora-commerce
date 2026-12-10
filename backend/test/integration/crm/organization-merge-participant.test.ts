@@ -58,7 +58,7 @@ describe('Organization merge — the crm participant', () => {
     expect(outcome.moved).toBe(3);
   });
 
-  // `specs/203-quote-led-crm/` T014 — the payer Organization and the quote-led pairing follow too.
+  // `specs/209-quote-led-crm/` T014 — the payer Organization and the quote-led pairing follow too.
   it('re-points the loser as payer and its quote-led pairings (conformance)', async () => {
     const ids = await insertOrganizationPair(h);
     const sql = (q: string, params: unknown[] = []) => h.em().fork().getConnection().execute(q, params);

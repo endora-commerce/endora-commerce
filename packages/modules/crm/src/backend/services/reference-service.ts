@@ -35,7 +35,7 @@ export interface ReferenceServiceDeps {
   /** Whether the reader may read each kind of target in the module that owns it. */
   mayRead: Pick<OwnerReadChecks, 'orders' | 'products' | 'quoteRequests' | 'tasks' | 'projects'>;
   /**
-   * `specs/203-quote-led-crm/` research R-13 — an active quote's Opportunity is named and opened as
+   * `specs/209-quote-led-crm/` research R-13 — an active quote's Opportunity is named and opened as
    * its quote; absent, every Opportunity chip is the CRM's own.
    */
   activeQuotes?: ActiveQuotesOf;

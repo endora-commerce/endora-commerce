@@ -73,7 +73,7 @@ const settings = defineModuleSettingsManifest({
       defaultValue: false,
     },
     {
-      // `specs/203-quote-led-crm/` FR-001, research R-02 — platform-wide, read per use through
+      // `specs/209-quote-led-crm/` FR-001, research R-02 — platform-wide, read per use through
       // `backend/domain/quote-led-mode.ts`, never cached.
       code: CRM_SETTING_CODES.QUOTE_LED_MODE,
       name: 'One opportunity per quote (quote-led mode)',
@@ -214,7 +214,7 @@ export const manifest = defineModuleManifest({
   // e-mail's default subject and body into (User Story 21). `auth`, already
   // here, also answers whether the reminder's recipient is in the Admin UI.
   //
-  // `languages` (`specs/203-quote-led-crm/` FR-044) answers the platform default language a quote
+  // `languages` (`specs/209-quote-led-crm/` FR-044) answers the platform default language a quote
   // trigger's reason sentence is written in, and `_i18n` the trigger labels of the mapping
   // screen, in the bundle of the module that offers each; both declare `nonDeactivatable`, so the
   // edges cost no operator an activation control.
@@ -330,7 +330,7 @@ export const manifest = defineModuleManifest({
         'none. A reference holds its Project by value, so no table of that owner is referenced from ' +
         "this module's schema.",
     },
-    // `specs/203-quote-led-crm/` research R-08 — in quote-led mode a quote's Opportunity joins
+    // `specs/209-quote-led-crm/` research R-08 — in quote-led mode a quote's Opportunity joins
     // and leaves the quote's Project through `projects`' command port.
     {
       moduleId: 'projects',
@@ -447,7 +447,7 @@ export const manifest = defineModuleManifest({
     // Issue #1734 — a saved view of the Opportunities page named as one its owner has.
     { code: 'CRM_SAVED_VIEW_NAME_TAKEN' },
     { code: 'CRM_MESSAGE_IMMUTABLE' },
-    // `specs/203-quote-led-crm/` contracts/admin-api.md §4.
+    // `specs/209-quote-led-crm/` contracts/admin-api.md §4.
     { code: 'CRM_QUOTE_LED_MANAGED', tokens: ['create', 'link', 'owner', 'value', 'managed_field', 'closing_stage', 'delete'] },
     { code: 'CRM_QUOTE_LED_OFF' },
     { code: 'CRM_STATUS_IN_TRIGGER_MAPPING' },
@@ -464,7 +464,7 @@ export const manifest = defineModuleManifest({
         'mapping_unknown_status',
         'mapping_duplicate',
         'mapping_duplicate_order_status',
-        // `specs/203-quote-led-crm/` — the quote trigger mapping, and the `closed` kind
+        // `specs/209-quote-led-crm/` — the quote trigger mapping, and the `closed` kind
         // offered only in quote-led mode (FR-056).
         'trigger_mapping_unknown_status',
         'trigger_mapping_unknown_trigger',
@@ -499,7 +499,7 @@ export const manifest = defineModuleManifest({
       keywords: ['crm', 'opportunity', 'opportunities', 'pipeline'],
       keywordsKey: 'actions.openOpportunities.keywords',
       weight: 320,
-      // `specs/203-quote-led-crm/` FR-032 — in quote-led mode the work starts from the quotes board.
+      // `specs/209-quote-led-crm/` FR-032 — in quote-led mode the work starts from the quotes board.
       whenSetting: { code: 'crm.quote_led_mode', equals: false },
     },
     {
@@ -528,7 +528,7 @@ export const manifest = defineModuleManifest({
       whenSetting: { code: 'crm.quote_led_mode', equals: false },
     },
     {
-      // `specs/203-quote-led-crm/` FR-032 — the same board, named for what it holds in the mode.
+      // `specs/209-quote-led-crm/` FR-032 — the same board, named for what it holds in the mode.
       id: 'open-quotes-board',
       labelKey: 'actions.openQuotesBoard.label',
       descriptionKey: 'actions.openQuotesBoard.description',
@@ -652,7 +652,7 @@ export const manifest = defineModuleManifest({
         // `quote-led-reconcile-service.ts`), each site asking the freeze first.
         freeze: 'guarded',
         phase: 'records',
-        // `specs/203-quote-led-crm/` T014 — the payer Organization and the quote-led pairings follow too.
+        // `specs/209-quote-led-crm/` T014 — the payer Organization and the quote-led pairings follow too.
         references: [
           { entity: 'CrmOpportunity', property: 'organizationId', disposition: 're_point' },
           { entity: 'CrmOpportunity', property: 'payerOrganizationId', disposition: 're_point' },

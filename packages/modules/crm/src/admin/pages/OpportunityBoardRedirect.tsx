@@ -16,7 +16,7 @@ export function OpportunityBoardRedirect(): ReactNode {
   const { search } = useLocation();
   const t = useTranslation('crm');
   const quoteLed = useModulePresence().surfaceFlag('crm.quote_led_mode') === true;
-  // `specs/203-quote-led-crm/` FR-032 — in quote-led mode this is the *Quotes board*'s own
+  // `specs/209-quote-led-crm/` FR-032 — in quote-led mode this is the *Quotes board*'s own
   // address, the one its sidebar row and palette action name: the board is drawn here.
   if (quoteLed) {
     return (

@@ -2,7 +2,7 @@ import type { PermissionReadPort } from '@endora-commerce/contracts';
 import { QUOTE_REQUESTS_READ_PERMISSION } from './owner-read-permissions.js';
 
 /**
- * `specs/203-quote-led-crm/` research R-13 — an active quote's Opportunity is shown on its quote's
+ * `specs/209-quote-led-crm/` research R-13 — an active quote's Opportunity is shown on its quote's
  * page, so a link to it leads there; `mayOpen` says whether the person it is for may open quotes
  * (`rfqs:handle`). Without it the place shows the number as plain text, with no link (A-4).
  */

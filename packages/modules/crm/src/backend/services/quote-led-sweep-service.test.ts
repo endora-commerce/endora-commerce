@@ -8,7 +8,7 @@ import {
   purgeExpiredPairingErrorsCommand,
 } from './quote-led-sweep-service.js';
 
-/** `specs/203-quote-led-crm/` T026 — the sweep's retry branch over a fake bus. */
+/** `specs/209-quote-led-crm/` T026 — the sweep's retry branch over a fake bus. */
 const row = (attempts = 2) => ({ id: 'q', businessId: 'QR-1', organizationId: 'o', state: 'failed' as const, attempts });
 
 function sweep(options: {

@@ -127,7 +127,7 @@ export function StageBar(props: StageBarProps): ReactNode {
     ) : status.kind === 'lost' ? (
       <CircleX aria-hidden="true" className="size-4 shrink-0" />
     ) : status.kind === 'closed' ? (
-      // `specs/203-quote-led-crm/` FR-053 — closed with no outcome (a quote superseded or
+      // `specs/209-quote-led-crm/` FR-053 — closed with no outcome (a quote superseded or
       // discarded): its own mark, never won's or lost's.
       <CircleSlash aria-hidden="true" className="size-4 shrink-0" />
     ) : (

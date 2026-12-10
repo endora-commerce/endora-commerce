@@ -7,7 +7,7 @@ import { OPPORTUNITY_TABS, type OpportunityTabProps } from '../pages/opportunity
 import { useQuoteOpportunity } from './use-quote-opportunity.js';
 
 /**
- * `specs/203-quote-led-crm/` T061, FR-020 – FR-026 (contracts/admin-surfaces.md §5) — the quote's
+ * `specs/209-quote-led-crm/` T061, FR-020 – FR-026 (contracts/admin-surfaces.md §5) — the quote's
  * own Opportunity, worked on the quote's page: its Events, Notes, Internal messages, Attachments
  * and Sales history, each a tab of the quote's record (`quote_request.detail.tabs`).
  *

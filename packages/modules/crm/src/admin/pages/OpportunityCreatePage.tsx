@@ -83,7 +83,7 @@ type CreateValues = {
  * their own panel: they are operator-defined fields, not the field set's (D0).
  */
 /**
- * `specs/203-quote-led-crm/` FR-030 — in quote-led mode nobody creates an Opportunity by hand
+ * `specs/209-quote-led-crm/` FR-030 — in quote-led mode nobody creates an Opportunity by hand
  * (the server refuses it, `create`): the address leads to the Quotes board, which says to start
  * the sale with a new quote. With the mode off it is the create screen it always was.
  */

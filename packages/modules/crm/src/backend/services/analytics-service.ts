@@ -143,7 +143,7 @@ export class AnalyticsService {
   async handlingTime(query: OpportunityAnalyticsQuery): Promise<AnalyticsAnswer<OpportunityHandlingTime>> {
     const timeZone = await this.deps.reportingTimeZone();
     const selection = this.#selection(query, timeZone);
-    // `specs/203-quote-led-crm/` FR-054 — a `closed` (not lost) Opportunity counts in the total
+    // `specs/209-quote-led-crm/` FR-054 — a `closed` (not lost) Opportunity counts in the total
     // only, in neither the won nor the lost split.
     const outcome = { won: { total: 0, count: 0 }, lost: { total: 0, count: 0 }, closed: { total: 0, count: 0 } };
     if (selection) {

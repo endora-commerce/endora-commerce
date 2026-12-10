@@ -21,7 +21,7 @@ import type { QuoteLedGuard } from './quote-led-guard.js';
 import { loadOpportunity } from './opportunity-access.js';
 
 export interface OpportunityAssignmentServiceDeps {
-  /** `specs/203-quote-led-crm/` research R-10 — a quote's owner follows the quote. */
+  /** `specs/209-quote-led-crm/` research R-10 — a quote's owner follows the quote. */
   quoteLed?: Pick<QuoteLedGuard, 'refuseForQuote'>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;

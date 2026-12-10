@@ -240,7 +240,7 @@ const COMPOSERS: Readonly<
   // (`specs/143-crm-sales-opportunities/`, User Story 16). Its five other boot
   // hooks push into registries of modules it declares in `dependencies` — the
   // fourth is the Event reminder e-mail's defaults (User Story 21), the fifth the
-  // quote-led mode's notice in `settings`' registry (`specs/203-quote-led-crm/` FR-002).
+  // quote-led mode's notice in `settings`' registry (`specs/209-quote-led-crm/` FR-002).
   crm: (withOwner, ownerNames) =>
     compose('crm', registerCrm, ownerNames, withOwner, {
       assetReferenceRegistry: { register: () => {} },

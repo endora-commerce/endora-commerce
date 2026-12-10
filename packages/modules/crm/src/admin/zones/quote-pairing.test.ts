@@ -25,7 +25,7 @@ const {
 const { default: quoteOpportunityProps } = await import('./quote-pairing-forward.js');
 
 /**
- * `specs/203-quote-led-crm/` T060 — the quote page's CRM surfaces share one in-flight pairing
+ * `specs/209-quote-led-crm/` T060 — the quote page's CRM surfaces share one in-flight pairing
  * request per quote id, show an Opportunity only for a `created` (or pre-mode `legacy`) pairing,
  * and read a 404 as "nothing to show", never as an error.
  */

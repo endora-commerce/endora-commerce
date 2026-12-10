@@ -5,7 +5,7 @@ import { QUOTE_LED_SEED_KEY } from '../domain/quote-led-seed.js';
 import { anyRowExists, type WorkRows } from './scheduled-work-probe.js';
 
 /**
- * `specs/203-quote-led-crm/` research R-03, R-05, R-07 — the rows each branch of quote-led mode's
+ * `specs/209-quote-led-crm/` research R-03, R-05, R-07 — the rows each branch of quote-led mode's
  * sweep acts on, written once and read both by the branch and by {@link QuoteLedSweepProbe}, so
  * the question asked before a tick cannot drift from the pass it gates (the
  * `event-reminder-service.ts` pattern, issue #120).

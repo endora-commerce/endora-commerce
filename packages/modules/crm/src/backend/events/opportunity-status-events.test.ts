@@ -62,7 +62,7 @@ describe('opportunity status events', () => {
     expect('causeOrderId' in event).toBe(false);
   });
 
-  // `specs/203-quote-led-crm/` §4 — the true kinds and cause beside the legacy fields; until
+  // `specs/209-quote-led-crm/` §4 — the true kinds and cause beside the legacy fields; until
   // the `closed` kind and the `quote_trigger` cause exist they are the same values.
   it('carries the stage kinds and the stage cause beside the legacy fields', () => {
     const event = buildOpportunityStatusEvent(INPUT);
@@ -104,7 +104,7 @@ describe('opportunity status events', () => {
       CRM_EVENTS.CLOSED_V2,
     ]);
     expect(bus.emitted[0]?.payload).toMatchObject({ ...INPUT, number: 'OPP-000007' });
-    // The v1 payload is strict: the guard event's 203 stage fields stay out of it.
+    // The v1 payload is strict: the guard event's 209 stage fields stay out of it.
     expect(OpportunityStatusChangedEventV1Schema.safeParse(bus.emitted[0]?.payload).success).toBe(true);
     expect('fromStageKind' in (bus.emitted[0]?.payload ?? {})).toBe(false);
     expect(OpportunityStatusChangedEventV2Schema.safeParse(bus.emitted[1]?.payload).success).toBe(true);
@@ -120,7 +120,7 @@ describe('opportunity status events', () => {
     });
   });
 
-  // `specs/203-quote-led-crm/` — what a pre-203 consumer reads: `closed` as `lost`, `quote_trigger` as `system`.
+  // `specs/209-quote-led-crm/` — what a pre-209 consumer reads: `closed` as `lost`, `quote_trigger` as `system`.
   it('projects a closed stage and a quote-trigger cause onto the legacy fields; the v1 payloads still parse', () => {
     const bus = recordingBus();
     const event = buildOpportunityStatusEvent({
@@ -150,7 +150,7 @@ describe('opportunity status events', () => {
     expect(closed).toMatchObject({ outcome: 'lost' });
   });
 
-  // `specs/203-quote-led-crm/` T046 — v2 carries the true kind, cause and trigger.
+  // `specs/209-quote-led-crm/` T046 — v2 carries the true kind, cause and trigger.
   it('sends the true kind, cause and trigger on v2, and closed v2 says closed', () => {
     const bus = recordingBus();
     const event = buildOpportunityStatusEvent({

@@ -272,7 +272,7 @@ describe('crm outbound webhooks (US16)', () => {
     expect(byType(CRM_EVENTS.CREATED).length).toBeGreaterThanOrEqual(4);
     expect(byType(CRM_EVENTS.STATUS_CHANGED).length).toBeGreaterThanOrEqual(6);
     expect(byType(CRM_EVENTS.CLOSED).length).toBeGreaterThanOrEqual(3);
-    // `specs/203-quote-led-crm/` T046 — v2 beside v1, for every transition and every closing.
+    // `specs/209-quote-led-crm/` T046 — v2 beside v1, for every transition and every closing.
     expect(byType(CRM_EVENTS.STATUS_CHANGED_V2).length).toBe(byType(CRM_EVENTS.STATUS_CHANGED).length);
     expect(byType(CRM_EVENTS.CLOSED_V2).length).toBe(byType(CRM_EVENTS.CLOSED).length);
     for (const { eventType, payload } of real) {

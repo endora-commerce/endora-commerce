@@ -110,7 +110,7 @@ describe('crm off-state (Constitution XVII)', () => {
     { method: 'PUT', route: `${API}/transitions`, payload: { add: [] } },
     { method: 'PUT', route: `${API}/order-status-mappings`, payload: { mappings: [] } },
     { method: 'PUT', route: `${API}/value-counting-statuses`, payload: { order: [], quoteRequest: [] } },
-    // `specs/203-quote-led-crm/` T033 — the quote trigger mapping.
+    // `specs/209-quote-led-crm/` T033 — the quote trigger mapping.
     { method: 'GET', route: `${API}/quote-requests/:quoteRequestId/pairing` },
     { method: 'GET', route: `${API}/quote-trigger-mappings` },
     { method: 'PUT', route: `${API}/quote-trigger-mappings`, payload: { mappings: [] } },
@@ -901,7 +901,7 @@ describe('crm off-state (Constitution XVII)', () => {
     );
   });
 
-  // `specs/203-quote-led-crm/` T074 (FR-004, US5 2) — quote-led mode switched on has no effect
+  // `specs/209-quote-led-crm/` T074 (FR-004, US5 2) — quote-led mode switched on has no effect
   // while CRM is off: no opportunity, no pairing, and nothing made afterwards for the quotes
   // created meanwhile — neither by the events, which are gone, nor by the sweep's next tick.
   describe('quote-led mode on while crm is off (FR-004)', () => {

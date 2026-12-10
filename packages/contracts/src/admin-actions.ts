@@ -282,7 +282,7 @@ export const ModuleActionSchema = z.object({
     .optional(),
   weight: z.number().int().min(0).max(9999).default(100),
   /**
-   * `specs/203-quote-led-crm/` R-11 — offer the action only while the surface flag `code` is
+   * `specs/209-quote-led-crm/` R-11 — offer the action only while the surface flag `code` is
    * present and equals `equals` (a boolean setting declared `surfaceFlag: true`). A display rule:
    * the target route enforces the setting itself.
    */

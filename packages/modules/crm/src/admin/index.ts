@@ -138,7 +138,7 @@ export const contributions: AdminContributions = {
       section: 'crm',
       weight: 100,
       requiredPermission: READ_PERMISSION,
-      // `specs/203-quote-led-crm/` FR-032 — replaced by *Quotes board* in quote-led mode.
+      // `specs/209-quote-led-crm/` FR-032 — replaced by *Quotes board* in quote-led mode.
       whenSetting: { code: 'crm.quote_led_mode', equals: false },
     },
     {
@@ -189,7 +189,7 @@ export const contributions: AdminContributions = {
     zoneComponent('organization.detail.sales', () => import('./zones/OrganizationOpportunities.js'), { weight: 600, requiredPermission: READ_PERMISSION }),
     zoneComponent('order.detail.sidebar', () => import('./zones/OrderOpportunity.js'), { weight: 600, requiredPermission: READ_PERMISSION }),
     zoneComponent('quote_request.detail.sidebar', () => import('./zones/QuoteRequestOpportunity.js'), { weight: 600, requiredPermission: READ_PERMISSION }),
-    // `specs/203-quote-led-crm/` FR-020 – FR-026 (contracts/admin-surfaces.md §5) — in quote-led
+    // `specs/209-quote-led-crm/` FR-020 – FR-026 (contracts/admin-surfaces.md §5) — in quote-led
     // mode the quote's own Opportunity is worked on the quote's page: five tabs, before the
     // quote's own History (RT11, A-6), drawn only for a quote that has one (`available`, RT16).
     // Ids are `crm.*`: the quote page reserves `history`, and the prefix says whose tab it is.

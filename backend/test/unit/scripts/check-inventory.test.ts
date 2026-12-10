@@ -4710,7 +4710,7 @@ const CHECKS: readonly CheckEntry[] = [
           'record-tab-scopes-unscoped',
         ),
       ),
-      // `specs/203-quote-led-crm/` R-11 — a record-tab forward (RT17) whose
+      // `specs/209-quote-led-crm/` R-11 — a record-tab forward (RT17) whose
       // source is unreadable, one joining a zone to itself, and a `whenSetting`
       // naming a setting no manifest declares as a surface flag.
       'record-tab-forward-unreadable': top(() =>
@@ -12810,7 +12810,7 @@ describe('every red proof enters at the top of the analysis', () => {
       // go blind behind the first's red. Plus both stale directions of its ledger.
       // Plus spec 197 RT15's six record-tab shapes, the warning among them, and
       // layer 2b's `record-tab-scopes-unscoped` (FR-041). Plus
-      // `specs/203-quote-led-crm/` R-11's two forward shapes and
+      // `specs/209-quote-led-crm/` R-11's two forward shapes and
       // `whenSetting-undeclared`.
       'backend/scripts/check-admin-zones.ts': 22,
       // Eight findings and both vacuous-pass proofs. The discriminations —

@@ -22,7 +22,7 @@ export interface WorkflowSectionTab {
   readonly path: string;
   readonly labelKey: string;
   /**
-   * `specs/203-quote-led-crm/` T071 — a tab offered only while a surface flag has this value
+   * `specs/209-quote-led-crm/` T071 — a tab offered only while a surface flag has this value
    * (the *Quote triggers* in quote-led mode). Its route stays declared: reached with the mode off,
    * the section shows the API's own answer.
    */

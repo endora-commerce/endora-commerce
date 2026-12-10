@@ -96,7 +96,7 @@ export class ProjectReadPortService implements ProjectReadPort {
     return row === null ? null : this.#attachOne(await this.#record(row), options);
   }
 
-  /** The link holding a record, if the caller may see its Project (`specs/203-quote-led-crm/` R-08). */
+  /** The link holding a record, if the caller may see its Project (`specs/209-quote-led-crm/` R-08). */
   findLinkByRecord(kind: ProjectRecordKind, id: string): Promise<{ projectId: string; linkId: string } | null> {
     return this.deps.records.findLinkByRecord(kind, id);
   }
