@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expectNoAxeViolations } from '../../helpers/axe';
 import { BOOKS, CATALOG, IDS, PLATFORM_ADMIN, SALES_REP_ACME } from '../../helpers/price-book-fixtures';
@@ -77,13 +77,15 @@ describe('create flow — order and steps', () => {
     expect(screen.getByText('Enter a name.')).toBeInTheDocument();
     await step(1, 'Name and type');
     await user.type(screen.getByLabelText('Name'), 'Winter sale');
+    expect(screen.getByLabelText('Name')).toHaveFocus();
     await user.click(screen.getByRole('radio', { name: /Sale prices/ }));
     await user.click(next());
-    await step(2, 'Currency');
+    expect(await step(2, 'Currency')).toHaveFocus();
     await user.click(next());
     expect(screen.getByText('Choose a currency.')).toBeInTheDocument();
+    expect(next()).toHaveFocus();
     await user.click(screen.getByRole('button', { name: 'Back' }));
-    await step(1, 'Name and type');
+    expect(await step(1, 'Name and type')).toHaveFocus();
     expect(screen.getByLabelText('Name')).toHaveValue('Winter sale');
     expect(screen.getByRole('radio', { name: /Sale prices/ })).toBeChecked();
   });
@@ -113,12 +115,16 @@ describe('create flow — order and steps', () => {
     const priority = screen.getByLabelText('Priority');
     await user.clear(priority);
     await user.type(priority, '5');
+    expect(priority).toHaveFocus();
+    expect(priority).toHaveValue('5');
     fireEvent.change(screen.getByLabelText('Starts'), { target: { value: '2026-11-01T10:00' } });
     fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '2026-10-01T10:00' } });
+    expect(priority).toHaveValue('5');
     await user.click(screen.getByRole('button', { name: 'Create draft' }));
     expect(screen.getByText('The end must be after the start.')).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '2026-12-31T18:00' } });
+    expect(priority).toHaveValue('5');
     await user.click(screen.getByRole('button', { name: 'Create draft' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
     expect(api.post).toHaveBeenCalledWith(B, {
@@ -132,6 +138,82 @@ describe('create flow — order and steps', () => {
       endsAt: new Date('2026-12-31T18:00').toISOString(),
     });
     await waitFor(() => expect(currentLocation()).toBe(`/price-lists/${CREATED.id}`));
+  });
+
+  it('keeps a typed priority after leaving and returning to the schedule step', async () => {
+    const user = userEvent.setup();
+    mountScreen({ path: '/price-lists/new', session: PLATFORM_ADMIN });
+    await throughCurrency(user, 'EUR');
+    await user.click(next());
+    await step(4, 'Audience');
+    await user.click(next());
+    await step(5, 'Schedule and priority');
+    const priority = screen.getByLabelText('Priority');
+    await user.clear(priority);
+    await user.type(priority, '5');
+    await waitFor(() => expect(priority).toHaveValue('5'));
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await step(4, 'Audience')).toHaveFocus();
+    expect(screen.queryByLabelText('Priority')).toBeNull();
+    await user.click(next());
+    expect(await step(5, 'Schedule and priority')).toHaveFocus();
+    expect(screen.getByLabelText('Priority')).toHaveValue('5');
+
+    await user.click(screen.getByRole('button', { name: 'Create draft' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(B, expect.objectContaining({ priority: 5 })));
+  });
+
+  it('does not steal priority focus after the schedule step has rendered', async () => {
+    const user = userEvent.setup();
+    mountScreen({ path: '/price-lists/new', session: PLATFORM_ADMIN });
+    expect(await step(1, 'Name and type')).not.toHaveFocus();
+    await throughCurrency(user, 'EUR');
+    await user.click(next());
+    const audienceHeading = await step(4, 'Audience');
+    await waitFor(() => expect(audienceHeading).toHaveFocus());
+
+    // Intercept the synchronous transition only: the old implementation queues
+    // one heading-focus frame; the fixed one focuses in the committed layout.
+    const frames: FrameRequestCallback[] = [];
+    const scheduler = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.push(callback);
+      return -1;
+    });
+    try {
+      act(() => { fireEvent.click(next()); });
+    } finally {
+      scheduler.mockRestore();
+    }
+    expect(frames.length).toBeLessThanOrEqual(1);
+    const scheduleHeading = await step(5, 'Schedule and priority');
+    if (frames.length === 0) expect(scheduleHeading).toHaveFocus();
+
+    const priority = screen.getByLabelText<HTMLInputElement>('Priority');
+    let clickedWhileFocused = false;
+    let released = false;
+    const releaseOnClick = (): void => {
+      clickedWhileFocused = document.activeElement === priority;
+      released = true;
+      act(() => { for (const callback of frames.splice(0)) callback(performance.now()); });
+    };
+    await user.clear(priority);
+    priority.addEventListener('click', releaseOnClick, { once: true });
+    try {
+      await user.type(priority, '5');
+    } finally {
+      priority.removeEventListener('click', releaseOnClick);
+    }
+    expect(released).toBe(true);
+    expect(clickedWhileFocused).toBe(true);
+    const focusedAfterTyping = document.activeElement === priority;
+    const valueAfterTyping = priority.value;
+    await user.click(screen.getByRole('button', { name: 'Create draft' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post).toHaveBeenCalledWith(B, expect.objectContaining({ priority: 5 }));
+    expect(scheduler).not.toHaveBeenCalled();
+    expect(valueAfterTyping).toBe('5');
+    expect(focusedAfterTyping).toBe(true);
   });
 
   it('picks customer groups for a group book and none for everyone', async () => {
@@ -185,7 +267,7 @@ describe('create flow — order and steps', () => {
     await user.click(next());
     await step(5, 'Schedule and priority');
     await user.click(screen.getByRole('button', { name: 'Create draft' }));
-    await step(3, 'Sales channels');
+    expect(await step(3, 'Sales channels')).toHaveFocus();
     expect(screen.getByRole('alert')).toHaveTextContent('A sales channel in this price book does not offer the book’s currency.');
   });
 });
