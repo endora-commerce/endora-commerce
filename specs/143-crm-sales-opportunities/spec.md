@@ -27,7 +27,7 @@ walked, which is also reflected in changes of the Order's statuses.
 | Term | Meaning |
 | --- | --- |
 | **Opportunity** | A sales opportunity: a record about one Organization that a Sales Rep works from first contact to a won or lost outcome. Polish UI label: *Szansa sprzedażowa*. |
-| **Opportunity Status** | A named, operator-configurable state of an Opportunity. Each Status is *open*, *won* or *lost*; exactly one is the *start* Status. |
+| **Opportunity Status** | A named, operator-configurable state of an Opportunity. Each Status is *open*, *won* or *lost*; exactly one is the *start* Status. *(Amended 2026-12-10 by `specs/203-quote-led-crm/` FR-053 – FR-056: a fourth kind, *closed (not lost)*, closes the Opportunity but counts as neither won nor lost; it is offered only while quote-led mode is on, and a Status that has it keeps it after the mode is switched off.)* |
 | **Workflow** | The set of Opportunity Statuses plus the permitted transitions between them. |
 | **Sales Rep** | An Admin UI user who works Opportunities. Not a new kind of user. |
 | **Linked document** | An Order or a Quote Request attached to an Opportunity. |
@@ -297,6 +297,11 @@ Request, assigned by the default rule, in the start Status.
 5. **Given** the module is switched off, **When** documents are placed, **Then** nothing is
    created, and nothing is created retroactively when it is switched back on.
 
+*(Amended 2026-12-10 by `specs/203-quote-led-crm/` FR-002, FR-010, FR-033: while quote-led mode is on, the
+quote-request auto-create of scenario 2 is replaced by one Opportunity per quote, created by the
+system on every creation path, whatever "create from Quote Requests" says. "Create from Orders" and
+scenario 3 are unchanged. With the mode off, this story is unchanged.)*
+
 ---
 
 ### User Story 10 — Create an Order or a Quote Request from within an Opportunity (Priority: P3)
@@ -317,6 +322,10 @@ creation screen, and confirm the new Order is listed on the Opportunity.
    completes that screen, **Then** the new Quote Request is linked to that Opportunity.
 3. **Given** the CRM module is switched off, **When** Orders and Quote Requests are created
    from their own screens, **Then** they behave exactly as before this feature.
+
+*(Amended 2026-12-10 by `specs/203-quote-led-crm/` FR-030, FR-031: while quote-led mode is on, this story is
+withdrawn: no "Create order" or "Create quote request" is offered from an Opportunity. With the
+mode off, it is unchanged.)*
 
 ---
 
@@ -494,6 +503,11 @@ before this feature.
 4. **Given** a user without permission to see Opportunities, or the CRM module switched off,
    **When** an Order or Quote Request screen is opened, **Then** no panel, heading or empty
    space appears, and the screen is identical to the one without the module.
+
+*(Amended 2026-12-10 by `specs/203-quote-led-crm/` FR-030, FR-031, FR-036: while quote-led mode is on,
+"Link to an opportunity" and "Create opportunity" (scenarios 2 and 3) are withdrawn, and the server
+refuses an operator's create, link and unlink; links made before the mode was on are kept. With the
+mode off, this story is unchanged.)*
 
 ---
 
@@ -1038,6 +1052,9 @@ with a keyboard alone.
   original wording was "Every CRM screen MUST be reachable … from the command palette". As
   built there are four palette actions — open Opportunities, new Opportunity, open the board,
   open analytics; Tags and Workflow configuration are reached from the navigation only.)*
+  *(Amended 2026-12-10 by `specs/203-quote-led-crm/` FR-032: while quote-led mode is on, the Opportunities list
+  is withdrawn from the navigation and the command palette, and the board is named *Quotes board*.
+  With the mode off, this requirement is unchanged.)*
 - **FR-072**: Every user-facing text MUST be available in English and Polish. *(One exception
   as built, caused by the platform rather than by this feature — A-5: the names and
   descriptions of the module's three Settings on the Settings screen are in English only.

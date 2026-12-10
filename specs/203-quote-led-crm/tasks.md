@@ -553,7 +553,7 @@ green by the reviewer, not the author.
 
 ## Checkpoint B — UI review (after Phase 11)
 
-- [ ] T073 Parallel review on a different model than the author: `designer` (UX laws, the quote
+- [x] T073 Parallel review on a different model than the author: `designer` (UX laws, the quote
   page strip, board), `qa-engineer`, `code-reviewer`, `security-engineer` (threat-model items 4, 6).
   Review findings fixed in 428b20117c (QA closed-stage test a2967d2137).
 
@@ -586,8 +586,16 @@ green by the reviewer, not the author.
   `.specify/scripts/bash/update-agent-context.sh` (no new dependency; recent changes only).
 - [ ] T079 [A] Re-run drift (research R-16); rebase; run the checks of plan § *Checks the merge
   request must pass*.
-- [ ] T080 [PO] At acceptance: dated amendment lines in `specs/143-crm-sales-opportunities/spec.md`
-  per spec § *Amendment of 143*.
+- [x] T080 [PO] At acceptance: dated amendment lines in `specs/143-crm-sales-opportunities/spec.md`
+  per spec § *Amendment of 143* (2026-12-10: Vocabulary *Opportunity Status*, User Stories 9, 10
+  and 17, FR-071).
+- [ ] T081 [A] Before merge (acceptance 2026-12-10, FR-023): assert that tags and custom fields are
+  editable from the quote page. (a) `admin/test/modules/crm/linked-opportunity-panel.test.tsx`,
+  quote-led block: with a tag and an opportunity custom-field definition in the answers, a reader
+  with `crm:write` gets the tag picker and the field editor, one with `crm:read` only gets the
+  values and nothing to change. (b) `backend/test/contract/crm/quote-led-refusals.contract.test.ts`:
+  a `customFields` PATCH on a quote's opportunity in the mode answers 200 and stores the value
+  (the test title already claims it; the body asserts only the tags PUT).
 
 **Verification**: `pnpm --filter backend exec vitest run test/integration/crm/quote-led-off-state.test.ts test/integration/crm/off-state.test.ts test/integration/crm/quote-led-switching.test.ts test/integration/quote_requests/crm-privacy.test.ts`;
 `pnpm --filter backend exec vitest run --config vitest.unit.config.ts test/unit/docs/agents-router.test.ts`;
@@ -606,7 +614,7 @@ green by the reviewer, not the author.
 | FR-016 | read port + components (T048, T064) |
 | FR-019 | `party-assign-events`, `quote-led-follow` (T039a, T042) |
 | FR-020, FR-022, FR-024 (tabs) | `admin/test/modules/crm/quote-page-tabs.test.tsx` (T061, T065); the CRM history tab's quote entries `admin/test/modules/crm/history.test.tsx` (T062) |
-| FR-023, FR-024 (panel) | `admin/test/modules/crm/linked-opportunity-panel.test.tsx` (T063, T064) — partial: no test asserts the tags and custom fields editable there with `crm:write` |
+| FR-023, FR-024 (panel) | `admin/test/modules/crm/linked-opportunity-panel.test.tsx` (T063, T064); the editors themselves `tags.test.tsx`, `custom-fields.test.tsx` — partial: their wiring on the quote page with `crm:write`, and the server accepting `customFields` there, are T081 (required before merge) |
 | FR-025 | no screen of its own: `admin/test/modules/crm/quote-led-redirects.test.tsx` (T067); tabs and panel as FR-020, FR-023; title, value and owner as FR-017, FR-018 |
 | FR-021 | `crm-privacy` (T076) |
 | FR-026 | `quote-led-reach` (T043); A-4 plain number `quote-led-plain-number` (T069a) |
@@ -619,4 +627,4 @@ green by the reviewer, not the author.
 | FR-047 | `quote-led-registered-trigger`, command-port (T032, T049) |
 | FR-049 | `quote-led-seed` (T034) |
 | FR-050 – FR-052 | `share-event` (T016) |
-| FR-053 – FR-056 | `quote-led-events`, `analytics`, `workflow` contract, StatusDialog test (T045–T047, T071) |
+| FR-053 – FR-056 | `quote-led-events`, `analytics`, `workflow` contract, `WorkflowConfigPage.test.tsx` (closed kind offered only in the mode) (T045–T047, T071) |
