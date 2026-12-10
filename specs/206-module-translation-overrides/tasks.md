@@ -37,15 +37,15 @@ links back here.
 `packages/modules/carts/src/admin` (one key), `backend/test/unit/_i18n/` · **FRs**: FR-007, FR-014
 (type), FR-015, FR-020–FR-025 (shapes), FR-030–FR-039, contracts for all later WPs.
 
-- [ ] T001 [P] [WP-1] [FR-030, FR-031, FR-036, FR-037] Failing tests `packages/contracts/src/translation-messages.test.ts`: `parseMessage` (placeholders, every tag form, balanced/nested, link-in-link refused, literal `<` in a default), `validateOverride` every code in `contracts/message-format.md` § 4 incl. `pl`, `en`, `ja`, `ar` category sets and an unknown language (`other` only), tag multiset equal in any order.
-- [ ] T002 [P] [WP-1] [FR-015] Failing tests: `selectForm` and the group-fallback helper (`resolvePluralGroup(chain, …)`) never mix languages; English rules used for an English fallback.
-- [ ] T003 [P] [WP-1] [FR-034, FR-039] Failing tests: `renderPlain` (tags dropped, links `text (url)` in mail mode), `renderHtml` (escaped text, values and href; `<strong>`, `<em>`, `<a>`; missing link → text only); no output path emits a tag from message text.
-- [ ] T004 [P] [WP-1] [FR-007, FR-014] Failing tests: `TranslationLanguageSchema`, `translationLanguageOf('de-AT') === 'de'`.
-- [ ] T005 [P] [WP-1] Failing schema tests `packages/contracts/src/translation-overrides.test.ts` for every request/response in `contracts/http-api.md` and the `i18n.overridesDir` manifest field (`modules.ts`).
-- [ ] T006 [WP-1] Implement `packages/contracts/src/translation-messages.ts` (pure, no dependency) and export it.
-- [ ] T007 [WP-1] Implement `packages/contracts/src/translation-overrides.ts`, `TranslationLanguageSchema` in `platform-language.ts` (keep `SupportedLanguageSchema` unchanged), `i18n.overridesDir` in `modules.ts`, the event payload type for `i18n.translations.changed`.
-- [ ] T008 [WP-1] Failing test `backend/test/unit/_i18n/bundle-message-format.test.ts` over every registered bundle: no key is both message and group base; every group has `.other`; tag multisets agree across languages; no invalid tag token. Then rename `carts` `minicart.item_count_one/_other` → `minicart.item_count.one/.other` in both bundles and its one admin call site.
-- [ ] T009 [WP-1] Changeset (contracts, carts: minor/patch); upgrade note "module and overlay authors": the format contract (tags, plural groups) and the `carts` key rename, EN + PL.
+- [x] T001 [P] [WP-1] [FR-030, FR-031, FR-036, FR-037] Failing tests `packages/contracts/src/translation-messages.test.ts`: `parseMessage` (placeholders, every tag form, balanced/nested, link-in-link refused, literal `<` in a default), `validateOverride` every code in `contracts/message-format.md` § 4 incl. `pl`, `en`, `ja`, `ar` category sets and an unknown language (`other` only), tag multiset equal in any order.
+- [x] T002 [P] [WP-1] [FR-015] Failing tests: `selectForm` and the group-fallback helper (`resolvePluralGroup(chain, …)`) never mix languages; English rules used for an English fallback.
+- [x] T003 [P] [WP-1] [FR-034, FR-039] Failing tests: `renderPlain` (tags dropped, links `text (url)` in mail mode), `renderHtml` (escaped text, values and href; `<strong>`, `<em>`, `<a>`; missing link → text only); no output path emits a tag from message text.
+- [x] T004 [P] [WP-1] [FR-007, FR-014] Failing tests: `TranslationLanguageSchema`, `translationLanguageOf('de-AT') === 'de'`.
+- [x] T005 [P] [WP-1] Failing schema tests `packages/contracts/src/translation-overrides.test.ts` for every request/response in `contracts/http-api.md` and the `i18n.overridesDir` manifest field (`modules.ts`).
+- [x] T006 [WP-1] Implement `packages/contracts/src/translation-messages.ts` (pure, no dependency) and export it.
+- [x] T007 [WP-1] Implement `packages/contracts/src/translation-overrides.ts`, `TranslationLanguageSchema` in `platform-language.ts` (keep `SupportedLanguageSchema` unchanged), `i18n.overridesDir` in `modules.ts`, the event payload type for `i18n.translations.changed`.
+- [x] T008 [WP-1] Failing test `backend/test/unit/_i18n/bundle-message-format.test.ts` over every registered bundle: no key is both message and group base (a group = English `.other` plus another category; a lone `.other` is a message); no `K_one`/`K_other` underscore spelling; tag multisets agree across languages; no invalid tag token. Then rename `carts` `minicart.item_count_one/_other` → `minicart.item_count.one/.other` in both bundles (no call site exists), `product_feeds` `builder.needsAttention` → `.other`, and drop the unused `pwa` `push.queued`.
+- [x] T009 [WP-1] Changeset (contracts, carts: minor/patch); upgrade note "module and overlay authors": the format contract (tags, plural groups) and the `carts` key rename, EN + PL.
 
 **Verify**: `pnpm --filter @endora-commerce/contracts run test`;
 `pnpm --filter backend exec vitest run test/unit/_i18n/`.

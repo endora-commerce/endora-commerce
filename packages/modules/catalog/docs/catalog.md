@@ -424,9 +424,18 @@ entry is **— Select a view —**, and two buttons beside it: **Save view** and
 events are also offered to outbound webhooks (next section);
 `attribute.updated.v1` is not.
 
-`category.updated.v1` and `category.content.updated.v1` both flush the
-storefront's category cache; the first also re-indexes the products of the
-changed category's subtree.
+`category.created.v1`, `category.updated.v1`, `category.deleted.v1` and
+`category.content.updated.v1` all flush the storefront's category cache.
+`category.updated.v1` also re-indexes the products of the changed category's
+subtree, and `category.deleted.v1` the products of the deleted category, whose
+search documents then no longer carry its slug. The payload of each is the
+category id (`categoryId`); the schemas of the create and delete events are
+`categoryCreatedEventSchema` and `categoryDeletedEventSchema` in
+`@endora-commerce/contracts`.
+
+A new category is bound to the default sales channel in the same transaction
+that creates it: a create that fails leaves neither the category nor the
+membership behind, and repeating it with the same slug succeeds.
 
 ## Events offered to outbound webhooks
 

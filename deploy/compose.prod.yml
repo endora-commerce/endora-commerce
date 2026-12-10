@@ -6,7 +6,7 @@
 #
 #   host nginx (TLS via certbot)
 #     ├─ https://${STOREFRONT_DOMAIN} → ${STOREFRONT_HOST_PORT} → storefront:3000
-#     ├─ https://${ADMIN_DOMAIN}      → ${ADMIN_HOST_PORT}      → admin:80
+#     ├─ https://${ADMIN_DOMAIN}      → ${ADMIN_HOST_PORT}      → admin:8080
 #     └─ https://${API_DOMAIN}        → ${API_HOST_PORT}        → backend:3001
 #
 # This stack does NOT terminate TLS. The host's own nginx does (Let's Encrypt via
@@ -295,12 +295,12 @@ services:
     restart: unless-stopped
     # Published on loopback only — the host nginx proxies ${ADMIN_DOMAIN} here.
     ports:
-      - '${ADMIN_HOST_PORT:-127.0.0.1:8080}:80'
+      - '${ADMIN_HOST_PORT:-127.0.0.1:8080}:8080'
     networks:
       # admin is a static SPA and talks to the API from the browser.
       - internal
     healthcheck:
-      test: ['CMD', 'wget', '--quiet', '--spider', 'http://127.0.0.1:80/']
+      test: ['CMD', 'wget', '--quiet', '--spider', 'http://127.0.0.1:8080/']
       interval: 10s
       timeout: 3s
       retries: 6

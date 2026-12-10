@@ -1,5 +1,7 @@
 import {
   COMMAND_OBSERVE_MAX_IN_FLIGHT,
+  CommandMiddlewareDeclarationSchema,
+  assertCommandMiddlewareRules,
   commandActionFiltersOverlap,
   commandMiddlewareTimeoutMs,
   type CommandMiddlewareDeclaration,
@@ -242,6 +244,7 @@ export class CommandMiddlewareRegistry {
 
     const composed = (moduleId: string): boolean => Object.prototype.hasOwnProperty.call(input.origins, moduleId);
     const declarations = new Map<string, CommandMiddlewareDeclaration & { readonly moduleId: string }>();
+    const declaredByModule = new Map<string, CommandMiddlewareDeclaration[]>();
     for (const declaration of input.declarations) {
       if (!composed(declaration.moduleId)) continue;
       // D-296.3 — first, so a package declaring an `admit` hears the rule it
@@ -249,7 +252,17 @@ export class CommandMiddlewareRegistry {
       if (declaration.phase === 'admit' && input.origins[declaration.moduleId] === 'package') {
         throw new CommandMiddlewareOriginError(declaration.moduleId, declaration.id);
       }
+      const checked = checkedDeclaration(declaration);
+      const ofModule = declaredByModule.get(declaration.moduleId);
+      if (ofModule === undefined) declaredByModule.set(declaration.moduleId, [checked]);
+      else ofModule.push(checked);
       declarations.set(`${declaration.moduleId}\0${declaration.id}`, declaration);
+    }
+    // Issue #1977 — the manifest rules `defineModuleManifest` applies, applied
+    // again to what is composed: a manifest written as a plain object never
+    // passed through it, and the root reads declarations as they are.
+    for (const [moduleId, commandMiddleware] of declaredByModule) {
+      assertCommandMiddlewareRules({ id: moduleId, commandMiddleware });
     }
 
     const registered = new Set<string>();
@@ -583,6 +596,25 @@ export class CommandMiddlewareRegistry {
     // Shutdown flush (issue #1978): emit any pending count without waiting out the window.
     for (const entry of this.#observers) this.#emitDropped(entry, Date.now());
   }
+}
+
+/**
+ * `declaration` as `CommandMiddlewareDeclarationSchema` accepts it — kebab-case
+ * id, a known phase, the action-filter grammar, a positive integer budget and
+ * no other key — or a refusal naming its module and middleware (issue #1977).
+ */
+function checkedDeclaration(
+  declaration: CommandMiddlewareDeclaration & { readonly moduleId: string },
+): CommandMiddlewareDeclaration {
+  const { moduleId, ...shape } = declaration;
+  const parsed = CommandMiddlewareDeclarationSchema.safeParse(shape);
+  if (parsed.success) return parsed.data;
+  const problems = parsed.error.issues.map((issue) => `${issue.path.map(String).join('.') || '(declaration)'}: ${issue.message}`);
+  throw new Error(
+    `[command-middleware] module '${moduleId}' declares command middleware '${String(shape.id)}' in a shape ` +
+      `the manifest schema refuses (${problems.join('; ')}). Correct the manifest's \`commandMiddleware\`; ` +
+      'building it with defineModuleManifest reports this when the manifest loads.',
+  );
 }
 
 const NO_ERASURES: ReadonlySet<string> = new Set();
