@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { isoDateTimeSchema } from './common.js';
 import { dataEnvelope } from './envelopes.js';
 import { TranslationLanguageSchema, type TranslationLanguage } from './platform-language.js';
-import { PLURAL_CATEGORIES, TRANSLATION_FINDING_CODES } from './translation-messages.js';
+import { PLURAL_CATEGORIES, TRANSLATION_FINDING_CODES, TRANSLATION_FORM_MAX_CHARACTERS } from './translation-messages.js';
 
 // ---------------------------------------------------------------------------
 // Vocabulary
@@ -40,7 +40,15 @@ export const PluralCategorySchema = z.enum(PLURAL_CATEGORIES);
  * category for a plural group. Which categories a language requires is
  * `validateOverride`'s finding (`PLURAL_FORM_MISSING`, 422), not this schema's.
  */
-export const TranslationFormsSchema = z.partialRecord(PluralCategorySchema, z.string());
+export const TranslationFormsSchema = z.partialRecord(
+  PluralCategorySchema,
+  z.string().refine(
+    // `TOO_LONG`'s limit, in characters (code points). The code-unit bound is
+    // checked first, so an oversized body is refused without being walked.
+    (text) => text.length <= 2 * TRANSLATION_FORM_MAX_CHARACTERS && [...text].length <= TRANSLATION_FORM_MAX_CHARACTERS,
+    { message: `A form holds at most ${TRANSLATION_FORM_MAX_CHARACTERS} characters.` },
+  ),
+);
 export type TranslationForms = z.infer<typeof TranslationFormsSchema>;
 
 /**
@@ -154,6 +162,14 @@ export const ListTranslationsResponseSchema = dataEnvelope(
     total: z.number().int().nonnegative(),
     page: z.number().int().min(1),
     pageSize: z.number().int().min(1).max(TRANSLATION_LIST_PAGE_SIZE_MAX),
+    /**
+     * `surface=storefront` only (WP-7): the stored copy of the storefront catalogue the rows
+     * come from — when it was read (`null`: never), and whether the storefront answered the
+     * last time it was asked. `reachable: false` is the editor's "last known texts" notice.
+     */
+    storefrontCatalogue: z
+      .object({ fetchedAt: isoDateTimeSchema.nullable(), reachable: z.boolean() })
+      .optional(),
   }),
 );
 export type ListTranslationsResponse = z.infer<typeof ListTranslationsResponseSchema>;

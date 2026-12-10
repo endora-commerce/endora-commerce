@@ -62,7 +62,15 @@ function build(stored: AdminSearchStoredConfiguration, present: (moduleId: strin
       }),
     },
     settingsAdmin: { setValueForAllChannels },
-    i18n: { translate: async (moduleId, key, language) => `${language}:${moduleId}.${key}` },
+    i18n: {
+      translate: async (moduleId, key, language) => `${language}:${moduleId}.${key}`,
+      translatePlural: async () => {
+        throw new Error('translatePlural is not used here');
+      },
+      translateRich: async () => {
+        throw new Error('translateRich is not used here');
+      },
+    },
   });
   return { service, setValueForAllChannels, current: () => current };
 }

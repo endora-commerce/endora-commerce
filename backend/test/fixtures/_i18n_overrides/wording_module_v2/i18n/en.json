@@ -1,0 +1,6 @@
+{
+  "order.title": "Order",
+  "order.shipped": "Order {number} has shipped",
+  "order.greeting": "Hello {firstName}",
+  "order.lines": "Lines"
+}

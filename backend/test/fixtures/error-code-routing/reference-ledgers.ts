@@ -2904,6 +2904,36 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       "language the request's sales channel does not offer (422). The route and the check are " +
       "`customers`' own, and the reader is the buyer on their account page.",
   },
+  // `specs/206-module-translation-overrides/` WP-2 — the override core.
+  I18N_OVERRIDES_NOT_OFFERED: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 206 WP-2 (FR-005) for a core module or an installed package declaring ' +
+      '`i18n.overridesDir`, which only an overlay module may: refused where the resolved manifest ' +
+      'set is assembled, naming every offender. Raised by the platform, so it sits in the platform block.',
+  },
+  TRANSLATION_LANGUAGE_DISABLED: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 206 WP-2 (FR-013) for a well-formed language code that is not an enabled ' +
+      'translation language (422) — the admin preferred-language write today, the override writes ' +
+      'of WP-3 next. Sits in the platform block.',
+  },
+  // `specs/206-module-translation-overrides/` WP-3 — the translations editor.
+  TRANSLATION_OVERRIDE_INVALID: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 206 WP-3 (FR-030) for an override the validator refuses (422), the findings ' +
+      'in `details.findings` — the editor save today, the CSV import of WP-9 next. Sits in the ' +
+      'platform block.',
+  },
+  // `specs/206-module-translation-overrides/` WP-7 — the storefront surface.
+  STOREFRONT_CATALOGUE_UNAVAILABLE: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 206 WP-7 (FR-003) for a refresh of the storefront key catalogue that could not ' +
+      'read the running storefront (502); the stored copy stays. Sits in the platform block.',
+  },
 };
 
 /**
@@ -4132,5 +4162,40 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'explicit T3 declaration that happens to have one raiser today. `product_feeds` is ' +
       'that raiser; the noun is a request budget, which the platform imposes and no module ' +
       'owns.',
+  },
+
+  // ---- Spec 206 (WP-2) — module translation overrides (2).
+  I18N_OVERRIDES_NOT_OFFERED: {
+    tier: 'T3',
+    reason:
+      'A module manifest declaring `i18n.overridesDir` when it is not an overlay module. The noun ' +
+      'is a manifest declaration, which the platform resolves for every module before any of them ' +
+      'composes — the refusal names modules of any owner, so no module owns it.',
+  },
+  TRANSLATION_LANGUAGE_DISABLED: {
+    tier: 'T3',
+    reason:
+      'A language code that is not an enabled translation language. The noun is a translation ' +
+      'language, which `languages` (whether the row is active) and the platform\'s translation ' +
+      'layer (whether any text is served in it) both claim — two claimants, so by D-122 neither owns it.',
+  },
+
+  // ---- Spec 206 (WP-3) — the translations editor (1).
+  TRANSLATION_OVERRIDE_INVALID: {
+    tier: 'T3',
+    reason:
+      'An override text the validator refuses. The noun is a translated text of a key, and the key ' +
+      'belongs to whichever module ships it — every module\'s keys can be overridden, so the refusal ' +
+      'is about texts of any owner and no module owns it. The platform\'s translation layer validates ' +
+      'it with the contracts\' `validateOverride`.',
+  },
+
+  // ---- Spec 206 (WP-7) — the storefront surface (1).
+  STOREFRONT_CATALOGUE_UNAVAILABLE: {
+    tier: 'T3',
+    reason:
+      'The storefront key catalogue could not be read from the running storefront. The noun is the ' +
+      'storefront\'s message catalogue, which the storefront app ships and the platform\'s translation ' +
+      'layer copies — no backend module owns the storefront, so no module owns the refusal.',
   },
 };

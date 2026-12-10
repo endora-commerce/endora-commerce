@@ -1,0 +1,10 @@
+{
+  "order.title": "Zamówienie",
+  "order.shipped": "Zamówienie {number} zostało wysłane",
+  "order.greeting": "Dzień dobry, {name}",
+  "order.terms": "Przeczytaj <link>regulamin</link>",
+  "order.lines.one": "{count} pozycja",
+  "order.lines.few": "{count} pozycje",
+  "order.lines.many": "{count} pozycji",
+  "order.lines.other": "{count} pozycji"
+}

@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { CustomerSessionRequiredError, ERROR_CODES, isAmountPrecisionIssue, isLineQuantityExceededIssue, isUnitPricePrecisionIssue, LINE_QUANTITY_MAX, type ErrorCode, type ErrorEnvelope, type ModuleErrorCode, type SupportedLanguage } from '@endora-commerce/contracts';
+import { CustomerSessionRequiredError, ERROR_CODES, isAmountPrecisionIssue, isLineQuantityExceededIssue, isUnitPricePrecisionIssue, LINE_QUANTITY_MAX, type ErrorCode, type ErrorEnvelope, type ModuleErrorCode, type TranslationLanguage } from '@endora-commerce/contracts';
 import { ZodError, type core as zodCore } from 'zod';
 import { hasZodFastifySchemaValidationErrors } from '@fastify/type-provider-zod';
 import { OrgWriteOutOfScopeError } from '../tenancy/tenant-context.js';
@@ -111,7 +111,7 @@ export interface ErrorEnvelopeOptions {
   translateErrorMessage?: (args: {
     moduleId: string;
     key: string;
-    language: SupportedLanguage;
+    language: TranslationLanguage;
     originalMessage: string;
     /**
      * Values for the `{placeholder}`s in the sentence, read off the error's
@@ -143,7 +143,7 @@ export interface ErrorEnvelopeOptions {
    * because both roots' closures returned `null` for a non-admin actor — issue
    * #234, and the reason the constant is no longer called "admin".
    */
-  resolvePreferredLanguage?: (request: FastifyRequest) => Promise<SupportedLanguage | null | undefined>;
+  resolvePreferredLanguage?: (request: FastifyRequest) => Promise<TranslationLanguage | null | undefined>;
 }
 
 export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelopeOptions = {}): void {
@@ -452,7 +452,7 @@ async function localizeErrorEnvelope(
   payload: ErrorEnvelope,
   request: FastifyRequest,
   reply: FastifyReply,
-  responseLanguage: (request: FastifyRequest) => Promise<SupportedLanguage>,
+  responseLanguage: (request: FastifyRequest) => Promise<TranslationLanguage>,
 ): Promise<ErrorEnvelope> {
   // Narrowing only: the hook already refused a composition that injects no
   // translator, and this is the same `options` object.
@@ -564,7 +564,7 @@ async function localizeErrorEnvelope(
 async function localizeDetails(
   translate: NonNullable<ErrorEnvelopeOptions['translateErrorMessage']>,
   details: ErrorEnvelope['error']['details'],
-  language: SupportedLanguage,
+  language: TranslationLanguage,
   request: FastifyRequest,
 ): Promise<ErrorEnvelope['error']['details']> {
   if (!Array.isArray(details) || !details.some((entry) => localizableMessageRef(entry) !== undefined)) return details;

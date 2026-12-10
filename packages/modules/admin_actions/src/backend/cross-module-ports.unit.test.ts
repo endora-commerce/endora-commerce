@@ -79,6 +79,12 @@ describe('admin_actions — the cross-module demand is two ports and a registry 
     // `_i18n`'s published resolver. Two arguments and a language — not the
     // service class, which also installs bundles and computes coverage.
     const i18n: AdminI18nTranslatePort = {
+      translatePlural: async () => {
+        throw new Error('translatePlural is not used here');
+      },
+      translateRich: async () => {
+        throw new Error('translateRich is not used here');
+      },
       translate: async (moduleId, key, language) => {
         if (key === 'actions.open.description') return `${moduleId}.${key}`;
         return `${language}:${moduleId}/${key}`;
@@ -137,6 +143,12 @@ describe('admin_actions — the cross-module demand is two ports and a registry 
 
   it('hides a deactivated module without asking either port about it', async () => {
     const i18n: AdminI18nTranslatePort = {
+      translatePlural: async () => {
+        throw new Error('translatePlural is not used here');
+      },
+      translateRich: async () => {
+        throw new Error('translateRich is not used here');
+      },
       translate: async (moduleId, key) => `${moduleId}/${key}`,
     };
     const permissions: PermissionReadPort = {
@@ -214,7 +226,15 @@ describe('admin_actions — the cross-module demand is two ports and a registry 
       orm: undefined as never,
       emFactory: em,
       registry,
-      i18nService: { translate: async (m, k) => `${m}/${k}` },
+      i18nService: {
+        translate: async (m, k) => `${m}/${k}`,
+        translatePlural: async () => {
+          throw new Error('translatePlural is not used here');
+        },
+        translateRich: async () => {
+          throw new Error('translateRich is not used here');
+        },
+      },
       permissionService: {
         listPermissions: async () => [],
         resolveRole: async () => {

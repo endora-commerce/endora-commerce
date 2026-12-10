@@ -103,6 +103,17 @@ function build(): Harness {
       reconciles += 1;
       return { modules: new Map() };
     }),
+    // Spec 206 — the boot hook arms the translation-change subscriber on the
+    // composition's shared connection; an inert stand-in that has finished its
+    // handshake and never delivers.
+    redis: asValue({ publish: async () => 0 }),
+    redisSubscriber: asValue({
+      status: 'ready',
+      subscribe: async () => 1,
+      on: () => undefined,
+      once: () => undefined,
+      removeListener: () => undefined,
+    }),
     // The route registrar reads these; neither is exercised by a reconcile.
     adminUserService: asValue({} as never),
     requireAdmin: asValue(() => async () => undefined),

@@ -83,6 +83,7 @@ function requestMetaOf(request: FastifyRequest): RequestMeta {
     requestId: request.id ? String(request.id) : null,
     ipAddress: request.ip ?? null,
     userAgent: Array.isArray(userAgent) ? (userAgent[0] ?? null) : (userAgent ?? null),
+    path: typeof request.url === 'string' ? (request.url.split('?')[0] ?? null) : null,
   };
 }
 
