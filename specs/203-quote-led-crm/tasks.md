@@ -563,26 +563,26 @@ green by the reviewer, not the author.
 
 ## Phase 12 — Off state, privacy, docs, release (A, then C for docs screenshots if any)
 
-- [ ] T074 [A] Off-state (FR-003, US5 1, SC-005): `BT/integration/crm/quote-led-off-state.test.ts`
+- [x] T074 [A] Off-state (FR-003, US5 1, SC-005): `BT/integration/crm/quote-led-off-state.test.ts`
   — mode off: every creation path behaves as `auto-create.test.ts` expects; responses carry no new
   key; no CRM reaction to any quote event; the new in-process quote events emitted and consumed
   by nothing (A-1); v1 payloads unchanged; v2 present and never carrying `closed` or
   `quote_trigger` (A-9); no pairing rows; trigger routes 409; `closed` not offered; nav/palette
   declarations evaluate to today's set. Extend `BT/integration/crm/off-state.test.ts` for CRM off
   with the mode on (FR-004, US5 2).
-- [ ] T075 [A] Switching (US5 3–5, FR-005): `BT/integration/crm/quote-led-switching.test.ts` — on,
+- [x] T075 [A] Switching (US5 3–5, FR-005): `BT/integration/crm/quote-led-switching.test.ts` — on,
   pair, off (pairs kept, ordinary: listed, owner change and linking back allowed, triggers ignored),
   on again (old pairs quote-led again, new quotes paired, quotes created while off not paired).
-- [ ] T076 [A] Privacy (FR-021, SC-006): `BT/integration/quote_requests/crm-privacy.test.ts` — a
+- [x] T076 [A] Privacy (FR-021, SC-006): `BT/integration/quote_requests/crm-privacy.test.ts` — a
   paired quote with a note, a message and an attachment named `source-inquiry.pdf`: the storefront
   quote routes, the customer events projection, the customer quote e-mails (rendered templates),
   the PDF data builder, the quote export if one exists, and the `rfq.*` webhook payloads contain
   none of them; the CRM attachment download route answers 403 without `crm:read` and no quote-side
   file URL resolves to it.
-- [ ] T077 [A] Docs: `packages/modules/crm/docs/` (en + pl) quote-led mode section; upgrade note
+- [x] T077 [A] Docs: `packages/modules/crm/docs/` (en + pl) quote-led mode section; upgrade note
   `docs/docs/upgrading-an-instance/<next>.md` (+ pl): the setting, the v2 events and legacy
   projection, the deprecations, admin kind widening, the seeded stages and edges.
-- [ ] T078 [A] Regenerate: `composer:generate`, `manifests:generate`, `pnpm install --lockfile-only`;
+- [x] T078 [A] Regenerate: `composer:generate`, `manifests:generate`, `pnpm install --lockfile-only`;
   `.specify/scripts/bash/update-agent-context.sh` (no new dependency; recent changes only).
 - [ ] T079 [A] Re-run drift (research R-16); rebase; run the checks of plan § *Checks the merge
   request must pass*.
