@@ -21,7 +21,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import { TEST_ADMIN_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { CustomerAccount, Webhook } from '../../helpers/package-entities.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import type { WebhookJobData } from '../../../../packages/modules/webhooks/src/backend/services/webhook-queue.js';
@@ -301,7 +301,9 @@ describe('crm quote-led mode off — today’s behaviour (FR-003, US5 1)', () =>
         opportunityId,
       ]);
       await share(draft);
-      await assign(draft, TEST_ADMIN_ID);
+      // The operator's draft is already assigned to its creator (TEST_ADMIN_ID), and a no-op
+      // assign sends no rfq.assigned.v1: hand it to the rep, a real change.
+      await assign(draft, rep.adminUserId);
       await changeContact(draft);
       expect(
         await sql(`select "status_code", "assigned_admin_user_id", "customer_account_id" from "crm_opportunities" where "id" = ?`, [
