@@ -700,6 +700,47 @@ too, the customer reply only the groups that hold a line. The published read
 port `quoteRequestReadPort.listItems` answers each line's `group` and
 `position`, in display order.
 
+## Line descriptions and separators {#line-descriptions-and-separators}
+
+A representative can give a quote line a **description** — the line's specification for the
+customer, separate from the customer's own line note — and place **separators** among the
+lines: titled bands such as *Ground floor* or *Option B* that split a long quote without being
+a line themselves. A separator has no price, quantity or total, so no total, discount or
+share check ever counts it.
+
+- **Description.** Plain text, trimmed, up to 2 000 characters; an empty one is none. A line
+  split off another (`splitFromId`) copies its description unless the body sends one. A line
+  the body sends without the key keeps the stored description.
+- **Separator.** A title of 1 to 120 characters (trimmed), placed before the `lineIndex`-th line
+  of its group's section (`groupKey`, `null` for the ungrouped lines), or after the section's
+  last line when `lineIndex` equals the section's line count. A quote holds at most **100**.
+  Deleting a group moves its separators to the end of the ungrouped lines.
+
+**Saving.** Both are saved with the lines, in the same write as the grouping, and a save that
+changes only them is a revision like any other. The audit entry records how many separators
+and described lines there were before and after (`separatorCount`, `lineDescriptionCount`),
+never their text; the revisions and the *History* tab name each change — *description
+changed* (old → new), *separator added*, *removed*, *renamed* and *moved to another group*,
+and a reorder as *order changed*.
+
+**What the customer sees.** The storefront quote shows each description under its line, after
+the customer's note, labelled *Description*, and each separator as a band at its place, in a
+grouped or a flat quote. A separator in a group that holds no line is hidden together with
+that group. Neither is editable by the customer: a customer request carrying
+`lineDescription` or `separators` stores nothing, and a customer's own draft edit keeps each
+line's description and re-anchors the separators to the lines it keeps. **The PDF** prints
+both — see *Quote PDF*. Converting to an order copies neither.
+
+**API.** `POST /api/v1/admin/quote-requests` and `PATCH /api/v1/admin/quote-requests/:id`
+accept per line an optional `lineDescription` (`null` clears it) and an optional `separators`
+list — the whole set, each `{ id?, title, groupKey, lineIndex }` (`id` keeps a stored
+separator, one without is created, a stored one left out is deleted). Without `separators`
+the stored ones are kept and follow their lines. `separators` without `items` answers `400`;
+so does a `lineIndex` past its section, a `groupKey` naming no group, and an `id` that is not a
+separator of this quote — each at its own `separators.<i>.<key>` path. Every reply carries per
+line `lineDescription` and the top-level `separators` (`{ id, title, groupId, lineIndex,
+ordinal }`); the customer reply leaves out the separators of a group with no line.
+
 ## Order minimums and packaging units
 
 Quote requests apply the catalogue's minimum order quantities — the product's
@@ -1200,6 +1241,14 @@ template can print the quote flat or group it by a field instead (the Line
 items table's *Grouping* setting, on the Document templates page). A quote with
 no group prints exactly as before. While **Document templates** is switched
 off there is no PDF, as above, and the grouping on every screen is unaffected.
+
+**Descriptions and separators on the PDF.** A line's description prints in the
+detail row under the line, labelled *Description* (*Opis*), after the customer's
+note; each separator prints as a bold row across the table at its place — in
+a grouped quote and in a flat one, never in a table grouped by a field. A
+separator of a group with no line is not printed. Both print exactly as typed.
+Stored templates gain the description at the upgrade where their detail row
+allows it — see *Line items table* on the Document templates page.
 
 **Sending.** *Send PDF to customer* preselects the requesting customer's e-mail
 address. The representative may remove it and add other addresses — any

@@ -646,6 +646,46 @@ w kolejności wyświetlania — odpowiedź dla administratora wymienia także pu
 klienta tylko grupy, które mają pozycję. Publikowany port odczytu `quoteRequestReadPort.listItems`
 zwraca `group` i `position` każdej pozycji, w kolejności wyświetlania.
 
+## Opisy pozycji i separatory {#line-descriptions-and-separators}
+
+Handlowiec może dodać do pozycji oferty **opis** — specyfikację pozycji dla klienta, odrębną od
+uwagi, którą do pozycji wpisał klient — oraz wstawić między pozycje **separatory**: belki z
+tytułem, np. *Parter* albo *Wariant B*, które dzielą długą ofertę, nie będąc pozycją. Separator
+nie ma ceny, ilości ani wartości, więc nie wchodzi do żadnej sumy, rabatu ani sprawdzenia przy
+udostępnianiu.
+
+- **Opis.** Zwykły tekst, przycięty, do 2 000 znaków; pusty oznacza brak opisu. Pozycja
+  wydzielona z innej (`splitFromId`) przejmuje jej opis, chyba że treść żądania podaje własny.
+  Pozycja przesłana bez tego klucza zachowuje zapisany opis.
+- **Separator.** Tytuł od 1 do 120 znaków (przycięty), umieszczony przed pozycją o numerze
+  `lineIndex` w sekcji swojej grupy (`groupKey`, `null` dla pozycji bez grupy) albo po ostatniej
+  pozycji sekcji, gdy `lineIndex` równa się liczbie jej pozycji. Oferta mieści najwyżej **100**
+  separatorów. Usunięcie grupy przenosi jej separatory na koniec pozycji bez grupy.
+
+**Zapis.** Oba zapisują się razem z pozycjami, w tym samym zapisie co grupy; zapis, który zmienia
+tylko je, jest rewizją jak każda inna. Wpis audytu podaje, ile było separatorów i opisanych
+pozycji przed i po zmianie (`separatorCount`, `lineDescriptionCount`), nigdy ich treści; rewizje
+i zakładka *Historia* nazywają każdą zmianę — *zmieniono opis* (stary → nowy), *dodano*,
+*usunięto*, *zmieniono nazwę* i *przeniesiono do innej grupy* separatora, a zmianę kolejności
+jako *zmieniono kolejność*.
+
+**Co widzi klient.** Oferta w sklepie pokazuje opis pod pozycją, po uwadze klienta, z etykietą
+*Opis*, a separator jako belkę w jego miejscu — w ofercie z grupami i bez nich. Separator w
+grupie bez żadnej pozycji jest ukryty razem z tą grupą. Klient nie może zmienić żadnego z nich:
+żądanie klienta z `lineDescription` lub `separators` niczego nie zapisuje, a edycja szkicu przez
+klienta zachowuje opis każdej pozycji i przypina separatory do pozycji, które zostają. **PDF**
+drukuje oba — zob. *PDF oferty*. Konwersja do zamówienia nie przenosi żadnego z nich.
+
+**API.** `POST /api/v1/admin/quote-requests` i `PATCH /api/v1/admin/quote-requests/:id`
+przyjmują przy pozycji opcjonalne `lineDescription` (`null` czyści opis) oraz opcjonalną listę
+`separators` — cały zestaw, każdy `{ id?, title, groupKey, lineIndex }` (`id` zachowuje zapisany
+separator, bez niego powstaje nowy, zapisany pominięty jest usuwany). Bez `separators` zapisane
+separatory zostają i podążają za swoimi pozycjami. `separators` bez `items` daje `400`; tak samo
+`lineIndex` poza sekcją, `groupKey` niewskazujący żadnej grupy i `id`, które nie jest
+separatorem tej oferty — każdy pod własną ścieżką `separators.<i>.<klucz>`. Każda odpowiedź
+podaje przy pozycji `lineDescription`, a na najwyższym poziomie `separators` (`{ id, title,
+groupId, lineIndex, ordinal }`); odpowiedź dla klienta pomija separatory grupy bez pozycji.
+
 ## Minimalne ilości zamówienia i jednostki opakowania
 
 Zapytania ofertowe stosują minimalne ilości zamówienia z katalogu — minimum produktu w sztukach i
@@ -1094,6 +1134,13 @@ wszystkie grupy. Układ wbudowany i każdy szablon zapisany, zanim powstały gru
 (ustawienie *Grupowanie* tabeli pozycji, opisane na stronie Szablonów dokumentów). Oferta bez grup
 drukuje się dokładnie tak jak wcześniej. Gdy **Szablony dokumentów** są wyłączone, PDF nie powstaje,
 jak opisano wyżej, a grupowanie na wszystkich ekranach działa bez zmian.
+
+**Opisy i separatory w PDF.** Opis pozycji drukuje się w wierszu szczegółów pod pozycją, z etykietą
+*Opis* (*Description*), po uwadze klienta; każdy separator drukuje się jako pogrubiony wiersz na całą
+szerokość tabeli w swoim miejscu — w ofercie z grupami i bez nich, nigdy w tabeli grupowanej według
+pola. Separator grupy bez pozycji się nie drukuje. Oba drukują się dokładnie tak, jak je wpisano.
+Zapisane szablony dostają opis przy aktualizacji tam, gdzie pozwala na to ich wiersz szczegółów — zob.
+*Tabela pozycji* na stronie Szablonów dokumentów.
 
 **Wysyłka.** *Wyślij PDF do klienta* podpowiada adres e-mail klienta, który złożył zapytanie.
 Handlowiec może go usunąć i dodać inne adresy — dowolne poprawne adresy, najwyżej **5**, powtórzenia
