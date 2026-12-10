@@ -135,6 +135,35 @@ describe('GET /api/v1/admin/i18n/bundles — ETag and 304 (FR-053)', () => {
     await app.close();
   });
 
+  // nginx `gzip` turns a strong tag into a weak one (RFC 9110 §8.8.3), so the
+  // browser revalidates with `W/"…"`. `If-None-Match` uses weak comparison.
+  it.each([
+    ['a weak form of the tag', 'W/"pl.42.7"'],
+    ['a list that holds the tag', '"en.42.7", W/"pl.42.7"'],
+    ['a list without spaces', '"pl.41.7",W/"pl.42.7"'],
+    ['the wildcard', '*'],
+  ])('answers 304 to %s', async (_label, header) => {
+    const { app } = await buildApp();
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/i18n/bundles?language=pl',
+      headers: { 'if-none-match': header },
+    });
+    expect(res.statusCode).toBe(304);
+    await app.close();
+  });
+
+  it('answers 200 to a weak tag of an older revision', async () => {
+    const { app } = await buildApp();
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/i18n/bundles?language=pl',
+      headers: { 'if-none-match': 'W/"pl.42.6"' },
+    });
+    expect(res.statusCode).toBe(200);
+    await app.close();
+  });
+
   it('does not re-parse the payload with GetBundlesResponseSchema on each request', async () => {
     const parse = vi.spyOn(GetBundlesResponseSchema, 'parse');
     const safeParse = vi.spyOn(GetBundlesResponseSchema, 'safeParse');
