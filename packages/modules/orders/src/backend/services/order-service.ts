@@ -933,7 +933,9 @@ export class OrderService {
       this.shippingAdapters?.get(deliveryMethod?.adapter ?? '')?.renderers?.email ?? null;
     const channel = await em.findOne(SalesChannel, { id: order.salesChannelId });
     const language = channel?.defaultLanguage ?? 'en-US';
-    const prose = await resolveOrderConfirmationProse(this.translate, language);
+    // Spec 206 (FR-008 c) — the buyer's e-mail about an order on a channel:
+    // that channel's wording, whatever request (or none) this runs in.
+    const prose = await resolveOrderConfirmationProse(this.translate, language, order.salesChannelId);
     const message = buildOrderConfirmationEmail(
       {
         to: customer.email,
