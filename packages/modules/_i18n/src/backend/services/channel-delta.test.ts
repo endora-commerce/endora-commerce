@@ -125,6 +125,49 @@ describe('ChannelDeltaCache — no database read per string; invalidation by sco
     expect(loader.calls).toHaveLength(4);
   });
 
+  it('shares one read between concurrent lookups of a cold (language, channel)', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let loads = 0;
+    const cache = new ChannelDeltaCache({
+      load: async () => {
+        loads += 1;
+        await gate;
+        return [row('orders', 'title', 'A')];
+      },
+    });
+    const pending = [cache.get('pl', CH_A), cache.get('pl', CH_A), cache.get('pl', CH_A)];
+    release();
+    const deltas = await Promise.all(pending);
+    expect(loads).toBe(1);
+    expect(new Set(deltas).size).toBe(1);
+  });
+
+  it('does not hand a lookup after an invalidation the fill it overtook', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let loads = 0;
+    const cache = new ChannelDeltaCache({
+      load: async () => {
+        loads += 1;
+        const mine = loads;
+        await gate;
+        return [row('orders', 'title', `read ${mine}`)];
+      },
+    });
+    const before = cache.get('pl', CH_A);
+    cache.invalidate({ language: 'pl', salesChannelId: CH_A });
+    const after = cache.get('pl', CH_A);
+    release();
+    await before;
+    expect(loads).toBe(2);
+    expect((await after).get('orders')?.get('title')?.forms.other).toBe('read 2');
+  });
+
   it('does not cache a fill that an invalidation overtook (generation counter)', async () => {
     let release!: (rows: ChannelOverrideRow[]) => void;
     let loads = 0;

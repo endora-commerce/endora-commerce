@@ -104,46 +104,30 @@ export async function loadScopedState(
   assertProductId(productId);
   const product = await em.findOne(Product, { id: productId, deletedAt: null });
   if (!product) throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
-  const [
-    version,
-    categoryRows,
-    members,
-    channelRows,
-    languageRows,
-    valueOverrides,
-    galleryItems,
-    galleryLabels,
-    galleryOverrides,
-    roleOverrides,
-    attachments,
-    attachmentOverrides,
-    packagingUnits,
-    packagingOverrides,
-    urlKeys,
-    views,
-    setDefinitions,
-  ] = await Promise.all([
-    readScopeVersion(em, productId),
-    em.execute<Array<{ category_id: string }>>(
-      `select category_id::text as category_id from product_categories where product_id = ? order by category_id`,
-      [productId],
-    ),
-    deps.membership.listChannelsForEntity('product', productId),
-    em.find(ProductChannelScope, { productId }),
-    em.find(ProductChannelLanguageScope, { productId }),
-    em.find(ProductValueOverride, { productId }),
-    em.find(GalleryItem, { productId }, { orderBy: { position: 'asc', id: 'asc' } }),
-    em.find(GalleryItemLabel, { productId }),
-    em.find(GalleryItemScopeOverride, { productId }),
-    em.find(GalleryRoleScopeOverride, { productId }),
-    em.find(ProductAttachment, { productId }, { orderBy: { position: 'asc', id: 'asc' } }),
-    em.find(ProductAttachmentScopeOverride, { productId }),
-    em.find(ProductPackagingUnit, { productId }, { orderBy: { position: 'asc', id: 'asc' } }),
-    em.find(ProductPackagingUnitScopeOverride, { productId }),
-    em.find(ProductUrlKey, { productId }),
-    deps.listAttributes(),
-    attributeSetDefinitionIds(em, product.attributeSetId),
-  ]);
+  // Issue #1634 — one read at a time. `em` is the Command's transactional manager, so every read
+  // below goes to the one pg client the transaction holds; started together (`Promise.all`) they
+  // reached that client while it was still busy, which pg 8.20 warns about and pg@9 refuses.
+  // Awaited in turn they still read the transaction's own writes.
+  const version = await readScopeVersion(em, productId);
+  const categoryRows = await em.execute<Array<{ category_id: string }>>(
+    `select category_id::text as category_id from product_categories where product_id = ? order by category_id`,
+    [productId],
+  );
+  const members = await deps.membership.listChannelsForEntity('product', productId);
+  const channelRows = await em.find(ProductChannelScope, { productId });
+  const languageRows = await em.find(ProductChannelLanguageScope, { productId });
+  const valueOverrides = await em.find(ProductValueOverride, { productId });
+  const galleryItems = await em.find(GalleryItem, { productId }, { orderBy: { position: 'asc', id: 'asc' } });
+  const galleryLabels = await em.find(GalleryItemLabel, { productId });
+  const galleryOverrides = await em.find(GalleryItemScopeOverride, { productId });
+  const roleOverrides = await em.find(GalleryRoleScopeOverride, { productId });
+  const attachments = await em.find(ProductAttachment, { productId }, { orderBy: { position: 'asc', id: 'asc' } });
+  const attachmentOverrides = await em.find(ProductAttachmentScopeOverride, { productId });
+  const packagingUnits = await em.find(ProductPackagingUnit, { productId }, { orderBy: { position: 'asc', id: 'asc' } });
+  const packagingOverrides = await em.find(ProductPackagingUnitScopeOverride, { productId });
+  const urlKeys = await em.find(ProductUrlKey, { productId });
+  const views = await deps.listAttributes();
+  const setDefinitions = await attributeSetDefinitionIds(em, product.attributeSetId);
   return {
     product,
     version,

@@ -469,7 +469,19 @@ function apiError(status: number, code: string): ApiError {
   return new ApiError(status, { error: { code, message: code } } as never);
 }
 
-const writes = (): string[] => api.put.mock.calls.map(([path]) => String(path));
+/**
+ * Every `api.put` call except the editor's last-scope preference, which is not part of a Save.
+ *
+ * `load()` schedules that preference 500 ms after the scoped values arrive (`prefTimerRef` in
+ * `ProductEditor.tsx`), so on a busy machine it lands before a Save assertion and these tests
+ * failed by timing rather than by behaviour (issue #2442). The check below asserts that write on
+ * its own, so this filter cannot hide a missing one.
+ */
+const writes = (): string[] =>
+  api.put.mock.calls.map(([path]) => String(path)).filter((path) => !path.endsWith('/editor-preference'));
+
+const preferenceCalls = (): unknown[][] =>
+  api.put.mock.calls.filter(([path]) => String(path).endsWith('/editor-preference'));
 const saveButton = (): HTMLElement => screen.getByTestId('product-save');
 const notesTab = (): HTMLElement => screen.getByRole('tab', { name: /^Notes/ });
 
@@ -512,6 +524,18 @@ describe('ProductEditor — a contributed tab joins the one Save (spec 197 WP-12
     expect(notesTab()).toHaveAccessibleName(`Notes (${UNSAVED})`);
     fireEvent.click(notesTab());
     expect(await screen.findByLabelText('Probe notes')).toHaveValue('edited');
+  });
+
+  it('remembers the scope it opened in one editor-preference write, which is not a Save', async () => {
+    openSessionEditor();
+    await stageNotes();
+    // Wait for the write instead of assuming it has not happened yet (issue #2442).
+    await waitFor(() =>
+      expect(preferenceCalls()).toEqual([
+        [`${BASE}/editor-preference`, { lastChannelId: null, lastLanguageCode: null }],
+      ]),
+    );
+    expect(writes()).toEqual([]);
   });
 
   it('writes the host’s change first and the participant’s second, then clears the marker', async () => {

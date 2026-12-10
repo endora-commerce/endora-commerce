@@ -95,7 +95,7 @@ export async function registerI18nAdminRoutes(
       const etag = `"${language}.${merged.version}.${merged.overrideRevision}"`;
       reply.header('ETag', etag);
       reply.header('Cache-Control', 'private, no-cache');
-      if (ifNoneMatch(request).includes(etag)) {
+      if (ifNoneMatchHits(request, etag)) {
         reply.code(304).send();
         return undefined;
       }
@@ -202,9 +202,18 @@ export async function registerI18nAdminRoutes(
   );
 }
 
-/** The entity tags an `If-None-Match` header names. */
-function ifNoneMatch(request: FastifyRequest): string[] {
+/**
+ * Whether `If-None-Match` names `etag`, by weak comparison (RFC 9110 §13.1.2):
+ * a `W/` prefix is ignored, a comma list is searched, and `*` matches. nginx
+ * `gzip` weakens the tag this route sends, so the browser revalidates with
+ * `W/"…"`; a literal comparison would never answer 304 behind it.
+ */
+function ifNoneMatchHits(request: FastifyRequest, etag: string): boolean {
   const header = request.headers['if-none-match'];
-  if (typeof header !== 'string') return [];
-  return header.split(',').map((tag) => tag.trim());
+  if (typeof header !== 'string') return false;
+  const opaque = etag.replace(/^W\//, '');
+  return header.split(',').some((raw) => {
+    const tag = raw.trim();
+    return tag === '*' || tag.replace(/^W\//, '') === opaque;
+  });
 }

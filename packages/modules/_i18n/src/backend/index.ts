@@ -7,6 +7,7 @@ import {
 } from '@endora-commerce/contracts';
 import {
   inProcessCaches,
+  enterSystemScope,
   lazyPort,
   registerTranslationLanguageProvider,
   type ModuleContext,
@@ -165,6 +166,11 @@ export function registerModule(ctx: ModuleContext): void {
               const probe = ctx.cradle<AdminI18nCradle>().modulePresenceProbe;
               return probe.isPlatformAvailable(moduleId) && probe.isActivated(moduleId);
             },
+            isLanguageEnabled: (language) => ctx.cradle<AdminI18nCradle>().translationLanguages.isEnabled(language),
+            // Another process saw `languages.changed`; this one re-reads its set.
+            onLanguagesChanged: () => {
+              void ctx.cradle<AdminI18nCradle>().translationLanguages.refresh();
+            },
           }),
       )
       .singleton(),
@@ -174,6 +180,13 @@ export function registerModule(ctx: ModuleContext): void {
           new TranslationLanguages({
             // A gated port, resolved per call (D-70).
             languageReadPort: () => lazyPort<LanguageReadPort>(ctx, 'languageReadPort'),
+            // The TTL re-read starts inside whichever request read the set;
+            // it runs in a scope of its own, so it outlives that request.
+            schedule: (refresh) => {
+              void enterSystemScope('i18n: translation languages re-read', refresh, { entryPoint: 'interval' }).catch(
+                () => undefined,
+              );
+            },
           }),
       )
       .singleton(),
@@ -183,11 +196,11 @@ export function registerModule(ctx: ModuleContext): void {
           new OverrideStatusDeriver({
             em: emFactory,
             // FR-040 — a channel override whose channel is gone is orphaned.
+            // One read of the (cached) channel list, not one lookup per id.
             channelExists: async (ids) => {
               const channels = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
-              const live = new Set<string>();
-              for (const id of ids) if ((await channels.getById(id)) !== null) live.add(id);
-              return live;
+              const known = new Set((await channels.listAll()).map((channel) => channel.id));
+              return new Set(ids.filter((id) => known.has(id)));
             },
             overlay: (language, namespace) => translationSnapshotStore.overlayFor(language, namespace),
             onOverrideFailed: (override, err) => {
@@ -283,8 +296,20 @@ export function registerModule(ctx: ModuleContext): void {
     await translationSnapshotStore.start(redisSubscriber);
   });
 
-  ctx.subscribe(LANGUAGE_CHANGED_EVENT, async () => {
-    await ctx.cradle<AdminI18nCradle>().translationLanguages.refresh();
+  // `languages.changed` reaches only this process's EventBus: re-read here,
+  // then tell the other processes over the translations channel.
+  //
+  // Not awaited. The EventBus runs a name's handlers one after another, each
+  // awaited, so a handler that waits on a port read and a Redis round trip
+  // holds back every subscriber registered after it — `dictionaries`' validator
+  // drop among them, which must take effect at once
+  // (`test/integration/languages/dictionary-invalidation.test.ts`).
+  ctx.subscribe(LANGUAGE_CHANGED_EVENT, () => {
+    const { translationLanguages, translationSnapshotStore } = ctx.cradle<AdminI18nCradle>();
+    void translationLanguages
+      .refresh()
+      .then(() => translationSnapshotStore.publishLanguagesChanged())
+      .catch((err: unknown) => ctx.log.warn({ err }, '[i18n] translation languages not re-read after languages.changed'));
   });
 
   // A channel move or delete changes which channel deltas can be asked for and

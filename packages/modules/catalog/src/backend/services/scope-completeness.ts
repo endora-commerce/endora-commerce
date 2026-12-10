@@ -200,12 +200,11 @@ export class ScopeCompletenessGate {
 
   /** Everything {@link checkCompleteness} reads about `product`, on `em` (inside the caller's transaction). */
   async facts(em: EntityManager, product: Product): Promise<CompletenessFacts> {
-    const [overrides, urlKeys, views, setDefinitions] = await Promise.all([
-      em.find(ProductValueOverride, { productId: product.id }),
-      em.find(ProductUrlKey, { productId: product.id }),
-      this.attributeRead.listAll(),
-      attributeSetDefinitionIds(em, product.attributeSetId),
-    ]);
+    // In turn, not `Promise.all`: `em` holds one pg client for the transaction (issue #1634).
+    const overrides = await em.find(ProductValueOverride, { productId: product.id });
+    const urlKeys = await em.find(ProductUrlKey, { productId: product.id });
+    const views = await this.attributeRead.listAll();
+    const setDefinitions = await attributeSetDefinitionIds(em, product.attributeSetId);
     return {
       name: product.name ?? '',
       slug: product.slug ?? '',
