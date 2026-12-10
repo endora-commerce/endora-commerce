@@ -689,6 +689,10 @@ export function OpportunityBoardPage(): ReactNode {
             refusedOrders={refusedOrders}
             filtered={filtered}
             onMove={(item, toCode, via): Promise<void> => move(item, toCode, via === 'menu')}
+            onQuoteClosingRefused={(item, to, reason): void => {
+              setNotice('');
+              setMoveRefusal({ title: item.title, status: to.name, reason });
+            }}
             onShowMore={(statusCode): void => void showMore(statusCode)}
           />
         </div>

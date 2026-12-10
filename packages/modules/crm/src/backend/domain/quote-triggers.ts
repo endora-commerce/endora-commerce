@@ -105,6 +105,11 @@ export type TriggerReasonKind = 'customer_rejection' | 'operator_cancellation' |
 export interface TriggerReason {
   /** Stored on the history row: the quote's text when there is one, else the trigger's sentence. */
   readonly stored: string | null;
+  /**
+   * `stored` is the trigger's own sentence, not text somebody wrote: the history then words it
+   * in its reader's language (`quoteLed.trigger.<code>.reason`), keeping `stored` as the fallback.
+   */
+  readonly storedSentence: boolean;
   /** What the v1 and v2 events may carry: never the customer's own words. */
   readonly published: string | null;
   readonly kind: TriggerReasonKind;
@@ -121,10 +126,15 @@ export function triggerReason(trigger: string, quote: TriggerQuoteFacts, sentenc
   const typed = quote.cancellationReason?.trim() ? quote.cancellationReason.trim() : null;
   const cancellation = trigger === 'canceled' || trigger === 'draft_discarded';
   if (trigger === 'rejected' || (cancellation && quote.canceledBy !== 'admin')) {
-    return { stored: typed ?? sentence, published: null, kind: 'customer_rejection' };
+    return {
+      stored: typed ?? sentence,
+      storedSentence: typed === null && sentence !== null,
+      published: null,
+      kind: 'customer_rejection',
+    };
   }
   if (cancellation && typed !== null) {
-    return { stored: typed, published: typed, kind: 'operator_cancellation' };
+    return { stored: typed, storedSentence: false, published: typed, kind: 'operator_cancellation' };
   }
-  return { stored: sentence, published: sentence, kind: 'trigger' };
+  return { stored: sentence, storedSentence: sentence !== null, published: sentence, kind: 'trigger' };
 }

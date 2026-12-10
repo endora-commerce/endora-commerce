@@ -147,7 +147,13 @@ export class QuoteTriggerService {
         {
           cause: 'quote_trigger',
           reason: reason.published,
-          quoteTrigger: { quoteRequestId, trigger, storedReason: reason.stored, reasonKind: reason.kind },
+          quoteTrigger: {
+            quoteRequestId,
+            trigger,
+            storedReason: reason.stored,
+            storedReasonIsSentence: reason.storedSentence,
+            reasonKind: reason.kind,
+          },
           caller: options.caller,
         },
         quoteLedSystem,
@@ -199,10 +205,12 @@ export class QuoteTriggerService {
     }
     // SEC-1 = A: a rejection's text is never published, whoever supplies it.
     if (supplied !== null && trigger === 'rejected') {
-      return { stored: supplied, published: null, kind: 'customer_rejection' };
+      return { stored: supplied, storedSentence: false, published: null, kind: 'customer_rejection' };
     }
-    if (supplied !== null) return { stored: supplied, published: supplied, kind: 'trigger' };
-    if (!options.quote) return { stored: sentence, published: sentence, kind: 'trigger' };
+    if (supplied !== null) return { stored: supplied, storedSentence: false, published: supplied, kind: 'trigger' };
+    if (!options.quote) {
+      return { stored: sentence, storedSentence: sentence !== null, published: sentence, kind: 'trigger' };
+    }
     return triggerReason(trigger, options.quote, sentence);
   }
 }

@@ -31,6 +31,8 @@ export const SILENT_HISTORY_FIELDS: ReadonlySet<string> = new Set([
   // Feature 209 — a quote trigger's move: its sentence names the quote and the trigger.
   'causeQuoteRequestId',
   'causeTrigger',
+  // The reason a quote trigger stored is its own sentence: the reason row says it in the reader's language.
+  'reasonIsTriggerSentence',
   // Feature 209 (T062) — a quote trigger that moved nothing says so as one sentence of its own.
   'triggerOutcome',
   'triggerCode',

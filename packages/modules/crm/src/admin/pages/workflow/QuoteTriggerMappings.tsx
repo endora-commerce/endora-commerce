@@ -62,7 +62,7 @@ export function QuoteTriggerMappings(props: { workflow: OpportunityWorkflow; lan
   const load = useCallback(async (): Promise<void> => {
     setPhase({ kind: 'loading' });
     try {
-      const data = await crmApi.getQuoteTriggerMappings();
+      const data = await crmApi.getQuoteTriggerMappings(language);
       setPhase({ kind: 'ready', data });
       setDraft(draftOf(data));
     } catch (failure) {
@@ -73,7 +73,7 @@ export function QuoteTriggerMappings(props: { workflow: OpportunityWorkflow; lan
           : { kind: 'off', reason },
       );
     }
-  }, [t]);
+  }, [t, language]);
 
   useEffect(() => {
     void load();
@@ -102,7 +102,7 @@ export function QuoteTriggerMappings(props: { workflow: OpportunityWorkflow; lan
         mappings: Object.entries(draft)
           .filter(([, code]) => code !== '')
           .map(([triggerCode, opportunityStatusCode]) => ({ triggerCode, opportunityStatusCode })),
-      });
+      }, language);
       setPhase({ kind: 'ready', data });
       setDraft(draftOf(data));
       setNotice(t('workflow.mapping.saved'));

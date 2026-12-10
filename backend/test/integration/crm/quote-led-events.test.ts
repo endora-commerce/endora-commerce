@@ -67,6 +67,18 @@ describe('crm quote-led mode — the status events v1 and v2', () => {
     ]);
     return row!.status_code;
   }
+  /** The after-state of the history entry of the quote trigger move into `to`. */
+  async function triggerMoveAfter(opportunityId: string, to: string): Promise<Record<string, unknown> | undefined> {
+    const res = await h.app.inject({
+      method: 'GET',
+      url: `/api/v1/admin/crm/opportunities/${opportunityId}/history?limit=200`,
+      cookies: CRM_ADMIN,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    return (res.json() as { data: { after: Record<string, unknown> | null }[] }).data
+      .map((entry) => entry.after ?? {})
+      .find((after) => after['cause'] === 'quote_trigger' && after['status'] === to);
+  }
   async function adminVersion(id: string): Promise<number> {
     const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/quote-requests/${id}`, cookies: CRM_ADMIN });
     expect(res.statusCode, res.body).toBe(200);
@@ -185,6 +197,13 @@ describe('crm quote-led mode — the status events v1 and v2', () => {
       reasonKind: 'trigger',
     });
     expect(of(opportunityId, CRM_EVENTS.CLOSED)[0]?.payload).toMatchObject({ outcome: 'lost' });
+    // Manual test of 2026-12-10, B3 — the stored reason is the trigger's sentence, and the history
+    // entry says so, so that the admin words it in its reader's language.
+    expect(await triggerMoveAfter(opportunityId, 'discarded')).toMatchObject({
+      causeTrigger: 'draft_discarded',
+      reasonIsTriggerSentence: true,
+      reason: 'An operator discarded the unshared draft.',
+    });
     expect(OpportunityClosedEventV2Schema.parse(of(opportunityId, CRM_EVENTS.CLOSED_V2)[0]?.payload)).toMatchObject({
       outcome: 'closed',
     });
@@ -280,6 +299,10 @@ describe('crm quote-led mode — the status events v1 and v2', () => {
       causeTrigger: 'canceled',
       reasonKind: 'operator_cancellation',
     });
+    // The operator's own words are not the trigger's sentence: the history keeps them as typed.
+    const after = await triggerMoveAfter(opportunityId, (await stageOf(opportunityId)));
+    expect(after).toMatchObject({ causeTrigger: 'canceled', reason: words });
+    expect(after).not.toHaveProperty('reasonIsTriggerSentence');
   });
 
   it('an operator’s typed reason is still sent, on v1 and v2', async () => {

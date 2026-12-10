@@ -306,6 +306,24 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
         return raw === opportunity.organization.id
           ? opportunity.organization.name
           : t('history.value.set');
+      case 'payerOrganizationId': {
+        // Who pays on a quote-led Opportunity: the payer this screen was served, or the
+        // Organization on it; an Organization this screen cannot name is "set", never its id.
+        const payer = opportunity.payerOrganization;
+        if (payer && raw === payer.id && payer.name !== '') return payer.name;
+        return raw === opportunity.organization.id ? opportunity.organization.name : t('history.value.set');
+      }
+      case 'reason': {
+        // A quote trigger's own sentence, stored in the platform's default language, is said in
+        // the reader's; somebody's words (a cancellation reason) are shown as they were written.
+        const after = asState(entry.after);
+        if (after?.reasonIsTriggerSentence === true && typeof after.causeTrigger === 'string') {
+          const key = `quoteLed.trigger.${after.causeTrigger}.reason`;
+          const sentence = t(key);
+          if (sentence !== key) return sentence;
+        }
+        return plain(raw);
+      }
       case 'customerAccountId':
         return opportunity.customerAccount && raw === opportunity.customerAccount.id
           ? opportunity.customerAccount.name

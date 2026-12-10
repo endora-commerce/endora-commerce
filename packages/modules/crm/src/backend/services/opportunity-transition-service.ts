@@ -73,6 +73,8 @@ export interface QuoteTriggerMove {
   quoteRequestId: string;
   trigger: string;
   storedReason: string | null;
+  /** `storedReason` is the trigger's own sentence, which the history words in its reader's language. */
+  storedReasonIsSentence?: boolean | undefined;
   reasonKind: 'customer_rejection' | 'operator_cancellation' | 'trigger';
 }
 
@@ -355,6 +357,9 @@ export class OpportunityTransitionService {
               ...(quoteTrigger
                 ? { causeQuoteRequestId: quoteTrigger.quoteRequestId, causeTrigger: quoteTrigger.trigger }
                 : {}),
+              // The stored reason is the trigger's sentence, not somebody's words: the history
+              // says it in the reader's language and keeps the stored one as the fallback.
+              ...(quoteTrigger?.storedReasonIsSentence && storedReason ? { reasonIsTriggerSentence: true } : {}),
               ...reasonKeys,
             },
           };

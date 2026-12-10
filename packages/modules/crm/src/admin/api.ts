@@ -312,13 +312,25 @@ export const crmApi = {
     );
   },
 
-  /** `specs/209-quote-led-crm/` FR-040 — the quote trigger → stage mapping (`crm:configure`). */
-  getQuoteTriggerMappings(): Promise<QuoteTriggerMappings> {
-    return data(apiClient.get<{ data: QuoteTriggerMappings }>(`${BASE}/quote-trigger-mappings`));
+  /**
+   * `specs/209-quote-led-crm/` FR-040 — the quote trigger → stage mapping (`crm:configure`). The
+   * server words each trigger in `language`; asked for none it answers in English.
+   */
+  getQuoteTriggerMappings(language: string): Promise<QuoteTriggerMappings> {
+    return data(
+      apiClient.get<{ data: QuoteTriggerMappings }>(
+        `${BASE}/quote-trigger-mappings?language=${encodeURIComponent(language)}`,
+      ),
+    );
   },
 
-  setQuoteTriggerMappings(body: SetQuoteTriggerMappingsRequest): Promise<QuoteTriggerMappings> {
-    return data(apiClient.put<{ data: QuoteTriggerMappings }>(`${BASE}/quote-trigger-mappings`, body));
+  setQuoteTriggerMappings(body: SetQuoteTriggerMappingsRequest, language: string): Promise<QuoteTriggerMappings> {
+    return data(
+      apiClient.put<{ data: QuoteTriggerMappings }>(
+        `${BASE}/quote-trigger-mappings?language=${encodeURIComponent(language)}`,
+        body,
+      ),
+    );
   },
 
   quoteRequestOrganizationId(quoteRequestId: string): Promise<string | null> {

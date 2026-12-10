@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { OpportunityWorkflow } from '@endora-commerce/contracts';
-import { ORDER_STATUS_GRAPH, WORKFLOW, core, en, renderCrm } from './crm-fixtures';
+import { ORDER_STATUS_GRAPH, WORKFLOW, core, en, pl, renderCrm } from './crm-fixtures';
 
 /**
  * The Opportunity workflow configuration screen
@@ -637,7 +637,7 @@ describe('WorkflowConfigPage — quote-led mode', () => {
 
   function answerTriggers(answer: () => Promise<unknown>): void {
     const base = getSpy.getMockImplementation() as (path: string) => Promise<unknown>;
-    getSpy.mockImplementation((path: string) => (path === TRIGGERS_PATH ? answer() : base(path)));
+    getSpy.mockImplementation((path: string) => (path.startsWith(TRIGGERS_PATH) ? answer() : base(path)));
   }
 
   it('offers the Quote triggers tab in the mode only', async () => {
@@ -666,7 +666,7 @@ describe('WorkflowConfigPage — quote-led mode', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: en('workflow.mapping.save') }));
     await waitFor(() =>
-      expect(putSpy).toHaveBeenCalledWith(TRIGGERS_PATH, {
+      expect(putSpy).toHaveBeenCalledWith(`${TRIGGERS_PATH}?language=en`, {
         mappings: [
           { triggerCode: 'quote_sent', opportunityStatusCode: 'qualified' },
           { triggerCode: 'acme.signed', opportunityStatusCode: 'won' },
@@ -674,6 +674,22 @@ describe('WorkflowConfigPage — quote-led mode', () => {
       }),
     );
     expect(await screen.findByText(en('workflow.mapping.saved'))).toBeInTheDocument();
+  });
+
+  // Manual test of 2026-12-10, B1 — the server words each trigger in the language it is asked
+  // for; asked for none it answers in English, which a Polish operator then read.
+  it('asks for the trigger names in the operator\'s language, on the read and on the save', async () => {
+    answerTriggers(() => Promise.resolve({ data: TRIGGERS }));
+    putSpy.mockResolvedValue({ data: TRIGGERS });
+    renderCrm(<WorkflowConfigPage />, { path: '/crm/workflow/quote-triggers', surfaceFlags: ON, language: 'pl' });
+    const table = await screen.findByRole('table', { name: pl('quoteTriggers.title') });
+    expect(getSpy).toHaveBeenCalledWith(`${TRIGGERS_PATH}?language=pl`);
+    await userEvent.selectOptions(
+      within(table).getByLabelText(pl('quoteTriggers.stageFor', { trigger: 'Contract signed' })),
+      'won',
+    );
+    await userEvent.click(screen.getByRole('button', { name: pl('workflow.mapping.save') }));
+    await waitFor(() => expect(putSpy).toHaveBeenCalledWith(`${TRIGGERS_PATH}?language=pl`, expect.anything()));
   });
 
   it('says the Quote Requests module is needed when the server answers so', async () => {

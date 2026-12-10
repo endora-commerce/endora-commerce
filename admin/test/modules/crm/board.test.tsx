@@ -730,6 +730,27 @@ describe('OpportunityBoardPage — quote-led mode', () => {
     );
   });
 
+  // Manual test of 2026-12-10, B2 — the refusal was spoken only; it is shown, and the closing
+  // column's ⊘ says why while the card is lifted.
+  it('shows why a quote card dropped on a closing column stayed, and says it on the column\'s marker', async () => {
+    await renderQuotesBoard();
+    const quoted = current.columns[0]!.items.find((item) => item.quoteRequest !== undefined)!;
+    const reason = en('errors.CRM_QUOTE_LED_MANAGED.closing_stage');
+    expect(handed?.labels.refusedReason?.(quoted, { status: STATUS.lost })).toBe(reason);
+    // A lane the workflow refuses a classic card has no quote to blame.
+    expect(handed?.labels.refusedReason?.(FLEET, { status: STATUS.won })).toBeUndefined();
+
+    act(() => {
+      handed?.onRefuse?.(quoted.id, 'new', 'lost');
+    });
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText(en('board.move.refused', { title: quoted.title, status: 'Lost' }))).toBeInTheDocument();
+    expect(within(alert).getByText(reason)).toBeInTheDocument();
+    expect(postSpy).not.toHaveBeenCalled();
+    await userEvent.click(within(alert).getByRole('button', { name: core('common.action.close') }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('words a quote-led refusal in Polish for a Polish reader', async () => {
     renderCrm(<OpportunityBoardPage />, {
       path: '/crm/board',

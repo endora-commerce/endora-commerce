@@ -96,18 +96,23 @@ describe('triggerReason — FR-044, SEC-1 = A', () => {
 
   it('a customer’s rejection keeps their words in CRM and publishes none', () => {
     const reason = triggerReason('rejected', { ...operatorShared, cancellationReason: ' Too expensive ' }, sentence);
-    expect(reason).toEqual({ stored: 'Too expensive', published: null, kind: 'customer_rejection' });
+    expect(reason).toEqual({ stored: 'Too expensive', storedSentence: false, published: null, kind: 'customer_rejection' });
   });
 
   it('a rejection without words stores the trigger’s sentence, and still publishes nothing', () => {
     const reason = triggerReason('rejected', { ...operatorShared, cancellationReason: '   ' }, sentence);
-    expect(reason).toEqual({ stored: sentence, published: null, kind: 'customer_rejection' });
+    expect(reason).toEqual({ stored: sentence, storedSentence: true, published: null, kind: 'customer_rejection' });
   });
 
   it('an operator’s cancellation text is stored and published', () => {
     const byAdmin = { ...operatorShared, canceledBy: 'admin' as const, cancellationReason: 'Duplicate' };
     const reason = triggerReason('canceled', byAdmin, sentence);
-    expect(reason).toEqual({ stored: 'Duplicate', published: 'Duplicate', kind: 'operator_cancellation' });
+    expect(reason).toEqual({
+      stored: 'Duplicate',
+      storedSentence: false,
+      published: 'Duplicate',
+      kind: 'operator_cancellation',
+    });
     expect(
       triggerReason('draft_discarded', { ...draft, canceledBy: 'admin', cancellationReason: 'Typo' }, sentence).kind,
     ).toBe('operator_cancellation');
@@ -117,11 +122,13 @@ describe('triggerReason — FR-044, SEC-1 = A', () => {
     const unknown = { ...operatorShared, canceledBy: null, cancellationReason: 'Words of someone' };
     expect(triggerReason('canceled', unknown, sentence)).toEqual({
       stored: 'Words of someone',
+      storedSentence: false,
       published: null,
       kind: 'customer_rejection',
     });
     expect(triggerReason('draft_discarded', { ...draft, canceledBy: null }, sentence)).toEqual({
       stored: sentence,
+      storedSentence: true,
       published: null,
       kind: 'customer_rejection',
     });
@@ -130,9 +137,19 @@ describe('triggerReason — FR-044, SEC-1 = A', () => {
   it('any other move carries the trigger’s sentence', () => {
     expect(triggerReason('expired', operatorShared, sentence)).toEqual({
       stored: sentence,
+      storedSentence: true,
       published: sentence,
       kind: 'trigger',
     });
     expect(triggerReason('canceled', { ...operatorShared, canceledBy: 'admin' }, sentence).kind).toBe('trigger');
+  });
+
+  // Manual test of 2026-12-10, B3 — the history words the trigger's own sentence in the reader's
+  // language, and only that one: a sentence the quote's own text took the place of stays as typed.
+  it('marks a stored reason as the trigger’s sentence only when it is one', () => {
+    expect(triggerReason('expired', operatorShared, null)).toMatchObject({ stored: null, storedSentence: false });
+    expect(
+      triggerReason('canceled', { ...operatorShared, canceledBy: 'admin', cancellationReason: sentence }, sentence),
+    ).toMatchObject({ stored: sentence, storedSentence: false });
   });
 });

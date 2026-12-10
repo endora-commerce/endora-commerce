@@ -17,6 +17,7 @@ import {
   crmLookupResponse,
   detail,
   en,
+  pl,
   renderCrm,
   returningHere,
 } from './crm-fixtures';
@@ -950,18 +951,28 @@ describe('the Change history tab — quote triggers', () => {
    * A reader who may open quotes is led from the Opportunity's own address to the quote page
    * (T067): there the history is the quote's *History* tab, the same component, drawn here.
    */
-  async function openOnQuotePage(): Promise<HTMLElement> {
+  async function openOnQuotePage(
+    options: { language?: 'en' | 'pl'; payerOrganization?: { id: string; name: string } } = {},
+  ): Promise<HTMLElement> {
     renderCrm(
       <section aria-label="quote history">
         <HistoryTab
-          opportunity={detail({ quoteRequest: { id: QUOTE_ID, businessId: 'RFQ-0042' }, quoteLed: true })}
+          opportunity={detail({
+            quoteRequest: { id: QUOTE_ID, businessId: 'RFQ-0042' },
+            quoteLed: true,
+            ...(options.payerOrganization ? { payerOrganization: options.payerOrganization } : {}),
+          })}
           onChange={(): void => {}}
           reload={(): Promise<void> => Promise.resolve()}
           orderStatuses={[]}
           host="quote"
         />
       </section>,
-      { permissions: ['crm:read', 'rfqs:handle'], surfaceFlags: { 'crm.quote_led_mode': true } },
+      {
+        permissions: ['crm:read', 'rfqs:handle'],
+        surfaceFlags: { 'crm.quote_led_mode': true },
+        language: options.language ?? 'en',
+      },
     );
     return screen.getByRole('region', { name: 'quote history' });
   }
@@ -988,6 +999,47 @@ describe('the Change history tab — quote triggers', () => {
     expect(first.textContent).not.toContain('CRM_TRANSITION_CONFLICT');
     const second = item(panel, 1);
     expect(second.textContent).toContain(en('history.trigger.ignored', { trigger: en('quoteLed.trigger.expired.label') }));
+  });
+
+  // Manual test of 2026-12-10, B3 — the reason a trigger stored is its own sentence, written in
+  // the platform's default language; the reader reads it in theirs.
+  it('says a trigger\'s own sentence in the reader\'s language, and somebody\'s words as written', async () => {
+    const sentence = entry({
+      ...moved,
+      after: { ...(moved.after as Record<string, unknown>), reason: crmEn['quoteLed.trigger.shared.reason'], reasonIsTriggerSentence: true },
+    });
+    const typed = entry({
+      id: 'audit-t4',
+      action: 'crm.opportunity.transition',
+      actor: { kind: 'system', id: null, name: null },
+      before: { status: 'qualified' },
+      after: { status: 'lost', cause: 'quote_trigger', causeTrigger: 'canceled', causeQuoteRequestId: QUOTE_ID, reason: 'Duplicate request' },
+    });
+    serve([sentence, typed]);
+    const panel = await openOnQuotePage({ language: 'pl' });
+    const items = await waitFor(() =>
+      within(within(panel).getByRole('list', { name: corePl['history.title'] })).getAllByRole('listitem'),
+    );
+    expect(items[0]?.textContent).toContain(pl('quoteLed.trigger.shared.reason'));
+    expect(items[0]?.textContent).not.toContain(crmEn['quoteLed.trigger.shared.reason']);
+    expect(items[1]?.textContent).toContain('Duplicate request');
+  });
+
+  // Manual test of 2026-12-10, B4 — the payer is an Organization, named; never its identifier.
+  it('names the payer on the creation entry, and never shows its identifier', async () => {
+    const PAYER_ID = '00000000-0000-4000-8000-0000000000e1';
+    const UNKNOWN_ID = '00000000-0000-4000-8000-0000000000e2';
+    const created = (id: string, payerOrganizationId: string) =>
+      entry({ id, action: 'crm.opportunity.create', before: null, after: { title: 'Fleet renewal', payerOrganizationId } });
+    serve([created('audit-c1', PAYER_ID), created('audit-c2', UNKNOWN_ID)]);
+    const panel = await openOnQuotePage({ payerOrganization: { id: PAYER_ID, name: 'Payer Holding' } });
+    const first = await waitFor(() => item(panel, 0));
+    expect(first.textContent).toContain(en('history.field.payerOrganizationId'));
+    expect(first.textContent).toContain('Payer Holding');
+    expect(first.textContent).not.toContain(PAYER_ID);
+    const second = item(panel, 1);
+    expect(second.textContent).toContain(en('history.value.set'));
+    expect(second.textContent).not.toContain(UNKNOWN_ID);
   });
 
   it('names the quote in plain text, with no link, for a reader who may not open quotes (A-4)', async () => {
