@@ -159,6 +159,16 @@ hook data, webhook or event carries lines (measured: hook data has `itemCount` o
 - New port method `CatalogProductReadPort.listAccessoryLinksBySourceIds(ids)` returns
   `CatalogAccessoryLinkRow[]` (`{ id, sourceProductId, targetProductId, position }`) for
   `quote_requests`.
+- **Writes.** `ProductLinkService` (internal) takes and returns `StoredProductLinkKind` in `bulkCreate`,
+  `reorderForKind` and its list methods. The `productLinkService` port binding
+  (`CAT/backend/index.ts` ~L1284, today `new ProductLinkService(…)` bound directly) becomes a narrowing
+  adapter implementing the **unchanged** `CatalogProductLinkPort`:
+  - `listForAdmin` excludes accessories;
+  - `bulkCreate` keeps the three-member input type and so returns three-member rows;
+  - `removeLink` is unchanged.
+
+  The admin HTTP routes (`routes.admin.ts` L1821–1897) use the module's internal service instance, not
+  the port, so they read and write `accessory`.
 
 **Rationale.**
 - `ProductLinkKind` is an exported closed set in read positions of published ports
@@ -261,13 +271,19 @@ Both are read through the module's global `setting()` reader (the `default_valid
   is AND-ed with `status`, `type`, `q`, `archived`, … as today.
 - Only attributes with `isFilterable` and not `isVariantAxis` are accepted. Anything else answers
   400 `VALIDATION_ERROR` naming the key, the storefront rule of `catalog-query.service.ts` L1132–1150.
-- The predicate is JSON containment on Global values:
-  `p.attribute_values @> ?::jsonb or p.attribute_values @> ?::jsonb`, the scalar form `{key: v}` and the
-  array form `{key: [v]}`. The value is typed from the attribute definition: number → JSON number,
-  boolean → JSON boolean, otherwise string.
-- A new `catalog` migration adds
-  `create index concurrently … on products using gin (attribute_values jsonb_path_ops)` if the migration
-  runner allows `concurrently`; otherwise a plain `create index`. Builder note in T-C05.
+- The predicate is JSON containment on Global values, OR-ed over every stored spelling of the value,
+  each in scalar form `{key: v}` and array form `{key: [v]}`:
+  - string, select and multiselect: the string;
+  - number: the JSON number **and** its decimal string;
+  - boolean: `true`/`false` **and** `"true"`/`"false"`.
+
+  The product write path is not proven to normalise these types; the storefront predicate's
+  `jsStringOfJsonb` (`catalog-query.service.ts` L569) compares through a string rendering for that
+  reason. Every disjunct is a `@>` the GIN index serves.
+- A new `catalog` migration adds a plain `create index if not exists "products_attribute_values_gin" on
+  "products" using gin ("attribute_values" jsonb_path_ops)`. No `concurrently`: migrations run inside
+  the migrate transaction, and no module migration uses it. The build takes a write lock on `products`
+  for its duration, which is stated in the changeset as an upgrade note.
 - The picker offers filterable attributes from `GET /api/v1/admin/catalog/attributes/by-flag?flag=isFilterable`.
   Select and multiselect attributes get their options, booleans get yes/no, other types get a typed
   exact value.
@@ -323,7 +339,7 @@ primitive, do not fork it). The cap stays `ADMIN_PRODUCT_SELECTION_MAX = 200`.
 - Read through `listAccessoryLinksBySourceIds` + `findByIds`. Kept only when:
   - the target is `active`, not archived, not deleted;
   - it is visible to the requesting admin once 202's `QR/backend/services/admin-product-visibility.ts`
-    exists (T-D06 wires it; until 202 merges the rule is status + archived only).
+    exists (T038 wires it; until 202 merges the rule is status + archived only).
 - Nothing is written. The admin `AccessorySuggestions` panel (`QR/admin/lines/AccessorySuggestions.tsx`):
   - shows "already on the quote" markers computed client-side from the current lines;
   - adds a chosen accessory with a quantity (default 1) after the line of the first suggesting product,

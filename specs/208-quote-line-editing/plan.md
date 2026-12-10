@@ -60,7 +60,7 @@ shared packages `@endora-commerce/contracts` and `@endora-commerce/admin-kit`.
 - Line catalogue: one batched read per screen (≤ 200 lines → 4 port calls + 1 gallery call).
 - Summary: O(n) client pass.
 - Picker filter: index-served containment on `products.attribute_values` (GIN `jsonb_path_ops`), within
-  the < 200 ms p95 search target at 10^5 products. T-C05 measures with `explain analyze` on a seeded
+  the < 200 ms p95 search target at 10^5 products. T026 measures with `explain analyze` on a seeded
   50k-product dataset and records the plan in the PR.
 
 **Constraints**:
@@ -94,11 +94,11 @@ files; 4 contracts files; en + pl copy; docs for `quote_requests` and `catalog`.
 | XIV. Extensibility | Pass | The description is a first-class column (R-1). The PDF divider is entity-agnostic. Kinds and columns are operator data (FR-032). |
 | XV. Untouched core / overlay | Pass | Core changes by owners; no deployment-specific attribute in code or defaults. |
 | XVI. Command palette | Pass | No new admin page. The quote and product screens are already reachable. |
-| XVII. Operator-toggleable modules (NN) | Pass | New routes register inside `quote_requests`' `defineModuleRoutes`. Settings rows and the `settings.setting.after` contribution vanish with the module. The off-state test is extended (T-D09), and the catalogue accessory kind stays editable with quotes off. |
+| XVII. Operator-toggleable modules (NN) | Pass | New routes register inside `quote_requests`' `defineModuleRoutes`. Settings rows and the `settings.setting.after` contribution vanish with the module. The off-state test is extended (T039), and the catalogue accessory kind stays editable with quotes off. |
 
 **Performance flag (constitution § Performance & Scale Targets)**: the picker filter at 10^5 products
 depends on the new GIN index. Without it, the measured storefront-style predicate is a sequential scan.
-T-C05 records `explain analyze` evidence. No other target is at risk.
+T026 records `explain analyze` evidence. No other target is at risk.
 
 **Gate verdict (pre-research)**: pass. **Post-design re-check**: pass. Complexity Tracking has two entries.
 
@@ -182,9 +182,9 @@ Full table in research R-14. Operational summary:
 | --- | --- | --- |
 | A contracts + quote schema | `CT/quote-requests.ts` (different regions) | land any time |
 | B quote backend | `quote-request-admin-commands.ts`, `rfq-service.ts`, `rfq-admin-service.ts` (different functions) | land any time; rebase textually |
-| C1 catalog backend | `product-link.service.ts`, `routes.admin.ts`, `CT/catalog.ts` | **after #2388 merges** |
-| D quote catalogue reads, settings, suggestions | `QR/backend/index.ts`, `routes.admin.ts` | after A; T-D06's visibility wiring after #2388 |
-| E PDF | none | after A |
+| C1 catalog backend | phases 9 and 11: `product-link.service.ts`, `routes.admin.ts`, `CT/catalog.ts` | phases 9 and 11 **after #2388 merges**; phase 10 (gallery port; no 202 file) any time |
+| D quote catalogue reads, settings, suggestions | `QR/backend/index.ts`, `routes.admin.ts` | after A and C1 phase 10 (phase 13 needs `primaryImageUrls`); phase 14 after C1 phase 9; T038 after #2388 |
+| E PDF | none | phases 16–17 any time; phase 18 after A and T031 (which edits `data-builder.ts` first) |
 | F storefront | none | after B |
 | G kit picker | `ProductBrowserDialog.tsx`, `product-browser-api.ts`, `types.ts` | **after #2388 merges** |
 | H admin quote UI | `RfqDetail.tsx`, `RfqCreatePage.tsx` | **after #2388 merges**, after B, D, G |
@@ -220,12 +220,13 @@ to the end of its key family in `core`.
 
 ## Risks
 
-- **202 merge timing** gates C1, G and H (most of the UI). If #2388 slips, A, B, D (minus T-D06), E and F
-  still ship value: description, separators and PDF on the read side.
+- **202 merge timing** gates C1 phases 9 and 11, G and H (most of the UI). If #2388 slips, A, B, C1
+  phase 10, D (minus phase 14), E and F still ship value: description, separators and PDF on the read
+  side, and the line catalogue API.
 - **Template rewrite** touches every operator's stored quote template. The precedent and an
   idempotence test reduce the risk; `version` bump guards concurrent editors.
-- **Customer re-anchoring** is the subtle rule. It is pure and table-tested (T-A07), and integration
-  tests cover the customer edit (T-B07).
+- **Customer re-anchoring** is the subtle rule. It is pure and table-tested (T007), and integration
+  tests cover the customer edit (T013).
 - **`LineGroupsEditor` spanning rows** change a kit primitive used by orders. The prop is opt-in, and
   the orders tests stay unmodified.
 - **Settings UX**: attribute keys are typed into a `string_list` row. The resolver panel mitigates

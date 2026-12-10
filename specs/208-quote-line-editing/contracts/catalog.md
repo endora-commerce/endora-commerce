@@ -11,6 +11,8 @@
 | `CatalogProductLinkRow.kind` | **unchanged** | port read type; existing methods never return `accessory` |
 | `CatalogProductReadPort.listAccessoryLinksBySourceIds(ids: readonly string[]): Promise<CatalogAccessoryLinkRow[]>` | **new method** | new port method entry (stable, `call`) |
 | `CatalogAccessoryLinkRow` | **new** `{ id, sourceProductId, targetProductId, position }` | new type |
+| `CatalogProductLinkPort` (`bulkCreate`, `listForAdmin`, `removeLink`) | **unchanged**; bound to a narrowing adapter over the internal service (research R-5 *Writes*) | no change |
+| `CatalogCreateProductLinkInput.kind` | **unchanged** (3 members) | port input; accessory links are written only by the admin HTTP routes |
 
 Same "no policy" doc text as `listLinksBySourceIds`: callers pass vetted ids. `quote_requests` passes
 ids from a `catalog:read` admin's picker batch or from its own quote's lines.
@@ -56,9 +58,11 @@ filter[attr.<key>]=<value>      repeatable; OR within a key, AND across keys and
 - `<key>` must name an attribute with `isFilterable = true` and `isVariantAxis = false`; otherwise 400
   `VALIDATION_ERROR` with `details[].path = ['filter', 'attr.<key>']`.
 - At most 10 keys and 20 values per key; more → 400.
-- `<value>` is typed by the attribute's type: number → JSON number (non-numeric → 400), boolean →
-  `true`/`false` (anything else → 400), select/multiselect → option value, otherwise string.
-- Matching is containment on Global `products.attribute_values`, in scalar or array form.
+- `<value>` is validated by the attribute's type: number must parse (else 400), boolean must be
+  `true`/`false` (else 400), select/multiselect is an option value, otherwise any string.
+- Matching is containment on Global `products.attribute_values`, OR-ed over the stored spellings
+  (number: JSON number and decimal string; boolean: JSON boolean and string), each in scalar and array
+  form (research R-8).
 - `pagination.total` and `counts` honour the filter. `resolveProductIds` (bulk "select all matching")
   shares it.
 - `ProductBrowserQuery` (`AK/product-browser/product-browser-api.ts`) gains

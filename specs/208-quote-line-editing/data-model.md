@@ -165,8 +165,9 @@ create index if not exists "products_attribute_values_gin"
   on "products" using gin ("attribute_values" jsonb_path_ops);
 ```
 
-`down()` drops it. If the column is `json` rather than `jsonb`, stop and report. T-C05 verifies this
-first with `\d products`.
+`down()` drops it. The column is `jsonb` (measured: `jsonb_set` on it in
+`20261030T113855_catalog_scope_model_texts.ts`). It is a plain build inside the migrate transaction, so
+it locks `products` writes for its duration; the changeset carries that upgrade note.
 
 ---
 
