@@ -25,8 +25,12 @@ export type WithEntityExtensions<R> = R & {
 declared by `_lifecycle`, translated under `errors.ENTITY_EXTENSION_UNCLAIMED` in
 `packages/modules/_i18n/i18n/{en,pl}.json`:
 
-- en: "No installed module provides “{path}” for this record type."
-- pl: "Żaden zainstalowany moduł nie udostępnia „{path}” dla tego typu rekordu."
+- en: "One or more requested extensions are not provided by any installed module for this record type."
+- pl: "Co najmniej jedno z żądanych rozszerzeń nie jest udostępniane przez żaden zainstalowany moduł dla tego typu rekordu."
+
+The sentence carries no placeholder: the refusal names every unclaimed include in `details`, an array,
+and the error envelope fills a sentence's placeholders only from an object's scalar members, so a
+`{path}` in it was never filled and the translated sentence was never served (issue #1992).
 
 The value type `T` of a module's extension is that module's contract: a core module publishes its Zod
 schema and type in `packages/contracts`; an installed package or overlay publishes them from its own
