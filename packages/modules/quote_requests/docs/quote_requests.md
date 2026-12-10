@@ -1835,8 +1835,8 @@ The screens that open it this way, besides an opportunity's:
   rule, described on its own page.
 - **An organization's Sales tab.** This module adds a **New quote request** panel
   there, shown to whoever handles quote requests, with one action of the same
-  name: it opens this screen with the organization as the branch — contact and payer
-  preset by the usual rules — and the way back to the Sales tab, with no origin.
+  name: it opens this screen with the organization as the branch — the payer
+  preset by the usual rules, the contact picked on the screen — and the way back to the Sales tab, with no origin.
   Back on the tab, the panel says *Quote request … created.*, naming its
   number, with a link to open it; when the number cannot be read it says so
   without it. The panel needs neither CRM nor Projects, and alone it is enough
