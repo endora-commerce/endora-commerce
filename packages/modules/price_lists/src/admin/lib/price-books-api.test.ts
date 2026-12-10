@@ -425,3 +425,61 @@ describe('price-books API client — which products already have a line', () => 
     expect(calls).toHaveLength(1);
   });
 });
+
+describe('price-books API client — price history (#470 stage 4)', () => {
+  const CHANGE_ID = '00000000-0000-4000-8000-000004700001';
+  const page = (cursor: string | null) => ({ cursor, hasMore: cursor !== null, limit: 50 });
+  const line = {
+    seq: 0,
+    kind: 'changed',
+    selection: { variantId: null, productId: PRODUCT_ID, categoryId: null, attributeKey: null, attributeValue: null },
+    minQuantity: 1,
+    maxQuantity: null,
+    before: { type: 'fixed', amount: '0.0125' },
+    after: { type: 'fixed', amount: '0.0130' },
+    labels: LABELS,
+  };
+  const change = {
+    id: CHANGE_ID,
+    action: 'price_list.rows_replace',
+    actor: { kind: 'admin', id: ORG_ID, name: 'Ada Admin' },
+    at: '2026-12-01T10:00:00.000Z',
+    headerBefore: null,
+    headerAfter: null,
+    lineCount: 1,
+  };
+
+  it('reads a book’s changes, the next page by its cursor', async () => {
+    const { client, calls } = fakeClient({
+      [`GET ${B}/${BOOK_ID}/price-history`]: { data: [change], pagination: page('abc') },
+      [`GET ${B}/${BOOK_ID}/price-history?cursor=abc`]: { data: [], pagination: page(null) },
+    });
+    const api = createPriceBooksApi(client);
+    const first = await api.history.changes(BOOK_ID, null);
+    expect(first.data[0]!.lineCount).toBe(1);
+    expect(first.pagination).toEqual({ cursor: 'abc', hasMore: true, limit: 50 });
+    await api.history.changes(BOOK_ID, 'abc');
+    expect(calls.map((c) => c.path)).toEqual([`${B}/${BOOK_ID}/price-history`, `${B}/${BOOK_ID}/price-history?cursor=abc`]);
+  });
+
+  it('reads one change’s lines and one product’s lines, labels and unrounded amounts kept', async () => {
+    const { client } = fakeClient({
+      [`GET ${B}/${BOOK_ID}/price-history/${CHANGE_ID}/lines`]: { data: [line], pagination: page(null) },
+      [`GET ${B}/${BOOK_ID}/price-history/products/${PRODUCT_ID}?cursor=x%2By`]: {
+        data: [{ ...line, changeId: CHANGE_ID, at: change.at, action: change.action, actor: change.actor }],
+        pagination: page(null),
+      },
+    });
+    const api = createPriceBooksApi(client);
+    const lines = await api.history.lines(BOOK_ID, CHANGE_ID, null);
+    expect(lines.data[0]!.before).toEqual({ type: 'fixed', amount: '0.0125' });
+    expect(lines.data[0]!.labels.productName).toBe('Screws 0200');
+    const product = await api.history.product(BOOK_ID, PRODUCT_ID, 'x+y');
+    expect(product.data[0]!.changeId).toBe(CHANGE_ID);
+  });
+
+  it('refuses a history answer the panel cannot read, naming the request', async () => {
+    const { client } = fakeClient({ [`GET ${B}/${BOOK_ID}/price-history`]: { data: [{ id: 'x' }], pagination: page(null) } });
+    await expect(createPriceBooksApi(client).history.changes(BOOK_ID, null)).rejects.toThrow(PriceBooksApiShapeError);
+  });
+});

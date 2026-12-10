@@ -10,7 +10,8 @@ import {
  * Issue #470 stage 3 — the shapes of a price book's price-change history
  * (`GET /api/v1/admin/price-books/:id/price-history…`), defined before the
  * routes (Principle II). Keyset pages, `{ data, pagination }`; amounts are the
- * stored decimal strings, never rounded.
+ * stored decimal strings, never rounded. Each line carries the book grid's
+ * labels for what it priced (the stage 3 amendment made with stage 4).
  */
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -29,6 +30,15 @@ const line = {
   maxQuantity: null,
   before: { type: 'fixed', amount: '0.0125' },
   after: { type: 'amount', amount: '-1.2345' },
+  labels: {
+    productName: 'Screws 0500',
+    productSku: 'P5',
+    variantLabel: 'Blue',
+    variantSku: 'P5B',
+    categoryPath: null,
+    attributeLabel: null,
+    attributeValueLabel: null,
+  },
 };
 
 describe('price-book history query', () => {
@@ -95,6 +105,26 @@ describe('price-book history lines', () => {
         pagination: page,
       }).success,
     ).toBe(true);
+  });
+
+  it('names what a line priced as the book grid does; a target gone from the catalogue is null names, never a missing line', () => {
+    const gone = {
+      ...line,
+      labels: {
+        productName: null,
+        productSku: null,
+        variantLabel: null,
+        variantSku: null,
+        categoryPath: null,
+        attributeLabel: null,
+        attributeValueLabel: null,
+      },
+    };
+    const parsed = priceBookHistoryLinesResponseSchema.parse({ data: [line, gone], pagination: page });
+    expect(parsed.data[0]!.labels.productName).toBe('Screws 0500');
+    expect(parsed.data[1]!.labels.productName).toBeNull();
+    const { labels: _labels, ...unlabelled } = line;
+    expect(priceBookHistoryLinesResponseSchema.safeParse({ data: [unlabelled], pagination: page }).success).toBe(false);
   });
 
   it('a product history line names its change, its time, action and actor', () => {

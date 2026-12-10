@@ -175,7 +175,7 @@ describe('a representative scoped to Acme — a book (A3.1–A3.3, SC-006)', () 
     expectNoEditControl();
     // The reads stay.
     expect(screen.getByRole('link', { name: 'Explain a price' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'View history' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Price history' })).toBeInTheDocument();
   });
 
   it('A3.3 — its prices tab has no edit control either', async () => {

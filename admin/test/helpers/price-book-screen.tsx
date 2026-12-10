@@ -56,13 +56,16 @@ export function mountScreen(options: {
   readonly path: string;
   readonly session: AdminMe;
   readonly language?: 'en' | 'pl';
+  /** Modules present beside `price_lists` (a link to another module's screen). */
+  readonly present?: readonly string[];
+  readonly absent?: readonly string[];
 }): RenderResult {
   const language = options.language ?? 'en';
   const wrapper = ({ children }: { children: ReactNode }): ReactElement => (
     <TranslationProvider language={language} initialBundle={bundles(language)}>
       {withSession(<>{children}</>, {
         session: options.session,
-        presence: modulePresence({ present: ['price_lists'] }),
+        presence: modulePresence({ present: ['price_lists', ...(options.present ?? [])], absent: options.absent ?? [] }),
       })}
     </TranslationProvider>
   );
