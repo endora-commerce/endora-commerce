@@ -90,3 +90,30 @@ describe('TranslationSnapshotStore — one fill per language at a time', () => {
     expect(calls).toBe(2);
   });
 });
+
+describe('TranslationSnapshotStore — the overlay layer is merged once per invalidation', () => {
+  const overlay = {
+    overlayId: 'ovl_a',
+    dependencies: [],
+    files: new Map([['orders', new Map([['pl', { title: 'A' }]])]]),
+  };
+  const em = () => ({ execute: async () => [] }) as unknown as EntityManager;
+
+  it('answers repeated lookups from one merge', () => {
+    const store = new TranslationSnapshotStore({ em });
+    store.setOverlaySources([overlay]);
+    const first = store.overlayFor('pl', 'orders');
+    expect(first).toEqual({ title: 'A' });
+    expect(store.overlayFor('pl', 'orders')).toBe(first);
+  });
+
+  it('merges again after an invalidation (a module-state change moves presence)', () => {
+    let present = true;
+    const store = new TranslationSnapshotStore({ em, isPresent: () => present });
+    store.setOverlaySources([overlay]);
+    expect(store.overlayFor('pl', 'orders')).toEqual({ title: 'A' });
+    present = false;
+    store.invalidateAll();
+    expect(store.overlayFor('pl', 'orders')).toBeUndefined();
+  });
+});
