@@ -24,7 +24,7 @@ writes need `customers:manage`, unless a row names another code.
 | `POST /api/v1/auth/email-verification/verify` | anon | Redeem verification token |
 | `POST /api/v1/auth/customer/login` | anon | Customer login → sets `b2b_session` cookie; merges anonymous cart |
 | `POST /api/v1/auth/customer/logout` | customer | Destroy session |
-| `POST /api/v1/auth/password-reset/request` | anon | Always 202 (defends against account enumeration). When the address belongs to an account, the `customer_password_reset` e-mail carries the reset link, on the storefront of the request's sales channel and under its language prefix |
+| `POST /api/v1/auth/password-reset/request` | anon | Always an empty 202, whether or not an account has the address. After the throttle the request is queued for every address and nothing else is done in the request; the worker process looks the address up and, when it belongs to an account, mints the token and sends the `customer_password_reset` e-mail with the reset link, on the storefront of the request's sales channel and under its language prefix |
 | `POST /api/v1/auth/password-reset/confirm` | anon | Redeem the emailed reset token. A redeemed token signs the account out of **every** session, retires its other outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
 | `GET /api/v1/me` | customer | Current customer (with `organizationRole`, `permissions` and `preferredLanguage`, `null` while unknown) + their organization, plus `impersonation: { impersonatorAdminUserId }` when an admin is acting as the buyer |
 | `POST /api/v1/me/password` | customer | Change password (rejects wrong `currentPassword`). A successful change signs the account out of every other session (the one the request was made from is kept), retires its outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
@@ -133,7 +133,18 @@ moderation policy again on it when at least one contributed rule takes part).
   `sales_channels.storefront_url` (else `STOREFRONT_BASE_URL`). With no template
   definition it falls back to a plain English message through `emailMailer`. The
   e-mail cannot be switched off, because it is how a customer who forgot the
-  password gets back into the account.
+  password gets back into the account. The send runs in the worker process, from
+  the `organizations.password_reset.request` queue: a job carries the folded
+  address, the sales channel, the language and the storefront origin, never the
+  token or the link, and is retried up to five times. A retry after a failed send
+  mints a new token, which retires the unsent one; a job whose e-mail went out is
+  never sent again. A request the limit refuses queues a `throttled` job on the
+  same queue instead — at most one per address per delay — and the worker writes
+  the `customer_account.authentication_throttled` audit log entry when an account
+  has the address. A job stores no result, leaves Redis after an hour once
+  completed and a day once failed, and fails at once, without the retries, when a
+  module it needs is switched off; the worker's log lines name a job without the
+  address it carries.
 - **Last-admin guard** — codified in the `customer_accounts` Commands
   `customer-account-change-role.command.ts` and
   `customer-account-remove-member.command.ts`, and in this module's
