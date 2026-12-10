@@ -111,6 +111,46 @@ describe('StickyFormActions — messages beside the Save', () => {
     expect(within(bar()).queryByTestId('unsaved-changes-hint')).toBeNull();
   });
 
+  it.each([
+    ['en', 1, '1 unsaved change'],
+    ['en', 3, '3 unsaved changes'],
+    ['pl', 1, '1 niezapisana zmiana'],
+    ['pl', 2, '2 niezapisane zmiany'],
+    ['pl', 5, '5 niezapisanych zmian'],
+    ['pl', 12, '12 niezapisanych zmian'],
+    ['pl', 22, '22 niezapisane zmiany'],
+  ] as const)('pluralises a count-only hint in %s for %i changes', (language, dirtyCount, expected) => {
+    renderWithI18n(<StickyFormActions dirtyCount={dirtyCount} />, shippedCoreBundle(language), { language });
+    expect(within(bar()).getByTestId('unsaved-changes-hint')).toHaveTextContent(expected);
+  });
+
+  it('keeps the count live region mounted as changes are made and saved', () => {
+    const { rerender } = renderWithI18n(<StickyFormActions dirtyCount={0} />, EN);
+    const hint = within(bar()).getByTestId('unsaved-changes-hint');
+    expect(hint).toBeEmptyDOMElement();
+    expect(hint).toHaveAttribute('aria-live', 'polite');
+    expect(hint).toHaveAttribute('aria-atomic', 'true');
+    expect(hint).not.toHaveAttribute('role');
+
+    rerender(<StickyFormActions dirtyCount={3} />);
+    expect(within(bar()).getByTestId('unsaved-changes-hint')).toBe(hint);
+    expect(hint).toHaveTextContent('3 unsaved changes');
+
+    rerender(<StickyFormActions dirtyCount={0} />);
+    expect(within(bar()).getByTestId('unsaved-changes-hint')).toBe(hint);
+    expect(hint).toBeEmptyDOMElement();
+  });
+
+  it('shows a positive count even when dirty is false', () => {
+    renderWithI18n(<StickyFormActions dirty={false} dirtyCount={3} />, EN);
+    expect(within(bar()).getByTestId('unsaved-changes-hint')).toHaveTextContent('3 unsaved changes');
+  });
+
+  it('clears the hint for a zero count even when dirty is true', () => {
+    renderWithI18n(<StickyFormActions dirty dirtyCount={0} />, EN);
+    expect(within(bar()).getByTestId('unsaved-changes-hint')).toBeEmptyDOMElement();
+  });
+
   it('mounts no alert or status region for an editor that says its outcome elsewhere', () => {
     renderWithI18n(<StickyFormActions primary={<Button>Save</Button>} />, EN);
     expect(within(bar()).queryByRole('alert')).toBeNull();
