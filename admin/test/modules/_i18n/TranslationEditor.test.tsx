@@ -10,7 +10,7 @@ import {
   renderWithSession,
 } from '../../helpers/render-with-session';
 import { expectNoAxeViolations } from '../../helpers/axe';
-import { CHANNEL_ID, LANGUAGES, messageEntry, pluralEntry } from './fixtures';
+import { CHANNEL_ID, LANGUAGES, OTHER_CHANNEL_ID, messageEntry, pluralEntry } from './fixtures';
 
 /**
  * Spec 206 WP-4 (#2420), T042, T043 and T045 — the editor side panel: one
@@ -422,6 +422,56 @@ describe('Settings → Translations — the editor (spec 206 WP-4)', () => {
       renderEditor();
       await waitFor(() => expect(field(/^Text/).value).toBe('Witaj, {name}'));
       await waitFor(() => expect(document.activeElement).toBe(field(/^Text/)));
+    });
+  });
+
+  describe('an orphan listed at the instance scope (WP-3 `override.salesChannelId`)', () => {
+    function renderOrphan(permissions: readonly string[] = ['translations:read', 'translations:write']): void {
+      renderWithSession(
+        <TranslationEditor
+          target={{ surface: 'platform', namespace: 'quote_requests', key: 'old.label' }}
+          language="pl"
+          scope="instance"
+          scopeLabel="B2C"
+          orphan={{ forms: { other: 'Stara etykieta' }, revision: 7, salesChannelId: OTHER_CHANNEL_ID }}
+          languages={LANGUAGES}
+          onClose={onClose}
+          onChanged={onChanged}
+        />,
+        {
+          session: adminSession({ permissions }),
+          presence: modulePresence({ present: everyDeclaredModule() }),
+          bundle: EN,
+        },
+      );
+    }
+
+    it('shows the stored text, says why, and deletes it for its own channel', async () => {
+      renderOrphan();
+      const dialog = await screen.findByRole('dialog', { name: 'Edit translation: Polski · B2C' });
+      expect(within(dialog).getByText('Stara etykieta')).toBeTruthy();
+      expect(within(dialog).getByText(/no longer exists/)).toBeTruthy();
+      expect(within(dialog).queryByRole('textbox')).toBeNull();
+      expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
+      expect(entrySpy).not.toHaveBeenCalled();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+      const confirm = await confirmDialog();
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(orphanSpy).toHaveBeenCalledWith({
+        surface: 'platform',
+        namespace: 'quote_requests',
+        key: 'old.label',
+        language: 'pl',
+        salesChannelId: OTHER_CHANNEL_ID,
+      }));
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+    });
+
+    it('offers no Delete to a reader without translations:write', async () => {
+      renderOrphan(['translations:read']);
+      const dialog = await screen.findByRole('dialog', { name: 'View translation: Polski · B2C' });
+      expect(within(dialog).getByText('Stara etykieta')).toBeTruthy();
+      expect(within(dialog).queryByRole('button', { name: 'Delete' })).toBeNull();
     });
   });
 

@@ -11,6 +11,33 @@ import type {
  */
 
 export const CHANNEL_ID = '00000000-0000-4000-8000-0000000000c1';
+export const OTHER_CHANNEL_ID = '00000000-0000-4000-8000-0000000000c2';
+
+/**
+ * An orphaned channel override as WP-3 lists it at the instance scope under
+ * `filter=status:orphaned`: the channel is named in `override.salesChannelId`,
+ * and nothing resolves for the key any more.
+ */
+export function orphanRow(salesChannelId: string, key: string): TranslationRow {
+  const [namespace, ...rest] = key.split('.');
+  return {
+    surface: 'platform',
+    namespace: namespace!,
+    key: rest.join('.'),
+    shape: 'message',
+    source: 'module',
+    placeholders: [],
+    tags: [],
+    perLanguage: {
+      en: { effective: null, inheritedFrom: null },
+      pl: {
+        effective: null,
+        inheritedFrom: null,
+        override: { forms: { other: 'Stara etykieta' }, status: 'orphaned', revision: 7, salesChannelId },
+      },
+    },
+  };
+}
 
 export const LANGUAGES: TranslationLanguageEntry[] = [
   { code: 'en', nativeLabel: 'English', shipped: true, completeness: 1 },

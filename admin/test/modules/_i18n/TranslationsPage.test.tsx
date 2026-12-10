@@ -9,7 +9,7 @@ import {
   renderWithSession,
 } from '../../helpers/render-with-session';
 import { expectNoAxeViolations } from '../../helpers/axe';
-import { CHANNEL_ID, LANGUAGES, SUMMARY, messageEntry, messageRow, pluralRow } from './fixtures';
+import { CHANNEL_ID, LANGUAGES, OTHER_CHANNEL_ID, SUMMARY, messageEntry, messageRow, orphanRow, pluralRow } from './fixtures';
 
 /**
  * Spec 206 WP-4 (#2420), T041 and T045 — Settings → Translations, the list:
@@ -38,7 +38,7 @@ vi.mock('../../../../packages/modules/_i18n/src/admin/api', () => ({
   getTranslationSummary: (...a: unknown[]) => summarySpy(...a),
   listTranslationLanguages: (...a: unknown[]) => languagesSpy(...a),
   listModuleNames: (...a: unknown[]) => moduleNamesSpy(...a),
-  getSalesChannelName: (...a: unknown[]) => channelNameSpy(...a),
+  listSalesChannelNames: (...a: unknown[]) => channelNameSpy(...a),
   putTranslationOverride: vi.fn(),
   deleteTranslationOverride: vi.fn(),
   reviewTranslationOverride: vi.fn(),
@@ -92,7 +92,7 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
     moduleNamesSpy.mockReset();
     channelNameSpy.mockReset();
     moduleNamesSpy.mockResolvedValue(new Map([['quote_requests', 'Quote requests'], ['carts', 'Carts']]));
-    channelNameSpy.mockResolvedValue('B2B');
+    channelNameSpy.mockResolvedValue(new Map([[CHANNEL_ID, 'B2B'], [OTHER_CHANNEL_ID, 'B2C']]));
     listSpy.mockResolvedValue({ items: [messageRow(), pluralRow()], total: 2, page: 1, pageSize: 25 });
     summarySpy.mockResolvedValue(SUMMARY);
     languagesSpy.mockResolvedValue(LANGUAGES);
@@ -224,6 +224,34 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
     renderPage();
     await waitFor(() => expect(screen.getByText('actions.submit.label')).toBeTruthy());
     expect(document.querySelector('.sr-only')?.textContent).toBe('Missing');
+  });
+
+  describe('orphans of every channel, listed at the instance scope (WP-3 `override.salesChannelId`)', () => {
+    it('names the channel an orphan belongs to, and says when that channel is gone', async () => {
+      listSpy.mockResolvedValue({
+        items: [orphanRow(OTHER_CHANNEL_ID, 'quote_requests.old.label'), orphanRow('00000000-0000-4000-8000-0000000000dd', 'quote_requests.gone.label')],
+        total: 2,
+        page: 1,
+        pageSize: 25,
+      });
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: /Orphaned.*2/ }));
+      await waitFor(() => expect(lastQuery()).toMatchObject({ filter: 'status:orphaned', scope: 'instance' }));
+      expect(await screen.findByText('B2C')).toBeTruthy();
+      expect(screen.getByText('Deleted sales channel')).toBeTruthy();
+    });
+
+    it('opens an orphan with its stored text and Delete only, for its own channel', async () => {
+      listSpy.mockResolvedValue({ items: [orphanRow(OTHER_CHANNEL_ID, 'quote_requests.old.label')], total: 1, page: 1, pageSize: 25 });
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit old.label' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Edit translation: Polski · B2C' });
+      expect(within(dialog).getByText('Stara etykieta')).toBeTruthy();
+      expect(within(dialog).queryByRole('textbox')).toBeNull();
+      expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
+      // An orphan has no entry to read: no reference and no chain.
+      expect(entrySpy).not.toHaveBeenCalled();
+    });
   });
 
   it('tells a reader without translations:read, and asks for nothing', async () => {
