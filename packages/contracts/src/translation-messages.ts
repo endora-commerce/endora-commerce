@@ -449,7 +449,9 @@ export function validateOverride(input: ValidateOverrideInput): ValidateOverride
     }
     const length = characterLength(text);
     if (length > TRANSLATION_FORM_MAX_CHARACTERS) {
+      // Nothing parsing would add is worth reading a form that is refused anyway.
       errors.push({ code: 'TOO_LONG', severity: 'error', form });
+      continue;
     }
 
     const parsed = parseMessage(text, { mode: 'override' });
@@ -511,8 +513,8 @@ export function renderMessageNodes<T>(nodes: MessageNodes, values: MessageValues
       case 'text':
         return renderer.text(node.text);
       case 'placeholder': {
-        const value = values?.[node.name];
-        return renderer.text(value != null ? String(value) : `{${node.name}}`);
+        const value = valueOf(values, node.name);
+        return renderer.text(value ?? `{${node.name}}`);
       }
       case 'tag': {
         const children = renderMessageNodes(node.children, values, renderer);
@@ -587,5 +589,16 @@ export function formatPlain(text: string, values?: MessageValues): string {
   const result = parseMessage(text);
   if (result.ok) return renderPlain(result.message.nodes, values);
   if (values === undefined) return text;
-  return text.replace(PLACEHOLDER_SCAN, (token, name: string) => (values[name] != null ? String(values[name]) : token));
+  return text.replace(PLACEHOLDER_SCAN, (token, name: string) => valueOf(values, name) ?? token);
+}
+
+/**
+ * A placeholder's value, read from the caller's own properties only: a
+ * `{constructor}` or `{toString}` with no such value given stays as written
+ * instead of rendering an inherited member of `Object.prototype`.
+ */
+function valueOf(values: MessageValues | undefined, name: string): string | undefined {
+  if (values === undefined || !Object.hasOwn(values, name)) return undefined;
+  const value = values[name];
+  return value != null ? String(value) : undefined;
 }

@@ -12,9 +12,9 @@ import { TranslationBundle } from '../../helpers/package-entities.js';
  * `translation_bundles` rows. Verifies the full chain runs through one
  * service instance without mocks:
  *
- *   - translate(...) → getMergedBundleForLanguage(...) → SQL MAX(version)
- *     check → in-process cache miss → SELECT rows → merge → resolver →
- *     interpolation → return.
+ *   - translate(...) → instance snapshot (spec 206: in-process, filled from
+ *     `translation_bundles` on a miss) → layer resolver → interpolation →
+ *     return.
  *   - missing-key path → fallback to EN → MissingKeyLogger emits one
  *     structured `i18n.fallback` line.
  *   - missing-from-both path → placeholder + one log line.
@@ -73,7 +73,7 @@ describe('I18nService.translate (end-to-end against real DB)', () => {
     );
     em.clear();
 
-    const value = await i18n.translate(MODULE_ID, 'actions.save', 'pl', {}, em);
+    const value = await i18n.translate(MODULE_ID, 'actions.save', 'pl', {});
     expect(value).toBe('Zapisz');
     expect(logSink).not.toHaveBeenCalled();
   });
@@ -95,7 +95,7 @@ describe('I18nService.translate (end-to-end against real DB)', () => {
     });
     em.clear();
 
-    const value = await i18n.translate(MODULE_ID, 'actions.save', 'pl', {}, em);
+    const value = await i18n.translate(MODULE_ID, 'actions.save', 'pl', {});
     expect(value).toBe('Save');
     expect(logSink).toHaveBeenCalledTimes(1);
     const payload = JSON.parse(logSink.mock.calls[0]![0] as string);
@@ -112,7 +112,6 @@ describe('I18nService.translate (end-to-end against real DB)', () => {
       'actions.unknown',
       'pl',
       {},
-      em,
     );
     expect(value).toBe(`${MODULE_ID}.actions.unknown`);
     expect(logSink).toHaveBeenCalledTimes(1);
@@ -140,7 +139,6 @@ describe('I18nService.translate (end-to-end against real DB)', () => {
       'toast.created',
       'pl',
       { name: 'demo' },
-      em,
     );
     expect(value).toBe('Utworzono demo');
   });
