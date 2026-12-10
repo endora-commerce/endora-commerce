@@ -78,7 +78,7 @@ Streams Q, Q2 (a second quote worktree for H3), R, C, P, K and S may run in para
 Three files are touched by more than one block, and each is sequenced:
 - `QR/i18n/{en,pl}.json` is touched by D1 (setting labels) and by H1–H3 (UI copy). D1 lands first; the
   others rebase.
-- `CAT/i18n/{en,pl}.json` is touched by R phase 12 and by C2. S lands first.
+- `CAT/i18n/{en,pl}.json` is touched by R phase 12 and by C2. R lands first.
 - `QR/src/backend/index.ts` is touched by D1 and by D2. D1 lands first.
 
 **Review checkpoints**
