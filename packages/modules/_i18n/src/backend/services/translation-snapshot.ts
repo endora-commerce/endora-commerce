@@ -166,10 +166,15 @@ export class TranslationSnapshotStore {
     else this.entries.delete(language);
   }
 
-  /** Drop every snapshot and every channel delta. */
+  /**
+   * Drop every snapshot and every channel delta, and say so: a derived cache
+   * (the palette) cannot see a reconnect, an unreadable message or a reset,
+   * so it hears `scope: 'all'` and drops everything too (spec 206, WP-6).
+   */
   invalidateAll(): void {
     this.invalidate();
     this.channelDeltas.invalidate();
+    this.options.emit?.({ scope: 'all' });
   }
 
   /**
