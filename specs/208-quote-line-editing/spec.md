@@ -115,6 +115,20 @@ Measured at `origin/master` `6f182daa57`. Module paths are relative to
   satisfy all variant-level filters. A product with an L-blue variant and an M-red variant does
   not match size = L and colour = red. Product-level filters still match the product's Global
   values, and all filters combine with AND.
+- Q-13: A representative's role may hide a product (admin product visibility, spec 202) while an
+  existing quote line still references it (the line is kept). What does the Admin UI show? → A: For
+  that line, a neutral placeholder, exactly as for a deleted product: no thumbnail, no attribute
+  cells, no product link; the stored name snapshot stays. Hidden products never appear in picker
+  results or accessory suggestions, and a hidden source product yields no suggestions.
+- Q-14: Which attributes may the line-column picker offer? → A: All catalogue attributes. The
+  setting's description warns that every admin who handles quotes sees the chosen attributes' values
+  on quote lines, including admins without catalogue access.
+- Q-15: Are chosen attributes stored by key or by identity? → A: By key. If an attribute is
+  re-created under the same key, the setting re-binds to it. Accepted as a decision.
+- Q-16: How many attribute columns may be chosen? → A: No product cap; only the settings value
+  schema's technical limit of 50 entries applies. The admin line table keeps the product identity
+  column and the line total visible while scrolling horizontally, and the setting shows a soft hint
+  when more than 4 columns are chosen ("the table will scroll horizontally").
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -185,12 +199,19 @@ products that have, and lack, those values, and follow a line's link to the prod
 5. **Given** a line whose product has since been deleted from the catalogue, **When** the quote is
    shown, **Then** the line keeps its snapshot name, has no product link, shows the
    no-image placeholder and its attribute cells are empty.
+   5a. **Given** a line whose product the representative's role may not see (admin product
+   visibility, `feat/202-product-visibility-rules`), **When** the quote is shown, **Then** the line
+   is shown exactly as for a deleted product (snapshot name, placeholder, empty attribute cells, no
+   product link), and the line itself is kept.
 6. **Given** an admin without permission to view products, **When** they open a quote, **Then** the
    line shows no product link.
 7. **Given** a line whose product has no image, **When** the quote is shown in the Admin UI,
    **Then** the line shows a neutral placeholder in the thumbnail's place.
 8. **Given** a shared quote, **When** the customer opens the offer or the PDF, **Then** neither
    shows a thumbnail, as today.
+9. **Given** more attribute columns are chosen than fit the screen, **When** the representative
+   scrolls the admin line table horizontally, **Then** the product identity column and the line
+   total stay visible.
 
 ---
 
@@ -376,6 +397,10 @@ quote total, then open the offer and the PDF and see no summary.
   values, it does not match either; the list shows the product once however many of its variants
   match.
 - **Accessory that is inactive or not visible in the admin catalogue** — it is not suggested.
+- **Product hidden from the representative's role** — see Q-13: its existing lines stay and show as
+  a deleted product's do (placeholder, empty attribute cells, no link; the kind counts as for a
+  deleted product); it never appears in the picker or as an accessory, and it yields no
+  suggestions when it is the source product.
 - **Accessory of an accessory** — suggestions are one level deep; adding a suggested accessory does
   not open a further suggestion.
 - **Product in the picker selection already on the quote** — it is marked as already on the quote
@@ -423,20 +448,28 @@ quote total, then open the offer and the PDF and see no summary.
   from a list of the catalogue's attributes (every attribute type; labelled in the admin's
   language, searchable), never by typing keys; the chosen entries show in the chosen order and the
   operator can reorder and remove them; an attribute cannot be chosen twice. An entry whose
-  attribute was deleted stays listed, marked as unavailable, until removed. An admin who may change
+  attribute was deleted stays listed, marked as unavailable, until removed. The list offers every
+  attribute of the catalogue, and the setting's description warns that every admin who handles quotes
+  sees the chosen attributes' values on quote lines, including admins without catalogue access.
+  There is no product limit on the number of chosen columns, only the settings value schema's limit
+  of 50 entries; the setting shows a soft hint when more than 4 are chosen ("the table will scroll
+  horizontally"), and the admin line table keeps the product identity column and the line total
+  visible while scrolling horizontally. An admin who may change
   settings but may not view the catalogue's attributes sees the current choice as a read-only count
   with the reason, cannot change it, and the stored values are kept.
 - **FR-007**: A chosen attribute column MUST show the line product's (or variant's) current value
   from the catalogue, formatted and labelled in the admin's language; a missing value MUST show as
-  an empty cell.
+  an empty cell; for a line whose product was deleted or is hidden from the admin's role the cell
+  MUST be empty.
 - **FR-008**: The extra attribute columns MUST NOT change the storefront offer; the PDF columns MUST
   stay governed by the PDF template (`specs/153-quote-request-pdf-template/`).
-- **FR-009**: Each line whose product still exists MUST offer a link that opens the product's admin
-  page in a new tab; the link MUST NOT be offered to an admin without permission to view products.
+- **FR-009**: Each line whose product still exists and is visible to the admin's role MUST offer a
+  link that opens the product's admin page in a new tab; the link MUST NOT be offered to an admin
+  without permission to view products, nor for a deleted or hidden product.
 - **FR-010**: Every admin surface that lists quote lines (create screen, read view, *Modify* tab)
   MUST show a thumbnail of the line's product's main image (the catalogue has no variant-level
-  images), read from the catalogue at display time; a line without an image, or whose product was deleted,
-  MUST show a neutral placeholder. The storefront offer and the PDF MUST NOT change.
+  images), read from the catalogue at display time; a line without an image, or whose product was
+  deleted or is hidden from the admin's role, MUST show a neutral placeholder. The storefront offer and the PDF MUST NOT change.
 
 #### Product picker
 
@@ -456,7 +489,8 @@ quote total, then open the offer and the PDF and see no summary.
   the confirmation naming the products, keeping the selection.
 - **FR-015**: The picker MUST NOT show products that the admin catalogue would not show the
   representative (including the admin visibility rules of the in-flight
-  `feat/202-product-visibility-rules` once merged).
+  `feat/202-product-visibility-rules` once merged); a hidden product never appears in picker
+  results.
 - **FR-016**: Picked products already on the quote MUST be marked as such; confirming them adds
   further lines.
 
@@ -469,7 +503,9 @@ quote total, then open the offer and the PDF and see no summary.
   quantity defaulting to 1, as a line placed after the line of the first product that suggested it
   in the same group; nothing MUST be added without that action.
 - **FR-019**: Accessories already on the quote MUST be marked as such; inactive accessories or ones
-  the admin catalogue would not show MUST NOT be suggested; suggestions MUST be one level deep.
+  the admin catalogue would not show (including products hidden from the admin's role) MUST NOT be
+  suggested; a product hidden from the admin's role MUST yield no suggestions; suggestions MUST be
+  one level deep.
 
 #### Separators
 
@@ -565,8 +601,10 @@ quote total, then open the offer and the PDF and see no summary.
   product line are hidden with it outside the Admin UI), and no separator ever reaches a
   basket, an order or a total.
 - **SC-005**: Adding a suggested accessory takes one action from the suggestion.
-- **SC-006**: A representative reaches a line's product page in one action from any admin quote
-  screen.
+- **SC-006**: A representative reaches the product page of a line whose product they may see in one
+  action from any admin quote screen.
+- **SC-007**: With any number of attribute columns chosen, the product identity column and the line
+  total of the admin line table stay visible while scrolling horizontally.
 
 ## Assumptions
 
@@ -587,8 +625,9 @@ quote total, then open the offer and the PDF and see no summary.
   exist, the customer's note comes first.
 - The description, like the line note today, is not copied to the basket seeded from an accepted
   quote nor to the order (FR-004).
-- Thumbnail and attribute cells are shown to every admin who may open the quote; only the product
-  link depends on the permission to view products (FR-009).
+- Thumbnail and attribute cells are shown to every admin who may open the quote, except for a line
+  whose product is hidden from the admin's role (Q-13); the product link also depends on the
+  permission to view products (FR-009).
 - The separator title is plain text in one language, as typed; it is not translated.
 - "Select-type" in the Q-2 answer is read as the catalogue's single-select attribute type; a
   multi-select attribute is not offered as the kind attribute, since a product with two options
@@ -602,9 +641,12 @@ quote total, then open the offer and the PDF and see no summary.
   configuration.
 - An attribute is variant-level when the catalogue marks it as a variant axis; every other filterable
   attribute is product-level.
-- A chosen attribute (column or kind) is identified by its key. If an attribute is deleted and a new
-  attribute is later created with the same key, the stored choice applies to the new attribute; for
-  the kind attribute, if the new one is not single-select it is shown as unavailable.
+- **Decision (Q-15):** a chosen attribute (column or kind) is stored by its key. If an attribute is
+  deleted and a new attribute is later created with the same key, the stored choice applies to the
+  new attribute; for the kind attribute, if the new one is not single-select it is shown as
+  unavailable.
+- Every admin who handles quotes sees the values of the chosen attribute columns on quote lines,
+  including admins without catalogue access (Q-14); the setting's description says so.
 - The settings attribute pickers read the catalogue's attributes; the chosen values are stored as
   attribute references the operator never sees as keys.
 - Accessory suggestions apply to admin-built quotes only; the storefront's own quote flow is
