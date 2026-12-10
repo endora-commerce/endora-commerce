@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/208-quote-line-editing`
 **Created**: 2026-12-10
-**Status**: Clarified (session 2026-12-10, Q-1 … Q-11); plan to be revised for Q-10/Q-11
+**Status**: Clarified (session 2026-12-10, Q-1 … Q-12); plan to be revised for Q-10/Q-11/Q-12
 **Input**: A B2B sales representative builds an offer (a quote request) for a customer in the Admin
 UI. The offer already exists as an unshared draft with product search and bulk add
 (`specs/192-quote-request-draft-share/`). The representative needs each offer line to carry more
@@ -110,6 +110,11 @@ Measured at `origin/master` `6f182daa57`. Module paths are relative to
   from a list: an ordered multi-choice for the line columns and a single choice for the kind
   attribute. This is a dedicated attribute picker control and a new setting value type in the
   platform; typed keys are not enough.
+- Q-12: With two variant-level filters (for example size = L and colour = red), must one variant
+  have both values, or may different variants match each? → A: One and the same variant must
+  satisfy all variant-level filters. A product with an L-blue variant and an M-red variant does
+  not match size = L and colour = red. Product-level filters still match the product's Global
+  values, and all filters combine with AND.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -209,8 +214,10 @@ lines.
    filters, combined with search, status and type as today.
    1a. **Given** a filterable attribute that is defined per variant, **When** the representative
    chooses a value of it, **Then** the list shows the products having at least one variant with
-   that value, and this filter combines by AND with the product-level filters and with the
-   filters on other variant-level attributes.
+   that value. **Given** several variant-level filters, **Then** a product matches only when one
+   and the same variant has all the chosen values (a product with an L-blue and an M-red variant
+   does not match size L and colour red); variant-level filters combine by AND with the
+   product-level filters.
 2. **Given** picked products, **When** the representative sets a quantity on a picked product,
    **Then** the selection keeps that quantity; a product picked without a quantity defaults to 1.
 3. **Given** products picked across several result pages and filter changes, **When** the
@@ -365,7 +372,9 @@ quote total, then open the offer and the PDF and see no summary.
   value, otherwise from its product; the thumbnail is the product's.
 - **Picker filter with no matches** — the list says so; the selection is kept.
 - **Picker filter on a variant-level attribute** — a product with no variants, or none with the
-  value, does not match; the list shows the product once however many of its variants match.
+  value, does not match; with several variant-level filters no single variant of it has all the
+  values, it does not match either; the list shows the product once however many of its variants
+  match.
 - **Accessory that is inactive or not visible in the admin catalogue** — it is not suggested.
 - **Accessory of an accessory** — suggestions are one level deep; adding a suggested accessory does
   not open a further suggestion.
@@ -433,7 +442,8 @@ quote total, then open the offer and the PDF and see no summary.
   filterable in the catalogue, by their values, whether the attribute is defined on the product or
   per variant. Product-level filters match the product's default (Global) values as the product
   editor shows them; a variant-level filter matches a product when any of its variants has the
-  value. Several filters combine with AND and combine with search, status and type.
+  value; with several variant-level filters one and the same variant MUST have all the chosen
+  values. All filters combine with AND and combine with search, status and type.
 - **FR-012**: The picker MUST let the representative set a whole quantity of at least 1 on each
   picked product, defaulting to 1, and keep it across result pages and filter changes.
 - **FR-013**: The picker MUST show the current selection with quantities on one view, where a
@@ -584,8 +594,7 @@ quote total, then open the offer and the PDF and see no summary.
   submission or a revision carry-over.
 - The product code shown is the variant's where the line has a variant, otherwise the product's.
 - The picker's attribute filters reuse the catalogue's filterable flag; no new per-quote filter
-  configuration. Several variant-level filters are each satisfied by any variant of the product,
-  not necessarily the same variant (see the open question recorded with the Q-10 answer).
+  configuration.
 - The settings attribute pickers read the catalogue's attributes; the chosen values are stored as
   attribute references the operator never sees as keys.
 - Accessory suggestions apply to admin-built quotes only; the storefront's own quote flow is
