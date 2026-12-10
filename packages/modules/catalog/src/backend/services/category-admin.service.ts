@@ -3,6 +3,8 @@ import {
   ERROR_CODES,
   isCustomFieldValidationFailure,
   type CategoryContentEnvelope,
+  type CategoryCreatedEvent,
+  type CategoryDeletedEvent,
   type CategoryInventoryThresholdPatch,
   type CreateCategoryRequest,
   type CustomFieldMerge,
@@ -36,6 +38,18 @@ import type { LinkableAssetReader } from './linkable-asset.js';
  */
 export interface CategoryEvents extends Record<string, EventBase> {
   'category.updated.v1': EventBase & { categoryId: string };
+  /**
+   * A category was created (issue #1971). The storefront's category cache is
+   * flushed on it; no product is in a new category yet, so search ignores it.
+   * Payload: `categoryCreatedEventSchema` in `@endora-commerce/contracts`.
+   */
+  'category.created.v1': EventBase & CategoryCreatedEvent;
+  /**
+   * A category was soft-deleted (issue #1971). The storefront's category cache
+   * is flushed on it, and search re-indexes the category's products, whose
+   * documents carry its slug. Payload: `categoryDeletedEventSchema`.
+   */
+  'category.deleted.v1': EventBase & CategoryDeletedEvent;
   /**
    * The category's page content changed and nothing else did.
    *
@@ -164,16 +178,19 @@ export class CategoryAdminService {
     );
   }
 
-  /** `category.create` (`POST …/categories`, `catalogCategoryCommandPort.create`). */
+  /**
+   * `category.create` (`POST …/categories`, `catalogCategoryCommandPort.create`).
+   * Feature 005 / FR-011 — the Command binds the category to Default inside its
+   * own transaction (issue #1970).
+   */
   async create(input: CreateCategoryRequest, caller?: CallerOptions): Promise<Category> {
-    const cat = await this.#run(makeCreateCategoryCommand({ mergeCustomFields: this.#mergeCustomFields }, input), caller);
-    // Feature 005 / FR-011 — bind to Default unless this category was
-    // already given memberships through some other path. After the commit, as
-    // it has always been: the kernel writer runs on its own transaction here.
-    if (this.salesChannelMembership) {
-      await this.salesChannelMembership.bindToDefaultIfEmpty('category', cat.id);
-    }
-    return cat;
+    return this.#run(
+      makeCreateCategoryCommand(
+        { mergeCustomFields: this.#mergeCustomFields, salesChannelMembership: this.salesChannelMembership },
+        input,
+      ),
+      caller,
+    );
   }
 
   /**

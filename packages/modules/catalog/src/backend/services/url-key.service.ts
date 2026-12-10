@@ -226,11 +226,10 @@ export class UrlKeyService {
     // PUT …/url-keys, the import and connector Commands).
     const product = await em.findOne(Product, { id: productId });
     if (!product || product.deletedAt) throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
-    const [members, ownRows, ownRedirects] = await Promise.all([
-      this.membership.listChannelsForEntity('product', productId),
-      em.find(ProductUrlKey, { productId }),
-      em.find(ProductUrlRedirect, { productId }),
-    ]);
+    // In turn, not `Promise.all`: `em` holds one pg client for the transaction (issue #1634).
+    const members = await this.membership.listChannelsForEntity('product', productId);
+    const ownRows = await em.find(ProductUrlKey, { productId });
+    const ownRedirects = await em.find(ProductUrlRedirect, { productId });
     const channels = new Map(members.map((channel) => [channel.id, toScopeChannel(channel)]));
     const confirm = new Set(options.mode === 'interactive' ? (options.confirmTakeover ?? []).map(normaliseUrlKey) : []);
 
