@@ -175,11 +175,11 @@ FR-055 · US2-5.
 `services/storefront-catalogue.ts`, `routes.storefront.ts`, editor queries for `surface=storefront`,
 `i18n/`) · **FRs**: FR-003, FR-008(a), FR-052, FR-054 (backend), FR-041 (storefront refresh) · US7.
 
-- [ ] T070 [P] [WP-7] [FR-003] Failing tests: catalogue pull with `If-None-Match`, timeout, snapshot kept on failure, `STOREFRONT_CATALOGUE_UNAVAILABLE`; locale tags mapped to translation languages; refresh route.
-- [ ] T071 [P] [WP-7] [FR-008, FR-054] Failing contract tests `GET /api/v1/i18n/storefront-overrides`: entries only, layers 3–5, channel from the middleware (header or `salesChannel` query), cross-channel isolation, null/unknown channel behaviour, feature-154 access refusal.
-- [ ] T072 [P] [WP-7] [FR-052] Failing test: an instance write posts `i18n:storefront:<lang>`, a channel write `i18n:storefront:<lang>:<code>` through `StorefrontRevalidator`.
-- [ ] T073 [P] [WP-7] Failing tests: editor list/entry/commands/status with `surface=storefront`.
-- [ ] T074 [WP-7] Migration + entity + `composer:generate`; implement pull service, delivery route, revalidation, storefront rows in the WP-3 queries and status derivation. Changeset.
+- [x] T070 [P] [WP-7] [FR-003] Failing tests: catalogue pull with `If-None-Match`, timeout, snapshot kept on failure, `STOREFRONT_CATALOGUE_UNAVAILABLE`; locale tags mapped to translation languages; refresh route.
+- [x] T071 [P] [WP-7] [FR-008, FR-054] Failing contract tests `GET /api/v1/i18n/storefront-overrides`: entries only, layers 3–5, channel from the middleware (header or `salesChannel` query), cross-channel isolation, null/unknown channel behaviour, feature-154 access refusal.
+- [x] T072 [P] [WP-7] [FR-052] Failing test: an instance write posts `i18n:storefront:<lang>`, a channel write `i18n:storefront:<lang>:<code>` through `StorefrontRevalidator`.
+- [x] T073 [P] [WP-7] Failing tests: editor list/entry/commands/status with `surface=storefront`.
+- [x] T074 [WP-7] Migration + entity + `composer:generate`; implement pull service, delivery route, revalidation, storefront rows in the WP-3 queries and status derivation. Changeset.
 
 **Verify**: `pnpm --filter @endora-commerce/mod-i18n run test`;
 `pnpm --filter backend exec vitest run test/integration/_i18n test/contract/_i18n`.

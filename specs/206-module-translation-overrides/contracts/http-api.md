@@ -34,7 +34,10 @@ Error codes are declared in `_i18n`'s manifest `errorCodes` with sentences in bo
 | Method, path | Notes |
 | --- | --- |
 | `POST /api/v1/admin/i18n/translations/storefront-catalogue/refresh` | write; pulls the storefront catalogue now; answers the snapshot's hash and `fetchedAt`, or 502 `STOREFRONT_CATALOGUE_UNAVAILABLE` (the old snapshot stays) |
-| the editor routes above | accept `surface=storefront` |
+| the editor routes above | accept `surface=storefront` (namespace `storefront`); the list's reply adds `storefrontCatalogue: { fetchedAt, reachable }` for that surface (US7 scenario 3's notice); the summary counts both surfaces |
+
+The refresh is not a Command (owner ruling on WP-7): it refreshes cached data, so it is logged, not
+audited.
 
 ## Public — storefront delivery (WP-7)
 
@@ -43,8 +46,10 @@ channel is the one the sales-channel middleware resolves (the storefront's `X-Sa
 `salesChannel` query the middleware already honours on non-admin paths — which also makes the URL,
 and so Next's cache key, differ per channel). Answers `{ language, channel, revision, entries:
 Record<key, string> }` — layers 3–5, plural groups expanded, only keys with an effective override.
-`Cache-Control: public, max-age=60`. Channel access rules (feature 154) apply as on every storefront
-read.
+`Cache-Control: public, max-age=60`, `ETag` over the answer with `If-None-Match` compared weakly.
+Channel access rules (feature 154) apply as on every storefront read. A language that is not enabled
+answers 200 with no entries (owner ruling on WP-7). The resolved channel is used whoever the caller
+is: R16's administrator rule is about API replies, not this storefront surface (owner ruling on WP-7).
 
 ## Storefront app (WP-8)
 
