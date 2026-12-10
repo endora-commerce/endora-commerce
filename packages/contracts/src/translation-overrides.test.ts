@@ -5,7 +5,9 @@
 
 import { describe, expect, it } from 'vitest';
 import { ModuleI18nManifestSchema } from './modules.js';
+import { TRANSLATION_FORM_MAX_CHARACTERS } from './translation-messages.js';
 import {
+  TranslationFormsSchema,
   DeleteTranslationOrphanBodySchema,
   DeleteTranslationOverrideBodySchema,
   GetTranslationEntryQuerySchema,
@@ -328,5 +330,27 @@ describe('manifest i18n.overridesDir', () => {
 
   it('refuses an empty overridesDir', () => {
     expect(ModuleI18nManifestSchema.safeParse({ overridesDir: '' }).success).toBe(false);
+  });
+});
+
+describe('TranslationFormsSchema — the per-form length limit', () => {
+  it('accepts a form at the limit and refuses one past it', () => {
+    expect(TranslationFormsSchema.safeParse({ other: 'x'.repeat(TRANSLATION_FORM_MAX_CHARACTERS) }).success).toBe(true);
+    expect(TranslationFormsSchema.safeParse({ other: 'x'.repeat(TRANSLATION_FORM_MAX_CHARACTERS + 1) }).success).toBe(false);
+  });
+
+  it('refuses a 5 MB form without reading it as a message', () => {
+    expect(TranslationFormsSchema.safeParse({ other: 'x'.repeat(5_000_000) }).success).toBe(false);
+  });
+});
+
+describe('TranslationOverrideStateSchema — the scope of an orphan listed elsewhere (review of #2448)', () => {
+  it('accepts an override with and without the scope it is held at', async () => {
+    const { TranslationOverrideStateSchema } = await import('./translation-overrides.js');
+    const state = { forms: { other: 'x' }, status: 'orphaned', revision: 1 };
+    expect(TranslationOverrideStateSchema.parse(state)).toEqual(state);
+    const channel = '6a7e0f4e-6c39-4d63-9b8c-2f0e7b1a0011';
+    expect(TranslationOverrideStateSchema.parse({ ...state, salesChannelId: channel }).salesChannelId).toBe(channel);
+    expect(TranslationOverrideStateSchema.safeParse({ ...state, salesChannelId: 'web' }).success).toBe(false);
   });
 });

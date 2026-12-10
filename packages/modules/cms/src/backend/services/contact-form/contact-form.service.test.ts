@@ -40,6 +40,12 @@ class CapturingMailer implements EmailMailerPort {
 
 function translator(calls: string[] = []): AdminI18nTranslatePort {
   return {
+    translatePlural: async () => {
+      throw new Error('translatePlural is not used here');
+    },
+    translateRich: async () => {
+      throw new Error('translateRich is not used here');
+    },
     async translate(moduleId, key, language, params) {
       calls.push(`${moduleId}:${language}:${key}`);
       return params && Object.keys(params).length > 0 ? `${key}|${JSON.stringify(params)}` : key;

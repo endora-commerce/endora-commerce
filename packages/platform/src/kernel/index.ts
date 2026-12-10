@@ -138,7 +138,7 @@ export { type PlatformLogger } from './logging.js';
  * platform-scope family below it is the host's: a module never asks which scope
  * it is in, and the balance counter is a harness assertion.
  */
-export { enterSystemScope } from './scope.js';
+export { currentRequestMeta, enterSystemScope } from './scope.js';
 
 /**
  * How a route gate tells the request scope which actor it accepted. A module
@@ -191,6 +191,13 @@ export {
   subscribeWhenReady,
   type HandshakeAwareSubscriber,
 } from './cache/subscribe-when-ready.js';
+
+// Spec 206 (FR-014) — `_i18n` hands the enabled translation languages to the
+// request-language ladder.
+export {
+  registerTranslationLanguageProvider,
+  type TranslationLanguageProvider,
+} from './i18n/request-language.js';
 
 export {
   hashPassword,

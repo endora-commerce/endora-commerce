@@ -223,20 +223,58 @@ export function splitPluralKey(key: string): { base: string; category: PluralCat
   return isPluralCategory(suffix) ? { base: key.slice(0, dot), category: suffix } : null;
 }
 
-/** The plural groups of a flat bundle, by base key. A group without `other` is still listed. */
+/**
+ * Whether suffixed entries form a plural group: `other` and at least one other
+ * CLDR category (contract § 2). A lone `K.other` — an enum label such as
+ * `kind.other`, looked up as `kind.${value}` — is an ordinary message, and so
+ * is a lone `K.one` without `K.other`.
+ */
+export function isPluralGroup(forms: PluralForms): boolean {
+  return forms.other !== undefined && PLURAL_CATEGORIES.some((c) => c !== 'other' && forms[c] !== undefined);
+}
+
+/**
+ * The plural groups of a flat bundle, by base key — only sets that pass
+ * {@link isPluralGroup}. Called on the **English source** bundle, it decides a
+ * key's shape for every language (see {@link translationShapeOf}).
+ */
 export function pluralGroupsOf(entries: Readonly<Record<string, string>>): Map<string, PluralForms> {
-  const groups = new Map<string, Partial<Record<PluralCategory, string>>>();
+  const candidates = new Map<string, Partial<Record<PluralCategory, string>>>();
   for (const [key, text] of Object.entries(entries)) {
     const split = splitPluralKey(key);
     if (split === null) continue;
-    let forms = groups.get(split.base);
+    let forms = candidates.get(split.base);
     if (forms === undefined) {
       forms = {};
-      groups.set(split.base, forms);
+      candidates.set(split.base, forms);
     }
     forms[split.category] = text;
   }
+  const groups = new Map<string, PluralForms>();
+  for (const [base, forms] of candidates) if (isPluralGroup(forms)) groups.set(base, forms);
   return groups;
+}
+
+/**
+ * The shape of `key` — `plural` when the English source bundle holds it as a
+ * group base, else `message`. Plural requirements of an override in any
+ * language follow from this, never from the target language's own keys.
+ */
+export function translationShapeOf(englishSource: Readonly<Record<string, string>>, key: string): TranslationShape {
+  return isSourcePluralGroup(englishSource, key) ? 'plural' : 'message';
+}
+
+/**
+ * Whether `base` is a plural group in a flat source bundle: `base.other` and
+ * at least one other CLDR category sibling (the {@link isPluralGroup} rule).
+ */
+export function isSourcePluralGroup(bundle: Readonly<Record<string, string>>, base: string): boolean {
+  const forms: Partial<Record<PluralCategory, string>> = {};
+  for (const category of PLURAL_CATEGORIES) {
+    const text = bundle[`${base}.${category}`];
+    if (text !== undefined) forms[category] = text;
+  }
+  return isPluralGroup(forms);
 }
 
 export interface ResolvedPluralForm {
@@ -311,6 +349,7 @@ export interface TranslationReference {
 export interface ValidateOverrideInput {
   /** The target translation language. */
   readonly language: string;
+  /** The key's shape in the English source — {@link translationShapeOf}. */
   readonly shape: TranslationShape;
   /** `{ other }` for a message; one entry per category for a group. */
   readonly forms: Readonly<Record<string, string>>;
@@ -373,11 +412,17 @@ export function validateOverride(input: ValidateOverrideInput): ValidateOverride
       if (text !== undefined) for (const name of parseReferenceForm(text).placeholders) expected.add(name);
     }
   }
+  // Plural only when the source says so: the English reference (or the first,
+  // when no English one is given) must itself be a group (contract § 2). A
+  // caller that classified a lone `kind.other` by its suffix gets a message.
+  const source = input.reference.find((candidate) => candidate.language === 'en') ?? input.reference[0];
+  const plural = input.shape === 'plural' && source !== undefined && isPluralGroup(source.forms);
+
   // A plural group always offers `count`, whether or not its default uses it.
   const offered = new Set(expected);
-  if (input.shape === 'plural') offered.add('count');
+  if (plural) offered.add('count');
 
-  const required: readonly string[] = input.shape === 'plural' ? requiredCategories(input.language) : ['other'];
+  const required: readonly string[] = plural ? requiredCategories(input.language) : ['other'];
   const submitted = Object.keys(input.forms);
 
   // Shape findings first, in canonical category order.
@@ -404,7 +449,9 @@ export function validateOverride(input: ValidateOverrideInput): ValidateOverride
     }
     const length = characterLength(text);
     if (length > TRANSLATION_FORM_MAX_CHARACTERS) {
+      // Nothing parsing would add is worth reading a form that is refused anyway.
       errors.push({ code: 'TOO_LONG', severity: 'error', form });
+      continue;
     }
 
     const parsed = parseMessage(text, { mode: 'override' });
@@ -466,8 +513,8 @@ export function renderMessageNodes<T>(nodes: MessageNodes, values: MessageValues
       case 'text':
         return renderer.text(node.text);
       case 'placeholder': {
-        const value = values?.[node.name];
-        return renderer.text(value != null ? String(value) : `{${node.name}}`);
+        const value = valueOf(values, node.name);
+        return renderer.text(value ?? `{${node.name}}`);
       }
       case 'tag': {
         const children = renderMessageNodes(node.children, values, renderer);
@@ -542,5 +589,16 @@ export function formatPlain(text: string, values?: MessageValues): string {
   const result = parseMessage(text);
   if (result.ok) return renderPlain(result.message.nodes, values);
   if (values === undefined) return text;
-  return text.replace(PLACEHOLDER_SCAN, (token, name: string) => (values[name] != null ? String(values[name]) : token));
+  return text.replace(PLACEHOLDER_SCAN, (token, name: string) => valueOf(values, name) ?? token);
+}
+
+/**
+ * A placeholder's value, read from the caller's own properties only: a
+ * `{constructor}` or `{toString}` with no such value given stays as written
+ * instead of rendering an inherited member of `Object.prototype`.
+ */
+function valueOf(values: MessageValues | undefined, name: string): string | undefined {
+  if (values === undefined || !Object.hasOwn(values, name)) return undefined;
+  const value = values[name];
+  return value != null ? String(value) : undefined;
 }

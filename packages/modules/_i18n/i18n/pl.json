@@ -101,6 +101,8 @@
   "adminRoles.permission.taxes:write": "Konfiguracja reguł podatkowych",
   "adminRoles.permission.transactional_emails:read": "Podgląd maili transakcyjnych",
   "adminRoles.permission.transactional_emails:write": "Zarządzanie mailami transakcyjnymi, blokami, szablonami i brandingiem",
+  "adminRoles.permission.translations:read": "Przeglądanie i wyszukiwanie tłumaczeń modułów",
+  "adminRoles.permission.translations:write": "Edycja tłumaczeń modułów",
   "adminRoles.permissionsHeading": "Uprawnienia",
   "adminRoles.requires": "wymaga: {permissions}",
   "adminRoles.save": "Zapisz",
@@ -2873,7 +2875,7 @@
   "errors.COMMAND_ERASURE_UNBOUND": "Ta zmiana została odrzucona, ponieważ miała usunąć dane osobowe bez zezwolenia platformy. Nic nie zostało zapisane; skontaktuj się z administratorem zainstalowanych rozszerzeń.",
   "errors.COMMAND_BUYER_SELF_SERVICE_UNBOUND": "Ta zmiana została odrzucona, ponieważ podawała się za zmianę wprowadzoną przez samego kupującego bez zezwolenia platformy. Nic nie zostało zapisane; skontaktuj się z administratorem zainstalowanych rozszerzeń.",
   "errors.COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND": "Ta zmiana została odrzucona, ponieważ zainstalowany moduł zażądał jej w imieniu kupującego bez zezwolenia platformy. Nic nie zostało zapisane; skontaktuj się z administratorem zainstalowanych rozszerzeń.",
-  "errors.ENTITY_EXTENSION_UNCLAIMED": "Żaden zainstalowany moduł nie udostępnia „{path}” dla tego typu rekordu.",
+  "errors.ENTITY_EXTENSION_UNCLAIMED": "Co najmniej jedno z żądanych rozszerzeń nie jest udostępniane przez żaden zainstalowany moduł dla tego typu rekordu.",
   "errors.COMMAND_OUTBOX_NOT_DEAD": "Ponowić można tylko nieudane dostarczenie. To już oczekuje, jest w toku lub zostało dostarczone.",
   "errors.OUTBOUND_DESTINATION_NOT_ALLOWED": "Ten adres jest niedozwolony: musi wskazywać adres publiczny. Wybierz adres spoza sieci wewnętrznej; osoba utrzymująca platformę może dopisać sieć wewnętrzną do OUTBOUND_ALLOWED_CIDRS.",
   "pageBuilder.emailPreview.title": "Podgląd e-maila",
@@ -3039,5 +3041,8 @@
   "translations.scope.channel": "Kanał sprzedaży",
   "translations.viewKey": "Pokaż {key}",
   "translations.editor.conflict.yours": "Twój tekst",
-  "translations.editor.conflict.theirs": "Obecny tekst"
+  "translations.editor.conflict.theirs": "Obecny tekst",
+  "errors.I18N_OVERRIDES_NOT_OFFERED": "Pliki nadpisań tłumaczeń może dostarczać tylko moduł nakładki (overlay). Przenieś pliki do modułu nakładki tego wdrożenia albo usuń tę deklarację.",
+  "errors.TRANSLATION_LANGUAGE_DISABLED": "Ten język nie jest włączony na tej platformie. Najpierw aktywuj go na ekranie Języki.",
+  "errors.TRANSLATION_OVERRIDE_INVALID": "Nie można zapisać tego tłumaczenia. Popraw problemy wskazane przy tekście i spróbuj ponownie."
 }

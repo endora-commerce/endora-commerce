@@ -30,6 +30,12 @@ export interface LoadedModuleEntry<EM = unknown, R = unknown> {
    * declaration implies, which for a package is the only author it has.
    */
   recentActivity?: ModuleRecentActivity;
+  /**
+   * Where the entry came from, when whoever built the registry knows
+   * (`buildStaticRegistry` does). Spec 206: `_i18n` reads overlay override
+   * files only from an `overlay` entry.
+   */
+  origin?: 'core' | 'package' | 'overlay';
 }
 
 /** A participant, with the module that declared it — named in a failure. */

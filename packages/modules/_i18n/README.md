@@ -39,7 +39,7 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `fastify` ^5.11.0
 - `lucide-react` ^1 — *optional*
 - `react` ^19 — *optional*
-- `zod` ^4
+- `zod` ^4 — *optional*
 
 ## What the tarball carries
 
