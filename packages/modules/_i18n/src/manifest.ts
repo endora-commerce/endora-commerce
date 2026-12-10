@@ -18,10 +18,13 @@ import type { ModuleContext } from '@endora-commerce/platform/kernel';
  *     assembled (`resolveManifestEntries`).
  *   - `TRANSLATION_LANGUAGE_DISABLED` — a well-formed language that is not an
  *     enabled translation language (422).
+ *   - `TRANSLATION_OVERRIDE_INVALID` — an override the validator refuses (422,
+ *     `details.findings`); WP-3's editor writes.
  */
 export const i18nErrorCodes = defineModuleErrorCodes([
   'I18N_OVERRIDES_NOT_OFFERED',
   'TRANSLATION_LANGUAGE_DISABLED',
+  'TRANSLATION_OVERRIDE_INVALID',
 ]);
 
 /**
@@ -55,6 +58,12 @@ export const manifest = defineModuleManifest({
   dependencies: ['_lifecycle', 'auth', 'admin_users', 'languages'],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
+  // Spec 206 (FR-060) — the translations editor. No role holds either code:
+  // an operator grants them on the roles screen.
+  permissions: [
+    { code: 'translations:read', label: 'View and search module translations' },
+    { code: 'translations:write', label: 'Edit module translations' },
+  ],
   // Feature 074 (Constitution XVII), test C1 — reachability. Two grounds hold
   // and they are stated in that order because only the first is about this
   // module's merits: every user-facing string on every surface resolves here,
@@ -327,6 +336,10 @@ export const manifest = defineModuleManifest({
     // language, which `languages` and the translation layer both claim.
     { code: 'I18N_OVERRIDES_NOT_OFFERED' },
     { code: 'TRANSLATION_LANGUAGE_DISABLED' },
+    // T3 (1) — spec 206 WP-3. The noun is a translated text of a key, and
+    // every module's keys can be overridden, so no module owns the refusal
+    // (422, the validator's findings in details).
+    { code: 'TRANSLATION_OVERRIDE_INVALID' },
   ],
 });
 

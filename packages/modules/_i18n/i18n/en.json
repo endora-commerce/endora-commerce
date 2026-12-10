@@ -101,6 +101,8 @@
   "adminRoles.permission.taxes:write": "Configure tax rules",
   "adminRoles.permission.transactional_emails:read": "View transactional emails",
   "adminRoles.permission.transactional_emails:write": "Manage transactional emails, blocks, templates, and branding",
+  "adminRoles.permission.translations:read": "View and search module translations",
+  "adminRoles.permission.translations:write": "Edit module translations",
   "adminRoles.permissionsHeading": "Permissions",
   "adminRoles.requires": "needs {permissions}",
   "adminRoles.save": "Save",
@@ -2926,5 +2928,6 @@
   "errors.RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED": "A merge cannot be undone. Confirm that you understand this before starting it.",
   "errors.RECORD_MERGE_RESIDUE": "Some records still pointed to the duplicate after the merge moved them, so the merge stopped. Resume it to move them.",
   "errors.I18N_OVERRIDES_NOT_OFFERED": "Only an overlay module may ship translation override files. Move the files into this deployment's overlay module, or remove the declaration.",
-  "errors.TRANSLATION_LANGUAGE_DISABLED": "This language is not enabled on this platform. Activate it on the Languages screen first."
+  "errors.TRANSLATION_LANGUAGE_DISABLED": "This language is not enabled on this platform. Activate it on the Languages screen first.",
+  "errors.TRANSLATION_OVERRIDE_INVALID": "This translation cannot be saved. Correct the problems shown next to the text and try again."
 }
