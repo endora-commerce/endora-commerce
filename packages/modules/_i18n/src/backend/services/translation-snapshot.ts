@@ -26,7 +26,9 @@ import type { OverrideLayer } from './translation-resolver.js';
  *   - the Redis channel {@link TRANSLATIONS_CHANGED_CHANNEL}: a commit in any
  *     process publishes `{ surface, namespace, language, salesChannelId,
  *     revision }`; every process drops what it names and announces
- *     {@link TRANSLATIONS_CHANGED_EVENT} on its EventBus for derived caches;
+ *     {@link TRANSLATIONS_CHANGED_EVENT} on its EventBus for derived caches.
+ *     The same channel carries `{ languages: true }` when the enabled
+ *     languages change, which only the writing process's EventBus hears;
  *   - a reconcile (bundles moved) and a module-state change (presence moved):
  *     everything;
  *   - {@link TRANSLATION_SNAPSHOT_TTL_MS} — **only** while the subscriber is
@@ -75,6 +77,14 @@ export interface TranslationSnapshotStoreOptions {
   readonly publisher?: TranslationChangePublisher | null;
   readonly emit?: (event: TranslationsChangedEvent) => void;
   readonly isPresent?: NamespacePresence;
+  /**
+   * Whether `language` is an enabled translation language. One that is not gets
+   * an empty snapshot that is neither read nor kept, so an arbitrary language
+   * string cannot fill the store.
+   */
+  readonly isLanguageEnabled?: (language: string) => boolean;
+  /** Another process changed the enabled languages: re-read them. */
+  readonly onLanguagesChanged?: () => void;
   readonly now?: () => number;
 }
 
@@ -109,6 +119,7 @@ export class TranslationSnapshotStore {
 
   /** The instance snapshot of `language`, read on a miss. */
   async get(language: string): Promise<TranslationSnapshot> {
+    if (this.options.isLanguageEnabled && !this.options.isLanguageEnabled(language)) return emptySnapshot(language);
     const hit = this.entries.get(language);
     if (hit && (this.isLive() || this.now() - hit.loadedAt < TRANSLATION_SNAPSHOT_TTL_MS)) {
       return hit.snapshot;
@@ -170,6 +181,14 @@ export class TranslationSnapshotStore {
     await this.publish({ ...change, origin: this.origin });
   }
 
+  /**
+   * After this process saw `languages.changed`: tell the others, whose
+   * EventBus never carries it, to re-read their enabled languages.
+   */
+  async publishLanguagesChanged(): Promise<void> {
+    await this.publish({ languages: true, origin: this.origin });
+  }
+
   /** After a reconcile: every process drops everything. */
   async publishReset(): Promise<void> {
     this.invalidateAll();
@@ -207,6 +226,10 @@ export class TranslationSnapshotStore {
       return;
     }
     if (parsed['origin'] === this.origin) return;
+    if (parsed['languages'] === true) {
+      this.options.onLanguagesChanged?.();
+      return;
+    }
     const change = changeOf(parsed);
     if (change === null) {
       this.invalidateAll();
@@ -300,6 +323,10 @@ export class TranslationSnapshotStore {
     )) as ChannelOverrideRow[];
     return rows.filter((row) => this.isPresent(row.namespace));
   }
+}
+
+function emptySnapshot(language: string): TranslationSnapshot {
+  return { language, bundleVersion: 0, overrideRevision: 0, bundles: new Map(), overlay: new Map(), instance: new Map() };
 }
 
 /**

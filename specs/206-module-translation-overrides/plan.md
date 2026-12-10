@@ -127,7 +127,7 @@ e-mails), and its breaking changes are better taken in 0.115.0 than carried.
 | --- | --- | --- | --- | --- |
 | Instance snapshot + catalogue | each backend process | `language` | `translation_bundles` rows of the shipped language (or none) + overlay files + instance override rows, merged; plural groups expanded; catalogue derived | Redis `b2b:_i18n:translations-changed` (instance scope, that language); reconcile; module-state change (`InProcessCacheRegistry`, `invalidateOnModuleStateChange: true`); 5 s TTL only while the subscriber is down; generation counter |
 | Channel delta | each backend process | `(language, channelId)` | channel override rows | same Redis channel (that channel); sales-channel lifecycle events |
-| Enabled languages | each backend process | — | `LanguageReadPort.listActive()` | `languages.changed` |
+| Enabled languages | each backend process | — | `LanguageReadPort.listActive()` | `languages.changed` in the writing process, which then publishes `{ languages: true }` on the same Redis channel so every other process re-reads; a read of a set older than 30 s re-reads it in the background (backstop for a missed message) |
 | Admin bundle | browser | URL + `ETag` | `GET /api/v1/admin/i18n/bundles` | ETag `"<lang>.<bundleVersion>.<overrideRevision>"`, `no-cache` → 304 |
 | Storefront delta | Next data cache per storefront server | URL (`language`, `salesChannel`) | `GET /api/v1/i18n/storefront-overrides` | tags `i18n:storefront:<lang>` (instance change) and `i18n:storefront:<lang>:<channel>` (channel change) posted by `StorefrontRevalidator`; `revalidate: 300` bounds other replicas |
 | Palette | `admin_actions` per process | `language` | as today | `i18n.translations.changed` with `scope: instance` |

@@ -7,6 +7,7 @@ import {
 } from '@endora-commerce/contracts';
 import {
   inProcessCaches,
+  enterSystemScope,
   lazyPort,
   registerTranslationLanguageProvider,
   type ModuleContext,
@@ -165,6 +166,11 @@ export function registerModule(ctx: ModuleContext): void {
               const probe = ctx.cradle<AdminI18nCradle>().modulePresenceProbe;
               return probe.isPlatformAvailable(moduleId) && probe.isActivated(moduleId);
             },
+            isLanguageEnabled: (language) => ctx.cradle<AdminI18nCradle>().translationLanguages.isEnabled(language),
+            // Another process saw `languages.changed`; this one re-reads its set.
+            onLanguagesChanged: () => {
+              void ctx.cradle<AdminI18nCradle>().translationLanguages.refresh();
+            },
           }),
       )
       .singleton(),
@@ -174,6 +180,13 @@ export function registerModule(ctx: ModuleContext): void {
           new TranslationLanguages({
             // A gated port, resolved per call (D-70).
             languageReadPort: () => lazyPort<LanguageReadPort>(ctx, 'languageReadPort'),
+            // The TTL re-read starts inside whichever request read the set;
+            // it runs in a scope of its own, so it outlives that request.
+            schedule: (refresh) => {
+              void enterSystemScope('i18n: translation languages re-read', refresh, { entryPoint: 'interval' }).catch(
+                () => undefined,
+              );
+            },
           }),
       )
       .singleton(),
@@ -283,8 +296,12 @@ export function registerModule(ctx: ModuleContext): void {
     await translationSnapshotStore.start(redisSubscriber);
   });
 
+  // `languages.changed` reaches only this process's EventBus: re-read here,
+  // then tell the other processes over the translations channel.
   ctx.subscribe(LANGUAGE_CHANGED_EVENT, async () => {
-    await ctx.cradle<AdminI18nCradle>().translationLanguages.refresh();
+    const { translationLanguages, translationSnapshotStore } = ctx.cradle<AdminI18nCradle>();
+    await translationLanguages.refresh();
+    await translationSnapshotStore.publishLanguagesChanged();
   });
 
   // A channel move or delete changes which channel deltas can be asked for and
