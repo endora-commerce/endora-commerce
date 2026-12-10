@@ -9,7 +9,7 @@ import {
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { afterEach, describe, expect, it } from 'vitest';
 import { registerModule } from '../index.js';
-import { AdminActionsService } from './admin-actions-service.js';
+import { ADMIN_ACTIONS_CACHE_TTL_MS, AdminActionsService } from './admin-actions-service.js';
 
 /**
  * Spec 206, FR-055 — the palette is a cache derived from translated text, so
@@ -202,6 +202,62 @@ describe('admin_actions — the palette follows translation overrides (spec 206,
     const handler = handlers.get(TRANSLATIONS_CHANGED_EVENT);
     expect(handler).toBeDefined();
     await handler!(change({ language: 'de' }));
+    expect(await labelFor(service, 'de')).toBe('Artikel');
+  });
+});
+
+describe('admin_actions — the palette cache cannot outlive a change (spec 206 WP-6 review)', () => {
+  it("drops every language on a change of scope 'all'", async () => {
+    const i18n = mutableTranslator();
+    i18n.words['de:catalog.actions.openProducts.label'] = 'Produkte';
+    const service = serviceOver(i18n.port);
+    await labelFor(service, 'de');
+    i18n.words['de:catalog.actions.openProducts.label'] = 'Artikel';
+
+    service.onTranslationsChanged({ scope: 'all' });
+    expect(await labelFor(service, 'de')).toBe('Artikel');
+  });
+
+  it('does not keep a palette built while a change arrived', async () => {
+    const i18n = mutableTranslator();
+    i18n.words['de:catalog.actions.openProducts.label'] = 'Produkte';
+    let service!: AdminActionsService;
+    let fired = false;
+    const racing: AdminI18nTranslatePort = {
+      ...i18n.port,
+      translate: async (moduleId, key, language, params, opts) => {
+        const answer = await i18n.port.translate(moduleId, key, language, params, opts);
+        if (!fired) {
+          // The override commits while this build is between its read and its store.
+          fired = true;
+          i18n.words['de:catalog.actions.openProducts.label'] = 'Artikel';
+          service.onTranslationsChanged(change({ language: 'de' }));
+        }
+        return answer;
+      },
+    };
+    service = serviceOver(racing);
+    expect(await labelFor(service, 'de')).toBe('Produkte');
+    expect(await labelFor(service, 'de')).toBe('Artikel');
+  });
+
+  it('rebuilds a palette older than its time to live', async () => {
+    const i18n = mutableTranslator();
+    i18n.words['de:catalog.actions.openProducts.label'] = 'Produkte';
+    let now = 0;
+    const service = new AdminActionsService({
+      em: emReturning([ROW]),
+      i18nService: i18n.port,
+      permissionService: permissions,
+      now: () => now,
+    });
+    services.push(service);
+    await labelFor(service, 'de');
+    i18n.words['de:catalog.actions.openProducts.label'] = 'Artikel';
+
+    now = ADMIN_ACTIONS_CACHE_TTL_MS - 1;
+    expect(await labelFor(service, 'de')).toBe('Produkte');
+    now = ADMIN_ACTIONS_CACHE_TTL_MS + 1;
     expect(await labelFor(service, 'de')).toBe('Artikel');
   });
 });

@@ -312,6 +312,13 @@ describe('events', () => {
     expect(TranslationsChangedEventPayloadSchema.safeParse({ surface: 'platform', language: 'de', scope: 'global' }).success).toBe(false);
   });
 
+  // Spec 206 (WP-6 review) — a full drop (reconnect, reset, unreadable message) names no
+  // language and no surface: every derived cache drops everything.
+  it("carries a full drop as scope 'all'", () => {
+    expect(TranslationsChangedEventPayloadSchema.parse({ scope: 'all' })).toEqual({ scope: 'all' });
+    expect(TranslationsChangedEventPayloadSchema.safeParse({ scope: 'instance' }).success).toBe(false);
+  });
+
   it('describes the cross-process signal', () => {
     const signal = { surface: 'platform', namespace: 'carts', language: 'pl', salesChannelId: null, revision: 12 };
     expect(TranslationsChangedSignalSchema.parse(signal)).toEqual(signal);
