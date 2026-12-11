@@ -8,15 +8,18 @@
 import { Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration } from './20261125T131915_product_visibility_rules_visibility_configuration.js';
 import { Migration20261125T131918ProductVisibilityRulesCataloguePriceFlagsAndWebsiteRule } from './20261125T131918_product_visibility_rules_catalogue_price_flags_and_website_rule.js';
 import { Migration20261130T111117ProductVisibilityRulesAdmittedChannelStatus } from './20261130T111117_product_visibility_rules_admitted_channel_status.js';
+import { Migration20261211T133311ProductVisibilityRulesWebsiteRulePassEpochs } from './20261211T133311_product_visibility_rules_website_rule_pass_epochs.js';
 
 export const migrations = [
   Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration,
   Migration20261125T131918ProductVisibilityRulesCataloguePriceFlagsAndWebsiteRule,
   Migration20261130T111117ProductVisibilityRulesAdmittedChannelStatus,
+  Migration20261211T133311ProductVisibilityRulesWebsiteRulePassEpochs,
 ];
 
 export {
   Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration,
   Migration20261125T131918ProductVisibilityRulesCataloguePriceFlagsAndWebsiteRule,
   Migration20261130T111117ProductVisibilityRulesAdmittedChannelStatus,
+  Migration20261211T133311ProductVisibilityRulesWebsiteRulePassEpochs,
 };

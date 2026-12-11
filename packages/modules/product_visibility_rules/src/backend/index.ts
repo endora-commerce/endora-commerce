@@ -58,6 +58,7 @@ import { VisibilityCategory } from './entities/visibility-category.entity.js';
 import { VisibilityRoleMapping } from './entities/visibility-role-mapping.entity.js';
 import { WebsiteRuleAdmission } from './entities/website-rule-admission.entity.js';
 import { WebsiteRuleAttachment } from './entities/website-rule-attachment.entity.js';
+import { WebsiteRulePassEpoch } from './entities/website-rule-pass-epoch.entity.js';
 import { WebsiteRulePreviewChange } from './entities/website-rule-preview-change.entity.js';
 import { WebsiteRulePreview } from './entities/website-rule-preview.entity.js';
 import { WebsiteRuleStaleProduct } from './entities/website-rule-stale-product.entity.js';
@@ -393,4 +394,5 @@ export const entities = [
   WebsiteRulePreviewChange,
   WebsiteRuleAdmission,
   WebsiteRuleStaleProduct,
+  WebsiteRulePassEpoch,
 ];
