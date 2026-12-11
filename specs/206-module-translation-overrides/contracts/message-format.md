@@ -65,6 +65,11 @@ for a language no module ships.
 | `LONGER_THAN_DEFAULT` | warning | more than twice the reference length |
 | `LINE_BREAK_ADDED` | warning | a line break where the reference has none |
 
+*Edge cases, as built:* a form of only whitespace is text, not `EMPTY`; there is no escape for a
+literal brace, so `{name}` is always a placeholder; `fr`, `es`, `it` and `pt` require a `many` form,
+because CLDR gives them one. A form longer than the limit is reported `TOO_LONG` and not parsed
+further, and `TranslationFormsSchema` refuses it before validation.
+
 The same function validates overlay override files in CI (WP-2's deployment-scoped test) and the CSV
 import (WP-9). The HTTP layer maps a non-empty `errors[]` to 422 `TRANSLATION_OVERRIDE_INVALID` with
 `details.findings`.

@@ -56,7 +56,15 @@ function emReturning(rows: ActionRow[]): () => EntityManager {
   return () => ({ execute: async (): Promise<ActionRow[]> => rows }) as unknown as EntityManager;
 }
 
-const i18n: AdminI18nTranslatePort = { translate: async (moduleId, key) => `${moduleId}/${key}` };
+const i18n: AdminI18nTranslatePort = {
+  translatePlural: async () => {
+    throw new Error('translatePlural is not used here');
+  },
+  translateRich: async () => {
+    throw new Error('translateRich is not used here');
+  },
+  translate: async (moduleId, key) => `${moduleId}/${key}`,
+};
 
 async function visible(options: {
   readonly permissions: readonly string[];

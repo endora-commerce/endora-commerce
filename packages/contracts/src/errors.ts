@@ -1669,6 +1669,14 @@ export const ERROR_CODES = {
   FORM_CAPTCHA_FAILED: 'FORM_CAPTCHA_FAILED',
   /** The CAPTCHA provider could not be reached to verify a submission; retryable (feature 170, R-14). */
   FORM_CAPTCHA_UNAVAILABLE: 'FORM_CAPTCHA_UNAVAILABLE',
+
+  // Spec 206 — module translation overrides (`specs/206-module-translation-overrides/`).
+  /** A core module or an installed package declares `i18n.overridesDir`; only an overlay module may. */
+  I18N_OVERRIDES_NOT_OFFERED: 'I18N_OVERRIDES_NOT_OFFERED',
+  /** 422 — a well-formed language code that is not an enabled translation language. */
+  TRANSLATION_LANGUAGE_DISABLED: 'TRANSLATION_LANGUAGE_DISABLED',
+  /** 422 — an override the validator refuses; the findings are in `details.findings`. */
+  TRANSLATION_OVERRIDE_INVALID: 'TRANSLATION_OVERRIDE_INVALID',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

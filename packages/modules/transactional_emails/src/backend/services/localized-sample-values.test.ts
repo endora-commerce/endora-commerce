@@ -32,6 +32,12 @@ const BUNDLES: Record<string, Record<string, string>> = {
 
 /** The `_i18n` resolver's contract: requested language, English, placeholder. */
 const translator: AdminI18nTranslatePort = {
+  translatePlural: async () => {
+    throw new Error('translatePlural is not used here');
+  },
+  translateRich: async () => {
+    throw new Error('translateRich is not used here');
+  },
   translate: async (moduleId, key, language) =>
     BUNDLES[language]?.[`${moduleId}.${key}`] ??
     BUNDLES['en']?.[`${moduleId}.${key}`] ??
@@ -133,6 +139,12 @@ describe('transactional_emails — per-language sample values (issue #560)', () 
 
   it('keeps the manifest literal when the resolver refuses', async () => {
     const refusing: AdminI18nTranslatePort = {
+      translatePlural: async () => {
+        throw new Error('translatePlural is not used here');
+      },
+      translateRich: async () => {
+        throw new Error('translateRich is not used here');
+      },
       translate: async () => {
         throw new Error('_i18n is not answering');
       },

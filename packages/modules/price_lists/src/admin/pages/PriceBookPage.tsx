@@ -8,24 +8,29 @@ import { Alert, AlertDescription, Badge, Button, PageHeader, TabPanel, Tabs, but
 import { DuplicateDialog } from '../components/DuplicateDialog.js';
 import { PriceBookGrid } from '../components/PriceBookGrid.js';
 import { PriceBookHeaderForm } from '../components/PriceBookHeaderForm.js';
+import { PriceHistory } from '../components/PriceHistory.js';
 import { errorMessage, errorStatus } from '../lib/api-errors.js';
 import { AUDIENCE_KINDS, statusLabel, typeLabel } from '../lib/book-labels.js';
 import { usePriceBooksApi } from '../lib/use-price-books-api.js';
 
 /**
  * One price book, `/price-lists/:id` (feature 161, US1 and US2; the address
- * P1's audit reference resolver links to): its settings and its prices, as two
- * tabs. The tab is in the URL (`?tab=prices`), so a link can open the prices.
- * The strip is the kit's `Tabs` (issue #1491); both sections stay mounted in
- * its one `TabPanel`, the other one `hidden`, so unsaved prices survive a look
- * at the settings.
+ * P1's audit reference resolver links to): its settings, its prices and its
+ * price history, as three tabs. The tab is in the URL (`?tab=prices`,
+ * `?tab=history`), so a link can open either. The strip is the kit's `Tabs`
+ * (issue #1491); settings and prices stay mounted in its one `TabPanel`, the
+ * other one `hidden`, so unsaved prices survive a look at the settings.
+ *
+ * The price history (issue #470 stage 4) is mounted only while its tab is
+ * open, so nothing is read until it is asked for; `&product=<id>` opens one
+ * product's history, which is where the product editor's base prices link.
+ * The header's history link opens that tab.
  *
  * A book the caller may not see answers exactly as an unknown one — the server
- * says `404` for both (R10, SC-006) and so does this page. The history link is
- * the audit log filtered to the book (G13).
+ * says `404` for both (R10, SC-006) and so does this page.
  */
 
-const TABS = ['settings', 'prices'] as const;
+const TABS = ['settings', 'prices', 'history'] as const;
 type Tab = (typeof TABS)[number];
 
 type BookState =
@@ -44,13 +49,16 @@ export function PriceBookPage(): ReactNode {
   const [kinds, setKinds] = useState<readonly PriceBookAudienceKind[]>(AUDIENCE_KINDS);
   const [duplicating, setDuplicating] = useState(false);
   const [params, setParams] = useSearchParams();
-  const tab: Tab = params.get('tab') === 'prices' ? 'prices' : 'settings';
+  const asked = params.get('tab');
+  const tab: Tab = asked === 'prices' || asked === 'history' ? asked : 'settings';
   const selectTab = (next: Tab): void => {
     setParams(
       (current) => {
         const out = new URLSearchParams(current);
         if (next === 'settings') out.delete('tab');
         else out.set('tab', next);
+        // One product's history is a view of the history tab, not of the others.
+        if (next !== 'history') out.delete('product');
         return out;
       },
       { replace: true },
@@ -148,10 +156,7 @@ export function PriceBookPage(): ReactNode {
               <HelpCircle aria-hidden="true" />
               {t('explainer.entry.book')}
             </Link>
-            <Link
-              to={`/audit-log?objectType=price_list&objectId=${encodeURIComponent(book.id)}`}
-              className={buttonVariants({ variant: 'outline' })}
-            >
+            <Link to={`/price-lists/${encodeURIComponent(book.id)}?tab=history`} className={buttonVariants({ variant: 'outline' })}>
               <History aria-hidden="true" />
               {t('priceBooks.header.history')}
             </Link>
@@ -185,6 +190,7 @@ export function PriceBookPage(): ReactNode {
             onBookChanged={(next): void => setState({ kind: 'ready', book: next })}
           />
         </div>
+        {tab === 'history' ? <PriceHistory book={book} productId={params.get('product')} /> : null}
       </TabPanel>
       {duplicating ? <DuplicateDialog book={book} channels={channels} kinds={kinds} onClose={(): void => setDuplicating(false)} /> : null}
     </>

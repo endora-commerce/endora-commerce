@@ -5,7 +5,7 @@ import {
   type GetAdminActionsResponse,
 } from '@endora-commerce/contracts';
 import type { AdminActionsService } from './services/admin-actions-service.js';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import { isEnabledTranslationLanguage, type RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
 export interface AdminActionsRouteDeps {
   adminActionsService: AdminActionsService;
@@ -19,7 +19,18 @@ export interface AdminActionsRouteDeps {
  * Returns the operator-visible action list for the requested language
  * — already filtered by enabled-module + permission, already resolved
  * to localized labels, already sorted by `(weight, label)`.
+ *
+ * The language is any **enabled** translation language (spec 206), by the
+ * bundle route's rule: one that is not enabled is the standard 400
+ * `VALIDATION_FAILED`, as an unsupported one always was. The set is read per
+ * request: it moves when an operator activates a language.
  */
+const QuerySchema = GetAdminActionsQuerySchema.extend({
+  language: GetAdminActionsQuerySchema.shape.language.refine(isEnabledTranslationLanguage, {
+    message: 'language is not an enabled translation language',
+  }),
+});
+
 export async function registerAdminActionsRoutes(
   app: FastifyInstance,
   deps: AdminActionsRouteDeps,
@@ -28,10 +39,10 @@ export async function registerAdminActionsRoutes(
     '/api/v1/admin/admin-actions',
     {
       preHandler: deps.requireAdmin(),
-      schema: { querystring: GetAdminActionsQuerySchema },
+      schema: { querystring: QuerySchema },
     },
     async (request, reply): Promise<{ data: GetAdminActionsResponse }> => {
-      const { language } = GetAdminActionsQuerySchema.parse(request.query);
+      const { language } = QuerySchema.parse(request.query);
       const ctx = deps.resolveAdminContext(request);
       const result = await deps.adminActionsService.listVisibleForOperator({
         language,

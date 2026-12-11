@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   supportedLanguageOf,
+  type AdminI18nTranslatePort,
   type AnswerValue,
   type EmailMailerPort,
   type FormDefinition,
@@ -94,8 +95,16 @@ export interface NotificationDispatchDeps {
   readonly isPresent: () => boolean;
   readonly store: NotificationStore;
   readonly mailer: EmailMailerPort;
-  /** A sentence of the module bundle in `language` (any BCP 47 tag; the bundle picks its own). */
-  readonly translate: (language: string, key: string, params?: Record<string, string | number>) => Promise<string>;
+  /**
+   * A sentence of the module bundle in `language` (any BCP 47 tag; the bundle picks its own),
+   * worded for `salesChannelId` — `null` for instance wording (spec 206, FR-008).
+   */
+  readonly translate: (
+    language: string,
+    key: string,
+    params: Record<string, string | number> | undefined,
+    salesChannelId: string | null,
+  ) => Promise<string>;
 }
 
 export const SHOP_NOTIFICATION_KIND = 'forms.entry_notification';
@@ -159,7 +168,9 @@ export class NotificationDispatch {
       const mail = await composeShopNotification({
         ...source,
         language: job.shopLanguage,
-        translate: (key, params) => this.deps.translate(job.shopLanguage, key, params),
+        // Addressed to the shop's recipients: instance wording, as every message to
+        // administrators (spec 206, FR-008).
+        translate: (key, params) => this.deps.translate(job.shopLanguage, key, params, null),
         hasReplyTo: replyTo !== undefined,
       });
       for (const to of recipients) {
@@ -195,7 +206,9 @@ export class NotificationDispatch {
           const mail = await composeConfirmation({
             ...source,
             language: entry.language,
-            translate: (key, params) => this.deps.translate(entry.language, key, params),
+            // Addressed to the submitter, a reader on the entry's channel: that
+            // channel's wording (spec 206, FR-008 c).
+            translate: (key, params) => this.deps.translate(entry.language, key, params, entry.salesChannelId),
           });
           await this.deps.mailer.send({
             messageId: `forms-${entry.id}-confirmation`,
@@ -265,8 +278,9 @@ export function createNotificationStore(emFactory: () => Em, now: () => Date = (
 }
 
 /** The translate dependency over `adminI18nService`: the bundle language nearest to the tag. */
-export function bundleTranslate(i18n: {
-  translate(moduleId: string, key: string, language: ReturnType<typeof supportedLanguageOf>, params?: Record<string, string | number>): Promise<string>;
-}): NotificationDispatchDeps['translate'] {
-  return (language, key, params) => i18n.translate('forms', key, supportedLanguageOf(language), params);
+export function bundleTranslate(
+  i18n: Pick<AdminI18nTranslatePort, 'translate'>,
+): NotificationDispatchDeps['translate'] {
+  return (language, key, params, salesChannelId) =>
+    i18n.translate('forms', key, supportedLanguageOf(language), params, { channel: salesChannelId });
 }

@@ -1,5 +1,10 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { LANGUAGE_FALLBACK, type SupportedLanguage } from '@endora-commerce/contracts';
+import {
+  LANGUAGE_FALLBACK,
+  supportedLanguageOf,
+  type SupportedLanguage,
+  type TranslationLanguage,
+} from '@endora-commerce/contracts';
 
 /**
  * `request.responseLanguage()` — the language this response is answered in,
@@ -45,17 +50,23 @@ declare module 'fastify' {
      * sentence is translated into. Decorated by `registerErrorEnvelope`, which
      * every composition installs; answers `LANGUAGE_FALLBACK` when the
      * composition injected no ladder or the ladder failed.
+     *
+     * A **shipped** language: the modules reading it pick their own records'
+     * labels out of the shipped set. Spec 206 widened the ladder to every
+     * enabled translation language; a language no module ships (`de`) reads
+     * here as its fallback, while the envelope's own sentence — `_i18n`'s
+     * wording, which operators may translate — is answered in it.
      */
     responseLanguage(): Promise<SupportedLanguage>;
   }
 }
 
-type LanguageResolver = (request: FastifyRequest) => Promise<SupportedLanguage | null | undefined>;
+type LanguageResolver = (request: FastifyRequest) => Promise<TranslationLanguage | null | undefined>;
 
 /** What each app was installed with — the decoration and its memo are per app. */
 const installs = new WeakMap<
   FastifyInstance,
-  { resolve: LanguageResolver | undefined; resolveOnce: (request: FastifyRequest) => Promise<SupportedLanguage> }
+  { resolve: LanguageResolver | undefined; resolveOnce: (request: FastifyRequest) => Promise<TranslationLanguage> }
 >();
 
 /**
@@ -72,7 +83,7 @@ const installs = new WeakMap<
 export function installResponseLanguage(
   app: FastifyInstance,
   resolve: LanguageResolver | undefined,
-): (request: FastifyRequest) => Promise<SupportedLanguage> {
+): (request: FastifyRequest) => Promise<TranslationLanguage> {
   const installed = installs.get(app);
   if (installed !== undefined && installed.resolve === resolve) return installed.resolveOnce;
   if (installed !== undefined || app.hasRequestDecorator('responseLanguage')) {
@@ -80,8 +91,8 @@ export function installResponseLanguage(
       '[http] request.responseLanguage() is already installed on this app with a different language resolver — register the error envelope once.',
     );
   }
-  const resolved = new WeakMap<FastifyRequest, Promise<SupportedLanguage>>();
-  const resolveOnce = (request: FastifyRequest): Promise<SupportedLanguage> => {
+  const resolved = new WeakMap<FastifyRequest, Promise<TranslationLanguage>>();
+  const resolveOnce = (request: FastifyRequest): Promise<TranslationLanguage> => {
     let answer = resolved.get(request);
     if (answer === undefined) {
       answer = (async () => (await resolve?.(request)) ?? LANGUAGE_FALLBACK)();
@@ -90,7 +101,7 @@ export function installResponseLanguage(
     return answer;
   };
   app.decorateRequest('responseLanguage', function responseLanguage(this: FastifyRequest) {
-    return resolveOnce(this).catch((error: unknown) => {
+    return resolveOnce(this).then(supportedLanguageOf, (error: unknown) => {
       this.log.warn({ err: error }, 'response language could not be resolved; answering the fallback');
       return LANGUAGE_FALLBACK;
     });

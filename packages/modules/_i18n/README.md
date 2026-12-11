@@ -15,8 +15,10 @@ A module is not imported by application code. The platform discovers the extensi
 | Import | Contents |
 | --- | --- |
 | `@endora-commerce/mod-i18n` | the module manifest — its id, version, dependencies, settings and activation |
+| `@endora-commerce/mod-i18n/admin` | the Admin UI contribution: the screens, navigation and palette actions it adds |
 | `@endora-commerce/mod-i18n/backend` | the composition root the platform calls, with the entities, services, routes and workers it registers |
 | `@endora-commerce/mod-i18n/migrations` | the module’s own schema migrations, in the order the platform runs them |
+| `@endora-commerce/mod-i18n/tailwind.css` | the Tailwind source declaration for the admin code above |
 
 ## Depends on
 
@@ -24,6 +26,7 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 
 **Endora packages**
 
+- `@endora-commerce/admin-kit` — *optional*
 - `@endora-commerce/contracts`
 - `@endora-commerce/platform`
 
@@ -34,13 +37,16 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@mikro-orm/migrations` ^7.2.11
 - `@mikro-orm/postgresql` ^7.2.11
 - `fastify` ^5.11.0
-- `zod` ^4
+- `lucide-react` ^1 — *optional*
+- `react` ^19 — *optional*
+- `zod` ^4 — *optional*
 
 ## What the tarball carries
 
 - `dist/` — the compiled JavaScript and its type declarations
 - `i18n/` — the translation bundles this package ships (`en`, `pl`), loaded by the platform
 - `docs/` — the package’s own pages in the Endora Commerce documentation site
+- `tailwind.css` — the Tailwind source declaration
 
 ## Install
 

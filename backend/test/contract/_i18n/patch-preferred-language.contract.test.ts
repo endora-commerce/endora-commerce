@@ -60,9 +60,13 @@ describe('PATCH /api/v1/admin/me/preferred-language', () => {
     expect(r.body).toEqual({ data: { preferredLanguage: 'pl' } });
   });
 
-  it('rejects an unsupported language code with 400', async () => {
-    const r = await patch({ preferredLanguage: 'fr' });
-    expect(r.status).toBe(400);
+  // Spec 206 WP-2 (FR-013) — a well-formed language that is not enabled is
+  // 422 TRANSLATION_LANGUAGE_DISABLED; a malformed code is still 400.
+  it('rejects a language that is not enabled with 422, a malformed code with 400', async () => {
+    const disabled = await patch({ preferredLanguage: 'fr' });
+    expect(disabled.status).toBe(422);
+    expect((disabled.body as { error: { code: string } }).error.code).toBe('TRANSLATION_LANGUAGE_DISABLED');
+    expect((await patch({ preferredLanguage: 'French' })).status).toBe(400);
   });
 
   it('rejects a non-string non-null value with 400', async () => {

@@ -418,6 +418,20 @@ are `price_list.create`, `update`, `channels_replace`, `activate`, `draftify`, `
 `duplicate`, `delete`, `rows_replace`, `base_prices_set` and `show_list_price_set`, plus
 `book_rows_set` and `book_rows_remove`, which only `priceBookRowWritePort` writes.
 
+**The audit entry holds names, not values** (issue #470, `specs/conventions/audit-state.md`, owner
+ruling O-3). A book is `@RuleScoped` and the audit log is read without Organization reach, so a
+`price_list.*` entry records the book's id, type, status, currency, audience kind and member count,
+dates, `isSystem`, `everActivated`, channel ids, `version`, row counts (`addedCount`,
+`changedCount`, `removedCount`, `rowCount`), the product and variant ids a row write touched,
+`changedFields` (the sorted names of what changed: `name`, `priority`, `audience`, `startsAt`,
+`endsAt`, `status`, `channelIds`, `rows`, `amountMultiplier`, `everActivated`) and `valueChangeId`
+(`valueChangeIds` by currency for `base_prices_set`). It never records the book's name, its
+priority, its audience member ids, a duplicate's multiplier or a row's price and quantity window:
+those are in the book's price history below, written in the same Command. The allowlist is
+`PRICE_LISTS_AUDIT_KEYS` in `backend/services/price-book-audit-state.ts`. Entries written before
+0.115.0 keep the values they were written with. `show_list_price_set` writes a platform-wide
+setting and records its value.
+
 | Method and path | Purpose |
 | --- | --- |
 | `GET /` | The book list: `type`, `status`, `currency`, `channelId`, `audienceKind`, `memberId`, `search`, `page`, `pageSize`; with `productId` (and `variantId`) only the books with a row naming it directly, each with its `matches`. `meta.creatableAudienceKinds` says which kinds the caller may create. |
@@ -431,7 +445,7 @@ are `price_list.create`, `update`, `channels_replace`, `activate`, `draftify`, `
 | `GET /:id/lines` | The grid's pages, cut by line (`kind`, `search`, `page`, `pageSize` ≤ 500), variants nested under their product, `meta.totalLines`; the cost of a page does not grow with the book. |
 | `GET /:id/product-lines?productIds=` | Which of up to 200 products already have a line in the book. |
 | `GET /:id/price-history` | The book's price-change history, newest first: `id`, `action`, `actor { kind, id, name }`, `at`, `headerBefore`, `headerAfter`, `lineCount`. Keyset-paged (`limit`, `cursor`). |
-| `GET /:id/price-history/:changeId/lines` | One change's lines in `seq` order: `kind` (`added`, `changed`, `removed`), `selection`, `minQuantity`, `maxQuantity`, `before`, `after`. |
+| `GET /:id/price-history/:changeId/lines` | One change's lines in `seq` order: `kind` (`added`, `changed`, `removed`), `selection`, `minQuantity`, `maxQuantity`, `before`, `after`, `labels`. |
 | `GET /:id/price-history/products/:productId` | One product's lines and its variants', newest first, each with `changeId`, `at`, `action` and `actor`. |
 | `PUT /:id/rows` | One batch, one audited command: `{ expectedVersion, mode: 'merge' \| 'replace', upsert, delete }`, at most 5 000 rows. A row names its selection by ids (`selection`) or by natural key (`key`: `productSku`, `variantSku`, `categoryPath`, `attribute { key, valueCode }`). A row without an id whose selection and `minQuantity` equal a stored row's replaces it. |
 | `PUT /:id/rows?dryRun=true` | The same body, writing nothing: `{ version, resolved, diff { added, changed, removed, unchangedCount }, errors }`. Confirm by sending the same body without `dryRun`, with the version the preview answered. |
@@ -460,8 +474,10 @@ limit } }`, `limit` 50 by default and at most 200, an opaque `cursor`, no total,
 grows at its head. Amounts are the stored decimal strings, never rounded. A header side holds only
 the keys the Command changed, the audience as `{ kind, memberIds }`; for a caller whose scope is not
 every organization, organization ids outside it are left out and counted in `withheldMemberCount`.
-The actor's `id` and `name` are set only for an administrator. Answers carry ids only; the history
-starts with the release that first wrote it. Contract:
+The actor's `id` and `name` are set only for an administrator. Every line carries `labels`, named
+as the price grid names a row (product name and SKU, variant label and SKU, category path, attribute
+label and value) in the admin's language; a product gone from the catalogue keeps its line with
+`null` names. Header sides carry ids. The history starts with the release that first wrote it. Contract:
 `specs/160-pricing-model-v2/contracts/admin-price-books-api.md`, *Price history (#470)*.
 
 **Refusals.**

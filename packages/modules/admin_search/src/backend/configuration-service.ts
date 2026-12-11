@@ -6,7 +6,7 @@ import {
   type AdminSearchStoredConfiguration,
   type SettingsAdminAuditContext,
   type SettingsAdminPort,
-  type SupportedAdminLanguage,
+  type TranslationLanguage,
   type UpdateAdminSearchConfigurationRequest,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -60,7 +60,7 @@ export interface AdminSearchConfigurationServiceDeps {
 export class AdminSearchConfigurationService {
   constructor(private readonly deps: AdminSearchConfigurationServiceDeps) {}
 
-  async view(language: SupportedAdminLanguage): Promise<AdminSearchConfigurationView> {
+  async view(language: TranslationLanguage): Promise<AdminSearchConfigurationView> {
     const { raw } = await this.deps.settings.readWithRaw();
     const resolved = resolveConfiguration(raw.stored, this.deps.registry.listPresent());
     const entities = await Promise.all(
@@ -94,7 +94,7 @@ export class AdminSearchConfigurationService {
 
   async update(
     request: UpdateAdminSearchConfigurationRequest,
-    language: SupportedAdminLanguage,
+    language: TranslationLanguage,
     actor: SettingsAdminAuditContext,
   ): Promise<AdminSearchConfigurationView> {
     const issues = validateSubmittedEntries(request.entities, this.deps.registry.listPresent());

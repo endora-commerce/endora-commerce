@@ -13,7 +13,7 @@
 import { z } from 'zod';
 import { KnownIconNameSchema, type KnownIconName } from './admin-actions.js';
 import type { PermissionRequirement } from './admin-contributions.js';
-import { SupportedAdminLanguageSchema, type SupportedAdminLanguage } from './admin-i18n.js';
+import { TranslationLanguageSchema, type TranslationLanguage } from './platform-language.js';
 
 // ---------------------------------------------------------------------------
 // Identifiers
@@ -70,8 +70,12 @@ export const AdminSearchCapabilitySchema = z.object({
 });
 export type AdminSearchCapability = z.infer<typeof AdminSearchCapabilitySchema>;
 
+/**
+ * Any translation language by form (spec 206, WP-6); whether it is **enabled**
+ * is the route's runtime check, the rule the bundle route applies.
+ */
 export const AdminSearchCapabilityQuerySchema = z.object({
-  language: SupportedAdminLanguageSchema,
+  language: TranslationLanguageSchema,
 });
 
 // ---------------------------------------------------------------------------
@@ -90,7 +94,8 @@ export const AdminSearchQuerySchema = z.object({
     .pipe(z.array(AdminSearchEntityTypeSchema).max(16).optional()),
   /** Default: the `admin_search.results_per_entity` setting. */
   limit: z.coerce.number().int().min(1).max(ADMIN_SEARCH_MAX_LIMIT).optional(),
-  language: SupportedAdminLanguageSchema,
+  /** Any translation language by form; the route refuses one that is not enabled (spec 206). */
+  language: TranslationLanguageSchema,
 });
 export type AdminSearchQuery = z.infer<typeof AdminSearchQuerySchema>;
 
@@ -261,8 +266,13 @@ export interface AdminSearchProviderQuery {
   readonly fields: readonly string[];
   /** Rows wanted; fetch `limit + 1` to answer `hasMore`. 1..25. */
   readonly limit: number;
-  /** For `title`/`subtitle`/`status.label` and per-language names. */
-  readonly language: SupportedAdminLanguage;
+  /**
+   * For `title`/`subtitle`/`status.label` and per-language names. Any enabled
+   * translation language (spec 206), not only `en` and `pl`: a provider reading
+   * per-language content falls back the way its own storefront reads do, and
+   * `_i18n` answers a bundle key in English where the language has no text.
+   */
+  readonly language: TranslationLanguage;
   /** The calling admin (for owners whose list scope needs it, e.g. `customers`). */
   readonly adminUserId: string;
   /** Aborted at the host's deadline; honour it where the driver allows, ignore otherwise. */

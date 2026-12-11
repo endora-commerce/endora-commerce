@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type {
@@ -55,6 +55,13 @@ export function PriceBookCreatePage(): ReactNode {
   const headingRef = useRef<HTMLHeadingElement | null>(null);
 
   const [step, setStep] = useState<Step>('type');
+  const previousStep = useRef(step);
+  useLayoutEffect(() => {
+    if (previousStep.current === step) return;
+    previousStep.current = step;
+    // Announce the committed step without interrupting input on a later frame.
+    headingRef.current?.focus();
+  }, [step]);
   const [name, setName] = useState('');
   const [type, setType] = useState<PriceBookType>('regular');
   const [currency, setCurrency] = useState<string | null>(null);
@@ -104,8 +111,6 @@ export function PriceBookCreatePage(): ReactNode {
   const index = STEPS.indexOf(step);
   const go = (next: Step): void => {
     setStep(next);
-    // The step's heading takes focus, so a screen reader hears where it is.
-    requestAnimationFrame(() => headingRef.current?.focus());
   };
 
   /** The current step's own checks; `true` when it may be left forwards. */

@@ -10,6 +10,9 @@ body:
         **A suspected security vulnerability does not belong here.** Report it privately, as
         [SECURITY.md](https://github.com/endora-commerce/endora-commerce/blob/master/SECURITY.md)
         describes — a public issue is a disclosure.
+
+        Want to fix it yourself? Comment `/take` on the issue to claim it — see
+        [Claiming an issue](https://github.com/endora-commerce/endora-commerce/blob/master/CONTRIBUTING.md#claiming-an-issue).
   - type: dropdown
     id: component
     attributes:
