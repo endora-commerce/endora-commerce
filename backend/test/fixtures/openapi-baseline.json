@@ -4152,6 +4152,15 @@
         }
       }
     },
+    "/api/v1/admin/i18n/translations/storefront-catalogue/refresh": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/i18n/translations/summary": {
       "get": {
         "responses": {
@@ -10014,6 +10023,15 @@
       }
     },
     "/api/v1/i18n/config": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/i18n/storefront-overrides": {
       "get": {
         "responses": {
           "200": {
