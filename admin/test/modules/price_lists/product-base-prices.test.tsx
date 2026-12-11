@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expectNoAxeViolations } from '../../helpers/axe';
-import { PLATFORM_ADMIN } from '../../helpers/price-book-fixtures';
+import { PLATFORM_ADMIN, PRICING_READER } from '../../helpers/price-book-fixtures';
 
 /**
  * The product's base-price panel (feature 161, T070; US3 scenarios 1–4;
@@ -153,5 +153,31 @@ describe('base-price panel — what it shows', () => {
     expect(screen.queryByRole('button', { name: 'Zapisz ceny' })).toBeNull();
     expect(await screen.findByRole('button', { name: 'Zapisz' })).toBeInTheDocument();
     expect(within(pln()).getByLabelText('Cena od 1, PLN')).toHaveValue('80,00');
+  });
+});
+
+describe('base-price panel — the product’s price history (#470 stage 4)', () => {
+  const BASE_PLN = '00000000-0000-4000-8000-00000000d51b';
+
+  it('links each currency with a stored base book to that book’s history of this product', async () => {
+    await open();
+    expect(within(pln()).getByRole('link', { name: 'Price history in PLN' })).toHaveAttribute(
+      'href',
+      `/price-lists/${BASE_PLN}?tab=history&product=${P5}`,
+    );
+    // EUR has no base book yet: nothing has been recorded there.
+    expect(within(eur()).queryByRole('link', { name: /Price history/ })).toBeNull();
+  });
+
+  it('is in Polish for a Polish administrator', async () => {
+    await open('pl');
+    expect(within(pln()).getByRole('link', { name: 'Historia cen w PLN' })).toBeInTheDocument();
+  });
+
+  it('offers the link to a reader who may not change base prices', async () => {
+    serveBasePrices(api, basePrices({ writable: false }));
+    mountBasePricePanel({ productId: P5, session: PRICING_READER });
+    const line = await screen.findByRole('group', { name: 'PLN' });
+    expect(within(line).getByRole('link', { name: 'Price history in PLN' })).toBeInTheDocument();
   });
 });

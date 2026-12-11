@@ -1,14 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import type { ContactFormSubmission } from '@endora-commerce/contracts';
+import { parseMessage, type ContactFormSubmission, type MessageNodes } from '@endora-commerce/contracts';
 import { composeContactFormMail } from './contact-form-mail.js';
 
 /**
  * Feature 169 (T099, data-model §3.3) — the e-mail a contact-form submission becomes. The
- * translator is a fake that answers `key|params`, so the test reads which sentence went where
- * without depending on either bundle's wording.
+ * translator is a fake that answers the key itself — followed by `|{channel}` for the two
+ * sentences that name the channel — so the test reads which sentence went where without
+ * depending on either bundle's wording.
  */
-const fakeTranslate = async (key: string, params?: Record<string, string | number>): Promise<string> =>
-  params && Object.keys(params).length > 0 ? `${key}|${JSON.stringify(params)}` : key;
+const fakeTranslate = async (key: string): Promise<MessageNodes> =>
+  key.endsWith('.subject') && !key.includes('.field.') || key.endsWith('.heading')
+    ? [
+        { kind: 'text', text: `${key}|` },
+        { kind: 'placeholder', name: 'channel' },
+      ]
+    : [{ kind: 'text', text: key }];
+
+/** A translator answering `text` for one key, parsed as `_i18n` parses an effective text. */
+function answering(target: string, text: string): (key: string) => Promise<MessageNodes> {
+  return async (key) => {
+    if (key !== target) return fakeTranslate(key);
+    const parsed = parseMessage(text);
+    if (!parsed.ok) throw new Error(`fixture does not parse: ${text}`);
+    return parsed.message.nodes;
+  };
+}
 
 const MINIMUM: ContactFormSubmission = {
   email: 'shopper@example.com',
@@ -23,7 +39,7 @@ describe('composeContactFormMail (feature 169)', () => {
       channelName: 'Acme Store',
       translate: fakeTranslate,
     });
-    expect(mail.subject).toBe('contactForm.mail.subject|{"channel":"Acme Store"}');
+    expect(mail.subject).toBe('contactForm.mail.subject|Acme Store');
     expect(mail.subject).not.toContain('Secret subject');
     expect(mail.subject).not.toContain('Ada');
   });
@@ -95,6 +111,51 @@ describe('composeContactFormMail (feature 169)', () => {
   it('always has a plain-text body', async () => {
     const mail = await composeContactFormMail({ submission: MINIMUM, channelName: 'Acme Store', translate: fakeTranslate });
     expect(mail.text.trim().length).toBeGreaterThan(0);
-    expect(mail.text).toContain('contactForm.mail.heading|{"channel":"Acme Store"}');
+    expect(mail.text).toContain('contactForm.mail.heading|Acme Store');
+  });
+
+  // Spec 206 (FR-039, contract § 6) — a translation may carry formatting tags. The HTML part
+  // renders them as elements written here, with every text and value escaped; the text part
+  // carries the words alone; the subject is plain text.
+  it('renders a formatted sentence as escaped HTML in the HTML part and as plain text in the text part', async () => {
+    const mail = await composeContactFormMail({
+      submission: MINIMUM,
+      channelName: 'Acme & <Sons>',
+      translate: answering('contactForm.mail.heading', 'A <b>new</b> message from <i>{channel}</i> & co'),
+    });
+    expect(mail.html).toContain('A <strong>new</strong> message from <em>Acme &amp; &lt;Sons&gt;</em> &amp; co');
+    expect(mail.text).toContain('A new message from Acme & <Sons> & co');
+    expect(mail.text).not.toContain('<b>');
+    expect(mail.text).not.toContain('<strong>');
+  });
+
+  it('writes the subject as plain text, tags dropped', async () => {
+    const mail = await composeContactFormMail({
+      submission: MINIMUM,
+      channelName: 'Acme',
+      translate: answering('contactForm.mail.subject', 'New <b>message</b> — {channel}'),
+    });
+    expect(mail.subject).toBe('New message — Acme');
+  });
+
+  it('renders a link with no address as its text in both parts', async () => {
+    const mail = await composeContactFormMail({
+      submission: MINIMUM,
+      channelName: 'Acme',
+      translate: answering('contactForm.mail.replyHint', 'Reply to <link>this e-mail</link>.'),
+    });
+    expect(mail.text).toContain('Reply to this e-mail.');
+    expect(mail.html).toContain('Reply to this e-mail.');
+    expect(mail.html).not.toContain('<a ');
+  });
+
+  it('escapes markup-looking text that is not a formatting tag', async () => {
+    const mail = await composeContactFormMail({
+      submission: MINIMUM,
+      channelName: 'Acme',
+      translate: answering('contactForm.mail.field.message', 'Message (a < b)'),
+    });
+    expect(mail.html).toContain('Message (a &lt; b)');
+    expect(mail.text).toContain('Message (a < b):');
   });
 });

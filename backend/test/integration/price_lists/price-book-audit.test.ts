@@ -56,8 +56,9 @@ describe('price_lists — every price-book write is audited once (feature 160 US
       () => api.patch(`/api/v1/admin/price-books/${id}`, { name: 'Audited 2', expectedVersion: version }),
       'price_list.update',
     );
-    expect(header.stateBefore).toMatchObject({ name: 'Audited' });
-    expect(header.stateAfter).toMatchObject({ name: 'Audited 2' });
+    // #470 stage 5 (D-288): the entry names the change; the name itself is in the book's history.
+    expect(header.stateAfter).toMatchObject({ changedFields: ['name'] });
+    expect(JSON.stringify([header.stateBefore, header.stateAfter])).not.toContain('Audited');
     const channels = await step(
       'channels',
       () => api.patch(`/api/v1/admin/price-books/${id}`, { channelIds: [f.channels.CH1.id, f.channels.CH2.id], expectedVersion: version }),
@@ -78,7 +79,8 @@ describe('price_lists — every price-book write is audited once (feature 160 US
         }),
       'price_list.rows_replace',
     );
-    expect(rows.stateAfter).toMatchObject({ rows: [expect.objectContaining({ productId: f.products.P1.id, amount: '91.0000' })] });
+    expect(rows.stateAfter).toMatchObject({ changedFields: ['rows'], addedCount: 1, changedCount: 0, removedCount: 0 });
+    expect(JSON.stringify(rows.stateAfter)).not.toContain('91.0000');
     await step('activate', () => api.post(`/api/v1/admin/price-books/${id}/activate`), 'price_list.activate');
     await step('draftify', () => api.post(`/api/v1/admin/price-books/${id}/draftify`), 'price_list.draftify');
     const before = await h.em().fork().count(AuditLogEntry, { action: 'price_list.duplicate' });

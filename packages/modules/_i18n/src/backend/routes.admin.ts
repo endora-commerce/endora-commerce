@@ -1,18 +1,18 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { z } from 'zod';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
-  GetBundlesResponseSchema,
+  GetBundlesQuerySchema,
   I18nCoverageQuerySchema,
   I18nCoverageResponseSchema,
   PatchPreferredLanguageBodySchema,
-  SupportedAdminLanguageSchema,
   type AdminUserPreferencePort,
   type GetBundlesResponse,
   type I18nCoverageResponse,
-  type SupportedAdminLanguage,
+  type TranslationLanguageEntry,
 } from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
 import type { I18nService } from './services/i18n-service.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import { i18nErrorCodes } from '../manifest.js';
 
 /**
  * Admin UI i18n HTTP surface — feature 019 / contracts/admin-http.md.
@@ -21,8 +21,9 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
  *   PATCH /api/v1/admin/me/preferred-language     (E-2)
  *   GET   /api/v1/admin/i18n/coverage             (E-3)  settings:read
  *   POST  /api/v1/admin/i18n/reload               (E-4)  settings:write
+ *   GET   /api/v1/admin/i18n/languages            (E-5)  spec 206
  *
- * E-1 and E-2 sit behind the admin session alone — any authenticated admin may
+ * E-1, E-2 and E-5 sit behind the admin session alone — any authenticated admin may
  * call them, no per-permission grant is required (FR-004): the first is the
  * strings every screen renders and the second writes the caller's own row.
  *
@@ -38,6 +39,11 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
 export interface I18nAdminDeps {
   i18nService: I18nService;
+  /**
+   * The enabled translation languages (spec 206, FR-014) — `{ en, pl }` plus
+   * the primary subtag of every active language. Absent → English and Polish.
+   */
+  translationLanguages?: { isEnabled(code: string): boolean };
   /**
    * Owned by `admin_users` (feature 075, Phase C). One method, because the
    * language override is the whole of what this surface writes to an admin
@@ -60,12 +66,19 @@ export async function registerI18nAdminRoutes(
   app: FastifyInstance,
   deps: I18nAdminDeps,
 ): Promise<void> {
+  const isEnabled = (code: string): boolean =>
+    deps.translationLanguages ? deps.translationLanguages.isEnabled(code) : code === 'en' || code === 'pl';
+
   // --- E-1 GET bundles -----------------------------------------------------
-  // The Fastify Zod plugin validates the `language` query param against the
-  // supported allowlist; any non-matching value yields the standard 400
-  // VALIDATION_FAILED envelope (see http/error-envelope.ts).
-  const getBundlesQuerySchema = z.object({
-    language: SupportedAdminLanguageSchema,
+  // Any **enabled** translation language (spec 206, B-1). A value that is not
+  // a lower-case primary subtag, or names a language that is not enabled, is
+  // the standard 400 VALIDATION_FAILED (see http/error-envelope.ts), as an
+  // unsupported one always was. The set is read per request: it moves when an
+  // operator activates a language.
+  const getBundlesQuerySchema = GetBundlesQuerySchema.extend({
+    language: GetBundlesQuerySchema.shape.language.refine(isEnabled, {
+      message: 'language is not an enabled translation language',
+    }),
   });
   app.get(
     '/api/v1/admin/i18n/bundles',
@@ -73,17 +86,39 @@ export async function registerI18nAdminRoutes(
       preHandler: deps.requireAdmin(),
       schema: { querystring: getBundlesQuerySchema },
     },
-    async (request): Promise<{ data: GetBundlesResponse }> => {
+    async (request, reply: FastifyReply): Promise<{ data: GetBundlesResponse } | undefined> => {
       const { language } = getBundlesQuerySchema.parse(request.query);
       const merged = await deps.i18nService.getMergedBundleForLanguage(language);
-      const payload: GetBundlesResponse = {
-        language,
-        version: merged.version,
-        bundles: merged.bundles,
+      // FR-053 — a conditional response. The tag moves with a reconcile (the
+      // bundle version) and with every override write (the revision); the
+      // browser keeps the payload and asks every time, a shared cache never.
+      const etag = `"${language}.${merged.version}.${merged.overrideRevision}"`;
+      reply.header('ETag', etag);
+      reply.header('Cache-Control', 'private, no-cache');
+      if (ifNoneMatchHits(request, etag)) {
+        reply.code(304).send();
+        return undefined;
+      }
+      // Not re-parsed with `GetBundlesResponseSchema`: the snapshot's rows
+      // were validated when they were installed, and a per-request parse of
+      // the whole payload is the cost FR-053 removes.
+      return {
+        data: {
+          language,
+          version: merged.version,
+          bundles: merged.bundles,
+        },
       };
-      // Validate the outgoing shape too — cheap and catches schema drift.
-      return { data: GetBundlesResponseSchema.parse(payload) };
     },
+  );
+
+  // --- E-5 GET translation languages (the admin language picker) ----------
+  app.get(
+    '/api/v1/admin/i18n/languages',
+    { preHandler: deps.requireAdmin() },
+    async (): Promise<{ data: TranslationLanguageEntry[] }> => ({
+      data: await deps.i18nService.listTranslationLanguages(),
+    }),
   );
 
   // --- E-4 POST reload bundles (hot-reload on-disk translations) -----------
@@ -104,25 +139,35 @@ export async function registerI18nAdminRoutes(
   }
 
   // --- E-2 PATCH self preferred-language ----------------------------------
+  // Any enabled translation language (spec 206, FR-013). A malformed code is a
+  // 400; a well-formed one that is not enabled is 422
+  // TRANSLATION_LANGUAGE_DISABLED and writes nothing.
+  const patchPreferredLanguageBodySchema = PatchPreferredLanguageBodySchema;
   app.patch(
     '/api/v1/admin/me/preferred-language',
     {
       preHandler: deps.requireAdmin(),
-      schema: { body: PatchPreferredLanguageBodySchema },
+      schema: { body: patchPreferredLanguageBodySchema },
     },
     async (
       request,
-    ): Promise<{ data: { preferredLanguage: SupportedAdminLanguage | null } }> => {
+    ): Promise<{ data: { preferredLanguage: string | null } }> => {
       const ctx = deps.resolveAdminContext(request);
-      const body = PatchPreferredLanguageBodySchema.parse(request.body);
+      const body = patchPreferredLanguageBodySchema.parse(request.body);
+      if (body.preferredLanguage !== null && !isEnabled(body.preferredLanguage)) {
+        throw new HttpError(
+          422,
+          i18nErrorCodes.TRANSLATION_LANGUAGE_DISABLED,
+          `Language "${body.preferredLanguage}" is not an enabled translation language.`,
+        );
+      }
       const updated = await deps.adminUserPreference.setPreferredLanguage(
         ctx.adminUserId,
         body.preferredLanguage,
       );
       return {
         data: {
-          preferredLanguage:
-            (updated.preferredLanguage as SupportedAdminLanguage | null) ?? null,
+          preferredLanguage: updated.preferredLanguage ?? null,
         },
       };
     },
@@ -155,4 +200,20 @@ export async function registerI18nAdminRoutes(
       return { data: I18nCoverageResponseSchema.parse(snapshot) };
     },
   );
+}
+
+/**
+ * Whether `If-None-Match` names `etag`, by weak comparison (RFC 9110 §13.1.2):
+ * a `W/` prefix is ignored, a comma list is searched, and `*` matches. nginx
+ * `gzip` weakens the tag this route sends, so the browser revalidates with
+ * `W/"…"`; a literal comparison would never answer 304 behind it.
+ */
+function ifNoneMatchHits(request: FastifyRequest, etag: string): boolean {
+  const header = request.headers['if-none-match'];
+  if (typeof header !== 'string') return false;
+  const opaque = etag.replace(/^W\//, '');
+  return header.split(',').some((raw) => {
+    const tag = raw.trim();
+    return tag === '*' || tag.replace(/^W\//, '') === opaque;
+  });
 }

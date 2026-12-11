@@ -169,8 +169,11 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
    * are the host's, and `ctx.log` is the seam that gives a module the value.
    */
   'logging.js': ['PlatformLogger'],
-  /** Row 13. */
-  'scope.js': ['enterSystemScope'],
+  /**
+   * Row 13. `currentRequestMeta` — spec 206 (research R16): `_i18n` reads the
+   * request path to word a reply on the admin API at instance scope.
+   */
+  'scope.js': ['currentRequestMeta', 'enterSystemScope'],
   /**
    * How a route gate tells the request scope which actor it accepted. `auth`'s
    * admin and customer guards call it, so the tenant context of a request is
@@ -217,6 +220,17 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
    * structural type is the parameter `subscribeWhenReady` takes.
    */
   'cache/subscribe-when-ready.js': ['subscribeWhenReady', 'HandshakeAwareSubscriber'],
+  /**
+   * Spec 206 (FR-014) — `_i18n` registers the enabled translation languages so
+   * `normalise` answers in one. The ladder itself stays off this barrel; the
+   * predicate a route applies to a `?language=` code is on it (WP-6: the
+   * palette and global search answer in every enabled language).
+   */
+  'i18n/request-language.js': [
+    'registerTranslationLanguageProvider',
+    'TranslationLanguageProvider',
+    'isEnabledTranslationLanguage',
+  ],
   /** Rows 20 and 38. */
   'crypto/password-hasher.js': ['hashPassword', 'verifyPassword', 'verifyPasswordOrDummy'],
   /**

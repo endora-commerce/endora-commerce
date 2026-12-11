@@ -7,7 +7,7 @@ import type {
   CustomerAccountReadPort,
   CustomerAccountRecord,
   OrganizationDetailsPort,
-  SupportedAdminLanguage,
+  TranslationLanguage,
 } from '@endora-commerce/contracts';
 
 /** What the Customer record type offers global search (`specs/150-admin-global-search/` FR-022). */
@@ -119,7 +119,7 @@ export async function searchCustomersForAdmin(
 
 export interface CustomerAdminSearchProviderDeps {
   search(query: CustomerAdminSearchQuery, adminUserId: string): Promise<{ rows: CustomerAdminSearchRow[]; hasMore: boolean }>;
-  translate(key: string, language: SupportedAdminLanguage): Promise<string>;
+  translate(key: string, language: TranslationLanguage): Promise<string>;
 }
 
 /**

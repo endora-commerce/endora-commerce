@@ -13,6 +13,11 @@ import {
 import { PasswordResetToken } from '../../helpers/package-entities.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
+import {
+  capturePasswordResetJobs,
+  processPasswordResetJobsFor,
+  type CapturedPasswordResetJob,
+} from '../../helpers/password-reset-jobs.js';
 
 /**
  * Repeated wrong customer passwords and repeated password-reset requests are
@@ -43,9 +48,11 @@ interface ErrorBody {
 describe('customer authentication throttle', () => {
   let h: BackendServerHandle;
   let sequence = 0;
+  /** Issue #1422 — reset requests are queued; the harness has no consumer, so a case runs the jobs. */
+  const resetJobs: CapturedPasswordResetJob[] = [];
 
   beforeAll(async () => {
-    h = await setupBackendServer();
+    h = await setupBackendServer({ moduleOverrides: capturePasswordResetJobs(resetJobs) });
   });
 
   afterEach(() => {
@@ -202,6 +209,7 @@ describe('customer authentication throttle', () => {
       expect(res.statusCode, `request ${i + 1}: ${res.body}`).toBe(202);
     }
     expectThrottled(await requestReset(buyer.email));
+    await processPasswordResetJobsFor(h, resetJobs, buyer.email);
 
     const outstanding = await h
       .em()

@@ -71,6 +71,12 @@ function emReturning(rows: ActionRow[]): () => EntityManager {
 }
 
 const i18n: AdminI18nTranslatePort = {
+  translatePlural: async () => {
+    throw new Error('translatePlural is not used here');
+  },
+  translateRich: async () => {
+    throw new Error('translateRich is not used here');
+  },
   translate: async (moduleId, key) => `${moduleId}/${key}`,
 };
 const permissions: PermissionReadPort = {

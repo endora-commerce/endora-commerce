@@ -378,7 +378,7 @@
   "builder.description": "Opis",
   "builder.description.hint": "Opcjonalny. Widoczny tylko dla Twojego zespołu, nigdy nie trafia do dostawcy.",
   "builder.error.saveFailed": "Nie udało się zapisać tego szablonu.",
-  "builder.needsAttention": "{count} pól wymaga uwagi",
+  "builder.needsAttention.other": "{count} pól wymaga uwagi",
   "builder.needsAttention.one": "1 pole wymaga uwagi",
   "builder.needsAttention.showOnly": "Pokaż tylko te",
   "builder.needsAttention.showAll": "Pokaż wszystkie pola",

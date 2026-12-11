@@ -54,4 +54,10 @@ export interface RequestMeta {
   readonly requestId?: string | null;
   readonly ipAddress?: string | null;
   readonly userAgent?: string | null;
+  /**
+   * The request path, without its query string. Spec 206 (research R16):
+   * `_i18n` words a reply on `/api/v1/admin/*` at instance scope whatever
+   * channel the resolver fell back to.
+   */
+  readonly path?: string | null;
 }

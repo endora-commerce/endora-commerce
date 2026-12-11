@@ -414,8 +414,17 @@ Na pasku narzędzi listy produktów jest lista wyboru **Zapisane widoki**, któr
 Odbiera je indeksowanie wyszukiwarki. Trzy zdarzenia produktów są też oferowane webhookom
 wychodzącym (następna sekcja); `attribute.updated.v1` nie jest.
 
-`category.updated.v1` i `category.content.updated.v1` czyszczą pamięć podręczną kategorii w
-storefroncie; pierwsze dodatkowo ponownie indeksuje produkty z poddrzewa zmienionej kategorii.
+`category.created.v1`, `category.updated.v1`, `category.deleted.v1` i
+`category.content.updated.v1` czyszczą pamięć podręczną kategorii w storefroncie.
+`category.updated.v1` dodatkowo ponownie indeksuje produkty z poddrzewa zmienionej kategorii, a
+`category.deleted.v1` produkty usuniętej kategorii, których dokumenty wyszukiwarki przestają
+wtedy zawierać jej slug. Treścią każdego z nich jest identyfikator kategorii (`categoryId`);
+schematy zdarzeń utworzenia i usunięcia to `categoryCreatedEventSchema` i
+`categoryDeletedEventSchema` w `@endora-commerce/contracts`.
+
+Nowa kategoria jest przypisywana do domyślnego kanału sprzedaży w tej samej transakcji, która ją
+tworzy: nieudane utworzenie nie zostawia ani kategorii, ani przypisania, a ponowienie z tym samym
+slugiem się udaje.
 
 ## Zdarzenia oferowane webhookom wychodzącym
 

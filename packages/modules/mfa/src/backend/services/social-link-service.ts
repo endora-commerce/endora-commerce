@@ -9,6 +9,7 @@ import type {
 import { HttpError } from '@endora-commerce/platform/http';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { MfaSocialIdentity } from '../entities/mfa-social-identity.entity.js';
+import { socialLinkAuditState } from './social-link-audit-state.js';
 
 /**
  * The account-holder's view of their federated identities, and the one write
@@ -94,8 +95,10 @@ export class SocialLinkService {
    * their presence for the link ticket and completed the provider's sign-in.
    *
    * Runs through the Command Bus (Constitution XIII), so the history entry
-   * names the account holder who linked it. Refused with `409
-   * MFA_SOCIAL_PROVIDER_ALREADY_LINKED` when the subject already holds an
+   * names the account holder who linked it; its state is
+   * {@link socialLinkAuditState}'s, which names no e-mail address for a
+   * customer. Refused with `409 MFA_SOCIAL_PROVIDER_ALREADY_LINKED` when the
+   * subject already holds an
    * identity of this provider; an identity another account holds is refused by
    * the caller before it gets here, and the unique index stays the last word.
    */
@@ -125,7 +128,7 @@ export class SocialLinkService {
         return {
           result: undefined,
           before: null,
-          after: { provider: identity.provider, email: identity.email, linkedAt: row.linkedAt.toISOString() },
+          after: socialLinkAuditState(subject, row),
         };
       },
     });
@@ -165,11 +168,7 @@ export class SocialLinkService {
             'This is the last sign-in identity linked to the account and it has no password on record: set a password for the account first, then it can be removed.',
           );
         }
-        const before = {
-          provider: target.provider,
-          email: target.email,
-          linkedAt: target.linkedAt.toISOString(),
-        };
+        const before = socialLinkAuditState(subject, target);
         em.remove(target);
         return { result: undefined, before, after: null };
       },

@@ -37,7 +37,6 @@
   "push.audience.customers": "Wybrani klienci",
   "push.send": "Wyślij",
   "push.test": "Wyślij test do mnie",
-  "push.queued": "Zakolejkowano {count} powiadomień.",
   "push.unconfigured": "Push nie jest skonfigurowany. Najpierw wygeneruj klucze VAPID i włącz push.",
   "push.subscribers": "Subskrybenci",
   "push.subscribers.active": "Aktywni",

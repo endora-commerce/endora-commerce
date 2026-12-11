@@ -107,8 +107,8 @@ export interface CatalogModuleOptions {
   cursorSeal?: CatalogCursorSeal;
   /**
    * Feature 068 — flushes the storefront's `catalog:categories` fetch-cache tag.
-   * Owned by `backend.ts`, which also owns the `category.updated.v1`
-   * subscription that drives it; passed here only so it can pick up `app.log`
+   * Owned by `backend.ts`, which also owns the `category.*` event
+   * subscriptions that drive it; passed here only so it can pick up `app.log`
    * once the Fastify instance exists.
    */
   categoryRevalidator?: StorefrontRevalidator;

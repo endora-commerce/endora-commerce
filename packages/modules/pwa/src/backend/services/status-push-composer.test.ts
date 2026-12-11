@@ -83,6 +83,8 @@ interface Harness {
   enqueued: CreateMessageInput[];
   preferenceReads: string[];
   debugLines: string[];
+  /** The `options.channel` of every bundle lookup. */
+  translateChannels: Array<string | null | undefined>;
 }
 
 function harness(
@@ -98,6 +100,7 @@ function harness(
   const enqueued: CreateMessageInput[] = [];
   const preferenceReads: string[] = [];
   const debugLines: string[] = [];
+  const translateChannels: Array<string | null | undefined> = [];
   const globalSettings: Record<string, boolean> = {
     [PWA_SETTING_CODES.PUSH_ENABLED]: true,
     [PWA_SETTING_CODES.PUSH_ORDER_STATUS_ENABLED]: true,
@@ -126,8 +129,10 @@ function harness(
       },
     },
     translate: {
-      translate: async (moduleId, key, language, params) =>
-        `[${moduleId}:${language}] ${key} ${JSON.stringify(params ?? {})}`,
+      translate: async (moduleId, key, language, params, translateOptions) => {
+        translateChannels.push(translateOptions?.channel);
+        return `[${moduleId}:${language}] ${key} ${JSON.stringify(params ?? {})}`;
+      },
     },
     messageService: {
       createAndEnqueue: async (input) => {
@@ -145,7 +150,7 @@ function harness(
       error: noop,
     }) as never,
   };
-  return { deps, enqueued, preferenceReads, debugLines };
+  return { deps, enqueued, preferenceReads, debugLines, translateChannels };
 }
 
 const ORDER_EVENT = {
@@ -236,6 +241,22 @@ describe('status push composer — order status', () => {
     expect(h.enqueued[0]!.salesChannelId).toBe(CHANNEL_DEFAULT);
     expect(h.enqueued[0]!.title).toContain('[pwa:en]');
     expect(h.enqueued[0]!.body).toContain('"status":"Shipped"');
+  });
+});
+
+// Spec 206 (FR-008 c, research R16) — the push is composed by an event subscriber, outside any
+// request, about an order on a channel: it is worded for the channel it is pushed on.
+describe('status push composer — channel wording (spec 206)', () => {
+  it("asks for the order channel's wording", async () => {
+    const h = harness();
+    await createStatusPushComposer(h.deps).order(ORDER_EVENT);
+    expect(h.translateChannels).toEqual([CHANNEL_PL, CHANNEL_PL]);
+  });
+
+  it('asks for the channel the order was placed on, not the event payload', async () => {
+    const h = harness({ order: order({ salesChannelId: CHANNEL_DEFAULT }) });
+    await createStatusPushComposer(h.deps).order(ORDER_EVENT);
+    expect(h.translateChannels).toEqual([CHANNEL_DEFAULT, CHANNEL_DEFAULT]);
   });
 });
 

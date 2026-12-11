@@ -1,0 +1,398 @@
+// Operator-editable module translations (spec 206) — every HTTP shape of
+// `specs/206-module-translation-overrides/contracts/http-api.md`, and the
+// `i18n.translations.changed` event payload.
+//
+// Landed in WP-1, before any route: the editor API (WP-3), the admin screen
+// (WP-4), the storefront delivery (WP-7/WP-8) and the CSV round trip (WP-9)
+// build against these. The message format itself — parser, validator, plural
+// selection, renderers — is `translation-messages.ts`.
+
+import { z } from 'zod';
+import { isoDateTimeSchema } from './common.js';
+import { dataEnvelope } from './envelopes.js';
+import { TranslationLanguageSchema } from './platform-language.js';
+import { PLURAL_CATEGORIES, TRANSLATION_FINDING_CODES, TRANSLATION_FORM_MAX_CHARACTERS } from './translation-messages.js';
+
+// ---------------------------------------------------------------------------
+// Vocabulary
+// ---------------------------------------------------------------------------
+
+/** `platform` — module bundles (admin UI and API); `storefront` — the storefront catalogue. */
+export const TRANSLATION_SURFACES = ['platform', 'storefront'] as const;
+export const TranslationSurfaceSchema = z.enum(TRANSLATION_SURFACES);
+export type TranslationSurface = z.infer<typeof TranslationSurfaceSchema>;
+
+export const TranslationShapeSchema = z.enum(['message', 'plural']);
+
+/** Who ships the key: a module, or a deployment's overlay module. */
+export const TranslationSourceSchema = z.enum(['module', 'overlay']);
+export type TranslationSource = z.infer<typeof TranslationSourceSchema>;
+
+/** Derived by `_i18n`, never written by a client (`research.md` § R6). */
+export const TRANSLATION_OVERRIDE_STATUSES = ['current', 'base_changed', 'incompatible', 'orphaned'] as const;
+export const TranslationOverrideStatusSchema = z.enum(TRANSLATION_OVERRIDE_STATUSES);
+export type TranslationOverrideStatus = z.infer<typeof TranslationOverrideStatusSchema>;
+
+export const PluralCategorySchema = z.enum(PLURAL_CATEGORIES);
+
+/**
+ * A key's text in one language: `{ other }` for a message, one entry per CLDR
+ * category for a plural group. Which categories a language requires is
+ * `validateOverride`'s finding (`PLURAL_FORM_MISSING`, 422), not this schema's.
+ */
+export const TranslationFormsSchema = z.partialRecord(
+  PluralCategorySchema,
+  z.string().refine(
+    // `TOO_LONG`'s limit, in characters (code points). The code-unit bound is
+    // checked first, so an oversized body is refused without being walked.
+    (text) => text.length <= 2 * TRANSLATION_FORM_MAX_CHARACTERS && [...text].length <= TRANSLATION_FORM_MAX_CHARACTERS,
+    { message: `A form holds at most ${TRANSLATION_FORM_MAX_CHARACTERS} characters.` },
+  ),
+);
+export type TranslationForms = z.infer<typeof TranslationFormsSchema>;
+
+/**
+ * Where an effective text comes from (`research.md` § R3): `default` — the
+ * owning module's bundle (or the storefront catalogue), `overlay` — an overlay
+ * override file, `instance` / `channel` — an operator's override.
+ */
+export const TranslationLayerSchema = z.enum(['default', 'overlay', 'instance', 'channel']);
+export type TranslationLayer = z.infer<typeof TranslationLayerSchema>;
+
+/** `instance`, or the id of one sales channel. */
+export const TranslationScopeSchema = z.union([z.literal('instance'), z.string().uuid()]);
+export type TranslationScope = z.infer<typeof TranslationScopeSchema>;
+
+const namespaceSchema = z.string().min(1).max(64);
+const keySchema = z.string().min(1).max(255);
+
+// ---------------------------------------------------------------------------
+// Validation findings — 422 TRANSLATION_OVERRIDE_INVALID `details`
+// ---------------------------------------------------------------------------
+
+export const TranslationFindingSchema = z.object({
+  code: z.enum(TRANSLATION_FINDING_CODES),
+  severity: z.enum(['error', 'warning']),
+  form: z.string().optional(),
+  placeholder: z.string().optional(),
+  tag: z.string().optional(),
+});
+
+export const TranslationOverrideInvalidDetailsSchema = z.object({
+  findings: z.array(TranslationFindingSchema),
+});
+export type TranslationOverrideInvalidDetails = z.infer<typeof TranslationOverrideInvalidDetailsSchema>;
+
+// ---------------------------------------------------------------------------
+// Editor list — GET /api/v1/admin/i18n/translations
+// ---------------------------------------------------------------------------
+
+/** A query-string field that may repeat: one occurrence arrives as a string. */
+function repeatable<T extends z.ZodTypeAny>(item: T, max: number) {
+  return z.preprocess(
+    (value) => (value === undefined || Array.isArray(value) ? value : [value]),
+    z.array(item).max(max).optional(),
+  );
+}
+
+/**
+ * `overridden` · `missingIn:<language>` · `status:<status>` ·
+ * `source:module|overlay`.
+ */
+export const TranslationListFilterSchema = z
+  .string()
+  .regex(
+    new RegExp(
+      `^(?:overridden|missingIn:[a-z]{2,3}|status:(?:${TRANSLATION_OVERRIDE_STATUSES.join('|')})|source:(?:module|overlay))$`,
+    ),
+  );
+
+export const TRANSLATION_LIST_PAGE_SIZE_MAX = 100;
+
+export const ListTranslationsQuerySchema = z.object({
+  surface: TranslationSurfaceSchema.default('platform'),
+  namespace: repeatable(namespaceSchema, 200),
+  q: z.string().trim().max(200).optional(),
+  /** The languages shown as columns. */
+  languages: repeatable(TranslationLanguageSchema, 50),
+  scope: TranslationScopeSchema.default('instance'),
+  filter: TranslationListFilterSchema.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(TRANSLATION_LIST_PAGE_SIZE_MAX).default(50),
+});
+export type ListTranslationsQuery = z.infer<typeof ListTranslationsQuerySchema>;
+
+export const TranslationInheritedFromSchema = z.object({
+  layer: TranslationLayerSchema,
+  /** The language the text is in — English when the reader's language has none. */
+  language: TranslationLanguageSchema,
+});
+
+/** The override held at the requested scope, if any. */
+export const TranslationOverrideStateSchema = z.object({
+  forms: TranslationFormsSchema,
+  status: TranslationOverrideStatusSchema,
+  revision: z.number().int().min(1),
+  /**
+   * The scope the override is held at, given only when it differs from the
+   * requested one: an orphaned channel override listed at the instance scope
+   * under `filter=status:orphaned`, whose channel no longer exists.
+   */
+  salesChannelId: z.string().uuid().nullable().optional(),
+});
+
+export const TranslationRowLanguageSchema = z.object({
+  /** The text a reader at the requested scope gets; `null` when nothing resolves. */
+  effective: TranslationFormsSchema.nullable(),
+  inheritedFrom: TranslationInheritedFromSchema.nullable(),
+  override: TranslationOverrideStateSchema.optional(),
+});
+
+export const TranslationRowSchema = z.object({
+  surface: TranslationSurfaceSchema,
+  namespace: namespaceSchema,
+  /** The base key; a plural group without its category suffix. */
+  key: keySchema,
+  shape: TranslationShapeSchema,
+  source: TranslationSourceSchema,
+  placeholders: z.array(z.string()),
+  /** The default's tag multiset, one entry per occurrence. */
+  tags: z.array(z.string()),
+  perLanguage: z.record(TranslationLanguageSchema, TranslationRowLanguageSchema),
+});
+export type TranslationRow = z.infer<typeof TranslationRowSchema>;
+
+export const ListTranslationsResponseSchema = dataEnvelope(
+  z.object({
+    items: z.array(TranslationRowSchema),
+    total: z.number().int().nonnegative(),
+    page: z.number().int().min(1),
+    pageSize: z.number().int().min(1).max(TRANSLATION_LIST_PAGE_SIZE_MAX),
+  }),
+);
+export type ListTranslationsResponse = z.infer<typeof ListTranslationsResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Editor entry — GET /api/v1/admin/i18n/translations/entry
+// ---------------------------------------------------------------------------
+
+export const GetTranslationEntryQuerySchema = z.object({
+  surface: TranslationSurfaceSchema,
+  namespace: namespaceSchema,
+  key: keySchema,
+  scope: TranslationScopeSchema.default('instance'),
+});
+export type GetTranslationEntryQuery = z.infer<typeof GetTranslationEntryQuerySchema>;
+
+export const TranslationChainStepSchema = z.object({
+  layer: TranslationLayerSchema,
+  language: TranslationLanguageSchema,
+  forms: TranslationFormsSchema,
+});
+
+export const TranslationEntryLanguageSchema = TranslationRowLanguageSchema.extend({
+  requiredCategories: z.array(PluralCategorySchema),
+  /** Every layer holding text for the key, top down, ending in English. */
+  chain: z.array(TranslationChainStepSchema),
+  /** For a `base_changed` override: the text it was saved over, from the save's audit entry. */
+  previousBase: TranslationFormsSchema.nullable().optional(),
+});
+
+export const TranslationEntrySchema = TranslationRowSchema.extend({
+  /** The shipped defaults the validator compares with: English and, if shipped, each other language. */
+  reference: z.array(z.object({ language: TranslationLanguageSchema, forms: TranslationFormsSchema })),
+  perLanguage: z.record(TranslationLanguageSchema, TranslationEntryLanguageSchema),
+});
+export type TranslationEntry = z.infer<typeof TranslationEntrySchema>;
+
+export const GetTranslationEntryResponseSchema = dataEnvelope(TranslationEntrySchema);
+
+// ---------------------------------------------------------------------------
+// Override writes
+// ---------------------------------------------------------------------------
+
+/** One override: a key, a language and a scope (`salesChannelId: null` = instance). */
+export const TranslationOverrideIdentitySchema = z.object({
+  surface: TranslationSurfaceSchema,
+  namespace: namespaceSchema,
+  key: keySchema,
+  language: TranslationLanguageSchema,
+  salesChannelId: z.string().uuid().nullable(),
+});
+export type TranslationOverrideIdentity = z.infer<typeof TranslationOverrideIdentitySchema>;
+
+const revisionSchema = z.number().int().min(1);
+
+/** `PUT …/translations/override` — Command `i18n.translation_override.set`. */
+export const PutTranslationOverrideBodySchema = TranslationOverrideIdentitySchema.extend({
+  forms: TranslationFormsSchema,
+  /** The revision the operator opened; absent for a first save. */
+  revision: revisionSchema.optional(),
+});
+export type PutTranslationOverrideBody = z.infer<typeof PutTranslationOverrideBodySchema>;
+
+export const PutTranslationOverrideResponseSchema = dataEnvelope(
+  z.object({
+    row: TranslationRowSchema,
+    warnings: z.array(TranslationFindingSchema),
+  }),
+);
+
+/** `DELETE …/translations/override` — `.reverted` (instance) or `.reset` (channel). */
+export const DeleteTranslationOverrideBodySchema = TranslationOverrideIdentitySchema.extend({
+  revision: revisionSchema,
+});
+
+/** `POST …/translations/override/review` — `base_changed` → `current`. */
+export const ReviewTranslationOverrideBodySchema = TranslationOverrideIdentitySchema.extend({
+  revision: revisionSchema,
+});
+
+/** `DELETE …/translations/orphan` — only for an `orphaned` override. */
+export const DeleteTranslationOrphanBodySchema = TranslationOverrideIdentitySchema;
+
+// ---------------------------------------------------------------------------
+// Summary and languages
+// ---------------------------------------------------------------------------
+
+/** A share of keys translated, `0`–`1`. */
+const completenessSchema = z.number().min(0).max(1);
+
+export const TranslationLanguageSummarySchema = z.object({
+  language: TranslationLanguageSchema,
+  completeness: z.object({
+    overall: completenessSchema,
+    bySurface: z.partialRecord(TranslationSurfaceSchema, completenessSchema),
+    byModule: z.record(z.string(), completenessSchema),
+  }),
+  statusCounts: z.record(TranslationOverrideStatusSchema, z.number().int().nonnegative()),
+});
+
+/** `GET …/translations/summary`. */
+export const TranslationSummaryResponseSchema = dataEnvelope(
+  z.object({ languages: z.array(TranslationLanguageSummarySchema) }),
+);
+
+/** One entry of the admin language picker — `GET /api/v1/admin/i18n/languages`. */
+export const TranslationLanguageEntrySchema = z.object({
+  code: TranslationLanguageSchema,
+  nativeLabel: z.string().min(1),
+  /** Whether any module ships a bundle in this language. */
+  shipped: z.boolean(),
+  completeness: completenessSchema,
+});
+export type TranslationLanguageEntry = z.infer<typeof TranslationLanguageEntrySchema>;
+
+export const ListTranslationLanguagesResponseSchema = dataEnvelope(z.array(TranslationLanguageEntrySchema));
+
+// ---------------------------------------------------------------------------
+// Storefront surface
+// ---------------------------------------------------------------------------
+
+/** `POST …/translations/storefront-catalogue/refresh`. */
+export const RefreshStorefrontCatalogueResponseSchema = dataEnvelope(
+  z.object({ hash: z.string().min(1), fetchedAt: isoDateTimeSchema }),
+);
+
+/** `GET /api/v1/i18n/storefront-overrides` — public; the channel is the middleware's. */
+export const StorefrontTranslationOverridesQuerySchema = z.object({
+  language: TranslationLanguageSchema,
+  salesChannel: z.string().min(1).max(64).optional(),
+});
+
+export const StorefrontTranslationOverridesResponseSchema = dataEnvelope(
+  z.object({
+    language: TranslationLanguageSchema,
+    /** The resolved channel's code, or `null` for instance wording. */
+    channel: z.string().nullable(),
+    revision: z.number().int().nonnegative(),
+    /** Layers 3–5 only, plural groups expanded to suffixed keys. */
+    entries: z.record(z.string(), z.string()),
+  }),
+);
+export type StorefrontTranslationOverridesResponse = z.infer<typeof StorefrontTranslationOverridesResponseSchema>;
+
+/** The storefront app's `GET /api/i18n/catalogue` — not enveloped; `ETag: "<hash>"`. */
+export const StorefrontCatalogueResponseSchema = z.object({
+  hash: z.string().min(1),
+  locales: z.record(z.string(), z.record(z.string(), z.string())),
+});
+export type StorefrontCatalogueResponse = z.infer<typeof StorefrontCatalogueResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// CSV export / import
+// ---------------------------------------------------------------------------
+
+export const TRANSLATION_CSV_COLUMNS = [
+  'surface',
+  'namespace',
+  'key',
+  'form',
+  'language',
+  'channel',
+  'reference',
+  'current',
+  'override',
+] as const;
+
+/** `POST …/translations/import?dryRun=` — a dry run unless `false` is sent. */
+export const ImportTranslationsQuerySchema = z.object({
+  dryRun: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
+});
+
+export const TranslationImportFindingSchema = TranslationFindingSchema.extend({
+  /** 1-based data row (the header is row 0). */
+  row: z.number().int().min(1),
+  /** A validation code, or a row-level refusal (unknown key, disabled language, version conflict). */
+  code: z.string().min(1),
+});
+
+export const ImportTranslationsResponseSchema = dataEnvelope(
+  z.object({
+    dryRun: z.boolean(),
+    rowsRead: z.number().int().nonnegative(),
+    rowsChanged: z.number().int().nonnegative(),
+    findings: z.array(TranslationImportFindingSchema),
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Events
+// ---------------------------------------------------------------------------
+
+/**
+ * EventBus name `_i18n` announces on, in each process, after an override
+ * Command commits elsewhere or a reconcile changes wording. Published as a
+ * constant: consumers holding a derived cache subscribe; `_i18n` does not
+ * know them.
+ */
+export const TRANSLATIONS_CHANGED_EVENT = 'i18n.translations.changed';
+
+export const TranslationsChangedEventPayloadSchema = z.union([
+  z.object({
+    surface: TranslationSurfaceSchema,
+    language: TranslationLanguageSchema,
+    /** A consumer caching instance wording ignores `channel`. */
+    scope: z.enum(['instance', 'channel']),
+  }),
+  /**
+   * A full drop (spec 206, WP-6): a reconnect that may have missed messages, a
+   * message `_i18n` could not read, a reset after a reconcile. It names no
+   * language and no surface; every derived cache drops everything.
+   */
+  z.object({ scope: z.literal('all') }).strict(),
+]);
+export type TranslationsChangedEventPayload = z.infer<typeof TranslationsChangedEventPayloadSchema>;
+
+/** The cross-process message `_i18n` publishes after an override Command commits. */
+export const TranslationsChangedSignalSchema = z.object({
+  surface: TranslationSurfaceSchema,
+  namespace: namespaceSchema,
+  language: TranslationLanguageSchema,
+  salesChannelId: z.string().uuid().nullable(),
+  revision: z.number().int().nonnegative(),
+});
+export type TranslationsChangedSignal = z.infer<typeof TranslationsChangedSignalSchema>;
