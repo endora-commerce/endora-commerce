@@ -172,8 +172,10 @@ nigdy jego wartości:
   jako `changedFields`, bez adresu e-mail i bez imienia i nazwiska;
 - utworzenie konta (`customer_account.create`, `.register_standalone`,
   `.register_social`) wymienia pola, z którymi konto powstało, jego rolę przez
-  identyfikator i to, czy adres został potwierdzony. `customer_account.create`
-  jest poleceniem: pierwszego użytkownika rejestrującej się firmy tworzy ono
+  identyfikator i to, czy adres został potwierdzony. Od wersji 0.115.0
+  `customer_account.create` wymienia też klucze pól niestandardowych, z którymi
+  konto powstało, jako `changedCustomFields` — nigdy ich wartości i tylko wtedy,
+  gdy jakieś są. `customer_account.create` jest poleceniem: pierwszego użytkownika rejestrującej się firmy tworzy ono
   w transakcji rejestracji, więc jego wpis powstaje razem z wpisem
   `organization.register` i ma ten sam identyfikator żądania. Własne
   `customer_account.create` lub `.register_standalone` kupującego, zgłoszone
@@ -232,9 +234,10 @@ modułu. Pobieraj go przy każdym użyciu przez
 
 **Jedna ścieżka zapisu.** Endpointy panelu modułów `customers` i `organizations` wywołują ten
 port, więc kliknięcie operatora i wywołanie po stronie serwera uruchamiają to samo polecenie
-(Command): jeden wpis audytu z tym samym stanem, we własnej transakcji zapisu. Endpointy panelu
-członków zapisują dodatkowo własny wpis `customer_account.admin_*` (że operator edytował panel);
-port go nie zapisuje. Dane wejściowe są walidowane w granicach endpointów, a odmowy to błędy
+(Command): jeden wpis audytu z tym samym stanem, we własnej transakcji zapisu. Edycja profilu
+i usunięcie członka w panelu członków zapisują dodatkowo własny wpis `customer_account.admin_*`
+(że operator edytował panel); port go nie zapisuje. Od wersji 0.115.0 dodanie członka zapisuje
+tylko wpis portu. Dane wejściowe są walidowane w granicach endpointów, a odmowy to błędy
 endpointów z ich kodami — `422 VALIDATION_FAILED` dla danych poza granicami, `404
 CUSTOMER_NOT_FOUND` w metodach blokady, usunięcia, przywrócenia i grupy, a `404 NOT_FOUND`
 w pozostałych, tak jak odpowiadają ich endpointy, oraz własne kody każdej operacji (`409

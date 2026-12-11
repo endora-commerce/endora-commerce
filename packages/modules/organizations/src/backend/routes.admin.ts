@@ -112,11 +112,7 @@ import {
   triggerVatValidationSchema,
 } from './schemas/organization.js';
 import { normalizeOrganizationName } from './services/normalize-name.js';
-import {
-  memberAuditState,
-  memberCreatedAuditState,
-  memberUpdatedAuditState,
-} from './services/organization-audit-state.js';
+import { memberAuditState, memberUpdatedAuditState } from './services/organization-audit-state.js';
 import type { RequireAdminFactory, SchemaExtensionReads } from '@endora-commerce/platform/kernel';
 
 /**
@@ -1251,17 +1247,10 @@ export async function registerOrganizationsAdminRoutes(
       if (deps.eventBus) {
         emitCustomerAccountCreated(deps.eventBus, customer.id, org.id);
       }
-      await audit(
-        request,
-        'customer_account.admin_create',
-        'customer_account',
-        customer.id,
-        null,
-        // The names of what it was created with, never the address, the
-        // names or the Organization (`specs/conventions/audit-state.md`,
-        // D-288); feature 175 (FR-021) — the custom-field keys stored.
-        memberCreatedAuditState(customer, Object.keys(memberValues)),
-      );
+      // Issue #2470 — the Command's one entry, `customer_account.create`, names
+      // the fields and the custom-field keys the member was created with
+      // (feature 175, FR-021) and commits with the write; the route records no
+      // `.admin_create` of its own beside it.
       reply.status(201);
       return { data: await memberDetail(customer, await request.responseLanguage()) };
     },

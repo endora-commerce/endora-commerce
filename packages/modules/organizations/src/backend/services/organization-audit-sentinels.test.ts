@@ -8,11 +8,14 @@
  *
  * The Commands run through the **real** `CommandBus` over an in-memory
  * EntityManager with a recording audit port. The writes that are not Commands
- * (moderation, the invitation accept) record through the
- * audit port as they always have, and are held to the same sentinels. The
- * admin route writes (the `customer_account.admin_*` member writes) record the
- * state the snapshot helpers build, so the helpers are what is checked here;
- * the contract tests read the stored row. `organization.delete` builds its
+ * (moderation) record through the audit port as they always have, and are held
+ * to the same sentinels; the invitation accept is the `organization.invite_accept`
+ * Command since issue #2470. The admin route writes (the
+ * `customer_account.admin_*` member writes) record the state the snapshot
+ * helpers build, so the helpers are what is checked here; the contract tests
+ * read the stored row. Adding a member records only `customer_accounts`'
+ * `customer_account.create` since issue #2470
+ * (`organization-writes-one-entry.contract.test.ts`). `organization.delete` builds its
  * state with a helper too, and since issue #1338 runs on the bus
  * (`commands/delete-organization.command.test.ts`).
  *
@@ -57,7 +60,6 @@ import {
   ORGANIZATION_AUDIT_KEYS,
   ORGANIZATION_JOIN_REQUEST_AUDIT_KEYS,
   memberAuditState,
-  memberCreatedAuditState,
   memberUpdatedAuditState,
   organizationDeletedAuditState,
 } from './organization-audit-state.js';
@@ -437,19 +439,6 @@ describe('organization.convert_to_company — audit state (177, D-288)', () => {
 // ---------------------------------------------------------------------------
 
 describe('customer_account.admin_* — audit state (D-288)', () => {
-  it('admin_create: names the fields the member was created with, its role by id, no e-mail and no Organization', () => {
-    const state = memberCreatedAuditState(sentinelMember({ emailVerifiedAt: null }), ['phone']);
-    const entries = [{ action: 'customer_account.admin_create', stateBefore: null, stateAfter: state }];
-    expectNoAuditValues(entries, SENTINELS);
-    expectClassifiedKeys(entries);
-    expect(state).toEqual({
-      changedFields: ['email', 'firstName', 'lastName', 'organizationId', 'organizationRoleId'],
-      organizationRoleId: MEMBER_ROLE,
-      emailVerified: false,
-      changedCustomFields: ['phone'],
-    });
-  });
-
   it('admin_profile_update: ids, booleans and the names of what changed', () => {
     const before = sentinelMember();
     const profile = memberUpdatedAuditState(

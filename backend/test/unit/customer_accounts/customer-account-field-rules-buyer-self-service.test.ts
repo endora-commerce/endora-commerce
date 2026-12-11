@@ -546,6 +546,7 @@ describe("customerAccountCommandPort's buyer-self-service option under a rule (1
     const token = 'invitation-token-2207';
     const { createHash } = await import('node:crypto');
     const invitation = {
+      id: '00000000-0000-4000-8000-000000002207',
       organizationId: ORG_ID,
       email: OUTSIDER,
       organizationRoleId: ROLE_ID,
@@ -561,12 +562,20 @@ describe("customerAccountCommandPort's buyer-self-service option under a rule (1
     };
     const acceptance = new InvitationService({
       emFactory: () => invitations as never,
-      commandBus: { run: async () => undefined as never },
+      // Issue #2470 — the consumption is `organizations`' own Command, run on the
+      // same bus once the account is written; the harness' one-table fake em
+      // holds the invitation only from then, so the e-mail check does not see it.
+      commandBus: {
+        run: async <T>(command: Command<T>): Promise<T> => {
+          if (command.action === 'organization.invite_accept') h.em.persist(invitation as never);
+          return h.bus.run(command);
+        },
+      },
       accounts: { read: { findByEmail: async () => null } as never, write: p.service },
       buyerSelfService: CALLS.grantOf('organizations', 'customer_account.create'),
     });
     await as(anonymous, () => acceptance.acceptByToken(token, { password: 'a-long-password', firstName: 'Ada', lastName: 'Lovelace' }));
-    expect(h.committed).toEqual(['customer_account.create']);
+    expect(h.committed).toEqual(['customer_account.create', 'organization.invite_accept']);
     expect(invitation.consumedAt).not.toBeNull();
   });
 

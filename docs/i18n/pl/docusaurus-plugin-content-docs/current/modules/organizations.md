@@ -2044,16 +2044,29 @@ zaproszonej osoby; nigdy nazwy ani opisu roli niestandardowej.
 - **`organization.sales_rep_assign`**, **`.sales_rep_unassign`** — identyfikator przedstawiciela.
   Przypisanie przedstawiciela, który jest już przypisany, albo usunięcie takiego, który nie jest,
   niczego nie zmienia i niczego nie zapisuje.
-- **`customer_account.admin_create`**, **`.admin_profile_update`**,
-  **`.admin_remove`** — identyfikator roli członka, jego flagi zbiorczego
-  widoku, potwierdzenia adresu e-mail i weryfikacji dwuetapowej, a po zmianie —
-  nazwy tego, co się zmieniło (`email`, `firstName`, `lastName`, …).
+- **`customer_account.admin_profile_update`**, **`.admin_remove`** —
+  identyfikator roli członka, jego flagi zbiorczego widoku, potwierdzenia adresu
+  e-mail i weryfikacji dwuetapowej, a po zmianie — nazwy tego, co się zmieniło
+  (`email`, `firstName`, `lastName`, …).
+- Dodanie członka zapisuje jeden wpis, **`customer_account.create`** modułu
+  `customer_accounts`, w transakcji utworzenia konta i ze wskazaniem operatora:
+  nazwy pól, z którymi członek powstał, identyfikator jego roli, to, czy adres
+  jest potwierdzony, oraz klucze pól niestandardowych, z którymi powstał
+  (`changedCustomFields`), nigdy ich wartości. Przed wersją 0.115.0 ekran
+  zapisywał też drugi wpis, `customer_account.admin_create`, który nie jest już
+  zapisywany.
 - **`customer_account.set_subtree_rollup`** — flaga zbiorczego widoku członka
   przed zmianą i po niej.
 - **`organization_invitation.create`**, **`.revoke`** — identyfikator
   zaproszenia oraz identyfikator i rodzaj jego roli.
   **`organization.invite_accept`** — nowe konto i jego rola jako
-  identyfikatory.
+  identyfikatory; od wersji 0.115.0 polecenie (Command), zapisywane w transakcji,
+  która oznacza zaproszenie jako przyjęte. Nowe konto ma własny wpis
+  `customer_account.create`.
+- **`organization.tax_id_validation`** — walidacja VAT: dostawca i wynik jako
+  kody oraz to, czy uzupełniono nazwę prawną (`appliedAutoFill`), nigdy numer
+  podatkowy ani nazwa prawna. Od wersji 0.115.0 polecenie (Command), zapisywane
+  w transakcji, która zapisuje walidację.
 - **`organization_role.create`**, **`.update`**, **`.delete`** — jak opisano
   przy rolach powyżej.
 - **`organization.anonymized`** — anonimizacja organizacji osobistej bez aktywnego członka przez

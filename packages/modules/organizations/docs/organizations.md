@@ -2118,15 +2118,28 @@ never a custom role's name or description.
 - **`organization.sales_rep_assign`**, **`.sales_rep_unassign`** — the
   representative by id. Assigning a representative already assigned, or
   removing one who is not, changes nothing and records nothing.
-- **`customer_account.admin_create`**, **`.admin_profile_update`**,
-  **`.admin_remove`** — the member's role by id, its roll-up, e-mail-confirmed
-  and two-factor flags and, after a change, the names of what changed (`email`,
-  `firstName`, `lastName`, …).
+- **`customer_account.admin_profile_update`**, **`.admin_remove`** — the
+  member's role by id, its roll-up, e-mail-confirmed and two-factor flags and,
+  after a change, the names of what changed (`email`, `firstName`, `lastName`,
+  …).
+- Adding a member records one entry, `customer_accounts`' **`customer_account.create`**,
+  written in the creation's transaction and naming the operator: the names of the
+  fields the member was created with, its role by id, whether its address is
+  confirmed and the keys of the custom fields it was created with
+  (`changedCustomFields`), never their values. Before 0.115.0 the screen also
+  wrote a second entry, `customer_account.admin_create`, which is no longer
+  recorded.
 - **`customer_account.set_subtree_rollup`** — the member's roll-up flag before
   and after.
 - **`organization_invitation.create`**, **`.revoke`** — the invitation's id and
   its role by id and kind. **`organization.invite_accept`** — the new account
-  and its role by id.
+  and its role by id; since 0.115.0 a Command, written in the transaction that
+  marks the invitation accepted. The new account has its own
+  `customer_account.create` entry.
+- **`organization.tax_id_validation`** — a VAT validation: the provider and the
+  outcome as codes, and whether the legal name was filled in
+  (`appliedAutoFill`), never the tax ID or the legal name. Since 0.115.0 a
+  Command, written in the transaction that stores the validation.
 - **`organization_role.create`**, **`.update`**, **`.delete`** — as described
   under the roles above.
 - **`organization.anonymized`** — the retention sweep's scrub of a personal

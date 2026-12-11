@@ -171,7 +171,10 @@ never its values:
   changed as `changedFields`, without the e-mail or the names;
 - an account's creation (`customer_account.create`, `.register_standalone`,
   `.register_social`) names the fields it was created with, its role by id and
-  whether its address was confirmed. `customer_account.create` is a Command:
+  whether its address was confirmed. Since 0.115.0 `customer_account.create`
+  also names the keys of the custom fields the account was created with, as
+  `changedCustomFields` — never their values, and only when there are any.
+  `customer_account.create` is a Command:
   the first user of a business registration is created by it inside the
   registration's transaction, so its entry is written with the
   `organization.register` entry and carries the same request id. A buyer's own
@@ -231,8 +234,9 @@ Resolve it per use with
 **One write path.** The admin endpoints of `customers` and `organizations` call
 this port, so an operator's click and a server-side call run the same Command:
 one audit entry with the same state, in the write's own transaction. The
-member-panel endpoints also record their own `customer_account.admin_*` entry
-(that an operator edited the panel); the port does not. Inputs are validated
+member panel's profile edit and removal also record their own
+`customer_account.admin_*` entry (that an operator edited the panel); the port
+does not. Since 0.115.0 adding a member records only the port's entry. Inputs are validated
 with the endpoints' limits, and refusals are the endpoints' errors with their
 codes — `422 VALIDATION_FAILED` for an input outside them, `404
 CUSTOMER_NOT_FOUND` on the block, deletion, restore and group methods and `404

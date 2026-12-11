@@ -207,23 +207,6 @@ export function memberAuditState(member: MemberSnapshot): Record<string, unknown
 }
 
 /**
- * `customer_account.admin_create`: the names of the fields the member was
- * created with, its role by id, whether the address is confirmed, and the
- * custom-field keys stored.
- */
-export function memberCreatedAuditState(
-  member: MemberSnapshot & { organizationId: string },
-  customFieldKeys: readonly string[],
-): Record<string, unknown> {
-  return {
-    changedFields: presentFields(member, ['email', 'firstName', 'lastName', 'organizationId', 'organizationRoleId']),
-    organizationRoleId: member.organizationRoleId,
-    emailVerified: member.emailVerifiedAt != null,
-    changedCustomFields: [...customFieldKeys].sort(),
-  };
-}
-
-/**
  * `customer_account.admin_profile_update`: the member's snapshot on both
  * sides and, after, the sorted names of what changed — `email`, `firstName`,
  * `lastName` by name only.
