@@ -36,8 +36,8 @@ const ORGANIZATION_MEMBER_WRITES = '#1382 — the member route writes a second r
  */
 const ORGANIZATION_SECOND_ROWS = '#2470 — organizations rows written by hand';
 
-/** The remaining sites, one checklist per module. */
-const TRACKING = '#TRACKING — hand-written audit sites, per module';
+/** The remaining sites, one checklist per module in issue #2474. */
+const TRACKING = '#2474 — hand-written audit sites, per module';
 
 export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
   'packages/modules/addresses/src/backend/services/address-service.ts:#audit': TRACKING,
