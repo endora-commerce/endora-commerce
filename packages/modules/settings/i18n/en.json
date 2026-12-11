@@ -217,5 +217,9 @@
   "settingLabels.storefront.product_card.show_add_to_shopping_list.description": "Shows “Add to shopping list” on product cards, if the storefront theme renders it.",
   "module.name": "Settings",
   "module.description": "Per-module setting registry, admin UI, and value resolver.",
-  "module.nonDeactivatableReason": "The configuration surface for every other module. A module that is off has no editable configuration, so switching this off would leave nothing on the platform configurable."
+  "module.nonDeactivatableReason": "The configuration surface for every other module. A module that is off has no editable configuration, so switching this off would leave nothing on the platform configurable.",
+  "settingReference.allChannelsOnly": "Applies to all sales channels; edit it in the all-channels view.",
+  "settingReference.count": "Chosen: {count}",
+  "settingReference.none": "None",
+  "settingReference.unavailableReason": "The list to choose from is not available to you."
 }

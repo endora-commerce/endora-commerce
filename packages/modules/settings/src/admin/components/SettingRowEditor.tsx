@@ -19,6 +19,11 @@ import { ImageSettingInput } from './ImageSettingInput.js';
 import { AssetIdSettingInput } from './AssetIdSettingInput.js';
 import { SellerCompanyDataInput, SELLER_COMPANY_DATA_CODE } from './SellerCompanyDataInput.js';
 import { ConfigurationReferenceInput } from './ConfigurationReferenceInput.js';
+import {
+  ReferenceResetAction,
+  ReferenceSettingInput,
+  isReferenceSetting,
+} from './ReferenceSettingInput.js';
 import { useSettingLabels } from './setting-label.js';
 
 /**
@@ -118,6 +123,10 @@ export function SettingRowEditor({
   const notice = labels.settingNotice(setting);
   const isDirty = isDraftDirty(draft);
   const isSecret = setting.valueType === 'secret';
+  // `specs/208-quote-line-editing/` (Q-17) — a `string` / `string_list` whose
+  // manifest names a `referenceSource` is edited through the source module's
+  // picker, for all sales channels only.
+  const isReference = isReferenceSetting(setting);
   const overrideCount = setting.valuesByChannel.length;
   const source = effectiveSource(setting, channelContext);
   // Secret settings are redacted server-side (value === null); presence is
@@ -140,6 +149,7 @@ export function SettingRowEditor({
   // asset or image picker) has no one element a `<label>` can point at, so it
   // is a group named by the setting instead.
   const isComposite =
+    isReference ||
     setting.code === SELLER_COMPANY_DATA_CODE ||
     isAssetIdSetting(setting) ||
     isImageUrlSetting(setting);
@@ -161,6 +171,26 @@ export function SettingRowEditor({
   // lacks: the row is read-only and says what to ask for.
   const missingWritePermission = readOnly ? setting.missingWritePermission : undefined;
   const hasDetails = Boolean(description) || Boolean(notice) || missingWritePermission !== undefined;
+
+  const resetButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      onClick={onReset}
+      disabled={
+        readOnly ||
+        resetting ||
+        (channelContext === null && !hasGlobalOverride) ||
+        (channelContext !== null && source !== 'channel-override')
+      }
+      title={t('actions.resetToDefault')}
+      className="shrink-0"
+    >
+      <RotateCcw className="mr-1 h-3.5 w-3.5" />
+      {t('actions.reset')}
+    </Button>
+  );
 
   return (
     <div
@@ -219,23 +249,15 @@ export function SettingRowEditor({
           </>
         }
         action={
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onReset}
-            disabled={
-              readOnly ||
-              resetting ||
-              (channelContext === null && !hasGlobalOverride) ||
-              (channelContext !== null && source !== 'channel-override')
-            }
-            title={t('actions.resetToDefault')}
-            className="shrink-0"
-          >
-            <RotateCcw className="mr-1 h-3.5 w-3.5" />
-            {t('actions.reset')}
-          </Button>
+          isReference ? (
+            // A reference setting offers no Reset where it cannot be edited: in
+            // a sales-channel view (N-03), and with no picker to edit it with.
+            <ReferenceResetAction setting={setting} channelContext={channelContext}>
+              {resetButton}
+            </ReferenceResetAction>
+          ) : (
+            resetButton
+          )
         }
         // Issue #1522 (SHELL-23) — a description is one row's worth of copy
         // (at most 120 characters, `check:text-budget`), so it is read with the
@@ -261,7 +283,8 @@ export function SettingRowEditor({
             </>
           ) : undefined
         }
-        {...(facts !== null ? { hint: facts } : {})}
+        // A reference setting's stored keys are data, not words: no preview of them.
+        {...(facts !== null && !isReference ? { hint: facts } : {})}
       >
         {(control) => (
           <fieldset disabled={readOnly} className="contents">
@@ -280,6 +303,15 @@ export function SettingRowEditor({
                     </option>
                   ))}
                 </select>
+              ) : isReference ? (
+                <ReferenceSettingInput
+                  setting={setting}
+                  draftText={draft.text}
+                  channelContext={channelContext}
+                  readOnly={readOnly}
+                  describedById={control['aria-describedby']}
+                  onChange={setText}
+                />
               ) : setting.code === SELLER_COMPANY_DATA_CODE ? (
                 <SellerCompanyDataInput value={draft.text} onChange={setText} />
               ) : isAssetIdSetting(setting) ? (
