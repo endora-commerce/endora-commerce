@@ -92,10 +92,10 @@ let processB: ComposedI18n;
 let subscriberB: Redis;
 
 async function currentRevision(em: EntityManager): Promise<number> {
-  const rows = (await em.execute(`select last_value from translation_overrides_revision_seq`)) as Array<{
-    last_value: string | number;
+  const rows = (await em.execute(`select "value" from "translation_override_revision" where "id" = 1`)) as Array<{
+    value: string | number;
   }>;
-  return Number(rows[0]!.last_value);
+  return Number(rows[0]!.value);
 }
 
 /** Resolve when `subscriber` has been handed a message naming this file's namespace. */

@@ -15,6 +15,10 @@ import {
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { registerI18nAdminRoutes } from './routes.admin.js';
+import { registerTranslationEditorRoutes } from './routes.translations.js';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import { TranslationCatalogue, type CatalogueOverrideRow } from './services/translation-catalogue.js';
+import { TranslationOverrideCommands } from './services/translation-override-commands.js';
 import { I18nService } from './services/i18n-service.js';
 import {
   collectOverlayOverrides,
@@ -32,6 +36,7 @@ import {
 } from './services/translation-snapshot.js';
 import { TranslationBundle } from './entities/translation-bundle.entity.js';
 import { TranslationOverride } from './entities/translation-override.entity.js';
+import { TranslationOverrideRevision } from './entities/translation-override-revision.entity.js';
 
 /**
  * `_i18n` — the module whose boot-time work does not run in `ctx.onBoot`
@@ -123,6 +128,11 @@ export interface AdminI18nCradle {
   readonly translationLanguages: TranslationLanguages;
   /** Spec 206 — re-derives override statuses after a bundle change (internal). */
   readonly overrideStatusDeriver: OverrideStatusDeriver;
+  /** Spec 206 WP-3 — the editor's reads (internal). */
+  readonly translationCatalogue: TranslationCatalogue;
+  /** Spec 206 WP-3 — the five override Commands (internal). */
+  readonly translationOverrideCommands: TranslationOverrideCommands;
+  readonly commandBus: CommandBus;
 }
 
 /** The in-process cache namespace of the translation snapshots (`inProcessCaches`). */
@@ -209,6 +219,40 @@ export function registerModule(ctx: ModuleContext): void {
                 `[i18n] override status not derived for ${override.namespace}.${override.key} ` +
                   `in "${override.language}" (${override.salesChannelId === null ? 'instance' : `channel ${override.salesChannelId}`}, ` +
                   `override ${override.id}); its stored status is kept`,
+              );
+            },
+          }),
+      )
+      .singleton(),
+    translationCatalogue: ctx
+      .asFunction(
+        ({ emFactory, translationSnapshotStore, translationLanguages }: AdminI18nCradle) =>
+          new TranslationCatalogue({
+            snapshot: (language) => translationSnapshotStore.get(language),
+            isPresent: (namespace) => translationSnapshotStore.isNamespacePresent(namespace),
+            enabledLanguages: () => translationLanguages.list().map((language) => language.code),
+            readOverrides: (filter) => readOverrideRows(emFactory(), filter),
+          }),
+      )
+      .singleton(),
+    translationOverrideCommands: ctx
+      .asFunction(
+        ({ emFactory, translationCatalogue, translationLanguages, translationSnapshotStore }: AdminI18nCradle) =>
+          new TranslationOverrideCommands({
+            // Resolved per write: a composition that never writes an override
+            // (the module's own harnesses) builds no Command Bus.
+            commandBus: { run: (command) => ctx.cradle<AdminI18nCradle>().commandBus.run(command) },
+            em: emFactory,
+            catalogue: translationCatalogue,
+            isLanguageEnabled: (language) => translationLanguages.isEnabled(language),
+            isChannelActive: (id) => isChannelActive(ctx, id),
+            publishChange: (change) => translationSnapshotStore.publishChange(change),
+            deriveStatuses: (scope) => ctx.cradle<AdminI18nCradle>().overrideStatusDeriver.run(scope),
+            onAfterCommitFailed: (err, override) => {
+              ctx.log.warn(
+                { err, override },
+                `[i18n] override ${override.namespace}.${override.key} in "${override.language}" was saved; ` +
+                  'the work after its commit (announcement or status re-derivation) did not finish',
               );
             },
           }),
@@ -341,7 +385,73 @@ export function registerModule(ctx: ModuleContext): void {
       resolveAdminContext: adminContextResolver,
       reload: () => runReconcile(ctx),
     });
+    // Spec 206 WP-3 — the translations editor.
+    const { translationCatalogue, translationOverrideCommands } = ctx.cradle<AdminI18nCradle>();
+    await registerTranslationEditorRoutes(app, {
+      catalogue: translationCatalogue,
+      commands: translationOverrideCommands,
+      requireAdmin,
+      resolveAdminContext: adminContextResolver,
+      isLanguageEnabled: (language) => translationLanguages.isEnabled(language),
+      isChannelActive: (id) => isChannelActive(ctx, id),
+    });
   });
+}
+
+/** Whether a sales channel exists and is active — the gated port, resolved per call (D-70). */
+async function isChannelActive(ctx: ModuleContext, salesChannelId: string): Promise<boolean> {
+  const channel = await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(salesChannelId);
+  return channel !== null && channel.active;
+}
+
+/** The editor's override rows (WP-3), read per request so a revision is current. */
+async function readOverrideRows(
+  em: EntityManager,
+  filter: { namespace?: string; key?: string; channel: null | 'all' | string },
+): Promise<CatalogueOverrideRow[]> {
+  const where: string[] = [`"surface" = 'platform'`];
+  const params: unknown[] = [];
+  if (filter.namespace !== undefined) {
+    where.push(`"namespace" = ?`);
+    params.push(filter.namespace);
+  }
+  if (filter.key !== undefined) {
+    where.push(`"key" = ?`);
+    params.push(filter.key);
+  }
+  if (filter.channel === null) where.push(`"sales_channel_id" is null`);
+  else if (filter.channel !== 'all') {
+    where.push(`("sales_channel_id" is null or "sales_channel_id" = ?)`);
+    params.push(filter.channel);
+  }
+  const rows = (await em.execute(
+    `select "id", "namespace", "key", "language", "sales_channel_id", "shape", "forms", "status", "revision", ` +
+      `"base_forms_at_save" from "translation_overrides" where ${where.join(' and ')}`,
+    params,
+  )) as Array<{
+    id: string;
+    namespace: string;
+    key: string;
+    language: string;
+    sales_channel_id: string | null;
+    shape: CatalogueOverrideRow['shape'];
+    forms: Record<string, string>;
+    status: CatalogueOverrideRow['status'];
+    revision: number;
+    base_forms_at_save: Record<string, string> | null;
+  }>;
+  return rows.map((row) => ({
+    id: row.id,
+    namespace: row.namespace,
+    key: row.key,
+    language: row.language,
+    salesChannelId: row.sales_channel_id,
+    shape: row.shape,
+    forms: row.forms,
+    status: row.status,
+    revision: row.revision,
+    baseFormsAtSave: row.base_forms_at_save,
+  }));
 }
 
 /**
@@ -410,6 +520,7 @@ async function runReconcile(ctx: ModuleContext): Promise<I18nReconcileResult> {
 export const entities = [
   TranslationBundle,
   TranslationOverride,
+  TranslationOverrideRevision,
 ];
 
 /**

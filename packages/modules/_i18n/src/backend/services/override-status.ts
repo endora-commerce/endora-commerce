@@ -155,6 +155,7 @@ interface OverrideRow {
   forms: Record<string, string>;
   base_hash: string;
   status: TranslationOverrideStatus;
+  revision: number;
 }
 
 export interface OverrideStatusRunResult {
@@ -186,7 +187,7 @@ export class OverrideStatusDeriver {
       params.push(scope.language);
     }
     const rows = (await em.execute(
-      `select "id", "namespace", "key", "language", "sales_channel_id", "shape", "forms", "base_hash", "status" ` +
+      `select "id", "namespace", "key", "language", "sales_channel_id", "shape", "forms", "base_hash", "status", "revision" ` +
         `from "translation_overrides" where ${where.join(' and ')}`,
       params,
     )) as OverrideRow[];
@@ -283,13 +284,21 @@ export class OverrideStatusDeriver {
   ): Promise<OverrideStatusRunResult> {
     const changed: Partial<Record<TranslationOverrideStatus, number>> = {};
     const touched = new Map<string, { namespace: string; language: string; salesChannelId: string | null }>();
-    for (const [status, changedRows] of next) {
+    for (const [status, candidates] of next) {
       // Not a Command: a derived column re-computed after a bundle or override
       // change — a system-invariant repair, not an operator write.
-      await em.execute(
-        `update "translation_overrides" set "status" = ? where "id" in (${changedRows.map(() => '?').join(', ')})`,
-        [status, ...changedRows.map((row) => row.id)],
-      );
+      //
+      // The rows were read without a lock. Each write is a compare-and-set on
+      // the revision read: a row an operator saved meanwhile (every Command
+      // moves the revision) keeps the status that save gave it.
+      const written = (await em.execute(
+        `update "translation_overrides" set "status" = ? ` +
+          `where ("id", "revision") in (${candidates.map(() => '(?, ?)').join(', ')}) returning "id"`,
+        [status, ...candidates.flatMap((row) => [row.id, Number(row.revision)])],
+      )) as Array<{ id: string }>;
+      const writtenIds = new Set(written.map((row) => row.id));
+      const changedRows = candidates.filter((row) => writtenIds.has(row.id));
+      if (changedRows.length === 0) continue;
       changed[status] = changedRows.length;
       for (const row of changedRows) {
         touched.set(`${row.namespace}\u0000${row.language}\u0000${row.sales_channel_id ?? ''}`, {

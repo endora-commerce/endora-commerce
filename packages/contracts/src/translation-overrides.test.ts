@@ -312,6 +312,13 @@ describe('events', () => {
     expect(TranslationsChangedEventPayloadSchema.safeParse({ surface: 'platform', language: 'de', scope: 'global' }).success).toBe(false);
   });
 
+  // Spec 206 (WP-6 review) — a full drop (reconnect, reset, unreadable message) names no
+  // language and no surface: every derived cache drops everything.
+  it("carries a full drop as scope 'all'", () => {
+    expect(TranslationsChangedEventPayloadSchema.parse({ scope: 'all' })).toEqual({ scope: 'all' });
+    expect(TranslationsChangedEventPayloadSchema.safeParse({ scope: 'instance' }).success).toBe(false);
+  });
+
   it('describes the cross-process signal', () => {
     const signal = { surface: 'platform', namespace: 'carts', language: 'pl', salesChannelId: null, revision: 12 };
     expect(TranslationsChangedSignalSchema.parse(signal)).toEqual(signal);
@@ -341,5 +348,16 @@ describe('TranslationFormsSchema — the per-form length limit', () => {
 
   it('refuses a 5 MB form without reading it as a message', () => {
     expect(TranslationFormsSchema.safeParse({ other: 'x'.repeat(5_000_000) }).success).toBe(false);
+  });
+});
+
+describe('TranslationOverrideStateSchema — the scope of an orphan listed elsewhere (review of #2448)', () => {
+  it('accepts an override with and without the scope it is held at', async () => {
+    const { TranslationOverrideStateSchema } = await import('./translation-overrides.js');
+    const state = { forms: { other: 'x' }, status: 'orphaned', revision: 1 };
+    expect(TranslationOverrideStateSchema.parse(state)).toEqual(state);
+    const channel = '6a7e0f4e-6c39-4d63-9b8c-2f0e7b1a0011';
+    expect(TranslationOverrideStateSchema.parse({ ...state, salesChannelId: channel }).salesChannelId).toBe(channel);
+    expect(TranslationOverrideStateSchema.safeParse({ ...state, salesChannelId: 'web' }).success).toBe(false);
   });
 });

@@ -962,6 +962,19 @@ const PALETTE_ITEMS: PaletteItem[] = [
 
 
 /**
+ * The namespace a contributed sidebar label is looked up in: the module's id,
+ * except for `_i18n`, whose bundle the API serves as `core` (feature 019;
+ * `exposedBundleNamespace` in its i18n service). `_i18n` is the one module with
+ * a client-facing namespace of another name, and it contributes a sidebar entry
+ * since spec 206 WP-4 (Settings → Translations); under its id the entry would
+ * render as a missing key. A module written today has no second name and needs
+ * nothing here.
+ */
+function navLabelScope(moduleId: string): string {
+  return moduleId === '_i18n' ? 'core' : moduleId;
+}
+
+/**
  * `[...hostNav, ...registryNav]`, per section (feature 091, FR-010;
  * `contracts/admin-registry.md` R11).
  *
@@ -1010,7 +1023,7 @@ function composeNav(
       (item): NavItem & { weight: number } => ({
         to: item.to,
         labelKey: item.labelKey,
-        labelScope: item.module,
+        labelScope: navLabelScope(item.module),
         icon: resolveIcon(item.icon),
         // `exactOptionalPropertyTypes` — an ungated entry has no property,
         // not a property holding `undefined`.

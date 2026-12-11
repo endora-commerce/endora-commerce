@@ -2,7 +2,7 @@ import type {
   AdminSearchFieldDescriptor,
   AdminSearchProvider,
   AdminSearchProviderQuery,
-  SupportedAdminLanguage,
+  TranslationLanguage,
 } from '@endora-commerce/contracts';
 
 /** What the Product record type offers global search (`specs/150-admin-global-search/` FR-022). */
@@ -57,7 +57,7 @@ export interface CategoryAdminSearchRow {
  * A per-language name for an admin: the admin's language (an exact key or a
  * regional one, `pl-PL` for `pl`), then English, then whatever name exists.
  */
-export function pickLocalizedName(name: Record<string, string>, language: SupportedAdminLanguage): string | null {
+export function pickLocalizedName(name: Record<string, string>, language: TranslationLanguage): string | null {
   const entries = Object.entries(name).filter(([, value]) => typeof value === 'string' && value !== '');
   const forLanguage = (lang: string) =>
     entries.find(([key]) => key.toLowerCase() === lang) ??
@@ -67,7 +67,7 @@ export function pickLocalizedName(name: Record<string, string>, language: Suppor
 
 export interface ProductAdminSearchProviderDeps {
   search(query: CatalogAdminSearchQuery): Promise<{ rows: ProductAdminSearchRow[]; hasMore: boolean }>;
-  translate(key: string, language: SupportedAdminLanguage): Promise<string>;
+  translate(key: string, language: TranslationLanguage): Promise<string>;
 }
 
 export interface CategoryAdminSearchProviderDeps {

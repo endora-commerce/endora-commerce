@@ -2,7 +2,7 @@ import type {
   AdminSearchFieldDescriptor,
   AdminSearchProvider,
   AdminSearchProviderQuery,
-  SupportedAdminLanguage,
+  TranslationLanguage,
 } from '@endora-commerce/contracts';
 
 /**
@@ -35,7 +35,7 @@ export interface TaskAdminSearchProviderDeps {
   /** The Tasks the caller may see that match, ranked — `TaskService.searchForAdmin`. */
   search(query: TaskAdminSearchQuery): Promise<{ rows: TaskAdminSearchRow[]; hasMore: boolean }>;
   /** A status's name in the reader's language — the workflow's own words (`specs/165-task-management/` R-1). */
-  statusLabel(code: string, language: SupportedAdminLanguage): Promise<string>;
+  statusLabel(code: string, language: TranslationLanguage): Promise<string>;
 }
 
 /**

@@ -2,7 +2,7 @@ import type {
   AdminSearchFieldDescriptor,
   AdminSearchProvider,
   AdminSearchProviderQuery,
-  SupportedAdminLanguage,
+  TranslationLanguage,
 } from '@endora-commerce/contracts';
 import type { ActiveQuotesOf, MayOpenQuotes } from './services/opportunity-link-target.js';
 
@@ -35,7 +35,7 @@ export interface OpportunityAdminSearchRow {
 export interface OpportunityAdminSearchProviderDeps {
   search(
     query: OpportunityAdminSearchQuery,
-    language: SupportedAdminLanguage,
+    language: TranslationLanguage,
   ): Promise<{ rows: OpportunityAdminSearchRow[]; hasMore: boolean }>;
   /**
    * `specs/209-quote-led-crm/` research R-13 — an active quote's Opportunity is shown on its

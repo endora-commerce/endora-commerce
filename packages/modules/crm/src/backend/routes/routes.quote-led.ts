@@ -6,12 +6,12 @@ import {
   isUuidShape,
   SetQuoteTriggerMappingsRequestSchema,
   type QuoteLedPairing,
-  SupportedAdminLanguageSchema,
   type QuoteTriggerMappings,
-  type SupportedAdminLanguage,
+  TranslationLanguageSchema,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import { isEnabledTranslationLanguage, type RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { QuoteTriggerRegistry } from '../services/quote-trigger-registry.js';
 import type { WorkflowConfigService } from '../services/workflow-config-service.js';
 import type { WorkflowReadService } from '../services/workflow-read-service.js';
@@ -35,10 +35,19 @@ export interface QuoteLedRoutesDeps {
   ) => Promise<{ state: Exclude<QuoteLedPairing['state'], 'off' | 'none'>; opportunityId: string | null } | null>;
   classicOpportunityOf: (quoteRequestId: string) => Promise<string | null>;
   /** `adminI18nService.translate`; a label it cannot answer reads as the trigger's code. */
-  translate: (moduleId: string, key: string, language: SupportedAdminLanguage) => Promise<string>;
+  translate: (moduleId: string, key: string, language: TranslationLanguage) => Promise<string>;
 }
 
-const languageQuerySchema = z.object({ language: SupportedAdminLanguageSchema.optional() });
+/**
+ * Any **enabled** translation language (spec 206), by the bundle route's rule: one that is not
+ * enabled is 400 `VALIDATION_FAILED`. Read per request — the set moves when an operator activates
+ * a language.
+ */
+const languageQuerySchema = z.object({
+  language: TranslationLanguageSchema.refine(isEnabledTranslationLanguage, {
+    message: 'language is not an enabled translation language',
+  }).optional(),
+});
 
 /**
  * The quote trigger mapping (`specs/209-quote-led-crm/` contracts/admin-api.md §2). Both routes
@@ -61,7 +70,7 @@ export async function registerCrmQuoteLedRoutes(app: FastifyInstance, deps: Quot
     }
   };
 
-  const answer = async (language: SupportedAdminLanguage): Promise<{ data: QuoteTriggerMappings }> => {
+  const answer = async (language: TranslationLanguage): Promise<{ data: QuoteTriggerMappings }> => {
     const builtIn = new Set<string>(BUILT_IN_QUOTE_TRIGGERS);
     const triggers = [];
     for (const trigger of deps.registry.list()) {
@@ -103,8 +112,9 @@ export async function registerCrmQuoteLedRoutes(app: FastifyInstance, deps: Quot
     '/api/v1/admin/crm/quote-trigger-mappings',
     { preHandler: deps.requireAdmin('crm:configure') },
     async (request) => {
+      const language = languageQuerySchema.parse(request.query).language ?? 'en';
       await assertOn();
-      return answer(languageQuerySchema.parse(request.query).language ?? 'en');
+      return answer(language);
     },
   );
 
@@ -115,12 +125,14 @@ export async function registerCrmQuoteLedRoutes(app: FastifyInstance, deps: Quot
       schema: { body: SetQuoteTriggerMappingsRequestSchema },
     },
     async (request) => {
+      // The language is checked before anything is written, so a refused one changes nothing.
+      const language = languageQuerySchema.parse(request.query).language ?? 'en';
       await assertOn();
       await deps.workflowConfigService.setQuoteTriggerMappings(
         SetQuoteTriggerMappingsRequestSchema.parse(request.body),
         (code) => deps.registry.has(code),
       );
-      return answer(languageQuerySchema.parse(request.query).language ?? 'en');
+      return answer(language);
     },
   );
 }

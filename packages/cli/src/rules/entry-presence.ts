@@ -41,6 +41,8 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { isClientAdminDirectory } from './client-admin-directory.js';
+
 import ts from 'typescript';
 
 import {
@@ -447,19 +449,30 @@ export function remedyFor(found: UngatedEntry): string {
  * One spelling, both hosts: the repository host supplies its source roots and the
  * package host supplies one package's, and neither gets to differ about which
  * files are in the population.
+ *
+ * Browser admin trees are left out by position via {@link isClientAdminDirectory}
+ * (issue #2367): those files run in the browser, where there is no
+ * `effectiveState` port and no platform scope, and the admin API already refuses
+ * a disabled module. A directory merely named `admin` under backend code stays
+ * in the population.
  */
 export function collectPresenceFiles(roots: readonly string[], out: string[] = []): string[] {
   for (const root of roots) {
     if (!existsSync(root)) continue;
-    for (const name of readdirSync(root)) {
-      const full = join(root, name);
-      if (statSync(full).isDirectory()) {
-        if (name === 'node_modules' || name === 'dist') continue;
-        collectPresenceFiles([full], out);
-      } else if (name.endsWith('.ts') && !name.endsWith('.test.ts') && !name.endsWith('.d.ts')) {
-        out.push(full);
-      }
-    }
+    collectPresenceFilesUnder(root, root, out);
   }
   return out;
+}
+
+function collectPresenceFilesUnder(walkRoot: string, dir: string, out: string[]): void {
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) {
+      if (name === 'node_modules' || name === 'dist') continue;
+      if (isClientAdminDirectory(walkRoot, full)) continue;
+      collectPresenceFilesUnder(walkRoot, full, out);
+    } else if (name.endsWith('.ts') && !name.endsWith('.test.ts') && !name.endsWith('.d.ts')) {
+      out.push(full);
+    }
+  }
 }

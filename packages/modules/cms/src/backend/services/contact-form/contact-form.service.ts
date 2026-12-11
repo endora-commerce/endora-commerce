@@ -58,7 +58,10 @@ export class ContactFormService {
     const mail = await composeContactFormMail({
       submission,
       channelName: channelName(channel, language),
-      translate: (key, params) => this.deps.translator.translate('cms', key, language, params),
+      // Spec 206 — formatted sentences (FR-039), and instance wording: the message is
+      // addressed to the shop's recipients, which FR-008 puts at instance scope, while
+      // the storefront request it is sent from would otherwise resolve its channel.
+      translate: (key) => this.deps.translator.translateRich('cms', key, language, { channel: null }),
     });
 
     const batch = randomUUID();

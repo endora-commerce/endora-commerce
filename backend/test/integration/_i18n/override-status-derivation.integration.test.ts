@@ -218,6 +218,35 @@ describe('OverrideStatusDeriver.run — the four statuses, written to the table 
     expect(after['order.shipped|pl|instance']).toBe('current');
   });
 
+  // Review of #2448 — the run reads unlocked, then writes. A channel row saved
+  // in between (a `.set` Command, which writes status `current` and moves the
+  // revision) must not be stamped with the status the run derived from its old
+  // base: each write is a compare-and-set on the revision it read.
+  it('does not stamp a status over a row saved while the run was deriving it', async () => {
+    await new OverrideStatusDeriver({ em, channelExists }).run();
+    await em().execute(
+      `update "translation_overrides" set "forms" = ?::jsonb, "revision" = "revision" + 1, "updated_at" = now() ` +
+        `where "namespace" = ? and "key" = 'order.title' and "language" = 'pl' and "sales_channel_id" is null`,
+      [JSON.stringify({ other: 'Zlecenie nowe' }), MODULE_ID],
+    );
+    const racing = new OverrideStatusDeriver({
+      em,
+      // Called between the run's read and its write: the operator saves the
+      // channel row over the new instance text meanwhile.
+      channelExists: async (ids) => {
+        await em().execute(
+          `update "translation_overrides" set "revision" = "revision" + 1, "status" = 'current' ` +
+            `where "namespace" = ? and "key" = 'order.title' and "language" = 'pl' and "sales_channel_id" = ?`,
+          [MODULE_ID, CH_LIVE],
+        );
+        return channelExists(ids);
+      },
+    });
+    const result = await racing.run({ namespace: MODULE_ID, key: 'order.title', language: 'pl' });
+    expect((await statuses())[`order.title|pl|${CH_LIVE}`]).toBe('current');
+    expect(result.changed.base_changed ?? 0).toBe(0);
+  });
+
   it('never deletes an override, whatever its status', async () => {
     await installBundles(V2);
     await new OverrideStatusDeriver({ em, channelExists }).run();

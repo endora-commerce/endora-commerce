@@ -10,7 +10,7 @@ import {
   type AdminSearchResponse,
   type AdminSearchStoredConfiguration,
   type PermissionReadPort,
-  type SupportedAdminLanguage,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { resolveConfiguration, type ResolvedEntityConfiguration } from './configuration-resolver.js';
@@ -49,7 +49,7 @@ export interface AdminSearchServiceDeps {
 }
 
 export interface AdminSearchCaller {
-  readonly language: SupportedAdminLanguage;
+  readonly language: TranslationLanguage;
   readonly adminUserId: string;
   readonly requestId: string | null;
 }
@@ -179,7 +179,7 @@ export class AdminSearchService {
       likeEscaped: string;
       isUuid: boolean;
       limit: number;
-      language: SupportedAdminLanguage;
+      language: TranslationLanguage;
       adminUserId: string;
       requestId: string | null;
     },
@@ -257,7 +257,7 @@ export class AdminSearchService {
     return safe;
   }
 
-  #label(provider: AdminSearchProvider, language: SupportedAdminLanguage): Promise<string> {
+  #label(provider: AdminSearchProvider, language: TranslationLanguage): Promise<string> {
     return this.deps.i18n.translate(provider.moduleId, provider.labelKey, language);
   }
 }

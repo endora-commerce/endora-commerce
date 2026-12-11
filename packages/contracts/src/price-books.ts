@@ -1206,6 +1206,12 @@ export const priceBookHistoryLineSchema = z.object({
   maxQuantity: POSITIVE_INT.nullable(),
   before: priceBookRowPriceSchema.nullable(),
   after: priceBookRowPriceSchema.nullable(),
+  /**
+   * What the line priced, named as the book grid names it, in the admin's
+   * language. A target gone from the catalogue has `null` names; the line is
+   * still served.
+   */
+  labels: priceBookRowLabelsSchema,
 });
 export type PriceBookHistoryLine = z.infer<typeof priceBookHistoryLineSchema>;
 

@@ -81,16 +81,20 @@ function build(): Harness {
   // `asValue`, matching `registerOrm`: a transient here would make Awilix
   // refuse the singleton service that depends on it, which is a property of
   // this stub rather than of the module.
+  // The bus every composition registers: a reset after the reconcile announces
+  // `i18n.translations.changed` on it (spec 206, WP-6).
+  const eventBus = new EventBus();
   container.register({
     emFactory: asValue(() => {
       throw new Error('the reconcile stand-in never touches the database');
     }),
+    eventBus: asValue(eventBus),
   });
 
   const ctx = createModuleContext({
     module: { id: MODULE_ID, version: '1.0.0' },
     container,
-    eventBus: new EventBus(),
+    eventBus,
     sink,
     log: { info: () => {}, warn: () => {}, error: () => {} },
   });
