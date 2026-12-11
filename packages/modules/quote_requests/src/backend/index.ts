@@ -941,7 +941,8 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
     // `specs/208-quote-line-editing/` (data-model §1.5, N-03) — read platform-wide.
     quoteLineSettingsReaders: ctx
-      .asFunction(({ settingsReadPort }: QuoteRequestsCradle) => createLineSettingsReaders(settingsReadPort))
+      // The port is a gate: read it at the point of use, never captured (check-port-dependencies).
+      .asFunction(() => createLineSettingsReaders(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort')))
       .singleton(),
   });
 
