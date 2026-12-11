@@ -1,10 +1,11 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type {
-  CustomFieldCustomerDescription,
-  CustomFieldInputSurface,
-  CustomFieldValidationError as CustomFieldValidationErrorDto,
-  SupportedEntityType,
-  SupportedLanguage,
+import {
+  pickOperatorText,
+  type CustomFieldCustomerDescription,
+  type CustomFieldInputSurface,
+  type CustomFieldValidationError as CustomFieldValidationErrorDto,
+  type SupportedEntityType,
+  type SupportedLanguage,
 } from '@endora-commerce/contracts';
 import type { CachedDefinition } from './custom-field-definitions-cache.js';
 import { hostStorageBinding } from './host-storage-binding.js';
@@ -233,10 +234,10 @@ export class CustomFieldValueService {
         key: definition.key,
         valueType: definition.valueType as CustomFieldCustomerDescription['valueType'],
         required: definition.required,
-        label: definition.label?.[language] || definition.labelDefault,
+        label: pickOperatorText(definition.label ?? {}, language, definition.labelDefault),
         options: [...options]
           .sort((a, b) => a.sortOrder - b.sortOrder)
-          .map((option) => ({ value: option.value, label: option.label?.[language] || option.labelDefault })),
+          .map((option) => ({ value: option.value, label: pickOperatorText(option.label ?? {}, language, option.labelDefault) })),
         sortOrder: definition.sortOrder,
         value: stored ?? null,
         open: (definition.customerInput ?? []).includes(surface),
