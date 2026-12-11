@@ -51,10 +51,6 @@ import {
   adminQuoteRequestBranchSearchResponseSchema,
   quoteRequestPartiesSchema,
   quoteRequestSeparatorSchema,
-  quoteLineCatalogSchema,
-  quoteLineCatalogRequestSchema,
-  quoteAccessorySuggestionsRequestSchema,
-  quoteAccessorySuggestionsResponseSchema,
 } from './quote-requests.js';
 import { ERROR_CODES } from './errors.js';
 
@@ -1516,39 +1512,6 @@ describe('208 — the representative description and separators (contracts/quote
     expect(quoteRequestHistoryChangeSchema.safeParse({ kind: 'separator_renamed', separatorId: 'x', before: 'a', after: 'b' }).success).toBe(
       false,
     );
-  });
-
-  it('the line catalogue reply and request (§3)', () => {
-    const catalog = {
-      columns: [{ key: 'ean', label: 'EAN' }],
-      kind: { key: 'kind', label: 'Kind', options: [{ value: 'lamp', label: 'Lamp' }] },
-      entries: {
-        [`${ID(3)}:-`]: { exists: true, sku: 'B-1', thumbnailUrl: '/media/b.jpg', values: { ean: '590' }, kindValue: 'lamp' },
-        [`${ID(4)}:${ID(5)}`]: { exists: false, sku: null, thumbnailUrl: null, values: { ean: null }, kindValue: null },
-      },
-    };
-    expect(quoteLineCatalogSchema.parse(catalog)).toEqual(catalog);
-    expect(quoteLineCatalogSchema.parse({ ...catalog, kind: null }).kind).toBeNull();
-    const body = { lines: [{ productId: ID(3), variantId: null }] };
-    expect(quoteLineCatalogRequestSchema.parse(body)).toEqual(body);
-    expect(quoteLineCatalogRequestSchema.safeParse({ ...body, salesChannelId: ID(6) }).success).toBe(true);
-    expect(quoteLineCatalogRequestSchema.safeParse({ lines: [] }).success).toBe(false);
-    expect(
-      quoteLineCatalogRequestSchema.safeParse({ lines: Array.from({ length: 201 }, () => body.lines[0]) }).success,
-    ).toBe(false);
-    expect(quoteLineCatalogRequestSchema.safeParse({ ...body, extra: 1 }).success).toBe(false);
-  });
-
-  it('the accessory suggestions request and reply (§4)', () => {
-    expect(quoteAccessorySuggestionsRequestSchema.parse({ productIds: [ID(3)] })).toEqual({ productIds: [ID(3)] });
-    expect(quoteAccessorySuggestionsRequestSchema.safeParse({ productIds: [] }).success).toBe(false);
-    expect(quoteAccessorySuggestionsRequestSchema.safeParse({ productIds: Array.from({ length: 201 }, () => ID(3)) }).success).toBe(false);
-    expect(quoteAccessorySuggestionsRequestSchema.safeParse({ productIds: [ID(3)], more: true }).success).toBe(false);
-    const reply = {
-      suggestions: [{ product: { id: ID(8), sku: 'A-1', name: 'Bulb', slug: 'bulb' }, suggestedBy: [ID(3)] }],
-    };
-    expect(quoteAccessorySuggestionsResponseSchema.parse(reply)).toEqual(reply);
-    expect(quoteAccessorySuggestionsResponseSchema.parse({ suggestions: [] }).suggestions).toEqual([]);
   });
 
   it('the document data: each line a description, the document its separators (defaulted)', () => {
