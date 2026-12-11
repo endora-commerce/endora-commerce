@@ -202,7 +202,9 @@ describe('quote_requests contributes the price-negotiation lock to two detail zo
   });
 
   it('declares one contribution per host, gated on customers:read, with no match', () => {
-    const zones = quoteRequests.contributions.zones ?? [];
+    // The negotiation panels only: the Sales-tab *New quote request* (207) is
+    // held by `organization-new-quote-request.test.tsx`.
+    const zones = (quoteRequests.contributions.zones ?? []).filter((zone) => zone.zone !== 'organization.detail.sales');
     expect(zones.map((zone) => zone.zone)).toEqual([
       'organization.detail.after',
       'customer.detail.after',
