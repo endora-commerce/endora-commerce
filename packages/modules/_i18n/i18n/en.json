@@ -3047,5 +3047,6 @@
   "translations.editor.conflict.yours": "Your text",
   "translations.editor.conflict.theirs": "Current text",
   "translations.editor.storedText": "Stored text",
-  "translations.orphan.deletedChannel": "Deleted sales channel"
+  "translations.orphan.deletedChannel": "Deleted sales channel",
+  "appShell.languageIndicator.completeness": "{percent} translated"
 }

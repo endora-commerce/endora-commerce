@@ -3047,5 +3047,6 @@
   "translations.editor.conflict.yours": "Twój tekst",
   "translations.editor.conflict.theirs": "Obecny tekst",
   "translations.editor.storedText": "Zapisany tekst",
-  "translations.orphan.deletedChannel": "Usunięty kanał sprzedaży"
+  "translations.orphan.deletedChannel": "Usunięty kanał sprzedaży",
+  "appShell.languageIndicator.completeness": "przetłumaczono {percent}"
 }
