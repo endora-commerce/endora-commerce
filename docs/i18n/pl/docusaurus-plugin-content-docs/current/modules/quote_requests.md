@@ -680,7 +680,9 @@ drukuje oba — zob. *PDF oferty*. Konwersja do zamówienia nie przenosi żadneg
 przyjmują przy pozycji opcjonalne `lineDescription` (`null` czyści opis) oraz opcjonalną listę
 `separators` — cały zestaw, każdy `{ id?, title, groupKey, lineIndex }` (`id` zachowuje zapisany
 separator, bez niego powstaje nowy, zapisany pominięty jest usuwany). Bez `separators` zapisane
-separatory zostają i podążają za swoimi pozycjami. `separators` bez `items` daje `400`; tak samo
+separatory zostają i podążają za swoimi pozycjami. W poprawce bez `groups` `groupKey` separatora może
+wskazać zapisaną grupę jej identyfikatorem, natomiast `groupKey` pozycji musi wskazywać grupę
+zadeklarowaną w `groups` treści żądania. `separators` bez `items` daje `400`; tak samo
 `lineIndex` poza sekcją, `groupKey` niewskazujący żadnej grupy i `id`, które nie jest
 separatorem tej oferty — każdy pod własną ścieżką `separators.<i>.<klucz>`. Każda odpowiedź
 podaje przy pozycji `lineDescription`, a na najwyższym poziomie `separators` (`{ id, title,

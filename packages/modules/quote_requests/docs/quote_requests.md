@@ -735,7 +735,9 @@ both — see *Quote PDF*. Converting to an order copies neither.
 accept per line an optional `lineDescription` (`null` clears it) and an optional `separators`
 list — the whole set, each `{ id?, title, groupKey, lineIndex }` (`id` keeps a stored
 separator, one without is created, a stored one left out is deleted). Without `separators`
-the stored ones are kept and follow their lines. `separators` without `items` answers `400`;
+the stored ones are kept and follow their lines. In a patch without `groups`, a separator's
+`groupKey` may name a stored group by its id, while a line's `groupKey` must name a group the
+body declares in `groups`. `separators` without `items` answers `400`;
 so does a `lineIndex` past its section, a `groupKey` naming no group, and an `id` that is not a
 separator of this quote — each at its own `separators.<i>.<key>` path. Every reply carries per
 line `lineDescription` and the top-level `separators` (`{ id, title, groupId, lineIndex,
