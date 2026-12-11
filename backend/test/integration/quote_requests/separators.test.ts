@@ -331,7 +331,7 @@ describe('208 — separators through the operator’s writes [integration]', () 
         .filter(([name]) => String(name).startsWith('rfq.'))
         .map(([name, payload]) => [String(name), ...Object.keys(payload as object).sort()]);
 
-      const items = (await port.listItems(created.id)).map(({ id, quoteRequestId, group, ...rest }) => ({
+      const items = (await port.listItems(created.id)).map(({ id: _id, quoteRequestId: _quoteRequestId, group, ...rest }) => ({
         ...rest,
         group: group ? group.name : null,
       }));
