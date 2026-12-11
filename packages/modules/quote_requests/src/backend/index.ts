@@ -56,7 +56,7 @@ import type {
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import type { Redis } from 'ioredis';
 import { defaultValidityDaysFromSetting } from './services/operator-quote-sharing.js';
-import { kindAttributeFromSetting, lineAttributeColumnsFromSetting } from './services/line-settings.js';
+import { createLineSettingsReaders, type LineSettingsReaders } from './services/line-settings.js';
 import { createLineSettingsValidator } from './services/line-settings-validator.js';
 import { QuoteRequestReadService } from './services/quote-request-read-port.js';
 import { QuoteRequestCustomFieldCarryReceiver } from './services/quote-request-custom-field-carry-receiver.js';
@@ -221,6 +221,8 @@ export interface QuoteRequestsCradle {
    */
   readonly quoteRequestDocumentService: QuoteRequestDocumentService;
   readonly quoteRequestPdfMaxAttachmentBytes: number;
+  /** `specs/208-quote-line-editing/` — the platform-wide readers of the two line settings. */
+  readonly quoteLineSettingsReaders: LineSettingsReaders;
   /** `transactional_emails`' sender, read per send (the `crm` and `returns` precedent). */
   readonly transactionalEmailSenderAccessor: () => TransactionalEmailSender | undefined;
   readonly rfqService: ReturnType<typeof quoteRequestsModule>['handle'] extends () => infer H
@@ -642,14 +644,10 @@ export function registerModule(ctx: ModuleContext): void {
           // module's settings channel instead. An unresolvable channel degrades to off.
           resolveConsolidateLinesOnConversion: (salesChannelId) =>
             settingFor(QUOTE_REQUESTS_SETTING_CODES.CONSOLIDATE_LINES_ON_CONVERSION, z.boolean(), false, salesChannelId),
-          // `specs/208-quote-line-editing/` (data-model §1.5) — two global values, read without a
-          // shape so a malformed one degrades to "nothing chosen" (the default-validity pattern).
-          resolveLineAttributeColumns: async () =>
-            lineAttributeColumnsFromSetting(
-              await setting<unknown>(QUOTE_REQUESTS_SETTING_CODES.LINE_ATTRIBUTE_COLUMNS, z.unknown(), []),
-            ),
-          resolveKindAttribute: async () =>
-            kindAttributeFromSetting(await setting<unknown>(QUOTE_REQUESTS_SETTING_CODES.KIND_ATTRIBUTE, z.unknown(), '')),
+          // `specs/208-quote-line-editing/` (data-model §1.5) — platform-wide values, never a
+          // channel's: `quoteLineSettingsReaders`, registered below.
+          resolveLineAttributeColumns: () => ctx.cradle<QuoteRequestsCradle>().quoteLineSettingsReaders.lineAttributeColumns(),
+          resolveKindAttribute: () => ctx.cradle<QuoteRequestsCradle>().quoteLineSettingsReaders.kindAttribute(),
           resolveBusinessIdPrefix: () =>
             setting(QUOTE_REQUESTS_SETTING_CODES.BUSINESS_ID_PREFIX, z.string(), ''),
           resolveBusinessIdSuffix: () =>
@@ -938,6 +936,13 @@ export function registerModule(ctx: ModuleContext): void {
     for (const [code, defaults] of Object.entries(QUOTE_NOTIFICATION_EMAIL_DEFAULTS)) {
       registry.register(code, defaults, 'quote_requests');
     }
+  });
+
+  ctx.di.register({
+    // `specs/208-quote-line-editing/` (data-model §1.5, N-03) — read platform-wide.
+    quoteLineSettingsReaders: ctx
+      .asFunction(({ settingsReadPort }: QuoteRequestsCradle) => createLineSettingsReaders(settingsReadPort))
+      .singleton(),
   });
 
   /**

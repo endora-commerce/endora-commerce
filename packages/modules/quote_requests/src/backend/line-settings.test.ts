@@ -6,7 +6,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import { QUOTE_REQUESTS_SETTING_CODES, manifest } from '../manifest.js';
-import { kindAttributeFromSetting, lineAttributeColumnsFromSetting } from './services/line-settings.js';
+import {
+  createLineSettingsReaders,
+  kindAttributeFromSetting,
+  lineAttributeColumnsFromSetting,
+} from './services/line-settings.js';
 import en from '../../i18n/en.json' with { type: 'json' };
 import pl from '../../i18n/pl.json' with { type: 'json' };
 
@@ -93,5 +97,23 @@ describe('the line settings readers', () => {
     expect(kindAttributeFromSetting('')).toBe('');
     expect(kindAttributeFromSetting(undefined)).toBe('');
     expect(kindAttributeFromSetting(['colour'])).toBe('');
+  });
+});
+
+describe('createLineSettingsReaders', () => {
+  it('reads both settings platform-wide (salesChannelId null), never through a channel', async () => {
+    const calls: Array<[string, string | null]> = [];
+    const readers = createLineSettingsReaders({
+      get: async <T,>(code: string, channel: string | null): Promise<T> => {
+        calls.push([code, channel]);
+        return (code === 'quote_requests.kind_attribute' ? 'kind' : ['b', 'a']) as T;
+      },
+    });
+    expect(await readers.lineAttributeColumns()).toEqual(['b', 'a']);
+    expect(await readers.kindAttribute()).toBe('kind');
+    expect(calls).toEqual([
+      ['quote_requests.line_attribute_columns', null],
+      ['quote_requests.kind_attribute', null],
+    ]);
   });
 });
