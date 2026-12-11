@@ -532,39 +532,47 @@ describe('organization_invitation.create|revoke and organization.invite_accept �
     });
   });
 
-  it('invite_accept records the account and the role by id — no address', async () => {
+  // Issue #2470 — the accept is the `organization.invite_accept` Command: its one
+  // entry is the bus's, written in the consumption's transaction, with no audit
+  // port of the service's own.
+  it('invite_accept runs on the bus and records the account and the role by id — no address', async () => {
     const { audits, audit } = recordingAudit();
     const invitation = {
       id: INVITATION,
       organizationId: ORG,
       email: S.email,
       organizationRoleId: MEMBER_ROLE,
-      consumedAt: null,
+      consumedAt: null as Date | null,
       revokedAt: null,
       expiresAt: new Date(Date.now() + 86_400_000),
     };
-    const em = {
+    const em: Record<string, unknown> = {
       findOne: async (entity: unknown) =>
         entity === OrganizationInvitation ? invitation : entity === Organization ? sentinelOrganization() : null,
       flush: async () => {},
-    } as unknown as EntityManager;
+    };
     const service = new InvitationService({
-      emFactory: () => em,
+      emFactory: () => em as unknown as EntityManager,
       // 189 D-296.15 — the caller grant; the stand-in port below never checks it.
       buyerSelfService: {} as never,
       accounts: {
         read: { findByEmail: async () => null },
         write: { create: async () => sentinelMember() },
       } as never,
-      commandBus: { run: async () => undefined as never },
-      auditLog: audit,
+      commandBus: busOver(em, audit),
     });
-    await service.acceptByToken('token', { password: 'correct horse battery staple', firstName: S.firstName, lastName: S.lastName });
+    await asSystem(() =>
+      service.acceptByToken('token', { password: 'correct horse battery staple', firstName: S.firstName, lastName: S.lastName }),
+    );
 
+    expect(invitation.consumedAt).toBeInstanceOf(Date);
+    expect(audits).toHaveLength(1);
     expectNoAuditValues(audits, SENTINELS);
     expectClassifiedKeys(audits);
     expect(audits[0]).toMatchObject({
       action: 'organization.invite_accept',
+      objectType: 'organization',
+      objectId: ORG,
       stateAfter: { organizationRoleId: MEMBER_ROLE, customerAccountId: ACCOUNT },
     });
   });

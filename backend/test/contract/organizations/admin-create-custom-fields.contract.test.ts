@@ -178,7 +178,10 @@ describe('admin creates — custom-field values (feature 175)', () => {
       expect(row!.custom_field_values).toEqual({ cf175a_badge: 'S470-CF' });
 
       h.em().clear();
-      const entries = await h.em().find(AuditLogEntry, { action: 'customer_account.admin_create', objectId: row!.id });
+      // Issue #2470 — the account create's own entry names the keys; the route
+      // records no `customer_account.admin_create` beside it.
+      const entries = await h.em().find(AuditLogEntry, { objectId: row!.id });
+      expect(entries.map((entry) => entry.action)).toEqual(['customer_account.create']);
       // Nor the address or the Organization, the tenant anchor (D-288, #470).
       expectNoAuditValues(entries, ['S470-CF', email, organizationId]);
       expect(entries[0]?.stateAfter).not.toHaveProperty('customFieldValues');
