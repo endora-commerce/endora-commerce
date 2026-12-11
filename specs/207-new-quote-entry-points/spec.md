@@ -1,11 +1,12 @@
 # Feature Specification: New Quote Request from a Project and from an Organization
 
-**Feature Branch**: `feat/207-new-quote-entry-points`
+**Feature Branch**: `feat/207-quote-entry-points`
 **Created**: 2026-12-09
 **Status**: Accepted 2026-12-09 (product-owner, against `030a713d5f`); clarified, planned, analyze
 clean the same day. Owner decisions of 2026-12-09 recorded (*Clarifications*, session 2026-12-09);
-analyze defaults recorded for the owner's veto (*Clarifications*, analyze 2026-12-09). Open: the
-owner's manual walk of `quickstart.md`
+analyze defaults recorded for the owner's veto (*Clarifications*, analyze 2026-12-09). Manual
+walk of `quickstart.md` done 2026-12-10, every step PASS (`quickstart-walk.md`); the owner's
+decision on the contact preset is recorded (*Clarifications*, manual walk 2026-12-10).
 **Input**: Finish the "create a quote" flow from the places a sales representative works. (1) A
 *New quote request* action on the Project screen: the Quote Request is created already linked to
 that Project. (2) A *New quote request* action on the Organization screen: the buyer (and the
