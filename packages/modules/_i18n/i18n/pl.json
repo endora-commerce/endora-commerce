@@ -3047,5 +3047,6 @@
   "errors.TRANSLATION_OVERRIDE_INVALID": "Nie można zapisać tego tłumaczenia. Popraw problemy wskazane przy tekście i spróbuj ponownie.",
   "errors.STOREFRONT_CATALOGUE_UNAVAILABLE": "Nie udało się połączyć ze sklepem, więc jego teksty nie zostały odświeżone. Nadal widać ostatnio znane teksty; spróbuj ponownie później.",
   "translations.editor.storedText": "Zapisany tekst",
-  "translations.orphan.deletedChannel": "Usunięty kanał sprzedaży"
+  "translations.orphan.deletedChannel": "Usunięty kanał sprzedaży",
+  "appShell.languageIndicator.completeness": "przetłumaczono {percent}"
 }

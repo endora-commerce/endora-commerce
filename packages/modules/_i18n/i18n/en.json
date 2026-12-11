@@ -3047,5 +3047,6 @@
   "errors.TRANSLATION_OVERRIDE_INVALID": "This translation cannot be saved. Correct the problems shown next to the text and try again.",
   "errors.STOREFRONT_CATALOGUE_UNAVAILABLE": "The storefront could not be reached, so its texts were not refreshed. The last known texts are still shown; try again later.",
   "translations.editor.storedText": "Stored text",
-  "translations.orphan.deletedChannel": "Deleted sales channel"
+  "translations.orphan.deletedChannel": "Deleted sales channel",
+  "appShell.languageIndicator.completeness": "{percent} translated"
 }

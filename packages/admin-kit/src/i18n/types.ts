@@ -1,4 +1,4 @@
-// Admin UI i18n runtime types — feature 019.
+// Admin UI i18n runtime types — feature 019, widened by spec 206.
 //
 // Re-exports of the contract shapes plus admin-side type aliases. The
 // Bundle and ScopedBundle aliases are used by TranslationProvider and
@@ -8,12 +8,21 @@ import type {
   GetBundlesResponse,
   SupportedAdminLanguage,
   TranslationBundleEntries,
+  TranslationLanguage,
+  TranslationLanguageEntry,
 } from '@endora-commerce/contracts';
 
 export type {
   GetBundlesResponse,
+  /**
+   * @deprecated The admin language is any enabled translation language since
+   * spec 206 — use {@link TranslationLanguage}. Kept because overlay and paid
+   * modules name it; it still means the languages modules ship bundles in.
+   */
   SupportedAdminLanguage,
   TranslationBundleEntries,
+  TranslationLanguage,
+  TranslationLanguageEntry,
 };
 
 /** Per-module scoped bundle (one language). */

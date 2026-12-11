@@ -51,7 +51,7 @@ export function MenuItemTree({
   onAddChild,
 }: MenuItemTreeProps): ReactNode {
   const t = useTranslation('megamenu');
-  const { language } = useTranslationContext();
+  const { language, tPlural } = useTranslationContext();
   const { confirm, confirmDialog } = useConfirmDialog();
   const indexed = useMemo(() => indexItems(items), [items]);
   const byParent = useMemo(() => {
@@ -81,7 +81,7 @@ export function MenuItemTree({
     const message =
       nested === 0
         ? t('tree.deleteConfirm.message', { label })
-        : t(`tree.deleteConfirm.messageNested.${new Intl.PluralRules(language).select(nested)}`, {
+        : tPlural('megamenu', 'tree.deleteConfirm.messageNested', nested, {
             label,
             count: new Intl.NumberFormat(language).format(nested),
           });
