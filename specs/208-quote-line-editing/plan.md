@@ -201,7 +201,7 @@ packages/admin-kit/src/components/
 
 storefront/
 ├── lib/api/rfq.ts · lib/i18n/messages/account.ts
-├── components/line-groups/GroupedLineRows.tsx · components/rfq/RfqDraftView.tsx
+├── components/line-groups/GroupedLineRows.tsx
 └── app/(account)/quote-requests/[id]/page.tsx
 
 backend/src/db/migrations-registry.generated.ts (+ entity registry)   # composer:generate

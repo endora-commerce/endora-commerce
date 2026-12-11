@@ -728,7 +728,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 ## Block F — Storefront (stream S; after Block B)
 
-### Phase 23 — Offer and draft view (US1, US5; FR-002, FR-023; US2-8, US6-6)
+### Phase 23 — Offer, and the draft view's submit body (US1, US5; FR-001, FR-002, FR-023; US2-8, US6-6)
 
 - [ ] T055 [US1] [US5] Failing tests `ST/account/quote-offer-lines.test.tsx`:
   - the description shows under its line, with its label, after the customer note;
@@ -749,13 +749,14 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - `storefront/components/line-groups/GroupedLineRows.tsx` (optional `separators`, `interleaveSeparators`);
   - `storefront/app/(account)/quote-requests/[id]/page.tsx` (L258–280);
   - `storefront/lib/i18n/messages/account.ts` (`lineDescriptionLabel`, en and pl).
-- [ ] T057 [US1] [US5] Test-first `ST/account/quote-draft-view-lines.test.tsx`:
-  - separators and the description are shown read-only;
-  - separators of a line-less group are hidden;
-  - the separator row and the description label use no raw colour class (A-16);
-  - the patch body sent on save carries neither.
+- [ ] T057 [US1] [US5] Test `ST/account/quote-draft-view-lines.test.tsx`: the body `RfqDraftView` submits
+  carries neither `lineDescription` nor `separators`. That is a regression pin; no production change is
+  expected.
 
-  Then `storefront/components/rfq/RfqDraftView.tsx`.
+  `RfqDraftView` shows nothing new (measured on `origin/master`). It is the browser-held basket of a
+  request not yet sent, read from `lib/rfqDraft`, so it holds no server lines and therefore no separators
+  or descriptions. `patchRfqDraft` has no storefront caller. The one storefront surface that shows a
+  quote's server lines is `app/(account)/quote-requests/[id]/page.tsx`, covered by T055/T056.
 
 **Verification**: T055, T057; `pnpm --filter storefront exec vitest run test/account/order-groups.test.tsx`;
 `pnpm --filter backend run i18n:hardcoded`.
@@ -1063,7 +1064,7 @@ not once at the end.
 
 | FR | Test(s) |
 | --- | --- |
-| FR-001 | T010, T069, T072 |
+| FR-001 | T010, T057 (storefront submit carries no description), T069, T072 |
 | FR-002 | T052, T050, T055, T067 |
 | FR-003 | T018 |
 | FR-004 | T010 (incl. the consolidation merge-key case), T016 |
@@ -1085,7 +1086,7 @@ not once at the end.
 | FR-020 | T012, T069, T072 |
 | FR-021 | T012, T064 |
 | FR-022 | T012, T018, T062, T069 |
-| FR-023 | T048, T052, T055, T057 |
+| FR-023 | T048, T052, T055 |
 | FR-024 | T012 |
 | FR-025 | T012 (read port `listItems`, amounts, notification count); no hook data, event or webhook carries lines (research R-2) |
 | FR-026 | T021, T026, T036, T037, T039 |

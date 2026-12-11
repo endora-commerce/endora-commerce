@@ -110,12 +110,12 @@ separator → `{ id?, title, groupKey, lineIndex = number of product lines befor
 - `storefront/app/(account)/quote-requests/[id]/page.tsx` (L276): under the note, the description with
   label `account.quote.lineDescriptionLabel` (en/pl in `storefront/lib/i18n/messages/account.ts`); the
   note comes first.
-- `storefront/components/rfq/RfqDraftView.tsx`: separators shown read-only at their positions. The
-  description is shown read-only. Neither is editable and neither is sent.
-- A separator in a group that holds no product line is hidden together with that group, on the offer
-  and in the draft view (FR-023 as amended). The Admin UI still shows it.
-- No raw colour class on the separator row or on the description label, on either the offer or the draft
-  view.
+- `storefront/components/rfq/RfqDraftView.tsx` is unchanged. It is the browser-held basket of an unsent
+  request and has no server lines, so there is nothing to show. Its submit body carries neither field
+  (pinned by T057).
+- A separator in a group that holds no product line is hidden together with that group on the offer
+  (FR-023 as amended). The Admin UI still shows it.
+- No raw colour class on the offer's separator row or description label.
 
 ## 5. Copy (en / pl), module bundle `QR/i18n/*.json` unless noted
 
