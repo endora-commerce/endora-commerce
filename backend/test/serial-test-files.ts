@@ -96,6 +96,13 @@ export const SERIAL_TEST_FILES: readonly SerialTestEntry[] = [
     pattern: 'test/perf/**',
     reason: 'Performance budgets, measured in wall-clock time that other workers would steal.',
   },
+  {
+    pattern: 'test/integration/_i18n/override-cross-process.integration.test.ts',
+    reason:
+      'Spec 206 — asserts that a process keeps its translation snapshot while no message arrives on ' +
+      'the Redis channel b2b:_i18n:translations-changed; pub/sub ignores the database index, so a ' +
+      'reconcile or override write in any other worker reaches it and drops the snapshot.',
+  },
 ];
 
 /** The patterns alone, as vitest takes them. */

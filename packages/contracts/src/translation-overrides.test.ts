@@ -1,0 +1,363 @@
+// Shapes of every route in specs/206-module-translation-overrides/
+// contracts/http-api.md, the `i18n.overridesDir` manifest field and the
+// `i18n.translations.changed` payload (WP-1 T005). The routes arrive in later
+// work packages; these schemas are what they build against.
+
+import { describe, expect, it } from 'vitest';
+import { ModuleI18nManifestSchema } from './modules.js';
+import { TRANSLATION_FORM_MAX_CHARACTERS } from './translation-messages.js';
+import {
+  TranslationFormsSchema,
+  DeleteTranslationOrphanBodySchema,
+  DeleteTranslationOverrideBodySchema,
+  GetTranslationEntryQuerySchema,
+  GetTranslationEntryResponseSchema,
+  ImportTranslationsQuerySchema,
+  ImportTranslationsResponseSchema,
+  ListTranslationLanguagesResponseSchema,
+  ListTranslationsQuerySchema,
+  ListTranslationsResponseSchema,
+  PutTranslationOverrideBodySchema,
+  PutTranslationOverrideResponseSchema,
+  RefreshStorefrontCatalogueResponseSchema,
+  ReviewTranslationOverrideBodySchema,
+  StorefrontCatalogueResponseSchema,
+  StorefrontTranslationOverridesQuerySchema,
+  StorefrontTranslationOverridesResponseSchema,
+  TRANSLATION_CSV_COLUMNS,
+  TRANSLATIONS_CHANGED_EVENT,
+  TranslationFindingSchema,
+  TranslationOverrideInvalidDetailsSchema,
+  TranslationsChangedEventPayloadSchema,
+  TranslationsChangedSignalSchema,
+  TranslationSummaryResponseSchema,
+} from './translation-overrides.js';
+
+const CHANNEL = '0b6f3f5e-2c1d-4d6e-9a3b-6a1f0c2d3e4f';
+
+const identity = {
+  surface: 'platform',
+  namespace: 'carts',
+  key: 'minicart.item_count',
+  language: 'pl',
+  salesChannelId: null,
+} as const;
+
+const row = {
+  surface: 'platform',
+  namespace: 'carts',
+  key: 'minicart.item_count',
+  shape: 'plural',
+  source: 'module',
+  placeholders: ['count'],
+  tags: [],
+  perLanguage: {
+    en: { effective: { one: '{count} item', other: '{count} items' }, inheritedFrom: { layer: 'default', language: 'en' } },
+    de: {
+      effective: { one: '{count} Artikel', other: '{count} Artikel' },
+      inheritedFrom: { layer: 'instance', language: 'de' },
+      override: { forms: { one: '{count} Artikel', other: '{count} Artikel' }, status: 'current', revision: 2 },
+    },
+    ja: { effective: { one: '{count} item', other: '{count} items' }, inheritedFrom: { layer: 'default', language: 'en' } },
+    xx: { effective: null, inheritedFrom: null },
+  },
+};
+
+describe('ListTranslationsQuerySchema', () => {
+  it('applies defaults', () => {
+    expect(ListTranslationsQuerySchema.parse({})).toEqual({
+      surface: 'platform',
+      scope: 'instance',
+      page: 1,
+      pageSize: 50,
+    });
+  });
+
+  it('normalises repeatable fields and coerces paging from the query string', () => {
+    const parsed = ListTranslationsQuerySchema.parse({
+      surface: 'storefront',
+      namespace: 'carts',
+      languages: ['en', 'pl'],
+      q: '  cart ',
+      scope: CHANNEL,
+      filter: 'missingIn:de',
+      page: '2',
+      pageSize: '100',
+    });
+    expect(parsed).toEqual({
+      surface: 'storefront',
+      namespace: ['carts'],
+      languages: ['en', 'pl'],
+      q: 'cart',
+      scope: CHANNEL,
+      filter: 'missingIn:de',
+      page: 2,
+      pageSize: 100,
+    });
+  });
+
+  it.each(['overridden', 'missingIn:pl', 'status:base_changed', 'status:orphaned', 'source:module', 'source:overlay'])(
+    'accepts the filter %s',
+    (filter) => {
+      expect(ListTranslationsQuerySchema.safeParse({ filter }).success).toBe(true);
+    },
+  );
+
+  it.each([
+    { filter: 'status:stale' },
+    { filter: 'missingIn:de-AT' },
+    { filter: 'source:core' },
+    { pageSize: '101' },
+    { page: '0' },
+    { scope: 'channel-a' },
+    { surface: 'admin' },
+    { languages: ['EN'] },
+  ])('refuses %j', (query) => {
+    expect(ListTranslationsQuerySchema.safeParse(query).success).toBe(false);
+  });
+});
+
+describe('ListTranslationsResponseSchema', () => {
+  it('accepts a page of rows with inheritance per language', () => {
+    expect(ListTranslationsResponseSchema.parse({ data: { items: [row], total: 1, page: 1, pageSize: 50 } }).data.items).toHaveLength(1);
+  });
+
+  it('refuses an unknown layer or status', () => {
+    const bad = {
+      ...row,
+      perLanguage: { ...row.perLanguage, en: { effective: { other: 'x' }, inheritedFrom: { layer: 'pack', language: 'en' } } },
+    };
+    expect(ListTranslationsResponseSchema.safeParse({ data: { items: [bad], total: 1, page: 1, pageSize: 50 } }).success).toBe(false);
+  });
+});
+
+describe('entry', () => {
+  it('reads the entry query with a default scope', () => {
+    expect(GetTranslationEntryQuerySchema.parse({ surface: 'platform', namespace: 'carts', key: 'a.b' })).toEqual({
+      surface: 'platform',
+      namespace: 'carts',
+      key: 'a.b',
+      scope: 'instance',
+    });
+    expect(GetTranslationEntryQuerySchema.safeParse({ namespace: 'carts' }).success).toBe(false);
+  });
+
+  it('carries required categories, the reference, the chain and the old base', () => {
+    const entry = {
+      ...row,
+      reference: [
+        { language: 'en', forms: { one: '{count} item', other: '{count} items' } },
+        { language: 'pl', forms: { one: '{count} pozycja', other: '{count} pozycji' } },
+      ],
+      perLanguage: {
+        de: {
+          ...row.perLanguage.de,
+          requiredCategories: ['one', 'other'],
+          chain: [
+            { layer: 'instance', language: 'de', forms: { one: '{count} Artikel', other: '{count} Artikel' } },
+            { layer: 'default', language: 'en', forms: { one: '{count} item', other: '{count} items' } },
+          ],
+          previousBase: { one: '{count} item', other: '{count} items' },
+        },
+      },
+    };
+    expect(GetTranslationEntryResponseSchema.safeParse({ data: entry }).success).toBe(true);
+  });
+});
+
+describe('override writes', () => {
+  it('PUT body: identity, forms and an optional revision', () => {
+    const body = { ...identity, forms: { one: 'a', few: 'b', many: 'c', other: 'd' } };
+    expect(PutTranslationOverrideBodySchema.parse(body)).toEqual(body);
+    expect(PutTranslationOverrideBodySchema.parse({ ...body, revision: 3, salesChannelId: CHANNEL }).revision).toBe(3);
+  });
+
+  it('PUT body leaves form completeness to validateOverride, not to the schema', () => {
+    // A missing category is a TRANSLATION_OVERRIDE_INVALID finding (422), not a 400.
+    expect(PutTranslationOverrideBodySchema.safeParse({ ...identity, forms: { one: 'a' } }).success).toBe(true);
+  });
+
+  it.each([
+    { forms: { singular: 'a' } },
+    { forms: { other: 1 } },
+    { language: 'pl-PL' },
+    { salesChannelId: 'web' },
+    { surface: 'admin' },
+    { revision: 0 },
+    { key: '' },
+  ])('PUT body refuses %j', (patch) => {
+    expect(PutTranslationOverrideBodySchema.safeParse({ ...identity, forms: { other: 'x' }, ...patch }).success).toBe(false);
+  });
+
+  it('PUT response: the row and warnings', () => {
+    const response = {
+      data: {
+        row,
+        warnings: [{ code: 'PLACEHOLDER_OMITTED', severity: 'warning', form: 'one', placeholder: 'count' }],
+      },
+    };
+    expect(PutTranslationOverrideResponseSchema.safeParse(response).success).toBe(true);
+  });
+
+  it('DELETE and review require the revision; orphan deletion does not', () => {
+    expect(DeleteTranslationOverrideBodySchema.safeParse({ ...identity, revision: 4 }).success).toBe(true);
+    expect(DeleteTranslationOverrideBodySchema.safeParse(identity).success).toBe(false);
+    expect(ReviewTranslationOverrideBodySchema.safeParse({ ...identity, revision: 4 }).success).toBe(true);
+    expect(ReviewTranslationOverrideBodySchema.safeParse(identity).success).toBe(false);
+    expect(DeleteTranslationOrphanBodySchema.safeParse(identity).success).toBe(true);
+  });
+
+  it('the 422 details list findings', () => {
+    const details = {
+      findings: [
+        { code: 'PLURAL_FORM_MISSING', severity: 'error', form: 'few' },
+        { code: 'TAG_SET_MISMATCH', severity: 'error', form: 'other', tag: 'b' },
+      ],
+    };
+    expect(TranslationOverrideInvalidDetailsSchema.parse(details)).toEqual(details);
+    expect(TranslationFindingSchema.safeParse({ code: 'SOMETHING_ELSE', severity: 'error' }).success).toBe(false);
+  });
+});
+
+describe('summary and languages', () => {
+  it('summary: completeness per surface and module, counts per status', () => {
+    const summary = {
+      data: {
+        languages: [
+          {
+            language: 'de',
+            completeness: { overall: 0.25, bySurface: { platform: 0.3 }, byModule: { carts: 1, catalog: 0.1 } },
+            statusCounts: { current: 10, base_changed: 1, incompatible: 0, orphaned: 2 },
+          },
+        ],
+      },
+    };
+    expect(TranslationSummaryResponseSchema.safeParse(summary).success).toBe(true);
+    const over = JSON.parse(JSON.stringify(summary)) as typeof summary;
+    over.data.languages[0]!.completeness.overall = 1.5;
+    expect(TranslationSummaryResponseSchema.safeParse(over).success).toBe(false);
+  });
+
+  it('languages: code, native label, shipped, completeness', () => {
+    const response = {
+      data: [
+        { code: 'en', nativeLabel: 'English', shipped: true, completeness: 1 },
+        { code: 'de', nativeLabel: 'Deutsch', shipped: false, completeness: 0.12 },
+      ],
+    };
+    expect(ListTranslationLanguagesResponseSchema.parse(response)).toEqual(response);
+    expect(ListTranslationLanguagesResponseSchema.safeParse({ data: [{ code: 'de-DE', nativeLabel: 'x', shipped: false, completeness: 0 }] }).success).toBe(false);
+  });
+});
+
+describe('storefront surface', () => {
+  it('catalogue refresh answers the hash and fetchedAt', () => {
+    expect(
+      RefreshStorefrontCatalogueResponseSchema.safeParse({ data: { hash: 'a'.repeat(64), fetchedAt: '2026-12-09T10:00:00.000Z' } }).success,
+    ).toBe(true);
+  });
+
+  it('delivery query: a translation language and an optional channel code', () => {
+    expect(StorefrontTranslationOverridesQuerySchema.parse({ language: 'pl' })).toEqual({ language: 'pl' });
+    expect(StorefrontTranslationOverridesQuerySchema.parse({ language: 'pl', salesChannel: 'b2b' })).toEqual({ language: 'pl', salesChannel: 'b2b' });
+    expect(StorefrontTranslationOverridesQuerySchema.safeParse({ language: 'pl-PL' }).success).toBe(false);
+  });
+
+  it('delivery response: entries only', () => {
+    const response = { data: { language: 'pl', channel: null, revision: 7, entries: { 'cart.title': 'Koszyk' } } };
+    expect(StorefrontTranslationOverridesResponseSchema.parse(response)).toEqual(response);
+    expect(
+      StorefrontTranslationOverridesResponseSchema.safeParse({ data: { ...response.data, entries: { a: { other: 'x' } } } }).success,
+    ).toBe(false);
+  });
+
+  it('storefront app catalogue: hash and flat entries per locale tag', () => {
+    expect(StorefrontCatalogueResponseSchema.safeParse({ hash: 'abc', locales: { 'pl-PL': { 'cart.title': 'Koszyk' } } }).success).toBe(true);
+  });
+});
+
+describe('CSV', () => {
+  it('names the columns in order', () => {
+    expect(TRANSLATION_CSV_COLUMNS).toEqual(['surface', 'namespace', 'key', 'form', 'language', 'channel', 'reference', 'current', 'override']);
+  });
+
+  it('import query: dryRun from the query string, defaulting to a dry run', () => {
+    expect(ImportTranslationsQuerySchema.parse({})).toEqual({ dryRun: true });
+    expect(ImportTranslationsQuerySchema.parse({ dryRun: 'false' })).toEqual({ dryRun: false });
+    expect(ImportTranslationsQuerySchema.parse({ dryRun: 'true' })).toEqual({ dryRun: true });
+    expect(ImportTranslationsQuerySchema.safeParse({ dryRun: 'yes' }).success).toBe(false);
+  });
+
+  it('import response: every finding per row', () => {
+    const response = {
+      data: {
+        dryRun: true,
+        rowsRead: 3,
+        rowsChanged: 0,
+        findings: [{ row: 2, code: 'PLACEHOLDER_UNKNOWN', severity: 'error', form: 'other', placeholder: 'x' }],
+      },
+    };
+    expect(ImportTranslationsResponseSchema.parse(response)).toEqual(response);
+  });
+});
+
+describe('events', () => {
+  it('names the in-process event and its payload', () => {
+    expect(TRANSLATIONS_CHANGED_EVENT).toBe('i18n.translations.changed');
+    expect(TranslationsChangedEventPayloadSchema.parse({ surface: 'platform', language: 'de', scope: 'instance' })).toEqual({
+      surface: 'platform',
+      language: 'de',
+      scope: 'instance',
+    });
+    expect(TranslationsChangedEventPayloadSchema.safeParse({ surface: 'platform', language: 'de', scope: 'global' }).success).toBe(false);
+  });
+
+  // Spec 206 (WP-6 review) — a full drop (reconnect, reset, unreadable message) names no
+  // language and no surface: every derived cache drops everything.
+  it("carries a full drop as scope 'all'", () => {
+    expect(TranslationsChangedEventPayloadSchema.parse({ scope: 'all' })).toEqual({ scope: 'all' });
+    expect(TranslationsChangedEventPayloadSchema.safeParse({ scope: 'instance' }).success).toBe(false);
+  });
+
+  it('describes the cross-process signal', () => {
+    const signal = { surface: 'platform', namespace: 'carts', language: 'pl', salesChannelId: null, revision: 12 };
+    expect(TranslationsChangedSignalSchema.parse(signal)).toEqual(signal);
+    expect(TranslationsChangedSignalSchema.safeParse({ ...signal, salesChannelId: CHANNEL }).success).toBe(true);
+  });
+});
+
+describe('manifest i18n.overridesDir', () => {
+  it('is optional and leaves bundlesDir defaulted', () => {
+    expect(ModuleI18nManifestSchema.parse({})).toEqual({ bundlesDir: 'i18n' });
+    expect(ModuleI18nManifestSchema.parse({ overridesDir: 'i18n/overrides' })).toEqual({
+      bundlesDir: 'i18n',
+      overridesDir: 'i18n/overrides',
+    });
+  });
+
+  it('refuses an empty overridesDir', () => {
+    expect(ModuleI18nManifestSchema.safeParse({ overridesDir: '' }).success).toBe(false);
+  });
+});
+
+describe('TranslationFormsSchema — the per-form length limit', () => {
+  it('accepts a form at the limit and refuses one past it', () => {
+    expect(TranslationFormsSchema.safeParse({ other: 'x'.repeat(TRANSLATION_FORM_MAX_CHARACTERS) }).success).toBe(true);
+    expect(TranslationFormsSchema.safeParse({ other: 'x'.repeat(TRANSLATION_FORM_MAX_CHARACTERS + 1) }).success).toBe(false);
+  });
+
+  it('refuses a 5 MB form without reading it as a message', () => {
+    expect(TranslationFormsSchema.safeParse({ other: 'x'.repeat(5_000_000) }).success).toBe(false);
+  });
+});
+
+describe('TranslationOverrideStateSchema — the scope of an orphan listed elsewhere (review of #2448)', () => {
+  it('accepts an override with and without the scope it is held at', async () => {
+    const { TranslationOverrideStateSchema } = await import('./translation-overrides.js');
+    const state = { forms: { other: 'x' }, status: 'orphaned', revision: 1 };
+    expect(TranslationOverrideStateSchema.parse(state)).toEqual(state);
+    const channel = '6a7e0f4e-6c39-4d63-9b8c-2f0e7b1a0011';
+    expect(TranslationOverrideStateSchema.parse({ ...state, salesChannelId: channel }).salesChannelId).toBe(channel);
+    expect(TranslationOverrideStateSchema.safeParse({ ...state, salesChannelId: 'web' }).success).toBe(false);
+  });
+});

@@ -40,6 +40,10 @@ the module each time:
 3. a filter list with a duplicate, or with an entry already covered by a shorter prefix in the same
    list.
 
+Sealing the registry (§5) applies the same rules again, with `CommandMiddlewareDeclarationSchema`,
+to every composed module's declarations, so a manifest written as a plain object rather than with
+`defineModuleManifest` is refused at composition, naming the module (issue #1977).
+
 Absent means *"this module contributes no middleware"*, which is true of most modules and is not a
 finding.
 

@@ -24,8 +24,14 @@ error. `TagName` is `b`, `i`, `link`, or `link:NAME`.
 ## 2. Plural group
 
 A base key `K` whose entries are `K.zero|one|two|few|many|other` (the `carts` `_one` / `_other`
-spelling is renamed in WP-1). `K.other` is mandatory. A key may not be both a plain message and a
-group base. `requiredCategories(language)` =
+spelling is renamed in WP-1). A key is a group only when the **English source bundle** has `K.other`
+and at least one other category sibling (`zero`, `one`, `two`, `few`, `many`); a lone `K.other` — an
+enum label such as `kind.other`, looked up as `kind.${value}` — is an ordinary message, and so is a
+`K.one` without `K.other` (ruled 2026-12-09, WP-1). The shape of a key, and so the plural
+requirements of an override in any language, come from the source group, never from the target
+language's keys (`isPluralGroup`, `isSourcePluralGroup`, `pluralGroupsOf`, `translationShapeOf`; `validateOverride`
+treats a `plural` input as a message when its English reference is not a group). A key may not be both a
+plain message and a group base. `requiredCategories(language)` =
 `Intl.PluralRules(language).resolvedOptions().pluralCategories` when
 `Intl.PluralRules.supportedLocalesOf([language]).length > 0`, else `['other']`.
 
@@ -58,6 +64,11 @@ for a language no module ships.
 | `PLACEHOLDER_OMITTED` | warning | a reference placeholder not used (except `count` in a `one` form, which is silent) |
 | `LONGER_THAN_DEFAULT` | warning | more than twice the reference length |
 | `LINE_BREAK_ADDED` | warning | a line break where the reference has none |
+
+*Edge cases, as built:* a form of only whitespace is text, not `EMPTY`; there is no escape for a
+literal brace, so `{name}` is always a placeholder; `fr`, `es`, `it` and `pt` require a `many` form,
+because CLDR gives them one. A form longer than the limit is reported `TOO_LONG` and not parsed
+further, and `TranslationFormsSchema` refuses it before validation.
 
 The same function validates overlay override files in CI (WP-2's deployment-scoped test) and the CSV
 import (WP-9). The HTTP layer maps a non-empty `errors[]` to 422 `TRANSLATION_OVERRIDE_INVALID` with

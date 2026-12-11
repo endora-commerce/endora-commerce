@@ -445,7 +445,7 @@ setting and records its value.
 | `GET /:id/lines` | The grid's pages, cut by line (`kind`, `search`, `page`, `pageSize` ≤ 500), variants nested under their product, `meta.totalLines`; the cost of a page does not grow with the book. |
 | `GET /:id/product-lines?productIds=` | Which of up to 200 products already have a line in the book. |
 | `GET /:id/price-history` | The book's price-change history, newest first: `id`, `action`, `actor { kind, id, name }`, `at`, `headerBefore`, `headerAfter`, `lineCount`. Keyset-paged (`limit`, `cursor`). |
-| `GET /:id/price-history/:changeId/lines` | One change's lines in `seq` order: `kind` (`added`, `changed`, `removed`), `selection`, `minQuantity`, `maxQuantity`, `before`, `after`. |
+| `GET /:id/price-history/:changeId/lines` | One change's lines in `seq` order: `kind` (`added`, `changed`, `removed`), `selection`, `minQuantity`, `maxQuantity`, `before`, `after`, `labels`. |
 | `GET /:id/price-history/products/:productId` | One product's lines and its variants', newest first, each with `changeId`, `at`, `action` and `actor`. |
 | `PUT /:id/rows` | One batch, one audited command: `{ expectedVersion, mode: 'merge' \| 'replace', upsert, delete }`, at most 5 000 rows. A row names its selection by ids (`selection`) or by natural key (`key`: `productSku`, `variantSku`, `categoryPath`, `attribute { key, valueCode }`). A row without an id whose selection and `minQuantity` equal a stored row's replaces it. |
 | `PUT /:id/rows?dryRun=true` | The same body, writing nothing: `{ version, resolved, diff { added, changed, removed, unchangedCount }, errors }`. Confirm by sending the same body without `dryRun`, with the version the preview answered. |
@@ -474,8 +474,10 @@ limit } }`, `limit` 50 by default and at most 200, an opaque `cursor`, no total,
 grows at its head. Amounts are the stored decimal strings, never rounded. A header side holds only
 the keys the Command changed, the audience as `{ kind, memberIds }`; for a caller whose scope is not
 every organization, organization ids outside it are left out and counted in `withheldMemberCount`.
-The actor's `id` and `name` are set only for an administrator. Answers carry ids only; the history
-starts with the release that first wrote it. Contract:
+The actor's `id` and `name` are set only for an administrator. Every line carries `labels`, named
+as the price grid names a row (product name and SKU, variant label and SKU, category path, attribute
+label and value) in the admin's language; a product gone from the catalogue keeps its line with
+`null` names. Header sides carry ids. The history starts with the release that first wrote it. Contract:
 `specs/160-pricing-model-v2/contracts/admin-price-books-api.md`, *Price history (#470)*.
 
 **Refusals.**

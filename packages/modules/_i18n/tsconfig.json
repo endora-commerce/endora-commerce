@@ -29,5 +29,12 @@
   // type error in one (issue #81). Keeping them out of `dist`, where a compiled
   // test would import `vitest`, an unresolvable specifier in every consumer's
   // install, is an *emit* concern and lives in `tsconfig.build.json`.
-  "exclude": []
+  //
+  // `src/admin/` is compiled by `tsconfig.ui.json` and by nothing else
+  // (feature 091, R12; spec 206 WP-4 added the layer). It is excluded here
+  // rather than merged in because this configuration — and
+  // `tsconfig.build.json`, which extends it — is the one that must **not**
+  // carry `jsx` or the `DOM` lib: a service file that referenced `document`
+  // would otherwise compile clean, in the layer that runs in Node.
+  "exclude": ["src/admin/**/*"]
 }

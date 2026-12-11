@@ -156,6 +156,12 @@ describe('AdminActionsService cross-process invalidation (integration)', () => {
 });
 
 const i18nStub: AdminI18nTranslatePort = {
+  translatePlural: async () => {
+    throw new Error('translatePlural is not used here');
+  },
+  translateRich: async () => {
+    throw new Error('translateRich is not used here');
+  },
   translate: async (moduleId, key): Promise<string> => `${moduleId}:${key}`,
 };
 

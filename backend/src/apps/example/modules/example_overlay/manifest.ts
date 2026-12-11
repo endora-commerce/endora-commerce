@@ -60,4 +60,12 @@ export const manifest = defineModuleManifest({
   // the same id and phase. `observe` only: it reads what happened after the run
   // settled and cannot slow, fail or change the write.
   commandMiddleware: [{ id: 'organization-timing', phase: 'observe', actions: ['organization.'] }],
+  // `specs/206-module-translation-overrides/` FR-005 — the reference override
+  // file: `i18n/overrides/<namespace>.<language>.json` rewords another
+  // module's key at instance scope (layer 3) while this overlay is on. Only an
+  // overlay module may declare `overridesDir`; `test/overlay/
+  // overlay-translation-overrides.test.ts` holds every file to the editor's
+  // validator. This module ships no bundle of its own, so `bundlesDir` names a
+  // directory with no `<lang>.json` in it.
+  i18n: { bundlesDir: 'i18n', overridesDir: 'i18n/overrides' },
 });

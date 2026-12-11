@@ -12,7 +12,7 @@ import type {
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { setupPricingFixture, type PricingFixture } from '../../helpers/pricing-fixture.js';
 import { createSalesRep, priceBookApi, type ApiClient } from '../../helpers/price-book-admin.js';
-import { AdminUser } from '../../helpers/package-entities.js';
+import { AdminUser, Product } from '../../helpers/package-entities.js';
 
 /**
  * Issue #470 stage 3 (architect rulings 2026-11-17) — the reader over a price
@@ -27,8 +27,12 @@ import { AdminUser } from '../../helpers/package-entities.js';
  * scope, so an out-of-reach book answers as an unknown one; organization ids a
  * scoped reader may not see are withheld and counted.
  *
+ * Every line carries the book grid's labels for what it priced (the stage 3
+ * amendment made with stage 4).
+ *
  * Every write is to books this file creates (deleted at the end, their history
- * with them by cascade), and the admin user it creates is deleted too.
+ * with them by cascade), and the admin users and the product it creates are
+ * deleted too.
  */
 describe('price_lists — reading a price book’s price-change history (#470, stage 3)', () => {
   let h: BackendServerHandle;
@@ -39,6 +43,7 @@ describe('price_lists — reading a price book’s price-change history (#470, s
   const UNKNOWN = '00000000-0000-4000-8000-0000004700cc';
   const ownBooks: string[] = [];
   const ownAdmins: string[] = [];
+  const ownProducts: string[] = [];
 
   const sql = <T>(q: string, p: unknown[] = []) => h.em().fork().getConnection().execute<T[]>(q, p);
   const version = async (bookId: string) => (await api.get<{ data: PriceBook }>(`${B}/${bookId}`)).body.data.version;
@@ -158,6 +163,7 @@ describe('price_lists — reading a price book’s price-change history (#470, s
     rep.release();
     if (ownBooks.length > 0) await sql(`delete from "price_lists" where "id" = any(?::uuid[])`, [`{${ownBooks.join(',')}}`]);
     await sql(`delete from "admin_users" where "id" = any(?::uuid[])`, [`{${ownAdmins.join(',')}}`]);
+    if (ownProducts.length > 0) await sql(`delete from "products" where "id" = any(?::uuid[])`, [`{${ownProducts.join(',')}}`]);
     await teardownBackendServer(h);
   });
 
@@ -215,8 +221,77 @@ describe('price_lists — reading a price book’s price-change history (#470, s
         maxQuantity: null,
         before: { type: 'fixed', amount: '0.0125' },
         after: { type: 'fixed', amount: '0.0130' },
+        labels: {
+          productName: 'Screws 0200',
+          productSku: f.products.P1.sku,
+          variantLabel: null,
+          variantSku: null,
+          categoryPath: null,
+          attributeLabel: null,
+          attributeValueLabel: null,
+        },
       },
     ]);
+  });
+
+  it('labels every line as the book grid does; a deleted product keeps its line — soft-deleted by its name, gone from the catalogue with empty names', async () => {
+    const book = await orgBook('S470-READ-LABELS', [f.orgs.Acme.id]);
+    const em = h.em().fork();
+    const stamp = randomUUID().slice(0, 8);
+    const retired = em.create(Product, {
+      sku: `S470-RETIRED-${stamp}`,
+      slug: `s470-retired-${stamp}`,
+      type: 'simple',
+      status: 'active',
+      name: 'Retired screw',
+      description: 'Retired screw',
+      visibility: 'public',
+      attributeValues: {},
+    });
+    await em.persist(retired).flush();
+    ownProducts.push(retired.id);
+    retired.deletedAt = new Date();
+    await em.flush();
+    const gone = randomUUID();
+    const P5 = f.products.P5.id;
+    const change = await seedChange({
+      bookId: book.id,
+      at: '2005-05-05T05:05:05.005Z',
+      lines: [
+        { kind: 'changed', productId: P5 },
+        { kind: 'removed', productId: P5, variantId: f.variants.P5b },
+        { kind: 'added', productId: null, categoryId: f.categories.screws },
+        { kind: 'removed', productId: retired.id },
+        { kind: 'removed', productId: gone },
+      ],
+    });
+    const empty = {
+      productName: null,
+      productSku: null,
+      variantLabel: null,
+      variantSku: null,
+      categoryPath: null,
+      attributeLabel: null,
+      attributeValueLabel: null,
+    };
+
+    const res = await api.get<PriceBookHistoryLinesResponse>(`${B}/${book.id}/price-history/${change}/lines?lang=en`);
+    expect(res.status, res.raw).toBe(200);
+    expect(res.body.data.map((l) => l.seq)).toEqual([0, 1, 2, 3, 4]);
+    const [own, variant, category, softDeleted, missing] = res.body.data.map((l) => l.labels);
+    expect(own).toEqual({ ...empty, productName: 'Screws 0500', productSku: f.products.P5.sku });
+    expect(variant).toMatchObject({ productName: 'Screws 0500', variantSku: expect.stringMatching(/^P5B-/) });
+    expect(variant!.variantLabel).toEqual(expect.any(String));
+    expect(category).toEqual({ ...empty, categoryPath: 'Screws' });
+    expect(softDeleted).toEqual({ ...empty, productName: 'Retired screw', productSku: retired.sku });
+    expect(missing).toEqual(empty);
+
+    const product = await api.get<PriceBookHistoryProductLinesResponse>(`${B}/${book.id}/price-history/products/${gone}`);
+    expect(product.status, product.raw).toBe(200);
+    expect(product.body.data).toHaveLength(1);
+    expect(product.body.data[0]).toMatchObject({ kind: 'removed', changeId: change, labels: empty });
+    const own5 = await api.get<PriceBookHistoryProductLinesResponse>(`${B}/${book.id}/price-history/products/${P5}?limit=1`);
+    expect(own5.body.data[0]!.labels).toMatchObject({ productName: 'Screws 0500' });
   });
 
   it('an out-of-reach book answers on every history route exactly as an unknown id; so does another book’s change', async () => {

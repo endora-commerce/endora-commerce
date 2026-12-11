@@ -13,7 +13,6 @@ import type {
   CustomerAccountReadPort,
   CustomerNotificationRecordPort,
   CustomerPushPort,
-  SupportedLanguage,
   CustomFieldListFilterPort,
   CustomFieldValuePort,
   OrderReadPort,
@@ -36,7 +35,7 @@ import { createRecipientResolver, orgWideViewerRoleIds } from './services/notifi
 import { createAssigneeEligibility } from './services/assignee-eligibility.js';
 import { RfqExpiryWorker, type RfqExpiryRule } from './services/rfq-expiry-worker.js';
 import { RfqNotificationDeliveryService } from './services/notifications/delivery-service.js';
-import { createChannelAdapters } from './services/notifications/channel-adapters.js';
+import { createChannelAdapters, type ChannelAdapterDeps } from './services/notifications/channel-adapters.js';
 import { QuoteRequestListViewService } from './services/quote-request-list-view-service.js';
 import { createOrderCompletionReactor } from './services/order-completion-reactor.js';
 import {
@@ -252,7 +251,8 @@ export interface QuoteRequestsModuleOptions {
     bell: AdminNotificationRecordPort<EntityManager>;
     centre: CustomerNotificationRecordPort<EntityManager>;
     push: CustomerPushPort;
-    translate: (key: string, language: SupportedLanguage, params?: Record<string, string | number>) => Promise<string>;
+    /** Worded for `options.channel` (spec 206, FR-008 c); see `ChannelAdapterDeps.translate`. */
+    translate: ChannelAdapterDeps['translate'];
     sender: () => TransactionalEmailSender | undefined;
     salesChannels: Pick<SalesChannelResolutionPort, 'getById' | 'getSystemDefault'>;
     storefrontUrl: (salesChannelId: string) => Promise<string | null>;

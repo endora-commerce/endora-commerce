@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { GetAdminActionsQuerySchema, GetAdminActionsResponseSchema } from './admin-actions.js';
 import {
+  AdminSearchCapabilityQuerySchema,
   AdminSearchCapabilitySchema,
   AdminSearchConfigurationViewSchema,
   AdminSearchEntityTypeSchema,
@@ -79,8 +81,9 @@ describe('AdminSearchQuerySchema', () => {
     ).toBe(false);
   });
 
-  it('refuses an unsupported language', () => {
-    expect(AdminSearchQuerySchema.safeParse({ q: 'x', language: 'de' }).success).toBe(false);
+  // Spec 206 — any translation language by form; an enabled one is the route's check.
+  it('refuses a value that is not a language code', () => {
+    expect(AdminSearchQuerySchema.safeParse({ q: 'x', language: 'de-DE' }).success).toBe(false);
   });
 });
 
@@ -278,5 +281,28 @@ describe('AdminSearchStoredConfigurationSchema', () => {
     expect(AdminSearchStoredConfigurationSchema.safeParse({ version: 1, entities }).success).toBe(
       false,
     );
+  });
+});
+
+// Spec 206 (WP-6 ruling) — global search and the palette answer in every enabled translation
+// language. Whether a language is *enabled* is the route's runtime check; the schemas hold the
+// form: a lower-case primary subtag.
+describe('the language of global search and the palette (spec 206)', () => {
+  it.each(['en', 'pl', 'de', 'cs', 'fil'])('accepts %s', (language) => {
+    expect(AdminSearchQuerySchema.safeParse({ q: 'x', language }).success).toBe(true);
+    expect(AdminSearchCapabilityQuerySchema.safeParse({ language }).success).toBe(true);
+    expect(GetAdminActionsQuerySchema.safeParse({ language }).success).toBe(true);
+  });
+
+  it.each(['de-AT', 'DE', 'd', 'deutsch', ''])('refuses %j', (language) => {
+    expect(AdminSearchQuerySchema.safeParse({ q: 'x', language }).success).toBe(false);
+    expect(AdminSearchCapabilityQuerySchema.safeParse({ language }).success).toBe(false);
+    expect(GetAdminActionsQuerySchema.safeParse({ language }).success).toBe(false);
+  });
+
+  it('answers the palette meta in the language asked for', () => {
+    expect(
+      GetAdminActionsResponseSchema.safeParse({ data: [], meta: { language: 'de', total: 0, registryVersion: 0 } }).success,
+    ).toBe(true);
   });
 });
