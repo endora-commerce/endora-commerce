@@ -57,9 +57,19 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
 
   Aktywacja automatyzacji **nie** zapisuje subskrybentów, którzy już spełniają jej warunek —
   zapisywani są tylko ci, którzy spełnią go od tej chwili. Ponowne wysłanie formularza bez żadnej
-  zmiany nikogo nie zapisuje, adres na liście blokad nigdy nie jest zapisywany, a subskrybent
-  przechodzi przez tę samą automatyzację jeden raz (zasada ponownego wejścia `once`). Gdy moduł
-  jest wyłączony, nikt nie jest zapisywany.
+  zmiany nikogo nie zapisuje, adres na liście blokad nigdy nie jest zapisywany, a to, jak często
+  subskrybent przechodzi przez tę samą automatyzację, określa jej zasada ponownego wejścia
+  (`reentryPolicy`, ustawiana przez API; edytor zachowuje zasadę automatyzacji, a nowe tworzy
+  z `once`):
+  - `once` — jeden raz. Trwający lub zakończony przebieg nie dopuszcza subskrybenta ponownie;
+    dopiero po anulowanym przebiegu (wypisaniu się w trakcie sekwencji) kolejne dopasowanie może
+    go znów zapisać.
+  - `every_trigger` — przy każdym nowym dopasowaniu po zakończeniu poprzedniego przebiegu
+    zaczyna się nowy przebieg, a sekwencja jest wysyłana ponownie.
+
+  Przy obu zasadach subskrybent ma w automatyzacji najwyżej jeden trwający przebieg, więc dwa
+  jednoczesne wyzwolenia rozpoczynają jeden przebieg. Gdy moduł jest wyłączony, nikt nie jest
+  zapisywany.
 - **Bloki e-mail** — wielokrotnego użytku fragmenty bezpieczne dla programów pocztowych, edytowane
   tym samym edytorem Puck i wstawiane przez `EmailInsertBlock` tam, gdzie to skonfigurowano.
 - **Zmienne** — katalog zmiennych newslettera obejmuje `subscriber.email`, `customFields.*`,

@@ -5,8 +5,10 @@ import { randomUUID } from 'crypto';
 
 /**
  * NewsletterAutomationRun — feature 048. One subscriber's journey through an
- * automation. A partial unique (automation_id, subscriber_id) where status <>
- * 'cancelled' enforces the `once` re-entry policy (created in the migration).
+ * automation. A partial unique (automation_id, subscriber_id) where status =
+ * 'active' allows one open run per subscriber and automation (issue #1897,
+ * created in the migration); the `once` re-entry policy is enforced in
+ * `NewsletterAutomationService.enrol()`.
  */
 @GlobalEntity()
 @Entity({ tableName: 'newsletter_automation_runs' })

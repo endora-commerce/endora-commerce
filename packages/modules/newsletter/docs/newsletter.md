@@ -61,8 +61,18 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   Activating an automation does **not** enrol subscribers who already match
   it; only matches from then on are enrolled. Re-submitting the sign-up form
   with nothing new enrols nobody, a suppressed address is never enrolled, and
-  a subscriber goes through the same automation once (the `once` re-entry
-  policy). While the module is switched off nobody is enrolled.
+  how often a subscriber goes through the same automation is its re-entry
+  policy (`reentryPolicy`, set through the API; the builder keeps an
+  automation's policy and creates new ones with `once`):
+  - `once` — one time. A running or completed run keeps the subscriber out;
+    only after a cancelled run (an unsubscribe mid-sequence) can a new match
+    enrol them again.
+  - `every_trigger` — on every new match after the previous run ended, a new
+    run starts and the sequence is sent again.
+
+  Under either policy a subscriber has at most one running run in an
+  automation, so two triggers at the same moment start one run. While the
+  module is switched off nobody is enrolled.
 - **Email blocks** — reusable email-safe fragments edited with the same Puck
   editor and embeddable via `EmailInsertBlock` where configured.
 - **Variables** — newsletter catalogue includes `subscriber.email`,
