@@ -165,6 +165,44 @@ keeps its asset or image editor. And removing the flag does not rewrite
 anything: a stored value keeps its line breaks until an operator next edits it
 in the single-line field, which cannot hold them.
 
+### Reference settings
+
+A setting whose value names records another module owns — attributes, for
+example — declares where those records come from instead of asking the
+operator to type their keys:
+
+```ts
+{
+  code: 'your_module.columns',
+  name: 'Columns',
+  groupCode: 'your_section',
+  valueType: 'string_list',            // an ordered choice; 'string' for one
+  defaultValue: [],
+  referenceSource: 'catalog.attribute', // <module>.<kind>
+},
+```
+
+`referenceSource` is accepted only on `string` (one key) and `string_list`
+(an ordered list of keys). `referenceFilter` narrows what may be chosen and is
+accepted only together with `referenceSource`; what it means is the source
+module's business (`catalog.attribute` understands `single_select`). Any other
+combination is refused when the manifest is parsed. No new value type is
+involved: a reference setting is read like any `string` or `string_list`.
+
+A reference `string_list` is stricter than a plain one. A write is refused
+with `400 SETTING_VALUE_SHAPE_MISMATCH`, naming the position, when the list
+repeats a key, holds more than 50 keys, or holds an empty key or one longer
+than 200 characters. A plain `string_list` still accepts repeats.
+
+Whether a key names a record is not `settings`' question: the owning module
+answers it with a write validator (see below). The source module contributes
+the editor to the `settings.setting.input` admin zone, matched on
+`referenceSource`; the contributor reports the value and the Settings screen
+saves it with the page's one *Save*. An administrator who may not open the
+source's records sees how many keys are stored and why the list is
+unavailable, never the keys. A reference setting is edited in the
+all-channels view; in a sales-channel view it is read-only.
+
 ### Who may read and change a setting through the generic routes
 
 The generic Settings routes — `GET /api/v1/admin/settings`, `GET …/:code`,

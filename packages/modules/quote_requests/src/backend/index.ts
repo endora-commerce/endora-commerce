@@ -48,6 +48,7 @@ import type {
   RfqCustomerPort,
   SalesChannelAttributionRegistryPort,
   SalesRepAssignmentPort,
+  SettingWriteValidatorRegistryPort,
   TaxServicePort,
   TransactionalEmailSender,
   WebhookEventRegistryPort,
@@ -55,6 +56,8 @@ import type {
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import type { Redis } from 'ioredis';
 import { defaultValidityDaysFromSetting } from './services/operator-quote-sharing.js';
+import { kindAttributeFromSetting, lineAttributeColumnsFromSetting } from './services/line-settings.js';
+import { createLineSettingsValidator } from './services/line-settings-validator.js';
 import { QuoteRequestReadService } from './services/quote-request-read-port.js';
 import { QuoteRequestCustomFieldCarryReceiver } from './services/quote-request-custom-field-carry-receiver.js';
 import { QuoteRequestCommandService } from './services/quote-request-command-port.js';
@@ -639,6 +642,14 @@ export function registerModule(ctx: ModuleContext): void {
           // module's settings channel instead. An unresolvable channel degrades to off.
           resolveConsolidateLinesOnConversion: (salesChannelId) =>
             settingFor(QUOTE_REQUESTS_SETTING_CODES.CONSOLIDATE_LINES_ON_CONVERSION, z.boolean(), false, salesChannelId),
+          // `specs/208-quote-line-editing/` (data-model §1.5) — two global values, read without a
+          // shape so a malformed one degrades to "nothing chosen" (the default-validity pattern).
+          resolveLineAttributeColumns: async () =>
+            lineAttributeColumnsFromSetting(
+              await setting<unknown>(QUOTE_REQUESTS_SETTING_CODES.LINE_ATTRIBUTE_COLUMNS, z.unknown(), []),
+            ),
+          resolveKindAttribute: async () =>
+            kindAttributeFromSetting(await setting<unknown>(QUOTE_REQUESTS_SETTING_CODES.KIND_ATTRIBUTE, z.unknown(), '')),
           resolveBusinessIdPrefix: () =>
             setting(QUOTE_REQUESTS_SETTING_CODES.BUSINESS_ID_PREFIX, z.string(), ''),
           resolveBusinessIdSuffix: () =>
@@ -927,6 +938,18 @@ export function registerModule(ctx: ModuleContext): void {
     for (const [code, defaults] of Object.entries(QUOTE_NOTIFICATION_EMAIL_DEFAULTS)) {
       registry.register(code, defaults, 'quote_requests');
     }
+  });
+
+  /**
+   * `specs/208-quote-line-editing/` (data-model §1.5) — the write rule of the two line settings,
+   * a **contribution** hook into `settings`' validator registry (the `blog` precedent). The
+   * registry skips a contributor that is off, and `settings` refuses writes to an absent module's
+   * settings before any validator runs.
+   */
+  ctx.onBoot(() => {
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
+      createLineSettingsValidator(lazyPort<CatalogAttributeReadPort>(ctx, 'catalogAttributeReadPort')),
+    );
   });
 
   ctx.routes(async (app) => {

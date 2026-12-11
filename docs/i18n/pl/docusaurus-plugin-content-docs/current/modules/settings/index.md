@@ -158,6 +158,45 @@ się na `_asset_id` albo wskazuje obraz i kończy się na `_url`, zachowuje edyt
 Usunięcie flagi niczego też nie przepisuje: zapisana wartość zachowuje podziały wierszy do chwili,
 gdy operator następnym razem zmieni ją w polu jednowierszowym, które ich nie pomieści.
 
+### Ustawienia wskazujące rekordy
+
+Ustawienie, którego wartość wskazuje rekordy należące do innego modułu — na
+przykład atrybuty — deklaruje, skąd te rekordy pochodzą, zamiast kazać
+operatorowi wpisywać ich klucze:
+
+```ts
+{
+  code: 'your_module.columns',
+  name: 'Columns',
+  groupCode: 'your_section',
+  valueType: 'string_list',            // wybór uporządkowany; 'string' dla jednego
+  defaultValue: [],
+  referenceSource: 'catalog.attribute', // <moduł>.<rodzaj>
+},
+```
+
+`referenceSource` jest przyjmowane tylko przy `string` (jeden klucz) i
+`string_list` (uporządkowana lista kluczy). `referenceFilter` zawęża to, co
+można wybrać, i jest przyjmowane tylko razem z `referenceSource`; jego
+znaczenie określa moduł źródłowy (`catalog.attribute` rozumie
+`single_select`). Każde inne połączenie jest odrzucane przy parsowaniu
+manifestu. Nie powstaje nowy typ wartości: ustawienie wskazujące rekordy
+odczytuje się jak każde `string` lub `string_list`.
+
+Lista wskazująca rekordy jest bardziej rygorystyczna niż zwykła. Zapis jest
+odrzucany z `400 SETTING_VALUE_SHAPE_MISMATCH`, ze wskazaniem pozycji, gdy
+lista powtarza klucz, zawiera więcej niż 50 kluczy albo klucz pusty lub
+dłuższy niż 200 znaków. Zwykłe `string_list` nadal przyjmuje powtórzenia.
+
+Czy klucz wskazuje istniejący rekord, rozstrzyga nie `settings`, lecz moduł
+właściciel, walidatorem zapisu (zob. niżej). Moduł źródłowy dostarcza edytor
+do strefy panelu `settings.setting.input`, dopasowanej po `referenceSource`;
+edytor zgłasza wartość, a ekran ustawień zapisuje ją jedynym przyciskiem
+*Zapisz* strony. Administrator, który nie może otworzyć rekordów źródła, widzi,
+ile kluczy jest zapisanych i dlaczego lista jest niedostępna — nigdy same
+klucze. Takie ustawienie edytuje się w widoku wszystkich kanałów; w widoku
+kanału sprzedaży jest tylko do odczytu.
+
 ### Kto może odczytać i zmienić ustawienie przez ogólne trasy
 
 Ogólne trasy ustawień — `GET /api/v1/admin/settings`, `GET …/:code`, `PUT …/:code/value` i

@@ -476,6 +476,15 @@ w całości; ścisłe schematy to `CATALOG_WEBHOOK_EVENT_SCHEMAS` w `@endora-com
   `saveSession`). Dodane karty pojawiają się po **SEO**; karta może dołączyć do jednego
   przycisku Zapisz edytora i zadeklarować obsługiwane zakresy, a katalog nie wymienia żadnego
   modułu, który je dodaje. Jak to zrobić, wyjaśnia przewodnik *Zakładki rekordów w panelu* w części Architektura tej dokumentacji.
+- **Selektor atrybutów w ustawieniach** — `catalog` dostarcza edytor każdego ustawienia
+  zadeklarowanego z `referenceSource: 'catalog.attribute'` do strefy `settings.setting.input`,
+  dla administratorów z uprawnieniem `catalog:read`. Atrybuty wybiera się po nazwie w języku
+  panelu (wyszukiwanie dopasowuje też klucz). Ustawienie `string_list` jest listą uporządkowaną,
+  którą zmienia się przeciąganiem lub przyciskami *Przesuń w górę* / *Przesuń w dół*, podającymi
+  pozycję; ustawienie `string` z `referenceFilter: 'single_select'` oferuje tylko atrybuty
+  jednokrotnego wyboru i ma akcję *Wyczyść*. Zapisany klucz, który nie wskazuje już atrybutu,
+  zostaje na swoim miejscu jako *Niedostępny atrybut*, dopóki się go nie usunie. Selektor tylko
+  zgłasza wybór; zapisuje go ekran ustawień.
 - **Unikalność sluga** — slug jest domyślnie unikalny we wszystkich kanałach sprzedaży; jeśli kolizje
   między językami staną się problemem, nadpisz mechanizm tworzenia slugów w
   `catalog-admin.service.ts`.

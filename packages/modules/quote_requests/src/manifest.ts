@@ -19,6 +19,8 @@ import type { ModuleContext } from '@endora-commerce/platform/kernel';
  *   - quote_requests.business_id.suffix   (string, default '')
  *   - quote_requests.default_validity_days (number, default 0, 0…3650)
  *   - quote_requests.consolidate_lines_on_conversion (boolean, default false, per sales channel)
+ *   - quote_requests.line_attribute_columns (string_list of catalog.attribute keys, default [], all channels)
+ *   - quote_requests.kind_attribute (string, one single-select catalog.attribute key, default '', all channels)
  */
 
 export const QUOTE_REQUESTS_SETTING_CODES = {
@@ -29,6 +31,8 @@ export const QUOTE_REQUESTS_SETTING_CODES = {
   BUSINESS_ID_SUFFIX: 'quote_requests.business_id.suffix',
   DEFAULT_VALIDITY_DAYS: 'quote_requests.default_validity_days',
   CONSOLIDATE_LINES_ON_CONVERSION: 'quote_requests.consolidate_lines_on_conversion',
+  LINE_ATTRIBUTE_COLUMNS: 'quote_requests.line_attribute_columns',
+  KIND_ATTRIBUTE: 'quote_requests.kind_attribute',
 } as const;
 
 export const DEFAULT_QUOTE_REQUESTS_EXPIRY_DAYS = 0;
@@ -115,6 +119,32 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'quote_requests',
       valueType: 'boolean',
       defaultValue: false,
+    },
+    {
+      // `specs/208-quote-line-editing/` (Q-11, Q-14, Q-17; data-model §1.5) — the attribute
+      // columns of quote lines, as catalogue attribute keys in the chosen order. Edited through
+      // `catalog`'s attribute picker; judged by `line-settings-validator.ts`; read platform-wide.
+      code: QUOTE_REQUESTS_SETTING_CODES.LINE_ATTRIBUTE_COLUMNS,
+      name: 'Attribute columns on quote lines',
+      description:
+        'Shown on quote lines in this order. Every admin who handles quotes sees them, even without catalogue access.',
+      groupCode: 'quote_requests',
+      valueType: 'string_list',
+      referenceSource: 'catalog.attribute',
+      defaultValue: [],
+    },
+    {
+      // `specs/208-quote-line-editing/` (FR-027; data-model §1.5) — the single-select attribute
+      // whose options are the kinds of the admin per-kind summary; `''` shows no summary.
+      code: QUOTE_REQUESTS_SETTING_CODES.KIND_ATTRIBUTE,
+      name: 'Product kind attribute for the quote summary',
+      description:
+        'A single-select attribute whose options group quote lines in the per-kind summary. Empty hides the summary.',
+      groupCode: 'quote_requests',
+      valueType: 'string',
+      referenceSource: 'catalog.attribute',
+      referenceFilter: 'single_select',
+      defaultValue: '',
     },
   ],
 });
