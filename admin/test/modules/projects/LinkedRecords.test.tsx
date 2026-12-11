@@ -129,7 +129,8 @@ describe('Linked records', () => {
 
     const quotes = group('quote_request');
     expect(within(quotes).getByText(en('links.unavailable'))).toBeInTheDocument();
-    expect(within(quotes).queryByRole('link')).toBeNull();
+    // The record itself is not a link; the group's own *New quote request* (207) is not a record.
+    expect(within(within(quotes).getByRole('list')).queryByRole('link')).toBeNull();
 
     expect(within(group('opportunity')).getByRole('link', { name: 'OPP-000007' })).toBeInTheDocument();
   });
