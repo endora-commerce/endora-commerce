@@ -1,32 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import * as commandCoverageHost from '../../../scripts/check-command-coverage.js';
 import {
   analyzeSource,
   collectScannedFiles,
-  type CoverageFinding,
+  HAND_WRITTEN_AUDIT_TO_DRAIN,
   isMigratedModulePath,
+  judgeCommandCoverage,
 } from '../../../scripts/check-command-coverage.js';
 import { requireModuleLayout } from '../../../scripts/lib/module-roots.js';
 
 /** Where each module's sources really are — resolved, never spelled (T040a). */
 const MODULE_LAYOUT = await requireModuleLayout('[check-command-coverage]');
-
-/**
- * The repository host's ledger judgement (issue #1383), read off the module so
- * this file type-checks before the host exports it.
- */
-const host = commandCoverageHost as unknown as {
-  judgeCommandCoverage: (
-    sources: ReadonlyMap<string, string>,
-    ledger?: Readonly<Record<string, string>>,
-  ) => { findings: CoverageFinding[]; ledgered: CoverageFinding[]; staleEntries: string[] };
-  HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>>;
-};
-const judgeCommandCoverage: typeof host.judgeCommandCoverage = (sources, ledger) =>
-  host.judgeCommandCoverage(sources, ledger);
-const HAND_WRITTEN_AUDIT_TO_DRAIN = host.HAND_WRITTEN_AUDIT_TO_DRAIN ?? {};
 
 /** Fixture path under a service dir so the migrated-scope check applies. */
 const PATH = 'src/modules/catalog/services/thing.service.ts';
@@ -98,7 +83,9 @@ describe('command coverage check (feature 054, FR-009 / FR-010) — method-level
           await this.auditLog.record({ action, objectType: 'thing', objectId: '1' });
         }
       }`;
-    expect(analyzeSource(PATH, src)).toEqual([]);
+    // The legacy helper is a hand-written audit site of its own (issue #1383);
+    // what must not appear is a double-audit joining two different methods.
+    expect(analyzeSource(PATH, src).map((f) => [f.kind, f.method])).toEqual([['hand-written-audit', 'audit']]);
   });
 
   it('does NOT let a converted method mask an unaudited sibling in the same file', () => {

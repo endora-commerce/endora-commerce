@@ -73,6 +73,9 @@ Password change and reset, sign-in throttling, social registration (`customer_ac
    operator edited the panel, beside the owner's entry (feature 075 Phase C kept both on purpose). They
    are the host's facts, not the aggregate's: the port does not write them, and the parity test leaves
    them out by action.
+   **Superseded in part by #1379 and #1382:** for `.admin_profile_update` and `.admin_remove` the route
+   no longer writes a second row, and the Command's entry is the only one. `.admin_create` still writes
+   its own row until #2470.
 7. **No `version` column.** The member routes check `expectedUpdatedAt` against `updatedAt`; that is the
    route's gate. The port ignores `expectedVersion` on every method (R-5).
 8. **Request metadata.** `customers` passed the request's IP and user agent to `block` / `unblock` as

@@ -702,6 +702,9 @@ export function deleteTaskCommand(
         id,
       ])) as Array<{ id: string }>;
       for (const child of children) {
+        // command-coverage-ignore: each row is about a sub-task losing its
+        // parent, not a second entry for the deletion — the Command's own entry
+        // is on the deleted Task, and these commit on its transaction.
         recordAuditFromContext(auditLog, scoped, {
           action: 'tasks.task.parent_change',
           objectType: 'task',

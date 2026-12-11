@@ -74,8 +74,8 @@ zapisu ⇒ brak audytu” pozostaje prawdziwa.
 
 ## Dwie ścieżki audytu
 
-Gwarancję pokrycia spełniają dwa dozwolone mechanizmy; oba zapisują **jeden** wpis audytu w tej
-samej transakcji i ustalają użytkownika z bieżącego `TenantContext`:
+Wpis audytu zapisują dwa mechanizmy, a gwarancję pokrycia spełnia tylko pierwszy (zob. niżej);
+oba zapisują **jeden** wpis audytu w tej samej transakcji i ustalają użytkownika z bieżącego `TenantContext`:
 
 - **`CommandBus.run(command)`** — zarządza własną transakcją. Używaj go, gdy zapis da się wyrazić
   jako samodzielną jednostkę pracy (to ścieżka domyślna i jedyna, która obsługuje cofanie zmian i
@@ -91,9 +91,15 @@ samej transakcji i ustalają użytkownika z bieżącego `TenantContext`:
   zalogowaniem, na przykład samodzielna rejestracja w storefroncie, działa jako polecenie
   (`organization.register`) z pustym użytkownikiem.
 
-Większość zapisów w modułach korzysta z małej prywatnej metody pomocniczej
+Wiele starszych zapisów w modułach korzysta z małej prywatnej metody pomocniczej
 `#audit(em, action, objectId, before, after)`, delegującej do `recordAuditFromContext`, dzięki
-czemu wywołanie audytu zajmuje w każdym miejscu zapisu jeden wiersz.
+czemu wywołanie audytu zajmuje w każdym miejscu zapisu jeden wiersz. Od zgłoszenia #1383 kontrola
+pokrycia nie uznaje tego za pokrycie: każde takie miejsce jest zgłaszane jako `hand-written-audit`,
+a miejsca sprzed tej reguły są wpisane do rejestru, dopóki ich zapisy nie staną się poleceniami
+(zob. *Kontrola pokrycia* niżej). Nowy zapis wykonuje się jako polecenie. `recordAuditFromContext`
+pozostaje prymitywem dla jednego przypadku: wiersza o **innym** obiekcie, zapisanego w transakcji
+samego polecenia (drugie zadanie, gdy dwa zadania zostają powiązane, każde podzadanie, gdy jego
+zadanie nadrzędne jest usuwane), opisanego komentarzem `command-coverage-ignore`.
 
 ## Co zawiera wpis audytu
 
@@ -489,7 +495,8 @@ Nie każda zmiana jest audytowanym zdarzeniem domenowym. Zapis należy do jednej
 - **Audytowany** — zainicjowana przez operatora lub klienta zmiana trwałego rekordu domenowego
   (utworzenie, aktualizacja lub usunięcie w katalogu, zamówieniach, cenach, organizacjach…),
   zdarzenie bezpieczeństwa (zmiana hasła, roli, MFA, klucz API) albo konfiguracja finansowa
-  (podatki, promocje). Takie zapisy wykonują polecenie albo `recordAuditFromContext`.
+  (podatki, promocje). Takie zapisy wykonują polecenie; miejsce z `recordAuditFromContext` jest
+  zgłaszane, dopóki nie zostanie przeniesione.
 - **Jawnie wyłączony** — zapis, który *nie jest* audytowanym zdarzeniem domenowym, oznaczony w
   metodzie komentarzem `command-coverage-ignore: <reason>`. Uznane kategorie, każda opisana w
   miejscu wywołania:
@@ -527,6 +534,30 @@ rejestrator `.audit`), deleguje do takiej jednostki (`this.<runner>()`, funkcja 
 poziomie modułu albo lokalna zmienna funkcyjna, np. `const audit = …` w pliku tras), sama jest
 funkcją pomocniczą wywoływaną przez pokrytą jednostkę (delegacja wsteczna) albo ma komentarz
 `command-coverage-ignore`.
+
+### Ręcznie zapisany wiersz audytu jest zgłaszany (zgłoszenie #1383)
+
+Jednostka, która zapisuje wiersz audytu ręcznie — bezpośrednio albo przez wywołanie funkcji
+pomocniczej, która to robi — jest zgłaszana jako `hand-written-audit`, niezależnie od tego, czy
+zapisuje coś jeszcze. Uznawanie takiego wiersza za pokrycie sprawiało, że zapis, który w ogóle
+nie przechodził przez Command Bus, wyglądał na poprawny, i tak samo trasa, która wykonuje
+polecenie przez port, a potem zapisuje własny, drugi wiersz: sama trasa niczego nie zapisuje,
+więc ten wiersz jest jedynym, co widać. Zapis audytowany ręcznie jest zgłaszany raz, jako
+`hand-written-audit`, a nie dodatkowo jako nieaudytowany; jednostka, która wykonuje polecenie i
+audytuje ręcznie, pozostaje **podwójnym audytem**.
+
+Wiersz o **innym** obiekcie, zapisany w transakcji polecenia, nie jest drugim wpisem dla zapisu
+polecenia. Opisz go komentarzem `command-coverage-ignore: <reason>` w miejscu, gdzie wiersz jest
+zapisywany; jednostka wywołująca tak oznaczoną funkcję pomocniczą nie jest zgłaszana. Drugi
+wiersz o **tym samym** obiekcie co własny wpis polecenia to właśnie duplikat, który ta reguła ma
+znajdować.
+
+Miejsca sprzed tej reguły są wpisane, po jednym na jednostkę, do `HAND_WRITTEN_AUDIT_TO_DRAIN`
+(`backend/scripts/lib/command-coverage-ledger.ts`), a każdy wpis wskazuje zgłoszenie, w ramach
+którego zniknie. Rejestr działa w obie strony: wpisane miejsce jest wypisywane jako `[ledgered]`
+i nie powoduje błędu, niewpisane miejsce powoduje błąd, a wpis, który nie opisuje już żadnego
+miejsca, też powoduje błąd. Przeniesienie wpisanego zapisu usuwa więc jego wpis w tej samej
+zmianie. `endora check` uruchomione dla pakietu modułu nie ma rejestru i ocenia każde miejsce.
 
 ### Co obejmuje
 
@@ -591,8 +622,9 @@ napisał.
 
 Dla polecenia: wydziel sam zapis tak, by działał na transakcyjnym `em`, i wykonaj go przez
 `commandBus.run(...)`; w tej samej zmianie usuń wcześniejsze ręczne wywołanie audytu (aby nie
-powstał podwójny audyt). Dla lżejszej ścieżki: dodaj metodę pomocniczą `#audit(...)` delegującą do
-`recordAuditFromContext` i wywołaj ją tuż przed `flush()` metody. Dla zapisu, który nie podlega
+powstał podwójny audyt) i usuń wpis tego miejsca z `HAND_WRITTEN_AUDIT_TO_DRAIN`. Dla nowego
+zapisu nie ma już lżejszej ścieżki: metoda pomocnicza `#audit(...)` delegująca do
+`recordAuditFromContext` jest zgłaszana jako `hand-written-audit`. Dla zapisu, który nie podlega
 audytowi: dodaj komentarz `command-coverage-ignore: <reason>`.
 
 **Nigdzie nie trzeba rejestrować akcji.** Wcześniej ten akapit kończył się zdaniem *„zarejestruj
