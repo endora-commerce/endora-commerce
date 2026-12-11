@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { tForLocale } from '../../lib/i18n/messages';
 import { ModalDialog, ModalDialogAction, ModalDialogClose } from '../ModalDialog';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * `specs/191-membership-join-requests/` FR-051 — **Withdraw request** on the
@@ -22,7 +22,7 @@ export function WithdrawJoinRequestButton({
   locale: string;
   withdrawAction: (formData: FormData) => void | Promise<void>;
 }): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const [failed, setFailed] = useState(false);
   const confirm = async (): Promise<void> => {
     setFailed(false);

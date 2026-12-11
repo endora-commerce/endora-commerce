@@ -1,19 +1,17 @@
-import { format } from './format';
-import { tForLocale, type MessageKey } from './messages';
+import { tForLocale } from './messages';
 import { formatCount } from '../orderMinimum';
-import { pluralForm } from './plural';
 
 /**
  * Counted phrases of the `chrome` namespace (issue #85), in the right plural
  * form for the reader's language: Polish has three (one, then 2–4, then 5 and
- * up, with 12–14 taking the third), English two. The form is the
- * `Intl.PluralRules` category chosen by `pluralForm` (`./plural`), so each
- * phrase is keyed `<base>.<form>` in the catalogue, as
- * `lineGroups.summary.items.*` is.
+ * up, with 12–14 taking the third), English two. Each phrase is keyed
+ * `<base>.<form>` in the catalogue, as `lineGroups.summary.items.*` is, and is
+ * read through `t.plural`, which takes the whole group from the first language
+ * that has it — an operator's override included — and selects the form with
+ * that language's rules (spec 206, FR-015).
  */
 function counted(base: string, count: number, locale: string): string {
-  const key = `${base}.${pluralForm(count, locale)}` as MessageKey;
-  return format(tForLocale(locale)(key), { count: formatCount(count, locale) });
+  return tForLocale(locale).plural(base, count, { count: formatCount(count, locale) });
 }
 
 /** "4,218 products" — a department's product count, in the reader's plural form. */

@@ -1,4 +1,4 @@
-import { tForLocale } from './i18n/messages';
+import { tForLocale, type Translator } from './i18n/messages';
 import { BELOW_MINIMUM_CODES, CART_ERRORS } from './commerce-errors';
 import { formatCount } from './orderMinimum';
 import { readCount } from './url-typed-values';
@@ -39,8 +39,7 @@ export interface CheckoutBelowMinimumLine {
 }
 
 /** "Below the minimum (10 pcs)" / "(2 × Pallet)" for one verdict. */
-function verdictText(below: CartLineBelowMinimum, locale: string): string {
-  const t = tForLocale(locale);
+function verdictText(below: CartLineBelowMinimum, locale: string, t: Translator): string {
   if (below.kind === 'pieces') {
     return t('order.minimum.below.pieces').replace('{count}', formatCount(below.minimum, locale));
   }
@@ -60,8 +59,9 @@ function verdictText(below: CartLineBelowMinimum, locale: string): string {
 export function belowMinimumText(
   line: { belowMinimum?: CartLineBelowMinimum | null | undefined },
   locale: string,
+  t: Translator = tForLocale(locale),
 ): string | null {
-  return line.belowMinimum ? verdictText(line.belowMinimum, locale) : null;
+  return line.belowMinimum ? verdictText(line.belowMinimum, locale, t) : null;
 }
 
 /**
@@ -120,8 +120,9 @@ export function canPlaceOrder(
 export function cartLineDisplayName(
   item: { displayName?: string | null; productName?: string | null; productSku?: string | null; productId?: string },
   locale: string,
+  t: Translator = tForLocale(locale),
 ): string {
-  return item.displayName || item.productName || item.productSku || tForLocale(locale)('cart.line.unknownProduct');
+  return item.displayName || item.productName || item.productSku || t('cart.line.unknownProduct');
 }
 
 /** One row of the checkout's "cannot be ordered yet" summary. */
@@ -145,8 +146,8 @@ export function checkoutBelowMinimumRows(
     productSku?: string | null;
   }>,
   locale: string,
+  t: Translator = tForLocale(locale),
 ): CheckoutBelowMinimumRow[] {
-  const t = tForLocale(locale);
   const itemsById = new Map(cartItems.map((item) => [item.id, item]));
   const rows = new Map<string, CheckoutBelowMinimumRow>();
   for (const line of lines) {
@@ -160,6 +161,7 @@ export function checkoutBelowMinimumRows(
       reason = verdictText(
         { kind: line.kind, minimum: line.minimum, packagingUnitName: line.packagingUnitName },
         locale,
+        t,
       );
     }
     const existing = rows.get(line.cartItemId);
@@ -240,9 +242,9 @@ export function cartLineEditError(
   params: { errorItem?: string | undefined; error?: string | undefined; typed?: string | undefined; min?: string | undefined },
   line: { id: string; packagingUnitName?: string | null | undefined },
   locale: string,
+  t: Translator = tForLocale(locale),
 ): CartLineEditError | null {
   if (params.errorItem !== line.id || !params.error) return null;
-  const t = tForLocale(locale);
   let message: string;
   if (BELOW_MINIMUM_CODES.has(params.error)) {
     const minimum = readCount(params.min);
@@ -256,6 +258,7 @@ export function cartLineEditError(
               packagingUnitName: line.packagingUnitName ?? undefined,
             },
             locale,
+            t,
           );
   } else {
     message = t(CART_ERRORS.errorKey(params.error)!);
