@@ -19,6 +19,11 @@ import { registerI18nAdminRoutes } from './routes.admin.js';
 import { registerTranslationEditorRoutes } from './routes.translations.js';
 import { registerTranslationCsvRoutes } from './routes.translations-csv.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import { StorefrontRevalidator } from '@endora-commerce/platform/http';
+import type { TranslationSurface } from '@endora-commerce/contracts';
+import { registerStorefrontDeliveryRoutes } from './routes.storefront.js';
+import { StorefrontCatalogue, catalogueSnapshotTable } from './services/storefront-catalogue.js';
+import { storefrontRevalidationTags } from './services/storefront-delta.js';
 import { TranslationCatalogue, type CatalogueOverrideRow } from './services/translation-catalogue.js';
 import { TranslationOverrideCommands } from './services/translation-override-commands.js';
 import { TranslationCsv } from './services/translation-csv.js';
@@ -33,6 +38,7 @@ import {
 import { OverrideStatusDeriver } from './services/override-status.js';
 import { TranslationLanguages } from './services/translation-languages.js';
 import {
+  STOREFRONT_NAMESPACE,
   TRANSLATIONS_CHANGED_EVENT,
   TranslationSnapshotStore,
   type TranslationChangePublisher,
@@ -41,6 +47,7 @@ import {
 import { TranslationBundle } from './entities/translation-bundle.entity.js';
 import { TranslationOverride } from './entities/translation-override.entity.js';
 import { TranslationOverrideRevision } from './entities/translation-override-revision.entity.js';
+import { TranslationCatalogueSnapshot } from './entities/translation-catalogue-snapshot.entity.js';
 
 /**
  * `_i18n` — the module whose boot-time work does not run in `ctx.onBoot`
@@ -134,6 +141,12 @@ export interface AdminI18nCradle {
   readonly overrideStatusDeriver: OverrideStatusDeriver;
   /** Spec 206 WP-3 — the editor's reads (internal). */
   readonly translationCatalogue: TranslationCatalogue;
+  /** Spec 206 WP-7 — the editor's reads of the storefront surface (internal). */
+  readonly storefrontTranslationCatalogue: TranslationCatalogue;
+  /** Spec 206 WP-7 — the storefront key catalogue's pull and stored copy (internal). */
+  readonly storefrontCatalogue: StorefrontCatalogue;
+  /** Spec 206 WP-7 — posts the storefront's cache tags after a storefront change (internal). */
+  readonly i18nStorefrontRevalidator: StorefrontRevalidator;
   /** Spec 206 WP-3 — the override Commands (internal). */
   readonly translationOverrideCommands: TranslationOverrideCommands;
   /** Spec 206 WP-9 — the CSV export and import (internal). */
@@ -221,6 +234,10 @@ export function registerModule(ctx: ModuleContext): void {
               return new Set(ids.filter((id) => known.has(id)));
             },
             overlay: (language, namespace) => translationSnapshotStore.overlayFor(language, namespace),
+            // WP-7 — the storefront rows' references; `null` until the
+            // storefront was read, and then those rows are left as stored.
+            storefrontCatalogue: async () =>
+              (await ctx.cradle<AdminI18nCradle>().storefrontCatalogue.current())?.languages ?? null,
             onOverrideFailed: (override, err) => {
               ctx.log.warn(
                 { err, override },
@@ -239,23 +256,79 @@ export function registerModule(ctx: ModuleContext): void {
             snapshot: (language) => translationSnapshotStore.get(language),
             isPresent: (namespace) => translationSnapshotStore.isNamespacePresent(namespace),
             enabledLanguages: () => translationLanguages.list().map((language) => language.code),
-            readOverrides: (filter) => readOverrideRows(emFactory(), filter),
+            readOverrides: (filter) => readOverrideRows(emFactory(), 'platform', filter),
+          }),
+      )
+      .singleton(),
+    // Spec 206 WP-7 — the storefront surface: one namespace, its keys the
+    // stored copy of the storefront catalogue, its layer 3 the overlay files'
+    // `storefront.<language>.json`.
+    storefrontTranslationCatalogue: ctx
+      .asFunction(
+        ({ emFactory, translationSnapshotStore, translationLanguages, storefrontCatalogue }: AdminI18nCradle) =>
+          new TranslationCatalogue({
+            surface: 'storefront',
+            snapshot: async (language) => {
+              const entries = await storefrontCatalogue.entriesFor(language);
+              const overlay = translationSnapshotStore.overlayFor(language, STOREFRONT_NAMESPACE);
+              return {
+                bundles: new Map(entries === undefined ? [] : [[STOREFRONT_NAMESPACE, entries]]),
+                overlay: new Map(overlay === undefined ? [] : [[STOREFRONT_NAMESPACE, overlay]]),
+              };
+            },
+            isPresent: (namespace) => namespace === STOREFRONT_NAMESPACE,
+            enabledLanguages: () => translationLanguages.list().map((language) => language.code),
+            readOverrides: (filter) => readOverrideRows(emFactory(), 'storefront', filter),
+          }),
+      )
+      .singleton(),
+    storefrontCatalogue: ctx
+      .asFunction(
+        ({ emFactory }: AdminI18nCradle) =>
+          new StorefrontCatalogue({
+            storage: catalogueSnapshotTable(emFactory),
+            // The URL `StorefrontRevalidator` posts to — no new setting.
+            baseUrl: () => process.env['STOREFRONT_BASE_URL'],
+            // FR-041 — the references moved: re-derive the storefront rows.
+            onChanged: () => afterStorefrontCatalogueChange(ctx),
+            onStoreFailed: (err) => {
+              ctx.log.warn({ err }, '[i18n] the pulled storefront catalogue was not stored; the table keeps its copy');
+            },
+          }),
+      )
+      .singleton(),
+    // FR-052 — a no-op unless `STOREFRONT_BASE_URL` and `REVALIDATE_SECRET`
+    // are configured; best effort, a refusal is logged and never fails a write.
+    i18nStorefrontRevalidator: ctx
+      .asFunction(
+        () =>
+          new StorefrontRevalidator({
+            baseUrl: process.env['STOREFRONT_BASE_URL'],
+            secret: process.env['REVALIDATE_SECRET'],
           }),
       )
       .singleton(),
     translationOverrideCommands: ctx
       .asFunction(
-        ({ emFactory, translationCatalogue, translationLanguages, translationSnapshotStore }: AdminI18nCradle) =>
+        ({
+          emFactory,
+          translationCatalogue,
+          storefrontTranslationCatalogue,
+          translationLanguages,
+          translationSnapshotStore,
+        }: AdminI18nCradle) =>
           new TranslationOverrideCommands({
             // Resolved per write: a composition that never writes an override
             // (the module's own harnesses) builds no Command Bus.
             commandBus: { run: (command) => ctx.cradle<AdminI18nCradle>().commandBus.run(command) },
             em: emFactory,
-            catalogue: translationCatalogue,
+            catalogueFor: (surface: TranslationSurface) =>
+              surface === 'storefront' ? storefrontTranslationCatalogue : translationCatalogue,
             isLanguageEnabled: (language) => translationLanguages.isEnabled(language),
             isChannelActive: (id) => isChannelActive(ctx, id),
             publishChange: (change) => translationSnapshotStore.publishChange(change),
             deriveStatuses: (scope) => ctx.cradle<AdminI18nCradle>().overrideStatusDeriver.run(scope),
+            revalidateStorefront: (change) => revalidateStorefront(ctx, change),
             onAfterCommitFailed: (err, override) => {
               ctx.log.warn(
                 { err, override },
@@ -271,7 +344,7 @@ export function registerModule(ctx: ModuleContext): void {
         ({ emFactory, translationCatalogue, translationLanguages, translationOverrideCommands }: AdminI18nCradle) =>
           new TranslationCsv({
             catalogue: translationCatalogue,
-            readOverrides: (filter) => readOverrideRows(emFactory(), filter),
+            readOverrides: (filter) => readOverrideRows(emFactory(), 'platform', filter),
             isLanguageEnabled: (language) => translationLanguages.isEnabled(language),
             isChannelActive: (id) => isChannelActive(ctx, id),
             apply: (changes, actorId) => translationOverrideCommands.importBatch(changes, actorId),
@@ -428,9 +501,19 @@ export function registerModule(ctx: ModuleContext): void {
       reload: () => runReconcile(ctx),
     });
     // Spec 206 WP-3 — the translations editor.
-    const { translationCatalogue, translationOverrideCommands, translationCsv } = ctx.cradle<AdminI18nCradle>();
+    const {
+      translationCatalogue,
+      storefrontTranslationCatalogue,
+      storefrontCatalogue,
+      translationOverrideCommands,
+      translationCsv,
+      translationSnapshotStore,
+      i18nStorefrontRevalidator,
+    } = ctx.cradle<AdminI18nCradle>();
+    i18nStorefrontRevalidator.setLogger(app.log);
     await registerTranslationEditorRoutes(app, {
-      catalogue: translationCatalogue,
+      catalogues: { platform: translationCatalogue, storefront: storefrontTranslationCatalogue },
+      storefrontCatalogue,
       commands: translationOverrideCommands,
       requireAdmin,
       resolveAdminContext: adminContextResolver,
@@ -446,7 +529,69 @@ export function registerModule(ctx: ModuleContext): void {
       isLanguageEnabled: (language) => translationLanguages.isEnabled(language),
       isChannelActive: (id) => isChannelActive(ctx, id),
     });
+    // Spec 206 WP-7 — the storefront's operator wording, public.
+    await registerStorefrontDeliveryRoutes(app, {
+      delta: (language, salesChannelId) => translationSnapshotStore.storefrontDeltas.get(language, salesChannelId),
+    });
   });
+}
+
+/**
+ * FR-052 — post the storefront's cache tags after a storefront change: the
+ * language's on an instance change, the channel's on a channel change. A
+ * channel that no longer exists has no tag to post; its entries age out.
+ */
+async function revalidateStorefront(
+  ctx: ModuleContext,
+  change: { language: string; salesChannelId: string | null },
+): Promise<void> {
+  // After the commit: a failure here is logged and never turns a saved write
+  // into an error; the storefront's entries age out within its window.
+  try {
+    let code: string | null = null;
+    if (change.salesChannelId !== null) {
+      const channel = await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(
+        change.salesChannelId,
+      );
+      if (channel === null) return;
+      code = channel.code;
+    }
+    await ctx
+      .cradle<AdminI18nCradle>()
+      .i18nStorefrontRevalidator.revalidate(storefrontRevalidationTags(change.language, code));
+  } catch (err) {
+    ctx.log.warn({ err, change }, '[i18n] storefront revalidation after a translation change did not run');
+  }
+}
+
+/**
+ * After a pull stored a different storefront catalogue: re-derive the
+ * storefront rows, then drop every process's delta and post the tags of
+ * whatever moved in or out of being applied.
+ */
+async function afterStorefrontCatalogueChange(ctx: ModuleContext): Promise<void> {
+  const { overrideStatusDeriver, translationSnapshotStore } = ctx.cradle<AdminI18nCradle>();
+  let touched: Awaited<ReturnType<OverrideStatusDeriver['run']>>['touched'] = [];
+  try {
+    touched = (await overrideStatusDeriver.run({ surface: 'storefront' })).touched;
+  } catch (err) {
+    ctx.log.warn({ err }, '[i18n] storefront override status derivation did not complete');
+    return;
+  }
+  const seen = new Set<string>();
+  for (const row of touched) {
+    const key = `${row.language}\u0000${row.salesChannelId ?? ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    await translationSnapshotStore.publishChange({
+      surface: 'storefront',
+      namespace: STOREFRONT_NAMESPACE,
+      language: row.language,
+      salesChannelId: row.salesChannelId,
+      revision: 0,
+    });
+    await revalidateStorefront(ctx, { language: row.language, salesChannelId: row.salesChannelId });
+  }
 }
 
 /** Whether a sales channel exists and is active — the gated port, resolved per call (D-70). */
@@ -458,10 +603,11 @@ async function isChannelActive(ctx: ModuleContext, salesChannelId: string): Prom
 /** The editor's override rows (WP-3), read per request so a revision is current. */
 async function readOverrideRows(
   em: EntityManager,
+  surface: TranslationSurface,
   filter: { namespace?: string; key?: string; channel: null | 'all' | string },
 ): Promise<CatalogueOverrideRow[]> {
-  const where: string[] = [`"surface" = 'platform'`];
-  const params: unknown[] = [];
+  const where: string[] = [`"surface" = ?`];
+  const params: unknown[] = [surface];
   if (filter.namespace !== undefined) {
     where.push(`"namespace" = ?`);
     params.push(filter.namespace);
@@ -585,6 +731,7 @@ export const entities = [
   TranslationBundle,
   TranslationOverride,
   TranslationOverrideRevision,
+  TranslationCatalogueSnapshot,
 ];
 
 /**

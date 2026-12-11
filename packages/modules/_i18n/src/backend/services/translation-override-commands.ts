@@ -11,6 +11,7 @@ import {
   type TranslationOverrideStatus,
   type TranslationRow,
   type TranslationShape,
+  type TranslationSurface,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -70,7 +71,8 @@ type Forms = Readonly<Record<string, string>>;
 export interface TranslationOverrideCommandsDeps {
   readonly commandBus: Pick<CommandBus, 'run'>;
   readonly em: () => EntityManager;
-  readonly catalogue: TranslationCatalogue;
+  /** The catalogue of a surface: module bundles, or the storefront's (spec 206 WP-7). */
+  readonly catalogueFor: (surface: TranslationSurface) => TranslationCatalogue;
   readonly isLanguageEnabled: (language: string) => boolean;
   /** Whether a sales channel exists and is active. */
   readonly isChannelActive: (salesChannelId: string) => Promise<boolean>;
@@ -78,6 +80,11 @@ export interface TranslationOverrideCommandsDeps {
   readonly publishChange: (change: TranslationChange) => Promise<void>;
   /** Re-derive statuses after an instance write (the channel rows beneath it). */
   readonly deriveStatuses: (scope: OverrideStatusScope) => Promise<OverrideStatusRunResult>;
+  /**
+   * After a storefront change committed: post the storefront's cache tags
+   * (spec 206 WP-7, FR-052). Best effort; never fails the write.
+   */
+  readonly revalidateStorefront?: (change: { language: string; salesChannelId: string | null }) => Promise<void>;
   /**
    * Work after the commit failed — the announcement or the re-derivation. The
    * write stands and answers success; this logs what was not done.
@@ -123,7 +130,7 @@ export class TranslationOverrideCommands {
     await this.requireChannel(body.salesChannelId);
     const key = await this.requireKey(body);
 
-    const reference = await this.deps.catalogue.referenceFor(key, body.language);
+    const reference = await this.deps.catalogueFor(body.surface).referenceFor(key, body.language);
     const findings = validateOverride({ language: body.language, shape: key.shape, forms: body.forms, reference });
     if (findings.errors.length > 0) {
       throw new HttpError(422, i18nErrorCodes.TRANSLATION_OVERRIDE_INVALID, 'The override does not pass validation.', {
@@ -145,7 +152,7 @@ export class TranslationOverrideCommands {
       },
     });
     await this.afterCommit(body, revision);
-    const row = await this.deps.catalogue.row(body.namespace, body.key, body.salesChannelId ?? 'instance');
+    const row = await this.deps.catalogueFor(body.surface).row(body.namespace, body.key, body.salesChannelId ?? 'instance');
     return { row: row!, warnings: findings.warnings };
   }
 
@@ -191,7 +198,6 @@ export class TranslationOverrideCommands {
 
   /** `DELETE …/translations/orphan` — only an `orphaned` override; its key may be gone. */
   async deleteOrphan(body: TranslationOverrideIdentity): Promise<void> {
-    if (body.surface !== 'platform') throw notFound();
     await this.deleteWith(body, TRANSLATION_OVERRIDE_ACTIONS.deleted, (row) => {
       if (row.status !== 'orphaned') throw conflict();
     });
@@ -266,7 +272,7 @@ export class TranslationOverrideCommands {
               base = key.shape === 'plural' ? instance.forms : { other: instance.forms['other'] ?? '' };
             }
           }
-          base ??= await this.deps.catalogue.shippedFormsOf(key, change.identity.language);
+          base ??= await this.deps.catalogueFor(change.identity.surface).shippedFormsOf(key, change.identity.language);
           if (base === null) throw notFound();
           planned.push({ change, key, base, existing: stored.get(identityId(change.identity)) });
         }
@@ -365,10 +371,11 @@ export class TranslationOverrideCommands {
       const inserted = (await tx.execute(
         `insert into "translation_overrides" ("id", "surface", "namespace", "key", "language", "sales_channel_id", ` +
           `"shape", "forms", "base_hash", "base_forms_at_save", "status", "revision", "created_at", "updated_at", "updated_by") ` +
-          `values (?, 'platform', ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, 'current', 1, now(), now(), ?) ` +
+          `values (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, 'current', 1, now(), now(), ?) ` +
           `on conflict do nothing returning ${COLUMNS}`,
         [
           objectId,
+          identity.surface,
           identity.namespace,
           identity.key,
           identity.language,
@@ -405,33 +412,56 @@ export class TranslationOverrideCommands {
     const revision = Math.max(0, ...written.map((entry) => entry.revision));
     const announced = new Map<string, TranslationChange>();
     const derived = new Map<string, TranslationOverrideIdentity>();
+    // A storefront change also posts the storefront's cache tags, once per language and scope (WP-7, FR-052).
+    const revalidated = new Map<string, { language: string; salesChannelId: string | null }>();
     for (const { identity } of written) {
-      announced.set(`${identity.namespace}\u0000${identity.language}\u0000${identity.salesChannelId ?? ''}`, {
-        surface: 'platform',
+      announced.set(`${identity.surface}\u0000${identity.namespace}\u0000${identity.language}\u0000${identity.salesChannelId ?? ''}`, {
+        surface: identity.surface,
         namespace: identity.namespace,
         language: identity.language,
         salesChannelId: identity.salesChannelId,
         revision,
       });
-      if (identity.salesChannelId === null) derived.set(`${identity.namespace}\u0000${identity.language}`, identity);
+      if (identity.surface === 'storefront') {
+        revalidated.set(`${identity.language}\u0000${identity.salesChannelId ?? ''}`, {
+          language: identity.language,
+          salesChannelId: identity.salesChannelId,
+        });
+      }
+      if (identity.salesChannelId === null) derived.set(`${identity.surface}\u0000${identity.namespace}\u0000${identity.language}`, identity);
     }
     for (const change of announced.values()) {
       await this.safely({ ...change, key: '*' }, () => this.deps.publishChange(change));
     }
     for (const identity of derived.values()) {
       await this.safely(identity, async () => {
-        const result = await this.deps.deriveStatuses({ namespace: identity.namespace, language: identity.language });
+        const result = await this.deps.deriveStatuses({
+          surface: identity.surface,
+          namespace: identity.namespace,
+          language: identity.language,
+        });
         for (const touched of result.touched) {
           if (touched.salesChannelId === null) continue;
           await this.deps.publishChange({
-            surface: 'platform',
+            surface: identity.surface,
             namespace: touched.namespace,
             language: touched.language,
             salesChannelId: touched.salesChannelId,
             revision,
           });
+          if (identity.surface === 'storefront') {
+            revalidated.set(`${touched.language}\u0000${touched.salesChannelId}`, {
+              language: touched.language,
+              salesChannelId: touched.salesChannelId,
+            });
+          }
         }
       });
+    }
+    for (const change of revalidated.values()) {
+      await this.safely({ surface: 'storefront', namespace: '*', key: '*', ...change }, async () =>
+        this.deps.revalidateStorefront?.(change),
+      );
     }
   }
 
@@ -467,18 +497,24 @@ export class TranslationOverrideCommands {
    */
   private async afterCommit(identity: TranslationOverrideIdentity, revision: number): Promise<void> {
     const change = {
-      surface: 'platform' as const,
+      surface: identity.surface,
       namespace: identity.namespace,
       language: identity.language,
       salesChannelId: identity.salesChannelId,
       revision,
     };
     await this.safely(identity, () => this.deps.publishChange(change));
+    if (identity.surface === 'storefront') {
+      await this.safely(identity, async () =>
+        this.deps.revalidateStorefront?.({ language: identity.language, salesChannelId: identity.salesChannelId }),
+      );
+    }
     if (identity.salesChannelId !== null) return;
     // What the channel overrides of this key inherit has moved: re-derive them,
     // and drop every process's delta of a channel whose row changed status.
     await this.safely(identity, async () => {
       const result = await this.deps.deriveStatuses({
+        surface: identity.surface,
         namespace: identity.namespace,
         key: identity.key,
         language: identity.language,
@@ -486,6 +522,9 @@ export class TranslationOverrideCommands {
       for (const touched of result.touched) {
         if (touched.salesChannelId === null) continue;
         await this.deps.publishChange({ ...change, namespace: touched.namespace, salesChannelId: touched.salesChannelId });
+        if (identity.surface === 'storefront') {
+          await this.deps.revalidateStorefront?.({ language: touched.language, salesChannelId: touched.salesChannelId });
+        }
       }
     });
   }
@@ -506,7 +545,7 @@ export class TranslationOverrideCommands {
 
   /** The catalogue key the identity names; a module that is off has none (404). */
   private async requireKey(identity: TranslationOverrideIdentity): Promise<CatalogueKey> {
-    const key = identity.surface === 'platform' ? await this.deps.catalogue.keyOf(identity.namespace, identity.key) : null;
+    const key = await this.deps.catalogueFor(identity.surface).keyOf(identity.namespace, identity.key);
     if (key === null) throw notFound();
     return key;
   }
@@ -532,6 +571,7 @@ export class TranslationOverrideCommands {
     const unique = [...new Map(identities.map((identity) => [identityId(identity), identity])).values()];
     for (let i = 0; i < unique.length; i += WRITE_CHUNK) {
       const chunk = unique.slice(i, i + WRITE_CHUNK).map((identity) => ({
+        surface: identity.surface,
         namespace: identity.namespace,
         key: identity.key,
         language: identity.language,
@@ -539,8 +579,8 @@ export class TranslationOverrideCommands {
       }));
       const rows = (await em.execute(
         `select ${columnsOf('o')} from "translation_overrides" o ` +
-          `join jsonb_to_recordset(?::jsonb) as r("namespace" text, "key" text, "language" text, "sales_channel_id" uuid) ` +
-          `on o."surface" = 'platform' and o."namespace" = r."namespace" and o."key" = r."key" and o."language" = r."language" ` +
+          `join jsonb_to_recordset(?::jsonb) as r("surface" text, "namespace" text, "key" text, "language" text, "sales_channel_id" uuid) ` +
+          `on o."surface" = r."surface" and o."namespace" = r."namespace" and o."key" = r."key" and o."language" = r."language" ` +
           `and o."sales_channel_id" is not distinct from r."sales_channel_id"${lock ? ' for update of o' : ''}`,
         [JSON.stringify(chunk)],
       )) as OverrideRecord[];
@@ -555,6 +595,7 @@ export class TranslationOverrideCommands {
     for (let i = 0; i < plans.length; i += WRITE_CHUNK) {
       const chunk = plans.slice(i, i + WRITE_CHUNK).map((plan) => ({
         id: randomUUID(),
+        surface: plan.change.identity.surface,
         namespace: plan.change.identity.namespace,
         key: plan.change.identity.key,
         language: plan.change.identity.language,
@@ -568,9 +609,9 @@ export class TranslationOverrideCommands {
         ...((await tx.execute(
           `insert into "translation_overrides" ("id", "surface", "namespace", "key", "language", "sales_channel_id", ` +
             `"shape", "forms", "base_hash", "base_forms_at_save", "status", "revision", "created_at", "updated_at", "updated_by") ` +
-            `select r."id", 'platform', r."namespace", r."key", r."language", r."sales_channel_id", r."shape", r."forms", ` +
+            `select r."id", r."surface", r."namespace", r."key", r."language", r."sales_channel_id", r."shape", r."forms", ` +
             `r."base_hash", r."base_forms_at_save", 'current', 1, now(), now(), ?::uuid ` +
-            `from jsonb_to_recordset(?::jsonb) as r("id" uuid, "namespace" text, "key" text, "language" text, ` +
+            `from jsonb_to_recordset(?::jsonb) as r("id" uuid, "surface" text, "namespace" text, "key" text, "language" text, ` +
             `"sales_channel_id" uuid, "shape" text, "forms" jsonb, "base_hash" text, "base_forms_at_save" jsonb) ` +
             `on conflict do nothing returning ${COLUMNS}`,
           [actorId, JSON.stringify(chunk)],
@@ -649,7 +690,7 @@ export class TranslationOverrideCommands {
         return key.shape === 'plural' ? instance.forms : { other: instance.forms['other'] ?? '' };
       }
     }
-    const shipped = await this.deps.catalogue.shippedFormsOf(key, identity.language);
+    const shipped = await this.deps.catalogueFor(identity.surface).shippedFormsOf(key, identity.language);
     if (shipped === null) throw notFound();
     return shipped;
   }
@@ -688,12 +729,12 @@ interface PlannedWrite {
   readonly existing: OverrideRecord | undefined;
 }
 
-function identityId(identity: { namespace: string; key: string; language: string; salesChannelId: string | null }): string {
-  return [identity.namespace, identity.key, identity.language, identity.salesChannelId ?? ''].join('\u0000');
+function identityId(identity: { surface: string; namespace: string; key: string; language: string; salesChannelId: string | null }): string {
+  return [identity.surface, identity.namespace, identity.key, identity.language, identity.salesChannelId ?? ''].join('\u0000');
 }
 
 function identityOfRecord(row: OverrideRecord): TranslationOverrideIdentity {
-  return { surface: 'platform', namespace: row.namespace, key: row.key, language: row.language, salesChannelId: row.sales_channel_id };
+  return { surface: row.surface as TranslationSurface, namespace: row.namespace, key: row.key, language: row.language, salesChannelId: row.sales_channel_id };
 }
 
 /** The hash `OverrideStatusDeriver` compares: the text of a message, the forms of a group. */

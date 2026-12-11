@@ -14,7 +14,6 @@ import { Alert, AlertDescription, Badge, Button, type BadgeProps } from '@endora
 import { resolveCustomFieldLabel } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { adminNumberLocale, rfqNumberFormat } from '../number-format.js';
-import { translatePlural } from '../plural.js';
 import { validityDeadlineDays } from '../validity.js';
 import { historyPartyLabels } from '../lib/labels.js';
 
@@ -82,7 +81,7 @@ type CarrySkip = NonNullable<QuoteRequestHistoryEntry['customFieldCarry']>['skip
 function useFormatters(): Formatters {
   const t = useTranslation('core');
   const q = useTranslation('quote_requests');
-  const { language } = useTranslationContext();
+  const { language, tPlural } = useTranslationContext();
   return useMemo(() => {
     const locale = adminNumberLocale(language);
     const numbers = rfqNumberFormat(locale);
@@ -99,14 +98,14 @@ function useFormatters(): Formatters {
       },
       validityDays: (days) => {
         const runs = validityDeadlineDays(days);
-        return runs === null ? h('validityDays.none') : translatePlural(h, language, 'validityDays', runs, { days: runs });
+        return runs === null ? h('validityDays.none') : tPlural('core', 'rfq.detail.history.validityDays', runs, { days: runs });
       },
       fieldName: (skip) => {
         const name = skip.label ? resolveCustomFieldLabel(skip.label.labels, skip.label.labelDefault, language) : '';
         return shownKey(name === '' ? skip.key : name);
       },
     };
-  }, [language, t, q]);
+  }, [language, t, q, tPlural]);
 }
 
 /**
