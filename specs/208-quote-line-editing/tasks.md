@@ -96,7 +96,7 @@ Three files are touched by more than one block, and each is sequenced:
 
 ### Phase 1 — Setup
 
-- [ ] T001 [X] Run the drift check above. Run `bash scripts/setup-worktree.sh` if `node_modules` is missing,
+- [x] T001 [X] Run the drift check above. Run `bash scripts/setup-worktree.sh` if `node_modules` is missing,
   then `pnpm run build:packages`. Record the baseline of the never-edit files:
   `pnpm --filter backend exec vitest run test/integration/orders/place-order-quote-groups.test.ts test/integration/quote_requests/same-product-lines.test.ts test/integration/quote_requests/conversion.test.ts` [PG].
 
@@ -104,7 +104,7 @@ Three files are touched by more than one block, and each is sequenced:
 
 ### Phase 2 — Contracts
 
-- [ ] T002 [P] [US1] [US5] Failing tests in `CT/quote-requests.test.ts`. Cover:
+- [x] T002 [P] [US1] [US5] Failing tests in `CT/quote-requests.test.ts`. Cover:
   - `lineDescription` (≤ 2000, nullable, optional) on `adminCreateQuoteRequestLineSchema` and `adminPatchQuoteRequestLineSchema`;
   - `separators` on both admin wrappers: strict entry, title trimmed 1–120, `lineIndex` ≥ 0, max 100,
     a `groupKey` naming no body group refused at `['separators', i, 'groupKey']`;
@@ -112,13 +112,13 @@ Three files are touched by more than one block, and each is sequenced:
   - reply `quoteRequestSchema`: item `lineDescription`, top-level `separators`;
   - the five new `quoteRequestHistoryChangeSchema` arms;
   - `quoteRequestDocumentDataSchema`: line `lineDescription`, document `separators` defaulting to `[]`.
-- [ ] T003 [P] [US5] Failing tests in `CT/line-groups.test.ts` for `QUOTE_SEPARATORS_MAX`,
+- [x] T003 [P] [US5] Failing tests in `CT/line-groups.test.ts` for `QUOTE_SEPARATORS_MAX`,
   `separatorInputSchema` and `interleaveSeparators(sections, separators)`. Cover:
   - before line 0, between lines, after the last, several at one slot by `ordinal`;
   - ungrouped section; an unknown group read as ungrouped;
   - `lineIndex > k` clamps to the end;
   - an option `omitEmptyGroups` drops the separators of a group with no line (FR-023 as amended).
-- [ ] T004 [US1] [US5] Implement T002–T003 in `CT/quote-requests.ts` and `CT/line-groups.ts` exactly as
+- [x] T004 [US1] [US5] Implement T002–T003 in `CT/quote-requests.ts` and `CT/line-groups.ts` exactly as
   `contracts/quote-line-api.md` §1–2 and `contracts/document.md` §1. The line-catalogue and suggestion
   schemas (§3–4) are **not** part of PR 1; they move to T039 and T043.
   `interleaveSeparators({ omitEmptyGroups })` owns the empty-section separator rule for every surface. Export from `CT/index.ts` if the
@@ -129,7 +129,7 @@ Three files are touched by more than one block, and each is sequenced:
 
 ### Phase 3 — Quote schema
 
-- [ ] T005 [PG] [US1] [US5] Failing test `IT/quote_requests/line-description-separators-migration.test.ts`.
+- [x] T005 [PG] [US1] [US5] Failing test `IT/quote_requests/line-description-separators-migration.test.ts`.
   Follow the shape of `IT/quote_requests/quote-request-sharing-migration.test.ts`. After `up()`:
   - the column, table, indexes and the four checks exist;
   - a 2001-character description is refused by the database;
@@ -138,7 +138,7 @@ Three files are touched by more than one block, and each is sequenced:
   - deleting a quote cascades.
 
   After `down()` every object is gone.
-- [ ] T006 [US1] [US5] Scaffold `migration:new -- --module quote_requests --name quote_line_description_and_separators`
+- [x] T006 [US1] [US5] Scaffold `migration:new -- --module quote_requests --name quote_line_description_and_separators`
   with the SQL of `data-model.md` §1.4. Then:
   - add `QR/src/backend/entities/quote-request-separator.entity.ts` (§1.2) and register it where the
     module lists its entities;
@@ -156,7 +156,7 @@ Three files are touched by more than one block, and each is sequenced:
 
 ### Phase 4 — Separator placement planner (pure)
 
-- [ ] T007 [US5] Failing table tests in `QR/src/backend/services/separator-placement.test.ts` for
+- [x] T007 [US5] Failing table tests in `QR/src/backend/services/separator-placement.test.ts` for
   `planSeparators`. Cover:
   - (a) explicit body: ids kept, new created, omitted deleted, `lineIndex` validated against the body's
     section sizes (error path names `['separators', i, 'lineIndex']`), ordinals renumbered per slot in
@@ -169,7 +169,7 @@ Three files are touched by more than one block, and each is sequenced:
     deleted, like any omitted separator (F2);
   - (c) idempotence: the same body twice gives the same plan;
   - (d) I-S4: no line position changes.
-- [ ] T008 [US5] Implement `QR/src/backend/services/separator-placement.ts`. Input: stored separators,
+- [x] T008 [US5] Implement `QR/src/backend/services/separator-placement.ts`. Input: stored separators,
   stored arranged lines, the `pairLines` result, the `planLineGrouping` result, and the optional body
   separators. Output: `{ keep: [...], create: [...], remove: ids }`, each entry with its final
   `groupId`, `lineIndex` and `ordinal`. No I/O.
@@ -178,7 +178,7 @@ Three files are touched by more than one block, and each is sequenced:
 
 ### Phase 5 — Line attribute values, extracted (US2; moved from Block D, A-12)
 
-- [ ] T009 [US2] Extract the product+variant attribute merge and the option-label resolution from
+- [x] T009 [US2] Extract the product+variant attribute merge and the option-label resolution from
   `QR/src/backend/document/data-builder.ts` (L234–245) into `QR/src/backend/services/line-attribute-values.ts`,
   with its own unit test `line-attribute-values.test.ts`. `data-builder.test.ts` passes unmodified. Phase
   17 (line catalogue) and phase 22 (PDF) both build on it; it lands here so that the MVP slice does not
@@ -192,7 +192,7 @@ Three files are touched by more than one block, and each is sequenced:
 
 ### Phase 6 — Description writes (US1)
 
-- [ ] T010 [PG] [US1] Failing tests `IT/quote_requests/line-description.test.ts`:
+- [x] T010 [PG] [US1] Failing tests `IT/quote_requests/line-description.test.ts`:
   - `create_on_behalf` and `modify` store a trimmed description; `''` stores `null`; a missing key on a
     paired line keeps the stored value;
   - `splitFromId` copies it;
@@ -209,7 +209,7 @@ Three files are touched by more than one block, and each is sequenced:
   - basket seed lines are built by **explicit pick** of fields, not by spreading the stored line: assert
     the seed line's key set equals today's exact list (S4; watch the spreads at
     `conversion-consolidation.ts` L73 and `quote-request-buyer-commands.ts` L267).
-- [ ] T011 [US1] Implement in `QR/src/backend/commands/quote-request-admin-commands.ts` (`modify` ~L478–577
+- [x] T011 [US1] Implement in `QR/src/backend/commands/quote-request-admin-commands.ts` (`modify` ~L478–577
   incl. the split branch ~L539, `create_on_behalf`) and in `QR/src/backend/services/rfq-service.ts`
   (`patchDraft` ~L877: carry from the paired row). `resubmit` is unchanged; T010 proves it.
 
@@ -217,7 +217,7 @@ Three files are touched by more than one block, and each is sequenced:
 
 ### Phase 7 — Separator writes (US5)
 
-- [ ] T012 [PG] [US5] Failing tests `IT/quote_requests/separators.test.ts`:
+- [x] T012 [PG] [US5] Failing tests `IT/quote_requests/separators.test.ts`:
   - insert, rename, move within and between groups, and remove through `modify`; insert through
     `create_on_behalf`; the reply's `separators` are in order;
   - the validation errors of `contracts/quote-line-api.md` §1.2 and the max of 100;
@@ -236,38 +236,38 @@ Three files are touched by more than one block, and each is sequenced:
   - a group deleted by a `modify` body without `separators` moves its separators to the ungrouped end,
     inside the same row lock (F2);
   - a revision recorded with no separators stores `separators_snapshot = []`, not `null` (F12).
-- [ ] T013 [US5] Implement the separator writes inside the `modify` and `create_on_behalf` row lock,
+- [x] T013 [US5] Implement the separator writes inside the `modify` and `create_on_behalf` row lock,
   calling `planSeparators` after `planLineGrouping` and writing `QuoteRequestSeparator` rows. Use the
   unit of work (`em.persist`), never `nativeUpdate`.
-- [ ] T014 [PG] [US5] Failing tests `IT/quote_requests/separators-customer-edit.test.ts`. The customer
+- [x] T014 [PG] [US5] Failing tests `IT/quote_requests/separators-customer-edit.test.ts`. The customer
   edits a *Pending* request with separators:
   - removes the line after a separator → the separator now precedes the next line;
   - adds a line → it lands after the last separator of its section;
   - changes quantities only → separators unchanged;
   - an API `modify` body without `separators` keeps them all;
   - a customer `patchDraft` body carrying `separators` → 400 (strict schema), nothing stored (S4).
-- [ ] T015 [US5] Implement re-anchoring in `RfqService.patchDraft` (`rfq-service.ts` ~L739–957) and in the
+- [x] T015 [US5] Implement re-anchoring in `RfqService.patchDraft` (`rfq-service.ts` ~L739–957) and in the
   `modify` "key absent" path through `planSeparators`.
 
 **Verification**: T012, T014; and the never-edit files of T001 [PG].
 
 ### Phase 8 — Replies, revisions, history (US1, US5)
 
-- [ ] T016 [P] [US1] [US5] Failing unit tests:
+- [x] T016 [P] [US1] [US5] Failing unit tests:
   - `QR/src/backend/services/customer-projection.test.ts`: `lineDescription` reaches the customer item;
     `separators` are kept on the customer reply, with those of line-less groups dropped (FR-023 as amended);
   - `QR/src/backend/services/history/history-diff.test.ts` (create it if absent, beside `history-diff.ts`):
     `line_description` old → new, distinct from `line_note`; `separator_added`, `separator_removed`,
     `separator_renamed`, `separator_group`; an in-section separator move yields `line_order` once;
     a snapshot with `separatorsSnapshot = null` yields no separator change.
-- [ ] T017 [US1] [US5] Implement:
+- [x] T017 [US1] [US5] Implement:
   - `serializeFull` (`rfq-service.ts` ~L1582–1689): item `lineDescription`, top-level `separators`
     from `QuoteRequestSeparator` ordered by `(groupId, lineIndex, ordinal)`;
   - `CUSTOMER_ITEM_KEYS` + the separator projection in `customer-projection.ts`;
   - `RfqRevisionService.record`/`toSnapshotLine` (`rfq-revision-service.ts` L70, L262): write
     `lineDescription` and `separators_snapshot`;
   - the five kinds in `history/history-diff.ts`.
-- [ ] T018 [PG] [US1] [US5] Extend `IT/quote_requests/history.test.ts`:
+- [x] T018 [PG] [US1] [US5] Extend `IT/quote_requests/history.test.ts`:
   - a description-only `modify` on a shared quote creates a revision, records the customer *revised*
     notification as any revision, and its history lists `line_description` old → new (FR-003);
   - the same on an unshared draft records no customer notification;
@@ -277,11 +277,11 @@ Three files are touched by more than one block, and each is sequenced:
 
 ### Phase 9 — Audit state (X)
 
-- [ ] T019 [X] Failing sentinel cases in `QR/src/backend/services/quote-request-audit-sentinels.test.ts`:
+- [x] T019 [X] Failing sentinel cases in `QR/src/backend/services/quote-request-audit-sentinels.test.ts`:
   - `modify` and `create_on_behalf` with a description `'S470-DESC'` and a separator title `'S470-TITLE'`
     → `expectNoAuditValues` passes, and `separatorCount` / `lineDescriptionCount` are present;
   - the `QUOTE_REQUEST_AUDIT_KEYS` subset assertion covers the new keys.
-- [ ] T020 [X] Add `separatorCount` and `lineDescriptionCount` to `QR/src/backend/services/quote-request-audit-state.ts`
+- [x] T020 [X] Add `separatorCount` and `lineDescriptionCount` to `QR/src/backend/services/quote-request-audit-state.ts`
   and to the two commands' `before`/`after` (`data-model.md` §1.6).
 
 **Verification**: T019; `pnpm --filter @endora-commerce/mod-quote-requests exec vitest run src/backend/services/quote-request-audit-sentinels.test.ts`.
@@ -299,7 +299,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 ### Phase 10 — Reference source on platform settings, no new value type (US2, US6; FR-006, FR-026, FR-029; Q-17)
 
-- [ ] T021 [P] [US2] [US6] Failing tests in `CT/settings.test.ts` (extend):
+- [x] T021 [P] [US2] [US6] Failing tests in `CT/settings.test.ts` (extend):
   - `SettingValueTypeSchema.options` is unchanged: exactly the seven members of today (Q-17);
   - `SettingManifestEntrySchema`:
     - `referenceSource` is optional; it is accepted on `string` and `string_list` and refused on every
@@ -308,7 +308,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
     - a malformed `referenceSource` is refused;
     - an entry without either field parses exactly as today;
   - `SettingDtoSchema` carries `referenceSource` and `referenceFilter` (nullish).
-- [ ] T022 [PG] [US2] [US6] [X] Failing backend tests:
+- [x] T022 [PG] [US2] [US6] [X] Failing backend tests:
   - `backend/test/integration/settings/boot-time-sync.test.ts` (extend): the reconciler writes
     `reference_source` and `reference_filter` on all three paths:
     - a new entry through the raw INSERT;
@@ -326,7 +326,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
     - without `settings:write` → 403, nothing stored (FR-029, A-14);
     - a valid write is audited once, with the value in `stateAfter`, as for every other type (A-14);
     - `GET` returns `referenceSource` and `referenceFilter`.
-- [ ] T023 [US2] [US6] Implement:
+- [x] T023 [US2] [US6] Implement:
   - `CT/settings.ts`: optional `referenceSource` / `referenceFilter` on `SettingManifestEntrySchema`, with
     refines beside `configurationType`'s (L170), and nullish on `SettingDtoSchema`.
     **`SettingValueTypeSchema` is not touched** (Q-17);
@@ -352,7 +352,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 ### Phase 11 — The `settings.setting.input` zone (US2, US6; FR-006, FR-026)
 
-- [ ] T024 [US2] [US6] Failing tests:
+- [x] T024 [US2] [US6] Failing tests:
   - `CT/admin-contributions.test.ts` (extend): `settings.setting.input` is an `AdminZoneName`, and
     `match: { referenceSource: 'x.y' }` validates;
   - `AT/modules/settings/setting-row-reference-input.test.tsx` (new; harness of `setting-row-zone.test.tsx`):
@@ -371,7 +371,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
       ("Chosen: 2" / "Wybrano: 2"; `settingReference.none` when empty) and the reason, with no text
       input and no Reset;
     - the zone props carry no `invalid`; a server refusal shows at the page's Save.
-- [ ] T025 [US2] [US6] Implement:
+- [x] T025 [US2] [US6] Implement:
   - the zone name and `SettingsSettingInputZoneProps` in `CT/admin-contributions.ts` (documented like
     `settings.setting.after`, L783–800; `contracts/admin-ui.md` §1);
   - the branch in `packages/modules/settings/src/admin/components/SettingRowEditor.tsx` (L270–300): a
@@ -386,7 +386,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 ### Phase 12 — Catalogue attribute picker contribution (US2, US6; FR-006, FR-026)
 
-- [ ] T026 [US2] [US6] Failing test `AT/modules/catalog/AttributeReferenceInput.test.tsx` (new), mounted
+- [x] T026 [US2] [US6] Failing test `AT/modules/catalog/AttributeReferenceInput.test.tsx` (new), mounted
   with zone props and a fetch fake of `/api/v1/admin/catalog/attributes`:
   - labels are in the admin's language, and the search matches label and key;
   - multiple: attributes of every type are offered, including a `multiselect` and a text (`string`)
@@ -401,7 +401,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - the picker renders no quote-specific copy: the more-than-4 hint and the no-kind hint live in the
     `quote_requests` setting descriptions (T036);
   - a label containing markup is rendered as text (S7).
-- [ ] T027 [US2] [US6] Implement `CAT/src/admin/zones/AttributeReferenceInput.tsx` and register it in
+- [x] T027 [US2] [US6] Implement `CAT/src/admin/zones/AttributeReferenceInput.tsx` and register it in
   `CAT/src/admin/index.ts` (`contracts/catalog.md` §4: `match: { referenceSource: 'catalog.attribute' }`,
   `requiredPermission: 'catalog:read'`). Reuse kit primitives: `AK/reorder/{useReorderList,ReorderControls,ReorderAnnouncer}`
   for ordering, and the existing search-input-plus-list pattern of the kit pickers (e.g.
@@ -539,7 +539,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 ### Phase 16 — The two settings and their write validator (US2, US6; FR-006, FR-026, FR-029, FR-032)
 
-- [ ] T036 [US2] [US6] Failing unit test `QR/src/backend/line-settings.test.ts` (precedent
+- [x] T036 [US2] [US6] Failing unit test `QR/src/backend/line-settings.test.ts` (precedent
   `consolidation-setting.test.ts`):
   - the two manifest entries have the codes, value types, `referenceSource`, `referenceFilter` and
     defaults of `data-model.md` §1.5;
@@ -552,7 +552,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - `resolveLineAttributeColumns()` returns the stored order and reads the **global** value only (a
     per-channel row, if one existed, is ignored);
   - `resolveKindAttribute()` returns `''` by default and reads the global value only.
-- [ ] T037 [PG] [US2] [US6] Failing contract test `CTT/quote_requests/line-settings-validator.test.ts`
+- [x] T037 [PG] [US2] [US6] Failing contract test `CTT/quote_requests/line-settings-validator.test.ts`
   (new), through `PUT` on the generic settings route (as `CTT/settings/admin-set-value.contract.test.ts` L71):
   - columns:
     - an unknown key newly added → 400 at `value[i]`;
@@ -567,7 +567,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - a channel-targeted write (`scope` naming sales channels) to either code → 400, nothing stored (N-03:
     the settings are store-wide and a per-channel value would be silently ignored);
   - module off → the validator is absent and the settings are not editable (as T046).
-- [ ] T038 [US2] [US6] Implement:
+- [x] T038 [US2] [US6] Implement:
   - the two entries and `QUOTE_REQUESTS_SETTING_CODES.{LINE_ATTRIBUTE_COLUMNS,KIND_ATTRIBUTE}` in
     `QR/src/manifest.ts`;
   - the labels in `QR/i18n/{en,pl}.json`, both languages;
@@ -671,8 +671,8 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 ### Phase 20 — Generic dividers (`document_templates`, FR-023)
 
-- [ ] T047 [P] [US5] Failing tests in `CT/document-templates.test.ts` for `documentItemDividerSchema`.
-- [ ] T048 [P] [US5] Failing tests in `DT/src/backend/rendering/items-table.test.ts`:
+- [x] T047 [P] [US5] Failing tests in `CT/document-templates.test.ts` for `documentItemDividerSchema`.
+- [x] T048 [P] [US5] Failing tests in `DT/src/backend/rendering/items-table.test.ts`:
   - sections mode: a divider before an item, one at a section's end (before the section totals), and
     one in the ungrouped section;
   - flat mode: global order, including a trailing divider;
@@ -681,7 +681,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - a registration without `dividers` renders exactly as today;
   - a divider label `'{{customerName}} <script>x</script>'` is printed literally: it never passes
     through merge-field `interpolate` (S9).
-- [ ] T049 [US5] Implement:
+- [x] T049 [US5] Implement:
   - the optional `dividers` / `sampleDividers` on the collection registration
     (`DT/src/backend/registry/document-type-registry.ts`);
   - the rows in `DT/src/backend/rendering/items-table.ts`;
@@ -693,7 +693,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 ### Phase 21 — Existing templates (FR-002 as amended, Q-8, R-12)
 
-- [ ] T050 [PG] [US1] Failing test `IT/document_templates/quote-line-description-detail-migration.test.ts`
+- [x] T050 [PG] [US1] Failing test `IT/document_templates/quote-line-description-detail-migration.test.ts`
   covering every case in `contracts/document.md` §3. Two of those cases are the amended FR-002 rule:
   - a template with `detailRow.enabled = false` is left unchanged;
   - a template with no `detailRow` is left unchanged and gets no row.
@@ -706,7 +706,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
     registry, which T053 adds. Phases 21 and 22 ship in the same PR (plan § Delivery, PR 1), and the
     validation assertion is switched on once T053 has landed, so no merge carries the migration without
     the field.
-- [ ] T051 [US1] Scaffold `migration:new -- --module document_templates --name quote_line_description_detail`,
+- [x] T051 [US1] Scaffold `migration:new -- --module document_templates --name quote_line_description_detail`,
   modelled on `DT/src/migrations/20261107T110328_document_templates_invoice_seeded_labels.ts`. The header
   states ownership, the frozen literals and the no-op `down()`. Register it and run `composer:generate`.
   The release note (A-04) is written in T076 and T077. The header explains the label choice: the
@@ -717,7 +717,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 ### Phase 22 — Quote PDF (US1, US5). Needs Block A (T009 included).
 
-- [ ] T052 [US1] [US5] Failing tests:
+- [x] T052 [US1] [US5] Failing tests:
   - `QR/src/backend/document/quote-lines.test.ts`: the field list (L246–252) gains `lineDescription`
     after `lineNote`; the item value; blank → `null`;
   - `QR/src/backend/document/data-builder.test.ts`: `lineDescription` and `separators` in the data;
@@ -728,10 +728,10 @@ standing in for the picker. R2 follows on the same branch (N-01).
     - sample dividers exist;
     - a description and a separator title holding `<script>` and `{{customerName}}` reach the PDF as
       literal text (S9).
-- [ ] T053 [US1] [US5] Implement in `QR/src/backend/document/{quote-lines,data-builder,built-in-layout,texts,sample}.ts`
+- [x] T053 [US1] [US5] Implement in `QR/src/backend/document/{quote-lines,data-builder,built-in-layout,texts,sample}.ts`
   and `quote-request-document-type.ts` (register `dividers`). `document-service.ts` loads separators
   beside `loadArrangedQuoteLines`.
-- [ ] T054 [PG] [US1] [US5] Extend `CTT/quote_requests/pdf-export.test.ts`: a quote with a description and
+- [x] T054 [PG] [US1] [US5] Extend `CTT/quote_requests/pdf-export.test.ts`: a quote with a description and
   two separators renders (200, PDF bytes). The document data the renderer received holds both. Assert
   through the module's data-capture seam if the test already has one; otherwise add a data-builder
   integration case to `IT/quote_requests/document-template-column.test.ts`.
@@ -744,7 +744,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 ### Phase 23 — Offer, and the draft view's submit body (US1, US5; FR-001, FR-002, FR-023; US2-8, US6-6)
 
-- [ ] T055 [US1] [US5] Failing tests `ST/account/quote-offer-lines.test.tsx`:
+- [x] T055 [US1] [US5] Failing tests `ST/account/quote-offer-lines.test.tsx`:
   - the description shows under its line, after the customer note, with the label "Seller's note:" /
     "Opis od sprzedawcy:" (owner decision; the PDF keeps "Description" / "Opis");
   - separators render at their positions in grouped and flat offers;
@@ -759,7 +759,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - the separator band uses the storefront tokens of `contracts/admin-ui.md` §4
     (`bg-surface-alt text-fg … border-line`) and `break-words`, so a 120-character title wraps at 360 px (U3);
   - a description and a separator title holding `<script>` and `{{customerName}}` render as text (S9).
-- [ ] T056 [US1] [US5] Implement:
+- [x] T056 [US1] [US5] Implement:
   - `storefront/lib/api/rfq.ts` types;
   - `storefront/components/line-groups/GroupedLineRows.tsx` (optional `separators`, `interleaveSeparators`);
   - `storefront/app/(account)/quote-requests/[id]/page.tsx` (L258–280);
@@ -767,7 +767,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
     sprzedawcy:");
   - the empty-group rule through `interleaveSeparators({ omitEmptyGroups: true })` from contracts; no
     local re-implementation.
-- [ ] T057 [US1] [US5] Test `ST/account/quote-draft-view-lines.test.tsx`: the body `RfqDraftView` submits
+- [x] T057 [US1] [US5] Test `ST/account/quote-draft-view-lines.test.tsx`: the body `RfqDraftView` submits
   carries neither `lineDescription` nor `separators`. That is a regression pin; no production change is
   expected.
 
