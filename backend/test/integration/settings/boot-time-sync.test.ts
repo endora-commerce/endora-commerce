@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineModuleSettingsManifest } from '@endora-commerce/contracts';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { ManifestReconciler } from '../../../src/kernel/settings/manifest-reconciler.js';
@@ -303,16 +303,19 @@ describe('boot-time manifest sync (T019)', () => {
         return rows[0]!;
       };
 
-      // The dry run's create path (`em.create`, never flushed) carries both fields.
+      // The dry run's create path (`em.create`, never flushed) carries both fields. What it
+      // builds is read off the call, since an unflushed entity need not be tracked anywhere.
+      const create = vi.spyOn(em, 'create');
       const dry = await reconciler.apply([settingsManifest, manifestWith('catalog.attribute', 'single_select')], {
         dryRun: true,
       });
+      const planned = create.mock.results
+        .map((result) => result.value as unknown)
+        .filter((entity): entity is Setting => entity instanceof Setting && entity.code.startsWith('catalog.reference'));
+      create.mockRestore();
       expect(dry.perModule.find((m) => m.moduleCode === 'catalog')!.addedSettings).toBe(2);
-      const planned = [...em.getUnitOfWork().getPersistStack()].filter(
-        (entity): entity is Setting => entity instanceof Setting && entity.code.startsWith('catalog.reference'),
-      );
       expect(
-        planned.map((s) => [s.code, s.referenceSource, s.referenceFilter]).sort(),
+        planned.map((s) => [s.code, s.referenceSource ?? null, s.referenceFilter ?? null]).sort(),
       ).toEqual([
         ['catalog.reference_list_probe', 'catalog.attribute', null],
         ['catalog.reference_probe', 'catalog.attribute', 'single_select'],
