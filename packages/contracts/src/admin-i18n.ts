@@ -13,7 +13,13 @@
 // buyer's code path for a year without anybody reading it as wrong (#234).
 
 import { z } from 'zod';
-import { SupportedLanguageSchema, type SupportedLanguage } from './platform-language.js';
+import {
+  SupportedLanguageSchema,
+  TranslationLanguageSchema,
+  type SupportedLanguage,
+  type TranslationLanguage,
+} from './platform-language.js';
+import type { MessageNodes } from './translation-messages.js';
 
 /**
  * @deprecated Use `SupportedLanguageSchema` from `platform-language.ts`. The set
@@ -39,9 +45,20 @@ export const TranslationBundleEntriesSchema = z.record(
 );
 export type TranslationBundleEntries = z.infer<typeof TranslationBundleEntriesSchema>;
 
+/**
+ * `GET /api/v1/admin/i18n/bundles?language=…` query. Any translation language
+ * by form (spec 206, B-1); whether it is **enabled** is a runtime fact the
+ * route checks, never this schema's.
+ */
+export const GetBundlesQuerySchema = z.object({
+  language: TranslationLanguageSchema,
+});
+export type GetBundlesQuery = z.infer<typeof GetBundlesQuerySchema>;
+
 /** Admin SPA boot fetch — `GET /api/v1/admin/i18n/bundles?language=…` response. */
 export const GetBundlesResponseSchema = z.object({
-  language: SupportedAdminLanguageSchema,
+  // Spec 206 — any enabled translation language, not only the shipped two.
+  language: TranslationLanguageSchema,
   // Monotonically-non-decreasing version vector. SPA refetches when its cached value is older.
   version: z.number().int().nonnegative(),
   // module_id → flat key/string map. The synthetic `core` namespace owns admin-chrome strings.
@@ -49,9 +66,13 @@ export const GetBundlesResponseSchema = z.object({
 });
 export type GetBundlesResponse = z.infer<typeof GetBundlesResponseSchema>;
 
-/** `PATCH /api/v1/admin/me/preferred-language` body. `null` reverts to the platform default. */
+/**
+ * `PATCH /api/v1/admin/me/preferred-language` body. `null` reverts to the
+ * platform default. Any translation language by form (spec 206, FR-013); one
+ * that is not enabled is the route's 422 `TRANSLATION_LANGUAGE_DISABLED`.
+ */
 export const PatchPreferredLanguageBodySchema = z.object({
-  preferredLanguage: SupportedAdminLanguageSchema.nullable(),
+  preferredLanguage: TranslationLanguageSchema.nullable(),
 });
 export type PatchPreferredLanguageBody = z.infer<typeof PatchPreferredLanguageBodySchema>;
 
@@ -67,7 +88,8 @@ export type UnsupportedLanguageError = z.infer<typeof UnsupportedLanguageErrorSc
 // ---------------------------------------------------------------------------
 
 export const I18nCoverageLanguageSchema = z.object({
-  languageCode: SupportedAdminLanguageSchema,
+  /** A translation language (spec 206): English, Polish or an activated one. */
+  languageCode: TranslationLanguageSchema,
   totalKeysSeen: z.number().int().nonnegative(),
   missingCount: z.number().int().nonnegative(),
   missingKeys: z.array(z.string()),
@@ -91,7 +113,7 @@ export type I18nCoverageResponse = z.infer<typeof I18nCoverageResponseSchema>;
 export const I18nCoverageQuerySchema = z.object({
   module: z.union([z.string(), z.array(z.string())]).optional(),
   language: z
-    .union([SupportedAdminLanguageSchema, z.array(SupportedAdminLanguageSchema)])
+    .union([TranslationLanguageSchema, z.array(TranslationLanguageSchema)])
     .optional(),
   includeKeys: z.enum(['missing', 'all']).default('missing').optional(),
 });
@@ -123,7 +145,42 @@ export interface AdminI18nTranslatePort {
   translate(
     moduleId: string,
     key: string,
-    language: SupportedAdminLanguage,
+    language: TranslationLanguage,
     params?: Record<string, string | number>,
+    options?: TranslateOptions,
   ): Promise<string>;
+  /**
+   * Spec 206 (FR-015) — a plural group resolved as one unit: the form for
+   * `count` under the rules of the language that answered, `{count}` filled
+   * in. Required, not optional: `lazyPort`'s proxy answers every property, so
+   * an optional method could be neither detected nor safely called (D-97.3).
+   */
+  translatePlural(
+    moduleId: string,
+    baseKey: string,
+    count: number,
+    language: TranslationLanguage,
+    params?: Record<string, string | number>,
+    options?: TranslateOptions,
+  ): Promise<string>;
+  /**
+   * Spec 206 (message-format contract § 6) — the effective text as nodes for a
+   * renderer that writes the markup itself. Required, as above.
+   */
+  translateRich(
+    moduleId: string,
+    key: string,
+    language: TranslationLanguage,
+    options?: TranslateOptions,
+  ): Promise<MessageNodes>;
+}
+
+/**
+ * Options of a backend-side lookup (spec 206, research R16). `channel`
+ * absent → the reader's channel inside a request, instance scope outside one
+ * and on the admin API; a sales-channel id → that channel's wording; `null` →
+ * instance wording.
+ */
+export interface TranslateOptions {
+  readonly channel?: string | null;
 }

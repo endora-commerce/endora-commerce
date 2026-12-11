@@ -117,15 +117,15 @@ subpath), `_i18n/package.json` exports, `_i18n/src/manifest.ts` (palette action,
 `_i18n/i18n/`, `_i18n/docs/` + PL mirror, `admin/test/modules/_i18n/` · **FRs**: FR-010–FR-012,
 FR-020–FR-026, FR-033, FR-043, FR-044, FR-063 · US1–US6, US9.
 
-- [ ] T040 [WP-4] Designer pass (`endora-commerce-designer`, `.claude/skills/ux-laws/SKILL.md`) on the list, scope and language pickers, side panel, inheritance badges, plural fields, tag/placeholder chips; record decisions in the PR.
-- [ ] T041 [P] [WP-4] [FR-021, FR-022] Failing tests: list renders, filters and search drive the query; scope picker shows active channels; language picker shows native label and completeness.
-- [ ] T042 [P] [WP-4] [FR-024, FR-025, US3, US5] Failing tests: plural fields per target-language category (`pl` 4, `en` 2, `ja` 1); previews; placeholder and tag chips insert tokens; client-side `validateOverride` shows findings before save.
-- [ ] T043 [P] [WP-4] [FR-023, FR-044] Failing tests: revert/reset/review/delete-orphan flows; version-conflict state shows current text.
-- [ ] T044 [P] [WP-4] [FR-026] Failing tests: palette action present for `translations:read`, absent without it; `check:action-route-permissions`.
-- [ ] T045 [P] [WP-4] Accessibility test (axe) of the page and side panel.
-- [ ] T046 [WP-4] Implement the screen from admin-kit primitives; English source shown for a language with no shipped text; channel note on every key.
-- [ ] T047 [WP-4] Package `./admin` export, admin registration, `composer:generate`, `manifests:generate`, `pnpm install --lockfile-only`.
-- [ ] T048 [WP-4] Operator docs page (EN + PL), upgrade note (operators): the screen. Changeset.
+- [ ] T040 [WP-4] Designer pass (`endora-commerce-designer`, `.claude/skills/ux-laws/SKILL.md`) on the list, scope and language pickers, side panel, inheritance badges, plural fields, tag/placeholder chips; record decisions in the PR. *(Open: the screen was built against `ux-laws` by the implementing session and its decisions are in the PR; the `endora-commerce-designer` pass itself has not run.)*
+- [x] T041 [P] [WP-4] [FR-021, FR-022] Failing tests: list renders, filters and search drive the query; scope picker shows active channels; language picker shows native label and completeness.
+- [x] T042 [P] [WP-4] [FR-024, FR-025, US3, US5] Failing tests: plural fields per target-language category (`pl` 4, `en` 2, `ja` 1); previews; placeholder and tag chips insert tokens; client-side `validateOverride` shows findings before save.
+- [x] T043 [P] [WP-4] [FR-023, FR-044] Failing tests: revert/reset/review/delete-orphan flows; version-conflict state shows current text.
+- [x] T044 [P] [WP-4] [FR-026] Failing tests: palette action present for `translations:read`, absent without it; `check:action-route-permissions`.
+- [x] T045 [P] [WP-4] Accessibility test (axe) of the page and side panel.
+- [x] T046 [WP-4] Implement the screen from admin-kit primitives; English source shown for a language with no shipped text; channel note on every key.
+- [x] T047 [WP-4] Package `./admin` export, admin registration, `composer:generate`, `manifests:generate`, `pnpm install --lockfile-only`.
+- [x] T048 [WP-4] Operator docs page (EN + PL), upgrade note (operators): the screen. Changeset.
 
 **Verify**: `pnpm --filter admin exec vitest run test/modules/_i18n`; `pnpm --filter backend run i18n:hardcoded`;
 `pnpm --filter backend run check:text-budget`; `pnpm --filter backend run check:action-route-permissions`.
@@ -158,14 +158,26 @@ FR-020–FR-026, FR-033, FR-043, FR-044, FR-063 · US1–US6, US9.
 any other out-of-request `translate()` caller found by T060 · **FRs**: FR-002, FR-008(c), FR-039 (mail),
 FR-055 · US2-5.
 
-- [ ] T060 [WP-6] Inventory: every `adminI18nService` / `AdminI18nTranslatePort` caller; classify in-request (nothing to do) vs out-of-request with a record channel (pass it) vs admin-addressed (instance); record the table in the PR.
-- [ ] T061 [P] [WP-6] [FR-008] Failing tests per out-of-request sender: a channel override is used for a record on that channel, the instance text for another.
-- [ ] T062 [P] [WP-6] [FR-055] Failing test: palette labels change after an instance override event; a channel-scope event does not drop the cache.
-- [ ] T063 [P] [WP-6] [FR-039] Failing test: the contact-form mail renders a tagged fixture key as escaped HTML and plain text.
-- [ ] T064 [WP-6] Implement: pass `options.channel`; `admin_actions` subscribes to `i18n.translations.changed`; mail paths use `translateRich` + `renderHtml`/`renderPlain`. Changesets.
+- [x] T060 [WP-6] Inventory: every `adminI18nService` / `AdminI18nTranslatePort` caller; classify in-request (nothing to do) vs out-of-request with a record channel (pass it) vs admin-addressed (instance); record the table in the PR.
+- [x] T061 [P] [WP-6] [FR-008] Failing tests per out-of-request sender: a channel override is used for a record on that channel, the instance text for another.
+- [x] T062 [P] [WP-6] [FR-055] Failing test: palette labels change after an instance override event; a channel-scope event does not drop the cache.
+- [x] T063 [P] [WP-6] [FR-039] Failing test: the contact-form mail renders a tagged fixture key as escaped HTML and plain text.
+- [x] T064 [WP-6] Implement: pass `options.channel`; `admin_actions` subscribes to `i18n.translations.changed`; mail paths use `translateRich` + `renderHtml`/`renderPlain`. Changesets.
 
 **Verify**: targeted module tests for each touched module;
 `pnpm --filter backend exec vitest run test/integration/customer_notifications test/integration/admin_actions`.
+
+**As built (WP-6)**: the T060 inventory is in the PR. FR-008's last sentence decides three senders the
+task list did not name: the contact-form e-mail, the forms shop notification and the
+organization-registration e-mail go to the shop's recipients and are asked for instance wording
+explicitly (the contact form and the registration e-mail are sent inside a buyer's request, whose
+ambient scope would be its channel). The ruling on the palette widened
+`GET /api/v1/admin/admin-actions` and global search to every enabled language, through
+`isEnabledTranslationLanguage` on the kernel barrel. Documents (order, invoice and quote PDFs) and
+rich rendering of the forms e-mails are left for a follow-up, #2444. After review: the in-code order confirmation
+passes the order's channel; an invitation's role label passes the channel its accept link is built
+on; `_i18n` announces a full drop as `scope: 'all'`, and the palette keeps no result a change
+overtook and expires its snapshots after five minutes.
 
 ---
 

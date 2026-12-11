@@ -74,6 +74,7 @@ export function buildStaticRegistry(
       ...(e.uninstallHook ? { uninstallHook: e.uninstallHook } : {}),
       ...(e.lifecycleParticipant ? { lifecycleParticipant: e.lifecycleParticipant } : {}),
       ...(e.recentActivity ? { recentActivity: e.recentActivity } : {}),
+      ...(e.origin ? { origin: e.origin } : {}),
     });
   }
   // `specs/187-side-table-extensions/` FR-004 (T028) — the static side-table

@@ -1,4 +1,4 @@
-import { ERROR_CODES, type CustomerNotification as CustomerNotificationDto, type SupportedLanguage } from '@endora-commerce/contracts';
+import { ERROR_CODES, type CustomerNotification as CustomerNotificationDto, type SupportedLanguage, type TranslateOptions } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type {
   CustomerNotification,
@@ -71,6 +71,7 @@ export type TranslateMessage = (
   key: string,
   language: SupportedLanguage,
   params?: Record<string, string | number>,
+  options?: TranslateOptions,
 ) => Promise<string>;
 
 export interface CustomerNotificationServiceDeps {
@@ -108,7 +109,7 @@ export class CustomerNotificationService {
     const last = shown[shown.length - 1];
     const nextCursor =
       rows.length > page.limit && last !== undefined ? encodeCursor({ createdAt: last.createdAt, id: last.id }) : null;
-    const items = await Promise.all(shown.map((row) => this.#render(row, reader.language)));
+    const items = await Promise.all(shown.map((row) => this.#render(row, reader)));
     return { items, nextCursor, unreadCount };
   }
 
@@ -123,7 +124,7 @@ export class CustomerNotificationService {
     if (visibility === null) throw notFound();
     const row = await this.deps.store.findVisible(visibility, id);
     if (row === null) throw notFound();
-    return this.#render(row, reader.language);
+    return this.#render(row, reader);
   }
 
   async unreadCount(reader: NotificationReader): Promise<number> {
@@ -166,13 +167,13 @@ export class CustomerNotificationService {
     };
   }
 
-  async #render(row: CustomerNotification, language: SupportedLanguage): Promise<CustomerNotificationDto> {
-    const title = await this.#translated(row.titleMessage, row.title, language);
+  async #render(row: CustomerNotification, reader: NotificationReader): Promise<CustomerNotificationDto> {
+    const title = await this.#translated(row.titleMessage, row.title, reader);
     const body =
       row.body === null || row.body === undefined
         ? null
         : row.bodyMessage
-          ? await this.#translated(row.bodyMessage, row.body, language)
+          ? await this.#translated(row.bodyMessage, row.body, reader)
           : row.body;
     return {
       id: row.id,
@@ -187,12 +188,21 @@ export class CustomerNotificationService {
     };
   }
 
+  /**
+   * Spec 206 (FR-008, research R16) — worded for the channel the entry is read
+   * on, which is the reader's resolved channel also for an entry shown on every
+   * channel. Named explicitly: under impersonation the request's actor is an
+   * administrator, whose ambient scope is instance wording, and the buyer's
+   * page must read the same either way.
+   */
   async #translated(
     message: StoredCustomerNotificationMessage,
     fallback: string,
-    language: SupportedLanguage,
+    reader: NotificationReader,
   ): Promise<string> {
-    const answer = await this.deps.translate(message.scope, message.key, language, message.params);
+    const answer = await this.deps.translate(message.scope, message.key, reader.language, message.params, {
+      channel: reader.salesChannelId,
+    });
     // `_i18n` answers the `<scope>.<key>` placeholder for a key no bundle holds,
     // after its own English rung; the stored sentence is better than a key.
     return answer === `${message.scope}.${message.key}` ? fallback : answer;

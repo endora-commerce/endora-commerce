@@ -99,14 +99,14 @@ export const manifest = defineModuleManifest({
    * well, which surprises twice over: not here, and not `ksef` either.
    * `MFA_SOCIAL_LAST_CREDENTIAL` is `mfa`'s. And `SETTING_SECRET_KEY_MISSING` is
    * `settings`' (!1133) although it is raised out of a secret codec that
-   * `@endora-commerce/platform`, this module and `ksef` each ship a byte-identical
-   * copy of — see `services/secret-value-codec.ts`, whose own header calls the
-   * duplication debt. This module raises two codes it does not own in the other
-   * direction, and declares neither: `VERSION_CONFLICT`, in the
-   * optimistic-concurrency guard of `update-configuration.command.ts`, which
-   * routes to `core`; and that same `SETTING_SECRET_KEY_MISSING`, in
-   * `services/secret-key-refusal.ts`, which is what turns this module's copy of
-   * the codec's two key faults into an answer naming the variable instead of a
+   * `@endora-commerce/platform`, this module and `ksef` each ship one of — see
+   * `services/secret-value-codec.ts`, which builds on the kernel's key ring and
+   * keeps only its own envelope and location. This module raises two codes it
+   * does not own in the other direction, and declares neither:
+   * `VERSION_CONFLICT`, in the optimistic-concurrency guard of
+   * `update-configuration.command.ts`, which routes to `core`; and that same
+   * `SETTING_SECRET_KEY_MISSING`, in `services/secret-key-refusal.ts`, which is
+   * what turns this module's codec's two key faults into an answer naming the variable instead of a
    * bare `500 INTERNAL`. Re-routing any of this is out of scope (§6.5); disagreement belongs in
    * `specs/082-error-code-ownership/rulings.md` §9.
    *

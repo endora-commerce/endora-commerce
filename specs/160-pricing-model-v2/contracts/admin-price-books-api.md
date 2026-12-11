@@ -11,7 +11,11 @@ Common rules:
 
 - Permissions: reads `price_lists:read`, writes `price_lists:write` (manifest codes unchanged).
 - Every write runs through `CommandBus.run` with an audit entry on `objectType: 'price_list'`
-  (before/after state), and bumps `PricingGeneration` **after** commit (FR-035, P0's seam).
+  (before/after state), and bumps `PricingGeneration` **after** commit (FR-035, P0's seam). Since
+  #470 stage 5 the entry holds names and structure only (`changedFields`, counts, ids, codes,
+  dates, `valueChangeId`), never the name, priority, audience members, multiplier or a row's price
+  and quantity window; the allowlist is `PRICE_LISTS_AUDIT_KEYS`
+  (`packages/modules/price_lists/src/backend/services/price-book-audit-state.ts`).
 - Sales-representative scope (FR-034): an organization-set book with any member outside the caller's
   scope answers exactly as a missing book on every route below (`404`, as for an unknown id), and is
   absent from lists and counts; everyone and customer-group books are read-only for a representative
@@ -120,8 +124,8 @@ stage 2); older audit entries are not served here (O-4).
 | Method + path | Query | Answer |
 | --- | --- | --- |
 | `GET /api/v1/admin/price-books/:id/price-history` | `limit`, `cursor` | `PriceBookHistoryChange[]`, newest first `(at desc, id desc)`: `id, action, actor, at, headerBefore, headerAfter, lineCount` |
-| `GET /api/v1/admin/price-books/:id/price-history/:changeId/lines` | `limit`, `cursor` | `PriceBookHistoryLine[]` of one change, `seq` ascending |
-| `GET /api/v1/admin/price-books/:id/price-history/products/:productId` | `limit`, `cursor` | `PriceBookHistoryProductLine[]`: the product's own lines **and its variants'**, `(at desc, changeId desc, seq asc)`, each with `changeId, at, action, actor`. Category, attribute and all-products lines are not a product's and are not included |
+| `GET /api/v1/admin/price-books/:id/price-history/:changeId/lines` | `limit`, `cursor`, `lang` | `PriceBookHistoryLine[]` of one change, `seq` ascending |
+| `GET /api/v1/admin/price-books/:id/price-history/products/:productId` | `limit`, `cursor`, `lang` | `PriceBookHistoryProductLine[]`: the product's own lines **and its variants'**, `(at desc, changeId desc, seq asc)`, each with `changeId, at, action, actor`. Category, attribute and all-products lines are not a product's and are not included |
 
 - **Permission and scope:** `price_lists:read`. The book is loaded as `GET /:id` loads it, so a book
   out of the caller's reach is `404 NOT_FOUND`, identical to an unknown id. Every read filters by that
@@ -151,8 +155,13 @@ stage 2); older audit entries are not served here (O-4).
   are the row price union (`fixed | percent | amount`), `null` on an added line's before side and a
   removed line's after side. Amounts are the stored decimal strings (`0.0125`, `-1.2345`), never
   rounded.
-- **Ids only.** Labels (products, variants, categories, organizations, a deleted entity's fallback)
-  are the admin panel's (#470 stage 4).
+- **Labels** (the stage 3 amendment made with stage 4): every line carries `labels`, the
+  `PriceBookRow` labels `{productName, productSku, variantLabel, variantSku, categoryPath,
+  attributeLabel, attributeValueLabel}`, resolved as `GET …/:id/rows` resolves them — one read per
+  target kind for the page, in the label language (`?lang=`, else the caller's own). A soft-deleted
+  product keeps its name; a target gone from the catalogue has `null` names and its line is still
+  served. Header sides carry ids: organization and customer-group names are the admin panel's,
+  read through the `targets/*` routes under the caller's reach.
 
 ## Removed (same release)
 

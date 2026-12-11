@@ -129,6 +129,7 @@ export class ProductFeedService {
     if (feed.tokenHash == null || feed.tokenRevokedAt != null) return null;
     return decryptFeedToken(
       feed.tokenSecret,
+      { feedId: feed.id },
       this.deps.tokenEncryptionKey,
       this.deps.previousTokenEncryptionKeys ?? [],
     );

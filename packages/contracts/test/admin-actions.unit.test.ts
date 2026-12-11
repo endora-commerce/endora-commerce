@@ -214,8 +214,10 @@ describe('GetAdminActionsQuerySchema', () => {
     expect(() => GetAdminActionsQuerySchema.parse({})).toThrow();
   });
 
-  it('rejects an unsupported language', () => {
-    expect(() => GetAdminActionsQuerySchema.parse({ language: 'xx' })).toThrow();
+  // Spec 206 — any translation language by form; whether it is enabled is the route's check.
+  it('rejects a value that is not a language code', () => {
+    expect(() => GetAdminActionsQuerySchema.parse({ language: 'xx-YY' })).toThrow();
+    expect(() => GetAdminActionsQuerySchema.parse({ language: 'EN' })).toThrow();
   });
 });
 

@@ -2,7 +2,7 @@ import type {
   AdminSearchFieldDescriptor,
   AdminSearchProvider,
   AdminSearchProviderQuery,
-  SupportedAdminLanguage,
+  TranslationLanguage,
 } from '@endora-commerce/contracts';
 
 /** What the Sales Opportunity record type offers global search (`specs/150-admin-global-search/` FR-022). */
@@ -34,7 +34,7 @@ export interface OpportunityAdminSearchRow {
 export interface OpportunityAdminSearchProviderDeps {
   search(
     query: OpportunityAdminSearchQuery,
-    language: SupportedAdminLanguage,
+    language: TranslationLanguage,
   ): Promise<{ rows: OpportunityAdminSearchRow[]; hasMore: boolean }>;
 }
 

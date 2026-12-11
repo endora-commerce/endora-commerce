@@ -5,9 +5,11 @@ import type {
   AdminI18nTranslatePort,
   KnownIconName,
   PermissionReadPort,
-  SupportedAdminLanguage,
+  TranslateOptions,
+  TranslationLanguage,
+  TranslationsChangedEventPayload,
 } from '@endora-commerce/contracts';
-import { parseBundleKeywords } from '@endora-commerce/contracts';
+import { LANGUAGE_FALLBACK, parseBundleKeywords } from '@endora-commerce/contracts';
 import { inProcessCaches } from '@endora-commerce/platform/kernel';
 
 /**
@@ -63,7 +65,20 @@ import { inProcessCaches } from '@endora-commerce/platform/kernel';
  * subscriber, in this process, drops it on receipt. Naming the Redis channel
  * here (as this file used to) made a transport detail this module's business,
  * for a payload it never read.
+ *
+ * **A third drops it: an operator's translation override** (spec 206, FR-055).
+ * Neither of the two above moves when an administrator edits a label on
+ * Settings → Translations, so `_i18n` announces `i18n.translations.changed` in
+ * every process and {@link AdminActionsService.onTranslationsChanged} drops the
+ * snapshots of the language that changed — every language when it is English,
+ * which every other language falls back to key by key. The palette is an admin
+ * surface and reads instance wording only (research R16), so a channel change
+ * and a storefront change leave it alone; the lookups name instance scope
+ * explicitly, because a cached palette must never hold another reader's text.
  */
+
+/** Every palette lookup is instance wording (spec 206, FR-008: an admin surface). */
+const INSTANCE_WORDING: TranslateOptions = { channel: null };
 
 interface ModuleActionRow {
   module_id: string;
@@ -115,6 +130,20 @@ export interface AdminActionsServiceDeps {
    * no presence state to resolve at all.
    */
   presence?: ModulePresenceProbe;
+  /** The clock the cache's time to live is read against; `Date.now` by default. */
+  now?: () => number;
+}
+
+/**
+ * How long a palette snapshot is served before it is rebuilt (spec 206, WP-6
+ * review): a backstop for a change announcement this process never heard —
+ * the drops above are what keep it right, this only bounds how wrong it can be.
+ */
+export const ADMIN_ACTIONS_CACHE_TTL_MS = 5 * 60 * 1000;
+
+interface CachedPalette {
+  readonly result: ListVisibleResult;
+  readonly expiresAt: number;
 }
 
 /**
@@ -173,7 +202,15 @@ export class AdminActionsService {
   private readonly i18nService: AdminI18nTranslatePort;
   private readonly permissionService: Pick<PermissionReadPort, 'listPermissions'>;
   private readonly presence: ModulePresenceProbe;
-  private readonly cache = new Map<string, ListVisibleResult>();
+  private readonly cache = new Map<string, CachedPalette>();
+  /**
+   * Moves on every drop. A build records it before it reads and stores its
+   * result only if it has not moved, so a build that a change overtook — the
+   * override committed between its lookups and its store — is served once and
+   * never kept (spec 206, WP-6 review).
+   */
+  private generation = 0;
+  private readonly now: () => number;
   /** Presence generation every snapshot currently in {@link cache} was built under. */
   private cachedPresenceVersion: number;
   /** Counts service work so tests can assert cache hits / misses. */
@@ -184,6 +221,7 @@ export class AdminActionsService {
     this.em = deps.em;
     this.i18nService = deps.i18nService;
     this.permissionService = deps.permissionService;
+    this.now = deps.now ?? Date.now;
     this.presence = deps.presence ?? {
       isPlatformAvailable: (): boolean => true,
       isActivated: (): boolean => true,
@@ -224,7 +262,33 @@ export class AdminActionsService {
    * by the presence-version comparison in {@link listVisibleForOperator}.
    */
   invalidate(): void {
+    this.generation += 1;
     this.cache.clear();
+    this.stats.invalidations += 1;
+  }
+
+  /**
+   * Spec 206 (FR-055) — an override changed wording somewhere. Drops the
+   * snapshots it can have made stale: the language's own, or every language's
+   * for English, and everything for a full drop (`scope: 'all'`). Ignores a
+   * channel-scope change and a storefront change, which no palette text is
+   * read from.
+   */
+  onTranslationsChanged(change: TranslationsChangedEventPayload): void {
+    if (change.scope === 'all') {
+      this.invalidate();
+      return;
+    }
+    if (change.surface !== 'platform' || change.scope !== 'instance') return;
+    if (change.language === LANGUAGE_FALLBACK) {
+      this.invalidate();
+      return;
+    }
+    const prefix = `${change.language}::`;
+    this.generation += 1;
+    for (const key of [...this.cache.keys()]) {
+      if (key.startsWith(prefix)) this.cache.delete(key);
+    }
     this.stats.invalidations += 1;
   }
 
@@ -237,7 +301,7 @@ export class AdminActionsService {
    * `requiredPermission` (if any) must be present in the role's array.
    */
   async listVisibleForOperator(args: {
-    language: SupportedAdminLanguage;
+    language: TranslationLanguage;
     adminUserId: string;
   }): Promise<ListVisibleResult> {
     // Issue #225 — before anything is served from the snapshot, ask whether the
@@ -253,13 +317,14 @@ export class AdminActionsService {
       this.invalidate();
     }
 
+    const generation = this.generation;
     const permissions = await this.permissionService.listPermissions(args.adminUserId);
     const fingerprint = fingerprintPermissions(permissions);
     const cacheKey = `${args.language}::${fingerprint}`;
     const cached = this.cache.get(cacheKey);
-    if (cached) {
+    if (cached && cached.expiresAt > this.now()) {
       this.stats.cacheHits += 1;
-      return cached;
+      return cached.result;
     }
 
     this.stats.dbHits += 1;
@@ -305,6 +370,8 @@ export class AdminActionsService {
         row.module_id,
         row.label_key,
         args.language,
+        undefined,
+        INSTANCE_WORDING,
       );
       let description: string | null = null;
       if (row.description_key) {
@@ -312,6 +379,8 @@ export class AdminActionsService {
           row.module_id,
           row.description_key,
           args.language,
+          undefined,
+          INSTANCE_WORDING,
         );
         // The resolver returns `${moduleId}.${key}` as a placeholder when
         // the key is missing — surface that as `null` rather than a
@@ -339,7 +408,11 @@ export class AdminActionsService {
     });
 
     const result: ListVisibleResult = { actions: resolved, registryVersion };
-    this.cache.set(cacheKey, result);
+    // A drop since this build began means what it read may be stale: answer
+    // it, keep nothing.
+    if (generation === this.generation) {
+      this.cache.set(cacheKey, { result, expiresAt: this.now() + ADMIN_ACTIONS_CACHE_TTL_MS });
+    }
     return result;
   }
 
@@ -350,10 +423,10 @@ export class AdminActionsService {
    * the `moduleId.key` placeholder contributes nothing, as a missing
    * `descriptionKey` does above.
    */
-  private async keywordsOf(row: ModuleActionRow, language: SupportedAdminLanguage): Promise<string[]> {
+  private async keywordsOf(row: ModuleActionRow, language: TranslationLanguage): Promise<string[]> {
     const declared = Array.isArray(row.keywords) ? row.keywords : [];
     if (!row.keywords_key) return declared;
-    const value = await this.i18nService.translate(row.module_id, row.keywords_key, language);
+    const value = await this.i18nService.translate(row.module_id, row.keywords_key, language, undefined, INSTANCE_WORDING);
     if (value === `${row.module_id}.${row.keywords_key}`) return declared;
     return [...new Set([...declared, ...parseBundleKeywords(value)])];
   }

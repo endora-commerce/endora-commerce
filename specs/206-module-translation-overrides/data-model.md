@@ -1,6 +1,6 @@
 # Data model: Operator-editable module translations
 
-Owner of everything below: `_i18n` (`packages/modules/_i18n`). Both tables are `@GlobalEntity()`
+Owner of everything below: `_i18n` (`packages/modules/_i18n`). Every table is `@GlobalEntity()`
 (platform-global, Principle XI: instance configuration, no organization axis; `research.md` § R2).
 Migrations are scaffolded with `pnpm --filter backend run migration:new` in `_i18n`'s
 `src/migrations/` — no numbers here (`specs/conventions/module-migrations.md`). Each table arrives
@@ -19,6 +19,7 @@ with the work package that first needs it, in its own migration.
 | `shape` | varchar(8) | no | `message` · `plural` |
 | `forms` | jsonb | no | `message`: `{ "other": "…" }`. `plural`: one entry per CLDR category of `language` (`pl`: `one`, `few`, `many`, `other`) |
 | `base_hash` | char(64) | no | sha256 of the canonical inherited text at save time (`research.md` § R6) |
+| `base_forms_at_save` | jsonb | yes | the inherited text `base_hash` was taken from, `{ "other": "…" }` for a message (WP-3). Written by `.set`, re-recorded by `.reviewed`; the editor serves it as `previousBase` of a `base_changed` override. `null` on a row saved before WP-3 |
 | `status` | varchar(16) | no | `current` · `base_changed` · `incompatible` · `orphaned`; default `current`; re-derived, never written by a client |
 | `revision` | integer | no | starts at 1, +1 per write; optimistic concurrency (`VERSION_CONFLICT`) |
 | `created_at` | timestamptz | no | |
@@ -34,8 +35,12 @@ Constraints and indexes:
 - index `(surface, language, sales_channel_id)` — the snapshot and channel-delta builds;
 - check `shape in ('message','plural')`, `status in (…)`, `surface in (…)`.
 
-Sequence `translation_overrides_revision_seq` — bumped by every committed override Command; its value
-is the **override revision** in the cache key (`plan.md` § Cache design).
+Table `translation_override_revision` (WP-3) — one row (`id = 1`, `value bigint`), bumped with
+`update … returning` inside every override Command's transaction; its value is the **override
+revision** in the cache key (`plan.md` § Cache design). It replaced WP-2's sequence
+`translation_overrides_revision_seq`, which advanced outside the writing transaction: a snapshot read
+in between paired the old rows with the new revision. The snapshot now reads the counter and the
+instance rows in one statement.
 
 Audit: every write is a Command (`plan.md` § Commands); the row is platform-global, so
 `stateBefore` / `stateAfter` carry the full row including texts (`specs/conventions/audit-state.md`).
