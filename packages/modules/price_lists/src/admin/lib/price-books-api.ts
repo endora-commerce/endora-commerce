@@ -3,6 +3,9 @@ import {
   adminProductVariantsResponseSchema,
   basePricesDryRunResponseSchema,
   precedenceViewSchema,
+  priceBookHistoryChangesResponseSchema,
+  priceBookHistoryLinesResponseSchema,
+  priceBookHistoryProductLinesResponseSchema,
   priceBookLinesResponseSchema,
   priceBookListResponseSchema,
   priceBookProductLinesResponseSchema,
@@ -26,6 +29,9 @@ import {
   type PriceBookBatchRowInput,
   type PriceBookCreate,
   type PriceBookDuplicate,
+  type PriceBookHistoryChangesResponse,
+  type PriceBookHistoryLinesResponse,
+  type PriceBookHistoryProductLinesResponse,
   type PriceBookLinesResponse,
   type PriceBookListResponse,
   type PriceBookPatch,
@@ -158,6 +164,15 @@ export interface PriceBooksApi {
   precedence(): Promise<PrecedenceView>;
   showListPrice(): Promise<boolean>;
   setShowListPrice(value: boolean): Promise<boolean>;
+  /**
+   * Issue #470 stage 4 — the book's own price history, keyset-paged: `cursor`
+   * is the previous page's, `null` for the first page.
+   */
+  readonly history: {
+    changes(id: string, cursor: string | null): Promise<PriceBookHistoryChangesResponse>;
+    lines(id: string, changeId: string, cursor: string | null): Promise<PriceBookHistoryLinesResponse>;
+    product(id: string, productId: string, cursor: string | null): Promise<PriceBookHistoryProductLinesResponse>;
+  };
   readonly targets: {
     currencies(): Promise<PriceBookTargetCurrency[]>;
     salesChannels(currency?: string): Promise<PriceBookTargetSalesChannel[]>;
@@ -286,6 +301,20 @@ export function createPriceBooksApi(client: PriceBooksTransport): PriceBooksApi 
     productVariants: async (productId) => {
       const answer = await get(`/api/v1/admin/catalog/products/${encodeURIComponent(productId)}/variants`, adminProductVariantsResponseSchema);
       return answer.data.map((v) => ({ id: v.id, sku: v.sku }));
+    },
+    history: {
+      changes: (id, cursor) =>
+        get(`${book(id)}/price-history${query([['cursor', cursor ?? undefined]])}`, priceBookHistoryChangesResponseSchema),
+      lines: (id, changeId, cursor) =>
+        get(
+          `${book(id)}/price-history/${encodeURIComponent(changeId)}/lines${query([['cursor', cursor ?? undefined]])}`,
+          priceBookHistoryLinesResponseSchema,
+        ),
+      product: (id, productId, cursor) =>
+        get(
+          `${book(id)}/price-history/products/${encodeURIComponent(productId)}${query([['cursor', cursor ?? undefined]])}`,
+          priceBookHistoryProductLinesResponseSchema,
+        ),
     },
     targets: {
       currencies: async () => items(await get(`${BASE}/targets/currencies`, priceBookTargetCurrenciesResponseSchema)),

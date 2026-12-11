@@ -321,6 +321,13 @@ export function registerModule(ctx: ModuleContext): void {
             publishChange: (change) => translationSnapshotStore.publishChange(change),
             deriveStatuses: (scope) => ctx.cradle<AdminI18nCradle>().overrideStatusDeriver.run(scope),
             revalidateStorefront: (change) => revalidateStorefront(ctx, change),
+            onAfterCommitFailed: (err, override) => {
+              ctx.log.warn(
+                { err, override },
+                `[i18n] override ${override.namespace}.${override.key} in "${override.language}" was saved; ` +
+                  'the work after its commit (announcement or status re-derivation) did not finish',
+              );
+            },
           }),
       )
       .singleton(),

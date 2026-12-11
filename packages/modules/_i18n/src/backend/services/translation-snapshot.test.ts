@@ -193,3 +193,50 @@ describe('TranslationSnapshotStore — only enabled languages get a snapshot', (
     expect(reads).toBe(1);
   });
 });
+
+/**
+ * Spec 206 (FR-055, WP-6 review) — a full drop is announced too. A derived cache (the palette)
+ * cannot see a Redis reconnect, an unreadable message or a reset after a reconcile, so each of
+ * them emits `i18n.translations.changed` with `scope: 'all'`, on which the consumer drops
+ * everything.
+ */
+describe('TranslationSnapshotStore — a full drop announces scope all', () => {
+  function storeWithEvents(): { store: TranslationSnapshotStore; events: unknown[] } {
+    const events: unknown[] = [];
+    const store = new TranslationSnapshotStore({
+      em: () => ({ execute: async () => [] }) as unknown as EntityManager,
+      emit: (event) => events.push(event),
+    });
+    return { store, events };
+  }
+
+  it('on a message it cannot read', () => {
+    const { store, events } = storeWithEvents();
+    store.handleMessage('not json');
+    expect(events).toEqual([{ scope: 'all' }]);
+  });
+
+  it('on a reset published after a reconcile', async () => {
+    const { store, events } = storeWithEvents();
+    await store.publishReset();
+    expect(events).toEqual([{ scope: 'all' }]);
+  });
+
+  it('on a reconnect of the subscriber', async () => {
+    const { store, events } = storeWithEvents();
+    const listeners = new Map<string, (...args: never[]) => void>();
+    const subscriber = {
+      status: 'ready',
+      on: (event: string, listener: (...args: never[]) => void) => {
+        listeners.set(event, listener);
+        return subscriber;
+      },
+      once: () => subscriber,
+      subscribe: async () => 1,
+    };
+    await store.start(subscriber as never);
+    events.length = 0;
+    listeners.get('ready')!();
+    expect(events).toEqual([{ scope: 'all' }]);
+  });
+});

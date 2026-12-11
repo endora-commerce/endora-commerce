@@ -14,6 +14,7 @@ import {
   type PriceBookHistoryProductLine,
   type PriceBookHistoryProductLinesResponse,
   type PriceBookHistoryQuery,
+  type PriceBookRowLabels,
   type PriceBookRowPrice,
 } from '@endora-commerce/contracts';
 import { HttpError, decodeCursor, encodeCursor } from '@endora-commerce/platform/http';
@@ -43,13 +44,15 @@ import type { PriceBookScope } from './price-book-scope.js';
  * - **Organization ids a scoped reader may not see** are dropped from each
  *   side's audience and counted in `withheldMemberCount` (ruling 5).
  * - **Actors** are resolved once per page of distinct admin ids (ruling 3).
- *
- * Ids only: labels are stage 4's.
+ * - **Labels** (the stage 3 amendment made with stage 4): every line names
+ *   what it priced as the book grid does, through `PriceBookReads.label`, one
+ *   batched lookup per page, in the caller's label language. A target gone
+ *   from the catalogue keeps its line, with `null` names.
  */
 
 export interface PriceBookHistoryDeps {
   emFactory: () => EntityManager;
-  reads: Pick<PriceBookReads, 'header'>;
+  reads: Pick<PriceBookReads, 'header' | 'label'>;
   adminUsers: Pick<AdminUserReadPort, 'findByIds'>;
 }
 
@@ -136,7 +139,17 @@ function priceOf(type: string | null, amount: string | null, percent: string | n
   return null;
 }
 
-function lineOf(row: LineRow): PriceBookHistoryLine {
+const NO_LABELS: PriceBookRowLabels = {
+  productName: null,
+  productSku: null,
+  variantLabel: null,
+  variantSku: null,
+  categoryPath: null,
+  attributeLabel: null,
+  attributeValueLabel: null,
+};
+
+function lineOf(row: LineRow, labels: PriceBookRowLabels): PriceBookHistoryLine {
   return {
     seq: Number(row.seq),
     kind: row.kind,
@@ -151,6 +164,7 @@ function lineOf(row: LineRow): PriceBookHistoryLine {
     maxQuantity: row.max_quantity === null ? null : Number(row.max_quantity),
     before: priceOf(row.before_price_type, row.before_amount, row.before_percent),
     after: priceOf(row.after_price_type, row.after_amount, row.after_percent),
+    labels,
   };
 }
 
@@ -236,6 +250,7 @@ export class PriceBookHistory {
     changeId: string,
     query: PriceBookHistoryQuery,
     scope: PriceBookScope,
+    language: string | null = null,
   ): Promise<PriceBookHistoryLinesResponse> {
     await this.deps.reads.header(bookId, scope);
     const after = readCursor(lineCursor, query.cursor);
@@ -254,10 +269,11 @@ export class PriceBookHistory {
       [changeId, bookId, ...(after ? [after.seq] : []), query.limit + 1],
     )) as LineRow[];
     const page = rows.slice(0, query.limit);
+    const labels = await this.#labels(page, language);
     const last = page[page.length - 1];
     const hasMore = rows.length > query.limit && last !== undefined;
     return {
-      data: page.map(lineOf),
+      data: page.map((row, i) => lineOf(row, labels[i] ?? NO_LABELS)),
       pagination: { cursor: hasMore ? writeCursor({ seq: Number(last.seq) }) : null, hasMore, limit: query.limit },
     };
   }
@@ -274,6 +290,7 @@ export class PriceBookHistory {
     productId: string,
     query: PriceBookHistoryQuery,
     scope: PriceBookScope,
+    language: string | null = null,
   ): Promise<PriceBookHistoryProductLinesResponse> {
     await this.deps.reads.header(bookId, scope);
     const after = readCursor(productCursor, query.cursor);
@@ -296,9 +313,9 @@ export class PriceBookHistory {
       params,
     )) as ProductLineRow[];
     const page = rows.slice(0, query.limit);
-    const actors = await this.#actors(page);
-    const data: PriceBookHistoryProductLine[] = page.map((row) => ({
-      ...lineOf(row),
+    const [actors, labels] = await Promise.all([this.#actors(page), this.#labels(page, language)]);
+    const data: PriceBookHistoryProductLine[] = page.map((row, i) => ({
+      ...lineOf(row, labels[i] ?? NO_LABELS),
       changeId: row.change_id,
       at: iso(row.at_key),
       action: row.action,
@@ -314,6 +331,33 @@ export class PriceBookHistory {
         limit: query.limit,
       },
     };
+  }
+
+  /**
+   * The labels of one page's lines, in its order, through the grid's own
+   * batched read. `label` maps every row it is given, so a target gone from
+   * the catalogue still answers a line, with `null` names.
+   */
+  async #labels(rows: readonly LineRow[], language: string | null): Promise<PriceBookRowLabels[]> {
+    if (rows.length === 0) return [];
+    const labelled = await this.deps.reads.label(
+      rows.map((row) => ({
+        id: `${row.change_id}:${row.seq}`,
+        variantId: row.variant_id,
+        productId: row.product_id,
+        categoryId: row.category_id,
+        attributeKey: row.attribute_key,
+        attributeValue: row.attribute_value,
+        minQuantity: Number(row.min_quantity),
+        maxQuantity: row.max_quantity === null ? null : Number(row.max_quantity),
+        // The price is not what a label reads; the history's own sides are served instead.
+        priceType: 'fixed',
+        amount: null,
+        percent: null,
+      })),
+      language,
+    );
+    return labelled.map((row) => row.labels);
   }
 
   /**

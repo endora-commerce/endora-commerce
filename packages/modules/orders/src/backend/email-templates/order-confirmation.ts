@@ -203,8 +203,15 @@ export const ORDER_CONFIRMATION_PROSE_EN: OrderConfirmationProse = Object.fromEn
 export function resolveOrderConfirmationProse(
   translate: OrdersTranslate | undefined,
   language: string | undefined,
+  /** The order's sales channel: the buyer's wording (spec 206, FR-008 c). */
+  salesChannelId?: string | null,
 ): Promise<OrderConfirmationProse> {
-  return ordersProseTable(translate, ORDER_CONFIRMATION_KEYS, supportedLanguageOf(language));
+  return ordersProseTable(
+    translate,
+    ORDER_CONFIRMATION_KEYS,
+    supportedLanguageOf(language),
+    salesChannelId === undefined ? undefined : { channel: salesChannelId },
+  );
 }
 
 /**

@@ -173,3 +173,23 @@ describe('OrgRegistrationNotifier — the language is a parameter (issue #94)', 
     expect(await bundleTranslate(entry!.bodyMessage!.key, 'pl')).toBe('Oczekuje na weryfikację.');
   });
 });
+
+// Spec 206 (FR-008, research R16) — the e-mail goes to the shop's recipients, which FR-008 puts at
+// instance scope with every message addressed to administrators. It is sent while the buyer's
+// registration request is still open, whose ambient scope would be that request's channel, so
+// instance wording is asked for explicitly.
+describe('OrgRegistrationNotifier — instance wording for the staff e-mail (spec 206)', () => {
+  it('asks for instance wording, not the registration request channel', async () => {
+    const asked: unknown[] = [];
+    const translate = ((key: string, language: SupportedLanguage, params?: Record<string, string | number>, options?: unknown) => {
+      asked.push(options);
+      return bundleTranslate(key, language, params);
+    }) as typeof bundleTranslate;
+    const { subject, sent } = notifier({ status: 'active', language: 'pl', translate });
+    await subject.handleRegistered('org-1');
+
+    expect(sent.mails).toHaveLength(1);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((options) => (options as { channel?: unknown } | undefined)?.channel === null)).toBe(true);
+  });
+});

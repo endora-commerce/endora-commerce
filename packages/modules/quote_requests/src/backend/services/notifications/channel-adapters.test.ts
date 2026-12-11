@@ -9,6 +9,7 @@ import type {
   RecordCustomerNotificationInput,
   TransactionalEmailSendInput,
   TransactionalSendOutcome,
+  TranslateOptions,
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { QuoteRequest } from '../../entities/quote-request.entity.js';
@@ -204,7 +205,7 @@ function deps(overrides: Partial<ChannelAdapterDeps> = {}) {
       }),
     },
     translate: vi.fn(
-      async (key: string, language: string, params?: Record<string, string | number>) =>
+      async (key: string, language: string, params?: Record<string, string | number>, _options?: TranslateOptions) =>
         `[${language}] ${key} ${JSON.stringify(params ?? {})}`,
     ),
     channels: {
@@ -800,6 +801,24 @@ describe('customer_push — the buyer’s devices, through customerPushPort (FR-
 
   it('owned by pwa', () => {
     expect(createChannelAdapters(deps().value).customer_push.owner).toBe('pwa');
+  });
+
+  // Spec 206 (FR-008 c, research R16) — composed by the delivery worker, outside any request,
+  // for a request on a channel: worded for that channel; for a request raised with none, for
+  // the system default channel whose language it is pushed in.
+  it('asks for the request channel’s wording', async () => {
+    const d = deps();
+    await createChannelAdapters(d.value).customer_push.deliver(context('approved', 'customer_push'));
+    expect(d.value.translate).toHaveBeenCalledTimes(2);
+    for (const call of vi.mocked(d.value.translate).mock.calls) expect(call[3]).toEqual({ channel: CHANNEL_ID });
+  });
+
+  it('a request raised with no channel asks for the system default channel’s wording', async () => {
+    const d = deps();
+    await createChannelAdapters(d.value).customer_push.deliver(
+      context('expired', 'customer_push', { rfq: { salesChannelId: null } }),
+    );
+    for (const call of vi.mocked(d.value.translate).mock.calls) expect(call[3]).toEqual({ channel: DEFAULT_CHANNEL_ID });
   });
 
   it('a request raised with no channel: the system default channel’s language, and no channel named to the port', async () => {

@@ -234,9 +234,11 @@ describe('OverrideStatusDeriver — one failing override does not stop the run',
           ];
         }
         if (sql.startsWith('update')) {
-          const [status, ...ids] = params as string[];
+          // `set "status" = ? where ("id", "revision") in ((?, ?), …)` — a compare-and-set per row.
+          const [status, ...pairs] = params as Array<string | number>;
+          const ids = pairs.filter((_value, index) => index % 2 === 0) as string[];
           updates.push({ status: status as string, ids });
-          return [];
+          return ids.map((id) => ({ id }));
         }
         throw new Error(`unexpected SQL: ${sql}`);
       },
@@ -253,6 +255,7 @@ describe('OverrideStatusDeriver — one failing override does not stop the run',
     forms: { other: 'Tytuł' },
     base_hash: sha('Old title'),
     status: 'current',
+    revision: 1,
   });
 
   it('reports the override that failed by id, namespace, key, language and channel, and still writes the others', async () => {

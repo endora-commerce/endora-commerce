@@ -42,7 +42,7 @@ describe('PriceBookPage — the kit tab strip (issue #1491)', () => {
     const list = screen.getByRole('tablist', { name: 'Price book sections' });
     expect(list).toHaveClass('b2b-tabs');
     const tabs = within(list).getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Settings', 'Prices']);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Settings', 'Prices', 'Price history']);
     for (const tab of tabs) expect(tab).toHaveClass('b2b-tab');
     expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
     expect(tabs[0]).toHaveClass('is-active');
@@ -56,7 +56,7 @@ describe('PriceBookPage — the kit tab strip (issue #1491)', () => {
     await open();
     const user = userEvent.setup();
     screen.getByRole('tab', { name: 'Settings' }).focus();
-    await user.keyboard('{End}');
+    await user.keyboard('{ArrowRight}');
     const prices = screen.getByRole('tab', { name: 'Prices' });
     expect(prices).toHaveFocus();
     expect(prices).toHaveAttribute('aria-selected', 'true');
@@ -66,8 +66,12 @@ describe('PriceBookPage — the kit tab strip (issue #1491)', () => {
     expect(screen.getByRole('tab', { name: 'Settings' })).toHaveFocus();
     expect(currentParams().get('tab')).toBeNull();
     await user.keyboard('{ArrowLeft}');
-    expect(screen.getByRole('tab', { name: 'Prices' })).toHaveFocus();
-    expect(currentParams().get('tab')).toBe('prices');
+    expect(screen.getByRole('tab', { name: 'Price history' })).toHaveFocus();
+    expect(currentParams().get('tab')).toBe('history');
+    await user.keyboard('{Home}');
+    await user.keyboard('{End}');
+    expect(screen.getByRole('tab', { name: 'Price history' })).toHaveFocus();
+    expect(currentParams().get('tab')).toBe('history');
   });
 
   it('opens the tab the URL names, with the other section still mounted but hidden', async () => {
