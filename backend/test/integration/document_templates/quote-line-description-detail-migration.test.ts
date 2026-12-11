@@ -156,6 +156,16 @@ describe('document_templates — quote line description detail migration (208 T0
     }
   });
 
+  it('a row with 7 entries has room: the description becomes the 8th', () =>
+    inTx(async (em) => {
+      const seven = Array.from({ length: 7 }, (_, i) => ({ field: `attributes.a${i}`, label: '' }));
+      const id = await insert(em, QUOTE, '208 seven', { schemaVersion: 1, languages: { 'en-US': tree([table(row(seven))]) } });
+      await up(em);
+      const stored = await read(em, id);
+      expect(entriesOf(stored.content, 'en-US')).toEqual([...seven, description('Description')]);
+      expect(stored.version).toBe(5);
+    }));
+
   it('an entry already there, another document type and a second run change nothing — version and updated_at kept', () =>
     inTx(async (em) => {
       const present = await insert(em, QUOTE, '208 present', {

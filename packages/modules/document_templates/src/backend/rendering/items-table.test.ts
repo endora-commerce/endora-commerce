@@ -291,6 +291,13 @@ describe('renderItemsTable — detail row (FR-040)', () => {
     expect(tableOf(render({ columns: [column('c1', 'name')], detailRow }, { items: noBrand })).table.body).toHaveLength(2);
   });
 
+  it('prints a value holding markup and merge fields literally, never interpolated (208 S9)', () => {
+    const typed = '<script>x</script> {{customerName}} {{who}}';
+    const row = { ...detailRow, entries: [{ field: 'note', label: 'Description', visibleWhen: { op: 'has_value' } }] };
+    const table = tableOf(render({ columns: [column('c1', 'name')], detailRow: row }, { items: items([{ name: text('x'), note: text(typed) }]) }));
+    expect(table.table.body[2]![0]!.text).toBe(`Description: ${typed}`);
+  });
+
   it('is off unless enabled', () => {
     const table = tableOf(render({ columns: [column('c1', 'name')], detailRow: { ...detailRow, enabled: false } }));
     expect(table.table.body).toHaveLength(4);
