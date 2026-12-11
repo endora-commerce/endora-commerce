@@ -10,9 +10,6 @@ import { MobileFilterSheet } from '../../../components/mobile/MobileFilterSheet'
 import { listProducts, getFilters } from '../../../lib/api/catalog';
 import { getServerContext } from '../../../lib/server-context';
 import { tForLocale } from '../../../lib/i18n/messages';
-import { format } from '../../../lib/i18n/format';
-import { pluralKey } from '../../../lib/i18n/plural';
-import { formatCount } from '../../../lib/orderMinimum';
 import {
   parseCatalogPriceQuery,
   parsePriceBound,
@@ -73,7 +70,7 @@ export default async function CatalogPage({ searchParams }: PageProps): Promise<
     filters: t('catalog.filters'),
     clear: t('commerce.listing.clearFilters'),
     // The sheet fills `{count}`; the form is chosen here, where the count is known.
-    applyTemplate: t(pluralKey('commerce.listing.showResults', products.data.length, locale)),
+    applyTemplate: t.plural('commerce.listing.showResults', products.data.length, { count: '{count}' }),
     close: t('commerce.common.close'),
   };
 
@@ -102,9 +99,7 @@ export default async function CatalogPage({ searchParams }: PageProps): Promise<
             <div>
               <h1>{heading}</h1>
               <p>
-                {format(t(pluralKey('commerce.listing.productCount', products.data.length, locale)), {
-                  count: formatCount(products.data.length, locale),
-                })}
+                {t.plural('commerce.listing.productCount', products.data.length)}
               </p>
             </div>
           </div>
