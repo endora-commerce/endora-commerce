@@ -7,10 +7,12 @@ import {
   WR_EVALUATE_JOB,
   WR_PREVIEW_JOB,
   WR_RECONCILE_JOB,
+  WebsiteRulePassFencedError,
   recordPresenceTransitions,
   runWebsiteRuleJob,
   websiteRuleProcessor,
   type PresenceEpochs,
+  type WebsiteRulePassFence,
   type WebsiteRulePassLock,
   type WebsiteRuleWork,
 } from './website-rule-worker.js';
@@ -50,13 +52,16 @@ function epochs(current: string, reconciled: string | null): PresenceEpochs & { 
   };
 }
 
+/** The fence every lock below hands its pass; the tests check it reaches the work unchanged. */
+const FENCE: WebsiteRulePassFence = { assertCurrent: async () => undefined };
+
 /** A pass lock this process always gets, or one another process holds; `taken` counts the asks. */
 function passLock(free = true): WebsiteRulePassLock & { taken: number } {
   const lock = {
     taken: 0,
-    async exclusive<T>(run: () => Promise<T>) {
+    async exclusive<T>(run: (fence: WebsiteRulePassFence) => Promise<T>) {
       lock.taken += 1;
-      return free ? { ran: true as const, value: await run() } : { ran: false as const };
+      return free ? { ran: true as const, value: await run(FENCE) } : { ran: false as const };
     },
   };
   return lock;
@@ -138,6 +143,114 @@ describe('runWebsiteRuleJob — one membership pass at a time', () => {
     const w = work();
     expect(await runWebsiteRuleJob(name, data, w, log, epochs('1', '1'), passLock(false))).toBe('deferred');
     expect(w.calls).toEqual([]);
+  });
+});
+
+/**
+ * FR-108, US4-15 (spec 202, T156) — a pass whose lock lapsed mid-pass (its holder connection was
+ * ended) is fenced: its next membership batch finds a newer pass's epoch and throws
+ * `WebsiteRulePassFencedError` before it writes. The worker treats that like a busy lock, so the
+ * cut pass's work is not lost: an evaluation is skipped (its marks stay for the next poll), an
+ * apply or a reconcile is deferred.
+ */
+describe('runWebsiteRuleJob — a fenced pass (FR-108)', () => {
+  /** Work that records the fence each membership entry was handed, and throws `fail` from `throwIn`. */
+  function fencedWork(throwIn: 'apply' | 'evaluate' | 'reconcile' | null, fail: Error = new WebsiteRulePassFencedError('7', '8')) {
+    const fences: Array<[string, WebsiteRulePassFence]> = [];
+    const w: WebsiteRuleWork = {
+      runPreview: async () => undefined,
+      applyPreview: async (_id, fence) => {
+        fences.push(['apply', fence]);
+        if (throwIn === 'apply') throw fail;
+        return { applied: 0 };
+      },
+      evaluateMarked: async (fence) => {
+        fences.push(['evaluate', fence]);
+        if (throwIn === 'evaluate') throw fail;
+        return { evaluated: 0, changed: 0 };
+      },
+      reconcileAll: async (fence) => {
+        fences.push(['reconcile', fence]);
+        if (throwIn === 'reconcile') throw fail;
+        return { changed: 0 };
+      },
+    };
+    return { w, fences };
+  }
+  function quietLog() {
+    const warn = vi.fn();
+    const error = vi.fn();
+    return { warn, error, log: { ...log, info: vi.fn(), warn, error } as unknown as PlatformLogger };
+  }
+
+  it('hands every membership entry of the pass the fence the lock handed it', async () => {
+    const { w, fences } = fencedWork(null);
+    await runWebsiteRuleJob(WR_APPLY_JOB, { previewId: 'p' }, w, log, epochs('1', '1'), passLock());
+    await runWebsiteRuleJob(WR_EVALUATE_JOB, {}, w, log, epochs('2', '1'), passLock());
+    await runWebsiteRuleJob(WR_RECONCILE_JOB, {}, w, log, epochs('1', '1'), passLock());
+    expect(fences.map(([name]) => name)).toEqual(['apply', 'reconcile', 'evaluate', 'reconcile']);
+    for (const [, fence] of fences) expect(fence).toBe(FENCE);
+  });
+
+  it('a fenced evaluation is skipped: its marks stay for the next poll, one warn line names the epochs', async () => {
+    const { w } = fencedWork('evaluate');
+    const { warn, error, log: l } = quietLog();
+    expect(await runWebsiteRuleJob(WR_EVALUATE_JOB, {}, w, l, epochs('4', '4'), passLock())).toBe('skipped');
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ job: WR_EVALUATE_JOB, passEpoch: '7', foundEpoch: '8' }), expect.stringContaining('newer website rule pass'));
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('a reconcile fenced inside an evaluation stores no presence epoch, so the next poll reconciles again', async () => {
+    const { w } = fencedWork('reconcile');
+    const e = epochs('5', '4');
+    const { warn, log: l } = quietLog();
+    expect(await runWebsiteRuleJob(WR_EVALUATE_JOB, {}, w, l, e, passLock())).toBe('skipped');
+    expect(e.stored).toEqual([]);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [WR_APPLY_JOB, { previewId: 'p' }, 'apply'],
+    [WR_RECONCILE_JOB, {}, 'reconcile'],
+  ] as const)('a fenced %s is deferred, not dropped, with one warn line naming the job and the epochs', async (name, data, throwIn) => {
+    const { w } = fencedWork(throwIn);
+    const { warn, error, log: l } = quietLog();
+    expect(await runWebsiteRuleJob(name, data, w, l, epochs('1', '1'), passLock())).toBe('deferred');
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ job: name, passEpoch: '7', foundEpoch: '8', retryInMs: WR_BUSY_RETRY_MS }),
+      expect.stringContaining('newer website rule pass'),
+    );
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('a fence that found no epoch row names that in the warn line', async () => {
+    const { w } = fencedWork('apply', new WebsiteRulePassFencedError('3', null));
+    const { warn, log: l } = quietLog();
+    expect(await runWebsiteRuleJob(WR_APPLY_JOB, { previewId: 'p' }, w, l, epochs('1', '1'), passLock())).toBe('deferred');
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ passEpoch: '3', foundEpoch: null }), expect.any(String));
+  });
+
+  it.each([
+    [WR_APPLY_JOB, { previewId: 'p' }, 'apply'],
+    [WR_EVALUATE_JOB, {}, 'evaluate'],
+    [WR_RECONCILE_JOB, {}, 'reconcile'],
+  ] as const)('any other error from a %s still propagates unchanged (pin)', async (name, data, throwIn) => {
+    const boom = new Error('bridge write failed');
+    const { w } = fencedWork(throwIn, boom);
+    const { warn, log: l } = quietLog();
+    await expect(runWebsiteRuleJob(name, data, w, l, epochs('1', '1'), passLock())).rejects.toBe(boom);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('WebsiteRulePassFencedError carries both epochs and says them in its message', () => {
+    const err = new WebsiteRulePassFencedError('11', '12');
+    expect(err).toBeInstanceOf(Error);
+    expect(err.name).toBe('WebsiteRulePassFencedError');
+    expect([err.passEpoch, err.foundEpoch]).toEqual(['11', '12']);
+    expect(err.message).toContain('11');
+    expect(err.message).toContain('12');
   });
 });
 
