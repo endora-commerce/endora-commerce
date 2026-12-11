@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type ReactNode } from 'react';
+import { useCallback, useId, useMemo, type ReactNode } from 'react';
 import type { AdminZoneProps, SettingDto } from '@endora-commerce/contracts';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { useAuth } from '@endora-commerce/admin-kit/lib';
@@ -86,7 +86,13 @@ export function ReferenceSettingInput({
   const { hasPermission } = useAuth();
   const multiple = setting.valueType === 'string_list';
   const allChannelsOnly = channelContext !== null;
-  const effectiveReadOnly = readOnly || allChannelsOnly || !hasPermission('settings:write');
+  const noWrite = !hasPermission('settings:write');
+  const effectiveReadOnly = readOnly || allChannelsOnly || noWrite;
+  const reasonId = useId();
+  // The reasons the control is read-only, said beside it and read with it.
+  const reasonShown = allChannelsOnly || noWrite;
+  const controlDescribedBy =
+    [describedById, reasonShown ? reasonId : undefined].filter(Boolean).join(' ') || undefined;
   const keys = useMemo(() => (multiple ? referenceKeysOf(draftText) : []), [multiple, draftText]);
 
   const report = useCallback(
@@ -107,7 +113,7 @@ export function ReferenceSettingInput({
       value: multiple ? keys : draftText,
       onChange: report,
       readOnly: effectiveReadOnly,
-      describedById,
+      describedById: controlDescribedBy,
     }),
     [
       setting.code,
@@ -119,7 +125,7 @@ export function ReferenceSettingInput({
       draftText,
       report,
       effectiveReadOnly,
-      describedById,
+      controlDescribedBy,
     ],
   );
   const contributed = useReferenceInputContributed(setting);
@@ -137,10 +143,11 @@ export function ReferenceSettingInput({
           <p className="text-xs text-muted-foreground">{t('settingReference.unavailableReason')}</p>
         </>
       )}
-      {allChannelsOnly ? (
-        <p data-reference-all-channels="" className="text-xs text-muted-foreground">
-          {t('settingReference.allChannelsOnly')}
-        </p>
+      {reasonShown ? (
+        <div id={reasonId} className="text-xs text-muted-foreground">
+          {allChannelsOnly ? <p data-reference-all-channels="">{t('settingReference.allChannelsOnly')}</p> : null}
+          {noWrite ? <p data-reference-no-write="">{t('settingReference.readOnlyNoWrite')}</p> : null}
+        </div>
       ) : null}
     </div>
   );

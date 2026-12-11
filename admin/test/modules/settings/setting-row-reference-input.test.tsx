@@ -62,6 +62,7 @@ const BUNDLE = passthroughBundle('settings', [
   'settingReference.none',
   'settingReference.unavailableReason',
   'settingReference.allChannelsOnly',
+  'settingReference.readOnlyNoWrite',
 ]);
 
 function setting(overrides: Partial<SettingDto> = {}): SettingDto {
@@ -185,9 +186,20 @@ describe('SettingRowEditor — a reference setting', () => {
     expect(single).toHaveBeenCalledWith({ text: 'colour' });
   });
 
-  it('hands the zone readOnly: true without settings:write', async () => {
+  it('without settings:write: read-only, says why, and the zone is described by the reason', async () => {
     renderRow({ permissions: ['settings:read', 'probe:read'] });
-    expect((await probeProps()).readOnly).toBe(true);
+    const props = await probeProps();
+    expect(props.readOnly).toBe(true);
+    const reason = screen.getByText('settingReference.readOnlyNoWrite');
+    const describer = reason.closest('[id]');
+    expect(describer?.id).toBeTruthy();
+    expect(props.describedById?.split(' ')).toContain(describer!.id);
+  });
+
+  it('with settings:write says no read-only reason', async () => {
+    renderRow();
+    await probeProps();
+    expect(screen.queryByText('settingReference.readOnlyNoWrite')).toBeNull();
   });
 
   it('is read-only in a sales-channel view, says why, and offers no Reset', async () => {

@@ -221,5 +221,6 @@
   "settingReference.allChannelsOnly": "Dotyczy wszystkich kanałów sprzedaży; edytuj w widoku wszystkich kanałów.",
   "settingReference.count": "Wybrano: {count}",
   "settingReference.none": "Brak",
-  "settingReference.unavailableReason": "Lista do wyboru nie jest dla Ciebie dostępna."
+  "settingReference.unavailableReason": "Lista do wyboru nie jest dla Ciebie dostępna.",
+  "settingReference.readOnlyNoWrite": "Możesz przeglądać to ustawienie; jego zmiana wymaga uprawnienia do edycji ustawień."
 }

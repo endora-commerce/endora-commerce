@@ -221,5 +221,6 @@
   "settingReference.allChannelsOnly": "Applies to all sales channels; edit it in the all-channels view.",
   "settingReference.count": "Chosen: {count}",
   "settingReference.none": "None",
-  "settingReference.unavailableReason": "The list to choose from is not available to you."
+  "settingReference.unavailableReason": "The list to choose from is not available to you.",
+  "settingReference.readOnlyNoWrite": "You can view this setting; changing it needs permission to edit settings."
 }
