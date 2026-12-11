@@ -418,6 +418,20 @@ are `price_list.create`, `update`, `channels_replace`, `activate`, `draftify`, `
 `duplicate`, `delete`, `rows_replace`, `base_prices_set` and `show_list_price_set`, plus
 `book_rows_set` and `book_rows_remove`, which only `priceBookRowWritePort` writes.
 
+**The audit entry holds names, not values** (issue #470, `specs/conventions/audit-state.md`, owner
+ruling O-3). A book is `@RuleScoped` and the audit log is read without Organization reach, so a
+`price_list.*` entry records the book's id, type, status, currency, audience kind and member count,
+dates, `isSystem`, `everActivated`, channel ids, `version`, row counts (`addedCount`,
+`changedCount`, `removedCount`, `rowCount`), the product and variant ids a row write touched,
+`changedFields` (the sorted names of what changed: `name`, `priority`, `audience`, `startsAt`,
+`endsAt`, `status`, `channelIds`, `rows`, `amountMultiplier`, `everActivated`) and `valueChangeId`
+(`valueChangeIds` by currency for `base_prices_set`). It never records the book's name, its
+priority, its audience member ids, a duplicate's multiplier or a row's price and quantity window:
+those are in the book's price history below, written in the same Command. The allowlist is
+`PRICE_LISTS_AUDIT_KEYS` in `backend/services/price-book-audit-state.ts`. Entries written before
+0.115.0 keep the values they were written with. `show_list_price_set` writes a platform-wide
+setting and records its value.
+
 | Method and path | Purpose |
 | --- | --- |
 | `GET /` | The book list: `type`, `status`, `currency`, `channelId`, `audienceKind`, `memberId`, `search`, `page`, `pageSize`; with `productId` (and `variantId`) only the books with a row naming it directly, each with its `matches`. `meta.creatableAudienceKinds` says which kinds the caller may create. |

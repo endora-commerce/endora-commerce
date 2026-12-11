@@ -22,6 +22,7 @@ import { encryptSecretValue } from './secret-value-codec.js';
  */
 const VALID_KEY = randomBytes(32).toString('base64');
 const SHORT_KEY = randomBytes(16).toString('base64');
+const ROW_API_KEY = { configurationId: 'row-1', field: 'apiKey' } as const;
 
 function registry(): ConfigurationTypeRegistry {
   const r = new ConfigurationTypeRegistry();
@@ -98,14 +99,14 @@ describe('credentials — a secret key fault is a typed refusal [unit]', () => {
       registry: registry(),
       secretEncryptionKey: undefined,
     });
-    const row = storedRow({ apiKey: encryptSecretValue('sk-live', VALID_KEY), model: 'm' });
+    const row = storedRow({ apiKey: encryptSecretValue('sk-live', ROW_API_KEY, VALID_KEY), model: 'm' });
     const refusal = await refusalOf(() => command.run(contextWith(row)));
     expect(refusal.statusCode).toBe(500);
     expect(refusal.code).toBe('SETTING_SECRET_KEY_MISSING');
   });
 
   it('resolve: decrypting a stored envelope with no key → 500 SETTING_SECRET_KEY_MISSING', async () => {
-    const row = storedRow({ apiKey: encryptSecretValue('sk-live', VALID_KEY), model: 'm' });
+    const row = storedRow({ apiKey: encryptSecretValue('sk-live', ROW_API_KEY, VALID_KEY), model: 'm' });
     const service = new CredentialsService({
       emFactory: () => ({ findOne: async () => row }) as unknown as EntityManager,
       commandBus: {} as CommandBus,
@@ -120,7 +121,7 @@ describe('credentials — a secret key fault is a typed refusal [unit]', () => {
   it('leaves a failure that is not a key fault alone', async () => {
     // A tampered envelope under a perfectly good key is not the operator's
     // missing variable, and must not be reported as one.
-    const envelope = encryptSecretValue('sk-live', VALID_KEY);
+    const envelope = encryptSecretValue('sk-live', ROW_API_KEY, VALID_KEY);
     const tampered = { ...envelope, tag: Buffer.alloc(16).toString('base64') };
     const service = new CredentialsService({
       emFactory: () =>
