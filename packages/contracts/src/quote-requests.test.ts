@@ -1412,6 +1412,13 @@ describe('208 — the representative description and separators (contracts/quote
       paths(adminCreateQuoteRequestSchema.safeParse({ ...createBase, items: [{ productId: ID(3), quantity: 1, lineDescription: 'x'.repeat(2001) }] })),
     ).toEqual(['items.0.lineDescription']);
     expect(adminPatchQuoteRequestSchema.parse({ items: [{ ...line(1), lineDescription: 'x'.repeat(2000) }] }).items![0]!.lineDescription).toHaveLength(2000);
+    // Trimmed before the length check: trailing spaces do not count towards 2000.
+    for (const schema of [adminPatchQuoteRequestSchema, adminCreateQuoteRequestSchema] as const) {
+      const body = schema === adminPatchQuoteRequestSchema
+        ? { items: [{ ...line(1), lineDescription: `${'x'.repeat(2000)}   \n` }] }
+        : { ...createBase, items: [{ productId: ID(3), quantity: 1, lineDescription: `  ${'x'.repeat(2000)}   ` }] };
+      expect(schema.parse(body).items![0]!.lineDescription).toBe('x'.repeat(2000));
+    }
     expect(paths(adminPatchQuoteRequestSchema.safeParse({ items: [{ ...line(1), lineDescription: 'x'.repeat(2001) }] }))).toEqual([
       'items.0.lineDescription',
     ]);

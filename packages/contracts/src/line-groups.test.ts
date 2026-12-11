@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   LINE_GROUP_LIMITS,
   QUOTE_SEPARATORS_MAX,
+  SEPARATOR_TITLE_MAX,
   arrangeLineGroups,
   interleaveSeparators,
   separatorsInLineSections,
@@ -257,6 +258,10 @@ describe('arrangeLineGroups', () => {
 describe('208 — separators: QUOTE_SEPARATORS_MAX, separatorInputSchema', () => {
   it('caps a quote at 100 separators', () => {
     expect(QUOTE_SEPARATORS_MAX).toBe(100);
+    expect(SEPARATOR_TITLE_MAX).toBe(120);
+    const entry = { groupKey: null, lineIndex: 0 };
+    expect(separatorInputSchema.safeParse({ ...entry, title: 'x'.repeat(SEPARATOR_TITLE_MAX) }).success).toBe(true);
+    expect(separatorInputSchema.safeParse({ ...entry, title: 'x'.repeat(SEPARATOR_TITLE_MAX + 1) }).success).toBe(false);
   });
 
   it('a separator input is strict, its title trimmed to 1–120 characters, its index a whole number ≥ 0', () => {

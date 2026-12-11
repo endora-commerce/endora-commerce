@@ -43,6 +43,9 @@ export type NewLineGroupInput = z.infer<typeof newLineGroupInputSchema>;
 /** The most separators one quote holds (data-model I-S3). */
 export const QUOTE_SEPARATORS_MAX = 100;
 
+/** The longest separator title, trimmed (contract `quote-line-api.md` §1.2). */
+export const SEPARATOR_TITLE_MAX = 120;
+
 /**
  * A separator in an admin write: a titled heading row sitting before the
  * `lineIndex`-th product line of its section (`= k`: after the last of `k`
@@ -54,7 +57,7 @@ export const QUOTE_SEPARATORS_MAX = 100;
 export const separatorInputSchema = z
   .object({
     id: uuidSchema.optional(),
-    title: z.string().trim().min(1).max(LINE_GROUP_LIMITS.maxNameLength),
+    title: z.string().trim().min(1).max(SEPARATOR_TITLE_MAX),
     groupKey: lineGroupKeySchema.nullable(),
     lineIndex: z.number().int().nonnegative(),
   })

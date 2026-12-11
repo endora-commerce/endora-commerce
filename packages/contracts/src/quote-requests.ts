@@ -1058,7 +1058,7 @@ export const adminCreateQuoteRequestLineSchema = z.object({
   agreedUnitPrice: fourDecimalUnitPrice(z.number().finite().nonnegative()).nullable().optional(),
   lineNote: z.string().max(2000).optional(),
   /** Spec 208 (FR-001) — the representative's description; trimmed by the service, `''` = none. */
-  lineDescription: z.string().max(QUOTE_LINE_DESCRIPTION_MAX).nullable().optional(),
+  lineDescription: z.string().trim().max(QUOTE_LINE_DESCRIPTION_MAX).nullable().optional(),
   /** Feature 159 — the `groups[].key` this line belongs to; absent or `null` = ungrouped. */
   groupKey: lineGroupKeySchema.nullable().optional(),
 });
@@ -1301,7 +1301,7 @@ export const adminPatchQuoteRequestLineSchema = z.object({
    * Spec 208 (FR-001) — the representative's description: absent keeps the
    * stored one (a split line takes its source's), `null` or `''` clears it.
    */
-  lineDescription: z.string().max(QUOTE_LINE_DESCRIPTION_MAX).nullable().optional(),
+  lineDescription: z.string().trim().max(QUOTE_LINE_DESCRIPTION_MAX).nullable().optional(),
   /** Feature 159 — the `groups[].key` this line belongs to; `null` = ungrouped. */
   groupKey: lineGroupKeySchema.nullable().optional(),
   /**
