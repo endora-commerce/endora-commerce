@@ -127,7 +127,7 @@ const settings = defineModuleSettingsManifest({
       code: QUOTE_REQUESTS_SETTING_CODES.LINE_ATTRIBUTE_COLUMNS,
       name: 'Attribute columns on quote lines',
       description:
-        'Shown on quote lines in this order. Every admin who handles quotes sees them, even without catalogue access.',
+        'In this order; over 4 columns scroll. Every admin who handles quotes sees them, even without catalogue access.',
       groupCode: 'quote_requests',
       valueType: 'string_list',
       referenceSource: 'catalog.attribute',

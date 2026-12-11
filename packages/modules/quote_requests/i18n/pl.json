@@ -418,7 +418,7 @@
   "history.partyNone": "nie ustawiono",
   "history.partyUnnamed": "bez nazwy",
   "settingLabels.quote_requests.line_attribute_columns.name": "Kolumny atrybutów w pozycjach oferty",
-  "settingLabels.quote_requests.line_attribute_columns.description": "Widoczne w pozycjach oferty w tej kolejności. Widzi je każdy administrator ofert, także bez dostępu do katalogu.",
+  "settingLabels.quote_requests.line_attribute_columns.description": "W tej kolejności; ponad 4 kolumny się przewijają. Widzi je każdy administrator ofert, też bez dostępu do katalogu.",
   "settingLabels.quote_requests.kind_attribute.name": "Atrybut rodzaju produktu w podsumowaniu oferty",
-  "settingLabels.quote_requests.kind_attribute.description": "Atrybut jednokrotnego wyboru, którego opcje grupują pozycje oferty w podsumowaniu wg rodzaju. Pusty ukrywa podsumowanie."
+  "settingLabels.quote_requests.kind_attribute.description": "Atrybut jednokrotnego wyboru grupujący pozycje oferty w podsumowaniu wg rodzaju. Pusty ukrywa podsumowanie."
 }

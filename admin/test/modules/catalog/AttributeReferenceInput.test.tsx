@@ -142,7 +142,7 @@ describe('AttributeReferenceInput', () => {
     await user.click(screen.getByRole('button', { name: 'Move Colour down, 1 of 3' }));
     expect(onReport).toHaveBeenLastCalledWith(['material_note', 'colour', 'features']);
 
-    await user.click(screen.getByRole('button', { name: 'Remove Colour' }));
+    await user.click(screen.getByRole('button', { name: 'Remove Colour, 2 of 3' }));
     expect(onReport).toHaveBeenLastCalledWith(['material_note', 'features']);
   });
 
@@ -185,8 +185,16 @@ describe('AttributeReferenceInput', () => {
       expect.stringContaining('Size'),
     ]);
     expect(container.textContent).not.toContain('gone_key');
-    await user.click(screen.getByRole('button', { name: 'Remove Unavailable attribute' }));
+    await user.click(screen.getByRole('button', { name: 'Remove Unavailable attribute, 2 of 3' }));
     expect(onReport).toHaveBeenLastCalledWith(['colour', 'size']);
+  });
+
+  it('says what an unavailable attribute is, in a title on the chip', async () => {
+    renderInput({ value: ['gone_key'] });
+    await screen.findByRole('searchbox');
+    expect(screen.getByText('Unavailable attribute').closest('[title]')?.getAttribute('title')).toBe(
+      EN['settingsAttributeInput.unavailableTitle'],
+    );
   });
 
   it('single: a stored key that is not single-select shows as unavailable', async () => {
@@ -204,26 +212,122 @@ describe('AttributeReferenceInput', () => {
     expect(container.querySelector('input, button, select, textarea')).toBeNull();
   });
 
-  it('hints above 4 entries that the table scrolls horizontally', async () => {
-    renderInput({ value: ['colour', 'size', 'features', 'material_note'] });
-    await screen.findByRole('searchbox');
-    expect(screen.queryByText(EN['settingsAttributeInput.manyHint']!)).toBeNull();
-    cleanup();
-    renderInput({ value: ['colour', 'size', 'features', 'material_note', 'weight'] });
-    await screen.findByRole('searchbox');
-    expect(screen.getByText(EN['settingsAttributeInput.manyHint']!)).toBeTruthy();
-  });
-
-  it('single with nothing chosen hints that the per-kind summary stays hidden', async () => {
-    renderInput({ multiple: false, referenceFilter: 'single_select', value: '' });
-    await screen.findByRole('searchbox');
-    expect(screen.getByText(EN['settingsAttributeInput.emptySingleHint']!)).toBeTruthy();
-  });
-
   it('renders a label containing markup as text', async () => {
     const { container } = renderInput({ value: ['danger'] });
     await screen.findByRole('searchbox');
     expect(container.querySelector('b')).toBeNull();
     expect(screen.getAllByText('<b>Bold</b>').length).toBeGreaterThan(0);
+  });
+
+  describe('while the attributes load, and when they cannot be read', () => {
+    it('loading: each row says it is loading, never "unavailable", and cannot be moved or removed', async () => {
+      let resolve: (value: unknown) => void = () => undefined;
+      getSpy.mockReturnValue(new Promise((r) => (resolve = r)));
+      renderInput({ value: ['colour', 'gone_key'] });
+      expect(screen.getByText(EN['settingsAttributeInput.loading']!).getAttribute('role')).toBe('status');
+      const items = within(screen.getByRole('list', { name: 'Chosen attributes' })).getAllByRole('listitem');
+      expect(items.map((item) => item.textContent)).toEqual([
+        expect.stringContaining('Loading name…'),
+        expect.stringContaining('Loading name…'),
+      ]);
+      expect(screen.queryByText('Unavailable attribute')).toBeNull();
+      for (const button of within(screen.getByRole('list', { name: 'Chosen attributes' })).getAllByRole('button')) {
+        expect((button as HTMLButtonElement).disabled).toBe(true);
+      }
+      resolve({ data: ATTRIBUTES });
+      await screen.findByRole('searchbox');
+      expect(screen.getByText('Unavailable attribute')).toBeTruthy();
+    });
+
+    it('failed: names are unavailable, nothing is marked unavailable, and a retry reads them again', async () => {
+      const user = userEvent.setup();
+      getSpy.mockRejectedValueOnce(new Error('network'));
+      renderInput({ value: ['colour', 'gone_key'] });
+      const line = await screen.findByText(EN['settingsAttributeInput.loadFailed']!);
+      expect(line.getAttribute('role')).toBe('status');
+      expect(screen.getAllByText('Name not available')).toHaveLength(2);
+      expect(screen.queryByText('Unavailable attribute')).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+      for (const button of within(screen.getByRole('list', { name: 'Chosen attributes' })).getAllByRole('button')) {
+        expect((button as HTMLButtonElement).disabled).toBe(true);
+      }
+      await user.click(screen.getByRole('button', { name: EN['settingsAttributeInput.retry']! }));
+      await screen.findByRole('searchbox');
+      expect(getSpy).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('Colour')).toBeTruthy();
+      expect(screen.getByText('Unavailable attribute')).toBeTruthy();
+    });
+  });
+
+  describe('focus and announcements', () => {
+    const liveRegion = (): HTMLElement => {
+      const region = document.querySelector<HTMLElement>('[aria-live="polite"]');
+      if (!region) throw new Error('no polite live region');
+      return region;
+    };
+
+    it('after an add: focus returns to the search, and the add is announced with its position', async () => {
+      const user = userEvent.setup();
+      renderInput({ value: ['colour'] });
+      await screen.findByRole('searchbox');
+      await user.click(screen.getByRole('button', { name: 'Add Size' }));
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('searchbox')));
+      expect(liveRegion().textContent).toBe('Size added, position 2 of 2.');
+    });
+
+    it('after a remove: focus moves to the next row’s Remove, else the previous, else the search', async () => {
+      const user = userEvent.setup();
+      renderInput({ value: ['colour', 'size', 'features'] });
+      await screen.findByRole('searchbox');
+
+      await user.click(screen.getByRole('button', { name: 'Remove Size, 2 of 3' }));
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove Features, 2 of 2' })),
+      );
+      expect(liveRegion().textContent).toBe('Size removed.');
+
+      await user.click(screen.getByRole('button', { name: 'Remove Features, 2 of 2' }));
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove Colour, 1 of 1' })),
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Remove Colour, 1 of 1' }));
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('searchbox')));
+      expect(liveRegion().textContent).toBe('Colour removed.');
+    });
+
+    it('at the ends of the list Up and Down stay focusable, say they are unavailable, and do nothing', async () => {
+      const user = userEvent.setup();
+      const onReport = vi.fn();
+      renderInput({ value: ['colour', 'size'], onReport });
+      await screen.findByRole('searchbox');
+      const up = screen.getByRole('button', { name: 'Move Colour up, 1 of 2' });
+      const down = screen.getByRole('button', { name: 'Move Size down, 2 of 2' });
+      for (const button of [up, down]) {
+        expect((button as HTMLButtonElement).disabled).toBe(false);
+        expect(button.getAttribute('aria-disabled')).toBe('true');
+        await user.click(button);
+        expect(document.activeElement).toBe(button);
+      }
+      expect(onReport).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Move Colour down, 1 of 2' }).getAttribute('aria-disabled')).toBeNull();
+    });
+  });
+
+  it('offers nothing more at 50 entries, and says why', async () => {
+    const many = Array.from({ length: 50 }, (_, i) => `k${i}`);
+    renderInput({ value: many });
+    expect(await screen.findByText('The list holds its maximum of 50 attributes; remove one to add another.')).toBeTruthy();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+  });
+
+  it('says how many matches it shows when there are more than 20', async () => {
+    getSpy.mockResolvedValue({
+      data: Array.from({ length: 25 }, (_, i) => attribute(`a${i}`, { 'en-US': `Attr ${i}` }, 'string')),
+    });
+    renderInput();
+    await screen.findByRole('searchbox');
+    const line = screen.getByText('Showing 20 of 25; type to narrow the list.');
+    expect(line.getAttribute('role')).toBe('status');
   });
 });
