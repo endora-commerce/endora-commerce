@@ -277,7 +277,7 @@ export default async function QuoteRequestDetailPage({
                       {it.lineNote ? <div className="muted" style={{ fontSize: 11 }}>{it.lineNote}</div> : null}
                       {/* Spec 208 (FR-002) — the representative's description, after the customer's note. */}
                       {it.lineDescription ? (
-                        <div className="line-description text-sm text-fg break-words">
+                        <div className="line-description text-xs text-fg-soft whitespace-pre-line [overflow-wrap:anywhere]">
                           <span className="text-muted">{t('account.quote.lineDescriptionLabel')}</span> {it.lineDescription}
                         </div>
                       ) : null}

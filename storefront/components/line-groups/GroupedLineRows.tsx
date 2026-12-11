@@ -98,8 +98,9 @@ export interface LineSeparatorRow extends PlaceableSeparator {
 
 /**
  * Spec 208 (FR-023, `contracts/admin-ui.md` §4) — a separator's band: a
- * spanning row, weaker than a group heading, its title printed as typed and
- * wrapping. Storefront tokens only.
+ * spanning row, weaker than a group heading, its title printed as typed (the
+ * table header's uppercase and tracking undone, Q-5) and wrapping anywhere.
+ * No fill. Storefront tokens only.
  */
 function SeparatorRow(props: { separator: LineSeparatorRow; columnCount: number }): ReactNode {
   return (
@@ -107,7 +108,7 @@ function SeparatorRow(props: { separator: LineSeparatorRow; columnCount: number 
       <th
         colSpan={props.columnCount}
         scope="rowgroup"
-        className="bg-surface-alt text-fg font-semibold text-sm border-y border-line px-4 py-2 text-left break-words"
+        className="normal-case tracking-normal text-[13px] font-semibold text-fg-soft border-y border-line px-4 py-2 text-left [overflow-wrap:anywhere]"
       >
         {props.separator.title}
       </th>

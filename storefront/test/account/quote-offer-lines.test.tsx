@@ -204,14 +204,21 @@ describe('offer page — descriptions and separators (208 T055)', () => {
     });
     const band = /<tr class="line-separator"><th([^>]*)>/.exec(html)![1]!;
     const bandClass = /class="([^"]*)"/.exec(band)![1]!.split(' ');
+    // Printed as typed (Q-5): the table's uppercase header style is undone; no fill, so the
+    // group heading stays the stronger band; a long word wraps anywhere.
     expect(bandClass).toEqual(
-      expect.arrayContaining(['bg-surface-alt', 'text-fg', 'font-semibold', 'text-sm', 'border-y', 'border-line', 'break-words']),
+      expect.arrayContaining(['normal-case', 'tracking-normal', 'text-[13px]', 'font-semibold', 'text-fg-soft', 'border-y', 'border-line', '[overflow-wrap:anywhere]']),
     );
+    for (const absent of ['bg-surface-alt', 'text-sm', 'break-words', 'uppercase']) expect(bandClass).not.toContain(absent);
     expect(band).toContain('scope="rowgroup"');
     const label = /<div class="line-description ([^"]*)"><span class="([^"]*)">/.exec(html)!;
+    // Below the product name, keeping the textarea's line breaks.
+    expect(label[1]!.split(' ')).toEqual(expect.arrayContaining(['text-xs', 'text-fg-soft', 'whitespace-pre-line', '[overflow-wrap:anywhere]']));
+    expect(label[1]!.split(' ')).not.toContain('break-words');
+    expect(label[2]!.split(' ')).toEqual(['text-muted']);
     for (const cls of [...bandClass, ...label[1]!.split(' '), ...label[2]!.split(' ')]) {
-      // No raw colour: no hex, no palette class (`text-red-500`, `bg-[#…]`).
-      expect(cls).not.toMatch(/#|-(?:red|green|blue|gray|slate|zinc|neutral|stone|amber|yellow)-\d|\[/);
+      // No raw colour: no hex or colour function, no palette class (`text-red-500`, `bg-[#…]`).
+      expect(cls).not.toMatch(/#|rgb|hsl|-(?:red|green|blue|gray|slate|zinc|neutral|stone|amber|yellow)-\d/);
     }
     expect(html).not.toMatch(/line-separator[^>]*style=/);
   });
