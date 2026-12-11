@@ -3,7 +3,6 @@ import type { LineGroupsEditorLabels, SplitLineDialogLabels } from '@endora-comm
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { compareDecimals, moneyDifference, moneySum, taxAmountHalfUp } from '@endora-commerce/contracts';
 import { useRfqNumberFormat } from './number-format.js';
-import { translatePlural } from './plural.js';
 
 /**
  * Feature 159 — what the quote request screens share about line groups: the
@@ -94,11 +93,11 @@ export function sectionTotals(lines: readonly SummaryLine[], taxRate: number | n
 /** "3 items · Net 300.00 PLN · VAT 69.00 PLN · Gross 369.00 PLN · Discount 12.00 PLN". */
 export function useSectionSummaryText(): (totals: SectionTotals, currency: string | null) => string {
   const t = useTranslation('quote_requests');
-  const { language } = useTranslationContext();
+  const { tPlural } = useTranslationContext();
   const format = useRfqNumberFormat();
   return useMemo(() => {
     return (totals, currency) => {
-      const parts = [translatePlural(t, language, 'lineGroups.summary.items', totals.count)];
+      const parts = [tPlural('quote_requests', 'lineGroups.summary.items', totals.count)];
       const money = (n: number): string => (currency === null ? format.amount(n) : format.money(n, currency));
       if (totals.net !== null) parts.push(t('lineGroups.summary.net', { amount: money(totals.net) }));
       if (totals.vat !== null) parts.push(t('lineGroups.summary.vat', { amount: money(totals.vat) }));
@@ -106,7 +105,7 @@ export function useSectionSummaryText(): (totals: SectionTotals, currency: strin
       if (totals.discount !== null) parts.push(t('lineGroups.summary.discount', { amount: money(totals.discount) }));
       return parts.join(' · ');
     };
-  }, [t, language, format]);
+  }, [t, tPlural, format]);
 }
 
 export function SectionSummary(props: { text: string }): ReactNode {
