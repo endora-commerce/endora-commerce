@@ -3,6 +3,7 @@ import { SALES_CHANNEL_AUDIT_ACTIONS } from '@endora-commerce/contracts';
 import { SalesChannel, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { BackendServerHandle } from '../../helpers/test-server.js';
 import { Product } from '../../helpers/package-entities.js';
+import type { WebsiteRulePassFence } from '../../../../packages/modules/product_visibility_rules/src/backend/workers/website-rule-worker.js';
 
 /**
  * Spec 202, stream B — helpers of the website-rule integration tests (Phases 6 – 7): channels,
@@ -52,7 +53,11 @@ export async function attachRuleBySql(
   return { ruleId, name };
 }
 
-/** Delete every rule, attachment and website-rule work row — between files sharing a database. */
+/**
+ * Delete every rule, attachment and website-rule work row — between files sharing a database. Not
+ * `website_rule_pass_epochs`: its one row is the pass fence's, and without it every pass fails
+ * closed (FR-108, analysis R9-N4).
+ */
 export async function clearWebsiteRules(h: BackendServerHandle): Promise<void> {
   const conn = h.orm.em.fork().getConnection();
   for (const table of [
@@ -110,12 +115,44 @@ export function recordMembershipEvents(h: BackendServerHandle): {
 
 // ── Phase 6: products, flags, the website-rule service and its API ─────────────────────────
 
-/** The website-rule service as composed — the shared test server runs no worker, so tests run its jobs. */
+/**
+ * A fence that always passes — for tests that drive the service's membership entries outside a
+ * pass. The pass lock's own fence is exercised by `website-rule-pass-fence.test.ts`, through
+ * {@link websiteRulesFenced} and the real lock.
+ */
+export const TEST_PASS_FENCE: WebsiteRulePassFence = { assertCurrent: async () => undefined };
+
+/**
+ * The website-rule service as composed, behind an adapter whose membership entries take no fence
+ * (they pass {@link TEST_PASS_FENCE}) — the shared test server runs no worker, so tests run its
+ * jobs. Every other member is the service's own, bound to it (`limits`, `createPreview`,
+ * `markProducts`, …), and `withLimits` answers an adapted sibling.
+ */
 export function websiteRules(h: BackendServerHandle): WebsiteRuleServiceForTests {
-  return h.container.cradle['productVisibilityWebsiteRules'] as WebsiteRuleServiceForTests;
+  return unfenced(websiteRulesFenced(h));
 }
 
-/** The job entry points and limits a test drives; structurally the service's own. */
+/** The composed service itself: every membership entry takes the pass's fence (FR-108). */
+export function websiteRulesFenced(h: BackendServerHandle): FencedWebsiteRuleServiceForTests {
+  return h.container.cradle['productVisibilityWebsiteRules'] as FencedWebsiteRuleServiceForTests;
+}
+
+function unfenced(service: FencedWebsiteRuleServiceForTests): WebsiteRuleServiceForTests {
+  return {
+    runPreview: (previewId) => service.runPreview(previewId),
+    applyPreview: (previewId) => service.applyPreview(previewId, TEST_PASS_FENCE),
+    evaluateMarked: () => service.evaluateMarked(TEST_PASS_FENCE),
+    reconcileAll: () => service.reconcileAll(TEST_PASS_FENCE),
+    get limits() {
+      return service.limits;
+    },
+    withLimits: (limits) => unfenced(service.withLimits(limits)),
+    createPreview: (adminUserId, body) => service.createPreview(adminUserId, body),
+    markProducts: (productIds) => service.markProducts(productIds),
+  };
+}
+
+/** The job entry points and limits a test drives, with no fence to pass. */
 export interface WebsiteRuleServiceForTests {
   runPreview(previewId: string): Promise<void>;
   applyPreview(previewId: string): Promise<{ applied: number }>;
@@ -125,6 +162,20 @@ export interface WebsiteRuleServiceForTests {
   /** A sibling service on the same deps with some limits lowered; the singleton is never mutated. */
   withLimits(limits: Partial<WebsiteRuleLimitsForTests>): WebsiteRuleServiceForTests;
   createPreview(adminUserId: string, body: unknown): Promise<{ previewId: string }>;
+  /** Mark products for re-evaluation on every governed channel. */
+  markProducts(productIds: readonly string[]): Promise<void>;
+}
+
+/** Structurally the composed service's own: the membership entries take the pass's fence. */
+export interface FencedWebsiteRuleServiceForTests {
+  runPreview(previewId: string): Promise<void>;
+  applyPreview(previewId: string, fence: WebsiteRulePassFence): Promise<{ applied: number }>;
+  evaluateMarked(fence: WebsiteRulePassFence): Promise<{ evaluated: number; changed: number }>;
+  reconcileAll(fence: WebsiteRulePassFence): Promise<{ changed: number }>;
+  readonly limits: Readonly<WebsiteRuleLimitsForTests>;
+  withLimits(limits: Partial<WebsiteRuleLimitsForTests>): FencedWebsiteRuleServiceForTests;
+  createPreview(adminUserId: string, body: unknown): Promise<{ previewId: string }>;
+  markProducts(productIds: readonly string[]): Promise<void>;
 }
 
 export interface WebsiteRuleLimitsForTests {

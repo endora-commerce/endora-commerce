@@ -47,6 +47,7 @@ import {
   type RuleAttributeIndex,
 } from './product-rule-evaluator.js';
 import { uuidArray } from '../sql-arrays.js';
+import type { WebsiteRulePassFence } from '../workers/website-rule-worker.js';
 
 /**
  * The website rule (research R-9 – R-11; FR-050 – FR-061,
@@ -412,9 +413,10 @@ export class WebsiteRuleService {
    * The apply job: write the confirmed preview's snapshot with the governor token, a batch per
    * transaction; each processed row is deleted with its batch, so a retried job continues where it
    * stopped. A join for a product no longer live is skipped (FR-079); a row whose channel is no
-   * longer governed by this rule (detached, channel deleted) is skipped.
+   * longer governed by this rule (detached, channel deleted) is skipped. Each batch checks the pass's
+   * `fence` first (FR-108): a fenced batch writes and deletes nothing, so a later pass applies it.
    */
-  async applyPreview(previewId: string): Promise<{ applied: number }> {
+  async applyPreview(previewId: string, fence: WebsiteRulePassFence): Promise<{ applied: number }> {
     const em = this.#em();
     const preview = await em.findOne(WebsiteRulePreview, { id: previewId });
     if (!preview || preview.status !== 'applied' || !preview.productRuleId) return { applied: 0 };
@@ -429,6 +431,7 @@ export class WebsiteRuleService {
       if (rows.length === 0) break;
       const live = await this.#liveIds(rows.filter((r) => r.op === 'join').map((r) => r.product_id));
       applied += await this.#inTransaction(async (tx) => {
+        await fence.assertCurrent(tx);
         // The batch is ordered by channel, then joins before leaves: one set-based write per group.
         const groups = new Map<string, { join: string[]; leave: string[] }>();
         for (const row of rows) {
@@ -581,8 +584,11 @@ export class WebsiteRuleService {
    * the read would match `marked_at < clock` once its row lock is released. `marked_at` travels as
    * text, which keeps the column's microseconds (a `Date` keeps milliseconds and would match
    * nothing). The clock only bounds the read, so marks taken meanwhile wait for the next round.
+   *
+   * A fenced batch (FR-108) throws before the marks it read are deleted, so they stay for the next
+   * pass.
    */
-  async evaluateMarked(): Promise<{ evaluated: number; changed: number }> {
+  async evaluateMarked(fence: WebsiteRulePassFence): Promise<{ evaluated: number; changed: number }> {
     const em = this.#em();
     let evaluated = 0;
     let changed = 0;
@@ -597,7 +603,7 @@ export class WebsiteRuleService {
       const ids = marks.map((m) => m.product_id);
       const governed = await this.governedChannels();
       if (governed.length > 0) {
-        changed += await this.#reconcile(governed, ids);
+        changed += await this.#reconcile(governed, ids, fence);
         evaluated += ids.length;
       }
       await em.getConnection().execute(
@@ -614,21 +620,21 @@ export class WebsiteRuleService {
    * The hourly reconcile (and a window boundary's): every governed channel against every product;
    * then any confirmed preview whose snapshot is still unapplied, and expired previews are swept.
    */
-  async reconcileAll(): Promise<{ changed: number }> {
+  async reconcileAll(fence: WebsiteRulePassFence): Promise<{ changed: number }> {
     // First the rows of channels deleted while the module was off (no event reached it).
     await this.sweepDeletedChannels();
     const governed = await this.governedChannels();
     let changed = 0;
     if (governed.length > 0) {
       const ids = (await this.deps.products().listPricingRefs()).map((p) => p.id);
-      for (const batch of chunks(ids, EVALUATION_BATCH)) changed += await this.#reconcile(governed, batch);
+      for (const batch of chunks(ids, EVALUATION_BATCH)) changed += await this.#reconcile(governed, batch, fence);
     }
     const em = this.#em();
     const unapplied = await em.getConnection().execute<Array<{ id: string }>>(
       `select distinct "preview_id" as id from "website_rule_preview_changes" c
          join "website_rule_previews" p on p."id" = c."preview_id" where p."status" = 'applied'`,
     );
-    for (const { id } of unapplied) changed += (await this.applyPreview(id)).applied;
+    for (const { id } of unapplied) changed += (await this.applyPreview(id, fence)).applied;
     await em.getConnection().execute(
       `delete from "website_rule_previews" where ("status" in ('pending', 'ready', 'failed', 'expired') and "expires_at" < ?)
           or ("status" = 'applied' and "expires_at" < ? and not exists (select 1 from "website_rule_preview_changes" c where c."preview_id" = "website_rule_previews"."id"))`,
@@ -748,8 +754,11 @@ export class WebsiteRuleService {
 
   // ── Internals ─────────────────────────────────────────────────────────────────────────
 
-  /** Re-evaluate `productIds` on every governed channel and apply the difference. */
-  async #reconcile(governed: readonly GovernedChannel[], productIds: readonly string[]): Promise<number> {
+  /**
+   * Re-evaluate `productIds` on every governed channel and apply the difference, each batch behind
+   * the pass's `fence` (FR-108): checked first, before anything is read or written on the batch.
+   */
+  async #reconcile(governed: readonly GovernedChannel[], productIds: readonly string[], fence: WebsiteRulePassFence): Promise<number> {
     const context = await this.#context(governed.map((g) => g.definition));
     const facts = await this.#facts(productIds, context);
     let changed = 0;
@@ -758,6 +767,7 @@ export class WebsiteRuleService {
       const writes = [...joins.map((p) => [p, 'join'] as const), ...leaves.map((p) => [p, 'leave'] as const)];
       for (const batch of chunks(writes, this.limits.applyBatch)) {
         changed += await this.#inTransaction(async (tx) => {
+          await fence.assertCurrent(tx);
           if (!(await this.#governedBy(tx, g.salesChannelId, g.productRuleId))) return 0;
           const ids = (op: 'join' | 'leave') => batch.filter(([, o]) => o === op).map(([productId]) => productId);
           return (

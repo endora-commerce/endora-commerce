@@ -26,6 +26,27 @@ import type { WebsiteRuleJobs } from '../services/website-rule.service.js';
  * that finds the lock held does not wait: an `evaluate` is skipped (the 30 s poll runs it again),
  * an `apply` or a `reconcile` is put back on the queue for {@link WR_BUSY_RETRY_MS}, so a one-off
  * job (a confirmed snapshot, a window boundary) is not lost to a busy tick.
+ *
+ * The lock is held by a transaction that idles for the length of a pass, and it can lapse mid-pass:
+ * the server can end the idle holder, or its connection can be lost (FR-108, US4-14, US4-15). The
+ * holder switches its own idle-transaction and transaction timeouts off, which closes the first.
+ * The second is closed by a fencing epoch: each pass that takes the lock bumps
+ * `website_rule_pass_epochs` and hands its work a {@link WebsiteRulePassFence} holding the epoch it
+ * got; every membership batch reads the epoch `for share` as its first statement, and a newer one
+ * throws {@link WebsiteRulePassFencedError} before the batch writes anything. A fenced pass is
+ * handled like a busy lock — an `evaluate` is skipped (its marks stay for the next poll), an `apply`
+ * or a `reconcile` is deferred — and logged at `warn`, naming the job and both epochs.
+ *
+ * Operator note (FR-108; the operator documentation carries it in full): the holder shows in
+ * `pg_stat_activity` as `application_name = 'product_visibility_rules:website-rule-pass'`, idle in
+ * transaction for the length of a pass. It switches off `idle_in_transaction_session_timeout` (and
+ * `transaction_timeout` on PostgreSQL 17+) for its own transaction, so no server setting needs
+ * changing. A pooler or proxy that ends idle transactions on its own (for example PgBouncer's
+ * `idle_transaction_timeout`) and monitoring that kills long idle-in-transaction sessions should
+ * exempt it or allow the longest pass: if the holder is ended, correctness holds (the cut pass stops
+ * before its next write and is retried, logged at `warn`), but the pass's work is repeated. A pooler
+ * must run in session or transaction mode, not statement mode: the holder is a multi-statement
+ * transaction.
  */
 
 export const WEBSITE_RULE_QUEUE = 'product_visibility_rules.website_rule';
@@ -39,6 +60,8 @@ export const WR_RECONCILE_PATTERN = '41 * * * *';
 export const WR_BUSY_RETRY_MS = 15_000;
 /** The advisory-lock key the passes share (`pg_try_advisory_xact_lock(hashtextextended(key, 0))`). */
 export const WEBSITE_RULE_PASS_LOCK_KEY = 'product_visibility_rules.website_rule:pass';
+/** The holder's `application_name`, transaction-local, so operators can tell it in `pg_stat_activity`. */
+export const WEBSITE_RULE_PASS_APPLICATION_NAME = 'product_visibility_rules:website-rule-pass';
 /** Bumped by every process that sees the module's presence change (see {@link recordPresenceTransitions}). */
 const PRESENCE_EPOCH_KEY = 'product_visibility_rules.website_rule:presence-epoch';
 /** The presence epoch the last reconcile-after-a-change ran at. */
@@ -46,11 +69,58 @@ const RECONCILED_EPOCH_KEY = 'product_visibility_rules.website_rule:reconciled-e
 
 const SCOPE_REASON = 'product_visibility_rules: website rule';
 
+/** What the worker runs; every membership entry takes the fence of the pass it runs in. */
 export interface WebsiteRuleWork {
   runPreview(previewId: string): Promise<void>;
-  applyPreview(previewId: string): Promise<{ applied: number }>;
-  evaluateMarked(): Promise<{ evaluated: number; changed: number }>;
-  reconcileAll(): Promise<{ changed: number }>;
+  applyPreview(previewId: string, fence: WebsiteRulePassFence): Promise<{ applied: number }>;
+  evaluateMarked(fence: WebsiteRulePassFence): Promise<{ evaluated: number; changed: number }>;
+  reconcileAll(fence: WebsiteRulePassFence): Promise<{ changed: number }>;
+}
+
+/**
+ * The fence of one pass (FR-108): `assertCurrent(tx)` is the first statement of every membership
+ * batch, on the batch's own transaction. It reads the pass epoch `for share` — so the next pass's
+ * bump waits for this batch to commit — and throws {@link WebsiteRulePassFencedError} when a newer
+ * pass has bumped it since this pass took the lock, so the batch rolls back with nothing written.
+ */
+export interface WebsiteRulePassFence {
+  assertCurrent(tx: EntityManager): Promise<void>;
+}
+
+/**
+ * A newer pass has taken over since this pass took the lock (its lock lapsed mid-pass): the batch
+ * that found it wrote nothing, and the pass stops. Epochs are `bigint`s, carried as text;
+ * `foundEpoch` is `null` when the epoch row was missing.
+ */
+export class WebsiteRulePassFencedError extends Error {
+  override readonly name = 'WebsiteRulePassFencedError';
+
+  constructor(
+    readonly passEpoch: string,
+    readonly foundEpoch: string | null,
+  ) {
+    super(
+      `product_visibility_rules: website rule pass at epoch ${passEpoch} was fenced off — the pass epoch is now ${foundEpoch ?? 'missing'}; a newer pass has taken over`,
+    );
+  }
+}
+
+/** The fence of the pass that got `epoch` from its bump. */
+function passFence(epoch: string): WebsiteRulePassFence {
+  return {
+    async assertCurrent(tx) {
+      const rows = await tx
+        .getConnection()
+        .execute<Array<{ epoch: string }>>(
+          `select "epoch"::text as "epoch" from "website_rule_pass_epochs" where "id" = 1 for share`,
+          [],
+          'all',
+          tx.getTransactionContext(),
+        );
+      const found = rows[0]?.epoch ?? null;
+      if (found !== epoch) throw new WebsiteRulePassFencedError(epoch, found);
+    },
+  };
 }
 
 /**
@@ -88,10 +158,11 @@ export function createPresenceEpochs(redis: Redis | undefined): PresenceEpochs {
 
 /**
  * One website-rule pass at a time across processes. `exclusive` runs `work` while this process holds
- * the lock and answers `{ ran: false }` without running it when another process holds it.
+ * the lock, handing it the pass's fence, and answers `{ ran: false }` without running it when
+ * another process holds it.
  */
 export interface WebsiteRulePassLock {
-  exclusive<T>(work: () => Promise<T>): Promise<{ readonly ran: true; readonly value: T } | { readonly ran: false }>;
+  exclusive<T>(work: (fence: WebsiteRulePassFence) => Promise<T>): Promise<{ readonly ran: true; readonly value: T } | { readonly ran: false }>;
 }
 
 /**
@@ -100,19 +171,37 @@ export interface WebsiteRulePassLock {
  * transactions, batched as before, and the lock goes with the holding transaction — at its end, or
  * with its connection if the process dies mid-pass. The holding transaction reads no rows after the
  * lock, so while idle it keeps no snapshot back from vacuum.
+ *
+ * Its first statement switches its own `idle_in_transaction_session_timeout` and, where the server
+ * has it (PostgreSQL 17+; filtered through `pg_settings`), `transaction_timeout` off, and names it in
+ * `pg_stat_activity` — all transaction-local, so nothing leaks to the pooled connection. Once the
+ * lock is taken the pass epoch is bumped by one autocommit statement on another connection (the
+ * holder never touches the row: holding its lock for the pass would block every batch), and `work`
+ * gets the fence of that epoch. A missing epoch row fails the pass (closed) with a plain error.
  */
 export function createWebsiteRulePassLock(emFactory: () => EntityManager, log: PlatformLogger): WebsiteRulePassLock {
   return {
-    async exclusive<T>(work: () => Promise<T>) {
+    async exclusive<T>(work: (fence: WebsiteRulePassFence) => Promise<T>) {
       const holder = emFactory().fork();
       await holder.begin();
       let outcome: { readonly ran: true; readonly value: T } | { readonly ran: false } | undefined;
       try {
+        await holder.execute(
+          `select set_config(s."name", '0', true) from pg_settings s
+            where s."name" in ('idle_in_transaction_session_timeout', 'transaction_timeout')
+           union all select set_config('application_name', ?, true)`,
+          [WEBSITE_RULE_PASS_APPLICATION_NAME],
+        );
         const [row] = await holder.execute<Array<{ locked: boolean }>>(
           'select pg_try_advisory_xact_lock(hashtextextended(?, 0)) as "locked"',
           [WEBSITE_RULE_PASS_LOCK_KEY],
         );
-        outcome = row?.locked === true ? { ran: true, value: await work() } : { ran: false };
+        if (row?.locked === true) {
+          const epoch = await bumpPassEpoch(emFactory);
+          outcome = { ran: true, value: await work(passFence(epoch)) };
+        } else {
+          outcome = { ran: false };
+        }
       } finally {
         try {
           await holder.rollback();
@@ -124,6 +213,21 @@ export function createWebsiteRulePassLock(emFactory: () => EntityManager, log: P
       return outcome;
     },
   };
+}
+
+/** The bump of a pass that has taken the lock; answers the pass's epoch. */
+async function bumpPassEpoch(emFactory: () => EntityManager): Promise<string> {
+  const [row] = await emFactory()
+    .fork()
+    .getConnection()
+    .execute<Array<{ epoch: string }>>(`update "website_rule_pass_epochs" set "epoch" = "epoch" + 1 where "id" = 1 returning "epoch"::text as "epoch"`);
+  if (row === undefined) {
+    // Not a fence: a fenced pass is retried quietly, and this would repeat on every retry.
+    throw new Error(
+      'product_visibility_rules: the website rule pass epoch row (website_rule_pass_epochs, id 1) is missing; every pass fails closed until it is restored',
+    );
+  }
+  return row.epoch;
 }
 
 export interface WebsiteRuleProducer extends WebsiteRuleJobs {
@@ -209,10 +313,32 @@ export function createWebsiteRuleProducer(redis: Redis | undefined): WebsiteRule
 }
 
 /**
- * What one job did: `ran`; `skipped`, an `evaluate` that found the pass lock held (the next poll
- * runs it); `deferred`, an `apply` or `reconcile` that found it held and is to be tried again.
+ * What one job did: `ran`; `skipped`, an `evaluate` that found the pass lock held or was fenced (the
+ * next poll runs it); `deferred`, an `apply` or `reconcile` that found it held or was fenced and is
+ * to be tried again.
  */
 export type WebsiteRuleJobOutcome = 'ran' | 'skipped' | 'deferred';
+
+type PassOutcome<T> =
+  | { readonly ran: true; readonly value: T }
+  | { readonly ran: false; readonly fenced?: WebsiteRulePassFencedError };
+
+/** The pass under the lock; a fenced pass answers like a busy lock, with the error that fenced it. */
+async function runPass<T>(lock: WebsiteRulePassLock, work: (fence: WebsiteRulePassFence) => Promise<T>): Promise<PassOutcome<T>> {
+  try {
+    return await lock.exclusive(work);
+  } catch (err) {
+    if (err instanceof WebsiteRulePassFencedError) return { ran: false, fenced: err };
+    throw err;
+  }
+}
+
+function logFenced(log: PlatformLogger, fenced: WebsiteRulePassFencedError, fields: Record<string, unknown>, consequence: string): void {
+  log.warn(
+    { ...fields, passEpoch: fenced.passEpoch, foundEpoch: fenced.foundEpoch },
+    `product_visibility_rules: a newer website rule pass took over while this one ran (its lock lapsed); it wrote nothing more, and ${consequence}`,
+  );
+}
 
 /** What one job does, by its name — exported for the tests, which run it without a queue. */
 export async function runWebsiteRuleJob(
@@ -231,7 +357,11 @@ export async function runWebsiteRuleJob(
     }
     if (name === WR_APPLY_JOB && data.previewId) {
       const previewId = data.previewId;
-      const pass = await lock.exclusive(() => work.applyPreview(previewId));
+      const pass = await runPass(lock, (fence) => work.applyPreview(previewId, fence));
+      if (!pass.ran && pass.fenced) {
+        logFenced(log, pass.fenced, { job: name, previewId, retryInMs: WR_BUSY_RETRY_MS }, 'the snapshot apply is tried again');
+        return 'deferred';
+      }
       if (!pass.ran) {
         log.info({ job: name, previewId, retryInMs: WR_BUSY_RETRY_MS }, 'product_visibility_rules: another website rule pass is running; the snapshot apply waits for it');
         return 'deferred';
@@ -240,18 +370,23 @@ export async function runWebsiteRuleJob(
       return 'ran';
     }
     if (name === WR_EVALUATE_JOB) {
-      const pass = await lock.exclusive(async () => {
+      const pass = await runPass(lock, async (fence) => {
         // Read before the reconcile and stored after it: a change recorded meanwhile moves the
-        // epoch past the stored one, and a failed reconcile stores nothing, so the next poll retries.
+        // epoch past the stored one, and a failed or fenced reconcile stores nothing, so the next
+        // poll retries.
         const epoch = await epochs.presenceEpoch();
         if ((await epochs.reconciledEpoch()) !== epoch) {
-          const reconciled = await work.reconcileAll();
+          const reconciled = await work.reconcileAll(fence);
           await epochs.markReconciled(epoch);
           log.info({ presenceEpoch: epoch, ...reconciled }, 'product_visibility_rules: website rule reconciled after the module was switched off or on');
         }
-        const result = await work.evaluateMarked();
+        const result = await work.evaluateMarked(fence);
         if (result.changed > 0) log.info(result, 'product_visibility_rules: website rule re-evaluated marked products');
       });
+      if (!pass.ran && pass.fenced) {
+        logFenced(log, pass.fenced, { job: name }, 'its marks stay for the next poll');
+        return 'skipped';
+      }
       if (!pass.ran) {
         log.info({ job: name }, 'product_visibility_rules: another website rule pass is running; this evaluation is skipped until the next poll');
         return 'skipped';
@@ -259,7 +394,11 @@ export async function runWebsiteRuleJob(
       return 'ran';
     }
     if (name === WR_RECONCILE_JOB) {
-      const pass = await lock.exclusive(() => work.reconcileAll());
+      const pass = await runPass(lock, (fence) => work.reconcileAll(fence));
+      if (!pass.ran && pass.fenced) {
+        logFenced(log, pass.fenced, { job: name, retryInMs: WR_BUSY_RETRY_MS }, 'the reconcile is tried again');
+        return 'deferred';
+      }
       if (!pass.ran) {
         log.info({ job: name, retryInMs: WR_BUSY_RETRY_MS }, 'product_visibility_rules: another website rule pass is running; the reconcile waits for it');
         return 'deferred';

@@ -5,6 +5,7 @@ import {
   createPresenceEpochs,
   createWebsiteRulePassLock,
   runWebsiteRuleJob,
+  type WebsiteRuleWork,
 } from '../../../../packages/modules/product_visibility_rules/src/backend/workers/website-rule-worker.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { expectModuleAbsent, withModuleOff } from '../../helpers/off-state.js';
@@ -15,6 +16,7 @@ import {
   createChannel,
   createProduct,
   websiteRules,
+  websiteRulesFenced,
 } from './website-rule-fixtures.js';
 
 /**
@@ -42,13 +44,14 @@ describe('product_visibility_rules off-state — website rule (spec 202, T061)',
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as unknown as PlatformLogger;
   /** One evaluation poll as the worker runs it; answers how many reconciles it ran. */
   async function evaluationPoll(): Promise<number> {
-    const service = websiteRules(h);
+    // The composed service itself, so the real pass lock's fence reaches every membership batch.
+    const service = websiteRulesFenced(h);
     let reconciles = 0;
-    const work = {
-      runPreview: (id: string) => service.runPreview(id),
-      applyPreview: (id: string) => service.applyPreview(id),
-      evaluateMarked: () => service.evaluateMarked(),
-      reconcileAll: () => ((reconciles += 1), service.reconcileAll()),
+    const work: WebsiteRuleWork = {
+      runPreview: (id) => service.runPreview(id),
+      applyPreview: (id, fence) => service.applyPreview(id, fence),
+      evaluateMarked: (fence) => service.evaluateMarked(fence),
+      reconcileAll: (fence) => ((reconciles += 1), service.reconcileAll(fence)),
     };
     expect(await runWebsiteRuleJob(WR_EVALUATE_JOB, {}, work, log, createPresenceEpochs(h.redis), createWebsiteRulePassLock(() => h.em(), log))).toBe('ran');
     return reconciles;
