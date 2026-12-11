@@ -51,6 +51,7 @@ const LINES: DocumentCollectionDetail = {
   ],
   sampleSummary: { netTotal: { kind: 'money', amount: 12.5, currency: 'USD' }, discountTotal: null },
   sampleSections: [],
+  sampleDividers: [],
 };
 
 const column = (id: string, field: string, over: Record<string, unknown> = {}) => ({
