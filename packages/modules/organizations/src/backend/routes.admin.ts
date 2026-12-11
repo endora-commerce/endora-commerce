@@ -112,11 +112,7 @@ import {
   triggerVatValidationSchema,
 } from './schemas/organization.js';
 import { normalizeOrganizationName } from './services/normalize-name.js';
-import {
-  memberAuditState,
-  memberCreatedAuditState,
-  memberUpdatedAuditState,
-} from './services/organization-audit-state.js';
+import { memberCreatedAuditState } from './services/organization-audit-state.js';
 import type { RequireAdminFactory, SchemaExtensionReads } from '@endora-commerce/platform/kernel';
 
 /**
@@ -1355,9 +1351,9 @@ export async function registerOrganizationsAdminRoutes(
         },
         body.extensions ? { extensions: body.extensions } : {},
       );
-      // The names of what changed, never the address or the names (D-288).
-      const state = memberUpdatedAuditState(member, updated);
-      await audit(request, 'customer_account.admin_profile_update', 'customer_account', updated.id, state.before, state.after);
+      // Issue #1382 — the Command's one entry, naming the operator and the
+      // fields that changed, commits with the write; the route records no
+      // `.admin_profile_update` of its own beside it.
       return { data: await memberDetail(updated, await request.responseLanguage()) };
     },
   );
@@ -1374,17 +1370,10 @@ export async function registerOrganizationsAdminRoutes(
       if (!member) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Member not found.');
       }
-      const before = memberAuditState(member);
-      // `customer_account.remove_member`, recorded against the Organization.
+      // `customer_account.remove_member`, recorded against the Organization:
+      // its one entry commits with the removal, and since issue #1382 the
+      // route records no `.admin_remove` of its own beside it.
       await deps.customerAccountCommandPort.removeMember(member.id);
-      await audit(
-        request,
-        'customer_account.admin_remove',
-        'customer_account',
-        member.id,
-        before,
-        null,
-      );
       return reply.status(204).send();
     },
   );

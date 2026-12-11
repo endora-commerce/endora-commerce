@@ -2044,10 +2044,19 @@ zaproszonej osoby; nigdy nazwy ani opisu roli niestandardowej.
 - **`organization.sales_rep_assign`**, **`.sales_rep_unassign`** — identyfikator przedstawiciela.
   Przypisanie przedstawiciela, który jest już przypisany, albo usunięcie takiego, który nie jest,
   niczego nie zmienia i niczego nie zapisuje.
-- **`customer_account.admin_create`**, **`.admin_profile_update`**,
-  **`.admin_remove`** — identyfikator roli członka, jego flagi zbiorczego
-  widoku, potwierdzenia adresu e-mail i weryfikacji dwuetapowej, a po zmianie —
-  nazwy tego, co się zmieniło (`email`, `firstName`, `lastName`, …).
+- **`customer_account.admin_create`** — identyfikator roli członka, informacja,
+  czy jego adres jest potwierdzony, oraz nazwy pól (`email`, `firstName`,
+  `lastName`, …) i pól niestandardowych, z którymi go utworzono.
+- **`customer_account.update_profile`** — edycja profilu członka: nazwy pól,
+  które się zmieniły (`email`, `firstName`, `lastName`, `emailVerifiedAt`),
+  nigdy ich wartości. Jeden wpis na edycję, zapisywany w transakcji edycji i
+  wskazujący operatora. Przed wersją 0.115.0 ekran zapisywał też drugi wpis,
+  `customer_account.admin_profile_update`, który nie jest już zapisywany.
+- **`customer_account.remove_member`** — usunięcie członka, zapisywane przy
+  organizacji: identyfikator członka oraz identyfikator i rodzaj jego roli.
+  Jeden wpis na usunięcie, zapisywany w transakcji usunięcia. Przed wersją 0.115.0
+  ekran zapisywał też drugi wpis przy członku, `customer_account.admin_remove`,
+  który nie jest już zapisywany.
 - **`customer_account.set_subtree_rollup`** — flaga zbiorczego widoku członka
   przed zmianą i po niej.
 - **`organization_invitation.create`**, **`.revoke`** — identyfikator

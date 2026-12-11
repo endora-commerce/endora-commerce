@@ -232,9 +232,9 @@ modułu. Pobieraj go przy każdym użyciu przez
 
 **Jedna ścieżka zapisu.** Endpointy panelu modułów `customers` i `organizations` wywołują ten
 port, więc kliknięcie operatora i wywołanie po stronie serwera uruchamiają to samo polecenie
-(Command): jeden wpis audytu z tym samym stanem, we własnej transakcji zapisu. Endpointy panelu
-członków zapisują dodatkowo własny wpis `customer_account.admin_*` (że operator edytował panel);
-port go nie zapisuje. Dane wejściowe są walidowane w granicach endpointów, a odmowy to błędy
+(Command): jeden wpis audytu z tym samym stanem, we własnej transakcji zapisu. Endpoint panelu
+członków dodający członka zapisuje dodatkowo własny wpis `customer_account.admin_create`; port go
+nie zapisuje. Od wersji 0.115.0 edycja profilu i usunięcie członka zapisują tylko wpis portu. Dane wejściowe są walidowane w granicach endpointów, a odmowy to błędy
 endpointów z ich kodami — `422 VALIDATION_FAILED` dla danych poza granicami, `404
 CUSTOMER_NOT_FOUND` w metodach blokady, usunięcia, przywrócenia i grupy, a `404 NOT_FOUND`
 w pozostałych, tak jak odpowiadają ich endpointy, oraz własne kody każdej operacji (`409
