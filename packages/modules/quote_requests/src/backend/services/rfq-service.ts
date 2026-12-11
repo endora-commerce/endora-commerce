@@ -939,10 +939,15 @@ export class RfqService {
         // `specs/199-quote-request-parties/` data-model I-1 — must never fire.
         assertLineCurrencies(rfq.currency, items);
         await em.persist(items).flush();
-        // No group changes on this path, so a planned group is a stored one.
-        await writeSeparators(em, rfq.id, rewrite.separators, rewrite.separatorPlan, (group) =>
-          group === null ? null : group.kind === 'existing' ? group.id : null,
-        );
+        // No group changes on this path, so a planned group is a stored one;
+        // a new one would mean the plan and this path disagree — refuse it.
+        await writeSeparators(em, rfq.id, rewrite.separators, rewrite.separatorPlan, (group) => {
+          if (group === null) return null;
+          if (group.kind === 'new') {
+            throw new Error(`patchDraft: separator plan names a new group "${group.key}" on a path that creates none`);
+          }
+          return group.id;
+        });
       }
 
       rfq.currentRevisionNumber += 1;

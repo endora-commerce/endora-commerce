@@ -92,9 +92,10 @@ export async function writeSeparators(
   groupIdOf: (group: PlannedLineGroup) => string | null,
 ): Promise<void> {
   // command-coverage-ignore: runs only on the caller's `em` — inside the
-  // `quote_request.modify` and `quote_request.create_on_behalf` Commands' `run`, and inside
-  // `patchDraft`'s row lock beside the revision it records — so the rows
-  // commit with that write's own audit entry or revision.
+  // `quote_request.modify` and `quote_request.create_on_behalf` Commands' `run`,
+  // and inside `patchDraft`'s row lock beside its audit entry
+  // `quote_request.patch_draft` — so the rows commit with that write's own audit
+  // entry. Callers must run inside an audited Command or write their own audit entry.
   const byId = new Map(stored.map((row) => [row.id, row]));
   for (const id of plan.remove) {
     const row = byId.get(id);
