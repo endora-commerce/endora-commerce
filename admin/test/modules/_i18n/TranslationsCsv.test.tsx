@@ -241,6 +241,16 @@ describe('Settings → Translations — CSV export and import (spec 206 WP-9)', 
       expect(await within(dialog).findByText(/key, override.*comma or a semicolon/i)).toBeTruthy();
     });
 
+    it('says which surfaces a file may name, now that storefront texts import too', async () => {
+      importSpy.mockResolvedValue({
+        ...FAULTY,
+        findings: [{ row: 2, code: 'SURFACE_UNSUPPORTED', severity: 'error', key: 'x', language: 'pl', column: 'surface', salesChannelId: null }],
+      });
+      const dialog = await chooseFile();
+      const table = await within(dialog).findByRole('table', { name: 'Problems found in the file' });
+      expect(within(table).getByText(/platform or storefront/)).toBeTruthy();
+    });
+
     it('has no axe violations with a report open', async () => {
       importSpy.mockResolvedValue(FAULTY);
       const dialog = await chooseFile();

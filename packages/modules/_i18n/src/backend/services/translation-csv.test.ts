@@ -539,3 +539,108 @@ describe('TranslationCsv.import — review fixes (#2456)', () => {
     expect(await csv.import(text, { dryRun: true, actorId: null })).toMatchObject({ rowsRead: 1, overridesChanged: 1, findings: [] });
   });
 });
+
+describe('TranslationCsv — the storefront surface, once WP-7 serves it', () => {
+  const STOREFRONT_EN = { 'cart.add': 'Add to cart', 'cart.items.one': '{count} item', 'cart.items.other': '{count} items' };
+
+  /** Both surfaces: the module catalogue above, and a storefront catalogue of one namespace. */
+  function bothSurfaces(overrides: Array<CatalogueOverrideRow & { surface?: 'platform' | 'storefront' }> = []) {
+    const readOverrides = async (
+      surface: 'platform' | 'storefront',
+      filter: { namespace?: string; key?: string; channel: null | 'all' | string },
+    ) =>
+      overrides.filter((row) => {
+        if ((row.surface ?? 'platform') !== surface) return false;
+        if (filter.namespace !== undefined && row.namespace !== filter.namespace) return false;
+        if (filter.key !== undefined && row.key !== filter.key) return false;
+        if (filter.channel === null) return row.salesChannelId === null;
+        if (filter.channel === 'all') return true;
+        return row.salesChannelId === null || row.salesChannelId === filter.channel;
+      });
+    const platform = new TranslationCatalogue({
+      snapshot: async (language) => ({ bundles: new Map(Object.entries(BUNDLES[language] ?? {})), overlay: new Map() }),
+      isPresent: (namespace) => namespace !== 'returns',
+      enabledLanguages: () => ['en', 'pl', 'de'],
+      readOverrides: (filter) => readOverrides('platform', filter),
+    });
+    const storefront = new TranslationCatalogue({
+      surface: 'storefront',
+      snapshot: async (language) => ({
+        bundles: new Map(language === 'en' ? [['storefront', STOREFRONT_EN]] : []),
+        overlay: new Map(),
+      }),
+      isPresent: (namespace) => namespace === 'storefront',
+      enabledLanguages: () => ['en', 'pl', 'de'],
+      readOverrides: (filter) => readOverrides('storefront', filter),
+    });
+    const applied: Array<readonly TranslationImportChange[]> = [];
+    const csv = new TranslationCsv({
+      catalogueFor: (surface) => (surface === 'storefront' ? storefront : platform),
+      readOverrides,
+      isLanguageEnabled: (language) => ['en', 'pl', 'de'].includes(language),
+      isChannelActive: async (id) => id === CH,
+      apply: async (changes) => {
+        applied.push(changes);
+      },
+    });
+    return { csv, applied };
+  }
+
+  it('exports the storefront rows when the list shows that surface', async () => {
+    const { csv } = bothSurfaces();
+    const rows = records(await csv.export(exportQuery({ languages: 'pl', surface: 'storefront' })));
+    expect(rows.map((r) => [r['surface'], r['namespace'], r['key'], r['form'], r['reference']])).toEqual([
+      ['storefront', 'storefront', 'cart.add', 'other', 'Add to cart'],
+      ['storefront', 'storefront', 'cart.items', 'one', '{count} item'],
+      ['storefront', 'storefront', 'cart.items', 'few', '{count} items'],
+      ['storefront', 'storefront', 'cart.items', 'many', '{count} items'],
+      ['storefront', 'storefront', 'cart.items', 'other', '{count} items'],
+    ]);
+  });
+
+  it('imports a storefront row as a storefront override, validated against the storefront English', async () => {
+    const { csv, applied } = bothSurfaces();
+    const report = await csv.import(
+      file([
+        row({ surface: 'storefront', namespace: 'storefront', key: 'cart.add', form: 'other', override: 'Do koszyka' }),
+        row({ surface: 'storefront', namespace: 'storefront', key: 'cart.add', form: 'other', override: 'Dodaj', channel: CH }),
+        row({ key: 'detail.title', form: 'other', override: 'Zlecenie' }),
+      ]),
+      { dryRun: false, actorId: null },
+    );
+    expect(report).toMatchObject({ overridesChanged: 3, findings: [] });
+    expect(applied[0]!.map((change) => [change.identity.surface, change.identity.namespace, change.identity.key, change.identity.salesChannelId])).toEqual([
+      ['storefront', 'storefront', 'cart.add', null],
+      ['storefront', 'storefront', 'cart.add', CH],
+      ['platform', 'orders', 'detail.title', null],
+    ]);
+  });
+
+  it('refuses a storefront key the catalogue does not have, and a surface that does not exist', async () => {
+    const { csv } = bothSurfaces();
+    const report = await csv.import(
+      file([
+        row({ surface: 'storefront', namespace: 'storefront', key: 'no.such', form: 'other', override: 'x' }),
+        row({ surface: 'storefront', namespace: 'orders', key: 'detail.title', form: 'other', override: 'x' }),
+        row({ surface: 'mobile', key: 'detail.title', form: 'other', override: 'x' }),
+      ]),
+      { dryRun: true, actorId: null },
+    );
+    expect(report.findings.map((f) => [f.row, f.code, f.column])).toEqual([
+      [2, 'KEY_UNKNOWN', 'key'],
+      [3, 'KEY_UNKNOWN', 'key'],
+      [4, 'SURFACE_UNSUPPORTED', 'surface'],
+    ]);
+  });
+
+  it('matches a storefront override by its surface: the same namespace and key on the platform is another override', async () => {
+    const { csv } = bothSurfaces([
+      { ...stored({ namespace: 'storefront', key: 'cart.add', language: 'pl', forms: { other: 'Do koszyka' }, revision: 3 }), surface: 'storefront' },
+    ]);
+    const report = await csv.import(
+      file([row({ surface: 'storefront', namespace: 'storefront', key: 'cart.add', form: 'other', override: 'Do kosza', revision: '3' })]),
+      { dryRun: true, actorId: null },
+    );
+    expect(report).toMatchObject({ overridesChanged: 1, findings: [] });
+  });
+});
