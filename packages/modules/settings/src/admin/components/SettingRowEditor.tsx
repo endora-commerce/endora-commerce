@@ -559,6 +559,8 @@ export function effectiveSource(
 export function parseValue(
   valueType: SettingDto['valueType'],
   text: string,
+  /** The setting's `referenceSource`: set, a `string_list` draft is JSON array text. */
+  referenceSource?: string | null,
 ): unknown {
   switch (valueType) {
     case 'string':
@@ -571,6 +573,16 @@ export function parseValue(
     case 'boolean':
       return text === 'true';
     case 'string_list':
+      // A reference setting's draft is the JSON array text its picker wrote
+      // (`specs/208-quote-line-editing/` Q-17): keys are never split on commas.
+      // An unparsable draft is sent as is, and the server refuses it.
+      if (referenceSource) {
+        try {
+          return JSON.parse(text);
+        } catch {
+          return text;
+        }
+      }
       return text
         .split(',')
         .map((s) => s.trim())

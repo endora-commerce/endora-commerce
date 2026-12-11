@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SettingDtoSchema, SettingManifestEntrySchema } from './settings.js';
+import { SettingDtoSchema, SettingManifestEntrySchema, valueSchemaForSetting } from './settings.js';
 
 /**
  * `multiline` on a setting declaration — a module asks the generic Settings
@@ -96,5 +96,151 @@ describe('SettingDtoSchema — multiline', () => {
 
   it('refuses a non-boolean', () => {
     expect(SettingDtoSchema.safeParse({ ...dto, multiline: 'yes' }).success).toBe(false);
+  });
+});
+
+/**
+ * Reference settings (`specs/208-quote-line-editing/` Q-11, Q-17) — a `string`
+ * or `string_list` whose manifest declares `referenceSource` names records of
+ * another module by their stable key. `settings` reads no meaning into the
+ * source: it checks the shape here, and the owning module's write validator
+ * checks the keys.
+ */
+describe('valueSchemaForSetting — reference settings', () => {
+  const single = valueSchemaForSetting({ valueType: 'string', referenceSource: 'catalog.attribute' });
+  const list = valueSchemaForSetting({ valueType: 'string_list', referenceSource: 'catalog.attribute' });
+
+  it("accepts '' and a key for a single reference, and refuses a non-string or a key over 200 characters", () => {
+    expect(single.safeParse('').success).toBe(true);
+    expect(single.safeParse('colour').success).toBe(true);
+    expect(single.safeParse('x'.repeat(200)).success).toBe(true);
+    expect(single.safeParse(42).success).toBe(false);
+    expect(single.safeParse(['colour']).success).toBe(false);
+    expect(single.safeParse('x'.repeat(201)).success).toBe(false);
+  });
+
+  it('parses an entry without either field exactly as today', () => {
+    const plain = { ...{ code: 'demo.tags', name: 'Tags' }, valueType: 'string_list', defaultValue: ['a'] };
+    expect(SettingManifestEntrySchema.parse(plain)).toEqual(plain);
+  });
+
+  it('accepts [] and distinct keys for a reference list, up to 50', () => {
+    expect(list.safeParse([]).success).toBe(true);
+    expect(list.safeParse(['colour', 'size']).success).toBe(true);
+    expect(list.safeParse(Array.from({ length: 50 }, (_, i) => `k${i}`)).success).toBe(true);
+  });
+
+  it('refuses a duplicate and names it at its position', () => {
+    const parsed = list.safeParse(['colour', 'size', 'colour']);
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['2']);
+    expect(parsed.error?.issues[0]?.message).toContain('colour');
+  });
+
+  it('refuses an empty entry, a non-string, an entry over 200 characters and 51 entries', () => {
+    expect(list.safeParse(['']).success).toBe(false);
+    expect(list.safeParse([1]).success).toBe(false);
+    expect(list.safeParse('colour').success).toBe(false);
+    expect(list.safeParse(['x'.repeat(201)]).success).toBe(false);
+    expect(list.safeParse(Array.from({ length: 51 }, (_, i) => `k${i}`)).success).toBe(false);
+  });
+
+  it('leaves a setting without a source on its value type’s schema', () => {
+    expect(valueSchemaForSetting({ valueType: 'string_list' }).safeParse(['a', 'a', '']).success).toBe(true);
+    expect(valueSchemaForSetting({ valueType: 'string', referenceSource: null }).safeParse('x'.repeat(500)).success).toBe(
+      true,
+    );
+    expect(valueSchemaForSetting({ valueType: 'number' }).safeParse(1).success).toBe(true);
+  });
+});
+
+describe('SettingManifestEntrySchema — referenceSource and referenceFilter', () => {
+  const base = { code: 'demo.columns', name: 'Columns' } as const;
+  const paths = (input: Record<string, unknown>): string[] => {
+    const parsed = SettingManifestEntrySchema.safeParse({ ...base, ...input });
+    return parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join('.'));
+  };
+
+  it('accepts a string_list with a source, and a string with a source and a filter', () => {
+    expect(paths({ valueType: 'string_list', defaultValue: [], referenceSource: 'catalog.attribute' })).toEqual([]);
+    const single = SettingManifestEntrySchema.parse({
+      ...base,
+      valueType: 'string',
+      defaultValue: '',
+      referenceSource: 'catalog.attribute',
+      referenceFilter: 'single_select',
+    });
+    expect(single.referenceSource).toBe('catalog.attribute');
+    expect(single.referenceFilter).toBe('single_select');
+  });
+
+  it('adds no value type: the closed set is unchanged', () => {
+    expect(paths({ valueType: 'reference', defaultValue: '', referenceSource: 'catalog.attribute' })).toContain(
+      'valueType',
+    );
+    expect(paths({ valueType: 'reference_list', defaultValue: [], referenceSource: 'catalog.attribute' })).toContain(
+      'valueType',
+    );
+  });
+
+  it.each([
+    ['number', 1, {}],
+    ['boolean', true, {}],
+    ['json', {}, {}],
+    ['secret', '', {}],
+    ['credential_ref', '', { configurationType: 'llm' }],
+  ] as const)('refuses referenceSource on %s', (valueType, defaultValue, extra) => {
+    expect(paths({ ...extra, valueType, defaultValue, referenceSource: 'catalog.attribute' })).toEqual([
+      'referenceSource',
+    ]);
+  });
+
+  it('refuses referenceFilter without referenceSource', () => {
+    expect(
+      paths({
+        valueType: 'string_list',
+        defaultValue: [],
+        referenceSource: 'catalog.attribute',
+        referenceFilter: 'some_filter',
+      }),
+    ).toEqual([]);
+    expect(paths({ valueType: 'string', defaultValue: '', referenceFilter: 'single_select' })).toEqual([
+      'referenceFilter',
+    ]);
+  });
+
+  it.each(['catalog', 'Catalog.attribute', 'catalog.', '.attribute', 'catalog.attribute.key', 'catalog attribute', ''])(
+    'refuses the malformed referenceSource %j',
+    (referenceSource) => {
+      expect(paths({ valueType: 'string_list', defaultValue: [], referenceSource })).toContain('referenceSource');
+    },
+  );
+});
+
+describe('SettingDtoSchema — referenceSource and referenceFilter', () => {
+  const dto = {
+    id: '7e0c8de2-72e8-4d0e-bb16-7a40f87b97e1',
+    code: 'demo.columns',
+    name: 'Columns',
+    description: null,
+    valueType: 'string_list',
+    ownerModule: 'demo',
+    salesChannelCodes: [],
+    defaultValue: [],
+    globalValue: null,
+    valuesByChannel: [],
+    version: '2026-12-10T10:00:00.000Z',
+  };
+
+  it('carries both fields', () => {
+    const parsed = SettingDtoSchema.parse({ ...dto, referenceSource: 'catalog.attribute', referenceFilter: null });
+    expect(parsed.referenceSource).toBe('catalog.attribute');
+    expect(parsed.referenceFilter).toBeNull();
+  });
+
+  it('accepts their absence — a reply from a backend that predates them', () => {
+    const parsed = SettingDtoSchema.safeParse(dto);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty('referenceSource');
   });
 });

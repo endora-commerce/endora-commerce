@@ -10,6 +10,12 @@ import { Setting } from '@endora-commerce/platform/kernel';
 import { SettingValue } from '@endora-commerce/platform/kernel';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { hashPassword } from '@endora-commerce/platform/kernel';
+import { AdminUser } from '../../helpers/package-entities.js';
+import { STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
+
+/** Seeded below with `settings:read` and nothing else (`stub-settings-viewer-session`). */
+const SETTINGS_VIEWER_ID = '00000000-0000-4000-8000-0000000000d1';
 
 /**
  * T030 — Contract test: PUT /api/v1/admin/settings/:code/value with
@@ -40,9 +46,44 @@ describe('admin set value (T030)', () => {
             defaultValue: 'https://scoped.example',
             salesChannelCodes: ['pl_retail'],
           },
+          {
+            // `specs/208-quote-line-editing/` (Q-17) — a reference list setting.
+            code: 'us2_setval.columns',
+            name: 'Columns',
+            valueType: 'string_list',
+            defaultValue: [],
+            referenceSource: 'catalog.attribute',
+          },
+          {
+            code: 'us2_setval.tags',
+            name: 'Tags',
+            valueType: 'string_list',
+            defaultValue: [],
+          },
         ],
       }),
     ]);
+    // A reader who may not write: the role and its user, seeded on demand.
+    const role = await h.app.inject({
+      method: 'PUT',
+      url: '/api/v1/admin/admin-roles/settings_viewer',
+      cookies: { b2b_session: 'stub-admin-session' },
+      payload: { code: 'settings_viewer', name: 'Settings viewer', permissions: ['settings:read'] },
+    });
+    expect(role.statusCode, role.body).toBe(200);
+    const em = h.em();
+    if ((await em.findOne(AdminUser, { id: SETTINGS_VIEWER_ID })) === null) {
+      em.create(AdminUser, {
+        id: SETTINGS_VIEWER_ID,
+        email: 'settings-viewer@example.com',
+        passwordHash: await hashPassword(STUB_CUSTOMER_PASSWORD),
+        firstName: 'Settings',
+        lastName: 'Viewer',
+        adminRoleId: (role.json() as { data: { id: string } }).data.id,
+        status: 'active',
+      });
+      await em.flush();
+    }
   });
 
   afterAll(async () => {
@@ -393,5 +434,92 @@ describe('admin set value (T030)', () => {
     expect((r.json() as { error: { code: string } }).error.code).toBe(
       ERROR_CODES.SETTING_VALUE_SHAPE_MISMATCH,
     );
+  });
+
+  // ------------------------------------------------------------------
+  // A reference `string_list` (`specs/208-quote-line-editing/` Q-17, S7,
+  // FR-029, A-14): the server refuses whatever shape a zone contribution sends,
+  // the write permission is the generic one, and a valid write is
+  // audited like every other.
+  // ------------------------------------------------------------------
+
+  const putColumns = (value: unknown, cookies: Record<string, string> = adminCookie) =>
+    h.app.inject({
+      method: 'PUT',
+      url: '/api/v1/admin/settings/us2_setval.columns/value',
+      cookies,
+      payload: { scope: 'all', value },
+    });
+  const storedColumns = async (): Promise<unknown> =>
+    (await h.em().findOneOrFail(Setting, { code: 'us2_setval.columns' })).globalValue ?? null;
+
+  it('refuses a duplicate with 400 and names it at its position', async () => {
+    const r = await putColumns(['colour', 'size', 'colour']);
+    expect(r.statusCode, r.body).toBe(400);
+    const body = r.json() as { error: { code: string; details?: { issues?: Array<{ path: string }> } } };
+    expect(body.error.code).toBe(ERROR_CODES.SETTING_VALUE_SHAPE_MISMATCH);
+    expect(body.error.details?.issues?.map((issue) => issue.path)).toEqual(['2']);
+    expect(await storedColumns()).toBeNull();
+  });
+
+  it.each([
+    ['51 entries', Array.from({ length: 51 }, (_, i) => `key_${i}`)],
+    ['an entry over 200 characters', ['x'.repeat(201)]],
+    ['an empty entry', ['']],
+    ['a string instead of a list', 'colour,size'],
+  ])('refuses %s with 400 and stores nothing', async (_case, value) => {
+    const r = await putColumns(value);
+    expect(r.statusCode, r.body).toBe(400);
+    expect((r.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.SETTING_VALUE_SHAPE_MISMATCH);
+    expect(await storedColumns()).toBeNull();
+  });
+
+  it('accepts the same duplicate on a plain string_list without referenceSource, as today', async () => {
+    const r = await h.app.inject({
+      method: 'PUT',
+      url: '/api/v1/admin/settings/us2_setval.tags/value',
+      cookies: adminCookie,
+      payload: { scope: 'all', value: ['colour', 'size', 'colour'] },
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    expect((await h.em().findOneOrFail(Setting, { code: 'us2_setval.tags' })).globalValue).toEqual([
+      'colour',
+      'size',
+      'colour',
+    ]);
+  });
+
+  it('answers 403 without settings:write and stores nothing', async () => {
+    const r = await putColumns(['colour'], { b2b_session: 'stub-settings-viewer-session' });
+    expect(r.statusCode, r.body).toBe(403);
+    expect(await storedColumns()).toBeNull();
+  });
+
+  it('stores a valid list in its order and audits it once, with the value in stateAfter', async () => {
+    const r = await putColumns(['size', 'colour']);
+    expect(r.statusCode, r.body).toBe(200);
+    expect(await storedColumns()).toEqual(['size', 'colour']);
+
+    const setting = await h.em().findOneOrFail(Setting, { code: 'us2_setval.columns' });
+    const audited = await h.em().find(AuditLogEntry, {
+      action: 'setting.global_value_set',
+      objectType: 'setting',
+      objectId: setting.id,
+    });
+    expect(audited).toHaveLength(1);
+    expect((audited[0]!.stateAfter as { value?: unknown } | undefined)?.value).toEqual(['size', 'colour']);
+  });
+
+  it('serves referenceSource and referenceFilter on GET', async () => {
+    const r = await h.app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/settings/us2_setval.columns',
+      cookies: adminCookie,
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    const body = r.json() as { valueType: string; referenceSource?: string | null; referenceFilter?: string | null };
+    expect(body.valueType).toBe('string_list');
+    expect(body.referenceSource).toBe('catalog.attribute');
+    expect(body.referenceFilter).toBeNull();
   });
 });

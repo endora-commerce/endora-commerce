@@ -54,6 +54,53 @@ export function valueSchemaForType(t: SettingValueType): z.ZodType<unknown> {
   }
 }
 
+/** The longest key a reference setting's value may hold. */
+export const REFERENCE_KEY_MAX_LENGTH = 200;
+/** The most entries a reference `string_list` setting's value may hold. */
+export const REFERENCE_LIST_MAX_ENTRIES = 50;
+
+/**
+ * An ordered list of distinct, non-empty keys. A duplicate is refused and named
+ * at its own position, because the list is an order the operator chose and a
+ * repeated key has no place in it.
+ */
+const referenceListSchema = z
+  .array(z.string().min(1).max(REFERENCE_KEY_MAX_LENGTH))
+  .max(REFERENCE_LIST_MAX_ENTRIES)
+  .superRefine((keys, ctx) => {
+    const seen = new Set<string>();
+    keys.forEach((key, index) => {
+      if (seen.has(key)) {
+        ctx.addIssue({ code: 'custom', path: [index], message: `Duplicate key "${key}".` });
+      }
+      seen.add(key);
+    });
+  });
+
+/**
+ * The write schema of one declared setting: {@link valueSchemaForType}, narrowed
+ * for a **reference setting** — a `string` or `string_list` whose manifest
+ * declares `referenceSource` (`specs/208-quote-line-editing/` Q-11, Q-17). Its
+ * value names records of another module by their stable key: a `string` holds
+ * one key of at most 200 characters (`''` = none), and a `string_list` an
+ * ordered list of at most 50 distinct, non-empty keys.
+ */
+export function valueSchemaForSetting(setting: {
+  readonly valueType: SettingValueType;
+  readonly referenceSource?: string | null;
+}): z.ZodType<unknown> {
+  if (setting.referenceSource) {
+    if (setting.valueType === 'string') return z.string().max(REFERENCE_KEY_MAX_LENGTH);
+    if (setting.valueType === 'string_list') return referenceListSchema;
+  }
+  return valueSchemaForType(setting.valueType);
+}
+
+/** `<module>.<kind>`, e.g. `catalog.attribute`. */
+const referenceSourceRe = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
+
+const isReferenceCarrier = (t: SettingValueType): boolean => t === 'string' || t === 'string_list';
+
 // ---------------------------------------------------------------------------
 // (2) Module manifest
 // ---------------------------------------------------------------------------
@@ -122,6 +169,22 @@ export const SettingManifestEntrySchema = z
      */
     configurationType: z.string().min(1).optional(),
     /**
+     * `specs/208-quote-line-editing/` (Q-11, Q-17) — makes a `string` or
+     * `string_list` setting a **reference setting**: its value names records of
+     * another module by their stable key, and `referenceSource` names that
+     * source as `<module>.<kind>` (e.g. `'catalog.attribute'`). A `string` holds
+     * one key (`''` = none); a `string_list` an ordered list of distinct keys.
+     * Only valid with those two value types. The admin edits the value through
+     * the `settings.setting.input` zone, which the source module contributes
+     * to; `settings` never reads meaning into the source.
+     */
+    referenceSource: z.string().regex(referenceSourceRe).max(64).optional(),
+    /**
+     * An opaque narrowing the source's control interprets (e.g.
+     * `'single_select'`). Only valid together with `referenceSource`.
+     */
+    referenceFilter: z.string().min(1).max(64).optional(),
+    /**
      * When true, the setting is registered and remains fully readable/writable
      * through its owning module's dedicated surface (e.g. the PWA settings
      * page), but is excluded from the generic admin Settings screen so it is
@@ -171,6 +234,14 @@ export const SettingManifestEntrySchema = z
     message:
       "configurationType is required for valueType 'credential_ref' and forbidden otherwise.",
     path: ['configurationType'],
+  })
+  .refine((s) => s.referenceSource === undefined || isReferenceCarrier(s.valueType), {
+    message: "referenceSource is only supported for valueType 'string' and 'string_list'.",
+    path: ['referenceSource'],
+  })
+  .refine((s) => s.referenceFilter === undefined || s.referenceSource !== undefined, {
+    message: 'referenceFilter is only supported together with referenceSource.',
+    path: ['referenceFilter'],
   })
   .refine(
     (s) =>
@@ -271,6 +342,15 @@ export const SettingDtoSchema = z.object({
    * picker by this. Null/absent for every other value type.
    */
   configurationType: z.string().nullish(),
+  /**
+   * `specs/208-quote-line-editing/` (Q-11, Q-17) — for a reference setting (a
+   * `string` or `string_list` whose manifest declares it), the source its keys
+   * name (e.g. `'catalog.attribute'`); the admin mounts the
+   * `settings.setting.input` zone with it. Null/absent for every other setting.
+   */
+  referenceSource: z.string().nullish(),
+  /** For a reference setting, the narrowing its source's control applies. Null/absent otherwise. */
+  referenceFilter: z.string().nullish(),
   /**
    * `true` for a `string` setting its manifest declares `multiline`: the admin
    * renders a multi-line field and preserves line breaks. Absent or `false`

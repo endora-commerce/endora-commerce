@@ -322,7 +322,7 @@ export function SettingsPage(): ReactNode {
       if (!draft || !s.confirmation) continue;
       let value: unknown;
       try {
-        value = parseValue(s.valueType, draft.text);
+        value = parseValue(s.valueType, draft.text, s.referenceSource);
       } catch {
         continue; // the save below reports the unparsable value
       }
@@ -356,7 +356,7 @@ export function SettingsPage(): ReactNode {
       const draft = drafts[s.code];
       if (!draft) continue;
       try {
-        const value = parseValue(s.valueType, draft.text);
+        const value = parseValue(s.valueType, draft.text, s.referenceSource);
         const expectedVersion = computeVersion(s);
         if (channelContext === null) {
           await settingsClient.setValue(s.code, {
