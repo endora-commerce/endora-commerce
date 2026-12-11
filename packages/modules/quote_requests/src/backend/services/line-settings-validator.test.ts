@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { AttributeValueType, CatalogAttributeView, SettingWriteValidationInput } from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
 import { createLineSettingsValidator } from './line-settings-validator.js';
 
 const COLUMNS = 'quote_requests.line_attribute_columns';
@@ -97,5 +98,26 @@ describe('createLineSettingsValidator', () => {
     await counting.validate(input(COLUMNS, []));
     await counting.validate(input(KIND, ''));
     expect(reads).toBe(0);
+  });
+
+  describe('when the attribute registry cannot be read (T-C)', () => {
+    it('passes the port’s own refusal through unchanged, e.g. 503 MODULE_DISABLED', async () => {
+      const refusal503 = new HttpError(503, 'MODULE_DISABLED', 'catalog is not available.');
+      const failing = createLineSettingsValidator({ listAll: async () => Promise.reject(refusal503) });
+      await expect(failing.validate(input(COLUMNS, ['colour']))).rejects.toBe(refusal503);
+      await expect(failing.validate(input(KIND, 'colour'))).rejects.toBe(refusal503);
+    });
+
+    it('lets any other failure propagate as it is — the write is not judged, and nothing is stored', async () => {
+      const boom = new Error('connection reset');
+      const failing = createLineSettingsValidator({ listAll: async () => Promise.reject(boom) });
+      await expect(failing.validate(input(COLUMNS, ['colour']))).rejects.toBe(boom);
+    });
+
+    it('needs no registry for a write that introduces nothing, so it still succeeds', async () => {
+      const failing = createLineSettingsValidator({ listAll: async () => Promise.reject(new Error('down')) });
+      await expect(failing.validate(input(COLUMNS, ['gone'], { currentValues: [['gone']] }))).resolves.toBeUndefined();
+      await expect(failing.validate(input(KIND, ''))).resolves.toBeUndefined();
+    });
   });
 });

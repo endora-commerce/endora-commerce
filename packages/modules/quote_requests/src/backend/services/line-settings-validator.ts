@@ -33,7 +33,12 @@ const refuse = (path: string, issue: string): HttpError =>
  * - a write that targets sales channels is refused: only the all-channels value is read, and a
  *   per-channel one would be silently ignored (N-03).
  *
- * The catalogue is read only when the write introduces a key.
+ * The catalogue is read only when the write introduces a key. If it cannot be
+ * read, the write is not judged and nothing is stored: the port's own refusal
+ * (e.g. `503 MODULE_DISABLED`) reaches the caller unchanged, and any other
+ * failure propagates as an error for the error handler to log in full.
+ * Attributes are platform-wide records (`product_attributes` has no tenant
+ * column), as these settings are, so the read is the same for every caller.
  */
 export function createLineSettingsValidator(
   attributes: Pick<CatalogAttributeReadPort, 'listAll'>,
