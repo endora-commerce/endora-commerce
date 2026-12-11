@@ -362,6 +362,10 @@ tylko *Organizacje*, tylko własne i co najmniej jedną.
 Każda zmiana cennika — jego ustawień, kanałów, odbiorców, wierszy, aktywacji, duplikat, usunięcie — oraz
 każda zmiana cen bazowych i ustawienia ceny katalogowej jest zapisywana w dzienniku audytu z
 administratorem i stanem przed zmianą i po niej; *Zobacz historię* w cenniku otwiera jego wpisy.
+Wpisy cennika mówią, co się zmieniło — jego status, daty, kanały, liczbę odbiorców i wierszy oraz
+nazwy zmienionych pól — ale nie podają jego nazwy, priorytetu, odbiorców ani cen: te są
+przechowywane we własnej historii cen cennika, którą może odczytać tylko ktoś, kto widzi ten cennik.
+Wpisy zapisane przed wersją 0.115.0 zachowują to, co wtedy zapisały.
 
 ## Znane ograniczenia
 
