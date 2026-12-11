@@ -181,10 +181,11 @@ describe('offer page — descriptions and separators (208 T055)', () => {
     const en = await render(detail);
     expect(en.indexOf('Customer note')).toBeGreaterThan(-1);
     expect(en.indexOf('Customer note')).toBeLessThan(en.indexOf('Oak, matt'));
-    expect(en).toMatch(/Description:<\/span>(?:<!-- -->)?\s*(?:<!-- -->)?Oak, matt/);
+    // The owner's wording (2026-12-11): the seller's note, not the PDF's *Description*.
+    expect(en).toMatch(/Seller(?:'|&#x27;)s note:<\/span>(?:<!-- -->)?\s*(?:<!-- -->)?Oak, matt/);
     expect(en.match(/line-description/g)).toHaveLength(1);
     const pl = await render(detail, 'pl-PL');
-    expect(pl).toMatch(/Opis:<\/span>(?:<!-- -->)?\s*(?:<!-- -->)?Oak, matt/);
+    expect(pl).toMatch(/Opis od sprzedawcy:<\/span>(?:<!-- -->)?\s*(?:<!-- -->)?Oak, matt/);
   });
 
   it('section totals are unchanged by separators', async () => {

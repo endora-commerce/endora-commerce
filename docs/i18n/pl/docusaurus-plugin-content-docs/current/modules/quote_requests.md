@@ -670,7 +670,7 @@ i zakładka *Historia* nazywają każdą zmianę — *zmieniono opis* (stary →
 jako *zmieniono kolejność*.
 
 **Co widzi klient.** Oferta w sklepie pokazuje opis pod pozycją, po uwadze klienta, z etykietą
-*Opis*, a separator jako belkę w jego miejscu — w ofercie z grupami i bez nich. Separator w
+*Opis od sprzedawcy*, a separator jako belkę w jego miejscu — w ofercie z grupami i bez nich. Separator w
 grupie bez żadnej pozycji jest ukryty razem z tą grupą. Klient nie może zmienić żadnego z nich:
 żądanie klienta z `lineDescription` lub `separators` niczego nie zapisuje, a edycja szkicu przez
 klienta zachowuje opis każdej pozycji i przypina separatory do pozycji, które zostają. **PDF**

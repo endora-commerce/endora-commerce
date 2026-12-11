@@ -724,7 +724,7 @@ changed* (old → new), *separator added*, *removed*, *renamed* and *moved to an
 and a reorder as *order changed*.
 
 **What the customer sees.** The storefront quote shows each description under its line, after
-the customer's note, labelled *Description*, and each separator as a band at its place, in a
+the customer's note, labelled *Seller's note*, and each separator as a band at its place, in a
 grouped or a flat quote. A separator in a group that holds no line is hidden together with
 that group. Neither is editable by the customer: a customer request carrying
 `lineDescription` or `separators` stores nothing, and a customer's own draft edit keeps each
