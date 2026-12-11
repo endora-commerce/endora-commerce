@@ -154,6 +154,13 @@ describe('offer page — descriptions and separators (208 T055)', () => {
     expect(html).not.toMatch(/>E</);
   });
 
+  it('the offer stays the customer’s view: no thumbnail and no per-kind summary appear', async () => {
+    const html = await render(parityDetail());
+    const body = html.slice(html.indexOf('<tbody>'), html.indexOf('</tbody>'));
+    expect(body).not.toMatch(/<img\b/);
+    expect(html).not.toMatch(/kind-summary|KindSummary|Unclassified/);
+  });
+
   it('places separators in a flat offer, an index past the end after the last line', async () => {
     const html = await render({
       ...base,
