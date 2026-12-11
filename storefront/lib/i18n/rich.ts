@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import { createElement, Fragment, type ReactNode } from 'react';
 import { linkNameOf, parseMessage, type MessageNode } from '@endora-commerce/contracts';
 
 /**
@@ -14,7 +14,9 @@ import { linkNameOf, parseMessage, type MessageNode } from '@endora-commerce/con
  * `richText` (`lib/account/labels.tsx`), which is now this function's value half. A placeholder
  * with no value stays visible as `{name}`.
  *
- * Pure, with no hook: safe in a server and a client component alike.
+ * Pure, with no hook: safe in a server and a client component alike. Written with `createElement`
+ * rather than JSX because `./messages` imports it, and the backend's type-check reads the catalogue
+ * through `./messages` without a JSX setting.
  */
 export interface RichOptions {
   readonly values?: Readonly<Record<string, ReactNode>>;
@@ -33,21 +35,21 @@ function renderNodes(nodes: readonly MessageNode[], options: RichOptions): React
   return nodes.map((node, index) => {
     switch (node.kind) {
       case 'text':
-        return <Fragment key={index}>{node.text}</Fragment>;
+        return createElement(Fragment, { key: index }, node.text);
       case 'placeholder':
-        return (
-          <Fragment key={index}>
-            {options.values && Object.prototype.hasOwnProperty.call(options.values, node.name)
-              ? options.values[node.name]
-              : `{${node.name}}`}
-          </Fragment>
+        return createElement(
+          Fragment,
+          { key: index },
+          options.values && Object.prototype.hasOwnProperty.call(options.values, node.name)
+            ? options.values[node.name]
+            : `{${node.name}}`,
         );
       case 'tag': {
         const children = renderNodes(node.children, options);
-        if (node.tag === 'b') return <strong key={index}>{children}</strong>;
-        if (node.tag === 'i') return <em key={index}>{children}</em>;
+        if (node.tag === 'b') return createElement('strong', { key: index }, children);
+        if (node.tag === 'i') return createElement('em', { key: index }, children);
         const link = options.links?.[linkNameOf(node.tag)];
-        return <Fragment key={index}>{link ? link(children) : children}</Fragment>;
+        return createElement(Fragment, { key: index }, link ? link(children) : children);
       }
     }
   });

@@ -83,8 +83,8 @@ export function registerModule(ctx: ModuleContext): void {
         ({ emFactory }: CustomerNotificationsCradle) =>
           new CustomerNotificationService({
             store: new MikroCustomerNotificationStore(emFactory),
-            translate: (scope, key, language, params) =>
-              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(scope, key, language, params),
+            translate: (scope, key, language, params, options) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(scope, key, language, params, options),
             // Research R-14 — an entry whose producer is off links to a surface
             // that is not there, so it is hidden, and it returns with the module.
             presentModules: () =>

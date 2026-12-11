@@ -592,12 +592,13 @@ export function registerModule(ctx: ModuleContext): void {
             purchaseConversion: orderPurchaseConversion,
             transitionEffects: orderTransitionEffectService,
             log: ctx.log,
-            translate: (key, language, params) =>
+            translate: (key, language, params, options) =>
               lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
                 'orders',
                 key,
                 language,
                 params,
+                options,
               ),
             // Ports, every one of them read lazily: this registration is a
             // singleton and a gate may not be frozen inside one.

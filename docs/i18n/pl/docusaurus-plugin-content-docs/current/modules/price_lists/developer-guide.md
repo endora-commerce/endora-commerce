@@ -435,6 +435,21 @@ i po niej; audytowane akcje to `price_list.create`, `update`, `channels_replace`
 `show_list_price_set`, a także `book_rows_set` i `book_rows_remove`, które zapisuje wyłącznie
 `priceBookRowWritePort`.
 
+**Wpis audytu zawiera nazwy, nie wartości** (zgłoszenie #470, `specs/conventions/audit-state.md`,
+decyzja właściciela O-3). Cennik jest `@RuleScoped`, a dziennik audytu jest czytany bez zasięgu
+organizacji, więc wpis `price_list.*` zapisuje identyfikator cennika, typ, status, walutę, rodzaj
+odbiorców i liczbę odbiorców, daty, `isSystem`, `everActivated`, identyfikatory kanałów, `version`,
+liczby wierszy (`addedCount`, `changedCount`, `removedCount`, `rowCount`), identyfikatory produktów i
+wariantów, których dotknął zapis wierszy, `changedFields` (posortowane nazwy tego, co się zmieniło:
+`name`, `priority`, `audience`, `startsAt`, `endsAt`, `status`, `channelIds`, `rows`,
+`amountMultiplier`, `everActivated`) oraz `valueChangeId` (`valueChangeIds` według waluty dla
+`base_prices_set`). Nigdy nie zapisuje nazwy cennika, jego priorytetu, identyfikatorów odbiorców,
+mnożnika duplikatu ani ceny i przedziału ilości wiersza: te trafiają do historii cen cennika opisanej
+niżej, zapisywanej w tym samym poleceniu. Listą dozwolonych kluczy jest `PRICE_LISTS_AUDIT_KEYS` w
+`backend/services/price-book-audit-state.ts`. Wpisy zapisane przed wydaniem 0.115.0 zachowują
+wartości, z którymi je zapisano. `show_list_price_set` zapisuje ustawienie całej platformy i
+zapisuje jego wartość.
+
 | Metoda i ścieżka | Do czego służy |
 | --- | --- |
 | `GET /` | Lista cenników: `type`, `status`, `currency`, `channelId`, `audienceKind`, `memberId`, `search`, `page`, `pageSize`; z `productId` (i `variantId`) tylko cenniki z wierszem wskazującym go bezpośrednio, każdy z `matches`. `meta.creatableAudienceKinds` mówi, jakiego rodzaju cenniki wywołujący może tworzyć. |
@@ -448,7 +463,7 @@ i po niej; audytowane akcje to `price_list.create`, `update`, `channels_replace`
 | `GET /:id/lines` | Strony siatki dzielone według linii (`kind`, `search`, `page`, `pageSize` ≤ 500), warianty zagnieżdżone pod produktem, `meta.totalLines`; koszt strony nie rośnie z cennikiem. |
 | `GET /:id/product-lines?productIds=` | Które z najwyżej 200 produktów mają już linię w cenniku. |
 | `GET /:id/price-history` | Historia zmian cen cennika, od najnowszych: `id`, `action`, `actor { kind, id, name }`, `at`, `headerBefore`, `headerAfter`, `lineCount`. Stronicowanie kluczem (`limit`, `cursor`). |
-| `GET /:id/price-history/:changeId/lines` | Linie jednej zmiany w kolejności `seq`: `kind` (`added`, `changed`, `removed`), `selection`, `minQuantity`, `maxQuantity`, `before`, `after`. |
+| `GET /:id/price-history/:changeId/lines` | Linie jednej zmiany w kolejności `seq`: `kind` (`added`, `changed`, `removed`), `selection`, `minQuantity`, `maxQuantity`, `before`, `after`, `labels`. |
 | `GET /:id/price-history/products/:productId` | Linie jednego produktu i jego wariantów, od najnowszych, każda z `changeId`, `at`, `action` i `actor`. |
 | `PUT /:id/rows` | Jedna partia, jedno audytowane polecenie: `{ expectedVersion, mode: 'merge' \| 'replace', upsert, delete }`, najwyżej 5 000 wierszy. Wiersz wskazuje wybór identyfikatorami (`selection`) albo kluczem naturalnym (`key`: `productSku`, `variantSku`, `categoryPath`, `attribute { key, valueCode }`). Wiersz bez id, którego wybór i `minQuantity` są równe zapisanemu wierszowi, zastępuje go. |
 | `PUT /:id/rows?dryRun=true` | Ta sama treść, bez zapisu: `{ version, resolved, diff { added, changed, removed, unchangedCount }, errors }`. Zatwierdzenie to ta sama treść bez `dryRun`, z wersją zwróconą przez podgląd. |
@@ -479,8 +494,10 @@ sumy, bo historia rośnie od początku. Kwoty to zapisane ciągi dziesiętne, ni
 Strona nagłówka zawiera tylko klucze zmienione przez polecenie, odbiorców jako `{ kind, memberIds }`;
 dla wywołującego, którego zakres nie obejmuje wszystkich organizacji, identyfikatory organizacji
 spoza niego są pomijane i liczone w `withheldMemberCount`. `id` i `name` autora są ustawione tylko
-dla administratora. Odpowiedzi zawierają same identyfikatory; historia zaczyna się od wydania, które
-pierwsze ją zapisało. Kontrakt: `specs/160-pricing-model-v2/contracts/admin-price-books-api.md`,
+dla administratora. Każda linia zawiera `labels`, nazwane tak, jak siatka cen nazywa wiersz (nazwa i
+SKU produktu, etykieta i SKU wariantu, ścieżka kategorii, etykieta i wartość atrybutu), w języku
+administratora; produkt, którego nie ma już w katalogu, zachowuje linię z nazwami `null`. Strony
+nagłówka zawierają identyfikatory. Historia zaczyna się od wydania, które pierwsze ją zapisało. Kontrakt: `specs/160-pricing-model-v2/contracts/admin-price-books-api.md`,
 *Price history (#470)*.
 
 **Odmowy.**

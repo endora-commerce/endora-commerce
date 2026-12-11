@@ -18,13 +18,21 @@ New, session only (any admin): `GET /api/v1/admin/i18n/languages` →
 
 | Method, path | Code | Notes |
 | --- | --- | --- |
-| `GET /api/v1/admin/i18n/translations` | read | query: `surface`, `namespace[]`, `q`, `languages[]` (shown), `scope` (`instance` \| channel id), `filter` (`overridden`, `missingIn:<lang>`, `status:<status>`, `source:module\|overlay`), `page`, `pageSize` (≤ 100). Row: `surface, namespace, key, shape, source, placeholders[], tags[], perLanguage{ effective, inheritedFrom, override?: { forms, status, revision } }`. Inactive modules' keys are absent |
-| `GET /api/v1/admin/i18n/translations/entry` | read | query `surface, namespace, key, scope`; adds `requiredCategories` per language, the reference (defaults per shipped language), the inheritance chain per language, and for `base_changed` the old base text (from the save's audit entry) |
+| `GET /api/v1/admin/i18n/translations` | read | query: `surface`, `namespace[]`, `q`, `languages[]` (shown), `scope` (`instance` \| channel id), `filter` (`overridden`, `missingIn:<lang>`, `status:<status>`, `source:module\|overlay`), `page`, `pageSize` (≤ 100). Row: `surface, namespace, key, shape, source, placeholders[], tags[], perLanguage{ effective, inheritedFrom, override?: { forms, status, revision, salesChannelId? } }`. Inactive modules' keys are absent; an installed module that is off keeps its overrides hidden. Orphaned overrides (removed key, uninstalled module, deleted channel) are listed with their stored text only (`effective: null`); at `scope=instance`, `filter=status:orphaned` lists every channel's, each naming its channel in `override.salesChannelId`. A language in `languages[]` or `missingIn:<lang>` that is not enabled → 422 `TRANSLATION_LANGUAGE_DISABLED`. `surface=storefront` answers 200 with an empty list until WP-7 |
+| `GET /api/v1/admin/i18n/translations/entry` | read | query `surface, namespace, key, scope`; adds `requiredCategories` per language, the reference (defaults per shipped language), the inheritance chain per language, and for `base_changed` the old base text (`previousBase`, from the row's `base_forms_at_save` column). Serves orphaned overrides too (empty reference and chain); a deleted channel's scope stays readable while it holds orphans |
 | `PUT /api/v1/admin/i18n/translations/override` | write | body `{ surface, namespace, key, language, salesChannelId: uuid \| null, forms, revision?: int }` → Command `i18n.translation_override.set`. 422 `TRANSLATION_OVERRIDE_INVALID` (`details.findings`), 409 `VERSION_CONFLICT`, 404 `NOT_FOUND` for an unknown or inactive-module key, 422 `TRANSLATION_LANGUAGE_DISABLED`, 404 for an unknown or inactive channel. 200 returns the row and `warnings[]` |
-| `DELETE /api/v1/admin/i18n/translations/override` | write | same identity + `revision` → `.reverted` (instance) or `.reset` (channel) |
-| `POST /api/v1/admin/i18n/translations/override/review` | write | identity + `revision` → `.reviewed` (status `base_changed` → `current`, base hash re-recorded) |
-| `DELETE /api/v1/admin/i18n/translations/orphan` | write | identity → `.deleted`; only for `orphaned` |
+| `DELETE /api/v1/admin/i18n/translations/override` | write | same identity + `revision` → `.reverted` (instance) or `.reset` (channel). 409 `VERSION_CONFLICT` for a stale revision or a row that is gone |
+| `POST /api/v1/admin/i18n/translations/override/review` | write | identity + `revision` → `.reviewed` (status `base_changed` → `current`, base hash re-recorded). 409 `VERSION_CONFLICT` for a stale revision or a row that is gone |
+| `DELETE /api/v1/admin/i18n/translations/orphan` | write | identity → `.deleted`; only for `orphaned`; 409 `VERSION_CONFLICT` when the row is gone |
 | `GET /api/v1/admin/i18n/translations/summary` | read | per translation language: completeness overall / per surface / per module; counts per status |
+
+The permission gate runs as a pre-handler, after Fastify parses the body: a write with malformed JSON
+answers 400 before the permission check, so a caller without `translations:write` sees 400 rather than
+403 for it. A well-formed body without the permission answers 403.
+
+A status re-derivation writes each row only at the revision it read, so a save made meanwhile keeps
+the status its own Command gave it. If the work after a write's commit (the announcement or the
+re-derivation) fails, it is logged and the write still answers success.
 
 Error codes are declared in `_i18n`'s manifest `errorCodes` with sentences in both bundles
 (`check:error-translations`).

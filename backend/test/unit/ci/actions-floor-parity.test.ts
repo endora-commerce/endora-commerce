@@ -157,7 +157,9 @@ describe('the floor parsed a population that looks like both hosts', () => {
     // pull requests. `storefront-build.yml` builds the storefront on every pull
     // request so `check:themes` gates a merge (issue #109); GitLab built it only
     // in a `master`-only image stage, so it ports nothing, and it is held by
-    // `test/unit/ci/storefront-themes-gate.test.ts`.
+    // `test/unit/ci/storefront-themes-gate.test.ts`. `issue-self-assign.yml` is
+    // contributor self-assignment (`/take`, `/drop`), not a gate, and is held by
+    // `test/unit/ci/issue-self-assign.test.ts`.
     // All are listed so that any new workflow still has to be named here by
     // whoever adds it.
     expect(WORKFLOW_FILES).toEqual([
@@ -170,6 +172,7 @@ describe('the floor parsed a population that looks like both hosts', () => {
       'build-docs.yml',
       'dco.yml',
       'demo.yml',
+      'issue-self-assign.yml',
       'pack-gate.yml',
       'publish-docs.yml',
       'publish.yml',

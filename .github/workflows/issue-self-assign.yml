@@ -1,0 +1,126 @@
+# Contributor self-assignment: `/take`, `/drop`, the seven-day inactivity
+# release, and an informational notice on a pull request that closes an issue
+# somebody else holds.
+#
+# Outside contributors cannot assign themselves on GitHub, and two of them once
+# opened pull requests for the same issue. `CONTRIBUTING.md` § *Claiming an
+# issue* is the rule a contributor reads; `backend/scripts/issue-self-assign.ts`
+# holds every decision and its header carries the reasoning. This file only
+# carries events to it, and `backend/test/unit/ci/issue-self-assign.test.ts`
+# holds both.
+#
+# ## Why this is safe to run on anybody's comment
+#
+#   * No event text — a comment body, a title, a branch name — is ever written
+#     into a `${{ }}` expression. The script reads the event payload from
+#     `GITHUB_EVENT_PATH`, so nothing a commenter writes can reach a shell.
+#     The `if:` conditions read the comment body as an expression, which is
+#     evaluated by the runner and never by a shell.
+#   * `pull_request_target` runs this file from the default branch with a
+#     write token, so the one thing it must never do is run the pull
+#     request's code. It does not check the pull request out at all: the
+#     sparse checkout takes one file from the default branch, and the pull
+#     request is read through the API as metadata.
+#   * Each job names its own least privilege; the workflow default is none.
+#   * Actions are pinned to commit SHAs, as `check:action-pins` requires.
+#
+# The script is dependency-free Node with erasable types, so it runs straight
+# after checkout — no install, no build.
+
+name: issue-self-assign
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_target:
+    types: [opened]
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  command:
+    name: issue-self-assign / command
+    # Only a comment on an issue (not on a pull request) that mentions a
+    # command starts a runner; the script then requires the whole trimmed body
+    # to be the command. `contains` is case-insensitive.
+    if: >-
+      github.event_name == 'issue_comment' &&
+      !github.event.issue.pull_request &&
+      (contains(github.event.comment.body, '/take') || contains(github.event.comment.body, '/drop'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Two `/take` comments on one issue run one after the other, so the second
+    # reads the first's assignment before deciding. A run in flight is never
+    # cancelled.
+    concurrency:
+      group: issue-self-assign-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            backend/scripts/issue-self-assign.ts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.22.2'
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node backend/scripts/issue-self-assign.ts comment
+
+  sweep:
+    name: issue-self-assign / inactivity
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: issue-self-assign-sweep
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            backend/scripts/issue-self-assign.ts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.22.2'
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node backend/scripts/issue-self-assign.ts sweep
+
+  pr-notice:
+    name: issue-self-assign / pull-request notice
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+    steps:
+      # The default branch, not the pull request: see the header.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            backend/scripts/issue-self-assign.ts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.22.2'
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node backend/scripts/issue-self-assign.ts pr-notice

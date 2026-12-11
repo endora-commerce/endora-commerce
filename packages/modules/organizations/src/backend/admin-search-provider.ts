@@ -2,7 +2,7 @@ import type {
   AdminSearchFieldDescriptor,
   AdminSearchProvider,
   AdminSearchProviderQuery,
-  SupportedAdminLanguage,
+  TranslationLanguage,
 } from '@endora-commerce/contracts';
 
 /** What the Organization record type offers global search (`specs/150-admin-global-search/` FR-022). */
@@ -39,7 +39,7 @@ export interface OrganizationAdminSearchRow {
 export interface OrganizationAdminSearchProviderDeps {
   /** Ranked (assigned organizations first for a scoped admin), `limit` rows at most. */
   search(query: OrganizationAdminSearchQuery): Promise<{ rows: OrganizationAdminSearchRow[]; hasMore: boolean }>;
-  translate(key: string, language: SupportedAdminLanguage): Promise<string>;
+  translate(key: string, language: TranslationLanguage): Promise<string>;
 }
 
 /**

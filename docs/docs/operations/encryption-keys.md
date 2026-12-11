@@ -48,12 +48,20 @@ Every value written today records the **key id** of the key it was written under
     key id, for example `{"v":2,"alg":"aes-256-gcm","kid":"…","iv":"…","ct":"…","tag":"…"}`;
   - a second-factor secret starts its `secret_ciphertext` bytes with the 12-character prefix
     `v3:<key id>:`.
-- **The format version** also says what the value is bound to. A secret setting written as `v: 2`
-  opens only at the place it is stored (the setting, and the platform-wide value or one sales
-  channel's row); a second-factor secret written as `v3` opens only for its enrolment. A value
-  copied anywhere else fails to decrypt exactly as a damaged value does. Older formats (`v: 1`
-  envelopes, `v2:` prefixes, and values with no key id at all) are bound to nothing and still read.
-  Credential fields and feed tokens are written as `v: 1` envelopes with a `kid`.
+- **The format version** also says what the value is bound to. Each value written today opens
+  only at the place it is stored:
+  - a secret setting (`v: 2`) — the setting, and the platform-wide value or one sales channel's
+    row;
+  - a credential field (`v: 2`) — the credential configuration's row and the field's key;
+  - a feed token (`v: 2`) — the feed's row;
+  - a second-factor secret (`v3`) — its enrolment.
+
+  A value copied anywhere else fails to decrypt exactly as a damaged value does. Older formats
+  (`v: 1` envelopes, `v2:` prefixes, and values with no key id at all) are bound to nothing and
+  still read.
+- **Saving a value again re-encrypts it for its new place.** The admin's own flows never copy a
+  stored ciphertext: a duplicated feed gets a token of its own, and a credential or secret setting
+  entered again is encrypted for the row it is saved in.
 
 To compute the id of a key you hold, for example to find which of your stored keys a message
 names:
@@ -202,20 +210,15 @@ same environment variables as the backend, so run it with the environment the ba
 ### What a command does {#what-it-does}
 
 - It walks its table in id order, one batch at a time, and judges each stored value:
-  - **already current** — left alone. For `settings` and `mfa` this is a value in the current
-    format under the current key; for `credentials` and `product_feeds`, a value under the current
-    key;
+  - **already current** — left alone: a value in the current format under the current key;
   - **re-encrypted** — decrypted under the key its id names (or, without an id, under the first
     key that opens it) and encrypted under the current key;
   - **unreadable** — left exactly as stored.
-- The settings and MFA commands write the current format, bound to where the value is stored, and
-  verify each value by decrypting it again before storing it. They report a value as *unreadable*
-  when no configured key opens it, or when its new value does not decrypt back to the same
-  plaintext.
-- The credentials and product-feed commands encrypt each value under the current key and store it.
-  They report a value as *unreadable* when no configured key opens it.
-- For settings and MFA, a value in an older format is re-encrypted even when it is already under
-  the current key, so the first run after an upgrade can report *re-encrypted* with no key change.
+- Every command writes the current format, bound to where the value is stored, and verifies each
+  value by decrypting it again before storing it. It reports a value as *unreadable* when no
+  configured key opens it, or when its new value does not decrypt back to the same plaintext.
+- A value in an older format is re-encrypted even when it is already under the current key, so the
+  first run after an upgrade can report *re-encrypted* with no key change.
 - `settings reencrypt-secrets` also encrypts a secret setting that still stores plain text, as the
   boot backfill in `packages/platform/src/kernel/settings/plaintext-secret-backfill.ts` does. An
   empty value is skipped and not counted. For secret settings, the platform-wide values are handled
@@ -257,7 +260,9 @@ The reason after the colon is one of:
 - `written under key id "<id>", which is not configured`
 - `does not decrypt under the key with id "<id>"`
 - `records no key id and no configured key decrypts it`
-- `its re-encryption under the key with id "<id>" does not read back` (settings and MFA only)
+- `its re-encryption under the key with id "<id>" does not read back`
+- `its location cannot be bound: …` (credentials and product feeds: a value stored where nothing
+  can be bound to it, such as an empty field key; the run carries on)
 
 ### Exit codes {#exit-codes}
 
@@ -289,7 +294,7 @@ Switch it on for the run, or keep the previous key in `_PREVIOUS` until you do.
   `MFA_SECRET_ENCRYPTION_KEY` outside the server, separately from the database backups. Store a new
   key there before you set it in the environment.
 - **The database, before re-encrypting.** Take a backup before step 5 of a rotation, and before the
-  first run of `settings reencrypt-secrets` or `mfa reencrypt-secrets` after an upgrade. A release
+  first run of any `reencrypt-secrets` command after an upgrade. A release
   older than the one that wrote the current format cannot read it, so that backup is also what makes
   a rollback possible.
 - **The old key, for as long as you keep backups taken before it was retired.** A backup holds

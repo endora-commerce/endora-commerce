@@ -266,6 +266,54 @@ describe('check:entry-scope over a package', () => {
 
     expect(only(dir, 'check:entry-scope').findings).toEqual([]);
   });
+
+  // Issue #2367 — admin (browser) timers are not backend entry sites.
+  it('ignores a window.setInterval under src/admin', () => {
+    const dir = fixture({
+      files: [
+        MANIFEST,
+        { path: 'src/backend/index.ts', content: 'export function registerModule(): void {}\n' },
+        {
+          path: 'src/admin/components/useSomething.ts',
+          content: [
+            'export function useSomething(load: () => void): number {',
+            '  return window.setInterval(() => load(), 5_000);',
+            '}',
+          ].join('\n'),
+        },
+      ],
+    });
+
+    const result = only(dir, 'check:entry-scope');
+    expect(result.findings).toEqual([]);
+    // No backend site either — not-applicable, not a silent clean over a miss.
+    expect(result.verdict).toBe('not-applicable');
+  });
+
+  // Review of #2412 / #2367 — backend `admin` paths stay in the population.
+  it('still reports a setInterval under src/backend/admin', () => {
+    const dir = fixture({
+      files: [
+        MANIFEST,
+        { path: 'src/backend/index.ts', content: 'export function registerModule(): void {}\n' },
+        {
+          path: 'src/backend/admin/x.ts',
+          content: [
+            'export function startPoll(): void {',
+            '  setInterval(async () => {',
+            '    await Promise.resolve();',
+            '  }, 5_000);',
+            '}',
+          ].join('\n'),
+        },
+      ],
+    });
+
+    const result = only(dir, 'check:entry-scope');
+    expect(result.verdict).toBe('ran');
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]?.message).toContain('establishes no scope');
+  });
 });
 
 /* --------------------------------------------------------- diacritic-folds */

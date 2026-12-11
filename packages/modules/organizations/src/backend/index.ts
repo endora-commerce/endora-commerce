@@ -485,12 +485,13 @@ export function registerModule(ctx: ModuleContext): void {
   };
   // This module's bundle, for the prose its backend composes in a language it
   // can resolve (issues #94, #95). Resolved per call, so the gate stays live.
-  const organizationsTranslate: OrganizationsTranslate = (key, language, params) =>
+  const organizationsTranslate: OrganizationsTranslate = (key, language, params, options) =>
     lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
       'organizations',
       key,
       language,
       params,
+      options,
     );
 
   /**

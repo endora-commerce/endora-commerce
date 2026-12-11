@@ -70,6 +70,11 @@ export interface TranslationOverrideCommandsDeps {
    * (spec 206 WP-7, FR-052). Best effort; never fails the write.
    */
   readonly revalidateStorefront?: (change: { language: string; salesChannelId: string | null }) => Promise<void>;
+  /**
+   * Work after the commit failed — the announcement or the re-derivation. The
+   * write stands and answers success; this logs what was not done.
+   */
+  readonly onAfterCommitFailed?: (error: unknown, identity: TranslationOverrideIdentity) => void;
 }
 
 interface OverrideRecord {
@@ -194,7 +199,7 @@ export class TranslationOverrideCommands {
       run: async ({ em }) => {
         const tx = em as EntityManager;
         const current = await this.find(tx, body, true);
-        if (current === undefined) throw notFound();
+        if (current === undefined) throw conflict();
         if (current.id !== existing.id || current.revision !== body.revision || current.status !== 'base_changed') {
           throw conflict();
         }
@@ -236,7 +241,7 @@ export class TranslationOverrideCommands {
       run: async ({ em }) => {
         const tx = em as EntityManager;
         const current = await this.find(tx, body, true);
-        if (current === undefined) throw notFound();
+        if (current === undefined) throw conflict();
         if (current.id !== existing.id) throw conflict();
         check(current);
         await tx.execute(`delete from "translation_overrides" where "id" = ?`, [current.id]);
@@ -247,6 +252,11 @@ export class TranslationOverrideCommands {
     await this.afterCommit(body, revision);
   }
 
+  /**
+   * After the commit: announce the change, and after an instance write
+   * re-derive the channel rows beneath it. The write has committed, so a
+   * failure here is logged and never turns it into an error answer.
+   */
   private async afterCommit(identity: TranslationOverrideIdentity, revision: number): Promise<void> {
     const change = {
       surface: identity.surface,
@@ -255,25 +265,37 @@ export class TranslationOverrideCommands {
       salesChannelId: identity.salesChannelId,
       revision,
     };
-    await this.deps.publishChange(change);
+    await this.safely(identity, () => this.deps.publishChange(change));
     if (identity.surface === 'storefront') {
-      await this.deps.revalidateStorefront?.({ language: identity.language, salesChannelId: identity.salesChannelId });
+      await this.safely(identity, async () =>
+        this.deps.revalidateStorefront?.({ language: identity.language, salesChannelId: identity.salesChannelId }),
+      );
     }
     if (identity.salesChannelId !== null) return;
     // What the channel overrides of this key inherit has moved: re-derive them,
     // and drop every process's delta of a channel whose row changed status.
-    const result = await this.deps.deriveStatuses({
-      surface: identity.surface,
-      namespace: identity.namespace,
-      key: identity.key,
-      language: identity.language,
-    });
-    for (const touched of result.touched) {
-      if (touched.salesChannelId === null) continue;
-      await this.deps.publishChange({ ...change, namespace: touched.namespace, salesChannelId: touched.salesChannelId });
-      if (identity.surface === 'storefront') {
-        await this.deps.revalidateStorefront?.({ language: touched.language, salesChannelId: touched.salesChannelId });
+    await this.safely(identity, async () => {
+      const result = await this.deps.deriveStatuses({
+        surface: identity.surface,
+        namespace: identity.namespace,
+        key: identity.key,
+        language: identity.language,
+      });
+      for (const touched of result.touched) {
+        if (touched.salesChannelId === null) continue;
+        await this.deps.publishChange({ ...change, namespace: touched.namespace, salesChannelId: touched.salesChannelId });
+        if (identity.surface === 'storefront') {
+          await this.deps.revalidateStorefront?.({ language: touched.language, salesChannelId: touched.salesChannelId });
+        }
       }
+    });
+  }
+
+  private async safely(identity: TranslationOverrideIdentity, work: () => Promise<unknown>): Promise<void> {
+    try {
+      await work();
+    } catch (error) {
+      this.deps.onAfterCommitFailed?.(error, identity);
     }
   }
 
@@ -290,9 +312,14 @@ export class TranslationOverrideCommands {
     return key;
   }
 
+  /**
+   * The stored override a DELETE or review names. One that is gone answers
+   * 409, as a stale revision does on PUT: what the caller read is no longer
+   * there (the ruling on #2448).
+   */
   private async requireRow(identity: TranslationOverrideIdentity): Promise<OverrideRecord> {
     const row = await this.find(this.deps.em(), identity);
-    if (row === undefined) throw notFound();
+    if (row === undefined) throw conflict();
     return row;
   }
 
