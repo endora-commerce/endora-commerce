@@ -108,8 +108,12 @@ Measured at `origin/master` `6f182daa57`. Module paths are relative to
   other filter does.
 - Q-11: In Settings, may the operator type attribute keys? → A: No. The operator picks attributes
   from a list: an ordered multi-choice for the line columns and a single choice for the kind
-  attribute. This is a dedicated attribute picker control and a new setting value type in the
-  platform; typed keys are not enough.
+  attribute. This is a dedicated attribute picker control; typed keys are not enough (realisation:
+  see Q-17).
+- Q-17: How is the Settings attribute picker realised? → A: Without a new setting value type. The two
+  settings stay `string` (kind attribute) and `string_list` (line columns), and the manifest entry
+  declares an optional reference source that makes the Settings screen render the attribute picker.
+  The operator experience is unchanged from Q-11: pick from a searchable list, never type keys.
 - Q-12: With two variant-level filters (for example size = L and colour = red), must one variant
   have both values, or may different variants match each? → A: One and the same variant must
   satisfy all variant-level filters. A product with an L-blue variant and an M-red variant does
