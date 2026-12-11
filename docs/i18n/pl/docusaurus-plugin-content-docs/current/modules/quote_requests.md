@@ -652,7 +652,9 @@ Handlowiec może dodać do pozycji oferty **opis** — specyfikację pozycji dla
 uwagi, którą do pozycji wpisał klient — oraz wstawić między pozycje **separatory**: belki z
 tytułem, np. *Parter* albo *Wariant B*, które dzielą długą ofertę, nie będąc pozycją. Separator
 nie ma ceny, ilości ani wartości, więc nie wchodzi do żadnej sumy, rabatu ani sprawdzenia przy
-udostępnianiu.
+udostępnianiu. Dopóki nie powstaną ekrany edycji w panelu administracyjnym, oba ustawia się przez API
+administracyjne — tworzenie w imieniu klienta (`POST /api/v1/admin/quote-requests`) albo modyfikację
+(`PATCH /api/v1/admin/quote-requests/:id`), zob. *API* poniżej.
 
 - **Opis.** Zwykły tekst, przycięty, do 2 000 znaków; pusty oznacza brak opisu. Pozycja
   wydzielona z innej (`splitFromId`) przejmuje jej opis, chyba że treść żądania podaje własny.

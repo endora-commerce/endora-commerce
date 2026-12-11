@@ -706,7 +706,9 @@ A representative can give a quote line a **description** — the line's specific
 customer, separate from the customer's own line note — and place **separators** among the
 lines: titled bands such as *Ground floor* or *Option B* that split a long quote without being
 a line themselves. A separator has no price, quantity or total, so no total, discount or
-share check ever counts it.
+share check ever counts it. Until the admin editing screens ship, both are set through the
+admin API — create on behalf (`POST /api/v1/admin/quote-requests`) or modify
+(`PATCH /api/v1/admin/quote-requests/:id`), see *API* below.
 
 - **Description.** Plain text, trimmed, up to 2 000 characters; an empty one is none. A line
   split off another (`splitFromId`) copies its description unless the body sends one. A line
