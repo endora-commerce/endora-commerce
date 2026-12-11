@@ -21,6 +21,11 @@ export interface QuoteRequestRevisionLine {
   desiredUnitPrice: number | null;
   agreedUnitPrice: number | null;
   lineNote: string | null;
+  /**
+   * Spec 208 — the representative's description. Absent on snapshots written
+   * before the feature, read as `null`.
+   */
+  lineDescription?: string | null;
   lineCurrency: string;
   discountPercent: number | null;
   /**
@@ -45,6 +50,24 @@ export interface QuoteRequestRevisionLine {
   groupPosition?: number | null;
 }
 
+/**
+ * Spec 208 (data-model §1.3, research R-4) — a separator as a revision
+ * recorded it. Separators cannot ride in the product-keyed line snapshot.
+ */
+export interface QuoteRequestRevisionSeparator {
+  id: string;
+  title: string;
+  /** `null` = ungrouped. */
+  groupId: string | null;
+  /**
+   * The group's name at this revision, so the History can name a group that
+   * held no line then (`separator_group`); absent reads as unknown.
+   */
+  groupName?: string | null;
+  lineIndex: number;
+  ordinal: number;
+}
+
 @GlobalEntity()
 @Entity({ tableName: 'quote_request_revisions' })
 export class QuoteRequestRevision {
@@ -54,6 +77,7 @@ export class QuoteRequestRevision {
     | 'createdByAdminUserId'
     | 'createdByCustomerAccountId'
     | 'headerNoteSnapshot'
+    | 'separatorsSnapshot'
     | 'previousRevisionId';
 
   @PrimaryKey({ type: 'uuid' })
@@ -77,6 +101,13 @@ export class QuoteRequestRevision {
 
   @Property({ type: 'json' })
   itemsSnapshot!: QuoteRequestRevisionLine[];
+
+  /**
+   * Spec 208 — the quote's separators at this revision, in display order.
+   * `[]` = none; `null` = recorded before the feature, read as none (F12).
+   */
+  @Property({ type: 'json', nullable: true })
+  separatorsSnapshot?: QuoteRequestRevisionSeparator[] | null;
 
   @Property({ type: 'uuid', nullable: true })
   previousRevisionId?: string | null;

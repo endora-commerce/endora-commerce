@@ -107,7 +107,8 @@ describe('quote request history — bundle coverage (T058)', () => {
     // `specs/199-quote-request-parties/` added parties_changed and parties_filled.
     expect(ENTRY_KINDS).toHaveLength(17);
     // Feature 159 added the five grouping kinds; 192 added validity_days.
-    expect(CHANGE_KINDS).toHaveLength(14);
+    // Spec 208 added `line_description` and four separator kinds.
+    expect(CHANGE_KINDS).toHaveLength(19);
   });
 
   it.each(REQUIRED)('%s exists, non-empty, in en and pl', (key) => {

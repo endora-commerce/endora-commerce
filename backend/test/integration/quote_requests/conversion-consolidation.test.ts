@@ -124,6 +124,25 @@ describe('205 — quote conversion consolidates lines of one product at one pric
       expect(lines.map((l) => [l.productId, l.quantity, Number(l.unitPrice), l.agreedQuantity])).toEqual([[X, 8, 10, 8]]);
     });
 
+    it('208 (FR-004, A-13) — two lines differing only in their descriptions still merge, and no description reaches the basket', async () => {
+      await setConsolidation(h, true);
+      const id = await acceptedMultiLineQuote(h, {
+        items: [
+          { productId: X, quantity: 5, agreedUnitPrice: 10, lineDescription: 'S208 matt' },
+          { productId: X, quantity: 3, agreedUnitPrice: 10, lineDescription: 'S208 gloss' },
+        ],
+      });
+      const stored = await sql<{ line_description: string | null }>(
+        `select "line_description" from "quote_request_items" where "quote_request_id" = ? order by "line_description"`,
+        [id],
+      );
+      expect(stored.map((row) => row.line_description)).toEqual(['S208 gloss', 'S208 matt']);
+      const cartId = await convertOk(id);
+      expect(await shapeOf(cartId)).toEqual([[X, 8, 10]]);
+      const basket = await sql<Record<string, unknown>>(`select * from "cart_items" where "cart_id" = ?`, [cartId]);
+      expect(JSON.stringify(basket)).not.toContain('S208');
+    });
+
     it('the operator’s prepare seeds the same one line, and answers itemCount 1 (US1-2, FR-030)', async () => {
       await setConsolidation(h, true);
       const prepared = await prepareOk(await twoLinesOfX());

@@ -94,3 +94,21 @@ describe('the Quote request document type', () => {
     expect(sample.lines.every((l) => l.agreedUnitPrice !== null)).toBe(true);
   });
 });
+
+/** `specs/208-quote-line-editing/` T052 — the built-in layout prints the description after the note. */
+describe('208 — the built-in layout’s detail row', () => {
+  it('holds the note, then the labelled description, in both trees; the collection declares dividers', () => {
+    const content = documentTemplateContentSchema.parse(type.defaultContent());
+    for (const [language, label] of [['en-US', 'Description'], ['pl-PL', 'Opis']] as const) {
+      const table = content.languages[language]!.content.find((node) => node.type === 'document_templates.ItemsTable')!;
+      const detailRow = (table.props as { detailRow: { enabled: boolean; entries: unknown[] } }).detailRow;
+      expect(detailRow.enabled).toBe(true);
+      expect(detailRow.entries).toEqual([
+        { field: 'lineNote', label: '', visibleWhen: { op: 'has_value' } },
+        { field: 'lineDescription', label, visibleWhen: { op: 'has_value' } },
+      ]);
+    }
+    const lines = type.collections!.find((collection) => collection.key === 'lines')!;
+    expect(lines.dividers?.(sampleQuoteRequestData('en-US'))).toHaveLength(1);
+  });
+});

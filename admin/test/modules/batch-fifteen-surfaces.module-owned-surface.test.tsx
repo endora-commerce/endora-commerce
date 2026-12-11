@@ -255,8 +255,9 @@ const SUBJECTS: readonly Subject[] = [
       'appShell.palette.sub.categoryTree',
       'appShell.palette.sub.attributeDefinitions',
     ],
-    // A host and nothing else: this module contributes to no zone.
-    zones: [],
+    // A host, and since `specs/208-quote-line-editing/` the contributor of one
+    // zone: the attribute picker of a reference setting on the Settings screen.
+    zones: ['settings.setting.input'],
     mounts: [
       // Feature 174 moved the Details tab into its own component.
       ['catalog/src/admin/components/editor/DetailsTab.tsx', 'product.editor.details.before', 1],
@@ -787,8 +788,8 @@ describe('the surfaces each module does not contribute, derived from the contrib
   it.each(SUBJECTS)('$module contributes exactly the zones its declaration names', (subject) => {
     // Ruling 1: the off-state test asserts every surface the module
     // contributes, and names the ones it does not **derived from the
-    // contribution set** rather than asserted. `catalog` contributes to no zone
-    // at all — it is a host and nothing else — and `orders` contributes the one
+    // contribution set** rather than asserted. `catalog` contributes the
+    // Settings attribute picker (spec 208) and is otherwise a host, and `orders` contributes the one
     // P4d declared while its screens were still `App.tsx`'s. Asserted as an
     // equality, so a zone silently dropped in the move fails here;
     // `order-entry-tabs-zone.test.tsx` drives that one over the real provider.

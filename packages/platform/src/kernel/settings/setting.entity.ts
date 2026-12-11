@@ -47,6 +47,8 @@ export class Setting {
     | 'globalValue'
     | 'enumOptions'
     | 'configurationType'
+    | 'referenceSource'
+    | 'referenceFilter'
     | 'hidden'
     | 'multiline';
 
@@ -100,6 +102,22 @@ export class Setting {
    */
   @Property({ type: 'string', length: 64, nullable: true, fieldName: 'configuration_type' })
   configurationType?: string | null;
+
+  /**
+   * `specs/208-quote-line-editing/` (Q-11, Q-17) — makes a `string` /
+   * `string_list` setting a reference setting: the source its keys name
+   * (`<module>.<kind>`, e.g. `'catalog.attribute'`). NULL for every other
+   * setting. Manifest-driven config, kept in sync by the reconciler.
+   */
+  @Property({ type: 'string', length: 64, nullable: true, fieldName: 'reference_source' })
+  referenceSource?: string | null;
+
+  /**
+   * For a reference setting, the opaque narrowing its source's control
+   * applies (e.g. `'single_select'`). NULL otherwise. Manifest-driven config.
+   */
+  @Property({ type: 'string', length: 64, nullable: true, fieldName: 'reference_filter' })
+  referenceFilter?: string | null;
 
   /**
    * When true, the setting is excluded from the generic admin Settings screen

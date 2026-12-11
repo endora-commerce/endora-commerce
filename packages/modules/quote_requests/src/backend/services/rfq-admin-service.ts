@@ -1068,6 +1068,7 @@ function toHistoryRevision(revision: {
   previousRevisionId?: string | null;
   headerNoteSnapshot?: string | null;
   itemsSnapshot: HistoryRevisionInput['itemsSnapshot'];
+  separatorsSnapshot?: HistoryRevisionInput['separatorsSnapshot'];
 }): HistoryRevisionInput {
   return {
     id: revision.id,
@@ -1075,6 +1076,8 @@ function toHistoryRevision(revision: {
     previousRevisionId: revision.previousRevisionId ?? null,
     headerNoteSnapshot: revision.headerNoteSnapshot ?? null,
     itemsSnapshot: Array.isArray(revision.itemsSnapshot) ? revision.itemsSnapshot : [],
+    // Spec 208 (F12) — `null` (recorded before separators) stays `null`.
+    separatorsSnapshot: Array.isArray(revision.separatorsSnapshot) ? revision.separatorsSnapshot : null,
   };
 }
 

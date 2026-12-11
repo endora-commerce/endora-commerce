@@ -3,8 +3,10 @@ import {
   CORE_BLOCK_NAMES,
   ERROR_CODES,
   ITEMS_TABLE_BLOCK_NAME,
+  documentItemDividerSchema,
   isValidSectionPartition,
   type DocumentItem,
+  type DocumentItemDivider,
   type DocumentItemSection,
   type DocumentValue,
   type CoreBlockName,
@@ -281,6 +283,7 @@ export class DocumentRenderer implements DocumentRenderPort {
           items: DocumentItem[];
           summary: Readonly<Record<string, DocumentValue>>;
           sections?: readonly DocumentItemSection[];
+          dividers?: readonly DocumentItemDivider[];
         }
       >();
       const linesOf = (key: string) => {
@@ -291,7 +294,8 @@ export class DocumentRenderer implements DocumentRenderPort {
             const items = numberItems(collection.items(input.data));
             const summary = collection.summary?.(input.data) ?? {};
             const sections = this.sectionsOf(registration.code, collection, input.data, items.length);
-            found = { items, summary, ...(sections ? { sections } : {}) };
+            const dividers = this.dividersOf(registration.code, collection, input.data);
+            found = { items, summary, ...(sections ? { sections } : {}), ...(dividers.length > 0 ? { dividers } : {}) };
           } else {
             found = { items: [], summary: {} };
           }
@@ -360,6 +364,30 @@ export class DocumentRenderer implements DocumentRenderPort {
       language,
       requestedTemplateMissing,
     };
+  }
+
+  /**
+   * `specs/208-quote-line-editing/` — a collection's divider rows. Like the
+   * sections they never fail a document: a host that throws is logged and
+   * prints none, and a divider that does not parse is left out.
+   */
+  private dividersOf<TData>(
+    documentType: string,
+    collection: NonNullable<AnyRegistration['collections']>[number],
+    data: TData,
+  ): readonly DocumentItemDivider[] {
+    if (!collection.dividers) return [];
+    try {
+      return collection.dividers(data).filter((divider) => documentItemDividerSchema.safeParse(divider).success);
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      this.log('[document_templates] a collection’s dividers could not be read; the table prints none', {
+        documentType,
+        collection: collection.key,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return [];
+    }
   }
 
   /**

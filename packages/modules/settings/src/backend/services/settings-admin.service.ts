@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
-  valueSchemaForType,
+  valueSchemaForSetting,
   type SettingValueType,
   type SettingWriteChannelProjection,
   type SettingWriteValidatorRegistryPort,
@@ -371,8 +371,13 @@ export class SettingsAdminService {
     // settings have none until it is back (FR-009, FR-033).
     this.assertWritable(setting);
 
-    // Validate the incoming value against the declared type.
-    const schema = valueSchemaForType(setting.valueType as SettingValueType);
+    // Validate the incoming value against the declared type — narrowed for a
+    // reference setting (`specs/208-quote-line-editing/` Q-17): distinct keys,
+    // at most 50, each at most 200 characters.
+    const schema = valueSchemaForSetting({
+      valueType: setting.valueType as SettingValueType,
+      referenceSource: setting.referenceSource ?? null,
+    });
     const parsed = schema.safeParse(rawValue);
     if (!parsed.success) {
       throw new HttpError(

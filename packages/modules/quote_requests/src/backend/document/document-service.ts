@@ -28,6 +28,7 @@ import {
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
 import { loadArrangedQuoteLines, toLineGroup } from '../services/line-order.js';
+import { loadQuoteSeparators, orderSeparators, toSeparatorReply } from '../services/quote-separators.js';
 import type { AdminContext } from '../services/rfq-admin-service.js';
 import type { QuoteRequestOperator } from '../commands/quote-request-admin-commands.js';
 import { submissionRecordProposals } from '../services/draft-guard.js';
@@ -169,9 +170,11 @@ export class QuoteRequestDocumentService {
     }
     const templateId = input.templateId ?? quote.documentTemplateId ?? undefined;
 
-    const [arranged, events] = await Promise.all([
+    const [arranged, events, separators] = await Promise.all([
       loadArrangedQuoteLines(em, quote.id),
       em.find(QuoteRequestEvent, { quoteRequestId: quote.id }, { orderBy: { createdAt: 'asc' } }),
+      // Spec 208 (FR-023) — printed as divider rows among the lines.
+      loadQuoteSeparators(em, quote.id),
     ]);
     const items = arranged.lines;
     const language = input.language ?? (await this.deps.builder.suggestedLanguage(quote.salesChannelId));
@@ -179,6 +182,7 @@ export class QuoteRequestDocumentService {
       quote,
       lines: items,
       groups: arranged.groups.map(toLineGroup),
+      separators: orderSeparators(separators, arranged.groups).map(toSeparatorReply),
       language,
       proposals: await submissionRecordProposals(em, items, events),
     });

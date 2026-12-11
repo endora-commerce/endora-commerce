@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { customerEventPayload, customerEventsOf } from './customer-projection.js';
+import { CUSTOMER_ITEM_KEYS, customerEventPayload, customerEventsOf, pickKeys } from './customer-projection.js';
+import { customerSeparators } from './quote-separators.js';
 
 /** Feature 153 (owner answer Q4) — a quote PDF's delivery is the administrators' record, never the customer's. */
 describe('customerEventsOf', () => {
@@ -96,5 +97,24 @@ describe('customerEventsOf — party changes (199)', () => {
       { eventType: 'shared', payload: {} },
     ];
     expect(customerEventsOf(events, new Date('2026-12-02T00:00:00.000Z')).map((e) => e.eventType)).toEqual(['shared']);
+  });
+});
+
+/** `specs/208-quote-line-editing/` T016 (FR-001, FR-023 as amended, D2). */
+describe('spec 208 — the customer reply carries descriptions and the separators of shown sections', () => {
+  it('lists lineDescription among the customer item keys', () => {
+    expect(CUSTOMER_ITEM_KEYS).toContain('lineDescription');
+    const item = { id: 'i', lineDescription: 'D', referencePrice: 1 } as Record<string, unknown>;
+    expect(pickKeys(item, CUSTOMER_ITEM_KEYS as never)).toMatchObject({ lineDescription: 'D' });
+  });
+
+  it('keeps the separators of a section holding a line and drops those of an empty group', () => {
+    const separators = [
+      { id: 'a', groupId: 'g1' },
+      { id: 'b', groupId: 'g-empty' },
+      { id: 'c', groupId: null },
+    ];
+    expect(customerSeparators(separators, [{ groupId: 'g1' }, { groupId: null }]).map((s) => s.id)).toEqual(['a', 'c']);
+    expect(customerSeparators(separators, [{ groupId: 'g1' }]).map((s) => s.id)).toEqual(['a']);
   });
 });

@@ -700,6 +700,51 @@ too, the customer reply only the groups that hold a line. The published read
 port `quoteRequestReadPort.listItems` answers each line's `group` and
 `position`, in display order.
 
+## Line descriptions and separators {#line-descriptions-and-separators}
+
+A representative can give a quote line a **description** — the line's specification for the
+customer, separate from the customer's own line note — and place **separators** among the
+lines: titled bands such as *Ground floor* or *Option B* that split a long quote without being
+a line themselves. A separator has no price, quantity or total, so no total, discount or
+share check ever counts it. Until the admin editing screens ship, both are set through the
+admin API — create on behalf (`POST /api/v1/admin/quote-requests`) or modify
+(`PATCH /api/v1/admin/quote-requests/:id`), see *API* below.
+
+- **Description.** Plain text, trimmed, up to 2 000 characters; an empty one is none. A line
+  split off another (`splitFromId`) copies its description unless the body sends one. A line
+  the body sends without the key keeps the stored description.
+- **Separator.** A title of 1 to 120 characters (trimmed), placed before the `lineIndex`-th line
+  of its group's section (`groupKey`, `null` for the ungrouped lines), or after the section's
+  last line when `lineIndex` equals the section's line count. A quote holds at most **100**.
+  Deleting a group moves its separators to the end of the ungrouped lines.
+
+**Saving.** Both are saved with the lines, in the same write as the grouping, and a save that
+changes only them is a revision like any other. The audit entry records how many separators
+and described lines there were before and after (`separatorCount`, `lineDescriptionCount`),
+never their text; the revisions and the *History* tab name each change — *description
+changed* (old → new), *separator added*, *removed*, *renamed* and *moved to another group*,
+and a reorder as *order changed*.
+
+**What the customer sees.** The storefront quote shows each description under its line, after
+the customer's note, labelled *Seller's note*, and each separator as a band at its place, in a
+grouped or a flat quote. A separator in a group that holds no line is hidden together with
+that group. Neither is editable by the customer: a customer request carrying
+`lineDescription` or `separators` stores nothing, and a customer's own draft edit keeps each
+line's description and re-anchors the separators to the lines it keeps. **The PDF** prints
+both — see *Quote PDF*. Converting to an order copies neither.
+
+**API.** `POST /api/v1/admin/quote-requests` and `PATCH /api/v1/admin/quote-requests/:id`
+accept per line an optional `lineDescription` (`null` clears it) and an optional `separators`
+list — the whole set, each `{ id?, title, groupKey, lineIndex }` (`id` keeps a stored
+separator, one without is created, a stored one left out is deleted). Without `separators`
+the stored ones are kept and follow their lines. In a patch without `groups`, a separator's
+`groupKey` may name a stored group by its id, while a line's `groupKey` must name a group the
+body declares in `groups`. `separators` without `items` answers `400`;
+so does a `lineIndex` past its section, a `groupKey` naming no group, and an `id` that is not a
+separator of this quote — each at its own `separators.<i>.<key>` path. Every reply carries per
+line `lineDescription` and the top-level `separators` (`{ id, title, groupId, lineIndex,
+ordinal }`); the customer reply leaves out the separators of a group with no line.
+
 ## Order minimums and packaging units
 
 Quote requests apply the catalogue's minimum order quantities — the product's
@@ -1201,6 +1246,14 @@ items table's *Grouping* setting, on the Document templates page). A quote with
 no group prints exactly as before. While **Document templates** is switched
 off there is no PDF, as above, and the grouping on every screen is unaffected.
 
+**Descriptions and separators on the PDF.** A line's description prints in the
+detail row under the line, labelled *Description* (*Opis*), after the customer's
+note; each separator prints as a bold row across the table at its place — in
+a grouped quote and in a flat one, never in a table grouped by a field. A
+separator of a group with no line is not printed. Both print exactly as typed.
+Stored templates gain the description at the upgrade where their detail row
+allows it — see *Line items table* on the Document templates page.
+
 **Sending.** *Send PDF to customer* preselects the requesting customer's e-mail
 address. The representative may remove it and add other addresses — any
 well-formed address, at most **5**, duplicates merged — and an optional personal
@@ -1252,6 +1305,8 @@ group and are configured through the existing settings module.
 | `quote_requests.show_add_to_quote_on_card` | boolean | `true` | Toggle the "Add to quote" button on storefront product cards. |
 | `quote_requests.show_add_to_quote_on_pdp` | boolean | `true` | Toggle the "Add to quote" button on product detail pages. |
 | `quote_requests.consolidate_lines_on_conversion` | boolean | `false` | *Consolidate matching lines when a quote converts to a basket*: quote lines with the same product, variant, agreed unit price and currency become one basket line with the summed quantity. Per sales channel, read for the basket's channel; applies to conversions made after the change — see [Consolidating lines of one product](#consolidating-lines). |
+| `quote_requests.line_attribute_columns` | list of attribute keys | `[]` | *Attribute columns on quote lines*: the catalogue attributes shown as columns on quote lines, in the chosen order. Chosen in the catalogue's attribute picker by label; any attribute type may be chosen. **Every administrator who handles quotes sees these attributes' values on quote lines, including administrators without catalogue access** — choose accordingly. One value for all sales channels: it is edited in the all-channels view and a per-channel write is refused. A chosen attribute that is later deleted is shown as *Unavailable attribute* until it is removed. |
+| `quote_requests.kind_attribute` | attribute key | `''` | *Product kind attribute for the quote summary*: one single-select attribute whose options are the kinds of the per-kind summary on the admin quote screens. Empty shows no summary. Only single-select attributes may be chosen. One value for all sales channels, edited in the all-channels view; a per-channel write is refused. |
 
 ## Background jobs
 

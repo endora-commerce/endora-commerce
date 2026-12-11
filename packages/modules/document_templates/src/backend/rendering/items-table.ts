@@ -9,11 +9,13 @@ import {
   formatDocumentValue,
   isValidSectionPartition,
   itemsTableGroupingMode,
+  placeDocumentDividers,
   resolveDocumentAlign,
   sumDocumentValues,
   type DocumentAlign,
   type DocumentFieldDefinition,
   type DocumentItem,
+  type DocumentItemDivider,
   type DocumentItemSection,
   type DocumentRenderContext,
   type DocumentValue,
@@ -64,6 +66,12 @@ export interface ItemsTableInput {
   readonly summary: Readonly<Record<string, DocumentValue>>;
   /** Feature 159 — the collection's sections, when the document type declares them. */
   readonly sections?: readonly DocumentItemSection[];
+  /**
+   * `specs/208-quote-line-editing/` — the collection's divider rows, when the
+   * document type declares them: printed by sections and flat, never when the
+   * table groups by a field, and never interpolated (S9).
+   */
+  readonly dividers?: readonly DocumentItemDivider[];
   readonly language: string;
   readonly context: DocumentRenderContext;
   readonly interpolate: (text: string) => string;
@@ -236,6 +244,7 @@ export function renderItemsTable(input: ItemsTableInput): Record<string, unknown
         borderColor,
         stripedRows,
         stripeColor,
+        dividers: input.dividers ?? [],
         ...(sections ? { sections, summaryByPath } : {}),
       }),
     );
@@ -283,6 +292,7 @@ interface TableInput {
   readonly stripeColor: string | undefined;
   readonly sections?: NonNullable<ReturnType<typeof printedSections>>;
   readonly summaryByPath?: ReadonlyMap<string, DocumentFieldDefinition>;
+  readonly dividers: readonly DocumentItemDivider[];
 }
 
 function buildTable(t: TableInput): Record<string, unknown> {
@@ -357,6 +367,22 @@ function buildTable(t: TableInput): Record<string, unknown> {
     return rows;
   };
 
+  // Spec 208 — a divider is a heading, not an item: no number, no stripe, no
+  // value, no total. The label is the host's text as written — never passed
+  // through `interpolate`, so `{{…}}` in it prints as typed (S9).
+  const dividerRow = (divider: DocumentItemDivider): Cell[] => [
+    { text: divider.label, colSpan: n, bold: true },
+    ...spanned(n - 1),
+  ];
+  const run = (indexes: readonly number[], section?: DocumentItemSection) => {
+    const placed = placeDocumentDividers(t.dividers, { itemCount: t.items.length, ...(section ? { section } : {}) });
+    for (const index of indexes) {
+      for (const divider of placed.before.get(index) ?? []) body.push(dividerRow(divider));
+      body.push(...itemRows(t.items[index]!));
+    }
+    for (const divider of placed.end) body.push(dividerRow(divider));
+  };
+
   const body: Cell[][] = [header];
   const grouping = record(t.props['grouping']);
   const groupField = grouping && itemsTableGroupingMode(grouping) === 'field' ? fieldOf(grouping['field']) : '';
@@ -374,7 +400,7 @@ function buildTable(t: TableInput): Record<string, unknown> {
         },
         ...spanned(n - 1),
       ]);
-      for (const index of section.itemIndexes) body.push(...itemRows(t.items[index]!));
+      run(section.itemIndexes, section);
       for (const row of totalsRows(t.props['totals'], section.summary, t.summaryByPath ?? new Map(), t.language, t.interpolate)) {
         body.push(
           n >= 2
@@ -423,7 +449,7 @@ function buildTable(t: TableInput): Record<string, unknown> {
       }
     }
   } else {
-    for (const item of t.items) body.push(...itemRows(item));
+    run(t.items.map((_, index) => index));
   }
 
   return {

@@ -254,12 +254,14 @@ const COMPOSERS: Readonly<
   // registry, and pushes the Quote request document type into
   // `document_templates`' registry (`specs/153-quote-request-pdf-template/`).
   // Its other boot hooks push into `sales_channels`' attribution registry and
-  // the Quote request PDF e-mail's defaults into `transactional_emails`', owners
-  // it declares in `dependencies`.
+  // the Quote request PDF e-mail's defaults into `transactional_emails`', and
+  // (`specs/208-quote-line-editing/`) the line settings' write rule into
+  // `settings`' validator registry — owners it declares in `dependencies`.
   quote_requests: (withOwner, ownerNames) =>
     compose('quote_requests', registerQuoteRequests, ownerNames, withOwner, {
       salesChannelAttributionRegistry: { register: () => {} },
       emailDefaultsPort: { register: () => {} },
+      settingWriteValidatorRegistry: { register: () => {} },
     }),
   // `organizations` offers the Organization record type to `admin_search`'s
   // registry. Its four other boot hooks push into registries of modules it

@@ -618,6 +618,37 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     expect(container.innerHTML).not.toMatch(/rfq\.detail\.history|group_added|line_group|line_order/);
   });
 
+  it('spec 208 — lists the description and separator changes as sentences, typed text literal (T071, S9)', async () => {
+    const separator = { id: '00000000-0000-4000-8000-0000000002a1', title: `${XSS} {{customerName}}` };
+    answerHistory({
+      truncated: false,
+      entries: [
+        entry('modified', REP, {
+          revisionNumber: 7,
+          changes: [
+            { kind: 'line_description', line: blue, before: null, after: `${XSS} {{customerName}}` },
+            { kind: 'separator_added', separator },
+            { kind: 'separator_removed', separator: { ...separator, title: 'Extras' } },
+            { kind: 'separator_renamed', separatorId: separator.id, before: 'Lamps', after: separator.title },
+            { kind: 'separator_group', separator, before: null, after: 'Ground floor' },
+          ],
+        }),
+      ],
+    });
+    const { container } = renderHistory(language);
+    await screen.findAllByText(tr(language, 'entry.modified'));
+    const expected = [
+      tr(language, 'change.line_description', { line: line(blue), before: tr(language, 'none'), after: separator.title }),
+      tr(language, 'change.separator_added', { title: separator.title }),
+      tr(language, 'change.separator_removed', { title: 'Extras' }),
+      tr(language, 'change.separator_renamed', { before: 'Lamps', after: separator.title }),
+      tr(language, 'change.separator_group', { title: separator.title, before: tr(language, 'ungrouped'), after: 'Ground floor' }),
+    ];
+    for (const sentence of expected) expect(screen.getByText(sentence)).toBeInTheDocument();
+    expect(container.innerHTML).not.toMatch(/rfq\.detail\.history|separator_added|line_description/);
+    expect(container.querySelector('script, img')).toBeNull();
+  });
+
   it('feature 159 — a line of a product on several lines is named with its group (N-32)', async () => {
     answerHistory({
       truncated: false,

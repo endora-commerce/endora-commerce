@@ -11,7 +11,7 @@
  * invisible because a workspace member is not an installed package and the
  * committed host registry names each class directly.
  *
- * **Nineteen classes, and the order in this array is not the order they run in.**
+ * **Twenty-one classes, and the order in this array is not the order they run in.**
  * They are listed here in ascending timestamp, which is the order
  * `backend/src/db/migration-order.ts` computes *within* a module — and within a
  * module only. Where this module's block sits relative to every other module's
@@ -62,6 +62,7 @@ import { Migration20261113T081826QuoteRequestsNotificationsRedesign } from './20
 import { Migration20261117T120057QuoteRequestsRenumberResubmittedPlaceholders } from './20261117T120057_quote_requests_renumber_resubmitted_placeholders.js';
 import { Migration20261124T131435QuoteRequestsQuoteRequestSharing } from './20261124T131435_quote_requests_quote_request_sharing.js';
 import { Migration20261202T082402QuoteRequestsQuoteRequestParties } from './20261202T082402_quote_requests_quote_request_parties.js';
+import { Migration20261210T155458QuoteRequestsQuoteLineDescriptionAndSeparators } from './20261210T155458_quote_requests_quote_line_description_and_separators.js';
 
 export const migrations = [
   Migration20260424T190112QuoteRequestsInit,
@@ -84,6 +85,7 @@ export const migrations = [
   Migration20261117T120057QuoteRequestsRenumberResubmittedPlaceholders,
   Migration20261124T131435QuoteRequestsQuoteRequestSharing,
   Migration20261202T082402QuoteRequestsQuoteRequestParties,
+  Migration20261210T155458QuoteRequestsQuoteLineDescriptionAndSeparators,
 ];
 
 export {
@@ -107,4 +109,5 @@ export {
   Migration20261117T120057QuoteRequestsRenumberResubmittedPlaceholders,
   Migration20261124T131435QuoteRequestsQuoteRequestSharing,
   Migration20261202T082402QuoteRequestsQuoteRequestParties,
+  Migration20261210T155458QuoteRequestsQuoteLineDescriptionAndSeparators,
 };

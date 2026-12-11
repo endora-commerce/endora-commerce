@@ -329,6 +329,14 @@ export interface DocumentCollectionDeclaration<TData = unknown> {
    * table flat — the document never fails for it.
    */
   sections?(data: TData): readonly DocumentItemSection[];
+  /**
+   * `specs/208-quote-line-editing/` (FR-023, data-model §3.2) — titled rows
+   * among `items(data)` that are not items: no number, no value, no total.
+   * Absent = none. The Line items table prints them in *Document's groups* and
+   * *No grouping* modes and leaves them out when it groups by a field. Their
+   * labels are the host's text, printed as written: never interpolated.
+   */
+  dividers?(data: TData): readonly DocumentItemDivider[];
 }
 
 /** Feature 159 — one section of a collection: a group's lines, or the lines in no group. */
@@ -345,6 +353,58 @@ export interface DocumentItemSection {
 }
 
 export const DOCUMENT_UNGROUPED_SECTION_KEY = 'ungrouped';
+
+/**
+ * `specs/208-quote-line-editing/` (data-model §3.2) — a divider row of a
+ * collection: a heading printed before item `beforeItemIndex` of its section
+ * (`items.length`, or the index after the section's last item, = after it).
+ */
+export const documentItemDividerSchema = z.object({
+  key: z.string().min(1).max(64),
+  label: z.string().min(1).max(200),
+  /** The section the divider belongs to; `DOCUMENT_UNGROUPED_SECTION_KEY` when ungrouped. */
+  sectionKey: z.string().min(1),
+  /** Index into the collection's items; `items.length` = after the last item. */
+  beforeItemIndex: z.number().int().nonnegative(),
+});
+export type DocumentItemDivider = z.infer<typeof documentItemDividerSchema>;
+
+/** Where a table prints its dividers: before an item, or at the end of the run. */
+export interface DocumentDividerPlacement {
+  /** By item index: the dividers printed right before that item, in order. */
+  readonly before: ReadonlyMap<number, readonly DocumentItemDivider[]>;
+  /** The dividers printed after the run's last item (a section: before its totals). */
+  readonly end: readonly DocumentItemDivider[];
+}
+
+/**
+ * `specs/208-quote-line-editing/` (contract `document.md` §2) — the dividers
+ * of one run of items, in the order given. With `section` the run is that
+ * section: only its dividers, and one past its last item is at its end. Without
+ * it the run is the whole table, every divider by its global index (a flat
+ * table). A divider of no item of the run is at the end. Pure — the renderer
+ * and the canvas both call it.
+ */
+export function placeDocumentDividers(
+  dividers: readonly DocumentItemDivider[],
+  run: { readonly itemCount: number; readonly section?: Pick<DocumentItemSection, 'key' | 'itemIndexes'> },
+): DocumentDividerPlacement {
+  const before = new Map<number, DocumentItemDivider[]>();
+  const end: DocumentItemDivider[] = [];
+  const members = run.section ? new Set(run.section.itemIndexes) : null;
+  for (const divider of dividers) {
+    if (run.section && divider.sectionKey !== run.section.key) continue;
+    const inRun = members ? members.has(divider.beforeItemIndex) : divider.beforeItemIndex < run.itemCount;
+    if (!inRun) {
+      end.push(divider);
+      continue;
+    }
+    const list = before.get(divider.beforeItemIndex);
+    if (list) list.push(divider);
+    else before.set(divider.beforeItemIndex, [divider]);
+  }
+  return { before, end };
+}
 
 export const documentItemSectionSchema = z.object({
   key: z.string().min(1).max(64),
@@ -782,6 +842,8 @@ export const documentCollectionDetailSchema = z.object({
   sampleSummary: z.record(z.string(), documentValueSchema),
   /** Feature 159 — the sample's sections; `[]` when the collection declares none. */
   sampleSections: z.array(documentItemSectionSchema).default([]),
+  /** `specs/208-quote-line-editing/` — the sample's dividers; `[]` when the collection declares none. */
+  sampleDividers: z.array(documentItemDividerSchema).default([]),
 });
 export type DocumentCollectionDetail = z.infer<typeof documentCollectionDetailSchema>;
 
