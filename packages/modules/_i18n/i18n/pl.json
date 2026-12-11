@@ -3106,5 +3106,6 @@
   "translations.import.file.csv_too_many_rows": "Ten plik ma więcej niż {max} tekstów do zaimportowania. Podziel go na pliki z najwyżej {max} wierszami z tekstem i zaimportuj każdy z nich.",
   "translations.import.file.csv_encoding": "Ten plik nie jest zapisany w UTF-8, więc części znaków nie da się odczytać. W arkuszu kalkulacyjnym zapisz plik jako CSV UTF-8 i wybierz go ponownie.",
   "translations.import.file.columnsMissing": "W pliku brakuje kolumn {columns}. Oddziel kolumny przecinkiem albo średnikiem i zacznij od pliku wyeksportowanego z tego ekranu.",
-  "appShell.languageIndicator.completeness": "przetłumaczono {percent}"
+  "appShell.languageIndicator.completeness": "przetłumaczono {percent}",
+  "translations.import.finding.surfaceUnknown": "Powierzchnia musi mieć wartość platform albo storefront, tak jak w wyeksportowanym pliku."
 }

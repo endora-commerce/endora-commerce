@@ -231,7 +231,9 @@ copy) · **FRs**: FR-070, FR-071 · US10.
   - As built: the codec moved to `@endora-commerce/contracts` (`csv-codec.ts`), shared by
     `import_export` and `_i18n`; the columns, concurrency and batch Command are in
     `contracts/http-api.md` § CSV *As built*; renames in `contracts/ports-and-manifest.md`. Storefront
-    rows are refused (`SURFACE_UNSUPPORTED`) until WP-7 serves that surface.
+    rows were refused (`SURFACE_UNSUPPORTED`) until WP-7 (#2449) served that surface; since it is on
+    `master` they export and import like platform rows, and `SURFACE_UNSUPPORTED` is left for a
+    `surface` cell that names neither.
 
 **Verify**: `pnpm --filter @endora-commerce/mod-i18n run test`;
 `pnpm --filter backend exec vitest run test/integration/_i18n`; `pnpm --filter admin exec vitest run test/modules/_i18n`.

@@ -5,6 +5,7 @@ import {
   TRANSLATION_CSV_IMPORT_COLUMNS,
   TRANSLATION_CSV_MAX_BYTES,
   TRANSLATION_CSV_MAX_ROWS,
+  TRANSLATION_SURFACES,
   TranslationLanguageSchema,
   parseCsv,
   requiredCategories,
@@ -18,6 +19,7 @@ import {
   type TranslationImportReport,
   type TranslationImportRowCode,
   type TranslationOverrideIdentity,
+  type TranslationSurface,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { i18nErrorCodes } from '../../manifest.js';
@@ -100,9 +102,10 @@ export interface TranslationImportChange {
 }
 
 export interface TranslationCsvDeps {
-  readonly catalogue: TranslationCatalogue;
+  /** The catalogue of a surface: module bundles, or the storefront's (spec 206 WP-7). */
+  readonly catalogueFor: (surface: TranslationSurface) => TranslationCatalogue;
   /** The stored override rows (the catalogue's reader). */
-  readonly readOverrides: (filter: CatalogueOverrideFilter) => Promise<CatalogueOverrideRow[]>;
+  readonly readOverrides: (surface: TranslationSurface, filter: CatalogueOverrideFilter) => Promise<CatalogueOverrideRow[]>;
   readonly isLanguageEnabled: (language: string) => boolean;
   /** Whether a sales channel exists and is active. */
   readonly isChannelActive: (salesChannelId: string) => Promise<boolean>;
@@ -130,7 +133,7 @@ export class TranslationCsv {
   /** `GET …/translations/export.csv` — the filtered list as a file. */
   async export(query: ExportTranslationsQuery): Promise<string> {
     const languages = query.languages ?? [];
-    const rows = await this.deps.catalogue.exportRows(query);
+    const rows = await this.deps.catalogueFor(query.surface).exportRows(query);
     const channel = query.scope === 'instance' ? '' : query.scope;
     const lines: string[][] = [[...TRANSLATION_CSV_COLUMNS]];
     for (const { row, english } of rows) {
@@ -174,8 +177,10 @@ export class TranslationCsv {
     const groups = await this.group(rows, findings);
 
     const stored = new Map<string, CatalogueOverrideRow>();
-    for (const override of await this.deps.readOverrides({ channel: 'all' })) {
-      stored.set(identityKey(override), override);
+    for (const surface of TRANSLATION_SURFACES) {
+      for (const override of await this.deps.readOverrides(surface, { channel: 'all' })) {
+        stored.set(identityKey({ ...override, surface }), override);
+      }
     }
 
     const changes: TranslationImportChange[] = [];
@@ -194,7 +199,7 @@ export class TranslationCsv {
         findings.push(rowFinding(first.row, 'VERSION_CONFLICT', group.identity));
         continue;
       }
-      const reference = await this.deps.catalogue.referenceFor(group.key, group.identity.language);
+      const reference = await this.deps.catalogueFor(group.identity.surface).referenceFor(group.key, group.identity.language);
       const result = validateOverride({ language: group.identity.language, shape: group.key.shape, forms, reference });
       for (const finding of [...result.errors, ...result.warnings]) {
         const at = group.rows.find((entry) => entry.form === finding.form) ?? first;
@@ -267,8 +272,12 @@ export class TranslationCsv {
       const language = cells.language.trim();
       // A channel id compares in lower case, as Postgres writes a uuid.
       const channel = cells.channel.trim().toLowerCase();
+      const surfaceCell = cells.surface.trim();
+      const surface = (TRANSLATION_SURFACES as readonly string[]).includes(surfaceCell)
+        ? (surfaceCell as TranslationSurface)
+        : null;
       const identity: TranslationOverrideIdentity = {
-        surface: 'platform',
+        surface: surface ?? 'platform',
         namespace: cells.namespace.trim(),
         key: cells.key.trim(),
         language,
@@ -280,7 +289,8 @@ export class TranslationCsv {
         refused.add(id);
       };
 
-      if (cells.surface.trim() !== 'platform') {
+      // Since WP-7 serves it, the storefront surface imports like the platform (spec 206 plan, WP-9).
+      if (surface === null) {
         refuse('SURFACE_UNSUPPORTED');
         continue;
       }
@@ -295,9 +305,12 @@ export class TranslationCsv {
           continue;
         }
       }
-      const keyId = `${identity.namespace}\u0000${identity.key}`;
+      const keyId = `${surface}\u0000${identity.namespace}\u0000${identity.key}`;
       if (!keys.has(keyId)) {
-        keys.set(keyId, identity.namespace === '' || identity.key === '' ? null : await this.deps.catalogue.keyOf(identity.namespace, identity.key));
+        keys.set(
+          keyId,
+          identity.namespace === '' || identity.key === '' ? null : await this.deps.catalogueFor(surface).keyOf(identity.namespace, identity.key),
+        );
       }
       const key = keys.get(keyId)!;
       if (key === null) {
@@ -342,8 +355,8 @@ export class TranslationCsv {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function identityKey(identity: { namespace: string; key: string; language: string; salesChannelId: string | null }): string {
-  return [identity.namespace, identity.key, identity.language, identity.salesChannelId ?? ''].join('\u0000');
+function identityKey(identity: { surface: string; namespace: string; key: string; language: string; salesChannelId: string | null }): string {
+  return [identity.surface, identity.namespace, identity.key, identity.language, identity.salesChannelId ?? ''].join('\u0000');
 }
 
 function sameForms(a: Forms, b: Forms): boolean {

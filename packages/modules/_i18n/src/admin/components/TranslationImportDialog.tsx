@@ -57,6 +57,8 @@ type Phase =
 /** One finding as a sentence. */
 function reasonOf(t: Translate, finding: TranslationImportFinding): string {
   const params = { placeholder: finding.placeholder === undefined ? '' : `{${finding.placeholder}}`, tag: finding.tag ?? '' };
+  // Since the storefront surface imports too, an unknown surface is told which ones exist.
+  if (finding.code === 'SURFACE_UNSUPPORTED') return t('translations.import.finding.surfaceUnknown');
   if (ROW_CODES.has(finding.code) || IMPORT_SENTENCES.has(finding.code)) return t(`translations.import.finding.${finding.code}`, params);
   return t(`translations.finding.${finding.code}`, params);
 }

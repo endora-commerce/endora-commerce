@@ -105,6 +105,10 @@ finding per row and writes nothing; a real run refuses the whole file if any row
   `null` for the instance). Rows are grouped per override
   and validated with `validateOverride` against the English source; row refusals are
   `TRANSLATION_IMPORT_ROW_CODES`. Row numbers are a spreadsheet's (header = 1).
+- **Surfaces** — both, since WP-7: the export writes the list of the surface it is asked for, and
+  an import row's `surface` picks the catalogue its key, English source and stored override come
+  from. A `surface` cell naming neither is `SURFACE_UNSUPPORTED`. A storefront write posts the
+  storefront's cache tags after the commit, once per language and scope.
 - **Concurrency** — `revision` must equal the stored override's revision, or be empty when none is
   stored; otherwise `VERSION_CONFLICT` on that row. An override whose stored forms equal the file's
   counts as unchanged and is never refused for its revision.

@@ -3106,5 +3106,6 @@
   "translations.import.file.csv_too_many_rows": "This file has more than {max} texts to import. Split it into files of at most {max} rows with a text and import each one.",
   "translations.import.file.csv_encoding": "This file is not saved as UTF-8, so some characters cannot be read. In your spreadsheet, save the file as UTF-8 CSV and choose it again.",
   "translations.import.file.columnsMissing": "The file lacks the columns {columns}. Separate the columns with a comma or a semicolon, and start from a file exported from this screen.",
-  "appShell.languageIndicator.completeness": "{percent} translated"
+  "appShell.languageIndicator.completeness": "{percent} translated",
+  "translations.import.finding.surfaceUnknown": "The surface must be platform or storefront, as the exported file names it."
 }

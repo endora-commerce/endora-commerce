@@ -6,6 +6,7 @@ import {
   TRANSLATION_CSV_MAX_BYTES,
   type TranslationImportReport,
   type TranslationScope,
+  type TranslationSurface,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
@@ -32,7 +33,8 @@ import type { TranslationCsv } from './services/translation-csv.js';
 
 export interface TranslationCsvRouteDeps {
   readonly csv: TranslationCsv;
-  readonly catalogue: TranslationCatalogue;
+  /** Each surface's catalogue, as the editor's routes take them (spec 206 WP-7). */
+  readonly catalogues: Readonly<Record<TranslationSurface, TranslationCatalogue>>;
   readonly requireAdmin: RequireAdminFactory;
   readonly resolveAdminContext: (req: FastifyRequest) => { adminUserId: string };
   readonly isLanguageEnabled: (language: string) => boolean;
@@ -59,7 +61,9 @@ export async function registerTranslationCsvRoutes(app: FastifyInstance, deps: T
 
   async function requireScope(scope: TranslationScope): Promise<void> {
     if (scope === 'instance' || (await deps.isChannelActive(scope))) return;
-    if (await deps.catalogue.hasOrphansIn(scope)) return;
+    // As on the editor's routes: a deleted channel stays readable while either surface holds its orphans.
+    if (await deps.catalogues.platform.hasOrphansIn(scope)) return;
+    if (await deps.catalogues.storefront.hasOrphansIn(scope)) return;
     throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'No such active sales channel.');
   }
 

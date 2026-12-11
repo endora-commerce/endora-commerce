@@ -20,7 +20,8 @@ CSV export and import of translation overrides, and declared key renames
   a clean one writes every change in one transaction as `i18n.translation_override.imported`
   audit entries sharing an `importId`, written set-based with the override revision moved once per
   import. A row's `revision` must match the stored override, as the editor's save does. Rows with an
-  empty or blank override are skipped.
+  empty or blank override are skipped. Storefront texts export and import too, now that the
+  storefront surface is served; a storefront import posts the storefront's cache tags.
 - A module may ship `<bundlesDir>/renames.json` (`{ "old.key": "new.key" }`); on boot,
   `i18n:reload` and `module:install`, overrides of an old key move to the new key as
   `i18n.translation_override.renamed`, run by the system. A target that is missing or already

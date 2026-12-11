@@ -341,10 +341,16 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
     translationCsv: ctx
       .asFunction(
-        ({ emFactory, translationCatalogue, translationLanguages, translationOverrideCommands }: AdminI18nCradle) =>
+        ({
+          emFactory,
+          translationCatalogue,
+          storefrontTranslationCatalogue,
+          translationLanguages,
+          translationOverrideCommands,
+        }: AdminI18nCradle) =>
           new TranslationCsv({
-            catalogue: translationCatalogue,
-            readOverrides: (filter) => readOverrideRows(emFactory(), 'platform', filter),
+            catalogueFor: (surface) => (surface === 'storefront' ? storefrontTranslationCatalogue : translationCatalogue),
+            readOverrides: (surface, filter) => readOverrideRows(emFactory(), surface, filter),
             isLanguageEnabled: (language) => translationLanguages.isEnabled(language),
             isChannelActive: (id) => isChannelActive(ctx, id),
             apply: (changes, actorId) => translationOverrideCommands.importBatch(changes, actorId),
@@ -523,7 +529,7 @@ export function registerModule(ctx: ModuleContext): void {
     // Spec 206 WP-9 — its CSV export and import.
     await registerTranslationCsvRoutes(app, {
       csv: translationCsv,
-      catalogue: translationCatalogue,
+      catalogues: { platform: translationCatalogue, storefront: storefrontTranslationCatalogue },
       requireAdmin,
       resolveAdminContext: adminContextResolver,
       isLanguageEnabled: (language) => translationLanguages.isEnabled(language),

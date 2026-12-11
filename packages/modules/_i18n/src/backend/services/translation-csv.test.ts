@@ -91,8 +91,9 @@ function harness(overrides: CatalogueOverrideRow[] = []): Harness {
   });
   const applied: Harness['applied'] = [];
   const csv = new TranslationCsv({
-    catalogue,
-    readOverrides,
+    // The storefront surface has its own harness below; this one is the platform's.
+    catalogueFor: () => catalogue,
+    readOverrides: async (surface, filter) => (surface === 'platform' ? readOverrides(filter) : []),
     isLanguageEnabled: (language) => ['en', 'pl', 'de'].includes(language),
     isChannelActive: async (id) => id === CH,
     apply: async (changes, actorId) => {
@@ -300,7 +301,7 @@ describe('TranslationCsv.import — every finding per row (T090)', () => {
     const report = await csv.import(
       file([
         row({ key: 'detail.title', form: 'other', override: 'Zlecenie' }),
-        row({ surface: 'storefront', key: 'detail.title', form: 'other', override: 'x' }),
+        row({ surface: 'mobile', key: 'detail.title', form: 'other', override: 'x' }),
         row({ key: 'no.such.key', form: 'other', override: 'x' }),
         row({ namespace: 'returns', key: 'detail.title', form: 'other', override: 'x' }),
         row({ language: 'fr', key: 'detail.title', form: 'other', override: 'x' }),
