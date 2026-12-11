@@ -525,9 +525,9 @@ odrzucana z powodu brakującej treści i nie zwraca ostrzeżeń, tak jak przy im
 Twojej funkcji `merge` bieżące `attributeValues` produktu i zapisuje to, co ona zwróci, w jednym
 wpisie `product.update`; klucz, którego w wyniku nie ma, zostaje usunięty. W odróżnieniu od innych
 encji katalog sam sprawdza wynik, regułami edycji w panelu: każdy zmieniony klucz należy do
-zestawu atrybutów produktu (`400 VALIDATION_FAILED`), wymagane atrybuty zestawu zachowują wartość,
-a ani cena (`400 PRICE_SET_IN_PRICE_BOOKS`), ani atrybut treści Page Buildera
-(`400 ATTRIBUTE_VALUE_REJECTED`) nie są przyjmowane.
+zestawu atrybutów produktu (`400 ATTRIBUTE_VALUE_REJECTED`), wymagane atrybuty zestawu zachowują
+wartość (`400 ATTRIBUTE_VALUES_REQUIRED`), a ani cena (`400 PRICE_SET_IN_PRICE_BOOKS`), ani
+atrybut treści Page Buildera (`400 ATTRIBUTE_VALUE_REJECTED`) nie są przyjmowane.
 
 **Wartości w zakresach.** `applyScopedValues` zapisuje komórki — pole w zakresie globalnym, kanału
 albo kanału i języka — dokładnie tak, jak zawsze robił to port konektorów: zmieniają się tylko

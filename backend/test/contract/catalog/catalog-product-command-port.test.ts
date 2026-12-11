@@ -273,7 +273,7 @@ describe('catalogProductCommandPort — the admin routes’ Commands (#1825)', (
     const before = (await entries(id)).length;
     expect(
       await refusal(asAdmin(() => port.setCustomFieldValues(id, async (current) => ({ ...current, not_in_the_set: 1 })))),
-    ).toMatchObject({ statusCode: 400 });
+    ).toMatchObject({ statusCode: 400, code: ERROR_CODES.ATTRIBUTE_VALUE_REJECTED });
     expect(
       await refusal(asAdmin(() => port.setCustomFieldValues(id, async () => Promise.reject(new Error('caller refused'))))),
     ).toMatchObject({ code: 'Error: caller refused' });
