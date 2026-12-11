@@ -493,6 +493,25 @@ ids, the position, the languages that have text and, for a change, the names of
 the changed fields — `texts.pl-PL` when the Polish text changed. It never holds
 the text itself.
 
+Every operator change to a tag, a custom field, an e-mail block, a campaign or an
+automation is one entry, which names the operator. A refused change records
+nothing. A change also lists the names of the fields it changed
+(`changedFields`). No entry holds a name, a label, a description, a subject or
+e-mail content.
+
+| Record | Actions | The entry holds |
+| --- | --- | --- |
+| Tag | `newsletter_tag.create`, `.update`, `.delete` | the code |
+| Custom field | `newsletter_custom_field.create`, `.update`, `.delete` | the key and the type |
+| E-mail block | `newsletter_email_block.create`, `.update`, `.delete` | the code, the active and system flags, the version |
+| Campaign | `newsletter_campaign.create`, `.update`, `.send`, `.cancel` | the status, the target type and tag ids, the sales channel id, the language, whether tracking is on, the scheduled time, the version |
+| Campaign group | `newsletter_campaign.set_group` | the number of members before and after |
+| Automation | `newsletter_automation.create`, `.update`, `.activate`, `.pause` | the status, the trigger type and tag ids, the sales channel id, the language, the re-entry policy, the number of steps, the version |
+
+`newsletter_campaign.send` is recorded when a campaign is handed to the send
+queue, to go now or at its scheduled time. Entries recorded before this change
+keep what they were written with, which may include a name or a label.
+
 ## Hookable actions
 
 Another module, such as a deployment's overlay module or an installed package,

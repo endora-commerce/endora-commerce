@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
+import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
 import { NewsletterEmailBlockService } from '../../../../packages/modules/newsletter/src/backend/services/email-block.service.js';
 import { NewsletterEmailBlock } from '../../helpers/package-entities.js';
 
@@ -19,7 +20,7 @@ describe('newsletter email blocks (US5)', () => {
   });
   beforeEach(async () => {
     await db.beginTx();
-    svc = new NewsletterEmailBlockService(() => db.em());
+    svc = new NewsletterEmailBlockService(() => db.em(), newsletterTestCommandBus(() => db.em()));
   });
   afterEach(async () => {
     await db.rollbackTx();
