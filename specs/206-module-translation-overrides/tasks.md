@@ -139,12 +139,12 @@ FR-020–FR-026, FR-033, FR-043, FR-044, FR-063 · US1–US6, US9.
 `packages/modules/*/src/admin/**` (≈16 files with `Intl.PluralRules`, `quote_requests/src/admin/plural.ts`),
 `eslint.config.js`, `admin/test/kit/`, `admin/test/i18n/` · **FRs**: FR-013, FR-015, FR-034, FR-039 (admin) · **Breaking**: B-3.
 
-- [ ] T050 [P] [WP-5] [FR-015] Failing tests `tPlural`: form chosen with the rules of the answering language; group fallback to English as a unit.
-- [ ] T051 [P] [WP-5] [FR-039] Failing tests `tRich`: `<strong>`/`<em>`, caller link render function, values; plain `t()` on a tagged key returns text and warns once in development.
-- [ ] T052 [P] [WP-5] [FR-013] Failing tests: the language picker lists `GET /api/v1/admin/i18n/languages`; choosing `de` loads `de` + English fallback.
-- [ ] T053 [WP-5] Implement `tPlural`, `tRich`, widen language types to `string`; replace the three `interpolate` copies with the contracts toolkit.
-- [ ] T054 [WP-5] Migrate every admin `Intl.PluralRules` call site and `translatePlural` to `tPlural`; add an ESLint rule refusing `Intl.PluralRules` in admin sources outside `packages/admin-kit/src/i18n/`.
-- [ ] T055 [WP-5] Grep `../paid-modules` (read-only) for `SupportedAdminLanguage` / `language ===` uses and list them in the PR. Upgrade note B-3 (EN + PL). Changeset.
+- [x] T050 [P] [WP-5] [FR-015] Failing tests `tPlural`: form chosen with the rules of the answering language; group fallback to English as a unit.
+- [x] T051 [P] [WP-5] [FR-039] Failing tests `tRich`: `<strong>`/`<em>`, caller link render function, values; plain `t()` on a tagged key returns text and warns once in development.
+- [x] T052 [P] [WP-5] [FR-013] Failing tests: the language picker lists `GET /api/v1/admin/i18n/languages`; choosing `de` loads `de` + English fallback.
+- [x] T053 [WP-5] Implement `tPlural`, `tRich`, widen language types to `string`; replace the three `interpolate` copies with the contracts toolkit. *(WP-5 replaced the admin kit's copy; the `_i18n` backend copy is WP-2's resolver and the storefront's `lib/i18n/format.ts` is WP-8's.)*
+- [x] T054 [WP-5] Migrate every admin `Intl.PluralRules` call site and `translatePlural` to `tPlural`; add an ESLint rule refusing `Intl.PluralRules` in admin sources outside `packages/admin-kit/src/i18n/`.
+- [x] T055 [WP-5] Grep `../paid-modules` (read-only) for `SupportedAdminLanguage` / `language ===` uses and list them in the PR. Upgrade note B-3 (EN + PL). Changeset.
 
 **Verify**: `pnpm --filter admin exec vitest run test/admin-kit test/kit test/i18n` (the kit's tests live in `admin/test/`);
 `pnpm --filter admin run test`; `pnpm --filter '!backend' run test`.

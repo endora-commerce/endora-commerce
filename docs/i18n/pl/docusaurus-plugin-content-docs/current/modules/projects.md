@@ -524,6 +524,66 @@ pokazywane jako `—`.
 
 Każde podpięcie i każde odpięcie jest zapisywane w historii projektu.
 
+### Nowe zapytanie ofertowe z projektu {#a-new-quote-request-from-the-project}
+
+Grupa **Zapytania ofertowe** oferuje obok wyboru dokumentu akcję **Nowe
+zapytanie ofertowe** dokładnie tym, którym oferuje wybór: osobie, która może
+prowadzić projekt i obsługiwać zapytania ofertowe, gdy moduł Zapytania ofertowe
+jest włączony, w projekcie z co najmniej jedną organizacją — więc nigdy w
+projekcie wewnętrznym, który żadnej nie ma. Akcja otwiera ekran tworzenia
+modułu Zapytania ofertowe z:
+
+- tym projektem jako **źródłem** zapytania ofertowego — typ źródła
+  `projects_project`, identyfikator projektu;
+- organizacją projektu jako oddziałem, gdy projekt ma dokładnie jedną; przy
+  kilku oddział wybierasz w formularzu;
+- drogą powrotu do zakładki **Powiązane dokumenty** tego projektu.
+
+Sam ekran tworzenia się nie zmienia. Po zapisaniu zapytania ofertowego wracasz
+do projektu, a grupa informuje, że trwa podpinanie, a potem że zapytanie — z
+jego numerem — zostało utworzone i podpięte do tego projektu; albo że zostało
+utworzone, ale nie jest podpięte do tego projektu, być może dlatego, że trafiło
+do organizacji spoza projektu, z odnośnikiem, który je otwiera. Ta informacja
+pojawia się także wtedy, gdy w międzyczasie straciłeś prawo do podpinania albo
+projekt został scalony z innym; odnośnik otwierający zapytanie widzi tylko
+osoba, która może obsługiwać zapytania ofertowe.
+
+**Kiedy powiązanie powstaje.** Źródło jest deklaracją, którą niesie żądanie
+utworzenia, i ten moduł sprawdza ją — gdy zapytanie ofertowe już istnieje — jako
+administrator, który je utworzył, nigdy jako system. Zapytanie ofertowe zostaje
+podpięte do projektu wtedy i tylko wtedy, gdy w tej chwili:
+
+- projekt istnieje i ten administrator może go zobaczyć, a każda organizacja
+  projektu jest w jego zasięgu;
+- może prowadzić projekty i obsługiwać zapytania ofertowe;
+- organizacja zapytania ofertowego jest jedną z organizacji projektu (oddział
+  podrzędny wobec organizacji projektu nią nie jest);
+- projekt nie został scalony z innym, a zapytanie ofertowe nie należy do innego
+  projektu.
+
+W przeciwnym razie zapytanie ofertowe pozostaje utworzone dokładnie tak jak bez
+źródła, nic nie zostaje podpięte, a odpowiedź na utworzenie nie mówi nic o
+projekcie. Zapytanie ofertowe utworzone przez żadnego administratora —
+integrację zapisującą w zakresie systemowym — nigdy nie jest podpinane ze
+źródła. To samo zapytanie ofertowe zostaje podpięte najwyżej raz, niezależnie od
+tego, ile razy ogłoszono jego utworzenie. Gdy moduł Projekty jest wyłączony,
+źródło jest pomijane, a po ponownym włączeniu nic nie zostaje podpięte.
+
+**Co jest zapisywane.** Powiązanie tworzy ta sama akcja co podpięcie ręczne:
+jeden wpis `projects.project.link_add` w dzienniku audytu z administratorem,
+który utworzył zapytanie, jako wykonawcą i `source: "quote_request_origin"` w
+stanie po zmianie, zdarzenie podpięcia dokumentu oraz jeden wpis w historii
+projektu, *podpięte przez* tego administratora. Od podpięcia ręcznego odróżnia
+je tylko `source` we wpisie audytu.
+
+**Gdy powiązanie nie powstaje**, dziennik operatora ma jedno ostrzeżenie,
+`projects: a quote request named a project as its origin and was not linked to it`,
+z identyfikatorami projektu, zapytania ofertowego, organizacji i administratora
+oraz polem `reason`: `no-creating-administrator`, `project-not-visible`,
+`missing-permission` (z brakującymi kodami), `held-by-another-project` albo
+`link-refused` z kodem, statusem i szczegółami odmowy w całości. Nieoczekiwany
+błąd jest zapisywany jako błąd, a zapytanie ofertowe i tak pozostaje.
+
 ## Notatki, wiadomości i odwołania
 
 Projekt ma dwa wątki, oba **wewnętrzne** — żaden klient nigdy ich nie widzi, ani
