@@ -17,7 +17,7 @@ lineDescription: z.string().max(2000).nullable().optional(), // trimmed by the s
 
 - Key absent on a paired line keeps the stored value, as `lineNote` (R-1).
 - `splitFromId` copies the source's `lineDescription` unless the body sends the key.
-- More than 2000 characters → 400 `VALIDATION_ERROR`, `details[].path = ['items', i, 'lineDescription']`.
+- More than 2000 characters → 400 `VALIDATION_FAILED`, `details[].path = ['items', i, 'lineDescription']`.
   The admin maps the path to that line (US1-5). Nothing is stored.
 
 ### 1.2 Separators (both wrappers, sibling of `items`)
@@ -35,7 +35,7 @@ separators: z.array(separatorInputSchema).max(QUOTE_SEPARATORS_MAX).optional(),
 
 - **Present** → replaces the quote's separators: an `id` keeps identity, a stored id the body omits is
   deleted. `lineIndex` must be ≤ the number of body lines in that section, otherwise 400
-  `VALIDATION_ERROR` at `['separators', i, 'lineIndex']`. A `groupKey` that names no group → 400 at
+  `VALIDATION_FAILED` at `['separators', i, 'lineIndex']`. A `groupKey` that names no group → 400 at
   `['separators', i, 'groupKey']`. An `id` that is not this quote's → 400 at `['separators', i, 'id']`.
 - **Absent** → stored separators are kept and re-anchored (R-3).
 - The `superRefine(refineLineGrouping)` gains the `groupKey` check. A body with `separators` but no
@@ -89,6 +89,9 @@ into the existing `line_order`. Bundle keys `rfq.detail.history.change.<kind>` g
 
 ## 3. Line catalogue — admin-only identification data (R-7)
 
+These schemas (`quoteLineCatalog*`, `QUOTE_LINE_CATALOG_LINES_MAX`) ship with the line-catalogue tasks
+(T039–T042, PR 3), not with Block A / PR 1.
+
 ```text
 GET  /api/v1/admin/quote-requests/:id/line-catalog            guard rfqs:handle (+ quote reach, as GET :id)
 POST /api/v1/admin/quote-requests/line-catalog                guard rfqs:handle AND catalog:read
@@ -132,6 +135,9 @@ export const quoteLineCatalogSchema = z.object({
 - Module off → 404/503 as every module route (`defineModuleRoutes`).
 
 ## 4. Accessory suggestions (R-10)
+
+These schemas (`quoteAccessorySuggestions*`) ship with the suggestion tasks (T043–T044, PR 4), not
+with Block A / PR 1.
 
 ```text
 POST /api/v1/admin/quote-requests/accessory-suggestions        guard rfqs:handle AND catalog:read

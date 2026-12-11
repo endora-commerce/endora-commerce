@@ -10,6 +10,12 @@ pnpm run dev:infra:test               # for [PG] tests
 
 ## Targeted test runs (never the full suite)
 
+When `packages/platform/src/migrations/**` is touched (PR 2's core settings migration), also run:
+
+```bash
+pnpm --filter @endora-commerce/platform exec vitest run src/db/platform-schema.test.ts
+```
+
 ```bash
 # contracts + pure helpers
 pnpm --filter @endora-commerce/contracts exec vitest run src/quote-requests.test.ts src/line-groups.test.ts src/catalog-product-link-kinds.test.ts src/document-templates.test.ts src/settings.test.ts src/admin-contributions.test.ts

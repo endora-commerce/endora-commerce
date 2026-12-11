@@ -63,7 +63,7 @@ filter[attr.<key>]=<value>      repeatable; OR within a key, AND across keys and
 - `<key>` must name an attribute with `isFilterable = true`, as on the storefront
   (`catalog-query.service.ts` L1132–1150 checks `isFilterable` only). Otherwise the reply is 400
   `FILTER_NOT_ALLOWED` with `details[].path = 'filter[attr.<key>]'`.
-- At most 10 keys and 20 values per key; more → 400 `VALIDATION_ERROR`.
+- At most 10 keys and 20 values per key; more → 400 `VALIDATION_FAILED`.
 - `<value>` is validated by the attribute's type:
   - number must parse (else 400);
   - boolean must be `true`/`false` (else 400);

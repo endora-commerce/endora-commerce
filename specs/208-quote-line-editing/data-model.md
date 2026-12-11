@@ -143,14 +143,18 @@ alter table "quote_request_revisions" add column "separators_snapshot" jsonb nul
 - If an attribute is deleted and re-created under the same key, the setting re-binds to the new
   attribute (Q-15, an owner decision). For the kind setting, a re-created attribute that is not
   single-select shows as unavailable.
-- Only the all-channels value is used. The validator refuses channel-targeted writes (N-03).
+- The readers (`resolveLineAttributeColumns()`, `resolveKindAttribute()`) read the **global** value
+  only; no channel value is ever consulted. The validator refuses channel-targeted writes (N-03).
 - `QR/backend/services/line-settings-validator.ts` is a `SettingWriteValidator` for the two codes. Relative
   to `currentValues`, it refuses a key the write newly introduces when that key is unknown, and for the
   kind setting a key whose attribute is not single-select (stored `valueType` `enum` or `select`, i.e.
   API type `select`, `apiAttributeTypeOf`). A stored entry that has become unavailable is
-  accepted on re-save. Both refusals are 400 `VALIDATION_ERROR`, with the path `value[i]` or `value`.
+  accepted on re-save. Both refusals are 400 `VALIDATION_FAILED`, with the path `value[i]` or `value`.
 - Both settings get `settingLabels.<code>.name` / `.description` in `QR/i18n/{en,pl}.json`, each
-  description at most 120 characters (`check:text-budget`).
+  description at most 120 characters (`check:text-budget`). The quote-specific hints live in these
+  descriptions, not in the picker, which owns no quote copy:
+  - columns: the table scrolls horizontally beyond 4 columns (Q-16);
+  - kind: the summary stays hidden while no kind attribute is chosen.
 
 ### 1.6 Audit state (no table) — `specs/conventions/audit-state.md`
 
@@ -186,7 +190,8 @@ alter table "settings" add column "reference_source" varchar(64) null,
     `valueType` `string` or `string_list`;
   - `referenceFilter` is allowed only with `referenceSource`.
 - Write check (`settings-admin.service.ts`): a `string_list` with `referenceSource` must hold at most 50
-  distinct, non-empty entries of at most 200 characters each. Otherwise the write is refused with 400
+  distinct entries, each already trimmed, non-empty and at most 200 characters. A whitespace-only or
+  padded key, or any other breach, is refused with 400
   `SETTING_VALUE_SHAPE_MISMATCH`.
 
 ---

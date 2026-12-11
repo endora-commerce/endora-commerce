@@ -213,13 +213,15 @@ hook data, webhook or event carries lines (measured: hook data has `itemCount` o
     `SettingDtoSchema` serves both as nullish fields.
   - Platform write check (`settings-admin.service.ts`, beside its existing `SETTING_VALUE_SHAPE_MISMATCH`
     refusals at L380/L409): a `string_list` that declares `referenceSource` must hold at most 50
-    distinct, non-empty entries of at most 200 characters each. Otherwise the write is refused with 400
-    `SETTING_VALUE_SHAPE_MISMATCH`, naming the duplicate. The 50 is Q-16's technical limit.
+    distinct entries, each already trimmed, non-empty and at most 200 characters. Otherwise (a whitespace-only
+    or padded key included) the write is refused with 400 `SETTING_VALUE_SHAPE_MISMATCH`, naming the
+    entry. The 50 is Q-16's technical limit.
 - **Admin control through a new zone.** `settings`' `SettingRowEditor.tsx` (L270–300, the branch
   where `credential_ref` renders `ConfigurationReferenceInput`) renders the new zone
   `settings.setting.input` for every row whose `referenceSource` is set. The contribution is selected by
   `referenceSource === 'catalog.attribute'`; single or multiple follows `string` or `string_list`. Props:
-  `{ settingCode, ownerModule, referenceSource, referenceFilter, multiple, value, onChange, readOnly, invalid, describedById }`.
+  `{ settingCode, ownerModule, referenceSource, referenceFilter, multiple, value, onChange, readOnly, describedById }`. There is no `invalid` prop: a server refusal
+  surfaces at the page's Save, as for every other setting row.
   - `multiple` is `valueType === 'string_list'`.
   - `value` and `onChange` take a `string` (`''` = none) when `multiple` is false, and a
     `readonly string[]` when it is true.

@@ -40,15 +40,20 @@ export interface SettingsSettingInputZoneProps {
   readonly value: string | readonly string[];   // string when !multiple ('' = none), string[] when multiple
   readonly onChange: (next: string | readonly string[]) => void; // the host saves; the contributor never does
   readonly readOnly: boolean;                   // no settings:write, or inherited channel view
-  readonly invalid: boolean;
   readonly describedById: string | undefined;   // the row's error/description id, for aria-describedby
 }
 ```
 
+- There is no `invalid` prop. A server refusal (`SETTING_VALUE_SHAPE_MISMATCH`, `VALIDATION_FAILED`)
+  surfaces at the page's Save, as for every setting row.
+- The picker owns no quote copy. The more-than-4-columns hint and the no-kind-attribute hint are part
+  of the `quote_requests` setting descriptions (data-model §1.5), which the row already shows.
+- Entries are trimmed keys. A whitespace-only or padded key is refused by the platform with
+  `SETTING_VALUE_SHAPE_MISMATCH`.
 - The host mounts `<AdminZone name="settings.setting.input">`. It first probes with `useAdminZone`
   (precedents `ProjectDetail.tsx` L90 and `ProductAttributesTab.tsx` L124), so no kit change is needed.
-- When the probe is empty, the host shows the stored count
-  ("2 attributes chosen" / "1 attribute chosen" / "None") and the reason "The list of attributes is not
+- When the probe is empty, the host shows the stored count with the single key `settingReference.count`
+  ("Chosen: {count}" / "Wybrano: {count}"; `settingReference.none` when empty) and the reason "The list of attributes is not
   available to you". For the 208 settings, the probe is empty only when the admin lacks `catalog:read`:
   `quote_requests` depends on `catalog`, so the rows are gone while `catalog` is off. It offers no editable field and no Reset. Copy goes in
   `packages/modules/settings/i18n/{en,pl}.json` under `settingReference.*`.
@@ -73,7 +78,8 @@ export interface SettingsSettingInputZoneProps {
 - Each attribute column has `min-w-[8rem]`. The table sits in an `overflow-x-auto` container with a
   visible scroll affordance (an edge shadow while more content is off-screen).
 - Price columns are not merged in this spec.
-- There is no column cap (Q-16). The Settings picker shows a soft hint above 4 entries.
+- There is no column cap (Q-16). The columns setting's description says the table scrolls horizontally
+  beyond 4 columns.
 - A separator in a group with no product line shows the cue "Hidden from the customer: empty group".
 - A hidden product's line (Q-13) renders like a deleted product's: placeholder, no attribute values,
   no link, the stored name. It counts under *Unclassified* in the kind summary.
@@ -108,8 +114,12 @@ separator → `{ id?, title, groupKey, lineIndex = number of product lines befor
   - `GroupedLineRows` has no mobile card variant: it is table rows only, inside the page's own scroll.
     So the separator row is the mobile rendering too, and T055 asserts that it wraps.
 - `storefront/app/(account)/quote-requests/[id]/page.tsx` (L276): under the note, the description with
-  label `account.quote.lineDescriptionLabel` (en/pl in `storefront/lib/i18n/messages/account.ts`); the
-  note comes first.
+  label `account.quote.lineDescriptionLabel` (en/pl in `storefront/lib/i18n/messages/account.ts`);
+  the note comes first. The label is "Seller's note:" / "Opis od sprzedawcy:", an owner decision. The PDF
+  keeps "Description" / "Opis".
+- Hiding a separator whose group has no product line is owned by the contracts helper
+  `interleaveSeparators(sections, separators, { omitEmptyGroups: true })`. The storefront and the PDF call
+  it, and neither re-implements the rule.
 - `storefront/components/rfq/RfqDraftView.tsx` is unchanged. It is the browser-held basket of an unsent
   request and has no server lines, so there is nothing to show. Its submit body carries neither field
   (pinned by T057).
@@ -135,7 +145,7 @@ Kit strings (`core` bundle, `packages/modules/_i18n/i18n/{en,pl}.json`, publishe
   `productBrowser.alreadyAddedMarker`;
 - `productBrowser.filters.{title,productGroup,variantGroup,yes,no,valuePlaceholder,clearAll,remove,noMatches}`.
 
-Settings strings: `packages/modules/settings/i18n/{en,pl}.json` `settingReference.{count_one,count_other,none,unavailableReason}`.
+Settings strings: `packages/modules/settings/i18n/{en,pl}.json` `settingReference.{count,none,unavailableReason,allChannelsOnly}`.
 Catalogue picker strings: `CAT/i18n/{en,pl}.json` `settingsAttributeInput.{search,add,remove,moveUp,moveDown,clear,unavailable,noResults}`.
 
 Every key listed in this section is created in **both** `en` and `pl` by the task that first uses it

@@ -111,7 +111,6 @@ Three files are touched by more than one block, and each is sequenced:
   - `patchQuoteRequestSchema` (customer, strict) refuses `separators`; `createQuoteRequestLineSchema` strips `lineDescription`;
   - reply `quoteRequestSchema`: item `lineDescription`, top-level `separators`;
   - the five new `quoteRequestHistoryChangeSchema` arms;
-  - `quoteLineCatalogSchema` and the suggestion schemas (`contracts/quote-line-api.md` §3–4);
   - `quoteRequestDocumentDataSchema`: line `lineDescription`, document `separators` defaulting to `[]`.
 - [ ] T003 [P] [US5] Failing tests in `CT/line-groups.test.ts` for `QUOTE_SEPARATORS_MAX`,
   `separatorInputSchema` and `interleaveSeparators(sections, separators)`. Cover:
@@ -120,7 +119,9 @@ Three files are touched by more than one block, and each is sequenced:
   - `lineIndex > k` clamps to the end;
   - an option `omitEmptyGroups` drops the separators of a group with no line (FR-023 as amended).
 - [ ] T004 [US1] [US5] Implement T002–T003 in `CT/quote-requests.ts` and `CT/line-groups.ts` exactly as
-  `contracts/quote-line-api.md` §1–4 and `contracts/document.md` §1. Export from `CT/index.ts` if the
+  `contracts/quote-line-api.md` §1–2 and `contracts/document.md` §1. The line-catalogue and suggestion
+  schemas (§3–4) are **not** part of PR 1; they move to T039 and T043.
+  `interleaveSeparators({ omitEmptyGroups })` owns the empty-section separator rule for every surface. Export from `CT/index.ts` if the
   file barrels exports.
 
 **Verification**: `pnpm --filter @endora-commerce/contracts exec vitest run src/quote-requests.test.ts src/line-groups.test.ts`;
@@ -318,8 +319,9 @@ standing in for the picker. R2 follows on the same branch (N-01).
     `setting_value_type` enum is unchanged; `down()` drops them;
   - `backend/test/contract/settings/admin-set-value.contract.test.ts` (extend), with a fixture
     `string_list` setting that declares `referenceSource`:
-    - a duplicate → 400 `SETTING_VALUE_SHAPE_MISMATCH` naming it; 51 entries → 400; an empty entry or one
-      over 200 characters → 400 (S7: the server refuses whatever a zone contribution sends);
+    - a duplicate → 400 `SETTING_VALUE_SHAPE_MISMATCH` naming it; 51 entries → 400; an empty entry, a
+      whitespace-only entry, a padded key (`' colour'`) or one over 200 characters → 400
+      `SETTING_VALUE_SHAPE_MISMATCH` (S7: the server refuses whatever a zone contribution sends);
     - the same duplicate on a plain `string_list` without `referenceSource` is accepted as today;
     - without `settings:write` → 403, nothing stored (FR-029, A-14);
     - a valid write is audited once, with the value in `stateAfter`, as for every other type (A-14);
@@ -336,7 +338,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
     (L422–426), in `em.create` (~L477), and in the raw INSERT column list and values (L596–620) (F9).
     No database check ties `reference_source` to `value_type`; the manifest refine is the only guard (F10);
   - `packages/modules/settings/src/backend/services/settings-admin.service.ts`: the DTO fields, and the
-    shape check for a `string_list` with `referenceSource` (at most 50 distinct, non-empty entries of at
+    shape check for a `string_list` with `referenceSource` (at most 50 distinct, trimmed, non-empty entries of at
     most 200 characters) refused with `SETTING_VALUE_SHAPE_MISMATCH`, beside the existing refusals
     (L380/L409);
   - `SettingRowEditor.tsx`: in the reference branch, a `string_list` draft is JSON array text parsed
@@ -344,6 +346,8 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 **Verification**: T021, T022 [PG]; `pnpm --filter @endora-commerce/contracts exec vitest run src/settings.test.ts`;
 `pnpm --filter backend exec vitest run test/unit/db/migrations-registry.test.ts`;
+`pnpm --filter @endora-commerce/platform exec vitest run src/db/platform-schema.test.ts` (required whenever
+`packages/platform/src/migrations/**` changes);
 `pnpm --filter @endora-commerce/platform run typecheck && pnpm --filter @endora-commerce/mod-settings run typecheck`.
 
 ### Phase 11 — The `settings.setting.input` zone (US2, US6; FR-006, FR-026)
@@ -363,8 +367,10 @@ standing in for the picker. R2 follows on the same branch (N-01).
       gets `readOnly: true` and shows one line, "Applies to all sales channels; edit it in the
       all-channels view". No per-channel Save or Reset is offered;
     - with no contribution registered for the source (the `useAdminZone` probe is empty, as for an admin
-      without `catalog:read`), the row shows the count ("2 attributes chosen", "None") and the reason,
-      with no text input and no Reset.
+      without `catalog:read`), the row shows the count through the single key `settingReference.count`
+      ("Chosen: 2" / "Wybrano: 2"; `settingReference.none` when empty) and the reason, with no text
+      input and no Reset;
+    - the zone props carry no `invalid`; a server refusal shows at the page's Save.
 - [ ] T025 [US2] [US6] Implement:
   - the zone name and `SettingsSettingInputZoneProps` in `CT/admin-contributions.ts` (documented like
     `settings.setting.after`, L783–800; `contracts/admin-ui.md` §1);
@@ -373,7 +379,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - the zone branch, selected by `referenceSource` being set (`multiple` = `valueType === 'string_list'`);
   - the channel-context rule (N-03): rows with `referenceSource` are edited at the all-channels level only,
     and in a channel context the host passes `readOnly: true` and renders the reason line;
-  - copy `settingReference.{count_one,count_other,none,unavailableReason,allChannelsOnly}` in
+  - copy `settingReference.{count,none,unavailableReason,allChannelsOnly}` in
     `packages/modules/settings/i18n/{en,pl}.json`, both languages.
 
 **Verification**: T024; `pnpm --filter admin exec vitest run test/modules/settings/setting-row-zone.test.tsx test/modules/settings/setting-row-labels.test.tsx test/modules/settings/SettingsPage.write-permission.test.tsx` (unmodified, green).
@@ -392,8 +398,8 @@ standing in for the picker. R2 follows on the same branch (N-01).
     attribute* with remove. The list keeps its order, and the raw key is never rendered as text;
   - `readOnly` renders a plain ordered list of labels, not disabled inputs (U5);
   - *Move up* / *Move down* carry `aria-label`s with the position ("Move Colour up, 2 of 4") (U5);
-  - with more than 4 entries a soft hint shows: "The quote table will scroll horizontally" (Q-16, U1);
-  - for the kind setting with nothing chosen, a hint says the per-kind summary stays hidden (U5);
+  - the picker renders no quote-specific copy: the more-than-4 hint and the no-kind hint live in the
+    `quote_requests` setting descriptions (T036);
   - a label containing markup is rendered as text (S7).
 - [ ] T027 [US2] [US6] Implement `CAT/src/admin/zones/AttributeReferenceInput.tsx` and register it in
   `CAT/src/admin/index.ts` (`contracts/catalog.md` §4: `match: { referenceSource: 'catalog.attribute' }`,
@@ -540,8 +546,12 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - both bundles carry `settingLabels.<code>.name` and `.description`, each at most 120 characters; the
     columns description says every admin who handles quotes sees these values, including admins
     without catalogue access (Q-14);
-  - `resolveLineAttributeColumns()` returns the stored order;
-  - `resolveKindAttribute()` returns `''` by default.
+  - the columns description also says the quote table scrolls horizontally beyond 4 columns (Q-16, U1),
+    and the kind description says the per-kind summary stays hidden while none is chosen (U5). The
+    picker owns no quote copy;
+  - `resolveLineAttributeColumns()` returns the stored order and reads the **global** value only (a
+    per-channel row, if one existed, is ignored);
+  - `resolveKindAttribute()` returns `''` by default and reads the global value only.
 - [ ] T037 [PG] [US2] [US6] Failing contract test `CTT/quote_requests/line-settings-validator.test.ts`
   (new), through `PUT` on the generic settings route (as `CTT/settings/admin-set-value.contract.test.ts` L71):
   - columns:
@@ -575,7 +585,9 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 ### Phase 17 — Line catalogue (US2, US6; FR-005, FR-007, FR-009, FR-010, FR-026, FR-027). Needs T009, D1, C1 phase 14.
 
-- [ ] T039 [US2] [US6] Failing unit tests `QR/src/backend/services/line-catalog.test.ts`, with port fakes:
+- [ ] T039 [US2] [US6] First, failing contract tests and then the schemas `quoteLineCatalog*` and
+  `QUOTE_LINE_CATALOG_LINES_MAX` in `CT/quote-requests.ts` (`contracts/quote-line-api.md` §3; moved
+  out of PR 1). Then failing unit tests `QR/src/backend/services/line-catalog.test.ts`, with port fakes:
   - the sku is the variant's, else the product's; the variant's own value wins;
   - labels are in the admin language with the default as fallback; multiselect values are joined;
     booleans read yes/no;
@@ -604,7 +616,9 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 ### Phase 18 — Accessory suggestions (US4; FR-017–019). Needs C1 phase 13 and #2388.
 
-- [ ] T043 [PG] [US4] Failing tests `CTT/quote_requests/accessory-suggestions.test.ts`:
+- [ ] T043 [PG] [US4] First, failing contract tests and then the schemas `quoteAccessorySuggestions*` in
+  `CT/quote-requests.ts` (`contracts/quote-line-api.md` §4; moved out of PR 1). Then failing tests
+  `CTT/quote_requests/accessory-suggestions.test.ts`:
   - two products sharing an accessory → it is listed once, with both in `suggestedBy`, ordered by the
     first suggester and then by link position;
   - inactive, archived or deleted accessories are left out;
@@ -731,7 +745,8 @@ standing in for the picker. R2 follows on the same branch (N-01).
 ### Phase 23 — Offer, and the draft view's submit body (US1, US5; FR-001, FR-002, FR-023; US2-8, US6-6)
 
 - [ ] T055 [US1] [US5] Failing tests `ST/account/quote-offer-lines.test.tsx`:
-  - the description shows under its line, with its label, after the customer note;
+  - the description shows under its line, after the customer note, with the label "Seller's note:" /
+    "Opis od sprzedawcy:" (owner decision; the PDF keeps "Description" / "Opis");
   - separators render at their positions in grouped and flat offers;
   - a separator in a group with no product line is hidden with that group (FR-023 as amended);
   - **parity** (A-18, N-05): on a 10-line quote with three groups and four separators, the rendered row
@@ -748,7 +763,10 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - `storefront/lib/api/rfq.ts` types;
   - `storefront/components/line-groups/GroupedLineRows.tsx` (optional `separators`, `interleaveSeparators`);
   - `storefront/app/(account)/quote-requests/[id]/page.tsx` (L258–280);
-  - `storefront/lib/i18n/messages/account.ts` (`lineDescriptionLabel`, en and pl).
+  - `storefront/lib/i18n/messages/account.ts` (`lineDescriptionLabel`: en "Seller's note:", pl "Opis od
+    sprzedawcy:");
+  - the empty-group rule through `interleaveSeparators({ omitEmptyGroups: true })` from contracts; no
+    local re-implementation.
 - [ ] T057 [US1] [US5] Test `ST/account/quote-draft-view-lines.test.tsx`: the body `RfqDraftView` submits
   carries neither `lineDescription` nor `separators`. That is a regression pin; no production change is
   expected.
@@ -1049,6 +1067,8 @@ not once at the end.
     The expected result is `changed=0 violations=0` for the settings change (Q-17, measured). Do not add
     an `@extensible` marker or a ledger row to silence it (N-02, plan § Constraints);
   - `pnpm --filter backend exec vitest run test/unit/db/migrations-registry.test.ts test/unit/db/fk-dependency-drift.test.ts test/unit/kernel/module-removal.test.ts test/unit/kernel/published-surface.test.ts`;
+  - when the PR touches `packages/platform/src/migrations/**`:
+    `pnpm --filter @endora-commerce/platform exec vitest run src/db/platform-schema.test.ts`;
   - `pnpm --filter backend run manifests:check` if any package manifest moved. Settings manifest entries
     live in `src/manifest.ts` and are not generated; `package.json` is. If a package gains a workspace
     import (for example `settings` or `catalog` importing a new `admin-kit` subpath), run
