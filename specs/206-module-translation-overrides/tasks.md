@@ -206,11 +206,11 @@ overtook and expires its snapshots after five minutes.
 `storefront/lib/account/labels.tsx` (`richText`), `storefront/test/i18n/` · **FRs**: FR-003, FR-015,
 FR-039, FR-054 · **Breaking**: B-4.
 
-- [ ] T080 [P] [WP-8] [FR-054] Failing tests: a server component and a client component both render an override; a page that was static stays static (`route-coverage` style check); the delta is the only extra payload.
-- [ ] T081 [P] [WP-8] Failing tests: `GET /api/i18n/catalogue` shape, hash, 304.
-- [ ] T082 [P] [WP-8] [FR-015, FR-039] Failing tests: storefront `tPlural` group fallback; `tRich` with `LocalizedLink`; `richText` call sites unchanged in output.
-- [ ] T083 [WP-8] Implement `loadTranslationOverrides()` (fetch with `revalidate: 300`, both tags, `salesChannel` in the URL), merge in `tForLocale`'s server path, provider in `app/layout.tsx`, catalogue route, `tPlural`/`tRich`.
-- [ ] T084 [WP-8] Upgrade note B-4 (EN + PL). No changeset (application).
+- [x] T080 [P] [WP-8] [FR-054] Failing tests: a server component and a client component both render an override; a page that was static stays static (`route-coverage` style check); the delta is the only extra payload.
+- [x] T081 [P] [WP-8] Failing tests: `GET /api/i18n/catalogue` shape, hash, 304.
+- [x] T082 [P] [WP-8] [FR-015, FR-039] Failing tests: storefront `tPlural` group fallback; `tRich` with `LocalizedLink`; `richText` call sites unchanged in output.
+- [x] T083 [WP-8] Implement `loadTranslationOverrides()` (fetch with `revalidate: 300`, both tags, `salesChannel` in the URL), merge in `tForLocale`'s server path, provider in `app/layout.tsx`, catalogue route, `tPlural`/`tRich`.
+- [x] T084 [WP-8] Upgrade note B-4 (EN + PL). No changeset (application).
 
 **Verify**: `pnpm --filter storefront run test`; `pnpm --filter storefront run typecheck`;
 `pnpm --filter storefront run build`; `pnpm --filter backend run i18n:hardcoded`.

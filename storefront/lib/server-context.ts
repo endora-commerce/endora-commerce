@@ -6,6 +6,7 @@ import { getPublicSalesChannel } from './api/sales-channel';
 import { themeForChannel, type ResolvedStorefrontTheme } from './theme/theme';
 import { getModulePresence, type ModulePresenceSet } from './api/module-presence';
 import { resolvePageLocale } from './i18n/locale';
+import { loadTranslationOverrides } from './i18n/overrides';
 import { LANGUAGE_REQUEST_HEADER, type UrlLanguageState } from './i18n/locale-path';
 import { getSessionCookie } from './session';
 import type { RequestContext } from './api/client';
@@ -118,6 +119,12 @@ export async function getServerContext(): Promise<ServerContext> {
     channelDefault: channel?.defaultLanguage ?? null,
     config,
   });
+
+  // Spec 206 (FR-054) — the operator's wording for this page's language and channel. Every
+  // server component reaches its locale through here, so loading it here is what lets
+  // `tForLocale` merge it for the rest of the request. Once per request (React `cache`), from
+  // Next's data cache; a failed read is the shipped catalogue, never a failed page.
+  await loadTranslationOverrides(locale, salesChannelCode);
 
   return {
     config,
