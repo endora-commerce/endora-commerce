@@ -15,6 +15,11 @@ import type { CrmQuoteRequestDocument, CrmQuoteRequests } from './crm-quote-requ
 import type { OpportunityLinkService } from './opportunity-link-service.js';
 import type { OriginatedDocument, OriginLinkOutcome } from './opportunity-origin-link-service.js';
 import type { AutomaticOpportunityInput } from './opportunity-service.js';
+import { isQuoteLedMode } from '../domain/quote-led-mode.js';
+import type { QuoteTriggerService } from './quote-trigger-service.js';
+import type { CrmProjectLinks } from './crm-project-links.js';
+import type { PairingQuote, QuoteLedPairingService } from './quote-led-pairing-service.js';
+import { quoteLedSystem, type QuoteLedSystem } from './quote-led-system.js';
 
 export interface OpportunityAutoCreateServiceDeps {
   /** Ports of other modules — lazy, resolved per call, never captured. */
@@ -32,6 +37,7 @@ export interface OpportunityAutoCreateServiceDeps {
   /** Creates the Opportunity and links the document in one Command. */
   createForDocument: (
     input: AutomaticOpportunityInput,
+    system: QuoteLedSystem,
   ) => Promise<{ id: string; number: string } | 'already-linked' | 'refused-by-field-rule'>;
   /** Announces the link — the creating Command has declared its one event already. */
   events: { emit(eventName: string, payload: OpportunityDocumentLinkedEvent): void };
@@ -50,6 +56,19 @@ export interface OpportunityAutoCreateServiceDeps {
   stillPresent: () => boolean;
   /** Injected so a test does not wait; `setTimeout` in the composed module. */
   sleep?: (milliseconds: number) => Promise<void>;
+  /** `specs/209-quote-led-crm/` research R-03 — the pairing row of a quote in quote-led mode. */
+  pairing?: Pick<QuoteLedPairingService, 'claim' | 'recordFailure' | 'settle'>;
+  /** Research R-08 — a quote's Opportunity joins the quote's Project. Absent in a composition without one. */
+  projectLinks?: CrmProjectLinks;
+  /** Logged, never thrown: a Project link that could not be written. */
+  warn?: (fields: Record<string, unknown>, message: string) => void;
+  /**
+   * `specs/209-quote-led-crm/` research R-06 — the `converted` trigger, fired when an Order
+   * placed from a paired quote joins its Opportunity. Asked after the join; it applies only in
+   * quote-led mode, and a failure is logged without undoing the join.
+   */
+  quoteTriggers?: Pick<QuoteTriggerService, 'fire'>;
+  logError?: (fields: Record<string, unknown>, message: string) => void;
 }
 
 /** What became of one placed document — for the tests and for whoever reads a log. */
@@ -68,7 +87,11 @@ export type AutoCreateOutcome =
    * A deployment's field rule refused the Opportunity (`specs/193-admin-form-extensions/`
    * D-300.60): logged, the default Sales Rep told, and the handler completes.
    */
-  | 'refused-by-field-rule';
+  | 'refused-by-field-rule'
+  /** Quote-led mode: the pairing was settled without an Opportunity (no currency, a field rule, already linked). */
+  | 'skipped'
+  /** Quote-led mode: the create threw; the pairing row records it and the sweep retries. */
+  | 'failed';
 
 /**
  * How long a handler waits for a document its event has announced: the pauses
@@ -146,7 +169,29 @@ export class OpportunityAutoCreateService {
       : this.#lookAgain(read, (late) => this.#placedOrder(late, origin));
   }
 
+  async #converted(order: OrderRecord): Promise<void> {
+    const quoteRequestId = order.sourceQuoteRequestId;
+    if (!quoteRequestId || !this.deps.quoteTriggers) return;
+    try {
+      await this.deps.quoteTriggers.fire(quoteRequestId, 'converted');
+    } catch (error) {
+      this.deps.logError?.(
+        { err: error, orderId: order.id, quoteRequestId },
+        'crm: the converted quote trigger failed; the next sweep catches it up',
+      );
+    }
+  }
+
   async #placedOrder(order: OrderRecord, origin: OriginReference | null): Promise<AutoCreateOutcome> {
+    // `specs/209-quote-led-crm/` research R-10 — in quote-led mode nobody links by hand, so the
+    // origin is not followed: the Order joins its quote's Opportunity or meets today's rule.
+    if (origin && (await isQuoteLedMode(this.deps.settings))) {
+      this.deps.warn?.(
+        { orderId: order.id, origin },
+        'crm: quote-led mode is on; the order’s originating opportunity is not linked',
+      );
+      origin = null;
+    }
     // First, and before anything is created: an Order created from an
     // Opportunity must not get a second one. `order.created.v1` names no actor.
     const linked = await this.#linkToOrigin(origin, {
@@ -156,7 +201,10 @@ export class OpportunityAutoCreateService {
       createdByAdminUserId: null,
     });
     if (linked) return linked;
-    if (await this.deps.links.linkOrderPlacedFromQuoteRequest(order)) return 'joined';
+    if (await this.deps.links.linkOrderPlacedFromQuoteRequest(order, quoteLedSystem)) {
+      await this.#converted(order);
+      return 'joined';
+    }
     if (await this.deps.links.opportunityIdOf('order', order.id)) return 'already-linked';
 
     const enabled = await this.deps.settings.get(
@@ -207,6 +255,10 @@ export class OpportunityAutoCreateService {
   ): Promise<AutoCreateOutcome> {
     const { record } = quoteRequest;
 
+    // `specs/209-quote-led-crm/` research R-04 — the mode first. In it the origin branch is not
+    // taken and the old setting is not read: every new quote gets its own Opportunity.
+    if (await isQuoteLedMode(this.deps.settings)) return this.#quoteLed(quoteRequest, 'claim');
+
     const linked = await this.#linkToOrigin(origin, {
       kind: 'quote_request',
       id: record.id,
@@ -243,6 +295,109 @@ export class OpportunityAutoCreateService {
   }
 
   /**
+   * `rfq.resubmitted.v1` (`specs/209-quote-led-crm/` A-1, FR-010) — *Submit again* makes a new
+   * quote. In quote-led mode it gets its own Opportunity as any new quote does; with the mode
+   * off nothing happens, and the classic setting still ignores a resubmit, as it always has.
+   */
+  async onQuoteRequestResubmitted(quoteRequestId: string): Promise<AutoCreateOutcome> {
+    if (!this.deps.quoteRequests.isPresent()) return 'owner-absent';
+    if (!(await isQuoteLedMode(this.deps.settings))) return 'setting-off';
+    const quoteRequest = await this.deps.quoteRequests.load(quoteRequestId);
+    if (!quoteRequest) return 'document-not-found';
+    return this.#quoteLed(quoteRequest, 'claim');
+  }
+
+  /**
+   * The sweep's retry of a `failed` or stale `pending` pairing (research R-03 §4): the quote is
+   * read again and created as at first, without a second claim. The row is pinned to
+   * `organizationId`: a quote that is no longer in it is not written, and the run is recorded as
+   * a failed attempt (the sweep gives the row up at its stop condition).
+   */
+  async retryQuoteLed(quoteRequestId: string, organizationId: string): Promise<AutoCreateOutcome> {
+    if (!this.deps.quoteRequests.isPresent()) return 'owner-absent';
+    const quoteRequest = await this.deps.quoteRequests.load(quoteRequestId);
+    if (!quoteRequest) return 'document-not-found';
+    if (quoteRequest.record.organizationId !== organizationId) {
+      await this.deps.pairing?.recordFailure(
+        quoteRequestId,
+        new Error(
+          `crm: quote ${quoteRequestId} is in Organization ${quoteRequest.record.organizationId}, not in ` +
+            `Organization ${organizationId} its pairing is pinned to; nothing was written`,
+        ),
+        { attemptCounted: true },
+      );
+      return 'failed';
+    }
+    return this.#quoteLed(quoteRequest, 'retry');
+  }
+
+  /**
+   * A quote in quote-led mode: claim its pairing, then create its Opportunity — contact, payer,
+   * currency, channel, owner and custom fields from the quote — and mark the pairing `created`
+   * in the same transaction. A throw is recorded on the row for the sweep, never swallowed.
+   */
+  async #quoteLed(quoteRequest: CrmQuoteRequestDocument, step: 'claim' | 'retry'): Promise<AutoCreateOutcome> {
+    const pairing = this.deps.pairing;
+    if (!pairing) return 'setting-off';
+    const { record } = quoteRequest;
+    const quote: PairingQuote = { id: record.id, businessId: record.businessId, organizationId: record.organizationId };
+    // A quote already linked by hand (a classic link) gets no pair (research R-14).
+    if (await this.deps.links.opportunityIdOf('quote_request', record.id)) {
+      await pairing.settle(quote, 'skipped', 'already_linked');
+      return 'already-linked';
+    }
+    if (quoteRequest.currency === null) {
+      await pairing.settle(quote, 'skipped', 'no_currency');
+      return 'skipped';
+    }
+    if (step === 'claim' && (await pairing.claim(quote)) === 'exists') return 'already-linked';
+
+    let created: Awaited<ReturnType<OpportunityAutoCreateServiceDeps['createForDocument']>>;
+    try {
+      created = await this.deps.createForDocument({
+        title: await this.#title(record.businessId, record.organizationId),
+        organizationId: record.organizationId,
+        currency: quoteRequest.currency,
+        salesChannelId: record.salesChannelId,
+        source: 'quote_request',
+        document: { kind: 'quote_request', id: record.id, number: record.businessId },
+        carry: { sourceType: 'quote_request', recordId: record.id, sourceValues: record.customFieldValues ?? {} },
+        quoteLed: {
+          customerAccountId: record.customerAccountId,
+          payerOrganizationId: record.payerOrganizationId,
+          owner: { assignedAdminUserId: record.assignedAdminUserId, createdByAdminUserId: record.createdByAdminUserId },
+          quoteRequestId: record.id,
+        },
+      }, quoteLedSystem);
+    } catch (error) {
+      // The one catch of this path, around CRM's own Command (research R-03 §3).
+      await pairing.recordFailure(record.id, error, { attemptCounted: step === 'retry' });
+      return 'failed';
+    }
+    if (created === 'already-linked') {
+      await pairing.settle(quote, 'skipped', 'already_linked');
+      return 'already-linked';
+    }
+    if (created === 'refused-by-field-rule') {
+      await pairing.settle(quote, 'skipped', 'field_rule');
+      return 'refused-by-field-rule';
+    }
+    this.#announceLink(created.id, record.organizationId, 'quote_request', record.id);
+    await this.#joinProject(record.id, created.id);
+    return 'created';
+  }
+
+  /** Research R-08 — the quote's Project, if it has one, holds its Opportunity too. */
+  async #joinProject(quoteRequestId: string, opportunityId: string): Promise<void> {
+    const projects = this.deps.projectLinks;
+    if (!projects?.isPresent()) return;
+    const projectId = await projects.projectOfQuote(quoteRequestId);
+    if (!projectId) return;
+    if (await projects.linkOfOpportunity(opportunityId)) return;
+    await projects.linkOpportunity(projectId, opportunityId);
+  }
+
+  /**
    * The outcome when the document's origin settled where it belongs, or `null`
    * when the document is to be handled as one that had no origin.
    */
@@ -257,7 +412,7 @@ export class OpportunityAutoCreateService {
   }
 
   async #create(input: AutomaticOpportunityInput): Promise<AutoCreateOutcome> {
-    const created = await this.deps.createForDocument(input);
+    const created = await this.deps.createForDocument(input, quoteLedSystem);
     if (created === 'already-linked' || created === 'refused-by-field-rule') return created;
     this.#announceLink(created.id, input.organizationId, input.document.kind, input.document.id);
     return 'created';

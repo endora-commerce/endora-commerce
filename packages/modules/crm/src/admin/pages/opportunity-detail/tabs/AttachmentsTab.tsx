@@ -70,7 +70,7 @@ export function AttachmentsTab(props: OpportunityTabProps): ReactNode {
       const found = await crmApi.listAttachments(opportunityId);
       if (current === sequence.current) setAttachments(found);
     } catch (failure) {
-      if (current === sequence.current) setError(errorMessage(failure, t('attachments.error.load')));
+      if (current === sequence.current) setError(errorMessage(failure, t('attachments.error.load'), t));
     } finally {
       if (current === sequence.current) setLoading(false);
     }
@@ -103,7 +103,7 @@ export function AttachmentsTab(props: OpportunityTabProps): ReactNode {
       // The tab's label counts the files; the page reads that count again.
       void reloadOpportunity();
     } catch (failure) {
-      setActionError(errorMessage(failure, t('attachments.error.attach')));
+      setActionError(errorMessage(failure, t('attachments.error.attach'), t));
     } finally {
       setUploading(null);
     }
@@ -125,7 +125,7 @@ export function AttachmentsTab(props: OpportunityTabProps): ReactNode {
       }
       window.open(url, '_blank', 'noopener,noreferrer');
     } catch (failure) {
-      setActionError(errorMessage(failure, t('attachments.error.download')));
+      setActionError(errorMessage(failure, t('attachments.error.download'), t));
     } finally {
       setDownloadingId(null);
     }
@@ -142,7 +142,7 @@ export function AttachmentsTab(props: OpportunityTabProps): ReactNode {
       setPendingRemove(null);
       void reloadOpportunity();
     } catch (failure) {
-      setRemoveError(errorMessage(failure, t('attachments.error.remove')));
+      setRemoveError(errorMessage(failure, t('attachments.error.remove'), t));
     } finally {
       setRemoving(false);
     }

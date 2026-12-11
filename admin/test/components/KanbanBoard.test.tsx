@@ -290,6 +290,47 @@ describe('KanbanBoard — pointer drag', () => {
     expect(announced()).toContain('First was not moved to Done');
   });
 
+  // Manual test of 2026-12-10 (CRM, B2) — a refused drop is the caller's to show on screen too,
+  // and the lane's ⊘ says why when the caller words it.
+  it('tells the caller of a drop a lane refused, and gives the refusing lane\'s marker its reason', async () => {
+    const onMove = vi.fn();
+    const onRefuse = vi.fn();
+    render(
+      <Board
+        onMove={onMove}
+        onRefuse={onRefuse}
+        canDrop={(_ticket, to) => to !== 'done'}
+        labels={{ ...labels, refusedReason: (ticket, lane) => `${ticket.title} may not enter ${lane.title}` }}
+      />,
+    );
+
+    const start = laneCentre('todo');
+    fireEvent.mouseDown(card('t1'), { button: 0, ...start });
+    await settle();
+    fireEvent.mouseMove(document, { clientX: start.clientX + 20, clientY: start.clientY });
+    await settle();
+    expect(lane('done').querySelector('[title]')).toHaveAttribute('title', 'First may not enter Done');
+    expect(lane('doing').querySelector('[title]')).toBeNull();
+    fireEvent.mouseMove(document, laneCentre('done'));
+    await settle();
+    fireEvent.mouseUp(document, laneCentre('done'));
+    await settle();
+
+    expect(onMove).not.toHaveBeenCalled();
+    expect(onRefuse).toHaveBeenCalledTimes(1);
+    expect(onRefuse).toHaveBeenCalledWith('t1', 'todo', 'done');
+  });
+
+  it('does not tell the caller of a drop on the card\'s own lane or outside every lane', async () => {
+    const onRefuse = vi.fn();
+    render(<Board onRefuse={onRefuse} canDrop={(_ticket, to) => to !== 'done'} />);
+
+    await pointerDrag('t1', 'todo');
+    await pointerDrag('t1', null);
+
+    expect(onRefuse).not.toHaveBeenCalled();
+  });
+
   it('calls nothing when the card is dropped on its own lane', async () => {
     const onMove = vi.fn();
     render(<Board onMove={onMove} />);

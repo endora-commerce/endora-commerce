@@ -1008,6 +1008,26 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted with saved views on the CRM Opportunities page (issue #1734): a saved view of the page ' +
       'named as one its owner already has, case-insensitively. One raise site, `OpportunityListViewService`.',
   },
+  CRM_QUOTE_LED_MANAGED: {
+    to: 'crm',
+    reason:
+      'Minted with quote-led CRM (`specs/209-quote-led-crm/`, research R-10): an operator write on a ' +
+      "quote's Opportunity (or a create or link) refused while quote-led mode is on, the act named in " +
+      '`details.code`. Raised by `QuoteLedGuard` from the Opportunity, link, assignment and transition services.',
+  },
+  CRM_QUOTE_LED_OFF: {
+    to: 'crm',
+    reason:
+      'Minted with quote-led CRM (`specs/209-quote-led-crm/`, admin-api.md §2): the quote trigger mapping ' +
+      'read or written while quote-led mode is off or Quote Requests is absent. One raise site, ' +
+      '`routes.quote-led.ts`.',
+  },
+  CRM_STATUS_IN_TRIGGER_MAPPING: {
+    to: 'crm',
+    reason:
+      'Minted with quote-led CRM (`specs/209-quote-led-crm/`, admin-api.md §4): deleting a stage a quote ' +
+      'trigger maps to. One raise site, `WorkflowConfigService.deleteStatus`.',
+  },
   PROJECT_SAVED_VIEW_NAME_TAKEN: {
     to: 'projects',
     reason:

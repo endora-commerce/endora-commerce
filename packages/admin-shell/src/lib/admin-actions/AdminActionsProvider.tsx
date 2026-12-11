@@ -12,6 +12,7 @@ import type {
   GetAdminActionsResponse,
   SupportedAdminLanguage,
 } from '@endora-commerce/contracts';
+import { useSurfaceFlagsKey } from '@endora-commerce/admin-kit/lib';
 import { getAdminActions } from './api.js';
 
 /**
@@ -49,6 +50,9 @@ export function AdminActionsProvider(props: AdminActionsProviderProps): ReactNod
   const [isLoading, setIsLoading] = useState(initial == null);
   const [error, setError] = useState<Error | null>(null);
   const [tick, setTick] = useState(0);
+  // `specs/209-quote-led-crm/` T057 — the server drops an action whose `whenSetting` does not
+  // hold, so a changed surface flag (a settings write re-reads presence) re-reads the list.
+  const surfaceFlagsKey = useSurfaceFlagsKey();
 
   const refresh = useCallback(async (): Promise<void> => {
     setTick((n) => n + 1);
@@ -75,7 +79,7 @@ export function AdminActionsProvider(props: AdminActionsProviderProps): ReactNod
     return () => {
       cancelled = true;
     };
-  }, [language, tick]);
+  }, [language, tick, surfaceFlagsKey]);
 
   const value = useMemo<AdminActionsContextValue>(
     () => ({ actions, isLoading, error, refresh }),

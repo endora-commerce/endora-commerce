@@ -55,8 +55,12 @@ import { CrmOpportunityTag } from '../entities/crm-opportunity-tag.entity.js';
 import { boardFieldFilterConditions, salesChannelName } from '../domain/board-card-fields.js';
 import { effectiveOpportunityValue, effectiveOpportunityValueSql } from '../domain/effective-value.js';
 import { tellAfterCommit } from './crm-notifier.js';
+import { markPairCreated } from './quote-led-pairing-service.js';
+import { resolveQuoteLedOwner, type QuoteLedOwnerSource } from '../domain/quote-led-owner.js';
 import type { OpportunityAdminSearchQuery, OpportunityAdminSearchRow } from '../admin-search-provider.js';
 import { newlyMentioned, type MentionService, type SavedMentions } from './mention-service.js';
+import { quoteLedManaged, type QuoteLedGuard, type QuoteLedManagedToken } from './quote-led-guard.js';
+import { isQuoteLedSystem, type QuoteLedSystem } from './quote-led-system.js';
 import { loadOpportunity } from './opportunity-access.js';
 import {
   actingAdminUserId,
@@ -74,6 +78,8 @@ import { withCallerOptions, type CallerOptions } from '../commands/caller-option
 import type { WorkflowReadService } from './workflow-read-service.js';
 
 export interface OpportunityServiceDeps {
+  /** `specs/209-quote-led-crm/` research R-10 — the operator acts quote-led mode refuses. */
+  quoteLed?: Pick<QuoteLedGuard, 'refuseInMode' | 'refuseForQuote' | 'modeOn' | 'isQuoteOpportunity' | 'activeQuotesOf' | 'quotesForReader'>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;
   workflowRead: WorkflowReadService;
@@ -167,11 +173,27 @@ export interface AutomaticOpportunityInput {
    * carry goes the other way.
    */
   carry?: OpportunityCarrySource;
+  /**
+   * `specs/209-quote-led-crm/` research R-04 — a quote's Opportunity in quote-led mode: the
+   * quote's contact and payer, the owner it names (resolved by `resolveQuoteLedOwner`, the
+   * default rule otherwise), and the pairing row the create marks `created` in its own
+   * transaction. Absent for every other automatic creation.
+   */
+  quoteLed?: {
+    customerAccountId: string | null;
+    payerOrganizationId: string | null;
+    owner: QuoteLedOwnerSource;
+    quoteRequestId: string;
+  };
 }
 
 /** What the create Command writes beside the request's own fields. */
 interface CreateOptions {
   source: OpportunitySource;
+  /** CRM's capability (research R-10): the creation for a document; absent, quote-led mode refuses. */
+  system?: QuoteLedSystem;
+  /** `specs/209-quote-led-crm/` — the payer, and the pairing row marked `created` in this transaction. */
+  quoteLed?: { payerOrganizationId: string | null; quoteRequestId: string };
   /** A document linked to the Opportunity in the same transaction (`link_source = 'auto'`). */
   document?: { kind: OpportunityDocumentKind; id: string };
   /** Feature 162 — what the custom-field carry adds to the audit entry (`customFieldCarry`). */
@@ -308,6 +330,8 @@ export class OpportunityService {
    */
   async create(input: CreateOpportunityRequest, caller: CallerOptions = {}): Promise<string> {
     const { organizations, customerAccounts, assignment } = this.deps;
+    // Quote-led mode: Opportunities follow quotes; nobody creates one by hand (R-10).
+    await this.deps.quoteLed?.refuseInMode('create');
 
     // The Organization exists *and* the caller may see it. `organizations` is
     // not tenant-filtered (it is the tenant), so reach is asked separately —
@@ -394,8 +418,16 @@ export class OpportunityService {
    */
   async createForDocument(
     input: AutomaticOpportunityInput,
+    /** CRM's capability: without it quote-led mode refuses the creation like an operator's. */
+    system?: QuoteLedSystem,
   ): Promise<{ id: string; number: string } | 'already-linked' | 'refused-by-field-rule'> {
-    const assignedAdminUserId = await this.deps.assignment.resolveDefault(input.organizationId, null);
+    const assignedAdminUserId = input.quoteLed
+      ? await resolveQuoteLedOwner(input.organizationId, input.quoteLed.owner, {
+          isAssignable: (adminUserId, organizationId) => this.deps.assignment.isAssignable(adminUserId, organizationId),
+          resolveDefault: (organizationId) => this.deps.assignment.resolveDefault(organizationId, null),
+          warn: (fields, message) => this.deps.warn(fields, message),
+        })
+      : await this.deps.assignment.resolveDefault(input.organizationId, null);
     const salesChannelId =
       input.salesChannelId !== null &&
       (await this.deps.emFactory().count(SalesChannel, { id: input.salesChannelId })) > 0
@@ -439,11 +471,21 @@ export class OpportunityService {
               salesChannelId,
               assignedAdminUserId,
               valueMode: 'computed',
+              ...(input.quoteLed?.customerAccountId ? { customerAccountId: input.quoteLed.customerAccountId } : {}),
               ...(carry && carry.carried.length > 0 ? { customFieldValues: carry.values } : {}),
             },
             initial.code,
             {
               source: input.source,
+              ...(system ? { system } : {}),
+              ...(input.quoteLed
+                ? {
+                    quoteLed: {
+                      payerOrganizationId: input.quoteLed.payerOrganizationId,
+                      quoteRequestId: input.quoteLed.quoteRequestId,
+                    },
+                  }
+                : {}),
               document: { kind: input.document.kind, id: input.document.id },
               ...(carry ? { carryAfter: carry.after } : {}),
             },
@@ -520,6 +562,8 @@ export class OpportunityService {
       objectType: 'crm_opportunity',
       objectId: id,
       run: async ({ em, actor }) => {
+        // Asked again inside the write: the mode switched on since the method's own check.
+        if (!isQuoteLedSystem(options.system)) await this.deps.quoteLed?.refuseInMode('create');
         if (input.salesChannelId && (await em.count(SalesChannel, { id: input.salesChannelId })) === 0) {
           throw invalid('The sales channel does not exist.');
         }
@@ -552,6 +596,7 @@ export class OpportunityService {
           source: options.source,
           createdByAdminUserId: actor.actorAdminUserId,
           customFieldValues,
+          ...(options.quoteLed ? { payerOrganizationId: options.quoteLed.payerOrganizationId } : {}),
         });
         // Written now, not at commit: the history row below names this one
         // through a foreign key the unit of work knows nothing about (the
@@ -581,6 +626,16 @@ export class OpportunityService {
             linkedByAdminUserId: null,
           });
         }
+        // Quote-led mode: the pairing becomes `created` with this Opportunity, or nothing is
+        // created — a row abandoned meanwhile (the mode switched off) gets no Opportunity.
+        if (options.quoteLed) {
+          await em.flush();
+          if (!(await markPairCreated(em, options.quoteLed.quoteRequestId, id))) {
+            throw new Error(
+              `crm: the pairing of quote ${options.quoteLed.quoteRequestId} is no longer waiting for an opportunity`,
+            );
+          }
+        }
         // The values go to the Opportunity's own store; the entry names them (#470).
         const values = recordValueChange(em, id, {
           before: null,
@@ -597,6 +652,9 @@ export class OpportunityService {
           after: {
             ...auditSnapshot(opportunity),
             source: options.source,
+            ...(options.quoteLed
+              ? { payerOrganizationId: options.quoteLed.payerOrganizationId, quoteRequestId: options.quoteLed.quoteRequestId }
+              : {}),
             ...(options.document
               ? { linkedDocument: { documentKind: options.document.kind, documentId: options.document.id } }
               : {}),
@@ -982,6 +1040,10 @@ export class OpportunityService {
         if (ifMatch !== null && ifMatch !== opportunity.version) {
           throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'The opportunity was updated concurrently.');
         }
+        // A quote's Opportunity in quote-led mode: the quote sets these (R-10); tags and
+        // custom fields stay the operator's.
+        const managed = quoteLedManagedToken(patch);
+        if (managed) await this.deps.quoteLed?.refuseForQuote(em, opportunity.id, managed);
         // What the hook data calls the status — an edit never moves it. A status
         // the workflow no longer holds closes nothing: `open`, as the read port says.
         const statusKind =
@@ -1100,6 +1162,15 @@ export class OpportunityService {
       objectId: id,
       run: async ({ em }) => {
         const opportunity = await loadOpportunity(em, id, { lockMode: LockMode.PESSIMISTIC_WRITE });
+        // A quote's Opportunity: refused for everyone in quote-led mode (A-5); with the mode
+        // off its pairing is `detached` first, so the quote is never paired again.
+        if (this.deps.quoteLed && (await this.deps.quoteLed.isQuoteOpportunity(em, opportunity.id))) {
+          if (await this.deps.quoteLed.modeOn()) throw quoteLedManaged('delete', opportunity.id);
+          await em.execute(
+            `update "crm_quote_opportunities" set "state" = 'detached', "updated_at" = now() where "opportunity_id" = ?`,
+            [opportunity.id],
+          );
+        }
         const before = auditSnapshot(opportunity);
         // Links, history, outcomes and the rest go with it — every child table
         // is `on delete cascade`.
@@ -1239,13 +1310,16 @@ export class OpportunityService {
     card?: readonly OpportunityBoardCardField[],
   ): Promise<OpportunitySummary[]> {
     if (rows.length === 0) return [];
-    const organizationIds = [...new Set(rows.map((row) => row.organizationId))];
+    // `specs/209-quote-led-crm/` FR-016 — the payer is named as an Organization, in the same read.
+    const organizationIds = [
+      ...new Set(rows.flatMap((row) => (row.payerOrganizationId ? [row.organizationId, row.payerOrganizationId] : [row.organizationId]))),
+    ];
     const assigneeIds = [
       ...new Set(rows.map((row) => row.assignedAdminUserId).filter((id): id is string => Boolean(id))),
     ];
     // Asked once: the status names and a card's Sales Channel are both said in it.
     const viewerLanguage = Promise.resolve(language ?? this.#viewerLanguage());
-    const [organizations, assignees, resolvedLanguage, tags, cardValues] = await Promise.all([
+    const [organizations, assignees, resolvedLanguage, tags, cardValues, quotes] = await Promise.all([
       this.deps.organizations.findByIds(organizationIds),
       assigneeIds.length > 0 ? this.deps.adminUsers.findByIds(assigneeIds) : Promise.resolve([]),
       viewerLanguage,
@@ -1254,12 +1328,20 @@ export class OpportunityService {
         rows.map((row) => row.id),
       ),
       card ? this.#cardValues(rows, card, viewerLanguage) : Promise.resolve(null),
+      // Research R-13 — an active quote's Opportunity names its quote; none does with the mode off.
+      this.deps.quoteLed
+        ? this.deps.quoteLed.quotesForReader(
+            this.deps.emFactory(),
+            rows.map((row) => row.id),
+          )
+        : Promise.resolve(new Map<string, { id?: string; businessId: string }>()),
     ]);
     const organizationNames = new Map(organizations.map((organization) => [organization.id, organization.name]));
     const assigneeById = new Map(assignees.map((admin) => [admin.id, admin]));
 
     return rows.map((row) => {
       const assignee = row.assignedAdminUserId ? assigneeById.get(row.assignedAdminUserId) : undefined;
+      const quote = quotes.get(row.id);
       return {
         id: row.id,
         number: row.number,
@@ -1283,6 +1365,11 @@ export class OpportunityService {
         closedKind: row.closedKind ?? null,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
+        // Additive and omitted when empty (FR-003): a classic Opportunity reads as it always has.
+        ...(row.payerOrganizationId
+          ? { payerOrganization: { id: row.payerOrganizationId, name: organizationNames.get(row.payerOrganizationId) ?? '' } }
+          : {}),
+        ...(quote ? { quoteRequest: quote, quoteLed: true as const } : {}),
         ...(cardValues ? { cardValues: cardValues.get(row.id) ?? {} } : {}),
       };
     });
@@ -1423,4 +1510,14 @@ export class OpportunityService {
       ...childCounts,
     };
   }
+}
+
+/** The quote-led refusal a PATCH meets on a quote's Opportunity, or none (research R-10). */
+function quoteLedManagedToken(patch: UpdateOpportunityRequest): QuoteLedManagedToken | null {
+  if (patch.assignedAdminUserId !== undefined) return 'owner';
+  if (patch.valueMode !== undefined || patch.manualValue !== undefined) return 'value';
+  for (const field of ['title', 'description', 'customerAccountId', 'salesChannelId', 'expectedCloseDate'] as const) {
+    if (patch[field] !== undefined) return 'managed_field';
+  }
+  return null;
 }

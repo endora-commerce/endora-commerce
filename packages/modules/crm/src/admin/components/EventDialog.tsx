@@ -129,7 +129,7 @@ export function EventDialog(props: EventDialogProps): ReactNode {
         setErrors({ [field]: `events.error.${rule}` });
       } else {
         setErrors({ form: 'events.error.save' });
-        setServerMessage(errorMessage(failure, t('events.error.save')));
+        setServerMessage(errorMessage(failure, t('events.error.save'), t));
       }
       setBusy(false);
     }

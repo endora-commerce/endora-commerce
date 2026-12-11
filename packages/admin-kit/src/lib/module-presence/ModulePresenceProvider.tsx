@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { AdminModulePresenceResponse, ModulePresence } from '@endora-commerce/contracts';
+import type { AdminModulePresenceResponse, ModulePresence, SurfaceFlags } from '@endora-commerce/contracts';
 import { getModulePresence } from './api.js';
 
 /**
@@ -47,6 +47,17 @@ export interface ModulePresenceContextValue {
    * report the staleness, not do anything about it.
    */
   degraded: boolean;
+  /**
+   * `specs/209-quote-led-crm/` R-11 — the session's surface flags, setting code → global value,
+   * as the presence payload carried them. Read through {@link surfaceFlag}.
+   */
+  surfaceFlags: Readonly<SurfaceFlags>;
+  /**
+   * The flag `code`, or `undefined` when the payload does not carry it. **Never degrades open**:
+   * a failed presence fetch shows every module-gated surface, but a flag it never delivered
+   * stays unknown, so a surface conditioned on it stays hidden.
+   */
+  surfaceFlag: (code: string) => boolean | undefined;
   isLoading: boolean;
   error: Error | null;
   refresh: () => Promise<void>;
@@ -64,6 +75,7 @@ export function ModulePresenceProvider(props: ModulePresenceProviderProps): Reac
   const { initial, children } = props;
   const [modules, setModules] = useState<ModulePresence[]>(initial?.modules ?? []);
   const [degraded, setDegraded] = useState(initial?.degraded ?? false);
+  const [surfaceFlags, setSurfaceFlags] = useState<Readonly<SurfaceFlags>>(initial?.surfaceFlags ?? {});
   const [isLoading, setIsLoading] = useState(initial == null);
   const [error, setError] = useState<Error | null>(null);
   const [tick, setTick] = useState(0);
@@ -88,6 +100,8 @@ export function ModulePresenceProvider(props: ModulePresenceProviderProps): Reac
         if (cancelled) return;
         setModules(res.modules);
         setDegraded(res.degraded);
+        // An older server sends no flags: none is known, so every conditioned surface hides.
+        setSurfaceFlags(res.surfaceFlags ?? {});
         setError(null);
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err : new Error(String(err)));
@@ -120,11 +134,15 @@ export function ModulePresenceProvider(props: ModulePresenceProviderProps): Reac
       isPresent: (moduleId: string): boolean => byId.get(moduleId)?.present ?? unresolved,
       presenceOf: (moduleId: string): ModulePresence | undefined => byId.get(moduleId),
       degraded,
+      surfaceFlags,
+      // Own-property read: a flag named like an `Object.prototype` member is still unknown.
+      surfaceFlag: (code: string): boolean | undefined =>
+        Object.prototype.hasOwnProperty.call(surfaceFlags, code) ? surfaceFlags[code] : undefined,
       isLoading,
       error,
       refresh,
     };
-  }, [modules, degraded, isLoading, error, refresh]);
+  }, [modules, degraded, surfaceFlags, isLoading, error, refresh]);
 
   return (
     <ModulePresenceContext.Provider value={value}>
@@ -140,6 +158,32 @@ export function ModulePresenceProvider(props: ModulePresenceProviderProps): Reac
  */
 export function useOptionalModulePresence(): ModulePresenceContextValue | null {
   return useContext(ModulePresenceContext);
+}
+
+/**
+ * Re-read the presence payload — and with it the surface flags — after a write that may change
+ * them (`specs/209-quote-led-crm/` R-11: a settings write). A no-op where no provider is mounted,
+ * so a screen rendered on its own (a test, a storybook) does not have to mount one to save.
+ */
+export function useModulePresenceRefresh(): () => Promise<void> {
+  const ctx = useContext(ModulePresenceContext);
+  return ctx?.refresh ?? noRefresh;
+}
+
+const noRefresh = async (): Promise<void> => {};
+
+/**
+ * A key that changes exactly when the surface flags change (`specs/209-quote-led-crm/` T057) —
+ * for a provider that holds a server-filtered list conditioned on them (the command palette's
+ * actions) and must re-read it. `''` where no provider is mounted.
+ */
+export function useSurfaceFlagsKey(): string {
+  const flags = useContext(ModulePresenceContext)?.surfaceFlags;
+  if (flags === undefined) return '';
+  return Object.keys(flags)
+    .sort()
+    .map((code) => `${code}=${String(flags[code])}`)
+    .join('&');
 }
 
 export function useModulePresence(): ModulePresenceContextValue {

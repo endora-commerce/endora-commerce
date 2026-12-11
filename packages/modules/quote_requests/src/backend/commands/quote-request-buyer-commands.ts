@@ -6,6 +6,8 @@ import {
   type QuoteRequestAssignInWrite,
   type QuoteRequestCreateHookData,
   type QuoteRequestCreateOutbox,
+  RFQ_RESUBMITTED_EVENT,
+  type RfqResubmittedEvent,
   type QuoteRequestResubmitHookData,
   type QuoteRequestResubmitOutbox,
 } from '@endora-commerce/contracts';
@@ -21,6 +23,7 @@ import { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
 import { assertLineCurrencies } from '../services/line-currency.js';
 import type { PartyCandidatesService } from '../services/party-candidates-service.js';
 import { createPayer } from '../services/party-rules.js';
+import { rfqAssignedEvent } from './quote-request-admin-commands.js';
 import type { QuoteRequestEventType } from '../entities/quote-request-event.entity.js';
 
 /** A history entry's payload, as `RfqEventService.append` takes it. */
@@ -162,7 +165,9 @@ export function makeBuyerCreateQuoteRequestCommand(
  * from the lines of `sourceQuoteRequestId` (copied by `RfqService.resubmit`,
  * which refuses before building this), with the `created` entry naming its
  * source, the `re-submitted` entry and the `resubmitted` notification records.
- * It announces no domain event — it never has. Hookable as
+ * It announces `rfq.resubmitted.v1` after commit (`specs/209-quote-led-crm/` A-1, FR-010) —
+ * not `rfq.created.v1`, which it never sent, so the classic auto-create still ignores it; not
+ * offered to webhooks. Hookable as
  * `QUOTE_REQUEST_HOOKABLE_ACTIONS.resubmit`, with the same `assign` as the
  * create; the source request is not written.
  */
@@ -180,7 +185,16 @@ export function makeBuyerResubmitQuoteRequestCommand(
       payload: { type: 're-submitted', sourceRfqId: source, newRfqId: rfq.id },
     }),
     change: 'resubmitted',
-    event: null,
+    event: (rfq) => {
+      const payload: RfqResubmittedEvent = {
+        eventId: randomUUID(),
+        occurredAt: new Date().toISOString(),
+        rfqId: rfq.id,
+        sourceRfqId: source,
+        organizationId: rfq.organizationId,
+      };
+      return { eventName: RFQ_RESUBMITTED_EVENT, payload: payload as EventBase };
+    },
   });
 }
 
@@ -331,12 +345,16 @@ function runChild<T>(ctx: CommandContext, child: Command<T>): Promise<T> {
  * stays the creation's.
  */
 function makeAssignWithinCreateCommand(rfq: QuoteRequest, adminUserId: string, source: string): Command<QuoteRequest> {
+  let before: string | null = null;
   return {
     action: 'quote_request.assign',
     objectType: 'quote_request',
     objectId: rfq.id,
+    // Buffered with the parent's events: sent once, on the create's commit.
+    event: (assigned) => rfqAssignedEvent(assigned, before),
     run: async ({ em }) => {
       const previous = rfq.assignedAdminUserId ?? null;
+      before = previous;
       rfq.assignedAdminUserId = adminUserId;
       await em.flush();
       return {

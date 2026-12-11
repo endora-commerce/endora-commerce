@@ -14,6 +14,7 @@
 import { z } from 'zod';
 import {
   ModuleSettingsManifestSchema,
+  SurfaceFlagsSchema,
   settingCodeRe,
   type ModuleSettingsManifest,
   type SettingManifestEntry,
@@ -2887,6 +2888,16 @@ export const AdminModulePresenceResponseSchema = z.object({
    * state that is no longer true.
    */
   degraded: z.boolean(),
+  /**
+   * `specs/209-quote-led-crm/` R-11 — the global value of every boolean setting a **present**
+   * module declares `surfaceFlag: true`, by code. Read by `whenSetting` on nav entries, palette
+   * actions and zone contributions; a code absent here hides every surface conditioned on it.
+   * Display only: the routes behind those surfaces enforce the setting themselves.
+   *
+   * Optional on the wire type so a client of an older server — and every fixture written before
+   * it existed — reads as "no flags"; this server always sends it.
+   */
+  surfaceFlags: SurfaceFlagsSchema.optional(),
 });
 export type AdminModulePresenceResponse = z.infer<
   typeof AdminModulePresenceResponseSchema

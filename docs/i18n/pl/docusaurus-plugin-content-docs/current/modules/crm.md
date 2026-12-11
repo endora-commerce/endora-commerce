@@ -1647,6 +1647,137 @@ Szansa dla zapytania ofertowego nie ma kanału sprzedaży, a jej ustawienie jest
 odczytywane dla całej platformy, nie dla kanału: moduł Zapytań ofertowych nie
 publikuje kanału, w którym zapytanie zostało przesłane.
 
+## Tryb prowadzony ofertą: jedna szansa sprzedażowa na ofertę {#quote-led-mode}
+
+W trybie prowadzonym ofertą każda sprzedaż zaczyna się od oferty (zapytania ofertowego). Każda
+nowa oferta dostaje własną szansę sprzedażową, tworzoną i przesuwaną przez system, a operator
+prowadzi sprzedaż na stronie samej oferty. Tryb to ustawienie `crm.quote_led_mode` (*Jedna szansa
+sprzedażowa na ofertę (tryb prowadzony ofertą)*) w grupie *CRM* na ekranie **Ustawienia**
+platformy. Domyślnie jest **wyłączone**, obowiązuje dla całej platformy i wymaga modułu Zapytań
+ofertowych.
+
+Dopóki jest wyłączone, CRM działa dokładnie tak, jak opisuje to reszta tej strony. Nic z tej
+sekcji nie zaczyna działać, zanim administrator go nie włączy.
+
+### Co robi tryb
+
+- **Każda oferta utworzona od tej chwili dostaje jedną szansę sprzedażową**: oferta przesłana
+  przez klienta, oferta zapisana albo utworzona i udostępniona przez administratora, oferta
+  utworzona przez inny moduł, *Klonuj do oferty* z zamówienia i *Prześlij ponownie* klienta.
+  Szansa jest powiązana tylko z tą ofertą, a oferta nigdy nie dostaje drugiej.
+- **Istniejące oferty nie dostają żadnej** — ani teraz, ani później. Włączenie trybu niczego dla
+  nich nie tworzy.
+- Szansa przejmuje z oferty organizację, kontakt (konto klienta oferty), płatnika, walutę, kanał
+  sprzedaży, projekt oraz wartości pól niestandardowych, których pole istnieje dla szans pod tym
+  samym kodem. Jej tytuł to numer oferty i nazwa organizacji, a wartość jest wyliczana z oferty i z
+  zamówienia złożonego na jej podstawie, liczonych raz.
+- **Właścicielem jest operator przypisany do oferty**, a gdy go nie ma — operator, który ofertę
+  utworzył, a gdy i tego nie ma — domyślna reguła przypisania organizacji (zapytanie klienta,
+  *Klonuj do oferty*). Właściciel podąża za każdym późniejszym przepisaniem oferty, a kontakt,
+  nabywca, płatnik i powiązania z projektami podążają za ofertą w ciągu minuty. Każda zmiana
+  trafia do historii szansy.
+- Ustawienie `crm.auto_create_from_quote_requests` nie jest czytane, gdy tryb jest włączony: tryb
+  je obejmuje, o czym mówi ekran ustawień. `crm.auto_create_from_orders` nadal działa dla zamówień
+  złożonych nie z oferty.
+- Oferta, dla której nie udało się utworzyć szansy (bez waluty albo po błędzie), i tak powstaje.
+  Błąd jest zapisywany w logu w całości i ponawiany w tle, z rosnącą przerwą, przez najwyżej dobę;
+  strona oferty pokazuje, że nie ma ona zapisu sprzedaży.
+
+### Na stronie oferty
+
+Operator, który może otworzyć ofertę i ma `crm:read`, widzi na niej zakładki szansy: *Wydarzenia*
+(z przypomnieniami), *Notatki*, *Wiadomości*, *Załączniki*, historię zmian CRM i każdą inną
+zakładkę, którą moduł dodaje do ekranu szansy. Działają jak na ekranie szansy: `crm:write` dodaje
+i zmienia, wzmianki i przypomnienia działają tak samo. Panel boczny oferty pokazuje etap,
+właściciela, wartość, tagi i pola niestandardowe szansy; tagi i pola niestandardowe edytuje się
+tam. Operator bez `crm:read` widzi stronę oferty tak, jak bez CRM.
+
+**Załączniki szansy są prywatne.** Operator może dołączyć tam dowolny plik, także oryginalne
+zapytanie klienta. Żadna notatka, wiadomość, załącznik ani nazwa załącznika nie trafia do klienta:
+ani do sklepu, ani do e-maila do klienta, ani do PDF oferty, ani do webhooka.
+
+### Czego operatorzy już nie robią
+
+- Nie ma *Nowej szansy*: pozycja *Szanse sprzedażowe* w menu bocznym zmienia się w **Tablicę
+  ofert**, paleta poleceń zamiast listy, tablicy i *Nowej szansy* proponuje *Tablicę ofert*, a
+  lista szans otwiera tablicę. Odnośnik do szansy oferty — wzmianka, panele organizacji i
+  zamówienia, paleta — otwiera jej ofertę. Operator, który nie może otwierać ofert, widzi numer
+  oferty bez odnośnika.
+- Serwer odmawia, z `409` i kodem `CRM_QUOTE_LED_MANAGED` (`details.code` nazywa czynność):
+  utworzenia szansy (`create`), powiązania z nią dokumentu (`link`), a w przypadku szansy oferty
+  także zmiany właściciela (`owner`), wpisania wartości ręcznie (`value`), zmiany pola, którym
+  zarządza oferta (`managed_field`), przeniesienia do etapu zamykającego (`closing_stage`) i
+  usunięcia (`delete`). Na tablicy kartę oferty przenosi się tylko między etapami otwartymi.
+- Szansa, która istniała przed włączeniem trybu, jest **klasyczna** i nadal można z nią pracować:
+  edytować, przepisywać, przesuwać i zamykać ręcznie. Odmawia się dla niej tylko `create` i `link`.
+- Tablica, kalendarz i analityka zostają. Szansa w etapie rodzaju *zamknięta — bez wyniku* nie
+  liczy się w analityce ani jako wygrana, ani jako przegrana.
+
+### Etapy podążają za ofertą: wyzwalacze ofert
+
+Postęp oferty przesuwa jej szansę według **mapowania wyzwalaczy**, na zakładce *Wyzwalacze ofert*
+w **CRM → Konfiguracja** (`crm:configure`):
+
+| Wyzwalacz | Kiedy działa | Etap zakładany przy włączeniu |
+| --- | --- | --- |
+| `shared` | operator udostępnia ofertę albo pierwszy raz odpowiada na zapytanie klienta | *Oferta udostępniona* (otwarty) |
+| `accepted` | klient akceptuje albo operator zatwierdza | *Wygrana* |
+| `converted` | z oferty zostaje złożone zamówienie | *Wygrana* |
+| `rejected` | klient odrzuca ofertę | *Przegrana* |
+| `canceled` | operator anuluje ofertę, którą klient widział | *Przegrana* |
+| `draft_discarded` | operator anuluje nigdy nieudostępniony szkic | *Szkic odrzucony* (bez wyniku) |
+| `expired` | oferta wygasa | *Oferta wygasła* (przegrana) |
+
+Inny moduł może dodać własny wyzwalacz. Wyzwalacz bez etapu niczego nie przesuwa. Każde
+przesunięcie nazywa swój wyzwalacz w historii szansy; przesunięcie, na które workflow nie pozwala,
+jest zapisywane i pomijane. Wyzwalacz nigdy nie otwiera ponownie zamkniętej szansy, a pierwszy
+osiągnięty etap zamykający — przez wyzwalacz albo przez mapowanie statusów zamówień — jest
+ostateczny.
+
+**Pierwsze włączenie zakłada to, czego brakuje**, jeden raz: etapy *Oferta udostępniona*,
+*Wygrana*, *Przegrana*, *Oferta wygasła*, *Zastąpiona* i *Szkic odrzucony*, powyższe mapowanie oraz
+przejścia z każdego otwartego etapu, których mapowanie potrzebuje. Etap, który już istnieje pod
+tym samym kodem, jest używany i nie jest zmieniany. Wyłączenie i ponowne włączenie trybu niczego
+nie zakłada, nawet jeśli założony etap usunięto. Etapu, na który wskazuje wyzwalacz, nie można
+usunąć (`409 CRM_STATUS_IN_TRIGGER_MAPPING`).
+
+**Zamknięta — bez wyniku** to czwarty rodzaj etapu, obok otwartego, wygranej i przegranej: zamyka
+szansę ani jako wygraną, ani jako przegraną (*Zastąpiona*, *Szkic odrzucony*). Etap tego rodzaju
+można utworzyć tylko przy włączonym trybie.
+
+### Wyłączenie trybu i ponowne włączenie
+
+- **Wyłączenie**: nic nie jest usuwane, zamykane, przepisywane ani odłączane. Każda oferta
+  zachowuje swoją szansę, która staje się zwykłą szansą: jest na liście, przesuwa się ją, zamyka i
+  przepisuje ręcznie, a wyzwalacze już jej nie przesuwają. Strona oferty pokazuje panel boczny
+  opisany w *Szansa na ekranie zamówienia i zapytania ofertowego* i żadnych zakładek CRM. Oferty
+  utworzone przy wyłączonym trybie nie dostają szansy — ani wtedy, ani później.
+- **Ponowne włączenie**: wcześniejsze pary znów są szansami ofert, a to, co zrobiono z nimi przy
+  wyłączonym trybie (inny dokument, wartość wpisana ręcznie, zamknięcie), zostaje. Nowe oferty
+  dostają szanse.
+- **Przy wyłączonym module CRM** tryb nie działa: żadna szansa nie powstaje, strona oferty nie
+  pokazuje niczego z CRM, a dla ofert utworzonych w tym czasie nic nie powstaje także później.
+
+### Dla integratorów
+
+- Każda zmiana statusu wysyła `crm.opportunity.status_changed.v2` obok `.v1`, a zamykająca —
+  `crm.opportunity.closed.v2` obok `.v1`, bez względu na tryb. Zobacz *Powiadamianie innych
+  systemów: webhooki*.
+- `GET /api/v1/admin/crm/quote-requests/:quoteRequestId/pairing` (`crm:read`) odpowiada szansą
+  oferty: `state` `off` przy wyłączonym trybie, `none`, `created` z `opportunityId` albo stan
+  parowania, które jeszcze czeka, nie powiodło się, zostało pominięte, porzucone albo odłączone.
+  Klasyczna szansa powiązana z ofertą to `none` z `legacy: true`.
+- `GET` i `PUT /api/v1/admin/crm/quote-trigger-mappings` (`crm:configure`) czytają i ustawiają
+  mapowanie. Przy wyłączonym trybie albo bez Zapytań ofertowych obie odpowiadają
+  `409 CRM_QUOTE_LED_OFF`.
+- Odpowiedzi o szansie dostają `quoteRequest` i `quoteLed: true` dla szansy oferty w trybie oraz
+  `payerOrganization`, gdy ma płatnika. Odpowiedzi o klasycznej szansie się nie zmieniają.
+- Rodzaj etapu w API administracyjnym (`kind` statusu, filtr `state` listy, `closedKind`) może
+  mieć wartość `closed`. Klient spotka ją dopiero, gdy operator utworzy taki etap w trybie.
+- `opportunityCommandPort.applyQuoteTrigger(quoteRequestId, trigger)` stosuje wyzwalacz
+  zarejestrowany przez inny moduł i zwraca wynik. Siedem wbudowanych wyzwalaczy działa tylko na
+  podstawie zdarzeń samej oferty.
+
 ## Tworzenie zamówienia albo zapytania ofertowego z poziomu szansy
 
 Na karcie **Powiązania** szansy sekcja *Powiązane zamówienia* ma przycisk
@@ -2123,10 +2254,21 @@ ponawiane, widoczne na liście wysyłek.
 | `crm.opportunity.created.v1` | szansa zostaje utworzona — ręcznie albo automatycznie |
 | `crm.opportunity.status_changed.v1` | szansa przechodzi do innego statusu, bez względu na to, co ją przesunęło |
 | `crm.opportunity.closed.v1` | szansa wchodzi w status, który ją zamyka — jako wygraną albo przegraną |
+| `crm.opportunity.status_changed.v2` | obok każdego `status_changed.v1`, z rodzajem etapu `closed` i przyczyną `quote_trigger` takimi, jakie są |
+| `crm.opportunity.closed.v2` | obok każdego `closed.v1`; `outcome` może mieć wartość `closed` (ani wygrana, ani przegrana) |
 
 Zamknięcie jako wygrana i jako przegrana to **jedno** zdarzenie: o tym, które,
 mówi `outcome`. Przejście do statusu zamykającego wysyła zarówno
 `status_changed`, jak i `closed`.
+
+**`.v1` i `.v2`.** Zdarzenia `.v2` niosą te same pola co `.v1`, czytane bez projekcji zgodności
+wstecznej: `fromKind`/`toKind` może mieć wartość `closed`, `cause` — `quote_trigger` (wtedy
+`causeTrigger` i `causeQuoteRequestId` nazywają wyzwalacz i ofertę), a `reasonKind` mówi, skąd
+pochodzi `reason` wyzwalacza: `operator_cancellation`, `trigger` (zdanie samego wyzwalacza) albo
+`customer_rejection`, którego tekst nigdy nie jest wysyłany (`reason` to `null`). `.v1` się nie
+zmienia: etap `closed` czyta się tam jako `lost`, a `quote_trigger` jako `system`. Oba są wysyłane
+bez względu na tryb prowadzony ofertą; jeśli tryb nigdy nie był włączony, `.v2` nie niesie
+niczego, czego nie mogłoby nieść `.v1`.
 
 **Wysyłane jest samo zdarzenie**, dokładnie z tymi polami i żadnym innym:
 
@@ -2685,6 +2827,7 @@ wyłącznie po angielsku.
 | `crm.enabled` | włączone | Przełącznik opisany powyżej. |
 | `crm.auto_create_from_orders` | wyłączone | Każde zamówienie złożone od tej chwili dostaje własną szansę. Ustawienie może być różne dla kanałów sprzedaży; decyduje kanał zamówienia. |
 | `crm.auto_create_from_quote_requests` | wyłączone | Każde zapytanie ofertowe utworzone od tej chwili — przesłane przez klienta albo przygotowane przez administratora — dostaje własną szansę. Wymaga włączonego modułu Zapytań ofertowych. |
+| `crm.quote_led_mode` | wyłączone | Tryb prowadzony ofertą: każda oferta utworzona od tej chwili dostaje jedną szansę sprzedażową, tworzoną i przesuwaną przez system (zobacz *Tryb prowadzony ofertą: jedna szansa sprzedażowa na ofertę*). Obowiązuje dla całej platformy. Wymaga modułu Zapytań ofertowych. |
 | `crm.board_card_fields` | numer, organizacja, wartość, handlowiec, etykiety | Pola widoczne na karcie na tablicy, w kolejności, jako lista odwołań do pól. Zmieniaj je na karcie **Karta na tablicy** ekranu **CRM → Konfiguracja**, która proponuje istniejące pola, a nie tutaj. |
 
 Wydarzenia, przypomnienia i kalendarz nie dodają żadnego ustawienia. E-mail z

@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { OpportunityLink } from './OpportunityLink.js';
 import { AlertTriangle } from 'lucide-react';
 import type {
   OpportunityBoardCardField,
@@ -53,6 +53,11 @@ export interface OpportunityBoardProps {
    * itself, a move from the menu is the page's to announce.
    */
   onMove: (item: OpportunitySummary, toStatusCode: string, via: 'drag' | 'menu') => Promise<void>;
+  /**
+   * A quote's card was dropped on a closing stage, which the board refuses without asking the
+   * server: the page shows `reason` as it shows a refused move.
+   */
+  onQuoteClosingRefused: (item: OpportunitySummary, to: OpportunityStatusRef, reason: string) => void;
   onShowMore: (statusCode: string) => void;
 }
 
@@ -77,9 +82,33 @@ const itemId = (item: OpportunitySummary): string => item.id;
  *    same lanes `canDrop` accepts (WCAG 2.2 SC 2.5.7).
  */
 export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
-  const { columns, cardFields, targetsOf, canWrite, movingIds, refusedOrders, filtered, onMove, onShowMore } =
-    props;
+  const {
+    columns,
+    cardFields,
+    targetsOf,
+    canWrite,
+    movingIds,
+    refusedOrders,
+    filtered,
+    onMove,
+    onQuoteClosingRefused,
+    onShowMore,
+  } = props;
   const t = useTranslation('crm');
+  /**
+   * `specs/209-quote-led-crm/` FR-045 — a quote's Opportunity moves between open stages only:
+   * its closing stage is set by the quote's progress. The server refuses it anyway
+   * (`closing_stage`); the board neither offers nor accepts such a drop.
+   */
+  /** Checkpoint B — a closing column a quote card may not enter: the quote's progress sets it. */
+  const closingForQuote = (item: OpportunitySummary, status: OpportunityStatusRef): boolean =>
+    item.quoteRequest !== undefined && status.kind !== 'open';
+  const movesOf = (item: OpportunitySummary): readonly OpportunityStatusRef[] =>
+    item.quoteRequest === undefined
+      ? targetsOf(item.status.code)
+      : item.status.kind === 'open'
+        ? targetsOf(item.status.code).filter((target) => target.kind === 'open')
+        : [];
 
   const itemsByColumn = useMemo(
     () => Object.fromEntries(columns.map((column) => [column.status.code, column.items])),
@@ -96,32 +125,46 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
       pickedUp: (item, from) =>
         t('board.announce.pickedUp', { title: item.title, status: from.status.name }),
       over: (item, column, allowed) =>
-        t(allowed ? 'board.announce.overAllowed' : 'board.announce.overRefused', {
-          title: item.title,
-          status: column.status.name,
-        }),
+        !allowed && closingForQuote(item, column.status)
+          ? t('board.announce.overQuoteClosing', {
+              title: item.title,
+              status: column.status.name,
+              reason: t('errors.CRM_QUOTE_LED_MANAGED.closing_stage'),
+            })
+          : t(allowed ? 'board.announce.overAllowed' : 'board.announce.overRefused', {
+              title: item.title,
+              status: column.status.name,
+            }),
       dropped: (item, _from, to) =>
         t('board.announce.dropped', { title: item.title, status: to.status.name }),
       refused: (item, from, to) =>
-        t('board.announce.refused', {
-          title: item.title,
-          from: from.status.name,
-          to: to.status.name,
-        }),
+        closingForQuote(item, to.status)
+          ? t('board.announce.refusedQuoteClosing', {
+              title: item.title,
+              from: from.status.name,
+              reason: t('errors.CRM_QUOTE_LED_MANAGED.closing_stage'),
+            })
+          : t('board.announce.refused', {
+              title: item.title,
+              from: from.status.name,
+              to: to.status.name,
+            }),
+      refusedReason: (item, column) =>
+        closingForQuote(item, column.status) ? t('errors.CRM_QUOTE_LED_MANAGED.closing_stage') : undefined,
       cancelled: (item, from) =>
         t('board.announce.cancelled', { title: item.title, status: from.status.name }),
       moveFailed: (item, from, _to, error) =>
         t('board.announce.moveFailed', {
           title: item.title,
           status: from.status.name,
-          reason: errorMessage(error, t('board.move.error')),
+          reason: errorMessage(error, t('board.move.error'), t),
         }),
     }),
     [t],
   );
 
   const renderCard = (item: OpportunitySummary, state: KanbanCardRenderState): ReactNode => {
-    const targets = canWrite ? targetsOf(item.status.code) : [];
+    const targets = canWrite ? movesOf(item) : [];
     const refused = refusedOrders.get(item.id) ?? 0;
     return (
       <div className="space-y-1.5">
@@ -129,12 +172,13 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
             drag, so a block-level one would take the whole first row of the
             card away from the pointer. */}
         <p className="break-words text-sm font-medium">
-          <Link
-            to={`/crm/opportunities/${item.id}`}
+          {/* `specs/209-quote-led-crm/` FR-032, A-4 — a quote's card reads the quote's number and
+              opens the quote; a reader who may not open quotes reads the number alone. */}
+          <OpportunityLink
+            opportunity={item}
+            label={item.title}
             className="text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {item.title}
-          </Link>
+          />
         </p>
         <BoardCardFields item={item} fields={cardFields} />
         {refused > 0 ? (
@@ -167,11 +211,18 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
       getItemId={itemId}
       disabled={!canWrite}
       canDrop={(item, toColumnId): boolean =>
-        canWrite && targetsOf(item.status.code).some((target) => target.code === toColumnId)
+        canWrite && movesOf(item).some((target) => target.code === toColumnId)
       }
       onMove={(movedId, fromColumnId, toColumnId): Promise<void> | void => {
         const item = itemsByColumn[fromColumnId]?.find((candidate) => candidate.id === movedId);
         return item ? onMove(item, toColumnId, 'drag') : undefined;
+      }}
+      onRefuse={(refusedId, fromColumnId, toColumnId): void => {
+        const item = itemsByColumn[fromColumnId]?.find((candidate) => candidate.id === refusedId);
+        const to = columns.find((column) => column.status.code === toColumnId)?.status;
+        if (item && to && closingForQuote(item, to)) {
+          onQuoteClosingRefused(item, to, t('errors.CRM_QUOTE_LED_MANAGED.closing_stage'));
+        }
       }}
       getColumnState={(column): BoardColumnView['state'] => column.state}
       renderColumnHeader={(column): ReactNode => (

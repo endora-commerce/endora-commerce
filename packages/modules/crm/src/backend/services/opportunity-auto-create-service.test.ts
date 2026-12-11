@@ -1,3 +1,4 @@
+import { quoteLedSystem } from './quote-led-system.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { OrderRecord } from '@endora-commerce/contracts';
 import {
@@ -24,7 +25,8 @@ function service(overrides: Partial<OpportunityAutoCreateServiceDeps> = {}) {
   const deps = {
     orders: { findById: vi.fn(async () => order) },
     organizations: { findById: vi.fn(async () => ({ id: ORGANIZATION_ID, name: 'Acme' })) },
-    settings: { get: vi.fn(async () => true) },
+    // Every switch on except quote-led mode (feature 209), which has its own tests.
+    settings: { get: vi.fn(async (code: string) => code !== 'crm.quote_led_mode') },
     quoteRequests: {
       isPresent: vi.fn(() => true),
       load: vi.fn(async () => ({
@@ -68,9 +70,9 @@ describe('OpportunityAutoCreateService — a placed Order', () => {
       document: { kind: 'order', id: ORDER_ID, number: 'ORD-1' },
       // Feature 162 — the Order's values, for the carry into the Opportunity.
       carry: { sourceType: 'order', recordId: ORDER_ID, sourceValues: { order_source: 'fair' } },
-    });
+    }, quoteLedSystem);
     // The join hands on the Order exactly as it was read (feature 162).
-    expect(deps.links.linkOrderPlacedFromQuoteRequest).toHaveBeenCalledWith(order);
+    expect(deps.links.linkOrderPlacedFromQuoteRequest).toHaveBeenCalledWith(order, quoteLedSystem);
     expect(deps.events.emit).toHaveBeenCalledWith(
       'crm.opportunity.document_linked.v1',
       expect.objectContaining({ opportunityId: 'opp', documentKind: 'order', documentId: ORDER_ID, linkSource: 'auto' }),
@@ -198,7 +200,7 @@ describe('OpportunityAutoCreateService — a submitted Quote Request', () => {
       document: { kind: 'quote_request', id: QUOTE_ID, number: 'QR-1' },
       // Feature 162 — the Quote Request's values, for the carry into the Opportunity.
       carry: { sourceType: 'quote_request', recordId: QUOTE_ID, sourceValues: { order_source: 'web' } },
-    });
+    }, quoteLedSystem);
   });
 
   it('decides the owner’s presence before asking its port', async () => {
@@ -256,8 +258,22 @@ describe('OpportunityAutoCreateService — a document created from an Opportunit
       createdByAdminUserId: null,
     });
     expect(deps.links.linkOrderPlacedFromQuoteRequest).not.toHaveBeenCalled();
-    expect(deps.settings.get).not.toHaveBeenCalled();
+    // Only quote-led mode is asked (feature 209); no auto-create setting.
+    expect(deps.settings.get).not.toHaveBeenCalledWith('crm.auto_create_from_orders', expect.anything(), expect.anything());
     expect(deps.createForDocument).not.toHaveBeenCalled();
+  });
+
+  it('in quote-led mode the origin is not followed: logged, and the Order meets today’s rule (209 R-10)', async () => {
+    const linkByOrigin = vi.fn(async () => 'linked' as const);
+    const warn = vi.fn();
+    const { subject } = service({
+      linkByOrigin,
+      warn,
+      settings: { get: vi.fn(async () => true) } as never,
+    } as never);
+    await subject.onOrderCreated(ORDER_ID, origin);
+    expect(linkByOrigin).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ orderId: ORDER_ID }), expect.any(String));
   });
 
   it('creates nothing either when the Order is linked already', async () => {
@@ -302,7 +318,8 @@ describe('OpportunityAutoCreateService — a document created from an Opportunit
       organizationId: ORGANIZATION_ID,
       createdByAdminUserId: ADMIN_ID,
     });
-    expect(deps.settings.get).not.toHaveBeenCalled();
+    // Quote-led mode (feature 209) is asked first; the classic setting is not.
+    expect(deps.settings.get).not.toHaveBeenCalledWith('crm.auto_create_from_quote_requests', null, expect.anything());
     expect(deps.createForDocument).not.toHaveBeenCalled();
   });
 

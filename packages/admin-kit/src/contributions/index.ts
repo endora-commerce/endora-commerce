@@ -31,11 +31,13 @@ export {
   PermissionRequirementSchema,
   RECORD_TAB_ZONE_NAMES,
   RecordTabDeclarationSchema,
+  SurfaceSettingConditionSchema,
 } from '@endora-commerce/contracts';
 
 export type {
   AdminComponentFactory,
   AdminContributions,
+  SurfaceSettingCondition,
   AdminCountFactory,
   AdminNavDeclaration,
   AdminNavSectionName,
@@ -67,11 +69,14 @@ export type {
  * `src/admin/index.ts` must be enumerable without evaluating a React tree, and
  * R2 of `admin-contribution.md` is what that rule protects.
  */
-export { recordTabComponent, zoneComponent } from './zone-component.js';
+export { recordTabComponent, recordTabForward, zoneComponent } from './zone-component.js';
 export type {
   AdminZoneComponent,
+  RecordTabAvailability,
   RecordTabComponentOptions,
   RecordTabCounter,
+  RecordTabForwardOptions,
+  RecordTabForwardResolver,
   RecordTabDeclarationFor,
   RecordTabHostScopeLevel,
   StackZoneName,

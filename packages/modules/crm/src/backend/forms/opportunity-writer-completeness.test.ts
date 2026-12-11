@@ -50,7 +50,21 @@ const COMMAND_WRAPPERS = ['withCallerOptions', '#configure'] as const;
 const AUDIT_ONLY_CALLS = new Set(['auditEmit', 'recordAuditFromContext']);
 
 /** List 2 — unregistered writers of the field set, each with the keys it writes. */
-const LEDGERED: Readonly<Record<string, { readonly writes: readonly string[]; readonly reason: string }>> = {
+const LEDGERED: Readonly<
+  Record<
+    string,
+    {
+      readonly writes: readonly string[];
+      readonly reason: string;
+      /**
+       * Runs only under the system actor, never for an operator: `writePermission` — asked of an
+       * administrator only (FR-043) — cannot bind it, so it is the one server-enforced kind its
+       * keys may invite.
+       */
+      readonly systemOnly?: true;
+    }
+  >
+> = {
   // D-300.62: each writes a field that accepts presentation kinds only, so
   // `field-rules.md` §2 lets it stay unregistered; registering it rule-check-only
   // (D-300.27) is the route when a case asks for a rule on its field.
@@ -61,6 +75,11 @@ const LEDGERED: Readonly<Record<string, { readonly writes: readonly string[]; re
   'crm.opportunity.tag_set': {
     writes: ['tagIds'],
     reason: 'Writes `tagIds`, which accepts no server-enforced kind (D-300.62): replacing the tag set (`PUT …/tags`). Not hookable.',
+  },
+  'crm.opportunity.follow_quote': {
+    writes: ['organizationId', 'customerAccountId', 'assignedAdminUserId'],
+    systemOnly: true,
+    reason: 'Writes the quote’s buyer, contact and owner onto its Opportunity (`specs/209-quote-led-crm/` research R-07): fields that accept no server-enforced kind (D-300.62); a system write CRM alone makes. Not hookable.',
   },
   'crm.opportunity.merge_reassign': {
     writes: ['organizationId'],
@@ -105,6 +124,16 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'crm.event_reminder.expire': 'An Event reminder’s delivery state.',
   'crm.event_reminder.claim': 'An Event reminder’s delivery state.',
   'crm.event_reminder.record': 'An Event reminder’s delivery state.',
+  // Feature 209 — the quote-led pairing row: which Opportunity a quote has, and its retries.
+  'crm.quote_opportunity.claim': 'A quote’s pairing row, no field of the set.',
+  'crm.quote_opportunity.record_failure': 'A quote’s pairing row, no field of the set.',
+  'crm.quote_opportunity.settle': 'A quote’s pairing row, no field of the set.',
+  'crm.quote_opportunity.sweep_claim': 'A quote’s pairing row, no field of the set.',
+  'crm.quote_opportunity.reconciled': 'A quote’s pairing row, no field of the set.',
+  'crm.quote_opportunity.purge_errors': 'A quote’s pairing row, no field of the set.',
+  'crm.quote_trigger.outcome': 'A quote trigger’s outcome row, no field of the set.',
+  'crm.quote_trigger_mapping.set': 'The quote trigger mapping, platform configuration.',
+  'crm.workflow.seed_quote_led': 'The quote-led stages, mapping and edges, platform configuration.',
 };
 
 /** Port methods on the caller's `EntityManager`, outside any Command (`foreign`). */
@@ -318,15 +347,25 @@ describe('the opportunity field set’s writers are complete (D-300.49)', () => 
   });
 
   it('gives no field an unregistered writer writes a server-enforced kind (I-5)', () => {
-    // D-300.62 confirms exactly these three.
-    expect(Object.keys(LEDGERED).sort()).toEqual(['crm.opportunity.assign', 'crm.opportunity.merge_reassign', 'crm.opportunity.tag_set']);
+    // D-300.62 confirms the first three; `follow_quote` (`specs/209-quote-led-crm/` T039) is the
+    // same kind — a system writer of fields that accept no server-enforced kind — and awaits the
+    // checkpoint review's confirmation.
+    expect(Object.keys(LEDGERED).sort()).toEqual([
+      'crm.opportunity.assign',
+      'crm.opportunity.follow_quote',
+      'crm.opportunity.merge_reassign',
+      'crm.opportunity.tag_set',
+    ]);
     const fields = new Map(OPPORTUNITY_FIELD_SET.fields.map((field) => [field.key as string, field]));
     for (const [action, entry] of Object.entries(LEDGERED)) {
       expect(entry.reason.trim(), action).not.toBe('');
       for (const key of entry.writes) {
         const field = fields.get(key);
         expect(field, `${action} writes '${key}', which is no key of the set`).toBeDefined();
-        expect(field!.accepts.filter((kind) => SERVER_KINDS.has(kind)), `${action} writes '${key}'`).toEqual([]);
+        const enforced = field!.accepts.filter(
+          (kind) => SERVER_KINDS.has(kind) && !(entry.systemOnly && kind === 'writePermission'),
+        );
+        expect(enforced, `${action} writes '${key}'`).toEqual([]);
       }
     }
     for (const [action, reason] of Object.entries(NOT_A_WRITE)) expect(reason.trim(), action).not.toBe('');

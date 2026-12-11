@@ -193,6 +193,46 @@ describe('crm analytics', () => {
     await teardownBackendServer(h);
   });
 
+  // `specs/209-quote-led-crm/` T047 (FR-054, research R-15) — an Opportunity in a *closed (not
+  // lost)* stage is neither won nor lost in any split by outcome, and counts only as closed.
+  // Range 2026-07: W won after 10 days, C closed after 20 days, both R1's in A.
+  describe('the closed kind (FR-054)', () => {
+    const JULY = { from: '2026-07-01', to: '2026-07-31' };
+    beforeAll(async () => {
+      await seed('W', {
+        currency: 'PLN',
+        manualValue: '100.00',
+        assignedAdminUserId: r1.adminUserId,
+        statuses: [['new', '2026-07-01T00:00:00Z'], ['won', '2026-07-11T00:00:00Z']],
+        closedKind: 'won',
+      });
+      await seed('C', {
+        currency: 'PLN',
+        manualValue: '900.00',
+        assignedAdminUserId: r1.adminUserId,
+        statuses: [['new', '2026-07-01T00:00:00Z'], ['lost', '2026-07-21T00:00:00Z']],
+        closedKind: 'closed',
+      });
+    });
+
+    it('handling time counts it as closed, in neither the won nor the lost split', async () => {
+      const { data } = OpportunityHandlingTimeResponseSchema.parse(await ok('handling-time', JULY, manager.cookies));
+      expect(data.closedCount).toBe(2);
+      expect(data.averageSeconds).toBeCloseTo(15 * DAY, 3);
+      expect(data.byOutcome.won).toEqual({ averageSeconds: expect.closeTo(10 * DAY, 3), closedCount: 1 });
+      expect(data.byOutcome.lost).toEqual({ averageSeconds: null, closedCount: 0 });
+    });
+
+    it('rep effectiveness counts the win only', async () => {
+      const { data } = OpportunityRepEffectivenessResponseSchema.parse(
+        await ok('rep-effectiveness', JULY, manager.cookies),
+      );
+      expect(data).toEqual([
+        expect.objectContaining({ month: '2026-07', wonCount: 1, wonValue: [{ currency: 'PLN', total: '100.00' }] }),
+      ]);
+    });
+  });
+
   describe('average handling time', () => {
     it('is creation to closing, over the Opportunities closed in the range, with each outcome apart', async () => {
       const { data } = OpportunityHandlingTimeResponseSchema.parse(

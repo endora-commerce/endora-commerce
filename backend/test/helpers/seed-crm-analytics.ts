@@ -27,8 +27,8 @@ export interface AnalyticsOpportunitySeed {
    * entry is the creation; the last is the status the Opportunity is in.
    */
   statuses: ReadonlyArray<readonly [string, string]>;
-  /** When the last status is a closing one: its kind. */
-  closedKind?: 'won' | 'lost';
+  /** When the last status is a closing one: its kind (`closed` since `specs/209-quote-led-crm/`). */
+  closedKind?: 'won' | 'lost' | 'closed';
 }
 
 export async function seedAnalyticsOpportunity(

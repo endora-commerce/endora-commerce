@@ -15,7 +15,7 @@
  *
  *   1. the contributions whose `zone` is this one;
  *   2. minus those whose `match` disagrees with the mount's props;
- *   3. minus those `isSurfaceVisible({ module, requiredPermission })` rejects —
+ *   3. minus those `isSurfaceVisible({ module, requiredPermission, whenSetting })` rejects —
  *      the one predicate (FR-012), now with a fourth caller and still no second
  *      copy;
  *   4. sorted by `weight`, then module id.
@@ -33,7 +33,11 @@ import { useMemo } from 'react';
 import type { AdminZoneName, AdminZoneProps } from '@endora-commerce/contracts';
 
 import { useSurfaceVisibility, type GatedSurface } from '../lib/surface-visibility.js';
-import { useAdminContributions, type OwnedZoneContribution } from './AdminContributionsProvider.js';
+import {
+  isForwardContribution,
+  useAdminContributions,
+  type OwnedZoneContribution,
+} from './AdminContributionsProvider.js';
 
 /**
  * Whether every key of `match` agrees with the mount's props.
@@ -87,6 +91,9 @@ export function selectZoneContributions(
         ...(contribution.requiredPermission === undefined
           ? {}
           : { requiredPermission: contribution.requiredPermission }),
+        // R-11: threaded explicitly — a surface built without it would be judged as if it
+        // carried no condition, which is the fail-open direction.
+        ...(contribution.whenSetting === undefined ? {} : { whenSetting: contribution.whenSetting }),
       }),
     )
     .sort(
@@ -110,12 +117,14 @@ export function useAdminZone<Z extends AdminZoneName>(
   const isVisible = useSurfaceVisibility();
   return useMemo(
     () =>
+      // A forward (RT17) belongs to a record-tab zone, whose renderer is `useRecordTabZone`; the
+      // schema refuses one anywhere else, so a stack zone never draws one.
       selectZoneContributions(
         contributions,
         zone,
         props as unknown as Readonly<Record<string, unknown>>,
         isVisible,
-      ),
+      ).filter((contribution) => !isForwardContribution(contribution)),
     [contributions, zone, props, isVisible],
   );
 }

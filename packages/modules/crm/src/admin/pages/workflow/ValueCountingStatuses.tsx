@@ -122,7 +122,7 @@ export function ValueCountingStatuses(props: ValueCountingStatusesProps): ReactN
       setNotice(t('value.counting.accepted'));
       return true;
     } catch (failure) {
-      setError(errorMessage(failure, t('workflow.error.save')));
+      setError(errorMessage(failure, t('workflow.error.save'), t));
       return false;
     } finally {
       setBusy(false);

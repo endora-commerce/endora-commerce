@@ -39,7 +39,8 @@ export interface CalendarEntry {
   /** The date of an all-day Event, the same for every reader; `null` for a timed one. */
   allDayDate: DayKey | null;
   /** Where a press leads — an address inside the Admin UI. */
-  href: string;
+  /** Where the entry leads, or `null` when it opens nothing (A-4: a quote the reader may not open). */
+  href: string | null;
   /** The second line of the entry's name: on the page, the Opportunity; on the tab, nothing. */
   context: string | null;
   hasReminder: boolean;

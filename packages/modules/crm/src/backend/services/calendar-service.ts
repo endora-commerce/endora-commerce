@@ -12,11 +12,14 @@ import { orgConstraintFor, type OrgConstraint } from '@endora-commerce/platform/
 import { allDayDateOf } from '../domain/event-time.js';
 import { analyticsScopePredicate } from './analytics-service.js';
 import { actingAdminUserId } from './opportunity-assignment-service.js';
+import type { QuoteLedGuard } from './quote-led-guard.js';
 
 export interface CalendarServiceDeps {
   emFactory: () => EntityManager;
   /** `admin_users`' port — lazy, resolved per call, never captured. */
   adminUsers: AdminUserReadPort;
+  /** `specs/209-quote-led-crm/` research R-13 — which Opportunities are an active quote's. */
+  quoteLed?: Pick<QuoteLedGuard, 'quotesForReader'>;
 }
 
 interface CalendarRow {
@@ -123,7 +126,15 @@ export class CalendarService {
     const page = truncated ? rows.slice(0, CALENDAR_EVENTS_MAX_RESULTS) : rows;
 
     const assigneeIds = [...new Set(page.map((row) => row.assigned_admin_user_id).filter((id): id is string => Boolean(id)))];
-    const assignees = assigneeIds.length > 0 ? await this.deps.adminUsers.findByIds(assigneeIds) : [];
+    const [assignees, quotes] = await Promise.all([
+      assigneeIds.length > 0 ? this.deps.adminUsers.findByIds(assigneeIds) : Promise.resolve([]),
+      this.deps.quoteLed
+        ? this.deps.quoteLed.quotesForReader(
+            this.deps.emFactory(),
+            page.map((row) => row.opportunity_id),
+          )
+        : Promise.resolve(new Map<string, { id?: string; businessId: string }>()),
+    ]);
     const names = new Map(
       assignees.map((admin) => [admin.id, `${admin.firstName} ${admin.lastName}`.trim() || admin.email]),
     );
@@ -131,6 +142,7 @@ export class CalendarService {
     const data: CalendarEvent[] = page.map((row) => {
       const startsAt = new Date(row.starts_at);
       const assigneeId = row.assigned_admin_user_id;
+      const quote = quotes.get(row.opportunity_id);
       return {
         id: row.id,
         name: row.name,
@@ -144,6 +156,7 @@ export class CalendarService {
           number: row.number,
           title: row.title,
           assignee: assigneeId ? { id: assigneeId, name: names.get(assigneeId) ?? '' } : null,
+          ...(quote ? { quoteRequest: quote } : {}),
         },
       };
     });
