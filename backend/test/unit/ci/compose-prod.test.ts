@@ -257,6 +257,42 @@ describe('it hands the backend every generable secret the platform declares', ()
 });
 
 /**
+ * Issue #1393 — a production backend refuses to boot with no mail transport, so
+ * the stack hands it the one input that chooses the console driver on purpose,
+ * and the example says what an empty `SMTP_URL` now costs.
+ *
+ * The example used to say *"Leave SMTP_URL empty to use the console mailer"*:
+ * every transactional e-mail went to the container log and reached nobody, with
+ * nothing telling the operator.
+ */
+describe('it hands the backend a mail transport or an explicit console choice', () => {
+  const ENV_EXAMPLE = readFileSync(join(REPO_ROOT, 'deploy/.env.prod.example'), 'utf8');
+
+  function backendEnv(): string[] {
+    const lines = COMPOSE.split('\n');
+    const start = lines.findIndex((line) => /^x-backend-env:\s*&backend-env\s*$/.test(line));
+    expect(start, 'no `x-backend-env: &backend-env` block').toBeGreaterThan(-1);
+    const end = lines.findIndex((line, index) => index > start && /^\S/.test(line) && !line.startsWith('#'));
+    return lines.slice(start + 1, end === -1 ? undefined : end);
+  }
+
+  it('passes SMTP_URL and MAIL_DRIVER to the backend through `x-backend-env`', () => {
+    const env = backendEnv();
+    expect(env.some((line) => /^ {2}SMTP_URL: \$\{SMTP_URL[:}]/.test(line))).toBe(true);
+    expect(env.some((line) => /^ {2}MAIL_DRIVER: \$\{MAIL_DRIVER[:}]/.test(line))).toBe(true);
+  });
+
+  it('no longer describes an empty SMTP_URL as a working production state', () => {
+    expect(`${COMPOSE}\n${ENV_EXAMPLE}`).not.toMatch(/falls back to a console mailer|to use the console mailer/);
+  });
+
+  it('gives MAIL_DRIVER an empty line, saying production refuses to boot with neither set', () => {
+    expect(ENV_EXAMPLE).toMatch(/^MAIL_DRIVER=$/m);
+    expect(ENV_EXAMPLE).toMatch(/refuses to boot/);
+  });
+});
+
+/**
  * `SETTINGS_SECRET_ENCRYPTION_KEY` is left empty in `deploy/.env.prod.example`,
  * with a comment saying how to generate it and what empty costs.
  *
