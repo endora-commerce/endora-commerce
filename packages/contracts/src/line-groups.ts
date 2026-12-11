@@ -242,11 +242,28 @@ export interface InterleavedSection<T, S> extends LineSection<T> {
   readonly rows: readonly InterleavedRow<T, S>[];
 }
 
+/**
+ * Spec 208 (FR-023 as amended) — the separators a customer reader shows: those
+ * whose section — `groupId`, or `null` for the ungrouped lines — holds one of
+ * `lines`. A separator of an empty group, of a group no line names, or of an
+ * ungrouped section with no line is left out, never moved elsewhere. The one
+ * rule behind the customer reply, the storefront offer and the PDF.
+ */
+export function separatorsInLineSections<S extends { readonly groupId: string | null }>(
+  separators: readonly S[],
+  lines: readonly { readonly groupId?: string | null | undefined }[],
+): S[] {
+  const shown = new Set(lines.map((line) => line.groupId ?? null));
+  return separators.filter((separator) => shown.has(separator.groupId ?? null));
+}
+
 export interface InterleaveSeparatorsOptions {
   /**
    * Leave out the separators of a section holding no line — a group, or the
    * ungrouped section — and the empty group with them: what the customer's
-   * offer and the PDF show (FR-023). The admin keeps them. Default `false`.
+   * offer and the PDF show (FR-023). Such a separator is dropped before it is
+   * placed, so one naming a hidden or unknown group is not re-homed among the
+   * ungrouped lines. The admin keeps them. Default `false`.
    */
   readonly omitEmptyGroups?: boolean;
 }
@@ -265,7 +282,13 @@ export function interleaveSeparators<T, S extends PlaceableSeparator>(
 ): InterleavedSection<T, S>[] {
   const groupIds = new Set(sections.flatMap((section) => (section.group ? [section.group.id] : [])));
   const bySection = new Map<string | null, S[]>();
-  for (const separator of separators) {
+  const placeable = options.omitEmptyGroups
+    ? separatorsInLineSections(
+        separators,
+        sections.flatMap((section) => (section.lines.length > 0 ? [{ groupId: section.group?.id ?? null }] : [])),
+      )
+    : separators;
+  for (const separator of placeable) {
     const key = separator.groupId !== null && groupIds.has(separator.groupId) ? separator.groupId : null;
     const bucket = bySection.get(key) ?? [];
     bucket.push(separator);

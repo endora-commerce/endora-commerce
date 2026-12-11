@@ -136,10 +136,9 @@ export interface GroupedLineRowsProps<T extends GroupableLine> {
 export function GroupedLineRows<T extends GroupableLine>(props: GroupedLineRowsProps<T>): ReactNode {
   const { groups, lines, columnCount, locale, currency, renderRow } = props;
   const sections = arrangeLineGroups(groups, lines);
-  // A separator of a group holding no line is hidden with that group (FR-023);
-  // read as ungrouped it would print among someone else's lines.
-  const shown = new Set(sections.flatMap((section) => (section.lines.length > 0 ? [section.group?.id ?? null] : [])));
-  const separators = (props.separators ?? []).filter((separator) => shown.has(separator.groupId ?? null));
+  // A separator of a section holding no line is hidden with it (FR-023);
+  // `omitEmptyGroups` drops it rather than re-homing it.
+  const separators = props.separators ?? [];
   const placed = interleaveSeparators(sections, separators, { omitEmptyGroups: true });
   const rowsOf = (section: (typeof placed)[number]): ReactNode =>
     section.rows.map((row) =>

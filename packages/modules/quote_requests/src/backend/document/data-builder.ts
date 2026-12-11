@@ -360,19 +360,15 @@ const baseLanguage = (tag: string): string => tag.split('-')[0]!.toLowerCase();
 
 /**
  * Spec 208 (FR-023) — the separators the document prints, in display order:
- * those of a section holding a line, placed as `interleaveSeparators` reads
- * them — a group no longer printed reads as ungrouped, an index past the end
- * as the end — so `lineIndex` counts the lines of `groupId`'s section.
+ * those of a section holding a line (any other is dropped, not re-homed),
+ * placed as `interleaveSeparators` reads them — an index past the end as the
+ * end — so `lineIndex` counts the lines of `groupId`'s section.
  */
 function printedSeparators(
   sections: Parameters<typeof interleaveSeparators>[0],
   separators: readonly QuoteRequestSeparator[],
 ): QuoteRequestSeparator[] {
-  // A separator of a group holding no line is hidden with that group; read as
-  // ungrouped it would print under someone else's heading.
-  const shown = new Set(sections.flatMap((section) => (section.lines.length > 0 ? [section.group?.id ?? null] : [])));
-  const printable = separators.filter((separator) => shown.has(separator.groupId ?? null));
-  return interleaveSeparators(sections, printable, { omitEmptyGroups: true }).flatMap((section) =>
+  return interleaveSeparators(sections, separators, { omitEmptyGroups: true }).flatMap((section) =>
     section.rows.flatMap((row) =>
       row.kind === 'separator'
         ? [

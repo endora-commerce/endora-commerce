@@ -5,6 +5,7 @@ import {
   QUOTE_SEPARATORS_MAX,
   arrangeLineGroups,
   interleaveSeparators,
+  separatorsInLineSections,
   separatorInputSchema,
   flattenSections,
   lineGroupInputSchema,
@@ -332,6 +333,24 @@ describe('208 — interleaveSeparators', () => {
     const sections = arrangeLineGroups([groupA], [{ id: 'a1', groupId: G1 }]);
     const result = interleaveSeparators(sections, [sep('tail', null, 0), sep('lost', G3, 0)], { omitEmptyGroups: true });
     expect(result.map(rowKeys)).toEqual([['line:a1']]);
+  });
+
+  it('with omitEmptyGroups, a separator of a hidden or unknown group is dropped, not re-homed among the ungrouped lines', () => {
+    // The empty group A is not a section at all here (arranged without empty groups).
+    const sections = arrangeLineGroups([groupA, groupB], [{ id: 'b1', groupId: G2 }, { id: 'u1' }]);
+    const separators = [sep('hidden', G1, 0), sep('lost', G3, 0), sep('in-b', G2, 1), sep('su', null, 0)];
+    const result = interleaveSeparators(sections, separators, { omitEmptyGroups: true });
+    expect(result.map(rowKeys)).toEqual([['line:b1', 'sep:in-b'], ['sep:su', 'line:u1']]);
+    // Without the option a separator naming no section still reads as ungrouped (the admin's view).
+    expect(rowKeys(interleaveSeparators(sections, separators).at(-1)!)).toEqual(['sep:hidden', 'sep:lost', 'sep:su', 'line:u1']);
+  });
+
+  it('separatorsInLineSections keeps the separators whose section holds a line — the one rule every customer reader uses', () => {
+    const separators = [sep('a', G1, 0), sep('b', G2, 0), sep('u', null, 0)];
+    expect(separatorsInLineSections(separators, [{ groupId: G2 }]).map((s) => s.id)).toEqual(['b']);
+    expect(separatorsInLineSections(separators, [{ groupId: G1 }, { groupId: null }]).map((s) => s.id)).toEqual(['a', 'u']);
+    expect(separatorsInLineSections(separators, [{}]).map((s) => s.id)).toEqual(['u']);
+    expect(separatorsInLineSections(separators, [])).toEqual([]);
   });
 
   it('answers the sections unchanged, one line row each, with no separator', () => {

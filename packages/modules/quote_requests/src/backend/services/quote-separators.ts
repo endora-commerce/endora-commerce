@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { QuoteRequestSeparator as QuoteRequestSeparatorReply } from '@endora-commerce/contracts';
+import { separatorsInLineSections, type QuoteRequestSeparator as QuoteRequestSeparatorReply } from '@endora-commerce/contracts';
 import { QuoteRequestSeparator } from '../entities/quote-request-separator.entity.js';
 import type { QuoteRequestRevisionSeparator } from '../entities/quote-request-revision.entity.js';
 import type { PlannedLineGroup } from './line-grouping.js';
@@ -69,14 +69,14 @@ export function toSeparatorSnapshot(
 /**
  * The separators a customer reply carries (FR-023 as amended, D2): those of a
  * section holding at least one product line — the customer is shown no empty
- * group, so no heading of one either.
+ * group, so no heading of one either. The rule is the contracts'
+ * `separatorsInLineSections`, which the offer and the PDF apply too.
  */
 export function customerSeparators<S extends Pick<QuoteRequestSeparator, 'groupId'>>(
   separators: readonly S[],
   lines: readonly { readonly groupId?: string | null | undefined }[],
 ): S[] {
-  const sections = new Set(lines.map((line) => line.groupId ?? null));
-  return separators.filter((separator) => sections.has(separator.groupId ?? null));
+  return separatorsInLineSections(separators, lines);
 }
 
 /**
