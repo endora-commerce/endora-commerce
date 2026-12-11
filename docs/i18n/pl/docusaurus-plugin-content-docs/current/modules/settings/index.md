@@ -185,8 +185,10 @@ odczytuje się jak każde `string` lub `string_list`.
 
 Lista wskazująca rekordy jest bardziej rygorystyczna niż zwykła. Zapis jest
 odrzucany z `400 SETTING_VALUE_SHAPE_MISMATCH`, ze wskazaniem pozycji, gdy
-lista powtarza klucz, zawiera więcej niż 50 kluczy albo klucz pusty lub
-dłuższy niż 200 znaków. Zwykłe `string_list` nadal przyjmuje powtórzenia.
+lista powtarza klucz, zawiera więcej niż 50 kluczy albo klucz pusty,
+dłuższy niż 200 znaków lub otoczony białymi znakami; pojedynczy klucz otoczony
+białymi znakami też jest odrzucany, a `''` nadal oznacza „brak”. Zwykłe
+`string_list` nadal przyjmuje powtórzenia.
 
 Czy klucz wskazuje istniejący rekord, rozstrzyga nie `settings`, lecz moduł
 właściciel, walidatorem zapisu (zob. niżej). Moduł źródłowy dostarcza edytor

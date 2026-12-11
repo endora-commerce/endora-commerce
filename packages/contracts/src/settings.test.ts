@@ -145,6 +145,23 @@ describe('valueSchemaForSetting — reference settings', () => {
     expect(list.safeParse(Array.from({ length: 51 }, (_, i) => `k${i}`)).success).toBe(false);
   });
 
+  it('accepts a list entry of exactly 200 characters and refuses one of 201 at its position (T-A)', () => {
+    expect(list.safeParse(['colour', 'x'.repeat(200)]).success).toBe(true);
+    const parsed = list.safeParse(['colour', 'x'.repeat(201)]);
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['1']);
+  });
+
+  it('refuses a whitespace-only or padded key, in a list and as a single key; keeps \'\' as "none" (T-B)', () => {
+    for (const key of [' ', '  colour', 'colour ', '\tsize']) {
+      const parsed = list.safeParse(['size_ok', key]);
+      expect(parsed.success, JSON.stringify(key)).toBe(false);
+      expect(parsed.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['1']);
+      expect(single.safeParse(key).success, JSON.stringify(key)).toBe(false);
+    }
+    expect(single.safeParse('').success).toBe(true);
+  });
+
   it('leaves a setting without a source on its value type’s schema', () => {
     expect(valueSchemaForSetting({ valueType: 'string_list' }).safeParse(['a', 'a', '']).success).toBe(true);
     expect(valueSchemaForSetting({ valueType: 'string', referenceSource: null }).safeParse('x'.repeat(500)).success).toBe(

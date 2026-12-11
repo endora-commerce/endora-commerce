@@ -191,8 +191,10 @@ involved: a reference setting is read like any `string` or `string_list`.
 
 A reference `string_list` is stricter than a plain one. A write is refused
 with `400 SETTING_VALUE_SHAPE_MISMATCH`, naming the position, when the list
-repeats a key, holds more than 50 keys, or holds an empty key or one longer
-than 200 characters. A plain `string_list` still accepts repeats.
+repeats a key, holds more than 50 keys, or holds an empty key, one longer
+than 200 characters or one padded with whitespace; a single reference key is
+refused when padded too, while `''` stays "none". A plain `string_list` still
+accepts repeats.
 
 Whether a key names a record is not `settings`' question: the owning module
 answers it with a write validator (see below). The source module contributes

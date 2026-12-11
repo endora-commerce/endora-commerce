@@ -60,12 +60,21 @@ export const REFERENCE_KEY_MAX_LENGTH = 200;
 export const REFERENCE_LIST_MAX_ENTRIES = 50;
 
 /**
+ * A key as it is stored: what the operator chose, so never padded and never
+ * blank. Whitespace around a key would make two spellings of one record.
+ */
+const referenceKeySchema = z
+  .string()
+  .max(REFERENCE_KEY_MAX_LENGTH)
+  .refine((key) => key.trim() === key, { message: 'A key has no leading or trailing whitespace.' });
+
+/**
  * An ordered list of distinct, non-empty keys. A duplicate is refused and named
  * at its own position, because the list is an order the operator chose and a
  * repeated key has no place in it.
  */
 const referenceListSchema = z
-  .array(z.string().min(1).max(REFERENCE_KEY_MAX_LENGTH))
+  .array(referenceKeySchema.refine((key) => key !== '', { message: 'A key is not empty.' }))
   .max(REFERENCE_LIST_MAX_ENTRIES)
   .superRefine((keys, ctx) => {
     const seen = new Set<string>();
@@ -83,14 +92,15 @@ const referenceListSchema = z
  * declares `referenceSource` (`specs/208-quote-line-editing/` Q-11, Q-17). Its
  * value names records of another module by their stable key: a `string` holds
  * one key of at most 200 characters (`''` = none), and a `string_list` an
- * ordered list of at most 50 distinct, non-empty keys.
+ * ordered list of at most 50 distinct, non-empty keys. A key is never padded
+ * with whitespace, nor whitespace only.
  */
 export function valueSchemaForSetting(setting: {
   readonly valueType: SettingValueType;
   readonly referenceSource?: string | null;
 }): z.ZodType<unknown> {
   if (setting.referenceSource) {
-    if (setting.valueType === 'string') return z.string().max(REFERENCE_KEY_MAX_LENGTH);
+    if (setting.valueType === 'string') return referenceKeySchema;
     if (setting.valueType === 'string_list') return referenceListSchema;
   }
   return valueSchemaForType(setting.valueType);

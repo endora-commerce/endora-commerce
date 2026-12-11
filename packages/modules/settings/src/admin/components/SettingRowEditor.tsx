@@ -588,12 +588,27 @@ export function effectiveSource(
   return 'default';
 }
 
-export function parseValue(
-  valueType: SettingDto['valueType'],
+/**
+ * The value a row's draft text saves as. A reference `string_list`
+ * (`specs/208-quote-line-editing/` Q-17) is the JSON array text its picker
+ * wrote, so keys are never split on commas; an unparsable draft is sent as is,
+ * and the server refuses it. Every other setting reads as {@link parseValue}.
+ */
+export function parseDraft(
+  setting: Pick<SettingDto, 'valueType' | 'referenceSource'>,
   text: string,
-  /** The setting's `referenceSource`: set, a `string_list` draft is JSON array text. */
-  referenceSource?: string | null,
 ): unknown {
+  if (setting.referenceSource && setting.valueType === 'string_list') {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  }
+  return parseValue(setting.valueType, text);
+}
+
+export function parseValue(valueType: SettingDto['valueType'], text: string): unknown {
   switch (valueType) {
     case 'string':
     case 'secret':
@@ -605,16 +620,6 @@ export function parseValue(
     case 'boolean':
       return text === 'true';
     case 'string_list':
-      // A reference setting's draft is the JSON array text its picker wrote
-      // (`specs/208-quote-line-editing/` Q-17): keys are never split on commas.
-      // An unparsable draft is sent as is, and the server refuses it.
-      if (referenceSource) {
-        try {
-          return JSON.parse(text);
-        } catch {
-          return text;
-        }
-      }
       return text
         .split(',')
         .map((s) => s.trim())

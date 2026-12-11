@@ -7,7 +7,7 @@ import { passthroughBundle, renderWithI18n } from '../../helpers/render-with-i18
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import {
   SettingRowEditor,
-  parseValue,
+  parseDraft,
   type SettingDraft,
 } from '../../../../packages/modules/settings/src/admin/components/SettingRowEditor';
 
@@ -166,14 +166,14 @@ describe('SettingRowEditor — a reference setting', () => {
     renderRow({ onChange });
     fireEvent.click(await screen.findByRole('button', { name: 'probe-change' }));
     expect(onChange).toHaveBeenCalledWith({ text: '["size","colour","weight"]' });
-    expect(parseValue('string_list', '["size","colour","weight"]', 'demo_source.thing')).toEqual([
+    expect(parseDraft({ valueType: 'string_list', referenceSource: 'demo_source.thing' }, '["size","colour","weight"]')).toEqual([
       'size',
       'colour',
       'weight',
     ]);
-    expect(parseValue('string', 'colour', 'demo_source.thing')).toBe('colour');
+    expect(parseDraft({ valueType: 'string', referenceSource: 'demo_source.thing' }, 'colour')).toBe('colour');
     // A plain string_list keeps its typed, comma-separated form.
-    expect(parseValue('string_list', 'a, b', null)).toEqual(['a', 'b']);
+    expect(parseDraft({ valueType: 'string_list', referenceSource: null }, 'a, b')).toEqual(['a', 'b']);
 
     const single = vi.fn();
     renderRow({

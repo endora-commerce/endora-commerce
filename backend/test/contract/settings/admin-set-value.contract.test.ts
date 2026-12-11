@@ -466,6 +466,8 @@ describe('admin set value (T030)', () => {
     ['51 entries', Array.from({ length: 51 }, (_, i) => `key_${i}`)],
     ['an entry over 200 characters', ['x'.repeat(201)]],
     ['an empty entry', ['']],
+    ['a whitespace-only entry', [' ']],
+    ['a padded entry', ['colour ']],
     ['a string instead of a list', 'colour,size'],
   ])('refuses %s with 400 and stores nothing', async (_case, value) => {
     const r = await putColumns(value);

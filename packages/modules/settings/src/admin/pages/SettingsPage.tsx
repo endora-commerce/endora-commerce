@@ -26,7 +26,7 @@ import {
   computeVersion,
   deriveDisplayValue,
   isDraftDirty,
-  parseValue,
+  parseDraft,
   type SettingDraft,
 } from '../components/SettingRowEditor.js';
 import { SettingsSectionTabs } from '../components/SettingsSectionTabs.js';
@@ -322,7 +322,7 @@ export function SettingsPage(): ReactNode {
       if (!draft || !s.confirmation) continue;
       let value: unknown;
       try {
-        value = parseValue(s.valueType, draft.text, s.referenceSource);
+        value = parseDraft(s, draft.text);
       } catch {
         continue; // the save below reports the unparsable value
       }
@@ -356,7 +356,7 @@ export function SettingsPage(): ReactNode {
       const draft = drafts[s.code];
       if (!draft) continue;
       try {
-        const value = parseValue(s.valueType, draft.text, s.referenceSource);
+        const value = parseDraft(s, draft.text);
         const expectedVersion = computeVersion(s);
         if (channelContext === null) {
           await settingsClient.setValue(s.code, {
