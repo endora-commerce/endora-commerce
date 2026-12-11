@@ -147,8 +147,9 @@ describe('document_templates — quote line description detail migration (208 T0
         [off, absent, atMax],
       ]);
       expect(after.rows).toEqual(before.rows);
-      const named = notices.find((message) => message.includes('left without the line description')) ?? '';
-      for (const id of [off, absent, atMax]) expect(named).toContain(id);
+      const named = notices.find((message) => message.includes('left without the line description'));
+      expect(named, notices.join('\n')).toBeDefined();
+      for (const id of [off, absent, atMax]) expect(named!).toContain(id);
     } finally {
       await client.query('rollback').catch(() => undefined);
       await client.end();
