@@ -7,7 +7,7 @@ import {
   type ProjectStageEntryNote,
   type ProjectTasksResponse,
   type StageTaskDefinition,
-  type SupportedLanguage,
+  type TranslationLanguage,
   type TaskRecord,
   type TaskSummary,
 } from '@endora-commerce/contracts';
@@ -260,7 +260,7 @@ export class StageTaskService {
    * as the Tasks workflow names it, in `language`; *closed* is the record's own
    * `closed` (`specs/165-task-management/` research R-1).
    */
-  async tasksByStage(projectId: string, language: SupportedLanguage): Promise<ProjectTasksResponse> {
+  async tasksByStage(projectId: string, language: TranslationLanguage): Promise<ProjectTasksResponse> {
     const visible = await this.deps.access.loadVisible(projectId);
     if (!this.deps.tasks.present() || !(await this.deps.access.callerHolds('tasks:read'))) {
       return { tasksAvailable: false, stages: [] };
