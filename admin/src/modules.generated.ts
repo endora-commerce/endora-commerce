@@ -33,58 +33,59 @@
 
 import type { AdminContributions } from '@endora-commerce/admin-kit/contributions';
 
-import { contributions as contributions0 } from '@endora-commerce/mod-admin-roles/admin';
-import { contributions as contributions1 } from '@endora-commerce/mod-admin-search/admin';
-import { contributions as contributions2 } from '@endora-commerce/mod-admin-users/admin';
-import { contributions as contributions3 } from '@endora-commerce/mod-analytics/admin';
-import { contributions as contributions4 } from '@endora-commerce/mod-api-keys/admin';
-import { contributions as contributions5 } from '@endora-commerce/mod-assets-library/admin';
-import { contributions as contributions6 } from '@endora-commerce/mod-audit-logs/admin';
-import { contributions as contributions7 } from '@endora-commerce/mod-blog/admin';
-import { contributions as contributions8 } from '@endora-commerce/mod-carts/admin';
-import { contributions as contributions9 } from '@endora-commerce/mod-catalog/admin';
-import { contributions as contributions10 } from '@endora-commerce/mod-cms/admin';
-import { contributions as contributions11 } from '@endora-commerce/mod-comparisons/admin';
-import { contributions as contributions12 } from '@endora-commerce/mod-credentials/admin';
-import { contributions as contributions13 } from '@endora-commerce/mod-credit-limits/admin';
-import { contributions as contributions14 } from '@endora-commerce/mod-crm/admin';
-import { contributions as contributions15 } from '@endora-commerce/mod-custom-fields/admin';
-import { contributions as contributions16 } from '@endora-commerce/mod-customer-accounts/admin';
-import { contributions as contributions17 } from '@endora-commerce/mod-customers/admin';
-import { contributions as contributions18 } from '@endora-commerce/mod-delivery-methods/admin';
-import { contributions as contributions19 } from '@endora-commerce/mod-dictionaries/admin';
-import { contributions as contributions20 } from '@endora-commerce/mod-document-templates/admin';
-import { contributions as contributions21 } from '@endora-commerce/mod-forms/admin';
-import { contributions as contributions22 } from '@endora-commerce/mod-google-analytics/admin';
-import { contributions as contributions23 } from '@endora-commerce/mod-import-export/admin';
-import { contributions as contributions24 } from '@endora-commerce/mod-inventory/admin';
-import { contributions as contributions25 } from '@endora-commerce/mod-invoice-ledger/admin';
-import { contributions as contributions26 } from '@endora-commerce/mod-invoices/admin';
-import { contributions as contributions27 } from '@endora-commerce/mod-linkedin-ads/admin';
-import { contributions as contributions28 } from '@endora-commerce/mod-megamenu/admin';
-import { contributions as contributions29 } from '@endora-commerce/mod-meta-ads/admin';
-import { contributions as contributions30 } from '@endora-commerce/mod-mfa/admin';
-import { contributions as contributions31 } from '@endora-commerce/mod-newsletter/admin';
-import { contributions as contributions32 } from '@endora-commerce/mod-orders/admin';
-import { contributions as contributions33 } from '@endora-commerce/mod-organizations/admin';
-import { contributions as contributions34 } from '@endora-commerce/mod-payment-methods/admin';
-import { contributions as contributions35 } from '@endora-commerce/mod-payments/admin';
-import { contributions as contributions36 } from '@endora-commerce/mod-price-lists/admin';
-import { contributions as contributions37 } from '@endora-commerce/mod-product-feeds/admin';
-import { contributions as contributions38 } from '@endora-commerce/mod-projects/admin';
-import { contributions as contributions39 } from '@endora-commerce/mod-promotions/admin';
-import { contributions as contributions40 } from '@endora-commerce/mod-pwa/admin';
-import { contributions as contributions41 } from '@endora-commerce/mod-quick-order/admin';
-import { contributions as contributions42 } from '@endora-commerce/mod-quote-requests/admin';
-import { contributions as contributions43 } from '@endora-commerce/mod-related-payers/admin';
-import { contributions as contributions44 } from '@endora-commerce/mod-returns/admin';
-import { contributions as contributions45 } from '@endora-commerce/mod-sales-channels/admin';
-import { contributions as contributions46 } from '@endora-commerce/mod-seo/admin';
-import { contributions as contributions47 } from '@endora-commerce/mod-settings/admin';
-import { contributions as contributions48 } from '@endora-commerce/mod-tasks/admin';
-import { contributions as contributions49 } from '@endora-commerce/mod-taxes/admin';
-import { contributions as contributions50 } from '@endora-commerce/mod-transactional-emails/admin';
-import { contributions as contributions51 } from '@endora-commerce/mod-webhooks/admin';
+import { contributions as contributions0 } from '@endora-commerce/mod-i18n/admin';
+import { contributions as contributions1 } from '@endora-commerce/mod-admin-roles/admin';
+import { contributions as contributions2 } from '@endora-commerce/mod-admin-search/admin';
+import { contributions as contributions3 } from '@endora-commerce/mod-admin-users/admin';
+import { contributions as contributions4 } from '@endora-commerce/mod-analytics/admin';
+import { contributions as contributions5 } from '@endora-commerce/mod-api-keys/admin';
+import { contributions as contributions6 } from '@endora-commerce/mod-assets-library/admin';
+import { contributions as contributions7 } from '@endora-commerce/mod-audit-logs/admin';
+import { contributions as contributions8 } from '@endora-commerce/mod-blog/admin';
+import { contributions as contributions9 } from '@endora-commerce/mod-carts/admin';
+import { contributions as contributions10 } from '@endora-commerce/mod-catalog/admin';
+import { contributions as contributions11 } from '@endora-commerce/mod-cms/admin';
+import { contributions as contributions12 } from '@endora-commerce/mod-comparisons/admin';
+import { contributions as contributions13 } from '@endora-commerce/mod-credentials/admin';
+import { contributions as contributions14 } from '@endora-commerce/mod-credit-limits/admin';
+import { contributions as contributions15 } from '@endora-commerce/mod-crm/admin';
+import { contributions as contributions16 } from '@endora-commerce/mod-custom-fields/admin';
+import { contributions as contributions17 } from '@endora-commerce/mod-customer-accounts/admin';
+import { contributions as contributions18 } from '@endora-commerce/mod-customers/admin';
+import { contributions as contributions19 } from '@endora-commerce/mod-delivery-methods/admin';
+import { contributions as contributions20 } from '@endora-commerce/mod-dictionaries/admin';
+import { contributions as contributions21 } from '@endora-commerce/mod-document-templates/admin';
+import { contributions as contributions22 } from '@endora-commerce/mod-forms/admin';
+import { contributions as contributions23 } from '@endora-commerce/mod-google-analytics/admin';
+import { contributions as contributions24 } from '@endora-commerce/mod-import-export/admin';
+import { contributions as contributions25 } from '@endora-commerce/mod-inventory/admin';
+import { contributions as contributions26 } from '@endora-commerce/mod-invoice-ledger/admin';
+import { contributions as contributions27 } from '@endora-commerce/mod-invoices/admin';
+import { contributions as contributions28 } from '@endora-commerce/mod-linkedin-ads/admin';
+import { contributions as contributions29 } from '@endora-commerce/mod-megamenu/admin';
+import { contributions as contributions30 } from '@endora-commerce/mod-meta-ads/admin';
+import { contributions as contributions31 } from '@endora-commerce/mod-mfa/admin';
+import { contributions as contributions32 } from '@endora-commerce/mod-newsletter/admin';
+import { contributions as contributions33 } from '@endora-commerce/mod-orders/admin';
+import { contributions as contributions34 } from '@endora-commerce/mod-organizations/admin';
+import { contributions as contributions35 } from '@endora-commerce/mod-payment-methods/admin';
+import { contributions as contributions36 } from '@endora-commerce/mod-payments/admin';
+import { contributions as contributions37 } from '@endora-commerce/mod-price-lists/admin';
+import { contributions as contributions38 } from '@endora-commerce/mod-product-feeds/admin';
+import { contributions as contributions39 } from '@endora-commerce/mod-projects/admin';
+import { contributions as contributions40 } from '@endora-commerce/mod-promotions/admin';
+import { contributions as contributions41 } from '@endora-commerce/mod-pwa/admin';
+import { contributions as contributions42 } from '@endora-commerce/mod-quick-order/admin';
+import { contributions as contributions43 } from '@endora-commerce/mod-quote-requests/admin';
+import { contributions as contributions44 } from '@endora-commerce/mod-related-payers/admin';
+import { contributions as contributions45 } from '@endora-commerce/mod-returns/admin';
+import { contributions as contributions46 } from '@endora-commerce/mod-sales-channels/admin';
+import { contributions as contributions47 } from '@endora-commerce/mod-seo/admin';
+import { contributions as contributions48 } from '@endora-commerce/mod-settings/admin';
+import { contributions as contributions49 } from '@endora-commerce/mod-tasks/admin';
+import { contributions as contributions50 } from '@endora-commerce/mod-taxes/admin';
+import { contributions as contributions51 } from '@endora-commerce/mod-transactional-emails/admin';
+import { contributions as contributions52 } from '@endora-commerce/mod-webhooks/admin';
 
 /** One module's contribution set, keyed by the module id that shipped it. */
 export interface AdminRegistryEntry {
@@ -93,56 +94,57 @@ export interface AdminRegistryEntry {
 }
 
 export const MODULE_ADMIN_CONTRIBUTIONS: readonly AdminRegistryEntry[] = [
-  { moduleId: 'admin_roles', contributions: contributions0 },
-  { moduleId: 'admin_search', contributions: contributions1 },
-  { moduleId: 'admin_users', contributions: contributions2 },
-  { moduleId: 'analytics', contributions: contributions3 },
-  { moduleId: 'api_keys', contributions: contributions4 },
-  { moduleId: 'assets_library', contributions: contributions5 },
-  { moduleId: 'audit_logs', contributions: contributions6 },
-  { moduleId: 'blog', contributions: contributions7 },
-  { moduleId: 'carts', contributions: contributions8 },
-  { moduleId: 'catalog', contributions: contributions9 },
-  { moduleId: 'cms', contributions: contributions10 },
-  { moduleId: 'comparisons', contributions: contributions11 },
-  { moduleId: 'credentials', contributions: contributions12 },
-  { moduleId: 'credit_limits', contributions: contributions13 },
-  { moduleId: 'crm', contributions: contributions14 },
-  { moduleId: 'custom_fields', contributions: contributions15 },
-  { moduleId: 'customer_accounts', contributions: contributions16 },
-  { moduleId: 'customers', contributions: contributions17 },
-  { moduleId: 'delivery_methods', contributions: contributions18 },
-  { moduleId: 'dictionaries', contributions: contributions19 },
-  { moduleId: 'document_templates', contributions: contributions20 },
-  { moduleId: 'forms', contributions: contributions21 },
-  { moduleId: 'google_analytics', contributions: contributions22 },
-  { moduleId: 'import_export', contributions: contributions23 },
-  { moduleId: 'inventory', contributions: contributions24 },
-  { moduleId: 'invoice_ledger', contributions: contributions25 },
-  { moduleId: 'invoices', contributions: contributions26 },
-  { moduleId: 'linkedin_ads', contributions: contributions27 },
-  { moduleId: 'megamenu', contributions: contributions28 },
-  { moduleId: 'meta_ads', contributions: contributions29 },
-  { moduleId: 'mfa', contributions: contributions30 },
-  { moduleId: 'newsletter', contributions: contributions31 },
-  { moduleId: 'orders', contributions: contributions32 },
-  { moduleId: 'organizations', contributions: contributions33 },
-  { moduleId: 'payment_methods', contributions: contributions34 },
-  { moduleId: 'payments', contributions: contributions35 },
-  { moduleId: 'price_lists', contributions: contributions36 },
-  { moduleId: 'product_feeds', contributions: contributions37 },
-  { moduleId: 'projects', contributions: contributions38 },
-  { moduleId: 'promotions', contributions: contributions39 },
-  { moduleId: 'pwa', contributions: contributions40 },
-  { moduleId: 'quick_order', contributions: contributions41 },
-  { moduleId: 'quote_requests', contributions: contributions42 },
-  { moduleId: 'related_payers', contributions: contributions43 },
-  { moduleId: 'returns', contributions: contributions44 },
-  { moduleId: 'sales_channels', contributions: contributions45 },
-  { moduleId: 'seo', contributions: contributions46 },
-  { moduleId: 'settings', contributions: contributions47 },
-  { moduleId: 'tasks', contributions: contributions48 },
-  { moduleId: 'taxes', contributions: contributions49 },
-  { moduleId: 'transactional_emails', contributions: contributions50 },
-  { moduleId: 'webhooks', contributions: contributions51 },
+  { moduleId: '_i18n', contributions: contributions0 },
+  { moduleId: 'admin_roles', contributions: contributions1 },
+  { moduleId: 'admin_search', contributions: contributions2 },
+  { moduleId: 'admin_users', contributions: contributions3 },
+  { moduleId: 'analytics', contributions: contributions4 },
+  { moduleId: 'api_keys', contributions: contributions5 },
+  { moduleId: 'assets_library', contributions: contributions6 },
+  { moduleId: 'audit_logs', contributions: contributions7 },
+  { moduleId: 'blog', contributions: contributions8 },
+  { moduleId: 'carts', contributions: contributions9 },
+  { moduleId: 'catalog', contributions: contributions10 },
+  { moduleId: 'cms', contributions: contributions11 },
+  { moduleId: 'comparisons', contributions: contributions12 },
+  { moduleId: 'credentials', contributions: contributions13 },
+  { moduleId: 'credit_limits', contributions: contributions14 },
+  { moduleId: 'crm', contributions: contributions15 },
+  { moduleId: 'custom_fields', contributions: contributions16 },
+  { moduleId: 'customer_accounts', contributions: contributions17 },
+  { moduleId: 'customers', contributions: contributions18 },
+  { moduleId: 'delivery_methods', contributions: contributions19 },
+  { moduleId: 'dictionaries', contributions: contributions20 },
+  { moduleId: 'document_templates', contributions: contributions21 },
+  { moduleId: 'forms', contributions: contributions22 },
+  { moduleId: 'google_analytics', contributions: contributions23 },
+  { moduleId: 'import_export', contributions: contributions24 },
+  { moduleId: 'inventory', contributions: contributions25 },
+  { moduleId: 'invoice_ledger', contributions: contributions26 },
+  { moduleId: 'invoices', contributions: contributions27 },
+  { moduleId: 'linkedin_ads', contributions: contributions28 },
+  { moduleId: 'megamenu', contributions: contributions29 },
+  { moduleId: 'meta_ads', contributions: contributions30 },
+  { moduleId: 'mfa', contributions: contributions31 },
+  { moduleId: 'newsletter', contributions: contributions32 },
+  { moduleId: 'orders', contributions: contributions33 },
+  { moduleId: 'organizations', contributions: contributions34 },
+  { moduleId: 'payment_methods', contributions: contributions35 },
+  { moduleId: 'payments', contributions: contributions36 },
+  { moduleId: 'price_lists', contributions: contributions37 },
+  { moduleId: 'product_feeds', contributions: contributions38 },
+  { moduleId: 'projects', contributions: contributions39 },
+  { moduleId: 'promotions', contributions: contributions40 },
+  { moduleId: 'pwa', contributions: contributions41 },
+  { moduleId: 'quick_order', contributions: contributions42 },
+  { moduleId: 'quote_requests', contributions: contributions43 },
+  { moduleId: 'related_payers', contributions: contributions44 },
+  { moduleId: 'returns', contributions: contributions45 },
+  { moduleId: 'sales_channels', contributions: contributions46 },
+  { moduleId: 'seo', contributions: contributions47 },
+  { moduleId: 'settings', contributions: contributions48 },
+  { moduleId: 'tasks', contributions: contributions49 },
+  { moduleId: 'taxes', contributions: contributions50 },
+  { moduleId: 'transactional_emails', contributions: contributions51 },
+  { moduleId: 'webhooks', contributions: contributions52 },
 ];
