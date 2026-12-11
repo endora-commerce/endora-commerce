@@ -524,10 +524,12 @@ odrzucana z powodu brakującej treści i nie zwraca ostrzeżeń, tak jak przy im
 **Pola niestandardowe produktu to wartości jego atrybutów.** `setCustomFieldValues` przekazuje
 Twojej funkcji `merge` bieżące `attributeValues` produktu i zapisuje to, co ona zwróci, w jednym
 wpisie `product.update`; klucz, którego w wyniku nie ma, zostaje usunięty. W odróżnieniu od innych
-encji katalog sam sprawdza wynik, regułami edycji w panelu: każdy zmieniony klucz należy do
-zestawu atrybutów produktu (`400 ATTRIBUTE_VALUE_REJECTED`), wymagane atrybuty zestawu zachowują
-wartość (`400 ATTRIBUTE_VALUES_REQUIRED`), a ani cena (`400 PRICE_SET_IN_PRICE_BOOKS`), ani
-atrybut treści Page Buildera (`400 ATTRIBUTE_VALUE_REJECTED`) nie są przyjmowane.
+encji katalog sam sprawdza wynik, regułami edycji w panelu: każdy zmieniony klucz, którego produkt
+jeszcze nie ma, należy do jego zestawu atrybutów (`400 ATTRIBUTE_VALUE_REJECTED`), wymagane
+atrybuty zestawu zachowują wartość (`400 ATTRIBUTE_VALUES_REQUIRED`), a ani cena
+(`400 PRICE_SET_IN_PRICE_BOOKS`), ani atrybut treści Page Buildera (`400 ATTRIBUTE_VALUE_REJECTED`)
+nie są przyjmowane. Klucz spoza zestawu, który produkt już ma zapisany — np. pozostały po zmianie
+zestawu atrybutów — nadal można zmieniać.
 
 **Wartości w zakresach.** `applyScopedValues` zapisuje komórki — pole w zakresie globalnym, kanału
 albo kanału i języka — dokładnie tak, jak zawsze robił to port konektorów: zmieniają się tylko

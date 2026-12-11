@@ -3538,10 +3538,11 @@ export interface CatalogProductCommandPort {
    * `product.update` Command with the admin `PATCH`'s entry (research R-19.2).
    *
    * **Unlike the other hosts, the owner validates what `merge` answers**, with the rules of the
-   * admin `PATCH`'s `attributeValues`: every changed key belongs to the product's attribute set
-   * (`400 ATTRIBUTE_VALUE_REJECTED`), the set's required attributes keep a value
+   * admin `PATCH`'s `attributeValues`: every changed key new to the product belongs to its
+   * attribute set (`400 ATTRIBUTE_VALUE_REJECTED`), the set's required attributes keep a value
    * (`400 ATTRIBUTE_VALUES_REQUIRED`), no price key (`400 PRICE_SET_IN_PRICE_BOOKS`) and no
-   * content attribute (`400 ATTRIBUTE_VALUE_REJECTED`).
+   * content attribute (`400 ATTRIBUTE_VALUE_REJECTED`). A key the product already holds outside
+   * its set, such as one left behind by an attribute set swap, may still change.
    * `CustomFieldValuePort.validateAndMerge('product', …)` is not the validator: its `required`
    * rule spans every product attribute, not the product's set. A refusal `merge` throws
    * propagates unchanged and writes nothing.
