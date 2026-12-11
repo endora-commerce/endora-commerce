@@ -116,7 +116,8 @@ export function buildFieldValidator(
  * provider descriptor and applying write-only secret semantics (FR-015):
  *
  *  - a secret field submitted blank / omitted / equal to the `[redacted]` mask
- *    keeps the existing envelope; a non-empty secret is re-encrypted;
+ *    keeps the existing envelope; a non-empty secret is encrypted for
+ *    `configurationId` and its own field key;
  *  - a non-secret field absent from `submitted` keeps its existing value (so a
  *    partial update need not resend every field);
  *  - required fields must be present and non-empty (per-field error otherwise);
@@ -133,9 +134,11 @@ export function buildPersistableValues(opts: {
   fields: FieldDefinition[];
   submitted: Record<string, unknown>;
   existing: Record<string, unknown>;
+  /** The id of the row the values are stored in, which a new secret is sealed for. */
+  configurationId: string;
   secretEncryptionKey: string | undefined;
 }): BuildValuesResult {
-  const { fields, submitted, existing, secretEncryptionKey } = opts;
+  const { fields, submitted, existing, configurationId, secretEncryptionKey } = opts;
   const values: Record<string, unknown> = {};
   const errors: FieldError[] = [];
   const secretsToReenter: SecretToReenter[] = [];
@@ -157,7 +160,11 @@ export function buildPersistableValues(opts: {
       const raw = submitted[field.key];
       const providesNew = typeof raw === 'string' && raw.length > 0 && raw !== SECRET_MASK;
       if (providesNew) {
-        values[field.key] = encryptSecretValue(raw, secretEncryptionKey);
+        values[field.key] = encryptSecretValue(
+          raw,
+          { configurationId, field: field.key },
+          secretEncryptionKey,
+        );
       } else if (secretValueIsSet(existing[field.key])) {
         if (movedEndpoints.length > 0) {
           secretsToReenter.push({ field: field.key, label: field.label, endpoints: movedEndpoints });

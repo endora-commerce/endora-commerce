@@ -147,6 +147,7 @@ export class CredentialsService {
           ? withSecretKeyRefusal(() =>
               decryptSecretValue(
                 stored,
+                { configurationId: entity.id, field: field.key },
                 this.deps.secretEncryptionKey,
                 this.deps.previousSecretEncryptionKeys ?? [],
               ),
