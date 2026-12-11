@@ -1803,5 +1803,11 @@
   "settingsAttributeInput.emptySingleHint": "With no attribute chosen, the per-kind summary stays hidden.",
   "settingsAttributeInput.moved": "{name} moved to position {index} of {total}.",
   "settingsAttributeInput.atStart": "{name} is already first.",
-  "settingsAttributeInput.atEnd": "{name} is already last."
+  "settingsAttributeInput.atEnd": "{name} is already last.",
+  "settingsAttributeInput.reorder.instructions": "Press space to pick this attribute up, then use arrow up and arrow down to move it. Press space again to drop it, or escape to cancel.",
+  "settingsAttributeInput.reorder.handle": "Reorder {name}, position {index} of {total}",
+  "settingsAttributeInput.reorder.grabbed": "Grabbed {name}. Position {index} of {total}.",
+  "settingsAttributeInput.reorder.moving": "{name}, position {index} of {total}.",
+  "settingsAttributeInput.reorder.dropped": "{name} dropped. Now at position {index} of {total}.",
+  "settingsAttributeInput.reorder.cancelled": "Reorder cancelled. {name} is back at position {index}."
 }

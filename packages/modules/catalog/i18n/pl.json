@@ -1803,5 +1803,11 @@
   "settingsAttributeInput.emptySingleHint": "Bez wybranego atrybutu podsumowanie według rodzaju pozostaje ukryte.",
   "settingsAttributeInput.moved": "{name} przeniesiono na pozycję {index} z {total}.",
   "settingsAttributeInput.atStart": "{name} jest już pierwszy.",
-  "settingsAttributeInput.atEnd": "{name} jest już ostatni."
+  "settingsAttributeInput.atEnd": "{name} jest już ostatni.",
+  "settingsAttributeInput.reorder.instructions": "Naciśnij spację, aby podnieść ten atrybut, a następnie przesuwaj go strzałkami w górę i w dół. Naciśnij spację ponownie, aby go upuścić, lub Escape, aby anulować.",
+  "settingsAttributeInput.reorder.handle": "Zmień kolejność: {name}, pozycja {index} z {total}",
+  "settingsAttributeInput.reorder.grabbed": "Podniesiono {name}. Pozycja {index} z {total}.",
+  "settingsAttributeInput.reorder.moving": "{name}, pozycja {index} z {total}.",
+  "settingsAttributeInput.reorder.dropped": "Upuszczono {name}. Teraz na pozycji {index} z {total}.",
+  "settingsAttributeInput.reorder.cancelled": "Anulowano zmianę kolejności. {name} wraca na pozycję {index}."
 }

@@ -135,11 +135,26 @@ describe('AttributeReferenceInput', () => {
     up.focus();
     await user.keyboard('{Enter}');
     expect(onReport).toHaveBeenLastCalledWith(['colour', 'material_note', 'features']);
+    // The live region says the move with its real position, never a raw placeholder.
+    await waitFor(() =>
+      expect(document.body.textContent).toContain('Material note moved to position 2 of 3.'),
+    );
     await user.click(screen.getByRole('button', { name: 'Move Colour down, 1 of 3' }));
     expect(onReport).toHaveBeenLastCalledWith(['material_note', 'colour', 'features']);
 
     await user.click(screen.getByRole('button', { name: 'Remove Colour' }));
     expect(onReport).toHaveBeenLastCalledWith(['material_note', 'features']);
+  });
+
+  it('multiple: each chosen row has a keyboard reorder handle named with its position', async () => {
+    renderInput({ value: ['colour', 'size'] });
+    await screen.findByRole('searchbox');
+    const handle = screen.getByRole('button', { name: 'Reorder Size, position 2 of 2' });
+    expect(handle.getAttribute('aria-describedby')).toBeTruthy();
+    expect(document.getElementById(handle.getAttribute('aria-describedby')!)?.textContent).toBe(
+      EN['settingsAttributeInput.reorder.instructions'],
+    );
+    expect(handle.closest('li')?.getAttribute('draggable')).toBe('true');
   });
 
   it('single + single_select: offers only single-select attributes, and Clear sends an empty string', async () => {

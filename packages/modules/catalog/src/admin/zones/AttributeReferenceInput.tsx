@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
-import { AlertTriangle, ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, GripVertical, Plus, X } from 'lucide-react';
 import { apiAttributeTypeOf, type AdminZoneProps, type AttributeValueType } from '@endora-commerce/contracts';
 import { ReorderAnnouncer, useReorderList, type ReorderLabels } from '@endora-commerce/admin-kit/components';
 import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -54,6 +54,7 @@ export default function AttributeReferenceInput(props: AdminZoneProps<'settings.
   const t = useTranslation('catalog');
   const language = useContext(AppLanguageContext)?.language ?? 'en';
   const searchId = useId();
+  const instructionsId = useId();
   const [attributes, setAttributes] = useState<readonly AttributeRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState('');
@@ -92,14 +93,14 @@ export default function AttributeReferenceInput(props: AdminZoneProps<'settings.
 
   const reorderLabels = useMemo<ReorderLabels>(
     () => ({
-      grabbed: (c) => t('settingsAttributeInput.moved', { ...c }),
-      moving: (c) => t('settingsAttributeInput.moved', { ...c }),
-      dropped: (c) => t('settingsAttributeInput.moved', { ...c }),
-      cancelled: (c) => t('settingsAttributeInput.moved', { ...c }),
+      grabbed: (c) => t('settingsAttributeInput.reorder.grabbed', { ...c }),
+      moving: (c) => t('settingsAttributeInput.reorder.moving', { ...c }),
+      dropped: (c) => t('settingsAttributeInput.reorder.dropped', { ...c }),
+      cancelled: (c) => t('settingsAttributeInput.reorder.cancelled', { ...c }),
       moved: (c) => t('settingsAttributeInput.moved', { ...c }),
       atStart: (c) => t('settingsAttributeInput.atStart', { ...c }),
       atEnd: (c) => t('settingsAttributeInput.atEnd', { ...c }),
-      handle: (c) => c.name,
+      handle: (c) => t('settingsAttributeInput.reorder.handle', { ...c }),
     }),
     [t],
   );
@@ -110,6 +111,7 @@ export default function AttributeReferenceInput(props: AdminZoneProps<'settings.
     onReorder: (next) => reportKeys(next.map((entry) => entry.key)),
     labels: reorderLabels,
     disabled: readOnly || !multiple,
+    instructionsId,
   });
 
   const chosen = new Set(keys);
@@ -146,7 +148,11 @@ export default function AttributeReferenceInput(props: AdminZoneProps<'settings.
 
   return (
     <div className="space-y-3" aria-describedby={describedById}>
-      <ReorderAnnouncer message={reorder.announcement} />
+      <ReorderAnnouncer
+        message={reorder.announcement}
+        instructions={t('settingsAttributeInput.reorder.instructions')}
+        instructionsId={instructionsId}
+      />
       {entries.length > 0 ? (
         <ol aria-label={t('settingsAttributeInput.chosen')} className="divide-y rounded-md border">
           {entries.map((entry, index) => {
@@ -158,6 +164,14 @@ export default function AttributeReferenceInput(props: AdminZoneProps<'settings.
                 {...(multiple ? reorder.getItemProps(entry, index) : {})}
                 className="flex items-center gap-2 px-2 py-1 text-sm"
               >
+                {multiple ? (
+                  <button
+                    {...reorder.getHandleProps(entry, index)}
+                    className="shrink-0 cursor-grab rounded p-0.5 text-muted-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2 aria-pressed:bg-muted"
+                  >
+                    <GripVertical aria-hidden="true" className="h-4 w-4" />
+                  </button>
+                ) : null}
                 <span className="min-w-0 flex-1 break-words">
                   {entry.attribute ? labelOf(entry.attribute) : unavailableChip}
                 </span>
