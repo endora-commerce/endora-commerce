@@ -117,15 +117,15 @@ subpath), `_i18n/package.json` exports, `_i18n/src/manifest.ts` (palette action,
 `_i18n/i18n/`, `_i18n/docs/` + PL mirror, `admin/test/modules/_i18n/` · **FRs**: FR-010–FR-012,
 FR-020–FR-026, FR-033, FR-043, FR-044, FR-063 · US1–US6, US9.
 
-- [ ] T040 [WP-4] Designer pass (`endora-commerce-designer`, `.claude/skills/ux-laws/SKILL.md`) on the list, scope and language pickers, side panel, inheritance badges, plural fields, tag/placeholder chips; record decisions in the PR.
-- [ ] T041 [P] [WP-4] [FR-021, FR-022] Failing tests: list renders, filters and search drive the query; scope picker shows active channels; language picker shows native label and completeness.
-- [ ] T042 [P] [WP-4] [FR-024, FR-025, US3, US5] Failing tests: plural fields per target-language category (`pl` 4, `en` 2, `ja` 1); previews; placeholder and tag chips insert tokens; client-side `validateOverride` shows findings before save.
-- [ ] T043 [P] [WP-4] [FR-023, FR-044] Failing tests: revert/reset/review/delete-orphan flows; version-conflict state shows current text.
-- [ ] T044 [P] [WP-4] [FR-026] Failing tests: palette action present for `translations:read`, absent without it; `check:action-route-permissions`.
-- [ ] T045 [P] [WP-4] Accessibility test (axe) of the page and side panel.
-- [ ] T046 [WP-4] Implement the screen from admin-kit primitives; English source shown for a language with no shipped text; channel note on every key.
-- [ ] T047 [WP-4] Package `./admin` export, admin registration, `composer:generate`, `manifests:generate`, `pnpm install --lockfile-only`.
-- [ ] T048 [WP-4] Operator docs page (EN + PL), upgrade note (operators): the screen. Changeset.
+- [ ] T040 [WP-4] Designer pass (`endora-commerce-designer`, `.claude/skills/ux-laws/SKILL.md`) on the list, scope and language pickers, side panel, inheritance badges, plural fields, tag/placeholder chips; record decisions in the PR. *(Open: the screen was built against `ux-laws` by the implementing session and its decisions are in the PR; the `endora-commerce-designer` pass itself has not run.)*
+- [x] T041 [P] [WP-4] [FR-021, FR-022] Failing tests: list renders, filters and search drive the query; scope picker shows active channels; language picker shows native label and completeness.
+- [x] T042 [P] [WP-4] [FR-024, FR-025, US3, US5] Failing tests: plural fields per target-language category (`pl` 4, `en` 2, `ja` 1); previews; placeholder and tag chips insert tokens; client-side `validateOverride` shows findings before save.
+- [x] T043 [P] [WP-4] [FR-023, FR-044] Failing tests: revert/reset/review/delete-orphan flows; version-conflict state shows current text.
+- [x] T044 [P] [WP-4] [FR-026] Failing tests: palette action present for `translations:read`, absent without it; `check:action-route-permissions`.
+- [x] T045 [P] [WP-4] Accessibility test (axe) of the page and side panel.
+- [x] T046 [WP-4] Implement the screen from admin-kit primitives; English source shown for a language with no shipped text; channel note on every key.
+- [x] T047 [WP-4] Package `./admin` export, admin registration, `composer:generate`, `manifests:generate`, `pnpm install --lockfile-only`.
+- [x] T048 [WP-4] Operator docs page (EN + PL), upgrade note (operators): the screen. Changeset.
 
 **Verify**: `pnpm --filter admin exec vitest run test/modules/_i18n`; `pnpm --filter backend run i18n:hardcoded`;
 `pnpm --filter backend run check:text-budget`; `pnpm --filter backend run check:action-route-permissions`.
