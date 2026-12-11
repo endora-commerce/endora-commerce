@@ -27,7 +27,7 @@ type Reply = {
   version: number;
   currentRevisionNumber: number;
   itemGroups: Array<{ id: string; name: string }>;
-  items: Array<{ id: string; productId: string; groupId: string | null }>;
+  items: Array<{ id: string; productId: string; groupId: string | null; lineDescription?: string | null }>;
   separators?: Separator[];
 };
 
@@ -117,6 +117,33 @@ describe('208 — separators through the operator’s writes [integration]', () 
       ['After all', null, 1, 0],
     ]);
     expect(await storedSeparators(created.id)).toHaveLength(4);
+  });
+
+  it('the customer reply carries only the separators of sections holding a line, and the descriptions (FR-023)', async () => {
+    const created = await onBehalfOk({
+      groups: [
+        { key: 'g', name: 'Hall' },
+        { key: 'e', name: 'Empty hall' },
+      ],
+      items: [{ ...lines()[0]!, lineDescription: 'Oak, matt' }, ...lines().slice(1)],
+      separators: [
+        { title: 'S208-HIDDEN', groupKey: 'e', lineIndex: 0 },
+        { title: 'Visible grouped', groupKey: 'g', lineIndex: 1 },
+        { title: 'Visible ungrouped', groupKey: null, lineIndex: 0 },
+      ],
+    });
+    await share(created.id);
+
+    const customer = await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${created.id}`, cookies: CUSTOMER });
+    expect(customer.statusCode, customer.body).toBe(200);
+    expect(customer.body).not.toContain('S208-HIDDEN');
+    const reply = (customer.json() as { data: Reply }).data;
+    expect(reply.separators?.map((s) => s.title)).toEqual(['Visible grouped', 'Visible ungrouped']);
+    expect(reply.items.map((item) => item.lineDescription ?? null)).toEqual(['Oak, matt', null, null]);
+
+    const admin = await h.app.inject({ method: 'GET', url: `/api/v1/admin/quote-requests/${created.id}`, cookies: ADMIN });
+    expect(admin.statusCode, admin.body).toBe(200);
+    expect(admin.body).toContain('S208-HIDDEN');
   });
 
   it('modify inserts, renames, moves within and between groups, and removes; an absent key keeps them', async () => {
