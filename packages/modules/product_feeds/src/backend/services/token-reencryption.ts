@@ -16,8 +16,13 @@ import { reencryptFeedToken } from './token-secret-codec.js';
  * Unlike the codec's reader, a malformed key here is an error rather than a
  * masked display: an operator running this command needs to know. A feed with
  * no stored token (issued before tokens were stored, or on a keyless
- * deployment) is skipped. `product_feeds` is a global table, walked in id order
- * one batch at a time; each batch is flushed and cleared before the next loads.
+ * deployment) is skipped. A token already in the current format (`v: 2`, bound
+ * to its feed) under the current key is left alone, so a second run
+ * re-encrypts nothing; a `v: 1` token is moved to `v: 2` even under the current
+ * key. A token no configured key opens for its feed, or whose re-encryption
+ * does not read back, is counted and left as stored. `product_feeds` is a
+ * global table, walked in id order one batch at a time; each batch is flushed
+ * and cleared before the next loads.
  */
 export interface FeedTokenReencryptionOptions {
   readonly tokenEncryptionKey: string;
@@ -55,7 +60,7 @@ export async function reencryptFeedTokens(
         { orderBy: { id: 'asc' }, limit },
       ),
     reencrypt: (feed, apply) => {
-      const result = reencryptFeedToken(feed.tokenSecret, ring);
+      const result = reencryptFeedToken(feed.tokenSecret, { feedId: feed.id }, ring);
       if (result.verdict === 'unreadable') {
         unreadable.push(`feed "${feed.name}" (${feed.id}): ${result.reason}`);
       } else if (result.verdict === 'reencrypted' && apply) {
