@@ -135,8 +135,8 @@ alter table "quote_request_revisions" add column "separators_snapshot" jsonb nul
 
 | Code | valueType | referenceSource | referenceFilter | Default | Read |
 | --- | --- | --- | --- | --- | --- |
-| `quote_requests.line_attribute_columns` | `reference_list` | `catalog.attribute` | — | `[]` | global `setting()`; unknown keys dropped; order kept |
-| `quote_requests.kind_attribute` | `reference` | `catalog.attribute` | `single_select` | `''` | global `setting()`; `''`, unknown or not single-select (`enum`/`select`) ⇒ no summary |
+| `quote_requests.line_attribute_columns` | `string_list` | `catalog.attribute` | — | `[]` | global `setting()`; unknown keys dropped; order kept |
+| `quote_requests.kind_attribute` | `string` | `catalog.attribute` | `single_select` | `''` | global `setting()`; `''`, unknown or not single-select (`enum`/`select`) ⇒ no summary |
 
 - Stored values are attribute **keys**, which are immutable and unique
   (`product_attributes_key_unique`). The operator never sees them (Q-11).
@@ -159,41 +159,35 @@ alter table "quote_request_revisions" add column "separators_snapshot" jsonb nul
 `quote_request.modify` puts them in `before` and `after`, and `quote_request.create_on_behalf` in `after`.
 Titles and descriptions never enter audit state; history reads them from revision snapshots (§1.3).
 
-### 1.7 Platform settings schema (`core` migration; owner `settings` / kernel) — R-6, Q-11
+### 1.7 Platform settings schema (`core` migration; owner `settings` / kernel) — R-6, Q-11, Q-17
 
-`migration:new -- --module core --name settings_reference_value_types`. This is the platform's own
-`migrations/` directory (`module-migrations.md`), as in
-`20260721T011510_core_settings_credential_ref_value_type.ts`:
+`migration:new -- --module core --name settings_reference_source`. This is the platform's own
+`migrations/` directory (`module-migrations.md`):
 
 ```sql
-alter type "setting_value_type" rename to "setting_value_type_old";
-create type "setting_value_type" as enum
-  ('string','number','boolean','json','string_list','secret','credential_ref','reference','reference_list');
-alter table "settings" alter column "value_type" type "setting_value_type"
-  using "value_type"::text::"setting_value_type";
-drop type "setting_value_type_old";
 alter table "settings" add column "reference_source" varchar(64) null,
                        add column "reference_filter" varchar(64) null;
 ```
 
-- `down()` maps the new types back to `string` / `string_list` before narrowing the enum, then drops
-  the columns. A `reference_list` value is already a JSON string array, so no data rewrite is needed.
-- **Rollback needs the code rolled back too (F10).** While a manifest still declares `reference`, the
-  reconciler's `?::"setting_value_type"` cast fails after `down()`. The header says so.
+- `down()` drops both columns.
+- There is no enum change: the `setting_value_type` enum is untouched (Q-17).
+- Rollback is a plain column drop. The F10 caveat of the previous design (the reconciler's enum cast
+  failing after `down()`) no longer applies. The reconciler must still be rolled back with the
+  migration, because it names the two columns.
 - No database check ties `reference_source` to `value_type`; the manifest refine is the only guard (F10).
-- The reconciler writes the two columns in its raw insert (`manifest-reconciler.ts` L596–620) and keeps
-  them in sync on existing rows beside `configurationType` (L422–426) (F9).
-- Entity: `packages/platform/src/kernel/settings/setting.entity.ts` gains `SETTING_VALUE_TYPES` members,
-  `referenceSource`, and `referenceFilter`.
-- The reconciler upserts both columns from the manifest, as it does `configuration_type`.
-- Value rules (`valueSchemaForType`):
-  - `reference`: a string of at most 200 characters, `''` = none;
-  - `reference_list`: an array of at most 50 distinct non-empty strings, each at most 200 characters.
-    A duplicate is refused with 400.
-- Manifest refines:
-  - `referenceSource` matches `^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`. It is required exactly when
-    `valueType` is a reference type and forbidden otherwise.
-  - `referenceFilter` is allowed only with `reference`.
+- Entity: `packages/platform/src/kernel/settings/setting.entity.ts` gains `referenceSource` and
+  `referenceFilter` (nullable).
+- Reconciler (`manifest-reconciler.ts`): both columns on all three paths (F9):
+  - the existing-row sync, beside `configurationType` (L422–426);
+  - `em.create` (~L477);
+  - the raw INSERT column list and values (L596–620).
+- Manifest refines (`SettingManifestEntrySchema`, both fields optional):
+  - `referenceSource` matches `^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`, and is allowed only with
+    `valueType` `string` or `string_list`;
+  - `referenceFilter` is allowed only with `referenceSource`.
+- Write check (`settings-admin.service.ts`): a `string_list` with `referenceSource` must hold at most 50
+  distinct, non-empty entries of at most 200 characters each. Otherwise the write is refused with 400
+  `SETTING_VALUE_SHAPE_MISMATCH`.
 
 ---
 
@@ -288,8 +282,8 @@ The collection registration (`DT/backend/registry/document-type-registry.ts`) ga
 - **Line catalogue entry** (`contracts/quote-line-api.md` §3): `{ exists, sku, thumbnailUrl, values:
   Record<attributeKey, string | null>, kindValue }`, per `productId:variantId|-`.
 - **Accessory suggestion**: `{ product, suggestedBy[] }` (R-10).
-- **Settings row draft for a reference type**: `reference` is the key text. `reference_list` is the JSON
-  array text, parsed with `JSON.parse` and never split on commas (R-6).
+- **Settings row draft for a row with `referenceSource`**: for a `string` row it is the key text. For a
+  `string_list` row it is the JSON array text, parsed with `JSON.parse` and never split on commas (R-6).
 
 ---
 

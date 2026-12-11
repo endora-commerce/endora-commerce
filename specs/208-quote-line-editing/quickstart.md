@@ -18,7 +18,7 @@ pnpm --filter @endora-commerce/mod-document-templates exec vitest run src/backen
 # [PG]
 pnpm --filter backend exec vitest run test/integration/quote_requests/line-description.test.ts test/integration/quote_requests/conversion-consolidation.test.ts test/integration/quote_requests/separators.test.ts test/integration/quote_requests/off-state.test.ts
 pnpm --filter backend exec vitest run test/contract/catalog/product-links.test.ts test/contract/catalog/products-admin-list-filters.test.ts
-pnpm --filter backend exec vitest run test/contract/settings/admin-set-value.contract.test.ts test/integration/settings/boot-time-sync.test.ts test/integration/settings/reference-value-types-migration.test.ts test/contract/quote_requests/line-settings-validator.test.ts
+pnpm --filter backend exec vitest run test/contract/settings/admin-set-value.contract.test.ts test/integration/settings/boot-time-sync.test.ts test/integration/settings/reference-source-migration.test.ts test/contract/quote_requests/line-settings-validator.test.ts
 pnpm --filter backend exec vitest run test/integration/document_templates/quote-line-description-detail-migration.test.ts
 # UI
 pnpm --filter admin exec vitest run test/modules/quote_requests/RfqDetail.lines.test.tsx test/kit/kit-product-browser.test.tsx test/kit/kit-product-browser-filters.test.tsx test/modules/settings/setting-row-reference-input.test.tsx test/modules/catalog/AttributeReferenceInput.test.tsx

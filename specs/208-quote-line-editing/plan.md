@@ -3,7 +3,7 @@
 **Branch**: `feat/208-quote-line-editing` | **Date**: 2026-12-10 | **Spec**: [spec.md](./spec.md)
 **Input**: `specs/208-quote-line-editing/spec.md`, clarified (session 2026-12-10, Q-1 … Q-12).
 **Revision 2026-12-10 (b)**: Q-10/Q-12 (variant-level picker filters, one variant for all), Q-11
-(attribute picker settings, new platform value types), analyze findings A-01 … A-20.
+(attribute picker settings; realised without a new value type by Q-17), analyze findings A-01 … A-20.
 **Measured against**: `origin/master` `6f182daa57`. Every cited file was read there. In-flight
 branches were measured the same day (research R-14).
 
@@ -40,8 +40,8 @@ Six capabilities on the admin quote screens, delivered by three owning modules p
 
 Two store-wide settings live on the generic Settings screen. The operator picks attributes there from
 a searchable list, never by typing keys (Q-11):
-- the platform gains two setting value types, `reference` and `reference_list`, plus a
-  `referenceSource`;
+- no new value type (Q-17): the settings stay `string` and `string_list`, and the manifest entry gains
+  optional `referenceSource` / `referenceFilter`;
 - `settings` renders a value-editing zone `settings.setting.input` for them;
 - `catalog` contributes the attribute picker to that zone;
 - `quote_requests` validates the writes through the existing `SettingWriteValidator` seam (R-6).
@@ -56,7 +56,7 @@ No new dependency.
 ports (`catalogProductReadPort`, `catalogAttributeReadPort`, `galleryService`). **No new dependency.**
 **Storage**: PostgreSQL. `quote_requests`: one migration (column + table + revision column).
 `catalog`: three (link-kind check, two GIN indexes). `document_templates`: one data migration. `core`
-(platform settings): one (enum recreate plus two columns). Settings: two manifest entries.
+(platform settings): one (two nullable columns). Settings: two manifest entries.
 **Testing**: Vitest.
 - Module co-located `*.test.ts`, run with `pnpm --filter <pkg> exec vitest run <path>`.
 - `backend/test/{contract,integration}/…` [PG], run with
@@ -80,21 +80,19 @@ ports (`catalogProductReadPort`, `catalogAttributeReadPort`, `galleryService`). 
 
 **Constraints**:
 - FR-024/025: no published port, hook data, webhook or event shape changes (R-2).
-- D-302: `ProductLinkKind` is unchanged (R-5). `SettingValueType` widens only in its manifest, a `write`
-  position, which is compatible (R-6).
-  - That compatibility rests on the **direction rule** of `specs/conventions/contract-surface.md` (a
-    manifest extension field is `write`: accepted values may widen). It does not rest on any ledger
-    row or `@extensible` marker.
-  - The admin HTTP reply `SettingDto.valueType` also gains the two members. That is an OpenAPI change,
-    stated in the contracts changeset (T077).
-  - If `check:release-intent` reads it otherwise, T078 stops for a ruling (N-02).
+- D-302: `ProductLinkKind` is unchanged (R-5). `SettingValueType` is **unchanged** (Q-17). A new member
+  would widen the return of the published port `settingsManifestCollectionPort.collect()`
+  (`CT/modules.ts` L2741), which `check:release-intent` refuses.
+  - The settings change is optional fields only (`referenceSource`, `referenceFilter`). Measured:
+    `changed=0 violations=0`.
+  - If `check:release-intent` ever reports otherwise, T078 stops for a ruling (N-02).
 - Audit state carries counts only (audit-state list 2).
 - Orders, price lists and the picker's other callers stay unchanged (R-9).
 - Module off ⇒ every new quote route, setting row and admin surface is absent (XVII).
 
 **Scale/Scope**:
 - ≤ 200 lines and ≤ 100 separators per quote;
-- 2 settings and 2 new setting value types;
+- 2 settings (`string`, `string_list`) with an optional reference source, no new value type (Q-17);
 - 6 migrations;
 - ~12 new admin files;
 - 4 contracts files;
@@ -110,7 +108,7 @@ ports (`catalogProductReadPort`, `catalogAttributeReadPort`, `galleryService`). 
 | I. Modular architecture (NN) | Pass | `settings` learns only "a reference to source X". The catalogue picker is `catalog`'s contribution, and the legality rule is `quote_requests`' validator (R-6). Each module writes its own tables. `quote_requests` reads the catalogue through published ports only: `catalogProductReadPort` (+ new `listAccessoryLinksBySourceIds`), `catalogAttributeReadPort`, `galleryService` (+ new `primaryImageUrls`). `document_templates` rewrites only its own rows (R-12, precedent `20261107T110328`). No new FK across modules, so no `dependencies` change. |
 | II. API-first | Pass | Every shape is in `CT/quote-requests.ts`, `CT/line-groups.ts`, `CT/catalog.ts`, `CT/document-templates.ts`, `CT/settings.ts` and `CT/admin-contributions.ts` first (Blocks A, S, C1 and E start with the contract). All additive; see `contracts/*.md`. |
 | III. TDD (NN) | Pass | Every task block starts with a failing test, and tasks.md § *FR → test map* names a test per FR. |
-| IV. YAGNI / dependencies | Pass | No dependency. One new generic concept (`DocumentItemDivider`) because the alternative leaks quote meaning into `document_templates` (XIV). Two new indexes, justified by the scale target. Two new setting value types, required by Q-11. |
+| IV. YAGNI / dependencies | Pass | No dependency. One new generic concept (`DocumentItemDivider`) because the alternative leaks quote meaning into `document_templates` (XIV). Two new indexes, justified by the scale target. Two optional manifest fields and one zone for the Q-11 picker; no new value type (Q-17). |
 | V/VI. TypeScript, naming (NN) | Pass | Setting codes follow `settingCodeRe`. Tables and columns are snake_case; identifiers camelCase; migration class tails start with the module segment (scaffolder). `check:naming` is in Block I. |
 | VII. SEO / storefront | Pass | The offer page stays a Server Component; separators and the description are server-rendered rows. |
 | VIII. English (NN) | Pass | Code, docs and commits in English; Polish only in `pl` bundles and Polish docs. |
@@ -158,11 +156,11 @@ packages/contracts/src/
 ├── line-groups.ts             # QUOTE_SEPARATORS_MAX, separatorInputSchema, interleaveSeparators
 ├── catalog.ts                 # adminProductLinkKindSchema, CatalogAccessoryLinkRow, port methods, list filter
 ├── document-templates.ts      # documentItemDividerSchema
-├── settings.ts                # reference / reference_list, referenceSource, referenceFilter
+├── settings.ts                # optional referenceSource / referenceFilter (no new value type, Q-17)
 └── admin-contributions.ts     # zone 'settings.setting.input' + SettingsSettingInputZoneProps
 
 packages/platform/src/
-├── migrations/<stamp>_core_settings_reference_value_types.ts
+├── migrations/<stamp>_core_settings_reference_source.ts
 └── kernel/settings/{setting.entity,manifest-reconciler}.ts
 
 packages/modules/settings/
@@ -178,7 +176,7 @@ packages/modules/quote_requests/
 ├── src/backend/commands/quote-request-admin-commands.ts      # modify, create_on_behalf
 ├── src/backend/routes.admin.ts                                # line-catalog ×2, accessory-suggestions
 ├── src/backend/document/{quote-lines,data-builder,built-in-layout,texts,sample}.ts
-├── src/manifest.ts                                            # 2 settings (reference_list, reference)
+├── src/manifest.ts                                            # 2 settings (string_list, string; referenceSource)
 ├── src/backend/services/line-settings-validator.ts (new)      # SettingWriteValidator for both codes
 ├── src/admin/lines/* (new)
 ├── src/admin/pages/{RfqDetail,RfqCreatePage,RfqHistory}.tsx   # wiring only
@@ -316,7 +314,7 @@ keeps the module off-state green for what it adds.
 | --- | --- | --- |
 | `DocumentItemDivider` hook in `document_templates` | FR-023 needs heading rows at positions in a generic renderer | Separators as items would be numbered, counted and summed; a quote branch in the core violates XIV (R-11) |
 | GIN indexes on `products.attribute_values` and `product_variants.variant_attribute_values` | Picker attribute filter at 10^5 products, product- and variant-level (constitution performance target) | The storefront predicate scans; Meilisearch lacks drafts, archived products and admin visibility (R-8) |
-| Two platform setting value types plus a value-editing zone | Q-11: a picker, not typed keys, "a new setting value type in the platform" | `string_list` + a `referenceSource` hint gives no type-level dedup or rendering guarantee; an `attribute_ref` type inside `settings` breaks Principle I (R-6) |
+| Optional `referenceSource` / `referenceFilter` on settings plus a value-editing zone | Q-11: a picker, not typed keys; Q-17: no new value type | Two new value types widen the return of the published `settingsManifestCollectionPort.collect()` (refused by `check:release-intent`); an `attribute_ref` type inside `settings` breaks Principle I (R-6) |
 
 ## Spec holes found (for product-owner; none blocks planning, each has a stated default)
 
@@ -354,10 +352,10 @@ New holes:
   tests cover the customer edit (T014).
 - **`LineGroupsEditor` spanning rows** change a kit primitive used by orders. The prop is opt-in, and
   the orders tests stay unmodified.
-- **Platform settings change** (new). Q-11 widens a kernel enum and the settings row editor, so it is
-  the first cross-cutting platform change in this feature.
-  - The enum recreate follows the `credential_ref` precedent exactly. `down()` maps values back.
-  - The exhaustive `switch` statements over `valueType` in the admin are found by the type checker.
+- **Platform settings change.** Q-11 adds two optional manifest fields, two nullable columns and a
+  zone branch in the settings row editor. Q-17 removed the enum change, so there is no enum-recreate
+  risk and no enum-cast rollback caveat. The remaining cross-cutting risks are these:
+  - The reconciler must carry the columns on all three paths (T022 tests each one).
   - 203 (`specs/209-quote-led-crm/`) edits the same manifest object (`surfaceFlag`) and
     `CT/admin-contributions.ts`, so a textual rebase is expected.
 - **Variant `EXISTS` cost** (new). The bar for the variant-level filter on 150k variants is not yet

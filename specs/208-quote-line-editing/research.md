@@ -194,33 +194,40 @@ hook data, webhook or event carries lines (measured: hook data has `itemCount` o
 - *A separate `product_accessories` table.* Duplicates the link service's add, remove, order, audit and
   cascade behaviour that FR-033 asks to be "the same".
 
-## R-6 — Two store-wide settings of two new platform value types, edited with a catalogue attribute picker (Q-11)
+## R-6 — Two store-wide settings (`string`, `string_list`) that declare a reference source and are edited with a catalogue attribute picker (Q-11, Q-17)
 
 **Decision.**
-- **Platform value types.** `SettingValueTypeSchema` (`CT/settings.ts` L16) gains `reference` (one
-  referenced record, stored as its stable key string, `''` = none) and `reference_list` (an ordered list
-  of distinct keys). A manifest entry of either type must declare `referenceSource` (a
-  `<module>.<kind>` string such as `catalog.attribute`; required for these two types and forbidden
-  otherwise, mirroring `configurationType`'s refine at L170). It may declare `referenceFilter`, an opaque
-  string the source's control interprets (`single_select` here). `settings` never reads meaning into
-  either.
-  - Storage: a `core` migration recreates the `setting_value_type` enum with the two values and adds
-    `settings.reference_source varchar(64) null` and `settings.reference_filter varchar(64) null`. This is
-    the exact shape of `packages/platform/src/migrations/20260721T011510_core_settings_credential_ref_value_type.ts`.
-    `manifest-reconciler.ts` upserts both columns, and `SettingDtoSchema` serves them.
-  - Generic write checks in `valueSchemaForType` and the settings admin service: `reference` is a string
-    ≤ 200; `reference_list` is an array of non-empty strings ≤ 200, at most 50 entries, with no
-    duplicates (400 naming the duplicate).
+- **No new value type (Q-17).** The two settings keep the existing types: `string` for the kind attribute
+  (`''` = none) and `string_list` for the ordered columns.
+  - `SettingManifestEntrySchema` gains two **optional** fields:
+    - `referenceSource`, a `<module>.<kind>` string such as `catalog.attribute`, allowed only with
+      `string` and `string_list` (a refine beside `configurationType`'s, L170);
+    - `referenceFilter`, an opaque string the source's control interprets (`single_select` here),
+      allowed only together with `referenceSource`.
+
+    `settings` never reads meaning into either.
+  - Storage: a `core` migration only adds `settings.reference_source varchar(64) null` and
+    `settings.reference_filter varchar(64) null`. There is no enum recreate.
+  - `manifest-reconciler.ts` carries both columns on all three of its paths: the existing-row sync
+    (beside `configurationType`, L422–426), `em.create`, and the raw INSERT (L596–620).
+    `SettingDtoSchema` serves both as nullish fields.
+  - Platform write check (`settings-admin.service.ts`, beside its existing `SETTING_VALUE_SHAPE_MISMATCH`
+    refusals at L380/L409): a `string_list` that declares `referenceSource` must hold at most 50
+    distinct, non-empty entries of at most 200 characters each. Otherwise the write is refused with 400
+    `SETTING_VALUE_SHAPE_MISMATCH`, naming the duplicate. The 50 is Q-16's technical limit.
 - **Admin control through a new zone.** `settings`' `SettingRowEditor.tsx` (L270–300, the branch
   where `credential_ref` renders `ConfigurationReferenceInput`) renders the new zone
-  `settings.setting.input` for both types. Props:
+  `settings.setting.input` for every row whose `referenceSource` is set. The contribution is selected by
+  `referenceSource === 'catalog.attribute'`; single or multiple follows `string` or `string_list`. Props:
   `{ settingCode, ownerModule, referenceSource, referenceFilter, multiple, value, onChange, readOnly, invalid, describedById }`.
+  - `multiple` is `valueType === 'string_list'`.
   - `value` and `onChange` take a `string` (`''` = none) when `multiple` is false, and a
     `readonly string[]` when it is true.
-  - The host keeps its draft as text, as for every type. A `reference_list` draft is the JSON array
-    text, so `parseValue` gains `JSON.parse` for that type: keys are never split on commas.
+  - The host keeps its draft as text, as for every row. In the reference branch a `string_list` draft
+    is the JSON array text, parsed with `JSON.parse`, so keys are never split on commas. `parseValue`'s
+    comma split stays for plain `string_list` rows.
   - Store-wide only (N-03): the generic screen allows a per-channel value, which `quote_requests` would
-    silently ignore. The host therefore edits both reference types at the all-channels level only. In a
+    silently ignore. The host therefore edits rows that declare `referenceSource` at the all-channels level only. In a
     channel context it passes `readOnly: true` with a one-line reason, and the `quote_requests`
     validator refuses channel-targeted writes. A future channel-scoped reference setting would add a
     manifest flag then (YAGNI now).
@@ -255,9 +262,9 @@ hook data, webhook or event carries lines (measured: hook data has `itemCount` o
   setting an attribute that is not single-select (as above). Re-saving a stored entry that became unavailable is accepted, so the
   "stays listed until removed" rule holds.
 - **The two settings** (`QR/manifest.ts`):
-  - `quote_requests.line_attribute_columns`: `reference_list`, `referenceSource: 'catalog.attribute'`,
+  - `quote_requests.line_attribute_columns`: `string_list`, `referenceSource: 'catalog.attribute'`,
     default `[]`;
-  - `quote_requests.kind_attribute`: `reference`, `referenceSource: 'catalog.attribute'`,
+  - `quote_requests.kind_attribute`: `string`, `referenceSource: 'catalog.attribute'`,
     `referenceFilter: 'single_select'`, default `''`.
 
   Both are read through the module's global `setting()` reader (Q-9). Write permission is the generic
@@ -267,40 +274,42 @@ hook data, webhook or event carries lines (measured: hook data has `itemCount` o
 - Read-side tolerance is unchanged: unknown keys are dropped from the columns, and a missing or
   non-`select` kind attribute hides the summary.
 
-**Contract-surface judgement** (`specs/conventions/contract-surface.md` § *Closed sets a consumer reads*, D-302):
-- `SettingValueType` is a closed set (`z.infer` of an exported `z.enum`), and it carries no `@extensible`
-  marker. D-302 relaxes nothing for it, but it applies only to **read** positions.
-- Measured across `packages/`, `admin/`, `backend/src` and `storefront/`, the type is imported only by
-  `packages/platform/src/kernel/settings/manifest-reconciler.ts` and
-  `packages/modules/settings/src/backend/services/settings-admin.service.ts`. It reaches no port
-  signature, hook data or outbox data.
-- Its one contract-surface position is `SettingManifestEntrySchema.valueType`, a manifest declaration
-  field. That is the *Manifest extension fields* kind, tier **stable**, direction **write**: a module
-  supplies the value, so accepted values may widen. The widening is therefore compatible.
-- `SettingDtoSchema.valueType` is an HTTP admin reply, not a contract-surface entry. The admin app is in
-  this repository and switches over it, so the type checker finds every switch.
-- The new zone name is an additive `AdminZoneNameSchema` member (stable, identity), and its props an
-  additive `AdminZonePropsMap` entry. Changesets: contracts (minor), platform (minor), `mod-settings`,
-  `mod-catalog`, `mod-quote-requests`.
+**Contract-surface judgement** (`specs/conventions/contract-surface.md`), corrected by Q-17.
+- **The first plan's D-302 analysis was wrong.** It treated `SettingValueType` as reachable only
+  through the manifest declaration, a write position. It missed the published port
+  `settingsManifestCollectionPort.collect()` (`CT/modules.ts` L2741), whose **return** type reaches
+  `SettingManifestEntry.valueType`.
+  - A new member widens a port method's return. That is a `call`-direction break, and the set carries no
+    `@extensible` marker.
+  - Building PR 2 confirmed it: `check:release-intent` refused it as
+    `contract-changed-without-deprecation`.
+- **What ships instead is optional fields only.**
+  - `referenceSource` and `referenceFilter` are optional on `SettingManifestEntrySchema` and nullish on
+    `SettingDtoSchema`.
+  - An optional field added to a returned record is assignable to the old type, so it is compatible.
+  - Measured with only these fields, `check:release-intent` reports `changed=0 violations=0`.
+- The new zone name is an additive `AdminZoneNameSchema` member (stable, identity), and its props are an
+  additive `AdminZonePropsMap` entry.
+- Changesets: contracts (minor), platform (minor), `mod-settings`, `mod-catalog`, `mod-quote-requests`.
 
 **Rationale.**
-- Q-11 rules out typed keys and names a new platform value type.
-- `credential_ref` is the precedent for a type whose control picks a record from another source, and
+- Q-11 rules out typed keys; Q-17 rules out a new value type.
+- `configurationType` is the precedent for an optional manifest hint that changes the control, and
   `product.content.editor` for a control contributed by the module that owns the data.
 - `settings` stays ignorant of catalogue attributes (Principles I, XIV): it knows only "a reference to
   source X".
 
 **Alternatives rejected.**
 - *`string_list` / `string` with typed keys and a preview panel* (the first plan). Refused by Q-11.
-- *Keep `string` / `string_list` and add only a `referenceSource` manifest field* (no enum widening, no
-  enum recreate). It is cheaper, but it gives no type-level guarantee:
-  - `string_list` allows duplicates and splits on commas;
-  - the generic text input would still render wherever the zone is absent.
-
-  Q-11 names "a new setting value type in the platform". Rejected on that answer, not on cost.
+- *Two new value types `reference` / `reference_list`* (this plan before Q-17). A new
+  `SettingValueType` member widens the return type of the published port
+  `settingsManifestCollectionPort.collect()`, which `check:release-intent` refuses as
+  `contract-changed-without-deprecation`. It also needed an enum recreate migration. Rejected by Q-17.
+  What it would have guaranteed at the type level (no duplicates, no comma splitting) is kept by the
+  `SETTING_VALUE_SHAPE_MISMATCH` write check and the JSON draft of the reference branch.
 - *An `attribute_ref` value type with the attribute picker inside `settings`.* `settings` would import
-  catalogue knowledge, a Principle I breach, and the next reference type would need another platform
-  change.
+  catalogue knowledge, a Principle I breach. Like any new value type, it would also hit the port
+  widening.
 - *`hidden: true` settings plus a quote-owned settings page.* A second place for settings, and FR-029
   ties the permission to the generic screen.
 - *A cross-module resolver port that `settings` calls on write.* The owner-module

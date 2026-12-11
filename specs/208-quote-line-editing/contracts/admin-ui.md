@@ -23,7 +23,7 @@ packages/modules/quote_requests/src/admin/lines/
 Settings (Q-11, research R-6):
 
 ```text
-packages/modules/settings/src/admin/components/SettingRowEditor.tsx   # reference / reference_list → zone settings.setting.input; read-only fallback
+packages/modules/settings/src/admin/components/SettingRowEditor.tsx   # referenceSource set → zone settings.setting.input; read-only fallback
 packages/contracts/src/admin-contributions.ts                         # 'settings.setting.input' + SettingsSettingInputZoneProps
 packages/modules/catalog/src/admin/zones/AttributeReferenceInput.tsx  # the catalogue attribute picker (contracts/catalog.md §4)
 ```
@@ -36,7 +36,7 @@ export interface SettingsSettingInputZoneProps {
   readonly ownerModule: string;                 // matchable
   readonly referenceSource: string;             // matchable, e.g. 'catalog.attribute'
   readonly referenceFilter: string | null;
-  readonly multiple: boolean;                   // true for reference_list
+  readonly multiple: boolean;                   // valueType === 'string_list'
   readonly value: string | readonly string[];   // string when !multiple ('' = none), string[] when multiple
   readonly onChange: (next: string | readonly string[]) => void; // the host saves; the contributor never does
   readonly readOnly: boolean;                   // no settings:write, or inherited channel view

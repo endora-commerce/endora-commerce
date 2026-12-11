@@ -296,50 +296,51 @@ If a session overruns, Block R may split into **R1** (phases 10–11, platform a
 (phase 12, the `catalog` contribution). R1 ends green on its own, with the read-only fallback of T024
 standing in for the picker. R2 follows on the same branch (N-01).
 
-### Phase 10 — Reference value types in the platform (US2, US6; FR-006, FR-026, FR-029)
+### Phase 10 — Reference source on platform settings, no new value type (US2, US6; FR-006, FR-026, FR-029; Q-17)
 
 - [ ] T021 [P] [US2] [US6] Failing tests in `CT/settings.test.ts` (extend):
-  - `valueSchemaForType('reference')` accepts `''` and a key, and refuses a non-string and a string
-    over 200 characters;
-  - `valueSchemaForType('reference_list')` accepts `[]` and distinct keys. It refuses a duplicate (the
-    issue names it), an empty string, and 51 entries;
+  - `SettingValueTypeSchema.options` is unchanged: exactly the seven members of today (Q-17);
   - `SettingManifestEntrySchema`:
-    - `referenceSource` is required for both reference types and refused on every other type;
-    - `referenceFilter` is refused except on `reference`;
+    - `referenceSource` is optional; it is accepted on `string` and `string_list` and refused on every
+      other type;
+    - `referenceFilter` is refused without `referenceSource`;
     - a malformed `referenceSource` is refused;
+    - an entry without either field parses exactly as today;
   - `SettingDtoSchema` carries `referenceSource` and `referenceFilter` (nullish).
 - [ ] T022 [PG] [US2] [US6] [X] Failing backend tests:
-  - `backend/test/integration/settings/boot-time-sync.test.ts` (extend): the reconciler upserts
-    `reference_source` and `reference_filter` from a test manifest entry, and changes them when the
-    manifest changes;
-  - `backend/test/integration/settings/reference-value-types-migration.test.ts` (new; shape of
-    `migration.test.ts` in that folder): after `up()` the enum holds both values and both columns exist.
-    `down()` maps a `reference_list` row to `string_list` and a `reference` row to `string`;
-  - `backend/test/contract/settings/admin-set-value.contract.test.ts` (extend), with a fixture setting
-    of type `reference_list`:
-    - a duplicate → 400; 51 entries → 400; an entry over 200 characters → 400 (S7: the server refuses
-      whatever a zone contribution sends);
+  - `backend/test/integration/settings/boot-time-sync.test.ts` (extend): the reconciler writes
+    `reference_source` and `reference_filter` on all three paths:
+    - a new entry through the raw INSERT;
+    - a new entry through `em.create`;
+    - an existing row whose manifest gains, changes or drops the fields (sync);
+  - `backend/test/integration/settings/reference-source-migration.test.ts` (new; shape of
+    `migration.test.ts` in that folder): after `up()` both nullable columns exist and the
+    `setting_value_type` enum is unchanged; `down()` drops them;
+  - `backend/test/contract/settings/admin-set-value.contract.test.ts` (extend), with a fixture
+    `string_list` setting that declares `referenceSource`:
+    - a duplicate → 400 `SETTING_VALUE_SHAPE_MISMATCH` naming it; 51 entries → 400; an empty entry or one
+      over 200 characters → 400 (S7: the server refuses whatever a zone contribution sends);
+    - the same duplicate on a plain `string_list` without `referenceSource` is accepted as today;
     - without `settings:write` → 403, nothing stored (FR-029, A-14);
     - a valid write is audited once, with the value in `stateAfter`, as for every other type (A-14);
     - `GET` returns `referenceSource` and `referenceFilter`.
 - [ ] T023 [US2] [US6] Implement:
-  - `CT/settings.ts`:
-    - the two `SettingValueTypeSchema` members;
-    - `valueSchemaForType` arms;
-    - `referenceSource` / `referenceFilter` on the manifest entry with refines (beside
-      `configurationType`'s, L170), and on `SettingDtoSchema`;
-  - the scaffold `migration:new -- --module core --name settings_reference_value_types`
-    (`data-model.md` §1.7), registered in the platform migrations barrel, then `composer:generate`;
-  - `packages/platform/src/kernel/settings/setting.entity.ts` (`SETTING_VALUE_TYPES`, two properties)
-    and `manifest-reconciler.ts`: add `reference_source` / `reference_filter` to the raw insert column
-    list and values (L596–620) and to the existing-row sync beside `configurationType` (L422–426) (F9);
-  - the migration header states that rolling it back requires rolling the code back too: the
-    reconciler's `?::"setting_value_type"` cast fails while a manifest still declares `reference`. No
-    database check ties `reference_source` to `value_type`; the manifest refine is the only guard (F10);
-  - `packages/modules/settings/src/backend/services/settings-admin.service.ts`: the DTO fields and the
-    type checks;
-  - `parseValue` in `SettingRowEditor.tsx`: the `reference_list` text is JSON, `reference` is plain
-    text. The exhaustive switch must compile.
+  - `CT/settings.ts`: optional `referenceSource` / `referenceFilter` on `SettingManifestEntrySchema`, with
+    refines beside `configurationType`'s (L170), and nullish on `SettingDtoSchema`.
+    **`SettingValueTypeSchema` is not touched** (Q-17);
+  - the scaffold `migration:new -- --module core --name settings_reference_source` (`data-model.md`
+    §1.7: two nullable columns, no enum change), registered in the platform migrations barrel, then
+    `composer:generate`;
+  - `packages/platform/src/kernel/settings/setting.entity.ts`: two nullable properties;
+  - `manifest-reconciler.ts`: both columns on the existing-row sync beside `configurationType`
+    (L422–426), in `em.create` (~L477), and in the raw INSERT column list and values (L596–620) (F9).
+    No database check ties `reference_source` to `value_type`; the manifest refine is the only guard (F10);
+  - `packages/modules/settings/src/backend/services/settings-admin.service.ts`: the DTO fields, and the
+    shape check for a `string_list` with `referenceSource` (at most 50 distinct, non-empty entries of at
+    most 200 characters) refused with `SETTING_VALUE_SHAPE_MISMATCH`, beside the existing refusals
+    (L380/L409);
+  - `SettingRowEditor.tsx`: in the reference branch, a `string_list` draft is JSON array text parsed
+    with `JSON.parse`. `parseValue`'s comma split is unchanged for plain `string_list` rows.
 
 **Verification**: T021, T022 [PG]; `pnpm --filter @endora-commerce/contracts exec vitest run src/settings.test.ts`;
 `pnpm --filter backend exec vitest run test/unit/db/migrations-registry.test.ts`;
@@ -351,12 +352,14 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - `CT/admin-contributions.test.ts` (extend): `settings.setting.input` is an `AdminZoneName`, and
     `match: { referenceSource: 'x.y' }` validates;
   - `AT/modules/settings/setting-row-reference-input.test.tsx` (new; harness of `setting-row-zone.test.tsx`):
-    - a `reference_list` row mounts the zone with `multiple: true`, the parsed array, `referenceSource`
-      and `referenceFilter`; a `reference` row with `multiple: false` and the string;
+    - a `string_list` row with `referenceSource` mounts the zone with `multiple: true`, the parsed array,
+      `referenceSource` and `referenceFilter`; a `string` row with `referenceSource` mounts it with
+      `multiple: false` and the string;
+    - a row without `referenceSource` renders today's input, unchanged (Q-17);
     - the contributor's `onChange` makes the row dirty, and Save sends the array (or string) body;
     - without `settings:write` the zone gets `readOnly: true`;
     - a stored key containing markup (`<b>x</b>`) is never rendered as HTML by the fallback (S7);
-    - **channel context** (N-03): with a sales channel selected, a `reference` / `reference_list` row
+    - **channel context** (N-03): with a sales channel selected, a row with `referenceSource`
       gets `readOnly: true` and shows one line, "Applies to all sales channels; edit it in the
       all-channels view". No per-channel Save or Reset is offered;
     - with no contribution registered for the source (the `useAdminZone` probe is empty, as for an admin
@@ -367,7 +370,8 @@ standing in for the picker. R2 follows on the same branch (N-01).
     `settings.setting.after`, L783–800; `contracts/admin-ui.md` §1);
   - the branch in `packages/modules/settings/src/admin/components/SettingRowEditor.tsx` (L270–300): a
     `useAdminZone` probe, then `<AdminZone>` or the fallback. No admin-kit change;
-  - the channel-context rule (N-03): the two reference types are edited at the all-channels level only,
+  - the zone branch, selected by `referenceSource` being set (`multiple` = `valueType === 'string_list'`);
+  - the channel-context rule (N-03): rows with `referenceSource` are edited at the all-channels level only,
     and in a channel context the host passes `readOnly: true` and renders the reason line;
   - copy `settingReference.{count_one,count_other,none,unavailableReason,allChannelsOnly}` in
     `packages/modules/settings/i18n/{en,pl}.json`, both languages.
@@ -993,9 +997,10 @@ not once at the end.
   - `packages/modules/document_templates/docs/document-templates.md` (A-04, A-17): the generic
     dividers, and the upgrade note that a quote template whose line detail row is switched off, absent
     or full did not get the description automatically;
-  - `packages/modules/settings/docs/settings/index.md`: the `reference` / `reference_list` value types,
-    the `settings.setting.input` zone, the read-only fallback, and that these types are edited for all
-    sales channels only (read-only with a reason in a channel view, N-03);
+  - `packages/modules/settings/docs/settings/index.md`: the optional `referenceSource` /
+    `referenceFilter` manifest fields on `string` / `string_list` settings (no new value type, Q-17), the
+    `settings.setting.input` zone, the duplicate check, the read-only fallback, and that such settings
+    are edited for all sales channels only (read-only with a reason in a channel view, N-03);
   - `QR/docs/quote_requests.md` also says that the two settings are store-wide and cannot be set per
     channel (N-03);
   - the Polish materialisations of all four, per `docs/docs/contributing/documentation-i18n.md`
@@ -1006,12 +1011,13 @@ not once at the end.
   - `.changeset/208-contracts-catalog-accessory.md` (minor: `adminProductLinkKindSchema`,
     `CatalogAccessoryLinkRow`, `listAccessoryLinksBySourceIds`, `primaryImageUrls`, the list filter);
   - `.changeset/208-contracts-document-dividers.md` (minor);
-  - `.changeset/208-contracts-settings-reference.md` (minor: `SettingValueTypeSchema` gains `reference`
-    and `reference_list`, a write-position widening per `contract-surface.md`; `referenceSource`,
-    `referenceFilter`; zone `settings.setting.input` and `SettingsSettingInputZoneProps`). The body
-    also says that the admin reply `SettingDto.valueType` can now carry `reference` and `reference_list`,
-    which is an OpenAPI change for HTTP clients that switch over it (N-02);
-  - `.changeset/208-platform-settings-reference.md` (minor: migration, entity, reconciler);
+  - `.changeset/208-contracts-settings-reference.md` (minor: optional `referenceSource` /
+    `referenceFilter` on `SettingManifestEntrySchema` and nullish on `SettingDtoSchema`; zone
+    `settings.setting.input` and `SettingsSettingInputZoneProps`). `SettingValueType` is unchanged
+    (Q-17), so the `SettingDto.valueType` reply is unchanged; the OpenAPI change is the two new nullish
+    reply fields (N-02);
+  - `.changeset/208-platform-settings-reference.md` (minor: migration adding two nullable columns, entity,
+    reconciler);
   - `.changeset/208-settings-reference-input.md` (`@endora-commerce/mod-settings`);
   - `.changeset/208-admin-kit-product-browser.md` (minor: opt-in props; `LineGroupsEditor.isSpanning`);
   - `.changeset/208-i18n-product-browser.md` (`@endora-commerce/mod-i18n`: the `productBrowser.*` keys, A-11);
@@ -1038,8 +1044,9 @@ not once at the end.
   - `pnpm --filter backend run i18n:hardcoded`;
   - `pnpm --filter backend run check:text-budget`;
   - `pnpm --filter backend run check:release-intent -- --since origin/master`. If it flags
-    `SettingValueType` / `valueType` (a closed set gaining members), **stop and ask for a ruling**; do
-    not add an `@extensible` marker or a ledger row to silence it (N-02, plan § Constraints);
+    anything under `CT/settings.ts` or `settingsManifestCollectionPort`, **stop and ask for a ruling**.
+    The expected result is `changed=0 violations=0` for the settings change (Q-17, measured). Do not add
+    an `@extensible` marker or a ledger row to silence it (N-02, plan § Constraints);
   - `pnpm --filter backend exec vitest run test/unit/db/migrations-registry.test.ts test/unit/db/fk-dependency-drift.test.ts test/unit/kernel/module-removal.test.ts test/unit/kernel/published-surface.test.ts`;
   - `pnpm --filter backend run manifests:check` if any package manifest moved. Settings manifest entries
     live in `src/manifest.ts` and are not generated; `package.json` is. If a package gains a workspace
