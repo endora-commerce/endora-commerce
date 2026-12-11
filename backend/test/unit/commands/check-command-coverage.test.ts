@@ -1,16 +1,32 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import * as commandCoverageHost from '../../../scripts/check-command-coverage.js';
 import {
   analyzeSource,
   collectScannedFiles,
+  type CoverageFinding,
   isMigratedModulePath,
 } from '../../../scripts/check-command-coverage.js';
 import { requireModuleLayout } from '../../../scripts/lib/module-roots.js';
 
 /** Where each module's sources really are — resolved, never spelled (T040a). */
 const MODULE_LAYOUT = await requireModuleLayout('[check-command-coverage]');
+
+/**
+ * The repository host's ledger judgement (issue #1383), read off the module so
+ * this file type-checks before the host exports it.
+ */
+const host = commandCoverageHost as unknown as {
+  judgeCommandCoverage: (
+    sources: ReadonlyMap<string, string>,
+    ledger?: Readonly<Record<string, string>>,
+  ) => { findings: CoverageFinding[]; ledgered: CoverageFinding[]; staleEntries: string[] };
+  HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>>;
+};
+const judgeCommandCoverage: typeof host.judgeCommandCoverage = (sources, ledger) =>
+  host.judgeCommandCoverage(sources, ledger);
+const HAND_WRITTEN_AUDIT_TO_DRAIN = host.HAND_WRITTEN_AUDIT_TO_DRAIN ?? {};
 
 /** Fixture path under a service dir so the migrated-scope check applies. */
 const PATH = 'src/modules/catalog/services/thing.service.ts';
@@ -43,7 +59,7 @@ describe('command coverage check (feature 054, FR-009 / FR-010) — method-level
     expect(analyzeSource(PATH, src)).toEqual([]);
   });
 
-  it('passes a legacy write that still audits by hand', () => {
+  it('reports a write that audits by hand instead of running a Command (issue #1383)', () => {
     const src = `
       export class ThingService {
         constructor(private em: () => any, private auditLog: any) {}
@@ -53,7 +69,10 @@ describe('command coverage check (feature 054, FR-009 / FR-010) — method-level
           await this.auditLog.record({ action: 'thing.rename', objectType: 'thing', objectId: id });
         }
       }`;
-    expect(analyzeSource(PATH, src)).toEqual([]);
+    // A hand-placed audit call beside a write is not coverage: the Command Bus
+    // is the one writer of a write's audit entry, inside the write's transaction.
+    const findings = analyzeSource(PATH, src);
+    expect(findings.map((f) => [f.kind, f.method, f.line])).toEqual([['hand-written-audit', 'rename', 7]]);
   });
 
   it('flags a double-audit within a single method (Command AND manual record)', () => {
@@ -118,7 +137,7 @@ describe('command coverage check (feature 054, FR-009 / FR-010) — method-level
     expect(analyzeSource(PATH, src)).toEqual([]);
   });
 
-  it('treats a method that delegates to an audit-recorder helper as covered', () => {
+  it('reports a method that delegates to an audit-recorder helper, and the helper', () => {
     // `create` mutates but records via a private `writeAudit` helper (the mutation
     // and the `.record()` call live in different methods) — a very common shape.
     const src = `
@@ -136,10 +155,17 @@ describe('command coverage check (feature 054, FR-009 / FR-010) — method-level
           await this.auditLog.record({ action, objectType: 'x', objectId: id });
         }
       }`;
-    expect(analyzeSource(PATH, src)).toEqual([]);
+    // Delegation hides nothing: the write is not reported as unaudited, but both
+    // the caller and the helper that writes the row are hand-written audit.
+    const findings = analyzeSource(PATH, src);
+    expect(findings.map((f) => [f.kind, f.method])).toEqual([
+      ['hand-written-audit', 'create'],
+      ['hand-written-audit', 'writeAudit'],
+    ]);
+    expect(findings.map((f) => f.kind)).not.toContain('unaudited-sensitive-write');
   });
 
-  it('recognizes a `.audit` recorder receiver (e.g. InvoiceAuditRecorder) as an audit write', () => {
+  it('recognizes a `.audit` recorder receiver (e.g. InvoiceAuditRecorder) as a hand-written audit write', () => {
     const src = `
       export class Svc {
         constructor(private em: () => any, private audit?: any) {}
@@ -153,10 +179,10 @@ describe('command coverage check (feature 054, FR-009 / FR-010) — method-level
           return inv;
         }
       }`;
-    expect(analyzeSource(PATH, src)).toEqual([]);
+    expect(analyzeSource(PATH, src).map((f) => [f.kind, f.method])).toEqual([['hand-written-audit', 'issue']]);
   });
 
-  it('treats the recordAuditFromContext(...) primitive as an audit write', () => {
+  it('reports the recordAuditFromContext(...) primitive as a hand-written audit write', () => {
     const src = `
       import { recordAuditFromContext } from '../../../commands/index.js';
       export class Svc {
@@ -169,10 +195,12 @@ describe('command coverage check (feature 054, FR-009 / FR-010) — method-level
           return row;
         }
       }`;
-    expect(analyzeSource(PATH, src)).toEqual([]);
+    // Co-transactional is not the question: the row is still placed by hand,
+    // so nothing guarantees exactly one entry per write.
+    expect(analyzeSource(PATH, src).map((f) => [f.kind, f.method])).toEqual([['hand-written-audit', 'create']]);
   });
 
-  it('treats a mutating private helper invoked by a covered method as covered (reverse delegation)', () => {
+  it('reports a hand-audited method once, not the private helpers it writes through (reverse delegation)', () => {
     // `patch` records audit and delegates the row writes to `applyGlobal` /
     // `applyProduct`; those helpers only persist within `patch`'s flush, so they
     // are part of the audited unit of work, not standalone unaudited writes.
@@ -195,7 +223,9 @@ describe('command coverage check (feature 054, FR-009 / FR-010) — method-level
           em.persist(row);
         }
       }`;
-    expect(analyzeSource(PATH, src)).toEqual([]);
+    // One site, where the row is written: the helpers belong to that unit of
+    // work and are converted with it.
+    expect(analyzeSource(PATH, src).map((f) => [f.kind, f.method])).toEqual([['hand-written-audit', 'patch']]);
   });
 
   it('still flags a mutating helper that no covered method calls', () => {
@@ -494,10 +524,15 @@ describe('a route file is judged per handler, not per registration function', ()
           return { data: org };
         });
       }`;
-    expect(analyzeSource('src/modules/organizations/routes.admin.ts', src)).toEqual([]);
+    // The hand-audited handler is reported for what it is, and no double-audit
+    // is invented between the two.
+    const findings = analyzeSource('src/modules/organizations/routes.admin.ts', src);
+    expect(findings.map((f) => [f.kind, f.method])).toEqual([
+      ['hand-written-audit', 'PUT /api/v1/admin/organizations/:id/notes'],
+    ]);
   });
 
-  it('treats a handler that calls the file’s local `audit(...)` closure as covered', () => {
+  it('reports a handler that calls the file’s local `audit(...)` closure, and the closure’s owner', () => {
     // `organizations/routes.admin.ts` declares `const audit = async (…) => …`
     // *inside* the registration function and every write calls it. That closure
     // is not a top-level unit, so recorder delegation could not see it and all
@@ -516,7 +551,14 @@ describe('a route file is judged per handler, not per registration function', ()
           return { data: org };
         });
       }`;
-    expect(analyzeSource('src/modules/organizations/routes.admin.ts', src)).toEqual([]);
+    // The closure is not a unit, so its row is reported on the registration
+    // function that holds it; the handler is reported for calling it. The
+    // handler's write is not *also* reported as unaudited.
+    const findings = analyzeSource('src/modules/organizations/routes.admin.ts', src);
+    expect(findings.map((f) => [f.kind, f.method])).toEqual([
+      ['hand-written-audit', 'registerOrganizationsAdminRoutes'],
+      ['hand-written-audit', 'PATCH /api/v1/admin/organizations/:id'],
+    ]);
   });
 
   it('still flags the handler next to it that calls no such helper', () => {
@@ -537,7 +579,9 @@ describe('a route file is judged per handler, not per registration function', ()
           await em.nativeDelete('OrganizationNote', { organizationId: request.params.id });
         });
       }`;
-    const findings = analyzeSource('src/modules/organizations/routes.admin.ts', src);
+    const findings = analyzeSource('src/modules/organizations/routes.admin.ts', src).filter(
+      (f) => f.kind === 'unaudited-sensitive-write',
+    );
     expect(findings.map((f) => f.method)).toEqual(['DELETE /api/v1/admin/organizations/:id/notes']);
   });
 
@@ -999,6 +1043,166 @@ describe('the escape hatch is swept for staleness', () => {
   });
 });
 
+
+/**
+ * Issue #1383 — a hand-written audit row is not coverage.
+ *
+ * Principle XIII makes the Command Bus the single writer of a write's audit
+ * entry. The check used to accept a hand-placed `auditLog.record(...)` (or
+ * `recordAuditFromContext`, or a helper that calls either) as coverage, so the
+ * writes #1338 later moved onto the bus were never reported, and neither was a
+ * route that runs a Command through a port and then writes a second row of its
+ * own.
+ */
+describe('a hand-written audit row is reported, not counted as coverage (issue #1383)', () => {
+  const ROUTES = 'src/modules/organizations/routes.admin.ts';
+
+  it('reports a handler that runs a Command through a port and then writes a second row by hand', () => {
+    // The handler writes nothing itself — the port's Command does — so the
+    // write half never sees it. The row it adds is the finding.
+    const src = `
+      export function registerOrganizationsAdminRoutes(app: any, deps: any) {
+        const audit = async (request: any, action: string, id: string) => {
+          await deps.auditLogService.record({ action, objectType: 'customer_account', objectId: id });
+        };
+        app.patch('/api/v1/admin/organizations/:id/members/:memberId', {}, async (request: any) => {
+          const updated = await deps.customerAccountCommandPort.updateProfile(request.params.memberId, request.body);
+          await audit(request, 'customer_account.admin_profile_update', updated.id);
+          return { data: updated };
+        });
+      }`;
+    const findings = analyzeSource(ROUTES, src);
+    expect(findings.map((f) => [f.kind, f.method, f.line])).toEqual([
+      ['hand-written-audit', 'registerOrganizationsAdminRoutes', 4],
+      ['hand-written-audit', 'PATCH /api/v1/admin/organizations/:id/members/:memberId', 8],
+    ]);
+  });
+
+  it('reports a unit that writes a row by hand with no write of its own', () => {
+    const src = `
+      export class SignInService {
+        constructor(private auditLog: any) {}
+        async signedIn(id: string) {
+          await this.auditLog.record({ action: 'customer.signed_in', objectType: 'customer', objectId: id });
+        }
+      }`;
+    expect(analyzeSource(PATH, src).map((f) => [f.kind, f.method])).toEqual([['hand-written-audit', 'signedIn']]);
+  });
+
+  it('reports a hand-written row inside a Command definition', () => {
+    // The Command's own entry is the bus's; a further row written from `run`
+    // is placed by hand all the same.
+    const src = `
+      export function deleteThingCommand(id: string, auditLog: any) {
+        return {
+          action: 'thing.delete',
+          objectType: 'thing',
+          objectId: id,
+          run: async ({ em }: any) => {
+            recordAuditFromContext(auditLog, em, { action: 'thing.delete', objectType: 'thing', objectId: id });
+            em.remove(await em.findOne('Thing', { id }));
+            return { result: null };
+          },
+        };
+      }`;
+    expect(analyzeSource('src/modules/catalog/commands/thing.commands.ts', src).map((f) => [f.kind, f.method])).toEqual([
+      ['hand-written-audit', 'deleteThingCommand'],
+    ]);
+  });
+
+  it('reports a unit that runs a Command and records by hand as a double-audit, once', () => {
+    const src = `
+      export class ThingService {
+        constructor(private commandBus: any, private auditLog: any) {}
+        async rename(id: string) {
+          await this.commandBus.run(new RenameThingCommand(id));
+          await this.auditLog.record({ action: 'thing.rename', objectType: 'thing', objectId: id });
+        }
+      }`;
+    expect(analyzeSource(PATH, src).map((f) => f.kind)).toEqual(['double-audit']);
+  });
+
+  it('honours a marker on a recorder for a row about a different object, and clears its callers', () => {
+    // `tasks/relation-service.ts`: the Command's entry is on one Task, and a
+    // second entry on the *other* Task is written on the same transaction. The
+    // marker documents that once, where the row is written.
+    const src = `
+      export class RelationService {
+        constructor(private commandBus: any, private auditLog: any) {}
+        async relate(taskId: string, otherId: string) {
+          return this.commandBus.run({
+            action: 'tasks.task.relate',
+            objectId: taskId,
+            run: async ({ em }: any) => {
+              await em.execute('insert into "task_relations" values (?, ?)', [taskId, otherId]);
+              this.recordOther(em, otherId);
+              return { result: true };
+            },
+          });
+        }
+        // command-coverage-ignore: the other Task's own entry, on the Command's transaction
+        private recordOther(em: any, objectId: string) {
+          recordAuditFromContext(this.auditLog, em, { action: 'tasks.task.relate', objectType: 'task', objectId });
+        }
+      }`;
+    expect(analyzeSource(PATH, src)).toEqual([]);
+  });
+});
+
+/**
+ * The known sites, ledgered (issue #1383).
+ *
+ * Two-way, in the idiom of `BARE_SUBSCRIPTIONS_TO_DRAIN`: a ledgered
+ * hand-written audit site is reported and does not fail; an unledgered one
+ * fails; an entry that no longer describes a site fails too.
+ */
+describe('hand-written audit sites are judged against a two-way ledger', () => {
+  const FILE = 'packages/modules/catalog/src/backend/services/thing.service.ts';
+  const HAND = `
+    export class ThingService {
+      constructor(private auditLog: any) {}
+      async rename(id: string) {
+        await this.auditLog.record({ action: 'thing.rename', objectType: 'thing', objectId: id });
+      }
+    }`;
+
+  it('reports a ledgered site without failing on it', () => {
+    const verdict = judgeCommandCoverage(new Map([[FILE, HAND]]), { [`${FILE}:rename`]: '#1383 fixture' });
+    expect(verdict.findings).toEqual([]);
+    expect(verdict.ledgered.map((f) => [f.kind, f.method])).toEqual([['hand-written-audit', 'rename']]);
+    expect(verdict.staleEntries).toEqual([]);
+  });
+
+  it('fails on a site the ledger does not name', () => {
+    const verdict = judgeCommandCoverage(new Map([[FILE, HAND]]), {});
+    expect(verdict.findings.map((f) => [f.kind, f.method])).toEqual([['hand-written-audit', 'rename']]);
+  });
+
+  it('fails on an entry that no longer describes a site', () => {
+    const verdict = judgeCommandCoverage(new Map([[FILE, 'export const x = 1;']]), {
+      [`${FILE}:rename`]: '#1383 fixture',
+    });
+    expect(verdict.staleEntries).toEqual([`${FILE}:rename`]);
+  });
+
+  it('ledgers only the hand-written audit kind, never an unaudited write', () => {
+    const src = `
+      export class ThingService {
+        constructor(private em: () => any) {}
+        async rename(id: string) { await this.em().persistAndFlush({ id }); }
+      }`;
+    const verdict = judgeCommandCoverage(new Map([[FILE, src]]), { [`${FILE}:rename`]: '#1383 fixture' });
+    expect(verdict.findings.map((f) => f.kind)).toEqual(['unaudited-sensitive-write']);
+    expect(verdict.staleEntries).toEqual([`${FILE}:rename`]);
+  });
+
+  it('points every entry of the real ledger at an issue', () => {
+    const entries = Object.entries(HAND_WRITTEN_AUDIT_TO_DRAIN);
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries.filter(([, reason]) => !/^#(\d+|TRACKING)\b/.test(reason))).toEqual([]);
+  });
+});
+
 /**
  * The `--strict` assertion CI makes, inside the suite.
  *
@@ -1010,13 +1214,29 @@ describe('the escape hatch is swept for staleness', () => {
  * where an unaudited write has to become visible as well.
  */
 describe('the tree itself (what CI asserts with --strict)', () => {
-  it('has no unit that mutates without a Command, an audit entry or a documented ignore', () => {
-    const srcRoot = fileURLToPath(new URL('../../../src', import.meta.url));
-    const findings = ['modules', 'apps'].flatMap((dir) =>
-      collectScannedFiles(join(srcRoot, dir)).flatMap((file) =>
-        analyzeSource(file.replace(srcRoot, 'src'), readFileSync(file, 'utf8')),
+  // The roots CI walks, resolved rather than spelled (T040a). This test read
+  // `backend/src/{modules,apps}` until issue #1383, and `backend/src/modules`
+  // holds nothing but a README since every module became a package — so it was
+  // asserting the overlay modules and nothing else while reading as the tree.
+  const sources = new Map(
+    MODULE_LAYOUT.moduleWalkRoots.flatMap((root) =>
+      collectScannedFiles(root).map(
+        (file) => [MODULE_LAYOUT.keyOf(file), readFileSync(file, 'utf8')] as const,
       ),
-    );
-    expect(findings.map((f) => `${f.filePath}:${f.line} → ${f.kind}: ${f.message}`)).toEqual([]);
+    ),
+  );
+
+  it('reads the module packages, not only the application tree', () => {
+    expect([...sources.keys()].some((key) => key.startsWith('packages/modules/'))).toBe(true);
+    expect([...sources.keys()].some((key) => key.startsWith('apps/'))).toBe(true);
+  });
+
+  it('has no unledgered finding: every write runs a Command, carries a documented ignore, or is a ledgered hand-written audit', () => {
+    const verdict = judgeCommandCoverage(sources);
+    expect(verdict.findings.map((f) => `${f.filePath}:${f.line} → ${f.kind}: ${f.message}`)).toEqual([]);
+  });
+
+  it('has no ledger entry that no longer describes a hand-written audit site', () => {
+    expect(judgeCommandCoverage(sources).staleEntries).toEqual([]);
   });
 });
