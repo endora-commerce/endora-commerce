@@ -21,8 +21,7 @@ import type { Organization } from '../entities/organization.entity.js';
 /**
  * Every top-level key an organizations audit state may hold — the
  * `organization.*`, `organization_role.*` and `organization_invitation.*`
- * entries and the `customer_account.admin_create` member write this module
- * records — plus the keys of a nested `role` snapshot. Anything else is a value until
+ * entries this module records — plus the keys of a nested `role` snapshot. Anything else is a value until
  * somebody classifies it on purpose: `admin-patch-organization.command.test.ts`
  * and `organization-audit-sentinels.test.ts` hold the recorded states to this
  * list. The writes not covered there (allow lists, sales reps, hierarchy,

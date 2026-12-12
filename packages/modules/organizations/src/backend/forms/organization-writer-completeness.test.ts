@@ -16,8 +16,8 @@
  *   the literal's type — unresolved, never skipped, when the type is not string literals.
  *
  * `auditEmit` and `recordAuditFromContext` are excluded: they record audit rows without a bus run.
- * So is an audit-log `record` / `recordWithin` call, whose argument has no `run`: the admin
- * member panel's `customer_account.admin_create` row is not a Command. (The personal-organisation
+ * So is an audit-log `record` / `recordWithin` call, whose argument has no `run`. (The admin member
+ * panel's `customer_account.admin_create` row was one until #2470; the personal-organisation
  * scrub was one until #2039; it is the Command `organization.anonymized` now.) It also collects the
  * methods of `organizations`' published ports (`src/ports/`) whose first parameter is an
  * `EntityManager` — a write on the caller's transaction, in no Command.
