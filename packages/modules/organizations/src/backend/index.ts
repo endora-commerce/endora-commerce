@@ -1069,7 +1069,8 @@ export function registerModule(ctx: ModuleContext): void {
             }),
             taxIdValidationService: new OrganizationTaxIdValidationService({
               emFactory,
-              auditLog: auditLogService,
+              // Issue #2470 — the validation's write and its one entry.
+              commandBus,
               ...cradle().organizationsTaxIdClients,
               // `specs/188-policy-points/` FR-036 — a resolved deferred lookup
               // re-evaluates the moderation policy (the subscriber below).

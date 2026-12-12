@@ -1,5 +1,4 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { CustomerAccountRecord } from '@endora-commerce/contracts';
 import type { Organization } from '../entities/organization.entity.js';
 
 /**
@@ -22,8 +21,7 @@ import type { Organization } from '../entities/organization.entity.js';
 /**
  * Every top-level key an organizations audit state may hold — the
  * `organization.*`, `organization_role.*` and `organization_invitation.*`
- * entries and the `customer_account.admin_create` member write this module
- * records — plus the keys of a nested `role` snapshot. Anything else is a value until
+ * entries this module records — plus the keys of a nested `role` snapshot. Anything else is a value until
  * somebody classifies it on purpose: `admin-patch-organization.command.test.ts`
  * and `organization-audit-sentinels.test.ts` hold the recorded states to this
  * list. The writes not covered there (allow lists, sales reps, hierarchy,
@@ -185,29 +183,6 @@ export function moderationAuditState(org: Organization): Record<string, unknown>
 
 function hasText(value: string | null | undefined): boolean {
   return value !== null && value !== undefined && value !== '';
-}
-
-/** The member columns `customer_account.admin_create` names the fields of. */
-type MemberSnapshot = Pick<
-  CustomerAccountRecord,
-  'email' | 'firstName' | 'lastName' | 'organizationRoleId' | 'subtreeRollupEnabled' | 'twoFactorEnabled'
-> & { emailVerifiedAt: Date | null };
-
-/**
- * `customer_account.admin_create`: the names of the fields the member was
- * created with, its role by id, whether the address is confirmed, and the
- * custom-field keys stored.
- */
-export function memberCreatedAuditState(
-  member: MemberSnapshot & { organizationId: string },
-  customFieldKeys: readonly string[],
-): Record<string, unknown> {
-  return {
-    changedFields: presentFields(member, ['email', 'firstName', 'lastName', 'organizationId', 'organizationRoleId']),
-    organizationRoleId: member.organizationRoleId,
-    emailVerified: member.emailVerifiedAt != null,
-    changedCustomFields: [...customFieldKeys].sort(),
-  };
 }
 
 /** The columns `organization.admin_patch` may set, compared to name what changed. */

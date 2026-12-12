@@ -16,8 +16,8 @@
  *   the literal's type — unresolved, never skipped, when the type is not string literals.
  *
  * `auditEmit` and `recordAuditFromContext` are excluded: they record audit rows without a bus run.
- * So is an audit-log `record` / `recordWithin` call, whose argument has no `run`: the admin
- * member panel's `customer_account.admin_create` row is not a Command. (The personal-organisation
+ * So is an audit-log `record` / `recordWithin` call, whose argument has no `run`. (The admin member
+ * panel's `customer_account.admin_create` row was one until #2470; the personal-organisation
  * scrub was one until #2039; it is the Command `organization.anonymized` now.) It also collects the
  * methods of `organizations`' published ports (`src/ports/`) whose first parameter is an
  * `EntityManager` — a write on the caller's transaction, in no Command.
@@ -417,6 +417,10 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
     'A moderation evaluation row, another entity; the approval it may apply is its child `organization.approved`, ledgered above (188).',
   'organization_invitation.create': 'An invitation row, another entity.',
   'organization_invitation.revoke': 'An invitation row, another entity.',
+  // Issue #2470 — two writes that recorded their entry by hand until they became Commands.
+  'organization.invite_accept': 'The invitation’s consumption, another entity; the account is `customer_accounts`’ own Command.',
+  'organization.tax_id_validation':
+    'A validation history row and the VAT summary and legal name, none of which is a field of the set (feature 026).',
   'organization_role.create': 'An Organization role definition, another entity.',
   'organization_role.update': 'An Organization role definition, another entity.',
   'organization_role.delete': 'An Organization role definition, another entity.',

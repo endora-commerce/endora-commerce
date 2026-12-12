@@ -156,6 +156,48 @@ describe('customer_account.create — one Command (176 T002)', () => {
     }
   });
 
+  // Issue #2470 (option A) — the entry names the custom fields the account was
+  // created with, by key only, so the admin member add needs no second entry of
+  // its own to say so.
+  it('names the custom-field keys it was created with, never their values', async () => {
+    const h = harness();
+    const prepared = await prepareCustomerAccountCreate(
+      { ...INPUT, customFieldValues: { phone: S.customField, badge: `${S.customField}-2` } },
+      DEPS,
+    );
+
+    await asSystem(() => h.commandBus.run(prepared.command({ organizationId: ORG, organizationRoleId: ROLE })));
+
+    expect(h.entries).toHaveLength(1);
+    expect(h.entries[0]!.stateAfter).toEqual({
+      changedFields: ['email', 'firstName', 'lastName', 'organizationId', 'organizationRoleId'],
+      changedCustomFields: ['badge', 'phone'],
+      organizationRoleId: ROLE,
+      emailVerified: false,
+    });
+    expectNoValues(h.entries);
+  });
+
+  it('adds no custom-field key to the entry of an account created without custom fields', async () => {
+    for (const customFieldValues of [undefined, {}]) {
+      const h = harness();
+      const { customFieldValues: _omitted, ...rest } = INPUT;
+      const prepared = await prepareCustomerAccountCreate(
+        customFieldValues === undefined ? rest : { ...rest, customFieldValues },
+        DEPS,
+      );
+
+      await asSystem(() => h.commandBus.run(prepared.command({ organizationId: ORG, organizationRoleId: ROLE })));
+
+      expect(h.entries).toHaveLength(1);
+      expect(h.entries[0]!.stateAfter).toEqual({
+        changedFields: ['email', 'firstName', 'lastName', 'organizationId', 'organizationRoleId'],
+        organizationRoleId: ROLE,
+        emailVerified: false,
+      });
+    }
+  });
+
   it('hashes when prepared, never inside the run', async () => {
     const h = harness();
     const steps: string[] = [];
