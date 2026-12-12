@@ -165,7 +165,7 @@ export function ChannelIdentityForm({
   const formId = useId();
   const t = useTranslation('sales_channels');
   const tc = useTranslation('core');
-  const { language } = useTranslationContext();
+  const { tPlural } = useTranslationContext();
   const [code, setCode] = useState(initial?.code ?? '');
   const [name, setName] = useState(pickEnglishName(initial?.name));
   const [themeCode, setThemeCode] = useState(initial?.themeCode ?? '');
@@ -310,9 +310,7 @@ export function ChannelIdentityForm({
       : inSession && saving
         ? tc('saveSession.action.saving')
         : inSession && changeCount > 0
-          ? tc(`saveSession.action.count.${new Intl.PluralRules(language).select(changeCount)}`, {
-              count: String(changeCount),
-            })
+          ? tPlural('core', 'saveSession.action.count', changeCount)
           : inSession
             ? tc('saveSession.action.save')
             : t('identity.action.save');

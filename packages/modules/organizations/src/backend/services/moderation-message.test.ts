@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import type { SupportedLanguage } from '@endora-commerce/contracts';
+import type { TranslationLanguage } from '@endora-commerce/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { describeCheckoutRefusal, describeModerationStatus } from './moderation-message.js';
@@ -12,12 +12,12 @@ import { describeCheckoutRefusal, describeModerationStatus } from './moderation-
  * module's bundle; the Polish sentences are the ones the storefront showed.
  */
 
-const bundle = (language: SupportedLanguage): Record<string, string> =>
+const bundle = (language: TranslationLanguage): Record<string, string> =>
   JSON.parse(
     readFileSync(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8'),
   ) as Record<string, string>;
 
-function bundleTranslate(key: string, language: SupportedLanguage): Promise<string> {
+function bundleTranslate(key: string, language: TranslationLanguage): Promise<string> {
   return Promise.resolve(bundle(language)[key] ?? bundle('en')[key] ?? `organizations.${key}`);
 }
 

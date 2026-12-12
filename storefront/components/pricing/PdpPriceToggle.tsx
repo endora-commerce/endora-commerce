@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import type { PricingMoney } from '../../lib/api/pricing';
 import { BaseSalePriceBlock } from './BaseSalePriceBlock';
-import { tForLocale } from '../../lib/i18n/messages';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * Feature 044 / US3 — PDP net/gross price toggle (Industria Mobile design §04).
@@ -33,7 +33,7 @@ export function PdpPriceToggle(props: {
   labels?: { net: string; gross: string };
 }): ReactNode {
   const [mode, setMode] = useState<'net' | 'gross'>('net');
-  const t = tForLocale(props.locale);
+  const t = useTranslator(props.locale);
   const labels = props.labels ?? {
     net: t('commerce.pdp.priceToggle.net'),
     gross: t('commerce.pdp.priceToggle.gross'),
@@ -42,6 +42,7 @@ export function PdpPriceToggle(props: {
   return (
     <div className="flex items-start justify-between gap-4">
       <BaseSalePriceBlock
+        t={t}
         basePrice={props.basePrice}
         salePrice={props.salePrice ?? null}
         listPrice={props.listPrice ?? null}

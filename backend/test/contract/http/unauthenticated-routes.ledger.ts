@@ -54,6 +54,7 @@ export const UNAUTHENTICATED_ROUTES: readonly string[] = [
   'GET /api/v1/dictionary',
   'GET /api/v1/dictionary/by-code',
   'GET /api/v1/i18n/config',
+  'GET /api/v1/i18n/storefront-overrides',
   'GET /api/v1/megamenu/by-channel',
   'GET /api/v1/newsletter/click',
   'GET /api/v1/newsletter/confirm',

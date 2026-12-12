@@ -17,6 +17,7 @@ import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n'
 import { projectsApi } from '../api.js';
 import { errorMessage, NO_VALUE } from '../lib/labels.js';
 import { useRemoteOptions } from './LookupPickers.js';
+import { CreatedQuoteRequestNotice, NewQuoteRequestButton } from './NewQuoteRequestFromProject.js';
 
 /**
  * A Project's linked records (`specs/163-projects-and-tasks/`, User Story 6;
@@ -34,6 +35,11 @@ import { useRemoteOptions } from './LookupPickers.js';
  * records with; a switched-off module's group keeps its links and says why
  * nothing can be added. An internal Project has no Organization, so nothing
  * can be linked to it.
+ *
+ * The Quote Requests group also offers *New quote request*
+ * (`specs/207-new-quote-entry-points/` FR-001 – FR-005, FR-008) to exactly
+ * who is offered its picker, and says there, on the way back from the create
+ * screen, whether the new Quote Request was linked.
  */
 
 const KINDS: readonly ProjectRecordKind[] = ['order', 'quote_request', 'opportunity'];
@@ -96,6 +102,9 @@ export function LinkedRecords({ project, onLinksChanged }: LinkedRecordsProps): 
     );
   }
 
+  // An internal Project is exactly a Project with no Organization: nothing can
+  // be linked to it, so neither the picker nor *New quote request* is offered
+  // (207 FR-004).
   const internal = project.organizations.length === 0;
   const linkedIds = new Set(state.links.map((link) => link.recordId));
 
@@ -104,17 +113,37 @@ export function LinkedRecords({ project, onLinksChanged }: LinkedRecordsProps): 
       <p className="text-sm text-muted-foreground">{internal ? t('links.internal') : t('links.hint')}</p>
       {KINDS.map((kind) => {
         const present = isPresent(OWNER[kind].module);
+        const canLink = project.permissions.canWrite && present && !internal && hasPermission(OWNER[kind].readPermission);
+        const links = state.links.filter((link) => link.kind === kind);
         return (
           <LinkGroup
             key={kind}
             kind={kind}
             project={project}
-            links={state.links.filter((link) => link.kind === kind)}
+            links={links}
             ownerOff={!present}
             canUnlink={project.permissions.canWrite}
-            canLink={project.permissions.canWrite && present && !internal && hasPermission(OWNER[kind].readPermission)}
+            canLink={canLink}
             linkedIds={linkedIds}
             onChanged={changed}
+            create={
+              // The action is offered exactly where the picker is. The notice is
+              // mounted wherever quote_requests is present: whoever comes back
+              // from the create screen is told whether it was linked, also when
+              // the right to link — or the Project itself, merged meanwhile — was
+              // lost on the way (207 spec edge case). It says nothing otherwise.
+              kind === 'quote_request' && present ? (
+                <div className={canLink ? 'flex flex-wrap items-center gap-2 pt-1' : undefined}>
+                  {canLink ? <NewQuoteRequestButton project={project} /> : null}
+                  <CreatedQuoteRequestNotice
+                    links={links}
+                    reload={load}
+                    canOpen={hasPermission(OWNER[kind].readPermission)}
+                    {...(onLinksChanged ? { onLinked: onLinksChanged } : {})}
+                  />
+                </div>
+              ) : null
+            }
           />
         );
       })}
@@ -135,6 +164,8 @@ interface LinkGroupProps {
   canLink: boolean;
   linkedIds: ReadonlySet<string>;
   onChanged: (message: string) => Promise<void>;
+  /** What creates a record of this kind from here, beside the picker — only the Quote Requests group has one. */
+  create?: ReactNode;
 }
 
 function amountLabel(link: ProjectLink): string | null {
@@ -238,6 +269,7 @@ function LinkGroup(props: LinkGroupProps): ReactNode {
       {props.canLink ? (
         <LinkPicker kind={kind} project={props.project} linkedIds={props.linkedIds} onLinked={props.onChanged} />
       ) : null}
+      {props.create}
     </section>
   );
 }

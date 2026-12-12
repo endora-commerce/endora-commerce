@@ -10,7 +10,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { CmsHook } from '../entities/cms-hook.entity.js';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
-import { LANGUAGE_FALLBACK, type SupportedLanguage } from '@endora-commerce/contracts';
+import { LANGUAGE_FALLBACK, type TranslationLanguage } from '@endora-commerce/contracts';
 
 export interface SeededHook {
   code: string;
@@ -56,7 +56,7 @@ export function seededHookKey(code: string, field: 'name' | 'description'): stri
 }
 
 /** Looks a key up in this module's bundle; answers `cms.<key>` (or the key) when it has none. */
-export type CmsBundleTranslate = (key: string, language: SupportedLanguage) => Promise<string>;
+export type CmsBundleTranslate = (key: string, language: TranslationLanguage) => Promise<string>;
 
 /**
  * A hook as the admin reads it, in the reader's language (issue #1809).
@@ -72,7 +72,7 @@ export type CmsBundleTranslate = (key: string, language: SupportedLanguage) => P
  */
 export async function localizeSeededHook<
   T extends { code: string; name: string; description: string | null; isSystem: boolean },
->(hook: T, language: SupportedLanguage, translate: CmsBundleTranslate): Promise<T> {
+>(hook: T, language: TranslationLanguage, translate: CmsBundleTranslate): Promise<T> {
   const seed = hook.isSystem ? SEEDED_BY_CODE.get(hook.code) : undefined;
   if (!seed || language === LANGUAGE_FALLBACK) return hook;
   const translated = async (field: 'name' | 'description', stored: string): Promise<string> => {

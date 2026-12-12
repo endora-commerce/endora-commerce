@@ -62,7 +62,8 @@ afterEach(async () => {
 async function serve(byType: Partial<Record<SupportedEntityType, Def[]>>): Promise<FastifyInstance> {
   app = Fastify();
   app.decorateRequest('responseLanguage', async function (this: FastifyRequest) {
-    return String(this.headers['accept-language'] ?? '').startsWith('pl') ? 'pl' : 'en';
+    // The ladder's answer: any enabled translation language, `en` without a header (#2437).
+    return String(this.headers['accept-language'] ?? '').split('-', 1)[0] || 'en';
   });
   await registerCustomFieldsPublicRoutes(app, {
     definitions: { listForEntity: async (entityType) => cached(byType[entityType] ?? []) },
@@ -143,6 +144,28 @@ describe('GET /api/v1/custom-fields/input-surfaces/:surface', () => {
     );
     expect(en.data.entities.organization?.map((f) => f.label)).toEqual(['How did you hear about us?', 'Size']);
     expect(en.data.entities.organization?.[0]?.options.map((o) => o.label)).toEqual(['Trade fair', 'Web']);
+  });
+
+  it('reads labels for any enabled language: its own or its primary language, else the default, never a blank (#2437)', async () => {
+    const server = await serve({
+      organization: [
+        {
+          key: 'source',
+          valueType: 'select',
+          sortOrder: 0,
+          label: { pl: 'Skąd o nas wiesz?', en: 'How did you hear about us?', 'de-AT': 'Woher kennen Sie uns?' },
+          labelDefault: 'Skąd (domyślnie)',
+          options: [
+            { value: 'trade_fair', label: { pl: 'Targi', en: 'Trade fair', de: '  ' }, labelDefault: 'Targi (domyślnie)' },
+          ],
+        },
+      ],
+    });
+    const de = inputSurfaceFieldsResponseSchema.parse(
+      (await server.inject({ method: 'GET', url: URL, headers: { 'accept-language': 'de' } })).json(),
+    );
+    expect(de.data.entities.organization?.[0]?.label).toBe('Woher kennen Sie uns?');
+    expect(de.data.entities.organization?.[0]?.options.map((o) => o.label)).toEqual(['Targi (domyślnie)']);
   });
 
   it('answers 200 with no entities for an unknown surface', async () => {

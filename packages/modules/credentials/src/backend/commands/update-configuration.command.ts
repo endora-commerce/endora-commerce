@@ -120,6 +120,7 @@ export function makeUpdateConfigurationCommand(input: {
             fields: variant.fields,
             submitted,
             existing: entity.values,
+            configurationId: entity.id,
             secretEncryptionKey,
           }),
         );

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   customFieldInputSurfaceSchema,
+  pickOperatorText,
   type InputSurfaceField,
   type InputSurfaceFieldsResponse,
   type SupportedEntityType,
@@ -27,7 +28,8 @@ export interface CustomFieldsPublicDeps {
  * store closed to anonymous visitors, because the registration it serves is.
  * It answers, per entity type that offers the surface, the live definitions
  * open on it in display order — key, value type, required, and labels in the
- * request's language with `labelDefault` as the fallback. Never a stored
+ * request's language — or its primary language — with `labelDefault` as the
+ * fallback, then English (`pickOperatorText`, #2437). Never a stored
  * value, the audience, the admin access level or `config`. An unknown surface,
  * or one no type offers, is `200` with `entities: {}`: the storefront treats it
  * as "no extra fields", and a 404 would tell it nothing more.
@@ -73,10 +75,10 @@ async function openFields(
       key: definition.key,
       valueType: definition.valueType,
       required: definition.required,
-      label: definition.label?.[language] || definition.labelDefault,
+      label: pickOperatorText(definition.label ?? {}, language, definition.labelDefault),
       options: [...options]
         .sort((a, b) => a.sortOrder - b.sortOrder)
-        .map((option) => ({ value: option.value, label: option.label?.[language] || option.labelDefault })),
+        .map((option) => ({ value: option.value, label: pickOperatorText(option.label ?? {}, language, option.labelDefault) })),
       sortOrder: definition.sortOrder,
     });
   }

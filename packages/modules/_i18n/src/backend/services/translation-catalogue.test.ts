@@ -350,3 +350,54 @@ describe('TranslationCatalogue.summary — completeness (T035, FR-012, FR-043)',
     expect(pl.statusCounts).toEqual({ current: 1, base_changed: 1, incompatible: 0, orphaned: 1 });
   });
 });
+
+describe('TranslationCatalogue — the storefront surface (spec 206 WP-7, T073)', () => {
+  const STOREFRONT: Record<string, TranslationBundleEntries> = {
+    en: { 'cart.add': 'Add to cart', 'cart.items.one': '{count} item', 'cart.items.other': '{count} items' },
+    pl: { 'cart.add': 'Dodaj do koszyka' },
+  };
+
+  function storefront(overrides: CatalogueOverrideRow[] = []): TranslationCatalogue {
+    return new TranslationCatalogue({
+      surface: 'storefront',
+      snapshot: async (language) => ({
+        bundles: new Map(STOREFRONT[language] ? [['storefront', STOREFRONT[language]!]] : []),
+        overlay: new Map(),
+      }),
+      isPresent: (namespace) => namespace === 'storefront',
+      enabledLanguages: () => ['en', 'pl'],
+      readOverrides: async () => overrides,
+    });
+  }
+
+  it('lists the storefront keys, rows marked storefront, plural groups as one row', async () => {
+    const page = await storefront().list(ListTranslationsQuerySchema.parse({ surface: 'storefront' }));
+    expect(page.items.map((row) => [row.surface, row.namespace, row.key, row.shape])).toEqual([
+      ['storefront', 'storefront', 'cart.add', 'message'],
+      ['storefront', 'storefront', 'cart.items', 'plural'],
+    ]);
+    expect(page.items[0]!.perLanguage['pl']!.effective).toEqual({ other: 'Dodaj do koszyka' });
+  });
+
+  it('answers the platform surface with nothing, and the platform catalogue answers the storefront with nothing', async () => {
+    expect((await storefront().list(ListTranslationsQuerySchema.parse({ surface: 'platform' }))).total).toBe(0);
+    const { catalogue: platform } = catalogue();
+    expect((await platform.list(ListTranslationsQuerySchema.parse({ surface: 'storefront' }))).total).toBe(0);
+  });
+
+  it('serves an entry with the storefront override layered in', async () => {
+    const entry = await storefront([
+      override({ namespace: 'storefront', key: 'cart.add', language: 'pl', forms: { other: 'Do koszyka' } }),
+    ]).entry({ surface: 'storefront', namespace: 'storefront', key: 'cart.add', scope: 'instance' });
+    expect(entry?.surface).toBe('storefront');
+    expect(entry?.perLanguage['pl']?.effective).toEqual({ other: 'Do koszyka' });
+    expect(entry?.perLanguage['pl']?.inheritedFrom).toEqual({ layer: 'default', language: 'pl' });
+  });
+
+  it('counts its summary under the storefront surface', async () => {
+    const summary = await storefront().summary();
+    const pl = summary.languages.find((language) => language.language === 'pl')!;
+    expect(Object.keys(pl.completeness.bySurface)).toEqual(['storefront']);
+    expect(pl.completeness.overall).toBe(0.5);
+  });
+});
