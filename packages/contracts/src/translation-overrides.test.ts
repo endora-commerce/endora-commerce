@@ -15,6 +15,7 @@ import {
   ImportTranslationsQuerySchema,
   ImportTranslationsResponseSchema,
   ListTranslationLanguagesResponseSchema,
+  ListTranslationScopeChannelsResponseSchema,
   ListTranslationsQuerySchema,
   ListTranslationsResponseSchema,
   PutTranslationOverrideBodySchema,
@@ -257,6 +258,20 @@ describe('summary and languages', () => {
     };
     expect(ListTranslationLanguagesResponseSchema.parse(response)).toEqual(response);
     expect(ListTranslationLanguagesResponseSchema.safeParse({ data: [{ code: 'de-DE', nativeLabel: 'x', shipped: false, completeness: 0 }] }).success).toBe(false);
+  });
+
+  it('scope channels: id, code, name and whether the channel is active — inactive ones included', () => {
+    const response = {
+      data: [
+        { id: '7d4c7a52-3c0e-4a8e-9d55-0b5d9e0f6a11', code: 'b2b', name: { 'en-US': 'Wholesale', 'pl-PL': 'Hurt' }, active: true },
+        { id: '1f0e9b0a-2d3c-4b5a-8e7f-6a5b4c3d2e1f', code: 'outlet', name: { en: 'Outlet' }, active: false },
+      ],
+    };
+    expect(ListTranslationScopeChannelsResponseSchema.parse(response)).toEqual(response);
+    expect(ListTranslationScopeChannelsResponseSchema.safeParse({ data: [{ ...response.data[0], id: 'b2b' }] }).success).toBe(false);
+    expect(ListTranslationScopeChannelsResponseSchema.safeParse({ data: [{ ...response.data[0], name: {} }] }).success).toBe(false);
+    const { active: _active, ...withoutActive } = response.data[0]!;
+    expect(ListTranslationScopeChannelsResponseSchema.safeParse({ data: [withoutActive] }).success).toBe(false);
   });
 });
 
