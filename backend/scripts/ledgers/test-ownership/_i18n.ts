@@ -45,6 +45,10 @@ const SCHEDULED: TestOwnershipLedgerEntry = {
  * beside their subject; the third stays where it is and is the repository's.
  */
 export const entries: Readonly<Record<string, TestOwnershipLedgerEntry>> = {
+  'backend/test/integration/_i18n/cli-reload.integration.test.ts':
+    'Retained: it composes `_i18n` against the application database through ' +
+    '`src/db/mikro-orm.config.ts` and `test/helpers/i18n-override-composition.ts`, neither of ' +
+    'which a module package can import (`specs/206-module-translation-overrides/` FR-041, FR-071).',
   'backend/test/integration/_i18n/install-uninstall-bundles.integration.test.ts': SCHEDULED,
   'backend/test/integration/_i18n/key-renames-reconcile.integration.test.ts':
     'Retained: it composes `_i18n` against the application database through ' +
