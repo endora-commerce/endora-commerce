@@ -114,7 +114,8 @@ Niezależnie od reszty start backendu w produkcji zatrzymują: pusty `SESSION_CO
 `NEWSLETTER_TOKEN_SECRET`; wartość zastępcza albo wartość krótsza niż 32 bajty w
 `SESSION_COOKIE_SECRET`, `NEWSLETTER_TOKEN_SECRET`, `REVALIDATE_SECRET`,
 `SETTINGS_SECRET_ENCRYPTION_KEY`, `MFA_SECRET_ENCRYPTION_KEY` lub `ASSETS_LIBRARY_HMAC_KEY`, w
-przypadku czterech ostatnich tylko wtedy, gdy są ustawione; oraz brak publicznego adresu API (B2).
+przypadku czterech ostatnich tylko wtedy, gdy są ustawione; brak publicznego adresu API (B2); oraz
+brak serwera pocztowego — pusty `SMTP_URL`, gdy `MAIL_DRIVER` nie jest ustawiony na `console` (B3).
 Błędny `MFA_SECRET_ENCRYPTION_KEY` również przerywa start, gdy zainstalowany jest moduł `mfa`.
 
 **Do zrobienia (inżynier).** Wygeneruj każdy sekret poleceniem z tabeli, wpisz go do pliku `.env`
@@ -202,13 +203,14 @@ działa gdzie indziej.
 
 ### B3. Skieruj `SMTP_URL` na prawdziwy serwer pocztowy
 
-**Dlaczego.** `SMTP_URL` jest pusty w `deploy/.env.prod.example` i opisany jako opcjonalny: „unset
-falls back to a console mailer” (`deploy/compose.prod.yml:52`). Na produkcji oznacza to, że e-maile
-weryfikujące konto, zaproszenia, potwierdzenia zamówień i faktury trafiają do logu kontenera i
-nigdzie indziej. Nie ma żadnego błędu, a klienci po prostu nic nie dostają.
+**Dlaczego.** `SMTP_URL` jest pusty w `deploy/.env.prod.example`. Przy `NODE_ENV=production`
+backend odmawia startu, dopóki jest pusty: `Refusing to start with NODE_ENV=production: no mail
+transport is configured`. Jedyna droga dalej bez serwera pocztowego to `MAIL_DRIVER=console`, przy
+którym e-maile weryfikujące konto, zaproszenia, potwierdzenia zamówień i faktury trafiają do logu
+kontenera i nigdzie indziej. To właściwe dla instancji demo, a niewłaściwe dla sklepu klienta.
 
 **Do zrobienia (inżynier).** Ustaw `SMTP_URL` i `SMTP_FROM` na serwer pocztowy klienta i adres
-nadawcy, w domenie z SPF i DKIM zgodnymi z tym nadawcą.
+nadawcy, w domenie z SPF i DKIM zgodnymi z tym nadawcą. Zostaw `MAIL_DRIVER` pusty.
 
 **Weryfikacja.** Zarejestruj testowego klienta w produkcyjnym storefroncie i odbierz e-mail
 weryfikacyjny w prawdziwej skrzynce. Zrób to, zanim zrobi to pierwszy klient twojego klienta.
