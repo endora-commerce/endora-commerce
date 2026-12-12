@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { CustomerAccountCommandPort, SupportedLanguage } from '@endora-commerce/contracts';
+import type { CustomerAccountCommandPort, SupportedLanguage, TranslationLanguage } from '@endora-commerce/contracts';
 import { Organization } from '../../helpers/package-entities.js';
 import { TEST_BUYER_SELF_SERVICE_CALL_GRANTS } from '../../helpers/sales-channels-service.js';
 import {
@@ -39,7 +39,7 @@ describe('InvitationService dispatches invitation email', () => {
   let h: BackendServerHandle;
   let organization: Organization;
 
-  const translate = (key: string, language: SupportedLanguage, params?: Record<string, string | number>) =>
+  const translate = (key: string, language: TranslationLanguage, params?: Record<string, string | number>) =>
     (
       h.container.cradle as unknown as {
         adminI18nService: {

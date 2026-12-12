@@ -454,5 +454,11 @@
   "subscriber.consents.grantedAt": "Wyrażona",
   "subscriber.consents.source": "Źródło",
   "subscriber.consents.withdrawnAt": "Wycofana",
-  "subscriber.consents.notWithdrawn": "Niewycofana"
+  "subscriber.consents.notWithdrawn": "Niewycofana",
+  "campaign.status.partially_failed": "Częściowo nieudana",
+  "campaign.status.failed": "Nieudana",
+  "campaign.send.notice.partiallyFailed": "Kampania wysłana, ale części e-maili nie udało się wysłać.",
+  "campaign.send.notice.failed": "Kampania nie została wysłana: żaden e-mail nie wyszedł.",
+  "campaign.provider.missing": "Dla newslettera nie wybrano danych dostępowych e-mail, więc tej kampanii nie można jeszcze wysłać.",
+  "campaign.provider.missingLink": "Wybierz dane dostępowe e-mail"
 }

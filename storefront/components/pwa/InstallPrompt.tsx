@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { tForLocale } from '../../lib/i18n/messages';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * Add-to-home-screen prompt (feature 046, US1). Captures the
@@ -46,6 +46,7 @@ function isDismissActive(): boolean {
  *   catalogue's `chrome.pwa.install.*` in it (issue #85).
  */
 export function InstallPrompt({ locale }: { locale: string }): React.ReactElement | null {
+  const t = useTranslator(locale);
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
 
   useEffect(() => {
@@ -65,8 +66,6 @@ export function InstallPrompt({ locale }: { locale: string }): React.ReactElemen
   }, []);
 
   if (!deferred) return null;
-
-  const t = tForLocale(locale);
 
   const dismiss = () => {
     try {

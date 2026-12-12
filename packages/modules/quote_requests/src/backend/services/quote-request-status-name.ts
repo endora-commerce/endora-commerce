@@ -1,8 +1,8 @@
-import type { SupportedLanguage } from '@endora-commerce/contracts';
+import type { TranslationLanguage } from '@endora-commerce/contracts';
 import { QUOTE_REQUEST_ADMIN_SEARCH_STATUS_KEYS } from '../admin-search-provider.js';
 
 /** This module's own bundle, in a language. */
-export type QuoteRequestsTranslate = (key: string, language: SupportedLanguage) => Promise<string>;
+export type QuoteRequestsTranslate = (key: string, language: TranslationLanguage) => Promise<string>;
 
 /**
  * A Quote Request status's name in `language`, in this module's one wording —
@@ -14,7 +14,7 @@ export type QuoteRequestsTranslate = (key: string, language: SupportedLanguage) 
 export async function quoteRequestStatusName(
   translate: QuoteRequestsTranslate,
   status: string,
-  language: SupportedLanguage,
+  language: TranslationLanguage,
 ): Promise<string> {
   const key = QUOTE_REQUEST_ADMIN_SEARCH_STATUS_KEYS[status];
   return key === undefined ? status : translate(key, language);

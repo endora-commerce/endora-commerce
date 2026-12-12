@@ -6,7 +6,7 @@ import {
   type CreateTaskStatusBody,
   type ReorderTaskStatusesBody,
   type SetTaskTransitionsBody,
-  type SupportedLanguage,
+  type TranslationLanguage,
   type UpdateTaskStatusBody,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -243,7 +243,7 @@ export class TaskWorkflowConfigService {
    * with its own history row. Above {@link TASK_STATUS_REASSIGN_MAX} Tasks the
    * removal answers 409 `TASK_STATUS_IN_USE_TOO_MANY` and moves nothing.
    */
-  async deleteStatus(code: string, replacement: string | undefined, language: SupportedLanguage): Promise<void> {
+  async deleteStatus(code: string, replacement: string | undefined, language: TranslationLanguage): Promise<void> {
     await this.#configure({ action: 'tasks.status.delete', objectType: 'task_status', objectId: code }, async (em) => {
       const status = await this.#locked(em, code);
       // Locked: a Task cannot leave or enter the status until this commits.

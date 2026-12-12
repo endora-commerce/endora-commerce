@@ -25,7 +25,7 @@
  * `module_lifecycle` for a module whose id is `_lifecycle`.
  */
 import { resolve } from '@endora-commerce/admin-kit/i18n';
-import type { Bundle, SupportedAdminLanguage } from '@endora-commerce/admin-kit/i18n';
+import type { Bundle, TranslationLanguage } from '@endora-commerce/admin-kit/i18n';
 
 /** The key `/admin-roles` builds for every catalogue row. */
 export const PERMISSION_LABEL_PREFIX = 'adminRoles.permission.';
@@ -54,7 +54,7 @@ export interface PermissionLabelArgs {
   readonly code: string;
   /** The manifest `label` — English-only, and the last resort. */
   readonly fallbackLabel: string;
-  readonly language: SupportedAdminLanguage;
+  readonly language: TranslationLanguage;
   readonly bundle: Bundle;
   readonly fallbackBundle?: Bundle | undefined;
 }

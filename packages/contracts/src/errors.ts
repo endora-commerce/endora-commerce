@@ -1677,6 +1677,8 @@ export const ERROR_CODES = {
   TRANSLATION_LANGUAGE_DISABLED: 'TRANSLATION_LANGUAGE_DISABLED',
   /** 422 — an override the validator refuses; the findings are in `details.findings`. */
   TRANSLATION_OVERRIDE_INVALID: 'TRANSLATION_OVERRIDE_INVALID',
+  /** 502 — the storefront key catalogue could not be read from the running storefront; the stored copy is kept. */
+  STOREFRONT_CATALOGUE_UNAVAILABLE: 'STOREFRONT_CATALOGUE_UNAVAILABLE',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

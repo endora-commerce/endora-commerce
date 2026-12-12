@@ -5,7 +5,8 @@
  *
  * Emissions are buffered inside a per-request scope (if an ambient scope exists) so
  * an aborted transaction does not leak half-domain events. Outside of a scope the
- * handlers fire synchronously.
+ * dispatch starts at once and is not awaited by the emitter: the first handler is
+ * called synchronously, and each later one after the previous one has settled.
  *
  * A scope also holds work deferred through {@link EventBus.afterScope} (issue
  * #1926): it runs once the scope's function has resolved — on the Command path,
@@ -22,6 +23,12 @@ export interface EventBase {
 
 type Handler<P> = (payload: P) => void | Promise<void>;
 
+/** One `on` call. `active` turns false when it is unsubscribed (issue #1987). */
+interface Registration {
+  readonly fn: Handler<unknown>;
+  active: boolean;
+}
+
 interface Scope {
   pending: Array<{ eventName: string; payload: unknown }>;
   deferred: Array<() => void | Promise<void>>;
@@ -30,16 +37,18 @@ interface Scope {
 const scopeStorage = new AsyncLocalStorage<Scope>();
 
 export class EventBus<Events extends Record<string, EventBase> = Record<string, EventBase>> {
-  private readonly handlers = new Map<string, Array<Handler<unknown>>>();
+  private readonly handlers = new Map<string, Registration[]>();
 
   on<K extends keyof Events & string>(eventName: K, handler: Handler<Events[K]>): () => void {
+    const registration: Registration = { fn: handler as Handler<unknown>, active: true };
     const list = this.handlers.get(eventName) ?? [];
-    list.push(handler as Handler<unknown>);
+    list.push(registration);
     this.handlers.set(eventName, list);
     return () => {
+      registration.active = false;
       const current = this.handlers.get(eventName);
       if (!current) return;
-      const idx = current.indexOf(handler as Handler<unknown>);
+      const idx = current.indexOf(registration);
       if (idx >= 0) current.splice(idx, 1);
     };
   }
@@ -118,12 +127,21 @@ export class EventBus<Events extends Record<string, EventBase> = Record<string, 
     });
   }
 
+  /**
+   * Calls the handlers subscribed when the dispatch began that are still
+   * subscribed when it reaches them (issue #1987). Handlers are awaited one by
+   * one, so the list can change mid-dispatch: iterating a snapshot keeps a late
+   * subscriber from receiving the event in flight and an unsubscribe from
+   * shifting the next handler out of reach, and the `active` check keeps a
+   * handler removed before its turn from being called.
+   */
   private async dispatch(eventName: string, payload: unknown): Promise<void> {
     const list = this.handlers.get(eventName);
     if (!list || list.length === 0) return;
-    for (const handler of list) {
+    for (const registration of [...list]) {
+      if (!registration.active) continue;
       try {
-        await handler(payload);
+        await registration.fn(payload);
       } catch (err) {
         // Handlers are isolated; one failure MUST NOT break the others or the emitter.
         // Logging is delegated to the Fastify request logger where available.

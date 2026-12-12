@@ -1,0 +1,10 @@
+{
+  "old.title": "Zamówienie",
+  "old.count.one": "{count} pozycja",
+  "old.count.few": "{count} pozycje",
+  "old.count.many": "{count} pozycji",
+  "old.count.other": "{count} pozycji",
+  "old.gone": "Usunięte w następnej wersji",
+  "old.taken": "Zajęte",
+  "taken.target": "Cel"
+}
