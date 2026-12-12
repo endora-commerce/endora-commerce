@@ -199,7 +199,7 @@ export { fetchScopeSalesChannel, listScopeSalesChannels } from './scope-picker/s
 export { contentLanguageName, loadChannelLanguages, offerContentLanguages, useChannelLanguages } from './channel-languages/channel-languages.js';
 export type { ChannelLanguagesState, ContentLanguageOffer, ContentLanguageOfferDegraded } from './channel-languages/channel-languages.js';
 export { SalesChannelPicker } from './sales-channel-picker/SalesChannelPicker.js';
-export type { SalesChannelPickerProps } from './sales-channel-picker/SalesChannelPicker.js';
+export type { SalesChannelPickerChannel, SalesChannelPickerProps } from './sales-channel-picker/SalesChannelPicker.js';
 export {
   MethodSalesChannelsCell,
   MethodSalesChannelsField,

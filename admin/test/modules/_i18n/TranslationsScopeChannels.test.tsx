@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { AppLanguageContext } from '@endora-commerce/admin-kit/i18n';
@@ -94,7 +94,7 @@ describe('Settings → Translations — the Scope picker’s channels (spec 206 
     expect(listedUrls().some((url) => url.startsWith('/api/v1/admin/sales-channels'))).toBe(false);
 
     await userEvent.setup().click(screen.getByRole('combobox', { name: 'Scope' }));
-    const options = await screen.findAllByRole('option');
+    const options = await within(await screen.findByRole('listbox')).findAllByRole('option');
     // Scope narrows to an active channel; the inactive one is not offered.
     expect(options.map((option) => option.textContent)).toEqual(['Wholesaleb2b']);
     expect(screen.queryByText('You do not have permission to perform this action.')).toBeNull();

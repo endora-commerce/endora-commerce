@@ -11,6 +11,7 @@ import {
   type TranslationFinding,
   type TranslationRow,
   type TranslationScope,
+  type TranslationScopeChannel,
   type TranslationSurface,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -32,6 +33,7 @@ import type { TranslationOverrideCommands } from './services/translation-overrid
  *   GET    /api/v1/admin/i18n/translations                  translations:read
  *   GET    /api/v1/admin/i18n/translations/entry            translations:read
  *   GET    /api/v1/admin/i18n/translations/summary          translations:read
+ *   GET    /api/v1/admin/i18n/translations/channels         translations:read
  *   PUT    /api/v1/admin/i18n/translations/override         translations:write
  *   DELETE /api/v1/admin/i18n/translations/override         translations:write
  *   POST   /api/v1/admin/i18n/translations/override/review  translations:write
@@ -60,6 +62,8 @@ export interface TranslationEditorDeps {
   readonly isLanguageEnabled: (language: string) => boolean;
   /** Whether a sales channel exists and is active. */
   readonly isChannelActive: (salesChannelId: string) => Promise<boolean>;
+  /** Every sales channel, active or not, as the Scope picker shows it. */
+  readonly listScopeChannels: () => Promise<TranslationScopeChannel[]>;
 }
 
 const BASE = '/api/v1/admin/i18n/translations';
@@ -137,6 +141,16 @@ export async function registerTranslationEditorRoutes(app: FastifyInstance, deps
         ]),
       ),
     }),
+  );
+
+  // FR-022 — the Scope picker's channels. Served here, under the editor's own
+  // read code, because the sales-channel admin list needs a code no translation
+  // role holds. Inactive channels are listed too: the picker names the channel
+  // of an override it still holds, and offers only the active ones as a scope.
+  app.get(
+    `${BASE}/channels`,
+    { preHandler: read },
+    async (): Promise<{ data: TranslationScopeChannel[] }> => ({ data: await deps.listScopeChannels() }),
   );
 
   // WP-7 — pull the storefront catalogue now. Not a Command (owner ruling):
