@@ -471,10 +471,11 @@ describe('the storefront surface (spec 206 WP-7)', () => {
       expect([add[at('surface')], add[at('namespace')], add[at('reference')]]).toEqual(['storefront', 'storefront', 'Add to cart']);
       expect(rows.slice(1).every((row) => row[at('surface')] === 'storefront')).toBe(true);
 
-      const cells = (fields: Record<string, string>): string[] => {
-        const row: Record<string, string> = { surface: 'storefront', namespace: 'storefront', language: 'pl', channel: '', revision: '', ...fields };
-        return TRANSLATION_CSV_COLUMNS.map((column) => row[column] ?? '');
-      };
+      const cells = (fields: Record<string, string>): string[] =>
+        TRANSLATION_CSV_COLUMNS.map(
+          (column) =>
+            ({ surface: 'storefront', namespace: 'storefront', language: 'pl', channel: '', revision: '', ...fields } as Record<string, string>)[column] ?? '',
+        );
       const file = serializeCsv([
         [...TRANSLATION_CSV_COLUMNS],
         cells({ key: 'wp7.cart.add', form: 'other', override: 'Do koszyka' }),
