@@ -23,12 +23,13 @@ class FakeWriter implements SettingsWriter {
 describe('NewsletterProviderAdminService (US7; feature 058)', () => {
   const C = NEWSLETTER_SETTING_CODES;
 
-  function build(store: Record<string, unknown>) {
+  function build(store: Record<string, unknown>, configured = true) {
     const settings = new FakeSettings();
     settings.store = store;
     const writer = new FakeWriter();
     const providers = {
       resolveProvider: async () => ({ verify: async () => ({ ok: true as const }) }),
+      isConfigured: async () => configured,
     } as unknown as NewsletterProviderRegistry;
     const svc = new NewsletterProviderAdminService(
       settings as unknown as SettingsReadPort,
@@ -50,6 +51,13 @@ describe('NewsletterProviderAdminService (US7; feature 058)', () => {
     // The credential/SMTP block is no longer part of this surface.
     expect(cfg).not.toHaveProperty('smtp');
     expect(cfg).not.toHaveProperty('provider');
+  });
+
+  // Issue #1394 — the campaign screen warns before *Send* from this, the same
+  // answer the send itself is refused on.
+  it('reports whether a campaign can be sent: a usable provider is configured', async () => {
+    expect((await build({}, true).svc.getConfig()).configured).toBe(true);
+    expect((await build({}, false).svc.getConfig()).configured).toBe(false);
   });
 
   it('writes the sender + throttle codes (no SMTP settings)', async () => {
