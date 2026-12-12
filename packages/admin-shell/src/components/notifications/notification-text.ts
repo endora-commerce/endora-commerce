@@ -1,5 +1,6 @@
-import { interpolate, resolve } from '@endora-commerce/admin-kit/i18n';
-import type { Bundle, SupportedAdminLanguage } from '@endora-commerce/admin-kit/i18n';
+import { formatPlain } from '@endora-commerce/contracts';
+import { resolveTemplate } from '@endora-commerce/admin-kit/i18n';
+import type { Bundle, TranslationLanguage } from '@endora-commerce/admin-kit/i18n';
 
 /**
  * A translatable sentence as the feed delivers it — `AdminNotificationMessage`
@@ -14,7 +15,7 @@ export interface NotificationMessage {
 
 /** The slice of the translation context a notification is resolved against. */
 export interface NotificationTextBundles {
-  language: SupportedAdminLanguage;
+  language: TranslationLanguage;
   bundle: Bundle;
   fallbackBundle: Bundle | undefined;
 }
@@ -39,7 +40,7 @@ const PLACEHOLDER_RE = /\{(\w+)\}/g;
  *  - the template names a param the entry does not carry — a sentence with a
  *    hole in it is worse than a whole one in English.
  *
- * So the lookup goes through `resolve` and not through `t()`: `t()` answers
+ * So the lookup goes through `resolveTemplate` and not through `t()`: `t()` answers
  * `scope.key` for a miss, and a raw key in the bell is exactly what this
  * exists to prevent. The result is a string for a React text node; a param is
  * never markup.
@@ -54,19 +55,19 @@ export function notificationText<T extends string | null>(
   const parsed = parseMessage(message);
   if (!parsed) return fallback;
 
-  const template = resolve({
+  const { template } = resolveTemplate({
     scope: parsed.scope,
     key: parsed.key,
     language: bundles.language,
     bundle: bundles.bundle,
     ...(bundles.fallbackBundle !== undefined ? { fallbackBundle: bundles.fallbackBundle } : {}),
   });
-  if (template.outcome === 'placeholder') return fallback;
+  if (template === undefined) return fallback;
 
-  for (const [, name] of template.value.matchAll(PLACEHOLDER_RE)) {
+  for (const [, name] of template.matchAll(PLACEHOLDER_RE)) {
     if (name === undefined || !Object.hasOwn(parsed.params, name)) return fallback;
   }
-  return interpolate(template.value, parsed.params);
+  return formatPlain(template, parsed.params);
 }
 
 function parseMessage(

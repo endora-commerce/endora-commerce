@@ -1,4 +1,4 @@
-import { ERROR_CODES, type CustomerNotification as CustomerNotificationDto, type SupportedLanguage, type TranslateOptions } from '@endora-commerce/contracts';
+import { ERROR_CODES, type CustomerNotification as CustomerNotificationDto, type TranslationLanguage, type TranslateOptions } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type {
   CustomerNotification,
@@ -30,7 +30,7 @@ export interface NotificationReader {
   readonly organizationId: string | null;
   /** The request's resolved sales channel. */
   readonly salesChannelId: string;
-  readonly language: SupportedLanguage;
+  readonly language: TranslationLanguage;
   /** A Supplier employee acting on the buyer's behalf (FR-045). */
   readonly impersonating: boolean;
 }
@@ -69,7 +69,7 @@ export interface CustomerNotificationStore {
 export type TranslateMessage = (
   scope: string,
   key: string,
-  language: SupportedLanguage,
+  language: TranslationLanguage,
   params?: Record<string, string | number>,
   options?: TranslateOptions,
 ) => Promise<string>;

@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { AddToCartResult } from '../lib/cartAddState';
 import { LocalizedLink } from '../lib/i18n/localized-link';
-import { tForLocale } from '../lib/i18n/messages';
+import { useTranslator } from '../lib/i18n/translation-overrides';
 
 /**
  * Confirmation popup shown after a PDP add-to-cart. Reacts to the
@@ -25,7 +25,7 @@ export function CartAddedPopup(props: {
   continueLabel?: string;
   closeLabel?: string;
 }): ReactNode {
-  const t = tForLocale(props.locale);
+  const t = useTranslator(props.locale);
   const {
     state,
     cartHref = '/cart',

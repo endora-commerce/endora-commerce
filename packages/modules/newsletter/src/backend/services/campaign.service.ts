@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -22,8 +23,14 @@ import type {
   DefaultChannelIdResolver,
 } from './content.service.js';
 import { withEmailBranding } from './content.service.js';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import {
+  makeCancelCampaignCommand,
+  makeCreateCampaignCommand,
+  makeQueueCampaignSendCommand,
+  makeSetCampaignGroupCommand,
+  makeUpdateCampaignCommand,
+} from '../commands/campaign.commands.js';
 
 export interface CampaignServiceDeps {
   emFactory: () => EntityManager;
@@ -32,8 +39,12 @@ export interface CampaignServiceDeps {
   dispatch: NewsletterCampaignDispatchService;
   content: NewsletterContentService;
   isProviderConfigured: () => Promise<boolean>;
-  /** Feature 054 — audits campaign lifecycle writes co-transactionally when provided. */
-  auditLog?: AuditPort;
+  /**
+   * The platform's Command Bus. Every campaign write — create, update, set
+   * group, a queued send, cancel — runs a Command on it (issue #1395,
+   * Principle XIII), which records its one audit entry.
+   */
+  commandBus: Pick<CommandBus, 'run'>;
   /**
    * Enqueue the plan job (production). When omitted, send runs the dispatch
    * inline (console fallback / tests). `delayMs` schedules a future fire.
@@ -52,60 +63,33 @@ function iso(d: Date | null): string | null {
 export class NewsletterCampaignService {
   constructor(private readonly deps: CampaignServiceDeps) {}
 
-  #audit(em: EntityManager, action: string, objectId: string, stateAfter: Record<string, unknown> | null): void {
-    if (this.deps.auditLog) {
-      recordAuditFromContext(this.deps.auditLog, em, {
-        action,
-        objectType: 'newsletter_campaign',
-        objectId,
-        stateBefore: null,
-        stateAfter,
-      });
-    }
-  }
-
   async create(input: CreateCampaignRequest): Promise<CampaignDetail> {
-    const em = this.deps.emFactory();
-    const campaign = em.create(NewsletterCampaign, {
-      name: input.name,
-      subject: input.subject,
-      // Stored as the sent e-mail renders it, so the builder canvas reads the same markup.
-      content: cleanEmailBuilderContent(input.content),
-      salesChannelId: input.salesChannelId ?? null,
-      language: input.language,
-      targetType: input.targetType,
-      targetTagIds: input.targetTagIds ?? [],
-      trackingEnabled: input.trackingEnabled ?? true,
-    });
-    em.persist(campaign);
-    this.#audit(em, 'newsletter_campaign.create', campaign.id, { name: campaign.name });
-    await em.flush();
+    const campaign = await this.deps.commandBus.run(
+      makeCreateCampaignCommand({
+        ...input,
+        id: randomUUID(),
+        // Stored as the sent e-mail renders it, so the builder canvas reads the same markup.
+        content: cleanEmailBuilderContent(input.content),
+      }),
+    );
     return this.toDetail(campaign);
   }
 
   async update(id: string, input: UpdateCampaignRequest): Promise<CampaignDetail> {
-    const em = this.deps.emFactory();
-    const campaign = await this.load(em, id);
-    this.assertVersion(campaign, input.expectedVersion);
-    if (campaign.status !== 'draft' && campaign.status !== 'scheduled') {
-      throw new HttpError(
-        422,
-        ERROR_CODES.NEWSLETTER_CAMPAIGN_NOT_EDITABLE,
-        'Only draft/scheduled campaigns can be edited.',
-        { campaignId: campaign.id, status: campaign.status },
-      );
-    }
-    if (input.name !== undefined) campaign.name = input.name;
-    if (input.subject !== undefined) campaign.subject = input.subject;
-    if (input.content !== undefined) campaign.content = cleanEmailBuilderContent(input.content);
-    if (input.salesChannelId !== undefined) campaign.salesChannelId = input.salesChannelId ?? null;
-    if (input.language !== undefined) campaign.language = input.language;
-    if (input.targetType !== undefined) campaign.targetType = input.targetType;
-    if (input.targetTagIds !== undefined) campaign.targetTagIds = input.targetTagIds;
-    if (input.trackingEnabled !== undefined) campaign.trackingEnabled = input.trackingEnabled;
-    campaign.version += 1;
-    this.#audit(em, 'newsletter_campaign.update', campaign.id, { name: campaign.name });
-    await em.persist(campaign).flush();
+    const campaign = await this.deps.commandBus.run(
+      makeUpdateCampaignCommand({
+        id,
+        expectedVersion: input.expectedVersion,
+        name: input.name,
+        subject: input.subject,
+        content: input.content === undefined ? undefined : cleanEmailBuilderContent(input.content),
+        salesChannelId: input.salesChannelId,
+        language: input.language,
+        targetType: input.targetType,
+        targetTagIds: input.targetTagIds,
+        trackingEnabled: input.trackingEnabled,
+      }),
+    );
     return this.toDetail(campaign);
   }
 
@@ -135,20 +119,12 @@ export class NewsletterCampaignService {
   }
 
   async setGroup(id: string, subscriberIds: string[]): Promise<CampaignDetail> {
-    const em = this.deps.emFactory();
-    const campaign = await this.load(em, id);
-    await em.nativeDelete(NewsletterCampaignSubscriber, { campaignId: id });
-    for (const subscriberId of subscriberIds) {
-      em.create(NewsletterCampaignSubscriber, { campaignId: id, subscriberId });
-    }
-    this.#audit(em, 'newsletter_campaign.set_group', id, { subscriberCount: subscriberIds.length });
-    await em.flush();
-    return this.toDetail(campaign);
+    return this.toDetail(await this.deps.commandBus.run(makeSetCampaignGroupCommand({ id, subscriberIds })));
   }
 
   async send(id: string, expectedVersion: number, scheduledAt?: Date): Promise<CampaignDetail> {
     const em = this.deps.emFactory();
-    const campaign = await this.load(em, id);
+    let campaign = await this.load(em, id);
     this.assertVersion(campaign, expectedVersion);
     if (!(await this.deps.isProviderConfigured())) {
       // Issue #1334: on production this is "no usable e-mail credential"; a
@@ -165,38 +141,22 @@ export class NewsletterCampaignService {
     if (this.deps.enqueuePlan) {
       const delayMs = future ? future.getTime() - now : undefined;
       const jobId = await this.deps.enqueuePlan(id, delayMs);
-      campaign.dispatchJobId = jobId ?? null;
-      campaign.status = future ? 'scheduled' : 'sending';
-      campaign.scheduledAt = future ?? null;
-      campaign.version += 1;
-      this.#audit(em, 'newsletter_campaign.send', id, { status: campaign.status, scheduledAt: iso(campaign.scheduledAt) });
-      await em.persist(campaign).flush();
+      // The Command re-checks the version inside its own transaction.
+      campaign = await this.deps.commandBus.run(
+        makeQueueCampaignSendCommand({ id, expectedVersion, dispatchJobId: jobId ?? null, scheduledAt: future ?? null }),
+      );
     } else {
       // Inline path (console fallback / tests): dispatch immediately.
       await this.deps.dispatch.dispatchCampaign(id);
-      const fresh = await this.load(this.deps.emFactory(), id);
+      // Re-read from the row: the dispatch settles the status in SQL (issue #1394).
+      const fresh = await this.deps.emFactory().findOneOrFail(NewsletterCampaign, { id }, { refresh: true });
       return this.toDetail(fresh);
     }
     return this.toDetail(campaign);
   }
 
   async cancel(id: string, expectedVersion: number): Promise<CampaignDetail> {
-    const em = this.deps.emFactory();
-    const campaign = await this.load(em, id);
-    this.assertVersion(campaign, expectedVersion);
-    if (campaign.status !== 'scheduled' && campaign.status !== 'draft') {
-      throw new HttpError(
-        422,
-        ERROR_CODES.NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE,
-        'Only draft/scheduled campaigns can be cancelled.',
-        { campaignId: campaign.id, status: campaign.status },
-      );
-    }
-    campaign.status = 'cancelled';
-    campaign.version += 1;
-    this.#audit(em, 'newsletter_campaign.cancel', id, { status: 'cancelled' });
-    await em.persist(campaign).flush();
-    return this.toDetail(campaign);
+    return this.toDetail(await this.deps.commandBus.run(makeCancelCampaignCommand({ id, expectedVersion })));
   }
 
   async preview(id: string, subscriberId?: string): Promise<RenderedEmail> {

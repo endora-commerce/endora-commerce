@@ -10,12 +10,12 @@
  * EntityManager with a recording audit port. The writes that are not Commands
  * (moderation) record through the audit port as they always have, and are held
  * to the same sentinels; the invitation accept is the `organization.invite_accept`
- * Command since issue #2470. The admin route writes (the
- * `customer_account.admin_*` member writes) record the state the snapshot
- * helpers build, so the helpers are what is checked here; the contract tests
- * read the stored row. Adding a member records only `customer_accounts`'
+ * Command since issue #2470. The admin route records no `customer_account.admin_*`
+ * entry of its own: adding a member records only `customer_accounts`'
  * `customer_account.create` since issue #2470
- * (`organization-writes-one-entry.contract.test.ts`). `organization.delete` builds its
+ * (`organization-writes-one-entry.contract.test.ts`), and the member profile edit
+ * and removal record only its Command entry since issue #1382
+ * (`member-profile-remove-audit.contract.test.ts`). `organization.delete` builds its
  * state with a helper too, and since issue #1338 runs on the bus
  * (`commands/delete-organization.command.test.ts`).
  *
@@ -59,8 +59,6 @@ import { InvitationService } from './invitation-service.js';
 import {
   ORGANIZATION_AUDIT_KEYS,
   ORGANIZATION_JOIN_REQUEST_AUDIT_KEYS,
-  memberAuditState,
-  memberUpdatedAuditState,
   organizationDeletedAuditState,
 } from './organization-audit-state.js';
 import { OrganizationModerationService } from './organization-moderation-service.js';
@@ -434,31 +432,6 @@ describe('organization.convert_to_company — audit state (177, D-288)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Members (admin routes) — the snapshots `routes.admin.ts` records
-// ---------------------------------------------------------------------------
-
-describe('customer_account.admin_* — audit state (D-288)', () => {
-  it('admin_profile_update: ids, booleans and the names of what changed', () => {
-    const before = sentinelMember();
-    const profile = memberUpdatedAuditState(
-      before,
-      sentinelMember({ email: S.newEmail, lastName: `${S.lastName}-2`, emailVerifiedAt: null }),
-    );
-    const entries = [
-      { action: 'customer_account.admin_profile_update', stateBefore: profile.before, stateAfter: profile.after },
-    ];
-    expectNoAuditValues(entries, SENTINELS);
-    expectClassifiedKeys(entries);
-    expect(profile.after).toMatchObject({ emailVerified: false, changedFields: ['email', 'emailVerified', 'lastName'] });
-  });
-
-  it('admin_remove: the member by role id and flags, no e-mail or names', () => {
-    const entries = [{ action: 'customer_account.admin_remove', stateBefore: memberAuditState(sentinelMember()), stateAfter: null }];
-    expectNoAuditValues(entries, SENTINELS);
-    expectClassifiedKeys(entries);
-  });
-});
 
 // ---------------------------------------------------------------------------
 // Invitations

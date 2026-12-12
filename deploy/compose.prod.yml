@@ -98,9 +98,11 @@ x-backend-env: &backend-env
   # Sales channels.
   DEFAULT_SALES_CHANNEL_CODE: ${DEFAULT_SALES_CHANNEL_CODE:-default}
   SALES_CHANNEL_HOST_MAP: ${SALES_CHANNEL_HOST_MAP:-}
-  # Email (optional — unset SMTP_URL falls back to a console mailer).
+  # Email. The backend refuses to boot with neither SMTP_URL nor
+  # MAIL_DRIVER=console — see deploy/.env.prod.example.
   SMTP_URL: ${SMTP_URL:-}
   SMTP_FROM: ${SMTP_FROM:-no-reply@${STOREFRONT_DOMAIN}}
+  MAIL_DRIVER: ${MAIL_DRIVER:-}
 
 services:
   postgres:

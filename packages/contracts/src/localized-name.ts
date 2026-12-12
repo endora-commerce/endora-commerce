@@ -38,3 +38,56 @@ export function pickLocalized(
   }
   return '';
 }
+
+/**
+ * Issue #2437 — operator content stored per language (a status's `name`, a
+ * custom field's `label`, a clause's `text`) read for `language`, any enabled
+ * translation language. Tries, skipping blank values:
+ *   1. the exact key;
+ *   2. a key of the same primary language (`de` → `de-AT`, `de-AT` → `de`);
+ *   3. `en`, then a key of primary language `en`.
+ * Answers the key that answered, so a snapshot can record the language actually
+ * shown, or `null`. Never a third language: unlike {@link pickLocalized} there is
+ * no "first value" rung. For a record with a default of its own, use
+ * {@link pickOperatorText}, which puts that default before English.
+ */
+export function operatorTextIn(
+  texts: Readonly<Record<string, string>> | null | undefined,
+  language: string,
+): { readonly language: string; readonly text: string } | null {
+  return inLanguage(texts, language) ?? inLanguage(texts, 'en');
+}
+
+/**
+ * {@link operatorTextIn}'s order with the record's own default (`labelDefault`,
+ * `defaultName`) between the reader's language and English (#2437 ruling Q2): the
+ * default is text the operator chose, usually in the shop's main language, so a
+ * reader of a language the operator wrote nothing in reads it before English.
+ * The empty string when nothing fits.
+ */
+export function pickOperatorText(
+  texts: Readonly<Record<string, string>> | null | undefined,
+  language: string,
+  recordDefault: string | null | undefined,
+): string {
+  const own = inLanguage(texts, language);
+  if (own) return own.text;
+  if (recordDefault && recordDefault.trim()) return recordDefault;
+  return inLanguage(texts, 'en')?.text ?? '';
+}
+
+function inLanguage(
+  texts: Readonly<Record<string, string>> | null | undefined,
+  language: string,
+): { readonly language: string; readonly text: string } | null {
+  if (!texts) return null;
+  const exact = texts[language];
+  if (exact && exact.trim()) return { language, text: exact };
+  const primary = language.split('-', 1)[0]!.toLowerCase();
+  for (const [key, value] of Object.entries(texts)) {
+    if (!value || !value.trim()) continue;
+    const lowered = key.toLowerCase();
+    if (lowered === primary || lowered.startsWith(`${primary}-`)) return { language: key, text: value };
+  }
+  return null;
+}

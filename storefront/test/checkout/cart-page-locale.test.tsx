@@ -167,4 +167,15 @@ describe('cart page — issue #85', () => {
     cart = summary([line('1', 1)]);
     expect(await render()).toContain('1 item ready for checkout.');
   });
+
+  // Issue #2436 — a language the catalogue does not ship reads the English group whole, with
+  // English rules: Japanese has no `one`, so the reader's rules picked "1 items" (FR-015).
+  it('counts one line in English for a locale the catalogue does not ship', async () => {
+    locale = 'ja-JP';
+    cart = summary([line('1', 1)]);
+    const html = await render();
+    expect(html).toContain('1 item ready for checkout.');
+    expect(html).toContain('Subtotal (1 item)');
+    expect(html).not.toContain('1 items');
+  });
 });

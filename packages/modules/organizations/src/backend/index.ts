@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   ORGANIZATION_POLICY_POINTS,
   ORGANIZATION_WEBHOOK_EVENT_TYPES,
+  LANGUAGE_FALLBACK,
   supportedLanguageOf,
   type ChannelMemberEntityType,
   isUuidShape,
@@ -617,10 +618,10 @@ export function registerModule(ctx: ModuleContext): void {
           organizationRoleCatalogue,
           code,
           'label',
-          supportedLanguageOf(language),
+          language ?? LANGUAGE_FALLBACK,
         ),
       // WP-03 — the role as the session views and the impersonation answer name it (FR-008).
-      predefinedRoleName: (kind, language) => predefinedRoleName(moduleTranslate, kind, supportedLanguageOf(language)),
+      predefinedRoleName: (kind, language) => predefinedRoleName(moduleTranslate, kind, language ?? LANGUAGE_FALLBACK),
     });
 
   ctx.di.register({

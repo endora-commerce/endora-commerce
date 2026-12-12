@@ -7,8 +7,9 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { transactionBoundCommandBus } from './sales-channels-service.js';
 
 /**
- * The Command Bus a `setupTestDb` newsletter suite hands the subscriber
- * services (issue #1381), whose writes are Commands since then.
+ * The Command Bus a `setupTestDb` newsletter suite hands the newsletter
+ * services: the subscriber writes are Commands since issue #1381, the tag,
+ * custom-field, e-mail block, campaign and automation writes since #1395.
  *
  * It is {@link transactionBoundCommandBus} — the real bus, its transaction a
  * savepoint inside the test's own — with each run opened in a system scope:

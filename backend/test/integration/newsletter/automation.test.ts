@@ -4,6 +4,7 @@
 // below are the module instance the composed platform already holds (`check:singleton-identity`).
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
+import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
 import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
 import { NewsletterContentService } from '../../../../packages/modules/newsletter/dist/backend/services/content.service.js';
@@ -12,7 +13,7 @@ import { InMemoryNewsletterProvider } from '../../../../packages/modules/newslet
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { SettingsService as KernelSettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { BrandingService } from '../../../../packages/modules/transactional_emails/src/backend/services/branding.service.js';
-import { automationDetailSchema, type AutomationStep } from '@endora-commerce/contracts';
+import { automationDetailSchema, type AutomationStep, type ReentryPolicy } from '@endora-commerce/contracts';
 import { NewsletterAutomationRun, NewsletterSubscriber } from '../../helpers/package-entities.js';
 
 function tree(text: string): Record<string, unknown> {
@@ -65,6 +66,7 @@ describe('newsletter automations (US4)', () => {
     const optIn = new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s'));
     svc = new NewsletterAutomationService({
       emFactory: () => db.em(),
+      commandBus: newsletterTestCommandBus(() => db.em()),
       content: new NewsletterContentService(),
       optIn,
       links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
@@ -79,13 +81,13 @@ describe('newsletter automations (US4)', () => {
     await db.rollbackTx();
   });
 
-  async function makeActive(): Promise<string> {
+  async function makeActive(reentryPolicy: ReentryPolicy = 'once', steps: AutomationStep[] = STEPS): Promise<string> {
     const detail = await svc.create({
       name: 'Welcome',
       triggerType: 'all',
       language: 'en-US',
-      reentryPolicy: 'once',
-      steps: STEPS,
+      reentryPolicy,
+      steps,
     });
     await svc.activate(detail.id, detail.version);
     return detail.id;
@@ -211,6 +213,7 @@ describe('newsletter automations (US4)', () => {
     const optIn = new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s'));
     const brandedSvc = new NewsletterAutomationService({
       emFactory: () => db.em(),
+      commandBus: newsletterTestCommandBus(() => db.em()),
       content: new NewsletterContentService(),
       optIn,
       links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
@@ -233,5 +236,119 @@ describe('newsletter automations (US4)', () => {
 
     expect(provider.sent.map((m) => m.subject)).toEqual(['A']);
     expect(branding.asked).toEqual([db.systemDefaultChannelId]);
+  });
+
+  /**
+   * Issue #1897 — the re-entry policy. `once`: a subscriber goes through the
+   * automation one time; a running or completed run refuses a new one, and
+   * only a cancelled run lets the subscriber in again. `every_trigger`: every
+   * new match after the previous run ended starts a new run; only a second
+   * *open* run is refused, so a double trigger still enrols once.
+   */
+  describe('re-entry policy (issue #1897)', () => {
+    const ONE_SEND: AutomationStep[] = [{ type: 'send', subject: 'Hello', content: tree('Hello') }];
+
+    async function subscriber(email: string): Promise<string> {
+      const sub = db.em().create(NewsletterSubscriber, { email, status: 'active' });
+      await db.em().flush();
+      return sub.id;
+    }
+
+    /** Drive a run to its end through the step engine, as the worker would. */
+    async function complete(runId: string): Promise<void> {
+      await svc.processStep(runId, 0);
+      db.em().clear();
+      expect((await db.em().findOneOrFail(NewsletterAutomationRun, { id: runId })).status).toBe('completed');
+    }
+
+    async function runsOf(automationId: string, subscriberId: string) {
+      db.em().clear();
+      return db.em().find(NewsletterAutomationRun, { automationId, subscriberId });
+    }
+
+    it('once: a completed run refuses a new one', async () => {
+      const aid = await makeActive('once', ONE_SEND);
+      const sid = await subscriber('once-done@x.test');
+      const first = await svc.enrol(aid, sid);
+      await complete(first!);
+
+      expect(await svc.enrol(aid, sid)).toBeNull();
+      expect(await runsOf(aid, sid)).toHaveLength(1);
+      expect(provider.sent).toHaveLength(1);
+    });
+
+    it('once: a running run refuses a new one', async () => {
+      const aid = await makeActive('once');
+      const sid = await subscriber('once-open@x.test');
+      expect(await svc.enrol(aid, sid)).not.toBeNull();
+      expect(await svc.enrol(aid, sid)).toBeNull();
+    });
+
+    it('once: a cancelled run lets the subscriber in again', async () => {
+      const aid = await makeActive('once', ONE_SEND);
+      const sid = await subscriber('once-cancelled@x.test');
+      await svc.enrol(aid, sid);
+      await svc.cancelRunsForSubscriber(sid);
+      expect(await svc.enrol(aid, sid)).not.toBeNull();
+    });
+
+    it('once: a double trigger enrols once', async () => {
+      const aid = await makeActive('once');
+      const sid = await subscriber('once-double@x.test');
+      const ids = await Promise.all([svc.enrol(aid, sid), svc.enrol(aid, sid)]);
+      expect(ids.filter((id) => id !== null)).toHaveLength(1);
+      expect(await runsOf(aid, sid)).toHaveLength(1);
+    });
+
+    it('every_trigger: a re-trigger after a completed run starts a new run that sends again', async () => {
+      const aid = await makeActive('every_trigger', ONE_SEND);
+      const sid = await subscriber('every-again@x.test');
+      const first = await svc.enrol(aid, sid);
+      await complete(first!);
+
+      const second = await svc.enrol(aid, sid);
+      expect(second).not.toBeNull();
+      expect(second).not.toBe(first);
+      await complete(second!);
+
+      expect((await runsOf(aid, sid)).map((r) => r.status)).toEqual(['completed', 'completed']);
+      expect(provider.sent.map((m) => m.subject)).toEqual(['Hello', 'Hello']);
+    });
+
+    it('every_trigger: a re-trigger while a run is open is refused', async () => {
+      const aid = await makeActive('every_trigger');
+      const sid = await subscriber('every-open@x.test');
+      expect(await svc.enrol(aid, sid)).not.toBeNull();
+      expect(await svc.enrol(aid, sid)).toBeNull();
+      expect(await runsOf(aid, sid)).toHaveLength(1);
+    });
+
+    it('every_trigger: a double trigger enrols once', async () => {
+      const aid = await makeActive('every_trigger');
+      const sid = await subscriber('every-double@x.test');
+      const ids = await Promise.all([svc.enrol(aid, sid), svc.enrol(aid, sid)]);
+      expect(ids.filter((id) => id !== null)).toHaveLength(1);
+      expect(await runsOf(aid, sid)).toHaveLength(1);
+    });
+
+    it('every_trigger: a subscriber transition re-enrols after the previous run completed', async () => {
+      const aid = await makeActive('every_trigger', ONE_SEND);
+      const sid = await subscriber('every-transition@x.test');
+      const becameActive = {
+        subscriberId: sid,
+        previousStatus: 'unsubscribed' as const,
+        status: 'active' as const,
+        tagIdsBefore: [],
+        tagIdsAfter: [],
+      };
+      // Other active automations may match `all` too; only this one is read.
+      await svc.enrolMatching(becameActive);
+      const [first] = await runsOf(aid, sid);
+      await complete(first!.id);
+
+      await svc.enrolMatching(becameActive);
+      const runs = await runsOf(aid, sid);
+      expect(runs.map((r) => r.status).sort()).toEqual(['active', 'completed']);
+    });
   });
 });

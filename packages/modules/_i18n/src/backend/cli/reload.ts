@@ -2,10 +2,14 @@
  * `_i18n reload` — hot-reload translations (feature 080, T042b / D-160.9).
  *
  * Re-reads every module's on-disk i18n JSON bundles into the
- * `translation_bundles` table, bumping each row's version. A running backend
- * serves the new strings on its next read (the per-language cache rebuilds when
- * it sees a newer `MAX(version)`), so no restart is needed — admins just refresh
- * the page, or the Admin UI "Reload translations" button does it for them.
+ * `translation_bundles` table, bumping each row's version, and then runs what
+ * every bundle reload runs (`../reconcile.ts`, spec 206 FR-041 / FR-071): the
+ * overrides follow each module's `renames.json`, the override statuses are
+ * re-derived — an override whose English base moved becomes `base_changed` —
+ * and a reset is published on the translations channel, so every running
+ * backend drops its translation snapshots and serves the new strings on its
+ * next read. No restart is needed; the Admin UI "Reload translations" button
+ * runs the same path.
  *
  * Note: the storefront ships its UI strings compiled in-tree
  * (`storefront/lib/i18n/messages.ts`); those are not DB-backed and require a
@@ -30,12 +34,9 @@
  * and every installed package (feature 080, T032).
  */
 import type { ModuleCliCommandContext } from '@endora-commerce/contracts';
-import { lazyPort, type ModuleContext } from '@endora-commerce/platform/kernel';
-import {
-  reconcileBundles,
-  type I18nReconcileEntry,
-} from '../services/bundle-reconciler.js';
-import type { I18nService } from '../services/i18n-service.js';
+import type { ModuleContext } from '@endora-commerce/platform/kernel';
+import type { I18nReconcileEntry } from '../services/bundle-reconciler.js';
+import { reloadBundles } from '../reconcile.js';
 
 /** The one root-supplied name this command reads. */
 interface I18nReloadCradle {
@@ -48,10 +49,8 @@ export async function reload({
   err,
 }: ModuleCliCommandContext<ModuleContext>): Promise<number> {
   const entries = ctx.cradle<I18nReloadCradle>().resolvedModuleRegistry;
-  // This module's own port, resolved exactly as `backend.ts` resolves it.
-  const i18nService = lazyPort<I18nService>(ctx, 'adminI18nService');
 
-  const result = await reconcileBundles(entries, i18nService, {
+  const result = await reloadBundles(ctx, entries, {
     info: (msg) => out(msg),
     warn: (msg) => err(msg),
   });

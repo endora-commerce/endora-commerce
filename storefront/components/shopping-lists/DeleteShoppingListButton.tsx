@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { tForLocale } from '../../lib/i18n/messages';
 import { richText } from '../../lib/account/labels';
 import { ModalDialog, ModalDialogAction, ModalDialogClose } from '../ModalDialog';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * "Delete list" control for the shopping-lists overview. Renders a button that
@@ -27,7 +27,7 @@ export function DeleteShoppingListButton({
   locale: string;
   deleteAction: (formData: FormData) => void | Promise<void>;
 }): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const [failed, setFailed] = useState(false);
 
   const confirmDelete = async (): Promise<void> => {

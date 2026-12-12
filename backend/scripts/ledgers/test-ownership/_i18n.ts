@@ -11,7 +11,7 @@
  * Most entries here are **scheduled**: the file is `_i18n`'s and the only thing
  * between it and its package is the batch that moves it. A retained entry — a plain
  * string — is the other claim, that the file is right to stay under `backend/test`;
- * the two below read application sources a module package cannot import.
+ * the ones below read application sources a module package cannot import.
  */
 import type { TestOwnershipLedgerEntry } from '../../check-test-ownership.js';
 
@@ -45,7 +45,15 @@ const SCHEDULED: TestOwnershipLedgerEntry = {
  * beside their subject; the third stays where it is and is the repository's.
  */
 export const entries: Readonly<Record<string, TestOwnershipLedgerEntry>> = {
+  'backend/test/integration/_i18n/cli-reload.integration.test.ts':
+    'Retained: it composes `_i18n` against the application database through ' +
+    '`src/db/mikro-orm.config.ts` and `test/helpers/i18n-override-composition.ts`, neither of ' +
+    'which a module package can import (`specs/206-module-translation-overrides/` FR-041, FR-071).',
   'backend/test/integration/_i18n/install-uninstall-bundles.integration.test.ts': SCHEDULED,
+  'backend/test/integration/_i18n/key-renames-reconcile.integration.test.ts':
+    'Retained: it composes `_i18n` against the application database through ' +
+    '`src/db/mikro-orm.config.ts` and `test/helpers/i18n-override-composition.ts`, neither of ' +
+    'which a module package can import (`specs/206-module-translation-overrides/` T091).',
   'backend/test/integration/_i18n/override-status-derivation.integration.test.ts':
     'Retained: it composes `_i18n` against the application database through ' +
     '`src/db/mikro-orm.config.ts` and `test/helpers/i18n-override-composition.ts`, neither of ' +

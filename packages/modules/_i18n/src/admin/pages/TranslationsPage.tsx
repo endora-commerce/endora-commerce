@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Languages } from 'lucide-react';
+import { Download, Languages, Upload } from 'lucide-react';
 import type {
   TranslationLanguageEntry,
   TranslationOverrideStatus,
@@ -23,6 +23,7 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import { Alert, AlertDescription, Badge, Button, EmptyState, Label, Select } from '@endora-commerce/admin-kit/ui';
 import {
   listSalesChannelNames,
+  listTranslationScopeChannels,
   getTranslationSummary,
   listModuleNames,
   listTranslationLanguages,
@@ -31,6 +32,8 @@ import {
   type TranslationSummary,
 } from '../api.js';
 import { TranslationEditor, type OrphanedOverride } from '../components/TranslationEditor.js';
+import { TranslationImportDialog } from '../components/TranslationImportDialog.js';
+import { translationsExportHref } from '../lib/csv-export.js';
 import { inheritanceLabelKey } from '../lib/editor-model.js';
 import { countLabel, formatPercent, type Translate } from '../lib/labels.js';
 
@@ -174,7 +177,8 @@ function CompletenessDialog(props: {
  * the search and the module, surface and "show" filters narrow it (FR-021).
  * A row opens the editor as a side panel. Completeness per language is in the
  * language picker and, per surface and module, behind *Completeness* (FR-012).
- * CSV export and import are WP-9's (#2425).
+ * *Export CSV* downloads the list as filtered, every page, for the language
+ * edited; *Import CSV* checks a file before writing it (WP-9, #2425).
  */
 export function TranslationsPage(): ReactNode {
   const t = useTranslation('core');
@@ -204,6 +208,7 @@ export function TranslationsPage(): ReactNode {
   const [reloadKey, setReloadKey] = useState(0);
   const [editing, setEditing] = useState<(TranslationKeyRef & { orphan?: OrphanedOverride }) | null>(null);
   const [completenessOpen, setCompletenessOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const languageId = useId();
   const scopeId = useId();
@@ -300,7 +305,8 @@ export function TranslationsPage(): ReactNode {
 
   // Channel names — for the editor's title and the channel an orphan belongs to — read
   // once, when a channel is first in view.
-  const needsChannelNames = channelId !== null || items.some((row) => overrideChannel(row, language ?? 'en') !== null);
+  const needsChannelNames =
+    importOpen || channelId !== null || items.some((row) => overrideChannel(row, language ?? 'en') !== null);
   useEffect(() => {
     if (!needsChannelNames || channelNames !== null) return;
     let alive = true;
@@ -400,6 +406,7 @@ export function TranslationsPage(): ReactNode {
               resetPage();
             }}
             activeOnly
+            loadChannels={listTranslationScopeChannels}
             clearable
             ariaLabel={t('translations.filter.scope')}
             placeholder={t('translations.scope.instance')}
@@ -436,9 +443,23 @@ export function TranslationsPage(): ReactNode {
         title={t('translations.page.title')}
         help={t('translations.page.help')}
         actions={
-          <Button type="button" variant="outline" onClick={(): void => setCompletenessOpen(true)}>
-            {t('translations.completeness.open')}
-          </Button>
+          <>
+            <Button type="button" variant="outline" onClick={(): void => setCompletenessOpen(true)}>
+              {t('translations.completeness.open')}
+            </Button>
+            <Button asChild variant="outline">
+              <a href={translationsExportHref({ surface, namespace, q: query, languages: [edited], scope, filter })} download>
+                <Download aria-hidden="true" />
+                {t('translations.csv.export')}
+              </a>
+            </Button>
+            {canWrite ? (
+              <Button type="button" variant="outline" onClick={(): void => setImportOpen(true)}>
+                <Upload aria-hidden="true" />
+                {t('translations.csv.import')}
+              </Button>
+            ) : null}
+          </>
         }
         tabs={context}
         toolbar={
@@ -591,6 +612,13 @@ export function TranslationsPage(): ReactNode {
           languages={languages}
           onClose={(): void => setEditing(null)}
           onChanged={reload}
+        />
+      ) : null}
+      {importOpen ? (
+        <TranslationImportDialog
+          onClose={(): void => setImportOpen(false)}
+          onImported={reload}
+          channelName={(id): string => channelNames?.get(id) ?? id}
         />
       ) : null}
       {completenessOpen ? (

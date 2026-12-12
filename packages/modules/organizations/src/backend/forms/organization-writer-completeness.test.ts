@@ -17,7 +17,7 @@
  *
  * `auditEmit` and `recordAuditFromContext` are excluded: they record audit rows without a bus run.
  * So is an audit-log `record` / `recordWithin` call, whose argument has no `run`: the admin
- * member panel's `customer_account.admin_*` rows are not Commands. (The personal-organisation
+ * member panel's `customer_account.admin_create` row is not a Command. (The personal-organisation
  * scrub was one until #2039; it is the Command `organization.anonymized` now.) It also collects the
  * methods of `organizations`' published ports (`src/ports/`) whose first parameter is an
  * `EntityManager` — a write on the caller's transaction, in no Command.

@@ -1,16 +1,29 @@
-import { csvCell } from '@endora-commerce/contracts';
+import { csvCell } from './csv-cell.js';
 
 /**
  * Minimal RFC 4180 CSV codec (Constitution Principle IV — no new dep).
  *
- * Handles quoted fields containing commas, double-quotes, and newlines.
- * Trades feature breadth for zero dependencies; if a real-world CSV
- * variant (e.g. semicolon delimiter, BOM marker, Excel quirks) appears in
- * traffic, that is the trigger to revisit and either extend this codec or
- * adopt a vetted library with a written justification per Principle IV.
+ * Shared since spec 206 WP-9: `import_export` and `_i18n`'s translations CSV
+ * both read and write files through it. It lived in `import_export`'s
+ * services until then; a second module reaching into that module's internals
+ * would have broken Principle I, and a copy would have been a second codec to
+ * keep in step.
+ *
+ * Handles quoted fields containing commas, double-quotes, and newlines, a
+ * leading BOM, and — on request (`delimiter: ';'`, since #2456) — the
+ * semicolon a spreadsheet set to Polish writes. Trades feature breadth for
+ * zero dependencies; if another real-world variant appears in traffic, that
+ * is the trigger to revisit and either extend this codec or adopt a vetted
+ * library with a written justification per Principle IV.
  */
 
-export function parseCsv(input: string): string[][] {
+export interface ParseCsvOptions {
+  /** The field separator; `,` when absent. A file saved by a spreadsheet set to Polish uses `;`. */
+  readonly delimiter?: ',' | ';';
+}
+
+export function parseCsv(input: string, options: ParseCsvOptions = {}): string[][] {
+  const delimiter = options.delimiter ?? ',';
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -34,7 +47,7 @@ export function parseCsv(input: string): string[][] {
     }
     if (c === '"' && field.length === 0) {
       inQuotes = true;
-    } else if (c === ',') {
+    } else if (c === delimiter) {
       row.push(field);
       field = '';
     } else if (c === '\r') {

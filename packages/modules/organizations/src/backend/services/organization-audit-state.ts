@@ -1,5 +1,4 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { CustomerAccountRecord } from '@endora-commerce/contracts';
 import type { Organization } from '../entities/organization.entity.js';
 
 /**
@@ -22,8 +21,8 @@ import type { Organization } from '../entities/organization.entity.js';
 /**
  * Every top-level key an organizations audit state may hold — the
  * `organization.*`, `organization_role.*` and `organization_invitation.*`
- * entries and the `customer_account.admin_*` member writes this module records
- * — plus the keys of a nested `role` snapshot. Anything else is a value until
+ * entries and the `customer_account.admin_create` member write this module
+ * records — plus the keys of a nested `role` snapshot. Anything else is a value until
  * somebody classifies it on purpose: `admin-patch-organization.command.test.ts`
  * and `organization-audit-sentinels.test.ts` hold the recorded states to this
  * list. The writes not covered there (allow lists, sales reps, hierarchy,
@@ -185,46 +184,6 @@ export function moderationAuditState(org: Organization): Record<string, unknown>
 
 function hasText(value: string | null | undefined): boolean {
   return value !== null && value !== undefined && value !== '';
-}
-
-/** The member columns the admin member writes are compared on, to name what changed. */
-type MemberSnapshot = Pick<
-  CustomerAccountRecord,
-  'email' | 'firstName' | 'lastName' | 'organizationRoleId' | 'subtreeRollupEnabled' | 'twoFactorEnabled'
-> & { emailVerifiedAt: Date | null };
-
-/**
- * A member as a `customer_account.admin_*` entry records it: its role by id
- * and its flags. Never its e-mail, names or Organization (the tenant anchor).
- */
-export function memberAuditState(member: MemberSnapshot): Record<string, unknown> {
-  return {
-    organizationRoleId: member.organizationRoleId,
-    subtreeRollupEnabled: member.subtreeRollupEnabled ?? false,
-    emailVerified: member.emailVerifiedAt != null,
-    twoFactorEnabled: member.twoFactorEnabled ?? false,
-  };
-}
-
-/**
- * `customer_account.admin_profile_update`: the member's snapshot on both
- * sides and, after, the sorted names of what changed — `email`, `firstName`,
- * `lastName` by name only.
- */
-export function memberUpdatedAuditState(
-  before: MemberSnapshot,
-  after: MemberSnapshot,
-): { before: Record<string, unknown>; after: Record<string, unknown> } {
-  const compared = (m: MemberSnapshot) => ({
-    email: m.email,
-    firstName: m.firstName,
-    lastName: m.lastName,
-    ...memberAuditState(m),
-  });
-  return {
-    before: memberAuditState(before),
-    after: { ...memberAuditState(after), changedFields: changedKeys(compared(before), compared(after)) },
-  };
 }
 
 /** The columns `organization.admin_patch` may set, compared to name what changed. */

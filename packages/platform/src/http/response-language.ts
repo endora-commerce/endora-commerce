@@ -1,10 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import {
-  LANGUAGE_FALLBACK,
-  supportedLanguageOf,
-  type SupportedLanguage,
-  type TranslationLanguage,
-} from '@endora-commerce/contracts';
+import { LANGUAGE_FALLBACK, type TranslationLanguage } from '@endora-commerce/contracts';
 
 /**
  * `request.responseLanguage()` — the language this response is answered in,
@@ -51,13 +46,15 @@ declare module 'fastify' {
      * every composition installs; answers `LANGUAGE_FALLBACK` when the
      * composition injected no ladder or the ladder failed.
      *
-     * A **shipped** language: the modules reading it pick their own records'
-     * labels out of the shipped set. Spec 206 widened the ladder to every
-     * enabled translation language; a language no module ships (`de`) reads
-     * here as its fallback, while the envelope's own sentence — `_i18n`'s
-     * wording, which operators may translate — is answered in it.
+     * Any enabled translation language (spec 206), the same answer the
+     * envelope translates into (#2437): `de` when the ladder resolves `de`.
+     * Bundle wording reached through `translate()` falls back to English by
+     * itself. A module reading operator content stored per language picks it
+     * with `pickOperatorText` (`@endora-commerce/contracts`), which never
+     * answers a third language; a site that still needs English or Polish
+     * says so with `supportedLanguageOf(await request.responseLanguage())`.
      */
-    responseLanguage(): Promise<SupportedLanguage>;
+    responseLanguage(): Promise<TranslationLanguage>;
   }
 }
 
@@ -101,7 +98,7 @@ export function installResponseLanguage(
     return answer;
   };
   app.decorateRequest('responseLanguage', function responseLanguage(this: FastifyRequest) {
-    return resolveOnce(this).then(supportedLanguageOf, (error: unknown) => {
+    return resolveOnce(this).catch((error: unknown) => {
       this.log.warn({ err: error }, 'response language could not be resolved; answering the fallback');
       return LANGUAGE_FALLBACK;
     });

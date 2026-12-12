@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
+import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
 import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
 import { NewsletterAudienceResolver } from '../../../../packages/modules/newsletter/dist/backend/services/audience-resolver.js';
@@ -82,6 +83,7 @@ describe('newsletter campaign service (US2)', () => {
     });
     service = new NewsletterCampaignService({
       emFactory: () => db.em(),
+      commandBus: newsletterTestCommandBus(() => db.em()),
       audience: new NewsletterAudienceResolver(() => db.em()),
       dispatch,
       content,
@@ -266,6 +268,7 @@ describe('newsletter campaign service (US2)', () => {
       });
       branded = new NewsletterCampaignService({
         emFactory: () => db.em(),
+        commandBus: newsletterTestCommandBus(() => db.em()),
         audience: new NewsletterAudienceResolver(() => db.em()),
         dispatch,
         content,

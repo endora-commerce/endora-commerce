@@ -50,3 +50,16 @@ describe('CSV codec', () => {
     expect(() => rowsToRecords([['sku', 'sku']])).toThrow(/duplicate header/);
   });
 });
+
+describe('CSV codec — the separator', () => {
+  it('reads a semicolon-separated file when asked to, a comma then being plain text', () => {
+    expect(parseCsv('a;b\r\n"x;y";1, 2\r\n', { delimiter: ';' })).toEqual([
+      ['a', 'b'],
+      ['x;y', '1, 2'],
+    ]);
+  });
+
+  it('reads commas by default', () => {
+    expect(parseCsv('a;b,c\n')).toEqual([['a;b', 'c']]);
+  });
+});
