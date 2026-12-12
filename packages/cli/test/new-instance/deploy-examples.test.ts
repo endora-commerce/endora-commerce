@@ -960,6 +960,32 @@ describe('S6 — the backend of a deployed stack receives every generable secret
 });
 
 /**
+ * Issue #1393 — a production backend refuses to boot with no mail transport,
+ * unless `MAIL_DRIVER=console` chooses the log on purpose. So the backend of a
+ * deployed stack is handed `MAIL_DRIVER` beside `SMTP_URL`, and the fallback
+ * sentence for an empty `SMTP_URL` no longer promises a console mailer.
+ */
+describe('issue #1393 — the backend of a deployed stack can choose its mail transport', () => {
+  const paths = {
+    'single-host': ['deploy/compose.prod.yml', 'deploy/.env.example'],
+    'three-host': ['deploy/three-host/compose.backend.yml', 'deploy/three-host/.env.backend.example'],
+  } as const;
+
+  for (const [topology, [compose, example]] of Object.entries(paths) as [Topology, readonly [string, string]][]) {
+    it(`${topology}: passes MAIL_DRIVER through, with a line in the .env.example`, () => {
+      const input = planInput({ topology, declared: [] });
+      const env = parseComposeYaml(fileAt(input, compose))['x-backend-env'] as Record<string, unknown>;
+      expect(env['SMTP_URL']).toBe('${SMTP_URL}');
+      expect(env['MAIL_DRIVER']).toBe('${MAIL_DRIVER}');
+      const text = fileAt(input, example);
+      expect(text).toMatch(/^MAIL_DRIVER=$/m);
+      expect(text).not.toMatch(/falls back to a console mailer/);
+      expect(text).toMatch(/refuses to boot/);
+    });
+  }
+});
+
+/**
  * `SETTINGS_SECRET_ENCRYPTION_KEY` is rendered empty, with a comment saying how
  * to generate it and what empty costs — on the declaration's sentence and on the
  * fallback alike.

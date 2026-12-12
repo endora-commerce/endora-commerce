@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { tForLocale } from '../lib/i18n/messages';
+import { useTranslator } from '../lib/i18n/translation-overrides';
 
 /**
  * Registers the storefront service worker (feature 046) and surfaces a
@@ -17,6 +17,7 @@ import { tForLocale } from '../lib/i18n/messages';
  * in-progress work mid-task (FR-028).
  */
 export function PwaRegister({ locale }: { locale: string }): React.ReactElement | null {
+  const t = useTranslator(locale);
   const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
 
   useEffect(() => {
@@ -53,7 +54,6 @@ export function PwaRegister({ locale }: { locale: string }): React.ReactElement 
   }, []);
 
   if (!waiting) return null;
-  const t = tForLocale(locale);
 
   return (
     <div

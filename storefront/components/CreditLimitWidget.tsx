@@ -2,9 +2,7 @@ import type { ReactNode } from 'react';
 import type { CreditLimitView } from '../lib/api/credit-limit';
 import { formatMoney } from '../lib/i18n/money';
 import { tForLocale } from '../lib/i18n/messages';
-import { format } from '../lib/i18n/format';
-import { formatCount } from '../lib/orderMinimum';
-import { pluralKey, richText } from '../lib/account/labels';
+import { richText } from '../lib/account/labels';
 import { LocalizedLink } from '../lib/i18n/localized-link';
 
 /**
@@ -44,10 +42,7 @@ export function CreditLimitWidget(props: CreditLimitWidgetProps): ReactNode {
         })}
         {' · '}
         <span className="text-muted">
-          {format(t(pluralKey('account.creditLimit.reserved', reservationCount, locale)), {
-            amount: money(reservedSum),
-            count: formatCount(reservationCount, locale),
-          })}
+          {t.plural('account.creditLimit.reserved', reservationCount, { amount: money(reservedSum) })}
         </span>
       </p>
       <div aria-hidden="true" className="h-[6px] overflow-hidden rounded-[3px] bg-surface-alt">

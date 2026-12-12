@@ -86,14 +86,17 @@ export function makeCreateFeedCommand(
     objectType: 'product_feed',
     objectId: 'pending',
     run: async ({ em }) => {
+      // The id is chosen here so the stored token can be sealed for this feed.
+      const id = randomUUID();
       const feed = em.create(ProductFeed, {
+        id,
         ...values,
         tokenHash: issued.tokenHash,
         tokenPrefix: issued.prefix,
         tokenRotatedAt: rotatedAt,
         // Null when the deployment has no encryption key: the feed still works,
         // its link is just shown once and masked afterwards, exactly as before.
-        tokenSecret: encryptFeedToken(issued.token, encryptionKey),
+        tokenSecret: encryptFeedToken(issued.token, { feedId: id }, encryptionKey),
       });
       await em.persist(feed).flush();
       return {
@@ -182,7 +185,9 @@ export function makeDuplicateFeedCommand(
       if (!isUuidShape(sourceId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product feed not found.');
       const source = await em.findOne(ProductFeed, { id: sourceId });
       if (!source) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product feed not found.');
+      const id = randomUUID();
       const copy = em.create(ProductFeed, {
+        id,
         name: values.name,
         slug: values.slug,
         feedTemplateId: source.feedTemplateId,
@@ -197,11 +202,12 @@ export function makeDuplicateFeedCommand(
         scheduleTimezone: source.scheduleTimezone ?? null,
         enabled: source.enabled,
         // A copy gets its OWN token (FR-022): sharing one would make revoking
-        // the original silently break the copy.
+        // the original silently break the copy. It is sealed for the copy, so
+        // the source's stored token is never carried over.
         tokenHash: issued.tokenHash,
         tokenPrefix: issued.prefix,
         tokenRotatedAt: rotatedAt,
-        tokenSecret: encryptFeedToken(issued.token, encryptionKey),
+        tokenSecret: encryptFeedToken(issued.token, { feedId: id }, encryptionKey),
       });
       await em.persist(copy).flush();
       return {
@@ -251,7 +257,7 @@ export function makeRotateTokenCommand(
       feed.tokenPrefix = issued.prefix;
       feed.tokenRotatedAt = rotatedAt;
       feed.tokenRevokedAt = null;
-      feed.tokenSecret = encryptFeedToken(issued.token, encryptionKey);
+      feed.tokenSecret = encryptFeedToken(issued.token, { feedId: feed.id }, encryptionKey);
       await em.persist(feed).flush();
       return {
         result: { feed, token: issued.token, prefix: issued.prefix, rotatedAt, previousTokenHash },

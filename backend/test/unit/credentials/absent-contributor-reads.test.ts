@@ -61,7 +61,7 @@ function storedRow(): Record<string, unknown> {
     typeCode: 'ergonode',
     providerCode: 'default',
     values: {
-      token: encryptSecretValue('sk-ergonode', KEY),
+      token: encryptSecretValue('sk-ergonode', { configurationId: 'cfg-1', field: 'token' }, KEY),
       endpoint: 'https://pim.example.test',
     },
     version: 3,

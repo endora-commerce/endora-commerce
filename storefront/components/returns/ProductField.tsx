@@ -5,7 +5,7 @@ import type { SearchSuggestItem } from '@endora-commerce/contracts';
 import { getSuggestions } from '../../lib/api/search';
 import { toAbsoluteAssetUrl } from '../../lib/asset-url';
 import { format } from '../../lib/i18n/format';
-import { tForLocale } from '../../lib/i18n/messages';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * The product of one line of a complaint without an order (`specs/180-off-platform-complaints/`
@@ -47,7 +47,7 @@ export interface ProductFieldProps {
 type Suggestion = Pick<SearchSuggestItem, 'id' | 'name' | 'sku' | 'primaryAssetUrl'>;
 
 export function ProductField(props: ProductFieldProps): ReactNode {
-  const t = tForLocale(props.locale);
+  const t = useTranslator(props.locale);
   const listboxId = useId();
   const statusId = `${props.id}-status`;
   const hintId = `${props.id}-hint`;
