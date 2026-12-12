@@ -23,9 +23,6 @@ import {
 import type { CategoryNode, ProductListSort } from '@endora-commerce/contracts';
 import { getServerContext } from '../../../../lib/server-context';
 import { tForLocale } from '../../../../lib/i18n/messages';
-import { format } from '../../../../lib/i18n/format';
-import { pluralKey } from '../../../../lib/i18n/plural';
-import { formatCount } from '../../../../lib/orderMinimum';
 import {
   parseCatalogPriceQuery,
   parsePriceBound,
@@ -115,7 +112,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
     filters: t('catalog.filters'),
     clear: t('commerce.listing.clearFilters'),
     // The sheet fills `{count}`; the form is chosen here, where the count is known.
-    applyTemplate: t(pluralKey('commerce.listing.showResults', products.data.length, locale)),
+    applyTemplate: t.plural('commerce.listing.showResults', products.data.length, { count: '{count}' }),
     close: t('commerce.common.close'),
   };
 
@@ -165,9 +162,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
             <div>
               <h1>{node.name}</h1>
               <p>
-                {format(t(pluralKey('commerce.listing.productCount', node.productCount, locale)), {
-                  count: formatCount(node.productCount, locale),
-                })}
+                {t.plural('commerce.listing.productCount', node.productCount)}
               </p>
             </div>
           </div>

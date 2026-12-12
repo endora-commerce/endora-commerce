@@ -3,11 +3,12 @@
 // going through React-Query / global state. Feature 019.
 
 import { createContext, useContext } from 'react';
-import type { SupportedAdminLanguage } from './types.js';
+import type { TranslationLanguage } from './types.js';
 
 export interface AppLanguageContextValue {
-  language: SupportedAdminLanguage;
-  setLanguage(next: SupportedAdminLanguage): void;
+  /** Any enabled translation language (spec 206), not only `en` / `pl`. */
+  language: TranslationLanguage;
+  setLanguage(next: TranslationLanguage): void;
 }
 
 export const AppLanguageContext = createContext<AppLanguageContextValue | null>(

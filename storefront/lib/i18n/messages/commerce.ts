@@ -9,8 +9,8 @@ import { defineMessages } from './define';
  * is written in both blocks; `tsc` refuses a block with a key the other lacks.
  * Values with placeholders use `{name}` and are filled with `format` from
  * `../format`. A counted sentence is keyed once per plural form
- * (`.one` / `.few` / `.many` / `.other`) and picked with `pluralKey` from
- * `../plural`.
+ * (`.one` / `.few` / `.many` / `.other`) and read with `t.plural` from
+ * `../messages`.
  *
  * `commerce.common.*` holds the words several commerce screens share (the cart,
  * the quote-request draft, checkout): one translation, not three.

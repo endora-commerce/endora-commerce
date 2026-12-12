@@ -2927,6 +2927,10 @@
   "errors.RECORD_MERGE_NOT_RESUMABLE": "Wznowić można tylko scalanie, które wymaga uwagi.",
   "errors.RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED": "Scalania nie można cofnąć. Potwierdź, że to rozumiesz, zanim je rozpoczniesz.",
   "errors.RECORD_MERGE_RESIDUE": "Po przeniesieniu rekordów niektóre z nich nadal wskazywały na duplikat, więc scalanie zostało zatrzymane. Wznów je, aby je przenieść.",
+  "errors.I18N_OVERRIDES_NOT_OFFERED": "Pliki nadpisań tłumaczeń może dostarczać tylko moduł nakładki (overlay). Przenieś pliki do modułu nakładki tego wdrożenia albo usuń tę deklarację.",
+  "errors.TRANSLATION_LANGUAGE_DISABLED": "Ten język nie jest włączony na tej platformie. Najpierw aktywuj go na ekranie Języki.",
+  "errors.TRANSLATION_OVERRIDE_INVALID": "Nie można zapisać tego tłumaczenia. Popraw problemy wskazane przy tekście i spróbuj ponownie.",
+  "errors.STOREFRONT_CATALOGUE_UNAVAILABLE": "Nie udało się połączyć ze sklepem, więc jego teksty nie zostały odświeżone. Nadal widać ostatnio znane teksty; spróbuj ponownie później.",
   "nav.translations.label": "Tłumaczenia",
   "actions.openTranslations.label": "Tłumaczenia",
   "actions.openTranslations.description": "Zmień teksty ekranów panelu, komunikatów API i sklepu dla każdego języka i kanału sprzedaży",
@@ -3042,9 +3046,7 @@
   "translations.viewKey": "Pokaż {key}",
   "translations.editor.conflict.yours": "Twój tekst",
   "translations.editor.conflict.theirs": "Obecny tekst",
-  "errors.I18N_OVERRIDES_NOT_OFFERED": "Pliki nadpisań tłumaczeń może dostarczać tylko moduł nakładki (overlay). Przenieś pliki do modułu nakładki tego wdrożenia albo usuń tę deklarację.",
-  "errors.TRANSLATION_LANGUAGE_DISABLED": "Ten język nie jest włączony na tej platformie. Najpierw aktywuj go na ekranie Języki.",
-  "errors.TRANSLATION_OVERRIDE_INVALID": "Nie można zapisać tego tłumaczenia. Popraw problemy wskazane przy tekście i spróbuj ponownie.",
   "translations.editor.storedText": "Zapisany tekst",
-  "translations.orphan.deletedChannel": "Usunięty kanał sprzedaży"
+  "translations.orphan.deletedChannel": "Usunięty kanał sprzedaży",
+  "appShell.languageIndicator.completeness": "przetłumaczono {percent}"
 }

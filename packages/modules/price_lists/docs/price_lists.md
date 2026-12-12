@@ -353,7 +353,11 @@ names no organization yet. When they create, duplicate or change a book, they ca
 
 Every change to a book — its settings, channels, members, rows, activation, a duplicate, a deletion
 — and every change to base prices and to the list-price switch is written to the audit log with the
-administrator and the state before and after; *View history* on a book opens its entries.
+administrator and the state before and after; *View history* on a book opens its entries. A book's
+entries name what changed — its status, dates, channels, how many members and rows, and the names
+of the fields that changed — but not its name, priority, members or prices: those are kept in the
+book's own price history, which only someone who may see the book can read. Entries written before
+version 0.115.0 keep what they recorded then.
 
 ## Known limitations
 
