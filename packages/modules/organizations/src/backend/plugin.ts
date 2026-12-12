@@ -341,7 +341,6 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       acceptBaseUrl: storefrontBaseUrl,
       events: options.eventBus as OrganizationEventBus,
       templateEmail: orgTemplateEmail,
-      ...(options.auditLogService ? { auditLog: options.auditLogService } : {}),
       ...(options.translate ? { translate: options.translate } : {}),
       resolveEmailLanguage: options.resolveEmailLanguage,
       // 189 D-296.15 — the caller grant the account create is claimed with.

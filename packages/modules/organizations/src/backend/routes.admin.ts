@@ -67,7 +67,7 @@ import { runOrganizationWrite, taxIdExistsRefusal } from './services/organizatio
 import { taxIdSharedAcrossTreesRefusal } from './services/organization-tree-service.js';
 import { makeAdminPatchOrganizationCommand } from './commands/admin-patch-organization.command.js';
 import { Organization, type OrganizationStatus } from './entities/organization.entity.js';
-import { adminActorOf, organizationInReach as organizationInReachPreHandler } from './organization-reach.js';
+import { organizationInReach as organizationInReachPreHandler } from './organization-reach.js';
 import { OrganizationRole } from './entities/organization-role.entity.js';
 import { predefinedRoleIdOn } from './services/organization-role-store.js';
 import { memberRoleRef } from './services/member-role-views.js';
@@ -112,7 +112,6 @@ import {
   triggerVatValidationSchema,
 } from './schemas/organization.js';
 import { normalizeOrganizationName } from './services/normalize-name.js';
-import { memberCreatedAuditState } from './services/organization-audit-state.js';
 import type { RequireAdminFactory, SchemaExtensionReads } from '@endora-commerce/platform/kernel';
 
 /**
@@ -270,7 +269,6 @@ export async function registerOrganizationsAdminRoutes(
     requireAdminAny,
     emFactory,
     invitationService,
-    auditLogService,
   } = deps;
   const moderationService = deps.moderationService;
   const restrictionService = deps.restrictionService;
@@ -371,28 +369,6 @@ export async function registerOrganizationsAdminRoutes(
     });
     if (!updated) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Member not found.');
     return updated;
-  };
-
-  const audit = async (
-    request: FastifyRequest,
-    action: string,
-    objectType: string,
-    objectId: string,
-    stateBefore: Record<string, unknown> | null,
-    stateAfter: Record<string, unknown> | null,
-  ): Promise<void> => {
-    const actor = adminActorOf(request);
-    if (actor === null) return;
-    const rid = request.headers['x-request-id'];
-    await auditLogService.record({
-      actorAdminUserId: actor.adminUserId,
-      action,
-      objectType,
-      objectId,
-      stateBefore,
-      stateAfter,
-      requestId: typeof rid === 'string' ? rid : null,
-    });
   };
 
   /**
@@ -1247,17 +1223,10 @@ export async function registerOrganizationsAdminRoutes(
       if (deps.eventBus) {
         emitCustomerAccountCreated(deps.eventBus, customer.id, org.id);
       }
-      await audit(
-        request,
-        'customer_account.admin_create',
-        'customer_account',
-        customer.id,
-        null,
-        // The names of what it was created with, never the address, the
-        // names or the Organization (`specs/conventions/audit-state.md`,
-        // D-288); feature 175 (FR-021) — the custom-field keys stored.
-        memberCreatedAuditState(customer, Object.keys(memberValues)),
-      );
+      // Issue #2470 — the Command's one entry, `customer_account.create`, names
+      // the fields and the custom-field keys the member was created with
+      // (feature 175, FR-021) and commits with the write; the route records no
+      // `.admin_create` of its own beside it.
       reply.status(201);
       return { data: await memberDetail(customer, await request.responseLanguage()) };
     },

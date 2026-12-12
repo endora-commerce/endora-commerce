@@ -8,12 +8,13 @@
  *
  * The Commands run through the **real** `CommandBus` over an in-memory
  * EntityManager with a recording audit port. The writes that are not Commands
- * (moderation, the invitation accept) record through the
- * audit port as they always have, and are held to the same sentinels. The
- * admin route's `customer_account.admin_create` records the state a snapshot
- * helper builds, so the helper is what is checked here; the contract tests read
- * the stored row. The member profile edit and removal record only
- * `customer_accounts`' Command entry since issue #1382
+ * (moderation) record through the audit port as they always have, and are held
+ * to the same sentinels; the invitation accept is the `organization.invite_accept`
+ * Command since issue #2470. The admin route records no `customer_account.admin_*`
+ * entry of its own: adding a member records only `customer_accounts`'
+ * `customer_account.create` since issue #2470
+ * (`organization-writes-one-entry.contract.test.ts`), and the member profile edit
+ * and removal record only its Command entry since issue #1382
  * (`member-profile-remove-audit.contract.test.ts`). `organization.delete` builds its
  * state with a helper too, and since issue #1338 runs on the bus
  * (`commands/delete-organization.command.test.ts`).
@@ -58,7 +59,6 @@ import { InvitationService } from './invitation-service.js';
 import {
   ORGANIZATION_AUDIT_KEYS,
   ORGANIZATION_JOIN_REQUEST_AUDIT_KEYS,
-  memberCreatedAuditState,
   organizationDeletedAuditState,
 } from './organization-audit-state.js';
 import { OrganizationModerationService } from './organization-moderation-service.js';
@@ -432,24 +432,6 @@ describe('organization.convert_to_company — audit state (177, D-288)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Members (admin routes) — the snapshots `routes.admin.ts` records
-// ---------------------------------------------------------------------------
-
-describe('customer_account.admin_create — audit state (D-288)', () => {
-  it('admin_create: names the fields the member was created with, its role by id, no e-mail and no Organization', () => {
-    const state = memberCreatedAuditState(sentinelMember({ emailVerifiedAt: null }), ['phone']);
-    const entries = [{ action: 'customer_account.admin_create', stateBefore: null, stateAfter: state }];
-    expectNoAuditValues(entries, SENTINELS);
-    expectClassifiedKeys(entries);
-    expect(state).toEqual({
-      changedFields: ['email', 'firstName', 'lastName', 'organizationId', 'organizationRoleId'],
-      organizationRoleId: MEMBER_ROLE,
-      emailVerified: false,
-      changedCustomFields: ['phone'],
-    });
-  });
-});
 
 // ---------------------------------------------------------------------------
 // Invitations
@@ -512,39 +494,47 @@ describe('organization_invitation.create|revoke and organization.invite_accept �
     });
   });
 
-  it('invite_accept records the account and the role by id — no address', async () => {
+  // Issue #2470 — the accept is the `organization.invite_accept` Command: its one
+  // entry is the bus's, written in the consumption's transaction, with no audit
+  // port of the service's own.
+  it('invite_accept runs on the bus and records the account and the role by id — no address', async () => {
     const { audits, audit } = recordingAudit();
     const invitation = {
       id: INVITATION,
       organizationId: ORG,
       email: S.email,
       organizationRoleId: MEMBER_ROLE,
-      consumedAt: null,
+      consumedAt: null as Date | null,
       revokedAt: null,
       expiresAt: new Date(Date.now() + 86_400_000),
     };
-    const em = {
+    const em: Record<string, unknown> = {
       findOne: async (entity: unknown) =>
         entity === OrganizationInvitation ? invitation : entity === Organization ? sentinelOrganization() : null,
       flush: async () => {},
-    } as unknown as EntityManager;
+    };
     const service = new InvitationService({
-      emFactory: () => em,
+      emFactory: () => em as unknown as EntityManager,
       // 189 D-296.15 — the caller grant; the stand-in port below never checks it.
       buyerSelfService: {} as never,
       accounts: {
         read: { findByEmail: async () => null },
         write: { create: async () => sentinelMember() },
       } as never,
-      commandBus: { run: async () => undefined as never },
-      auditLog: audit,
+      commandBus: busOver(em, audit),
     });
-    await service.acceptByToken('token', { password: 'correct horse battery staple', firstName: S.firstName, lastName: S.lastName });
+    await asSystem(() =>
+      service.acceptByToken('token', { password: 'correct horse battery staple', firstName: S.firstName, lastName: S.lastName }),
+    );
 
+    expect(invitation.consumedAt).toBeInstanceOf(Date);
+    expect(audits).toHaveLength(1);
     expectNoAuditValues(audits, SENTINELS);
     expectClassifiedKeys(audits);
     expect(audits[0]).toMatchObject({
       action: 'organization.invite_accept',
+      objectType: 'organization',
+      objectId: ORG,
       stateAfter: { organizationRoleId: MEMBER_ROLE, customerAccountId: ACCOUNT },
     });
   });
