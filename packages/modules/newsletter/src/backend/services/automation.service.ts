@@ -191,9 +191,17 @@ export class NewsletterAutomationService {
   }
 
   /**
-   * Enrol a subscriber into an active automation: create the run (the partial
-   * unique index enforces the `once` re-entry policy) and enqueue step 0.
-   * Returns the run id, or null when already enrolled / not active.
+   * Enrol a subscriber into an active automation: create the run and enqueue
+   * step 0. Returns the run id, or null when not active or refused by the
+   * automation's re-entry policy (issue #1897):
+   *
+   * - under either policy, a subscriber with an **open** run (`active`) is not
+   *   enrolled again — the partial unique index `nar_open_unique` refuses it,
+   *   so two concurrent triggers start one run;
+   * - `once` also refuses a subscriber whose run **completed**; only a
+   *   cancelled run lets them in again;
+   * - `every_trigger` starts a new run on every match after the previous run
+   *   ended.
    */
   async enrol(automationId: string, subscriberId: string): Promise<string | null> {
     const em = this.deps.emFactory();
@@ -201,13 +209,23 @@ export class NewsletterAutomationService {
     const a = await em.findOne(NewsletterAutomation, { id: automationId });
     if (!a || a.status !== 'active') return null;
     const id = randomUUID();
+    // One statement: the `once` check and the insert see the same rows.
+    const onceOnly =
+      a.reentryPolicy === 'once'
+        ? `where not exists (
+             select 1 from newsletter_automation_runs
+              where automation_id = ? and subscriber_id = ? and status = 'completed')`
+        : '';
     const rows = (await em.getConnection().execute(
       `insert into newsletter_automation_runs (id, automation_id, subscriber_id, current_step, status, created_at, updated_at)
-       values (?, ?, ?, 0, 'active', now(), now())
-       on conflict (automation_id, subscriber_id) where status <> 'cancelled'
+       select ?::uuid, ?::uuid, ?::uuid, 0, 'active', now(), now()
+       ${onceOnly}
+       on conflict (automation_id, subscriber_id) where status = 'active'
        do nothing
        returning id`,
-      [id, automationId, subscriberId],
+      a.reentryPolicy === 'once'
+        ? [id, automationId, subscriberId, automationId, subscriberId]
+        : [id, automationId, subscriberId],
       'all',
       em.getTransactionContext(),
     )) as Array<{ id: string }>;
@@ -233,8 +251,8 @@ export class NewsletterAutomationService {
    * the form with nothing new is not enrolled, and activating an automation
    * does not back-fill the subscribers that already match it. A suppressed
    * address is enrolled nowhere — the same rule the campaign audience applies.
-   * `enrol` keeps the `once` re-entry index authoritative. Returns the ids of
-   * the runs created.
+   * `enrol` applies each automation's re-entry policy. Returns the ids of the
+   * runs created.
    */
   async enrolMatching(transition: SubscriberEnrolmentTransition): Promise<string[]> {
     if (transition.status !== 'active') return [];
