@@ -234,7 +234,11 @@ const SUBJECTS: readonly Subject[] = [
     // Feature 146's price-negotiation panels (US4). Their own proof — present,
     // switched off, permission withheld, restored — is
     // `admin/test/modules/quote_requests/negotiation-zones.test.tsx`.
-    zones: ['organization.detail.after', 'customer.detail.after'],
+    // `specs/207-new-quote-entry-points/` US2 — *New quote request* on the
+    // Organization's Sales tab; its proof (present, switched off, permission
+    // withheld, restored) is
+    // `admin/test/modules/quote_requests/organization-new-quote-request.test.tsx`.
+    zones: ['organization.detail.after', 'customer.detail.after', 'organization.detail.sales'],
     locked: false,
   },
 ];

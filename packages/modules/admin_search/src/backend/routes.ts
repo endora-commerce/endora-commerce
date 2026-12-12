@@ -7,7 +7,7 @@ import {
   AdminSearchResponseSchema,
   UpdateAdminSearchConfigurationRequestSchema,
 } from '@endora-commerce/contracts';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import { isEnabledTranslationLanguage, type RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { AdminSearchConfigurationService } from './configuration-service.js';
 import type { AdminSearchService } from './search-service.js';
 
@@ -23,6 +23,20 @@ export interface AdminSearchRouteDeps {
  * must never hold one, and the browser need not either (contracts §0).
  */
 const NO_STORE = 'private, no-store';
+
+/**
+ * Any **enabled** translation language (spec 206), by the bundle route's rule:
+ * one that is not enabled is the standard 400 `VALIDATION_FAILED`, as an
+ * unsupported one always was. Read per request: the set moves when an operator
+ * activates a language.
+ */
+const enabled = { message: 'language is not an enabled translation language' };
+const CapabilityQuerySchema = AdminSearchCapabilityQuerySchema.extend({
+  language: AdminSearchCapabilityQuerySchema.shape.language.refine(isEnabledTranslationLanguage, enabled),
+});
+const SearchQuerySchema = AdminSearchQuerySchema.extend({
+  language: AdminSearchQuerySchema.shape.language.refine(isEnabledTranslationLanguage, enabled),
+});
 
 /**
  * `/api/v1/admin/global-search*` (`specs/150-admin-global-search/contracts/admin-search-api.md`).
@@ -44,7 +58,7 @@ export async function registerAdminSearchRoutes(
     '/api/v1/admin/global-search/capability',
     { preHandler: requireAdmin() },
     async (request, reply) => {
-      const { language } = AdminSearchCapabilityQuerySchema.parse(request.query ?? {});
+      const { language } = CapabilityQuerySchema.parse(request.query ?? {});
       const { adminUserId } = resolveAdminContext(request);
       const data = await searchService.capability({
         language,
@@ -57,7 +71,7 @@ export async function registerAdminSearchRoutes(
   );
 
   app.get('/api/v1/admin/global-search', { preHandler: requireAdmin() }, async (request, reply) => {
-    const query = AdminSearchQuerySchema.parse(request.query ?? {});
+    const query = SearchQuerySchema.parse(request.query ?? {});
     const { adminUserId } = resolveAdminContext(request);
     const response = await searchService.search({
       q: query.q,
@@ -78,7 +92,7 @@ export async function registerAdminSearchRoutes(
     '/api/v1/admin/global-search/configuration',
     { preHandler: requireAdmin('admin_search:configure') },
     async (request, reply) => {
-      const { language } = AdminSearchCapabilityQuerySchema.parse(request.query ?? {});
+      const { language } = CapabilityQuerySchema.parse(request.query ?? {});
       const data = await configurationService.view(language);
       reply.header('Cache-Control', NO_STORE);
       return { data: AdminSearchConfigurationViewSchema.parse(data) };
@@ -89,7 +103,7 @@ export async function registerAdminSearchRoutes(
     '/api/v1/admin/global-search/configuration',
     { preHandler: requireAdmin('admin_search:configure') },
     async (request, reply) => {
-      const { language } = AdminSearchCapabilityQuerySchema.parse(request.query ?? {});
+      const { language } = CapabilityQuerySchema.parse(request.query ?? {});
       const body = UpdateAdminSearchConfigurationRequestSchema.parse(request.body ?? {});
       const { adminUserId } = resolveAdminContext(request);
       const data = await configurationService.update(body, language, {

@@ -1,6 +1,11 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
-import type { AdminI18nTranslatePort, PermissionReadPort } from '@endora-commerce/contracts';
+import {
+  TRANSLATIONS_CHANGED_EVENT,
+  type AdminI18nTranslatePort,
+  type PermissionReadPort,
+  type TranslationsChangedEventPayload,
+} from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import {
   lazyPort,
@@ -109,6 +114,16 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(({ adminActions }: AdminActionsCradle) => adminActions.handle.reconciler)
       .singleton(),
   );
+
+  // Spec 206 (FR-055) — an operator's translation override reaches the palette
+  // without a restart. `_i18n` announces it in every process; the palette drops
+  // the snapshots it made stale. Through `ctx.subscribe`, so the handler stops
+  // with the module — and a module-state change drops the cache anyway.
+  ctx.subscribe(TRANSLATIONS_CHANGED_EVENT, (payload) => {
+    ctx
+      .cradle<AdminActionsCradle>()
+      .adminActions.handle.service.onTranslationsChanged(payload as TranslationsChangedEventPayload);
+  });
 
   ctx.routes(async (app) => {
     const plugin = ctx.cradle<AdminActionsCradle>().adminActions.plugin as (

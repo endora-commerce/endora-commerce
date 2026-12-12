@@ -130,3 +130,19 @@ describe('order confirmation — the language is a parameter (issue #95)', () =>
     }
   });
 });
+
+// Spec 206 (FR-008 c; WP-6 review) — the confirmation is about an order on a channel and is
+// addressed to its buyer: worded for the order's channel, named explicitly rather than taken
+// from whatever request (or none) the send runs in.
+describe("order confirmation — worded for the order's channel (spec 206)", () => {
+  it('asks for the channel it is given', async () => {
+    const asked: unknown[] = [];
+    const translate = async (key: string, _language: string, _params?: unknown, options?: unknown) => {
+      asked.push(options);
+      return `orders.${key}`;
+    };
+    await resolveOrderConfirmationProse(translate as never, 'pl-PL', 'ch-order');
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((options) => (options as { channel?: unknown } | undefined)?.channel === 'ch-order')).toBe(true);
+  });
+});

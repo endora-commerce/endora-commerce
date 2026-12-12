@@ -10,8 +10,8 @@
 import { z } from 'zod';
 import { isoDateTimeSchema } from './common.js';
 import { dataEnvelope } from './envelopes.js';
-import { TranslationLanguageSchema } from './platform-language.js';
-import { PLURAL_CATEGORIES, TRANSLATION_FINDING_CODES } from './translation-messages.js';
+import { TranslationLanguageSchema, type TranslationLanguage } from './platform-language.js';
+import { PLURAL_CATEGORIES, TRANSLATION_FINDING_CODES, TRANSLATION_FORM_MAX_CHARACTERS } from './translation-messages.js';
 
 // ---------------------------------------------------------------------------
 // Vocabulary
@@ -40,7 +40,15 @@ export const PluralCategorySchema = z.enum(PLURAL_CATEGORIES);
  * category for a plural group. Which categories a language requires is
  * `validateOverride`'s finding (`PLURAL_FORM_MISSING`, 422), not this schema's.
  */
-export const TranslationFormsSchema = z.partialRecord(PluralCategorySchema, z.string());
+export const TranslationFormsSchema = z.partialRecord(
+  PluralCategorySchema,
+  z.string().refine(
+    // `TOO_LONG`'s limit, in characters (code points). The code-unit bound is
+    // checked first, so an oversized body is refused without being walked.
+    (text) => text.length <= 2 * TRANSLATION_FORM_MAX_CHARACTERS && [...text].length <= TRANSLATION_FORM_MAX_CHARACTERS,
+    { message: `A form holds at most ${TRANSLATION_FORM_MAX_CHARACTERS} characters.` },
+  ),
+);
 export type TranslationForms = z.infer<typeof TranslationFormsSchema>;
 
 /**
@@ -125,6 +133,12 @@ export const TranslationOverrideStateSchema = z.object({
   forms: TranslationFormsSchema,
   status: TranslationOverrideStatusSchema,
   revision: z.number().int().min(1),
+  /**
+   * The scope the override is held at, given only when it differs from the
+   * requested one: an orphaned channel override listed at the instance scope
+   * under `filter=status:orphaned`, whose channel no longer exists.
+   */
+  salesChannelId: z.string().uuid().nullable().optional(),
 });
 
 export const TranslationRowLanguageSchema = z.object({
@@ -154,6 +168,14 @@ export const ListTranslationsResponseSchema = dataEnvelope(
     total: z.number().int().nonnegative(),
     page: z.number().int().min(1),
     pageSize: z.number().int().min(1).max(TRANSLATION_LIST_PAGE_SIZE_MAX),
+    /**
+     * `surface=storefront` only (WP-7): the stored copy of the storefront catalogue the rows
+     * come from — when it was read (`null`: never), and whether the storefront answered the
+     * last time it was asked. `reachable: false` is the editor's "last known texts" notice.
+     */
+    storefrontCatalogue: z
+      .object({ fetchedAt: isoDateTimeSchema.nullable(), reachable: z.boolean() })
+      .optional(),
   }),
 );
 export type ListTranslationsResponse = z.infer<typeof ListTranslationsResponseSchema>;
@@ -280,6 +302,21 @@ export const RefreshStorefrontCatalogueResponseSchema = dataEnvelope(
   z.object({ hash: z.string().min(1), fetchedAt: isoDateTimeSchema }),
 );
 
+/**
+ * The storefront's Next.js cache tags on its read of the overrides of `language` on a channel —
+ * `i18n:storefront:<language>`, plus `i18n:storefront:<language>:<channelCode>` with a channel.
+ * The one spelling both sides use: the storefront tags its fetch with it, and the backend posts
+ * the language's tag on an instance change and the channel's on a channel change.
+ */
+export function storefrontTranslationCacheTags(
+  language: TranslationLanguage,
+  salesChannelCode: string | null | undefined,
+): string[] {
+  const tags = [`i18n:storefront:${language}`];
+  if (salesChannelCode) tags.push(`i18n:storefront:${language}:${salesChannelCode}`);
+  return tags;
+}
+
 /** `GET /api/v1/i18n/storefront-overrides` — public; the channel is the middleware's. */
 export const StorefrontTranslationOverridesQuerySchema = z.object({
   language: TranslationLanguageSchema,
@@ -309,6 +346,25 @@ export type StorefrontCatalogueResponse = z.infer<typeof StorefrontCatalogueResp
 // CSV export / import
 // ---------------------------------------------------------------------------
 
+/**
+ * The columns of the translations CSV (WP-9), in order. One row per key, form,
+ * language and scope:
+ *
+ *   - `surface`, `namespace`, `key`, `form`, `language`, `channel` — which
+ *     override the row is; `form` is the plural category (`other` for a
+ *     message), `channel` the sales channel id, empty for the instance;
+ *   - `placeholders`, `reference`, `current` — context for the translator: the
+ *     key's placeholders as `{name}` tokens, the English source of the form,
+ *     the text a reader at the scope gets today;
+ *   - `override` — the operator's text at the scope; the one column a
+ *     translator fills in;
+ *   - `status`, `revision` — the stored override's status, and the revision
+ *     an import must still find for its write to apply.
+ *
+ * A cell a spreadsheet would read as a formula (a leading `=`, `+`, `-`, `@`,
+ * tab or carriage return) is exported as text with a leading apostrophe, which
+ * the import drops again.
+ */
 export const TRANSLATION_CSV_COLUMNS = [
   'surface',
   'namespace',
@@ -316,10 +372,59 @@ export const TRANSLATION_CSV_COLUMNS = [
   'form',
   'language',
   'channel',
+  'placeholders',
   'reference',
   'current',
   'override',
+  'status',
+  'revision',
 ] as const;
+export type TranslationCsvColumn = (typeof TRANSLATION_CSV_COLUMNS)[number];
+
+/** The columns an import reads; the context columns may be missing or edited. */
+export const TRANSLATION_CSV_IMPORT_COLUMNS = [
+  'surface',
+  'namespace',
+  'key',
+  'form',
+  'language',
+  'channel',
+  'override',
+  'revision',
+] as const satisfies readonly TranslationCsvColumn[];
+
+/** The largest file `POST …/translations/import` reads, in bytes of UTF-8. */
+export const TRANSLATION_CSV_MAX_BYTES = 5 * 1024 * 1024;
+
+/**
+ * The most rows with an override text one import reads (the review of #2456):
+ * an import is written in one transaction, so its size bounds how long that
+ * transaction holds the rows it writes. Rows with an empty override do not
+ * count, so a whole export with a few texts filled in still imports.
+ */
+export const TRANSLATION_CSV_MAX_ROWS = 5000;
+
+/**
+ * `details.code` of a file refused as a whole (`VALIDATION_FAILED`): 400 for no
+ * header, a required column missing (`details.columns`), a column named twice
+ * (`details.columns`), or bytes that are not UTF-8 (`csv_encoding`: the decoded
+ * text holds U+FFFD); 413 for a file larger than
+ * {@link TRANSLATION_CSV_MAX_BYTES} or with more than
+ * {@link TRANSLATION_CSV_MAX_ROWS} rows with an override (`details.maxRows`).
+ */
+export const TRANSLATION_CSV_FILE_REFUSALS = [
+  'csv_empty',
+  'csv_columns_missing',
+  'csv_columns_duplicate',
+  'csv_too_large',
+  'csv_too_many_rows',
+  'csv_encoding',
+] as const;
+export type TranslationCsvFileRefusal = (typeof TRANSLATION_CSV_FILE_REFUSALS)[number];
+
+/** `GET …/translations/export.csv` — the list query, without paging: the whole filtered list. */
+export const ExportTranslationsQuerySchema = ListTranslationsQuerySchema.omit({ page: true, pageSize: true });
+export type ExportTranslationsQuery = z.infer<typeof ExportTranslationsQuerySchema>;
 
 /** `POST …/translations/import?dryRun=` — a dry run unless `false` is sent. */
 export const ImportTranslationsQuerySchema = z.object({
@@ -329,21 +434,85 @@ export const ImportTranslationsQuerySchema = z.object({
     .transform((value) => value === 'true'),
 });
 
+/**
+ * A row refused before its text is validated:
+ *
+ *   SURFACE_UNSUPPORTED  a surface the import does not write (`storefront` until WP-7)
+ *   KEY_UNKNOWN          no such key, or its module is off
+ *   LANGUAGE_DISABLED    not an enabled translation language
+ *   CHANNEL_UNKNOWN      not the id of an active sales channel
+ *   FORM_UNKNOWN         not a plural category, or not `other` for a message
+ *   ROW_DUPLICATE        the same key, language, scope and form as an earlier row
+ *   REVISION_INVALID     not a positive whole number, or unlike the other rows of its plural group
+ *   VERSION_CONFLICT     the stored override is not at the revision the row names
+ *                        (none named while one is stored, or one named that is gone)
+ */
+export const TRANSLATION_IMPORT_ROW_CODES = [
+  'SURFACE_UNSUPPORTED',
+  'KEY_UNKNOWN',
+  'LANGUAGE_DISABLED',
+  'CHANNEL_UNKNOWN',
+  'FORM_UNKNOWN',
+  'ROW_DUPLICATE',
+  'REVISION_INVALID',
+  'VERSION_CONFLICT',
+] as const;
+export type TranslationImportRowCode = (typeof TRANSLATION_IMPORT_ROW_CODES)[number];
+
 export const TranslationImportFindingSchema = TranslationFindingSchema.extend({
-  /** 1-based data row (the header is row 0). */
-  row: z.number().int().min(1),
-  /** A validation code, or a row-level refusal (unknown key, disabled language, version conflict). */
-  code: z.string().min(1),
+  /** The row as a spreadsheet numbers it: the header is row 1, the first data row 2. */
+  row: z.number().int().min(2),
+  /** A validation code (`validateOverride`), or a row refusal. */
+  code: z.enum([...TRANSLATION_FINDING_CODES, ...TRANSLATION_IMPORT_ROW_CODES]),
+  namespace: z.string().optional(),
+  key: z.string().optional(),
+  language: z.string().optional(),
+  /** The column to correct: the one refused, or `override` for a finding on the text. */
+  column: z.enum(TRANSLATION_CSV_COLUMNS).optional(),
+  /** The scope the row names: a sales channel id as written, `null` for the whole instance. */
+  salesChannelId: z.string().nullable().optional(),
+});
+export type TranslationImportFinding = z.infer<typeof TranslationImportFindingSchema>;
+
+export const TranslationImportReportSchema = z.object({
+  dryRun: z.boolean(),
+  /** Whether the file was written: a real run with no error. */
+  applied: z.boolean(),
+  /** Data rows read; blank lines are not counted. */
+  rowsRead: z.number().int().nonnegative(),
+  /** Overrides created or changed — or, in a dry run, that would be. One Command each. */
+  overridesChanged: z.number().int().nonnegative(),
+  /** Overrides whose stored text the file repeats; nothing is written for them. */
+  overridesUnchanged: z.number().int().nonnegative(),
+  /** Rows with at least one error finding. */
+  rowsWithErrors: z.number().int().nonnegative(),
+  /** Every finding, errors and warnings, in row order. */
+  findings: z.array(TranslationImportFindingSchema),
+});
+export type TranslationImportReport = z.infer<typeof TranslationImportReportSchema>;
+
+export const ImportTranslationsResponseSchema = dataEnvelope(TranslationImportReportSchema);
+
+/** 422 `TRANSLATION_OVERRIDE_INVALID` `details` of a real import refused because a row has an error. */
+export const ImportTranslationsRefusedDetailsSchema = z.object({
+  findings: z.array(TranslationImportFindingSchema),
 });
 
-export const ImportTranslationsResponseSchema = dataEnvelope(
-  z.object({
-    dryRun: z.boolean(),
-    rowsRead: z.number().int().nonnegative(),
-    rowsChanged: z.number().int().nonnegative(),
-    findings: z.array(TranslationImportFindingSchema),
-  }),
-);
+// ---------------------------------------------------------------------------
+// Key renames — `<bundlesDir>/renames.json` (WP-9)
+// ---------------------------------------------------------------------------
+
+/**
+ * A module's declared key renames, `{ "old.key": "new.key" }`. On reconcile,
+ * an override at a renamed key moves to the new key (`.renamed`). A plural
+ * group is renamed by its base key.
+ */
+export const TranslationKeyRenamesSchema = z
+  .record(keySchema, keySchema)
+  .refine((renames) => Object.entries(renames).every(([from, to]) => from !== to), {
+    message: 'A key cannot be renamed to itself.',
+  });
+export type TranslationKeyRenames = z.infer<typeof TranslationKeyRenamesSchema>;
 
 // ---------------------------------------------------------------------------
 // Events
@@ -357,12 +526,20 @@ export const ImportTranslationsResponseSchema = dataEnvelope(
  */
 export const TRANSLATIONS_CHANGED_EVENT = 'i18n.translations.changed';
 
-export const TranslationsChangedEventPayloadSchema = z.object({
-  surface: TranslationSurfaceSchema,
-  language: TranslationLanguageSchema,
-  /** A consumer caching instance wording ignores `channel`. */
-  scope: z.enum(['instance', 'channel']),
-});
+export const TranslationsChangedEventPayloadSchema = z.union([
+  z.object({
+    surface: TranslationSurfaceSchema,
+    language: TranslationLanguageSchema,
+    /** A consumer caching instance wording ignores `channel`. */
+    scope: z.enum(['instance', 'channel']),
+  }),
+  /**
+   * A full drop (spec 206, WP-6): a reconnect that may have missed messages, a
+   * message `_i18n` could not read, a reset after a reconcile. It names no
+   * language and no surface; every derived cache drops everything.
+   */
+  z.object({ scope: z.literal('all') }).strict(),
+]);
 export type TranslationsChangedEventPayload = z.infer<typeof TranslationsChangedEventPayloadSchema>;
 
 /** The cross-process message `_i18n` publishes after an override Command commits. */

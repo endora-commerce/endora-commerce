@@ -17,9 +17,12 @@ import { credentialsSecretKeyRing, reencryptSecretValue } from './secret-value-c
  * walk needs no type registry and reaches configurations whose type is not
  * registered in this process. `credential_configurations` is a global table,
  * walked in id order one batch at a time; each batch is flushed and cleared
- * before the next loads. A field already under the current key is left alone,
- * so a second run re-encrypts nothing; one no configured key opens is counted
- * and left as stored. Non-secret fields are never touched.
+ * before the next loads. A field already in the current format (`v: 2`, bound
+ * to its configuration and field) under the current key is left alone, so a
+ * second run re-encrypts nothing; a `v: 1` field is moved to `v: 2` even under
+ * the current key. A field no configured key opens at its location, or whose
+ * re-encryption does not read back, is counted and left as stored. Non-secret
+ * fields are never touched.
  */
 export interface CredentialSecretReencryptionOptions {
   readonly secretEncryptionKey: string | undefined;
@@ -59,7 +62,7 @@ export async function reencryptCredentialSecrets(
       const verdicts: ReencryptionVerdict[] = [];
       let next: Record<string, unknown> | null = null;
       for (const [field, stored] of Object.entries(row.values)) {
-        const result = reencryptSecretValue(stored, ring);
+        const result = reencryptSecretValue(stored, { configurationId: row.id, field }, ring);
         verdicts.push(result.verdict);
         if (result.verdict === 'unreadable') {
           unreadable.push(`configuration ${row.code} (field ${field}): ${result.reason}`);

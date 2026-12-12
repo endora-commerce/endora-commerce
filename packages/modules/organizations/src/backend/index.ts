@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   ORGANIZATION_POLICY_POINTS,
   ORGANIZATION_WEBHOOK_EVENT_TYPES,
+  LANGUAGE_FALLBACK,
   supportedLanguageOf,
   type ChannelMemberEntityType,
   isUuidShape,
@@ -485,12 +486,13 @@ export function registerModule(ctx: ModuleContext): void {
   };
   // This module's bundle, for the prose its backend composes in a language it
   // can resolve (issues #94, #95). Resolved per call, so the gate stays live.
-  const organizationsTranslate: OrganizationsTranslate = (key, language, params) =>
+  const organizationsTranslate: OrganizationsTranslate = (key, language, params, options) =>
     lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
       'organizations',
       key,
       language,
       params,
+      options,
     );
 
   /**
@@ -616,10 +618,10 @@ export function registerModule(ctx: ModuleContext): void {
           organizationRoleCatalogue,
           code,
           'label',
-          supportedLanguageOf(language),
+          language ?? LANGUAGE_FALLBACK,
         ),
       // WP-03 — the role as the session views and the impersonation answer name it (FR-008).
-      predefinedRoleName: (kind, language) => predefinedRoleName(moduleTranslate, kind, supportedLanguageOf(language)),
+      predefinedRoleName: (kind, language) => predefinedRoleName(moduleTranslate, kind, language ?? LANGUAGE_FALLBACK),
     });
 
   ctx.di.register({

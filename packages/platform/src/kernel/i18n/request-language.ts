@@ -3,8 +3,9 @@ import {
   LANGUAGE_FALLBACK,
   SUPPORTED_LANGUAGES,
   parseAcceptLanguage,
+  translationLanguageOf,
   type Actor,
-  type SupportedLanguage,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { currentSalesChannel } from '../sales-channels/sales-channel-resolver.middleware.js';
 
@@ -79,22 +80,59 @@ export interface RequestLanguageDeps {
 }
 
 /**
- * A tag reduced to a language the platform ships a bundle for, or `null`.
+ * The enabled translation languages, as `_i18n` knows them (spec 206, FR-014):
+ * `{ en, pl } ∪ { primary subtag of every active language }`. `_i18n`
+ * registers the provider at composition; with none registered — a composition
+ * without `_i18n`, a CLI — the bound is the shipped set.
+ */
+export type TranslationLanguageProvider = () => ReadonlySet<string>;
+
+let translationLanguageProvider: TranslationLanguageProvider | null = null;
+
+/**
+ * Register the provider `normalise` reads on every call. Returns the
+ * unregister function; a second registration replaces the first, and
+ * unregistering a replaced provider is a no-op (`inProcessCaches.register`'s
+ * precedent).
+ */
+export function registerTranslationLanguageProvider(provider: TranslationLanguageProvider): () => void {
+  translationLanguageProvider = provider;
+  return () => {
+    if (translationLanguageProvider === provider) translationLanguageProvider = null;
+  };
+}
+
+/**
+ * A tag reduced to an enabled translation language, or `null`.
  *
- * The candidate set is `SUPPORTED_LANGUAGES` and nothing else — **not** the
- * channel's `languages[]` (D-135). That column is a market's content offer, is
- * empty on most rows that exist, and bounding by it would need an "empty means
+ * The candidate set is the shipped languages (`SUPPORTED_LANGUAGES`, always)
+ * plus whatever the registered provider answers — **not** the channel's
+ * `languages[]` (D-135). That column is a market's content offer, is empty on
+ * most rows that exist, and bounding by it would need an "empty means
  * unbounded" carve-out: an absent value silently becoming a permissive one.
  *
  * A tag that does not normalise is not an error and is not echoed anywhere. It
  * falls to the next rung; it never becomes one.
  */
-export function normalise(tag: string | null | undefined): SupportedLanguage | null {
+export function normalise(tag: string | null | undefined): TranslationLanguage | null {
   if (!tag) return null;
   const primary = tag.split('-', 1)[0]?.trim().toLowerCase() ?? '';
-  return (SUPPORTED_LANGUAGES as readonly string[]).includes(primary)
-    ? (primary as SupportedLanguage)
-    : null;
+  // The form first (`translationLanguageOf` also splits on `_`, which this
+  // ladder has never accepted): `de.json` or `deutsch` is not a language.
+  if (translationLanguageOf(primary) !== primary) return null;
+  if ((SUPPORTED_LANGUAGES as readonly string[]).includes(primary)) return primary;
+  return translationLanguageProvider?.().has(primary) ? primary : null;
+}
+
+/**
+ * Whether a route may answer in `code` (spec 206): a lower-case primary subtag
+ * of an enabled translation language — the rule the bundle route applies to its
+ * `?language=`. Unlike {@link normalise} it reduces nothing: a query value is a
+ * language code the client chose from the enabled list, not a header to read a
+ * language out of, so `de-AT` and `DE` are refused rather than answered as `de`.
+ */
+export function isEnabledTranslationLanguage(code: string): boolean {
+  return normalise(code) === code;
 }
 
 /**
@@ -115,8 +153,8 @@ export function normalise(tag: string | null | undefined): SupportedLanguage | n
  */
 export function createRequestLanguageResolver(
   deps: RequestLanguageDeps,
-): (request: FastifyRequest) => Promise<SupportedLanguage> {
-  return async (request: FastifyRequest): Promise<SupportedLanguage> => {
+): (request: FastifyRequest) => Promise<TranslationLanguage> {
+  return async (request: FastifyRequest): Promise<TranslationLanguage> => {
     // `Actor | undefined` rather than `Actor`, and the widening is this site's
     // rather than the declaration's (T118b). `request.actor` is decorated by
     // `auth`'s `onRequest` hook, and this resolver runs while an error is being

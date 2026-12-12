@@ -61,7 +61,15 @@ function build(
   const service = new AdminSearchService({
     registry,
     permissions: { listPermissions: async () => opts.permissions ?? ALL_PERMISSIONS },
-    i18n: { translate },
+    i18n: {
+      translate,
+      translatePlural: async () => {
+        throw new Error('translatePlural is not used here');
+      },
+      translateRich: async () => {
+        throw new Error('translateRich is not used here');
+      },
+    },
     settings: { read: async () => opts.snapshot ?? settings() },
     logger,
     ...(opts.deadlineMs !== undefined ? { deadlineMs: opts.deadlineMs } : {}),

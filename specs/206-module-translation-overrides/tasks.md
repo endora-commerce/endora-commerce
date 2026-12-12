@@ -117,15 +117,15 @@ subpath), `_i18n/package.json` exports, `_i18n/src/manifest.ts` (palette action,
 `_i18n/i18n/`, `_i18n/docs/` + PL mirror, `admin/test/modules/_i18n/` · **FRs**: FR-010–FR-012,
 FR-020–FR-026, FR-033, FR-043, FR-044, FR-063 · US1–US6, US9.
 
-- [ ] T040 [WP-4] Designer pass (`endora-commerce-designer`, `.claude/skills/ux-laws/SKILL.md`) on the list, scope and language pickers, side panel, inheritance badges, plural fields, tag/placeholder chips; record decisions in the PR.
-- [ ] T041 [P] [WP-4] [FR-021, FR-022] Failing tests: list renders, filters and search drive the query; scope picker shows active channels; language picker shows native label and completeness.
-- [ ] T042 [P] [WP-4] [FR-024, FR-025, US3, US5] Failing tests: plural fields per target-language category (`pl` 4, `en` 2, `ja` 1); previews; placeholder and tag chips insert tokens; client-side `validateOverride` shows findings before save.
-- [ ] T043 [P] [WP-4] [FR-023, FR-044] Failing tests: revert/reset/review/delete-orphan flows; version-conflict state shows current text.
-- [ ] T044 [P] [WP-4] [FR-026] Failing tests: palette action present for `translations:read`, absent without it; `check:action-route-permissions`.
-- [ ] T045 [P] [WP-4] Accessibility test (axe) of the page and side panel.
-- [ ] T046 [WP-4] Implement the screen from admin-kit primitives; English source shown for a language with no shipped text; channel note on every key.
-- [ ] T047 [WP-4] Package `./admin` export, admin registration, `composer:generate`, `manifests:generate`, `pnpm install --lockfile-only`.
-- [ ] T048 [WP-4] Operator docs page (EN + PL), upgrade note (operators): the screen. Changeset.
+- [ ] T040 [WP-4] Designer pass (`endora-commerce-designer`, `.claude/skills/ux-laws/SKILL.md`) on the list, scope and language pickers, side panel, inheritance badges, plural fields, tag/placeholder chips; record decisions in the PR. *(Open: the screen was built against `ux-laws` by the implementing session and its decisions are in the PR; the `endora-commerce-designer` pass itself has not run.)*
+- [x] T041 [P] [WP-4] [FR-021, FR-022] Failing tests: list renders, filters and search drive the query; scope picker shows active channels; language picker shows native label and completeness.
+- [x] T042 [P] [WP-4] [FR-024, FR-025, US3, US5] Failing tests: plural fields per target-language category (`pl` 4, `en` 2, `ja` 1); previews; placeholder and tag chips insert tokens; client-side `validateOverride` shows findings before save.
+- [x] T043 [P] [WP-4] [FR-023, FR-044] Failing tests: revert/reset/review/delete-orphan flows; version-conflict state shows current text.
+- [x] T044 [P] [WP-4] [FR-026] Failing tests: palette action present for `translations:read`, absent without it; `check:action-route-permissions`.
+- [x] T045 [P] [WP-4] Accessibility test (axe) of the page and side panel.
+- [x] T046 [WP-4] Implement the screen from admin-kit primitives; English source shown for a language with no shipped text; channel note on every key.
+- [x] T047 [WP-4] Package `./admin` export, admin registration, `composer:generate`, `manifests:generate`, `pnpm install --lockfile-only`.
+- [x] T048 [WP-4] Operator docs page (EN + PL), upgrade note (operators): the screen. Changeset.
 
 **Verify**: `pnpm --filter admin exec vitest run test/modules/_i18n`; `pnpm --filter backend run i18n:hardcoded`;
 `pnpm --filter backend run check:text-budget`; `pnpm --filter backend run check:action-route-permissions`.
@@ -139,12 +139,12 @@ FR-020–FR-026, FR-033, FR-043, FR-044, FR-063 · US1–US6, US9.
 `packages/modules/*/src/admin/**` (≈16 files with `Intl.PluralRules`, `quote_requests/src/admin/plural.ts`),
 `eslint.config.js`, `admin/test/kit/`, `admin/test/i18n/` · **FRs**: FR-013, FR-015, FR-034, FR-039 (admin) · **Breaking**: B-3.
 
-- [ ] T050 [P] [WP-5] [FR-015] Failing tests `tPlural`: form chosen with the rules of the answering language; group fallback to English as a unit.
-- [ ] T051 [P] [WP-5] [FR-039] Failing tests `tRich`: `<strong>`/`<em>`, caller link render function, values; plain `t()` on a tagged key returns text and warns once in development.
-- [ ] T052 [P] [WP-5] [FR-013] Failing tests: the language picker lists `GET /api/v1/admin/i18n/languages`; choosing `de` loads `de` + English fallback.
-- [ ] T053 [WP-5] Implement `tPlural`, `tRich`, widen language types to `string`; replace the three `interpolate` copies with the contracts toolkit.
-- [ ] T054 [WP-5] Migrate every admin `Intl.PluralRules` call site and `translatePlural` to `tPlural`; add an ESLint rule refusing `Intl.PluralRules` in admin sources outside `packages/admin-kit/src/i18n/`.
-- [ ] T055 [WP-5] Grep `../paid-modules` (read-only) for `SupportedAdminLanguage` / `language ===` uses and list them in the PR. Upgrade note B-3 (EN + PL). Changeset.
+- [x] T050 [P] [WP-5] [FR-015] Failing tests `tPlural`: form chosen with the rules of the answering language; group fallback to English as a unit.
+- [x] T051 [P] [WP-5] [FR-039] Failing tests `tRich`: `<strong>`/`<em>`, caller link render function, values; plain `t()` on a tagged key returns text and warns once in development.
+- [x] T052 [P] [WP-5] [FR-013] Failing tests: the language picker lists `GET /api/v1/admin/i18n/languages`; choosing `de` loads `de` + English fallback.
+- [x] T053 [WP-5] Implement `tPlural`, `tRich`, widen language types to `string`; replace the three `interpolate` copies with the contracts toolkit. *(WP-5 replaced the admin kit's copy; the `_i18n` backend copy is WP-2's resolver and the storefront's `lib/i18n/format.ts` is WP-8's.)*
+- [x] T054 [WP-5] Migrate every admin `Intl.PluralRules` call site and `translatePlural` to `tPlural`; add an ESLint rule refusing `Intl.PluralRules` in admin sources outside `packages/admin-kit/src/i18n/`.
+- [x] T055 [WP-5] Grep `../paid-modules` (read-only) for `SupportedAdminLanguage` / `language ===` uses and list them in the PR. Upgrade note B-3 (EN + PL). Changeset.
 
 **Verify**: `pnpm --filter admin exec vitest run test/admin-kit test/kit test/i18n` (the kit's tests live in `admin/test/`);
 `pnpm --filter admin run test`; `pnpm --filter '!backend' run test`.
@@ -158,14 +158,26 @@ FR-020–FR-026, FR-033, FR-043, FR-044, FR-063 · US1–US6, US9.
 any other out-of-request `translate()` caller found by T060 · **FRs**: FR-002, FR-008(c), FR-039 (mail),
 FR-055 · US2-5.
 
-- [ ] T060 [WP-6] Inventory: every `adminI18nService` / `AdminI18nTranslatePort` caller; classify in-request (nothing to do) vs out-of-request with a record channel (pass it) vs admin-addressed (instance); record the table in the PR.
-- [ ] T061 [P] [WP-6] [FR-008] Failing tests per out-of-request sender: a channel override is used for a record on that channel, the instance text for another.
-- [ ] T062 [P] [WP-6] [FR-055] Failing test: palette labels change after an instance override event; a channel-scope event does not drop the cache.
-- [ ] T063 [P] [WP-6] [FR-039] Failing test: the contact-form mail renders a tagged fixture key as escaped HTML and plain text.
-- [ ] T064 [WP-6] Implement: pass `options.channel`; `admin_actions` subscribes to `i18n.translations.changed`; mail paths use `translateRich` + `renderHtml`/`renderPlain`. Changesets.
+- [x] T060 [WP-6] Inventory: every `adminI18nService` / `AdminI18nTranslatePort` caller; classify in-request (nothing to do) vs out-of-request with a record channel (pass it) vs admin-addressed (instance); record the table in the PR.
+- [x] T061 [P] [WP-6] [FR-008] Failing tests per out-of-request sender: a channel override is used for a record on that channel, the instance text for another.
+- [x] T062 [P] [WP-6] [FR-055] Failing test: palette labels change after an instance override event; a channel-scope event does not drop the cache.
+- [x] T063 [P] [WP-6] [FR-039] Failing test: the contact-form mail renders a tagged fixture key as escaped HTML and plain text.
+- [x] T064 [WP-6] Implement: pass `options.channel`; `admin_actions` subscribes to `i18n.translations.changed`; mail paths use `translateRich` + `renderHtml`/`renderPlain`. Changesets.
 
 **Verify**: targeted module tests for each touched module;
 `pnpm --filter backend exec vitest run test/integration/customer_notifications test/integration/admin_actions`.
+
+**As built (WP-6)**: the T060 inventory is in the PR. FR-008's last sentence decides three senders the
+task list did not name: the contact-form e-mail, the forms shop notification and the
+organization-registration e-mail go to the shop's recipients and are asked for instance wording
+explicitly (the contact form and the registration e-mail are sent inside a buyer's request, whose
+ambient scope would be its channel). The ruling on the palette widened
+`GET /api/v1/admin/admin-actions` and global search to every enabled language, through
+`isEnabledTranslationLanguage` on the kernel barrel. Documents (order, invoice and quote PDFs) and
+rich rendering of the forms e-mails are left for a follow-up, #2444. After review: the in-code order confirmation
+passes the order's channel; an invitation's role label passes the channel its accept link is built
+on; `_i18n` announces a full drop as `scope: 'all'`, and the palette keeps no result a change
+overtook and expires its snapshots after five minutes.
 
 ---
 
@@ -175,11 +187,11 @@ FR-055 · US2-5.
 `services/storefront-catalogue.ts`, `routes.storefront.ts`, editor queries for `surface=storefront`,
 `i18n/`) · **FRs**: FR-003, FR-008(a), FR-052, FR-054 (backend), FR-041 (storefront refresh) · US7.
 
-- [ ] T070 [P] [WP-7] [FR-003] Failing tests: catalogue pull with `If-None-Match`, timeout, snapshot kept on failure, `STOREFRONT_CATALOGUE_UNAVAILABLE`; locale tags mapped to translation languages; refresh route.
-- [ ] T071 [P] [WP-7] [FR-008, FR-054] Failing contract tests `GET /api/v1/i18n/storefront-overrides`: entries only, layers 3–5, channel from the middleware (header or `salesChannel` query), cross-channel isolation, null/unknown channel behaviour, feature-154 access refusal.
-- [ ] T072 [P] [WP-7] [FR-052] Failing test: an instance write posts `i18n:storefront:<lang>`, a channel write `i18n:storefront:<lang>:<code>` through `StorefrontRevalidator`.
-- [ ] T073 [P] [WP-7] Failing tests: editor list/entry/commands/status with `surface=storefront`.
-- [ ] T074 [WP-7] Migration + entity + `composer:generate`; implement pull service, delivery route, revalidation, storefront rows in the WP-3 queries and status derivation. Changeset.
+- [x] T070 [P] [WP-7] [FR-003] Failing tests: catalogue pull with `If-None-Match`, timeout, snapshot kept on failure, `STOREFRONT_CATALOGUE_UNAVAILABLE`; locale tags mapped to translation languages; refresh route.
+- [x] T071 [P] [WP-7] [FR-008, FR-054] Failing contract tests `GET /api/v1/i18n/storefront-overrides`: entries only, layers 3–5, channel from the middleware (header or `salesChannel` query), cross-channel isolation, null/unknown channel behaviour; ~~feature-154 access refusal~~ — replaced by the ruling on #2449: the route is `salesChannelAccess: 'open'`, a sign-in-only channel answers anonymously with its own wording.
+- [x] T072 [P] [WP-7] [FR-052] Failing test: an instance write posts `i18n:storefront:<lang>`, a channel write `i18n:storefront:<lang>:<code>` through `StorefrontRevalidator`.
+- [x] T073 [P] [WP-7] Failing tests: editor list/entry/commands/status with `surface=storefront`.
+- [x] T074 [WP-7] Migration + entity + `composer:generate`; implement pull service, delivery route, revalidation, storefront rows in the WP-3 queries and status derivation. Changeset.
 
 **Verify**: `pnpm --filter @endora-commerce/mod-i18n run test`;
 `pnpm --filter backend exec vitest run test/integration/_i18n test/contract/_i18n`.
@@ -194,11 +206,11 @@ FR-055 · US2-5.
 `storefront/lib/account/labels.tsx` (`richText`), `storefront/test/i18n/` · **FRs**: FR-003, FR-015,
 FR-039, FR-054 · **Breaking**: B-4.
 
-- [ ] T080 [P] [WP-8] [FR-054] Failing tests: a server component and a client component both render an override; a page that was static stays static (`route-coverage` style check); the delta is the only extra payload.
-- [ ] T081 [P] [WP-8] Failing tests: `GET /api/i18n/catalogue` shape, hash, 304.
-- [ ] T082 [P] [WP-8] [FR-015, FR-039] Failing tests: storefront `tPlural` group fallback; `tRich` with `LocalizedLink`; `richText` call sites unchanged in output.
-- [ ] T083 [WP-8] Implement `loadTranslationOverrides()` (fetch with `revalidate: 300`, both tags, `salesChannel` in the URL), merge in `tForLocale`'s server path, provider in `app/layout.tsx`, catalogue route, `tPlural`/`tRich`.
-- [ ] T084 [WP-8] Upgrade note B-4 (EN + PL). No changeset (application).
+- [x] T080 [P] [WP-8] [FR-054] Failing tests: a server component and a client component both render an override; a page that was static stays static (`route-coverage` style check); the delta is the only extra payload.
+- [x] T081 [P] [WP-8] Failing tests: `GET /api/i18n/catalogue` shape, hash, 304.
+- [x] T082 [P] [WP-8] [FR-015, FR-039] Failing tests: storefront `tPlural` group fallback; `tRich` with `LocalizedLink`; `richText` call sites unchanged in output.
+- [x] T083 [WP-8] Implement `loadTranslationOverrides()` (fetch with `revalidate: 300`, both tags, `salesChannel` in the URL), merge in `tForLocale`'s server path, provider in `app/layout.tsx`, catalogue route, `tPlural`/`tRich`.
+- [x] T084 [WP-8] Upgrade note B-4 (EN + PL). No changeset (application).
 
 **Verify**: `pnpm --filter storefront run test`; `pnpm --filter storefront run typecheck`;
 `pnpm --filter storefront run build`; `pnpm --filter backend run i18n:hardcoded`.
@@ -213,9 +225,15 @@ FR-039, FR-054 · **Breaking**: B-4.
 `csv-codec.ts` — publish it through a port or move it to a shared place; decide in the PR, do not
 copy) · **FRs**: FR-070, FR-071 · US10.
 
-- [ ] T090 [P] [WP-9] [FR-070] Failing tests: export columns and filters; import dry run reports every finding per row and writes nothing; a real import with any error writes nothing; one Command per changed row; 5 MB cap.
-- [ ] T091 [P] [WP-9] [FR-071] Failing tests: `renames.json` moves overrides on reconcile, audited `.renamed`, target missing → left and listed `orphaned`.
-- [ ] T092 [WP-9] Implement routes, codec reuse, rename handling; admin buttons; EN/PL strings; operator docs section; changeset.
+- [x] T090 [P] [WP-9] [FR-070] Failing tests: export columns and filters; import dry run reports every finding per row and writes nothing; a real import with any error writes nothing; one Command per changed row; 5 MB cap.
+- [x] T091 [P] [WP-9] [FR-071] Failing tests: `renames.json` moves overrides on reconcile, audited `.renamed`, target missing → left and listed `orphaned`.
+- [x] T092 [WP-9] Implement routes, codec reuse, rename handling; admin buttons; EN/PL strings; operator docs section; changeset.
+  - As built: the codec moved to `@endora-commerce/contracts` (`csv-codec.ts`), shared by
+    `import_export` and `_i18n`; the columns, concurrency and batch Command are in
+    `contracts/http-api.md` § CSV *As built*; renames in `contracts/ports-and-manifest.md`. Storefront
+    rows were refused (`SURFACE_UNSUPPORTED`) until WP-7 (#2449) served that surface; since it is on
+    `master` they export and import like platform rows, and `SURFACE_UNSUPPORTED` is left for a
+    `surface` cell that names neither.
 
 **Verify**: `pnpm --filter @endora-commerce/mod-i18n run test`;
 `pnpm --filter backend exec vitest run test/integration/_i18n`; `pnpm --filter admin exec vitest run test/modules/_i18n`.

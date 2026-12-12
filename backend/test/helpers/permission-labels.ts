@@ -219,6 +219,9 @@ export function countLegacyLabelsByOwner(input: PermissionLabelInput): Map<strin
     // A code nobody declares is `orphan-legacy-label`'s, not the block's: the
     // remedy is to delete the label, never to record it as debt to be drained.
     if (owners === undefined || owners.size === 0) continue;
+    // A code `_i18n` alone owns (spec 206: `translations:*`) is labelled in
+    // its owner's own bundle, which is the shared one — not debt to drain.
+    if (owners.size === 1 && owners.has(LEGACY_LABEL_MODULE_ID)) continue;
     const key = legacyOwnerKey(owners);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }

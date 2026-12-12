@@ -1,6 +1,12 @@
 import { dirname } from 'node:path';
 import { BundleLoadError } from './bundle-loader.js';
 import type { I18nService } from './i18n-service.js';
+import {
+  OverlayOverrideLoadError,
+  loadOverlayOverrides,
+  mergeOverlayOverrides,
+  type OverlayOverrideSource,
+} from './overlay-override-loader.js';
 
 /** One module whose bundles could not be read, and where they were read from. */
 export interface I18nReconcileFailure {
@@ -72,8 +78,46 @@ export interface I18nReconcileResult {
  */
 /** One module's manifest + on-disk location, as the reconciler needs it. */
 export interface I18nReconcileEntry {
-  manifest: { id: string; i18n?: { bundlesDir: string } | undefined };
+  manifest: {
+    id: string;
+    dependencies?: readonly string[] | undefined;
+    i18n?: { bundlesDir: string; overridesDir?: string | undefined } | undefined;
+  };
   filePath: string;
+  /** Spec 206 — overlay override files are read only from an `overlay` entry. */
+  origin?: 'core' | 'package' | 'overlay' | undefined;
+}
+
+/**
+ * Spec 206 (FR-005) — read every overlay module's override files. Log and
+ * skip, on this file's policy: a malformed file costs its overlay's layer 3,
+ * never the boot. Every key two overlays both set is reported.
+ */
+export function collectOverlayOverrides(
+  entries: Iterable<I18nReconcileEntry>,
+  log: { info(msg: string): void; warn(msg: string): void },
+): OverlayOverrideSource[] {
+  const sources: OverlayOverrideSource[] = [];
+  for (const entry of entries) {
+    const overridesDir = entry.manifest.i18n?.overridesDir;
+    if (entry.origin !== 'overlay' || overridesDir === undefined) continue;
+    const overlayId = entry.manifest.id;
+    try {
+      const loaded = loadOverlayOverrides(overlayId, dirname(entry.filePath), overridesDir);
+      sources.push({ ...loaded, dependencies: entry.manifest.dependencies ?? [] });
+    } catch (err) {
+      const reason = err instanceof OverlayOverrideLoadError ? err.reason : 'unknown';
+      const message = err instanceof Error ? err.message : String(err);
+      log.warn(`[i18n] reconcile: overlay "${overlayId}" override files skipped (${reason}): ${message}`);
+    }
+  }
+  for (const collision of mergeOverlayOverrides(sources).collisions) {
+    log.warn(
+      `[i18n] reconcile: overlays ${collision.overlays.map((id) => `"${id}"`).join(', ')} all set ` +
+        `${collision.namespace}.${collision.key} in "${collision.language}"; "${collision.winner}" is applied last and wins`,
+    );
+  }
+  return sources;
 }
 
 export async function reconcileBundles(
@@ -101,6 +145,12 @@ export async function reconcileBundles(
       );
       if (result.installed.length > 0) {
         installed += 1;
+      } else if (entry.origin === 'overlay' && i18n.overridesDir !== undefined) {
+        // Spec 206 — an overlay that ships override files and no bundle of its
+        // own has nothing to install, so it is skipped. Any other module that
+        // installed nothing stays counted nowhere: the boot gate reads that gap
+        // as bundles the built tree does not carry.
+        skipped += 1;
       }
     } catch (err) {
       failed += 1;

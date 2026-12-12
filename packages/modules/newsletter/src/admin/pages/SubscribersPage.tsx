@@ -39,7 +39,7 @@ export function SubscribersPage(): React.ReactElement {
   const { hasPermission } = useAuth();
   const t = useTranslation('newsletter');
   const tc = useTranslation('core');
-  const { language } = useTranslationContext();
+  const { language, tPlural } = useTranslationContext();
   const { confirm, confirmDialog } = useConfirmDialog();
   const canWrite = hasPermission('newsletter:write');
   const pager = useListPagination({ scope: 'newsletter-subscribers', maxPageSize: MAX_PAGE_SIZE });
@@ -217,7 +217,7 @@ export function SubscribersPage(): React.ReactElement {
             onClearFilters={clearFilters}
           />
         }
-        count={t(`subscribers.count.${new Intl.PluralRules(language).select(total)}`, {
+        count={tPlural('newsletter', 'subscribers.count', total, {
           count: new Intl.NumberFormat(language).format(total),
         })}
         notice={

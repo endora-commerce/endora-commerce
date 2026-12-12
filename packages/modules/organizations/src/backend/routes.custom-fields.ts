@@ -5,7 +5,6 @@ import {
   ERROR_CODES,
   isCustomFieldValidationFailure,
   organizationPermissionPreHandler,
-  supportedLanguageOf,
   type CustomerCustomField,
   type CustomerCustomFieldsResponse,
   type CustomFieldInputSurface,
@@ -101,7 +100,7 @@ export async function registerOrganizationCustomFieldRoutes(
     async (request): Promise<CustomerCustomFieldsResponse> => {
       const { organizationId } = resolveCustomerContext(request);
       const { values } = customerCustomFieldValuesRequestSchema.parse(request.body);
-      const language = supportedLanguageOf(await request.responseLanguage());
+      const language = await request.responseLanguage();
       const organization = await deps.commandBus.run(
         makeSetCustomFieldValuesCommand({
           organizationId,

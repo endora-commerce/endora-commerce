@@ -56,7 +56,7 @@ export function PwaPage(): ReactNode {
   useEffect(() => {
     tRef.current = t;
   }, [t]);
-  const { language } = useTranslationContext();
+  const { language, tPlural } = useTranslationContext();
   // Quote pushes come from `quote_requests` (through `customerPushPort` since
   // `specs/179-rfq-and-customer-notifications/` WP-10): while it is absent no
   // quote push is produced, so the quote switch is not offered, and its stored
@@ -228,8 +228,11 @@ export function PwaPage(): ReactNode {
         audience,
       });
       setConfirmingSend(false);
-      const form = new Intl.PluralRules(language).select(res.queuedDeliveries);
-      pushStatus.show(t(`push.queued.${form}`, { count: new Intl.NumberFormat(language).format(res.queuedDeliveries) }));
+      pushStatus.show(
+        tPlural('pwa', 'push.queued', res.queuedDeliveries, {
+          count: new Intl.NumberFormat(language).format(res.queuedDeliveries),
+        }),
+      );
       setPushTitle('');
       setPushBody('');
       setPushUrl('');
@@ -247,17 +250,16 @@ export function PwaPage(): ReactNode {
    */
   const sendConfirmation = (): ReactNode => {
     const count = !targeted && stats ? stats.active : null;
-    const form = count === null ? null : new Intl.PluralRules(language).select(count);
     const formatted = count === null ? '' : new Intl.NumberFormat(language).format(count);
     const message =
-      form !== null
-        ? t(`push.confirm.message.${form}`, { title: pushTitle, count: formatted })
+      count !== null
+        ? tPlural('pwa', 'push.confirm.message', count, { title: pushTitle, count: formatted })
         : t(targeted ? 'push.confirm.messageTargeted' : 'push.confirm.messageAll', { title: pushTitle });
     return (
       <ConfirmDialog
         title={t('push.confirm.title')}
         message={message}
-        confirmLabel={form !== null ? t(`push.confirm.action.${form}`, { count: formatted }) : t('push.confirm.actionUnknown')}
+        confirmLabel={count !== null ? tPlural('pwa', 'push.confirm.action', count, { count: formatted }) : t('push.confirm.actionUnknown')}
         destructive
         busy={busy}
         error={sendError}

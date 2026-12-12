@@ -120,6 +120,19 @@ describe('permission label classification (feature 091, Phase 3)', () => {
     ]);
   });
 
+  // Spec 206 WP-3 — `_i18n` declares codes of its own (`translations:read`,
+  // `translations:write`). Their labels are in the owner's own bundle, which
+  // happens to be the shared one: that is not debt to drain.
+  it("does not count a code `_i18n` itself owns as legacy — its bundle is the owner's own", () => {
+    const counts = countLegacyLabelsByOwner(
+      input(
+        { 'translations:read': ['_i18n'], 'orders:read': ['orders'] },
+        { _i18n: { en: ['translations:read', 'orders:read'], pl: ['translations:read', 'orders:read'] } },
+      ),
+    );
+    expect([...counts]).toEqual([['orders', 1]]);
+  });
+
   it('keys a shared code by every owner, sorted — it drains only when one of them takes it', () => {
     expect(legacyOwnerKey(new Set(['webhooks', 'api_keys']))).toBe('api_keys+webhooks');
     const counts = countLegacyLabelsByOwner(

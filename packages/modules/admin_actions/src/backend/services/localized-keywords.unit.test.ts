@@ -53,6 +53,12 @@ function emReturning(rows: ActionRow[]): () => EntityManager {
  */
 function translatorOver(bundles: Record<string, Record<string, string>>): AdminI18nTranslatePort {
   return {
+    translatePlural: async () => {
+      throw new Error('translatePlural is not used here');
+    },
+    translateRich: async () => {
+      throw new Error('translateRich is not used here');
+    },
     translate: async (moduleId, key, language) =>
       bundles[language]?.[`${moduleId}.${key}`] ??
       bundles['en']?.[`${moduleId}.${key}`] ??
@@ -128,6 +134,12 @@ describe('admin_actions — per-language palette keywords (issue #560)', () => {
   it('asks the bundle nothing for an action that declares no keywordsKey', async () => {
     const asked: string[] = [];
     const i18n: AdminI18nTranslatePort = {
+      translatePlural: async () => {
+        throw new Error('translatePlural is not used here');
+      },
+      translateRich: async () => {
+        throw new Error('translateRich is not used here');
+      },
       translate: async (moduleId, key) => {
         asked.push(key);
         return `${moduleId}.${key}`;

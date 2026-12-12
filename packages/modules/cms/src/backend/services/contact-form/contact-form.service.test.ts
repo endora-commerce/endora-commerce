@@ -6,6 +6,7 @@ import type {
   EmailMailerPort,
   EmailMailerSendInput,
   EmailMailerSendOutcome,
+  TranslateOptions,
 } from '@endora-commerce/contracts';
 import { ContactFormService, type ContactFormChannel } from './contact-form.service.js';
 
@@ -38,11 +39,25 @@ class CapturingMailer implements EmailMailerPort {
   }
 }
 
-function translator(calls: string[] = []): AdminI18nTranslatePort {
+/** Every lookup as `module:language:key`, and the options it was asked with. */
+function translator(calls: string[] = [], options: Array<TranslateOptions | undefined> = []): AdminI18nTranslatePort {
   return {
-    async translate(moduleId, key, language, params) {
+    translatePlural: async () => {
+      throw new Error('translatePlural is not used here');
+    },
+    // Spec 206 (FR-039) — the mail renders formatted sentences, so it asks for nodes.
+    async translateRich(moduleId, key, language, opts) {
       calls.push(`${moduleId}:${language}:${key}`);
-      return params && Object.keys(params).length > 0 ? `${key}|${JSON.stringify(params)}` : key;
+      options.push(opts);
+      return key.endsWith('mail.subject') || key.endsWith('mail.heading')
+        ? [
+            { kind: 'text', text: `${key}|` },
+            { kind: 'placeholder', name: 'channel' },
+          ]
+        : [{ kind: 'text', text: key }];
+    },
+    translate: async () => {
+      throw new Error('the mail renders formatted sentences: translate is not used here');
     },
   };
 }
@@ -51,6 +66,7 @@ function service(options: {
   recipients: string[];
   mailer?: CapturingMailer;
   calls?: string[];
+  options?: Array<TranslateOptions | undefined>;
   reads?: string[];
 }): { service: ContactFormService; mailer: CapturingMailer } {
   const mailer = options.mailer ?? new CapturingMailer();
@@ -58,7 +74,7 @@ function service(options: {
     mailer,
     service: new ContactFormService({
       mailer,
-      translator: translator(options.calls),
+      translator: translator(options.calls, options.options),
       readRecipients: async (channelId) => {
         options.reads?.push(channelId);
         return options.recipients;
@@ -142,5 +158,17 @@ describe('ContactFormService (feature 169)', () => {
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.every((call) => call.startsWith(`cms:${language}:`))).toBe(true);
     expect(mailer.sent[0]?.subject).toContain(name);
+  });
+
+  // Spec 206 (FR-008, research R16) — the message is addressed to the shop's recipients, which
+  // FR-008 puts at instance scope with every message addressed to administrators. It is sent
+  // inside a storefront request, whose ambient scope is the request's channel, so instance
+  // wording is asked for explicitly.
+  it('asks for instance wording, not the request channel', async () => {
+    const options: Array<TranslateOptions | undefined> = [];
+    const { service: subject } = service({ recipients: ['sales@example.com'], options });
+    await subject.submit(SUBMISSION, CHANNEL);
+    expect(options.length).toBeGreaterThan(0);
+    expect(options.every((opts) => opts !== undefined && opts.channel === null)).toBe(true);
   });
 });

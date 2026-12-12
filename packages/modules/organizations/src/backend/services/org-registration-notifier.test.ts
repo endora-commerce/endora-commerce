@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import type { RecordAdminNotificationInput, SupportedLanguage } from '@endora-commerce/contracts';
+import type { RecordAdminNotificationInput, SupportedLanguage, TranslationLanguage } from '@endora-commerce/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { OrgRegistrationNotifier } from './org-registration-notifier.js';
@@ -15,13 +15,13 @@ import { OrgRegistrationNotifier } from './org-registration-notifier.js';
  * before the move, because it is what a Polish deployment's recipients read.
  */
 
-const bundle = (language: SupportedLanguage): Record<string, string> =>
+const bundle = (language: TranslationLanguage): Record<string, string> =>
   JSON.parse(
     readFileSync(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8'),
   ) as Record<string, string>;
 
 /** `adminI18nService.translate` over this module's real bundles, English fallback included. */
-function bundleTranslate(key: string, language: SupportedLanguage, params?: Record<string, string | number>) {
+function bundleTranslate(key: string, language: TranslationLanguage, params?: Record<string, string | number>) {
   const template = bundle(language)[key] ?? bundle('en')[key];
   if (template === undefined) return Promise.resolve(`organizations.${key}`);
   return Promise.resolve(
@@ -171,5 +171,25 @@ describe('OrgRegistrationNotifier — the language is a parameter (issue #94)', 
       'Nowa Organizacja: Acme Sp. z o.o.',
     );
     expect(await bundleTranslate(entry!.bodyMessage!.key, 'pl')).toBe('Oczekuje na weryfikację.');
+  });
+});
+
+// Spec 206 (FR-008, research R16) — the e-mail goes to the shop's recipients, which FR-008 puts at
+// instance scope with every message addressed to administrators. It is sent while the buyer's
+// registration request is still open, whose ambient scope would be that request's channel, so
+// instance wording is asked for explicitly.
+describe('OrgRegistrationNotifier — instance wording for the staff e-mail (spec 206)', () => {
+  it('asks for instance wording, not the registration request channel', async () => {
+    const asked: unknown[] = [];
+    const translate = ((key: string, language: TranslationLanguage, params?: Record<string, string | number>, options?: unknown) => {
+      asked.push(options);
+      return bundleTranslate(key, language, params);
+    }) as typeof bundleTranslate;
+    const { subject, sent } = notifier({ status: 'active', language: 'pl', translate });
+    await subject.handleRegistered('org-1');
+
+    expect(sent.mails).toHaveLength(1);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((options) => (options as { channel?: unknown } | undefined)?.channel === null)).toBe(true);
   });
 });

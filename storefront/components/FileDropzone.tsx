@@ -1,8 +1,8 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { tForLocale } from '../lib/i18n/messages';
 import { format } from '../lib/i18n/format';
+import { useTranslator } from '../lib/i18n/translation-overrides';
 
 /**
  * Drag-and-drop file picker for quick-order import (feature 039, FR-008).
@@ -26,7 +26,7 @@ export function FileDropzone({
   /** Defaults to the catalogue's dropzone prompt in `locale`. */
   label?: string;
 }) {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const [name, setName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);

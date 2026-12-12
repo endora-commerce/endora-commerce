@@ -5,10 +5,9 @@ import { MissingKeyLogger } from '@endora-commerce/mod-i18n/backend';
 /**
  * T048 / FR-013 — backend resolver fallback chain.
  *
- * The translate() path is unit-tested by stubbing
- * `getMergedBundleForLanguage` so we don't need a real EM/Knex. The
- * stubbing is via Object.defineProperty on the prototype because
- * the method is normally bound via the class instance.
+ * The translate() path is unit-tested over a stub instance snapshot (spec
+ * 206: the service reads layers 1, 3 and 4 from a per-process snapshot), so no
+ * real EM/Knex is needed and reaching one is a failure.
  */
 describe('I18nService.translate', () => {
   function makeService(opts: {
@@ -19,21 +18,28 @@ describe('I18nService.translate', () => {
   }): { svc: I18nService; logger: MissingKeyLogger; logSink: ReturnType<typeof vi.fn> } {
     const logSink = vi.fn();
     const logger = new MissingKeyLogger({ logger: { info: logSink } });
+    const snapshotOf = (language: string, bundles: Record<string, Record<string, string>>, version: number) => ({
+      language,
+      bundleVersion: version,
+      overrideRevision: 0,
+      bundles: new Map(Object.entries(bundles)),
+      overlay: new Map(),
+      instance: new Map(),
+    });
     const svc = new I18nService({
       em: () => {
-        throw new Error('EM should not be called when getMerged is stubbed');
+        throw new Error('EM should not be called when the snapshot is stubbed');
       },
       missingKeyLogger: logger,
+      snapshot: {
+        get: async (language: string) =>
+          language === 'en'
+            ? snapshotOf('en', opts.en ?? {}, opts.enVersion ?? 1)
+            : snapshotOf(language, opts.pl ?? {}, opts.plVersion ?? 1),
+      },
+      channelDeltas: { get: async () => new Map() },
+      ambientReader: () => null,
     });
-    // Replace getMergedBundleForLanguage with a deterministic stub.
-    (svc as unknown as {
-      getMergedBundleForLanguage: I18nService['getMergedBundleForLanguage'];
-    }).getMergedBundleForLanguage = (async (language) => {
-      if (language === 'en') {
-        return { version: opts.enVersion ?? 1, bundles: opts.en ?? {} };
-      }
-      return { version: opts.plVersion ?? 1, bundles: opts.pl ?? {} };
-    }) as I18nService['getMergedBundleForLanguage'];
     return { svc, logger, logSink };
   }
 

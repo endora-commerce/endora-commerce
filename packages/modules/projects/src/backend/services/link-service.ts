@@ -232,6 +232,16 @@ export class LinkService {
     }, caller));
   }
 
+  /**
+   * The id of the Project a record is linked to, or `null` — an id, not
+   * anything the caller may see (`specs/207-new-quote-entry-points/` R-05). The
+   * origin link asks it to tell a redelivered event from a record another
+   * Project holds; the unique key stays the authority.
+   */
+  holderOf(kind: ProjectRecordKind, recordId: string): Promise<string | null> {
+    return this.#holder(kind, recordId);
+  }
+
   /** The check a kind's owner reads its records with. */
   #mayRead(kind: ProjectRecordKind): OwnerReadCheck {
     if (kind === 'order') return this.deps.mayRead.orders;

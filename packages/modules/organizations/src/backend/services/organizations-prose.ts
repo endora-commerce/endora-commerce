@@ -1,4 +1,4 @@
-import type { SupportedLanguage } from '@endora-commerce/contracts';
+import type { TranslationLanguage, TranslateOptions } from '@endora-commerce/contracts';
 
 /**
  * The prose this module's backend composes for a reader whose language it
@@ -52,20 +52,26 @@ export type ProseParams = Record<string, string | number>;
  */
 export type OrganizationsTranslate = (
   key: string,
-  language: SupportedLanguage,
+  language: TranslationLanguage,
   params?: ProseParams,
+  options?: TranslateOptions,
 ) => Promise<string>;
 
-/** One sentence of this module's prose in `language`, English when the bundle cannot answer. */
+/**
+ * One sentence of this module's prose in `language`, English when the bundle
+ * cannot answer. `options.channel` names the wording's scope (spec 206,
+ * FR-008); absent, the ambient request decides.
+ */
 export async function organizationsProse(
   translate: OrganizationsTranslate | undefined,
   key: OrganizationsProseKey,
-  language: SupportedLanguage,
+  language: TranslationLanguage,
   params?: ProseParams,
+  options?: TranslateOptions,
 ): Promise<string> {
   if (translate) {
     try {
-      const text = await translate(key, language, params);
+      const text = await translate(key, language, params, options);
       if (text !== `organizations.${key}`) return text;
     } catch {
       // The English tier below is the answer to an unreachable bundle.
