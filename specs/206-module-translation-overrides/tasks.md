@@ -61,23 +61,23 @@ refusal at composition), `deploy/nginx.example.conf`, `.warden/nginx/api/default
 `backend/test/integration/_i18n/`, upgrade notes · **FRs**: FR-001, FR-002, FR-004–FR-008,
 FR-010, FR-013, FR-014, FR-015 (backend), FR-040–FR-042, FR-050–FR-053, FR-062 · **Breaking**: B-1, B-2.
 
-- [ ] T010 [P] [WP-2] [FR-004, FR-008] Failing resolver tests (`_i18n/src/backend/services/translation-resolver.test.ts`): five layers in order; English chain; channel step skipped with no channel; a null channel never reads another channel's delta; `incompatible`/`orphaned` overrides not applied; plural group resolved as a unit.
-- [ ] T011 [P] [WP-2] [FR-008] Failing tests for the ambient channel rule (`research.md` § R16): admin path → instance; admin actor → instance; customer/anonymous/API-key on a storefront path → resolved channel; explicit `options.channel` wins; `null` forces instance.
-- [ ] T012 [P] [WP-2] [FR-050, FR-051] Failing integration test `backend/test/integration/_i18n/override-cross-process.integration.test.ts`: two compositions, one Redis — a row written through one is answered by the other's `translate()` without restart; no SQL per `translate()` (query counter); TTL path with the subscriber stopped.
-- [ ] T013 [P] [WP-2] [FR-007, FR-010, FR-013, FR-014] Failing tests: enabled set = `{en,pl}` ∪ active languages' primary subtags, refreshed on `languages.changed`; `normalise('de-AT')` → `de` only when `de` is enabled; bundle route and preferred-language accept an enabled code, refuse a disabled one; `GET /api/v1/admin/i18n/languages`.
-- [ ] T014 [P] [WP-2] [FR-005] Failing tests: overlay `overridesDir` files loaded and layered; a core or package manifest declaring it is refused at composition (`I18N_OVERRIDES_NOT_OFFERED`); overlay switched off → layer gone; two overlays on one key → boot report, dependency-then-id order; deployment-scoped test that every overlay override passes `validateOverride`.
-- [ ] T015 [P] [WP-2] [FR-040, FR-041, FR-042] Failing tests for status derivation (`research.md` § R6) after reconcile, install, reload and an instance write beneath channel rows; deleted channel → `orphaned`.
-- [ ] T016 [P] [WP-2] [FR-053] Failing route test: `ETag` and 304 on the bundle route; response not re-parsed per request.
-- [ ] T017 [P] [WP-2] [FR-062] Failing off-state test: an off module's overrides kept and not served for its keys; back on → applied.
-- [ ] T018 [WP-2] Migration (`migration:new` in `_i18n`) and `TranslationOverride` entity per `data-model.md` (check the PostgreSQL floor for `nulls not distinct`); `composer:generate`.
-- [ ] T019 [WP-2] `services/translation-snapshot.ts` (instance snapshot + derived catalogue, generation counter), `services/channel-delta.ts`, `services/translation-languages.ts` (via `LanguageReadPort`); Redis channel `b2b:_i18n:translations-changed` through `subscribeWhenReady`; `InProcessCacheRegistry` registration; emit `i18n.translations.changed`.
-- [ ] T020 [WP-2] Rework `I18nService.translate` onto the snapshot/delta (drop the `max(version)` probe; keep `reconcile-timing.test.ts` green); add `translatePlural`, `translateRich` and `options.channel` to `AdminI18nTranslatePort` (additive).
-- [ ] T021 [WP-2] Overlay override loader beside `bundle-loader.ts`; composition refusal in the platform lifecycle.
-- [ ] T022 [WP-2] Status derivation service run from the reconciler and after writes (`command-coverage-ignore` with the reconciler's reason).
-- [ ] T023 [WP-2] Widen `request-language.ts` `normalise` to the enabled set (provider registered by `_i18n`); widen the bundle route and preferred-language schemas; add `GET /api/v1/admin/i18n/languages`; ETag.
-- [ ] T024 [WP-2] Error codes in `_i18n` manifest with EN/PL sentences (`check:error-translations`).
-- [ ] T025 [WP-2] gzip lines in `deploy/nginx.example.conf` and `.warden/nginx/api/default.conf` (`plan.md` § *Compression*).
-- [ ] T026 [WP-2] Developer docs (`_i18n/docs/`, EN + PL mirror): layers, overlay `overridesDir`, channel rule, port options. Upgrade notes B-1, B-2, operator gzip note, module-author `overridesDir` note (EN + PL). Changeset.
+- [x] T010 [P] [WP-2] [FR-004, FR-008] Failing resolver tests (`_i18n/src/backend/services/translation-resolver.test.ts`): five layers in order; English chain; channel step skipped with no channel; a null channel never reads another channel's delta; `incompatible`/`orphaned` overrides not applied; plural group resolved as a unit.
+- [x] T011 [P] [WP-2] [FR-008] Failing tests for the ambient channel rule (`research.md` § R16): admin path → instance; admin actor → instance; customer/anonymous/API-key on a storefront path → resolved channel; explicit `options.channel` wins; `null` forces instance.
+- [x] T012 [P] [WP-2] [FR-050, FR-051] Failing integration test `backend/test/integration/_i18n/override-cross-process.integration.test.ts`: two compositions, one Redis — a row written through one is answered by the other's `translate()` without restart; no SQL per `translate()` (query counter); TTL path with the subscriber stopped.
+- [x] T013 [P] [WP-2] [FR-007, FR-010, FR-013, FR-014] Failing tests: enabled set = `{en,pl}` ∪ active languages' primary subtags, refreshed on `languages.changed`; `normalise('de-AT')` → `de` only when `de` is enabled; bundle route and preferred-language accept an enabled code, refuse a disabled one; `GET /api/v1/admin/i18n/languages`.
+- [x] T014 [P] [WP-2] [FR-005] Failing tests: overlay `overridesDir` files loaded and layered; a core or package manifest declaring it is refused at composition (`I18N_OVERRIDES_NOT_OFFERED`); overlay switched off → layer gone; two overlays on one key → boot report, dependency-then-id order; deployment-scoped test that every overlay override passes `validateOverride`.
+- [x] T015 [P] [WP-2] [FR-040, FR-041, FR-042] Failing tests for status derivation (`research.md` § R6) after reconcile, install, reload and an instance write beneath channel rows; deleted channel → `orphaned`.
+- [x] T016 [P] [WP-2] [FR-053] Failing route test: `ETag` and 304 on the bundle route; response not re-parsed per request.
+- [x] T017 [P] [WP-2] [FR-062] Failing off-state test: an off module's overrides kept and not served for its keys; back on → applied.
+- [x] T018 [WP-2] Migration (`migration:new` in `_i18n`) and `TranslationOverride` entity per `data-model.md` (check the PostgreSQL floor for `nulls not distinct`); `composer:generate`.
+- [x] T019 [WP-2] `services/translation-snapshot.ts` (instance snapshot + derived catalogue, generation counter), `services/channel-delta.ts`, `services/translation-languages.ts` (via `LanguageReadPort`); Redis channel `b2b:_i18n:translations-changed` through `subscribeWhenReady`; `InProcessCacheRegistry` registration; emit `i18n.translations.changed`.
+- [x] T020 [WP-2] Rework `I18nService.translate` onto the snapshot/delta (drop the `max(version)` probe; keep `reconcile-timing.test.ts` green); add `translatePlural`, `translateRich` and `options.channel` to `AdminI18nTranslatePort` (additive).
+- [x] T021 [WP-2] Overlay override loader beside `bundle-loader.ts`; composition refusal in the platform lifecycle.
+- [x] T022 [WP-2] Status derivation service run from the reconciler and after writes (`command-coverage-ignore` with the reconciler's reason).
+- [x] T023 [WP-2] Widen `request-language.ts` `normalise` to the enabled set (provider registered by `_i18n`); widen the bundle route and preferred-language schemas; add `GET /api/v1/admin/i18n/languages`; ETag.
+- [x] T024 [WP-2] Error codes in `_i18n` manifest with EN/PL sentences (`check:error-translations`).
+- [x] T025 [WP-2] gzip lines in `deploy/nginx.example.conf` and `.warden/nginx/api/default.conf` (`plan.md` § *Compression*).
+- [x] T026 [WP-2] Developer docs (`_i18n/docs/`, EN + PL mirror): layers, overlay `overridesDir`, channel rule, port options. Upgrade notes B-1, B-2, operator gzip note, module-author `overridesDir` note (EN + PL). Changeset.
 
 **Verify**: `pnpm --filter @endora-commerce/mod-i18n run test`;
 `pnpm --filter backend exec vitest run test/unit/_i18n test/integration/_i18n` (needs
@@ -94,19 +94,25 @@ FR-010, FR-013, FR-014, FR-015 (backend), FR-040–FR-042, FR-050–FR-053, FR-0
 part), FR-006, FR-010–FR-012, FR-020–FR-023, FR-030–FR-035, FR-037, FR-043, FR-044, FR-060, FR-061,
 FR-062.
 
-- [ ] T030 [P] [WP-3] [FR-020, FR-021] Failing contract tests for `GET …/translations`, `…/entry`, `…/summary` (`contracts/http-api.md`): filters, search in any shown language, paging, inheritance badges, inactive modules absent.
-- [ ] T031 [P] [WP-3] [FR-022, FR-023, US2] Failing tests: set/revert at instance; set/reset at channel; channel inherits instance; reset leaves instance untouched; inactive channel refused.
-- [ ] T032 [P] [WP-3] [FR-030–FR-035, FR-037] Failing tests: every validation code mapped to 422 `TRANSLATION_OVERRIDE_INVALID` with findings; warnings on 200; `VERSION_CONFLICT`; disabled language 422.
-- [ ] T033 [P] [WP-3] [FR-061] Failing tests: one audit entry per write with scope and before/after texts; Commands named per `plan.md` § *Commands*.
-- [ ] T034 [P] [WP-3] [FR-060] Failing tests: `translations:read` / `translations:write` gates (403 before validation); permission inventory and labels in both bundles.
-- [ ] T035 [P] [WP-3] [FR-012, FR-043] Failing tests: completeness per language/surface/module (groups complete only with every category; channel rows not counted); status counts.
-- [ ] T036 [P] [WP-3] [FR-044] Failing tests: review → `current` with new base hash; delete orphan only when `orphaned`.
-- [ ] T037 [WP-3] Implement queries over the WP-2 catalogue (in memory), Commands through `CommandBus.run`, routes as `preHandler` gates, Redis publish after commit.
-- [ ] T038 [WP-3] Manifest permissions `translations:read`, `translations:write` with EN/PL labels; extend coverage to translation languages. Upgrade note (operators): the two new codes and that no role holds them. Changeset.
+- [x] T030 [P] [WP-3] [FR-020, FR-021] Failing contract tests for `GET …/translations`, `…/entry`, `…/summary` (`contracts/http-api.md`): filters, search in any shown language, paging, inheritance badges, inactive modules absent.
+- [x] T031 [P] [WP-3] [FR-022, FR-023, US2] Failing tests: set/revert at instance; set/reset at channel; channel inherits instance; reset leaves instance untouched; inactive channel refused.
+- [x] T032 [P] [WP-3] [FR-030–FR-035, FR-037] Failing tests: every validation code mapped to 422 `TRANSLATION_OVERRIDE_INVALID` with findings; warnings on 200; `VERSION_CONFLICT`; disabled language 422.
+- [x] T033 [P] [WP-3] [FR-061] Failing tests: one audit entry per write with scope and before/after texts; Commands named per `plan.md` § *Commands*.
+- [x] T034 [P] [WP-3] [FR-060] Failing tests: `translations:read` / `translations:write` gates (403 before validation); permission inventory and labels in both bundles.
+- [x] T035 [P] [WP-3] [FR-012, FR-043] Failing tests: completeness per language/surface/module (groups complete only with every category; channel rows not counted); status counts.
+- [x] T036 [P] [WP-3] [FR-044] Failing tests: review → `current` with new base hash; delete orphan only when `orphaned`.
+- [x] T037 [WP-3] Implement queries over the WP-2 catalogue (in memory), Commands through `CommandBus.run`, routes as `preHandler` gates, Redis publish after commit.
+- [x] T038 [WP-3] Manifest permissions `translations:read`, `translations:write` with EN/PL labels; extend coverage to translation languages. Upgrade note (operators): the two new codes and that no role holds them. Changeset.
 
 **Verify**: `pnpm --filter @endora-commerce/mod-i18n run test`;
 `pnpm --filter backend exec vitest run test/integration/_i18n test/contract/_i18n`;
 `pnpm --filter backend exec vitest run test/unit/admin_roles` (permission labels and inventory).
+
+**After WP-4 (FR-022)**: the Scope picker read `GET /api/v1/admin/sales-channels`, which a role
+holding only `translations:read` / `translations:write` is refused. `_i18n` now serves
+`GET /api/v1/admin/i18n/translations/channels` under `translations:read` (`contracts/http-api.md`),
+read through the kernel's `salesChannelResolutionPort`, and the picker takes it through
+`SalesChannelPicker`'s `loadChannels` prop.
 
 ---
 
