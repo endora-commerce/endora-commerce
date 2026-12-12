@@ -454,5 +454,11 @@
   "subscriber.consents.grantedAt": "Given",
   "subscriber.consents.source": "Source",
   "subscriber.consents.withdrawnAt": "Withdrawn",
-  "subscriber.consents.notWithdrawn": "Not withdrawn"
+  "subscriber.consents.notWithdrawn": "Not withdrawn",
+  "campaign.status.partially_failed": "Partly failed",
+  "campaign.status.failed": "Failed",
+  "campaign.send.notice.partiallyFailed": "Campaign sent, but some e-mails failed.",
+  "campaign.send.notice.failed": "Campaign not sent: every e-mail failed.",
+  "campaign.provider.missing": "No e-mail credentials are chosen for the newsletter, so this campaign cannot be sent yet.",
+  "campaign.provider.missingLink": "Choose e-mail credentials"
 }

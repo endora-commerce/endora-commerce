@@ -45,7 +45,13 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   **Send** saves the campaign and then
   asks for confirmation, naming the subject and how many subscribers the send
   reaches (active and not suppressed — the same rule the dispatch applies); an
-  audience that reaches nobody is refused before anything is asked.
+  audience that reaches nobody is refused before anything is asked. While no
+  usable sending provider is chosen, the editor of a draft or scheduled
+  campaign says so before **Send**, with a link to the newsletter settings.
+  A dispatched campaign is **Sending** until its last recipient has been tried,
+  then ends **Sent** when every e-mail was handed to the provider, **Partly
+  failed** when some failed, and **Failed** when every one failed; the
+  campaign's statistics count the failures.
 - **Automation** — a linear `send` / `wait N days` sequence triggered by
   all/tag/tag-list. Send steps use the same email Page Builder. The step model
   is designed to extend to conditional branching later without rework. An
@@ -61,8 +67,18 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   Activating an automation does **not** enrol subscribers who already match
   it; only matches from then on are enrolled. Re-submitting the sign-up form
   with nothing new enrols nobody, a suppressed address is never enrolled, and
-  a subscriber goes through the same automation once (the `once` re-entry
-  policy). While the module is switched off nobody is enrolled.
+  how often a subscriber goes through the same automation is its re-entry
+  policy (`reentryPolicy`, set through the API; the builder keeps an
+  automation's policy and creates new ones with `once`):
+  - `once` — one time. A running or completed run keeps the subscriber out;
+    only after a cancelled run (an unsubscribe mid-sequence) can a new match
+    enrol them again.
+  - `every_trigger` — on every new match after the previous run ended, a new
+    run starts and the sequence is sent again.
+
+  Under either policy a subscriber has at most one running run in an
+  automation, so two triggers at the same moment start one run. While the
+  module is switched off nobody is enrolled.
 - **Email blocks** — reusable email-safe fragments edited with the same Puck
   editor and embeddable via `EmailInsertBlock` where configured.
 - **Variables** — newsletter catalogue includes `subscriber.email`,
@@ -78,7 +94,8 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   returned. The newsletter's **Sending provider** screen sets the sender
   address and name and the send rate, and tests the connection
   (`GET`/`PUT /api/v1/admin/newsletter/provider`,
-  `POST …/provider/test`). A usable credential is one that resolves and is
+  `POST …/provider/test`); the configuration it reads carries `configured`,
+  whether a campaign can be sent now. A usable credential is one that resolves and is
   of the SMTP kind; an Amazon SES credential is not usable yet. With none
   chosen, a production instance (`NODE_ENV=production`) refuses to send a
   campaign with `NEWSLETTER_PROVIDER_NOT_CONFIGURED`, the connection test

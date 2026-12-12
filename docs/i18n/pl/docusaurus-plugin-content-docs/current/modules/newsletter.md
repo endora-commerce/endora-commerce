@@ -43,7 +43,12 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   **Wyślij** zapisuje kampanię, a potem prosi o potwierdzenie,
   podając temat i liczbę subskrybentów, do których trafi wysyłka (aktywnych i niewykluczonych —
   według tej samej reguły co sama wysyłka); odbiorców, do których nic by nie trafiło, panel
-  odrzuca, zanim o cokolwiek zapyta.
+  odrzuca, zanim o cokolwiek zapyta. Dopóki nie wybrano działającej usługi wysyłki, edytor
+  kampanii roboczej lub zaplanowanej mówi o tym przed kliknięciem **Wyślij** i podaje link do
+  ustawień newslettera. Wysłana kampania ma status **W trakcie wysyłki**, dopóki nie spróbowano
+  wysłać e-maila do ostatniego odbiorcy, a potem kończy się statusem **Wysłana**, gdy każdy e-mail
+  przekazano usłudze wysyłki, **Częściowo nieudana**, gdy części się nie udało, i **Nieudana**, gdy
+  nie udało się żadnego; statystyki kampanii liczą nieudane wysyłki.
 - **Automatyzacja** — liniowa sekwencja kroków `send` / `wait N days`, uruchamiana dla odbiorców
   all / tag / tag-list. Kroki wysyłki korzystają z tego samego edytora e-maili. Model kroków
   zaprojektowano tak, by później można było dodać rozgałęzienia warunkowe bez przebudowy.
@@ -57,9 +62,19 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
 
   Aktywacja automatyzacji **nie** zapisuje subskrybentów, którzy już spełniają jej warunek —
   zapisywani są tylko ci, którzy spełnią go od tej chwili. Ponowne wysłanie formularza bez żadnej
-  zmiany nikogo nie zapisuje, adres na liście blokad nigdy nie jest zapisywany, a subskrybent
-  przechodzi przez tę samą automatyzację jeden raz (zasada ponownego wejścia `once`). Gdy moduł
-  jest wyłączony, nikt nie jest zapisywany.
+  zmiany nikogo nie zapisuje, adres na liście blokad nigdy nie jest zapisywany, a to, jak często
+  subskrybent przechodzi przez tę samą automatyzację, określa jej zasada ponownego wejścia
+  (`reentryPolicy`, ustawiana przez API; edytor zachowuje zasadę automatyzacji, a nowe tworzy
+  z `once`):
+  - `once` — jeden raz. Trwający lub zakończony przebieg nie dopuszcza subskrybenta ponownie;
+    dopiero po anulowanym przebiegu (wypisaniu się w trakcie sekwencji) kolejne dopasowanie może
+    go znów zapisać.
+  - `every_trigger` — przy każdym nowym dopasowaniu po zakończeniu poprzedniego przebiegu
+    zaczyna się nowy przebieg, a sekwencja jest wysyłana ponownie.
+
+  Przy obu zasadach subskrybent ma w automatyzacji najwyżej jeden trwający przebieg, więc dwa
+  jednoczesne wyzwolenia rozpoczynają jeden przebieg. Gdy moduł jest wyłączony, nikt nie jest
+  zapisywany.
 - **Bloki e-mail** — wielokrotnego użytku fragmenty bezpieczne dla programów pocztowych, edytowane
   tym samym edytorem Puck i wstawiane przez `EmailInsertBlock` tam, gdzie to skonfigurowano.
 - **Zmienne** — katalog zmiennych newslettera obejmuje `subscriber.email`, `customFields.*`,
@@ -73,8 +88,9 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   **Poświadczenia** (*Credentials*) i wybierana w ustawieniu *Email credentials*
   (`newsletter.email_credentials`); hasło jest przechowywane w postaci zaszyfrowanej i nigdy nie jest
   zwracane. Ekran **Usługa wysyłki** newslettera ustawia adres i nazwę nadawcy oraz tempo wysyłki
-  i testuje połączenie (`GET`/`PUT /api/v1/admin/newsletter/provider`, `POST …/provider/test`).
-  Działająca konfiguracja to taka, którą da się odczytać i która jest w wariancie SMTP; konfiguracja
+  i testuje połączenie (`GET`/`PUT /api/v1/admin/newsletter/provider`, `POST …/provider/test`);
+  odczytywana konfiguracja zawiera pole `configured`, czyli informację, czy kampanię można teraz
+  wysłać. Działająca konfiguracja to taka, którą da się odczytać i która jest w wariancie SMTP; konfiguracja
   Amazon SES nie jest jeszcze obsługiwana. Bez niej instancja produkcyjna (`NODE_ENV=production`)
   odrzuca wysyłkę kampanii kodem `NEWSLETTER_PROVIDER_NOT_CONFIGURED`, test połączenia kończy się
   błędem, a kampania już zaplanowana oznacza każdego odbiorcę jako nieudanego z podaniem przyczyny.

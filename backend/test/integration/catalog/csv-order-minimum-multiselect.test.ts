@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { createImportProfile } from '../../helpers/import-profile.js';
 import { ADMIN, scopedValuesFixture, type ScopedValuesFixture } from '../../helpers/scoped-values-fixture.js';
-import { serializeCsv } from '../../../../packages/modules/import_export/src/backend/services/csv-codec.js';
+import { serializeCsv } from '@endora-commerce/contracts';
 
 /**
  * Feature 174 (T079 / T084; `contracts/write-encoding.md`, `contracts/import-profiles-and-csv.md`

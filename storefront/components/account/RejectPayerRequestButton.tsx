@@ -2,9 +2,9 @@
 
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { RELATED_PAYER_COMMENT_MAX } from '@endora-commerce/contracts';
-import { tForLocale } from '../../lib/i18n/messages';
 import { richText } from '../../lib/account/labels';
 import { ModalDialog, ModalDialogAction, ModalDialogClose } from '../ModalDialog';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * `specs/182-related-payers/` FR-042 — **Reject** for a request or an invitation awaiting this
@@ -37,7 +37,7 @@ export function RejectPayerRequestButton({
   triggerClassName: string;
   rejectAction: (formData: FormData) => void | Promise<void>;
 }): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const [failed, setFailed] = useState(false);
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   const fieldId = useId();

@@ -9,6 +9,7 @@ import {
   type TranslationBundleEntries,
   type TranslationOverrideStatus,
   type TranslationShape,
+  type TranslationSurface,
 } from '@endora-commerce/contracts';
 import {
   isOverrideApplied,
@@ -118,6 +119,8 @@ export function deriveOverrideStatus(subject: StatusSubject): TranslationOverrid
 // ---------------------------------------------------------------------------
 
 export interface OverrideStatusScope {
+  /** One surface; both when absent. */
+  readonly surface?: TranslationSurface;
   readonly namespace?: string;
   readonly key?: string;
   readonly language?: string;
@@ -134,6 +137,13 @@ export interface OverrideStatusDeriverDeps {
    * status is left as it was and the run goes on with the next one.
    */
   readonly onOverrideFailed?: (override: OverrideIdentity, error: unknown) => void;
+  /**
+   * The storefront catalogue per translation language (spec 206 WP-7), or
+   * `null` when the storefront was never read. Without one, storefront rows
+   * are left as stored: an absent catalogue is not an empty one, and reading
+   * it as empty would orphan every storefront override.
+   */
+  readonly storefrontCatalogue?: () => Promise<ReadonlyMap<string, TranslationBundleEntries> | null>;
 }
 
 /** Which override a derivation failure is about. */
@@ -147,6 +157,7 @@ export interface OverrideIdentity {
 
 interface OverrideRow {
   id: string;
+  surface: TranslationSurface;
   namespace: string;
   key: string;
   language: string;
@@ -162,7 +173,12 @@ export interface OverrideStatusRunResult {
   /** Rows whose status changed, by new status. */
   readonly changed: Readonly<Partial<Record<TranslationOverrideStatus, number>>>;
   /** `(namespace, language)` pairs with a changed row. */
-  readonly touched: ReadonlyArray<{ readonly namespace: string; readonly language: string; readonly salesChannelId: string | null }>;
+  readonly touched: ReadonlyArray<{
+    readonly surface: TranslationSurface;
+    readonly namespace: string;
+    readonly language: string;
+    readonly salesChannelId: string | null;
+  }>;
   /** Overrides whose status could not be derived and was left as stored. */
   readonly failed: number;
 }
@@ -172,8 +188,13 @@ export class OverrideStatusDeriver {
 
   async run(scope: OverrideStatusScope = {}): Promise<OverrideStatusRunResult> {
     const em = this.deps.em();
-    const where: string[] = [`"surface" = 'platform'`];
+    const storefront =
+      scope.surface === 'platform' ? null : ((await this.deps.storefrontCatalogue?.()) ?? null);
+    if (scope.surface === 'storefront' && storefront === null) return { changed: {}, touched: [], failed: 0 };
+    const where: string[] = [];
     const params: unknown[] = [];
+    if (scope.surface === 'platform' || storefront === null) where.push(`"surface" = 'platform'`);
+    else if (scope.surface === 'storefront') where.push(`"surface" = 'storefront'`);
     if (scope.namespace !== undefined) {
       where.push(`"namespace" = ?`);
       params.push(scope.namespace);
@@ -187,14 +208,14 @@ export class OverrideStatusDeriver {
       params.push(scope.language);
     }
     const rows = (await em.execute(
-      `select "id", "namespace", "key", "language", "sales_channel_id", "shape", "forms", "base_hash", "status", "revision" ` +
-        `from "translation_overrides" where ${where.join(' and ')}`,
+      `select "id", "surface", "namespace", "key", "language", "sales_channel_id", "shape", "forms", "base_hash", "status", "revision" ` +
+        `from "translation_overrides" where ${where.length === 0 ? 'true' : where.join(' and ')}`,
       params,
     )) as OverrideRow[];
     if (rows.length === 0) return { changed: {}, touched: [], failed: 0 };
 
-    const namespaces = [...new Set(rows.map((row) => row.namespace))];
-    const bundleRows = (await em.execute(
+    const namespaces = [...new Set(rows.filter((row) => row.surface !== 'storefront').map((row) => row.namespace))];
+    const bundleRows = namespaces.length === 0 ? [] : (await em.execute(
       `select "module_id", "language_code", "entries" from "translation_bundles" ` +
         `where "module_id" in (${namespaces.map(() => '?').join(', ')})`,
       namespaces,
@@ -205,6 +226,12 @@ export class OverrideStatusDeriver {
       byLanguage.set(row.language_code, row.entries);
       bundles.set(row.module_id, byLanguage);
     }
+    // The storefront's references sit under its one namespace, keyed apart
+    // from every module id by the surface.
+    const referencesOf = (row: OverrideRow): ReadonlyMap<string, TranslationBundleEntries> =>
+      row.surface === 'storefront'
+        ? (storefront ?? new Map<string, TranslationBundleEntries>())
+        : (bundles.get(row.namespace) ?? new Map<string, TranslationBundleEntries>());
 
     const channelIds = [...new Set(rows.map((row) => row.sales_channel_id).filter((id): id is string => id !== null))];
     const liveChannels = channelIds.length > 0 ? await this.deps.channelExists(channelIds) : new Set<string>();
@@ -219,7 +246,7 @@ export class OverrideStatusDeriver {
     for (const row of ordered) {
       let status: TranslationOverrideStatus;
       try {
-        status = this.statusOf(row, bundles, liveChannels, instanceStatus);
+        status = this.statusOf(row, referencesOf(row), liveChannels, instanceStatus);
       } catch (error) {
         failed += 1;
         this.deps.onOverrideFailed?.(
@@ -235,7 +262,7 @@ export class OverrideStatusDeriver {
         continue;
       }
       if (row.sales_channel_id === null) {
-        instanceStatus.set(`${row.namespace}\u0000${row.key}\u0000${row.language}`, { row, status });
+        instanceStatus.set(`${row.surface}\u0000${row.namespace}\u0000${row.key}\u0000${row.language}`, { row, status });
       }
       if (status !== row.status) {
         const list = next.get(status) ?? [];
@@ -248,16 +275,17 @@ export class OverrideStatusDeriver {
 
   private statusOf(
     row: OverrideRow,
-    bundles: ReadonlyMap<string, ReadonlyMap<string, TranslationBundleEntries>>,
+    byLanguage: ReadonlyMap<string, TranslationBundleEntries>,
     liveChannels: ReadonlySet<string>,
     instanceStatus: ReadonlyMap<string, { row: OverrideRow; status: TranslationOverrideStatus }>,
   ): TranslationOverrideStatus {
-    const byLanguage = bundles.get(row.namespace) ?? new Map<string, TranslationBundleEntries>();
     const key = keyReferenceOf(byLanguage, row.key);
     let inherited: FormsOrText | null = null;
     if (key !== null) {
       const instance =
-        row.sales_channel_id === null ? undefined : instanceStatus.get(`${row.namespace}\u0000${row.key}\u0000${row.language}`);
+        row.sales_channel_id === null
+          ? undefined
+          : instanceStatus.get(`${row.surface}\u0000${row.namespace}\u0000${row.key}\u0000${row.language}`);
       if (instance && isOverrideApplied(instance.status)) {
         inherited = instance.row.shape === 'plural' ? instance.row.forms : (instance.row.forms.other ?? null);
       } else {
@@ -283,7 +311,10 @@ export class OverrideStatusDeriver {
     failed: number,
   ): Promise<OverrideStatusRunResult> {
     const changed: Partial<Record<TranslationOverrideStatus, number>> = {};
-    const touched = new Map<string, { namespace: string; language: string; salesChannelId: string | null }>();
+    const touched = new Map<
+      string,
+      { surface: TranslationSurface; namespace: string; language: string; salesChannelId: string | null }
+    >();
     for (const [status, candidates] of next) {
       // Not a Command: a derived column re-computed after a bundle or override
       // change — a system-invariant repair, not an operator write.
@@ -301,7 +332,8 @@ export class OverrideStatusDeriver {
       if (changedRows.length === 0) continue;
       changed[status] = changedRows.length;
       for (const row of changedRows) {
-        touched.set(`${row.namespace}\u0000${row.language}\u0000${row.sales_channel_id ?? ''}`, {
+        touched.set(`${row.surface}\u0000${row.namespace}\u0000${row.language}\u0000${row.sales_channel_id ?? ''}`, {
+          surface: row.surface,
           namespace: row.namespace,
           language: row.language,
           salesChannelId: row.sales_channel_id,

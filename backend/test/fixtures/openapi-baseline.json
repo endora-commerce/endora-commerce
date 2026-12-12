@@ -4109,8 +4109,35 @@
         }
       }
     },
+    "/api/v1/admin/i18n/translations/channels": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/i18n/translations/entry": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/i18n/translations/export.csv": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/i18n/translations/import": {
+      "post": {
         "responses": {
           "200": {
             "description": "OK"
@@ -4144,6 +4171,15 @@
       }
     },
     "/api/v1/admin/i18n/translations/override/review": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/i18n/translations/storefront-catalogue/refresh": {
       "post": {
         "responses": {
           "200": {
@@ -10014,6 +10050,15 @@
       }
     },
     "/api/v1/i18n/config": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/i18n/storefront-overrides": {
       "get": {
         "responses": {
           "200": {

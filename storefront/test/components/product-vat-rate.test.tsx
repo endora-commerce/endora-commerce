@@ -30,6 +30,10 @@ vi.mock('react', async () => {
     // Only the toggle's own state (initial `'net'`) is seeded; every other hook is React's.
     useState: <S,>(initial: S | (() => S)) =>
       initial === 'net' && toggleMode === 'gross' ? [toggleMode, vi.fn()] : actual.useState(initial),
+    // The toggle is also called as a plain function below; `useTranslator` (spec 206) then reads
+    // the context's default and builds its translator directly.
+    useContext: <T,>(context: { _currentValue: T }) => context._currentValue,
+    useMemo: <T,>(make: () => T) => make(),
   };
 });
 

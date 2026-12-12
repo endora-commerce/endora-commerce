@@ -75,3 +75,46 @@ describe('SearchEventSubscriber.onSalesChannelMembershipChanged', () => {
     expect(h.onError.mock.calls[0]![1]).toBe('sales_channels.membership_changed');
   });
 });
+
+/**
+ * Issue #2428 — a `category.deleted.v1` payload that fails the contract's
+ * schema was dropped with nothing logged, so a drift in its shape would stop
+ * the re-index of the deleted category's products without a trace. It is now
+ * logged like any other failure of a search subscriber: once, under the event
+ * name, with the parse issues.
+ */
+describe('SearchEventSubscriber.onCategoryDeletedEvent', () => {
+  function categoryHarness() {
+    const reindexCategorySubtree = vi.fn(async () => 0);
+    const onError = vi.fn();
+    const subscriber = new SearchEventSubscriber({
+      emFactory: () => ({}) as EntityManager,
+      indexer: { reindexCategorySubtree } as unknown as SearchIndexer,
+      onError,
+    });
+    return { subscriber, reindexCategorySubtree, onError };
+  }
+
+  it('re-indexes the deleted category for a well-formed payload', async () => {
+    const h = categoryHarness();
+    const categoryId = '00000000-0000-4000-8000-000000000001';
+    await h.subscriber.onCategoryDeletedEvent({
+      eventId: '00000000-0000-4000-8000-0000000000e1',
+      occurredAt: new Date().toISOString(),
+      categoryId,
+    });
+    expect(h.reindexCategorySubtree).toHaveBeenCalledWith(expect.anything(), categoryId);
+    expect(h.onError).not.toHaveBeenCalled();
+  });
+
+  it('logs a malformed payload under the event name, with the parse issues, and re-indexes nothing', async () => {
+    const h = categoryHarness();
+    await h.subscriber.onCategoryDeletedEvent({ id: 'not-the-field-the-contract-names' });
+    expect(h.reindexCategorySubtree).not.toHaveBeenCalled();
+    expect(h.onError).toHaveBeenCalledTimes(1);
+    const [err, eventName] = h.onError.mock.calls[0]!;
+    expect(eventName).toBe('category.deleted.v1');
+    expect(String((err as Error).message)).toMatch(/malformed payload/);
+    expect(String((err as Error).message)).toMatch(/categoryId/);
+  });
+});

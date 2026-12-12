@@ -52,6 +52,17 @@ export function buildListQuery(state: ListQueryState): string {
   return params.toString();
 }
 
+/** The list's filters without its page — what the CSV export downloads (WP-9). */
+export type ExportQueryState = Omit<ListQueryState, 'page' | 'pageSize'>;
+
+/** The export's query: the list's, every row rather than one page. */
+export function buildExportQuery(state: ExportQueryState): string {
+  const params = new URLSearchParams(buildListQuery({ ...state, page: 1, pageSize: 1 }));
+  params.delete('page');
+  params.delete('pageSize');
+  return params.toString();
+}
+
 /**
  * The fields a key gets in `language` (FR-024): `other` alone for a message;
  * for a plural group the categories the server says the language requires,

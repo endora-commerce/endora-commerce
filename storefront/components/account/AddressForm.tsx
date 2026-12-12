@@ -1,7 +1,6 @@
 'use client';
 
 import { startTransition, useActionState, useEffect, useRef, type FormEvent, type ReactNode } from 'react';
-import { tForLocale } from '../../lib/i18n/messages';
 import { AddressFields } from './AddressFields';
 import {
   ADDRESS_ERRORS,
@@ -13,6 +12,7 @@ import {
 } from '../../lib/account/address-errors';
 import type { AddressBookPath } from '../../lib/account/address-book';
 import { CartSubmitButton } from '../CartSubmitButton';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * The add form of the one address book (`AddressBook`), on `/addresses` and on
@@ -49,7 +49,7 @@ export function AddressForm({
   /** `useActionState`'s starting state — no refusal. */
   initialState?: AddressFormState;
 }): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const [state, formAction] = useActionState(action, initialState);
   const formRef = useRef<HTMLFormElement>(null);
   const regionRef = useRef<HTMLDivElement>(null);
