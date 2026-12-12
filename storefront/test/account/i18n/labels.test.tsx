@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import {
   codeLabel,
-  pluralKey,
   quoteRequestActorRoleLabel,
   quoteRequestEventLabel,
   quoteRequestStatusLabel,
@@ -11,25 +10,6 @@ import {
 import { tForLocale } from '../../../lib/i18n/messages';
 
 /** Issue #85 — the account area's catalogue helpers. */
-describe('pluralKey', () => {
-  it('picks the Polish form: 1 / 2–4 / 5+, with 12–14 taking the 5+ form', () => {
-    const form = (n: number): string => pluralKey('account.shoppingList.cartAdded', n, 'pl-PL');
-    expect(form(1)).toBe('account.shoppingList.cartAdded.one');
-    expect(form(2)).toBe('account.shoppingList.cartAdded.few');
-    expect(form(4)).toBe('account.shoppingList.cartAdded.few');
-    expect(form(5)).toBe('account.shoppingList.cartAdded.many');
-    expect(form(12)).toBe('account.shoppingList.cartAdded.many');
-    expect(form(14)).toBe('account.shoppingList.cartAdded.many');
-    expect(form(22)).toBe('account.shoppingList.cartAdded.few');
-    expect(form(0)).toBe('account.shoppingList.cartAdded.many');
-  });
-
-  it('picks the English form: one, else other', () => {
-    expect(pluralKey('account.shoppingList.cartAdded', 1, 'en-US')).toBe('account.shoppingList.cartAdded.one');
-    expect(pluralKey('account.shoppingList.cartAdded', 3, 'en-US')).toBe('account.shoppingList.cartAdded.other');
-  });
-});
-
 describe('codeLabel', () => {
   it('labels a known code in the page language', () => {
     expect(codeLabel(tForLocale('en-US'), 'account.paymentStatus', 'paid')).toBe('Paid');

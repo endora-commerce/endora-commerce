@@ -1,23 +1,13 @@
 import type { ReactNode } from 'react';
 import { MESSAGES, type MessageKey } from '../i18n/messages';
-import { pluralForm } from '../i18n/plural';
 import { renderRich } from '../i18n/rich';
 
 /**
- * Small catalogue helpers for the account area (issue #85): counted sentences,
- * labels for API codes, and sentences whose placeholder is markup. Pure — safe
+ * Small catalogue helpers for the account area (issue #85): labels for API codes, and sentences whose placeholder is markup. Pure — safe
  * in a server and a client component alike.
  */
 
 type Translate = (key: MessageKey) => string;
-
-/**
- * The key of a counted sentence's plural form: `${base}.one` / `.few` / `.many` / `.other`.
- * Superseded by `t.plural` (spec 206, FR-015); the remaining call sites move in #2436.
- */
-export function pluralKey(base: string, count: number, locale: string): MessageKey {
-  return `${base}.${pluralForm(count, locale)}` as MessageKey;
-}
 
 /**
  * The label of an API code (`account.paymentStatus.paid`), or the code itself
