@@ -231,8 +231,9 @@ Resolve it per use with
 **One write path.** The admin endpoints of `customers` and `organizations` call
 this port, so an operator's click and a server-side call run the same Command:
 one audit entry with the same state, in the write's own transaction. The
-member-panel endpoints also record their own `customer_account.admin_*` entry
-(that an operator edited the panel); the port does not. Inputs are validated
+member panel's add-member endpoint also records its own
+`customer_account.admin_create` entry; the port does not. Since 0.115.0 the
+profile edit and the removal record only the port's entry. Inputs are validated
 with the endpoints' limits, and refusals are the endpoints' errors with their
 codes — `422 VALIDATION_FAILED` for an input outside them, `404
 CUSTOMER_NOT_FOUND` on the block, deletion, restore and group methods and `404
