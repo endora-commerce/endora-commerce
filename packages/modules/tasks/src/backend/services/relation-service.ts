@@ -108,7 +108,12 @@ export class TaskRelationService {
     return [task.id, other.id];
   }
 
-  /** The other Task's own history entry, on the Command's transaction. */
+  /**
+   * The other Task's own history entry, on the Command's transaction.
+   *
+   * command-coverage-ignore: a row about the other Task, not a second entry for
+   * the Command's write — the Command's own entry is on the Task it was run for.
+   */
   #recordOther(em: EntityManager, action: string, objectId: string, relatedTaskId: string, related: boolean): void {
     recordAuditFromContext(this.deps.auditLog, em, {
       action,

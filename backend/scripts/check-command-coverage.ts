@@ -7,26 +7,30 @@
  * (`specs/101-endora-check/contracts/package-scope-layout.md` §6: one analysis,
  * two hosts), and its header is the one to read for what the rule can and
  * cannot see. What stays here is what is *this repository's*: the rollout
- * ledger below, the walk roots the layout derives, and the population floor.
+ * ledger below, the ledger of hand-written audit sites that predate issue
+ * #1383, the walk roots the layout derives, and the population floor.
  *
  * `pnpm --filter backend run check:command-coverage -- [--strict] [--module <name> ...]`
  */
 /* eslint-disable no-console -- CLI check: stdout/stderr is the interface. */
 import { existsSync, readFileSync } from 'node:fs';
-import { relative } from 'node:path';
 
 import {
   analyzeSource,
   collectScannedFiles,
+  type CoverageFinding,
   EXCLUDED_MODULES,
   isMigratedModulePath,
 } from '@endora-commerce/cli/rules/command-coverage.js';
+
+import { HAND_WRITTEN_AUDIT_TO_DRAIN } from './lib/command-coverage-ledger.js';
 
 import { refuseVacuousModulePopulation } from './lib/module-population.js';
 import { requireModuleLayout } from './lib/module-roots.js';
 import { reportReadSize } from './lib/read-size.js';
 
 export * from '@endora-commerce/cli/rules/command-coverage.js';
+export { HAND_WRITTEN_AUDIT_TO_DRAIN } from './lib/command-coverage-ledger.js';
 
 /**
  * Modules whose service writes are converted to Commands / audited / escape-hatched
@@ -100,6 +104,49 @@ export const MIGRATED_MODULES: readonly string[] = [
   'megamenu',
 ];
 
+/** `<file key>:<unit>` — a ledger key, and the identity of a hand-written audit site. */
+export function handWrittenAuditKey(finding: CoverageFinding): string {
+  return `${finding.filePath}:${finding.method}`;
+}
+
+export interface CommandCoverageVerdict {
+  /** Every finding the ledger does not account for. */
+  readonly findings: readonly CoverageFinding[];
+  /** Hand-written audit sites the ledger names: reported, not failed on. */
+  readonly ledgered: readonly CoverageFinding[];
+  /** Ledger keys that no longer describe a site. Each one fails the run. */
+  readonly staleEntries: readonly string[];
+}
+
+/**
+ * The analysis over every source, judged against the ledger.
+ *
+ * `sources` is keyed the way the layout keys a file (`layout.keyOf`), because
+ * that key is half of a ledger key. Only `hand-written-audit` can be ledgered:
+ * an unaudited write or a double-audit is never a known violation to drain.
+ */
+export function judgeCommandCoverage(
+  sources: ReadonlyMap<string, string>,
+  ledger: Readonly<Record<string, string>> = HAND_WRITTEN_AUDIT_TO_DRAIN,
+): CommandCoverageVerdict {
+  const findings: CoverageFinding[] = [];
+  const ledgered: CoverageFinding[] = [];
+  const seen = new Set<string>();
+  for (const [key, source] of sources) {
+    for (const finding of analyzeSource(key, source)) {
+      const ledgerKey = handWrittenAuditKey(finding);
+      if (finding.kind === 'hand-written-audit' && Object.hasOwn(ledger, ledgerKey)) {
+        ledgered.push(finding);
+        seen.add(ledgerKey);
+      } else {
+        findings.push(finding);
+      }
+    }
+  }
+  const staleEntries = Object.keys(ledger).filter((key) => !seen.has(key));
+  return { findings, ledgered, staleEntries };
+}
+
 /**
  * The roots the CLI walks.
  *
@@ -144,19 +191,31 @@ async function main(): Promise<void> {
     moduleIdOf: layout.moduleIdOfPath,
   });
 
+  const verdict = judgeCommandCoverage(
+    new Map(files.map((file) => [layout.keyOf(file), readFileSync(file, 'utf8')] as const)),
+  );
+
   let blocking = 0;
   let reportOnly = 0;
-  for (const file of files) {
-    const rel = relative(process.cwd(), file);
-    const findings = analyzeSource(rel, readFileSync(file, 'utf8'));
-    if (findings.length === 0) continue;
-    const isBlocking = strict || isMigratedModulePath(rel, migrated);
-    for (const f of findings) {
-      const tag = isBlocking ? 'ERROR' : 'report';
-      process.stdout.write(`[${tag}] ${f.filePath}:${f.line ?? '?'} → ${f.kind}: ${f.message}\n`);
-      if (isBlocking) blocking += 1;
-      else reportOnly += 1;
-    }
+  for (const f of verdict.findings) {
+    const isBlocking = strict || isMigratedModulePath(f.filePath, migrated);
+    const tag = isBlocking ? 'ERROR' : 'report';
+    process.stdout.write(`[${tag}] ${f.filePath}:${f.line ?? '?'} → ${f.kind}: ${f.message}\n`);
+    if (isBlocking) blocking += 1;
+    else reportOnly += 1;
+  }
+  // Known sites (issue #1383): printed so the ledger is read, never failed on.
+  for (const f of verdict.ledgered) {
+    const issue = HAND_WRITTEN_AUDIT_TO_DRAIN[handWrittenAuditKey(f)] ?? '';
+    process.stdout.write(`[ledgered] ${f.filePath}:${f.line ?? '?'} → ${f.kind}: ${f.method} (${issue})\n`);
+  }
+  // The other direction: an entry that describes nothing any more fails, so
+  // the ledger can only shrink and a re-opened site cannot inherit an entry.
+  for (const key of verdict.staleEntries) {
+    process.stdout.write(
+      `[ERROR] stale ledger entry → HAND_WRITTEN_AUDIT_TO_DRAIN['${key}'] names no hand-written audit site; delete it\n`,
+    );
+    blocking += 1;
   }
 
   // What was read, beside what was found (issue #244). The line below counts
@@ -168,7 +227,8 @@ async function main(): Promise<void> {
     coverage: [coverage],
   });
   process.stdout.write(
-    `\ncommand-coverage: ${blocking} blocking, ${reportOnly} report-only ` +
+    `\ncommand-coverage: ${blocking} blocking, ${reportOnly} report-only, ` +
+      `${verdict.ledgered.length} ledgered ` +
       `(migrated modules: ${migrated.length > 0 ? migrated.join(', ') : 'none'})\n`,
   );
   if (blocking > 0) process.exit(1);
