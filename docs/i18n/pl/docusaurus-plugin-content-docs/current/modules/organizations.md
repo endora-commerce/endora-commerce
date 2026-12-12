@@ -2044,9 +2044,13 @@ zaproszonej osoby; nigdy nazwy ani opisu roli niestandardowej.
 - **`organization.sales_rep_assign`**, **`.sales_rep_unassign`** — identyfikator przedstawiciela.
   Przypisanie przedstawiciela, który jest już przypisany, albo usunięcie takiego, który nie jest,
   niczego nie zmienia i niczego nie zapisuje.
-- **`customer_account.admin_create`** — identyfikator roli członka, informacja,
-  czy jego adres jest potwierdzony, oraz nazwy pól (`email`, `firstName`,
-  `lastName`, …) i pól niestandardowych, z którymi go utworzono.
+- Dodanie członka zapisuje jeden wpis, **`customer_account.create`** modułu
+  `customer_accounts`, w transakcji utworzenia konta i ze wskazaniem operatora:
+  nazwy pól, z którymi członek powstał, identyfikator jego roli, to, czy adres
+  jest potwierdzony, oraz klucze pól niestandardowych, z którymi powstał
+  (`changedCustomFields`), nigdy ich wartości. Przed wersją 0.115.0 ekran
+  zapisywał też drugi wpis, `customer_account.admin_create`, który nie jest już
+  zapisywany.
 - **`customer_account.update_profile`** — edycja profilu członka: nazwy pól,
   które się zmieniły (`email`, `firstName`, `lastName`, `emailVerifiedAt`),
   nigdy ich wartości. Jeden wpis na edycję, zapisywany w transakcji edycji i
@@ -2062,7 +2066,13 @@ zaproszonej osoby; nigdy nazwy ani opisu roli niestandardowej.
 - **`organization_invitation.create`**, **`.revoke`** — identyfikator
   zaproszenia oraz identyfikator i rodzaj jego roli.
   **`organization.invite_accept`** — nowe konto i jego rola jako
-  identyfikatory.
+  identyfikatory; od wersji 0.115.0 polecenie (Command), zapisywane w transakcji,
+  która oznacza zaproszenie jako przyjęte. Nowe konto ma własny wpis
+  `customer_account.create`.
+- **`organization.tax_id_validation`** — walidacja VAT: dostawca i wynik jako
+  kody oraz to, czy uzupełniono nazwę prawną (`appliedAutoFill`), nigdy numer
+  podatkowy ani nazwa prawna. Od wersji 0.115.0 polecenie (Command), zapisywane
+  w transakcji, która zapisuje walidację.
 - **`organization_role.create`**, **`.update`**, **`.delete`** — jak opisano
   przy rolach powyżej.
 - **`organization.anonymized`** — anonimizacja organizacji osobistej bez aktywnego członka przez
