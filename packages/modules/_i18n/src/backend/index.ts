@@ -1,4 +1,3 @@
-import { dirname } from 'node:path';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
 import {
@@ -27,14 +26,10 @@ import { storefrontRevalidationTags } from './services/storefront-delta.js';
 import { TranslationCatalogue, type CatalogueOverrideRow } from './services/translation-catalogue.js';
 import { TranslationOverrideCommands } from './services/translation-override-commands.js';
 import { TranslationCsv } from './services/translation-csv.js';
-import { KeyRenamer, type KeyRenameSource } from './services/key-renames.js';
+import { KeyRenamer } from './services/key-renames.js';
 import { I18nService } from './services/i18n-service.js';
-import {
-  collectOverlayOverrides,
-  reconcileBundles,
-  type I18nReconcileEntry,
-  type I18nReconcileResult,
-} from './services/bundle-reconciler.js';
+import type { I18nReconcileEntry, I18nReconcileResult } from './services/bundle-reconciler.js';
+import { afterBundleChange, deriveStatuses, reloadBundles } from './reconcile.js';
 import { OverrideStatusDeriver } from './services/override-status.js';
 import { TranslationLanguages } from './services/translation-languages.js';
 import {
@@ -657,64 +652,18 @@ async function readOverrideRows(
   }));
 }
 
-/**
- * Re-derive override statuses (FR-041). A derivation that cannot finish — the
- * compatibility check needs spec 206 WP-1's parser for a moved default — is
- * logged and leaves the statuses it did not write as they were: a bundle
- * refresh must not fail over a status column.
- */
-async function deriveStatuses(
-  ctx: ModuleContext,
-  scope: { namespace?: string },
-): Promise<void> {
-  try {
-    await ctx.cradle<AdminI18nCradle>().overrideStatusDeriver.run(scope);
-  } catch (err) {
-    ctx.log.warn(
-      { err, scope },
-      `[i18n] override status derivation did not complete for ${scope.namespace === undefined ? 'every namespace' : `namespace "${scope.namespace}"`}`,
-    );
-  }
-}
-
-/** After bundles moved: statuses, then every process's snapshots. */
-async function afterBundleChange(ctx: ModuleContext, scope: { namespace?: string }): Promise<void> {
-  await deriveStatuses(ctx, scope);
-  await ctx.cradle<AdminI18nCradle>().translationSnapshotStore.publishReset();
-}
-
-/** Where each reconciled module's `renames.json` would be. */
-function renameSourcesOf(entries: readonly I18nReconcileEntry[]): KeyRenameSource[] {
-  const sources: KeyRenameSource[] = [];
-  for (const entry of entries) {
-    const bundlesDir = entry.manifest.i18n?.bundlesDir;
-    if (bundlesDir === undefined) continue;
-    sources.push({ moduleId: entry.manifest.id, modulePath: dirname(entry.filePath), bundlesDir });
-  }
-  return sources;
-}
-
 async function runReconcile(ctx: ModuleContext): Promise<I18nReconcileResult> {
-  const { lifecycleManifestRegistry, adminI18nService } = ctx.cradle<AdminI18nCradle>();
-  const registry = lifecycleManifestRegistry();
+  const registry = ctx.cradle<AdminI18nCradle>().lifecycleManifestRegistry();
   // Absent registry is a real state, not an error: a composition that never
   // builds `_lifecycle` (several unit tests) still serves the read API, which
   // reads `translation_bundles` directly.
   if (!registry) return { installed: 0, skipped: 0, failed: 0, failures: [] };
   // `reconcileBundles` takes a plain message logger; the kernel's is
   // pino-shaped, so the message goes in the second position.
-  const log = {
+  return reloadBundles(ctx, [...registry.modules.values()], {
     info: (msg: string) => ctx.log.info({}, msg),
     warn: (msg: string) => ctx.log.warn({}, msg),
-  };
-  const entries = [...registry.modules.values()];
-  const result = await reconcileBundles(entries, adminI18nService, log);
-  // Spec 206 — layer 3 is re-read with the bundles, the overrides follow the
-  // declared key renames (WP-9), and the statuses follow both.
-  ctx.cradle<AdminI18nCradle>().translationSnapshotStore.setOverlaySources(collectOverlayOverrides(entries, log));
-  await ctx.cradle<AdminI18nCradle>().keyRenamer.apply(renameSourcesOf(entries));
-  await afterBundleChange(ctx, {});
-  return result;
+  });
 }
 
 /**
