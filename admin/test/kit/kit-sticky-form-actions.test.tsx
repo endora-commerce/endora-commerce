@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { StickyFormActions } from '@endora-commerce/admin-kit/components';
+import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import { Button } from '@endora-commerce/admin-kit/ui';
 import { renderWithI18n } from '../helpers/render-with-i18n';
 import { shippedCoreBundle } from '../helpers/core-bundle';
@@ -109,6 +110,59 @@ describe('StickyFormActions — messages beside the Save', () => {
   it('renders no unsaved hint when the editor does not pass `dirty`', () => {
     renderWithI18n(<StickyFormActions primary={<Button>Save</Button>} />, EN);
     expect(within(bar()).queryByTestId('unsaved-changes-hint')).toBeNull();
+  });
+
+  it.each([
+    ['en', 1, '1 unsaved change'],
+    ['en', 3, '3 unsaved changes'],
+    ['pl', 1, '1 niezapisana zmiana'],
+    ['pl', 2, '2 niezapisane zmiany'],
+    ['pl', 5, '5 niezapisanych zmian'],
+    ['pl', 12, '12 niezapisanych zmian'],
+    ['pl', 22, '22 niezapisane zmiany'],
+  ] as const)('pluralises a count-only hint in %s for %i changes', (language, dirtyCount, expected) => {
+    renderWithI18n(<StickyFormActions dirtyCount={dirtyCount} />, shippedCoreBundle(language), { language });
+    expect(within(bar()).getByTestId('unsaved-changes-hint')).toHaveTextContent(expected);
+  });
+
+  it('falls back to the whole English plural group when the requested language has an incomplete group', () => {
+    render(
+      <TranslationProvider
+        language="pl"
+        initialBundle={{ core: { 'form.unsavedChanges.count.one': '{count} niezapisana zmiana' } }}
+        initialFallbackBundle={EN}
+      >
+        <StickyFormActions dirtyCount={1} />
+      </TranslationProvider>,
+    );
+    expect(within(bar()).getByTestId('unsaved-changes-hint')).toHaveTextContent('1 unsaved change');
+  });
+
+  it('keeps the count live region mounted as changes are made and saved', () => {
+    const { rerender } = renderWithI18n(<StickyFormActions dirtyCount={0} />, EN);
+    const hint = within(bar()).getByTestId('unsaved-changes-hint');
+    expect(hint).toBeEmptyDOMElement();
+    expect(hint).toHaveAttribute('aria-live', 'polite');
+    expect(hint).toHaveAttribute('aria-atomic', 'true');
+    expect(hint).not.toHaveAttribute('role');
+
+    rerender(<StickyFormActions dirtyCount={3} />);
+    expect(within(bar()).getByTestId('unsaved-changes-hint')).toBe(hint);
+    expect(hint).toHaveTextContent('3 unsaved changes');
+
+    rerender(<StickyFormActions dirtyCount={0} />);
+    expect(within(bar()).getByTestId('unsaved-changes-hint')).toBe(hint);
+    expect(hint).toBeEmptyDOMElement();
+  });
+
+  it('shows a positive count even when dirty is false', () => {
+    renderWithI18n(<StickyFormActions dirty={false} dirtyCount={3} />, EN);
+    expect(within(bar()).getByTestId('unsaved-changes-hint')).toHaveTextContent('3 unsaved changes');
+  });
+
+  it('clears the hint for a zero count even when dirty is true', () => {
+    renderWithI18n(<StickyFormActions dirty dirtyCount={0} />, EN);
+    expect(within(bar()).getByTestId('unsaved-changes-hint')).toBeEmptyDOMElement();
   });
 
   it('mounts no alert or status region for an editor that says its outcome elsewhere', () => {

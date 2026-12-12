@@ -2,6 +2,7 @@ import { useCallback, useId, useRef, useState, type ReactNode, type RefObject } 
 import { Loader2 } from 'lucide-react';
 import { Button } from '../../ui/button.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
+import { useTranslationContext } from '../../i18n/TranslationProvider.js';
 import { cn } from '../../lib/utils.js';
 import { useLeaveInterception } from '../../lib/use-unsaved-changes-prompt.js';
 import { ModalDialog } from '../modal-dialog/ModalDialog.js';
@@ -228,6 +229,8 @@ export function UnsavedChangesDialog(props: UnsavedChangesDialogProps): ReactNod
 
 export interface UnsavedChangesHintProps {
   dirty: boolean;
+  /** When supplied, takes precedence over `dirty`; positive counts get a pluralised hint. */
+  dirtyCount?: number;
   className?: string;
 }
 
@@ -239,8 +242,10 @@ export interface UnsavedChangesHintProps {
  * competes with a screen's own save-result status region. The dot is
  * decorative and the text carries the meaning, never the colour alone.
  */
-export function UnsavedChangesHint({ dirty, className }: UnsavedChangesHintProps): ReactNode {
+export function UnsavedChangesHint({ dirty, dirtyCount, className }: UnsavedChangesHintProps): ReactNode {
   const t = useTranslation('core');
+  const { tPlural } = useTranslationContext();
+  const hasChanges = dirtyCount === undefined ? dirty : dirtyCount > 0;
   return (
     <span
       aria-live="polite"
@@ -248,10 +253,12 @@ export function UnsavedChangesHint({ dirty, className }: UnsavedChangesHintProps
       data-testid="unsaved-changes-hint"
       className={cn('inline-flex items-center gap-1.5 text-xs text-muted-foreground', className)}
     >
-      {dirty ? (
+      {hasChanges ? (
         <>
           <span aria-hidden="true" className="size-2 rounded-full bg-amber-500" />
-          {t('form.unsavedChanges.hint')}
+          {dirtyCount === undefined
+            ? t('form.unsavedChanges.hint')
+            : tPlural('core', 'form.unsavedChanges.count', dirtyCount)}
         </>
       ) : null}
     </span>
