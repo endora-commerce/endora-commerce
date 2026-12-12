@@ -45,7 +45,13 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   **Send** saves the campaign and then
   asks for confirmation, naming the subject and how many subscribers the send
   reaches (active and not suppressed — the same rule the dispatch applies); an
-  audience that reaches nobody is refused before anything is asked.
+  audience that reaches nobody is refused before anything is asked. While no
+  usable sending provider is chosen, the editor of a draft or scheduled
+  campaign says so before **Send**, with a link to the newsletter settings.
+  A dispatched campaign is **Sending** until its last recipient has been tried,
+  then ends **Sent** when every e-mail was handed to the provider, **Partly
+  failed** when some failed, and **Failed** when every one failed; the
+  campaign's statistics count the failures.
 - **Automation** — a linear `send` / `wait N days` sequence triggered by
   all/tag/tag-list. Send steps use the same email Page Builder. The step model
   is designed to extend to conditional branching later without rework. An
@@ -78,7 +84,8 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   returned. The newsletter's **Sending provider** screen sets the sender
   address and name and the send rate, and tests the connection
   (`GET`/`PUT /api/v1/admin/newsletter/provider`,
-  `POST …/provider/test`). A usable credential is one that resolves and is
+  `POST …/provider/test`); the configuration it reads carries `configured`,
+  whether a campaign can be sent now. A usable credential is one that resolves and is
   of the SMTP kind; an Amazon SES credential is not usable yet. With none
   chosen, a production instance (`NODE_ENV=production`) refuses to send a
   campaign with `NEWSLETTER_PROVIDER_NOT_CONFIGURED`, the connection test

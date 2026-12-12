@@ -23,6 +23,7 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import { Alert, AlertDescription, Badge, Button, EmptyState, Label, Select } from '@endora-commerce/admin-kit/ui';
 import {
   listSalesChannelNames,
+  listTranslationScopeChannels,
   getTranslationSummary,
   listModuleNames,
   listTranslationLanguages,
@@ -405,6 +406,7 @@ export function TranslationsPage(): ReactNode {
               resetPage();
             }}
             activeOnly
+            loadChannels={listTranslationScopeChannels}
             clearable
             ariaLabel={t('translations.filter.scope')}
             placeholder={t('translations.scope.instance')}

@@ -4109,6 +4109,15 @@
         }
       }
     },
+    "/api/v1/admin/i18n/translations/channels": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/i18n/translations/entry": {
       "get": {
         "responses": {
