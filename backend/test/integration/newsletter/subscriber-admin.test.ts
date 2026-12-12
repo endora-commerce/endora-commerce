@@ -24,8 +24,8 @@ describe('newsletter subscriber admin (US3)', () => {
   });
   beforeEach(async () => {
     await db.beginTx();
-    tags = new NewsletterTagService(() => db.em());
-    fields = new NewsletterCustomFieldService(() => db.em());
+    tags = new NewsletterTagService(() => db.em(), newsletterTestCommandBus(() => db.em()));
+    fields = new NewsletterCustomFieldService(() => db.em(), newsletterTestCommandBus(() => db.em()));
     admin = new NewsletterSubscriberAdminService(() => db.em(), newsletterTestCommandBus(() => db.em()));
   });
   afterEach(async () => {

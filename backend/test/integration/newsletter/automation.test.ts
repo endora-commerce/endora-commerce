@@ -4,6 +4,7 @@
 // below are the module instance the composed platform already holds (`check:singleton-identity`).
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
+import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
 import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
 import { NewsletterContentService } from '../../../../packages/modules/newsletter/dist/backend/services/content.service.js';
@@ -65,6 +66,7 @@ describe('newsletter automations (US4)', () => {
     const optIn = new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s'));
     svc = new NewsletterAutomationService({
       emFactory: () => db.em(),
+      commandBus: newsletterTestCommandBus(() => db.em()),
       content: new NewsletterContentService(),
       optIn,
       links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
@@ -211,6 +213,7 @@ describe('newsletter automations (US4)', () => {
     const optIn = new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s'));
     const brandedSvc = new NewsletterAutomationService({
       emFactory: () => db.em(),
+      commandBus: newsletterTestCommandBus(() => db.em()),
       content: new NewsletterContentService(),
       optIn,
       links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },

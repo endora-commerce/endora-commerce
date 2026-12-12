@@ -13,8 +13,14 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { cleanEmailBuilderContent } from '@endora-commerce/email-components/tree/clean-stored-html';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import {
+  automationIssues,
+  makeActivateAutomationCommand,
+  makeCreateAutomationCommand,
+  makePauseAutomationCommand,
+  makeUpdateAutomationCommand,
+} from '../commands/automation.commands.js';
 import { NewsletterAutomation } from '../entities/newsletter-automation.entity.js';
 import { NewsletterAutomationRun } from '../entities/newsletter-automation-run.entity.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
@@ -52,8 +58,12 @@ export interface AutomationServiceDeps {
   resolveSender: () => Promise<{ fromEmail: string; fromName: string }>;
   /** Enqueue the next step (production: BullMQ delayed job). */
   enqueueStep: (runId: string, stepIndex: number, delayMs: number) => Promise<void>;
-  /** Feature 054 — audits automation lifecycle writes co-transactionally when provided. */
-  auditLog?: AuditPort;
+  /**
+   * The platform's Command Bus. Every automation write — create, update,
+   * activate, pause — runs a Command on it (issue #1395, Principle XIII), which
+   * records its one audit entry.
+   */
+  commandBus: Pick<CommandBus, 'run'>;
   resolveEmailBranding?: EmailBrandingResolver;
   /** Whose branding a campaign or automation with no Sales Channel carries (issue #121). */
   resolveDefaultChannelId?: DefaultChannelIdResolver;
@@ -67,79 +77,40 @@ export interface AutomationServiceDeps {
 export class NewsletterAutomationService {
   constructor(private readonly deps: AutomationServiceDeps) {}
 
-  #audit(em: EntityManager, action: string, objectId: string, stateAfter: Record<string, unknown> | null): void {
-    if (this.deps.auditLog) {
-      recordAuditFromContext(this.deps.auditLog, em, {
-        action,
-        objectType: 'newsletter_automation',
-        objectId,
-        stateBefore: null,
-        stateAfter,
-      });
-    }
-  }
-
   /** Validation issues that block activation (FR-022). Empty ⇒ valid. */
   static validate(triggerType: string, triggerTagIds: string[], steps: AutomationStep[]): string[] {
-    const issues: string[] = [];
-    if ((triggerType === 'tag' || triggerType === 'tag_list') && triggerTagIds.length === 0) {
-      issues.push('Trigger requires at least one tag.');
-    }
-    if (steps.length === 0) issues.push('Automation has no steps.');
-    if (!steps.some((s) => s.type === 'send')) issues.push('Automation must contain at least one send step.');
-    if (steps.length > 0 && steps[steps.length - 1]?.type !== 'send') {
-      issues.push('The last step must be a send (no trailing wait).');
-    }
-    for (const [i, s] of steps.entries()) {
-      if (s.type === 'send' && (!s.subject || s.subject.trim().length === 0)) {
-        issues.push(`Send step ${i + 1} has an empty subject.`);
-      }
-    }
-    return issues;
+    return automationIssues(triggerType, triggerTagIds, steps);
   }
 
   async create(input: CreateAutomationRequest): Promise<AutomationDetail> {
-    const em = this.deps.emFactory();
-    const automation = em.create(NewsletterAutomation, {
-      name: input.name,
-      triggerType: input.triggerType,
-      triggerTagIds: input.triggerTagIds ?? [],
-      salesChannelId: input.salesChannelId ?? null,
-      language: input.language,
-      reentryPolicy: input.reentryPolicy,
-      // Stored as the sent e-mail renders it, so the builder canvas reads the same markup.
-      steps: cleanEmailBuilderContent(input.steps) as unknown as Array<Record<string, unknown>>,
-    });
-    em.persist(automation);
-    this.#audit(em, 'newsletter_automation.create', automation.id, { name: automation.name });
-    await em.flush();
+    const automation = await this.deps.commandBus.run(
+      makeCreateAutomationCommand({
+        ...input,
+        id: randomUUID(),
+        // Stored as the sent e-mail renders it, so the builder canvas reads the same markup.
+        steps: cleanEmailBuilderContent(input.steps) as unknown as Array<Record<string, unknown>>,
+      }),
+    );
     return this.toDetail(automation);
   }
 
   async update(id: string, input: UpdateAutomationRequest): Promise<AutomationDetail> {
-    const em = this.deps.emFactory();
-    const a = await this.load(em, id);
-    if (a.version !== input.expectedVersion) {
-      throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Automation was modified.');
-    }
-    if (a.status === 'active') {
-      throw new HttpError(422, ERROR_CODES.NEWSLETTER_AUTOMATION_ACTIVE, 'Pause the automation before editing.', {
-        automationId: a.id,
-        status: a.status,
-      });
-    }
-    if (input.name !== undefined) a.name = input.name;
-    if (input.triggerType !== undefined) a.triggerType = input.triggerType;
-    if (input.triggerTagIds !== undefined) a.triggerTagIds = input.triggerTagIds;
-    if (input.salesChannelId !== undefined) a.salesChannelId = input.salesChannelId ?? null;
-    if (input.language !== undefined) a.language = input.language;
-    if (input.reentryPolicy !== undefined) a.reentryPolicy = input.reentryPolicy;
-    if (input.steps !== undefined) {
-      a.steps = cleanEmailBuilderContent(input.steps) as unknown as Array<Record<string, unknown>>;
-    }
-    a.version += 1;
-    this.#audit(em, 'newsletter_automation.update', a.id, { name: a.name });
-    await em.persist(a).flush();
+    const a = await this.deps.commandBus.run(
+      makeUpdateAutomationCommand({
+        id,
+        expectedVersion: input.expectedVersion,
+        name: input.name,
+        triggerType: input.triggerType,
+        triggerTagIds: input.triggerTagIds,
+        salesChannelId: input.salesChannelId,
+        language: input.language,
+        reentryPolicy: input.reentryPolicy,
+        steps:
+          input.steps === undefined
+            ? undefined
+            : (cleanEmailBuilderContent(input.steps) as unknown as Array<Record<string, unknown>>),
+      }),
+    );
     return this.toDetail(a);
   }
 
@@ -154,40 +125,11 @@ export class NewsletterAutomationService {
   }
 
   async activate(id: string, expectedVersion: number): Promise<AutomationDetail> {
-    const em = this.deps.emFactory();
-    const a = await this.load(em, id);
-    if (a.version !== expectedVersion) {
-      throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Automation was modified.');
-    }
-    const issues = NewsletterAutomationService.validate(
-      a.triggerType,
-      a.triggerTagIds,
-      a.steps as unknown as AutomationStep[],
-    );
-    if (issues.length > 0) {
-      throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'Automation is invalid.', {
-        code: 'automation_invalid',
-        issues,
-      });
-    }
-    a.status = 'active';
-    a.version += 1;
-    this.#audit(em, 'newsletter_automation.activate', a.id, { status: 'active' });
-    await em.persist(a).flush();
-    return this.toDetail(a);
+    return this.toDetail(await this.deps.commandBus.run(makeActivateAutomationCommand({ id, expectedVersion })));
   }
 
   async pause(id: string, expectedVersion: number): Promise<AutomationDetail> {
-    const em = this.deps.emFactory();
-    const a = await this.load(em, id);
-    if (a.version !== expectedVersion) {
-      throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Automation was modified.');
-    }
-    a.status = 'paused';
-    a.version += 1;
-    this.#audit(em, 'newsletter_automation.pause', a.id, { status: 'paused' });
-    await em.persist(a).flush();
-    return this.toDetail(a);
+    return this.toDetail(await this.deps.commandBus.run(makePauseAutomationCommand({ id, expectedVersion })));
   }
 
   /**

@@ -1,34 +1,28 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import {
-  ERROR_CODES,
-  type CreateNewsletterCustomFieldRequest,
-  type NewsletterCustomField as NewsletterCustomFieldDto,
-  type UpdateNewsletterCustomFieldRequest,
-  isUuidShape,
+import type {
+  CreateNewsletterCustomFieldRequest,
+  NewsletterCustomField as NewsletterCustomFieldDto,
+  UpdateNewsletterCustomFieldRequest,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { NewsletterCustomField } from '../entities/newsletter-custom-field.entity.js';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import {
+  makeCreateCustomFieldCommand,
+  makeDeleteCustomFieldCommand,
+  makeUpdateCustomFieldCommand,
+} from '../commands/custom-field.commands.js';
 
-/** Newsletter custom-field definition CRUD (feature 048, US3). */
+/**
+ * Newsletter custom-field definition CRUD (feature 048, US3). Every write runs
+ * a Command on the Command Bus (issue #1395, Principle XIII), which records its
+ * one audit entry.
+ */
 export class NewsletterCustomFieldService {
   constructor(
     private readonly emFactory: () => EntityManager,
-    private readonly auditLog?: AuditPort,
+    private readonly commandBus: Pick<CommandBus, 'run'>,
   ) {}
-
-  #audit(em: EntityManager, action: string, objectId: string, stateAfter: Record<string, unknown> | null): void {
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, {
-        action,
-        objectType: 'newsletter_custom_field',
-        objectId,
-        stateBefore: null,
-        stateAfter,
-      });
-    }
-  }
 
   async list(): Promise<NewsletterCustomFieldDto[]> {
     const em = this.emFactory();
@@ -37,42 +31,15 @@ export class NewsletterCustomFieldService {
   }
 
   async create(input: CreateNewsletterCustomFieldRequest): Promise<NewsletterCustomFieldDto> {
-    const em = this.emFactory();
-    const existing = await em.findOne(NewsletterCustomField, { key: input.key });
-    if (existing) {
-      throw new HttpError(409, ERROR_CODES.NEWSLETTER_CUSTOM_FIELD_KEY_TAKEN, 'Field key already exists.', {
-        key: input.key,
-      });
-    }
-    const field = em.create(NewsletterCustomField, {
-      key: input.key,
-      label: input.label,
-      type: input.type,
-    });
-    em.persist(field);
-    this.#audit(em, 'newsletter_custom_field.create', field.id, { key: field.key });
-    await em.flush();
-    return this.toDto(field);
+    return this.toDto(await this.commandBus.run(makeCreateCustomFieldCommand({ ...input, id: randomUUID() })));
   }
 
   async update(id: string, input: UpdateNewsletterCustomFieldRequest): Promise<NewsletterCustomFieldDto> {
-    const em = this.emFactory();
-    if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Field not found.');
-    const field = await em.findOne(NewsletterCustomField, { id });
-    if (!field) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Field not found.');
-    if (input.label !== undefined) field.label = input.label;
-    this.#audit(em, 'newsletter_custom_field.update', field.id, { label: field.label });
-    await em.persist(field).flush();
-    return this.toDto(field);
+    return this.toDto(await this.commandBus.run(makeUpdateCustomFieldCommand({ ...input, id })));
   }
 
   async remove(id: string): Promise<void> {
-    const em = this.emFactory();
-    if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Field not found.');
-    const field = await em.findOne(NewsletterCustomField, { id });
-    if (!field) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Field not found.');
-    this.#audit(em, 'newsletter_custom_field.delete', field.id, null);
-    await em.remove(field).flush();
+    await this.commandBus.run(makeDeleteCustomFieldCommand({ id }));
   }
 
   private toDto(f: NewsletterCustomField): NewsletterCustomFieldDto {

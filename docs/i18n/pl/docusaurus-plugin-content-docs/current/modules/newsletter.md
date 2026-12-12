@@ -474,6 +474,24 @@ flagi „wymagana” i „aktywna”, identyfikatory kanałów sprzedaży, pozyc
 treść, a przy zmianie — nazwy zmienionych pól (`texts.pl-PL`, gdy zmieniła się treść polska). Nigdy
 nie zawiera samej treści.
 
+Każda zmiana tagu, pola własnego, bloku e-mail, kampanii lub automatyzacji wprowadzona przez operatora
+to jeden wpis, który wskazuje tego operatora. Odrzucona zmiana nie zapisuje nic. Zmiana podaje też
+nazwy zmienionych pól (`changedFields`). Żaden wpis nie zawiera nazwy, etykiety, opisu, tematu ani
+treści wiadomości.
+
+| Rekord | Akcje | Wpis zawiera |
+| --- | --- | --- |
+| Tag | `newsletter_tag.create`, `.update`, `.delete` | kod |
+| Pole własne | `newsletter_custom_field.create`, `.update`, `.delete` | klucz i typ |
+| Blok e-mail | `newsletter_email_block.create`, `.update`, `.delete` | kod, flagi „aktywny” i „systemowy”, wersję |
+| Kampania | `newsletter_campaign.create`, `.update`, `.send`, `.cancel` | status, rodzaj odbiorców i identyfikatory tagów, identyfikator kanału sprzedaży, język, to, czy śledzenie jest włączone, zaplanowany termin, wersję |
+| Grupa kampanii | `newsletter_campaign.set_group` | liczbę członków przed zmianą i po niej |
+| Automatyzacja | `newsletter_automation.create`, `.update`, `.activate`, `.pause` | status, rodzaj wyzwalacza i identyfikatory tagów, identyfikator kanału sprzedaży, język, zasadę ponownego wejścia, liczbę kroków, wersję |
+
+`newsletter_campaign.send` jest zapisywany, gdy kampania trafia do kolejki wysyłki — do wysłania od
+razu albo w zaplanowanym terminie. Wpisy zapisane przed tą zmianą zachowują to, z czym zostały
+zapisane, więc mogą zawierać nazwę lub etykietę.
+
 ## Akcje dostępne dla hooków
 
 Inny moduł, na przykład moduł nakładkowy wdrożenia albo zainstalowany pakiet,
