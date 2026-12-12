@@ -144,16 +144,22 @@ describe('dictionary migration — 038_dictionary_init', () => {
   });
 
   it('enforces partial unique-default invariant on countries', async () => {
-    // Behavioural verification: with at least one row already
-    // `is_default = true` (the seed reconciler sets PL as default at boot
-    // — see `seed.idempotent.test.ts`), inserting another default-true
-    // row must be refused by the partial unique index.
-    const conn = db.orm.em.getConnection();
-    await expect(
-      conn.execute(
+    const em = await db.beginTx();
+    try {
+      // A fresh migration has no countries; a previous seed may already supply the default.
+      await em.execute(
         `insert into countries (code, alpha3_code, numeric_code, label, region, is_default, created_at, updated_at)
-         values ('AA', 'AAA', '901', 'Atest', 'Europe', true, now(), now())`,
-      ),
-    ).rejects.toThrow(/uniq_countries_one_default/);
+         select 'QM', 'QMA', '900', 'Default fixture', 'Europe', true, now(), now()
+         where not exists (select 1 from countries where is_default)`,
+      );
+      await expect(
+        em.execute(
+          `insert into countries (code, alpha3_code, numeric_code, label, region, is_default, created_at, updated_at)
+           values ('AA', 'AAA', '901', 'Atest', 'Europe', true, now(), now())`,
+        ),
+      ).rejects.toThrow(/uniq_countries_one_default/);
+    } finally {
+      await db.rollbackTx();
+    }
   });
 });
