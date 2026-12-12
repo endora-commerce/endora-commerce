@@ -244,7 +244,7 @@ export interface UnsavedChangesHintProps {
  */
 export function UnsavedChangesHint({ dirty, dirtyCount, className }: UnsavedChangesHintProps): ReactNode {
   const t = useTranslation('core');
-  const { language } = useTranslationContext();
+  const { tPlural } = useTranslationContext();
   const hasChanges = dirtyCount === undefined ? dirty : dirtyCount > 0;
   return (
     <span
@@ -258,9 +258,7 @@ export function UnsavedChangesHint({ dirty, dirtyCount, className }: UnsavedChan
           <span aria-hidden="true" className="size-2 rounded-full bg-amber-500" />
           {dirtyCount === undefined
             ? t('form.unsavedChanges.hint')
-            : t(`form.unsavedChanges.count.${new Intl.PluralRules(language).select(dirtyCount)}`, {
-                count: String(dirtyCount),
-              })}
+            : tPlural('core', 'form.unsavedChanges.count', dirtyCount)}
         </>
       ) : null}
     </span>

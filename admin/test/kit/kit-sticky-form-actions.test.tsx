@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { StickyFormActions } from '@endora-commerce/admin-kit/components';
+import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import { Button } from '@endora-commerce/admin-kit/ui';
 import { renderWithI18n } from '../helpers/render-with-i18n';
 import { shippedCoreBundle } from '../helpers/core-bundle';
@@ -122,6 +123,19 @@ describe('StickyFormActions — messages beside the Save', () => {
   ] as const)('pluralises a count-only hint in %s for %i changes', (language, dirtyCount, expected) => {
     renderWithI18n(<StickyFormActions dirtyCount={dirtyCount} />, shippedCoreBundle(language), { language });
     expect(within(bar()).getByTestId('unsaved-changes-hint')).toHaveTextContent(expected);
+  });
+
+  it('falls back to the whole English plural group when the requested language has an incomplete group', () => {
+    render(
+      <TranslationProvider
+        language="pl"
+        initialBundle={{ core: { 'form.unsavedChanges.count.one': '{count} niezapisana zmiana' } }}
+        initialFallbackBundle={EN}
+      >
+        <StickyFormActions dirtyCount={1} />
+      </TranslationProvider>,
+    );
+    expect(within(bar()).getByTestId('unsaved-changes-hint')).toHaveTextContent('1 unsaved change');
   });
 
   it('keeps the count live region mounted as changes are made and saved', () => {
