@@ -34,8 +34,8 @@ export const manifest = defineModuleManifest({
       requirement: {
         kind: 'optional',
         without: {
-          en: 'There is no way to stop a development instance from attempting real delivery to real addresses.',
-          pl: 'Nie ma jak powstrzymać instancji deweloperskiej przed próbą wysyłki na prawdziwe adresy.',
+          en: 'There is no way to stop a development instance from attempting real delivery to real addresses. In production, with no SMTP connection either, the backend refuses to boot: `console` is how a production instance writes mail to the log on purpose.',
+          pl: 'Nie ma jak powstrzymać instancji deweloperskiej przed próbą wysyłki na prawdziwe adresy. Na produkcji, gdy nie ma też połączenia SMTP, backend odmawia startu: `console` to sposób, by instancja produkcyjna celowo zapisywała pocztę do logu.',
         },
       },
       secret: false,
@@ -53,8 +53,8 @@ export const manifest = defineModuleManifest({
       requirement: {
         kind: 'optional',
         without: {
-          en: 'The connection has to be assembled from the separate host, port, user and password variables instead.',
-          pl: 'Połączenie trzeba wtedy złożyć z osobnych zmiennych: hosta, portu, użytkownika i hasła.',
+          en: 'The connection has to be assembled from the separate host, port, user and password variables instead. In production, with neither and no `MAIL_DRIVER=console`, the backend refuses to boot.',
+          pl: 'Połączenie trzeba wtedy złożyć z osobnych zmiennych: hosta, portu, użytkownika i hasła. Na produkcji, bez żadnego z nich i bez `MAIL_DRIVER=console`, backend odmawia startu.',
         },
       },
       secret: true,
@@ -72,8 +72,8 @@ export const manifest = defineModuleManifest({
       requirement: {
         kind: 'optional',
         without: {
-          en: 'No connection can be assembled from the separate fields, so nothing is delivered unless `SMTP_URL` carries the whole connection.',
-          pl: 'Z osobnych pól nie da się złożyć połączenia, więc nic nie zostanie dostarczone, o ile `SMTP_URL` nie zawiera całego połączenia.',
+          en: 'No connection can be assembled from the separate fields, so nothing is delivered unless `SMTP_URL` carries the whole connection. In production, with neither and no `MAIL_DRIVER=console`, the backend refuses to boot.',
+          pl: 'Z osobnych pól nie da się złożyć połączenia, więc nic nie zostanie dostarczone, o ile `SMTP_URL` nie zawiera całego połączenia. Na produkcji, bez żadnego z nich i bez `MAIL_DRIVER=console`, backend odmawia startu.',
         },
       },
       secret: false,
@@ -91,8 +91,8 @@ export const manifest = defineModuleManifest({
       requirement: {
         kind: 'optional',
         without: {
-          en: 'No connection can be assembled from the separate fields, so nothing is delivered unless `SMTP_URL` carries the whole connection.',
-          pl: 'Z osobnych pól nie da się złożyć połączenia, więc nic nie zostanie dostarczone, o ile `SMTP_URL` nie zawiera całego połączenia.',
+          en: 'No connection can be assembled from the separate fields, so nothing is delivered unless `SMTP_URL` carries the whole connection. In production, with neither and no `MAIL_DRIVER=console`, the backend refuses to boot.',
+          pl: 'Z osobnych pól nie da się złożyć połączenia, więc nic nie zostanie dostarczone, o ile `SMTP_URL` nie zawiera całego połączenia. Na produkcji, bez żadnego z nich i bez `MAIL_DRIVER=console`, backend odmawia startu.',
         },
       },
       secret: false,

@@ -1,4 +1,4 @@
-import type { SupportedLanguage, TaskBoard, TaskBoardColumn, TaskBoardQuery } from '@endora-commerce/contracts';
+import type { TranslationLanguage, TaskBoard, TaskBoardColumn, TaskBoardQuery } from '@endora-commerce/contracts';
 import type { TaskBoardCardFieldService } from './board-card-field-service.js';
 import type { TaskService } from './task-service.js';
 import { statusRef, type TaskWorkflowRead } from './task-workflow-read.js';
@@ -35,7 +35,7 @@ export class TaskBoardService {
   constructor(private readonly deps: TaskBoardServiceDeps) {}
 
   /** `GET /tasks/board`. */
-  async get(query: TaskBoardQuery, language: SupportedLanguage): Promise<TaskBoard> {
+  async get(query: TaskBoardQuery, language: TranslationLanguage): Promise<TaskBoard> {
     const { perColumn, ...filters } = query;
     const [scope, graph, cardFields] = await Promise.all([
       this.deps.tasks.visibilityScope(),

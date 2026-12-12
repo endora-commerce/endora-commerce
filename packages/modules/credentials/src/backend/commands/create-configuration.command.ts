@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { ERROR_CODES, type CreateConfiguration } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -16,7 +17,8 @@ import { withSecretKeyRefusal } from '../services/secret-key-refusal.js';
  * `credential.create` (feature 058 US1, Principle XIII).
  *
  * Validates the submitted values against the selected type/provider descriptor,
- * encrypts secret fields, and persists a new configuration. Secrets are redacted
+ * encrypts secret fields for the new row — its id is chosen here, before the
+ * values are sealed for it — and persists a new configuration. Secrets are redacted
  * in the audit `after` state. Irreversible (undoing a secret change is
  * high-risk).
  */
@@ -54,11 +56,13 @@ export function makeCreateConfigurationCommand(input: {
         throw new HttpError(409, ERROR_CODES.CREDENTIAL_CODE_TAKEN, `Code "${data.code}" is already in use.`);
       }
 
+      const id = randomUUID();
       const { values, errors } = withSecretKeyRefusal(() =>
         buildPersistableValues({
           fields: variant.fields,
           submitted: data.values,
           existing: {},
+          configurationId: id,
           secretEncryptionKey,
         }),
       );
@@ -73,6 +77,7 @@ export function makeCreateConfigurationCommand(input: {
       await assertEndpointDestinations({ fields: variant.fields, values, existing: {} });
 
       const entity = em.create(CredentialConfiguration, {
+        id,
         code: data.code,
         name: data.name,
         typeCode: data.typeCode,

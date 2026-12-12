@@ -16,6 +16,7 @@ import type {
   PutTranslationOverrideResponseSchema,
   TranslationEntry,
   TranslationLanguageEntry,
+  TranslationImportReport,
   TranslationOverrideIdentity,
   TranslationSummaryResponseSchema,
   TranslationSurface,
@@ -113,4 +114,17 @@ export async function listSalesChannelNames(language: string): Promise<Map<strin
       channel.name[locale] ?? channel.name['en-US'] ?? Object.values(channel.name)[0] ?? channel.code,
     ]),
   );
+}
+
+/**
+ * `POST …/translations/import` — a dry run checks the file and writes nothing;
+ * a real run writes every change or none. The file's text travels as a JSON
+ * string, which the route accepts beside a `text/csv` body.
+ */
+export async function importTranslationsCsv(csv: string, options: { readonly dryRun: boolean }): Promise<TranslationImportReport> {
+  const res = await apiClient.post<{ data: TranslationImportReport }>(
+    `${BASE}/translations/import?dryRun=${options.dryRun ? 'true' : 'false'}`,
+    csv,
+  );
+  return res.data;
 }

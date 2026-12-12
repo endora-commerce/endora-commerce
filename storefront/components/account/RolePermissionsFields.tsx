@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { PermissionCatalogueGroup } from '../../lib/api/organization';
-import { tForLocale } from '../../lib/i18n/messages';
+import { tForLocale, type Translator } from '../../lib/i18n/messages';
 import { format } from '../../lib/i18n/format';
 
 /**
@@ -28,13 +28,15 @@ export function RolePermissionsFields({
   granted,
   locale,
   readOnly = false,
+  t = tForLocale(locale),
 }: {
   groups: readonly PermissionCatalogueGroup[];
   granted: readonly string[];
   locale: string;
   readOnly?: boolean;
+  /** A client parent's `useTranslator(locale)` (spec 206); the request's translator otherwise. */
+  t?: Translator;
 }): ReactNode {
-  const t = tForLocale(locale);
   if (groups.length === 0) {
     return <p className="m-0 text-[13px] text-muted">{t('account.roles.editor.noPermissions')}</p>;
   }

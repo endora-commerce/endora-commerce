@@ -119,6 +119,11 @@ export const CHANNEL_ACCESS_OPEN_ROUTES: Readonly<Record<string, OpenRouteEntry>
     owner: 'languages',
     reason: 'Both sign-in pages read the active languages before anybody is signed in.',
   },
+  'GET /api/v1/i18n/storefront-overrides': {
+    owner: '_i18n',
+    reason:
+      "Every storefront page, the sign-in page included, reads the channel's interface wording through the storefront's shared, anonymous data cache (spec 206 WP-7, ruling on #2449); the channel is still the resolved one.",
+  },
   'GET /api/v1/storefront/module-presence': {
     owner: 'platform',
     reason: 'Both sign-in pages read which capabilities to offer before anybody is signed in.',

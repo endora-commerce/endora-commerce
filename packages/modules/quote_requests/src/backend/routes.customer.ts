@@ -17,6 +17,7 @@ import {
   type OrganizationPermissionPort,
   isUuidShape,
   requestScopeLanguage,
+  supportedLanguageOf,
 } from '@endora-commerce/contracts';
 import type { RfqService, CustomerContext } from './services/rfq-service.js';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -159,7 +160,7 @@ export async function registerQuoteRequestsCustomerRoutes(
     { preHandler: requireCustomer },
     async (request, reply) => {
       const ctx = await resolveCustomerContext(request);
-      const rfq = await rfqService.getForCustomer(request.params.id, ctx, { language: await request.responseLanguage() });
+      const rfq = await rfqService.getForCustomer(request.params.id, ctx, { language: supportedLanguageOf(await request.responseLanguage()) });
       setEtag(reply, rfq.version);
       return { data: rfq };
     },
@@ -256,7 +257,7 @@ export async function registerQuoteRequestsCustomerRoutes(
       // Into the basket of the storefront the buyer converts on
       // (`specs/154-sales-channel-access/`): a customer holds one per channel.
       const result = await rfqService.convertToOrder(request.params.id, ctx, getResolvedChannel(request).id, {
-        language: await request.responseLanguage(),
+        language: supportedLanguageOf(await request.responseLanguage()),
       });
       reply.code(200);
       return { data: result };

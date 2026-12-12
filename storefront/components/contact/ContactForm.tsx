@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { trackContactFormSubmitted } from '../../lib/analytics/ecommerce';
-import { tForLocale } from '../../lib/i18n/messages';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * Storefront contact form (feature 049). On submit it fires the
@@ -15,7 +15,7 @@ import { tForLocale } from '../../lib/i18n/messages';
  * the form (issue #85) — a client component does not read it on its own.
  */
 export function ContactForm({ locale }: { locale: string }): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const [submitted, setSubmitted] = useState(false);
   const [values, setValues] = useState({
     name: '',

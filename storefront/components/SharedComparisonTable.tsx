@@ -7,9 +7,9 @@ import type {
   ComparisonSharedView,
 } from '@endora-commerce/contracts';
 import { ComparisonApiError, getSharedComparison } from '../lib/api/comparisons';
-import { tForLocale } from '../lib/i18n/messages';
 import { localisedValue } from './ComparisonTable';
 import { LocalizedAnchor } from '../lib/i18n/localized-link';
+import { useTranslator } from '../lib/i18n/translation-overrides';
 
 /**
  * `<SharedComparisonTable>` — feature 007 / US2 / T043.
@@ -40,7 +40,7 @@ export function SharedComparisonTable(props: {
   /** The active sales channel, sent on the browser-side read. Supplied by the page. */
   salesChannelCode: string | undefined;
 }): ReactNode {
-  const t = tForLocale(props.locale);
+  const t = useTranslator(props.locale);
   const localised = (value: Record<string, string>): string => localisedValue(value, props.locale);
   const [state, setState] = useState<
     | { kind: 'loading' }

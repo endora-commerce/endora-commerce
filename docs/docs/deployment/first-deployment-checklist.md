@@ -112,7 +112,8 @@ What stops a production backend at boot whatever the rest says: an empty
 `SESSION_COOKIE_SECRET` or `NEWSLETTER_TOKEN_SECRET`; a placeholder or a value under 32 bytes in
 `SESSION_COOKIE_SECRET`, `NEWSLETTER_TOKEN_SECRET`, `REVALIDATE_SECRET`,
 `SETTINGS_SECRET_ENCRYPTION_KEY`, `MFA_SECRET_ENCRYPTION_KEY` or `ASSETS_LIBRARY_HMAC_KEY`, for
-each of the last four only when it is set; and a missing public API origin (B2). A malformed
+each of the last four only when it is set; a missing public API origin (B2); and no mail
+transport — an empty `SMTP_URL` with `MAIL_DRIVER` not set to `console` (B3). A malformed
 `MFA_SECRET_ENCRYPTION_KEY` also crashes the boot when the `mfa` module is installed.
 
 **Do (engineer).** Generate each secret with the form in the table, put it in the deployment
@@ -198,14 +199,14 @@ when the panel is served somewhere else.
 
 ### B3. Point `SMTP_URL` at a real relay
 
-**Why.** `SMTP_URL` is empty in `deploy/.env.prod.example` and documented as optional:
-"unset falls back to a console mailer" (`deploy/compose.prod.yml:52`). On a production
-deployment that means account verification e-mails, invitations, order confirmations and
-invoice deliveries are written to the container log and nowhere else. Nothing errors, and
-customers simply never receive anything.
+**Why.** `SMTP_URL` is empty in `deploy/.env.prod.example`. With `NODE_ENV=production` the
+backend refuses to boot while it is empty: `Refusing to start with NODE_ENV=production: no mail
+transport is configured`. The only way past that without a relay is `MAIL_DRIVER=console`, which
+writes account verification e-mails, invitations, order confirmations and invoice deliveries to the
+container log and nowhere else. That is right for a demo, and wrong for a client's shop.
 
 **Do (engineer).** Set `SMTP_URL` and `SMTP_FROM` to the client's relay and sender identity, on
-a domain with SPF/DKIM aligned to that sender.
+a domain with SPF/DKIM aligned to that sender. Leave `MAIL_DRIVER` empty.
 
 **Verify.** Register a test customer against the production storefront and receive the
 verification e-mail in a real inbox. Do this before the client's first customer does.

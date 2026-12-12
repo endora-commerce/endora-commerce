@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { addProductToCartAction } from '../lib/actions/cart';
 import { cardAddToCartPayload, minimumStatement } from '../lib/orderMinimum';
 import { compareAddButtonLabel, compareAddFailure } from '../lib/buyActionLabels';
+import { useTranslator } from '../lib/i18n/translation-overrides';
 
 /**
  * `<CompareAddToCartButton>` — feature 007 / US3 / T046.
@@ -38,10 +39,12 @@ export function CompareAddToCartButton(props: {
    */
   locale: string;
 }): ReactNode {
+  const t = useTranslator(props.locale);
   const statement = minimumStatement(
     { minOrderQuantity: props.minOrderQuantity },
     null,
     props.locale,
+    t,
   );
   const statementId = `compare-min-${props.productId}`;
   const [busy, setBusy] = useState(false);
@@ -58,7 +61,7 @@ export function CompareAddToCartButton(props: {
         cardAddToCartPayload(props.productId, props.minOrderQuantity),
       );
       if (!res.ok) {
-        setError(compareAddFailure(res.message, props.locale));
+        setError(compareAddFailure(res.message, props.locale, t));
         return;
       }
       setSuccess(true);
@@ -68,7 +71,7 @@ export function CompareAddToCartButton(props: {
       }
       setTimeout(() => setSuccess(false), 1500);
     } catch {
-      setError(compareAddFailure(null, props.locale));
+      setError(compareAddFailure(null, props.locale, t));
     } finally {
       setBusy(false);
     }
@@ -83,7 +86,7 @@ export function CompareAddToCartButton(props: {
         {...(statement ? { 'aria-describedby': statementId } : {})}
         onClick={(): void => void onClick()}
       >
-        {compareAddButtonLabel(success ? 'done' : busy ? 'busy' : 'idle', props.locale)}
+        {compareAddButtonLabel(success ? 'done' : busy ? 'busy' : 'idle', props.locale, t)}
       </button>
       {statement ? (
         <div id={statementId} className="mt-1 text-[12px] text-muted">

@@ -42,7 +42,10 @@ Error codes are declared in `_i18n`'s manifest `errorCodes` with sentences in bo
 | Method, path | Notes |
 | --- | --- |
 | `POST /api/v1/admin/i18n/translations/storefront-catalogue/refresh` | write; pulls the storefront catalogue now; answers the snapshot's hash and `fetchedAt`, or 502 `STOREFRONT_CATALOGUE_UNAVAILABLE` (the old snapshot stays) |
-| the editor routes above | accept `surface=storefront` |
+| the editor routes above | accept `surface=storefront` (namespace `storefront`); the list's reply adds `storefrontCatalogue: { fetchedAt, reachable }` for that surface (US7 scenario 3's notice); the summary counts both surfaces |
+
+The refresh is not a Command (owner ruling on WP-7): it refreshes cached data, so it is logged, not
+audited.
 
 ## Public — storefront delivery (WP-7)
 
@@ -51,8 +54,15 @@ channel is the one the sales-channel middleware resolves (the storefront's `X-Sa
 `salesChannel` query the middleware already honours on non-admin paths — which also makes the URL,
 and so Next's cache key, differ per channel). Answers `{ language, channel, revision, entries:
 Record<key, string> }` — layers 3–5, plural groups expanded, only keys with an effective override.
-`Cache-Control: public, max-age=60`. Channel access rules (feature 154) apply as on every storefront
-read.
+`Cache-Control: public, max-age=60`, `ETag` over the answer with `If-None-Match` compared weakly.
+The route is `salesChannelAccess: 'open'` (ruling on #2449), which skips feature 154's channel access
+check entirely: any caller can name any active channel (`salesChannel` or `X-Sales-Channel`) and read
+that channel's override wording. Accepted because interface wording is not protected content — a
+sign-in-only channel needs its texts on its sign-in page; operators must not put confidential
+information into storefront translation overrides. A bound API key's answer is `Cache-Control:
+private` and varies on `Authorization`. A language that is not enabled
+answers 200 with no entries (owner ruling on WP-7). The resolved channel is used whoever the caller
+is: R16's administrator rule is about API replies, not this storefront surface (owner ruling on WP-7).
 
 ## Storefront app (WP-8)
 
@@ -67,3 +77,55 @@ client bundle.
 `surface, namespace, key, form, language, channel, reference, current, override`. One Command per
 changed row, `i18n.translation_override.imported`, inside one batch; the dry run returns every
 finding per row and writes nothing; a real run refuses the whole file if any row has an error.
+
+**As built (#2425).** The shapes are `packages/contracts/src/translation-overrides.ts` § CSV.
+
+- **Export** — query `ExportTranslationsQuerySchema` (the list's, without `page`/`pageSize`; the
+  admin sends the edited language only). Columns, in order (`TRANSLATION_CSV_COLUMNS`):
+  `surface, namespace, key, form, language, channel, placeholders, reference, current, override,
+  status, revision` — `placeholders`, `status` and `revision` added to the planned set so a
+  translator sees what a text may use and the import can check concurrency. One row per key, form
+  the language requires (`other` for a message), language and scope; orphaned overrides are not
+  exported. UTF-8 with a BOM; `Content-Disposition: attachment;
+  filename="translations-<language|all>-<instance|channel-<id>>.csv"`; `Cache-Control: no-store`.
+  Cells that a spreadsheet would read as a formula (leading `=`, `+`, `-`, `@`, tab, CR, after any
+  run of apostrophes) get one leading apostrophe; the import drops exactly one, so every text
+  round-trips byte for byte.
+- **Import** — body `text/csv` or a JSON string (the admin client sends JSON). Required header
+  columns `TRANSLATION_CSV_IMPORT_COLUMNS` (`surface, namespace, key, form, language, channel,
+  override, revision`); the others may be missing or edited. File refusals answer
+  `VALIDATION_FAILED` with `details.code` ∈ `TRANSLATION_CSV_FILE_REFUSALS`: 413 `csv_too_large`,
+  413 `csv_too_many_rows` (more than `TRANSLATION_CSV_MAX_ROWS` = 5,000 rows with an override,
+  `details.maxRows`), 400 `csv_encoding` (the decoded body holds U+FFFD: the bytes were not
+  UTF-8; the admin sends the file's text as read, so the server's check covers it), 400
+  `csv_empty` / `csv_columns_missing` / `csv_columns_duplicate` (+ `details.columns`). The
+  separator is a comma, or a semicolon when the header row has semicolons and no comma. Rows
+  whose `override` is empty or only spaces are skipped (an import never deletes). A channel id
+  compares in lower case. Each finding names its `column` and its scope (`salesChannelId`,
+  `null` for the instance). Rows are grouped per override
+  and validated with `validateOverride` against the English source; row refusals are
+  `TRANSLATION_IMPORT_ROW_CODES`. Row numbers are a spreadsheet's (header = 1).
+- **Surfaces** — both, since WP-7: the export writes the list of the surface it is asked for, and
+  an import row's `surface` picks the catalogue its key, English source and stored override come
+  from. A `surface` cell naming neither is `SURFACE_UNSUPPORTED`. A storefront write posts the
+  storefront's cache tags after the commit, once per language and scope.
+- **Concurrency** — `revision` must equal the stored override's revision, or be empty when none is
+  stored; otherwise `VERSION_CONFLICT` on that row. An override whose stored forms equal the file's
+  counts as unchanged and is never refused for its revision.
+- **Reply** — `ImportTranslationsResponseSchema`: `{ dryRun, applied, rowsRead, overridesChanged,
+  overridesUnchanged, rowsWithErrors, findings }`. A real run with any error answers 422
+  `TRANSLATION_OVERRIDE_INVALID`, `details.findings` = the error findings
+  (`ImportTranslationsRefusedDetailsSchema`); no new error code.
+- **Write** — a parent `i18n.translation_import.batch` Command (not audited itself) runs one
+  `i18n.translation_override.imported` child per changed override in one transaction; each child's
+  after-state carries the shared `importId`. Snapshot publishes and status derivation run once per
+  namespace/language/scope after the commit.
+- **Write, set-based (review of #2456)** — the parent reads and locks every named override in one
+  statement per 1,000 rows, checks the revisions, and inserts and updates the rows set-based. The
+  `.imported` children then record the state the parent wrote: each is still one Command with its
+  own audit entry, hooks and outbox rows, but writes nothing itself. The global
+  `translation_override_revision` is bumped **once, last**, so the import's overrides share one
+  revision and the counter row is locked only until the commit. Measured on a 5,000-row file
+  (4,973 overrides): 18.2 s before and 1.2–1.6 s after, and an editor save issued during the
+  import waited 16.6 s before and 0.6 s after. A channel row inherits the instance text the same
+  file writes, wherever the two rows stand in the file.
