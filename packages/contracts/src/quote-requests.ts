@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { SupportedLanguage } from './platform-language.js';
+import type { TranslationLanguage } from './platform-language.js';
 import {
   addressSnapshotSchema,
   isoDateTimeSchema,
@@ -1534,7 +1534,7 @@ export interface QuoteRequestReadPort {
    * showing the stored code or keeping a copy of the wording. Reads no quote,
    * so it checks no permission.
    */
-  statusName(status: string, language: SupportedLanguage): Promise<string>;
+  statusName(status: string, language: TranslationLanguage): Promise<string>;
   /**
    * Open quotes for the given organisations. Empty `organizationIds` answers
    * the empty array rather than every quote — a rep assigned nothing sees
