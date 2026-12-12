@@ -174,7 +174,8 @@ export class NewsletterCampaignService {
     } else {
       // Inline path (console fallback / tests): dispatch immediately.
       await this.deps.dispatch.dispatchCampaign(id);
-      const fresh = await this.load(this.deps.emFactory(), id);
+      // Re-read from the row: the dispatch settles the status in SQL (issue #1394).
+      const fresh = await this.deps.emFactory().findOneOrFail(NewsletterCampaign, { id }, { refresh: true });
       return this.toDetail(fresh);
     }
     return this.toDetail(campaign);
