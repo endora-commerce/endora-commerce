@@ -46,6 +46,7 @@ import {
   writePathOf,
 } from './price-book-row-write.js';
 import { baseRowChanges, createdHeaderValues, headerValueChange, recordValueChange } from './price-book-value-changes.js';
+import { bookAuditSnapshot, rowCountsAuditState, rowsChanged } from './price-book-audit-state.js';
 import { reconcileProductLines, syncProductLines } from './price-book-product-lines.js';
 import {
   audienceKindWritable,
@@ -69,7 +70,8 @@ import { pgArray } from './sql-array.js';
  * `specs/160-pricing-model-v2/contracts/admin-price-books-api.md`).
  *
  * **Every write is one Command Bus command** (Principle XIII): one audit row on
- * `objectType: 'price_list'` with the state before and after, committed with
+ * `objectType: 'price_list'` with the state before and after — names and
+ * structure only (`price-book-audit-state.ts`, issue #470) — committed with
  * the write, and the pricing generation bumped **after** commit (P0's seam, so
  * every process drops its cached prices only once the new ones are readable).
  * Every write to a book moves its `version` in the same transaction; a write
@@ -367,15 +369,18 @@ export class PriceBookService {
         txEm.persist(book);
       }
       await txEm.flush();
+      // #470 stage 5 (D-288, O-3): the entry counts the rows per currency; their
+      // prices and quantity windows are the base book's history's, below.
       const before: Record<string, unknown> = {};
       const after: Record<string, unknown> = {};
+      let moved = false;
       // #470 (D-288, O-3): one history row per base book whose values moved, keyed by currency.
       const valueChangeIds: Record<string, string> = {};
       for (const code of currencies) {
         const bookId = bookIds[code]!;
         const replaced = keepVariantRows ? { priceListId: bookId, productId, variantId: null } : { priceListId: bookId, productId };
         const old = await txEm.find(PriceListMatrixEntry, replaced);
-        before[code] = old.map(rowState);
+        before[code] = { rowCount: old.length };
         const rows = planned.get(code)!;
         if (keepVariantRows && rows.length === 0) {
           const adjusted = await txEm.count(PriceListMatrixEntry, {
@@ -413,13 +418,16 @@ export class PriceBookService {
         await txEm.flush();
         await syncProductLines(txEm, [bookId], [productId]);
         if (!toCreate.includes(code) && (removed.length > 0 || inserted.length > 0)) await this.#bumpVersion(txEm, bookId, null);
-        after[code] = rows.map(rowState);
+        const changes = baseRowChanges(removed.map(plannedOfEntity), inserted);
+        const counts = rowCountsAuditState(changes);
+        after[code] = { ...counts, rowCount: rows.length };
+        if (rowsChanged(counts).length > 0) moved = true;
         const valueChangeId = await recordValueChange(txEm, {
           priceListId: bookId,
           action: 'price_list.base_prices_set',
           actor,
           headerAfter: toCreate.includes(code) ? createdHeaderValues({ name: baseBookName(code), priority: 0, audienceKind: 'everyone', memberIds: [] }) : null,
-          lines: rowValueLines(baseRowChanges(removed.map(plannedOfEntity), inserted)),
+          lines: rowValueLines(changes),
         });
         if (valueChangeId) valueChangeIds[code] = valueChangeId;
       }
@@ -429,6 +437,7 @@ export class PriceBookService {
         after: {
           productId,
           byCurrency: after,
+          changedFields: moved ? ['rows'] : [],
           createdBaseBooks: toCreate,
           ...(keepVariantRows ? { variantRowsKept: true } : {}),
           ...(Object.keys(valueChangeIds).length > 0 ? { valueChangeIds } : {}),
@@ -529,7 +538,16 @@ export class PriceBookService {
           memberIds: view.audience.memberIds,
         }),
       });
-      return { result: view, before: null, after: { ...view, channelIds: [...input.channelIds], valueChangeId } };
+      return {
+        result: view,
+        before: null,
+        after: {
+          ...bookAuditSnapshot(view),
+          channelIds: [...input.channelIds].sort(),
+          changedFields: ['audience', 'name', 'priority'],
+          valueChangeId,
+        },
+      };
       // A new book is a draft: it prices nowhere until it is activated.
     }, { kind: 'none' });
   }
@@ -675,34 +693,46 @@ export class PriceBookService {
           ...(patch.audience ? { audienceKind: patch.audience.kind, memberIds: patch.audience.memberIds } : {}),
         },
       );
+      // #470 stage 5 (D-288, O-3): the name, the priority and the audience
+      // members are named in `changedFields` and kept in the book's history
+      // (`header` above); dates, status and channels are recorded as they are.
       const before: Record<string, unknown> = {};
       const after: Record<string, unknown> = {};
-      const set = <K extends 'name' | 'priority'>(key: K, value: PriceList[K] | undefined) => {
-        if (value === undefined || row[key] === value) return;
-        before[key] = row[key];
-        after[key] = value;
-        row[key] = value;
-      };
-      set('name', patch.name);
-      set('priority', patch.priority);
+      const changed = new Set<string>();
+      if (patch.name !== undefined && patch.name !== row.name) {
+        changed.add('name');
+        row.name = patch.name;
+      }
+      if (patch.priority !== undefined && patch.priority !== row.priority) {
+        changed.add('priority');
+        row.priority = patch.priority;
+      }
+      const sameInstant = (was: Date | null | undefined, next: string | null) =>
+        (was?.getTime() ?? null) === (next === null ? null : Date.parse(next));
       if (patch.startsAt !== undefined) {
         before['startsAt'] = row.startsAt?.toISOString() ?? null;
         after['startsAt'] = patch.startsAt;
+        if (!sameInstant(row.startsAt, patch.startsAt)) changed.add('startsAt');
         row.startsAt = patch.startsAt ? new Date(patch.startsAt) : null;
       }
       if (patch.endsAt !== undefined) {
         before['endsAt'] = row.endsAt?.toISOString() ?? null;
         after['endsAt'] = patch.endsAt;
+        if (!sameInstant(row.endsAt, patch.endsAt)) changed.add('endsAt');
         row.endsAt = patch.endsAt ? new Date(patch.endsAt) : null;
       }
       if (nextStatus !== row.status) {
         before['status'] = row.status;
         after['status'] = nextStatus;
+        changed.add('status');
         row.status = nextStatus;
       }
       if (patch.audience) {
-        before['audience'] = { kind: row.audienceKind, memberIds: members.map(memberIdOf).sort() };
-        after['audience'] = { kind: patch.audience.kind, memberIds: [...patch.audience.memberIds].sort() };
+        before['audienceKind'] = row.audienceKind;
+        before['memberCount'] = members.length;
+        after['audienceKind'] = patch.audience.kind;
+        after['memberCount'] = new Set(patch.audience.memberIds).size;
+        if (header?.after.audience !== undefined) changed.add('audience');
         row.audienceKind = patch.audience.kind;
         await txEm.nativeDelete(PriceListAudienceMember, { priceListId: bookId });
         for (const memberId of patch.audience.memberIds) {
@@ -717,10 +747,13 @@ export class PriceBookService {
       }
       await txEm.flush();
       if (patch.channelIds) {
+        const channelsAfter = [...new Set(patch.channelIds)].sort();
         before['channelIds'] = channelsBefore;
-        after['channelIds'] = [...patch.channelIds].sort();
+        after['channelIds'] = channelsAfter;
+        if (channelsBefore?.join(',') !== channelsAfter.join(',')) changed.add('channelIds');
         await this.#membership().replaceChannelsForEntity('price-list', bookId, patch.channelIds as [string, ...string[]], { em: txEm });
       }
+      after['changedFields'] = [...changed].sort();
       after['version'] = await this.#bumpVersion(txEm, bookId, options.expectedVersion);
       before['version'] = options.expectedVersion;
       if (header) {
@@ -762,7 +795,11 @@ export class PriceBookService {
     await this.#command('price_list.channels_replace', bookId, async (txEm) => {
       await this.#membership().replaceChannelsForEntity('price-list', bookId, channelIds as [string, ...string[]], { em: txEm });
       await this.#bumpVersion(txEm, bookId, null);
-      return { result: undefined, before: { channelIds: before.sort() }, after: { channelIds: [...channelIds].sort() } };
+      return {
+        result: undefined,
+        before: { channelIds: before.sort() },
+        after: { channelIds: [...channelIds].sort(), changedFields: ['channelIds'] },
+      };
     }, {
       kind: 'books',
       books: [{ facts: [this.#facts(book, { channelIds: before }), this.#facts(book, { channelIds: [...channelIds] })], selections: 'stored' }],
@@ -837,8 +874,9 @@ export class PriceBookService {
    * the same write.
    *
    * `errorOf` renames a refused row in the caller's terms; `audit` adds
-   * context to both audit states; `skipUnchanged` writes nothing — no audit
-   * entry, no version, no bump — when the batch would change nothing.
+   * context to both audit states and holds ids only; `skipUnchanged` writes
+   * nothing — no audit entry, no version, no bump — when the batch would
+   * change nothing.
    */
   async #planAndWriteRows(
     em: EntityManager,
@@ -853,13 +891,6 @@ export class PriceBookService {
       skipUnchanged?: boolean;
       /** Stored rows the batch may not replace by natural key (`planBatch`'s `keepIds`). */
       keepIds?: ReadonlySet<string>;
-      /**
-       * Names-only audit (issue #470, D-288, owner ruling O-3): the entry names
-       * what changed and points by `valueChangeId` at the book's own
-       * price-change history, written in the same Command; no price and no
-       * quantity reaches `audit_log_entries`. `audit` must then hold ids only.
-       */
-      namesOnly?: boolean;
     },
   ): Promise<PriceBookRowsDryRun | (PriceBookRowsWriteResult & { stored: StoredRow[] })> {
     const bookId = book.id;
@@ -941,32 +972,21 @@ export class PriceBookService {
       const version = await this.#bumpVersion(txEm, bookId, expectedVersion);
       // #470 (D-288, O-3): the book's own history, in this transaction; nothing when no row moved.
       const valueChangeId = await recordValueChange(txEm, { priceListId: bookId, action: options.action, actor, lines: rowValueLines(plan) });
-      if (options.namesOnly) {
-        const variantIds = [
-          ...new Set([...plan.added, ...plan.removed, ...plan.changed.map((c) => c.after)].flatMap((r) => (r.variantId ? [r.variantId] : []))),
-        ].sort();
-        return {
-          result: { version },
-          before: { ...options.audit, version: book.version },
-          after: {
-            ...options.audit,
-            changedFields: ['rows'],
-            ...(variantIds.length > 0 ? { variantIds } : {}),
-            addedCount: plan.added.length,
-            changedCount: plan.changed.length,
-            removedCount: plan.removed.length,
-            version,
-            valueChangeId,
-          },
-        };
-      }
+      // Names only (issue #470, D-288, owner ruling O-3): the entry names what
+      // changed and points by `valueChangeId` at the book's own price-change
+      // history; no price and no quantity reaches `audit_log_entries`.
+      const variantIds = [
+        ...new Set([...plan.added, ...plan.removed, ...plan.changed.map((c) => c.after)].flatMap((r) => (r.variantId ? [r.variantId] : []))),
+      ].sort();
+      const counts = rowCountsAuditState(plan);
       return {
         result: { version },
-        before: { ...options.audit, rows: [...plan.removed, ...plan.changed.map((c) => c.before)].map(rowState), version: book.version },
+        before: { ...options.audit, version: book.version },
         after: {
           ...options.audit,
-          rows: toInsert.map(rowState),
-          deleted: plan.removed.map((r) => r.id),
+          changedFields: rowsChanged(counts),
+          ...(variantIds.length > 0 ? { variantIds } : {}),
+          ...counts,
           version,
           ...(valueChangeId ? { valueChangeId } : {}),
         },
@@ -1029,7 +1049,6 @@ export class PriceBookService {
       errorOf: (error) => writePathOf(plan.paths, error),
       audit: { productId },
       skipUnchanged: true,
-      namesOnly: true,
       // A row the port cannot say is never overwritten by a tier with its start: the overlap refuses it.
       keepIds: new Set(stored.filter((row) => !expressibleByPort(row)).map((row) => row.id)),
     });
@@ -1058,7 +1077,6 @@ export class PriceBookService {
       expectedVersion: null,
       audit: { productId },
       skipUnchanged: true,
-      namesOnly: true,
     });
   }
 
@@ -1125,7 +1143,11 @@ export class PriceBookService {
       row.everActivated = true;
       await txEm.flush();
       await this.#bumpVersion(txEm, bookId, null);
-      return { result: viewOf(row, members.map(memberIdOf)), before, after: { status: next, everActivated: true } };
+      return {
+        result: viewOf(row, members.map(memberIdOf)),
+        before,
+        after: { status: next, everActivated: true, changedFields: ['everActivated', 'status'] },
+      };
     }, {
       kind: 'books',
       books: [{ facts: [this.#facts(book), this.#facts(book, { live: isLiveStatus(next) })], selections: 'stored' }],
@@ -1146,7 +1168,7 @@ export class PriceBookService {
       row.status = 'draft';
       await txEm.flush();
       await this.#bumpVersion(txEm, bookId, null);
-      return { result: undefined, before, after: { status: 'draft' } };
+      return { result: undefined, before, after: { status: 'draft', changedFields: ['status'] } };
     }, { kind: 'books', books: [{ facts: [this.#facts(book), this.#facts(book, { live: false })], selections: 'stored' }] });
   }
 
@@ -1168,9 +1190,11 @@ export class PriceBookService {
       await txEm.nativeDelete(PriceListMatrixEntry, { priceListId: bookId });
       await txEm.nativeDelete(PriceListAudienceMember, { priceListId: bookId });
       await txEm.nativeDelete(PriceList, { id: bookId });
+      // #470 stage 5 (D-288, O-3): the book's name, priority and members are not
+      // recorded; its price-change history goes with it (`on delete cascade`).
       return {
         result: undefined,
-        before: { ...viewOf(book, members.map(memberIdOf)), rowCount, channelIds },
+        before: { ...bookAuditSnapshot(viewOf(book, members.map(memberIdOf))), rowCount, channelIds },
         after: null,
       };
     }, { kind: 'books', books: [{ facts: [this.#facts(book, { channelIds })], selections, retire: true }] });
@@ -1228,15 +1252,17 @@ export class PriceBookService {
         }),
         lines: rowValueLines({ added: copied, changed: [], removed: [] }),
       });
+      // #470 stage 5 (D-288, O-3): the name, priority, members, multiplier and
+      // copied prices are the copy's history's (above); the entry names them.
       return {
         result: view,
         before: null,
         after: {
-          ...view,
+          ...bookAuditSnapshot(view),
           sourceBookId: bookId,
-          amountMultiplier: input.amountMultiplier,
           rowCount: rows.length,
-          channelIds: [...input.channelIds],
+          channelIds: [...input.channelIds].sort(),
+          changedFields: ['amountMultiplier', 'audience', 'name', 'priority', ...(rows.length > 0 ? ['rows'] : [])],
           valueChangeId,
         },
       };
@@ -1519,22 +1545,6 @@ function sameBaseRow(stored: PriceListMatrixEntry, planned: PlannedRow): boolean
     value(stored.amount) === value(planned.amount) &&
     value(stored.percent) === value(planned.percent)
   );
-}
-
-function rowState(row: PlannedRow | PriceListMatrixEntry): Record<string, unknown> {
-  return {
-    ...('id' in row ? { id: row.id } : {}),
-    variantId: row.variantId,
-    productId: row.productId,
-    categoryId: row.categoryId,
-    attributeKey: row.attributeKey,
-    attributeValue: row.attributeValue,
-    minQuantity: row.minQuantity,
-    maxQuantity: row.maxQuantity,
-    priceType: row.priceType,
-    amount: row.amount,
-    percent: row.percent,
-  };
 }
 
 export { priceBookSelectionKind };

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Trash2 } from 'lucide-react';
-import { ApiError, apiClient, useAuth, withReturnTo } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, readReturnTo, useAuth, withReturnTo } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -132,13 +132,12 @@ const ORIGIN_TYPE = /^[a-z][a-z0-9_]{0,63}$/;
 function readOpenedWith(params: URLSearchParams): OpenedWith {
   const type = params.get('originType') ?? '';
   const id = params.get('originId') ?? '';
-  const returnTo = params.get('returnTo') ?? '';
   return {
     origin: ORIGIN_TYPE.test(type) && isUuidShape(id) ? { type, id } : null,
     organizationId: params.get('organizationId') ?? '',
     customerAccountId: params.get('customerAccountId') ?? '',
-    // A path of this application only: never a scheme, a host or `//`.
-    returnTo: /^\/(?![/\\])/.test(returnTo) ? returnTo : null,
+    // A path of this application only, by the kit's one rule (`readReturnTo`).
+    returnTo: readReturnTo(params),
   };
 }
 
@@ -205,7 +204,7 @@ const EMPTY_VALUES: Record<string, unknown> = {};
 
 export function RfqCreatePage(): ReactNode {
   const t = useTranslation('core');
-  const { language } = useTranslationContext();
+  const { language, tPlural } = useTranslationContext();
   const locale = adminLanguageToLocale(language);
   const format = useRfqNumberFormat();
   // Feature 175 (FR-019, FR-039) — the request's custom fields, embedded in the
@@ -733,7 +732,7 @@ export function RfqCreatePage(): ReactNode {
               customer: shareCustomerName(tGroups, customer),
               validity: tGroups('share.confirm.validityDefault'),
             })
-          : shareConfirmMessage(tGroups, {
+          : shareConfirmMessage(tGroups, (key, count, params) => tPlural('quote_requests', key, count, params), {
               customer: shareCustomerName(tGroups, customer),
               days,
               now: new Date(),

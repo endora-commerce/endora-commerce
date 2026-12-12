@@ -127,6 +127,8 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { isClientAdminDirectory } from './client-admin-directory.js';
+
 import ts from 'typescript';
 
 import {
@@ -219,19 +221,27 @@ export function keyOf(site: EntrySite): string {
  * one difference from the other walks in this estate and is deliberate: a test
  * that starts a worker is an entry point too.
  *
+ * Browser admin trees are left out with {@link isClientAdminDirectory} the same
+ * way `collectPresenceFiles` does (issue #2367).
+ *
  * Exported because the population is part of the rule, not part of a host.
  */
 export function collectEntryScopeSources(dir: string, out: string[] = []): string[] {
+  collectEntryScopeSourcesUnder(dir, dir, out);
+  return out;
+}
+
+function collectEntryScopeSourcesUnder(walkRoot: string, dir: string, out: string[]): void {
   for (const name of readdirSync(dir)) {
     const full = join(dir, name);
     if (statSync(full).isDirectory()) {
       if (name === 'node_modules' || name === 'dist') continue;
-      collectEntryScopeSources(full, out);
+      if (isClientAdminDirectory(walkRoot, full)) continue;
+      collectEntryScopeSourcesUnder(walkRoot, full, out);
     } else if (name.endsWith('.ts') && !name.endsWith('.test.ts')) {
       out.push(full);
     }
   }
-  return out;
 }
 
 /** Every spelling a site-shaped entry point can start with. Loose on purpose — see below. */

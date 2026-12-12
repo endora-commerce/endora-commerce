@@ -1,4 +1,4 @@
-import { tForLocale } from '../i18n/messages';
+import { tForLocale, type Translator } from '../i18n/messages';
 import { format } from '../i18n/format';
 
 /**
@@ -71,9 +71,9 @@ export function attachmentBudget(files: ReadonlyArray<{ readonly size: number }>
 }
 
 /** "3 of 10 files · 12.4 of 30 MB". */
-export function budgetLine(budget: AttachmentBudget, locale: string): string {
+export function budgetLine(budget: AttachmentBudget, locale: string, t: Translator = tForLocale(locale)): string {
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
-  return format(tForLocale(locale)('returns.attachments.budget'), {
+  return format(t('returns.attachments.budget'), {
     count: String(budget.count),
     max: String(budget.maxFiles),
     used: number.format(budget.bytes / MB),
@@ -82,6 +82,6 @@ export function budgetLine(budget: AttachmentBudget, locale: string): string {
 }
 
 /** D-9 — the no-JavaScript submission over 30 MB, refused before it was read. */
-export function tooLargeSentence(locale: string): string {
-  return tForLocale(locale)('returns.attachments.tooLarge');
+export function tooLargeSentence(locale: string, t: Translator = tForLocale(locale)): string {
+  return t('returns.attachments.tooLarge');
 }

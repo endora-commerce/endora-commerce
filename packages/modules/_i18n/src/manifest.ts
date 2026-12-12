@@ -20,11 +20,14 @@ import type { ModuleContext } from '@endora-commerce/platform/kernel';
  *     enabled translation language (422).
  *   - `TRANSLATION_OVERRIDE_INVALID` — an override the validator refuses (422,
  *     `details.findings`); WP-3's editor writes.
+ *   - `STOREFRONT_CATALOGUE_UNAVAILABLE` — a refresh of the storefront key
+ *     catalogue that could not read the running storefront (502); WP-7.
  */
 export const i18nErrorCodes = defineModuleErrorCodes([
   'I18N_OVERRIDES_NOT_OFFERED',
   'TRANSLATION_LANGUAGE_DISABLED',
   'TRANSLATION_OVERRIDE_INVALID',
+  'STOREFRONT_CATALOGUE_UNAVAILABLE',
 ]);
 
 /**
@@ -58,6 +61,30 @@ export const manifest = defineModuleManifest({
   dependencies: ['_lifecycle', 'auth', 'admin_users', 'languages'],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
+  /**
+   * Settings → Translations under ⌘K — spec 206 WP-4 (FR-026, Principle XVI).
+   *
+   * `requiredPermission` is the code the screen's list route enforces, and
+   * `entryApiRoute` names that route because the SPA path (`/settings/…`, on
+   * `pwa`'s precedent) does not name the API the screen opens on
+   * (`check:action-route-permissions`, issue #1088). The label keys resolve in
+   * this module's bundle, which the palette reads through
+   * `translate('_i18n', …)`.
+   */
+  actions: [
+    {
+      id: 'open-translations',
+      labelKey: 'actions.openTranslations.label',
+      descriptionKey: 'actions.openTranslations.description',
+      icon: 'Languages',
+      targetRoute: '/settings/translations',
+      entryApiRoute: '/api/v1/admin/i18n/translations',
+      requiredPermission: 'translations:read',
+      keywords: ['translations', 'translate', 'wording', 'texts', 'labels', 'language', 'plural'],
+      keywordsKey: 'actions.openTranslations.keywords',
+      weight: 650,
+    },
+  ],
   // Spec 206 (FR-060) — the translations editor. No role holds either code:
   // an operator grants them on the roles screen.
   permissions: [
@@ -340,6 +367,10 @@ export const manifest = defineModuleManifest({
     // every module's keys can be overridden, so no module owns the refusal
     // (422, the validator's findings in details).
     { code: 'TRANSLATION_OVERRIDE_INVALID' },
+    // T3 (1) — spec 206 WP-7. The noun is the storefront's message catalogue,
+    // which the storefront app ships and no backend module owns (502, the
+    // stored copy kept).
+    { code: 'STOREFRONT_CATALOGUE_UNAVAILABLE' },
   ],
 });
 
