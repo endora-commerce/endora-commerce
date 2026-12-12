@@ -5,6 +5,7 @@ import {
   LANGUAGE_CHANGED_EVENT,
   type AdminUserPreferencePort,
   type LanguageReadPort,
+  type TranslationScopeChannel,
 } from '@endora-commerce/contracts';
 import {
   inProcessCaches,
@@ -525,6 +526,7 @@ export function registerModule(ctx: ModuleContext): void {
       resolveAdminContext: adminContextResolver,
       isLanguageEnabled: (language) => translationLanguages.isEnabled(language),
       isChannelActive: (id) => isChannelActive(ctx, id),
+      listScopeChannels: () => listScopeChannels(ctx),
     });
     // Spec 206 WP-9 — its CSV export and import.
     await registerTranslationCsvRoutes(app, {
@@ -598,6 +600,17 @@ async function afterStorefrontCatalogueChange(ctx: ModuleContext): Promise<void>
     });
     await revalidateStorefront(ctx, { language: row.language, salesChannelId: row.salesChannelId });
   }
+}
+
+/**
+ * FR-022 — every sales channel as the editor's Scope picker shows it, read
+ * through the kernel's resolution port: its id, code, names and whether it is
+ * active, and nothing else of its settings. Resolved per call, like the check
+ * below.
+ */
+async function listScopeChannels(ctx: ModuleContext): Promise<TranslationScopeChannel[]> {
+  const channels = await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').listAll();
+  return channels.map(({ id, code, name, active }) => ({ id, code, name, active }));
 }
 
 /** Whether a sales channel exists and is active — the gated port, resolved per call (D-70). */

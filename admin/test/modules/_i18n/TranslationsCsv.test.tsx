@@ -30,6 +30,7 @@ vi.mock('../../../../packages/modules/_i18n/src/admin/api', () => ({
   listTranslationLanguages: async () => LANGUAGES,
   listModuleNames: async () => new Map([['quote_requests', 'Quote requests']]),
   listSalesChannelNames: async () => new Map([[CHANNEL_ID, 'B2B']]),
+  listTranslationScopeChannels: async () => [],
   putTranslationOverride: vi.fn(),
   deleteTranslationOverride: vi.fn(),
   reviewTranslationOverride: vi.fn(),
