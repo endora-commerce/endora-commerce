@@ -1,5 +1,5 @@
 import Fastify, { type FastifyInstance } from 'fastify';
-import { asValue } from 'awilix';
+import { asFunction, asValue } from 'awilix';
 import { serializerCompiler, validatorCompiler } from '@fastify/type-provider-zod';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
@@ -11,6 +11,7 @@ import {
   registryCache,
 } from '@endora-commerce/platform/composition';
 import { EventBus } from '@endora-commerce/platform/events';
+import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { registerModule } from '@endora-commerce/mod-i18n/backend';
 
 /**
@@ -28,6 +29,11 @@ import { registerModule } from '@endora-commerce/mod-i18n/backend';
  *                                    connection, the names every module uses;
  *   - `lifecycleManifestRegistry`  — the manifests the reconcile walks, `origin`
  *                                    included so overlay override files are found;
+ *   - `resolvedModuleRegistry`     — the same manifests as the composition's
+ *                                    resolved registry, which is what the
+ *                                    `_i18n reload` CLI command walks; re-read on
+ *                                    every resolution so a test can move a
+ *                                    fixture between two reloads;
  *   - `languageReadPort`           — `listActive()` over a list the test controls;
  *   - `modulePresenceProbe`        — the two presence axes, read off the process
  *                                    registry cache, exactly as both roots build it;
@@ -68,6 +74,8 @@ export interface I18nCompositionOptions {
 export interface ComposedI18n {
   /** The composition's cradle, typed by the caller. */
   cradle<T extends object>(): T;
+  /** The module's own context — what the host hands a `cliCommands` body. */
+  readonly context: ModuleContext;
   readonly eventBus: EventBus;
   readonly app: FastifyInstance;
   close(): Promise<void>;
@@ -89,6 +97,7 @@ export async function composeI18n(opts: I18nCompositionOptions): Promise<Compose
     lifecycleManifestRegistry: asValue(() =>
       opts.manifests ? { modules: new Map(opts.manifests().map((entry) => [entry.manifest.id, entry])) } : undefined,
     ),
+    resolvedModuleRegistry: asFunction(() => opts.manifests?.() ?? []).transient(),
     languageReadPort: asValue(languageReadPort),
     modulePresenceProbe: asValue({
       isPlatformAvailable: (moduleId: string): boolean => registryCache.isEnabled(moduleId),
@@ -131,6 +140,7 @@ export async function composeI18n(opts: I18nCompositionOptions): Promise<Compose
 
   return {
     cradle: <T extends object>() => ctx.cradle<T>(),
+    context: ctx,
     eventBus,
     app,
     close: async () => {

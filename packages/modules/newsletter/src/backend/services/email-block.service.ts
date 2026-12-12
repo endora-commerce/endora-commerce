@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -11,8 +12,12 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { cleanEmailBuilderContent } from '@endora-commerce/email-components/tree/clean-stored-html';
 import { NewsletterEmailBlock } from '../entities/newsletter-email-block.entity.js';
 import type { ContentTree, EmailEmbeds } from './content.service.js';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import {
+  makeCreateEmailBlockCommand,
+  makeDeleteEmailBlockCommand,
+  makeUpdateEmailBlockCommand,
+} from '../commands/email-block.commands.js';
 
 interface ContentEnvelope {
   schema_version: number;
@@ -35,25 +40,15 @@ function unwrap(content: Record<string, unknown>, language?: string): ContentTre
 /**
  * Reusable email-safe blocks (feature 048, US5). Global blocks embedded into
  * campaign/automation content via the shared renderer's embeds map. System
- * blocks (seeded header/footer) cannot be deleted.
+ * blocks (seeded header/footer) cannot be deleted. Every write runs a Command
+ * on the Command Bus (issue #1395, Principle XIII), which records its one audit
+ * entry.
  */
 export class NewsletterEmailBlockService {
   constructor(
     private readonly emFactory: () => EntityManager,
-    private readonly auditLog?: AuditPort,
+    private readonly commandBus: Pick<CommandBus, 'run'>,
   ) {}
-
-  #audit(em: EntityManager, action: string, objectId: string, stateAfter: Record<string, unknown> | null): void {
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, {
-        action,
-        objectType: 'newsletter_email_block',
-        objectId,
-        stateBefore: null,
-        stateAfter,
-      });
-    }
-  }
 
   async list(): Promise<NewsletterEmailBlockSummary[]> {
     const em = this.emFactory();
@@ -66,54 +61,34 @@ export class NewsletterEmailBlockService {
   }
 
   async create(input: CreateNewsletterEmailBlockRequest): Promise<NewsletterEmailBlockDetail> {
-    const em = this.emFactory();
-    const existing = await em.findOne(NewsletterEmailBlock, { code: input.code });
-    // `blockCode`, not `code`: the error envelope reads `details.code` as the
-    // refusal token that picks the sentence.
-    if (existing) {
-      throw new HttpError(409, ERROR_CODES.NEWSLETTER_EMAIL_BLOCK_CODE_TAKEN, 'Block code already exists.', {
-        blockCode: input.code,
-      });
-    }
-    const block = em.create(NewsletterEmailBlock, {
-      code: input.code,
-      name: input.name,
-      description: input.description ?? null,
-      content: wrap(input.content) as unknown as Record<string, unknown>,
-    });
-    em.persist(block);
-    this.#audit(em, 'newsletter_email_block.create', block.id, { code: block.code });
-    await em.flush();
+    const block = await this.commandBus.run(
+      makeCreateEmailBlockCommand({
+        id: randomUUID(),
+        code: input.code,
+        name: input.name,
+        description: input.description ?? null,
+        content: wrap(input.content) as unknown as Record<string, unknown>,
+      }),
+    );
     return this.toDetail(block);
   }
 
   async update(id: string, input: UpdateNewsletterEmailBlockRequest): Promise<NewsletterEmailBlockDetail> {
-    const em = this.emFactory();
-    const block = await this.load(em, id);
-    if (block.version !== input.expectedVersion) {
-      throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Block was modified.');
-    }
-    if (input.name !== undefined) block.name = input.name;
-    if (input.description !== undefined) block.description = input.description;
-    if (input.active !== undefined) block.active = input.active;
-    if (input.content !== undefined) block.content = wrap(input.content) as unknown as Record<string, unknown>;
-    block.version += 1;
-    this.#audit(em, 'newsletter_email_block.update', block.id, { name: block.name });
-    await em.persist(block).flush();
+    const block = await this.commandBus.run(
+      makeUpdateEmailBlockCommand({
+        id,
+        expectedVersion: input.expectedVersion,
+        name: input.name,
+        description: input.description,
+        active: input.active,
+        content: input.content === undefined ? undefined : (wrap(input.content) as unknown as Record<string, unknown>),
+      }),
+    );
     return this.toDetail(block);
   }
 
   async remove(id: string): Promise<void> {
-    const em = this.emFactory();
-    const block = await this.load(em, id);
-    if (block.isSystem) {
-      throw new HttpError(422, ERROR_CODES.NEWSLETTER_EMAIL_BLOCK_SYSTEM, 'System blocks cannot be deleted.', {
-        blockId: block.id,
-        blockCode: block.code,
-      });
-    }
-    this.#audit(em, 'newsletter_email_block.delete', block.id, null);
-    await em.remove(block).flush();
+    await this.commandBus.run(makeDeleteEmailBlockCommand({ id }));
   }
 
   /** Build the renderer embeds map from active blocks for the given language. */

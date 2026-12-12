@@ -11,7 +11,7 @@ import {
   type CustomerAccountReadPort,
   type LanguageReadPort,
 } from '@endora-commerce/contracts';
-import type { AuditPort, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
@@ -84,9 +84,10 @@ import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js'
  *  - `resolveCustomerAccountId` -> the platform's `customerAccountIdResolver`,
  *    which is the identical closure under its own name.
  *
- * `auditLog` stops being optional: subscribing and unsubscribing are consent
- * records, and consent that was recorded nowhere is indistinguishable from
- * consent that was never given.
+ * `auditLog` is gone: every write the module audits runs a Command, and the
+ * Command Bus records its entry (issues #1381, #1395). Subscribing and
+ * unsubscribing are consent records, so the bus stays required: consent that
+ * was recorded nowhere is indistinguishable from consent that was never given.
  *
  * `resolveEmailBranding` is a **contribution point this module owns**, absent by
  * default. The logo and accent come from `transactional_emails`, which hands
@@ -98,7 +99,6 @@ import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js'
 
 export interface NewsletterCradle {
   readonly emFactory: () => EntityManager;
-  readonly auditLogService: AuditPort;
   readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
   readonly requireCustomer: NonNullable<NewsletterModuleOptions['requireCustomer']>;
@@ -221,7 +221,6 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(
         ({
           emFactory,
-          auditLogService,
           commandBus,
           moduleQueueRedis,
           newsletterTokenSecret,
@@ -231,7 +230,6 @@ export function registerModule(ctx: ModuleContext): void {
         const cradle = (): NewsletterCradle => ctx.cradle<NewsletterCradle>();
         return newsletterModule({
           emFactory,
-          auditLog: auditLogService,
           commandBus,
           settings: lazyPort<NonNullable<NewsletterModuleOptions['settings']>>(
             ctx,

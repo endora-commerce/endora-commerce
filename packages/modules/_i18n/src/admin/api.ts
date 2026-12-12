@@ -9,15 +9,16 @@
  */
 import type { z } from 'zod';
 import type {
+  ListTranslationScopeChannelsResponse,
   ListTranslationsResponse,
   ModuleListResponse,
-  SalesChannelListResponse,
   PutTranslationOverrideBody,
   PutTranslationOverrideResponseSchema,
   TranslationEntry,
   TranslationLanguageEntry,
   TranslationImportReport,
   TranslationOverrideIdentity,
+  TranslationScopeChannel,
   TranslationSummaryResponseSchema,
   TranslationSurface,
 } from '@endora-commerce/contracts';
@@ -100,16 +101,27 @@ export async function listModuleNames(): Promise<Map<string, string>> {
 }
 
 /**
+ * Every sales channel, active or not — `GET …/translations/channels`, behind
+ * `translations:read` (FR-022). The Scope picker's list and the source of
+ * {@link listSalesChannelNames}; the sales-channel admin list needs a code no
+ * translation role holds.
+ */
+export async function listTranslationScopeChannels(): Promise<TranslationScopeChannel[]> {
+  const res = await apiClient.get<ListTranslationScopeChannelsResponse>(`${BASE}/translations/channels`);
+  return res.data;
+}
+
+/**
  * Every sales channel's name in the admin language, by id — for the editor's
  * title and for the channel an orphan belongs to. The picker's own rule: the
  * admin locale, then `en-US`, then any name, then the code. Inactive channels
  * are included; a deleted one is simply absent.
  */
 export async function listSalesChannelNames(language: string): Promise<Map<string, string>> {
-  const res = await apiClient.get<SalesChannelListResponse>('/api/v1/admin/sales-channels?pageSize=200&activeOnly=false');
+  const channels = await listTranslationScopeChannels();
   const locale = adminLanguageToLocale(language);
   return new Map(
-    res.items.map((channel) => [
+    channels.map((channel) => [
       channel.id,
       channel.name[locale] ?? channel.name['en-US'] ?? Object.values(channel.name)[0] ?? channel.code,
     ]),

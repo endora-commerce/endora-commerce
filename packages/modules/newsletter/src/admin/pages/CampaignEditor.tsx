@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { Data } from '@puckeditor/core';
+import { AlertTriangle } from 'lucide-react';
 import type {
   CampaignDetail,
   CampaignGroupMember,
+  CampaignStatus,
   CampaignTargetType,
   NewsletterCustomField,
   NewsletterTag,
@@ -85,6 +87,16 @@ function tagsForTarget(targetType: CampaignTargetType, tagIds: readonly string[]
   return targetType === 'tag' ? tagIds.slice(0, 1) : [...tagIds];
 }
 
+/** The statuses a campaign can still be sent from — where a missing provider matters. */
+const SENDABLE: ReadonlySet<CampaignStatus> = new Set(['draft', 'scheduled']);
+
+/** What the editor says after *Send*, by the status the campaign came back in (issue #1394). */
+const SEND_NOTICE: Partial<Record<CampaignStatus, string>> = {
+  sent: 'campaign.send.notice.sent',
+  partially_failed: 'campaign.send.notice.partiallyFailed',
+  failed: 'campaign.send.notice.failed',
+};
+
 function asData(content: Record<string, unknown> | undefined): Data {
   if (!content || typeof content !== 'object') return emptyData;
   return content as Data;
@@ -141,6 +153,10 @@ export function CampaignEditor(): React.ReactElement {
   const [sendTarget, setSendTarget] = useState<CampaignDetail | null>(null);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  // Issue #1394 — whether a send would be refused for want of a provider;
+  // `null` until known, and left unknown when it cannot be read (the send
+  // itself still checks).
+  const [providerConfigured, setProviderConfigured] = useState<boolean | null>(null);
 
   useEffect(() => {
     newsletterClient.listTags().then((r) => setTags(r.items)).catch(() => undefined);
@@ -153,6 +169,10 @@ export function CampaignEditor(): React.ReactElement {
       .then((r) => setSubscribers(r.items.map((s) => ({ id: s.id, email: s.email }))))
       .catch(() => undefined)
       .finally(() => setSubscribersLoading(false));
+    Promise.resolve()
+      .then(() => newsletterClient.getProvider())
+      .then((provider) => setProviderConfigured(provider.configured))
+      .catch(() => undefined);
     if (!isNew && id) {
       newsletterClient
         .getCampaignGroup(id)
@@ -235,7 +255,7 @@ export function CampaignEditor(): React.ReactElement {
       const sent = await newsletterClient.sendCampaign(target.id, target.version);
       setCampaign(sent);
       setSendTarget(null);
-      status.show(t(sent.status === 'sent' ? 'campaign.send.notice.sent' : 'campaign.send.notice.queued'));
+      status.show(t(SEND_NOTICE[sent.status] ?? 'campaign.send.notice.queued'));
     } catch (err) {
       // The error stays in the dialog, next to the button that will retry it.
       setSendError(err instanceof ApiError ? err.envelope.error.message : t('campaign.send.failed'));
@@ -347,6 +367,17 @@ export function CampaignEditor(): React.ReactElement {
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+      {canWrite && providerConfigured === false && (isNew || (campaign !== null && SENDABLE.has(campaign.status))) ? (
+        <Alert variant="warning">
+          <AlertTriangle className="size-4" aria-hidden="true" />
+          <AlertDescription>
+            {t('campaign.provider.missing')}{' '}
+            <Link to="/settings?group=newsletter" className="underline underline-offset-2">
+              {t('campaign.provider.missingLink')}
+            </Link>
+          </AlertDescription>
         </Alert>
       ) : null}
       {/*

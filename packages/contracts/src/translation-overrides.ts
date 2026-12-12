@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { isoDateTimeSchema } from './common.js';
 import { dataEnvelope } from './envelopes.js';
 import { TranslationLanguageSchema, type TranslationLanguage } from './platform-language.js';
+import { SalesChannelCodeSchema, SalesChannelNameSchema } from './sales-channels.js';
 import { PLURAL_CATEGORIES, TRANSLATION_FINDING_CODES, TRANSLATION_FORM_MAX_CHARACTERS } from './translation-messages.js';
 
 // ---------------------------------------------------------------------------
@@ -292,6 +293,23 @@ export const TranslationLanguageEntrySchema = z.object({
 export type TranslationLanguageEntry = z.infer<typeof TranslationLanguageEntrySchema>;
 
 export const ListTranslationLanguagesResponseSchema = dataEnvelope(z.array(TranslationLanguageEntrySchema));
+
+/**
+ * One channel of the editor's Scope picker — `GET /api/v1/admin/i18n/translations/channels`,
+ * behind `translations:read` (FR-022). Every channel, inactive ones included: the picker
+ * offers only the active ones as a scope, and names an inactive one for an override it
+ * still holds. No other channel setting is served here.
+ */
+export const TranslationScopeChannelSchema = z.object({
+  id: z.string().uuid(),
+  code: SalesChannelCodeSchema,
+  name: SalesChannelNameSchema,
+  active: z.boolean(),
+});
+export type TranslationScopeChannel = z.infer<typeof TranslationScopeChannelSchema>;
+
+export const ListTranslationScopeChannelsResponseSchema = dataEnvelope(z.array(TranslationScopeChannelSchema));
+export type ListTranslationScopeChannelsResponse = z.infer<typeof ListTranslationScopeChannelsResponseSchema>;
 
 // ---------------------------------------------------------------------------
 // Storefront surface

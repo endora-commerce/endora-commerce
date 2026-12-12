@@ -2118,10 +2118,20 @@ never a custom role's name or description.
 - **`organization.sales_rep_assign`**, **`.sales_rep_unassign`** — the
   representative by id. Assigning a representative already assigned, or
   removing one who is not, changes nothing and records nothing.
-- **`customer_account.admin_create`**, **`.admin_profile_update`**,
-  **`.admin_remove`** — the member's role by id, its roll-up, e-mail-confirmed
-  and two-factor flags and, after a change, the names of what changed (`email`,
-  `firstName`, `lastName`, …).
+- **`customer_account.admin_create`** — the member's role by id, whether its
+  address is confirmed, and the names of the fields (`email`, `firstName`,
+  `lastName`, …) and custom fields it was created with.
+- **`customer_account.update_profile`** — a member's profile edit: the names of
+  the fields that changed (`email`, `firstName`, `lastName`,
+  `emailVerifiedAt`), never their values. One entry per edit, written in the
+  edit's transaction and naming the operator. Before 0.115.0 the screen also
+  wrote a second entry, `customer_account.admin_profile_update`, which is no
+  longer recorded.
+- **`customer_account.remove_member`** — a member's removal, recorded against
+  the Organization: the member by id and its role by id and kind. One entry per
+  removal, written in the removal's transaction. Before 0.115.0 the screen also
+  wrote a second entry against the member, `customer_account.admin_remove`,
+  which is no longer recorded.
 - **`customer_account.set_subtree_rollup`** — the member's roll-up flag before
   and after.
 - **`organization_invitation.create`**, **`.revoke`** — the invitation's id and
