@@ -4,7 +4,7 @@ import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-
 import { calendarDateSchema, isoDateTimeSchema } from './common.js';
 import { customFieldFiltersQueryParamSchema, customFieldValuesSchema } from './custom-fields.js';
 import { dataEnvelope } from './envelopes.js';
-import type { SupportedLanguage } from './platform-language.js';
+import type { TranslationLanguage } from './platform-language.js';
 import { RecordReferenceSchema } from './record-references.js';
 
 /**
@@ -1604,7 +1604,7 @@ export interface TaskContextDescriptor {
    * rather than a sentence (a Project stores the responsible Role) answers it
    * here. Without this method the note is shown as it is stored.
    */
-  renderNote?(note: string, language: SupportedLanguage): Promise<string>;
+  renderNote?(note: string, language: TranslationLanguage): Promise<string>;
   /**
    * Which of these contexts still exist, and the group ids each has now —
    * regardless of who may see them. Called by `tasks` only under the system

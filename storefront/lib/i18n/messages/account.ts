@@ -14,8 +14,8 @@ import { defineMessages } from './define';
  *
  * Counted sentences carry one key per `Intl.PluralRules` category Polish uses
  * (`one` / `few` / `many` / `other`), as `lineGroups.summary.items.*` does;
- * English writes the same sentence for its three non-`one` forms. `pluralKey`
- * in `lib/account/labels.tsx` picks the form.
+ * English writes the same sentence for its three non-`one` forms. `t.plural`
+ * (`../messages`) reads the group and picks the form.
  *
  * Code labels (`account.paymentStatus.<code>`, `account.cartStatus.<code>`, …) are read
  * through `codeLabel`, which shows the raw code for a value this catalogue does

@@ -3,7 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   TASKS_EVENTS,
-  type SupportedLanguage,
+  type TranslationLanguage,
   type TaskStatusCategory,
   type TaskStatusChangeBody,
   type TaskStatusChangedEvent,
@@ -110,7 +110,7 @@ export class TaskTransitionService {
   async apply(
     id: string,
     body: TaskStatusChangeBody | TaskStatusMoveInput,
-    language: SupportedLanguage,
+    language: TranslationLanguage,
     caller: CallerOptions = {},
   ): Promise<AppliedTaskTransition> {
     const row = await this.deps.access.loadVisible(id);

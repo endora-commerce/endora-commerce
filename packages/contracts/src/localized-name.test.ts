@@ -1,11 +1,67 @@
 import { describe, expect, it } from 'vitest';
-import { pickLocalized } from './localized-name.js';
+import { operatorTextIn, pickLocalized, pickOperatorText } from './localized-name.js';
 
 /**
- * Feature 155 (D3/D4) — the one picker that names a product in a language. Every
- * minimum refusal passes it the language the error sentence is written in, so the
- * name and the sentence never disagree.
+ * Issue #2437 — operator content stored per language (a custom field's label, a
+ * status's name), read for any enabled translation language. The order is the
+ * exact key, a key of the same primary language, the record's own default (text
+ * the operator chose, usually the shop's main language), then English. Never a
+ * third language.
  */
+describe('operatorTextIn', () => {
+  it('takes the exact key and says so', () => {
+    expect(operatorTextIn({ en: 'Trade fair', pl: 'Targi' }, 'pl')).toEqual({ language: 'pl', text: 'Targi' });
+  });
+
+  it('matches a key of the same primary language, either way round', () => {
+    expect(operatorTextIn({ 'de-AT': 'Messe', en: 'Trade fair' }, 'de')).toEqual({ language: 'de-AT', text: 'Messe' });
+    expect(operatorTextIn({ de: 'Messe', en: 'Trade fair' }, 'de-AT')).toEqual({ language: 'de', text: 'Messe' });
+  });
+
+  it('falls back to en, then a key of primary language en, for a record with no default of its own', () => {
+    expect(operatorTextIn({ en: 'Trade fair', pl: 'Targi' }, 'de')).toEqual({ language: 'en', text: 'Trade fair' });
+    expect(operatorTextIn({ 'en-GB': 'Trade fair', pl: 'Targi' }, 'de')).toEqual({ language: 'en-GB', text: 'Trade fair' });
+  });
+
+  it('never answers a third language', () => {
+    expect(operatorTextIn({ pl: 'Targi' }, 'de')).toBeNull();
+  });
+
+  it('skips blank values', () => {
+    expect(operatorTextIn({ de: '  ', en: 'Trade fair' }, 'de')).toEqual({ language: 'en', text: 'Trade fair' });
+    expect(operatorTextIn({ de: '', en: '' }, 'de')).toBeNull();
+  });
+
+  it('answers null for no texts', () => {
+    expect(operatorTextIn(null, 'de')).toBeNull();
+    expect(operatorTextIn(undefined, 'de')).toBeNull();
+    expect(operatorTextIn({}, 'de')).toBeNull();
+  });
+});
+
+describe('pickOperatorText', () => {
+  it('answers the text in the language, or in its primary language', () => {
+    expect(pickOperatorText({ en: 'Trade fair', pl: 'Targi' }, 'pl', 'Targi (domyślnie)')).toBe('Targi');
+    expect(pickOperatorText({ 'de-AT': 'Messe' }, 'de', 'Targi (domyślnie)')).toBe('Messe');
+  });
+
+  it('answers the record default before English', () => {
+    expect(pickOperatorText({ en: 'Trade fair', pl: 'Targi' }, 'de', 'Targi (domyślnie)')).toBe('Targi (domyślnie)');
+    expect(pickOperatorText({ en: 'Trade fair' }, 'pl', 'Targi (domyślnie)')).toBe('Targi (domyślnie)');
+  });
+
+  it('answers English only when the record has no default', () => {
+    expect(pickOperatorText({ en: 'Trade fair', pl: 'Targi' }, 'de', '')).toBe('Trade fair');
+    expect(pickOperatorText({ en: 'Trade fair' }, 'de', null)).toBe('Trade fair');
+    expect(pickOperatorText({ en: 'Trade fair' }, 'de', '   ')).toBe('Trade fair');
+  });
+
+  it('never answers a third language, and answers the empty string when nothing fits', () => {
+    expect(pickOperatorText({ pl: 'Targi' }, 'de', null)).toBe('');
+    expect(pickOperatorText(null, 'de', undefined)).toBe('');
+  });
+});
+
 describe('pickLocalized', () => {
   const name = { en: 'Anchor', pl: 'Kotwa' };
 

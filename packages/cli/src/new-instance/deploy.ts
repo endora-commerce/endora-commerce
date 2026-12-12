@@ -245,6 +245,9 @@ const BACKEND_ENVIRONMENT: readonly string[] = [
   '  SALES_CHANNEL_HOST_MAP: ${SALES_CHANNEL_HOST_MAP}',
   '  SMTP_URL: ${SMTP_URL}',
   '  SMTP_FROM: ${SMTP_FROM}',
+  '  # Exactly `console` writes mail to the log on purpose. A production backend',
+  '  # with neither this nor SMTP_URL refuses to boot.',
+  '  MAIL_DRIVER: ${MAIL_DRIVER}',
 ];
 
 /**
@@ -1186,10 +1189,20 @@ const RUNTIME_INPUTS: readonly RuntimeInput[] = [
   },
   {
     name: 'SMTP_URL',
-    meaning: 'Where mail goes. Empty falls back to a console mailer that delivers nothing.',
+    meaning:
+      'Where mail goes. Empty, a production backend refuses to boot unless MAIL_DRIVER is ' +
+      '`console`.',
     example: '',
   },
   { name: 'SMTP_FROM', meaning: 'The From address on that mail.', example: 'no-reply@example.com' },
+  {
+    name: 'MAIL_DRIVER',
+    meaning:
+      'Leave empty. Exactly `console` writes every e-mail to the log instead of delivering ' +
+      'it, for an instance that must not send mail; with neither this nor SMTP_URL a ' +
+      'production backend refuses to boot.',
+    example: '',
+  },
   { name: 'LOG_LEVEL', meaning: 'How much the backend says.', example: 'info' },
 ];
 

@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from 'react';
 import type { CustomerCustomField } from '@endora-commerce/contracts';
-import { tForLocale } from '../../lib/i18n/messages';
 import {
   ACCOUNT_CUSTOM_FIELDS_GROUP,
   IDLE_ACCOUNT_CUSTOM_FIELDS,
@@ -19,6 +18,7 @@ import {
 } from '../../lib/account/organization-custom-fields';
 import { CustomFieldInputs } from '../auth/CustomFieldInputs';
 import { CartSubmitButton } from '../CartSubmitButton';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * Issue #2067 — the edit form of the company page's custom fields
@@ -51,7 +51,7 @@ export function OrganizationCustomFieldsForm({
   fields: readonly CustomerCustomField[];
   locale: string;
 }): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const [state, formAction] = useActionState(action, IDLE_ACCOUNT_CUSTOM_FIELDS);
   const formRef = useRef<HTMLFormElement>(null);
   const regionRef = useRef<HTMLDivElement>(null);

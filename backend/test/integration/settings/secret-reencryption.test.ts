@@ -50,6 +50,8 @@ describe('re-encrypting stored values under the current key', () => {
   let settingsKey: string;
   let mfaKey: string;
   const credentialCode = `reencrypt-it-${randomUUID().slice(0, 8)}`;
+  const credentialId = randomUUID();
+  const credentialAt = { configurationId: credentialId, field: 'apiKey' } as const;
   const enrolmentSubject = randomUUID();
   const enrolmentId = randomUUID();
   let channelId: string;
@@ -104,11 +106,12 @@ describe('re-encrypting stored values under the current key', () => {
 
     em.persist(
       em.create(CredentialConfiguration, {
+        id: credentialId,
         code: credentialCode,
         name: 'Re-encryption fixture',
         typeCode: 'llm',
         providerCode: 'fixture',
-        values: { apiKey: encryptCredentialValue('sk-under-old', OLD_KEY), model: 'm' },
+        values: { apiKey: encryptCredentialValue('sk-under-old', credentialAt, OLD_KEY), model: 'm' },
       }),
     );
     const enc = new SecretCipher(OLD_KEY).encrypt('JBSWY3DPEHPK3PXP', { enrolmentId });
@@ -209,7 +212,15 @@ describe('re-encrypting stored values under the current key', () => {
     });
     expect(first.unreadable.filter((line) => line.includes(credentialCode))).toEqual([]);
     const row = await h.em().findOneOrFail(CredentialConfiguration, { code: credentialCode });
-    expect(decryptCredentialValue(row.values['apiKey'], settingsKey, [])).toBe('sk-under-old');
+    expect(row.values['apiKey']).toMatchObject({ v: 2, kid: first.keyId });
+    expect(decryptCredentialValue(row.values['apiKey'], credentialAt, settingsKey, [])).toBe('sk-under-old');
+    expect(() =>
+      decryptCredentialValue(
+        row.values['apiKey'],
+        { configurationId: randomUUID(), field: 'apiKey' },
+        settingsKey,
+      ),
+    ).toThrow();
     expect(row.values['model']).toBe('m');
 
     const second = await reencryptCredentialSecrets(h.em(), {

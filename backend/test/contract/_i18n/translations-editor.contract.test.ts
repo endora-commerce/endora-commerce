@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   GetTranslationEntryResponseSchema,
+  ListTranslationScopeChannelsResponseSchema,
   ListTranslationsResponseSchema,
   PutTranslationOverrideResponseSchema,
   TranslationSummaryResponseSchema,
@@ -193,6 +194,36 @@ describe('the translations editor API (spec 206 WP-3)', () => {
       const text = JSON.stringify(res.body);
       expect(text).toContain('translations:read');
       expect(text).toContain('translations:write');
+    });
+  });
+
+  describe('the scope picker’s channels (FR-022, US2)', () => {
+    const url = `${BASE}/translations/channels`;
+
+    it('serves every channel, active and inactive, to a role holding translations:read alone', async () => {
+      const res = await call('GET', url, READER);
+      expect(res.status).toBe(200);
+      const body = ListTranslationScopeChannelsResponseSchema.parse(res.body);
+      const live = body.data.find((channel) => channel.id === liveChannel);
+      const off = body.data.find((channel) => channel.id === inactiveChannel);
+      expect(live).toEqual({ id: liveChannel, code: `tr_live_${stamp}`, name: { en: `tr_live_${stamp}` }, active: true });
+      expect(off).toEqual({ id: inactiveChannel, code: `tr_off_${stamp}`, name: { en: `tr_off_${stamp}` }, active: false });
+      // Nothing beyond what the picker shows: no languages, currencies, theme or access settings.
+      for (const channel of res.body['data'] as Array<Record<string, unknown>>) {
+        expect(Object.keys(channel).sort()).toEqual(['active', 'code', 'id', 'name']);
+      }
+    });
+
+    it('serves the same list to a role holding translations:read and translations:write', async () => {
+      const res = await call('GET', url, WRITER);
+      expect(res.status).toBe(200);
+      expect((res.body['data'] as Array<{ id: string }>).map((channel) => channel.id)).toEqual(
+        expect.arrayContaining([liveChannel, inactiveChannel]),
+      );
+    });
+
+    it('refuses a role without translations:read', async () => {
+      expect((await call('GET', url, NO_ROLE)).status).toBe(403);
     });
   });
 

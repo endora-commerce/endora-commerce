@@ -6,7 +6,7 @@ import {
   type ProjectTemplateBody,
   type ProjectTemplateDetail,
   type ProjectTemplateSummary,
-  type SupportedLanguage,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -47,7 +47,7 @@ export interface TemplateServiceDeps {
   emFactory: () => EntityManager;
   commandBus: CommandBus;
   /** `_i18n`'s resolver over this module's bundles — a duplicate's name in the reader's language. */
-  translate: (key: string, language: SupportedLanguage, params?: Record<string, string | number>) => Promise<string>;
+  translate: (key: string, language: TranslationLanguage, params?: Record<string, string | number>) => Promise<string>;
 }
 
 /** A Template's whole graph as the copy into a Project reads it (R-7). */
@@ -288,7 +288,7 @@ export class TemplateService {
   }
 
   /** `POST /projects/templates/:id/duplicate` — an independent copy, active, named "<name> (copy)" in the reader's language. */
-  async duplicate(id: string, language: SupportedLanguage): Promise<ProjectTemplateDetail> {
+  async duplicate(id: string, language: TranslationLanguage): Promise<ProjectTemplateDetail> {
     const source = await readTemplateGraph(this.deps.emFactory(), id);
     if (!source) throw templateNotFound();
     const name = (await this.deps.translate('templates.copyName', language, { name: source.name })).slice(

@@ -37,6 +37,7 @@ import type { MigrationClass, MigrationRegistryEntry } from '@endora-commerce/pl
 import { Migration20260507T091405I18nAdminI18nInit } from '@endora-commerce/mod-i18n/migrations';
 import { Migration20261209T171345I18nTranslationOverrides } from '@endora-commerce/mod-i18n/migrations';
 import { Migration20261210T060732I18nTranslationOverrideEditor } from '@endora-commerce/mod-i18n/migrations';
+import { Migration20261210T083701I18nTranslationCatalogueSnapshots } from '@endora-commerce/mod-i18n/migrations';
 
 // ── admin_actions ───────────────────────────────────────────────────────────
 import { Migration20260507T142354AdminActionsInit } from '@endora-commerce/mod-admin-actions/migrations';
@@ -512,6 +513,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('_i18n', Migration20260507T091405I18nAdminI18nInit),
   migration('_i18n', Migration20261209T171345I18nTranslationOverrides),
   migration('_i18n', Migration20261210T060732I18nTranslationOverrideEditor),
+  migration('_i18n', Migration20261210T083701I18nTranslationCatalogueSnapshots),
 
   // ── admin_actions ───────────────────────────────────────────────────────────
   migration('admin_actions', Migration20260507T142354AdminActionsInit),
