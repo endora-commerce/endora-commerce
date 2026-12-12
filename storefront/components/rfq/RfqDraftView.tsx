@@ -27,7 +27,6 @@ import type { CreateRfqLine } from '../../lib/api/rfq';
 import { belowMinimumText } from '../../lib/cartMinimum';
 import { formatCount, minimumStatement } from '../../lib/orderMinimum';
 import { format } from '../../lib/i18n/format';
-import { pluralKey } from '../../lib/i18n/plural';
 import { LocalizedLink, LocalizedAnchor } from '../../lib/i18n/localized-link';
 import { tForLocale, type Translator } from '../../lib/i18n/messages';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
@@ -660,14 +659,12 @@ export function strings(locale: string, t: Translator = tForLocale(locale)): Str
     home: t('nav.home'),
     breadcrumbLabel: t('commerce.common.breadcrumb'),
     heading: t('commerce.rfqDraft.heading'),
-    subheading: (n) =>
-      format(t(pluralKey('commerce.rfqDraft.subheading', n, locale)), { count: formatCount(n, locale) }),
+    subheading: (n) => t.plural('commerce.rfqDraft.subheading', n),
     empty: t('commerce.rfqDraft.empty'),
     browseCatalog: t('commerce.common.browseCatalog'),
     myRequests: t('commerce.rfqDraft.myRequests'),
     cardHeading: t('commerce.rfqDraft.cardHeading'),
-    itemCount: (n) =>
-      format(t(pluralKey('lineGroups.summary.items', n, locale)), { count: formatCount(n, locale) }),
+    itemCount: (n) => t.plural('lineGroups.summary.items', n),
     continueShopping: t('commerce.common.continueShopping'),
     clearAll: t('commerce.rfqDraft.clearAll'),
     summaryHeading: t('commerce.common.summary'),

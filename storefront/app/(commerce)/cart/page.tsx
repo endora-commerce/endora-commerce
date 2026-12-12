@@ -57,10 +57,8 @@ import { readMoney, writeAmount, writeCurrency } from '../../../lib/url-typed-va
 import { droppedBelowMinimumReason } from '../../../lib/batchReport';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { format } from '../../../lib/i18n/format';
-import { pluralKey } from '../../../lib/i18n/plural';
 import { shoppingListDisplayName } from '../../../lib/shopping-list-name';
 import { formatMoney } from '../../../lib/i18n/money';
-import { formatCount } from '../../../lib/orderMinimum';
 import { localeRedirect } from '../../../lib/i18n/navigation';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
 
@@ -760,7 +758,7 @@ function STRINGS(locale: string): {
     // Issue #751 — "ready for checkout" only when it is: the subheading
     // follows the state `primaryCta` answers.
     subheading: (n: number, primaryCta: CartPrimaryCtaState) =>
-      format(t(pluralKey(SUBHEADING_BY_CTA[primaryCta], n, locale)), { count: formatCount(n, locale) }),
+      t.plural(SUBHEADING_BY_CTA[primaryCta], n),
     empty: t('commerce.cart.empty'),
     unavailable: {
       heading: t('commerce.cart.unavailable.heading'),
@@ -768,8 +766,7 @@ function STRINGS(locale: string): {
     },
     browseCatalog: t('commerce.common.browseCatalog'),
     cardHeading: t('nav.cart'),
-    itemCount: (n: number) =>
-      format(t(pluralKey('lineGroups.summary.items', n, locale)), { count: formatCount(n, locale) }),
+    itemCount: (n: number) => t.plural('lineGroups.summary.items', n),
     continueShopping: t('commerce.common.continueShopping'),
     taxesNote: t('commerce.cart.taxesNote'),
     breadcrumbs: { label: t('commerce.common.breadcrumb'), home: t('nav.home'), cart: t('nav.cart') },
@@ -795,8 +792,7 @@ function STRINGS(locale: string): {
       failed: t('cart.line.updateFailed'),
     },
     totals: {
-      subtotalLabel: (n: number) =>
-        format(t(pluralKey('commerce.cart.totals.subtotal', n, locale)), { count: formatCount(n, locale) }),
+      subtotalLabel: (n: number) => t.plural('commerce.cart.totals.subtotal', n),
       discountLabel: (code: string | null) =>
         code ? format(t('commerce.common.discountWithCode'), { code }) : t('commerce.common.discount'),
       grandTotalLabel: t('commerce.common.total'),
