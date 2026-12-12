@@ -1,0 +1,8 @@
+{
+  "order.title": "Zamówienie",
+  "order.lines.one": "{count} pozycja",
+  "order.lines.few": "{count} pozycje",
+  "order.lines.many": "{count} pozycji",
+  "order.lines.other": "{count} pozycji",
+  "taken.target": "Cel"
+}

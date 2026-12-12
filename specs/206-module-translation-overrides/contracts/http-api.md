@@ -77,3 +77,55 @@ client bundle.
 `surface, namespace, key, form, language, channel, reference, current, override`. One Command per
 changed row, `i18n.translation_override.imported`, inside one batch; the dry run returns every
 finding per row and writes nothing; a real run refuses the whole file if any row has an error.
+
+**As built (#2425).** The shapes are `packages/contracts/src/translation-overrides.ts` § CSV.
+
+- **Export** — query `ExportTranslationsQuerySchema` (the list's, without `page`/`pageSize`; the
+  admin sends the edited language only). Columns, in order (`TRANSLATION_CSV_COLUMNS`):
+  `surface, namespace, key, form, language, channel, placeholders, reference, current, override,
+  status, revision` — `placeholders`, `status` and `revision` added to the planned set so a
+  translator sees what a text may use and the import can check concurrency. One row per key, form
+  the language requires (`other` for a message), language and scope; orphaned overrides are not
+  exported. UTF-8 with a BOM; `Content-Disposition: attachment;
+  filename="translations-<language|all>-<instance|channel-<id>>.csv"`; `Cache-Control: no-store`.
+  Cells that a spreadsheet would read as a formula (leading `=`, `+`, `-`, `@`, tab, CR, after any
+  run of apostrophes) get one leading apostrophe; the import drops exactly one, so every text
+  round-trips byte for byte.
+- **Import** — body `text/csv` or a JSON string (the admin client sends JSON). Required header
+  columns `TRANSLATION_CSV_IMPORT_COLUMNS` (`surface, namespace, key, form, language, channel,
+  override, revision`); the others may be missing or edited. File refusals answer
+  `VALIDATION_FAILED` with `details.code` ∈ `TRANSLATION_CSV_FILE_REFUSALS`: 413 `csv_too_large`,
+  413 `csv_too_many_rows` (more than `TRANSLATION_CSV_MAX_ROWS` = 5,000 rows with an override,
+  `details.maxRows`), 400 `csv_encoding` (the decoded body holds U+FFFD: the bytes were not
+  UTF-8; the admin sends the file's text as read, so the server's check covers it), 400
+  `csv_empty` / `csv_columns_missing` / `csv_columns_duplicate` (+ `details.columns`). The
+  separator is a comma, or a semicolon when the header row has semicolons and no comma. Rows
+  whose `override` is empty or only spaces are skipped (an import never deletes). A channel id
+  compares in lower case. Each finding names its `column` and its scope (`salesChannelId`,
+  `null` for the instance). Rows are grouped per override
+  and validated with `validateOverride` against the English source; row refusals are
+  `TRANSLATION_IMPORT_ROW_CODES`. Row numbers are a spreadsheet's (header = 1).
+- **Surfaces** — both, since WP-7: the export writes the list of the surface it is asked for, and
+  an import row's `surface` picks the catalogue its key, English source and stored override come
+  from. A `surface` cell naming neither is `SURFACE_UNSUPPORTED`. A storefront write posts the
+  storefront's cache tags after the commit, once per language and scope.
+- **Concurrency** — `revision` must equal the stored override's revision, or be empty when none is
+  stored; otherwise `VERSION_CONFLICT` on that row. An override whose stored forms equal the file's
+  counts as unchanged and is never refused for its revision.
+- **Reply** — `ImportTranslationsResponseSchema`: `{ dryRun, applied, rowsRead, overridesChanged,
+  overridesUnchanged, rowsWithErrors, findings }`. A real run with any error answers 422
+  `TRANSLATION_OVERRIDE_INVALID`, `details.findings` = the error findings
+  (`ImportTranslationsRefusedDetailsSchema`); no new error code.
+- **Write** — a parent `i18n.translation_import.batch` Command (not audited itself) runs one
+  `i18n.translation_override.imported` child per changed override in one transaction; each child's
+  after-state carries the shared `importId`. Snapshot publishes and status derivation run once per
+  namespace/language/scope after the commit.
+- **Write, set-based (review of #2456)** — the parent reads and locks every named override in one
+  statement per 1,000 rows, checks the revisions, and inserts and updates the rows set-based. The
+  `.imported` children then record the state the parent wrote: each is still one Command with its
+  own audit entry, hooks and outbox rows, but writes nothing itself. The global
+  `translation_override_revision` is bumped **once, last**, so the import's overrides share one
+  revision and the counter row is locked only until the commit. Measured on a 5,000-row file
+  (4,973 overrides): 18.2 s before and 1.2–1.6 s after, and an editor save issued during the
+  import waited 16.6 s before and 0.6 s after. A channel row inherits the instance text the same
+  file writes, wherever the two rows stand in the file.

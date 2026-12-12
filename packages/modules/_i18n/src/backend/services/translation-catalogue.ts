@@ -5,6 +5,7 @@ import {
   parseMessage,
   requiredCategories,
   splitPluralKey,
+  type ExportTranslationsQuery,
   type ListTranslationsQuery,
   type TranslationBundleEntries,
   type TranslationEntry,
@@ -189,8 +190,32 @@ export class TranslationCatalogue {
 
   /** The rows of the list, filtered, searched and paged (FR-020, FR-021). */
   async list(query: ListTranslationsQuery): Promise<TranslationListPage> {
-    const empty = { items: [], total: 0, page: query.page, pageSize: query.pageSize };
-    if (query.surface !== this.surface) return empty;
+    const rows = await this.filtered(query, true);
+    const start = (query.page - 1) * query.pageSize;
+    return {
+      items: rows.slice(start, start + query.pageSize).map((entry) => entry.row),
+      total: rows.length,
+      page: query.page,
+      pageSize: query.pageSize,
+    };
+  }
+
+  /**
+   * Every row of the filtered list, unpaged, each with the English defaults
+   * of its key — what the CSV export writes (WP-9, FR-070). Orphans are left
+   * out: their key, module or channel is gone, so a file could not bring them
+   * back.
+   */
+  async exportRows(query: ExportTranslationsQuery): Promise<Array<{ row: TranslationRow; english: Forms }>> {
+    return (await this.filtered(query, false)).map((entry) => ({ row: entry.row, english: entry.english ?? {} }));
+  }
+
+  /** The filtered rows, in list order; orphan rows last, when asked for. */
+  private async filtered(
+    query: ExportTranslationsQuery,
+    withOrphans: boolean,
+  ): Promise<Array<{ row: TranslationRow; english: Forms | null }>> {
+    if (query.surface !== this.surface) return [];
     const languages = query.languages ?? [...this.deps.enabledLanguages()];
     const namespaces = query.namespace === undefined ? undefined : new Set(query.namespace);
     const channelId = query.scope === 'instance' ? null : query.scope;
@@ -202,25 +227,24 @@ export class TranslationCatalogue {
     const keys = this.keysOf(loaded.snapshots, namespaces);
     const needle = query.q?.toLowerCase();
     const filter = query.filter;
-    const rows: TranslationRow[] = [];
+    const rows: Array<{ row: TranslationRow; english: Forms | null }> = [];
     for (const key of keys) {
       const row = this.rowOf(key, languages, channelId, loaded);
       if (needle !== undefined && needle !== '' && !matches(row, needle)) continue;
       if (filter !== undefined && !this.passes(row, key, filter, channelId, loaded)) continue;
-      rows.push(row);
+      rows.push({ row, english: defaultFormsOf(key, loaded.snapshots.get('en')?.bundles.get(key.namespace) ?? {}) });
     }
     // Orphans with no ordinary row (their key, module or channel is gone):
     // listed so they can be opened and deleted. Every channel's are listed at
     // the instance scope under `status:orphaned`.
-    if (filter === undefined || filter === 'overridden' || filter === 'status:orphaned') {
+    if (withOrphans && (filter === undefined || filter === 'overridden' || filter === 'status:orphaned')) {
       const everyChannel = channelId === null && filter === 'status:orphaned';
       for (const row of await this.orphanRows(languages, channelId, everyChannel, namespaces, loaded.snapshots)) {
         if (needle !== undefined && needle !== '' && !matches(row, needle)) continue;
-        rows.push(row);
+        rows.push({ row, english: null });
       }
     }
-    const start = (query.page - 1) * query.pageSize;
-    return { items: rows.slice(start, start + query.pageSize), total: rows.length, page: query.page, pageSize: query.pageSize };
+    return rows;
   }
 
   /** One row, for the answer to a write; `null` when the key is not in the catalogue. */

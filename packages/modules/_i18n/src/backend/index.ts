@@ -1,3 +1,4 @@
+import { dirname } from 'node:path';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
 import {
@@ -16,6 +17,7 @@ import {
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { registerI18nAdminRoutes } from './routes.admin.js';
 import { registerTranslationEditorRoutes } from './routes.translations.js';
+import { registerTranslationCsvRoutes } from './routes.translations-csv.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import type { TranslationSurface } from '@endora-commerce/contracts';
@@ -24,6 +26,8 @@ import { StorefrontCatalogue, catalogueSnapshotTable } from './services/storefro
 import { storefrontRevalidationTags } from './services/storefront-delta.js';
 import { TranslationCatalogue, type CatalogueOverrideRow } from './services/translation-catalogue.js';
 import { TranslationOverrideCommands } from './services/translation-override-commands.js';
+import { TranslationCsv } from './services/translation-csv.js';
+import { KeyRenamer, type KeyRenameSource } from './services/key-renames.js';
 import { I18nService } from './services/i18n-service.js';
 import {
   collectOverlayOverrides,
@@ -143,8 +147,12 @@ export interface AdminI18nCradle {
   readonly storefrontCatalogue: StorefrontCatalogue;
   /** Spec 206 WP-7 — posts the storefront's cache tags after a storefront change (internal). */
   readonly i18nStorefrontRevalidator: StorefrontRevalidator;
-  /** Spec 206 WP-3 — the five override Commands (internal). */
+  /** Spec 206 WP-3 — the override Commands (internal). */
   readonly translationOverrideCommands: TranslationOverrideCommands;
+  /** Spec 206 WP-9 — the CSV export and import (internal). */
+  readonly translationCsv: TranslationCsv;
+  /** Spec 206 WP-9 — declared key renames, applied on reconcile (internal). */
+  readonly keyRenamer: KeyRenamer;
   readonly commandBus: CommandBus;
 }
 
@@ -331,6 +339,44 @@ export function registerModule(ctx: ModuleContext): void {
           }),
       )
       .singleton(),
+    translationCsv: ctx
+      .asFunction(
+        ({
+          emFactory,
+          translationCatalogue,
+          storefrontTranslationCatalogue,
+          translationLanguages,
+          translationOverrideCommands,
+        }: AdminI18nCradle) =>
+          new TranslationCsv({
+            catalogueFor: (surface) => (surface === 'storefront' ? storefrontTranslationCatalogue : translationCatalogue),
+            readOverrides: (surface, filter) => readOverrideRows(emFactory(), surface, filter),
+            isLanguageEnabled: (language) => translationLanguages.isEnabled(language),
+            isChannelActive: (id) => isChannelActive(ctx, id),
+            apply: (changes, actorId) => translationOverrideCommands.importBatch(changes, actorId),
+          }),
+      )
+      .singleton(),
+    keyRenamer: ctx
+      .asFunction(
+        ({ emFactory }: AdminI18nCradle) =>
+          new KeyRenamer({
+            em: emFactory,
+            // A system write (FR-071): the reconcile runs at boot, from the
+            // CLI and from an operator's reload alike, and the move is the
+            // module's declaration, not that operator's. The Commands are
+            // resolved only when something is to move.
+            rename: (move) =>
+              enterSystemScope('i18n: key rename', () => ctx.cradle<AdminI18nCradle>().translationOverrideCommands.rename(move), {
+                entryPoint: 'boot',
+              }),
+            log: {
+              info: (msg) => ctx.log.info({}, msg),
+              warn: (msg) => ctx.log.warn({}, msg),
+            },
+          }),
+      )
+      .singleton(),
   });
 
   ctx.di.providePort(
@@ -370,7 +416,9 @@ export function registerModule(ctx: ModuleContext): void {
               modulePath,
               bundlesDir,
             );
-            // FR-041 — the module's bundles moved: re-derive its overrides.
+            // FR-071 — overrides follow the module's declared renames first,
+            await ctx.cradle<AdminI18nCradle>().keyRenamer.apply([{ moduleId, modulePath, bundlesDir }]);
+            // FR-041 — then the module's bundles moved: re-derive its overrides.
             await afterBundleChange(ctx, { namespace: moduleId });
             return { installed: result.installed };
           },
@@ -464,6 +512,7 @@ export function registerModule(ctx: ModuleContext): void {
       storefrontTranslationCatalogue,
       storefrontCatalogue,
       translationOverrideCommands,
+      translationCsv,
       translationSnapshotStore,
       i18nStorefrontRevalidator,
     } = ctx.cradle<AdminI18nCradle>();
@@ -472,6 +521,15 @@ export function registerModule(ctx: ModuleContext): void {
       catalogues: { platform: translationCatalogue, storefront: storefrontTranslationCatalogue },
       storefrontCatalogue,
       commands: translationOverrideCommands,
+      requireAdmin,
+      resolveAdminContext: adminContextResolver,
+      isLanguageEnabled: (language) => translationLanguages.isEnabled(language),
+      isChannelActive: (id) => isChannelActive(ctx, id),
+    });
+    // Spec 206 WP-9 — its CSV export and import.
+    await registerTranslationCsvRoutes(app, {
+      csv: translationCsv,
+      catalogues: { platform: translationCatalogue, storefront: storefrontTranslationCatalogue },
       requireAdmin,
       resolveAdminContext: adminContextResolver,
       isLanguageEnabled: (language) => translationLanguages.isEnabled(language),
@@ -625,6 +683,17 @@ async function afterBundleChange(ctx: ModuleContext, scope: { namespace?: string
   await ctx.cradle<AdminI18nCradle>().translationSnapshotStore.publishReset();
 }
 
+/** Where each reconciled module's `renames.json` would be. */
+function renameSourcesOf(entries: readonly I18nReconcileEntry[]): KeyRenameSource[] {
+  const sources: KeyRenameSource[] = [];
+  for (const entry of entries) {
+    const bundlesDir = entry.manifest.i18n?.bundlesDir;
+    if (bundlesDir === undefined) continue;
+    sources.push({ moduleId: entry.manifest.id, modulePath: dirname(entry.filePath), bundlesDir });
+  }
+  return sources;
+}
+
 async function runReconcile(ctx: ModuleContext): Promise<I18nReconcileResult> {
   const { lifecycleManifestRegistry, adminI18nService } = ctx.cradle<AdminI18nCradle>();
   const registry = lifecycleManifestRegistry();
@@ -640,8 +709,10 @@ async function runReconcile(ctx: ModuleContext): Promise<I18nReconcileResult> {
   };
   const entries = [...registry.modules.values()];
   const result = await reconcileBundles(entries, adminI18nService, log);
-  // Spec 206 — layer 3 is re-read with the bundles, and the statuses follow.
+  // Spec 206 — layer 3 is re-read with the bundles, the overrides follow the
+  // declared key renames (WP-9), and the statuses follow both.
   ctx.cradle<AdminI18nCradle>().translationSnapshotStore.setOverlaySources(collectOverlayOverrides(entries, log));
+  await ctx.cradle<AdminI18nCradle>().keyRenamer.apply(renameSourcesOf(entries));
   await afterBundleChange(ctx, {});
   return result;
 }

@@ -225,9 +225,15 @@ FR-039, FR-054 · **Breaking**: B-4.
 `csv-codec.ts` — publish it through a port or move it to a shared place; decide in the PR, do not
 copy) · **FRs**: FR-070, FR-071 · US10.
 
-- [ ] T090 [P] [WP-9] [FR-070] Failing tests: export columns and filters; import dry run reports every finding per row and writes nothing; a real import with any error writes nothing; one Command per changed row; 5 MB cap.
-- [ ] T091 [P] [WP-9] [FR-071] Failing tests: `renames.json` moves overrides on reconcile, audited `.renamed`, target missing → left and listed `orphaned`.
-- [ ] T092 [WP-9] Implement routes, codec reuse, rename handling; admin buttons; EN/PL strings; operator docs section; changeset.
+- [x] T090 [P] [WP-9] [FR-070] Failing tests: export columns and filters; import dry run reports every finding per row and writes nothing; a real import with any error writes nothing; one Command per changed row; 5 MB cap.
+- [x] T091 [P] [WP-9] [FR-071] Failing tests: `renames.json` moves overrides on reconcile, audited `.renamed`, target missing → left and listed `orphaned`.
+- [x] T092 [WP-9] Implement routes, codec reuse, rename handling; admin buttons; EN/PL strings; operator docs section; changeset.
+  - As built: the codec moved to `@endora-commerce/contracts` (`csv-codec.ts`), shared by
+    `import_export` and `_i18n`; the columns, concurrency and batch Command are in
+    `contracts/http-api.md` § CSV *As built*; renames in `contracts/ports-and-manifest.md`. Storefront
+    rows were refused (`SURFACE_UNSUPPORTED`) until WP-7 (#2449) served that surface; since it is on
+    `master` they export and import like platform rows, and `SURFACE_UNSUPPORTED` is left for a
+    `surface` cell that names neither.
 
 **Verify**: `pnpm --filter @endora-commerce/mod-i18n run test`;
 `pnpm --filter backend exec vitest run test/integration/_i18n`; `pnpm --filter admin exec vitest run test/modules/_i18n`.

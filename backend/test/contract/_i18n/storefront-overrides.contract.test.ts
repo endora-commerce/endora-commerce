@@ -5,6 +5,9 @@ import {
   ListTranslationsResponseSchema,
   RefreshStorefrontCatalogueResponseSchema,
   StorefrontTranslationOverridesResponseSchema,
+  TRANSLATION_CSV_COLUMNS,
+  parseCsv,
+  serializeCsv,
 } from '@endora-commerce/contracts';
 import {
   setupBackendServer,
@@ -445,6 +448,61 @@ describe('the storefront surface (spec 206 WP-7)', () => {
       const data = StorefrontTranslationOverridesResponseSchema.parse((await delivered(`language=pl&salesChannel=${codeB}`)).body).data;
       expect(data.entries['wp7.nav.home']).toBeUndefined();
       expect(storefront.revalidated.flat()).toContain('i18n:storefront:pl');
+    });
+  });
+
+  describe('the CSV export and import of storefront texts (spec 206 WP-9, once WP-7 serves the surface)', () => {
+    it('exports the storefront rows and imports them back as storefront overrides, posting the cache tags', async () => {
+      await clear();
+      storefront.catalogue = CATALOGUE;
+      const refreshed = await call('POST', `${BASE}/translations/storefront-catalogue/refresh`, { session: WRITER });
+      expect(refreshed.status).toBe(200);
+
+      const exported = await h.app.inject({
+        method: 'GET',
+        url: `${BASE}/translations/export.csv?languages=pl&surface=storefront`,
+        cookies: { b2b_session: READER },
+      });
+      expect(exported.statusCode, exported.body).toBe(200);
+      const rows = parseCsv(exported.body);
+      const header = rows[0]!;
+      const at = (column: string) => header.indexOf(column);
+      const add = rows.find((row) => row[at('key')] === 'wp7.cart.add')!;
+      expect([add[at('surface')], add[at('namespace')], add[at('reference')]]).toEqual(['storefront', 'storefront', 'Add to cart']);
+      expect(rows.slice(1).every((row) => row[at('surface')] === 'storefront')).toBe(true);
+
+      const cells = (fields: Record<string, string>): string[] =>
+        TRANSLATION_CSV_COLUMNS.map(
+          (column) =>
+            ({ surface: 'storefront', namespace: 'storefront', language: 'pl', channel: '', revision: '', ...fields } as Record<string, string>)[column] ?? '',
+        );
+      const file = serializeCsv([
+        [...TRANSLATION_CSV_COLUMNS],
+        cells({ key: 'wp7.cart.add', form: 'other', override: 'Do koszyka' }),
+        cells({ key: 'wp7.nav.home', form: 'other', override: 'Start', channel: channelA }),
+      ]);
+      storefront.revalidated.length = 0;
+      const imported = await h.app.inject({
+        method: 'POST',
+        url: `${BASE}/translations/import?dryRun=false`,
+        cookies: { b2b_session: WRITER },
+        payload: file,
+        headers: { 'content-type': 'text/csv' },
+      });
+      expect(imported.statusCode, imported.body).toBe(200);
+      expect((imported.json() as { data: { overridesChanged: number; findings: unknown[] } }).data).toMatchObject({
+        overridesChanged: 2,
+        findings: [],
+      });
+      const stored = (await h.em().execute(
+        `select "surface", "namespace", "key", "sales_channel_id" from "translation_overrides" where "key" like 'wp7.%' order by "key"`,
+      )) as Array<{ surface: string; namespace: string; key: string; sales_channel_id: string | null }>;
+      expect(stored).toEqual([
+        { surface: 'storefront', namespace: 'storefront', key: 'wp7.cart.add', sales_channel_id: null },
+        { surface: 'storefront', namespace: 'storefront', key: 'wp7.nav.home', sales_channel_id: channelA },
+      ]);
+      expect(storefront.revalidated.flat()).toContain('i18n:storefront:pl');
+      await clear();
     });
   });
 });
