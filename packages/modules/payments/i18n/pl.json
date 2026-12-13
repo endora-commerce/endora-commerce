@@ -8,6 +8,8 @@
   "errors.PAYMENT_ALREADY_PAID.mark_failed": "Płatność {paymentId} jest już opłacona, więc nie można oznaczyć jej jako nieudanej.",
   "errors.PAYMENT_REFUNDED": "Ta płatność została zwrócona, więc nie można jej ponowić.",
   "errors.PAYMENT_SETTLED_OUT_OF_BAND": "To zamówienie jest rozliczane poza bramką płatności, więc nie ma czego ponawiać.",
+  "errors.PAYMENT_REFUND_EXCEEDS_REMAINING": "Zwrot {requested} {currency} przekracza kwotę {maximum} {currency}, którą można jeszcze zwrócić z tej płatności.",
+  "errors.PAYMENT_REFUND_AMOUNT_CHANGED": "Zlecono już zwrot {recorded} {currency}, więc nie można go ponowić z kwotą {requested} {currency}. Ponów go z tą samą kwotą.",
   "settingGroups.payments.name": "Płatności",
   "settingLabels.payments.enabled.name": "Płatności włączone",
   "transactionalEmails.payment_status_changed.name": "Zmiana statusu płatności",

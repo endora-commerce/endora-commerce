@@ -10,6 +10,7 @@ import { Order, Payment } from '../../helpers/package-entities.js';
 import { gatewayRefundRegistryOf } from '../../helpers/package-singletons.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { seedReturnableOrder } from '../returns/helpers.js';
+import { PAYMENT_REFUND_AUDIT_KEYS } from '../../../../packages/modules/payments/src/backend/services/payment-refund-ledger.js';
 
 /**
  * Issue #1630 — `paymentRefundPort` caps a gateway refund at what the order's
@@ -276,6 +277,12 @@ describe('payments — the per-key refund ledger (#1630)', () => {
         [paymentId],
       );
     expect(entries.map((e) => e.action).sort()).toEqual(['payment.refund_claim', 'payment.refund_record']);
+    for (const entry of entries) {
+      for (const state of [entry.state_before, entry.state_after]) {
+        if (state == null) continue;
+        expect(PAYMENT_REFUND_AUDIT_KEYS).toEqual(expect.arrayContaining(Object.keys(state as object)));
+      }
+    }
     const recorded = JSON.stringify(entries);
     expect(recorded).toContain(key);
     expect(recorded).not.toContain('123.45');
