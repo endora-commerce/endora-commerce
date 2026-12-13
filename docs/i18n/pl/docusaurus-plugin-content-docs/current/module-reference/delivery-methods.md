@@ -31,6 +31,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | --- | --- | --- |
 | `auth` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `organizations` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `carts` | nie | degrades-without `cartReadPort` — Lista metod dostawy w sklepie używa domyślnej waluty ustalonego kanału, gdy moduł koszyków jest niedostępny. Bez koszyka nie można złożyć zamówienia. |
 | `shipments` | nie | degrades-without `shipmentUsagePort` — Usunięcie metody dostawy jest odrzucane z komunikatem o module shipments. Pozostałe funkcje — katalog, przypisania do kanałów, lista w sklepie, zapisy — działają bez zmian. |
 
 ## Uprawnienia
