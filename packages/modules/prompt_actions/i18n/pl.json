@@ -1,4 +1,5 @@
 {
+  "adminRoles.permission.prompt_actions:configure": "Konfigurowanie asystenta promptów",
   "adminRoles.permission.prompt_actions:use": "Korzystanie z asystenta promptów",
   "palette.entry.label": "Zapytaj asystenta…",
   "palette.entry.description": "Opisz, co chcesz zrobić, własnymi słowami",

@@ -55,6 +55,15 @@ export const PROMPT_ACTIONS_SETTING_CODES = {
 
 export const PROMPT_ACTIONS_USE_PERMISSION = 'prompt_actions:use';
 
+/**
+ * Choosing the assistant's LLM credentials. The generic Settings routes ask for
+ * it on top of `settings:read` / `settings:write` for
+ * `prompt_actions.llm_credentials`, which has no screen of its own. A separate
+ * code from `PROMPT_ACTIONS_USE_PERMISSION`: using the assistant and deciding
+ * which provider key it runs on are granted to different people.
+ */
+export const PROMPT_ACTIONS_CONFIGURE_PERMISSION = 'prompt_actions:configure';
+
 const settings = defineModuleSettingsManifest({
   moduleCode: 'prompt_actions',
   groups: [{ code: 'prompt_actions', name: 'Prompt actions (AI assistant)' }],
@@ -89,6 +98,8 @@ const settings = defineModuleSettingsManifest({
       valueType: 'credential_ref',
       configurationType: 'llm',
       defaultValue: '',
+      readPermission: PROMPT_ACTIONS_CONFIGURE_PERMISSION,
+      writePermission: PROMPT_ACTIONS_CONFIGURE_PERMISSION,
     },
     {
       code: PROMPT_ACTIONS_SETTING_CODES.BULK_LIMIT,
@@ -185,6 +196,14 @@ export const manifest = defineModuleManifest({
       label: 'Use the prompt assistant',
       description:
         'Allows the operator to open the prompt mode in the admin command palette and execute confirmed plans (each planned operation is additionally re-checked against the permission of its underlying action).',
+    },
+    {
+      code: PROMPT_ACTIONS_CONFIGURE_PERMISSION,
+      label: 'Configure the prompt assistant',
+      // Its only surface is the generic Settings screen.
+      requires: ['settings:read', 'settings:write'],
+      description:
+        'Allows the operator to see and change the LLM credentials the prompt assistant uses, on the Settings screen (with settings:read / settings:write). Does not allow using the assistant.',
     },
   ],
 });
