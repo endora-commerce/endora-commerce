@@ -1,11 +1,13 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import Fastify from 'fastify';
 import type { Worker } from 'bullmq';
-import { composeModules } from '../kernel/compose.js';
 import { createRootContainer } from '../kernel/container.js';
 import { EventBus } from '../events/index.js';
 import { registryCache } from '../kernel/lifecycle/registry-cache.js';
-import type { ModuleContext } from '../kernel/module-context.js';
+import {
+  createModuleContext,
+  createModuleRegistrationSink,
+} from '../kernel/module-context.js';
 import {
   createCompositionDispose,
   drainWorkers,
@@ -33,7 +35,7 @@ interface FakeWorker {
   readonly worker: Worker;
   /** Start a job that, one tick later, calls `onRun`. */
   startJob(onRun: () => void): void;
-  readonly close: ReturnType<typeof vi.fn>;
+  readonly close: Mock<() => Promise<void>>;
 }
 
 function fakeWorker(name = 'fixture-queue'): FakeWorker {
@@ -72,35 +74,37 @@ interface ShutdownCradle {
   readonly fixtureWorker: Worker;
 }
 
+/**
+ * One module's context over a composition worker list, as the composer builds
+ * it. The worker is attached inside a route plugin, after registration — where
+ * webhooks, the outbox drain and record-merge attach theirs; that the composer's
+ * list stays live for such a worker is `kernel/compose-workers.test.ts`'.
+ */
 function composeFixture(fake: FakeWorker, recorded: string[]) {
   const container = createRootContainer();
-  const composed = composeModules(
-    [
-      {
-        id: MODULE_ID,
-        version: '1.0.0',
-        registerModule: (ctx: ModuleContext) => {
-          ctx.di.register({
-            // Transient, as every port gate is: awilix 14 refuses to build it
-            // while the container is disposing.
-            svc: ctx.asFunction(() => ({ record: (id: string) => recorded.push(id) })).transient(),
-            fixtureWorker: ctx
-              .asFunction(() => fake.worker)
-              .singleton()
-              .disposer((w: Worker) => w.close()),
-          });
-          // Attached inside a route plugin, after `registerModule` has
-          // returned — where webhooks, the outbox drain and record-merge attach
-          // theirs.
-          ctx.routes(() => {
-            ctx.worker(ctx.cradle<ShutdownCradle>().fixtureWorker);
-          });
-        },
-      },
-    ],
-    { container, eventBus: new EventBus(), log: silent },
-  );
-  return { container, composed };
+  const sink = createModuleRegistrationSink();
+  const workers: Worker[] = [];
+  const ctx = createModuleContext({
+    module: { id: MODULE_ID, version: '1.0.0' },
+    container,
+    eventBus: new EventBus(),
+    sink,
+    compositionWorkers: workers,
+    log: silent,
+  });
+  ctx.di.register({
+    // Transient, as every port gate is: awilix 14 refuses to build it while
+    // the container is disposing.
+    svc: ctx.asFunction(() => ({ record: (id: string) => recorded.push(id) })).transient(),
+    fixtureWorker: ctx
+      .asFunction(() => fake.worker)
+      .singleton()
+      .disposer((w: Worker) => w.close()),
+  });
+  ctx.routes(() => {
+    ctx.worker(ctx.cradle<ShutdownCradle>().fixtureWorker);
+  });
+  return { container, sink, workers };
 }
 
 afterEach(() => {
@@ -112,22 +116,19 @@ describe('composition shutdown — workers drain before the container disposes',
     registryCache.__setEnabledForTesting([MODULE_ID]);
     const recorded: string[] = [];
     const fake = fakeWorker();
-    const { container, composed } = composeFixture(fake, recorded);
+    const { container, sink, workers } = composeFixture(fake, recorded);
 
     const app = Fastify();
-    for (const plugin of composed.sink.plugins) await plugin(app);
-
-    // Live, not the registration-pass snapshot.
-    expect(composed.workers()).toEqual([fake.worker]);
-    expect(composed.sink.workers).toEqual([]);
+    for (const plugin of sink.plugins) await plugin(app);
+    expect(workers).toEqual([fake.worker]);
 
     fake.startJob(() => {
       (container.cradle as unknown as ShutdownCradle).svc.record('job-1');
     });
 
     const dispose = createCompositionDispose({
-      workers: () => composed.workers(),
-      unsubscribes: composed.sink.unsubscribes,
+      workers: () => workers,
+      unsubscribes: sink.unsubscribes,
       container,
       afterContainer: async () => {},
     });
@@ -201,11 +202,11 @@ describe('drainWorkers', () => {
     registryCache.__setEnabledForTesting([]);
     const recorded: string[] = [];
     const fake = fakeWorker();
-    const { composed } = composeFixture(fake, recorded);
+    const { sink, workers } = composeFixture(fake, recorded);
     const app = Fastify();
-    for (const plugin of composed.sink.plugins) await plugin(app);
+    for (const plugin of sink.plugins) await plugin(app);
 
-    await drainWorkers(composed.workers());
+    await drainWorkers(workers);
     expect(fake.close).toHaveBeenCalledTimes(1);
     await app.close();
   });

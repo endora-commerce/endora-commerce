@@ -1104,6 +1104,15 @@ export interface ModuleContextOptions {
   /** Absent in composition roots that mount no interceptor surface (unit tests). */
   readonly interceptorRegistry?: ApiInterceptorRegistry;
   /**
+   * The composition's **live** worker list (issue #2408). `ctx.worker` pushes
+   * into it as well as into `sink.workers`, because the composer copies a
+   * module's sink as soon as `registerModule` returns, and a worker attached
+   * later — inside a `ctx.routes` plugin — would be missing from that copy.
+   * The composition drains this list at shutdown. Absent in a context built by
+   * hand for one module.
+   */
+  readonly compositionWorkers?: Worker[];
+  /**
    * The composition's command-hook registry (176 P2). Absent in a composition
    * root that wires no hooks into its Command Bus (unit tests); `commandHooks`
    * then refuses, as `interceptors` does without a registry.
@@ -1521,6 +1530,7 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
     worker(worker, workerOptions) {
       const registered = defineModuleWorker(module.id, worker, workerOptions);
       sink.workers.push(registered);
+      options.compositionWorkers?.push(registered);
       return registered;
     },
 
