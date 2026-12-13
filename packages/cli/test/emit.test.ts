@@ -534,6 +534,24 @@ describe('the two build configurations', () => {
     expect(build).toContain('"noEmitOnError": true');
   });
 
+  it('names no outDir in the type-check program, which cannot emit (#2409)', () => {
+    // TypeScript 6 defaults an unset `rootDir` to the configuration's directory
+    // once `outDir` is set, and the active `paths` block reaches the sibling
+    // packages' sources: TS6059 on a program that writes nothing.
+    for (const spec of [FULL, HEADLESS]) {
+      expect(codeOf(emit(spec).get('tsconfig.json')!)).not.toContain('"outDir"');
+    }
+  });
+
+  it('declares outDir beside rootDir in every configuration that emits (#2409)', () => {
+    for (const name of ['tsconfig.build.json', 'tsconfig.ui.json']) {
+      const config = codeOf(files.get(name)!);
+      expect(config, name).toContain('"rootDir": "./src"');
+      expect(config, name).toContain('"outDir": "./dist"');
+    }
+    expect(codeOf(emit(HEADLESS).get('tsconfig.build.json')!)).toContain('"outDir": "./dist"');
+  });
+
   it('keeps test files out of the emit and in the type-check (issue #81)', () => {
     // A test excluded from `tsconfig.json` is read by no `tsc` invocation, and
     // `vitest` strips types; a test compiled into `dist` imports `vitest`.
