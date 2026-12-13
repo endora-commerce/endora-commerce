@@ -855,6 +855,16 @@ palette's *Registration company lookup settings* opens it):
 | `organizations.registration.registry_lookup_pl_sources` | `gus_mf` | `gus_mf` \| `gus` \| `mf`, as above. Read per lookup; an unreadable value counts as `gus_mf`. The Settings screen warns beside it while `gus` is chosen and no GUS credential is selected. |
 | `organizations.registration.gus_credentials` | empty | The GUS REGON credential the lookup uses. Optional under `gus_mf` and `mf`. |
 
+`organizations.registration.gus_credentials` asks for this module's permissions
+**in addition to** the Settings permissions: a role sees it on the Settings
+screen, and reads it through the generic settings routes, with
+`customers:read` and `settings:read`, and changes it with `customers:manage`
+and `settings:write`. A role with `settings:read` or `settings:write` alone does
+not see it; one with `customers:read` but not `customers:manage` sees it
+read-only. The warning beside the Polish-sources setting reads this setting, so
+a role that may not read it gets no warning there. The other settings above need
+`settings:read` / `settings:write` alone.
+
 **The GUS credential.** Create it on the **Credentials** screen with the type
 *GUS REGON registry (BIR1.1)*: the **user key** GUS issued to you (secret —
 stored encrypted, shown masked, never returned in full) and the
