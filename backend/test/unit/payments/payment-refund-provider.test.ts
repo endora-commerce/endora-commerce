@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import type { OrderReadPort, OrderRecord, PaymentMethodReadPort } from '@endora-commerce/contracts';
 import { ModuleDisabledError } from '../../../src/kernel/lifecycle/plugin-helpers.js';
 import { PaymentRefundProvider } from '../../../../packages/modules/payments/dist/backend/services/payment-refund.js';
+import type {
+  RefundLedger,
+  RefundLedgerClaim,
+} from '../../../../packages/modules/payments/dist/backend/services/payment-refund-ledger.js';
 // `dist`, not `src`: this file has no composed container to take the registry
 // from, and its own import closure already loads the package's artefact — so a
 // `src` specifier would build a *second*, empty `GatewayRefundRegistry` beside
@@ -68,8 +72,38 @@ const refusingPaymentMethodRead: PaymentMethodReadPort = new Proxy({} as Payment
   },
 });
 
-const providerFor = (adapter: string | null): PaymentRefundProvider =>
-  new PaymentRefundProvider(orderReadFor(adapter), refusingPaymentMethodRead);
+/**
+ * Issue #1630 — the per-key refund ledger the provider consults around the
+ * handler call. The fake records what it was asked and answers `claim` with
+ * what the case under test needs; the database-backed ledger is exercised in
+ * `test/integration/payments/refund-ledger.test.ts`.
+ */
+interface FakeLedger extends RefundLedger {
+  readonly claims: string[];
+  readonly recorded: Array<{ recordId: string; state: string }>;
+}
+
+const ledgerAnswering = (answer: () => Promise<RefundLedgerClaim>): FakeLedger => {
+  const claims: string[] = [];
+  const recorded: Array<{ recordId: string; state: string }> = [];
+  return {
+    claims,
+    recorded,
+    claim: async (input) => {
+      claims.push(input.idempotencyKey);
+      return answer();
+    },
+    record: async (recordId, result) => {
+      recorded.push({ recordId, state: result.state });
+    },
+  };
+};
+
+const dispatchingLedger = (): FakeLedger =>
+  ledgerAnswering(async () => ({ kind: 'dispatch', recordId: 'record-1' }));
+
+const providerFor = (adapter: string | null, ledger: RefundLedger = dispatchingLedger()): PaymentRefundProvider =>
+  new PaymentRefundProvider(orderReadFor(adapter), refusingPaymentMethodRead, ledger);
 
 const input = {
   orderId: 'order-1',
@@ -131,5 +165,137 @@ describe('PaymentRefundProvider — a gateway whose module is switched off', () 
     } finally {
       gatewayRefundRegistry.unregister(FIXTURE_ADAPTER_KEY);
     }
+  });
+});
+
+describe('PaymentRefundProvider — the per-key refund ledger (#1630)', () => {
+  const ADAPTER = 'payment_refund_ledger_unit';
+
+  beforeEach(() => {
+    registryCache.__setEnabledForTesting(ALL_IDS);
+  });
+
+  /** A handler that counts its calls and answers `result`, or throws `error`. */
+  function registerHandler(answer: () => Promise<{ state: 'issued' | 'failed' | 'pending_manual'; externalReference?: string }>): {
+    calls: () => number;
+  } {
+    let calls = 0;
+    gatewayRefundRegistry.register(
+      {
+        adapterKey: ADAPTER,
+        refund: async () => {
+          calls += 1;
+          return answer();
+        },
+      },
+      FIXTURE_MODULE_ID,
+    );
+    return { calls: () => calls };
+  }
+
+  it('replays the stored result of an issued refund and does not call the handler', async () => {
+    const handler = registerHandler(async () => ({ state: 'issued', externalReference: 're_new' }));
+    const ledger = ledgerAnswering(async () => ({
+      kind: 'replay',
+      result: { state: 'issued', externalReference: 're_1' },
+    }));
+    try {
+      const result = await providerFor(ADAPTER, ledger).refund(input);
+      expect(result).toEqual({ state: 'issued', externalReference: 're_1' });
+      expect(handler.calls(), 'a replayed refund must not reach the gateway again').toBe(0);
+      expect(ledger.recorded).toEqual([]);
+    } finally {
+      gatewayRefundRegistry.unregister(ADAPTER);
+    }
+  });
+
+  it('calls the handler for a claimed refund and records its outcome', async () => {
+    const handler = registerHandler(async () => ({ state: 'issued', externalReference: 're_2' }));
+    const ledger = dispatchingLedger();
+    try {
+      const result = await providerFor(ADAPTER, ledger).refund(input);
+      expect(result).toEqual({ state: 'issued', externalReference: 're_2' });
+      expect(handler.calls()).toBe(1);
+      expect(ledger.claims).toEqual([input.idempotencyKey]);
+      expect(ledger.recorded).toEqual([{ recordId: 'record-1', state: 'issued' }]);
+    } finally {
+      gatewayRefundRegistry.unregister(ADAPTER);
+    }
+  });
+
+  it('records a failed outcome, so the next attempt is capped again', async () => {
+    registerHandler(async () => ({ state: 'failed' }));
+    const ledger = dispatchingLedger();
+    try {
+      const result = await providerFor(ADAPTER, ledger).refund(input);
+      expect(result.state).toBe('failed');
+      expect(ledger.recorded).toEqual([{ recordId: 'record-1', state: 'failed' }]);
+    } finally {
+      gatewayRefundRegistry.unregister(ADAPTER);
+    }
+  });
+
+  it('records nothing when the handler throws, so the claim stays pending for a retry', async () => {
+    registerHandler(async () => {
+      throw new Error('gateway timeout');
+    });
+    const ledger = dispatchingLedger();
+    try {
+      await expect(providerFor(ADAPTER, ledger).refund(input)).rejects.toThrow('gateway timeout');
+      expect(ledger.recorded).toEqual([]);
+    } finally {
+      gatewayRefundRegistry.unregister(ADAPTER);
+    }
+  });
+
+  it('propagates the refusal of the claim and does not call the handler', async () => {
+    const handler = registerHandler(async () => ({ state: 'issued' }));
+    const refusal = Object.assign(new Error('exceeds'), { statusCode: 422, code: 'PAYMENT_REFUND_EXCEEDS_REMAINING' });
+    const ledger = ledgerAnswering(async () => {
+      throw refusal;
+    });
+    try {
+      await expect(providerFor(ADAPTER, ledger).refund(input)).rejects.toBe(refusal);
+      expect(handler.calls()).toBe(0);
+    } finally {
+      gatewayRefundRegistry.unregister(ADAPTER);
+    }
+  });
+
+  it('dispatches uncapped and records nothing when the order has no paid payment', async () => {
+    const handler = registerHandler(async () => ({ state: 'issued', externalReference: 're_3' }));
+    const ledger = ledgerAnswering(async () => ({ kind: 'uncapped' }));
+    try {
+      const result = await providerFor(ADAPTER, ledger).refund(input);
+      expect(result).toEqual({ state: 'issued', externalReference: 're_3' });
+      expect(handler.calls()).toBe(1);
+      expect(ledger.recorded).toEqual([]);
+    } finally {
+      gatewayRefundRegistry.unregister(ADAPTER);
+    }
+  });
+
+  it('does not consult the ledger while the gateway module is switched off', async () => {
+    gatewayRefundRegistry.register({ adapterKey: FIXTURE_ADAPTER_KEY, refund: async () => ({ state: 'issued' }) }, FIXTURE_MODULE_ID);
+    registryCache.__setEnabledForTesting(ALL_IDS, { deactivated: [FIXTURE_MODULE_ID] });
+    const ledger = dispatchingLedger();
+    try {
+      await expect(providerFor(FIXTURE_ADAPTER_KEY, ledger).refund(input)).rejects.toBeInstanceOf(ModuleDisabledError);
+      expect(ledger.claims).toEqual([]);
+    } finally {
+      registryCache.__setEnabledForTesting(ALL_IDS);
+      gatewayRefundRegistry.unregister(FIXTURE_ADAPTER_KEY);
+    }
+  });
+
+  it('does not consult the ledger for an offline payment method', async () => {
+    const ledger = dispatchingLedger();
+    const offline = new PaymentRefundProvider(
+      { findById: async (id: string) => ({ id, paymentMethodSnapshot: { kind: 'bank_transfer' } }) } as unknown as OrderReadPort,
+      refusingPaymentMethodRead,
+      ledger,
+    );
+    expect(await offline.refund(input)).toEqual({ state: 'issued', externalReference: input.idempotencyKey });
+    expect(ledger.claims).toEqual([]);
   });
 });

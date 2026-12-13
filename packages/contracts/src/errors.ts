@@ -1419,6 +1419,16 @@ export const ERROR_CODES = {
   PAYMENT_REFUNDED: 'PAYMENT_REFUNDED',
   /** 409 — the order is settled out of band, so there is nothing to retry (`details.orderId`, `paymentId`). */
   PAYMENT_SETTLED_OUT_OF_BAND: 'PAYMENT_SETTLED_OUT_OF_BAND',
+  /**
+   * 422 — a gateway refund above what the paid payment can still refund, refused
+   * before the gateway is called (issue #1630; `details.requested`, `maximum`, `currency`).
+   */
+  PAYMENT_REFUND_EXCEEDS_REMAINING: 'PAYMENT_REFUND_EXCEEDS_REMAINING',
+  /**
+   * 422 — a gateway refund whose idempotency key was already used for another
+   * amount (issue #1630; `details.requested`, `recorded`, `currency`).
+   */
+  PAYMENT_REFUND_AMOUNT_CHANGED: 'PAYMENT_REFUND_AMOUNT_CHANGED',
 
   // Payment methods — a method payments reference (issue #635, #86). Raised as
   // `VALIDATION_FAILED` with an English sentence until then; issue #632 gives
