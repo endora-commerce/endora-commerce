@@ -683,7 +683,8 @@ async function finishWiring(
   base: Pick<UpgradeResult, 'instanceDir' | 'storefrontDir' | 'from' | 'to' | 'files'>,
 ): Promise<UpgradeResult> {
   for (const change of wiring.changes) {
-    say(`  ${change.what}: ${dry ? 'would be ' : ''}brought to this release's rendering`);
+    const done = change.created === true ? 'written — there was none' : "brought to this release's rendering";
+    say(`  ${change.what}: ${dry ? 'would be ' : ''}${done}`);
   }
   for (const kept of wiring.edited) {
     say(`  ${kept.what}: edited by hand, left as it is — ${kept.remedy}`);

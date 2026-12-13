@@ -787,5 +787,28 @@ describe('T020 — the wiring of an instance', () => {
     expect(printed).toContain('https://docs.commerce.endora.software/upgrading-an-instance/0.113.0/#after-0-113-0-steps');
     expect(runner.ran.map((step) => step.id)).toEqual(['setup']);
   });
+
+  it('a file written because it was absent says so; one it re-renders says that', async () => {
+    const t = tree({ installed: '0.2.0', ranges: '0.2.0' });
+    wire(t.instance);
+    const runner = recorder();
+    const result = await runUpgradeFinish({ cwd: t.instance, run: runner.run });
+    expect(result.exitCode).toBe(0);
+    const printed = result.lines.join('\n');
+    expect(printed).toContain('.dockerignore: written — there was none');
+    expect(printed).not.toContain(".dockerignore: brought to this release's rendering");
+    expect(printed).toContain("backend/src/cli.ts: brought to this release's rendering");
+  });
+
+  it('an existing .dockerignore is left as it is and not reported', async () => {
+    const t = tree({ installed: '0.2.0', ranges: '0.2.0' });
+    wire(t.instance);
+    write(join(t.instance, '.dockerignore'), 'node_modules\n');
+    const runner = recorder();
+    const result = await runUpgradeFinish({ cwd: t.instance, run: runner.run });
+    expect(result.exitCode).toBe(0);
+    expect(read(join(t.instance, '.dockerignore'))).toBe('node_modules\n');
+    expect(result.lines.join('\n')).not.toContain('.dockerignore');
+  });
 });
 

@@ -143,6 +143,8 @@ export interface WiringChange {
   readonly what: string;
   readonly file: string;
   readonly after: string;
+  /** The file did not exist: it is written, not re-rendered, and the report says so. */
+  readonly created?: true;
 }
 
 export interface WiringPlan {
@@ -194,13 +196,13 @@ export function planWiring(instanceDir: string): WiringPlan {
   }
 
   const apps = join(instanceDir, APPS_CONFIG);
-  if (!existsSync(apps)) changes.push({ what: APPS_CONFIG, file: apps, after: current.appsConfig });
+  if (!existsSync(apps)) changes.push({ what: APPS_CONFIG, file: apps, after: current.appsConfig, created: true });
 
   // Written when absent and never rewritten: an instance scaffolded before it existed
   // sent its whole tree, `.env` files included, to every image build.
   const dockerIgnorePath = join(instanceDir, DOCKER_IGNORE_PATH);
   if (!existsSync(dockerIgnorePath)) {
-    changes.push({ what: DOCKER_IGNORE_PATH, file: dockerIgnorePath, after: dockerIgnore() });
+    changes.push({ what: DOCKER_IGNORE_PATH, file: dockerIgnorePath, after: dockerIgnore(), created: true });
   }
 
   for (const path of ENTRY_FILES) {
