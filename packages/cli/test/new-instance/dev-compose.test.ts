@@ -276,6 +276,10 @@ describe('FR-111 / T1-D — the guard `envExampleFor` does not give you', () => 
     expect(undefaultedExpansions('a: ${FOO:-1}\n')).toEqual([]);
   });
 
+  it('reports a required expansion too: it has no default, and refuses an unopened `.env`', () => {
+    expect(undefaultedExpansions('a: ${FOO:?set FOO}\nb: ${BAR:-2}\n')).toEqual(['FOO']);
+  });
+
   it('reports each name once, sorted, however often it is expanded', () => {
     expect(undefaultedExpansions('${B} ${A} ${B}')).toEqual(['A', 'B']);
   });
