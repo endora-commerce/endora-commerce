@@ -26,6 +26,8 @@ import { UnsavedChangesHint } from './unsaved-changes/UnsavedChangesGuard.js';
  * - **`secondary`** — Cancel, Discard, Save draft: `outline` or `ghost`, before the primary.
  * - **`note`** — one muted line on what Save does ("The customer is notified").
  * - **`dirty`** — given, the kit's `UnsavedChangesHint` sits in the bar (Zeigarnik).
+ * - **`dirtyCount`** — when supplied, takes precedence over `dirty` and shows a pluralised
+ *   count while positive; zero keeps the hint mounted empty.
  * - **`error`** / **`status`** — the last save's refusal and outcome, beside the button that
  *   caused them (Proximity) rather than at the top of the page, out of view. A region exists
  *   once the prop is passed at all — `null` while there is nothing to say — and is then mounted
@@ -46,6 +48,8 @@ export interface StickyFormActionsProps {
   note?: ReactNode;
   /** Shows "Unsaved changes" while true; leave it out where the screen shows no such hint. */
   dirty?: boolean;
+  /** Unsaved change count; takes precedence over `dirty`. Zero leaves the live region empty. */
+  dirtyCount?: number;
   /** The last save's refusal, in an alert region inside the bar; pass `null` while there is none. */
   error?: ReactNode;
   /** The last save's outcome ("Saved"), in a status region inside the bar; `null` while there is none. */
@@ -62,13 +66,14 @@ function isFilled(node: ReactNode): boolean {
 }
 
 export function StickyFormActions(props: StickyFormActionsProps): ReactNode {
-  const { primary, secondary, note, dirty, error, status, desktop = 'inline', children, className } = props;
+  const { primary, secondary, note, dirty, dirtyCount, error, status, desktop = 'inline', children, className } = props;
   const noteId = useId();
   const structured =
     primary !== undefined ||
     secondary !== undefined ||
     note !== undefined ||
     dirty !== undefined ||
+    dirtyCount !== undefined ||
     error !== undefined ||
     status !== undefined;
   const hasNote = isFilled(note);
@@ -107,7 +112,9 @@ export function StickyFormActions(props: StickyFormActionsProps): ReactNode {
                 {hasError ? null : status}
               </p>
             )}
-            {dirty === undefined ? null : <UnsavedChangesHint dirty={dirty} />}
+            {dirty === undefined && dirtyCount === undefined ? null : (
+              <UnsavedChangesHint dirty={dirty ?? false} {...(dirtyCount === undefined ? {} : { dirtyCount })} />
+            )}
             {hasNote ? (
               <p id={noteId} className="text-xs text-muted-foreground">
                 {note}

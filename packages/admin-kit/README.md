@@ -880,6 +880,29 @@ Adopted by the role editor, the profile, the promotion editor, RFQ Modify and RF
 sales-channel editor, and the task, opportunity, project and project-template forms. Pinned in
 `admin/test/kit/kit-sticky-form-actions.test.tsx`, including an axe pass.
 
+### Counted unsaved changes
+
+Pass `dirtyCount` when the editor knows how many changes are pending (issue #2372):
+
+```tsx
+<StickyFormActions
+  desktop="sticky"
+  dirtyCount={pendingChangeCount}
+  primary={<Button type="submit" disabled={busy} aria-busy={busy}>{t('…save')}</Button>}
+/>
+```
+
+The caller supplies the count; no `SaveSessionProvider` is needed. A positive count shows
+"1 unsaved change" or "3 unsaved changes", pluralised in the operator's language through the
+English and Polish `core` bundles. Zero clears the hint while keeping its polite live region
+mounted, so subsequent changes can be announced.
+
+When supplied, `dirtyCount` takes precedence over `dirty`, including zero. When the count is
+omitted, `dirty` keeps its existing boolean behaviour. Omit both props to render no hint.
+`UnsavedChangesHint` also accepts `dirtyCount` with the same precedence over its required
+`dirty` prop. Counted hints use `form.unsavedChanges.count.*`; the
+`saveSession.action.count.*` keys remain the Save button's action wording.
+
 ## A record's facts — `InlineEdit` and `InlineEditTitle`
 
 Issue #1453 (UX audit 2026-11-17, DS-21; owner decision DEC-05). An operator moving from an
