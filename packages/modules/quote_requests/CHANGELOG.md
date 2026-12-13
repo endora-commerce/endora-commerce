@@ -1,5 +1,209 @@
 # @endora-commerce/mod-quote-requests
 
+## 0.115.0
+
+### Minor Changes
+
+- cee926f: The quote request detail draws tabs other modules contribute to `quote_request.detail.tabs`, and
+  its open tab is now part of the address (`specs/197-universal-record-tabs/`, WP-7). With no
+  contribution the screen's tabs, their order and their behaviour are unchanged.
+
+  - Contributed tabs sit between Modify and History, which stays last (after Overview on a closed
+    request, which has no Modify), ordered by weight, then module id, each with its label, count and
+    `data-module="<module>"`. Their panels receive `quoteRequestId` and save their own data
+    immediately: the Modify draft and its unsaved-changes guard do not include them, and the draft
+    is kept, hidden, while a contributed tab is open.
+  - New: `?tab=<id>` selects a tab on first paint — `overview`, `modify`, `history` or a contributed
+    tab's id — so a link can open the request on a given tab. Selecting a tab replaces the history
+    entry and keeps `returnTo` and the other parameters. An address without `?tab=` opens Overview,
+    as before. An id nobody may see now (module off on either axis, permission missing, Modify on a
+    closed request) opens Overview and leaves the address alone.
+
+- 7a8c0d3: New setting `quote_requests.consolidate_lines_on_conversion` (boolean, default off, per sales channel). When it is on for the basket's channel, converting an approved quote to a basket — by the customer or with the operator's _Prepare customer basket_ — seeds quote lines with the same product, variant, agreed unit price and currency as one basket line whose quantity is their sum in base pieces; lines in different packaging units merge too, and lines that differ stay separate. The quote, its revisions and its PDF never change, reorder and admin order creation never merge, and with the setting off conversion is unchanged. The conversion's audit entries (`quote_request.convert_to_order`, `quote_request.prepare_customer_basket`) gain `quoteLineCount` and `consolidateLines`; the response's `itemCount` still counts basket lines. The admin quote screen says when matching lines were merged into the prepared basket (new core bundle key `rfq.detail.convert.successMerged`, en and pl).
+- 1474442: Backend consumers of operator-edited translations (`specs/206-module-translation-overrides/`, WP-6).
+
+  - `contracts`: `GetAdminActionsQuerySchema`, the palette reply's `meta.language`,
+    `AdminSearchCapabilityQuerySchema`, `AdminSearchQuerySchema` and
+    `AdminSearchProviderQuery.language` take a `TranslationLanguage` instead of `'en' | 'pl'`. A
+    global-search provider that switches on the two values must handle any language code.
+  - `contracts`: `TranslationsChangedEventPayloadSchema` gains a second shape, `{ scope: 'all' }`, with
+    no `language` and no `surface`; a consumer narrows on `scope` before reading them.
+  - `mod-i18n`: every full drop of the translation snapshots — a subscriber reconnect, an unreadable
+    message, a reset after a reconcile — announces `i18n.translations.changed` with `scope: 'all'`.
+  - `platform`: `isEnabledTranslationLanguage(code)` on `./kernel` — whether a route may answer in a
+    language code; the rule the `_i18n` bundle route applies to `?language=`.
+  - `mod-admin-actions`: `GET /api/v1/admin/admin-actions` accepts any enabled translation language
+    (400 for one that is not enabled). The palette asks for instance wording and, on
+    `i18n.translations.changed` with `scope: 'instance'`, drops the snapshots of that language — every
+    language's for English — and everything on `scope: 'all'`; channel and storefront changes leave it
+    alone. A palette built while a change arrived is not kept, and a snapshot expires after five
+    minutes (`ADMIN_ACTIONS_CACHE_TTL_MS`).
+  - `mod-admin-search`: the capability, search and configuration routes accept any enabled translation
+    language and hand it to providers.
+  - `mod-cms`: the contact-form e-mail looks its sentences up with `translateRich` and renders them
+    with the contracts' `renderHtml` (HTML part) and `renderPlain` (text part and subject), at
+    instance scope: it is addressed to the shop's recipients.
+  - `mod-customer-notifications`: an entry is worded for the reader's resolved channel.
+  - `mod-forms`: the confirmation e-mail is worded for the entry's channel, the shop notification at
+    instance scope; the notification dispatch's `translate` dependency takes the channel as a fourth
+    argument.
+  - `mod-pwa`: an order status push is worded for the channel it is sent on.
+  - `mod-quote-requests`: a quote push is worded for the request's channel, or for the system default
+    channel of a request raised with none.
+  - `mod-organizations`: the new-registration e-mail to the shop's recipients asks for instance
+    wording (it is sent inside the buyer's registration request); `organizationsProse` and
+    `OrganizationsTranslate` take optional translate options. An invitation's role label is worded for
+    the channel the invitation is for (its accept link's), also when an operator invites.
+  - `mod-orders`: the in-code order confirmation is worded for the order's channel;
+    `ordersProseTable` and `OrdersTranslate` take optional translate options.
+  - `mod-catalog`, `mod-crm`, `mod-customers`, `mod-organizations`, `mod-projects`, `mod-tasks`: their
+    global-search providers take any translation language.
+
+- 5448b8a: The Organization screen's Sales tab gets a **New quote request** panel (`organization.detail.sales`, gated `rfqs:handle`) with **New quote request**: it opens the create screen with the Organization as the branch and a way back to the Sales tab. On return the panel says the quote request was created, naming its number when it can be read. The panel needs neither CRM nor Projects, and alone it makes the Sales tab available. The create screen reads its `returnTo` through the kit's `readReturnTo`, so it refuses the same addresses the detail screen does, control characters and whitespace included.
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+### Patch Changes
+
+- bd6b5ee: Each module's documentation page now says that other modules may add tabs to its record screen,
+  names the record-tab zone (`product.editor.tabs`, `order.detail.tabs`, `organization.detail.tabs`,
+  `customer.detail.tabs`, `quote_request.detail.tabs`, `project.detail.tabs`, `task.detail.tabs`),
+  what the zone hands a contribution and where contributed tabs go, and points to the _Admin record
+  tabs_ guide (`specs/197-universal-record-tabs/`, WP-10). The Projects page no longer says a project
+  takes no contributed tab. Documentation only; no code changes.
+- 87fe1f4: Counted sentences in these modules' admin screens select their plural form through the admin kit's
+  `tPlural` (`specs/206-module-translation-overrides/`, WP-5): an admin language without the group
+  reads the whole English group, with English rules, instead of an English form picked by its own
+  rules. `quote_requests`' internal `translatePlural` helper and its `shareConfirmMessage(t, input)`
+  signature change: `shareConfirmMessage(t, plural, input)` takes the kit's `tPlural` bound to
+  `quote_requests`. Neither is exported from the package.
+
+  `@endora-commerce/mod-admin-search`, `@endora-commerce/mod-admin-users` and
+  `@endora-commerce/mod-settings` take any admin language: `admin_search`'s screens ask its endpoints
+  in the admin language, and the permission and setting label
+  resolvers accept a `TranslationLanguage`.
+
+- edfc1fc: `request.responseLanguage()` answers any enabled translation language (#2437).
+
+  - `platform`: **breaking for module and overlay code.** `request.responseLanguage()` now returns a
+    `TranslationLanguage` — any language enabled on the Languages screen, as the error envelope
+    already did — instead of `'en' | 'pl'`. Code that assigns it to a `SupportedLanguage` no longer
+    compiles: pass it on as a `TranslationLanguage` where it only reaches module prose, read operator
+    text with `pickOperatorText`, or keep the old answer with
+    `supportedLanguageOf(await request.responseLanguage())`.
+  - `contracts`: `pickOperatorText(texts, language, recordDefault)` reads operator-entered text in a
+    language: the exact key, then the same primary language (`de-AT` for `de`), then the record's own
+    default, then English — never a third language, and never a blank entry. `operatorTextIn(texts,
+language)` answers the text with the language that supplied it, or `null`.
+  - `contracts`: `CustomFieldValuePort.validateForCustomerInput` and
+    `validateAndMergeForCustomerInput`, `QuoteRequestReadPort.statusName` and
+    `TaskContextDescriptor.renderNote` take a `TranslationLanguage`. An implementation of
+    `renderNote` or `statusName` must accept any language code.
+  - `mod-custom-fields`: field and option labels on the buyer input surfaces and in
+    `describeForCustomer` are read with `pickOperatorText`.
+  - `mod-tasks`, `mod-projects`, `mod-organizations`, `mod-quote-requests`, `mod-cms`,
+    `mod-customer-notifications`, `mod-transactional-emails`: replies worded from the module's own
+    bundle follow any enabled language.
+  - `mod-projects`, `mod-quote-requests`, `mod-returns`: project links, quote channel names and return
+    labels still answer in English or Polish; the remaining sites are listed in #2437.
+
+- 48b4f15: The module hands its admin routes `deferRequireAdmin(() => cradle.requireAdmin)` (and `deferRequireAdminAny` where it uses the any-of guard) instead of a bare forwarding closure, so every admin route it registers carries a marked admin guard and passes the platform's registration check. Behaviour is unchanged. `admin_users` also declares `config: { adminGuard: 'none' }` on `POST /api/v1/admin/impersonation/end`, which authenticates the request from its cookies.
+- Updated dependencies [e8de3cb]
+- Updated dependencies [b752e4d]
+- Updated dependencies [4115dc6]
+- Updated dependencies [c1d7c84]
+- Updated dependencies [18d8d1f]
+- Updated dependencies [65c17f8]
+- Updated dependencies [00c9f87]
+- Updated dependencies [902205c]
+- Updated dependencies [902205c]
+- Updated dependencies [ab3b096]
+- Updated dependencies [9aa4a71]
+- Updated dependencies [c2fd547]
+- Updated dependencies [a588bca]
+- Updated dependencies [4c7775c]
+- Updated dependencies [8bba200]
+- Updated dependencies [a7bac1e]
+- Updated dependencies [b0e5b36]
+- Updated dependencies [0fa4833]
+- Updated dependencies [4b64e71]
+- Updated dependencies [e417e92]
+- Updated dependencies [6aae166]
+- Updated dependencies [227b229]
+- Updated dependencies [8e24692]
+- Updated dependencies [b259bef]
+- Updated dependencies [898c25b]
+- Updated dependencies [633dad8]
+- Updated dependencies [8fba6df]
+- Updated dependencies [85549e7]
+- Updated dependencies [96f664f]
+- Updated dependencies [02d7930]
+- Updated dependencies [77f973e]
+- Updated dependencies [87fe1f4]
+- Updated dependencies [1474442]
+- Updated dependencies [a1a36de]
+- Updated dependencies [20892fb]
+- Updated dependencies [47aeda4]
+- Updated dependencies [23af52e]
+- Updated dependencies [1c7c958]
+- Updated dependencies [3cf4582]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b921632]
+- Updated dependencies [8099ebb]
+- Updated dependencies [427d4e2]
+- Updated dependencies [c06ba24]
+- Updated dependencies [3f63dbd]
+- Updated dependencies [edfc1fc]
+- Updated dependencies [3519a41]
+- Updated dependencies [e8e4564]
+- Updated dependencies [b49f22b]
+- Updated dependencies [299bc90]
+- Updated dependencies [28d99dc]
+- Updated dependencies [50b79e4]
+- Updated dependencies [5c4e3d0]
+- Updated dependencies [b49f22b]
+- Updated dependencies [bfba6eb]
+- Updated dependencies [8b26dd1]
+- Updated dependencies [19d9ab3]
+- Updated dependencies [19d9ab3]
+- Updated dependencies [3828263]
+- Updated dependencies [844253e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [9e7f36e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [17bb992]
+- Updated dependencies [ecb5878]
+- Updated dependencies [ecb5878]
+- Updated dependencies [b375985]
+- Updated dependencies [55de05f]
+- Updated dependencies [c68fde0]
+- Updated dependencies [120680d]
+- Updated dependencies [120680d]
+- Updated dependencies [9b4c362]
+- Updated dependencies [8a57286]
+- Updated dependencies [24b69c8]
+- Updated dependencies [c68fde0]
+- Updated dependencies [908ecfc]
+- Updated dependencies [744dcbd]
+  - @endora-commerce/contracts@0.115.0
+  - @endora-commerce/admin-kit@0.115.0
+  - @endora-commerce/platform@0.115.0
+  - @endora-commerce/email-components@0.115.0
+  - @endora-commerce/page-builder-core@0.115.0
+
 ## 0.114.0
 
 ### Minor Changes

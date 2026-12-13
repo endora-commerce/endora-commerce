@@ -1,5 +1,107 @@
 # @endora-commerce/cli
 
+## 0.115.0
+
+### Minor Changes
+
+- 42836c0: The deployment files `endora new instance` writes hand the backend `MAIL_DRIVER` beside `SMTP_URL`, with an empty line in the `.env.example`. The sentence for an empty `SMTP_URL` no longer promises a console mailer: a production backend with neither `SMTP_URL` nor `MAIL_DRIVER=console` refuses to boot.
+- bd76539: The admin-forms analysis reads a slot anchored to a contributed record tab
+  (`specs/197-universal-record-tabs/` FR-050, FR-053): `FormsSlotAnchor` gains `{ tab, position }`,
+  `FormsLayer` gains `recordTabs` (the layer's `zones` read as literal zone and tab id), and
+  `AdminFormsInput` an optional `recordTabHosts`. A new refusal, `unknown-anchor-tab`, reports a slot
+  anchored on a tab its own module does not contribute, or on a form the tab's host does not list in
+  `RECORD_TAB_HOSTS[…].slotForms`; a tab anchor at `before`/`after` is `position-anchor-mismatch`.
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+- 7ff9605: The deployment examples `endora new` writes send response headers. `deploy/Dockerfile.admin` serves
+  the admin bundle with `Content-Security-Policy` (scripts from the admin's own origin only, the API
+  origin the bundle was built against filled in at image build, `frame-ancestors 'none'`),
+  `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and
+  `Referrer-Policy: strict-origin-when-cross-origin`. `deploy/nginx.example.conf` and
+  `deploy/nginx.paths.example.conf` send `Strict-Transport-Security: max-age=31536000` from every
+  `server` block, on HTTPS connections only, through a `map` on `$https`. Files an existing instance
+  was created with are not rewritten; the 0.115.0 upgrade notes show the lines to copy.
+- 6f75231: The deployment files `endora new instance` writes describe `NEWSLETTER_TOKEN_SECRET` as required in production: the backend refuses to boot without it, or on a value under 32 bytes, rather than signing newsletter links with the session key.
+
+  They also hand the storefront service `STOREFRONT_COOKIE_SECRET`, the storefront's own key for its sealed second-factor enrolment cookies, with an empty example and `openssl rand -hex 32` beside it; no other service receives it. `endora new storefront` generates a value for it into the storefront's `.env`, as it does for every generable secret the storefront declares.
+
+- e051499: `@endora-commerce/cli/rules/action-route-permissions.js` adds `findPromptTools`, `comparePromptTools` and `analysePromptTools`: a prompt-assistant tool's `requiredPermission` must be sufficient for a route of the tool's own module of the same kind — a GET for a resolver, a write verb for a mutation. Findings are `prompt-tool-mismatched`, `prompt-tool-unreadable` and `prompt-tool-unresolvable`.
+
+### Patch Changes
+
+- 07a4b2d: `STOREFRONT_DOMAIN` now also feeds the admin image build as `VITE_STOREFRONT_BASE_URL`, so deployed admin storefront links and e-mail preview use the shop origin instead of falling back to `http://localhost:3000`.
+- 2384c6a: `endora new module --help` and the instance README say what an overlay module can take after spec 190: `--ports`, `--admin`, `--action` and `--entities`. They no longer claim an overlay refuses an admin screen or a published port, and `--ports` names both the package `./ports` form and the overlay `ports.ts` + `providePort` form.
+- a05d1bf: The `docs/docusaurus.config.js` that `endora new instance` writes sets `onBrokenMarkdownLinks` under `markdown.hooks` instead of at the top level, where Docusaurus 3.9+ deprecates it and prints a warning on every documentation build. The value (`'warn'`) is unchanged.
+- 5026b7c: `check:entry-presence` and `check:entry-scope` no longer treat module `src/admin/**` sources as backend entry points, so a browser `setInterval` in an admin `.ts` hook is not reported as missing `isPresent` / platform scope.
+- dbb2ee7: The deployment examples `endora new instance` writes give the admin a smaller build context, and run nginx unprivileged. `deploy/Dockerfile.admin` copies `admin/` and `apps/` instead of the whole instance root, and its run stage runs nginx as the base image's `nginx` user on port 8080. The pid file moves to `/tmp`, and nginx's cache directory belongs to that user. The `admin` service in `deploy/compose.prod.yml` and `deploy/three-host/compose.admin.yml` publishes `${ADMIN_HOST_PORT}:8080` and probes port 8080. The `Dockerfile` written by `endora new storefront` runs the server as `node`, and owns `.next/standalone` and `.next/static` by that user. `endora upgrade` does not rewrite these files: the 0.115.0 upgrade notes give the lines for an existing instance.
+- 19d9ab3: `check:block-renderers` reports `raw-html` in a module package's admin layer and e-mail layer as well as its storefront layer: an editor component that draws a block on the CMS or e-mail canvas, and an e-mail layer, inject HTML only through `sanitizeRichHtml` or `sanitizeEmailHtml` in the same expression, so a canvas shows what the published page or the sent e-mail carries. The `mod-cms` page-builder guide's table of findings says so.
+- 9d66a80: `endora check`'s estate lists `check:action-pins` as `repository-only`: it holds this repository's own GitHub workflows and composite actions to actions pinned to a commit with their release beside them, and a module package ships no workflow. `endora check` in a package runs nothing new.
+- 1bc7405: `endora new` writes `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS` and `MFA_SECRET_ENCRYPTION_KEY_PREVIOUS` into the backend environment of the compose file it renders, empty by default, so an instance can rotate its encryption keys.
+- a042a94: Generated instances get the core application's runtime defaults:
+
+  - `endora new instance` writes a root `.dockerignore` that leaves every `.env` (at any depth, examples kept), `deploy/.env`, `node_modules`, build output, `backend/var` and `.git` out of the image build context; `endora upgrade` writes it into an instance that has none and leaves an existing one alone.
+  - `deploy/Dockerfile.backend` copies `apps/` and `backend/` instead of the whole tree, and runs the process as the base image's `node` user, owning the `backend/var` directory the compose example mounts a volume over.
+  - `compose.dev.yml` publishes every development service on `127.0.0.1`; `DEV_SERVICES_BIND_ADDRESS` in `.env` moves it. `developmentPublishedPorts` reads the bound form.
+  - `endora upgrade` reports an instance entry point that passes its own `trustedProxy` (or a Fastify `trustProxy`), which replaces what `TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES` say. The analysis is exported as `@endora-commerce/cli/rules/trusted-proxy-entries.js`.
+
+- 120680d: The deployment notes `endora new` writes and `endora install` prints say that `CORS_ALLOWED_ORIGINS` also decides which pages may send the API a write that carries cookies, and that the admin session cookie is `SameSite=Strict`.
+- Updated dependencies [e8de3cb]
+- Updated dependencies [c1d7c84]
+- Updated dependencies [65c17f8]
+- Updated dependencies [00c9f87]
+- Updated dependencies [902205c]
+- Updated dependencies [9aa4a71]
+- Updated dependencies [a588bca]
+- Updated dependencies [4c7775c]
+- Updated dependencies [8bba200]
+- Updated dependencies [a7bac1e]
+- Updated dependencies [b0e5b36]
+- Updated dependencies [0fa4833]
+- Updated dependencies [4b64e71]
+- Updated dependencies [e417e92]
+- Updated dependencies [b259bef]
+- Updated dependencies [85549e7]
+- Updated dependencies [96f664f]
+- Updated dependencies [02d7930]
+- Updated dependencies [77f973e]
+- Updated dependencies [1474442]
+- Updated dependencies [a1a36de]
+- Updated dependencies [20892fb]
+- Updated dependencies [47aeda4]
+- Updated dependencies [1c7c958]
+- Updated dependencies [b7775f6]
+- Updated dependencies [427d4e2]
+- Updated dependencies [edfc1fc]
+- Updated dependencies [3519a41]
+- Updated dependencies [b49f22b]
+- Updated dependencies [299bc90]
+- Updated dependencies [50b79e4]
+- Updated dependencies [5c4e3d0]
+- Updated dependencies [b49f22b]
+- Updated dependencies [c68fde0]
+- Updated dependencies [6f75231]
+- Updated dependencies [ecb5878]
+- Updated dependencies [b375985]
+- Updated dependencies [c68fde0]
+- Updated dependencies [120680d]
+- Updated dependencies [9b4c362]
+- Updated dependencies [8a57286]
+- Updated dependencies [24b69c8]
+- Updated dependencies [c68fde0]
+- Updated dependencies [908ecfc]
+- Updated dependencies [744dcbd]
+  - @endora-commerce/contracts@0.115.0
+
 ## 0.114.0
 
 ### Minor Changes
