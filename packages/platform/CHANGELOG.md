@@ -1,5 +1,260 @@
 # @endora-commerce/platform
 
+## 0.115.0
+
+### Minor Changes
+
+- 633dad8: `TenantScopeMode`, and the two new aliases `TenantActorKind` (the type of `TenantContext['actor']['kind']`)
+  and `CommandActorKind` (the type of `CommandActor['kind']`, which a hook reads as `ctx.actor.kind`), are
+  marked `@extensible`. Their members are unchanged. A later release adds a member to each for a request
+  that identifies nobody (`specs/203-request-scope-anonymous/`), so a consumer that switches over one of
+  them should keep a default branch now:
+
+  - `TenantScopeMode` — _unknown values: treat it as a scope that reaches no organization._
+  - `TenantActorKind`, `CommandActorKind` — _unknown values: treat it as an unidentified caller that holds
+    no permission._
+
+  Do not map an unknown value onto `system`: that grants it everything.
+
+- 8fba6df: A request that identifies nobody — no session, or an API key bound to no organization — still runs in
+  the unrestricted `system` tenant context, and every answer is unchanged. What is new is a log line
+  when such a request reads or writes a tenant-scoped entity without opening a widening of its own:
+  `{"level":"warn","msg":"tenancy.unscoped_anonymous_access","reason":"unauthenticated"|"unbound-api-key",
+"route":"<METHOD> <route pattern>","entity":"<class>"|null,"site":"<where>"}` on stderr, at most once
+  per reason, route, entity and site per process. The route is the pattern, never the URL. Reads inside
+  `withSystemScope` are not reported. The lines are the list of places that will need an explicit
+  `withSystemScope` once such a request gets a scope that matches nothing (`specs/203-request-scope-anonymous/`).
+
+  `orgFilterCond` and `customerFilterCond` take an optional entity name, which the classification
+  decorators pass. `@endora-commerce/platform/composition` exports `tenantContextMappingFor`, the
+  actor-to-tenant-context mapping `composeApp` runs with, so a root composing through the test kit
+  scopes requests exactly as `composeApp` does; it no longer exports `adminScopeOrUnresolved`, whose
+  only consumer was a root that wrote its own mapping — call `tenantContextMappingFor(container)` instead.
+
+- 02d7930: Operator-editable module translations, backend core (`specs/206-module-translation-overrides/`, WP-2).
+
+  - `mod-i18n` stores translation overrides per instance and per sales channel in the new
+    platform-global table `translation_overrides`, and resolves every key through the layers
+    channel → instance → overlay → default, then the same chain in English. Lookups read
+    per-process snapshots and channel deltas instead of the database; every process drops them on
+    the Redis channel `b2b:_i18n:translations-changed`, with a 5-second rebuild while unsubscribed, and
+    emits `i18n.translations.changed`. Each override carries a status (`current`, `base_changed`,
+    `incompatible`, `orphaned`) re-derived after every bundle reconcile; only `current` and
+    `base_changed` apply.
+  - Translation languages are English, Polish and every language active on the Languages screen.
+    `GET /api/v1/admin/i18n/bundles` and `PATCH /api/v1/admin/me/preferred-language` accept any
+    enabled language code (a disabled one is refused: 400 on the bundle route, 422
+    `TRANSLATION_LANGUAGE_DISABLED` on the preference), the bundle reply carries an `ETag` and answers
+    304 to a matching `If-None-Match`, and `GET /api/v1/admin/i18n/languages` lists the enabled
+    languages. A request's `Accept-Language` resolves to any enabled language for module wording and
+    error replies; `request.responseLanguage()`, which modules use to pick labels from their own
+    records, still answers English or Polish.
+  - Overlay modules may declare `i18n.overridesDir` with `<namespace>.<language>.json` files laid over
+    other modules' keys at instance scope; a core module or an installed package declaring it is
+    refused at composition with `I18N_OVERRIDES_NOT_OFFERED`. An overlay that ships override files
+    and no `<lang>.json` bundle of its own is counted as `skipped` in the
+    `[i18n] reconcile complete` line.
+  - `AdminI18nTranslatePort` (`contracts`): `language` widens to `TranslationLanguage`, `translate`
+    takes an optional `options: { channel?: string | null }`, and the port gains `translatePlural` and
+    `translateRich`. Existing calls compile unchanged; an implementation or test double of the port
+    must declare the two new methods. `TranslateOptions` is new.
+  - `platform`: `normalise` in the request-language resolver returns any enabled translation language,
+    supplied by `registerTranslationLanguageProvider`; `currentRequestMeta` is exported for the
+    channel rule; `assertTranslationOverridesOffered` refuses `overridesDir` outside overlays at
+    composition.
+
+- 1474442: Backend consumers of operator-edited translations (`specs/206-module-translation-overrides/`, WP-6).
+
+  - `contracts`: `GetAdminActionsQuerySchema`, the palette reply's `meta.language`,
+    `AdminSearchCapabilityQuerySchema`, `AdminSearchQuerySchema` and
+    `AdminSearchProviderQuery.language` take a `TranslationLanguage` instead of `'en' | 'pl'`. A
+    global-search provider that switches on the two values must handle any language code.
+  - `contracts`: `TranslationsChangedEventPayloadSchema` gains a second shape, `{ scope: 'all' }`, with
+    no `language` and no `surface`; a consumer narrows on `scope` before reading them.
+  - `mod-i18n`: every full drop of the translation snapshots — a subscriber reconnect, an unreadable
+    message, a reset after a reconcile — announces `i18n.translations.changed` with `scope: 'all'`.
+  - `platform`: `isEnabledTranslationLanguage(code)` on `./kernel` — whether a route may answer in a
+    language code; the rule the `_i18n` bundle route applies to `?language=`.
+  - `mod-admin-actions`: `GET /api/v1/admin/admin-actions` accepts any enabled translation language
+    (400 for one that is not enabled). The palette asks for instance wording and, on
+    `i18n.translations.changed` with `scope: 'instance'`, drops the snapshots of that language — every
+    language's for English — and everything on `scope: 'all'`; channel and storefront changes leave it
+    alone. A palette built while a change arrived is not kept, and a snapshot expires after five
+    minutes (`ADMIN_ACTIONS_CACHE_TTL_MS`).
+  - `mod-admin-search`: the capability, search and configuration routes accept any enabled translation
+    language and hand it to providers.
+  - `mod-cms`: the contact-form e-mail looks its sentences up with `translateRich` and renders them
+    with the contracts' `renderHtml` (HTML part) and `renderPlain` (text part and subject), at
+    instance scope: it is addressed to the shop's recipients.
+  - `mod-customer-notifications`: an entry is worded for the reader's resolved channel.
+  - `mod-forms`: the confirmation e-mail is worded for the entry's channel, the shop notification at
+    instance scope; the notification dispatch's `translate` dependency takes the channel as a fourth
+    argument.
+  - `mod-pwa`: an order status push is worded for the channel it is sent on.
+  - `mod-quote-requests`: a quote push is worded for the request's channel, or for the system default
+    channel of a request raised with none.
+  - `mod-organizations`: the new-registration e-mail to the shop's recipients asks for instance
+    wording (it is sent inside the buyer's registration request); `organizationsProse` and
+    `OrganizationsTranslate` take optional translate options. An invitation's role label is worded for
+    the channel the invitation is for (its accept link's), also when an operator invites.
+  - `mod-orders`: the in-code order confirmation is worded for the order's channel;
+    `ordersProseTable` and `OrdersTranslate` take optional translate options.
+  - `mod-catalog`, `mod-crm`, `mod-customers`, `mod-organizations`, `mod-projects`, `mod-tasks`: their
+    global-search providers take any translation language.
+
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+- edfc1fc: `request.responseLanguage()` answers any enabled translation language (#2437).
+
+  - `platform`: **breaking for module and overlay code.** `request.responseLanguage()` now returns a
+    `TranslationLanguage` — any language enabled on the Languages screen, as the error envelope
+    already did — instead of `'en' | 'pl'`. Code that assigns it to a `SupportedLanguage` no longer
+    compiles: pass it on as a `TranslationLanguage` where it only reaches module prose, read operator
+    text with `pickOperatorText`, or keep the old answer with
+    `supportedLanguageOf(await request.responseLanguage())`.
+  - `contracts`: `pickOperatorText(texts, language, recordDefault)` reads operator-entered text in a
+    language: the exact key, then the same primary language (`de-AT` for `de`), then the record's own
+    default, then English — never a third language, and never a blank entry. `operatorTextIn(texts,
+language)` answers the text with the language that supplied it, or `null`.
+  - `contracts`: `CustomFieldValuePort.validateForCustomerInput` and
+    `validateAndMergeForCustomerInput`, `QuoteRequestReadPort.statusName` and
+    `TaskContextDescriptor.renderNote` take a `TranslationLanguage`. An implementation of
+    `renderNote` or `statusName` must accept any language code.
+  - `mod-custom-fields`: field and option labels on the buyer input surfaces and in
+    `describeForCustomer` are read with `pickOperatorText`.
+  - `mod-tasks`, `mod-projects`, `mod-organizations`, `mod-quote-requests`, `mod-cms`,
+    `mod-customer-notifications`, `mod-transactional-emails`: replies worded from the module's own
+    bundle follow any enabled language.
+  - `mod-projects`, `mod-quote-requests`, `mod-returns`: project links, quote channel names and return
+    labels still answer in English or Polish; the remaining sites are listed in #2437.
+
+- 28d99dc: `buildServer` refuses to start when a route under `/api/v1/admin/` carries no admin guard: registering it throws `AdminRouteWithoutGuardError` (exported from `@endora-commerce/platform/http`), naming the method and the path. A route is guarded when a hook it declares in its own options — `onRequest`, `preValidation` or `preHandler` — is a marked admin guard; a route whose handler authenticates the request itself declares `config: { adminGuard: 'none' }`.
+
+  `@endora-commerce/platform/kernel` adds `markAdminGuard(guard)`, `isAdminGuard(value)`, and the forwarding factories `deferRequireAdmin(() => factory)` and `deferRequireAdminAny(() => factory)`. Replace a bare forwarding closure — `(p) => async (req, reply) => ctx.cradle().requireAdmin(p)(req, reply)` — with `deferRequireAdmin(() => ctx.cradle().requireAdmin)`; the closure is refused at registration.
+
+- 3828263: Encrypted secret setting values open only where they are stored. A secret setting value is now written as a `v: 2` envelope (key id required) bound to its location — the setting's platform-wide value, its row for one sales channel, or its settings cache entry, into which every read secret is sealed afresh, an encrypted empty value included — so a value copied to another setting, tier or channel fails to decrypt the same way as a damaged one; `v: 1` envelopes written by earlier releases keep reading anywhere. `encryptSecretValue(plaintext, location, key)` and `decryptSecretValue(stored, location, key, previousKeys)` take the location (`SecretValueLocation`, newly published) as their second argument — callers of `encryptSecretValue(plaintext, key)` pass the location they store the value at — and the kernel barrel publishes `createSecretValueSealer(key)` with its `SecretValueSealer` type, which checks the key once and seals for several locations. `reencryptSecretSettings` also moves `v: 1` values under the current key to `v: 2` and counts them as re-encrypted; a second run reports none. A re-encrypted value is kept only if it opens at its location again; otherwise `reencryptSecretValue` reports it as unreadable and the stored value stays. `EncryptionKeyRing.encrypt(plaintext, aad?)` and `.decrypt({ …, aad? })` accept optional additional authenticated data, and the ring writes and accepts only a 16-byte GCM tag. A release before this one cannot read a `v: 2` value.
+- 844253e: Encrypted values carry a key id, and the reader accepts previous keys. A secret setting envelope now records `kid`, the first 8 hex characters of the SHA-256 of the key it was written under; `decryptSecretValue` and `SettingsService` also read under the keys in `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS` (comma-separated, a new optional environment input), and an envelope naming a key id no configured key has throws `EncryptionKeyUnknown`. An envelope written before key ids is read under the current key, then each previous key. The kernel barrel publishes `EncryptionKeyRing`, `EncryptionKeyUnknown`, `EncryptionKeyInvalid`, `parseEncryptionKeyList`, `unreadableReason`, `ENCRYPTION_KEY_ID_RE`, `reencryptInBatches`, `parseReencryptionArgs`, `formatReencryptionReport`, `reencryptionHelp` and `reencryptSecretSettings`, which re-encrypts every stored secret setting value under the current key.
+- 6f75231: Under `NODE_ENV=production`, `composeApp()` refuses to boot, before the database is opened, while a key the instance signs or encrypts with starts with `change-me` or is shorter than 32 bytes, naming every such variable in one message: `SESSION_COOKIE_SECRET`, `NEWSLETTER_TOKEN_SECRET`, `REVALIDATE_SECRET`, `SETTINGS_SECRET_ENCRYPTION_KEY`, and every module input declared `secret` and `generable` (today `MFA_SECRET_ENCRYPTION_KEY` and `ASSETS_LIBRARY_HMAC_KEY`). `SESSION_COOKIE_SECRET` and `NEWSLETTER_TOKEN_SECRET` must be set; the others are checked when set. In production newsletter links are signed with `NEWSLETTER_TOKEN_SECRET` only — the fallback to the session key remains for development and test — and its declaration is now `requiredWhen` `NODE_ENV=production`. See the 0.115.0 upgrade notes.
+- 6f75231: The request log masks a token a URL carries. Every request line replaces with `[REDACTED]` the value of a path or query parameter named `token`, anything ending in `token` or `secret`, `signature`, `sig`, `apikey`, `api_key` or `password` (`LOG_MASKED_PARAMETERS`), and a route adds names of its own with the new route option `config.logMaskedParameters`, carried by the `./http` subpath. A logged object's `token`, `apiKey`, `clientSecret` and password fields are now redacted one level deeper as well (`*.*.name`).
+- 17bb992: **`@endora-commerce/platform/http` publishes one guard for operator-configured outbound destinations.** A webhook target, a feed delivery host, a relay address or any other address an operator configures and the server later sends to is held to one rule: an `http(s)` URL (or a scheme the caller names, such as `sftp:`) without credentials, whose host resolves only to public addresses. Loopback, private, link-local (`169.254.0.0/16`), carrier-grade NAT, IPv6 unique-local, multicast, unspecified and reserved addresses are refused, and so is an IPv6 address carrying one of them (IPv4-mapped, IPv4-compatible, NAT64, 6to4). Every resolved address must pass, not the first.
+
+  - `checkOutboundDestination(url, options?)` — what a save runs: the shape, then the host resolved and every address checked. Answers `{ ok: true, url }` or `{ ok: false, reason, detail }`, `reason` one of `malformed`, `scheme`, `credentials`, `host`, `address`, `unresolved`.
+  - `outboundFetch(url, init?, options?)` — a request answered as a `Response`. The addresses are checked inside the connection's own lookup and the socket connects to exactly the checked address, so a name cannot resolve to a different address between the check and the connection. `GET` and `HEAD` follow at most `OUTBOUND_LIMITS.maxRedirects` (3) redirects, each hop re-validated and a hop to another origin sent without the caller's headers; any other method returns the redirect as-is. The request is bounded by `OUTBOUND_LIMITS.timeoutMs` (10 s) and the answer by `OUTBOUND_LIMITS.maxResponseBytes` (1 MiB), both narrowable per call. Refusals throw `OutboundDestinationRefusedError` (with `reason`) before anything is sent; a timeout or an oversized answer throws `OutboundTransferError` (with `kind`).
+  - `resolveOutboundHost(hostname, options?)` — the checked addresses of a host, for a connection that is not HTTP (FTP, SFTP): connect to one of them, never to the name.
+  - `validateOutboundUrl`, `refuseForbiddenOutboundAddresses`, `classifyOutboundAddress`, `isOutboundAddressAllowed` — the pure parts, no resolver.
+
+  A deployment that has to reach an internal network lists it in the new optional environment input **`OUTBOUND_ALLOWED_CIDRS`** — IP addresses or CIDR blocks separated by commas or whitespace (`127.0.0.1/32,10.20.0.0/16,fd00::/8`); `parseOutboundAllowList` and `outboundAllowListFromEnv` read it, and a malformed entry is refused by name. It is empty unless set.
+
+- ecb5878: **`@endora-commerce/platform/http` gains the save-time and fetch-shaped halves of the outbound-destination guard.** `assertOutboundDestination(url, { field })` and `assertOutboundHost(host, { field })` are what a save of a destination URL or a bare host (FTP, SFTP, SMTP) runs: they refuse with `422 OUTBOUND_DESTINATION_NOT_ALLOWED`, `details.field` naming the field and `details.reason` the cause, and accept a name that does not resolve yet (a 3 s resolution bound). The message never names an address the host resolved to. `outboundDestinationSettingValidator({ contributorModuleId, codes })` is a setting write validator for settings that hold a destination URL; a blank value is accepted. `outboundFetchLike(options)` is `outboundFetch` in the shape of `fetch`, for a library that takes one. `outboundFetch` now also sends a stream body (a Node `Readable` or a web `ReadableStream`, chunked, never re-sent after a redirect) and honours `redirect: 'manual'`.
+- 55de05f: `defineModuleWorker` (`ctx.worker`) accepts `logJobData?: boolean` beside `logger`. With `false`, the `queue job active` and `queue job failed` log lines leave out the job's `data` and name the job by id and name only; the default, `true`, keeps today's lines. For a queue whose jobs carry a personal detail such as an e-mail address.
+- 120680d: `buildServer` now refuses a state-changing request (`POST`, `PUT`, `PATCH`, `DELETE`) that carries cookies and was sent from a page outside the deployment: it is answered `403 REQUEST_ORIGIN_NOT_ALLOWED` before any route, guard or body parser runs. Such a request is answered when the browser marks it `Sec-Fetch-Site: same-origin` or `none`, or when its `Origin` is one of the origins in `CORS_ALLOWED_ORIGINS` (compared by scheme, host and port; case and a trailing slash in the setting do not matter), or — from a browser that sends no `Sec-Fetch-Site` — names the API's own host. Not affected: requests with `Authorization: Bearer …` (API keys), requests without a `Cookie` header (webhooks and other server-to-server calls), requests that send neither `Origin` nor `Sec-Fetch-Site` (the storefront's server forwarding a buyer's session), and `GET`/`HEAD`/`OPTIONS`. A module needs no change: the check is installed on the root instance before any module's routes.
+
+### Patch Changes
+
+- c2fd547: The Form extensions screen says where a slot field anchored to a contributed record tab sits —
+  "Start of tab …" or "End of tab …" (`specs/197-universal-record-tabs/` FR-050). The platform's
+  lifecycle bundle gains `platform.formExtensions.anchor.tabStart` and `…tabEnd` in English and
+  Polish.
+- 6aae166: Sealing the command-middleware registry now applies the manifest rules to every composed module's `commandMiddleware` declarations, however the manifest was built: the declaration schema (kebab-case id, phase, action-filter grammar, positive `timeoutMs`, no unknown key) and `assertCommandMiddlewareRules` (one id per module, `timeoutMs` at most the phase maximum, no duplicate or covered filter entry). A manifest written as a plain object rather than with `defineModuleManifest` is refused at composition with a message naming the module and the middleware. See the 0.115.0 upgrade notes.
+- 227b229: `command.observe.dropped` now flushes a pending drop count when the once-per-minute window opens after silence, and on `settled()`, so a burst of capped observes no longer loses its trailing count.
+- 8e24692: `EventBus` now dispatches an event to the handlers that were subscribed when the dispatch began and are still subscribed when it reaches them, inside a `run` scope and outside one. A handler subscribed with `on` while an earlier handler is still awaited no longer receives the event in flight, and a handler unsubscribed before its turn is not called. Removing a handler during a dispatch, including a handler that removes itself, no longer makes the dispatch skip the next one. The function returned by `on` removes its own subscription only, so calling it again is a no-op.
+- 898c25b: `lazyEntityExtensionReads` treats a container with nothing registered under `entityExtensionReads` as a composition with no loader: a read naming an `include` is refused `422 ENTITY_EXTENSION_UNCLAIMED` rather than failing with a container resolution error, in a composition root that builds neither `composeApp` nor `composeTestServer`. A registered service whose own dependencies fail to resolve, and any other error, still fail the read (issue #1992).
+- 3cf4582: The Form extensions presence-unreadable warning and the Modules degraded note gain a Retry button that calls `useModulePresence().refresh()`, disabled while the refresh runs. `ModulePresenceProvider.refresh` collapses a double-click to one in-flight fetch. New `platform.formExtensions.retry` and `platform.modules.retry` strings ship in English and Polish; the Modules warning icon is `aria-hidden`.
+- b7775f6: **The merge freeze also refuses moving a record out of the frozen loser** (issue #2294, `specs/192-organization-merge/` FR-004, `research-2294.md`). While an Organization or Project merge runs, an ORM update that changes a reference declared in `merge.participates` (not `kept`) **off** the loser — to the survivor, to any other record, or to `null` — is now refused `409 RECORD_MERGE_IN_PROGRESS` with `details.mergeId`, the same answer a write that names the loser already gets. Before, only the value a write set was checked, so a row moved off the loser mid-merge escaped its participant's disposition (role map, union, sum), its audit entry with the merge id and the finalize sweep; #2239 was one consequence.
+
+  The merge's own steps (`record-merge:<mergeId>` scope) are unaffected. Not refused: a move off an **archived** loser after completion (a hand repair of a deferred step), a delete, a create or upsert, and an update of a loaded row whose declared reference does not change. The refusal reads the change set's pre-write snapshot, so it adds no query; with no merge running it costs one in-memory size check per update.
+
+  The write paths in this repository that start answering `409 RECORD_MERGE_IN_PROGRESS`, **only while a merge of their Organization runs** and retryable once it completes:
+
+  - `customer_accounts`: moving a customer account out of the loser — `customer_account.organization.change` in the modes `move` and `detach_to_personal` (#2239's path);
+  - `customer_accounts`: the operator assign path of the customer-account ports, which moves an account to another Organization;
+  - `quote_requests`: moving a quote request to another branch (the party command);
+  - `invoices`: an ERP-imported invoice re-assigned to another Organization by its source system;
+  - `pwa`: saving push-notification preferences, which re-binds them to the buyer's current Organization. **This is the one buyer-visible case:** a buyer whose account the merge has already moved to the survivor may get the 409 when saving them, until the merge reaches its records phase. It can be retried, and it happens only during a merge;
+  - `webhooks`: changing a webhook's Organization.
+
+  A move of a task, a project member or another declared reference off a Project that is being merged away is refused the same way.
+
+  No signature, export or error code changes. A module or overlay that sets a declared reference in SQL or a native call should also ask `assertMergeWritable(host, currentIds)` about the value it replaces; no check enforces that.
+
+- c06ba24: `CommandMiddlewareRegistry` takes an optional `maxObserveInFlight` constructor option and exposes
+  it as a read-only `maxObserveInFlight` getter. It defaults to `COMMAND_OBSERVE_MAX_IN_FLIGHT`
+  (1000), which both composition roots keep using, so runtime behaviour is unchanged; a value that is
+  not a positive integer is refused at construction. The option lets unit tests prove the observe
+  in-flight cap (FR-023) with a small cap instead of driving a thousand fake timers, which timed out
+  on loaded runners (issue #2328).
+- 3f63dbd: `buildServer` no longer passes Fastify's deprecated `disableRequestLogging` option, so building a server no longer emits the FSTDEP023 deprecation warning. The option only restated Fastify's default: request logging is unchanged.
+- b49f22b: A session an administrator opened on a customer's behalf can no longer change how that customer signs in. Two-step verification setup, activation, disabling and new recovery codes, removing a linked Google or Microsoft identity, the organization's two-step requirement and `POST /api/v1/me/password` now answer `403 IMPERSONATION_NOT_PERMITTED` there, before anything is read or written; the customer's own session is served as before. The new code is in `ERROR_CODES`, with its sentence in English and Polish. `customerActorResolver` now carries `impersonatorAdminUserId` (`null` for the customer's own session), and `recordAuditFromContext` accepts an optional `ipAddress`. The history entries `mfa.enabled`, `mfa.disabled` and `mfa.recovery_codes_regenerated` now name the user who acted, as the other two-step verification entries already did.
+- bfba6eb: Dependency updates. Runtime ranges a consumer installs:
+
+  - `@endora-commerce/platform`: `@fastify/type-provider-zod` `^1.0.3` → `^1.0.4`.
+  - `@endora-commerce/cms-components`: `lucide-react` `^1.82.0` → `^1.87.0`.
+  - `@endora-commerce/page-builder-core`: bundled `postcss` `^8.5.33` → `^8.5.34`.
+
+  Development-only ranges, with nothing a consumer installs changing: `@types/node` `^22.9.0` → `^22.20.7` across the workspace; `lucide-react` `^1.82.0` → `^1.87.0` and `@fastify/type-provider-zod` `^1.0.3` → `^1.0.4` in the module packages' devDependencies; `tailwind-merge` `^3.7.1` → `^3.7.3` in `@endora-commerce/admin-kit`; `nodemailer` `^10.6.1` → `^10.6.3` in `@endora-commerce/mod-email` and `@endora-commerce/mod-newsletter`; `sharp` `^0.35.2` → `^0.35.6` in `@endora-commerce/mod-pwa`; `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` `^3.1178.0` → `^3.1184.0` in `@endora-commerce/mod-assets-library`. No exported symbol changes.
+
+- 8b26dd1: The platform's `@asteasolutions/zod-to-openapi` dependency moves from `^8.5.0` to `^9.1.0`. It is used only
+  to generate the OpenAPI document from the route schemas, and the generated document does not change.
+  Nothing a module or an overlay compiles against changes.
+- c68fde0: The AES-256-GCM key ring behind the settings and credentials secret values, the TOTP secret and the feed-token copy states a 16-byte authentication tag when they encrypt and when they decrypt, so a shortened tag is refused rather than checked on its first bytes. Sixteen bytes is the cipher's default, so every value written before reads as it did.
+- 9e7f36e: `buildServer` reads `TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES` itself when no `trustedProxy` option is passed, so every entry point that builds a server gets the deployment's setting — including the ones `endora new instance` rendered, which passed nothing and left the proxy as every request's client. An explicit `trustedProxy` still wins over the environment, and a value the parser refuses makes `buildServer` reject with `TrustedProxyConfigError`. An entry that already parsed the variables and passed the result behaves as before; the call can be removed.
+- Updated dependencies [e8de3cb]
+- Updated dependencies [c1d7c84]
+- Updated dependencies [65c17f8]
+- Updated dependencies [00c9f87]
+- Updated dependencies [902205c]
+- Updated dependencies [9aa4a71]
+- Updated dependencies [a588bca]
+- Updated dependencies [4c7775c]
+- Updated dependencies [8bba200]
+- Updated dependencies [a7bac1e]
+- Updated dependencies [b0e5b36]
+- Updated dependencies [0fa4833]
+- Updated dependencies [4b64e71]
+- Updated dependencies [e417e92]
+- Updated dependencies [b259bef]
+- Updated dependencies [85549e7]
+- Updated dependencies [96f664f]
+- Updated dependencies [02d7930]
+- Updated dependencies [77f973e]
+- Updated dependencies [1474442]
+- Updated dependencies [a1a36de]
+- Updated dependencies [20892fb]
+- Updated dependencies [47aeda4]
+- Updated dependencies [1c7c958]
+- Updated dependencies [b7775f6]
+- Updated dependencies [427d4e2]
+- Updated dependencies [edfc1fc]
+- Updated dependencies [3519a41]
+- Updated dependencies [b49f22b]
+- Updated dependencies [299bc90]
+- Updated dependencies [50b79e4]
+- Updated dependencies [5c4e3d0]
+- Updated dependencies [b49f22b]
+- Updated dependencies [c68fde0]
+- Updated dependencies [6f75231]
+- Updated dependencies [ecb5878]
+- Updated dependencies [b375985]
+- Updated dependencies [c68fde0]
+- Updated dependencies [120680d]
+- Updated dependencies [9b4c362]
+- Updated dependencies [8a57286]
+- Updated dependencies [24b69c8]
+- Updated dependencies [c68fde0]
+- Updated dependencies [908ecfc]
+- Updated dependencies [744dcbd]
+  - @endora-commerce/contracts@0.115.0
+
 ## 0.114.0
 
 ### Minor Changes

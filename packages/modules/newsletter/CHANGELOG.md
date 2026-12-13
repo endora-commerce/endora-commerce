@@ -1,5 +1,160 @@
 # @endora-commerce/mod-newsletter
 
+## 0.115.0
+
+### Minor Changes
+
+- e8de3cb: A newsletter campaign now ends in a status that says what happened to its e-mails (issue #1394). `campaignStatusSchema` (`CampaignStatus`) gains `partially_failed` and `failed`: once no send record is left queued, a dispatched campaign ends `sent` when no send failed, `partially_failed` when some did, and `failed` when every one did. A consumer that switches over `CampaignStatus` needs a branch for the two new values. Before this change a campaign sent through the queue stayed `sending`, and one dispatched inline ended `sent` even when every send failed.
+
+  `providerConfigSchema` (`ProviderConfig`, the reply of `GET` and `PUT /api/v1/admin/newsletter/provider`) gains `configured: boolean`: whether a campaign can be sent now, the same answer the send is refused on with `NEWSLETTER_PROVIDER_NOT_CONFIGURED`. The campaign editor reads it to warn before **Send**.
+
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+### Patch Changes
+
+- 31f5f2d: Every operator change to a newsletter tag, custom field, e-mail block, campaign or automation now runs as one Command on the Command Bus, so the change and its one audit entry commit together and the bus resolves the operator. The action names are unchanged (`newsletter_tag.*`, `newsletter_custom_field.*`, `newsletter_email_block.*`, `newsletter_campaign.*`, `newsletter_automation.*`). The entries hold names only: ids, codes, statuses, versions, counts and the names of the changed fields, never a name, label, description, subject or content. Deleting a tag, custom field or block records the deleted code or key.
+
+  `NewsletterTagService`, `NewsletterCustomFieldService`, `NewsletterEmailBlockService`, `NewsletterCampaignService` and `NewsletterAutomationService` take a `commandBus` in place of the optional audit port.
+
+- 0a6152d: Newsletter e-mail blocks and automation steps now save and apply canvas templates in the language selected in their editors. Automations also keep that language when saved, so a Polish template is no longer filed under English.
+- aa8fd0b: A newsletter automation whose `reentryPolicy` is `every_trigger` now starts a new run when a subscriber matches its trigger again after the previous run ended; it used to behave like `once` (issue #1897). A new migration, `Migration20261211T090810NewsletterAutomationRunOpenUnique`, replaces the unique index `nar_once_unique` with `nar_open_unique`, which covers only a running run, so under either policy two concurrent triggers still start one run. `NewsletterAutomationService.enrol()` keeps `once` to one time: a running or completed run refuses a new one, a cancelled run does not.
+- 87fe1f4: Counted sentences in these modules' admin screens select their plural form through the admin kit's
+  `tPlural` (`specs/206-module-translation-overrides/`, WP-5): an admin language without the group
+  reads the whole English group, with English rules, instead of an English form picked by its own
+  rules. `quote_requests`' internal `translatePlural` helper and its `shareConfirmMessage(t, input)`
+  signature change: `shareConfirmMessage(t, plural, input)` takes the kit's `tPlural` bound to
+  `quote_requests`. Neither is exported from the package.
+
+  `@endora-commerce/mod-admin-search`, `@endora-commerce/mod-admin-users` and
+  `@endora-commerce/mod-settings` take any admin language: `admin_search`'s screens ask its endpoints
+  in the admin language, and the permission and setting label
+  resolvers accept a `TranslationLanguage`.
+
+- 48b4f15: The module hands its admin routes `deferRequireAdmin(() => cradle.requireAdmin)` (and `deferRequireAdminAny` where it uses the any-of guard) instead of a bare forwarding closure, so every admin route it registers carries a marked admin guard and passes the platform's registration check. Behaviour is unchanged. `admin_users` also declares `config: { adminGuard: 'none' }` on `POST /api/v1/admin/impersonation/end`, which authenticates the request from its cookies.
+- 19d9ab3: Stored rich-text html and footer text are cleaned on save. The new `cleanEmailBuilderContent` export (`@endora-commerce/email-components/tree/clean-stored-html`) returns e-mail builder content with every `EmailRichText` `html` and `EmailFooterLegal` `text` passed through `sanitizeEmailHtml`, keeping the footer's line breaks as typed. `mod-transactional-emails` applies it when an e-mail body, a template or a block is saved, and `mod-newsletter` when a campaign, an automation's steps or a block is created or updated, so the builder canvas and the sent e-mail read the same stored markup.
+- c68fde0: `%` and `_` in a search text are matched as characters in the storefront catalogue listing, the quick-order product search and the admin lists of products, orders, returns, customer accounts, organizations, administrators, stock, CMS pages, blog posts and tags, newsletter subscribers, assets and taxonomy nodes. `@endora-commerce/contracts` exports `escapeLikePattern(text)`, which escapes `\`, `%` and `_` with PostgreSQL's default `\` escape so the pattern can be bound as a parameter, `$like` / `$ilike` included. `CustomerAccountAdminSearchCriteria.q` is now matched literally with or without `qFields`.
+- ecb5878: The newsletter's SMTP transport resolves the credential's host before each connection, refuses it unless every address is public or listed in `OUTBOUND_ALLOWED_CIDRS`, and connects to the checked address, keeping the name for TLS. Verifying a refused host answers _destination not allowed_.
+- 8a57286: These modules' settings manifests declare `readPermission` / `writePermission` on the settings their own screens guard, with the codes those screens already ask for, so the generic Settings screen asks for the same codes on top of `settings:read` / `settings:write`. A role that holds only `settings:read` or `settings:write` no longer sees, or no longer edits, them there; grant the module's permission:
+
+  - `crm.board_card_fields`: see `crm:read`, change `crm:configure`.
+  - `tasks.board_card_fields`, `tasks.time_zone`: see `tasks:read`, change `tasks:configure`.
+  - `search.llm.enabled`, `search.llm.embedder_credentials`: change `search:write` (seeing stays on `settings:read`).
+  - `invoice_ledger.numbering.mode`, `invoice_ledger.ksef.routing`: see `invoice_ledger:read`, change `invoice_ledger:write`.
+  - The four `transactional_emails` branding settings (`logo_asset_id`, `accent_color`, `header_block_code`, `footer_block_code`): see `transactional_emails:read`, change `transactional_emails:write`.
+  - `cms.page_builder.color_palette`, `cms.page_builder.translation.llm_credentials`: see `cms.read`, change `cms.write`.
+  - `pricing.show_list_price`: see `price_lists:read`, change `price_lists:write`.
+  - `assets.s3.bucket`, `assets.s3.access_key_id`, `assets.s3.secret_access_key`, `assets.s3.endpoint`, `assets.gcs.bucket`, `assets.gcs.service_account_json`: see `assets.read`, change `assets.write`.
+  - `forms.captcha_secret_key`: see `forms:read`, change `forms:write`.
+  - `google_analytics.server_side_api_secret`: see `google_analytics:read`, change `google_analytics:write`.
+  - `linkedin_ads.access_token`: see `linkedin_ads:read`, change `linkedin_ads:write`.
+  - `newsletter.email_credentials`: see `newsletter:read`, change `newsletter:write`.
+
+  `LINKEDIN_ADS_READ_PERMISSION` and `LINKEDIN_ADS_WRITE_PERMISSION` are unchanged; they are now declared before the settings manifest that names them.
+
+- c68fde0: Every CSV writer writes its cells through one shared `csvCell(value, { separator?, numeric? })`, new in `@endora-commerce/contracts`: a cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with an apostrophe so a spreadsheet does not read it as a formula, then quoted per RFC 4180. A column the writer marks `numeric` keeps a plain number such as `-12.50` or `-3,00` as it is. `readCsvCell(value)` is the inverse an import applies: it drops that apostrophe. `neutraliseSpreadsheetCell` moves to the same file and is still exported from `forms-logic`. The writers: the order and return exports, the newsletter subscriber export, the import and export centre (whose products file keeps its own guard, `ImportExportAdapter.guardsOwnCells`), a product feed's run issues, a coupon batch export, the forms entry export, the price-book export and refused rows, and the dictionary orphan list. The categories, stock and price-book imports read the prefix back off.
+- Updated dependencies [e8de3cb]
+- Updated dependencies [b752e4d]
+- Updated dependencies [4115dc6]
+- Updated dependencies [c1d7c84]
+- Updated dependencies [18d8d1f]
+- Updated dependencies [65c17f8]
+- Updated dependencies [00c9f87]
+- Updated dependencies [902205c]
+- Updated dependencies [902205c]
+- Updated dependencies [ab3b096]
+- Updated dependencies [9aa4a71]
+- Updated dependencies [c2fd547]
+- Updated dependencies [a588bca]
+- Updated dependencies [4c7775c]
+- Updated dependencies [8bba200]
+- Updated dependencies [a7bac1e]
+- Updated dependencies [b0e5b36]
+- Updated dependencies [0fa4833]
+- Updated dependencies [4b64e71]
+- Updated dependencies [e417e92]
+- Updated dependencies [6aae166]
+- Updated dependencies [227b229]
+- Updated dependencies [8e24692]
+- Updated dependencies [b259bef]
+- Updated dependencies [898c25b]
+- Updated dependencies [633dad8]
+- Updated dependencies [8fba6df]
+- Updated dependencies [85549e7]
+- Updated dependencies [96f664f]
+- Updated dependencies [02d7930]
+- Updated dependencies [77f973e]
+- Updated dependencies [87fe1f4]
+- Updated dependencies [1474442]
+- Updated dependencies [a1a36de]
+- Updated dependencies [20892fb]
+- Updated dependencies [47aeda4]
+- Updated dependencies [23af52e]
+- Updated dependencies [1c7c958]
+- Updated dependencies [3cf4582]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b921632]
+- Updated dependencies [8099ebb]
+- Updated dependencies [46c651a]
+- Updated dependencies [427d4e2]
+- Updated dependencies [c06ba24]
+- Updated dependencies [3f63dbd]
+- Updated dependencies [aeb4dac]
+- Updated dependencies [edfc1fc]
+- Updated dependencies [3519a41]
+- Updated dependencies [e8e4564]
+- Updated dependencies [b49f22b]
+- Updated dependencies [299bc90]
+- Updated dependencies [28d99dc]
+- Updated dependencies [50b79e4]
+- Updated dependencies [5c4e3d0]
+- Updated dependencies [b49f22b]
+- Updated dependencies [bfba6eb]
+- Updated dependencies [8b26dd1]
+- Updated dependencies [b3b1136]
+- Updated dependencies [19d9ab3]
+- Updated dependencies [19d9ab3]
+- Updated dependencies [3828263]
+- Updated dependencies [844253e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [9e7f36e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [19d9ab3]
+- Updated dependencies [17bb992]
+- Updated dependencies [ecb5878]
+- Updated dependencies [ecb5878]
+- Updated dependencies [b375985]
+- Updated dependencies [55de05f]
+- Updated dependencies [c68fde0]
+- Updated dependencies [120680d]
+- Updated dependencies [120680d]
+- Updated dependencies [9b4c362]
+- Updated dependencies [8a57286]
+- Updated dependencies [24b69c8]
+- Updated dependencies [c68fde0]
+- Updated dependencies [908ecfc]
+- Updated dependencies [744dcbd]
+  - @endora-commerce/contracts@0.115.0
+  - @endora-commerce/admin-kit@0.115.0
+  - @endora-commerce/platform@0.115.0
+  - @endora-commerce/page-builder-admin@0.115.0
+  - @endora-commerce/cms-components@0.115.0
+  - @endora-commerce/email-components@0.115.0
+  - @endora-commerce/page-builder-core@0.115.0
+
 ## 0.114.0
 
 ### Minor Changes

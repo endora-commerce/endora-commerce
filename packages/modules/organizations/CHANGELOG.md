@@ -1,5 +1,248 @@
 # @endora-commerce/mod-organizations
 
+## 0.115.0
+
+### Minor Changes
+
+- 36f5e83: Issue #1382: two member writes on the organization screen now record one audit entry each, the Command's, written in the write's transaction. Before, the route also wrote a second entry by hand after the write had committed.
+
+  - Editing a member's profile (`PATCH /api/v1/admin/organizations/:id/members/:customerAccountId`) records `customer_account.update_profile` from `customer_accounts`: the names of the fields that changed and the operator. The hand-written `customer_account.admin_profile_update` entry is no longer recorded.
+  - Removing a member (`DELETE /api/v1/admin/organizations/:id/members/:customerAccountId`) records `customer_account.remove_member` against the Organization: the member by id and its role by id and kind. The hand-written `customer_account.admin_remove` entry, recorded against the member, is no longer recorded.
+
+  The responses, status codes and permissions are unchanged. If you filter the audit log on `customer_account.admin_profile_update` or `customer_account.admin_remove`, filter on `customer_account.update_profile` or `customer_account.remove_member` instead; for a removal, look it up on the Organization rather than on the member. Older entries keep their action.
+
+  `customer_accounts`' documentation no longer says that the member panel's profile edit and removal record a `customer_account.admin_*` entry of their own; only adding a member still does (`customer_account.admin_create`).
+
+- 00c9f87: A tab other modules add to the organization detail can join the page's one Save
+  (`specs/197-universal-record-tabs/`, WP-12, layer 2a). A contributed panel that does not take part
+  behaves as before.
+
+  - The panel receives the page's `saveSession` beside `organizationId`. A participant it registers
+    with `useSaveParticipant` is counted in the page's Save and its leave prompt. Its write runs
+    after the organization's own write.
+  - The contributed tab shows the unsaved marker while its participant holds a change. Commerce's
+    marker no longer counts a participant that lives on a contributed tab.
+  - In the save summary, **Show** for that participant opens its tab and focuses the first invalid
+    field.
+  - A version conflict discards the participant's change with the rest, and the open panel
+    remounts and reads its values again.
+
+- 658df71: The organization detail draws tabs other modules contribute to `organization.detail.tabs`
+  (`specs/197-universal-record-tabs/`, WP-5). With no contribution the screen's tabs, their order
+  and their behaviour are unchanged.
+
+  - Contributed tabs follow the screen's last tab (Sales, or Tax when Sales is not offered), ordered
+    by weight, then module id, each with its label, count and `data-module="<module>"`. Their panels
+    receive `organizationId` and save their own data immediately: the page's one Save, its unsaved
+    count, its tab markers and its leave guard do not include them.
+  - `?tab=<id>` selects a contributed tab on first paint; selecting one replaces the history entry and
+    keeps the other query parameters and the navigation state,
+    and Overview stays the bare address. An id nobody may see now (module off on either axis,
+    permission missing) opens Overview and leaves the address alone.
+  - The create form offers no contributed tab.
+
+- 1474442: Backend consumers of operator-edited translations (`specs/206-module-translation-overrides/`, WP-6).
+
+  - `contracts`: `GetAdminActionsQuerySchema`, the palette reply's `meta.language`,
+    `AdminSearchCapabilityQuerySchema`, `AdminSearchQuerySchema` and
+    `AdminSearchProviderQuery.language` take a `TranslationLanguage` instead of `'en' | 'pl'`. A
+    global-search provider that switches on the two values must handle any language code.
+  - `contracts`: `TranslationsChangedEventPayloadSchema` gains a second shape, `{ scope: 'all' }`, with
+    no `language` and no `surface`; a consumer narrows on `scope` before reading them.
+  - `mod-i18n`: every full drop of the translation snapshots — a subscriber reconnect, an unreadable
+    message, a reset after a reconcile — announces `i18n.translations.changed` with `scope: 'all'`.
+  - `platform`: `isEnabledTranslationLanguage(code)` on `./kernel` — whether a route may answer in a
+    language code; the rule the `_i18n` bundle route applies to `?language=`.
+  - `mod-admin-actions`: `GET /api/v1/admin/admin-actions` accepts any enabled translation language
+    (400 for one that is not enabled). The palette asks for instance wording and, on
+    `i18n.translations.changed` with `scope: 'instance'`, drops the snapshots of that language — every
+    language's for English — and everything on `scope: 'all'`; channel and storefront changes leave it
+    alone. A palette built while a change arrived is not kept, and a snapshot expires after five
+    minutes (`ADMIN_ACTIONS_CACHE_TTL_MS`).
+  - `mod-admin-search`: the capability, search and configuration routes accept any enabled translation
+    language and hand it to providers.
+  - `mod-cms`: the contact-form e-mail looks its sentences up with `translateRich` and renders them
+    with the contracts' `renderHtml` (HTML part) and `renderPlain` (text part and subject), at
+    instance scope: it is addressed to the shop's recipients.
+  - `mod-customer-notifications`: an entry is worded for the reader's resolved channel.
+  - `mod-forms`: the confirmation e-mail is worded for the entry's channel, the shop notification at
+    instance scope; the notification dispatch's `translate` dependency takes the channel as a fourth
+    argument.
+  - `mod-pwa`: an order status push is worded for the channel it is sent on.
+  - `mod-quote-requests`: a quote push is worded for the request's channel, or for the system default
+    channel of a request raised with none.
+  - `mod-organizations`: the new-registration e-mail to the shop's recipients asks for instance
+    wording (it is sent inside the buyer's registration request); `organizationsProse` and
+    `OrganizationsTranslate` take optional translate options. An invitation's role label is worded for
+    the channel the invitation is for (its accept link's), also when an operator invites.
+  - `mod-orders`: the in-code order confirmation is worded for the order's channel;
+    `ordersProseTable` and `OrdersTranslate` take optional translate options.
+  - `mod-catalog`, `mod-crm`, `mod-customers`, `mod-organizations`, `mod-projects`, `mod-tasks`: their
+    global-search providers take any translation language.
+
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+- 36d5e8b: Issue #2470: three organization writes now record one audit entry each, the Command's, written in the write's transaction.
+
+  - Adding a member (`POST /api/v1/admin/organizations/:id/members`) records `customer_account.create` from `customer_accounts` only. The hand-written `customer_account.admin_create` entry is no longer recorded.
+  - `customer_account.create` names the keys of the custom fields an account was created with as `changedCustomFields`: never their values, and only when there are any. This holds for every caller: the admin member add, a business registration's first user and a join request. The outbox data of the hookable action is unchanged.
+  - Accepting an invitation runs the `organization.invite_accept` Command, which marks the invitation accepted and records the entry with it. The entry's state is unchanged: the new account and the role by id.
+  - A VAT validation runs the `organization.tax_id_validation` Command, which stores the validation row, the Organization's validation summary and an auto-filled legal name, and records the entry with them. The state is the provider and outcome codes and `appliedAutoFill`, which is now always a boolean.
+
+  `InvitationService` no longer takes an `auditLog` dependency, and `OrganizationTaxIdValidationService` takes a `commandBus` in place of its `auditLog`. The responses, status codes and permissions are unchanged. If you filter the audit log on `customer_account.admin_create`, filter on `customer_account.create` instead. Older entries keep their action.
+
+- 6f75231: Adds `POST /api/v1/organizations/invitations/accept`, which redeems a member invitation with its token in the request body (`acceptInvitationByTokenRequestSchema`) and answers as the path form. `POST /api/v1/organizations/invitations/:token/accept` is deprecated in 0.115.0 and may be removed from 0.116.0; until then it answers as before and the request log masks its token segment.
+- b375985: `POST /api/v1/auth/password-reset/request` counts the request in the throttle, queues `{ normalizedEmail, salesChannelId, language, origin }` on `organizations.password_reset.request` for every address and answers an empty `202`; it no longer looks the account up or writes a token. A worker process consumes the queue: it looks the address up, mints the token and sends the `customer_password_reset` e-mail. The token and the link are never part of a job. A job is tried up to five times; a retry after a failed send mints a new token, which retires the unsent one, and a job whose e-mail was sent is not sent again. A job stores no result; a finished job is removed once older than an hour (completed) or a day (failed), checked as later jobs finish, and by count before that. A job that meets a switched-off module it needs fails at once, without the retries. The worker is attached with `logJobData: false`, so its `queue job active` / `queue job failed` log lines do not carry the address. A deployment with no worker process sends no reset e-mails.
+
+  A request the throttle refuses queues a `throttled` job `{ normalizedEmail, retryAfterSeconds }` on the same queue, at most one per address per delay (a Redis `SET NX` claim that expires with the delay), whether or not an account has the address; a claim whose job could not be queued is given back, so the next refusal of the delay queues it. The worker writes the `customer_account.authentication_throttled` audit log entry when an account has the address. See the 0.115.0 upgrade notes.
+
+- 744dcbd: Business registration answers `202 { outcome: 'registration_received' }` for every tax ID and e-mails the outcome to the submitted address: the address verification for a new company, the join-request confirmation, or the new non-deactivatable transactional e-mail `organization_registration_tax_id_registered` when the tax ID belongs to a business account the registrant cannot join. It is never `201`, `409 ORGANIZATION_TAX_ID_EXISTS`, `429 ORGANIZATION_JOIN_REQUEST_LIMIT` or `409 REGISTRATION_CONFLICT_CHANGED`; `409 EMAIL_ALREADY_REGISTERED` and the `422` validations are checked first, in the same order for every tax ID, and the custom fields of both the organization and the first user are validated even when no company is created. `POST /api/v1/organizations/mine/invitations` answers `201` for every address with no account in the inviting organization and allows 30 invitations an hour per organization, then `429 RATE_LIMITED` with `Retry-After`; `InvitationService.invite` takes an optional `{ refuseAddressOfAnotherOrganization }`, which the Admin UI route sets. See the 0.115.0 upgrade notes.
+
+### Patch Changes
+
+- bd6b5ee: Each module's documentation page now says that other modules may add tabs to its record screen,
+  names the record-tab zone (`product.editor.tabs`, `order.detail.tabs`, `organization.detail.tabs`,
+  `customer.detail.tabs`, `quote_request.detail.tabs`, `project.detail.tabs`, `task.detail.tabs`),
+  what the zone hands a contribution and where contributed tabs go, and points to the _Admin record
+  tabs_ guide (`specs/197-universal-record-tabs/`, WP-10). The Projects page no longer says a project
+  takes no contributed tab. Documentation only; no code changes.
+- 3df2817: The organization detail routes a refused slot field on a contributed record tab to that tab
+  (`specs/197-universal-record-tabs/` WP-14, FR-052): a field-rule or slot refusal from the one
+  Save, and Show on the host part, select the tab the refused key is laid out on and focus its
+  first marked field.
+- 1c7c958: `organization_role.delete` reads the deleted role's holders on its own transaction, through `customerAccountRoleCommandPort.holdersOfWithin` (issue #2241). Before, it read them through `holdersOf` on a second pooled connection while its transaction held the Organization `for update`, so every role deletion held two connections at once. It now also sees a holder that a parent Command wrote earlier in the same transaction: run as a child, the deletion moves that holder, or refuses `422 ORGANIZATION_ROLE_REPLACEMENT_REQUIRED` when no replacement is named, instead of failing the role row's foreign key with `23503`. The lock order is unchanged.
+
+  Not on a published subpath, for code that builds it by hand from the package's `dist` files: `DeleteOrganizationRoleCommandDeps.accounts` and `OrganizationRoleServiceDeps.customerAccountRoles` now pick `holdersOfWithin` instead of `holdersOf` from `CustomerAccountRoleCommandPort<EntityManager>`.
+
+- 1ba5c50: **The merge freeze also holds re-parenting a child off the organization being merged away** (issue #2314, `specs/192-organization-merge/research-2294.md` §0). The module now declares `Organization.parentId` as a `re_point` reference of its own `host-structure` merge participation. While an Organization merge runs, `organization.move` of a child of the loser to another parent (`POST /api/v1/admin/organizations/:id/parent`, or `organizationCommandPort.setParent`) is refused `409 RECORD_MERGE_IN_PROGRESS` with `details.mergeId`, to the survivor or to any third organization; retry it once the merge has completed. A new organization created under the frozen loser is refused the same way.
+
+  Merge outcomes do not change: the host's structure step still moves the loser's children under the survivor, and stays the only writer of that re-point, recorded in its `organization.merge.structure` audit entry with the merge id. No migration, no new error code, no signature change.
+
+- edfc1fc: `request.responseLanguage()` answers any enabled translation language (#2437).
+
+  - `platform`: **breaking for module and overlay code.** `request.responseLanguage()` now returns a
+    `TranslationLanguage` — any language enabled on the Languages screen, as the error envelope
+    already did — instead of `'en' | 'pl'`. Code that assigns it to a `SupportedLanguage` no longer
+    compiles: pass it on as a `TranslationLanguage` where it only reaches module prose, read operator
+    text with `pickOperatorText`, or keep the old answer with
+    `supportedLanguageOf(await request.responseLanguage())`.
+  - `contracts`: `pickOperatorText(texts, language, recordDefault)` reads operator-entered text in a
+    language: the exact key, then the same primary language (`de-AT` for `de`), then the record's own
+    default, then English — never a third language, and never a blank entry. `operatorTextIn(texts,
+language)` answers the text with the language that supplied it, or `null`.
+  - `contracts`: `CustomFieldValuePort.validateForCustomerInput` and
+    `validateAndMergeForCustomerInput`, `QuoteRequestReadPort.statusName` and
+    `TaskContextDescriptor.renderNote` take a `TranslationLanguage`. An implementation of
+    `renderNote` or `statusName` must accept any language code.
+  - `mod-custom-fields`: field and option labels on the buyer input surfaces and in
+    `describeForCustomer` are read with `pickOperatorText`.
+  - `mod-tasks`, `mod-projects`, `mod-organizations`, `mod-quote-requests`, `mod-cms`,
+    `mod-customer-notifications`, `mod-transactional-emails`: replies worded from the module's own
+    bundle follow any enabled language.
+  - `mod-projects`, `mod-quote-requests`, `mod-returns`: project links, quote channel names and return
+    labels still answer in English or Polish; the remaining sites are listed in #2437.
+
+- b49f22b: A session an administrator opened on a customer's behalf can no longer change how that customer signs in. Two-step verification setup, activation, disabling and new recovery codes, removing a linked Google or Microsoft identity, the organization's two-step requirement and `POST /api/v1/me/password` now answer `403 IMPERSONATION_NOT_PERMITTED` there, before anything is read or written; the customer's own session is served as before. The new code is in `ERROR_CODES`, with its sentence in English and Polish. `customerActorResolver` now carries `impersonatorAdminUserId` (`null` for the customer's own session), and `recordAuditFromContext` accepts an optional `ipAddress`. The history entries `mfa.enabled`, `mfa.disabled` and `mfa.recovery_codes_regenerated` now name the user who acted, as the other two-step verification entries already did.
+- 48b4f15: The module hands its admin routes `deferRequireAdmin(() => cradle.requireAdmin)` (and `deferRequireAdminAny` where it uses the any-of guard) instead of a bare forwarding closure, so every admin route it registers carries a marked admin guard and passes the platform's registration check. Behaviour is unchanged. `admin_users` also declares `config: { adminGuard: 'none' }` on `POST /api/v1/admin/impersonation/end`, which authenticates the request from its cookies.
+- b49f22b: The current password a signed-in customer types on the account screens is now checked against the sign-in attempt limit, under the account's e-mail address: changing the password (`POST /api/v1/me/password`) and switching two-step verification off with the password (`customerPasswordVerificationPort`). Wrong passwords there and at sign-in share one budget, and while its wait runs every check answers `429 CUSTOMER_AUTHENTICATION_THROTTLED` with `Retry-After`, as the sign-in form does. A device the account has signed in on keeps its own budget. `CustomerPasswordVerificationPort.verifyPassword` and `CustomerChangePasswordContext` gain an optional known-device origin; `CustomerPasswordVerificationService` now takes the throttle as a required second constructor argument.
+- c68fde0: `%` and `_` in a search text are matched as characters in the storefront catalogue listing, the quick-order product search and the admin lists of products, orders, returns, customer accounts, organizations, administrators, stock, CMS pages, blog posts and tags, newsletter subscribers, assets and taxonomy nodes. `@endora-commerce/contracts` exports `escapeLikePattern(text)`, which escapes `\`, `%` and `_` with PostgreSQL's default `\` escape so the pattern can be bound as a parameter, `$like` / `$ilike` included. `CustomerAccountAdminSearchCriteria.q` is now matched literally with or without `qFields`.
+- 9b4c362: `POST /api/v1/auth/admin/logout` and `POST /api/v1/auth/customer/logout` end only the session the cookie's token proves. A cookie whose token does not match, or that names a session that has ended, ends nothing; the route answers 204 and clears the cookie, as it does for a request with no cookie.
+- Updated dependencies [e8de3cb]
+- Updated dependencies [b752e4d]
+- Updated dependencies [4115dc6]
+- Updated dependencies [c1d7c84]
+- Updated dependencies [18d8d1f]
+- Updated dependencies [65c17f8]
+- Updated dependencies [00c9f87]
+- Updated dependencies [902205c]
+- Updated dependencies [902205c]
+- Updated dependencies [ab3b096]
+- Updated dependencies [9aa4a71]
+- Updated dependencies [c2fd547]
+- Updated dependencies [a588bca]
+- Updated dependencies [4c7775c]
+- Updated dependencies [8bba200]
+- Updated dependencies [a7bac1e]
+- Updated dependencies [b0e5b36]
+- Updated dependencies [0fa4833]
+- Updated dependencies [4b64e71]
+- Updated dependencies [e417e92]
+- Updated dependencies [6aae166]
+- Updated dependencies [227b229]
+- Updated dependencies [8e24692]
+- Updated dependencies [b259bef]
+- Updated dependencies [898c25b]
+- Updated dependencies [633dad8]
+- Updated dependencies [8fba6df]
+- Updated dependencies [85549e7]
+- Updated dependencies [96f664f]
+- Updated dependencies [02d7930]
+- Updated dependencies [77f973e]
+- Updated dependencies [87fe1f4]
+- Updated dependencies [1474442]
+- Updated dependencies [a1a36de]
+- Updated dependencies [20892fb]
+- Updated dependencies [47aeda4]
+- Updated dependencies [23af52e]
+- Updated dependencies [1c7c958]
+- Updated dependencies [3cf4582]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b921632]
+- Updated dependencies [8099ebb]
+- Updated dependencies [427d4e2]
+- Updated dependencies [c06ba24]
+- Updated dependencies [3f63dbd]
+- Updated dependencies [edfc1fc]
+- Updated dependencies [3519a41]
+- Updated dependencies [e8e4564]
+- Updated dependencies [b49f22b]
+- Updated dependencies [299bc90]
+- Updated dependencies [28d99dc]
+- Updated dependencies [50b79e4]
+- Updated dependencies [5c4e3d0]
+- Updated dependencies [b49f22b]
+- Updated dependencies [bfba6eb]
+- Updated dependencies [8b26dd1]
+- Updated dependencies [19d9ab3]
+- Updated dependencies [19d9ab3]
+- Updated dependencies [3828263]
+- Updated dependencies [844253e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [9e7f36e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [17bb992]
+- Updated dependencies [ecb5878]
+- Updated dependencies [ecb5878]
+- Updated dependencies [b375985]
+- Updated dependencies [55de05f]
+- Updated dependencies [c68fde0]
+- Updated dependencies [120680d]
+- Updated dependencies [120680d]
+- Updated dependencies [9b4c362]
+- Updated dependencies [8a57286]
+- Updated dependencies [24b69c8]
+- Updated dependencies [c68fde0]
+- Updated dependencies [908ecfc]
+- Updated dependencies [744dcbd]
+  - @endora-commerce/contracts@0.115.0
+  - @endora-commerce/admin-kit@0.115.0
+  - @endora-commerce/platform@0.115.0
+  - @endora-commerce/email-components@0.115.0
+
 ## 0.114.0
 
 ### Minor Changes
