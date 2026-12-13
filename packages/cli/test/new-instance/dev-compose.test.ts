@@ -302,8 +302,8 @@ describe('FR-111 / T1-D — the guard `envExampleFor` does not give you', () => 
     // says nothing about which of the two forms it was. Reusing the constant
     // would report every expansion as defaulted — which is a guard that is
     // green on the document it was written to refuse.
-    expect(source).toContain('/\\$\\{([A-Z0-9_]+)(?::-[^}]*)?\\}/g');
-    expect(source).toContain('/\\$\\{([A-Z0-9_]+)(:-[^}]*)?\\}/g');
+    expect(source).toContain('/\\$\\{([A-Z0-9_]+)(?::[-?][^}]*)?\\}/g');
+    expect(source).toContain('/\\$\\{([A-Z0-9_]+)(:[-?][^}]*)?\\}/g');
   });
 });
 
