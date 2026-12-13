@@ -1468,11 +1468,14 @@ export interface ProjectCommandPort {
   create(input: Omit<CreateProjectBody, 'extensions'>, options?: AggregateCommandOptions): Promise<ProjectRecord>;
   /**
    * `PATCH /projects/:id` (title, description, value, start date) —
-   * `projects.project.update`. An empty patch runs no Command — it writes
-   * nothing and answers the record — unless `options.extensions` has keys:
-   * then it runs `projects.project.update` with `changedFields: []`, which
-   * takes the lock, advances `version` and hands the slice to the hooks
-   * (`specs/193-admin-form-extensions/` D-300.65).
+   * `projects.project.update`. An empty patch with `options.extensions` absent
+   * runs no Command and answers the record. Supplying `options.extensions`,
+   * even as `{}`, runs the Command: it takes the lock, checks the expected
+   * version and runs hooks. A non-empty envelope is an edit and advances
+   * `version` even when the core fields are unchanged; `changedFields` is then
+   * `[]` (`specs/193-admin-form-extensions/` D-300.65). An empty envelope has
+   * no slot values, so unchanged core fields skip the Project's audit state,
+   * value-history row and version bump.
    */
   update(id: string, patch: ProjectUpdatePatch, options?: AggregateCommandOptions): Promise<ProjectRecord>;
   /**
