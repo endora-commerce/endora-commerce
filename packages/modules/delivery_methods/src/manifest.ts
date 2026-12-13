@@ -88,6 +88,19 @@ export const manifest = defineModuleManifest({
    */
   nonBindingDependencies: [
     {
+      moduleId: 'carts',
+      name: 'cartReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'The storefront delivery list uses the resolved channel default currency when carts ' +
+        'is unavailable. Checkout cannot place an order without a basket.',
+      reason:
+        'The storefront delivery list reads the customer basket currency through cartReadPort. ' +
+        'Carts depends on orders, which uses delivery methods, so a binding ' +
+        'dependency would close a lifecycle cycle. Without carts there is no basket to read; ' +
+        'the empty-basket channel default is the catalogue fallback.',
+    },
+    {
       moduleId: 'shipments',
       name: 'shipmentUsagePort',
       kind: 'degrades-without',

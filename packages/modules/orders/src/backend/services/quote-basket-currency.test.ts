@@ -3,8 +3,8 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { assertQuoteBasketCurrency, isQuoteSourcedBasket } from './order-service.js';
 
 /**
- * `specs/199-quote-request-parties/` T038 (contracts/admin-api.md §8) — a quote-sourced basket is
- * ordered only in its lines' currency.
+ * Issue #2151 extends the quote guard to all baskets. The diagnostic currency
+ * remains the selected method's, even when no homogeneous basket currency exists.
  */
 describe('assertQuoteBasketCurrency (199 T038)', () => {
   it('passes when every line is in the order currency', () => {
@@ -24,6 +24,16 @@ describe('assertQuoteBasketCurrency (199 T038)', () => {
       code: 'ORDER_CURRENCY_MISMATCH',
       details: { orderCurrency: 'PLN', lineCurrencies: ['EUR', 'PLN'] },
     });
+  });
+
+  it('refuses an ordinary single-currency basket against an incompatible method', () => {
+    expect(() => assertQuoteBasketCurrency('EUR', [{ currency: 'PLN' }])).toThrowError(
+      expect.objectContaining({
+        statusCode: 409,
+        code: 'ORDER_CURRENCY_MISMATCH',
+        details: { orderCurrency: 'EUR', lineCurrencies: ['PLN'] },
+      }),
+    );
   });
 });
 

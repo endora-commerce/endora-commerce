@@ -806,6 +806,7 @@ export function OrderCreatePage(): ReactNode {
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewCurrencyMismatch, setPreviewCurrencyMismatch] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -904,12 +905,14 @@ export function OrderCreatePage(): ReactNode {
     if (!customerAccountId || !salesChannelId || validItems.length === 0) {
       setPreview(null);
       setPreviewError(null);
+      setPreviewCurrencyMismatch(false);
       return;
     }
     let alive = true;
+    setPreview(null);
+    setPreviewError(null);
     const handle = setTimeout(() => {
       setPreviewLoading(true);
-      setPreviewError(null);
       void apiClient
         .post<{ data: PreviewResponse }>('/api/v1/admin/orders/preview', {
           customerAccountId,
@@ -919,12 +922,17 @@ export function OrderCreatePage(): ReactNode {
           items: validItems,
         })
         .then((res) => {
-          if (alive) setPreview(res.data);
+          if (alive) {
+            setPreview(res.data);
+            setPreviewCurrencyMismatch(false);
+          }
         })
-        .catch(() => {
+        .catch((err: unknown) => {
           if (!alive) return;
           setPreview(null);
-          setPreviewError(t('orderCreate.preview.error'));
+          const currencyMismatch = err instanceof ApiError && err.envelope.error.code === 'ORDER_CURRENCY_MISMATCH';
+          setPreviewCurrencyMismatch(currencyMismatch);
+          setPreviewError(currencyMismatch ? tGroups('admin.preview.currencyMismatch') : t('orderCreate.preview.error'));
         })
         .finally(() => {
           if (alive) setPreviewLoading(false);
@@ -934,7 +942,7 @@ export function OrderCreatePage(): ReactNode {
       alive = false;
       clearTimeout(handle);
     };
-  }, [customerAccountId, salesChannelId, deliveryMethodId, paymentMethodId, validItems, t]);
+  }, [customerAccountId, salesChannelId, deliveryMethodId, paymentMethodId, validItems, t, tGroups]);
 
   /**
    * Append products as lines, in the order given — a product already a line
@@ -991,7 +999,8 @@ export function OrderCreatePage(): ReactNode {
     addressComplete(billingChoice) &&
     items.length > 0 &&
     allQuantitiesValid &&
-    !hasUnavailable;
+    !hasUnavailable &&
+    !previewCurrencyMismatch;
 
   const addressPayload = (
     c: AddressChoice,

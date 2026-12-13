@@ -15,6 +15,8 @@ import { actionsOf, form, redirectOf } from './actions';
 
 let locale = 'en-US';
 let failure: Error | null = null;
+let previewFailure: Error | null = null;
+let methodsAvailable = false;
 let retry: { opened: boolean; nextAction: { kind: string } } = { opened: true, nextAction: { kind: 'none' } };
 
 vi.mock('../../lib/session', () => ({
@@ -43,15 +45,18 @@ vi.mock('../../lib/api/organization', () => ({
 // `specs/182-related-payers/` — no related payers: the checkout without a *Paid by* choice.
 vi.mock('../../lib/api/related-payers', () => ({ listCheckoutPayers: async () => [] }));
 vi.mock('../../lib/api/methods', () => ({
-  listDeliveryMethods: async () => [],
-  listPaymentMethods: async () => [],
+  listDeliveryMethods: async () => methodsAvailable ? [{ id: 'delivery-1', code: 'pickup', name: { 'en-US': 'Pickup' }, cost: { amount: 0, currency: 'PLN' }, status: 'active', adapter: 'personal_pickup', rendererKey: null }] : [],
+  listPaymentMethods: async () => methodsAvailable ? [{ id: 'payment-1', code: 'transfer', name: { 'en-US': 'Transfer' }, kind: 'bank_transfer', status: 'active', adapter: 'bank_transfer', additionalPrice: 0, rendererKey: null }] : [],
 }));
 vi.mock('../../lib/api/dictionary', () => ({ listCountries: async () => [] }));
 vi.mock('../../lib/api/orders', () => ({
   placeOrder: async () => {
     throw failure ?? new Error('fetch failed');
   },
-  previewOrderTotal: async () => null,
+  previewOrderTotal: async () => {
+    if (previewFailure) throw previewFailure;
+    return { subtotal: 30, taxTotal: 0, deliveryTotal: 0, paymentSurcharge: 0, discountTotal: 0, total: 30, currency: 'PLN' };
+  },
   getMyOrder: async (_session: string, id: string) => ({
     id,
     businessId: 'ORD-1',
@@ -100,7 +105,23 @@ async function failureText(sp: Record<string, string>): Promise<string> {
 beforeEach(() => {
   locale = 'en-US';
   failure = null;
+  previewFailure = null;
+  methodsAvailable = false;
   retry = { opened: true, nextAction: { kind: 'none' } };
+});
+
+describe('checkout currency preview', () => {
+  it('explains an incompatible preview and recovers after a compatible selection', async () => {
+    methodsAvailable = true;
+    previewFailure = new StorefrontApiError(409, 'ORDER_CURRENCY_MISMATCH', 'incompatible');
+    const refused = await checkoutText({});
+    expect(refused).toContain('The selected delivery method no longer matches your basket’s currency');
+    expect(refused).not.toContain('Subtotal');
+    previewFailure = null;
+    const recovered = await checkoutText({});
+    expect(recovered).not.toContain('The selected delivery method no longer matches your basket’s currency');
+    expect(recovered).toContain('Subtotal');
+  });
 });
 
 describe('a crafted ?reason= never reaches the checkout failure page', () => {
@@ -125,6 +146,11 @@ describe('each placement code reads in English and Polish on the failure page', 
       'CART_PRICE_CHANGED',
       'The prices in your cart have changed. Review your cart and place the order again.',
       'Ceny w Twoim koszyku uległy zmianie. Sprawdź koszyk i złóż zamówienie ponownie.',
+    ],
+    [
+      'ORDER_CURRENCY_MISMATCH',
+      'The basket prices and delivery method must use one currency. Review the basket; if its prices match, choose a delivery method in that currency.',
+      'Ceny w koszyku i metoda dostawy muszą być w jednej walucie. Sprawdź koszyk; jeśli ceny są w jednej walucie, wybierz metodę dostawy w tej walucie.',
     ],
     [
       'LIMIT_INSUFFICIENT',

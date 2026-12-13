@@ -17,11 +17,9 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
 
 /**
  * `specs/199-quote-request-parties/` T038 (FR-024, research R-09, contracts/admin-api.md §8) —
- * `orders` takes an order's currency from the delivery method and sums the lines whatever their
- * currency. For a basket made from a quote that is refused: `409 ORDER_CURRENCY_MISMATCH`
- * (`{ orderCurrency, lineCurrencies }`) when a line's currency is not the order's, before
- * anything is written. Other baskets are unchanged (the broader defect is the public issue of
- * T039).
+ * A quote's agreed line currency remains the placed order's currency. All baskets refuse
+ * `409 ORDER_CURRENCY_MISMATCH` (`{ orderCurrency, lineCurrencies }`) when their lines
+ * mix currencies or differ from the selected delivery method, before financial writes.
  *
  * The quote is raised on an EUR-only probe channel; the seeded delivery method is PLN and is
  * switched to EUR for the case that must pass, then back.
@@ -137,7 +135,21 @@ describe('orders — the currency guard for a basket made from a quote (199 T038
     expect((await h.em().fork().findOneOrFail(Order, { id }, { filters: false })).currency).toBe('EUR');
   });
 
-  it('an ordinary basket is unchanged: no guard', async () => {
+  it('keeps a previously agreed EUR basket in EUR after the channel default changes', async () => {
+    await eurQuoteBasket();
+    await methodCurrency('EUR');
+    await sql('update "sales_channels" set "default_currency" = ? where "id" = ?', ['PLN', probe.id]);
+    try {
+      const res = await place(probe.code);
+      expect(res.statusCode, res.body).toBe(201);
+      const { id } = (res.json() as { data: { id: string } }).data;
+      expect((await h.em().fork().findOneOrFail(Order, { id }, { filters: false })).currency).toBe('EUR');
+    } finally {
+      await sql('update "sales_channels" set "default_currency" = ? where "id" = ?', ['EUR', probe.id]);
+    }
+  });
+
+  it('an ordinary PLN basket refuses an EUR delivery method', async () => {
     const added = await h.app.inject({
       method: 'POST',
       url: '/api/v1/cart/items',
@@ -145,8 +157,16 @@ describe('orders — the currency guard for a basket made from a quote (199 T038
       payload: { productId: SEED_PRODUCT_101_ID, quantity: 1 },
     });
     expect(added.statusCode, added.body).toBeLessThan(300);
+    const cart = await h.em().fork().findOneOrFail(Cart, { status: 'active', salesChannelId: await systemDefaultSalesChannelId(h.em()) });
+    const lines = await h.em().fork().find(CartItem, { cartId: cart.id });
+    expect(cart.sourceQuoteRequestId ?? null).toBeNull();
+    expect(lines.map((line) => line.currency)).toEqual(['PLN']);
+    expect(lines.every((line) => line.quoteRequestId == null)).toBe(true);
     await methodCurrency('EUR');
+    const method = await sql('select currency from delivery_methods where id = ?', [SEED_DELIVERY_METHOD_ID]);
+    expect(method[0].currency).toBe('EUR');
     const res = await place();
-    expect(res.statusCode, res.body).toBe(201);
+    expect(res.statusCode, res.body).toBe(409);
+    expect((res.json() as { error: { code: string } }).error.code).toBe('ORDER_CURRENCY_MISMATCH');
   });
 });
