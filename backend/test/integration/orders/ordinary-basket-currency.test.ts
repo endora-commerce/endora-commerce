@@ -102,7 +102,8 @@ describe('ordinary basket currency consistency (#2151)', () => {
     const { cart } = await ordinaryBasket();
     await methodCurrency('EUR');
     const method = await sql('select currency, cost from delivery_methods where id = ?', [SEED_DELIVERY_METHOD_ID]);
-    expect(method[0].currency).toBe('EUR');
+    expect(method).toHaveLength(1);
+    expect(method[0]!.currency).toBe('EUR');
     const before = await state(cart.id);
     const spies = financialSpies();
     const quoted = await preview();
@@ -300,6 +301,8 @@ describe('ordinary basket currency consistency (#2151)', () => {
   it('refuses incompatible admin preview and creation instead of previewing another currency price book', async () => {
     // Both currencies are offered, but normal basket pricing still uses the PLN default.
     const original = await sql('select currencies from sales_channels where id = ?', [channelId]);
+    expect(original).toHaveLength(1);
+    const originalCurrencies = original[0]!.currencies;
     await sql('update sales_channels set currencies = ?::jsonb where id = ?', [JSON.stringify(['PLN', 'EUR']), channelId]);
     try {
       await seedBasePriceSql(h.em(), SEED_PRODUCT_101_ID, '123.45', 'EUR');
@@ -321,7 +324,7 @@ describe('ordinary basket currency consistency (#2151)', () => {
       expect.soft(placed.statusCode, placed.body).toBe(409);
       expect.soft(placed.json()).toMatchObject({ error: { code: 'ORDER_CURRENCY_MISMATCH' } });
     } finally {
-      await sql('update sales_channels set currencies = ?::jsonb where id = ?', [JSON.stringify(original[0].currencies), channelId]);
+      await sql('update sales_channels set currencies = ?::jsonb where id = ?', [JSON.stringify(originalCurrencies), channelId]);
     }
   });
 

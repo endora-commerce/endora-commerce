@@ -164,7 +164,8 @@ describe('orders — the currency guard for a basket made from a quote (199 T038
     expect(lines.every((line) => line.quoteRequestId == null)).toBe(true);
     await methodCurrency('EUR');
     const method = await sql('select currency from delivery_methods where id = ?', [SEED_DELIVERY_METHOD_ID]);
-    expect(method[0].currency).toBe('EUR');
+    expect(method).toHaveLength(1);
+    expect(method[0]!.currency).toBe('EUR');
     const res = await place();
     expect(res.statusCode, res.body).toBe(409);
     expect((res.json() as { error: { code: string } }).error.code).toBe('ORDER_CURRENCY_MISMATCH');
