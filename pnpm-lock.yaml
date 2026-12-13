@@ -638,8 +638,8 @@ importers:
         specifier: ^0.45.2
         version: 0.45.2
       awilix:
-        specifier: ^13.0.5
-        version: 13.0.5
+        specifier: ^14.0.2
+        version: 14.0.2
       basic-ftp:
         specifier: ^6.2.6
         version: 6.2.6
@@ -4862,8 +4862,8 @@ importers:
         specifier: ^0.45.2
         version: 0.45.2
       awilix:
-        specifier: ^13.0.5
-        version: 13.0.5
+        specifier: ^14.0.2
+        version: 14.0.2
       bullmq:
         specifier: ^5.76.1
         version: 5.76.1
@@ -9213,8 +9213,8 @@ packages:
   avvio@9.2.0:
     resolution: {integrity: sha512-2t/sy01ArdHHE0vRH5Hsay+RtCZt3dLPji7W7/MMOCEgze5b7SNDC4j5H6FnVgPkI1MTNFGzHdHrVXDDl7QSSQ==}
 
-  awilix@13.0.5:
-    resolution: {integrity: sha512-ORtca6suBdYA1FyTzqHEZDvEuUwo3lPDDBRm7GrzHgi6STESzJKdBtpqfTzObdMj1NGQUWX6k26E3EbQaGJX5Q==}
+  awilix@14.0.2:
+    resolution: {integrity: sha512-fJua7wjA37qlaIJq4FlbwBC1jqTUxhS4EDnIzk14g0dVCXOW41TN0k3b2tlU/VftVsP+QZNKhIRdKaRYqb0/5g==}
     engines: {node: '>=20.0.0'}
 
   aws-sdk-client-mock@4.1.0:
@@ -19619,7 +19619,7 @@ snapshots:
       '@fastify/error': 4.2.0
       fastq: 1.20.1
 
-  awilix@13.0.5:
+  awilix@14.0.2:
     dependencies:
       fast-glob: 3.3.3
 
