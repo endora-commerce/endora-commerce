@@ -107,6 +107,8 @@ describe('the storefront invitation limit across two API processes', () => {
     appB = await secondProcess(new InvitationCreateLimit({ redis: redisB, log: silent }));
     // Nothing listens on port 1, so this one never answers a command.
     redisC = new Redis('redis://127.0.0.1:1', { maxRetriesPerRequest: null, lazyConnect: true });
+    // Its reconnect attempts are expected; they are not what this file reports.
+    redisC.on('error', () => undefined);
     appC = await secondProcess(new InvitationCreateLimit({ redis: redisC, log: silent, storeDeadlineMs: 500 }));
   }, 120_000);
 
@@ -146,14 +148,14 @@ describe('the storefront invitation limit across two API processes', () => {
     expect(refusedOnA.statusCode, refusedOnA.body).toBe(429);
     expect((refusedOnA.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.RATE_LIMITED);
 
-    const [{ count }] = (await h
+    const counted = (await h
       .em()
       .fork()
       .getConnection()
       .execute(`select count(*)::int as count from "organization_invitations" where "organization_id" = ?`, [
         TEST_ORGANIZATION_ID,
       ])) as Array<{ count: number }>;
-    expect(count).toBe(LIMIT);
+    expect(counted[0]?.count).toBe(LIMIT);
   });
 
   it('refuses the invitation when Redis does not answer, and writes nothing', async () => {
