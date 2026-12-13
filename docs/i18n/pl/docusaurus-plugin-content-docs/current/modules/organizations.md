@@ -814,6 +814,14 @@ albo kraj spoza UE nie powodują żadnego zapytania.
 | `organizations.registration.registry_lookup_pl_sources` | `gus_mf` | `gus_mf` \| `gus` \| `mf`, jak wyżej. Odczytywane przy każdym wyszukiwaniu; nieczytelna wartość liczy się jako `gus_mf`. Ekran Ustawienia ostrzega obok niego, gdy wybrano `gus`, a nie wybrano danych dostępowych GUS. |
 | `organizations.registration.gus_credentials` | puste | Dane dostępowe GUS REGON używane przez wyszukiwanie. Opcjonalne przy `gus_mf` i `mf`. |
 
+`organizations.registration.gus_credentials` wymaga uprawnień tego modułu **oprócz** uprawnień
+ustawień: rola widzi je na ekranie Ustawienia i odczytuje przez ogólne trasy ustawień, mając
+`customers:read` i `settings:read`, a zmienia je, mając `customers:manage` i `settings:write`. Rola
+mająca tylko `settings:read` lub `settings:write` go nie widzi; rola z `customers:read`, ale bez
+`customers:manage`, widzi je tylko do odczytu. Ostrzeżenie obok ustawienia rejestrów dla Polski
+odczytuje to ustawienie, więc rola, która nie może go odczytać, nie dostaje tam ostrzeżenia. Pozostałe
+ustawienia powyżej wymagają tylko `settings:read` / `settings:write`.
+
 **Dane dostępowe GUS.** Utwórz je na ekranie **Dane dostępowe** z typem *GUS REGON registry (BIR1.1)*:
 **klucz użytkownika** wydany przez GUS (tajny — przechowywany w postaci zaszyfrowanej, pokazywany
 zamaskowany, nigdy nie zwracany w całości) oraz **środowisko**, *Production* albo *Test*. Zmiana
@@ -1736,7 +1744,10 @@ faktycznie ma — aby sklep mógł ukryć to, czego członek nie może zrobić. 
   tam `409 EMAIL_BELONGS_TO_ANOTHER_ORGANIZATION`.
 - **Limit zaproszeń.** Organizacja tworzy w storefroncie najwyżej 30 zaproszeń
   na godzinę; 31. dostaje platformowe `429 RATE_LIMITED` z nagłówkiem
-  `Retry-After`. Licznik jest liczony na organizację i na proces serwera.
+  `Retry-After`. Licznik jest przechowywany w Redis, jeden na organizację, więc
+  wszystkie procesy API wdrożenia korzystają z tej samej puli 30 zaproszeń.
+  Dopóki Redis nie odpowiada, zaproszenie jest odrzucane tym samym
+  `429 RATE_LIMITED` z `Retry-After: 5` i nic nie zostaje wysłane.
 - **Adresy.** Tworzenie, edycja i usuwanie wspólnych adresów organizacji wymaga
   uprawnienia `addresses.manage` (deklarowanego przez `addresses`, domyślnie
   w roli Członek); ich odczyt — nie.
