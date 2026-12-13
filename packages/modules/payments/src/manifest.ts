@@ -27,6 +27,10 @@ export const paymentsErrorCodes = defineModuleErrorCodes([
   'PAYMENT_ALREADY_PAID',
   'PAYMENT_REFUNDED',
   'PAYMENT_SETTLED_OUT_OF_BAND',
+  // Issue #1630 — a gateway refund the payment's refund ledger refuses, before
+  // the gateway is called (`PaymentRefundLedger.claim`).
+  'PAYMENT_REFUND_EXCEEDS_REMAINING',
+  'PAYMENT_REFUND_AMOUNT_CHANGED',
 ]);
 
 export const paymentsSettingsManifest = defineModuleSettingsManifest({
@@ -182,6 +186,13 @@ export const manifest = defineModuleManifest({
     { code: paymentsErrorCodes.PAYMENT_ALREADY_PAID, tokens: ['retry', 'mark_failed'] },
     { code: paymentsErrorCodes.PAYMENT_REFUNDED },
     { code: paymentsErrorCodes.PAYMENT_SETTLED_OUT_OF_BAND },
+    // Issue #1630 — `paymentRefundPort` refuses a gateway refund above what the
+    // payment can still refund (`details`: requested, maximum, currency), and a
+    // refund whose idempotency key was already used for another amount
+    // (`details`: requested, recorded, currency). Both reach an operator
+    // through the return settlement that asked for the refund.
+    { code: paymentsErrorCodes.PAYMENT_REFUND_EXCEEDS_REMAINING },
+    { code: paymentsErrorCodes.PAYMENT_REFUND_AMOUNT_CHANGED },
   ],
   // The bundle those sentences live in. This module shipped none until now —
   // it has no admin screen of its own — so the directory and this declaration

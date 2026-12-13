@@ -1776,6 +1776,19 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'was `409 VALIDATION_FAILED` reading `This order is settled out of band; there is nothing ' +
       'to retry.`',
   },
+  PAYMENT_REFUND_EXCEEDS_REMAINING: {
+    to: 'payments',
+    reason:
+      'Minted by issue #1630 for a gateway refund above what the paid payment can still refund, ' +
+      'refused by the refund ledger before the gateway is called. There was no refusal before: ' +
+      'the amount went to the gateway unchecked.',
+  },
+  PAYMENT_REFUND_AMOUNT_CHANGED: {
+    to: 'payments',
+    reason:
+      'Minted by issue #1630 for a gateway refund whose idempotency key was already used for ' +
+      'another amount, refused by the refund ledger before the gateway is called.',
+  },
   PAYMENT_METHOD_IN_USE: {
     to: 'payment_methods',
     reason:
