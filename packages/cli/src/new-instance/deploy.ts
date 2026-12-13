@@ -184,6 +184,17 @@ const IMAGE = (member: string): string =>
   `    image: \${REGISTRY_IMAGE}/${member}:\${IMAGE_TAG:-latest}`;
 
 /**
+ * `${NAME:?…}`: a value `docker compose` refuses to start without.
+ *
+ * For the two passwords of the backend host's own services. A bare `${NAME}`
+ * left unset is interpolated as an empty string with a warning, and a stack
+ * started that way runs its database or its cache with no password of its own.
+ * The message is what the operator reads, so it says where the value goes. It
+ * holds no comma, because a flow-sequence `command` carries it too.
+ */
+const REQUIRED = (name: string): string => `\${${name}:?set ${name} in the .env this stack reads}`;
+
+/**
  * The backend's environment, declared once and read by both backend services.
  *
  * `ADMIN_BASE_URL` and `CORS_ALLOWED_ORIGINS` are here whatever the member set
@@ -200,8 +211,10 @@ const BACKEND_ENVIRONMENT: readonly string[] = [
   '  NODE_ENV: production',
   '  LOG_LEVEL: ${LOG_LEVEL:-info}',
   '  PORT: "3001"',
-  '  DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}',
-  '  REDIS_URL: redis://redis:6379',
+  '  # Both passwords are required: `docker compose` refuses to start while either',
+  '  # is unset or empty. Each goes unescaped into its URL, so generate them as hex.',
+  `  DATABASE_URL: postgresql://\${POSTGRES_USER}:${REQUIRED('POSTGRES_PASSWORD')}@postgres:5432/\${POSTGRES_DB}`,
+  `  REDIS_URL: redis://:${REQUIRED('REDIS_PASSWORD')}@redis:6379`,
   '  MEILISEARCH_URL: http://meilisearch:7700',
   '  MEILISEARCH_API_KEY: ${MEILI_MASTER_KEY}',
   '  # The origin every payment-gateway callback, public product feed and',
@@ -290,10 +303,10 @@ const DEV_BIND_ADDRESS = `\${${DEV_BIND_ADDRESS_VARIABLE}:-${DEV_BIND_ADDRESS_DE
  * Every service the examples can hold, with the host it belongs to (R1.4), in
  * the rendering the caller asked for (FR-103).
  *
- * `value` and `published` are the **only** two things the mode decides, and
- * every service below reads them rather than branching: a record that tested
- * the mode itself would be two records sharing a name, which is what
- * *"one catalogue, two renderings"* refuses.
+ * `value`, `required`, `published` and `deployedOnly` are the **only** things
+ * the mode decides, and every service below reads them rather than branching: a
+ * record that tested the mode itself would be two records sharing a name, which
+ * is what *"one catalogue, two renderings"* refuses.
  */
 function services(
   input: DeployInput,
@@ -311,6 +324,26 @@ function services(
    */
   const value = (name: string, development: string): string =>
     mode === 'production' ? `\${${name}}` : `\${${name}:-${development}}`;
+  /**
+   * A value `production` refuses to start without, which `development` still
+   * defaults inline — FR-101 holds for it exactly as for `value`.
+   */
+  const required = (name: string, development: string): string =>
+    mode === 'production' ? REQUIRED(name) : `\${${name}:-${development}}`;
+  /**
+   * What only a deployed stack carries: the password Redis asks of its
+   * clients. The development stack listens on this machine only and has to run
+   * in a tree whose `.env` was never opened, and the natively running backend
+   * there reaches it at the address {@link developmentAddresses} composes,
+   * which carries no password.
+   */
+  const deployedOnly = <T>(items: readonly T[]): readonly T[] => (mode === 'production' ? items : []);
+  const redisArguments = [
+    'redis-server',
+    '--appendonly',
+    'yes',
+    ...deployedOnly(['--requirepass', REQUIRED('REDIS_PASSWORD')]),
+  ];
   /**
    * The host ports a backing service publishes, in `development` only.
    *
@@ -349,7 +382,7 @@ function services(
         '    restart: unless-stopped',
         '    environment:',
         `      POSTGRES_USER: ${value('POSTGRES_USER', 'endora')}`,
-        `      POSTGRES_PASSWORD: ${value('POSTGRES_PASSWORD', 'endora')}`,
+        `      POSTGRES_PASSWORD: ${required('POSTGRES_PASSWORD', 'endora')}`,
         `      POSTGRES_DB: ${value('POSTGRES_DB', 'endora')}`,
         '    volumes:',
         '      - postgres-data:/var/lib/postgresql/data',
@@ -368,12 +401,20 @@ function services(
       body: [
         '    image: redis:7-alpine',
         '    restart: unless-stopped',
-        "    command: ['redis-server', '--appendonly', 'yes']",
+        `    command: [${redisArguments.map((argument) => `'${argument}'`).join(', ')}]`,
+        ...deployedOnly([
+          '    environment:',
+          '      # `redis-cli` reads its password from here, so the healthcheck below',
+          '      # authenticates without the password on a command line.',
+          `      REDISCLI_AUTH: ${REQUIRED('REDIS_PASSWORD')}`,
+        ]),
         '    volumes:',
         '      - redis-data:/data',
         ...published([['REDIS_PORT', 6379, 6379]]),
         '    healthcheck:',
-        "      test: ['CMD', 'redis-cli', 'ping']",
+        '      # `grep`, because redis-cli exits 0 on an error reply such as NOAUTH:',
+        '      # without it a probe that failed to authenticate would pass.',
+        "      test: ['CMD-SHELL', 'redis-cli ping | grep -q PONG']",
         '      interval: 5s',
         '      timeout: 3s',
         '      retries: 12',
@@ -711,7 +752,7 @@ export const DEV_COMPOSE_PATH = 'compose.dev.yml';
  *
  * The guard `envExampleFor` does not give you, and the reason it is a second
  * pattern rather than that function's constant is one character:
- * `/\$\{([A-Z0-9_]+)(?::-[^}]*)?\}/g`'s default clause is **non-capturing**, so
+ * `/\$\{([A-Z0-9_]+)(?::[-?][^}]*)?\}/g`'s default clause is **non-capturing**, so
  * a match there says nothing about which of the two forms it was. Reusing it
  * here would report every expansion as defaulted — a guard that is green on
  * precisely the document it was written to refuse (spec §5.3.3).
@@ -721,8 +762,9 @@ export const DEV_COMPOSE_PATH = 'compose.dev.yml';
  */
 export function undefaultedExpansions(document: string): readonly string[] {
   const names = new Set<string>();
-  for (const match of document.matchAll(/\$\{([A-Z0-9_]+)(:-[^}]*)?\}/g)) {
-    if (match[2] === undefined) names.add(match[1]!);
+  // A required `${NAME:?…}` has no default either: it refuses an unopened `.env`.
+  for (const match of document.matchAll(/\$\{([A-Z0-9_]+)(:[-?][^}]*)?\}/g)) {
+    if (match[2] === undefined || match[2].startsWith(':?')) names.add(match[1]!);
   }
   return [...names].sort();
 }
@@ -1060,10 +1102,28 @@ const RUNTIME_INPUTS: readonly RuntimeInput[] = [
   },
   {
     name: 'POSTGRES_PASSWORD',
-    meaning: 'Its password. Generate one: `openssl rand -hex 32`.',
-    example: 'change-me-generate-one',
+    meaning:
+      'Its password. Required: the compose file has no default for it, and `docker compose` ' +
+      'refuses to start while it is empty. The database image reads it only when it first ' +
+      'creates its volume, so changing it later means changing the role\'s password too.',
+    // Empty rather than a placeholder: a placeholder starts the stack with a
+    // password every copy of this file shares, and an empty one is refused.
+    example: '',
+    whenEmpty:
+      'Generate one with `openssl rand -hex 32` (hex, because it goes unescaped into ' +
+      'DATABASE_URL).',
   },
   { name: 'POSTGRES_DB', meaning: 'The database name.', example: 'endora' },
+  {
+    name: 'REDIS_PASSWORD',
+    meaning:
+      'The password Redis requires of every client; the backend\'s REDIS_URL carries it. ' +
+      'Required: `docker compose` refuses to start while it is empty.',
+    example: '',
+    whenEmpty:
+      'Generate one with `openssl rand -hex 32` (hex, because it goes unescaped into ' +
+      'REDIS_URL).',
+  },
   {
     name: 'MEILI_MASTER_KEY',
     meaning: 'The search engine\'s master key. `openssl rand -base64 32`.',
@@ -1222,7 +1282,7 @@ function envExampleFor(
   declared: readonly EnvironmentInput[],
 ): string {
   const referenced = new Set(
-    [...compose.matchAll(/\$\{([A-Z0-9_]+)(?::-[^}]*)?\}/g)].map((match) => match[1]!),
+    [...compose.matchAll(/\$\{([A-Z0-9_]+)(?::[-?][^}]*)?\}/g)].map((match) => match[1]!),
   );
   const describes = new Map(declared.map((input) => [input.name, input] as const));
   const lines = [...header];

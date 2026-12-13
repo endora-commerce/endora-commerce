@@ -97,11 +97,13 @@ repository's reference deployment, and `deploy/.env.example`, which `endora new 
 renders into a scaffolded instance (`packages/cli/src/new-instance/deploy.ts`). Neither holds a
 usable secret, and they fail in two different ways:
 
-- **Signing secrets and passwords carry a placeholder** (`change-me-hex-32`,
-  `change-me-base64-32`, `change-me-strong-password` in the first file,
-  `change-me-generate-one` in the second). With `NODE_ENV=production` the backend refuses to
-  boot while a key it signs or encrypts with still carries one, or is shorter than 32 bytes,
-  and names every such variable in one message (`packages/platform/src/kernel/production-secrets.ts`).
+- **Signing secrets carry a placeholder** (`change-me-hex-32` and `change-me-base64-32` in the
+  first file, `change-me-generate-one` in the second). With `NODE_ENV=production` the backend
+  refuses to boot while a key it signs or encrypts with still carries one, or is shorter than 32
+  bytes, and names every such variable in one message (`packages/platform/src/kernel/production-secrets.ts`).
+- **The database and Redis passwords are left empty**: `POSTGRES_PASSWORD` and `REDIS_PASSWORD`,
+  in both files. The compose files have no default for either, so `docker compose` refuses to
+  start the stack until both are set.
 - **Four lines are left empty on purpose**: `NEWSLETTER_TOKEN_SECRET`,
   `SETTINGS_SECRET_ENCRYPTION_KEY`, `MFA_SECRET_ENCRYPTION_KEY` and `ASSETS_LIBRARY_HMAC_KEY`. The two encryption keys
   are AES-256 keys and must base64-decode to exactly 32 bytes, which no placeholder does. Empty
@@ -129,7 +131,8 @@ encryption keys are base64-decoded, so a hex string fails there (64 hex characte
 | `MFA_SECRET_ENCRYPTION_KEY` | `openssl rand -base64 32` (must decode to 32 bytes) | The `mfa` module serves its screens and refuses every enrolment, so no administrator can turn on a second factor (D4). Turning on `mfa.admin.totp_enforced` is refused with `409 MFA_ENFORCEMENT_UNAVAILABLE`; if it is already on, it is not applied: **Settings** shows *Not in force: no encryption key* under it, and every boot logs an error saying so. The same holds for the customer requirements: turning on `mfa.storefront.totp_enforced`, or an organization's policy, is refused with the same code, and either one already on is not applied. No second factor is asked for at all: a role that requires one is not applied either (the Roles screen says so), and accounts that enrolled while a key was set sign in without a code. | With `NODE_ENV=production`, a placeholder or a value under 32 bytes stops the boot. With `mfa` installed, the backend does not boot: `MFA_SECRET_ENCRYPTION_KEY must decode to 32 bytes (got N)`. |
 | `ASSETS_LIBRARY_HMAC_KEY` | `openssl rand -hex 32` | The backend boots. Every request that signs or checks a private asset link fails with `ASSETS_LIBRARY_HMAC_KEY is unset`. | With `NODE_ENV=production`, a placeholder or a value under 32 bytes stops the boot. A value starting with `change-me` — the placeholder older env examples carried — is refused at the first private asset link, as an unset key is: `ASSETS_LIBRARY_HMAC_KEY is still the placeholder an env example carried`. Any other value that is not hex is used as raw bytes and accepted. |
 | `MEILI_MASTER_KEY` | `openssl rand -base64 32` | `deploy/compose.prod.yml` runs Meilisearch with `MEILI_ENV: production`, which refuses to start without a master key. The backend reads the same value as `MEILISEARCH_API_KEY`. | Meilisearch accepts any key of at least 16 bytes, so a placeholder gives a publicly known key to the search engine. |
-| `POSTGRES_PASSWORD` | `openssl rand -hex 32` (hex, not base64: the value goes unescaped into `DATABASE_URL`, where a `/` or `+` breaks the URL) | `deploy/compose.prod.yml` falls back to `b2b` (`${POSTGRES_PASSWORD:-b2b}`). | A placeholder works and is publicly known. |
+| `POSTGRES_PASSWORD` | `openssl rand -hex 32` (hex, not base64: the value goes unescaped into `DATABASE_URL`, where a `/` or `+` breaks the URL) | `docker compose` refuses to start the stack: `required variable POSTGRES_PASSWORD is missing a value`. There is no default. | Any value starts the stack, so a value copied from an example or from another deployment is a password somebody else knows. |
+| `REDIS_PASSWORD` | `openssl rand -hex 32` (hex, for the same reason: the value goes unescaped into `REDIS_URL`) | `docker compose` refuses to start the stack: `required variable REDIS_PASSWORD is missing a value`. `deploy/compose.prod.yml` starts Redis with `--requirepass` set to it, hands the backend `redis://:<password>@redis:6379`, and its healthcheck authenticates with it. | As for `POSTGRES_PASSWORD`. Changing it later takes effect at the next `up -d`, for Redis and the backend together: Redis keeps no copy of it in its volume. |
 | `REVALIDATE_SECRET` | `openssl rand -hex 32` | See B2. | A placeholder or a value under 32 bytes stops a production boot. See B2. |
 | `STOREFRONT_COOKIE_SECRET` | `openssl rand -hex 32` | The storefront serves pages, but a production storefront refuses to write a second-factor enrolment cookie, so no buyer can enrol a second factor: `Refusing to start with NODE_ENV=production: STOREFRONT_COOKIE_SECRET is not set.` The storefront's own key; the backend never reads it. | A placeholder or a value under 32 bytes is refused the same way. |
 
@@ -143,8 +146,9 @@ describes; leave both `_PREVIOUS` variables empty otherwise. The same applies to
 `POSTGRES_PASSWORD`: the database image reads it only when it first initialises its volume, so
 changing it later means changing the role's password in PostgreSQL as well.
 
-**Verify.** `grep change-me /opt/b2b/.env` returns nothing, and none of the three lines left
-empty in the example is still empty. Both encryption keys decode to 32 bytes:
+**Verify.** `grep change-me /opt/b2b/.env` returns nothing, and none of the lines left empty in
+the example is still empty. `docker compose --env-file .env -f compose.prod.yml config --quiet`
+exits `0`: it reports a missing `POSTGRES_PASSWORD` or `REDIS_PASSWORD` by name. Both encryption keys decode to 32 bytes:
 
 ```bash
 grep -E '^(SETTINGS|MFA)_SECRET_ENCRYPTION_KEY=' /opt/b2b/.env | cut -d= -f2- | while read -r key; do printf '%s' "$key" | base64 -d | wc -c; done

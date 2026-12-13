@@ -74,6 +74,8 @@ supervised.
    #   - the three domains (no ACME email — the host nginx owns TLS)
    #   - keep the *_HOST_PORT loopback binds unless a port clashes on the host
    #   - generate each secret:  openssl rand -hex 32   /   openssl rand -base64 32
+   #   - POSTGRES_PASSWORD and REDIS_PASSWORD: openssl rand -hex 32 each; the
+   #     stack refuses to start while either is empty
    chmod 600 .env
    ```
 
