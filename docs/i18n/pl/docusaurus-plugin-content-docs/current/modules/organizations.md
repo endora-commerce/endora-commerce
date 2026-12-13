@@ -1736,7 +1736,10 @@ faktycznie ma — aby sklep mógł ukryć to, czego członek nie może zrobić. 
   tam `409 EMAIL_BELONGS_TO_ANOTHER_ORGANIZATION`.
 - **Limit zaproszeń.** Organizacja tworzy w storefroncie najwyżej 30 zaproszeń
   na godzinę; 31. dostaje platformowe `429 RATE_LIMITED` z nagłówkiem
-  `Retry-After`. Licznik jest liczony na organizację i na proces serwera.
+  `Retry-After`. Licznik jest przechowywany w Redis, jeden na organizację, więc
+  wszystkie procesy API wdrożenia korzystają z tej samej puli 30 zaproszeń.
+  Dopóki Redis nie odpowiada, zaproszenie jest odrzucane tym samym
+  `429 RATE_LIMITED` z `Retry-After: 5` i nic nie zostaje wysłane.
 - **Adresy.** Tworzenie, edycja i usuwanie wspólnych adresów organizacji wymaga
   uprawnienia `addresses.manage` (deklarowanego przez `addresses`, domyślnie
   w roli Członek); ich odczyt — nie.

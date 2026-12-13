@@ -1818,7 +1818,10 @@ field (`organization_admin` / `regular_user`) any more.
   Admin UI is still refused `409 EMAIL_BELONGS_TO_ANOTHER_ORGANIZATION` there.
 - **Invitation limit.** An organization creates at most 30 invitations an
   hour on the storefront; the 31st is the platform's `429 RATE_LIMITED`, with
-  `Retry-After`. The count is per organization and per server process.
+  `Retry-After`. The count is kept in Redis, one per organization, so every
+  API process of a deployment spends the same 30. While Redis does not answer,
+  an invitation is refused with the same `429 RATE_LIMITED` and
+  `Retry-After: 5`, and nothing is sent.
 - **Addresses.** Creating, editing and deleting the organization's shared
   addresses needs the `addresses.manage` permission (declared by `addresses`,
   held by Member by default); reading them does not.
