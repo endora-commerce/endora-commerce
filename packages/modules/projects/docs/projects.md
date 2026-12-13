@@ -839,7 +839,7 @@ project `version`. Re-read the project after a `409`.
 | `GET`, `POST /api/v1/admin/projects/list-views`; `PATCH`, `DELETE …/list-views/:id` | `projects:read` | The list's saved views: your own and every shared one. A view is `{ name, shared, filters, sort }`; `filters` holds the list's address parameters. `409` `PROJECT_SAVED_VIEW_NAME_TAKEN` for a name you already use. |
 | `POST /api/v1/admin/projects` | `projects:write` | `201` `{ data: ProjectDetail }`. Without a `templateId`, `stages` is required; with one, the template's structure is copied and `stages` is refused (`422`), and an unknown or archived template is `422` `PROJECT_TEMPLATE_NOT_FOUND`. `customFieldValues` is held to the project's custom fields even when absent — a required one missing is `422` `CUSTOM_FIELD_VALUE_INVALID`, one issue per field, its `path` the field's key. `extensions` carries the values of fields other modules add to the form (*Fields on the project forms* below). |
 | `GET /api/v1/admin/projects/:id` | `projects:read` | `{ data: ProjectDetail }`, or `404` `PROJECT_NOT_FOUND` — for a project that does not exist and for one the caller may not see alike. `?extensions=<moduleId>[,…]` adds `extensions`: per requested module that serves the project in admin reads, its values, or `null`; a module that is off or serves nothing here is left out. |
-| `PATCH /api/v1/admin/projects/:id` | `projects:write` | Title, description, value, start date, `visibility` (`inherit`, `everyone` or `members_and_listed`) and `viewerIds` (the whole list of people listed — who see the project whatever its `visibility`; the Admin UI lists people only with `members_and_listed`), with `version`; `409` `PROJECT_CHANGED` when the project changed since it was read, `422` `PROJECT_MEMBER_INVALID` for a newly listed person who is not an active administrator. A change of who sees the project is audited apart from an edit of its text (`projects.project.visibility_set`, `projects.project.viewers_set`). `customFieldValues` names the fields it changes — the others keep their values, `null` clears one — and is refused like the create's; it is audited on its own (`projects.project.custom_fields_update`). `extensions` goes to `projects.project.update` alone; a body carrying it runs that command even when it names no other field, which advances `version`. `?extensions=` works as on the `GET`. |
+| `PATCH /api/v1/admin/projects/:id` | `projects:write` | Title, description, value, start date, `visibility` (`inherit`, `everyone` or `members_and_listed`) and `viewerIds` (the whole list of people listed — who see the project whatever its `visibility`; the Admin UI lists people only with `members_and_listed`), with `version`; `409` `PROJECT_CHANGED` when the project changed since it was read, `422` `PROJECT_MEMBER_INVALID` for a newly listed person who is not an active administrator. A change of who sees the project is audited apart from an edit of its text (`projects.project.visibility_set`, `projects.project.viewers_set`). `customFieldValues` names the fields it changes — the others keep their values, `null` clears one — and is refused like the create's; it is audited on its own (`projects.project.custom_fields_update`). `projects.project.update` compares core values in stored, normalised form and skips its audit state, value-change row and `version` bump when none changed and `extensions` has no keys. Keys in `extensions` keep the update active and advance `version` under the row lock, even when core values are unchanged; hooks then receive `changedFields: []`. An empty `extensions` object carries no slot values. `extensions` goes only to `projects.project.update`; `?extensions=` works as on the `GET`. |
 | `DELETE /api/v1/admin/projects/:id` | `projects:write` | `204`; `409` `PROJECT_HAS_LINKS` while records are linked. |
 | `GET /api/v1/admin/projects/lookups/organizations` | `projects:read` | `{ data: { id, name }[] }` — the Organizations the caller can reach, by name (`q`), or one by `id`; at most `limit` (50). |
 | `GET /api/v1/admin/projects/lookups/admin-users` | `projects:read` | `{ data: { id, name, email }[] }` — active administrators by name or e-mail (`q`), or one by `id`; at most `limit` (50). |
@@ -984,10 +984,16 @@ Three things to know when you hook these writes:
 - **Extension input.** The admin `POST` and `PATCH` bodies carry `extensions`,
   the values of fields other modules add to the forms: the `POST` hands it to
   `projects.project.create`, the `PATCH` to `projects.project.update` alone.
-  A `PATCH` that carries `extensions` runs `projects.project.update` even when
-  it names no other field: it takes the project's lock, holds and advances
-  `version`, and hands the hooks `changedFields: []`. The last argument of every
-  `projectCommandPort` method carries `extensions` too (see *Writing projects
+  A `PATCH` with at least one key in `extensions` runs `projects.project.update`
+  even when every core value is unchanged: it takes the project's lock, checks
+  the body's `version`, advances it and hands the hooks `changedFields: []`.
+  An explicitly supplied empty object still runs the Command but carries no
+  slot values. When the stored core values are unchanged and `extensions` has
+  no keys, the Command skips auditing unchanged Project fields, writing a
+  value-change row and bumping `version`. Its hook phase still runs and may
+  record its own writes; hook-noted changes are audited as usual. With
+  no patch fields and no `extensions`, no update Command runs. Every
+  `projectCommandPort` method also accepts `extensions` (see *Writing projects
   from another module*); on `setOrganizations` it reaches each
   `organization_add` and `organization_remove`.
 

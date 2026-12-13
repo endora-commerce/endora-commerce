@@ -296,12 +296,12 @@ export const UpdateProjectBodySchema = z
     viewerIds: distinctIds(200).optional(),
     customFieldValues: customFieldValuesSchema.optional(),
     /**
-     * `specs/193-admin-form-extensions/` FR-013, D-300.65, D-300.66 — the
-     * slot fields' values of the modules hooked on `projects.project.update`,
-     * handed to that Command alone, the first of the edit's Commands, so a
-     * slot's refusal leaves nothing written. Present — even empty — it runs
-     * `projects.project.update` when no core field is named, which takes the
-     * lock and advances `version`.
+     * `specs/193-admin-form-extensions/` FR-013, D-300.65, D-300.66 —
+     * `extensions` carries slot values for modules hooked on
+     * `projects.project.update`. If it has keys, PATCH passes it only to that
+     * Command, first in the edit, so a slot refusal leaves no PATCH writes
+     * (D-300.66). The Command locks the row, checks `version` and advances it
+     * even if no core field changes (D-300.65).
      */
     extensions: EntityExtensionsInputSchema.optional(),
     version: z.number().int().positive(),
@@ -1469,7 +1469,7 @@ export interface ProjectCommandPort {
   /**
    * `PATCH /projects/:id` (title, description, value, start date) —
    * `projects.project.update`. An empty patch runs no Command — it writes
-   * nothing and answers the record — unless `options.extensions` is given:
+   * nothing and answers the record — unless `options.extensions` has keys:
    * then it runs `projects.project.update` with `changedFields: []`, which
    * takes the lock, advances `version` and hands the slice to the hooks
    * (`specs/193-admin-form-extensions/` D-300.65).

@@ -459,7 +459,7 @@ describe('extensions on the edit go to projects.project.update alone (`specs/193
     const h = harness(hooks);
     await asAdmin(() => h.projects.update(PROJECT_ID, { version: 3, extensions: {} }, 'en'));
     expect(recording.calls.map((call) => call.action)).toEqual(['projects.project.update']);
-    expect(h.w.project.version).toBe(4);
+    expect(h.w.project.version).toBe(3);
   });
 
   it('holds the body’s version: a stale one is refused before any hook runs', async () => {
