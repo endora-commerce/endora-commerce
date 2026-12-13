@@ -9,6 +9,7 @@ import type {
 import {
   ApiError,
   apiClient,
+  readReturnTo,
   useAuth,
   useUnsavedChangesPrompt,
   formatMoney as formatMoneyShared,
@@ -337,14 +338,13 @@ const ORIGIN_TYPE = /^[a-z][a-z0-9_]{0,63}$/;
 function readOpenedWith(params: URLSearchParams): OpenedWith {
   const type = params.get('originType') ?? '';
   const id = params.get('originId') ?? '';
-  const returnTo = params.get('returnTo') ?? '';
   return {
     origin: ORIGIN_TYPE.test(type) && isUuidShape(id) ? { type, id } : null,
     organizationId: params.get('organizationId') ?? '',
     customerAccountId: params.get('customerAccountId') ?? '',
     salesChannelId: params.get('salesChannelId') ?? '',
-    // A path of this application only: never a scheme, a host or `//`.
-    returnTo: /^\/(?![/\\])/.test(returnTo) ? returnTo : null,
+    // A path of this application only, by the kit's one rule (`readReturnTo`).
+    returnTo: readReturnTo(params),
   };
 }
 
