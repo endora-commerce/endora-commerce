@@ -1,5 +1,293 @@
 # @endora-commerce/mod-i18n
 
+## 0.115.0
+
+### Minor Changes
+
+- 7a8c0d3: New setting `quote_requests.consolidate_lines_on_conversion` (boolean, default off, per sales channel). When it is on for the basket's channel, converting an approved quote to a basket — by the customer or with the operator's _Prepare customer basket_ — seeds quote lines with the same product, variant, agreed unit price and currency as one basket line whose quantity is their sum in base pieces; lines in different packaging units merge too, and lines that differ stay separate. The quote, its revisions and its PDF never change, reorder and admin order creation never merge, and with the setting off conversion is unchanged. The conversion's audit entries (`quote_request.convert_to_order`, `quote_request.prepare_customer_basket`) gain `quoteLineCount` and `consolidateLines`; the response's `itemCount` still counts basket lines. The admin quote screen says when matching lines were merged into the prepared basket (new core bundle key `rfq.detail.convert.successMerged`, en and pl).
+- 02d7930: Operator-editable module translations, backend core (`specs/206-module-translation-overrides/`, WP-2).
+
+  - `mod-i18n` stores translation overrides per instance and per sales channel in the new
+    platform-global table `translation_overrides`, and resolves every key through the layers
+    channel → instance → overlay → default, then the same chain in English. Lookups read
+    per-process snapshots and channel deltas instead of the database; every process drops them on
+    the Redis channel `b2b:_i18n:translations-changed`, with a 5-second rebuild while unsubscribed, and
+    emits `i18n.translations.changed`. Each override carries a status (`current`, `base_changed`,
+    `incompatible`, `orphaned`) re-derived after every bundle reconcile; only `current` and
+    `base_changed` apply.
+  - Translation languages are English, Polish and every language active on the Languages screen.
+    `GET /api/v1/admin/i18n/bundles` and `PATCH /api/v1/admin/me/preferred-language` accept any
+    enabled language code (a disabled one is refused: 400 on the bundle route, 422
+    `TRANSLATION_LANGUAGE_DISABLED` on the preference), the bundle reply carries an `ETag` and answers
+    304 to a matching `If-None-Match`, and `GET /api/v1/admin/i18n/languages` lists the enabled
+    languages. A request's `Accept-Language` resolves to any enabled language for module wording and
+    error replies; `request.responseLanguage()`, which modules use to pick labels from their own
+    records, still answers English or Polish.
+  - Overlay modules may declare `i18n.overridesDir` with `<namespace>.<language>.json` files laid over
+    other modules' keys at instance scope; a core module or an installed package declaring it is
+    refused at composition with `I18N_OVERRIDES_NOT_OFFERED`. An overlay that ships override files
+    and no `<lang>.json` bundle of its own is counted as `skipped` in the
+    `[i18n] reconcile complete` line.
+  - `AdminI18nTranslatePort` (`contracts`): `language` widens to `TranslationLanguage`, `translate`
+    takes an optional `options: { channel?: string | null }`, and the port gains `translatePlural` and
+    `translateRich`. Existing calls compile unchanged; an implementation or test double of the port
+    must declare the two new methods. `TranslateOptions` is new.
+  - `platform`: `normalise` in the request-language resolver returns any enabled translation language,
+    supplied by `registerTranslationLanguageProvider`; `currentRequestMeta` is exported for the
+    channel rule; `assertTranslationOverridesOffered` refuses `overridesDir` outside overlays at
+    composition.
+
+- 77f973e: The translations editor API (`specs/206-module-translation-overrides/`, WP-3).
+
+  - `_i18n` serves the editor under `/api/v1/admin/i18n/translations`: the list (one row per key of
+    every module that is on, a plural group as one row, with each shown language's effective text,
+    where it is inherited from and the override at the requested scope; filters, search and paging),
+    one key's entry (required forms, the layer chain, the shipped defaults, and `previousBase` for a
+    `base_changed` override), and a completeness summary per enabled language. Orphaned overrides (removed key, uninstalled
+    module, deleted channel) are listed and open with their stored text only; at the instance scope
+    `filter=status:orphaned` lists every channel's. A disabled language in `languages` or `missingIn`
+    answers 422 `TRANSLATION_LANGUAGE_DISABLED`; `surface=storefront` lists nothing yet.
+  - Writes are five Commands: `i18n.translation_override.set`, `.reverted` (instance), `.reset`
+    (channel), `.reviewed` and `.deleted` (an orphaned override). Each records the whole override in its
+    before and after states, with `changedFields`. A save is validated with `validateOverride`; errors
+    answer 422 `TRANSLATION_OVERRIDE_INVALID` with `details.findings`, warnings come back on 200. A
+    stale `revision`, or a delete or review of an override that is gone, answers 409
+    `VERSION_CONFLICT`. Status re-derivation writes a row only at the revision it read; a failure in
+    the work after a commit is logged and the write still answers success.
+  - New permission codes `translations:read` and `translations:write`, held by no role. A caller
+    without the code is answered 403 before the request is validated; a body that is not valid JSON
+    answers 400 first.
+  - New error code `TRANSLATION_OVERRIDE_INVALID`, with sentences in English and Polish.
+  - Migration: `translation_overrides.base_forms_at_save` keeps the text an override was saved over;
+    the override revision moves from the sequence `translation_overrides_revision_seq` to the one-row
+    table `translation_override_revision`, bumped inside each write's transaction, and the snapshot
+    reads it with the instance overrides in one statement.
+  - `@endora-commerce/contracts`: `ERROR_CODES.TRANSLATION_OVERRIDE_INVALID` is new;
+    `TranslationOverrideStateSchema` gains the optional `salesChannelId` (an orphaned channel override
+    listed at the instance scope). `I18nCoverageQuerySchema.language` and
+    `I18nCoverageLanguageSchema.languageCode` accept any translation language (they accepted English and
+    Polish only); the coverage report lists every enabled translation language.
+
+- ae99f42: Settings → Translations, the admin screen for operator-editable wording (`specs/206-module-translation-overrides/`, WP-4).
+
+  - New `./admin` subpath: the route `/settings/translations` and a sidebar entry under _Platform_, both gated on `translations:read`, and the `open-translations` command-palette action. The screen lists every key with its English and target-language text, searches keys and texts, filters by module, surface and status, picks the language (with its completeness) and the scope (the whole instance or one active sales channel), counts the overrides needing review, and reports completeness per surface and module.
+  - The editor shows one field per plural category the target language requires, with a preview at counts that select each form; inserts placeholders and tags as chips; runs the shared `validateOverride` before a save; and offers _Revert to default_ (instance), _Reset to inherited_ (channel), _Mark as reviewed_ and deleting an orphaned override. Without `translations:write` it is read-only.
+  - It calls the editor API of WP-3 and `GET /api/v1/admin/i18n/languages` of WP-2, with the shapes in `@endora-commerce/contracts`.
+  - New optional peer dependencies for the admin layer: `@endora-commerce/admin-kit`, `react`, `lucide-react`.
+
+- 87fe1f4: The admin's language menu offers every enabled translation language
+  (`specs/206-module-translation-overrides/`, WP-5, FR-013). When it first opens it reads
+  `GET /api/v1/admin/i18n/languages` and lists each language in its own name, with the share of the
+  interface translated where it is incomplete (the new `core` key
+  `appShell.languageIndicator.completeness`, in English and Polish); until the list arrives, or if it
+  cannot, it offers English and Polish. The menu and its trigger no longer show flags. The command
+  palette and the global search ask in the admin language itself; the boot skeleton's name reads the
+  shipped language an admin language falls back to. The shell's ESLint config refuses `Intl.PluralRules` in `src/`.
+- 1474442: Backend consumers of operator-edited translations (`specs/206-module-translation-overrides/`, WP-6).
+
+  - `contracts`: `GetAdminActionsQuerySchema`, the palette reply's `meta.language`,
+    `AdminSearchCapabilityQuerySchema`, `AdminSearchQuerySchema` and
+    `AdminSearchProviderQuery.language` take a `TranslationLanguage` instead of `'en' | 'pl'`. A
+    global-search provider that switches on the two values must handle any language code.
+  - `contracts`: `TranslationsChangedEventPayloadSchema` gains a second shape, `{ scope: 'all' }`, with
+    no `language` and no `surface`; a consumer narrows on `scope` before reading them.
+  - `mod-i18n`: every full drop of the translation snapshots — a subscriber reconnect, an unreadable
+    message, a reset after a reconcile — announces `i18n.translations.changed` with `scope: 'all'`.
+  - `platform`: `isEnabledTranslationLanguage(code)` on `./kernel` — whether a route may answer in a
+    language code; the rule the `_i18n` bundle route applies to `?language=`.
+  - `mod-admin-actions`: `GET /api/v1/admin/admin-actions` accepts any enabled translation language
+    (400 for one that is not enabled). The palette asks for instance wording and, on
+    `i18n.translations.changed` with `scope: 'instance'`, drops the snapshots of that language — every
+    language's for English — and everything on `scope: 'all'`; channel and storefront changes leave it
+    alone. A palette built while a change arrived is not kept, and a snapshot expires after five
+    minutes (`ADMIN_ACTIONS_CACHE_TTL_MS`).
+  - `mod-admin-search`: the capability, search and configuration routes accept any enabled translation
+    language and hand it to providers.
+  - `mod-cms`: the contact-form e-mail looks its sentences up with `translateRich` and renders them
+    with the contracts' `renderHtml` (HTML part) and `renderPlain` (text part and subject), at
+    instance scope: it is addressed to the shop's recipients.
+  - `mod-customer-notifications`: an entry is worded for the reader's resolved channel.
+  - `mod-forms`: the confirmation e-mail is worded for the entry's channel, the shop notification at
+    instance scope; the notification dispatch's `translate` dependency takes the channel as a fourth
+    argument.
+  - `mod-pwa`: an order status push is worded for the channel it is sent on.
+  - `mod-quote-requests`: a quote push is worded for the request's channel, or for the system default
+    channel of a request raised with none.
+  - `mod-organizations`: the new-registration e-mail to the shop's recipients asks for instance
+    wording (it is sent inside the buyer's registration request); `organizationsProse` and
+    `OrganizationsTranslate` take optional translate options. An invitation's role label is worded for
+    the channel the invitation is for (its accept link's), also when an operator invites.
+  - `mod-orders`: the in-code order confirmation is worded for the order's channel;
+    `ordersProseTable` and `OrdersTranslate` take optional translate options.
+  - `mod-catalog`, `mod-crm`, `mod-customers`, `mod-organizations`, `mod-projects`, `mod-tasks`: their
+    global-search providers take any translation language.
+
+- a1a36de: The storefront surface of the translations editor (`specs/206-module-translation-overrides/`, WP-7).
+
+  - `_i18n` reads the storefront's message catalogue from the running storefront
+    (`<STOREFRONT_BASE_URL>/api/i18n/catalogue`, with `If-None-Match` and a timeout) and keeps a copy in
+    the new platform-global table `translation_catalogue_snapshots`, so the editor keeps working while
+    the storefront is unreachable. Storefront locale tags map to translation languages by primary
+    subtag.
+  - The editor routes accept `surface=storefront` (namespace `storefront`): list, entry, summary and
+    the five override Commands. The list reply carries `storefrontCatalogue: { fetchedAt, reachable }`
+    for that surface; the summary counts both surfaces. Storefront overrides are re-classified when the
+    catalogue changes, and left as stored until it was read once.
+  - `POST /api/v1/admin/i18n/translations/storefront-catalogue/refresh` (`translations:write`) reads the
+    catalogue now, or answers 502 `STOREFRONT_CATALOGUE_UNAVAILABLE` with the stored copy kept. It is
+    logged, not audited: it refreshes cached data.
+  - New public route `GET /api/v1/i18n/storefront-overrides?language=` — the operator's storefront wording
+    of one language on the channel the request resolves (overlay files, instance overrides, channel
+    overrides; plural groups as `key.<category>`), and nothing else. `ETag` with weak `If-None-Match`,
+    `Cache-Control: public, max-age=60`; a language that is not enabled answers no entries. No channel
+    access check applies (`salesChannelAccess: 'open'`): any caller can name any active channel and read
+    its storefront wording, which is not protected content — do not put confidential information into
+    storefront translation overrides.
+  - Every storefront write posts `i18n:storefront:<language>` (instance) or
+    `i18n:storefront:<language>:<channel code>` (channel) through `StorefrontRevalidator`.
+  - `@endora-commerce/contracts`: `ERROR_CODES.STOREFRONT_CATALOGUE_UNAVAILABLE` is new, and
+    `ListTranslationsResponseSchema` gains the optional `storefrontCatalogue`. Additive.
+
+- 47aeda4: CSV export and import of translation overrides, and declared key renames
+  (`specs/206-module-translation-overrides/`, WP-9).
+
+  - `GET /api/v1/admin/i18n/translations/export.csv` (`translations:read`) downloads the
+    translations list as filtered, one row per key, plural form, language and scope, with the English
+    default, placeholders, current text, override, status and revision; UTF-8 with a byte order mark.
+    Cells that a spreadsheet would read as a formula are exported as text with a leading apostrophe,
+    which the import removes again.
+  - `POST /api/v1/admin/i18n/translations/import?dryRun=true|false` (`translations:write`) reads a
+    file of that shape (`text/csv` or a JSON string, at most 5 MB, with or without a byte order mark),
+    validates each override as the editor does and reports every finding by row, with the column to
+    correct and the scope. A file that is not UTF-8 is refused (`csv_encoding`); a file with more than
+    5,000 rows with an override is refused with 413 (`csv_too_many_rows`); columns may be separated by
+    commas or semicolons. A dry run writes
+    nothing; a real run with any error answers 422 `TRANSLATION_OVERRIDE_INVALID` and writes nothing;
+    a clean one writes every change in one transaction as `i18n.translation_override.imported`
+    audit entries sharing an `importId`, written set-based with the override revision moved once per
+    import. A row's `revision` must match the stored override, as the editor's save does. Rows with an
+    empty or blank override are skipped. Storefront texts export and import too, now that the
+    storefront surface is served; a storefront import posts the storefront's cache tags.
+  - A module may ship `<bundlesDir>/renames.json` (`{ "old.key": "new.key" }`); on boot,
+    `i18n:reload` and `module:install`, overrides of an old key move to the new key as
+    `i18n.translation_override.renamed`, run by the system. A target that is missing or already
+    overridden leaves the override in place, listed `orphaned`.
+  - Settings → Translations gains **Export CSV** and **Import CSV**; the import checks the file first
+    and shows the counts and every problem before anything is written. New `core` bundle keys
+    `translations.csv.*` and `translations.import.*` (English and Polish).
+
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+### Patch Changes
+
+- 2adad2d: New `core` bundle key `recordTabs.unsaved` (English "unsaved changes", Polish "niezapisane zmiany"),
+  the words `useRecordTabZone` puts on a contributed record tab that holds unsaved changes
+  (`specs/197-universal-record-tabs/` WP-11).
+- 898c25b: `ENTITY_EXTENSION_UNCLAIMED` is answered in the caller's language: the English and Polish sentences no longer carry a `{path}` placeholder, which the error envelope could not fill from the refusal's array `details`, so a Polish caller used to read the thrower's English. The unclaimed includes are still named in `details` (issue #1992).
+- 3f9367f: `pnpm run cli _i18n reload` (in this repository `pnpm --filter backend run i18n:reload`) now runs the same bundle reload as the boot reconcile and the admin "Reload translations" button: overrides follow each module's `renames.json`, an override whose English base changed is marked `base_changed`, and every running backend drops its translation snapshots so it serves the new text without a restart. Before, the command refreshed `translation_bundles` only.
+- 85549e7: The Scope picker on Settings → Translations lists the sales channels for a role holding only `translations:read` or `translations:write`. It used to read `GET /api/v1/admin/sales-channels`, which those roles are refused, so the picker showed a permission message and no channel could be chosen.
+
+  - `_i18n` serves `GET /api/v1/admin/i18n/translations/channels` behind `translations:read`: every sales channel, active and inactive, as its `id`, `code`, `name` and `active` flag, and no other channel setting. The Scope picker offers the active ones; the editor's title and the orphaned-override list name an inactive channel from the same list.
+  - `@endora-commerce/contracts` adds `TranslationScopeChannelSchema` and `ListTranslationScopeChannelsResponseSchema` for that reply.
+  - `SalesChannelPicker` takes an optional `loadChannels` prop: a screen that serves the channel list from its own route passes the loader, and the picker reads it once on mount instead of the sales-channels admin list. Without the prop it behaves as before.
+
+- 3cf4582: The Form extensions presence-unreadable warning and the Modules degraded note gain a Retry button that calls `useModulePresence().refresh()`, disabled while the refresh runs. `ModulePresenceProvider.refresh` collapses a double-click to one in-flight fetch. New `platform.formExtensions.retry` and `platform.modules.retry` strings ship in English and Polish; the Modules warning icon is `aria-hidden`.
+- b49f22b: A session an administrator opened on a customer's behalf can no longer change how that customer signs in. Two-step verification setup, activation, disabling and new recovery codes, removing a linked Google or Microsoft identity, the organization's two-step requirement and `POST /api/v1/me/password` now answer `403 IMPERSONATION_NOT_PERMITTED` there, before anything is read or written; the customer's own session is served as before. The new code is in `ERROR_CODES`, with its sentence in English and Polish. `customerActorResolver` now carries `impersonatorAdminUserId` (`null` for the customer's own session), and `recordAuditFromContext` accepts an optional `ipAddress`. The history entries `mfa.enabled`, `mfa.disabled` and `mfa.recovery_codes_regenerated` now name the user who acted, as the other two-step verification entries already did.
+- ecb5878: English and Polish messages for `OUTBOUND_DESTINATION_NOT_ALLOWED`, a platform-owned error code.
+- 120680d: English and Polish sentences for `REQUEST_ORIGIN_NOT_ALLOWED`, declared as a platform-wide code in the module's manifest.
+- Updated dependencies [e8de3cb]
+- Updated dependencies [b752e4d]
+- Updated dependencies [4115dc6]
+- Updated dependencies [c1d7c84]
+- Updated dependencies [18d8d1f]
+- Updated dependencies [65c17f8]
+- Updated dependencies [00c9f87]
+- Updated dependencies [902205c]
+- Updated dependencies [902205c]
+- Updated dependencies [ab3b096]
+- Updated dependencies [9aa4a71]
+- Updated dependencies [c2fd547]
+- Updated dependencies [a588bca]
+- Updated dependencies [4c7775c]
+- Updated dependencies [8bba200]
+- Updated dependencies [a7bac1e]
+- Updated dependencies [b0e5b36]
+- Updated dependencies [0fa4833]
+- Updated dependencies [4b64e71]
+- Updated dependencies [e417e92]
+- Updated dependencies [6aae166]
+- Updated dependencies [227b229]
+- Updated dependencies [8e24692]
+- Updated dependencies [b259bef]
+- Updated dependencies [898c25b]
+- Updated dependencies [633dad8]
+- Updated dependencies [8fba6df]
+- Updated dependencies [85549e7]
+- Updated dependencies [96f664f]
+- Updated dependencies [02d7930]
+- Updated dependencies [77f973e]
+- Updated dependencies [87fe1f4]
+- Updated dependencies [1474442]
+- Updated dependencies [a1a36de]
+- Updated dependencies [20892fb]
+- Updated dependencies [47aeda4]
+- Updated dependencies [23af52e]
+- Updated dependencies [1c7c958]
+- Updated dependencies [3cf4582]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b921632]
+- Updated dependencies [8099ebb]
+- Updated dependencies [427d4e2]
+- Updated dependencies [c06ba24]
+- Updated dependencies [3f63dbd]
+- Updated dependencies [edfc1fc]
+- Updated dependencies [3519a41]
+- Updated dependencies [e8e4564]
+- Updated dependencies [b49f22b]
+- Updated dependencies [299bc90]
+- Updated dependencies [28d99dc]
+- Updated dependencies [50b79e4]
+- Updated dependencies [5c4e3d0]
+- Updated dependencies [b49f22b]
+- Updated dependencies [bfba6eb]
+- Updated dependencies [8b26dd1]
+- Updated dependencies [3828263]
+- Updated dependencies [844253e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [9e7f36e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [17bb992]
+- Updated dependencies [ecb5878]
+- Updated dependencies [ecb5878]
+- Updated dependencies [b375985]
+- Updated dependencies [55de05f]
+- Updated dependencies [c68fde0]
+- Updated dependencies [120680d]
+- Updated dependencies [120680d]
+- Updated dependencies [9b4c362]
+- Updated dependencies [8a57286]
+- Updated dependencies [24b69c8]
+- Updated dependencies [c68fde0]
+- Updated dependencies [908ecfc]
+- Updated dependencies [744dcbd]
+  - @endora-commerce/contracts@0.115.0
+  - @endora-commerce/admin-kit@0.115.0
+  - @endora-commerce/platform@0.115.0
+
 ## 0.114.0
 
 ### Minor Changes
