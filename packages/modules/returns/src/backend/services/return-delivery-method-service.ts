@@ -138,9 +138,11 @@ export class ReturnDeliveryMethodService {
     rc.returnDeliveryMethodId = method.id;
     rc.appliedReturnCost = method.returnCost;
     rc.returnCostBearer = bearer;
+    // A return case is an Organization's record: its entry names the method and the
+    // bearer, never the amount (`specs/conventions/audit-state.md` §2, #470). The cost
+    // is on the case, and the method's id leads to it.
     this.#audit(em, 'return_case.select_delivery_method', 'return_case', rc.id, null, {
       returnDeliveryMethodId: method.id,
-      appliedReturnCost: method.returnCost,
       returnCostBearer: bearer,
     });
     await em.flush();
