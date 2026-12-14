@@ -70,6 +70,7 @@ export function recordReassignments(
 ): void {
   for (const row of held) {
     const { before, after } = states(row);
+    // command-coverage-ignore: each row is about a Task moved off the removed status or priority, written inside the parent `tasks.status.delete` / `tasks.priority.delete` Command's transaction; folded into that Command's entry (objectType `task_status` / `task_priority`) it would vanish from the moved Task's own history, which reads objectType `task`.
     recordAuditFromContext(auditLog, em, {
       action,
       objectType: 'task',
