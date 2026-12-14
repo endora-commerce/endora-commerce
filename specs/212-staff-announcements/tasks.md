@@ -45,12 +45,12 @@ an unfinished task in the same phase.
 
 **Goal**: an empty but composable `staff_announcements` module in the workspace.
 
-- [ ] T001 Create the package by copying the scaffolding of `packages/modules/tasks` and trimming it:
+- [x] T001 Create the package by copying the scaffolding of `packages/modules/tasks` and trimming it:
   `packages/modules/staff_announcements/{package.json,tsconfig.json,tsconfig.build.json,tsconfig.ui.json,tsconfig.ui.build.json,tsconfig.ui.test.json,vitest.config.ts,tailwind.css,README.md,CHANGELOG.md,LICENSE}` —
   name `@endora-commerce/mod-staff-announcements`, `endora.id` `staff_announcements`, exports `.`,
   `./backend`, `./migrations`, `./admin`, `./test-support`, `./tailwind.css`, `./package.json`; files
   `dist`, `i18n`, `docs`, `tailwind.css`; vitest `name: 'mod-staff-announcements'`.
-- [ ] T002 Write the failing manifest test — `packages/modules/staff_announcements/src/backend/manifest.test.ts`:
+- [x] T002 Write the failing manifest test — `packages/modules/staff_announcements/src/backend/manifest.test.ts`:
   id, `dependencies` exactly `['admin_notifications','admin_roles','admin_users','auth','settings']`,
   activation `{ settingCode: 'staff_announcements.enabled', default: false }` and the setting's
   `defaultValue: false` (FR-022), setting
@@ -58,16 +58,16 @@ an unfinished task in the same phase.
   no `cliCommands` export (FR-010), `docs: { dir: 'docs' }` (permission: T034; actions:
   T061 extend this test).
   Run: `MOD exec vitest run src/backend/manifest.test.ts`
-- [ ] T003 Write `packages/modules/staff_announcements/src/manifest.ts` per
+- [x] T003 Write `packages/modules/staff_announcements/src/manifest.ts` per
   `contracts/module-manifest.md` §1 **without** `permissions`, `actions` and `errorCodes` (added by
   T034, T061 and T011 with what enforces them). No `cliCommands` (no erasure trigger in v1).
-- [ ] T004 [P] Seed the bundles `packages/modules/staff_announcements/i18n/en.json` and `pl.json`
+- [x] T004 [P] Seed the bundles `packages/modules/staff_announcements/i18n/en.json` and `pl.json`
   (flat maps): settings group/name/description keys (copy the key shapes from
   `packages/modules/admin_notifications/i18n/en.json`) and `notifications.published.title`
   (en "Announcement: {title}", pl "Ogłoszenie: {title}"; key shape as
   `packages/modules/tasks/i18n/en.json` `notifications.*.title`, resolved by
   `packages/admin-shell/src/components/notifications/notification-text.ts`).
-- [ ] T005 [P] Create `packages/modules/staff_announcements/src/backend/index.ts` with an empty
+- [x] T005 [P] Create `packages/modules/staff_announcements/src/backend/index.ts` with an empty
   `registerModule(ctx)` and `export const entities = []`, and
   `packages/modules/staff_announcements/src/migrations/index.ts` (empty list, shape of
   `packages/modules/admin_notifications/src/migrations/index.ts`); a stub docs page
@@ -75,7 +75,7 @@ an unfinished task in the same phase.
   `description`, one summary paragraph — completed in T075) with its Polish twin and pin as in T076
   (`check:docs-translations` runs in `quality`), and the changeset
   `.changeset/212-staff-announcements.md` (new package — completed in T077).
-- [ ] T006 Wire the workspace: add `"@endora-commerce/mod-staff-announcements": "workspace:*"` to
+- [x] T006 Wire the workspace: add `"@endora-commerce/mod-staff-announcements": "workspace:*"` to
   `backend/package.json` and `admin/package.json`; run `pnpm install`,
   `pnpm --filter backend run manifests:generate`, `pnpm install --lockfile-only`,
   `pnpm --filter backend run composer:generate`; commit the regenerated `backend/src/*.generated.ts`,
@@ -462,7 +462,8 @@ transaction boundaries of publish/withdraw/erase. Fix before the UI block starts
   (routes, gates, nav sections/icons, static before `/:id`, factories are dynamic imports); and
   extend `backend/test/integration/staff_announcements/off-state.test.ts` (T055) with nav-entry
   and palette-action absence while off, presence after switching on, now that T061 declares them.
-  Run: `MOD exec vitest run src/admin/index.test.ts`
+  Run: `MOD exec vitest run src/admin/index.test.ts`;
+  `BE test/integration/staff_announcements/off-state.test.ts` [PG]
 - [ ] T059 [P] [US1] Failing component tests — `admin/test/modules/staff_announcements/editor.test.tsx`
   (new form pre-fills the switch from `/form-defaults` on and off — US4 AS-1; audience radio/role
   multi-select with member counts; save draft; publish confirm names recipient count and warns at
@@ -483,6 +484,7 @@ transaction boundaries of publish/withdraw/erase. Fix before the UI block starts
 - [ ] T064 [US1] All UI strings in `packages/modules/staff_announcements/i18n/{en,pl}.json`.
 
 **Verification**: `MOD exec vitest run src/admin/index.test.ts src/backend/manifest.test.ts`; `ADM test/modules/staff_announcements/editor.test.tsx test/modules/staff_announcements/list.test.tsx`;
+`BE test/integration/staff_announcements/off-state.test.ts` [PG];
 `MOD run typecheck`; `ADM test/unit/palette-coverage.test.ts`; `pnpm --filter backend run check:action-route-permissions`;
 `BE test/unit/_i18n/registered-bundles-shape.test.ts`.
 
@@ -601,12 +603,12 @@ Phase 11 after 5, 6, 10 and 3 ──► checkpoint A ──► Phases 12–14 �
 
 | Block | Phases | Stream | Owns (files no other stream edits) |
 | --- | --- | --- | --- |
-| A1 | 1, 2, 4 | A — module | `packages/modules/staff_announcements/**` (backend, migrations, i18n, test-support), `packages/contracts/src/{staff-announcements.ts,staff-announcements.test.ts,errors.ts,admin-actions.ts,index.ts}`, `admin/src/lib/admin-actions/icon-map.ts`, `backend/package.json`, `admin/package.json` |
+| A1 | 1, 2, 4 | A — module | `packages/modules/staff_announcements/**` (backend, migrations, i18n, test-support), `packages/contracts/src/{staff-announcements.ts,staff-announcements.test.ts,errors.ts,admin-actions.ts,index.ts}`, `admin/src/lib/admin-actions/icon-map.ts`, `backend/package.json`, `admin/package.json`, `backend/test/integration/staff_announcements/fixtures.ts` |
 | A2 | 3 | B — bell | `packages/modules/admin_notifications/**`, `packages/contracts/src/admin-notifications.ts`, `backend/test/integration/admin_notifications/**` |
 | B | 5, 6, 7, 8 | A | `packages/modules/staff_announcements/src/backend/**`, `backend/test/{contract,integration,perf}/staff_announcements/**` |
 | C | 9, 10, 11 | A | same as B |
 | — | checkpoint A | reviewers | — |
-| D | 12, 13, 14 | C — UI | `packages/modules/staff_announcements/src/admin/**`, `src/manifest.ts` `actions` (T061), `admin/test/modules/staff_announcements/**`, `i18n/{en,pl}.json` (after checkpoint A) |
+| D | 12, 13, 14 | C — UI | `packages/modules/staff_announcements/src/admin/**`, `src/manifest.ts` `actions` (T061), `admin/test/modules/staff_announcements/**`, `i18n/{en,pl}.json` (after checkpoint A), `backend/test/integration/staff_announcements/off-state.test.ts` (T058 extension only) |
 | — | checkpoint B | reviewers | — |
 | E | 15 | A | docs, changeset, generated artefacts, `docs/i18n/pl/**`, `docs/translation-cache/pl/**`, OpenAPI fixture |
 

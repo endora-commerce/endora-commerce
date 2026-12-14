@@ -100,10 +100,11 @@ import { entities as entities61 } from '@endora-commerce/mod-seo/backend';
 import { entities as entities62 } from '@endora-commerce/mod-settings/backend';
 import { entities as entities63 } from '@endora-commerce/mod-shipments/backend';
 import { entities as entities64 } from '@endora-commerce/mod-shopping-lists/backend';
-import { entities as entities65 } from '@endora-commerce/mod-tasks/backend';
-import { entities as entities66 } from '@endora-commerce/mod-taxes/backend';
-import { entities as entities67 } from '@endora-commerce/mod-transactional-emails/backend';
-import { entities as entities68 } from '@endora-commerce/mod-webhooks/backend';
+import { entities as entities65 } from '@endora-commerce/mod-staff-announcements/backend';
+import { entities as entities66 } from '@endora-commerce/mod-tasks/backend';
+import { entities as entities67 } from '@endora-commerce/mod-taxes/backend';
+import { entities as entities68 } from '@endora-commerce/mod-transactional-emails/backend';
+import { entities as entities69 } from '@endora-commerce/mod-webhooks/backend';
 
 /**
  * What a module package publishes in its `entities` array.
@@ -198,8 +199,9 @@ export const installedModuleEntities: Readonly<
   settings: entities62,
   shipments: entities63,
   shopping_lists: entities64,
-  tasks: entities65,
-  taxes: entities66,
-  transactional_emails: entities67,
-  webhooks: entities68,
+  staff_announcements: entities65,
+  tasks: entities66,
+  taxes: entities67,
+  transactional_emails: entities68,
+  webhooks: entities69,
 };

@@ -102,86 +102,88 @@ import * as module28 from '@endora-commerce/mod-linkedin-ads/backend';
 import { manifest as manifest28 } from '@endora-commerce/mod-linkedin-ads';
 import * as module29 from '@endora-commerce/mod-meta-ads/backend';
 import { manifest as manifest29 } from '@endora-commerce/mod-meta-ads';
-import * as module30 from '@endora-commerce/mod-taxes/backend';
-import { manifest as manifest30 } from '@endora-commerce/mod-taxes';
-import * as module31 from '@endora-commerce/mod-catalog/backend';
-import { manifest as manifest31 } from '@endora-commerce/mod-catalog';
-import * as module32 from '@endora-commerce/mod-blog/backend';
-import { manifest as manifest32 } from '@endora-commerce/mod-blog';
-import * as module33 from '@endora-commerce/mod-seo/backend';
-import { manifest as manifest33 } from '@endora-commerce/mod-seo';
-import * as module34 from '@endora-commerce/mod-transactional-emails/backend';
-import { manifest as manifest34 } from '@endora-commerce/mod-transactional-emails';
-import * as module35 from '@endora-commerce/mod-organizations/backend';
-import { manifest as manifest35 } from '@endora-commerce/mod-organizations';
-import * as module36 from '@endora-commerce/mod-addresses/backend';
-import { manifest as manifest36 } from '@endora-commerce/mod-addresses';
-import * as module37 from '@endora-commerce/mod-customer-accounts/backend';
-import { manifest as manifest37 } from '@endora-commerce/mod-customer-accounts';
-import * as module38 from '@endora-commerce/mod-api-keys/backend';
-import { manifest as manifest38 } from '@endora-commerce/mod-api-keys';
-import * as module39 from '@endora-commerce/mod-customer-notifications/backend';
-import { manifest as manifest39 } from '@endora-commerce/mod-customer-notifications';
-import * as module40 from '@endora-commerce/mod-delivery-methods/backend';
-import { manifest as manifest40 } from '@endora-commerce/mod-delivery-methods';
-import * as module41 from '@endora-commerce/mod-forms/backend';
-import { manifest as manifest41 } from '@endora-commerce/mod-forms';
-import * as module42 from '@endora-commerce/mod-invoice-ledger/backend';
-import { manifest as manifest42 } from '@endora-commerce/mod-invoice-ledger';
-import * as module43 from '@endora-commerce/mod-megamenu/backend';
-import { manifest as manifest43 } from '@endora-commerce/mod-megamenu';
-import * as module44 from '@endora-commerce/mod-mfa/backend';
-import { manifest as manifest44 } from '@endora-commerce/mod-mfa';
-import * as module45 from '@endora-commerce/mod-payment-methods/backend';
-import { manifest as manifest45 } from '@endora-commerce/mod-payment-methods';
-import * as module46 from '@endora-commerce/mod-price-lists/backend';
-import { manifest as manifest46 } from '@endora-commerce/mod-price-lists';
-import * as module47 from '@endora-commerce/mod-comparisons/backend';
-import { manifest as manifest47 } from '@endora-commerce/mod-comparisons';
-import * as module48 from '@endora-commerce/mod-orders/backend';
-import { manifest as manifest48 } from '@endora-commerce/mod-orders';
-import * as module49 from '@endora-commerce/mod-credit-limits/backend';
-import { manifest as manifest49 } from '@endora-commerce/mod-credit-limits';
-import * as module50 from '@endora-commerce/mod-crm/backend';
-import { manifest as manifest50 } from '@endora-commerce/mod-crm';
-import * as module51 from '@endora-commerce/mod-inventory/backend';
-import { manifest as manifest51 } from '@endora-commerce/mod-inventory';
-import * as module52 from '@endora-commerce/mod-invoices/backend';
-import { manifest as manifest52 } from '@endora-commerce/mod-invoices';
-import * as module53 from '@endora-commerce/mod-payments/backend';
-import { manifest as manifest53 } from '@endora-commerce/mod-payments';
-import * as module54 from '@endora-commerce/mod-product-feeds/backend';
-import { manifest as manifest54 } from '@endora-commerce/mod-product-feeds';
-import * as module55 from '@endora-commerce/mod-projects/backend';
-import { manifest as manifest55 } from '@endora-commerce/mod-projects';
-import * as module56 from '@endora-commerce/mod-promotions/backend';
-import { manifest as manifest56 } from '@endora-commerce/mod-promotions';
-import * as module57 from '@endora-commerce/mod-pwa/backend';
-import { manifest as manifest57 } from '@endora-commerce/mod-pwa';
-import * as module58 from '@endora-commerce/mod-quote-requests/backend';
-import { manifest as manifest58 } from '@endora-commerce/mod-quote-requests';
-import * as module59 from '@endora-commerce/mod-carts/backend';
-import { manifest as manifest59 } from '@endora-commerce/mod-carts';
-import * as module60 from '@endora-commerce/mod-quick-order/backend';
-import { manifest as manifest60 } from '@endora-commerce/mod-quick-order';
-import * as module61 from '@endora-commerce/mod-customers/backend';
-import { manifest as manifest61 } from '@endora-commerce/mod-customers';
-import * as module62 from '@endora-commerce/mod-newsletter/backend';
-import { manifest as manifest62 } from '@endora-commerce/mod-newsletter';
-import * as module63 from '@endora-commerce/mod-related-payers/backend';
-import { manifest as manifest63 } from '@endora-commerce/mod-related-payers';
-import * as module64 from '@endora-commerce/mod-returns/backend';
-import { manifest as manifest64 } from '@endora-commerce/mod-returns';
-import * as module65 from '@endora-commerce/mod-search/backend';
-import { manifest as manifest65 } from '@endora-commerce/mod-search';
-import * as module66 from '@endora-commerce/mod-shipments/backend';
-import { manifest as manifest66 } from '@endora-commerce/mod-shipments';
-import * as module67 from '@endora-commerce/mod-shopping-lists/backend';
-import { manifest as manifest67 } from '@endora-commerce/mod-shopping-lists';
-import * as module68 from '@endora-commerce/mod-tasks/backend';
-import { manifest as manifest68 } from '@endora-commerce/mod-tasks';
-import * as module69 from '@endora-commerce/mod-webhooks/backend';
-import { manifest as manifest69 } from '@endora-commerce/mod-webhooks';
+import * as module30 from '@endora-commerce/mod-staff-announcements/backend';
+import { manifest as manifest30 } from '@endora-commerce/mod-staff-announcements';
+import * as module31 from '@endora-commerce/mod-taxes/backend';
+import { manifest as manifest31 } from '@endora-commerce/mod-taxes';
+import * as module32 from '@endora-commerce/mod-catalog/backend';
+import { manifest as manifest32 } from '@endora-commerce/mod-catalog';
+import * as module33 from '@endora-commerce/mod-blog/backend';
+import { manifest as manifest33 } from '@endora-commerce/mod-blog';
+import * as module34 from '@endora-commerce/mod-seo/backend';
+import { manifest as manifest34 } from '@endora-commerce/mod-seo';
+import * as module35 from '@endora-commerce/mod-transactional-emails/backend';
+import { manifest as manifest35 } from '@endora-commerce/mod-transactional-emails';
+import * as module36 from '@endora-commerce/mod-organizations/backend';
+import { manifest as manifest36 } from '@endora-commerce/mod-organizations';
+import * as module37 from '@endora-commerce/mod-addresses/backend';
+import { manifest as manifest37 } from '@endora-commerce/mod-addresses';
+import * as module38 from '@endora-commerce/mod-customer-accounts/backend';
+import { manifest as manifest38 } from '@endora-commerce/mod-customer-accounts';
+import * as module39 from '@endora-commerce/mod-api-keys/backend';
+import { manifest as manifest39 } from '@endora-commerce/mod-api-keys';
+import * as module40 from '@endora-commerce/mod-customer-notifications/backend';
+import { manifest as manifest40 } from '@endora-commerce/mod-customer-notifications';
+import * as module41 from '@endora-commerce/mod-delivery-methods/backend';
+import { manifest as manifest41 } from '@endora-commerce/mod-delivery-methods';
+import * as module42 from '@endora-commerce/mod-forms/backend';
+import { manifest as manifest42 } from '@endora-commerce/mod-forms';
+import * as module43 from '@endora-commerce/mod-invoice-ledger/backend';
+import { manifest as manifest43 } from '@endora-commerce/mod-invoice-ledger';
+import * as module44 from '@endora-commerce/mod-megamenu/backend';
+import { manifest as manifest44 } from '@endora-commerce/mod-megamenu';
+import * as module45 from '@endora-commerce/mod-mfa/backend';
+import { manifest as manifest45 } from '@endora-commerce/mod-mfa';
+import * as module46 from '@endora-commerce/mod-payment-methods/backend';
+import { manifest as manifest46 } from '@endora-commerce/mod-payment-methods';
+import * as module47 from '@endora-commerce/mod-price-lists/backend';
+import { manifest as manifest47 } from '@endora-commerce/mod-price-lists';
+import * as module48 from '@endora-commerce/mod-comparisons/backend';
+import { manifest as manifest48 } from '@endora-commerce/mod-comparisons';
+import * as module49 from '@endora-commerce/mod-orders/backend';
+import { manifest as manifest49 } from '@endora-commerce/mod-orders';
+import * as module50 from '@endora-commerce/mod-credit-limits/backend';
+import { manifest as manifest50 } from '@endora-commerce/mod-credit-limits';
+import * as module51 from '@endora-commerce/mod-crm/backend';
+import { manifest as manifest51 } from '@endora-commerce/mod-crm';
+import * as module52 from '@endora-commerce/mod-inventory/backend';
+import { manifest as manifest52 } from '@endora-commerce/mod-inventory';
+import * as module53 from '@endora-commerce/mod-invoices/backend';
+import { manifest as manifest53 } from '@endora-commerce/mod-invoices';
+import * as module54 from '@endora-commerce/mod-payments/backend';
+import { manifest as manifest54 } from '@endora-commerce/mod-payments';
+import * as module55 from '@endora-commerce/mod-product-feeds/backend';
+import { manifest as manifest55 } from '@endora-commerce/mod-product-feeds';
+import * as module56 from '@endora-commerce/mod-projects/backend';
+import { manifest as manifest56 } from '@endora-commerce/mod-projects';
+import * as module57 from '@endora-commerce/mod-promotions/backend';
+import { manifest as manifest57 } from '@endora-commerce/mod-promotions';
+import * as module58 from '@endora-commerce/mod-pwa/backend';
+import { manifest as manifest58 } from '@endora-commerce/mod-pwa';
+import * as module59 from '@endora-commerce/mod-quote-requests/backend';
+import { manifest as manifest59 } from '@endora-commerce/mod-quote-requests';
+import * as module60 from '@endora-commerce/mod-carts/backend';
+import { manifest as manifest60 } from '@endora-commerce/mod-carts';
+import * as module61 from '@endora-commerce/mod-quick-order/backend';
+import { manifest as manifest61 } from '@endora-commerce/mod-quick-order';
+import * as module62 from '@endora-commerce/mod-customers/backend';
+import { manifest as manifest62 } from '@endora-commerce/mod-customers';
+import * as module63 from '@endora-commerce/mod-newsletter/backend';
+import { manifest as manifest63 } from '@endora-commerce/mod-newsletter';
+import * as module64 from '@endora-commerce/mod-related-payers/backend';
+import { manifest as manifest64 } from '@endora-commerce/mod-related-payers';
+import * as module65 from '@endora-commerce/mod-returns/backend';
+import { manifest as manifest65 } from '@endora-commerce/mod-returns';
+import * as module66 from '@endora-commerce/mod-search/backend';
+import { manifest as manifest66 } from '@endora-commerce/mod-search';
+import * as module67 from '@endora-commerce/mod-shipments/backend';
+import { manifest as manifest67 } from '@endora-commerce/mod-shipments';
+import * as module68 from '@endora-commerce/mod-shopping-lists/backend';
+import { manifest as manifest68 } from '@endora-commerce/mod-shopping-lists';
+import * as module69 from '@endora-commerce/mod-tasks/backend';
+import { manifest as manifest69 } from '@endora-commerce/mod-tasks';
+import * as module70 from '@endora-commerce/mod-webhooks/backend';
+import { manifest as manifest70 } from '@endora-commerce/mod-webhooks';
 
 export const MODULES: readonly ModuleEntry[] = [
   { id: '_lifecycle', version: manifest0.version, registerModule: module0.registerModule },
@@ -214,44 +216,45 @@ export const MODULES: readonly ModuleEntry[] = [
   { id: 'google_tag_manager', version: manifest27.version, registerModule: module27.registerModule },
   { id: 'linkedin_ads', version: manifest28.version, registerModule: module28.registerModule },
   { id: 'meta_ads', version: manifest29.version, registerModule: module29.registerModule },
-  { id: 'taxes', version: manifest30.version, registerModule: module30.registerModule },
-  { id: 'catalog', version: manifest31.version, registerModule: module31.registerModule },
-  { id: 'blog', version: manifest32.version, registerModule: module32.registerModule },
-  { id: 'seo', version: manifest33.version, registerModule: module33.registerModule },
-  { id: 'transactional_emails', version: manifest34.version, registerModule: module34.registerModule },
-  { id: 'organizations', version: manifest35.version, registerModule: module35.registerModule },
-  { id: 'addresses', version: manifest36.version, registerModule: module36.registerModule },
-  { id: 'customer_accounts', version: manifest37.version, registerModule: module37.registerModule },
-  { id: 'api_keys', version: manifest38.version, registerModule: module38.registerModule },
-  { id: 'customer_notifications', version: manifest39.version, registerModule: module39.registerModule },
-  { id: 'delivery_methods', version: manifest40.version, registerModule: module40.registerModule },
-  { id: 'forms', version: manifest41.version, registerModule: module41.registerModule },
-  { id: 'invoice_ledger', version: manifest42.version, registerModule: module42.registerModule },
-  { id: 'megamenu', version: manifest43.version, registerModule: module43.registerModule },
-  { id: 'mfa', version: manifest44.version, registerModule: module44.registerModule },
-  { id: 'payment_methods', version: manifest45.version, registerModule: module45.registerModule },
-  { id: 'price_lists', version: manifest46.version, registerModule: module46.registerModule },
-  { id: 'comparisons', version: manifest47.version, registerModule: module47.registerModule },
-  { id: 'orders', version: manifest48.version, registerModule: module48.registerModule },
-  { id: 'credit_limits', version: manifest49.version, registerModule: module49.registerModule },
-  { id: 'crm', version: manifest50.version, registerModule: module50.registerModule },
-  { id: 'inventory', version: manifest51.version, registerModule: module51.registerModule },
-  { id: 'invoices', version: manifest52.version, registerModule: module52.registerModule },
-  { id: 'payments', version: manifest53.version, registerModule: module53.registerModule },
-  { id: 'product_feeds', version: manifest54.version, registerModule: module54.registerModule },
-  { id: 'projects', version: manifest55.version, registerModule: module55.registerModule },
-  { id: 'promotions', version: manifest56.version, registerModule: module56.registerModule },
-  { id: 'pwa', version: manifest57.version, registerModule: module57.registerModule },
-  { id: 'quote_requests', version: manifest58.version, registerModule: module58.registerModule },
-  { id: 'carts', version: manifest59.version, registerModule: module59.registerModule },
-  { id: 'quick_order', version: manifest60.version, registerModule: module60.registerModule },
-  { id: 'customers', version: manifest61.version, registerModule: module61.registerModule },
-  { id: 'newsletter', version: manifest62.version, registerModule: module62.registerModule },
-  { id: 'related_payers', version: manifest63.version, registerModule: module63.registerModule },
-  { id: 'returns', version: manifest64.version, registerModule: module64.registerModule },
-  { id: 'search', version: manifest65.version, registerModule: module65.registerModule },
-  { id: 'shipments', version: manifest66.version, registerModule: module66.registerModule },
-  { id: 'shopping_lists', version: manifest67.version, registerModule: module67.registerModule },
-  { id: 'tasks', version: manifest68.version, registerModule: module68.registerModule },
-  { id: 'webhooks', version: manifest69.version, registerModule: module69.registerModule },
+  { id: 'staff_announcements', version: manifest30.version, registerModule: module30.registerModule },
+  { id: 'taxes', version: manifest31.version, registerModule: module31.registerModule },
+  { id: 'catalog', version: manifest32.version, registerModule: module32.registerModule },
+  { id: 'blog', version: manifest33.version, registerModule: module33.registerModule },
+  { id: 'seo', version: manifest34.version, registerModule: module34.registerModule },
+  { id: 'transactional_emails', version: manifest35.version, registerModule: module35.registerModule },
+  { id: 'organizations', version: manifest36.version, registerModule: module36.registerModule },
+  { id: 'addresses', version: manifest37.version, registerModule: module37.registerModule },
+  { id: 'customer_accounts', version: manifest38.version, registerModule: module38.registerModule },
+  { id: 'api_keys', version: manifest39.version, registerModule: module39.registerModule },
+  { id: 'customer_notifications', version: manifest40.version, registerModule: module40.registerModule },
+  { id: 'delivery_methods', version: manifest41.version, registerModule: module41.registerModule },
+  { id: 'forms', version: manifest42.version, registerModule: module42.registerModule },
+  { id: 'invoice_ledger', version: manifest43.version, registerModule: module43.registerModule },
+  { id: 'megamenu', version: manifest44.version, registerModule: module44.registerModule },
+  { id: 'mfa', version: manifest45.version, registerModule: module45.registerModule },
+  { id: 'payment_methods', version: manifest46.version, registerModule: module46.registerModule },
+  { id: 'price_lists', version: manifest47.version, registerModule: module47.registerModule },
+  { id: 'comparisons', version: manifest48.version, registerModule: module48.registerModule },
+  { id: 'orders', version: manifest49.version, registerModule: module49.registerModule },
+  { id: 'credit_limits', version: manifest50.version, registerModule: module50.registerModule },
+  { id: 'crm', version: manifest51.version, registerModule: module51.registerModule },
+  { id: 'inventory', version: manifest52.version, registerModule: module52.registerModule },
+  { id: 'invoices', version: manifest53.version, registerModule: module53.registerModule },
+  { id: 'payments', version: manifest54.version, registerModule: module54.registerModule },
+  { id: 'product_feeds', version: manifest55.version, registerModule: module55.registerModule },
+  { id: 'projects', version: manifest56.version, registerModule: module56.registerModule },
+  { id: 'promotions', version: manifest57.version, registerModule: module57.registerModule },
+  { id: 'pwa', version: manifest58.version, registerModule: module58.registerModule },
+  { id: 'quote_requests', version: manifest59.version, registerModule: module59.registerModule },
+  { id: 'carts', version: manifest60.version, registerModule: module60.registerModule },
+  { id: 'quick_order', version: manifest61.version, registerModule: module61.registerModule },
+  { id: 'customers', version: manifest62.version, registerModule: module62.registerModule },
+  { id: 'newsletter', version: manifest63.version, registerModule: module63.registerModule },
+  { id: 'related_payers', version: manifest64.version, registerModule: module64.registerModule },
+  { id: 'returns', version: manifest65.version, registerModule: module65.registerModule },
+  { id: 'search', version: manifest66.version, registerModule: module66.registerModule },
+  { id: 'shipments', version: manifest67.version, registerModule: module67.registerModule },
+  { id: 'shopping_lists', version: manifest68.version, registerModule: module68.registerModule },
+  { id: 'tasks', version: manifest69.version, registerModule: module69.registerModule },
+  { id: 'webhooks', version: manifest70.version, registerModule: module70.registerModule },
 ];

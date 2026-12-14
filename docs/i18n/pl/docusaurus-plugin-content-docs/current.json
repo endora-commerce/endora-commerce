@@ -227,6 +227,9 @@
   "sidebar.main.category.shopping_lists": {
     "message": "Listy zakupowe"
   },
+  "sidebar.main.category.staff_announcements": {
+    "message": "Ogłoszenia dla pracowników"
+  },
   "sidebar.main.category.tasks": {
     "message": "Zadania"
   },

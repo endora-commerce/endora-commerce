@@ -1,0 +1,58 @@
+import { defineModuleManifest } from '@endora-commerce/contracts';
+
+/**
+ * Staff announcements (`specs/212-staff-announcements/`) — announcements written
+ * in the admin panel to all staff or to roles, delivered to the admin bell, with
+ * an optional read confirmation and a read report.
+ *
+ * Operator-toggleable (Constitution XVII) and **shipped switched off** (FR-022):
+ * `staff_announcements.enabled` defaults to `false` on fresh and upgraded
+ * instances alike. While it is off the module behaves as never installed; its
+ * rows and its bell entries stay in the database and reappear when it is
+ * switched back on.
+ *
+ * Every port the module resolves belongs to a module listed in `dependencies`
+ * (`check:port-dependencies`): `adminNotificationRecordPort`
+ * (`admin_notifications`), `adminRolePort` (`admin_roles`), `adminUserReadPort`
+ * (`admin_users`), `requireAdmin` / `requireAdminAny` (`auth`) and
+ * `settingsReadPort` (`settings`).
+ */
+export const manifest = defineModuleManifest({
+  id: 'staff_announcements',
+  name: 'Staff announcements',
+  description:
+    'Announcements written in the admin panel to all staff or to roles, delivered to the bell, with read confirmation and a read report.',
+  version: '1.0.0',
+  dependencies: ['admin_notifications', 'admin_roles', 'admin_users', 'auth', 'settings'],
+  i18n: { bundlesDir: 'i18n' },
+  docs: { dir: 'docs' },
+  settings: {
+    moduleCode: 'staff_announcements',
+    groups: [{ code: 'staff_announcements', name: 'Staff announcements' }],
+    settings: [
+      {
+        // The operator's activation control. Platform-wide. Off by default (FR-022).
+        code: 'staff_announcements.enabled',
+        name: 'Staff announcements enabled',
+        description:
+          'Switches staff announcements on or off: the announcement screens, My announcements and the announcement entries in the bell. Nothing is deleted while it is off — announcements, read confirmations and bell entries reappear when it is switched back on.',
+        groupCode: 'staff_announcements',
+        valueType: 'boolean',
+        defaultValue: false,
+      },
+      {
+        // FR-012 — pre-fills the switch of a new announcement.
+        code: 'staff_announcements.acknowledgement_required_default',
+        name: 'Require acknowledgement by default',
+        description:
+          'Whether a new announcement starts with "Require acknowledgement" switched on. The author can still change it before publishing; announcements already written keep their own choice.',
+        groupCode: 'staff_announcements',
+        valueType: 'boolean',
+        defaultValue: false,
+      },
+    ],
+  },
+  activation: { settingCode: 'staff_announcements.enabled', default: false },
+  // Declared, with no way to start it in v1 (FR-010): no `cliCommands` export.
+  erasureActions: ['staff_announcement.recipient.erase_for_admin_user'],
+});

@@ -1,0 +1,10 @@
+{
+  "module.name": "Ogłoszenia dla pracowników",
+  "module.description": "Ogłoszenia pisane w panelu administracyjnym do wszystkich pracowników lub do wybranych ról, dostarczane do dzwonka, z potwierdzeniem przeczytania i raportem odczytów.",
+  "settingGroups.staff_announcements.name": "Ogłoszenia dla pracowników",
+  "settingLabels.staff_announcements.enabled.name": "Ogłoszenia dla pracowników włączone",
+  "settingLabels.staff_announcements.enabled.description": "Pokazuje ogłoszenia dla pracowników, listę Moje ogłoszenia i ich powiadomienia w dzwonku. Wyłączenie niczego nie usuwa.",
+  "settingLabels.staff_announcements.acknowledgement_required_default.name": "Domyślnie wymagaj potwierdzenia",
+  "settingLabels.staff_announcements.acknowledgement_required_default.description": "Czy nowe ogłoszenie zaczyna z włączonym przełącznikiem „Wymagaj potwierdzenia”. Autor może to zmienić przed publikacją.",
+  "notifications.published.title": "Ogłoszenie: {title}"
+}

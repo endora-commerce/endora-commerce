@@ -1,0 +1,10 @@
+{
+  "module.name": "Staff announcements",
+  "module.description": "Announcements written in the admin panel to all staff or to roles, delivered to the bell, with read confirmation and a read report.",
+  "settingGroups.staff_announcements.name": "Staff announcements",
+  "settingLabels.staff_announcements.enabled.name": "Staff announcements enabled",
+  "settingLabels.staff_announcements.enabled.description": "Shows staff announcements, My announcements and their bell entries. Switching it off deletes nothing.",
+  "settingLabels.staff_announcements.acknowledgement_required_default.name": "Require acknowledgement by default",
+  "settingLabels.staff_announcements.acknowledgement_required_default.description": "Whether a new announcement starts with \"Require acknowledgement\" switched on. The author can still change it before publishing.",
+  "notifications.published.title": "Announcement: {title}"
+}
