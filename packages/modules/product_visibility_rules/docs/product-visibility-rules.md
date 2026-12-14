@@ -357,7 +357,8 @@ status, same error code — never as "forbidden", and nothing is written.
 | Product feeds: the link (`token.url`) in the list, detail, edit and token revoke answers | **Masked**: the token's beginning followed by `…`, `urlIsLive: false`; the link keeps serving its providers. The feed screen then shows the copy written for early links, which points at *Replace link*, a refused action: accepted for now | a working link would fetch the whole file |
 | Product feeds: the template preview `POST /api/v1/admin/feed-previews/template` and the selection preview `POST /api/v1/admin/feed-previews/selection` | **Narrowed**: a hidden product or variant previews as one that does not exist; `matchedCount` and the sample hold only visible products | they render or list products |
 | Product feeds: a run's issue list `GET /api/v1/admin/product-feeds/:id/runs/:runId/issues` and its CSV export `…/issues/export` | **Narrowed**: only the rows of visible products and variants, and the rows that name no product; filters and the limit apply to what is kept | they name products by id, SKU and name |
-| Product feeds: edit, generate, delete, token revoke, runs (with their counts), templates, category mappings; of delivery the read, the attempts list and the target's removal | **Accepted** (edit and token revoke with the masked link) | none of them hands the file to the user |
+| Product feeds: a run's recorded counts (considered, emitted, skipped, warnings, issue overflow), its file's item count and size, a skip-threshold failure's detail, and a feed's published item count, in the feed list, detail, edit and token revoke answers and the runs list and run detail | **Withheld**: `null`, with `countsWithheld: true`; the screens show "—" | the counts are taken over the whole selection, which the user may edit and generate |
+| Product feeds: edit, generate, delete, token revoke, runs (their status and whether they published), templates, category mappings; of delivery the read, the attempts list and the target's removal | **Accepted** (edit and token revoke with the masked link and the counts withheld) | none of them hands the file to the user |
 | Product feeds: the delivery connection test `POST /api/v1/admin/product-feeds/:id/delivery/test` | **Accepted** | it checks a connection and delivers no product data |
 | Webhooks | **Accepted**, unchanged | they carry ids and SKUs only, and the overview's warning about restricted roles holding `integrations:manage` covers them |
 | Product inputs and mentions in CMS, blog, CRM, projects, tasks | **Accepted** | not admin product reads |
@@ -386,10 +387,11 @@ accepted:
 - **A hidden and archived line already on a quote.** On a quote modify, a line paired with a stored
   line whose product is hidden **and** archived answers `409 PRODUCT_ARCHIVED`. The user already
   holds that line, so the answer tells them only that its product is archived.
-- **A product feed's counts.** A run's considered, emitted, skipped and warning counts, its issue
-  overflow and the feed's published item count are numbers about the feed's whole selection, shown
-  unchanged to every user. They tell a restricted user how many products of the selection they
-  cannot see, not which.
+- **A product feed run's outcome.** A restricted user's run reads withhold the counts (see the
+  surface table), but a run's status (`empty` when nothing was emitted, `completed_with_warnings`,
+  `failed` for too many skipped items) and whether it published a file are shown, so they still
+  say whether a selection produced any item. Accepted for now; whether to withhold them too is
+  recorded for the owner to decide.
 - **A soft-deleted product the user's rules let through.** Every route the catalog marks `ANY` in
   `BY_ID_ROUTES` (`hidden-product-guard.ts`) still acts on a deleted product — duplicate,
   attribute-set preview, gallery, attachments, packaging units, variant update and delete, and the

@@ -368,7 +368,8 @@ istnieje** — ten sam status, ten sam kod błędu — nigdy jako „zabronione�
 | Feedy produktowe: link (`token.url`) w odpowiedziach listy, szczegółów, edycji i unieważnienia tokena | **Maskowany**: początek tokena, a po nim `…`, `urlIsLive: false`; link nadal obsługuje swoich dostawców. Ekran feedu pokazuje wtedy tekst napisany dla wcześnie wydanych linków, który odsyła do *Zastąp link*, akcji odrzucanej: na razie akceptowane | działający link pobrałby cały plik |
 | Feedy produktowe: podgląd szablonu `POST /api/v1/admin/feed-previews/template` i podgląd wyboru `POST /api/v1/admin/feed-previews/selection` | **Zawężane**: ukryty produkt lub wariant ma podgląd jak taki, który nie istnieje; `matchedCount` i próbka zawierają tylko widoczne produkty | renderują lub wymieniają produkty |
 | Feedy produktowe: lista problemów generowania `GET /api/v1/admin/product-feeds/:id/runs/:runId/issues` i jej eksport CSV `…/issues/export` | **Zawężane**: tylko wiersze widocznych produktów i wariantów oraz wiersze, które nie wskazują produktu; filtry i limit dotyczą tego, co zostaje | wymieniają produkty z identyfikatorem, SKU i nazwą |
-| Feedy produktowe: edycja, generowanie, usunięcie, unieważnienie tokena, generowania (z ich licznikami), szablony, mapowania kategorii; z dostarczania odczyt, lista prób i usunięcie celu | **Akceptowane** (edycja i unieważnienie tokena z maskowanym linkiem) | żadna z tych akcji nie przekazuje pliku użytkownikowi |
+| Feedy produktowe: liczniki zapisane przez generowanie (rozważone, wysłane, pominięte, ostrzeżenia, przepełnienie listy problemów), liczba pozycji i rozmiar pliku generowania, opis niepowodzenia z powodu progu pominięć oraz liczba opublikowanych pozycji feedu — w liście, szczegółach, edycji i unieważnieniu tokena feedu oraz w liście i szczegółach generowań | **Ukrywane**: `null`, z `countsWithheld: true`; ekrany pokazują „—” | liczniki są liczone na całym wyborze, który użytkownik może zmienić i wygenerować |
+| Feedy produktowe: edycja, generowanie, usunięcie, unieważnienie tokena, generowania (ich status i to, czy opublikowały plik), szablony, mapowania kategorii; z dostarczania odczyt, lista prób i usunięcie celu | **Akceptowane** (edycja i unieważnienie tokena z maskowanym linkiem i ukrytymi licznikami) | żadna z tych akcji nie przekazuje pliku użytkownikowi |
 | Feedy produktowe: test połączenia dostarczania `POST /api/v1/admin/product-feeds/:id/delivery/test` | **Akceptowany** | sprawdza połączenie i nie dostarcza żadnych danych produktów |
 | Webhooki | **Akceptowane**, bez zmian | przenoszą tylko identyfikatory i SKU, a obejmuje je ostrzeżenie przeglądu o ograniczonych rolach z uprawnieniem `integrations:manage` |
 | Produkty wskazywane i wzmiankowane w CMS, blogu, CRM, projektach, zadaniach | **Akceptowane** | to nie są odczyty produktów w panelu |
@@ -399,10 +400,11 @@ akceptowane:
   sparowany z zapisanym wierszem, którego produkt jest ukryty **i** zarchiwizowany, dostaje
   odpowiedź `409 PRODUCT_ARCHIVED`. Użytkownik ma już ten wiersz, więc odpowiedź mówi mu tylko, że
   jego produkt jest zarchiwizowany.
-- **Liczniki feedu produktowego.** Liczniki generowania — rozważone, wysłane, pominięte i
-  ostrzeżenia — jego przepełnienie listy problemów i liczba opublikowanych pozycji feedu to liczby o
-  całym wyborze feedu, pokazywane bez zmian każdemu użytkownikowi. Mówią ograniczonemu
-  użytkownikowi, ilu produktów wyboru nie widzi, ale nie których.
+- **Wynik generowania feedu produktowego.** Odczyty generowań ograniczonego użytkownika ukrywają
+  liczniki (zobacz tabelę powierzchni), ale status generowania (`empty`, gdy nic nie wysłano,
+  `completed_with_warnings`, `failed` z powodu zbyt wielu pominiętych pozycji) i to, czy opublikowało
+  plik, są pokazywane, więc nadal mówią, czy wybór dał jakąkolwiek pozycję. Na razie akceptowane;
+  to, czy ukryć także je, jest zapisane do decyzji właściciela.
 - **Produkt usunięty miękko, który reguły użytkownika przepuszczają.** Każda ścieżka oznaczona przez
   katalog jako `ANY` w `BY_ID_ROUTES` (`hidden-product-guard.ts`) nadal działa na usuniętym
   produkcie — duplikowanie, podgląd zmiany zestawu atrybutów, galeria, załączniki, jednostki

@@ -484,9 +484,10 @@ direction; FR-105 – FR-107, US5-29 – US5-38).*
   D28 the admin no longer shows them the link, so "held" means obtained before the restriction); no
   feed action is disabled in the Admin UI and no overview warning is shown in this round. Webhooks are accepted (ids and SKUs only; the `integrations:manage`
   overview warning covers them; maintainer, D27). From D28 – D30: a run's recorded counts and a
-  feed's `publishedItemCount` stay global, revealing how many products of the selection the user
-  cannot see but not which (product-owner reading, built as written on the owner's position of
-  2026-12-11); the feed screen
+  feed's `publishedItemCount` stayed global as an accepted oracle until D31 (owner, 2026-12-14)
+  withheld them from a restricted user (FR-109; T161 – T165): with the selection editable and
+  generate allowed, they answered for products the user cannot see. A run's status and whether it
+  published remain visible, recorded as open for the owner; the feed screen
   shows a restricted user the masked-link copy written for early tokens, which suggests *Replace*,
   a refused action (no UI work this round, OP-27e).
 

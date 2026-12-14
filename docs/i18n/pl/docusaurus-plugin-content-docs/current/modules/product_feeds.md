@@ -462,11 +462,15 @@ uprawnienie się nie zmienia, a administratorzy bez ograniczeń dostają każdą
   produktów i wariantów, które administrator może widzieć, oraz wiersze, które nie wskazują
   produktu. Wiersz ukrytego produktu lub wariantu albo takiego, który już nie istnieje, jest
   pomijany. Filtry ważności i powodu oraz limit strony dotyczą wierszy, które zostają.
-- **Liczniki generowania pozostają liczbami całego wyboru.** Liczniki generowania — rozważone,
-  wysłane, pominięte i ostrzeżenia — jego przepełnienie listy problemów i liczba opublikowanych
-  pozycji feedu są pokazywane tak, jak zapisało je generowanie, każdemu administratorowi. Mówią
-  ograniczonemu administratorowi, ilu produktów wyboru nie widzi, ale nie których; jest to
-  akceptowane.
+- **Liczniki generowania są ukrywane.** Liczniki generowania są liczone na całym wyborze feedu, a
+  ograniczony administrator nadal może zmienić wybór i wygenerować feed, więc liczniki
+  odpowiadałyby za produkty, których nie widzi. Dostaje liczniki rozważonych, wysłanych, pominiętych
+  i ostrzeżeń, przepełnienie listy problemów, liczbę pozycji i rozmiar pliku generowania, liczbę
+  opublikowanych pozycji feedu oraz opis generowania, które nie powiodło się z powodu zbyt wielu
+  pominiętych pozycji, jako `null`, a każda taka odpowiedź ma `countsWithheld: true`: lista feedów,
+  szczegóły, edycja i unieważnienie tokena, lista generowań i szczegóły generowania. Ekrany pokazują
+  ukryty licznik jako „—” i mówią dlaczego. Status generowania i to, czy opublikowało plik, są nadal
+  pokazywane. Administratorzy bez ograniczeń widzą liczniki jak dotąd.
 
 Błąd odczytu widoczności administratora kończy żądanie błędem (`5xx`); nigdy nie daje w odpowiedzi
 działającego linku ani niezawężonej listy.

@@ -436,10 +436,15 @@ permission changes, and for unrestricted administrators every answer is as befor
   products, and of variants, the administrator may see, and the rows that name no product. A row
   of a hidden product or variant, or of one that no longer exists, is left out. The severity and
   reason filters and the page limit apply to the rows that are kept.
-- **A run's counts stay whole-selection numbers.** The run's considered, emitted, skipped and
-  warning counts, its issue overflow and the feed's published item count are shown as the run
-  recorded them, for every administrator. They tell a restricted administrator how many products
-  of the selection they cannot see, not which; that is accepted.
+- **A run's counts are withheld.** A run's counts are taken over the feed's whole selection, and
+  a restricted administrator may still edit the selection and generate the feed, so the counts
+  would answer for products they cannot see. They get the run's considered, emitted, skipped and
+  warning counts, its issue overflow, its file's item count and size, the feed's published item
+  count, and the detail of a run that failed for skipping too many items, as `null`, and each such
+  answer carries `countsWithheld: true`: the feed list, detail, edit and token revoke answers, the
+  runs list and the run detail. The screens show a withheld count as "—" and say why. A run's
+  status, and whether it published a file, are still shown. Unrestricted administrators see the
+  counts as before.
 
 A failure to read the administrator's visibility answers the request with an error (`5xx`); it
 never answers with the working link or an unnarrowed list.
