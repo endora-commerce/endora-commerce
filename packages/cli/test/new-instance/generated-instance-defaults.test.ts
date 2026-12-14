@@ -238,7 +238,10 @@ describe('`endora upgrade` brings an existing instance along', () => {
       `${JSON.stringify({ name: 'acme-shop', private: true, devDependencies: { [`${SCOPE}platform`]: '0.112.0' } }, null, 2)}\n`,
     );
     write('backend/package.json', `${JSON.stringify({ name: 'acme-shop-backend', scripts: {} }, null, 2)}\n`);
-    for (const [path, content] of Object.entries(PREVIOUS_WIRING.at(-1)!.files)) {
+    // The 0.112.0 rendering this instance's manifest names, selected by release:
+    // a later release records only the wiring files it changed.
+    const released = PREVIOUS_WIRING.find((entry) => entry.release === '0.112.0')!;
+    for (const [path, content] of Object.entries(released.files)) {
       write(path, content.replaceAll('{{name}}', 'acme-shop').replaceAll('{{scope}}', SCOPE));
     }
     return root;

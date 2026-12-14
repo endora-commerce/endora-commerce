@@ -13,12 +13,17 @@ describe('OrderPlacementPort.placeOrder', () => {
       [
         OrderCustomerContext,
         PlaceOrderRequest,
-        options?: {
-          language?: string;
-          /** Issue #1308 — the request's scope language the basket is judged in. */
-          languageTag?: string;
-          workingBasketId?: string;
-        },
+        // `| undefined`: an optional parameter accepts an explicit `undefined`,
+        // and since TypeScript 6 `Parameters<>` says so under
+        // `exactOptionalPropertyTypes`.
+        options?:
+          | {
+              language?: string;
+              /** Issue #1308 — the request's scope language the basket is judged in. */
+              languageTag?: string;
+              workingBasketId?: string;
+            }
+          | undefined,
       ]
     >();
     expectTypeOf<OrderPlacementPort['placeOrder']>().returns.toEqualTypeOf<Promise<PlacedOrderRecord>>();

@@ -1,4 +1,4 @@
-import type { FastifyContextConfig, FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   acceptInvitationByTokenRequestSchema,
@@ -23,6 +23,7 @@ import {
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { InvitationService } from './services/invitation-service.js';
+import type { InvitationCreateLimit } from './services/invitation-create-limit.js';
 import type { OrganizationInvitation } from './entities/organization-invitation.entity.js';
 import { memberRoleRef, memberSessionRole } from './services/member-role-views.js';
 import { requestAccountLanguage } from './services/request-account-language.js';
@@ -80,6 +81,11 @@ export interface MembersDeps {
    * field is omitted.
    */
   pendingJoinRequestCount?: (organizationId: string) => Promise<number>;
+  /**
+   * The storefront invitation limit, counted in Redis so every API process
+   * spends one budget per Organization (`invitation-create-limit.ts`).
+   */
+  invitationCreateLimit: Pick<InvitationCreateLimit, 'take'>;
 }
 
 /**
@@ -88,23 +94,6 @@ export interface MembersDeps {
  * #781), where a params schema would answer `400`.
  */
 const memberRoleParamSchema = z.object({ id: z.string() });
-
-/**
- * Invitations one Organization may create on the storefront per hour. Thirty
- * lets an administrator onboard a team in one sitting, and caps how many
- * e-mails one Organization can have the store send to arbitrary addresses.
- * The 31st is the platform's `429 RATE_LIMITED`, with `Retry-After`.
- */
-export const INVITATION_CREATE_RATE_LIMIT = { max: 30, timeWindow: '1 hour' } as const;
-
-/**
- * The bucket an invitation counts against: the inviting Organization, so one
- * Organization's invitations never spend another's budget and its several
- * administrators share one.
- */
-export function invitationCreateRateLimitKey(organizationId: string): string {
-  return `organization-invitation-create:${organizationId}`;
-}
 
 export async function registerMembersRoutes(app: FastifyInstance, deps: MembersDeps): Promise<void> {
   const { invitationService, roleService, requireCustomer, resolveCustomerContext } = deps;
@@ -164,26 +153,16 @@ export async function registerMembersRoutes(app: FastifyInstance, deps: MembersD
     },
   );
 
-  // `rateLimit` is an augmentation of `@fastify/rate-limit`, which the host
-  // registers and this package does not depend on, so the value is typed as the
-  // route config plus that one key. Counted in `preHandler`, after the
-  // administrator guard, so a refused caller spends nothing; the store is the
-  // host limiter's in-process one, so the count is per server process.
-  const inviteConfig: FastifyContextConfig & { rateLimit: object } = {
-    rateLimit: {
-      ...INVITATION_CREATE_RATE_LIMIT,
-      hook: 'preHandler' as const,
-      keyGenerator: (request: FastifyRequest): string =>
-        invitationCreateRateLimitKey(resolveCustomerContext(request).organizationId),
-    },
-  };
-
   app.post(
     '/api/v1/organizations/mine/invitations',
-    { preHandler: administrator, schema: { body: inviteMemberToRoleRequestSchema }, config: inviteConfig },
+    { preHandler: administrator, schema: { body: inviteMemberToRoleRequestSchema } },
     async (request, reply): Promise<InviteMemberResponse> => {
       const ctx = resolveCustomerContext(request);
       const body = inviteMemberToRoleRequestSchema.parse(request.body);
+      // Counted after the administrator guard and the body schema, so a refused
+      // or malformed request spends nothing; the 31st in the window, and any
+      // invitation while the count cannot be taken, is `429 RATE_LIMITED`.
+      await deps.invitationCreateLimit.take(ctx.organizationId);
       const result = await invitationService.invite(ctx, {
         email: body.email,
         ...(body.roleId ? { roleId: body.roleId } : {}),

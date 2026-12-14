@@ -15,7 +15,6 @@
   // both. The CLI is composed by nobody, so it takes the entries.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "./dist",
     "noEmit": true,
     "types": ["node"]
   },

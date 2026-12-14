@@ -58,6 +58,7 @@ import type { ModuleTranslate } from './services/moderation-evaluation-reads.js'
 import type { OrganizationsTranslate } from './services/organizations-prose.js';
 import type { PasswordResetRequestProducer } from './workers/password-reset-request-worker.js';
 import type { PasswordResetThrottleNotices } from './services/password-reset-throttle-notices.js';
+import type { InvitationCreateLimit } from './services/invitation-create-limit.js';
 
 /**
  * Composition root for the organizations + customer_accounts + addresses
@@ -197,6 +198,11 @@ export interface OrganizationsModuleOptions {
    * delay when the throttle refuses a reset request.
    */
   passwordResetThrottleNotices: Pick<PasswordResetThrottleNotices, 'claim' | 'release'>;
+  /**
+   * The storefront invitation limit, counted in Redis so every API process of
+   * a deployment spends one budget per Organization.
+   */
+  invitationCreateLimit: Pick<InvitationCreateLimit, 'take'>;
   /** Required when `requireAdmin` is set — audit trail for admin org mutations. */
   auditLogService?: AuditPort;
   /**
@@ -409,6 +415,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       resolveCustomerContext: options.resolveCustomerContext,
       exposeTestProbe: options.exposeTestProbe ?? false,
       latestInvitationToken,
+      invitationCreateLimit: options.invitationCreateLimit,
       ...(options.joinRequests?.pendingCount ? { pendingJoinRequestCount: options.joinRequests.pendingCount } : {}),
     });
     await registerOrganizationRoleRoutes(app, {

@@ -9,9 +9,12 @@ import { dropOrganizationRoleCache } from './organization-role-fixtures.js';
 
 /**
  * An organization may create at most 30 invitations an hour, counted per
- * organization on a harness with the limiter on: the 31st is the platform's
- * `429 RATE_LIMITED`, with `Retry-After`, and another organization's
- * administrator is unaffected.
+ * organization: the 31st is the platform's `429 RATE_LIMITED`, with
+ * `Retry-After`, and another organization's administrator is unaffected.
+ *
+ * The count is in Redis, not the host's per-client limiter, so it holds on a
+ * harness that leaves that limiter off. Two processes sharing it:
+ * `test/integration/organizations/invitation-limit-shared.test.ts`.
  */
 
 const INVITATIONS = '/api/v1/organizations/mine/invitations';
@@ -21,7 +24,7 @@ describe('POST /api/v1/organizations/mine/invitations — per-organization limit
   let h: BackendServerHandle;
 
   beforeAll(async () => {
-    h = await setupBackendServer({ enableRateLimit: true });
+    h = await setupBackendServer();
     await seedOtherTestCustomer(h.em());
     // The other organization's buyer becomes its administrator, so it may invite.
     await h.em().execute(`update "customer_accounts" set "organization_role_id" = ? where "id" = ?`, [

@@ -72,10 +72,15 @@ condition of the ruling rather than a follow-up — see its row in `check-invent
 
 Two things about the build shape that look like detail and are not. Each package has **two**
 tsconfigs — `tsconfig.json` type-checks with `paths` active and cannot emit (`noEmit: true`),
-`tsconfig.build.json` clears `paths`, sets `rootDir` and emits. Do not merge them: `rootDir`
+`tsconfig.build.json` clears `paths`, sets `rootDir` and `outDir` and emits. Do not merge them: `rootDir`
 with an active `paths` block is TS6059, which exits 2 **and emits the sibling package's
 output beside that sibling's source** — 432 untracked files in `packages/contracts/src` and
-`packages/page-builder-core/src`, in the measurement that produced this rule. And every build
+`packages/page-builder-core/src`, in the measurement that produced this rule. **`outDir` belongs
+to the emitting configurations only** (`tsconfig.build.json`, and `tsconfig.ui.json` for an admin
+layer), never to `tsconfig.json`: since TypeScript 6 an `outDir` with no `rootDir` defaults
+`rootDir` to the configuration's own directory, so the type-check program reports every sibling
+source its `paths` block reaches as the same TS6059 — 15 045 of them across the workspace when
+#2409 measured it — although it emits nothing. And every build
 sets **`noEmitOnError: true`**, because `dist/` is git-ignored: a compile that failed would
 otherwise ship its artefacts and leave nothing for anybody to notice.
 
