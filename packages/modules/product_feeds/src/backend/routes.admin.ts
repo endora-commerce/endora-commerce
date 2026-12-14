@@ -233,14 +233,15 @@ export async function registerProductFeedsAdminRoutes(
   // Feeds
   // ---------------------------------------------------------------------------
 
-  // Spec 202 FR-105 — every token view asks the viewer first in the handler, once per request,
-  // before the params, the body and any read or write; a failure is a 5xx, never the live link.
+  // Spec 202 FR-105 / FR-109 — every feed answer asks the viewer first in the handler, once per
+  // request, before the params, the body and any read or write; a failure is a 5xx, never the live
+  // link or the counts.
   app.get('/api/v1/admin/product-feeds', read, async (request, reply) => {
-    const link = await deps.viewer.linkViewFor(request);
+    const view = await deps.viewer.feedViewFor(request);
     const query = parse(listQuerySchema, request.query ?? {});
     const rows = await deps.feeds.listRows(query.limit);
     return reply.send({
-      data: rows.map((row) => toFeedDto(row, deps.feeds, link)),
+      data: rows.map((row) => toFeedDto(row, deps.feeds, view.link, view.counts)),
       pagination: { cursor: null, hasMore: false, limit: query.limit },
     });
   });
@@ -256,13 +257,13 @@ export async function registerProductFeedsAdminRoutes(
       ],
     },
     async (request, reply) => {
-      const link = await deps.viewer.linkViewFor(request);
+      const view = await deps.viewer.feedViewFor(request);
       const body = parse(createProductFeedRequestSchema, request.body ?? {});
       const created = await deps.feeds.create(body);
       const row = await deps.feeds.row(created.feed.id);
       return reply.status(201).send({
         data: {
-          feed: toFeedDto(row, deps.feeds, link),
+          feed: toFeedDto(row, deps.feeds, view.link, view.counts),
           issuedToken: {
             token: created.token.token,
             url: deps.feeds.publicUrlFor(created.feed, created.token.token),
@@ -275,10 +276,10 @@ export async function registerProductFeedsAdminRoutes(
   );
 
   app.get('/api/v1/admin/product-feeds/:id', read, async (request, reply) => {
-    const link = await deps.viewer.linkViewFor(request);
+    const view = await deps.viewer.feedViewFor(request);
     const { id } = parse(idParamsSchema, request.params);
     const row = await deps.feeds.row(id);
-    return reply.send({ data: toFeedDto(row, deps.feeds, link) });
+    return reply.send({ data: toFeedDto(row, deps.feeds, view.link, view.counts) });
   });
 
   // Issue #414 — the books the settings tab offers to pin the feed to. They
@@ -295,12 +296,12 @@ export async function registerProductFeedsAdminRoutes(
 
   app.patch('/api/v1/admin/product-feeds/:id', write, async (request, reply) => {
     // Before the write: a read failure writes nothing.
-    const link = await deps.viewer.linkViewFor(request);
+    const view = await deps.viewer.feedViewFor(request);
     const { id } = parse(idParamsSchema, request.params);
     const body = parse(updateProductFeedRequestSchema, request.body ?? {});
     await deps.feeds.update(id, body);
     const row = await deps.feeds.row(id);
-    return reply.send({ data: toFeedDto(row, deps.feeds, link) });
+    return reply.send({ data: toFeedDto(row, deps.feeds, view.link, view.counts) });
   });
 
   // Spec 202 (FR-087, P2, TM-22) — the write permission first (the marked admin guard), then
@@ -314,14 +315,14 @@ export async function registerProductFeedsAdminRoutes(
       ],
     },
     async (request, reply) => {
-      const link = await deps.viewer.linkViewFor(request);
+      const view = await deps.viewer.feedViewFor(request);
       const { id } = parse(idParamsSchema, request.params);
       const body = parse(duplicateFeedBodySchema, request.body ?? {});
       const created = await deps.feeds.duplicate(id, body);
       const row = await deps.feeds.row(created.feed.id);
       return reply.status(201).send({
         data: {
-          feed: toFeedDto(row, deps.feeds, link),
+          feed: toFeedDto(row, deps.feeds, view.link, view.counts),
           issuedToken: {
             token: created.token.token,
             url: deps.feeds.publicUrlFor(created.feed, created.token.token),
@@ -376,19 +377,22 @@ export async function registerProductFeedsAdminRoutes(
 
   app.post('/api/v1/admin/product-feeds/:id/token/revoke', write, async (request, reply) => {
     // Before the write: a read failure revokes nothing.
-    const link = await deps.viewer.linkViewFor(request);
+    const view = await deps.viewer.feedViewFor(request);
     const { id } = parse(idParamsSchema, request.params);
     const revoked = await deps.feeds.revokeToken(id);
     if (revoked.previousTokenHash) await deps.tokenCache.drop(revoked.previousTokenHash);
     const row = await deps.feeds.row(id);
-    return reply.send({ data: toFeedDto(row, deps.feeds, link) });
+    return reply.send({ data: toFeedDto(row, deps.feeds, view.link, view.counts) });
   });
 
   // ---------------------------------------------------------------------------
   // Runs and the published artefact
   // ---------------------------------------------------------------------------
 
+  // Spec 202 FR-109 (D31) — the run reads ask whether the caller may see the recorded counts, first
+  // in the handler; a failure is a 5xx, never the counts.
   app.get('/api/v1/admin/product-feeds/:id/runs', read, async (request, reply) => {
+    const counts = await deps.viewer.countsViewFor(request);
     const { id } = parse(idParamsSchema, request.params);
     const query = parse(listQuerySchema, request.query ?? {});
     const em = deps.emFactory();
@@ -401,13 +405,14 @@ export async function registerProductFeedsAdminRoutes(
     const artefacts = await em.find(FeedArtefact, { productFeedId: id });
     return reply.send({
       data: runs.map((run) =>
-        toRunDto(run, artefacts.find((a) => a.id === run.artefactId) ?? null, feed),
+        toRunDto(run, artefacts.find((a) => a.id === run.artefactId) ?? null, feed, counts),
       ),
       pagination: { cursor: null, hasMore: false, limit: query.limit },
     });
   });
 
   app.get('/api/v1/admin/product-feeds/:id/runs/:runId', read, async (request, reply) => {
+    const counts = await deps.viewer.countsViewFor(request);
     const { id, runId } = parse(runParamsSchema, request.params);
     const em = deps.emFactory();
     if (!isUuidShape(runId) || !isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Feed run not found.');
@@ -418,7 +423,7 @@ export async function registerProductFeedsAdminRoutes(
       : null;
     const feed = await deps.feeds.getOrFail(id);
     return reply.send({
-      data: { ...toRunDto(run, artefact, feed), templateSnapshot: run.templateSnapshot ?? null },
+      data: { ...toRunDto(run, artefact, feed, counts), templateSnapshot: run.templateSnapshot ?? null },
     });
   });
 
@@ -433,7 +438,7 @@ export async function registerProductFeedsAdminRoutes(
   // Spec 202 FR-107 (D30) — both are narrowed for an administrator whose product
   // visibility is restricted: the rows of products they cannot see, or that no
   // longer exist, are left out; feed-level rows stay. The filters and the limit
-  // apply to what is left. The run's counts are not narrowed (accepted oracle).
+  // apply to what is left. The run's counts are withheld on the run reads instead (FR-109, D31).
   // ---------------------------------------------------------------------------
 
   app.get<{ Reply: FeedRunIssueListResponse }>('/api/v1/admin/product-feeds/:id/runs/:runId/issues', read, async (request, reply) => {
@@ -469,8 +474,9 @@ export async function registerProductFeedsAdminRoutes(
     '/api/v1/admin/product-feeds/:id/runs/:runId/issues/export',
     write,
     async (request, reply) => {
-      // First, before the params, any read and every header: a failure is a 5xx
-      // envelope, never a half-written CSV (TM-22).
+      // First, before the params, any read and every header: a failure here is a 5xx
+      // envelope (TM-22). The narrowing reads of each page run after the headers;
+      // a failure there aborts the transfer (below), so the file is visibly cut.
       const narrower = await deps.viewer.narrowerFor(request);
       const { id, runId } = parse(runParamsSchema, request.params);
       const em = deps.emFactory();
@@ -488,7 +494,19 @@ export async function registerProductFeedsAdminRoutes(
       // Streamed, and read in keyset pages: the cap bounds what is *recorded*,
       // not what an export may be asked for, and a thousand-row string built in
       // memory here would be the one place this module buffers.
-      return reply.send(Readable.from(streamIssueCsv(em, runId, narrow)));
+      //
+      // Spec 202 T166 — a page read or a narrowing read that fails once the headers
+      // are out cannot become an error envelope. It is logged with the run, and the
+      // response is destroyed, so the client sees an aborted transfer (no final
+      // chunk), never a clean end of a shorter file.
+      const csv = abortOnFailure(streamIssueCsv(em, runId, narrow), (error) => {
+        request.log.error(
+          { err: error, productFeedId: id, feedRunId: runId, narrowed: narrow !== null },
+          'product_feeds: the run issue export failed after its headers were sent; the transfer is aborted',
+        );
+        if (reply.raw.headersSent) reply.raw.destroy();
+      });
+      return reply.send(Readable.from(csv));
     },
   );
 
@@ -592,6 +610,19 @@ function toIssueDto(issue: FeedRunIssue): FeedRunIssueView {
 }
 
 const ISSUE_EXPORT_PAGE = 500;
+
+/**
+ * Passes `source` through; a failure is handed to `onFailure` first and then rethrown, so the
+ * stream errors as it did and the caller decides what the client sees.
+ */
+export async function* abortOnFailure<T>(source: AsyncGenerator<T>, onFailure: (error: unknown) => void): AsyncGenerator<T> {
+  try {
+    yield* source;
+  } catch (error) {
+    onFailure(error);
+    throw error;
+  }
+}
 
 /**
  * The full recorded issue list as CSV, one keyset page at a time, each cell through the

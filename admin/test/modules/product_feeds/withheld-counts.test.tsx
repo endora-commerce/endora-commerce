@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -105,7 +106,7 @@ const FEED: ProductFeedDto = {
   countsWithheld: true,
 };
 
-function render(path: string, element: JSX.Element, route: string): ReturnType<typeof renderWithI18n> {
+function render(path: string, element: ReactElement, route: string): ReturnType<typeof renderWithI18n> {
   return renderWithI18n(
     withSession(
       <MemoryRouter initialEntries={[path]}>
@@ -135,7 +136,7 @@ describe('withheld run counts in the Admin UI (spec 202 FR-109)', () => {
     const { container } = render('/product-feeds/f1/runs/r1', <FeedRunDetailPage />, '/product-feeds/:feedId/runs/:runId');
     expect(await screen.findByText(FEEDS_EN['runs.counts.withheldNote']!)).toBeInTheDocument();
     for (const key of ['runs.counts.considered', 'runs.counts.emitted', 'runs.counts.skipped', 'runs.counts.warnings']) {
-      const tile = screen.getByText(FEEDS_EN[key]!).parentElement!;
+      const tile = screen.getByText(FEEDS_EN[key]!, { selector: 'p.text-xs' }).parentElement!;
       expect(within(tile).getByText('—')).toBeInTheDocument();
       expect(within(tile).getByText(FEEDS_EN['runs.counts.withheld']!)).toBeInTheDocument();
       expect(tile.textContent).not.toMatch(/\b0\b/);

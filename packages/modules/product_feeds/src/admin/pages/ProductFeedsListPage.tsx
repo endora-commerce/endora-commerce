@@ -15,6 +15,7 @@ import {
 import { formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { productFeedsClient, type ProductFeedDto } from '../api.js';
+import { CountValue } from '../components/CountValue.js';
 import { FeedSectionTabs } from '../components/FeedSectionTabs.js';
 import { FeedStatusBadge } from '../components/FeedStatusBadge.js';
 
@@ -166,7 +167,9 @@ export function ProductFeedsListPage(): ReactNode {
       id: 'items',
       header: t('feeds.table.items'),
       hideOnMobile: true,
-      render: (row) => (row.publishedItemCount === null ? '—' : String(row.publishedItemCount)),
+      // Spec 202 FR-109 — a withheld count says so; `null` without the marker is "no file yet".
+      render: (row) =>
+        row.countsWithheld ? <CountValue value={null} /> : row.publishedItemCount === null ? '—' : String(row.publishedItemCount),
     },
     {
       id: 'nextRun',

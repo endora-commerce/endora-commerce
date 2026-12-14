@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ERROR_CODES, PRODUCT_VISIBILITY_RESTRICTED_REASON } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
-import type { FeedLinkView } from './services/feed-dto.js';
+import type { FeedCountsView, FeedLinkView } from './services/feed-dto.js';
 
 /**
  * `specs/202-product-visibility-rules/` D27 (FR-087, P2; threat model TM-22) — the product feed
@@ -129,6 +129,10 @@ export function createProductFeedRefusal(deps: {
 export interface ProductFeedViewer {
   /** FR-105 — `'masked'` for a restricted administrator: no working link, nothing decrypted. */
   linkViewFor(request: FastifyRequest): Promise<FeedLinkView>;
+  /** FR-109 (D31) — `'withheld'` for a restricted administrator: the recorded counts are `null`. */
+  countsViewFor(request: FastifyRequest): Promise<FeedCountsView>;
+  /** FR-105 and FR-109 together, from one restriction read: the routes that answer a feed. */
+  feedViewFor(request: FastifyRequest): Promise<{ link: FeedLinkView; counts: FeedCountsView }>;
   /** FR-106 / FR-107 — the narrower of the previews and the run issues; `null` narrows nothing. */
   narrowerFor(request: FastifyRequest): Promise<ProductFeedVisibilityNarrower | null>;
 }
@@ -140,6 +144,8 @@ export interface ProductFeedViewer {
  * - FR-105 — every token view asks `linkViewFor`: a restricted administrator (mapped to a category,
  *   or fail-closed) gets the masked link; nothing is revoked, the link keeps serving.
  * - FR-106 / FR-107 — both previews, the issue list and the issue export ask `narrowerFor`.
+ * - FR-109 (D31) — the runs list and the run detail ask `countsViewFor`; the routes that answer a feed
+ *   ask `feedViewFor`, which answers the link and the counts from one read.
  * - Each call asks the restriction once, for the administrator `requireAdmin` admitted, and caches
  *   nothing between calls (FR-060). A route asks first in its handler, before any read or write.
  * - TM-22, TM-3 (4) — a failure is **not caught**: it rejects the request (a 5xx), and never reads as
@@ -152,6 +158,13 @@ export function createProductFeedViewer(deps: {
   return {
     async linkViewFor(request) {
       return (await deps.restriction.isRestricted(deps.resolveAdminUserId(request))) ? 'masked' : 'live';
+    },
+    async countsViewFor(request) {
+      return (await deps.restriction.isRestricted(deps.resolveAdminUserId(request))) ? 'withheld' : 'shown';
+    },
+    async feedViewFor(request) {
+      const restricted = await deps.restriction.isRestricted(deps.resolveAdminUserId(request));
+      return restricted ? { link: 'masked', counts: 'withheld' } : { link: 'live', counts: 'shown' };
     },
     async narrowerFor(request) {
       return deps.restriction.narrowerFor(deps.resolveAdminUserId(request));

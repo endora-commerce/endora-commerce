@@ -344,10 +344,15 @@ export class TemplatePreviewService {
     if (items.length === 0) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product not found.');
     }
-    // A UUID names the same row in either case; the item carries the catalog's spelling.
-    const wantedVariant = request.variantId?.toLowerCase();
+    // Narrowed: a UUID names the same row in either case, and the items carry the
+    // catalog's spelling, so the compare is case-insensitive (a hidden variant is
+    // not among `items`, so either spelling of it answers as unknown). Unnarrowed:
+    // today's exact compare, byte for byte (SC-003).
+    const wantedVariant = narrower === null ? request.variantId : request.variantId?.toLowerCase();
     const chosen = wantedVariant
-      ? items.find((item) => item.variantId?.toLowerCase() === wantedVariant)
+      ? items.find((item) =>
+          narrower === null ? item.variantId === wantedVariant : item.variantId?.toLowerCase() === wantedVariant,
+        )
       : items[0];
     if (!chosen) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product variant not found.');

@@ -455,6 +455,8 @@
   "runs.counts.emitted": "In the file",
   "runs.counts.skipped": "Left out",
   "runs.counts.warnings": "Warnings",
+  "runs.counts.withheld": "Count withheld",
+  "runs.counts.withheldNote": "Counts are hidden for your role: they cover products outside your product visibility.",
   "runs.section.skips": "Why products were left out",
   "runs.section.warnings": "Warnings",
   "runs.issues.export": "Download full list .csv",

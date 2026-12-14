@@ -11,6 +11,7 @@ import {
   type IssuedFeedToken,
   type ProductFeedDto,
 } from '../api.js';
+import { CountValue } from '../components/CountValue.js';
 import { FeedDeliveryPanel } from '../components/FeedDeliveryPanel.js';
 import { FeedLinkCard } from '../components/FeedLinkCard.js';
 import { FeedSettingsForm } from '../components/FeedSettingsForm.js';
@@ -149,19 +150,19 @@ export function ProductFeedDetailPage(): ReactNode {
     {
       id: 'emitted',
       header: t('runs.table.emitted'),
-      render: (row) => muted(row, String(row.emittedCount)),
+      render: (row) => muted(row, <CountValue value={row.emittedCount} />),
     },
     {
       id: 'skipped',
       header: t('runs.table.skipped'),
       hideOnMobile: true,
-      render: (row) => muted(row, String(row.skippedCount)),
+      render: (row) => muted(row, <CountValue value={row.skippedCount} />),
     },
     {
       id: 'warnings',
       header: t('runs.table.warnings'),
       hideOnMobile: true,
-      render: (row) => muted(row, String(row.warningCount)),
+      render: (row) => muted(row, <CountValue value={row.warningCount} />),
     },
     {
       id: 'duration',

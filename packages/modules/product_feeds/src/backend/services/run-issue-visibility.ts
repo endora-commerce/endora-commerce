@@ -28,6 +28,14 @@ export interface RunIssueRef {
 /** The page size of the narrowed issue list's walk (plan.md, FR-107). */
 export const RUN_ISSUE_WALK_PAGE = 500;
 
+/**
+ * The most rows one narrowed list request reads (spec 202 T167): 40 pages of 500, twenty times the
+ * default `product_feeds.run_issue_cap`. The cap is a setting with no maximum, so without this bound
+ * a restricted administrator's list of a run whose rows are mostly hidden reads every recorded row.
+ * Rows past it are not reached and so are left out, which narrowing already allows (fail-closed).
+ */
+export const RUN_ISSUE_WALK_MAX_ROWS = 20_000;
+
 const canonical = (id: string | null | undefined): string | null => (id ? id.toLowerCase() : null);
 
 /**
@@ -71,20 +79,24 @@ export async function keepVisibleIssues<T extends RunIssueRef>(
  * The narrowed issue list's walk: read the run's issues page by page (by offset, in the list's
  * order), keep what `keep` lets through, stop once `limit` rows are kept or the rows run out. The
  * offset and the end of the rows follow the rows **read**, never the rows kept, so a page that is
- * entirely hidden does not end the walk. Bounded by the run's recorded issues, which the run caps
- * (`product_feeds.run_issue_cap`).
+ * entirely hidden does not end the walk. Bounded by the run's recorded issues and by `maxRows`
+ * (default {@link RUN_ISSUE_WALK_MAX_ROWS}): the walk reads no row at or past it.
  */
 export async function collectVisibleIssues<T>(input: {
   fetchPage: (offset: number, limit: number) => Promise<T[]>;
   keep: (page: T[]) => Promise<T[]>;
   limit: number;
   pageSize?: number;
+  maxRows?: number;
 }): Promise<T[]> {
   const pageSize = input.pageSize ?? RUN_ISSUE_WALK_PAGE;
+  const maxRows = input.maxRows ?? RUN_ISSUE_WALK_MAX_ROWS;
   const kept: T[] = [];
-  for (let offset = 0; ; offset += pageSize) {
-    const page = await input.fetchPage(offset, pageSize);
+  for (let offset = 0; offset < maxRows; offset += pageSize) {
+    const size = Math.min(pageSize, maxRows - offset);
+    const page = await input.fetchPage(offset, size);
     if (page.length > 0) kept.push(...(await input.keep(page)));
-    if (kept.length >= input.limit || page.length < pageSize) return kept.slice(0, input.limit);
+    if (kept.length >= input.limit || page.length < size) break;
   }
+  return kept.slice(0, input.limit);
 }

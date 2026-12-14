@@ -183,7 +183,7 @@ describe('product feeds — run counts withheld from a restricted administrator 
     } as never) as unknown as { id: string };
     await em.flush();
     await em.getConnection().execute(`update "product_feed_runs" set "artefact_id" = ? where "id" = ?`, [artefact.id, okRunId]);
-    await em.getConnection().execute(`update "product_feeds" set "published_artefact_id" = ? where "id" = ?`, [artefact.id, feedId]);
+    await em.getConnection().execute(`update "product_feeds" set "published_artefact_id" = ?, "last_run_id" = ? where "id" = ?`, [artefact.id, okRunId, feedId]);
   }, 5 * 60_000);
 
   afterAll(async () => {
