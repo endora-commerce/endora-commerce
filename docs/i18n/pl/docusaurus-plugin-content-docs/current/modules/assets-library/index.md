@@ -68,6 +68,8 @@ decyduje o tym zarówno zadeklarowany typ MIME, jak i rozszerzenie pliku. SVG je
 ikony) i zawsze zapisywany jako `image/svg+xml`. Każdy inny plik jest zapisywany z typem wykrytym na
 podstawie zawartości, jeśli zawartość została rozpoznana, a w przeciwnym razie z typem zadeklarowanym.
 Przesyłanie przyjmuje jedną część `file`; druga jest pomijana.
+Żądanie urwane w części z plikiem — przez zerwane połączenie albo ucięcie treści — jest odrzucane
+kodem `400 ASSET_UPLOAD_INCOMPLETE` i nic nie zostaje zapisane; podmiana zachowuje bieżący plik.
 
 ## Które adresy są stałe
 
