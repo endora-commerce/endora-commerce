@@ -695,11 +695,15 @@ stanie *idle in transaction* i widnieje w `pg_stat_activity` z `application_name
   z wyjątkiem ścieżek, które najpierw same parsują treść lub zapytanie (treść, wartości zależne od
   zakresu, zakresy, preferencje edytora, klucze URL, powiązania): tam przechwytywacz `phase: 'pre'`
   dostałby identyfikator ukrytego produktu. Nie rejestruj przechwytywacza `pre` na tych ścieżkach.
-- Każda ścieżka panelu katalogu wskazująca produkt identyfikatorem jest zadeklarowana w
-  `BY_ID_ROUTES` katalogu (`hidden-product-guard.ts`), a jej parametr produktu nazywa się `:id`
-  albo `:productId`: oba są częścią konwencji. Ścieżkę, którą nakładka dodaje w zakresie ścieżek
-  katalogu pod `…/products/:<parametr>`, trzeba dodać do `BY_ID_ROUTES`; inaczej, albo przy innej
-  nazwie parametru, nie zostanie zamontowana.
+- Każda ścieżka panelu katalogu, która wskazuje produkt identyfikatorem, jest zadeklarowana w
+  `BY_ID_ROUTES` katalogu (`hidden-product-guard.ts`, stała wewnętrzna modułu `catalog`), a jej
+  parametr produktu nazywa się `:id` albo `:productId`; ścieżka katalogu, której tam brak lub której
+  parametr nazywa się inaczej, nie zostanie zamontowana. Ochrona obejmuje tylko własne ścieżki
+  katalogu. Ścieżka, którą inny moduł lub nakładka montuje we własnym zakresie wtyczki i która
+  wskazuje produkt identyfikatorem, **nie jest chroniona** i nie zgłasza żadnego błędu, a nakładka
+  nie może dodać niczego do `BY_ID_ROUTES`. Taka ścieżka musi sama ustalić zakres administratora
+  przez `adminProductVisibilityPort` (przez `createDegradingAdminProductVisibility`) i odpowiadać
+  na ukryty produkt dokładnie tak jak na brakujący.
 - Moduł podpina się pod sześć akcji katalogu, każdą w `beforeCommit`: `product.update`,
   `product.restore`, `product.bulk_update.undo`, `product.scopes.update`,
   `product.scoped_values.save` i `product.scoped_values.import`. Wdrożenie, którego własny moduł

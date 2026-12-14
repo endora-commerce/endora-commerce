@@ -2159,9 +2159,12 @@ The missing-product refusal is judged as built and awaits the owner's confirmati
   *Build note (2026-12-07, merge of `origin/master` at `ee895d87eb`)*: `0.114.0` was released on
   master, so the sections this spec had added to `0.114.0.md` (+ pl) — this release note and
   *Storefront search index updates are queued* — moved to `docs/docs/upgrading-an-instance/0.115.0.md`
-  (+ pl), anchors `#after-0-115-0-product-visibility-rules*` and `#after-0-115-0-search-index-queue`,
-  beside the quick-order section; the in-place edit of the 0.114.0 catalog bullet became a 0.115.0
+  (+ pl), beside the quick-order section; the in-place edit of the 0.114.0 catalog bullet became a 0.115.0
   authors bullet (`product.scopes.update` is now hookable). `0.114.0.md` is master's again.
+  *(2026-12-14: `0.115.0` was released upstream without PR #2388, so these sections now live in
+  `docs/docs/upgrading-an-instance/0.116.0.md` (+ pl), anchors `#after-0-116-0-product-visibility-rules*`,
+  `#after-0-116-0-product-visibility-quick-order*` and `#after-0-116-0-search-index-queue`;
+  `0.115.0.md` is master's again.)*
 - [x] T095 [P] `docs/docs/architecture/` note on the membership governor (kernel) en + pl.
   *Done*: `docs/docs/architecture/channel-membership-governors.md` + pl, in the Architecture sidebar.
 - [x] T096 Changesets for every touched package (`release-intent.md`); contract-surface entries for the
@@ -2847,6 +2850,9 @@ by name: `pnpm --filter backend run docs:translations:pin <English paths>`, then
 - [ ] T146 **The 0.115.0 upgrade note, English and Polish** (FR-101, items 3 – 7, nits;
   `docs/docs/upgrading-an-instance/0.115.0.md` and
   `docs/i18n/pl/docusaurus-plugin-content-docs/current/upgrading-an-instance/0.115.0.md`).
+  *(2026-12-14: `0.115.0` was released upstream without this PR; read `0.115.0.md` as `0.116.0.md`
+  (+ pl), anchors `#after-0-116-0-*`, in this task and in T159. The line numbers are stale; the
+  0.116.0 note's step 1 is the step 3 named below.)*
   - **D27**: in *Product visibility rules ships off* — *For operators* and *For API clients and
     integrators*: the five product feed refusals as a behaviour change (routes, codes,
     `details.reason`), only with the module present and on; the delivery test, edit and generate

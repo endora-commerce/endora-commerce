@@ -668,10 +668,13 @@ transaction of its own, which stays *idle in transaction* for as long as the pas
   keys, links): there a `phase: 'pre'` interceptor would receive a hidden product's id. Do not
   register a pre-interceptor on those routes.
 - Every catalog admin route that names a product by id is declared in the catalog's `BY_ID_ROUTES`
-  (`hidden-product-guard.ts`), and its product parameter is named `:id` or `:productId`: both are
-  part of the convention. A route an overlay adds into the catalog's route scope under
-  `…/products/:<param>` must be added to `BY_ID_ROUTES`; otherwise, or under another parameter
-  name, it refuses to mount.
+  (`hidden-product-guard.ts`, a constant internal to `catalog`), and its product parameter is named
+  `:id` or `:productId`; a catalog route missing from it, or named otherwise, refuses to mount. The
+  guard covers the catalog's own routes only. A route that another module or an overlay mounts in
+  its own plugin scope and that names a product by id is **not guarded** and raises no error, and
+  an overlay cannot add to `BY_ID_ROUTES`. Such a route must resolve the administrator's scope
+  through `adminProductVisibilityPort` itself (through `createDegradingAdminProductVisibility`) and
+  answer a hidden product exactly as a missing one.
 - The module hooks six catalog actions, each in `beforeCommit`: `product.update`,
   `product.restore`, `product.bulk_update.undo`, `product.scopes.update`,
   `product.scoped_values.save` and `product.scoped_values.import`. A deployment whose own module
