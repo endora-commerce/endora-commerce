@@ -297,10 +297,11 @@ describe('Overview — the start date', () => {
   it('cannot be cleared: the refusal is said before anything is sent', async () => {
     renderProjects(<OverviewTab project={detail()} onChange={vi.fn()} reload={vi.fn(async () => {})} />);
     await userEvent.click(screen.getByRole('button', { name: EDIT() }));
-    const field = screen.getByLabelText(en('overview.startOn'));
+    const field = screen.getByRole('textbox', { name: en('overview.startOn') });
     await userEvent.clear(field);
     await userEvent.click(screen.getByRole('button', { name: core('common.action.save') }));
-    expect(field).toHaveAccessibleDescription(en('overview.startOnRequired'));
+    // The refusal first; the kit's DateInput (#1881) then names the format it is typed in.
+    expect(field).toHaveAccessibleDescription(`${en('overview.startOnRequired')} ${core('common.dateInput.format', { format: 'MM/DD/YYYY' })}`);
     expect(patchSpy).not.toHaveBeenCalled();
   });
 

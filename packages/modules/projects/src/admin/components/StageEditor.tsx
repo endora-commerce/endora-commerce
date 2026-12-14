@@ -16,6 +16,7 @@ import {
   Button,
   Checkbox,
   ColorPicker,
+  DateInput,
   InlineStatus,
   Input,
   Label,
@@ -652,13 +653,12 @@ function StageEditForm(props: StageEditFormProps): ReactNode {
         <Label htmlFor={`${idPrefix}-deadline`} className="text-xs text-muted-foreground">
           {t('editor.deadlineField', { position })}
         </Label>
-        <Input
+        <DateInput
           id={`${idPrefix}-deadline`}
-          type="date"
           className="min-h-11 sm:min-h-9"
           value={deadlineDraft}
           aria-describedby={`${idPrefix}-deadline-hint`}
-          onChange={(event): void => setDeadlineDraft(event.target.value)}
+          onChange={(picked): void => setDeadlineDraft(picked)}
         />
         <p id={`${idPrefix}-deadline-hint`} className="text-xs text-muted-foreground">
           {t('editor.deadlineFieldHint')}

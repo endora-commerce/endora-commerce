@@ -6,7 +6,7 @@ import {
   type TaskPriorityConfig,
 } from '@endora-commerce/contracts';
 import { ReferenceField, TagMultiSelect } from '@endora-commerce/admin-kit/components';
-import { Input, Label, Select } from '@endora-commerce/admin-kit/ui';
+import { DateInput, Input, Label, Select } from '@endora-commerce/admin-kit/ui';
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { tasksApi } from '../api.js';
 import { useTaskReferences } from '../lib/references.js';
@@ -137,13 +137,12 @@ export function TaskFieldInputs(props: TaskFieldInputsProps): ReactNode {
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="space-y-1">
           <Label htmlFor={ids.dueOn}>{t('field.dueOn')}</Label>
-          <Input
+          <DateInput
             id={ids.dueOn}
-            type="date"
             value={values.dueOn}
             disabled={disabled}
-            onChange={(event): void =>
-              onChange(event.target.value ? { dueOn: event.target.value } : { dueOn: '', dueTime: '' })
+            onChange={(picked): void =>
+              onChange(picked ? { dueOn: picked } : { dueOn: '', dueTime: '' })
             }
           />
         </div>
@@ -163,12 +162,11 @@ export function TaskFieldInputs(props: TaskFieldInputsProps): ReactNode {
         </div>
         <div className="space-y-1">
           <Label htmlFor={ids.startOn}>{t('field.startOn')}</Label>
-          <Input
+          <DateInput
             id={ids.startOn}
-            type="date"
             value={values.startOn}
             disabled={disabled}
-            onChange={(event): void => onChange({ startOn: event.target.value })}
+            onChange={(picked): void => onChange({ startOn: picked })}
           />
         </div>
       </div>
