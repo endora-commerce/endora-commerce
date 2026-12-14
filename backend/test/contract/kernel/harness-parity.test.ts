@@ -1102,6 +1102,13 @@ describe('T076 — the drift between the roots is an exact ledger', () => {
       'real request write is asserted by `integration/kernel/production-boot.test.ts`, the ' +
       'operator path by `contract/_lifecycle/cli-status.contract.test.ts`, and the writer ' +
       "itself by the platform's `escape-hatch-audit-writer.test.ts`.",
+    createCompositionDispose:
+      "Production's `dispose()` drains the composition's workers, drops the modules' event-bus " +
+      'subscriptions and is idempotent (issue #2408); the harness tears down through ' +
+      '`teardownTestServer`, which disposes the container directly and runs once per file. The ' +
+      'harness starts no queue consumer (it sets no `*RunWorkers` flag), so there is no in-flight ' +
+      "job for it to drain. The sequence is proved by the platform's " +
+      '`composition/shutdown-drain.test.ts`, with no Postgres or Redis.',
     enterSystemScope:
       'Production wraps its boot-time database work in the system tenant scope; the harness ' +
       'composes inside the scope its own setup already established. A boot step that forgot the ' +
@@ -1135,6 +1142,13 @@ describe('T076 — the drift between the roots is an exact ledger', () => {
       'The same seam as the assertion above, one call earlier: production derives the public ' +
       'base URL every absolute link is built from, and the harness sets one. A deployment whose ' +
       'derivation produced the wrong origin would ship links nobody in the suite ever reads.',
+    workerDrainPlugin:
+      "Production mounts a `preClose` hook that drains the composition's workers on " +
+      "`app.close()`, before the modules' `onClose` hooks close their producer queues (issue " +
+      '#2408); the harness mounts none, because it starts no queue consumer (it sets no ' +
+      '`*RunWorkers` flag) and so has no in-flight job to drain. A test that starts a worker ' +
+      "closes it itself. The hook's ordering against `onClose` is proved by the platform's " +
+      '`composition/shutdown-drain.test.ts`.',
   };
 
   it('lists every boot step production runs and the harness does not', () => {
