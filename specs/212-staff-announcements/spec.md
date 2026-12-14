@@ -45,6 +45,24 @@ showing who has read or acknowledged it and who has not.
   too — the dependency fails closed and the feature behaves as not installed (as FR-022). Keeping
   announcements usable without the bell (own list + unread badge in navigation) is a non-goal for
   now and may be relaxed later; the design must allow that without data migration.
+- Q: What do recipients see after an announcement is withdrawn? → A: **A** — it disappears from
+  their bell and their list without a trace; no notice is sent; the report stays viewable, frozen,
+  for those with report access.
+- Q: Can a published or withdrawn announcement ever be deleted? → A: **A** — never through the
+  admin panel; only one person's records can be erased, via the audited erasure path. Superseded if
+  the customer later chooses a fixed retention period (FR-015b, deferred).
+- Q: After one recipient's records are erased, what does the report show? → A: **B** — the row
+  stays, anonymised as "former staff member", without dates; it counts in "recipients" and not in
+  "outstanding".
+- Q: How do deactivated or deleted recipients count in the report totals? → A: **A** — they count
+  in "recipients" and have their own "no longer active" figure, so read + outstanding + no longer
+  active (unread) = recipients.
+- Q: Does an author who loses the "manage announcements" permission keep access to their own
+  reports? → A: **B** — no; report access needs the permission at the time of viewing.
+- Q: What is the factory value of the Settings acknowledgement default? → A: **Off**.
+- Q: Are the derived rules confirmed — a changed default affects only announcements created
+  afterwards and drafts keep their own switch; several roles = every active member of any of them;
+  announcement data independent of the bell's records? → A: All confirmed.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -134,9 +152,15 @@ open the report and check each row and the counts.
    **Then** each recipient is shown as one of: not read, read but not acknowledged, acknowledged —
    with the corresponding dates — and the author can narrow the list to those still outstanding.
 4. **Given** any published announcement, **When** the report is opened, **Then** it shows totals:
-   recipients, read, acknowledged (when required), outstanding.
-5. **Given** a staff member who is neither the author nor allowed to view announcement reports
-   (FR-015a), **When** they try to open a report, **Then** they are refused.
+   recipients, read, acknowledged (when required), outstanding and no longer active, and the totals
+   add up as stated in FR-014.
+5. **Given** a staff member without report access (FR-015a), **When** they try to open a report,
+   **Then** they are refused.
+6. **Given** the author of an announcement has since lost the "manage announcements" permission,
+   **When** they try to open its report, **Then** they are refused (FR-015).
+7. **Given** two recipients of whom one is deactivated before opening the announcement, **When**
+   the report is opened, **Then** "recipients" is 2, "no longer active" is 1, "outstanding" counts
+   only the active one, and the deactivated person's row is marked no longer active.
 
 ---
 
@@ -203,11 +227,14 @@ report at each step.
 1. **Given** a draft, **When** the author edits and saves it, **Then** the changes are kept and
    nothing is delivered.
 2. **Given** a published announcement, **When** the author withdraws it, **Then** it disappears
-   from recipients' bells and announcement lists, the acknowledgement action is no longer
-   available, and the report stays viewable, frozen as it was at withdrawal and marked withdrawn.
+   from recipients' bells and announcement lists without a trace and without any notice to them,
+   the acknowledgement action is no longer available, and the report stays viewable to those with
+   report access, frozen as it was at withdrawal and marked withdrawn.
 3. **Given** the announcements list, **When** a manager opens it, **Then** each announcement shows
    its title, author, status (draft / published / withdrawn), publication date, recipients summary
    and read progress (e.g. "12 of 15 read").
+4. **Given** a published or withdrawn announcement, **When** anyone looks for a way to delete it
+   in the admin panel, **Then** none is offered and a direct attempt is refused (FR-018).
 
 ---
 
@@ -220,8 +247,16 @@ report at each step.
 - **Staff member leaves the role after publication**: they remain a recipient and stay in the
   report.
 - **Recipient deactivated or deleted after publication**: they no longer see anything (they cannot
-  sign in), stay in the report marked as no longer active, and are not counted as outstanding —
-  subject to any erasure of their personal data under the retention rule (FR-015b).
+  sign in), stay in the report marked as no longer active, keep any read or acknowledgement dates
+  recorded before, still count in "recipients", and — if they had not read (or acknowledged, where
+  required) — count in "no longer active" instead of "outstanding" (FR-014). Subject to erasure
+  under FR-015b.
+- **One recipient's records erased** (audited erasure path): their row stays in the report,
+  anonymised as "former staff member", without dates; it counts in "recipients" and never in
+  "outstanding" (FR-015b).
+- **Author loses the "manage announcements" permission**: they lose access to the management
+  screens and to the reports of their own announcements (FR-015); the announcements themselves are
+  unaffected and stay manageable by others with the permission (A-9).
 - **Role with no active members at publication**: publishing is allowed but the author is warned
   that the announcement currently reaches no one; the report shows zero recipients.
 - **Selected role is deleted after publication**: the recipient list is unaffected; the report
@@ -295,8 +330,9 @@ report at each step.
 - **FR-012**: Whether an announcement requires acknowledgement MUST be set per announcement by a
   switch on the announcement form. A new announcement's switch MUST be pre-filled from a
   platform-wide "acknowledgement required by default" setting that the operator manages in
-  Settings (the default belongs to the settings module). Changing the default MUST affect only
-  announcements created afterwards. The switch MUST be locked once the announcement is published
+  Settings (the default belongs to the settings module). The default MUST ship switched **off**.
+  Changing the default MUST affect only announcements created afterwards; existing drafts keep
+  their own switch. The switch MUST be locked once the announcement is published
   (FR-016).
 
 **Read report**
@@ -304,10 +340,16 @@ report at each step.
 - **FR-013**: For every published (or withdrawn) announcement the system MUST provide a read report
   listing every recipient with: name, the role they held at publication, read date (or "not
   read"), and — when acknowledgement is required — acknowledgement date (or "not acknowledged").
-- **FR-014**: The report MUST show totals (recipients, read, acknowledged where required,
-  outstanding) and MUST let the viewer narrow the list to recipients who have not read, or not
-  acknowledged, the announcement.
-- **FR-015**: The report MUST be available to the announcement's author.
+- **FR-014**: The report MUST show totals — recipients, read, acknowledged (where required),
+  outstanding and no longer active — and MUST let the viewer narrow the list to recipients who
+  have not read, or not acknowledged, the announcement. "Outstanding" counts active recipients who
+  have not yet read it (or, where acknowledgement is required, not yet acknowledged it); "no longer
+  active" counts deactivated or deleted recipients who had not done so. For an announcement without
+  acknowledgement: read + outstanding + no longer active = recipients; with acknowledgement:
+  acknowledged + outstanding + no longer active = recipients.
+- **FR-015**: The report MUST be available to the announcement's author only while the author
+  holds report access (FR-015a) at the time of viewing; an author who has lost it is refused like
+  anyone else. Authorship alone never grants access.
 - **FR-015a**: Besides the author, the report MUST be available to anyone holding the "manage
   announcements" permission (consistent with A-9). The report is a per-employee log of personal
   data, so access to it MUST be checked as its own permission decision, kept separable from
@@ -317,6 +359,8 @@ report at each step.
   permission). **The plan builds to author + "manage announcements".**
 - **FR-015b**: Read and acknowledgement records MUST be kept for as long as their announcement
   exists. A single person's records MAY be removed only through the audited erasure path (FR-010).
+  After erasure, that person's report row MUST remain, anonymised as "former staff member" and
+  without dates; it counts in "recipients" and never in "outstanding".
   *Deferred to customer — non-blocking for plan,
   design must accommodate:* whether a fixed retention period with automatic removal is required.
   **The plan builds to "kept as long as the announcement"**; the design must not preclude a later
@@ -328,12 +372,14 @@ report at each step.
   acknowledgement requirement MUST NOT be editable; to correct it, the author withdraws it and
   publishes a new one (Assumption A-4).
 - **FR-017**: Staff allowed to manage announcements MUST be able to withdraw a published
-  announcement. Withdrawal MUST remove it from recipients' bells and lists, stop new reads and
-  acknowledgements, and keep the report viewable, marked withdrawn and frozen.
+  announcement. Withdrawal MUST remove it from recipients' bells and lists without a trace (no
+  notice is sent to recipients), stop new reads and acknowledgements, and keep the report viewable
+  to those with report access, marked withdrawn and frozen.
 - **FR-018**: Staff allowed to manage announcements MUST see a list of all announcements with
   title, author, status, publication date, recipient summary and read progress, and MUST be able
   to delete a draft. Published or withdrawn announcements MUST NOT be deletable through the admin
-  panel except as provided by the retention rule in FR-015b.
+  panel at all; the only removal is erasing one person's records (FR-015b). If the customer later
+  chooses a fixed retention period (FR-015b, deferred), that rule supersedes this one.
 
 **Platform conventions**
 
@@ -385,7 +431,7 @@ report at each step.
   without exporting data or asking an administrator.
 - **SC-004**: For an announcement with 500 recipients, the report opens in under 2 seconds.
 - **SC-005**: 100% of recipients who opened the announcement appear in the report with a read
-  date; no one who did not open it (including via "mark all as read") appears as read.
+  date (except rows anonymised by erasure under FR-015b); no one who did not open it (including via "mark all as read") appears as read.
 - **SC-006**: No staff member who is neither a recipient nor allowed to manage announcements can
   open an announcement, and no one without report access (FR-015, FR-015a) can open its report —
   recipients included (A-10); verified for every role in the test matrix.
