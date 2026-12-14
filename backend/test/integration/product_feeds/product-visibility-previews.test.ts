@@ -23,7 +23,8 @@ import { ADMIN, call, roleWith, settleFlags, type TestRole } from '../product_vi
  * is hidden; `hidden` has no price at all. The channel `CH2` (PLN and EUR) carries all three; `CH3`
  * (EUR) carries only `hidden`. `hidden` gets an EUR base price so a EUR feed still publishes it while
  * the PLN category keeps it hidden — the run pin needs a product the feed emits and the user cannot
- * see.
+ * see. P1 and P5 get EUR product prices too, so the EUR run prices every line and is not failed by
+ * the skip-share threshold.
  *
  * - US5-33: the template preview of a hidden product answers byte for byte as an unknown product
  *   (without the `requestId`); a hidden variant as an unknown variant; with no variant named, the
@@ -118,6 +119,12 @@ describe('product feed previews — narrowed for a restricted administrator (spe
     await sql(`insert into "sales_channel_products" ("sales_channel_id", "product_id") values (?, ?) on conflict do nothing`, [ch3, fx.hidden.id]);
     // EUR only: the PLN category keeps it hidden, a EUR feed can still price it.
     await fx.f.setBase({ id: fx.hidden.id }, { product: [{ minQuantity: 1, maxQuantity: null, amount: '20' }], variants: {} }, 'EUR');
+    // P1 and P5 in EUR too, so the EUR feed run is not failed by the skip-share threshold: a feed
+    // prices each line at its product's price, so an unpriced product's lines are all skipped, and
+    // without these three of the four would be. EUR leaves the PLN category's visibility alone.
+    for (const product of [fx.f.products.P1, fx.f.products.P5]) {
+      await fx.f.setBase(product, { product: [{ minQuantity: 1, maxQuantity: null, amount: '25' }], variants: {} }, 'EUR');
+    }
     await settleFlags(h);
 
     const variantSkus = await sql<{ id: string; sku: string }>(
@@ -260,7 +267,11 @@ describe('product feed previews — narrowed for a restricted administrator (spe
       });
       expect(created.status, created.raw).toBe(201);
       const run = await h.productFeeds.generation.generateNow(created.body.data.feed.id as string, { trigger: 'manual' });
-      expect(['completed', 'completed_with_warnings']).toContain(run.status);
+      // On failure, say why: the run's failure code and counters, and which lines it skipped.
+      const { status, failureCode, failureDetail, consideredCount, emittedCount, skippedCount } = run;
+      const skips = await sql(`select "reason", "sku", "output_name" from "product_feed_run_issues" where "feed_run_id" = ? and "severity" = 'skip'`, [run.id]);
+      const why = JSON.stringify({ status, failureCode, failureDetail, consideredCount, emittedCount, skippedCount, skips });
+      expect(['completed', 'completed_with_warnings'], why).toContain(run.status);
       const file = await h.app.inject({ method: 'GET', url: `/api/v1/public/product-feeds/${created.body.data.issuedToken.token as string}` });
       expect(file.statusCode, file.body.slice(0, 300)).toBe(200);
       // A variant feed: the hidden product's line carries its variant's SKU or its own.
