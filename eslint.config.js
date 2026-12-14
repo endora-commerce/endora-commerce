@@ -276,6 +276,7 @@ export default [
         ...rawEnumInJsxSelectors(),
         ...developerIdAriaLabelSelectors(),
         ...pluralRulesSelectors(),
+        ...rawDateInputSelectors(),
       ],
     },
   },
@@ -283,7 +284,12 @@ export default [
     files: ['packages/admin-kit/src/i18n/**/*.{ts,tsx}'],
     ignores: ['**/*.test.ts', '**/*.test.tsx'],
     rules: {
-      'no-restricted-syntax': ['error', ...rawEnumInJsxSelectors(), ...developerIdAriaLabelSelectors()],
+      'no-restricted-syntax': [
+        'error',
+        ...rawEnumInJsxSelectors(),
+        ...developerIdAriaLabelSelectors(),
+        ...rawDateInputSelectors(),
+      ],
     },
   },
   // The page-builder admin is admin code outside the globs above; it takes the
@@ -341,6 +347,29 @@ export function developerIdAriaLabelSelectors() {
     `${attribute} > Literal[value=${id}]`,
     `${attribute} > JSXExpressionContainer > Literal[value=${id}]`,
     `${attribute} > JSXExpressionContainer > TemplateLiteral:not(:has(TemplateElement[value.raw=/[^A-Za-z0-9-]/])):has(TemplateElement[value.raw=/-/])`,
+  ].map((selector) => ({ selector, message }));
+}
+
+/**
+ * The date fields the raw-date rule refuses (issue #1881).
+ *
+ * A native `<input type="date">` draws its placeholder and its day / month / year
+ * order from the browser's locale, not the admin UI language, so admin code enters
+ * a day through the kit's `DateInput`. Any element's `type` attribute counts — an
+ * `Input`, an `input`, a control that forwards it — as a string, an expression
+ * holding one, or a template literal without substitutions. `datetime-local` and
+ * `time` are left alone: `DateInput` enters a day only. A site that must keep the
+ * native control carries an `eslint-disable-next-line` saying why, as #1434's rule.
+ */
+export function rawDateInputSelectors() {
+  const attribute = "JSXAttribute[name.name='type']";
+  const message =
+    'A native date input follows the browser locale, not the admin UI language. Enter a day through ' +
+    "`DateInput` (`@endora-commerce/admin-kit/ui`), which takes and gives back `YYYY-MM-DD` (issue #1881).";
+  return [
+    `${attribute} > Literal[value='date']`,
+    `${attribute} > JSXExpressionContainer > Literal[value='date']`,
+    `${attribute} > JSXExpressionContainer > TemplateLiteral[expressions.length=0]:has(TemplateElement[value.raw='date'])`,
   ].map((selector) => ({ selector, message }));
 }
 

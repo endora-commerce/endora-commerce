@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Input, Label, Select } from '@endora-commerce/admin-kit/ui';
+import { DateInput, Label, Select } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import type { OpportunityFilterParams } from '../api.js';
 import { AssigneeLookup, OrganizationLookup, SalesChannelLookup } from './LookupPickers.js';
@@ -247,22 +247,20 @@ export function OpportunityFilterFields(props: OpportunityFilterFieldsProps): Re
           <div key={key} className="grid grid-cols-2 gap-x-2">
             <div className="space-y-1">
               <Label htmlFor={`${idPrefix}-created-from`}>{t('opportunity.list.filter.createdFrom')}</Label>
-              <Input
+              <DateInput
                 id={`${idPrefix}-created-from`}
-                type="date"
                 value={filters.createdFrom}
                 max={filters.createdTo || undefined}
-                onChange={(event): void => onChange({ createdFrom: event.target.value })}
+                onChange={(picked): void => onChange({ createdFrom: picked })}
               />
             </div>
             <div className="space-y-1">
               <Label htmlFor={`${idPrefix}-created-to`}>{t('opportunity.list.filter.createdTo')}</Label>
-              <Input
+              <DateInput
                 id={`${idPrefix}-created-to`}
-                type="date"
                 value={filters.createdTo}
                 min={filters.createdFrom || undefined}
-                onChange={(event): void => onChange({ createdTo: event.target.value })}
+                onChange={(picked): void => onChange({ createdTo: picked })}
               />
             </div>
           </div>

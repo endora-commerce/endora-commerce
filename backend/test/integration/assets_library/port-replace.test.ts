@@ -308,21 +308,27 @@ describe('assetsLibraryPort.replace (issue #694)', () => {
     expect(onConflict).toBe(0);
   });
 
-  // A source that breaks after a few bytes: the rejection is the source's own
-  // error, a plain `Error` with no `HttpError` status or code (the admin route
-  // would answer it as a 500). The bytes stay under the 4100-byte MIME sniff
-  // head on purpose — a source that fails *after* the head is a separate,
-  // pre-existing UploadPipeline defect shared with upload and the route (the
-  // counting stream is attached with `.pipe`, which does not forward the
-  // source's error, so the write never settles), tracked outside issue #694
-  // as issue #1423 (UploadPipeline.stage hangs after the sniff head).
-  it('rejects with the source error (plain Error "source broke", no HttpError code) and leaves nothing behind', async () => {
-    const original = await uploadPdf('broken-source');
+  // A source that breaks midway: the rejection is the source's own error, a
+  // plain `Error` with no `HttpError` status or code (the admin route would
+  // answer it as a 500). The 4100-byte MIME sniff head is read before the write
+  // starts, so a break inside it and a break after it take different paths;
+  // both must reject the same way, with nothing left behind — the second used
+  // to leave the write, and the replace, pending forever (issue #1423).
+  it.each([
+    ['inside the sniff head', 0],
+    ['after the sniff head', 5000],
+  ])('rejects with the source error (plain Error "source broke", no HttpError code) when it breaks %s and leaves nothing behind', async (_label, padding) => {
+    const original = await uploadPdf(`broken-source-${padding}`);
     const before = await h.em().fork().findOneOrFail(Asset, { id: original.id });
     const originalBytes = await readFile(join(store.baseDir, before.storageLocator));
 
     async function* breaksMidway(): AsyncGenerator<Uint8Array> {
-      yield new Uint8Array(Buffer.from('%PDF-1.4\n% the first bytes of a file the source never finishes\n'));
+      yield new Uint8Array(
+        Buffer.concat([
+          Buffer.from('%PDF-1.4\n% the first bytes of a file the source never finishes\n'),
+          Buffer.alloc(padding, 0x20),
+        ]),
+      );
       throw new Error('source broke');
     }
 
@@ -358,7 +364,7 @@ describe('assetsLibraryPort.replace (issue #694)', () => {
     expect(await auditCount(original.id)).toBe(0);
     expect(await siblingsOf(original.id)).toEqual([]);
     expect(await cleanupEntriesOf(h, original.id)).toEqual([]);
-  });
+  }, 15_000);
 
   const inputShapes: Array<[string, (value: Buffer) => AssetUploadStream]> = [
     ['a Node Readable', (value) => Readable.from([value])],

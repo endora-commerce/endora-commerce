@@ -286,7 +286,7 @@ describe('ProjectDetail — the tabs', () => {
     // A computed deadline is shown, not held in the field: empty means "start + planned days".
     expect(field.value).toBe('');
     expect(within(panel).getAllByText(en('editor.deadlineFieldHint'))).toHaveLength(1);
-    fireEvent.change(field, { target: { value: '2026-11-30' } });
+    fireEvent.change(field, { target: { value: '11/30/2026' } });
     await userEvent.click(within(panel).getByRole('button', { name: en('editor.save', { position: 1 }) }));
     await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
     const [path, body] = patchSpy.mock.calls[0] as [string, Record<string, unknown>];
@@ -306,9 +306,10 @@ describe('ProjectDetail — the tabs', () => {
     await renderPage({ search: '?tab=stages' });
     const panel = await screen.findByRole('tabpanel');
     await userEvent.click(await within(panel).findByRole('button', { name: en('editor.edit', { position: 1 }) }));
-    const field = (await within(panel).findByLabelText(en('editor.deadlineField', { position: 1 }))) as HTMLInputElement;
-    expect(field.value).toBe('2026-11-30');
-    fireEvent.change(field, { target: { value: '' } });
+    // The kit's DateInput (#1881): the deadline shown in the admin UI language, cleared as typed.
+    const field = (await within(panel).findByRole('textbox', { name: en('editor.deadlineField', { position: 1 }) })) as HTMLInputElement;
+    expect(field.value).toBe('11/30/2026');
+    await userEvent.clear(field);
     await userEvent.click(within(panel).getByRole('button', { name: en('editor.save', { position: 1 }) }));
     await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
     expect((patchSpy.mock.calls[0] as [string, Record<string, unknown>])[1]).toEqual({ deadlineOn: null, version: 1 });

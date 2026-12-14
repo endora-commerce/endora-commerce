@@ -92,9 +92,9 @@ describe('EntriesListPage', () => {
     // The date range and the channel are the long tail, folded behind *More filters* (Hick's Law).
     expect(screen.queryByLabelText(en('entries.filter.from'))).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'More filters' }));
-    await userEvent.type(screen.getByLabelText(en('entries.filter.from')), '2026-10-01');
+    await userEvent.type(screen.getByLabelText(en('entries.filter.from')), '10/01/2026');
     await waitFor(() => expect(lastQuery().get('submittedFrom')).toBe(new Date('2026-10-01T00:00:00').toISOString()));
-    await userEvent.type(screen.getByLabelText(en('entries.filter.to')), '2026-10-31');
+    await userEvent.type(screen.getByLabelText(en('entries.filter.to')), '10/31/2026');
     await waitFor(() => expect(lastQuery().get('submittedTo')).toBe(new Date('2026-10-31T23:59:59.999').toISOString()));
     await userEvent.type(screen.getByLabelText(en('entries.filter.search')), 'ada');
     await waitFor(() => expect(lastQuery().get('q')).toBe('ada'));
@@ -140,7 +140,7 @@ describe('EntriesListPage', () => {
     await screen.findByText('grace@example.com');
     const toolbar = screen.getByRole('search', { name: en('entries.toolbar') });
     await userEvent.click(within(toolbar).getByRole('button', { name: 'More filters' }));
-    await userEvent.type(within(toolbar).getByLabelText(en('entries.filter.from')), '2026-10-01');
+    await userEvent.type(within(toolbar).getByLabelText(en('entries.filter.from')), '10/01/2026');
     await userEvent.click(within(toolbar).getByRole('button', { name: 'Fewer filters' }));
     expect(within(toolbar).getByRole('button', { name: 'More filters (1)' })).toBeTruthy();
     await userEvent.click(within(toolbar).getByRole('button', { name: 'Clear all filters' }));

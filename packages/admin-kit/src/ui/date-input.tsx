@@ -289,9 +289,11 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(function D
   const pattern = datePattern(language);
   const generatedId = useId();
   const inputId = id ?? `${generatedId}-date`;
-  const formatId = `${inputId}-format`;
-  const errorId = `${inputId}-error`;
-  const calendarId = `${inputId}-calendar`;
+  // Never derived from the caller's `id`: a host that names its own message `${id}-error`
+  // (CustomFieldValuesPanel does) would otherwise find this field's empty region instead.
+  const formatId = `${generatedId}-date-format`;
+  const errorId = `${generatedId}-date-error`;
+  const calendarId = `${generatedId}-date-calendar`;
   const [calendarOpen, setCalendarOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const offersCalendar = calendar && !rest.readOnly;

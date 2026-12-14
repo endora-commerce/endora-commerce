@@ -7,7 +7,7 @@ import {
   type UpdateTaskBody,
 } from '@endora-commerce/contracts';
 import { InlineEdit, ReferenceField, ReferenceText, TagChips, TagMultiSelect } from '@endora-commerce/admin-kit/components';
-import { Button, Input, Label, Select } from '@endora-commerce/admin-kit/ui';
+import { Button, DateInput, Input, Label, Select } from '@endora-commerce/admin-kit/ui';
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { tasksApi } from '../api.js';
 import { calendarDateLabel, momentLabel } from '../lib/labels.js';
@@ -129,15 +129,14 @@ export function TaskFacts(props: TaskFactsProps): ReactNode {
         save={(draft): Promise<void> => save(dueChange(task, draft))}
         editor={({ id, draft, setDraft, busy, errorId }): ReactNode => (
           <div className="grid gap-3 sm:grid-cols-2">
-            <Input
+            <DateInput
               id={id}
-              type="date"
               value={draft.dueOn}
               disabled={busy}
               aria-invalid={errorId !== undefined}
               aria-describedby={errorId}
-              onChange={(event): void =>
-                setDraft(event.target.value ? { ...draft, dueOn: event.target.value } : { dueOn: '', dueTime: '' })
+              onChange={(picked): void =>
+                setDraft(picked ? { ...draft, dueOn: picked } : { dueOn: '', dueTime: '' })
               }
             />
             <div className="space-y-1">
@@ -168,14 +167,13 @@ export function TaskFacts(props: TaskFactsProps): ReactNode {
         unchanged={(draft): boolean => (draft || null) === task.startOn}
         save={(draft): Promise<void> => save({ startOn: draft || null })}
         editor={({ id, draft, setDraft, busy, errorId }): ReactNode => (
-          <Input
+          <DateInput
             id={id}
-            type="date"
             value={draft}
             disabled={busy}
             aria-invalid={errorId !== undefined}
             aria-describedby={errorId}
-            onChange={(event): void => setDraft(event.target.value)}
+            onChange={(picked): void => setDraft(picked)}
           />
         )}
       />

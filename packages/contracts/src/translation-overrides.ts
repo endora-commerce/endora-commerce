@@ -277,9 +277,20 @@ export const TranslationLanguageSummarySchema = z.object({
   statusCounts: z.record(TranslationOverrideStatusSchema, z.number().int().nonnegative()),
 });
 
-/** `GET …/translations/summary`. */
+/**
+ * `GET …/translations/summary`.
+ *
+ * `moduleNames` names each module the summary lists, by id, in the reader's
+ * language — the name `GET /api/v1/admin/modules` gives, served here under
+ * `translations:read` because the module list needs a code no translation
+ * role holds (issue #2480). A namespace that is not a module (the storefront
+ * catalogue's) has no entry; a client shows its id.
+ */
 export const TranslationSummaryResponseSchema = dataEnvelope(
-  z.object({ languages: z.array(TranslationLanguageSummarySchema) }),
+  z.object({
+    languages: z.array(TranslationLanguageSummarySchema),
+    moduleNames: z.record(z.string(), z.string()),
+  }),
 );
 
 /** One entry of the admin language picker — `GET /api/v1/admin/i18n/languages`. */
