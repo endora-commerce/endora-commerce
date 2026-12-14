@@ -108,7 +108,7 @@
     "lucide-react": "^1.87.0",
     "react": "^19.3.1",
     "react-router-dom": "^7.18.7",
-    "ssh2-sftp-client": "^12.1.1",
+    "ssh2-sftp-client": "^13.0.1",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12",
     "zod": "^4.6.7"
