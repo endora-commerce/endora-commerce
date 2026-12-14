@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/212-staff-announcements`
 **Created**: 2026-12-14
-**Status**: Draft
+**Status**: Draft — clarify complete (2026-12-14)
 **Input**: A change of pricing policy or of an internal procedure has to reach every member of
 staff it concerns (for example every sales representative), and the manager who announced it has
 to know who has read it. Staff can already receive in-app notifications in the admin bell with a
@@ -63,6 +63,13 @@ showing who has read or acknowledged it and who has not.
 - Q: Are the derived rules confirmed — a changed default affects only announcements created
   afterwards and drafts keep their own switch; several roles = every active member of any of them;
   announcement data independent of the bell's records? → A: All confirmed.
+- Q: In which report total does an erased ("former staff member") row count? → A: **B** — always
+  in "no longer active", whether or not the person is still employed, so the four-figure rule
+  holds. Re-opening by a still-employed erased person records nothing new.
+- Q: Are the totals rules confirmed — acknowledged + outstanding + no longer active = recipients
+  for announcements requiring acknowledgement; a deactivated recipient whose read (or
+  acknowledgement) was recorded before leaving counts in "read" (or "acknowledged"), not in "no
+  longer active"? → A: Both confirmed.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -252,8 +259,8 @@ report at each step.
   required) — count in "no longer active" instead of "outstanding" (FR-014). Subject to erasure
   under FR-015b.
 - **One recipient's records erased** (audited erasure path): their row stays in the report,
-  anonymised as "former staff member", without dates; it counts in "recipients" and never in
-  "outstanding" (FR-015b).
+  anonymised as "former staff member", without dates; it counts in "recipients" and always in "no
+  longer active", even if the person is still employed; re-opening records nothing new (FR-015b).
 - **Author loses the "manage announcements" permission**: they lose access to the management
   screens and to the reports of their own announcements (FR-015); the announcements themselves are
   unaffected and stay manageable by others with the permission (A-9).
@@ -344,9 +351,11 @@ report at each step.
   outstanding and no longer active — and MUST let the viewer narrow the list to recipients who
   have not read, or not acknowledged, the announcement. "Outstanding" counts active recipients who
   have not yet read it (or, where acknowledgement is required, not yet acknowledged it); "no longer
-  active" counts deactivated or deleted recipients who had not done so. For an announcement without
-  acknowledgement: read + outstanding + no longer active = recipients; with acknowledgement:
-  acknowledged + outstanding + no longer active = recipients.
+  active" counts deactivated or deleted recipients who had not done so before leaving, plus every
+  row anonymised by erasure (FR-015b). A deactivated recipient whose read (or acknowledgement) was
+  recorded before leaving counts in "read" (or "acknowledged"), not in "no longer active". For an
+  announcement without acknowledgement: read + outstanding + no longer active = recipients; with
+  acknowledgement: acknowledged + outstanding + no longer active = recipients.
 - **FR-015**: The report MUST be available to the announcement's author only while the author
   holds report access (FR-015a) at the time of viewing; an author who has lost it is refused like
   anyone else. Authorship alone never grants access.
@@ -360,7 +369,10 @@ report at each step.
 - **FR-015b**: Read and acknowledgement records MUST be kept for as long as their announcement
   exists. A single person's records MAY be removed only through the audited erasure path (FR-010).
   After erasure, that person's report row MUST remain, anonymised as "former staff member" and
-  without dates; it counts in "recipients" and never in "outstanding".
+  without dates; it counts in "recipients" and always in "no longer active" (never in "read",
+  "acknowledged" or "outstanding"), whether or not the person is still employed. If a
+  still-employed person whose records were erased opens the announcement again, nothing new is
+  recorded.
   *Deferred to customer — non-blocking for plan,
   design must accommodate:* whether a fixed retention period with automatic removal is required.
   **The plan builds to "kept as long as the announcement"**; the design must not preclude a later
