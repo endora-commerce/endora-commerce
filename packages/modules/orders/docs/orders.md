@@ -1132,6 +1132,13 @@ calling actor, so call it inside a tenant context — a worker under
 see is refused `404 ORDER_NOT_FOUND`, and a malformed system key, state,
 reference or message `400 VALIDATION_FAILED`, before anything is written.
 
+The audit entry names the change rather than quoting it: the system key and the
+state before and after, and `changedFields`, the sorted names of what changed
+among `system`, `reference`, `state` and `message`. The reference and the
+message stay on the order, where the *External systems* section shows them;
+read them through the port, not from the audit log. Entries recorded before
+0.116.0 keep the values they were written with.
+
 An entry outlives its writer: uninstalling the module that wrote it leaves the
 entry on the order, as history. Migration
 `20261110T143322_orders_order_external_references.ts` creates the table

@@ -82,8 +82,10 @@ describe('orders — orderExternalReferencePort (issue #1030)', () => {
     expect(rows[0]!.stateBefore ?? null).toBeNull();
     expect(rows[0]).toMatchObject({
       actorAdminUserId: TEST_ADMIN_ID,
-      stateAfter: { system: SYSTEM, reference: 'ZS/2026/1042', state: 'synced', message: null },
+      // Issue #470 — the entry names what changed; the reference stays on the order.
+      stateAfter: { system: SYSTEM, state: 'synced', changedFields: ['reference', 'state', 'system'] },
     });
+    expect(Object.keys(rows[0]!.stateAfter ?? {}).sort()).toEqual(['changedFields', 'state', 'system']);
   });
 
   it('records nothing for a resend that changes nothing, and keeps `updatedAt`', async () => {
@@ -102,9 +104,12 @@ describe('orders — orderExternalReferencePort (issue #1030)', () => {
     const latest = rows.find((row) => row.stateAfter?.['state'] === 'error');
     expect(latest?.actorAdminUserId ?? null).toBeNull();
     expect(latest).toMatchObject({
-      stateBefore: { state: 'synced' },
-      stateAfter: { reference: 'ZS/2026/1042', state: 'error', message: 'Item 1042 is blocked for sale' },
+      stateBefore: { system: SYSTEM, state: 'synced' },
+      stateAfter: { system: SYSTEM, state: 'error', changedFields: ['message', 'state'] },
     });
+    const recorded = JSON.stringify([latest?.stateBefore, latest?.stateAfter]);
+    expect(recorded).not.toContain('ZS/2026/1042');
+    expect(recorded).not.toContain('Item 1042 is blocked for sale');
   });
 
   it('reads the entry back, lists it, and finds the order by its reference', async () => {

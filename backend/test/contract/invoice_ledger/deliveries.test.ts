@@ -20,6 +20,8 @@ import {
   processFixtureDelivery,
 } from '../../integration/invoice_ledger/fixture-vendor.js';
 import { seedOtherTestOrganization } from '../../helpers/seed-organizations.js';
+import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
+import { INVOICE_LEDGER_AUDIT_KEYS } from '../../../../packages/modules/invoice_ledger/src/backend/commands/audit-state.js';
 
 const LIST_URL = '/api/v1/admin/invoice-ledger/deliveries';
 
@@ -228,5 +230,20 @@ describe('invoice_ledger — deliveries list and retry [contract]', () => {
     });
     expect(homeRetry.statusCode, homeRetry.body).toBe(200);
     expect((homeRetry.json() as { data: { status: string } }).data.status).toBe('queued');
+
+    // #470 — the retry's audit entry names codes, never the delivery's error text, its
+    // idempotency key or the Organization the invoice belongs to.
+    const audit = (await h.em().getConnection().execute(
+      `select action, state_before, state_after from audit_log_entries
+        where action = 'invoice_ledger.delivery.retry' and object_id = ?`,
+      [home.id],
+    )) as Array<{ action: string; state_before: Record<string, unknown> | null; state_after: Record<string, unknown> | null }>;
+    expect(audit).toHaveLength(1);
+    const entries = audit.map((row) => ({ action: row.action, stateBefore: row.state_before, stateAfter: row.state_after }));
+    expectNoAuditValues(entries, [TEST_ORGANIZATION_ID, UNAVAILABLE, home.idempotencyKey]);
+    for (const key of entries.flatMap((entry) => [...Object.keys(entry.stateBefore ?? {}), ...Object.keys(entry.stateAfter ?? {})])) {
+      expect(INVOICE_LEDGER_AUDIT_KEYS.has(key), key).toBe(true);
+    }
+    expect(entries[0]?.stateAfter).toMatchObject({ status: 'queued' });
   });
 });
