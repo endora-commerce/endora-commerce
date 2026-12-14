@@ -277,6 +277,8 @@ keeps the module off-state green for what it adds.
 - **H is three PRs.** H1 holds every shared component and all `quoteLines.*` keys. H2 and H3 then wire
   two different pages in parallel. [Rejected: one H PR, which would serialise the two page builders and
   produce the largest diff of the feature on the two files 202 also rewrites.]
+- **H1 follow-up (PR review):** a revision that changes only line descriptions shows an empty
+  comparison on the storefront offer. Left as a follow-up, taken up with H1.
 - **Changesets are split by PR.** T077's files are distributed so that each PR carries its own. The
   `quote_requests` changeset is one file per PR, named by what that PR adds (for example
   `208-quote-requests-descriptions-separators.md` in PR 1 and `208-quote-requests-line-settings.md` in
