@@ -62,8 +62,8 @@ function fieldsOf(entry: RecordAuditInput | undefined) {
   };
 }
 
-function inRequest<T>(meta: RequestMeta, run: () => Promise<T>): Promise<T> {
-  return enterPlatformScope(adminCtx, run, {
+function inRequest<T>(meta: RequestMeta, run: () => Promise<T>, ctx: TenantContext = adminCtx): Promise<T> {
+  return enterPlatformScope(ctx, run, {
     entryPoint: 'http',
     requestMeta: meta,
     container: createRootContainer(),
@@ -168,5 +168,108 @@ describe('CommandBus — request metadata on the audit entry (issue #997)', () =
     await inRequest(requestA, () => bus.run(command('explicit')));
 
     expect(fieldsOf(auditCalls[0])).toEqual({ ipAddress: null, userAgent: null, requestId: 'explicit' });
+  });
+});
+
+/**
+ * Issue #2502 — the network columns follow the actor. A customer-caused entry
+ * carries the request id and neither the IP nor the user agent; an
+ * administrator (also while impersonating a customer) and an API key keep
+ * both. `specs/conventions/audit-state.md` §7.
+ */
+describe('CommandBus — network columns follow the actor (issue #2502)', () => {
+  const customerCtx: TenantContext = {
+    mode: 'single-org',
+    organizationId: 'org-1',
+    customerAccountId: 'cust-1',
+    actor: { kind: 'customer', id: 'cust-1' },
+  };
+  const impersonationCtx: TenantContext = {
+    mode: 'single-org',
+    organizationId: 'org-1',
+    customerAccountId: 'cust-1',
+    actor: { kind: 'customer', id: 'cust-1' },
+    impersonation: { realAdminUserId: 'admin-1', impersonatedCustomerAccountId: 'cust-1' },
+  };
+  const apiKeyCtx: TenantContext = {
+    mode: 'single-org',
+    organizationId: 'org-1',
+    customerAccountId: 'cust-svc',
+    actor: { kind: 'api_key', id: 'key-1' },
+  };
+
+  it('records the request id and no IP or user agent for a customer acting for themselves', async () => {
+    const h = makeHarness();
+
+    await inRequest(requestA, () => h.bus.run(command('customer')), customerCtx);
+
+    expect(h.auditCalls[0]?.actorCustomerAccountId).toBe('cust-1');
+    expect(fieldsOf(h.auditCalls[0])).toEqual({ ipAddress: null, userAgent: null, requestId: 'req_a' });
+  });
+
+  it('keeps the IP and user agent for an administrator', async () => {
+    const h = makeHarness();
+
+    await inRequest(requestA, () => h.bus.run(command('admin')));
+
+    expect(fieldsOf(h.auditCalls[0])).toEqual({
+      ipAddress: '203.0.113.10',
+      userAgent: 'agent-a',
+      requestId: 'req_a',
+    });
+  });
+
+  it('keeps the IP and user agent for an administrator impersonating a customer', async () => {
+    const h = makeHarness();
+
+    await inRequest(requestA, () => h.bus.run(command('impersonated')), impersonationCtx);
+
+    expect(h.auditCalls[0]?.actorAdminUserId).toBe('admin-1');
+    expect(h.auditCalls[0]?.impersonatedCustomerAccountId).toBe('cust-1');
+    expect(fieldsOf(h.auditCalls[0])).toEqual({
+      ipAddress: '203.0.113.10',
+      userAgent: 'agent-a',
+      requestId: 'req_a',
+    });
+  });
+
+  it('keeps the IP and user agent for an API key', async () => {
+    const h = makeHarness();
+
+    await inRequest(requestA, () => h.bus.run(command('api-key')), apiKeyCtx);
+
+    expect(fieldsOf(h.auditCalls[0])).toEqual({
+      ipAddress: '203.0.113.10',
+      userAgent: 'agent-a',
+      requestId: 'req_a',
+    });
+  });
+
+  it('records no request fields for a customer Command outside a request', async () => {
+    const h = makeHarness();
+
+    await runWithTenantContext(customerCtx, () => h.bus.run(command('customer-cli')));
+
+    expect(fieldsOf(h.auditCalls[0])).toEqual({ ipAddress: null, userAgent: null, requestId: null });
+  });
+
+  it('drops the IP and user agent of a customer entry written by a nested Command too', async () => {
+    const h = makeHarness();
+    const parent: Command<void> = {
+      action: 'thing.parent',
+      objectType: 'thing',
+      objectId: 'parent',
+      async run(ctx) {
+        await ctx.run!(command('child'));
+        return { result: undefined, after: { ok: true } };
+      },
+    };
+
+    await inRequest(requestA, () => h.bus.run(parent), customerCtx);
+
+    expect(h.auditCalls.map((entry) => entry.objectId).sort()).toEqual(['child', 'parent']);
+    for (const entry of h.auditCalls) {
+      expect(fieldsOf(entry)).toEqual({ ipAddress: null, userAgent: null, requestId: 'req_a' });
+    }
   });
 });
