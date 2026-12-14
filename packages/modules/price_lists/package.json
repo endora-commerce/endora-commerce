@@ -96,7 +96,7 @@
     "bullmq": "^5.76.1",
     "fastify": "^5.12.8",
     "ioredis": "^5.10.1",
-    "lucide-react": "^1.87.0",
+    "lucide-react": "^1.90.0",
     "react": "^19.3.1",
     "react-router-dom": "^7.18.7",
     "typescript": "^6.0.3",

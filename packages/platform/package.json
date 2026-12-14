@@ -93,7 +93,7 @@
     "@endora-commerce/contracts": "workspace:*",
     "@fastify/cookie": "^11.1.5",
     "@fastify/cors": "^11.4.3",
-    "@fastify/helmet": "^13.2.0",
+    "@fastify/helmet": "^13.2.1",
     "@fastify/rate-limit": "^10.3.0",
     "@fastify/type-provider-zod": "^1.0.4",
     "argon2": "^0.45.2",

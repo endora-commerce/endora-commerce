@@ -101,7 +101,7 @@
     "@types/react": "^19.3.3",
     "fastify": "^5.12.8",
     "ioredis": "^5.10.1",
-    "lucide-react": "^1.87.0",
+    "lucide-react": "^1.90.0",
     "openid-client": "^6.9.1",
     "otpauth": "^9.6.0",
     "react": "^19.3.1",
