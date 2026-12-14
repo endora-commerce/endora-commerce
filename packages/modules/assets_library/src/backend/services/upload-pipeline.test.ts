@@ -485,7 +485,7 @@ describe('UploadPipeline.stage — a source that fails', () => {
       throw failure;
     }
 
-    let outcome: Awaited<ReturnType<typeof settledWithin>> = 'pending';
+    let outcome = 'pending' as Awaited<ReturnType<typeof settledWithin>>;
     const uncaught = await uncaughtDuring(async () => {
       outcome = await settledWithin(s.stage(Readable.from(breaks())), 2_000);
     });
