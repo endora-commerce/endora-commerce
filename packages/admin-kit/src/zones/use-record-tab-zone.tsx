@@ -18,7 +18,9 @@
  *   for a tab in `tabs`, run once per mount and per change of the zone props'
  *   *values* (an unmemoised props literal does not re-read), aborted when it is
  *   superseded and on unmount. While pending, after a failure, or for an
- *   answer that is not a non-negative integer, the tab has no count.
+ *   answer that is not a non-negative integer, the tab has no count. Pass
+ *   `ready: false` to skip the loaders until the host's props are filled in
+ *   (issue #2285); omit it or pass `true` to keep the default behaviour.
  * - **`renderPanel(id)`** renders the contributed panel inside the zone's
  *   error boundary, contribution context and `Suspense`, with `section`
  *   chrome and a `data-module` naming the contributor — or `null` for an id
@@ -106,6 +108,13 @@ export interface RecordTabZoneOptions {
    * `scopes` with it. Omitted, every tab is available.
    */
   readonly scopeLevel?: ScopeRef['level'];
+  /**
+   * When `false`, the strip still lists contributed tabs but their count modules are not
+   * imported until the host flips it to `true` (or omits it). Use this when zone props fill in
+   * after the first render — e.g. a product type that is `''` until the record loads — so a
+   * count loader without `match` does not run twice on first load (#2285). Default: ready.
+   */
+  readonly ready?: boolean;
 }
 
 export interface RecordTabZone {
@@ -243,7 +252,10 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
     () => ({ key: '', values: new Map() }),
   );
 
+  const ready = options.ready !== false;
+
   useEffect(() => {
+    if (!ready) return;
     const controller = new AbortController();
     for (const { contribution, tab } of visible) {
       const load = contribution.count;
@@ -270,9 +282,9 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
         });
     }
     return (): void => controller.abort();
-    // `visible` and the props are what `readKey` is derived from.
+    // `visible` and the props are what `readKey` is derived from; `ready` gates the first read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [readKey]);
+  }, [readKey, ready]);
 
   // Layer 2a: the tabs whose participants hold a counted change. No session, no tab.
   const dirtyTabs = useDirtyRecordTabs(sessionHandleOf(propsRecord));

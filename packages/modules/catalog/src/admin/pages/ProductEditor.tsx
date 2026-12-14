@@ -1133,6 +1133,7 @@ function ScopedProductEditor({
   // editor's own. The kit has already applied both presence axes, the permission and `match`, and
   // reserves the editor's own ids and retired aliases from the zone's declaration. `productType` is
   // empty until the product is read, so a tab narrowed to a type is drawn once the type is known.
+  // Count loaders wait on `ready` until then (#2285), so a tab without `match` does not run twice.
   // Layer 2a (FR-030): the props carry the editor's save session, so a contributed panel may join
   // the one Save; `panelKey` is the reload key, so Reload remounts the open panel (FR-034).
   // Layer 2b (FR-040): `scopeLevel` is the editor's level, so a tab whose declared `scopes` leave it
@@ -1144,6 +1145,7 @@ function ScopedProductEditor({
     [productId, productType, state.scope, sessionHandle],
   );
   const contributed = useRecordTabZone('product.editor.tabs', tabZoneProps, {
+    ready: type !== null,
     panelKey: reloadKey,
     scopeLevel: state.scope.level,
     fallback: (

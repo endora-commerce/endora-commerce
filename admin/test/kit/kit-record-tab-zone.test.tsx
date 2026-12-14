@@ -23,7 +23,8 @@ import { adminSession, modulePresence, withSession } from '../helpers/render-wit
  * permission and `match` are decided first, so neither the panel nor the count
  * of a tab the reader cannot see is ever imported. Each count is read once per
  * mount and per change of the zone props, aborted when it is superseded, and
- * shown as no count until it is a non-negative integer.
+ * shown as no count until it is a non-negative integer. `ready: false` skips
+ * the loaders until the host flips it (#2285).
  */
 
 const OPPORTUNITY = '00000000-0000-4000-8000-00000000a001';
@@ -71,15 +72,18 @@ function Host({
   opportunityId,
   active,
   reservedIds = ['overview', 'notes'],
+  ready,
 }: {
   opportunityId: string;
   active: string;
   reservedIds?: readonly string[];
+  ready?: boolean;
 }): ReactNode {
   // An unmemoised literal, on purpose: the hook keys its reads on the values.
   const zone = useRecordTabZone('opportunity.detail.tabs', { opportunityId }, {
     reservedIds,
     fallback: <span>loading panel</span>,
+    ...(ready === undefined ? {} : { ready }),
   });
   return (
     <>
@@ -109,14 +113,19 @@ function render(
     present?: readonly string[];
     permissions?: readonly string[];
     reservedIds?: readonly string[];
+    ready?: boolean;
   } = {},
-): { rerender: (next: { opportunityId?: string; active?: string }) => void; unmount: () => void } {
-  const tree = (opportunityId: string, active: string): ReactNode =>
+): {
+  rerender: (next: { opportunityId?: string; active?: string; ready?: boolean }) => void;
+  unmount: () => void;
+} {
+  const tree = (opportunityId: string, active: string, ready: boolean | undefined): ReactNode =>
     withSession(
       <Host
         opportunityId={opportunityId}
         active={active}
         {...(options.reservedIds === undefined ? {} : { reservedIds: options.reservedIds })}
+        {...(ready === undefined ? {} : { ready })}
       />,
       {
         session: adminSession({ permissions: [...(options.permissions ?? ['*'])] }),
@@ -126,12 +135,14 @@ function render(
     );
   let opportunityId = options.opportunityId ?? OPPORTUNITY;
   let active = options.active ?? 'none';
-  const result = renderWithI18n(<>{tree(opportunityId, active)}</>, BUNDLE);
+  let ready = options.ready;
+  const result = renderWithI18n(<>{tree(opportunityId, active, ready)}</>, BUNDLE);
   return {
     rerender: (next): void => {
       opportunityId = next.opportunityId ?? opportunityId;
       active = next.active ?? active;
-      result.rerender(<>{tree(opportunityId, active)}</>);
+      if (next.ready !== undefined) ready = next.ready;
+      result.rerender(<>{tree(opportunityId, active, ready)}</>);
     },
     unmount: result.unmount,
   };
@@ -242,6 +253,22 @@ describe('useRecordTabZone — the tabs', () => {
     const [props, signal] = alpha.counter.mock.calls[0] as [unknown, AbortSignal];
     expect(props).toEqual({ opportunityId: OPPORTUNITY });
     expect(signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('defers count loaders until ready is true, then reads each once', async () => {
+    const alpha = probe('alpha-tab');
+    const view = render([{ moduleId: 'alpha', contributions: { zones: [alpha.contribution] } }], {
+      ready: false,
+    });
+    await settle();
+    expect(strip().map((line) => line.split('|')[0])).toEqual(['alpha-tab']);
+    expect(counts()).toEqual(['null']);
+    expect(alpha.countModule).not.toHaveBeenCalled();
+    expect(alpha.counter).not.toHaveBeenCalled();
+    view.rerender({ ready: true });
+    await waitFor(() => expect(counts()).toEqual(['3']));
+    expect(alpha.countModule).toHaveBeenCalledTimes(1);
+    expect(alpha.counter).toHaveBeenCalledTimes(1);
   });
 
   it('aborts a read that is superseded by another record, and re-reads for it', async () => {
