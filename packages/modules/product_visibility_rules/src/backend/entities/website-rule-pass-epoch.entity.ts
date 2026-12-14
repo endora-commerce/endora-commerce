@@ -9,7 +9,8 @@ import { GlobalEntity } from '@endora-commerce/platform/tenancy';
 @GlobalEntity()
 @Entity({ tableName: 'website_rule_pass_epochs' })
 export class WebsiteRulePassEpoch {
-  @PrimaryKey({ type: 'smallint' })
+  /** Always 1 (`check ("id" = 1)` in the migration); never generated. */
+  @PrimaryKey({ type: 'smallint', autoincrement: false })
   id!: number;
 
   /** A `bigint`, read as text. */
