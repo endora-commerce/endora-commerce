@@ -394,9 +394,17 @@ describe('CustomFieldListFilters', () => {
     renderFilters();
     await user.tab();
     expect(screen.getByLabelText('Note')).toHaveFocus();
-    for (const name of ['Weight: Minimum', 'Weight: Maximum', 'Due: From', 'Due: To']) {
+    for (const name of ['Weight: Minimum', 'Weight: Maximum']) {
       await user.tab();
       expect(screen.getByLabelText(name)).toHaveFocus();
+    }
+    // Each day is followed by its own calendar button (DateInput, #1881).
+    for (const name of ['Due: From', 'Due: To']) {
+      await user.tab();
+      const day = screen.getByLabelText(name);
+      expect(day).toHaveFocus();
+      await user.tab();
+      expect(within(day.parentElement as HTMLElement).getByRole('button', { name: 'Choose date' })).toHaveFocus();
     }
     await user.tab();
     expect(screen.getByLabelText('VIP')).toHaveFocus();
