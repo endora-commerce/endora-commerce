@@ -123,35 +123,35 @@ an unfinished task in the same phase.
 Independent of Phase 2 except `packages/contracts/src/index.ts` (no edit needed: the file already
 re-exports `admin-notifications.ts`).
 
-- [ ] T012 [P] Write failing integration tests —
+- [x] T012 [P] Write failing integration tests —
   `backend/test/integration/admin_notifications/source-module-presence.test.ts` (bad
   `sourceModuleId` refused; entry with `sourceModuleId` of a module switched off — use
   `withModuleOff` from `backend/test/helpers/off-state.ts` — absent from `GET
   /api/v1/admin/notifications` items and `unreadCount`; `POST …/:id/read` 404; `mark-all-read` leaves
   it unread; module back on → listed and unread; `null` rows unaffected).
   Run: `BE test/integration/admin_notifications/source-module-presence.test.ts` [PG]
-- [ ] T013 [P] Write failing integration tests —
+- [x] T013 [P] Write failing integration tests —
   `backend/test/integration/admin_notifications/subject-methods.test.ts`
   (`removeBySubjectWithin` refuses `{ subjectType }` alone; removes by subject across recipients and
   by target across subjects, including `admin_notification_reads` rows; rolled back with the caller's
   transaction; `markReadBySubjectWithin` marks only the named person's entry).
   Run: `BE test/integration/admin_notifications/subject-methods.test.ts` [PG]
-- [ ] T014 Scaffold and write the migration —
+- [x] T014 Scaffold and write the migration —
   `pnpm --filter backend run migration:new -- --module admin_notifications --name source_module` →
   `packages/modules/admin_notifications/src/migrations/<stamp>_admin_notifications_source_module.ts`
   (column `source_module_id varchar(64) null`, indexes `(subject_type, subject_id)` and
   `(target_admin_user_id, subject_type)`; `down` drops them); register it in
   `packages/modules/admin_notifications/src/migrations/index.ts`.
-- [ ] T015 Add `sourceModuleId` to `AdminNotification`
+- [x] T015 Add `sourceModuleId` to `AdminNotification`
   (`packages/modules/admin_notifications/src/backend/entities/admin-notification.entity.ts`), to
   `RecordAdminNotificationInput` / `AdminNotificationRecord` and the two port methods to
   `AdminNotificationRecordPort` in `packages/contracts/src/admin-notifications.ts` (JSDoc per
   contracts/bell-port.md §3).
-- [ ] T016 Implement validation and persistence of `sourceModuleId`, the presence predicate in
+- [x] T016 Implement validation and persistence of `sourceModuleId`, the presence predicate in
   `listForAdmin`, `countUnreadForAdmin`, `markRead`, `markAllRead`, and `removeBySubjectWithin`,
   `markReadBySubjectWithin` — `packages/modules/admin_notifications/src/backend/services/admin-notification-service.ts`
   (with `command-coverage-ignore` markers and reasons as on `recordWithin`).
-- [ ] T017 Expose the two methods on the port adapter —
+- [x] T017 Expose the two methods on the port adapter —
   `packages/modules/admin_notifications/src/backend/services/admin-notification-port.ts`; pass
   `presentModuleIds` per request from `effectiveState` (`@endora-commerce/platform/kernel`) through
   `packages/modules/admin_notifications/src/backend/index.ts` into
@@ -159,7 +159,7 @@ re-exports `admin-notifications.ts`).
   **required** input, like `includeBroadcasts` (no default: a caller that forgot to ask must not
   be answered with hidden rows); `src/backend/plugin.ts` (no callers in the tree) takes it as a
   required option too.
-- [ ] T018 Run `pnpm --filter backend run composer:generate`; commit
+- [x] T018 Run `pnpm --filter backend run composer:generate`; commit
   `backend/src/db/migrations-registry.generated.ts`.
 
 **Verification**: `BE test/integration/admin_notifications/source-module-presence.test.ts

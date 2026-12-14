@@ -2,6 +2,7 @@
 "@endora-commerce/mod-staff-announcements": minor
 "@endora-commerce/contracts": minor
 "@endora-commerce/admin-kit": minor
+"@endora-commerce/mod-admin-notifications": minor
 ---
 
 New module `@endora-commerce/mod-staff-announcements` (`staff_announcements`): announcements written
@@ -17,3 +18,13 @@ audience union, the create / update / publish bodies, the detail, list, report a
 `STAFF_ANNOUNCEMENT_VERSION_CONFLICT`, `STAFF_ANNOUNCEMENT_WITHDRAWN`,
 `STAFF_ANNOUNCEMENT_ACKNOWLEDGEMENT_NOT_REQUIRED`. `Megaphone` joins the icons an admin action or a
 sidebar entry may name, and `@endora-commerce/admin-kit` draws it.
+
+`@endora-commerce/mod-admin-notifications`: a bell entry may name the module that wrote it
+(`sourceModuleId` on `RecordAdminNotificationInput` and `AdminNotificationRecord`, column
+`admin_notifications.source_module_id`). Such an entry is listed, counted and marked read — one or
+all — only while that module is switched on; it comes back unread when the module does. Entries
+without one behave as before, and no existing writer sets it. The record port gains two methods on
+the caller's transaction: `removeBySubjectWithin` (the entries about a subject — every recipient's,
+one person's, or both — with their read cursors; refuses an input naming neither) and
+`markReadBySubjectWithin` (one person's entries about one subject). The optional
+`adminNotificationsModule()` composition now takes `presentModuleIds`.

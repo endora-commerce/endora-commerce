@@ -55,6 +55,14 @@ export interface RecordAdminNotificationInput {
   titleMessage?: AdminNotificationMessage | null;
   /** `body`, translatable. Rejected without a `body` to fall back to. */
   bodyMessage?: AdminNotificationMessage | null;
+  /**
+   * The writing module's id (`specs/212-staff-announcements/` R-7). When set, the
+   * entry is shown, counted and bulk-marked only while that module is
+   * effectively present (Principle XVII); `null`/absent keeps today's behaviour.
+   * A module id: `^[a-z_][a-z0-9_]*$`, at most 64 characters — anything else is
+   * refused like a bad message scope.
+   */
+  sourceModuleId?: string | null;
 }
 
 /** What was recorded, for a caller that wants to correlate its own log. */
@@ -77,6 +85,11 @@ export interface AdminNotificationRecord {
    */
   titleMessage?: AdminNotificationMessage | null;
   bodyMessage?: AdminNotificationMessage | null;
+  /**
+   * The writing module's id, `null` when the entry names none. Optional in the
+   * type for the reason `titleMessage` is; `admin_notifications` always answers it.
+   */
+  sourceModuleId?: string | null;
 }
 
 /**
@@ -109,4 +122,28 @@ export interface AdminNotificationRecord {
 export interface AdminNotificationRecordPort<EM = unknown> {
   record(input: RecordAdminNotificationInput): Promise<AdminNotificationRecord>;
   recordWithin(em: EM, input: RecordAdminNotificationInput): AdminNotificationRecord;
+
+  /**
+   * Delete the entries about a subject — every recipient's (`subjectId`), one
+   * person's (`targetAdminUserId`), or one person's entry about one subject
+   * (both) — with their per-admin read cursors, on the caller's `em` and
+   * transaction. Refuses an input naming neither `subjectId` nor
+   * `targetAdminUserId`. Answers how many entries went.
+   *
+   * Bookkeeping of the bell, not an audited Command of its own: the caller's
+   * Command is the write (`specs/212-staff-announcements/` R-6).
+   */
+  removeBySubjectWithin(
+    em: EM,
+    input: { subjectType: string; subjectId?: string; targetAdminUserId?: string },
+  ): Promise<number>;
+
+  /**
+   * Mark one person's entries about one subject read (`read_at = now()` where
+   * null), on the caller's `em` and transaction. Answers how many changed.
+   */
+  markReadBySubjectWithin(
+    em: EM,
+    input: { subjectType: string; subjectId: string; targetAdminUserId: string },
+  ): Promise<number>;
 }
