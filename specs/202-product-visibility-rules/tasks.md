@@ -3338,3 +3338,45 @@ stream if the streams were built in parallel).
   `docs/docs/upgrading-an-instance/0.115.0.md`)
 - `pnpm changeset:status`; `endora-commerce-product-owner` accepts FR-088 and FR-101 for D28 – D30
   and FR-108's operator note against the diff.
+
+## Review round 1, addendum 3 (2026-12-14) — checkpoint 3g follow-ups
+
+**Input**: spec.md *Session 2026-12-14* (D31, FR-109, US5-38 – US5-41); plan.md § *Review round 1,
+addendum 3*; the code, security and QA reviews of the D28 – D30 build on `wip/202-docs`. One builder,
+in order: spec → red tests → code → docs.
+
+- [x] T161 **Spec record for D31** (spec.md header, *Session 2026-12-14*, the superseded D30 reading,
+  US5-38 – US5-41, FR-088, FR-101, FR-107, FR-109; plan.md addendum 3 and the residual sentence for the
+  bulk item Command's unlocked `beforeWrite` read).
+- [x] T162 [red first] **Withheld counts — unit** (FR-109): `PF/backend/services/feed-dto.test.ts`
+  (`toFeedDto`, `toRunSummary`, `toRunDto` with `'withheld'`: every count `null`, `countsWithheld:
+  true`, `failureDetail` withheld only for `skip_threshold_exceeded`; `'shown'` key-for-key today's);
+  `PF/backend/product-visibility-refusal.test.ts` (`countsViewFor`, `feedViewFor`: one read, rejects
+  uncaught); `PF/backend/routes.restricted-refusal.test.ts` (each of the six routes answers withheld
+  counts for a restricted viewer and today's for an unrestricted one; a rejecting viewer is a `5xx`).
+- [x] T163 **Withheld counts — code** (FR-109): contracts (nullable counts, `countsWithheld`),
+  `feed-dto.ts`, `product-visibility-refusal.ts`, `routes.admin.ts`.
+- [x] T164 [red first] **Withheld counts — DB** (FR-109, SC-003, FR-073, TM-22):
+  `backend/test/integration/product_feeds/product-visibility-run-counts.test.ts` — restricted
+  (mapped and fail-closed) gets `null` and `countsWithheld: true` on the feed list, detail, edit,
+  token revoke, runs list and run detail; unrestricted and module off get the counts and no
+  `countsWithheld`; a degraded visibility read answers `5xx`.
+- [x] T165 [red first] **Withheld counts — Admin UI** (FR-109): `admin/test/modules/product_feeds/withheld-counts.test.tsx`
+  ("—" with the explanation, never `0`; the overflow banner not shown); `CountCell`, `api.ts`, the
+  three pages; `i18n/{en,pl}.json`.
+- [x] T166 [red first] **Issue CSV — a mid-stream failure aborts the transfer** (QA W1, code NIT 1):
+  `PF/backend/run-issue-csv.test.ts` (a narrower rejecting on page 2 ⇒ the stream errors, no hidden
+  row emitted; the route destroys the response and logs the error); `routes.admin.ts` fix and comment.
+- [x] T167 [red first] **Walk and export bounds** (QA): `run-issue-visibility.test.ts` and
+  `run-issue-csv.test.ts` — exactly 500 rows, 501 rows, an all-hidden page, the limit applied after
+  narrowing; `RUN_ISSUE_WALK_MAX_ROWS` bounds the narrowed walk.
+- [x] T168 [red first] **Template preview byte-identity** (QA W2 b): an unrestricted preview compares
+  the variant id exactly, as before; the lower-cased compare stays on the narrowed path.
+- [x] T169 **FR-108 fence — DB cases per job** (QA): `website-rule-pass-fence.test.ts` — apply,
+  evaluate and reconcile whose epoch a newer pass bumped write nothing, keep their work, and log one
+  `warn` naming the job and both epochs.
+- [x] T170 **Docs and release intent** (FR-088, FR-101): `product_feeds.md`,
+  `product-visibility-rules.md`, the 0.116.0 note (en + pl, re-pinned); changesets (contracts and
+  `product_feeds` minor for the nullable counts; `202-website-rule-pass-fence.md` → `minor`; the
+  "same answers as before" and upper-case `variantId` sentences of
+  `202-product-feeds-restricted-refusals.md` corrected).

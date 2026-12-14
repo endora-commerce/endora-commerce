@@ -33,6 +33,11 @@ its warn items for the architect (test and task text) are listed there. The owne
 2026-12-11 (relayed by the coordinator): the product owner's choices under D29 and D30 and the
 reading of the run counts are **built as written**; a different answer later is a change request.
 The build waits for the builders.
+**Amended 2026-12-14** after the security review of the D28 – D30 build (review round 1, checkpoint 3g
+follow-ups): D31 (*Session 2026-12-14*) withdraws the product owner's reading of the run counts as an
+accepted oracle. A restricted user is given a feed's and a run's recorded counts as withheld (`null`)
+on every admin read (FR-109, US5-39 – US5-41); it amends FR-088, FR-101 and FR-107 and replaces
+US5-38's first half. Plan (§ *Review round 1, addendum 3*) and tasks (T161 – T170) take it up.
 **Acceptance**: `acceptance-final.md` (2026-12-07) — accepted with conditions; the branch is ready to be prepared for the upstream PR once the pre-PR steps listed there are done
 **Input**: Issue #1908 (product visibility for admin roles by catalogue price, and a configurable
 website rule), with the owner decisions of 2026-11-24.
@@ -789,15 +794,11 @@ or switched off (FR-073), keep today's behaviour.
     because its visibility cannot be shown (fail-closed, as FR-023); an issue naming a hidden
     variant of a visible product is left out (FR-005); the severity and reason filters and the page
     limit apply to the rows the user may see.
-  - *Product-owner reading of the run counts*: a run's recorded counts (`consideredCount`,
-    `emittedCount`, `skippedCount`, `warningCount`, `issueOverflow`) and a feed's
-    `publishedItemCount` stay as the run recorded them, for every user. They are numbers about the
-    feed's whole selection, already shown unchanged on the runs and feed reads that FR-087 leaves
-    alone (D27, OP-27c); they reveal that the selection holds products the user cannot see, and how
-    many, but not which. That is an **accepted oracle** of the kind FR-082 and the
-    `PRICE_BOOK_ROW_LIMIT` edge case accept, not a catalogue aggregate of FR-031, which narrows the
-    catalogue's own lists and counts. Documented under FR-088. *(To be confirmed by the owner, as the
-    other accepted oracles were.)*
+  - *Product-owner reading of the run counts* (2026-12-11): the run's recorded counts and a feed's
+    `publishedItemCount` were to stay as recorded for every user, as an accepted oracle ("how many,
+    not which"). **Superseded 2026-12-14 by D31**: that reading was wrong, because a restricted user
+    who may edit a feed's selection and generate it (OP-27c) can make the counts answer for a
+    selection of their own choosing, which tells *which*. See *Session 2026-12-14*.
 - *OP-27d narrowed by D28*: the owner's answer of 2026-12-11 ("unchanged and documented") covers only
   a link a restricted user **obtained before their role was restricted** (copied then, or received
   from create or rotate then). It does not cover obtaining a link now: from D28 no admin response
@@ -824,6 +825,38 @@ or switched off (FR-073), keep today's behaviour.
   recorded as a requirement with no mechanism named. → FR-108, US4-14. *Update 2026-12-11*: the
   lost-holder case the review found is now part of the requirement (US4-15), and the architect's
   plan covers it with a fencing epoch.
+
+### Session 2026-12-14 — owner decision after the security review of the D28 – D30 build
+
+- **D31** (owner decision, 2026-12-14; security review finding WARN-1 on the D28 – D30 build) — A
+  restricted user (FR-023: mapped to a category, or fail-closed) may still edit a feed's selection
+  rule and price book and generate it (OP-27c, maintainer ruling; unchanged). A run's counts are
+  computed over the whole catalogue, so a selection narrow enough to name one product, run and read
+  back through its counts, tells whether a product the user cannot see exists. The product owner's
+  reading under D30 that the counts are an accepted oracle revealing "how many, but not which" was
+  wrong. May a restricted user read a feed's or a run's recorded counts? → **No.** While
+  `product_visibility_rules` is present and on, every admin read that carries them gives a
+  restricted user the counts as **withheld**: the value `null`, and the answer marks itself with
+  `countsWithheld: true` (a field present only for such a user, the convention of
+  `withheldMemberCount` in `price-books`). Edit and generate stay allowed (OP-27c). Unrestricted
+  users, everyone while the module is absent, disabled or off, and the system scope get answers
+  byte-identical to today's (SC-003). A failure to read the user's visibility is not caught: it
+  answers a `5xx`, never the counts (TM-22). → FR-109, FR-088, FR-101, FR-107, US5-38 – US5-41.
+  - *Which values are counts* (product-owner reading, from the routes as built): a run's
+    `consideredCount`, `emittedCount`, `skippedCount`, `warningCount` and `issueOverflow`; its
+    artefact's `itemCount` and `byteSize` (the file's size grows with each item it holds); a feed's
+    `publishedItemCount`; and a run's `failureDetail` when the run failed with
+    `skip_threshold_exceeded`, whose text states two of the counts. The answers that carry them: the
+    feed list, the feed detail (with its `lastRun`), the feed edit and token revoke answers (they
+    return the feed), the runs list and the run detail. The Admin UI shows a withheld count as "—"
+    with a short explanation, never as `0`.
+  - *Open for the owner (recorded, not decided)*: some values are not counts but follow from them —
+    a run's `status` (`empty` when nothing was emitted; `completed_with_warnings`; `failed` with
+    `skip_threshold_exceeded`), whether a run published (`publishedAt`, `publishedArtefactId`,
+    `artefact` present or `null`) and whether a delivery attempt followed. D31 names the counts; it
+    does not withhold these, so a selection narrow enough to name one product still tells empty from
+    not empty through them. Closing that is a further owner decision (for example withholding
+    `status` too, or refusing a restricted user `generate`, which OP-27c allows).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -1293,12 +1326,24 @@ repeat as an unrestricted user and with the feature off.
 37. **Given** the same user with `product_feeds:write`, **When** they export the run's issues
     (`GET …/issues/export`), **Then** the CSV holds exactly the rows the list of scenario 36 would
     hold, and none of a hidden product or variant (D30, FR-107).
-38. **Given** the run of scenario 36, **When** any user reads the run (`GET …/:id/runs/:runId`), the
-    runs list or the feed, **Then** its recorded counts (`consideredCount`, `emittedCount`,
+38. **Given** the run of scenario 36, **When** an unrestricted user, or any user while
+    `product_visibility_rules` is absent or switched off, reads the run (`GET …/:id/runs/:runId`),
+    the runs list or the feed, **Then** its recorded counts (`consideredCount`, `emittedCount`,
     `skippedCount`, `warningCount`, `issueOverflow`) and the feed's `publishedItemCount` are as the
-    run recorded them; **Given** an unrestricted user, or `product_visibility_rules` absent or
-    switched off, **When** they list or export the issues, **Then** the behaviour is today's
-    (D30, FR-073, FR-107).
+    run recorded them; **When** they list or export the issues, **Then** the behaviour is today's
+    (D30, D31, FR-073, FR-107, FR-109). *(Amended 2026-12-14 by D31: before, "any user".)*
+39. **Given** a domestic user, or a fail-closed user, whose role holds `product_feeds:read`, and a
+    feed with a published file and a finished run, **When** they list the feeds, open the feed, list
+    its runs or open the run, **Then** every recorded count is `null` and each such answer carries
+    `countsWithheld: true`; the feed's other fields, the run's status and the issue list (narrowed,
+    FR-107) are as they are for that user without D31 (D31, FR-109).
+40. **Given** the same user with `product_feeds:write`, **When** they edit the feed's selection
+    (`PATCH …/:id`) or revoke its token, **Then** the feed in the answer has its counts withheld too;
+    **When** they generate it (`POST …/:id/generate`) and read the run, **Then** the run's counts
+    are withheld (D31, OP-27c, FR-109).
+41. **Given** the same user, **When** the read of their product visibility fails, **Then** the
+    feed and run reads answer `5xx` and no count; **Given** the Admin UI, **When** a count is
+    withheld, **Then** it shows "—" with an explanation and never `0` (D31, FR-109, TM-22).
 
 ---
 
@@ -1886,9 +1931,12 @@ repeat as an unrestricted user and with the feature off.
   the feed screen then shows the masked-link copy written for early tokens (accepted residual, D28);
   OP-27d's held links as only those obtained before the restriction; the template preview and the
   selection preview as **narrowed** (FR-106; a hidden product answers as an unknown one); a run's
-  issue list and export as **narrowed** (FR-107); and a run's recorded counts and a feed's
-  `publishedItemCount` as **accepted** oracles that reveal how many products of the selection the
-  user cannot see, not which (D30).
+  issue list and export as **narrowed** (FR-107). It MUST also list (2026-12-14, D31): a run's
+  recorded counts, its artefact's item count and size and a feed's `publishedItemCount` as
+  **withheld** for a restricted user on every admin read that carries them (FR-109), and the values
+  that follow from the counts and are not withheld (a run's status, whether it published) as an
+  open point for the owner. *(Amended 2026-12-14: before D31 the counts were listed as accepted
+  oracles.)*
 
 **Product feeds — what a restricted user reads** (owner direction 2026-12-11, D28 – D30)
 
@@ -1928,10 +1976,24 @@ Nothing here is a refusal: no `403` is added, and no route's permission changes.
   no product. An issue whose product or variant cannot be shown to be visible to the user — hidden,
   or no longer existing — is left out. Filters and the page limit apply to the rows the user may
   see, and anything the response counts matches the rows it holds. Each row that is kept is as
-  today. A run's recorded counts (`consideredCount`, `emittedCount`, `skippedCount`, `warningCount`,
-  `issueOverflow`) and a feed's `publishedItemCount` stay as the run recorded them for every user:
-  an accepted oracle that reveals how many products of the feed's selection the user cannot see, not
-  which (D30; FR-088).
+  today. A run's recorded counts and a feed's `publishedItemCount` are withheld from a restricted user
+  (FR-109, D31; amended 2026-12-14: before, they stayed as recorded for every user, as an accepted
+  oracle).
+- **FR-109** (D31, 2026-12-14): Every admin read that carries a product feed's or a feed run's
+  recorded counts MUST give a restricted user those counts as `null` and mark the answer with
+  `countsWithheld: true`; the field is absent for everyone else. The counts are a run's
+  `consideredCount`, `emittedCount`, `skippedCount`, `warningCount` and `issueOverflow`, its
+  artefact's `itemCount` and `byteSize`, a feed's `publishedItemCount`, and a run's `failureDetail`
+  when its failure code is `skip_threshold_exceeded`. The reads are at least the feed list
+  (`GET /api/v1/admin/product-feeds`), the feed detail (`GET …/:id`, with its `lastRun`), the feed
+  edit (`PATCH …/:id`) and token revoke (`POST …/:id/token/revoke`) answers, the runs list
+  (`GET …/:id/runs`) and the run detail (`GET …/:id/runs/:runId`). Nothing is refused and nothing
+  else in those answers changes. The user's visibility is read per request, before any read or
+  write of the route; a failure is not caught (a `5xx`). For unrestricted users, for everyone while
+  the module is absent, disabled or off, and in the system scope, the answers are byte-identical to
+  today's (SC-003). The Admin UI MUST show a withheld count as "—" with an explanation (en, pl),
+  never as `0`. The contract's count fields become nullable; FR-101's upgrade note and a changeset
+  record that.
 
 **Website rule — sales-team purchase paths and channel-level status** (OQ-B, OQ-F, I-4 — 2026-11-25)
 
@@ -2087,8 +2149,11 @@ Nothing here is a refusal: no `403` is added, and no route's permission changes.
   links and delivery targets keep working. Likewise (2026-12-11, D28 – D30): the upgrade note MUST
   list, as behaviour changes, that a restricted user's feed answers carry the masked link
   (FR-105) and that the draft previews and a run's issue list and export are narrowed for them
-  (FR-106, FR-107); the `product_feeds` module page MUST describe them as shipped, with the run
-  counts that stay global.
+  (FR-106, FR-107); the `product_feeds` module page MUST describe them as shipped. Likewise
+  (2026-12-14, D31): the upgrade note MUST list the withheld counts of FR-109 as a behaviour change
+  for API clients and the nullable count fields as a contract change for module and overlay authors,
+  and the module page MUST describe them as shipped (before D31 it described the counts as staying
+  global).
 - **FR-102** (D9, D12, D16): For a restricted user (mapped to a category, or fail-closed), the
   Admin UI MUST show **disabled**, each with a reason that says why, in English and Polish: the
   "Create API key" action (on the API keys screen), and the action that starts an impersonation —

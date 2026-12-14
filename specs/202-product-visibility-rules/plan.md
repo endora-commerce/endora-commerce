@@ -974,7 +974,7 @@ rules (a hidden variant named by id answers as an unknown variant; none is picke
 named; a product with no visible variant answers as an unknown product), D30's issue rules (rows
 naming no product are kept; rows whose product or variant is gone are left out; a hidden variant's
 row is left out; filters and the limit apply after narrowing), run counts and `publishedItemCount`
-stay global (accepted oracle), no UI copy change for the masked link (accepted residual, OP-27e),
+stay global (accepted oracle; **superseded 2026-12-14 by D31**, see addendum 3), no UI copy change for the masked link (accepted residual, OP-27e),
 and FR-033 keeps "at the moment of the write": the batched pre-check stays and a per-product check
 runs inside each write. Nothing in this addendum waits for an owner answer.
 
@@ -1098,7 +1098,8 @@ runs inside each write. Nothing in this addendum waits for an owner answer.
   (`plugin.ts` already holds `options.catalogProducts`, `:369`). With a narrower of `null` no catalog
   read is made.
 - Run reads (`GET …/runs`, `…/runs/:runId`) and `publishedItemCount` are unchanged for every user
-  (D30, owner: accepted oracle, US5-38).
+  (D30, owner: accepted oracle, US5-38). *Superseded 2026-12-14 by D31: their counts are withheld
+  from a restricted user (addendum 3, FR-109).*
 
 ### FR-033 — a per-product check inside each bulk write
 
@@ -1137,6 +1138,13 @@ are reused as the shape, not the check:
   then open a transaction; (b) enlisting the membership pair writes in one catalog transaction
   (`options.em`) — changes their per-pair commit and cache-drop semantics, outside FR-033; (c)
   relaxing FR-033 to "one chunk before" — an owner MUST and a block finding (spec, FR-033 record).
+- **Residuals** (recorded, not changed): the sales-channel membership check reads the product's
+  visibility on a fresh read immediately before the first pair write, outside any catalog
+  transaction, so a visibility change committed between that read and the pair writes is not seen
+  (the known membership residual). The bulk item Command's `beforeWrite` runs on an unlocked read
+  (the product row read without `for update`, before anything changes), so it has the same
+  non-atomic window as the membership residual: a visibility change that commits between that read
+  and the Command's write is not seen by it.
 
 ### FR-108 — passes never overlap, and an older pass never writes after a newer one
 
@@ -1250,3 +1258,88 @@ acceptance. Before Part C starts: the product owner runs `speckit.analyze` on th
 / D; Part A (T139 – T144) is already built, so Part C builds on it. Upstream drift: run
 `git log --oneline f741aebe85..origin/master -- packages/modules/{product_feeds,catalog,product_visibility_rules} packages/contracts/src/product-feeds.ts packages/contracts/src/catalog.ts packages/contracts/src/product-visibility.ts`
 and re-read every line number above if it prints anything.
+
+## Review round 1, addendum 3 (2026-12-14): withheld run counts, issue export and walk bounds, byte-identity — design
+
+**Input**: spec.md *Session 2026-12-14* (D31, FR-109, US5-38 – US5-41); the three cloud reviews
+(code, security, QA) of the D28 – D30 build on `wip/202-docs`. Tasks: tasks.md § *Review round 1,
+addendum 3* (T161 – T170). Measured at `9a8fce572c`.
+
+### FR-109 — withheld counts (D31)
+
+- **Decision — one more view of the acting administrator, beside the link.**
+  `ProductFeedViewer` (`PF/backend/product-visibility-refusal.ts`) gains `countsViewFor(request)`
+  (`'shown' | 'withheld'`) and `feedViewFor(request)` (`{ link, counts }` from **one** restriction
+  read, for the four routes that answer a feed). Both read the restriction per request, first in the
+  handler, and do not catch a failure (TM-22).
+- **DTO** (`PF/backend/services/feed-dto.ts`): `toFeedDto(row, feeds, link, counts)`,
+  `toRunSummary(run, counts)` and `toRunDto(run, artefact, feed, counts)` take the view as a
+  **required** argument, so a new call site that forgets to ask does not compile (as `FeedLinkView`).
+  `'shown'` builds today's object key for key (SC-003). `'withheld'` sets `emittedCount`,
+  `skippedCount`, `warningCount`, `consideredCount`, `issueOverflow`, `publishedItemCount`,
+  `artefact.itemCount`, `artefact.byteSize` to `null`, `failureDetail` to `null` when the failure
+  code is `skip_threshold_exceeded` (its text states two counts), and appends
+  `countsWithheld: true` to the feed, the summary and the run.
+- **Contract** (`packages/contracts/src/product-feeds.ts`): the count fields become `.nullable()`
+  and `countsWithheld: z.literal(true).optional()` is added to `productFeedRunSummarySchema`
+  (inherited by `feedRunSchema`) and `productFeedSchema`. *Why `null` plus a marker*: the repo has
+  no shared "withheld" value; `price-books`' `withheldMemberCount` (present only for the caller it
+  concerns) is the nearest convention, and `publishedItemCount` is already `null` for "no file",
+  so the Admin UI needs the marker to tell "withheld" from "none". *Rejected*: omitting the fields
+  (breaks every consumer that indexes them, and is still a shape change); a sentinel `-1` (reads as
+  a number). It is a contract change (nullable output): minor changeset and the 0.116.0 note's
+  *For module and overlay authors*.
+- **Admin UI** (`PF/admin`): `api.ts` types follow; a shared `CountCell` renders a withheld count as
+  "—" with an `sr-only` explanation and a `title` (keys `runs.counts.withheld`,
+  `runs.counts.withheldHint`, en + pl); the run detail's count tiles, the feed's runs table, the feed
+  list's published-items column and the overflow banner (not shown when `issueOverflow` is `null`).
+- **Not withheld** (open for the owner, spec D31): `status`, `publishedAt`, `publishedArtefactId`,
+  `artefact` present or `null`, delivery attempts.
+
+### Issue CSV export — a mid-stream failure fails visibly (QA W1, code NIT 1)
+
+`streamIssueCsv` narrows each page after the `200` and the headers were sent. A rejected read on page
+two or later ended the `Readable.from` stream with an error that Fastify logs, but the client could
+not tell the file was cut. **Decision**: the route wraps the generator so a failure is logged
+(`request.log.error` with the run id and the error) and the response's raw socket is destroyed
+(`reply.raw.destroy(err)`), so the client sees an aborted transfer (no terminating chunk), never a
+clean end. The comment that claimed "never a half-written CSV" is corrected: a failure **before** the
+headers is a `5xx` envelope; one after them aborts the transfer.
+
+### Narrowed issue walk — a hard bound (QA, re-derived)
+
+`collectVisibleIssues` is bounded only by `product_feeds.run_issue_cap`, a setting with no maximum
+(manifest declares a default of 1 000 and no bound). For a restricted user whose rows are mostly
+hidden, one list request can read every recorded row. **Decision**: `RUN_ISSUE_WALK_MAX_ROWS =
+20 000` (40 pages of 500, 20× the default cap) bounds the rows read; past it the walk answers what it
+kept (fail-closed: rows not reached are left out, which narrowing already allows). Tests pin the page
+boundaries (exactly 500, 501, an all-hidden page, the limit applied after narrowing) for the list
+walk and the CSV export.
+
+### Byte-identity for unrestricted users (QA W2)
+
+- (a) The issue CSV's `csvCell` came from upstream (`c68fde06fd`, merged by `10c05fc218`), not from
+  this feature: it is today's behaviour for every caller. The changeset and notes say nothing of it.
+- (b) The template preview's lower-cased variant compare is this feature's (`7c71ecca1b`) and is
+  needed only on the narrowed path (the narrower answers the database's spelling). It is restored to
+  the exact compare when the narrower is `null`, so an unrestricted preview is today's (SC-003). For a
+  restricted user an upper-case visible variant renders and an upper-case hidden one answers as
+  unknown: no oracle either way. The changeset sentence claiming upper-case acceptance for everyone
+  is removed.
+
+### FR-108 fence — test gaps (QA, re-derived)
+
+A pass whose epoch a newer pass bumped is pinned against the database for evaluate and apply only
+through a lost holder, and not for reconcile; the worker's deferral log is pinned on stand-ins only.
+**Added**: a real-DB case per job (`apply`, `evaluate`, `reconcile`) through `runWebsiteRuleJob` whose
+epoch is bumped after the lock was taken: no membership event, the snapshot and the marks intact,
+the outcome `deferred` / `skipped`, and one `warn` naming the job and both epochs. Housekeeping that
+writes no membership (the deleted-channel sweep, the expired-preview delete, the window schedule) is
+outside FR-108 and not fenced.
+
+### Release intent (code review NIT)
+
+`.changeset/202-website-rule-pass-fence.md` adds a migration and table and a **required** `fence`
+parameter to `WebsiteRuleService` methods: a break of an exported signature in `0.x` is `minor`
+(`specs/conventions/release-intent.md`), not `patch`.
+
