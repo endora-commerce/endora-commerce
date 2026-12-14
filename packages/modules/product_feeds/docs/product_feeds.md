@@ -290,6 +290,8 @@ hours, at minute 0") and the next occurrence is always shown.
 
 The public URL contains a random token. The **Feed link** card shows it in full whenever the feed
 has a live token, with a copy button, so you can re-copy it every time a provider is reconfigured.
+An administrator whose product visibility is restricted sees only its beginning (*Restricted
+product visibility* below).
 
 Two things are stored: the token's hash, which is the only thing the public endpoint compares
 against, and the token itself encrypted at rest under `SETTINGS_SECRET_ENCRYPTION_KEY` — the same
@@ -396,16 +398,51 @@ and the stored link and delivery target stay as they were.
 - **Not refused**: edit, generate, delete, revoking the link, the runs, the templates, the category
   mappings, and of delivery the read, the attempts list, removing the target and **Test
   connection**, which checks a connection and delivers no product data. Edit and generate change
-  what the existing link serves, but neither hands the file to the administrator.
+  what the existing link serves, but neither hands the file to the administrator. Some of them
+  answer a restricted administrator differently, as described below.
 - **Nothing that exists is withdrawn.** Feeds, links, scheduled runs and delivery targets created
   before the role was restricted keep working, whoever created them; a delivery target set earlier
   keeps receiving each run's file. A public URL the administrator obtained before their role was
-  restricted stays readable through the public route, which checks no administrator.
+  restricted — copied then, or received from a create or a link replacement then — stays readable
+  through the public route, which checks no administrator. No admin answer gives them a working
+  link any more.
 - **No control is disabled.** The screens still offer *Duplicate*, *Replace link*, *Download file*
   and *Save delivery settings*, and the server refuses them. *Download file* is a plain link, so it
   opens the refusal as a JSON page.
 - Unrestricted administrators, and everyone while `product_visibility_rules` is absent, disabled or
   switched off, are not refused.
+
+Beyond the refusals, a restricted administrator **reads** less. None of this is a refusal, no
+permission changes, and for unrestricted administrators every answer is as before:
+
+- **The link is masked.** The feed list, the detail, the edit (`PATCH …/:id`) and revoking the link
+  answer the feed's `token` with `url` built from the token's beginning followed by `…`, a form
+  that serves nothing, and `urlIsLive: false`: the same shape as a link issued before the platform
+  could store it readably. `prefix`, `rotatedAt` and `revokedAt` are as stored; a revoked feed
+  still answers `url: null`. The **Feed link** card shows the beginning with no copy button, and
+  the copy written for early links, which tells the administrator to replace the link. For a
+  restricted administrator that copy is not accurate, and *Replace link* is refused; this is
+  accepted for now. The link itself keeps working for the providers that fetch it, and nothing is
+  revoked.
+- **The previews show only products they may see.** The template preview
+  (`POST /api/v1/admin/feed-previews/template`) answers a hidden product exactly as a product id
+  that does not exist (`404`, "Product not found."), and a hidden variant named by id as a variant
+  id that does not exist ("Product variant not found."). With no variant named it never picks a
+  hidden one, and a product with no visible variant answers as not found. The selection preview
+  (`POST /api/v1/admin/feed-previews/selection`) counts in `matchedCount`, and shows in its sample,
+  only visible products. A feed's runs and its file are not affected.
+- **A run's issues hold only their visible products.** The issue list
+  (`GET …/:id/runs/:runId/issues`) and its CSV export (`GET …/issues/export`) keep the rows of
+  products, and of variants, the administrator may see, and the rows that name no product. A row
+  of a hidden product or variant, or of one that no longer exists, is left out. The severity and
+  reason filters and the page limit apply to the rows that are kept.
+- **A run's counts stay whole-selection numbers.** The run's considered, emitted, skipped and
+  warning counts, its issue overflow and the feed's published item count are shown as the run
+  recorded them, for every administrator. They tell a restricted administrator how many products
+  of the selection they cannot see, not which; that is accepted.
+
+A failure to read the administrator's visibility answers the request with an error (`5xx`); it
+never answers with the working link or an unnarrowed list.
 
 The Product visibility rules module's page lists every admin surface it narrows, refuses or accepts.
 

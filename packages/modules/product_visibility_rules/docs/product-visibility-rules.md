@@ -321,7 +321,7 @@ status, same error code — never as "forbidden", and nothing is written.
 | Every route addressed by a product id — detail, sub-resources, update, archive, restore, duplicate, a hidden variant of a visible product; a soft-deleted product the rules hide too | **Absent** | hidden must look like non-existent |
 | Admin product detail and update with `?extensions=<module,…>` (`extensions` in the answer) | **Absent** for a hidden product: `404 PRODUCT_NOT_FOUND` before the parameter is parsed or any loader runs, the same 404 as a missing id, whatever the list. A malformed list (`400 VALIDATION_FAILED`) and, on the update, an `extensions` body key no module claims (`422 COMMAND_EXTENSION_UNCLAIMED`) or a price field (`400 PRICE_SET_IN_PRICE_BOOKS`) are refused only for a product the user sees. For a visible product only `adminReads` loaders on the product host return values, and only for that product's own id | hidden must look like non-existent; a module's values are product data |
 | Saving a visible product with variants the user does not see | those variants are left unchanged | the user never saw them |
-| Bulk update | hidden ids treated as absent; a queued run re-checks each product for its requester when it writes | same |
+| Bulk update | hidden ids treated as absent; the visibility is checked again at each product's write, inside its transaction where the write has one, so a product hidden between the check and the write is skipped as not found and nothing of it is written; this holds for a queued run too, for its requester | same |
 | Bulk operations: list, detail, undo | only operations whose selection holds no hidden product; undo of another answers not found | an operation names its products |
 | Links, grouped items, bundle options of a visible product | hidden targets **left out**; naming one answers not found | same |
 | Attribute set `productCount` (list and detail); attribute usage and scope-change preview | **Narrowed** counts | no answer counts hidden products |
@@ -354,7 +354,10 @@ status, same error code — never as "forbidden", and nothing is written.
 | A product a website rule alone leaves off the order's channel: admin order create and preview, an operator's reorder and clone-to-quote | **Accepted** for an administrator who may see the product (see [Sales-team purchase paths](#sales-team-paths)) | the sales team sells what the storefront does not list |
 | Product list rows, product detail and admin quote lines | carry `noFixedPrice: true` for a product the user sees only at price 0 (see [The "no fixed price" marker](#no-fixed-price)) | tells the user the product has no fixed price for them |
 | Product feeds: create, duplicate, token rotate, the file download (the published file and a run's file), the delivery target update | **Refused** `403` (see [Refusals for a restricted administrator](#restricted-refusals)) | a feed's file holds every product of its selection, prices included, whatever the user's category |
-| Product feeds: edit, generate, delete, token revoke, runs, templates, category mappings; of delivery the read, the attempts list and the target's removal | **Accepted** | none of them hands the file to the user |
+| Product feeds: the link (`token.url`) in the list, detail, edit and token revoke answers | **Masked**: the token's beginning followed by `…`, `urlIsLive: false`; the link keeps serving its providers. The feed screen then shows the copy written for early links, which points at *Replace link*, a refused action: accepted for now | a working link would fetch the whole file |
+| Product feeds: the template preview `POST /api/v1/admin/feed-previews/template` and the selection preview `POST /api/v1/admin/feed-previews/selection` | **Narrowed**: a hidden product or variant previews as one that does not exist; `matchedCount` and the sample hold only visible products | they render or list products |
+| Product feeds: a run's issue list `GET /api/v1/admin/product-feeds/:id/runs/:runId/issues` and its CSV export `…/issues/export` | **Narrowed**: only the rows of visible products and variants, and the rows that name no product; filters and the limit apply to what is kept | they name products by id, SKU and name |
+| Product feeds: edit, generate, delete, token revoke, runs (with their counts), templates, category mappings; of delivery the read, the attempts list and the target's removal | **Accepted** (edit and token revoke with the masked link) | none of them hands the file to the user |
 | Product feeds: the delivery connection test `POST /api/v1/admin/product-feeds/:id/delivery/test` | **Accepted** | it checks a connection and delivers no product data |
 | Webhooks | **Accepted**, unchanged | they carry ids and SKUs only, and the overview's warning about restricted roles holding `integrations:manage` covers them |
 | Product inputs and mentions in CMS, blog, CRM, projects, tasks | **Accepted** | not admin product reads |
@@ -383,6 +386,10 @@ accepted:
 - **A hidden and archived line already on a quote.** On a quote modify, a line paired with a stored
   line whose product is hidden **and** archived answers `409 PRODUCT_ARCHIVED`. The user already
   holds that line, so the answer tells them only that its product is archived.
+- **A product feed's counts.** A run's considered, emitted, skipped and warning counts, its issue
+  overflow and the feed's published item count are numbers about the feed's whole selection, shown
+  unchanged to every user. They tell a restricted user how many products of the selection they
+  cannot see, not which.
 - **A soft-deleted product the user's rules let through.** Every route the catalog marks `ANY` in
   `BY_ID_ROUTES` (`hidden-product-guard.ts`) still acts on a deleted product — duplicate,
   attribute-set preview, gallery, attachments, packaging units, variant update and delete, and the
@@ -624,6 +631,25 @@ audience still apply. A product that is off the channel for any other reason is 
 
 With the module off, or after the rule is detached, the channel is not governed and every path
 treats such a product like any other product that is not on the channel.
+
+## Operations {#operations}
+
+Website-rule passes — the work that brings a governed channel's membership in line with its rule —
+run **one at a time** across every worker process. A pass holds a PostgreSQL advisory lock on a
+transaction of its own, which stays *idle in transaction* for as long as the pass runs and shows in
+`pg_stat_activity` with `application_name` `product_visibility_rules:website-rule-pass`.
+
+- That transaction switches off `idle_in_transaction_session_timeout`, and on PostgreSQL 17 and
+  later `transaction_timeout`, **for itself only**, so no server setting needs changing.
+- A pooler or proxy that ends idle transactions on its own (for example PgBouncer's
+  `idle_transaction_timeout`), and monitoring that kills long idle-in-transaction sessions, should
+  exempt it or allow for the longest pass. Use a pooler in session or transaction mode, not
+  statement mode: the lock holder is a transaction of several statements.
+- If the holder is ended anyway, correctness holds: every write batch of a pass first checks the
+  pass's epoch in the table `website_rule_pass_epochs`, so once a newer pass has taken over, the cut
+  pass writes nothing more and the newer pass's result stands. The cut pass is logged at `warn`
+  ("a newer website rule pass took over while this one ran", with its epoch and the one it found)
+  and its work is repeated by a later pass, which costs time, not data.
 
 ## For module and overlay authors {#for-module-authors}
 

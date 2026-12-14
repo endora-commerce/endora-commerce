@@ -309,7 +309,8 @@ językiem („Co 4 godziny, w minucie 0”), a najbliższe uruchomienie jest zaw
 
 Publiczny adres URL zawiera losowy token. Karta **Feed link** pokazuje go w całości, gdy tylko feed
 ma ważny token, razem z przyciskiem kopiowania, żebyś mógł skopiować go ponownie przy każdej zmianie
-konfiguracji u dostawcy.
+konfiguracji u dostawcy. Administrator z ograniczoną widocznością produktów widzi tylko jego
+początek (*Ograniczona widoczność produktów* niżej).
 
 Przechowywane są dwie rzeczy: skrót (hash) tokena, który jako jedyny jest porównywany przez publiczny
 endpoint, oraz sam token, zaszyfrowany kluczem `SETTINGS_SECRET_ENCRYPTION_KEY` — tym samym, którego
@@ -422,16 +423,53 @@ publiczny adres URL ani plik, a zapisany link i cel dostarczania pozostają bez 
   mapowania kategorii, a z dostarczania odczyt, lista prób, usunięcie celu i **Test połączenia**,
   który sprawdza połączenie i nie dostarcza żadnych danych produktów. Edycja i generowanie zmieniają
   to, co udostępnia istniejący link, ale żadne z nich nie przekazuje pliku administratorowi.
+  Niektóre z nich odpowiadają ograniczonemu administratorowi inaczej, jak opisano niżej.
 - **Nic, co istnieje, nie jest wycofywane.** Feedy, linki, zaplanowane generowania i cele
   dostarczania utworzone, zanim rola została ograniczona, nadal działają, niezależnie od tego, kto
   je utworzył; cel dostarczania ustawiony wcześniej nadal dostaje plik z każdego generowania.
-  Publiczny adres URL, który administrator uzyskał, zanim jego rola została ograniczona, nadal daje
-  się odczytać przez publiczną ścieżkę, która nie sprawdza żadnego administratora.
+  Publiczny adres URL, który administrator uzyskał, zanim jego rola została ograniczona —
+  skopiował go wtedy albo dostał wtedy przy utworzeniu feedu lub wymianie linku — nadal daje się
+  odczytać przez publiczną ścieżkę, która nie sprawdza żadnego administratora. Żadna odpowiedź
+  panelu nie daje mu już działającego linku.
 - **Żadna kontrolka nie jest wyłączana.** Ekrany nadal oferują *Duplikuj*, *Zastąp link*, *Pobierz
   plik* i *Zapisz ustawienia dostarczania*, a serwer ich odmawia. *Pobierz plik* to zwykły link,
   więc otwiera odmowę jako stronę JSON.
 - Administratorzy bez ograniczeń, a gdy `product_visibility_rules` jest nieobecny, wyłączony lub
   przełączony na wyłączony — wszyscy, nie dostają odmowy.
+
+Poza odmowami ograniczony administrator mniej **odczytuje**. Nic z tego nie jest odmową, żadne
+uprawnienie się nie zmienia, a administratorzy bez ograniczeń dostają każdą odpowiedź jak dotąd:
+
+- **Link jest maskowany.** Lista feedów, szczegóły, edycja (`PATCH …/:id`) i unieważnienie linku
+  zwracają `token` feedu z `url` zbudowanym z początku tokena, po którym następuje `…` — postaci,
+  która niczego nie udostępnia — oraz z `urlIsLive: false`: w tym samym kształcie co link wydany,
+  zanim platforma potrafiła go zapisać w sposób odczytywalny. `prefix`, `rotatedAt` i `revokedAt`
+  są takie jak zapisane; unieważniony feed nadal zwraca `url: null`. Karta **Feed link** pokazuje
+  początek bez przycisku kopiowania i tekst napisany dla wcześnie wydanych linków, który każe
+  zastąpić link. Dla ograniczonego administratora ten tekst nie jest trafny, a *Zastąp link* jest
+  odrzucane; na razie jest to akceptowane. Sam link nadal działa dla dostawców, którzy go pobierają,
+  i nic nie jest unieważniane.
+- **Podglądy pokazują tylko produkty, które może widzieć.** Podgląd szablonu
+  (`POST /api/v1/admin/feed-previews/template`) odpowiada na ukryty produkt dokładnie tak jak na
+  identyfikator produktu, który nie istnieje (`404`, „Product not found.”), a na ukryty wariant
+  wskazany identyfikatorem — jak na identyfikator wariantu, który nie istnieje („Product variant not
+  found.”). Bez wskazanego wariantu nigdy nie wybiera ukrytego, a produkt bez widocznego wariantu
+  dostaje odpowiedź „nie znaleziono”. Podgląd wyboru (`POST /api/v1/admin/feed-previews/selection`)
+  liczy w `matchedCount` i pokazuje w próbce tylko widoczne produkty. Generowania feedu i jego plik
+  się nie zmieniają.
+- **Problemy generowania zawierają tylko jego widoczne produkty.** Lista problemów
+  (`GET …/:id/runs/:runId/issues`) i jej eksport CSV (`GET …/issues/export`) zachowują wiersze
+  produktów i wariantów, które administrator może widzieć, oraz wiersze, które nie wskazują
+  produktu. Wiersz ukrytego produktu lub wariantu albo takiego, który już nie istnieje, jest
+  pomijany. Filtry ważności i powodu oraz limit strony dotyczą wierszy, które zostają.
+- **Liczniki generowania pozostają liczbami całego wyboru.** Liczniki generowania — rozważone,
+  wysłane, pominięte i ostrzeżenia — jego przepełnienie listy problemów i liczba opublikowanych
+  pozycji feedu są pokazywane tak, jak zapisało je generowanie, każdemu administratorowi. Mówią
+  ograniczonemu administratorowi, ilu produktów wyboru nie widzi, ale nie których; jest to
+  akceptowane.
+
+Błąd odczytu widoczności administratora kończy żądanie błędem (`5xx`); nigdy nie daje w odpowiedzi
+działającego linku ani niezawężonej listy.
 
 Strona modułu reguł widoczności produktów wymienia każdą powierzchnię panelu, którą zawęża, odrzuca
 lub akceptuje.

@@ -332,7 +332,7 @@ istnieje** — ten sam status, ten sam kod błędu — nigdy jako „zabronione�
 | Każda ścieżka adresowana identyfikatorem produktu — szczegóły, zasoby podrzędne, aktualizacja, archiwizacja, przywrócenie, duplikowanie, ukryty wariant widocznego produktu; także produkt usunięty miękko, który reguły ukrywają | **Nieistniejący** | ukryty musi wyglądać jak nieistniejący |
 | Szczegóły i aktualizacja produktu w panelu z `?extensions=<moduł,…>` (`extensions` w odpowiedzi) | **Nieistniejący** dla ukrytego produktu: `404 PRODUCT_NOT_FOUND`, zanim parametr zostanie odczytany i zanim zadziała jakikolwiek loader — to samo `404` co dla nieistniejącego identyfikatora, niezależnie od listy. Niepoprawna lista (`400 VALIDATION_FAILED`) oraz, przy aktualizacji, klucz `extensions` w treści żądania, którego nie obsługuje żaden moduł (`422 COMMAND_EXTENSION_UNCLAIMED`), lub pole ceny (`400 PRICE_SET_IN_PRICE_BOOKS`) są odrzucane tylko dla produktu, który użytkownik widzi. Dla widocznego produktu wartości zwracają tylko loadery `adminReads` zarejestrowane na produkcie i tylko dla identyfikatora tego produktu | ukryty musi wyglądać jak nieistniejący; wartości modułu to dane produktu |
 | Zapis widocznego produktu z wariantami, których użytkownik nie widzi | te warianty zostają bez zmian | użytkownik ich nie widział |
-| Aktualizacja zbiorcza | ukryte identyfikatory traktowane jak nieistniejące; zadanie w kolejce sprawdza każdy produkt dla zlecającego przy zapisie | jak wyżej |
+| Aktualizacja zbiorcza | ukryte identyfikatory traktowane jak nieistniejące; widoczność jest sprawdzana ponownie przy zapisie każdego produktu, wewnątrz jego transakcji, gdy zapis ją ma, więc produkt ukryty między sprawdzeniem a zapisem jest pomijany jak nieznaleziony i nic z niego nie jest zapisywane; dotyczy to także zadania w kolejce, dla zlecającego | jak wyżej |
 | Operacje zbiorcze: lista, szczegóły, cofnięcie | tylko operacje, których wybór nie zawiera ukrytego produktu; cofnięcie innej odpowiada „nie znaleziono” | operacja wymienia swoje produkty |
 | Powiązania, elementy grupowane, opcje zestawu widocznego produktu | ukryte cele **pominięte**; wskazanie takiego odpowiada „nie znaleziono” | jak wyżej |
 | `productCount` zestawu atrybutów (lista i szczegóły); użycie atrybutu i podgląd zmiany zakresu | **Zawężane** liczniki | żadna odpowiedź nie liczy ukrytych produktów |
@@ -365,7 +365,10 @@ istnieje** — ten sam status, ten sam kod błędu — nigdy jako „zabronione�
 | Produkt, który tylko reguła witryny trzyma poza kanałem zamówienia: tworzenie zamówienia w panelu i jego podgląd, ponowienie zamówienia i klonowanie do zapytania ofertowego przez operatora | **Akceptowany** dla administratora, który może widzieć produkt (zob. [Ścieżki zakupu zespołu sprzedaży](#sales-team-paths)) | zespół sprzedaży sprzedaje to, czego sklep nie pokazuje |
 | Wiersze listy produktów, szczegóły produktu i wiersze oferty w panelu | zawierają `noFixedPrice: true` dla produktu, który użytkownik widzi tylko przy cenie 0 (zob. [Oznaczenie „brak ustalonej ceny”](#no-fixed-price)) | mówi użytkownikowi, że produkt nie ma dla niego ustalonej ceny |
 | Feedy produktowe: tworzenie, duplikowanie, wymiana tokena, pobranie pliku (opublikowanego pliku i pliku z generowania), zmiana celu dostarczania | **Odrzucane** kodem `403` (zob. [Odmowy dla ograniczonego administratora](#restricted-refusals)) | plik feedu zawiera każdy produkt jego wyboru, razem z cenami, niezależnie od kategorii użytkownika |
-| Feedy produktowe: edycja, generowanie, usunięcie, unieważnienie tokena, generowania, szablony, mapowania kategorii; z dostarczania odczyt, lista prób i usunięcie celu | **Akceptowane** | żadna z tych akcji nie przekazuje pliku użytkownikowi |
+| Feedy produktowe: link (`token.url`) w odpowiedziach listy, szczegółów, edycji i unieważnienia tokena | **Maskowany**: początek tokena, a po nim `…`, `urlIsLive: false`; link nadal obsługuje swoich dostawców. Ekran feedu pokazuje wtedy tekst napisany dla wcześnie wydanych linków, który odsyła do *Zastąp link*, akcji odrzucanej: na razie akceptowane | działający link pobrałby cały plik |
+| Feedy produktowe: podgląd szablonu `POST /api/v1/admin/feed-previews/template` i podgląd wyboru `POST /api/v1/admin/feed-previews/selection` | **Zawężane**: ukryty produkt lub wariant ma podgląd jak taki, który nie istnieje; `matchedCount` i próbka zawierają tylko widoczne produkty | renderują lub wymieniają produkty |
+| Feedy produktowe: lista problemów generowania `GET /api/v1/admin/product-feeds/:id/runs/:runId/issues` i jej eksport CSV `…/issues/export` | **Zawężane**: tylko wiersze widocznych produktów i wariantów oraz wiersze, które nie wskazują produktu; filtry i limit dotyczą tego, co zostaje | wymieniają produkty z identyfikatorem, SKU i nazwą |
+| Feedy produktowe: edycja, generowanie, usunięcie, unieważnienie tokena, generowania (z ich licznikami), szablony, mapowania kategorii; z dostarczania odczyt, lista prób i usunięcie celu | **Akceptowane** (edycja i unieważnienie tokena z maskowanym linkiem) | żadna z tych akcji nie przekazuje pliku użytkownikowi |
 | Feedy produktowe: test połączenia dostarczania `POST /api/v1/admin/product-feeds/:id/delivery/test` | **Akceptowany** | sprawdza połączenie i nie dostarcza żadnych danych produktów |
 | Webhooki | **Akceptowane**, bez zmian | przenoszą tylko identyfikatory i SKU, a obejmuje je ostrzeżenie przeglądu o ograniczonych rolach z uprawnieniem `integrations:manage` |
 | Produkty wskazywane i wzmiankowane w CMS, blogu, CRM, projektach, zadaniach | **Akceptowane** | to nie są odczyty produktów w panelu |
@@ -396,6 +399,10 @@ akceptowane:
   sparowany z zapisanym wierszem, którego produkt jest ukryty **i** zarchiwizowany, dostaje
   odpowiedź `409 PRODUCT_ARCHIVED`. Użytkownik ma już ten wiersz, więc odpowiedź mówi mu tylko, że
   jego produkt jest zarchiwizowany.
+- **Liczniki feedu produktowego.** Liczniki generowania — rozważone, wysłane, pominięte i
+  ostrzeżenia — jego przepełnienie listy problemów i liczba opublikowanych pozycji feedu to liczby o
+  całym wyborze feedu, pokazywane bez zmian każdemu użytkownikowi. Mówią ograniczonemu
+  użytkownikowi, ilu produktów wyboru nie widzi, ale nie których.
 - **Produkt usunięty miękko, który reguły użytkownika przepuszczają.** Każda ścieżka oznaczona przez
   katalog jako `ANY` w `BY_ID_ROUTES` (`hidden-product-guard.ts`) nadal działa na usuniętym
   produkcie — duplikowanie, podgląd zmiany zestawu atrybutów, galeria, załączniki, jednostki
@@ -650,6 +657,27 @@ produktu nadal obowiązują. Produkt spoza kanału z każdego innego powodu jest
 
 Gdy moduł jest wyłączony albo reguła została odłączona, kanał nie podlega regule i każda ścieżka
 traktuje taki produkt jak każdy inny produkt spoza kanału.
+
+## Eksploatacja {#operations}
+
+Przebiegi reguły witryny — praca, która dopasowuje przynależność kanału z regułą do jego reguły —
+działają **pojedynczo** we wszystkich procesach w tle. Przebieg trzyma blokadę doradczą
+(advisory lock) PostgreSQL w osobnej transakcji, która przez cały czas trwania przebiegu jest w
+stanie *idle in transaction* i widnieje w `pg_stat_activity` z `application_name`
+`product_visibility_rules:website-rule-pass`.
+
+- Ta transakcja wyłącza `idle_in_transaction_session_timeout`, a w PostgreSQL 17 i nowszym także
+  `transaction_timeout`, **tylko dla siebie**, więc żadne ustawienie serwera nie wymaga zmiany.
+- Pooler lub proxy, który sam kończy bezczynne transakcje (na przykład `idle_transaction_timeout`
+  w PgBouncer), oraz monitoring, który zabija długie sesje *idle in transaction*, powinny ją
+  wyłączyć ze swoich reguł albo uwzględnić najdłuższy przebieg. Używaj poolera w trybie sesji lub
+  transakcji, nie instrukcji: blokadę trzyma transakcja złożona z kilku instrukcji.
+- Jeśli mimo to transakcja zostanie zakończona, poprawność zostaje zachowana: każda partia zapisów
+  przebiegu najpierw sprawdza epokę przebiegu w tabeli `website_rule_pass_epochs`, więc gdy nowszy
+  przebieg przejmie pracę, przerwany przebieg niczego więcej nie zapisuje, a wynik nowszego
+  obowiązuje. Przerwany przebieg jest zapisywany w logu na poziomie `warn` („a newer website rule
+  pass took over while this one ran”, z jego epoką i epoką zastaną), a jego pracę powtarza
+  późniejszy przebieg, co kosztuje czas, a nie dane.
 
 ## Dla autorów modułów i nakładek {#for-module-authors}
 
