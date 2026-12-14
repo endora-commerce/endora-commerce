@@ -249,6 +249,14 @@ describe('summary and languages', () => {
     expect(TranslationSummaryResponseSchema.safeParse(over).success).toBe(false);
   });
 
+  it('summary: names each module it lists, by id (issue #2480)', () => {
+    const summary = { data: { languages: [], moduleNames: { carts: 'Koszyki', catalog: 'Katalog' } } };
+    expect(TranslationSummaryResponseSchema.parse(summary).data).toMatchObject({
+      moduleNames: { carts: 'Koszyki', catalog: 'Katalog' },
+    });
+    expect(TranslationSummaryResponseSchema.safeParse({ data: { languages: [] } }).success).toBe(false);
+  });
+
   it('languages: code, native label, shipped, completeness', () => {
     const response = {
       data: [

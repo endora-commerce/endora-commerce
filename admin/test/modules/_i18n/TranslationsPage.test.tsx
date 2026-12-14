@@ -144,6 +144,17 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
     await waitFor(() => expect(lastQuery()).toMatchObject({ filter: 'source:overlay' }));
   });
 
+  // Issue #2480 — the names come with the summary, which the screen's own read code serves.
+  it('names the modules for a role holding translations:read alone', async () => {
+    summarySpy.mockResolvedValue({ ...SUMMARY, moduleNames: { quote_requests: 'Zapytania ofertowe', carts: 'Koszyki' } });
+    renderPage(['translations:read']);
+    const filter = await screen.findByRole('combobox', { name: 'Module' });
+    await waitFor(() => expect(within(filter).getByRole('option', { name: 'Zapytania ofertowe' })).toBeTruthy());
+    expect(within(filter).getByRole('option', { name: 'Koszyki' })).toBeTruthy();
+    expect(within(filter).queryByRole('option', { name: 'quote_requests' })).toBeNull();
+    expect(moduleNamesSpy).not.toHaveBeenCalled();
+  });
+
   it('offers every translation language with its native label and completeness (FR-010, FR-012)', async () => {
     renderPage();
     const picker = await screen.findByRole('combobox', { name: 'Language' });
