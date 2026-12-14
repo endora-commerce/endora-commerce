@@ -128,6 +128,7 @@ describe('composition shutdown — workers drain before the container disposes',
 
     const dispose = createCompositionDispose({
       workers: () => workers,
+      eventBus: new EventBus(),
       unsubscribes: sink.unsubscribes,
       container,
       afterContainer: async () => {},
@@ -146,6 +147,7 @@ describe('composition shutdown — workers drain before the container disposes',
     const fake = fakeWorker();
     const dispose = createCompositionDispose({
       workers: () => [fake.worker],
+      eventBus: new EventBus(),
       unsubscribes: [unsubscribe],
       container,
       afterContainer,
@@ -170,6 +172,7 @@ describe('composition shutdown — workers drain before the container disposes',
     });
     const dispose = createCompositionDispose({
       workers: () => [fake.worker],
+      eventBus: new EventBus(),
       unsubscribes: [() => order.push('unsubscribe')],
       container,
       afterContainer: async () => {
@@ -179,6 +182,85 @@ describe('composition shutdown — workers drain before the container disposes',
 
     await dispose();
     expect(order).toEqual(['worker.close', 'unsubscribe', 'container.dispose', 'tail']);
+  });
+});
+
+interface HandlerCradle {
+  readonly svc: { record(id: string): void };
+}
+
+describe('composition shutdown — in-flight event handlers finish before the container disposes (issue #2500)', () => {
+  it('lets a running handler resolve a transient registration through the cradle', async () => {
+    registryCache.__setEnabledForTesting([MODULE_ID]);
+    const recorded: string[] = [];
+    const container = createRootContainer();
+    const sink = createModuleRegistrationSink();
+    const eventBus = new EventBus();
+    const ctx = createModuleContext({
+      module: { id: MODULE_ID, version: '1.0.0' },
+      container,
+      eventBus,
+      sink,
+      compositionWorkers: [],
+      log: silent,
+    });
+    ctx.di.register({
+      // Transient, as every port gate is: awilix 14 refuses to build it while
+      // the container is disposing.
+      svc: ctx.asFunction(() => ({ record: (id: string) => recorded.push(id) })).transient(),
+    });
+    let handlerStarted!: () => void;
+    const started = new Promise<void>((resolve) => (handlerStarted = resolve));
+    ctx.subscribe('fixture.happened', async (payload) => {
+      handlerStarted();
+      // Still running when the shutdown starts: the resolution happens a
+      // macrotask later, after `dispose()` has been called.
+      await new Promise<void>((resolve) => setTimeout(resolve, 5));
+      ctx.cradle<HandlerCradle>().svc.record((payload as { eventId: string }).eventId);
+    });
+
+    eventBus.emit('fixture.happened', { eventId: 'evt-1', occurredAt: new Date(0).toISOString() });
+    await started;
+
+    const dispose = createCompositionDispose({
+      workers: () => [],
+      eventBus,
+      unsubscribes: sink.unsubscribes,
+      container,
+      afterContainer: async () => {},
+    });
+
+    await expect(dispose()).resolves.toBeUndefined();
+    expect(recorded).toEqual(['evt-1']);
+  });
+
+  it('drains the workers, then the event bus, then unsubscribes and disposes the container', async () => {
+    const container = createRootContainer();
+    const order: string[] = [];
+    const fake = fakeWorker();
+    fake.close.mockImplementation(async () => {
+      order.push('worker.close');
+    });
+    const eventBus = new EventBus();
+    vi.spyOn(eventBus, 'drain').mockImplementation(async () => {
+      order.push('eventBus.drain');
+      return { drained: true, stillRunning: [] };
+    });
+    vi.spyOn(container, 'dispose').mockImplementation(async () => {
+      order.push('container.dispose');
+    });
+    const dispose = createCompositionDispose({
+      workers: () => [fake.worker],
+      eventBus,
+      unsubscribes: [() => order.push('unsubscribe')],
+      container,
+      afterContainer: async () => {
+        order.push('tail');
+      },
+    });
+
+    await dispose();
+    expect(order).toEqual(['worker.close', 'eventBus.drain', 'unsubscribe', 'container.dispose', 'tail']);
   });
 });
 
