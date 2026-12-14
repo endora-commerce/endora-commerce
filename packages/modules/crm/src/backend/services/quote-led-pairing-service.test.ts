@@ -95,6 +95,20 @@ describe('quote-led pairing — a failed create', () => {
     expect(run.error).toHaveBeenCalledWith(expect.objectContaining({ quoteRequestId: QUOTE.id, err: thrown }), expect.any(String));
   });
 
+  it('schedules the next attempt no earlier than a floor the caller sets (a timed-out create)', async () => {
+    const run = service([[{ attempts: 1, first_failed_at: null, state: 'pending' }], []]);
+    expect(
+      await run.pairing.recordFailure(QUOTE.id, new Error('timeout'), { attemptCounted: true, minBackoffMs: 120_000 }),
+    ).toEqual({ state: 'failed', attempts: 1 });
+    expect(run.statements[1]!.params[6]).toEqual(new Date(NOW.getTime() + 120_000));
+  });
+
+  it('keeps the longer backoff when it exceeds the floor', async () => {
+    const run = service([[{ attempts: 5, first_failed_at: NOW, state: 'failed' }], []]);
+    await run.pairing.recordFailure(QUOTE.id, new Error('timeout'), { attemptCounted: true, minBackoffMs: 120_000 });
+    expect(run.statements[1]!.params[6]).toEqual(new Date(NOW.getTime() + pairingBackoffMs(5)));
+  });
+
   it('abandons the row at the tenth attempt', async () => {
     const run = service([[{ attempts: PAIRING_MAX_ATTEMPTS - 1, first_failed_at: NOW, state: 'failed' }], []]);
     expect(await run.pairing.recordFailure(QUOTE.id, new Error('again'))).toEqual({

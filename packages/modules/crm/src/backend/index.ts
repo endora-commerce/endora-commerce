@@ -235,6 +235,9 @@ interface CrmCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  // `specs/209-quote-led-crm/` research R-02 — the mode, read per use. The quote-led subscribers
+  // ask it before they open a system scope, so a mode-off install records no scope per event.
+  const quoteLedModeOn = (): Promise<boolean> => isQuoteLedMode(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'));
   // `specs/209-quote-led-crm/` research R-10 — the operator acts quote-led mode refuses, asked by
   // the services' operator methods (the routes and `opportunityCommandPort` alike).
   const crmQuoteLedGuard = new QuoteLedGuard(
@@ -769,6 +772,9 @@ export function registerModule(ctx: ModuleContext): void {
   // failure is logged in full and not rethrown: the sweep's catch-up applies what it owed.
   async function quoteTrigger(kind: QuoteEventKind, quoteRequestId: string): Promise<void> {
     try {
+      // Asked before the scope, as the sweep's probe does: with the mode off a quote event opens
+      // no system scope, so it writes no escape-hatch audit record (review 2026-12-12).
+      if (!(await quoteLedModeOn())) return;
       await enterSystemScope('crm: a quote trigger', async () => {
         const cradle = ctx.cradle<CrmCradle & ValueCradle & QuoteLedCradle>();
         await cradle.crmQuoteTriggerService.onQuoteEvent(kind, quoteRequestId, async () =>
@@ -1008,6 +1014,8 @@ export function registerModule(ctx: ModuleContext): void {
   // sweep's reconcile catches it up.
   async function followQuote(quoteRequestId: string, reason: string): Promise<void> {
     try {
+      // Mode off: nothing, not even a system scope (and its audit record) — asked before it.
+      if (!(await quoteLedModeOn())) return;
       await enterSystemScope(reason, () =>
         ctx.cradle<QuoteLedCradle>().crmQuoteLedReconcileService.reconcile(quoteRequestId, quoteLedSystem),
       );
@@ -1052,6 +1060,8 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.subscribe(RFQ_RESUBMITTED_EVENT, async (payload) => {
     const quoteRequestId = readEventId(payload, 'rfqId');
     if (!quoteRequestId) return;
+    // Quote-led only: with the mode off no system scope is opened (the service asks again inside).
+    if (!(await quoteLedModeOn())) return;
     await enterSystemScope('crm: a quote request was submitted again', () =>
       ctx.cradle<PlacedDocumentsCradle>().crmOpportunityAutoCreateService.onQuoteRequestResubmitted(quoteRequestId),
     );

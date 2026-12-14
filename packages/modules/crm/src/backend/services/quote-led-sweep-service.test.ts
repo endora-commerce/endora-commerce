@@ -3,6 +3,7 @@ import { PAIRING_MAX_ATTEMPTS } from './quote-led-pairing-service.js';
 import {
   LAST_ERROR_PURGE_BATCH,
   QuoteLedSweepService,
+  SWEEP_LEASE_SECONDS,
   SWEEP_MAX_ROWS,
   claimNextPairingCommand,
   purgeExpiredPairingErrorsCommand,
@@ -89,7 +90,12 @@ describe('quote-led sweep — retry branch', () => {
   it('bounds each create and records a timeout as a failure already counted', async () => {
     const { service, pairing } = sweep({ mode: true, rows: [row()], retry: () => new Promise(() => undefined), timeoutMs: 10 });
     await service.retryDue();
-    expect(pairing.recordFailure).toHaveBeenCalledWith('q', expect.any(Error), { attemptCounted: true });
+    // Review (2026-12-12): the create may still be running, so the row stays hidden from the next
+    // claim for at least the lease — a 30 s backoff would let a second tick run it concurrently.
+    expect(pairing.recordFailure).toHaveBeenCalledWith('q', expect.any(Error), {
+      attemptCounted: true,
+      minBackoffMs: SWEEP_LEASE_SECONDS * 1000,
+    });
   });
 });
 

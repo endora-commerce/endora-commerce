@@ -170,7 +170,8 @@ export class QuoteLedSweepService {
   async #runBounded(row: ClaimedPairing): Promise<void> {
     const timeoutMs = this.deps.timeoutMs ?? SWEEP_ROW_TIMEOUT_MS;
     let timer: NodeJS.Timeout | undefined;
-    const fail = (error: unknown) => this.deps.pairing.recordFailure(row.id, error, { attemptCounted: true });
+    const fail = (error: unknown, options: { minBackoffMs?: number } = {}) =>
+      this.deps.pairing.recordFailure(row.id, error, { attemptCounted: true, ...options });
     const run: Promise<{ outcome: AutoCreateOutcome } | { error: unknown }> = Promise.resolve()
       .then(() => this.deps.retry(row.id, row.organizationId))
       .then(
@@ -183,7 +184,11 @@ export class QuoteLedSweepService {
     try {
       const result = await Promise.race([run, deadline]);
       if (result === 'timeout') {
-        await fail(new Error(`crm: creating the opportunity of quote ${row.id} took longer than ${timeoutMs} ms`));
+        // The create may still be running: the next attempt waits at least the lease, so no later
+        // tick claims the row while this one may yet write it (review 2026-12-12).
+        await fail(new Error(`crm: creating the opportunity of quote ${row.id} took longer than ${timeoutMs} ms`), {
+          minBackoffMs: SWEEP_LEASE_SECONDS * 1000,
+        });
         // Not awaited: the pass goes on; a late throw still reaches the row and the log.
         void run.then(async (late) => {
           if (!('error' in late)) return;

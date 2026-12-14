@@ -134,7 +134,11 @@ export class QuoteLedPairingService {
   async recordFailure(
     quoteRequestId: string,
     error: unknown,
-    options: { attemptCounted?: boolean } = {},
+    options: {
+      attemptCounted?: boolean;
+      /** The earliest the next attempt may be — the sweep's lease, for a create that timed out but may still run. */
+      minBackoffMs?: number;
+    } = {},
   ): Promise<FailureOutcome | null> {
     const now = this.#now();
     const columns = pairingErrorColumns(error);
@@ -165,7 +169,7 @@ export class QuoteLedPairingService {
             columns.code,
             columns.message,
             firstFailedAt,
-            exhausted ? null : new Date(now.getTime() + pairingBackoffMs(attempts)),
+            exhausted ? null : new Date(now.getTime() + Math.max(pairingBackoffMs(attempts), options.minBackoffMs ?? 0)),
             quoteRequestId,
           ],
         );

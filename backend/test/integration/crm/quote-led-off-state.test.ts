@@ -22,6 +22,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { TEST_ADMIN_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { setEscapeHatchAuditSink, type EscapeHatchAuditRecord } from '../../../src/tenancy/escape-hatch.js';
 import { CustomerAccount, Webhook } from '../../helpers/package-entities.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import type { WebhookJobData } from '../../../../packages/modules/webhooks/src/backend/services/webhook-queue.js';
@@ -262,6 +263,35 @@ describe('crm quote-led mode off — today’s behaviour (FR-003, US5 1)', () =>
     expect(await pairingRows()).toBe(0);
     expect(await outcomeRows()).toBe(0);
     expect(await triggerMoves()).toBe(0);
+  });
+
+  it('the quote events open no quote-led system scope, so they write no escape-hatch audit record (review 2026-12-12)', async () => {
+    const records: EscapeHatchAuditRecord[] = [];
+    const previous = setEscapeHatchAuditSink((record) => {
+      records.push(record);
+      previous(record);
+    });
+    try {
+      const draft = await adminDraft();
+      await share(draft);
+      await assign(draft, rep.adminUserId);
+      await changeContact(draft);
+      // A modified (`rfq.modified.v1`), rejected and resubmitted quote: the value events and `rfq.resubmitted.v1`.
+      await resubmitted();
+    } finally {
+      setEscapeHatchAuditSink(previous);
+    }
+    const quoteLedReasons = records
+      .map((record) => record.reason)
+      .filter(
+        (reason) =>
+          reason === 'crm: a quote trigger' ||
+          reason.startsWith('crm: an opportunity follows') ||
+          reason === 'crm: a quote request was submitted again',
+      );
+    expect(quoteLedReasons).toEqual([]);
+    // The positive control: the classic value subscriber still opens its scope for the same events.
+    expect(records.map((record) => record.reason)).toContain('crm: value follows a quote request');
   });
 
   describe('with crm.auto_create_from_quote_requests on — as auto-create.test.ts expects', () => {
