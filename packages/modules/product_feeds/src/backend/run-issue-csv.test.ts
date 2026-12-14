@@ -102,3 +102,64 @@ describe('run issues CSV — narrowed for a restricted administrator (spec 202 F
     expect(find.mock.calls[1]![1]).toEqual({ feedRunId: 'run-1', id: { $gt: 'h0499' } });
   });
 });
+
+/**
+ * `specs/202-product-visibility-rules/` T166 / T167 (QA W1, review round 1 addendum 3) — the export
+ * after its headers: a narrowing read that fails on a later page must not end the file cleanly, and
+ * the keyset paging holds at its boundaries.
+ */
+describe('run issues CSV — a failure after the first page (spec 202 T166)', () => {
+  const pageOf = (prefix: string, n: number, productId: string) =>
+    Array.from({ length: n }, (_, i) => issue(`${prefix}${String(i).padStart(4, '0')}`, productId));
+
+  it('a narrow that rejects on the second page ⇒ the stream rejects with that error; no hidden row was emitted', async () => {
+    const rows = [...pageOf('a', 500, 'p-visible'), ...pageOf('b', 10, 'p-hidden')];
+    const { em } = emPaging(rows);
+    const failure = new Error('visibility read failed');
+    let calls = 0;
+    const narrow = vi.fn(async (page: FeedRunIssue[]) => {
+      calls += 1;
+      if (calls === 2) throw failure;
+      return page.filter((r) => r.productId !== 'p-hidden');
+    });
+    const chunks: string[] = [];
+    const consume = async () => {
+      for await (const chunk of streamIssueCsv(em, 'run-1', narrow)) chunks.push(chunk);
+    };
+    await expect(consume()).rejects.toBe(failure);
+    const out = chunks.join('');
+    expect(out.startsWith(HEADER)).toBe(true);
+    expect(out).not.toContain('p-hidden');
+    expect(out.split('\n').filter((line) => line.includes('p-visible'))).toHaveLength(500);
+  });
+});
+
+describe('run issues CSV — keyset page boundaries (spec 202 T167)', () => {
+  const rowsOf = (n: number, hidden: (i: number) => boolean = () => false) =>
+    Array.from({ length: n }, (_, i) => issue(`r${String(i).padStart(5, '0')}`, hidden(i) ? 'p-hidden' : 'p-visible'));
+  const narrow = async (page: FeedRunIssue[]) => page.filter((r) => r.productId !== 'p-hidden');
+  const dataLines = (csv: string) => csv.split('\n').slice(1).filter((line) => line !== '');
+
+  it('exactly 500 rows: one full page, one empty read, every row once', async () => {
+    const { em, find } = emPaging(rowsOf(500));
+    const csv = await drain(streamIssueCsv(em, 'run-1', null));
+    expect(dataLines(csv)).toHaveLength(500);
+    expect(find).toHaveBeenCalledTimes(2);
+  });
+
+  it('501 rows: two pages, the last of one row, every row once', async () => {
+    const { em, find } = emPaging(rowsOf(501));
+    const csv = await drain(streamIssueCsv(em, 'run-1', narrow));
+    expect(dataLines(csv)).toHaveLength(501);
+    expect(new Set(dataLines(csv)).size).toBe(501);
+    expect(find).toHaveBeenCalledTimes(2);
+    expect(find.mock.calls[1]![1]).toEqual({ feedRunId: 'run-1', id: { $gt: 'r00499' } });
+  });
+
+  it('an all-hidden first page and a visible row on the third: the export walks on', async () => {
+    const { em, find } = emPaging(rowsOf(1_001, (i) => i < 1_000));
+    const csv = await drain(streamIssueCsv(em, 'run-1', narrow));
+    expect(dataLines(csv)).toEqual(['skip,missing_price,SKU-r01000,p-visible,,,']);
+    expect(find).toHaveBeenCalledTimes(3);
+  });
+});

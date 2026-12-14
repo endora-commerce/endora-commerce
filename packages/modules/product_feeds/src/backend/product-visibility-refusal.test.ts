@@ -203,4 +203,30 @@ describe('product feed viewer (spec 202 FR-105 – FR-107)', () => {
     const { viewer, request } = viewerWith({ restricted: true, narrower: failure });
     await expect(viewer.narrowerFor(request)).rejects.toBe(failure);
   });
+
+  // Spec 202 T162 (FR-109, D31) — the recorded counts.
+  it("countsViewFor: restricted ⇒ 'withheld', unrestricted ⇒ 'shown', one read per call", async () => {
+    const restricted = viewerWith({ restricted: true });
+    await expect(restricted.viewer.countsViewFor(restricted.request)).resolves.toBe('withheld');
+    expect(restricted.isRestricted).toHaveBeenCalledTimes(1);
+    expect(restricted.isRestricted).toHaveBeenCalledWith(ADMIN_ID);
+    const unrestricted = viewerWith({ restricted: false });
+    await expect(unrestricted.viewer.countsViewFor(unrestricted.request)).resolves.toBe('shown');
+  });
+
+  it('feedViewFor answers the link and the counts from one read', async () => {
+    const restricted = viewerWith({ restricted: true });
+    await expect(restricted.viewer.feedViewFor(restricted.request)).resolves.toEqual({ link: 'masked', counts: 'withheld' });
+    expect(restricted.isRestricted).toHaveBeenCalledTimes(1);
+    const unrestricted = viewerWith({ restricted: false });
+    await expect(unrestricted.viewer.feedViewFor(unrestricted.request)).resolves.toEqual({ link: 'live', counts: 'shown' });
+    expect(unrestricted.isRestricted).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reader that rejects ⇒ countsViewFor and feedViewFor reject with that error, not caught (TM-22)', async () => {
+    const failure = new Error('scope read failed');
+    const { viewer, request } = viewerWith({ restricted: failure });
+    await expect(viewer.countsViewFor(request)).rejects.toBe(failure);
+    await expect(viewer.feedViewFor(request)).rejects.toBe(failure);
+  });
 });

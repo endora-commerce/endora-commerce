@@ -208,6 +208,16 @@ describe('template preview — narrowed by the acting administrator’s visibili
     });
   });
 
+  it('null ⇒ the variant id is compared exactly, as before: one named in upper case answers as an unknown variant (T168, SC-003)', async () => {
+    const { service } = build();
+    expect(shape(await failure(service.preview(request(VISIBLE, V_VISIBLE_2.toUpperCase()), null)))).toEqual({
+      status: 404,
+      code: 'NOT_FOUND',
+      message: 'Product variant not found.',
+      details: null,
+    });
+  });
+
   it('a narrower that rejects ⇒ its own error, not caught (TM-22)', async () => {
     const { service } = build();
     const boom = new Error('scope read failed');

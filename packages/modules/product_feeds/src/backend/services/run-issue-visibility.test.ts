@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CatalogProductRecord, CatalogProductVariantRecord } from '@endora-commerce/contracts';
 import type { ProductFeedVisibilityNarrower } from '../product-visibility-refusal.js';
-import { collectVisibleIssues, keepVisibleIssues, type RunIssueCatalog } from './run-issue-visibility.js';
+import { collectVisibleIssues, keepVisibleIssues, RUN_ISSUE_WALK_MAX_ROWS, type RunIssueCatalog } from './run-issue-visibility.js';
 
 /**
  * `specs/202-product-visibility-rules/` T152 (FR-107, D30, FR-023, R9-W2, R9-N3) — which of a run's
@@ -179,5 +179,50 @@ describe('collectVisibleIssues — the narrowed walk of the issue list (spec 202
       [500, 500],
       [1_000, 500],
     ]);
+  });
+
+  // Spec 202 T167 (review round 1 addendum 3) — the page boundaries and the walk's bound.
+  it('exactly 500 rows, all visible, limit 200: one read, the first 200', async () => {
+    const { fetchPage, keep } = source(500, () => false);
+    const kept = await collectVisibleIssues({ fetchPage, keep, limit: 200 });
+    expect(kept.map((r) => r.i)).toEqual(Array.from({ length: 200 }, (_, i) => i));
+    expect(fetchPage.mock.calls).toEqual([[0, 500]]);
+  });
+
+  it('exactly 500 rows, all hidden: a full page is not the end, one more read finds nothing', async () => {
+    const { fetchPage, keep } = source(500, () => true);
+    await expect(collectVisibleIssues({ fetchPage, keep, limit: 50 })).resolves.toEqual([]);
+    expect(fetchPage.mock.calls).toEqual([
+      [0, 500],
+      [500, 500],
+    ]);
+  });
+
+  it('501 rows, the only visible one the 501st: found on the second page', async () => {
+    const { fetchPage, keep } = source(501, (i) => i !== 500);
+    const kept = await collectVisibleIssues({ fetchPage, keep, limit: 50 });
+    expect(kept.map((r) => r.i)).toEqual([500]);
+    expect(fetchPage.mock.calls).toEqual([
+      [0, 500],
+      [500, 500],
+    ]);
+  });
+
+  it('the limit applies after narrowing: every other row hidden, limit 200 ⇒ the first 200 visible', async () => {
+    const { fetchPage, keep } = source(1_000, (i) => i % 2 === 0);
+    const kept = await collectVisibleIssues({ fetchPage, keep, limit: 200 });
+    expect(kept).toHaveLength(200);
+    expect(kept.every((r) => !r.hidden)).toBe(true);
+    expect(kept.map((r) => r.i)).toEqual(Array.from({ length: 200 }, (_, k) => 2 * k + 1));
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it(`reads at most RUN_ISSUE_WALK_MAX_ROWS rows, whatever the recorded issues (the cap setting has no maximum)`, async () => {
+    expect(RUN_ISSUE_WALK_MAX_ROWS).toBe(20_000);
+    const { fetchPage, keep } = source(RUN_ISSUE_WALK_MAX_ROWS + 1_000, (i) => i < RUN_ISSUE_WALK_MAX_ROWS);
+    await expect(collectVisibleIssues({ fetchPage, keep, limit: 50 })).resolves.toEqual([]);
+    expect(fetchPage).toHaveBeenCalledTimes(RUN_ISSUE_WALK_MAX_ROWS / 500);
+    const read = fetchPage.mock.calls.reduce((sum, [, limit]) => sum + limit, 0);
+    expect(read).toBe(RUN_ISSUE_WALK_MAX_ROWS);
   });
 });

@@ -42,8 +42,6 @@ const REFUSED: Array<{ method: 'GET' | 'HEAD' | 'POST' | 'PUT'; url: string; cod
 const UNGUARDED: Array<{ method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; url: string; payload?: unknown }> = [
   { method: 'DELETE', url: `${BASE}/${FEED}` },
   { method: 'POST', url: `${BASE}/${FEED}/generate` },
-  { method: 'GET', url: `${BASE}/${FEED}/runs` },
-  { method: 'GET', url: `${BASE}/${FEED}/runs/${RUN}` },
   { method: 'GET', url: `${BASE}/${FEED}/delivery` },
   { method: 'DELETE', url: `${BASE}/${FEED}/delivery` },
   { method: 'GET', url: `${BASE}/${FEED}/delivery/attempts` },
@@ -60,6 +58,15 @@ const LINK_VIEW: Array<{ method: 'GET' | 'POST' | 'PATCH'; url: string; payload?
   { method: 'GET', url: `${BASE}/not-a-uuid` },
   { method: 'PATCH', url: `${BASE}/${FEED}`, payload: { name: 42 } },
   { method: 'POST', url: `${BASE}/not-a-uuid/token/revoke` },
+];
+
+/**
+ * T162 (FR-109, D31) — the run reads that carry recorded counts ask the viewer too. Malformed on
+ * purpose, as above.
+ */
+const COUNTS_VIEW: Array<{ method: 'GET'; url: string }> = [
+  { method: 'GET', url: `${BASE}/not-a-uuid/runs?limit=nope` },
+  { method: 'GET', url: `${BASE}/not-a-uuid/runs/not-a-uuid` },
 ];
 
 /** Create and duplicate ask too, after the refusal let an unrestricted administrator through. */
@@ -272,6 +279,33 @@ describe('product feed routes — where the restricted-visibility refusal sits (
     it('a viewer that rejects ⇒ 5xx before the params, the body or any dependency (TM-22: not caught)', async () => {
       const { app: server, used } = await appFor(false, { restricted: new Error('scope read failed') });
       for (const route of [...LINK_VIEW, ...LINK_VIEW_AFTER_REFUSAL]) {
+        const res = await inject(server, route);
+        const label = `${route.method} ${route.url}`;
+        expect(res.statusCode, `${label}: ${res.body}`).toBeGreaterThanOrEqual(500);
+        expect(res.body, label).not.toContain('VALIDATION_FAILED');
+      }
+      expect(used).toEqual([]);
+    });
+  });
+
+  describe('the recorded counts (FR-109, D31)', () => {
+    it.each([true, false])('restricted=%s: the runs list and the run detail ask the viewer once, first in the handler, and never refuse', async (restricted) => {
+      const { app: server, order, events } = await appFor(restricted);
+      for (const route of COUNTS_VIEW) {
+        order.length = 0;
+        events.length = 0;
+        const res = await inject(server, route);
+        const label = `${route.method} ${route.url}`;
+        expect(res.body, label).not.toContain('product_visibility_restricted');
+        expect(order, label).not.toContain('isRestricted');
+        expect(events[0], label).toBe('viewer.isRestricted');
+        expect(events.filter((e) => e.startsWith('viewer.')), label).toEqual(['viewer.isRestricted']);
+      }
+    });
+
+    it('a viewer that rejects ⇒ 5xx before the params or any dependency (TM-22: not caught)', async () => {
+      const { app: server, used } = await appFor(false, { restricted: new Error('scope read failed') });
+      for (const route of COUNTS_VIEW) {
         const res = await inject(server, route);
         const label = `${route.method} ${route.url}`;
         expect(res.statusCode, `${label}: ${res.body}`).toBeGreaterThanOrEqual(500);

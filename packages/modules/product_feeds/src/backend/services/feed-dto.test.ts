@@ -64,7 +64,7 @@ const tokenOf = (dto: Record<string, unknown>) => dto['token'] as FeedDtoTokenVi
 describe('toFeedDto — the token view (spec 202 FR-105)', () => {
   it("'masked' on a live, recoverable token answers the early-token shape and never decrypts", () => {
     const service = feeds();
-    const dto = toFeedDto(row(feed()), service, 'masked');
+    const dto = toFeedDto(row(feed()), service, 'masked', 'shown');
     expect(tokenOf(dto)).toEqual({
       prefix: PREFIX,
       rotatedAt: ROTATED_AT.toISOString(),
@@ -78,7 +78,7 @@ describe('toFeedDto — the token view (spec 202 FR-105)', () => {
 
   it("'live' answers today's working link", () => {
     const service = feeds();
-    const dto = toFeedDto(row(feed()), service, 'live');
+    const dto = toFeedDto(row(feed()), service, 'live', 'shown');
     expect(tokenOf(dto)).toEqual({
       prefix: PREFIX,
       rotatedAt: ROTATED_AT.toISOString(),
@@ -90,14 +90,14 @@ describe('toFeedDto — the token view (spec 202 FR-105)', () => {
   });
 
   it("'live' on a token that is not recoverable answers the masked form, as today (pin)", () => {
-    const dto = toFeedDto(row(feed()), feeds(null), 'live');
+    const dto = toFeedDto(row(feed()), feeds(null), 'live', 'shown');
     expect(tokenOf(dto).url).toBe(`https://shop.example/api/v1/public/product-feeds/${PREFIX}…`);
     expect(tokenOf(dto).urlIsLive).toBe(false);
   });
 
   it.each(['live', 'masked'] as const)("a revoked token answers url null for '%s' (pin)", (link) => {
     const service = feeds();
-    const dto = toFeedDto(row(feed({ tokenRevokedAt: REVOKED_AT })), service, link);
+    const dto = toFeedDto(row(feed({ tokenRevokedAt: REVOKED_AT })), service, link, 'shown');
     expect(tokenOf(dto)).toEqual({
       prefix: PREFIX,
       rotatedAt: ROTATED_AT.toISOString(),
@@ -110,7 +110,7 @@ describe('toFeedDto — the token view (spec 202 FR-105)', () => {
 
   it.each(['live', 'masked'] as const)("a token with no prefix answers url null for '%s' (pin)", (link) => {
     const service = feeds();
-    const dto = toFeedDto(row(feed({ tokenPrefix: null })), service, link);
+    const dto = toFeedDto(row(feed({ tokenPrefix: null })), service, link, 'shown');
     expect(tokenOf(dto).url).toBeNull();
     expect(tokenOf(dto).urlIsLive).toBe(false);
     expect(tokenOf(dto).prefix).toBeNull();
@@ -119,14 +119,14 @@ describe('toFeedDto — the token view (spec 202 FR-105)', () => {
 
   it('an absent token answers url null for both (pin)', () => {
     for (const link of ['live', 'masked'] as const) {
-      const dto = toFeedDto(row(feed({ tokenHash: null, tokenPrefix: null, tokenRotatedAt: null })), feeds(), link);
+      const dto = toFeedDto(row(feed({ tokenHash: null, tokenPrefix: null, tokenRotatedAt: null })), feeds(), link, 'shown');
       expect(tokenOf(dto)).toEqual({ prefix: null, rotatedAt: null, revokedAt: null, url: null, urlIsLive: false });
     }
   });
 
   it('every other field is the same for both answers', () => {
-    const live = toFeedDto(row(feed()), feeds(), 'live');
-    const masked = toFeedDto(row(feed()), feeds(), 'masked');
+    const live = toFeedDto(row(feed()), feeds(), 'live', 'shown');
+    const masked = toFeedDto(row(feed()), feeds(), 'masked', 'shown');
     const { token: _live, ...liveRest } = live;
     const { token: _masked, ...maskedRest } = masked;
     expect(maskedRest).toEqual(liveRest);

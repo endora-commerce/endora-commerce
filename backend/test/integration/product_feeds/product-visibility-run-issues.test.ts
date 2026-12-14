@@ -23,7 +23,7 @@ import { ADMIN, call, flagsOf, roleWith, scopePort, settleFlags, type TestRole }
  * soft-deleted product that was priced (and so may still carry a visible flag), and a feed-level row.
  * A restricted administrator gets the visible and feed-level rows only; a fail-closed one the
  * feed-level rows only. Filters and the limit apply after narrowing. The run's recorded counts are
- * the same for every user (accepted oracle). Unrestricted administrators and the module off get every
+ * withheld from the restricted roles (D31, FR-109; amended 2026-12-14, before: an accepted oracle). Unrestricted administrators and the module off get every
  * row.
  */
 
@@ -301,8 +301,8 @@ describe('run issues — narrowed for a restricted administrator (spec 202 T152)
     });
   });
 
-  describe('US5-38 — counts as recorded, and today’s rows for unrestricted callers (pins)', () => {
-    it('run detail, runs list and feed detail answer the recorded counts for every user', async () => {
+  describe('US5-38 — counts as recorded for unrestricted callers, withheld from restricted ones (D31), and today’s rows (pins)', () => {
+    it('run detail, runs list and feed detail answer the recorded counts to the platform administrator and null to the restricted roles', async () => {
       const read = async (cookies: Record<string, string>) => {
         const detail = await get(`${FEEDS}/${feedId}/runs/${runId}`, cookies);
         const list = await get(`${FEEDS}/${feedId}/runs`, cookies);
@@ -324,7 +324,11 @@ describe('run issues — narrowed for a restricted administrator (spec 202 T152)
       const admin = await read(ADMIN);
       expect(admin.detail).toEqual({ consideredCount: 7, emittedCount: 3, skippedCount: 4, warningCount: 2, issueOverflow: true });
       expect(admin.listed).toEqual(admin.detail);
-      for (const [who, role] of restricted()) expect(await read(role.cookies), who).toEqual(admin);
+      const withheld = { consideredCount: null, emittedCount: null, skippedCount: null, warningCount: null, issueOverflow: null };
+      for (const [who, role] of restricted()) {
+        expect(await read(role.cookies), who).toEqual({ detail: withheld, listed: withheld, publishedItemCount: null });
+      }
+      expect(await read(unrestricted.cookies)).toEqual(admin);
     });
 
     it.each([
