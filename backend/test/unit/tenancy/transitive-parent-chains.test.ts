@@ -114,21 +114,36 @@ describe('the committed platform’s transitive tenancy chains', () => {
     // `NewsletterSubscriberConsent` -> `NewsletterSubscriber`, the consents a
     // subscriber gave, one hop to a `customer`-scoped parent owned by the same
     // module, so an Organization merge that re-points the subscriber moves them.
+    // **Four more since issue #2501**: the record-history stores —
+    // `CartAuditEntry` -> `Cart`, `QuoteRequestEvent` and `QuoteRequestRevision`
+    // -> `QuoteRequest`, `OrderComment` -> `Order` — each a record's own
+    // history, one hop to a parent owned by the same module. They were
+    // `@GlobalEntity`, which said "no tenant" of rows that have one.
     expect(transitive.map((meta) => meta.className).sort()).toEqual(
       [
         ...CRM_OPPORTUNITY_CHILDREN,
+        'CartAuditEntry',
         'FormEntryNote',
         'Invoice',
         'InvoiceExternalAttachment',
         'NewsletterSubscriberConsent',
+        'OrderComment',
         'OrderItemGroup',
         'QuoteRequestAccountPolicy',
+        'QuoteRequestEvent',
         'QuoteRequestItemGroup',
+        'QuoteRequestRevision',
       ].sort(),
     );
+    const cartAuditEntry = transitive.find((meta) => meta.className === 'CartAuditEntry');
+    expect(cartAuditEntry).toMatchObject({ parentClassName: 'Cart', fk: 'cartId' });
+    expect(resolveTransitiveParent(cartAuditEntry!)).toMatchObject({ className: 'Cart', scope: 'customer' });
     for (const [className, parentClassName, fk] of [
       ['QuoteRequestItemGroup', 'QuoteRequest', 'quoteRequestId'],
+      ['QuoteRequestEvent', 'QuoteRequest', 'quoteRequestId'],
+      ['QuoteRequestRevision', 'QuoteRequest', 'quoteRequestId'],
       ['OrderItemGroup', 'Order', 'orderId'],
+      ['OrderComment', 'Order', 'orderId'],
     ] as const) {
       const group = transitive.find((meta) => meta.className === className);
       expect(group, className).toMatchObject({ parentClassName, fk });
