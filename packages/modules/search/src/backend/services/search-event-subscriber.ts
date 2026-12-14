@@ -246,13 +246,6 @@ export class SearchEventSubscriber {
   }
 
   /**
-   * `category.deleted.v1` — issue #1971: the products assigned to a deleted
-   * category still carry its slug in their documents until they are
-   * re-projected. The structural subtree walk still finds them, and the
-   * projection no longer includes a soft-deleted category. Marked like
-   * `category.updated.v1` (spec 202, R-22).
-   */
-  /**
    * `category.deleted.v1` as it arrives on the bus — issue #2428: a payload
    * that fails the contract's schema is logged under the event name with its
    * parse issues, like any other failure here, rather than dropped unseen.
@@ -267,6 +260,13 @@ export class SearchEventSubscriber {
     await this.onCategoryDeleted(parsed.data.categoryId);
   }
 
+  /**
+   * `category.deleted.v1` — issue #1971: the products assigned to a deleted
+   * category still carry its slug in their documents until they are
+   * re-projected. The structural subtree walk still finds them, and the
+   * projection no longer includes a soft-deleted category. Marked like
+   * `category.updated.v1` (spec 202, R-22).
+   */
   async onCategoryDeleted(categoryId: string): Promise<void> {
     let productIds: string[];
     try {
