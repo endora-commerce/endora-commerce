@@ -1,6 +1,6 @@
 import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
-import { GlobalEntity } from '@endora-commerce/platform/tenancy';
+import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 
 /**
@@ -45,7 +45,14 @@ export interface QuoteRequestRevisionLine {
   groupPosition?: number | null;
 }
 
-@GlobalEntity()
+/**
+ * Classified `@TransitivelyScoped('QuoteRequest', 'quoteRequestId')` (issue
+ * #2501): a revision has no tenant column and belongs to exactly one
+ * `@OrgScoped` quote request. The classification attaches no query filter, so
+ * every read goes through the parent's visibility first and reads revisions by
+ * the quote id it already holds.
+ */
+@TransitivelyScoped('QuoteRequest', 'quoteRequestId')
 @Entity({ tableName: 'quote_request_revisions' })
 export class QuoteRequestRevision {
   [OptionalProps]?:
