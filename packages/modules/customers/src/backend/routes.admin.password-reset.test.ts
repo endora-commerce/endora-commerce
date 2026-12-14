@@ -7,7 +7,9 @@ import { registerCustomersAdminRoutes, type CustomersAdminDeps } from './routes.
  * `customer_accounts` for a token by the account's id
  * (`passwordResetService.issueResetTokenForAccount`), which runs the
  * `customer_account.password_reset_requested` Command. The Command Bus writes
- * the one audit entry, so the route writes none by hand.
+ * the one audit entry, so the route writes none by hand — it no longer holds
+ * an audit port at all, and does not fall back to the by-address
+ * `requestReset`.
  *
  * A throttle refusal is the owner's answer and reaches the operator as it did:
  * 429, and no e-mail.
@@ -29,9 +31,10 @@ afterEach(async () => {
 async function serve(issue: (id: string) => Promise<{ rawToken: string | null }>) {
   const issueResetTokenForAccount = vi.fn(issue);
   const requestReset = vi.fn(async () => ({ rawToken: 'from-request-reset' }));
-  const record = vi.fn(async () => ({}));
   const send = vi.fn(async () => ({ status: 'sent' as const }));
   app = Fastify();
+  // The composition root's Zod compiler is not this test's subject.
+  app.setValidatorCompiler(() => (data) => ({ value: data }));
   app.setErrorHandler((error: { statusCode?: number; code?: string }, _request, reply) =>
     reply.code(error.statusCode ?? 500).send({ error: { code: error.code } }),
   );
@@ -55,19 +58,18 @@ async function serve(issue: (id: string) => Promise<{ rawToken: string | null }>
     presenceService: {} as never,
     passwordResetService: { issueResetTokenForAccount, requestReset } as never,
     mailer: { send } as never,
-    auditLogService: { record } as never,
     storefrontBaseUrl: 'https://shop.example.test',
     customFieldValues: {} as never,
     emFactory: () => ({}) as never,
     schemaExtensionReads: {} as never,
     customFieldDefinitions: {} as never,
   } satisfies CustomersAdminDeps);
-  return { issueResetTokenForAccount, requestReset, record, send };
+  return { issueResetTokenForAccount, requestReset, send };
 }
 
 describe('the operator’s password-reset request runs as a Command (#2474)', () => {
-  it('asks for a token by the account id and writes no audit entry by hand', async () => {
-    const { issueResetTokenForAccount, requestReset, record, send } = await serve(async () => ({
+  it('asks for a token by the account id, not by the address', async () => {
+    const { issueResetTokenForAccount, requestReset, send } = await serve(async () => ({
       rawToken: 'raw-token-2474',
     }));
 
@@ -78,17 +80,16 @@ describe('the operator’s password-reset request runs as a Command (#2474)', ()
     expect(issueResetTokenForAccount).toHaveBeenCalledTimes(1);
     expect(issueResetTokenForAccount).toHaveBeenCalledWith(ID);
     expect(requestReset).not.toHaveBeenCalled();
-    expect(record).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(send.mock.calls[0])).toContain('raw-token-2474');
   });
 
-  it('answers the throttle refusal with 429, sends nothing and writes nothing by hand', async () => {
+  it('answers the throttle refusal with 429 and sends nothing', async () => {
     const refusal = Object.assign(new Error('throttled'), {
       statusCode: 429,
       code: 'CUSTOMER_AUTHENTICATION_THROTTLED',
     });
-    const { record, send } = await serve(async () => {
+    const { send } = await serve(async () => {
       throw refusal;
     });
 
@@ -97,6 +98,5 @@ describe('the operator’s password-reset request runs as a Command (#2474)', ()
     expect(res.statusCode).toBe(429);
     expect(res.json()).toEqual({ error: { code: 'CUSTOMER_AUTHENTICATION_THROTTLED' } });
     expect(send).not.toHaveBeenCalled();
-    expect(record).not.toHaveBeenCalled();
   });
 });

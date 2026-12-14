@@ -142,15 +142,6 @@ function harness(options: { account?: Row | null; refusal?: Error } = {}) {
   return { service, tx, reads, entries, outstanding, ...t };
 }
 
-/** The new port method, read through a narrow type until the service declares it. */
-function byAccount(service: PasswordResetService): {
-  issueResetTokenForAccount(customerAccountId: string): Promise<{ rawToken: string | null }>;
-} {
-  return service as unknown as {
-    issueResetTokenForAccount(customerAccountId: string): Promise<{ rawToken: string | null }>;
-  };
-}
-
 function asOperator<T>(fn: () => Promise<T>): Promise<T> {
   return withSystemScopeActingFor(OPERATOR, 'customer_accounts password reset by account test', fn);
 }
@@ -159,7 +150,7 @@ describe('customer_account.password_reset_requested — by account id (#2474)', 
   it('mints one token on the Command transaction and writes exactly one entry, naming the operator', async () => {
     const h = harness();
 
-    const { rawToken } = await asOperator(() => byAccount(h.service).issueResetTokenForAccount(ACCOUNT_ID));
+    const { rawToken } = await asOperator(() => h.service.issueResetTokenForAccount(ACCOUNT_ID));
 
     expect(rawToken).toEqual(expect.any(String));
     expect(h.tx.created).toEqual([expect.objectContaining({ customerAccountId: ACCOUNT_ID })]);
@@ -182,7 +173,7 @@ describe('customer_account.password_reset_requested — by account id (#2474)', 
   it('counts the request in the reset throttle exactly as requestReset does', async () => {
     const h = harness({ account: { id: ACCOUNT_ID, email: 'buyer-2474@example.test', deletedAt: null } });
 
-    await asOperator(() => byAccount(h.service).issueResetTokenForAccount(ACCOUNT_ID));
+    await asOperator(() => h.service.issueResetTokenForAccount(ACCOUNT_ID));
 
     expect(h.attempts).toEqual([{ factor: 'password_reset', account: 'buyer-2474@example.test' }]);
     expect(h.results).toEqual([{ ok: false, customerAccountId: ACCOUNT_ID }]);
@@ -192,7 +183,7 @@ describe('customer_account.password_reset_requested — by account id (#2474)', 
     const refusal = new Error('throttled');
     const h = harness({ refusal });
 
-    await expect(asOperator(() => byAccount(h.service).issueResetTokenForAccount(ACCOUNT_ID))).rejects.toBe(refusal);
+    await expect(asOperator(() => h.service.issueResetTokenForAccount(ACCOUNT_ID))).rejects.toBe(refusal);
 
     expect(h.tx.created).toEqual([]);
     expect(h.reads.created).toEqual([]);
@@ -203,7 +194,7 @@ describe('customer_account.password_reset_requested — by account id (#2474)', 
     const h = harness({ account: null });
 
     await expect(
-      asOperator(() => byAccount(h.service).issueResetTokenForAccount(ACCOUNT_ID)),
+      asOperator(() => h.service.issueResetTokenForAccount(ACCOUNT_ID)),
     ).resolves.toEqual({ rawToken: null });
 
     expect(h.tx.created).toEqual([]);

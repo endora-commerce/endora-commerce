@@ -101,8 +101,6 @@ export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
   'packages/modules/customer_accounts/src/backend/services/customer-auth-service.ts:changePassword': TRACKING,
   'packages/modules/customer_accounts/src/backend/services/password-reset-service.ts:confirmReset': TRACKING,
   'packages/modules/customer_accounts/src/backend/services/password-reset-service.ts:recordResetRequestThrottled': TRACKING,
-  'packages/modules/customers/src/backend/routes.admin.ts:POST /api/v1/admin/customers/:id/password-reset': TRACKING,
-  'packages/modules/customers/src/backend/services/address-book-retirement-service.ts:#audit': TRACKING,
   'packages/modules/dictionaries/src/backend/services/country-service.ts:#audit': TRACKING,
   'packages/modules/dictionaries/src/backend/services/country-service.ts:create': TRACKING,
   'packages/modules/dictionaries/src/backend/services/country-service.ts:remove': TRACKING,

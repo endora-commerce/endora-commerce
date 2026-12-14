@@ -42,6 +42,11 @@
  * staleness sweep, so the marker is not called dead. A second row about the
  * **same** object is the duplicate this rule exists to find.
  *
+ * The marker is equally legitimate on a row written by a **worker, a job or a
+ * migration with no operator and no Command in scope** — a system-initiated
+ * write recorded with a null actor (issue #2474): there is nobody to attribute
+ * a Command to, so the reason says so where the row is written.
+ *
  * The repository host ledgers the sites that predate the rule
  * (`HAND_WRITTEN_AUDIT_TO_DRAIN`); the package-scope host has no ledger and
  * judges strictly.
