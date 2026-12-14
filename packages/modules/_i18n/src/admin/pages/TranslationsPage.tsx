@@ -34,7 +34,7 @@ import {
 import { TranslationEditor, type OrphanedOverride } from '../components/TranslationEditor.js';
 import { TranslationImportDialog } from '../components/TranslationImportDialog.js';
 import { translationsExportHref } from '../lib/csv-export.js';
-import { inheritanceLabelKey } from '../lib/editor-model.js';
+import { inheritanceBadgeText, overlaySourceBadgeTexts } from '../lib/editor-model.js';
 import { countLabel, formatPercent, type Translate } from '../lib/labels.js';
 
 /** `ListTranslationsQuerySchema` serves at most 100 rows a page. */
@@ -98,7 +98,7 @@ function TextCell(props: {
           {state?.override ? (
             <Badge variant="outline">{t('translations.inherited.override')}</Badge>
           ) : (
-            <Badge variant="outline">{t(inheritanceLabelKey(state?.inheritedFrom, language))}</Badge>
+            <Badge variant="outline">{inheritanceBadgeText(t, state?.inheritedFrom, language)}</Badge>
           )}
           {status !== undefined && status !== 'current' ? (
             <Badge variant={status === 'base_changed' ? 'warning' : 'destructive'}>{t(`translations.status.${status}`)}</Badge>
@@ -577,7 +577,13 @@ export function TranslationsPage(): ReactNode {
                   <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                     <span className="font-mono">{row.namespace}</span>
                     {row.shape === 'plural' ? <Badge variant="secondary">{t('translations.shape.plural')}</Badge> : null}
-                    {row.source === 'overlay' ? <Badge variant="secondary">{t('translations.source.overlay')}</Badge> : null}
+                    {row.source === 'overlay'
+                      ? overlaySourceBadgeTexts(t, row.overlayModuleIds).map((label) => (
+                          <Badge key={label} variant="secondary">
+                            {label}
+                          </Badge>
+                        ))
+                      : null}
                   </div>
                 </div>
               ),
