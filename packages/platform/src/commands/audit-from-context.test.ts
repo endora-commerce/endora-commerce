@@ -6,6 +6,7 @@ import type { AuditPort, RecordAuditInput } from '../kernel/ports/audit.js';
 import { createRootContainer } from '../kernel/container.js';
 import { enterPlatformScope } from '../kernel/scope.js';
 import { runWithTenantContext, type TenantContext } from '../tenancy/tenant-context.js';
+import { withSystemScope } from '../tenancy/escape-hatch.js';
 
 /**
  * Issue #2502 — `recordAuditFromContext` follows the rule the Command Bus
@@ -119,5 +120,32 @@ describe('recordAuditFromContext — network columns and request id (issue #2502
     await runWithTenantContext(adminCtx, async () => h.write());
 
     expect(network(h.calls[0])).toEqual({ ipAddress: null, userAgent: null, requestId: null });
+  });
+});
+
+describe('recordAuditFromContext — a system actor inside a request follows the session (issue #2502)', () => {
+  it('drops the address for withSystemScope under a customer session', async () => {
+    const h = harness();
+
+    await enterPlatformScope(customerCtx, () => withSystemScope('issue 2502 test', async () => h.write('203.0.113.10')), {
+      entryPoint: 'http',
+      requestMeta: request,
+      container: createRootContainer(),
+    });
+
+    expect(h.calls[0]?.actorAdminUserId).toBeNull();
+    expect(network(h.calls[0])).toEqual({ ipAddress: null, userAgent: null, requestId: 'req_a' });
+  });
+
+  it('keeps the address for withSystemScope under an administrator session', async () => {
+    const h = harness();
+
+    await enterPlatformScope(adminCtx, () => withSystemScope('issue 2502 test', async () => h.write('203.0.113.10')), {
+      entryPoint: 'http',
+      requestMeta: request,
+      container: createRootContainer(),
+    });
+
+    expect(network(h.calls[0])).toEqual({ ipAddress: '203.0.113.10', userAgent: null, requestId: 'req_a' });
   });
 });

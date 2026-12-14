@@ -8,6 +8,7 @@ import { type AuditPort, type RecordAuditInput } from '../kernel/ports/audit.js'
 import { createRootContainer } from '../kernel/container.js';
 import { enterPlatformScope } from '../kernel/scope.js';
 import { runWithTenantContext, type TenantContext } from '../tenancy/tenant-context.js';
+import { withOrgScope, withSystemScope } from '../tenancy/escape-hatch.js';
 
 /**
  * Issue #997 — the request metadata a bus-written audit entry carries.
@@ -271,5 +272,95 @@ describe('CommandBus — network columns follow the actor (issue #2502)', () => 
     for (const entry of h.auditCalls) {
       expect(fieldsOf(entry)).toEqual({ ipAddress: null, userAgent: null, requestId: 'req_a' });
     }
+  });
+});
+
+/**
+ * Issue #2502, rule (b) — a system-actor entry (a Command run under
+ * `withSystemScope` or `withOrgScope`) written inside a request follows the
+ * request's session: a customer session leaves the IP and user agent null; an
+ * administrator session, also while impersonating, and a request with no
+ * customer session (an unbound API key) keep both.
+ */
+describe('CommandBus — a system actor inside a request follows the session (issue #2502)', () => {
+  const customerSession: TenantContext = {
+    mode: 'single-org',
+    organizationId: 'org-1',
+    customerAccountId: 'cust-1',
+    actor: { kind: 'customer', id: 'cust-1' },
+  };
+  const impersonationSession: TenantContext = {
+    ...customerSession,
+    impersonation: { realAdminUserId: 'admin-1', impersonatedCustomerAccountId: 'cust-1' },
+  };
+  const unboundApiKeySession: TenantContext = { mode: 'system', actor: { kind: 'system' }, reason: 'actor:api_key' };
+
+  const underSystemScope = (h: ReturnType<typeof makeHarness>, id: string) => () =>
+    withSystemScope('issue 2502 test', () => h.bus.run(command(id)));
+
+  it('records no IP or user agent for withSystemScope under a customer session', async () => {
+    const h = makeHarness();
+
+    await inRequest(requestA, underSystemScope(h, 'system-customer'), customerSession);
+
+    expect(h.auditCalls[0]?.actorAdminUserId).toBeNull();
+    expect(h.auditCalls[0]?.actorCustomerAccountId).toBeNull();
+    expect(fieldsOf(h.auditCalls[0])).toEqual({ ipAddress: null, userAgent: null, requestId: 'req_a' });
+  });
+
+  it('records no IP or user agent for withOrgScope under a customer session', async () => {
+    const h = makeHarness();
+
+    await inRequest(
+      requestA,
+      () => withOrgScope('org-1', 'issue 2502 test', () => h.bus.run(command('org-customer'))),
+      customerSession,
+    );
+
+    expect(fieldsOf(h.auditCalls[0])).toEqual({ ipAddress: null, userAgent: null, requestId: 'req_a' });
+  });
+
+  it('keeps the IP and user agent for withSystemScope under an administrator session', async () => {
+    const h = makeHarness();
+
+    await inRequest(requestA, underSystemScope(h, 'system-admin'), adminCtx);
+
+    expect(fieldsOf(h.auditCalls[0])).toEqual({
+      ipAddress: '203.0.113.10',
+      userAgent: 'agent-a',
+      requestId: 'req_a',
+    });
+  });
+
+  it('keeps the IP and user agent for withSystemScope under an impersonation session', async () => {
+    const h = makeHarness();
+
+    await inRequest(requestA, underSystemScope(h, 'system-impersonation'), impersonationSession);
+
+    expect(fieldsOf(h.auditCalls[0])).toEqual({
+      ipAddress: '203.0.113.10',
+      userAgent: 'agent-a',
+      requestId: 'req_a',
+    });
+  });
+
+  it('keeps the IP and user agent for an unbound API key, which resolves to a system actor', async () => {
+    const h = makeHarness();
+
+    await inRequest(requestA, () => h.bus.run(command('unbound-key')), unboundApiKeySession);
+
+    expect(fieldsOf(h.auditCalls[0])).toEqual({
+      ipAddress: '203.0.113.10',
+      userAgent: 'agent-a',
+      requestId: 'req_a',
+    });
+  });
+
+  it('records no request fields for withSystemScope outside a request', async () => {
+    const h = makeHarness();
+
+    await runWithTenantContext(customerSession, underSystemScope(h, 'system-cli'));
+
+    expect(fieldsOf(h.auditCalls[0])).toEqual({ ipAddress: null, userAgent: null, requestId: null });
   });
 });
