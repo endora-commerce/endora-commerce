@@ -121,7 +121,7 @@ describe('default ordering preference audit state names no tenant (#470)', () =>
     const h = harness(null);
 
     await asAdmin(() =>
-      h.service.upsert(PLATFORM_ADMIN, { scope: 'organization', scopeId: ORG, defaultBillingAddressId: ADDRESS }, {}),
+      h.service.upsert(PLATFORM_ADMIN, { scope: 'organization', scopeId: ORG, defaultBillingAddressId: ADDRESS }),
     );
 
     expectNoAuditValues(h.entries, [ORG]);
@@ -153,7 +153,6 @@ describe('default ordering preference audit state names no tenant (#470)', () =>
       h.service.upsert(
         PLATFORM_ADMIN,
         { scope: 'customer', scopeId: CUSTOMER, defaultPaymentMethodId: PAYMENT, defaultBillingAddressId: ADDRESS },
-        {},
       ),
     );
 
@@ -173,7 +172,7 @@ describe('a default preference write is the quick_order.default_preference.updat
     const h = harness(null);
 
     await asAdmin(() =>
-      h.service.upsert(PLATFORM_ADMIN, { scope: 'organization', scopeId: ORG, defaultPaymentMethodId: PAYMENT }, {}),
+      h.service.upsert(PLATFORM_ADMIN, { scope: 'organization', scopeId: ORG, defaultPaymentMethodId: PAYMENT }),
     );
 
     expect(h.handWritten).toEqual([]);
@@ -202,7 +201,7 @@ describe('a default preference write is the quick_order.default_preference.updat
     });
 
     const result = await asAdmin(() =>
-      h.service.upsert(PLATFORM_ADMIN, { scope: 'organization', scopeId: ORG, defaultPaymentMethodId: PAYMENT }, {}),
+      h.service.upsert(PLATFORM_ADMIN, { scope: 'organization', scopeId: ORG, defaultPaymentMethodId: PAYMENT }),
     );
 
     expect(result.defaultPaymentMethodId).toBe(PAYMENT);
@@ -217,7 +216,7 @@ describe('a default preference write is the quick_order.default_preference.updat
     const h = harness(null);
 
     await asAdmin(() =>
-      h.service.upsert(PLATFORM_ADMIN, { scope: 'organization', scopeId: ORG, defaultPaymentMethodId: PAYMENT }, {}),
+      h.service.upsert(PLATFORM_ADMIN, { scope: 'organization', scopeId: ORG, defaultPaymentMethodId: PAYMENT }),
     );
 
     expect(h.writesOutside).toEqual([]);
@@ -234,7 +233,6 @@ describe('a default preference write is the quick_order.default_preference.updat
         h.service.upsert(
           { kind: 'customer', customerAccountId: CUSTOMER },
           { scope: 'customer', scopeId: otherCustomer, defaultPaymentMethodId: PAYMENT },
-          {},
         ),
       ),
     ).rejects.toMatchObject({ statusCode: 403 });
