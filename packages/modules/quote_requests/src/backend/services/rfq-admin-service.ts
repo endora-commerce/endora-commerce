@@ -1076,7 +1076,7 @@ function toHistoryRevision(revision: {
     previousRevisionId: revision.previousRevisionId ?? null,
     headerNoteSnapshot: revision.headerNoteSnapshot ?? null,
     itemsSnapshot: Array.isArray(revision.itemsSnapshot) ? revision.itemsSnapshot : [],
-    // Spec 208 (F12) — `null` (recorded before separators) stays `null`.
+    // Spec 208 (F12) — `null` (recorded before separators) stays `null`; `historyDiff` reads it as none.
     separatorsSnapshot: Array.isArray(revision.separatorsSnapshot) ? revision.separatorsSnapshot : null,
   };
 }

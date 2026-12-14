@@ -31,7 +31,7 @@ export interface HistorySnapshot {
   items: readonly QuoteRequestRevisionLine[];
   /**
    * Spec 208 (F12) — the separators at that revision; `null` or absent = a
-   * revision recorded before they existed, which lists no separator change.
+   * revision recorded before they existed, read as none (`[]`).
    */
   separators?: readonly QuoteRequestRevisionSeparator[] | null;
 }
@@ -133,12 +133,12 @@ export function historyDiff(
     ),
   );
 
-  if (before.separators != null && after.separators != null) {
-    const separatorChanges = separatorChangesOf(before, after, paired);
-    changes.push(...separatorChanges.changes);
-    if (separatorChanges.reordered && !changes.some((change) => change.kind === 'line_order')) {
-      changes.push({ kind: 'line_order' });
-    }
+  // A snapshot recorded before separators existed (`null`, or no key) is read as none: no
+  // separator could exist then, so the first one added after the upgrade is listed as added.
+  const separatorChanges = separatorChangesOf(before, after, paired);
+  changes.push(...separatorChanges.changes);
+  if (separatorChanges.reordered && !changes.some((change) => change.kind === 'line_order')) {
+    changes.push({ kind: 'line_order' });
   }
 
   return changes;

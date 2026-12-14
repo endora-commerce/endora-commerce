@@ -93,7 +93,7 @@ Register it in the module's entity list and the generated entity registry (`comp
 
 | Column | Type | Null | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `separators_snapshot` | jsonb | yes | `null` | `[{ id, title, groupId, lineIndex, ordinal }]` as stored at the revision. After 208 a revision with no separators writes `[]`; `null` means only "recorded before 208" (F12) |
+| `separators_snapshot` | jsonb | yes | `null` | `[{ id, title, groupId, lineIndex, ordinal }]` as stored at the revision. After 208 a revision with no separators writes `[]`; `null` means only "recorded before 208" (F12) and the history diff reads it as `[]`: no separator could exist then, so the first separator added afterwards is listed as added |
 
 - `QuoteRequestRevisionLine` (jsonb `items_snapshot`, no migration) gains optional
   `lineDescription?: string | null`. An absent key reads as `null`.

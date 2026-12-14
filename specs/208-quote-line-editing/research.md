@@ -113,7 +113,8 @@ hook data, webhook or event carries lines (measured: hook data has `itemCount` o
 - `quote_request_revisions` gains `separators_snapshot jsonb null`. An array of
   `{ id, title, groupId, lineIndex, ordinal }` is written by `RfqRevisionService.record`
   (`QR/backend/services/rfq-revision-service.ts` L70). `null` means "recorded before 208" and reads as
-  no separators.
+  no separators (`[]`) — the history diff included, so the first separator added on a quote revised
+  before 208 is listed as `separator_added`.
 - `QuoteRequestRevisionLine` (`QR/backend/entities/quote-request-revision.entity.ts` L15) gains optional
   `lineDescription?: string | null`.
 - `historyDiff` (`QR/backend/services/history/history-diff.ts` L31) emits:

@@ -397,9 +397,15 @@ describe('historyDiff — spec 208 descriptions and separators', () => {
     expect(added.map((change) => change.kind)).toEqual(['line_added']);
   });
 
-  it('lists no separator change against a snapshot recorded before separators (null)', () => {
-    expect(historyDiff(withSeparators(pq(), null), withSeparators(pq(), [sep()]))).toEqual([]);
-    expect(historyDiff(snap(pq()), withSeparators(pq(), [sep()]))).toEqual([]);
+  it('reads a snapshot recorded before separators (null) as none: the first separator is listed as added', () => {
+    const added = [{ kind: 'separator_added', separator: { id: S1, title: 'Kitchen' } }];
+    expect(historyDiff(withSeparators(pq(), null), withSeparators(pq(), [sep()]))).toEqual(added);
+    expect(historyDiff(snap(pq()), withSeparators(pq(), [sep()]))).toEqual(added);
+  });
+
+  it('lists no separator change between a snapshot recorded before separators (null) and one with none', () => {
+    expect(historyDiff(withSeparators(pq(), null), withSeparators(pq(), []))).toEqual([]);
+    expect(historyDiff(snap(pq()), snap(pq()))).toEqual([]);
   });
 
   it('every new change parses against the contract', () => {

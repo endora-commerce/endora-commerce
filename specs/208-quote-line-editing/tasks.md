@@ -259,7 +259,9 @@ Three files are touched by more than one block, and each is sequenced:
   - `QR/src/backend/services/history/history-diff.test.ts` (create it if absent, beside `history-diff.ts`):
     `line_description` old → new, distinct from `line_note`; `separator_added`, `separator_removed`,
     `separator_renamed`, `separator_group`; an in-section separator move yields `line_order` once;
-    a snapshot with `separatorsSnapshot = null` yields no separator change.
+    a snapshot with `separatorsSnapshot = null` reads as no separators: against a revision that has
+    one, the separator is listed as `separator_added` (amended in review: it used to list no change,
+    which hid the first separator change on a quote revised before the upgrade).
 - [x] T017 [US1] [US5] Implement:
   - `serializeFull` (`rfq-service.ts` ~L1582–1689): item `lineDescription`, top-level `separators`
     from `QuoteRequestSeparator` ordered by `(groupId, lineIndex, ordinal)`;
