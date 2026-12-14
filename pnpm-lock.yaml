@@ -4548,9 +4548,24 @@ importers:
       '@endora-commerce/platform':
         specifier: workspace:*
         version: link:../../platform
+      '@mikro-orm/core':
+        specifier: ^7.2.13
+        version: 7.2.13(dataloader@2.2.3)
+      '@mikro-orm/decorators':
+        specifier: ^7.2.13
+        version: 7.2.13(@mikro-orm/core@7.2.13(dataloader@2.2.3))(reflect-metadata@0.2.2)
+      '@mikro-orm/migrations':
+        specifier: ^7.2.13
+        version: 7.2.13(@mikro-orm/core@7.2.13(dataloader@2.2.3))
+      '@mikro-orm/postgresql':
+        specifier: ^7.2.13
+        version: 7.2.13(@mikro-orm/core@7.2.13(dataloader@2.2.3))
       '@types/node':
         specifier: ^22.20.7
         version: 22.20.7
+      fastify:
+        specifier: ^5.12.8
+        version: 5.12.8
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -16069,7 +16084,7 @@ snapshots:
       '@babel/preset-env': 7.29.2(@babel/core@7.29.7)
       '@babel/preset-react': 7.28.5(@babel/core@7.29.7)
       '@babel/preset-typescript': 7.28.5(@babel/core@7.29.7)
-      '@babel/runtime': 7.29.16
+      '@babel/runtime': 7.29.19
       '@babel/traverse': 7.29.8
       '@docusaurus/logger': 3.10.2
       '@docusaurus/utils': 3.10.2(esbuild@0.28.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -24060,7 +24075,7 @@ snapshots:
 
   react-loadable-ssr-addon-v5-slorber@1.0.3(@docusaurus/react-loadable@6.0.0(react@19.3.1))(webpack@5.106.2(esbuild@0.28.2)):
     dependencies:
-      '@babel/runtime': 7.29.16
+      '@babel/runtime': 7.29.19
       react-loadable: '@docusaurus/react-loadable@6.0.0(react@19.3.1)'
       webpack: 5.106.2(esbuild@0.28.2)
 
@@ -24087,13 +24102,13 @@ snapshots:
 
   react-router-config@5.1.1(react-router@5.3.4(react@19.3.1))(react@19.3.1):
     dependencies:
-      '@babel/runtime': 7.29.16
+      '@babel/runtime': 7.29.19
       react: 19.3.1
       react-router: 5.3.4(react@19.3.1)
 
   react-router-dom@5.3.4(react@19.3.1):
     dependencies:
-      '@babel/runtime': 7.29.16
+      '@babel/runtime': 7.29.19
       history: 4.10.1
       loose-envify: 1.4.0
       prop-types: 15.8.1
@@ -24112,7 +24127,7 @@ snapshots:
 
   react-router@5.3.4(react@19.3.1):
     dependencies:
-      '@babel/runtime': 7.29.16
+      '@babel/runtime': 7.29.19
       history: 4.10.1
       hoist-non-react-statics: 3.3.2
       loose-envify: 1.4.0

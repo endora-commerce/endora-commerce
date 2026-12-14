@@ -174,42 +174,42 @@ test/integration/admin_notifications/off-state.test.ts`; `BE test/unit/db/migrat
 
 **Goal**: the three tables, entities, test support, composition skeleton with ports resolved lazily.
 
-- [ ] T019 Write failing tests for the pure audience resolver —
+- [x] T019 Write failing tests for the pure audience resolver —
   `packages/modules/staff_announcements/src/backend/domain/audience.test.ts` (everyone = active and
   not deleted only; roles = union, deduplicated; inactive/deleted excluded; recipient role snapshot =
   the account's role id + name, null when no role; a missing role id reported as `role_missing`).
   Run: `MOD exec vitest run src/backend/domain/audience.test.ts`
-- [ ] T020 [P] Write failing tests for the report classifier —
+- [x] T020 [P] Write failing tests for the report classifier —
   `packages/modules/staff_announcements/src/backend/domain/report.test.ts`: the table in
   `data-model.md` §3 for both ack modes, erased rows always `former` + noLongerActive, deactivated
   after reading counts in read/acknowledged, withdrawn uses `inactive_at_withdrawal`, invariant
   `done + outstanding + noLongerActive = recipients` over generated combinations, `outstanding` filter.
   Run: `MOD exec vitest run src/backend/domain/report.test.ts`
-- [ ] T021 Implement `domain/audience.ts` and `domain/report.ts` —
+- [x] T021 Implement `domain/audience.ts` and `domain/report.ts` —
   `packages/modules/staff_announcements/src/backend/domain/` (pure functions over plain records:
   `AdminUserRecord`, `AdminRoleRecord` from `@endora-commerce/contracts`).
-- [ ] T022 Scaffold and write the init migration —
+- [x] T022 Scaffold and write the init migration —
   `pnpm --filter backend run migration:new -- --module staff_announcements --name init` →
   `packages/modules/staff_announcements/src/migrations/<stamp>_staff_announcements_init.ts` exactly as
   `data-model.md` §1–§3 (columns, defaults, check constraints, partial unique index, indexes, FK with
   cascade on audience entries only); register in `src/migrations/index.ts`.
-- [ ] T023 [P] Entities `staff-announcement.entity.ts`, `staff-announcement-audience-entry.entity.ts`,
+- [x] T023 [P] Entities `staff-announcement.entity.ts`, `staff-announcement-audience-entry.entity.ts`,
   `staff-announcement-recipient.entity.ts` in
   `packages/modules/staff_announcements/src/backend/entities/` (`@GlobalEntity()`), listed in
   `export const entities` of `src/backend/index.ts`.
-- [ ] T024 [P] `packages/modules/staff_announcements/src/test-support/index.ts` —
+- [x] T024 [P] `packages/modules/staff_announcements/src/test-support/index.ts` —
   `volatileTables` per `data-model.md` §7.
-- [ ] T025 Audit allowlist and snapshot helper —
+- [x] T025 Audit allowlist and snapshot helper —
   `packages/modules/staff_announcements/src/backend/services/audit-state.ts`
   (`STAFF_ANNOUNCEMENTS_AUDIT_KEYS`, `snapshotAnnouncement()`), with
   `services/audit-state.test.ts` asserting the snapshot's keys ⊆ the allowlist.
   Run: `MOD exec vitest run src/backend/services/audit-state.test.ts`
-- [ ] T026 Composition skeleton in `src/backend/index.ts`: service registrations resolving
+- [x] T026 Composition skeleton in `src/backend/index.ts`: service registrations resolving
   `adminNotificationRecordPort`, `adminUserReadPort`, `adminRolePort`, `settingsReadPort` with
   `lazyPort<T>(ctx, '<literal>')` per use; `ctx.erasureGrant('staff_announcement.recipient.erase_for_admin_user')`;
   `ctx.routes` registering three empty route files `src/backend/routes/routes.{manage,report,inbox}.ts`.
-- [ ] T027 `pnpm --filter backend run composer:generate` (entities + migrations registries); commit.
-- [ ] T027a Test fixture `backend/test/integration/staff_announcements/fixtures.ts`:
+- [x] T027 `pnpm --filter backend run composer:generate` (entities + migrations registries); commit.
+- [x] T027a Test fixture `backend/test/integration/staff_announcements/fixtures.ts`:
   `switchOnStaffAnnouncements(h)` (writes `staff_announcements.enabled = true` through the settings
   API and waits for the presence refresh — precedent `setSetting` in
   `backend/test/integration/related_payers/fixtures.ts`), plus `makeAdmin(h, { roleId, status })`,

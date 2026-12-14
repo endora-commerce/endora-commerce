@@ -17,6 +17,7 @@ A module is not imported by application code. The platform discovers the extensi
 | `@endora-commerce/mod-staff-announcements` | the module manifest — its id, version, dependencies, settings and activation |
 | `@endora-commerce/mod-staff-announcements/backend` | the composition root the platform calls, with the entities, services, routes and workers it registers |
 | `@endora-commerce/mod-staff-announcements/migrations` | the module’s own schema migrations, in the order the platform runs them |
+| `@endora-commerce/mod-staff-announcements/test-support` | development-only — the test doubles, fixtures and volatile tables this module’s own tests need |
 
 ## Depends on
 
@@ -26,6 +27,14 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 
 - `@endora-commerce/contracts`
 - `@endora-commerce/platform`
+
+**Third-party**
+
+- `@mikro-orm/core` ^7.2.11
+- `@mikro-orm/decorators` ^7.2.11
+- `@mikro-orm/migrations` ^7.2.11
+- `@mikro-orm/postgresql` ^7.2.11
+- `fastify` ^5.11.0
 
 ## What the tarball carries
 
