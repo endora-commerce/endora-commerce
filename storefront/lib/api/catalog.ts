@@ -21,8 +21,9 @@ import { apiGet, apiGetForViewer, type RequestContext } from './client';
  * and the cross-sell tiles — go through `apiGetForViewer` (issue #265). The
  * backend has priced those three for the caller since MR !796; the storefront
  * forwarded no credential, so every buyer was quoted the channel price and the
- * ruling never reached the shop. `getCategoryTree` and `getFilters` carry no
- * price and stay anonymous and shared.
+ * ruling never reached the shop. `getFilters` goes through it too (issue
+ * #1380): its counts are taken over what this caller may see (issue #227), so a
+ * buyer's are their own. `getCategoryTree` stays anonymous and shared.
  *
  * The same three carry the shopper's currency as `?currency=` (issue #249) —
  * see {@link setCurrency}.
@@ -48,6 +49,34 @@ function setCurrency(params: URLSearchParams, ctx: RequestContext): void {
 function withQuery(path: string, params: URLSearchParams): string {
   const qs = params.toString();
   return qs ? `${path}?${qs}` : path;
+}
+
+/**
+ * What narrows a listing — its text query, its category and its attribute
+ * filters. `getFilters` takes it so the facet counts are the listing's.
+ */
+export interface ListingNarrowing {
+  q?: string | undefined;
+  categorySlug?: string | undefined;
+  attributeFilters?: Record<string, string[]> | undefined;
+}
+
+/**
+ * The category and the attribute filters as query parameters. Issue #1380 —
+ * `listProducts` and `getFilters` both write them here, so the facet counts
+ * are asked exactly the question the list beside them is asked. The text query
+ * stays each caller's: the two have always differed on a blank one, which the
+ * listing sends and the counts treat as none.
+ */
+function appendListingFilters(params: URLSearchParams, narrowing: ListingNarrowing): void {
+  if (narrowing.categorySlug) params.set('filter[category]', narrowing.categorySlug);
+  if (narrowing.attributeFilters) {
+    for (const [key, values] of Object.entries(narrowing.attributeFilters)) {
+      for (const value of values) {
+        params.append(`filter[attr.${key}]`, value);
+      }
+    }
+  }
 }
 
 export interface ListProductsResponse {
@@ -101,14 +130,7 @@ export async function listProducts(
   // key every other buyer's request also computes (FR-018).
   if (query.minPrice !== undefined) params.set('minPrice', String(query.minPrice));
   if (query.maxPrice !== undefined) params.set('maxPrice', String(query.maxPrice));
-  if (query.categorySlug) params.set('filter[category]', query.categorySlug);
-  if (query.attributeFilters) {
-    for (const [key, values] of Object.entries(query.attributeFilters)) {
-      for (const value of values) {
-        params.append(`filter[attr.${key}]`, value);
-      }
-    }
-  }
+  appendListingFilters(params, query);
   setCurrency(params, ctx);
   return apiGetForViewer<ListProductsResponse>(
     withQuery('/api/v1/catalog/products', params),
@@ -319,22 +341,29 @@ export async function getCategoryPageContent(
 }
 
 /**
- * The filter panel's definitions and counts. Issue #1326 — with a text query
- * the counts are counted over the products that query matches, so a search
- * page shows the counts of its own result set; without one, over the whole
- * catalogue the channel offers.
+ * The filter panel's definitions and counts, counted over the listing the
+ * buyer is looking at. Issue #1326 — a text query narrows them to its result
+ * set; issue #1380 — so do the category and the selected filters, each facet
+ * counted under every selection but its own. Without a narrowing, over the
+ * whole catalogue the channel offers.
+ *
+ * Asked as the viewer: the counts are taken over what this caller may see, so
+ * a signed-in buyer's are never stored where another caller reads them, and
+ * an anonymous visitor's land on the shared entry for this URL. Within the
+ * listing's own 60 s window, because the counts describe the list beside them.
  */
 export async function getFilters(
   ctx: RequestContext,
-  narrowing: { q?: string | undefined } = {},
+  narrowing: ListingNarrowing = {},
 ): Promise<FilterDefinition[]> {
   const params = new URLSearchParams();
-  // As `listProducts` sends it, so the two count and list the same match.
+  // As `listProducts` sends them, so the two count and list the same match.
   if (narrowing.q?.trim()) params.set('q', narrowing.q);
-  const res = await apiGet<{ data: FilterDefinition[] }>(
+  appendListingFilters(params, narrowing);
+  const res = await apiGetForViewer<{ data: FilterDefinition[] }>(
     withQuery('/api/v1/catalog/filters', params),
     ctx,
-    { revalidate: 300, tags: ['catalog:filters'] },
+    { revalidate: 60, tags: ['catalog:filters'] },
   );
   return res.data;
 }

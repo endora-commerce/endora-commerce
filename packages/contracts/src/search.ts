@@ -326,6 +326,14 @@ export const SEARCH_MATCHING_IDS_MAX = 1000;
 
 export interface SearchMatchingIdsParams {
   q: string;
+  /**
+   * Issue #1380 — the listing's `filter[category]`, so the ids are the ones the
+   * category's listing pages through for `q` and the ceiling above applies
+   * inside the category rather than across the catalogue. Optional: an
+   * implementation that ignores it answers a superset, which the caller
+   * narrows to the category's subtree itself.
+   */
+  categorySlug?: string;
 }
 
 /** The {@link SearchListOutcome} shape, for a result set's ids. */
