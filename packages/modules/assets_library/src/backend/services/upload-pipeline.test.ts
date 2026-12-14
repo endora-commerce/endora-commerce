@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { EntityManager } from '@mikro-orm/postgresql';
 
@@ -6,6 +9,8 @@ import { mimeToKind, UploadPipeline, type UploadPolicy } from './upload-pipeline
 import type { AdapterRegistry } from './storage/adapter-registry.js';
 import type { StorageAdapter } from './storage/storage-adapter.js';
 import { cloudContentDisposition } from './asset-urls.js';
+import { LocalFsStorageAdapter } from './storage/local-fs-adapter.js';
+import { HmacSigner } from './hmac.js';
 
 const TINY_PNG = Buffer.from(
   '89504E470D0A1A0A0000000D49484452000000010000000108060000001F15C4890000000D49444154789C636400010000000500010D0A2DB40000000049454E44AE426082',
@@ -393,4 +398,101 @@ describe('UploadPipeline.stage — storage failure', () => {
     expect((error as Error).message).toBe('The file storage is unavailable. Try again later.');
     expect((error as Error & { cause?: unknown }).cause).toBe(failure);
   });
+});
+
+// Issue #1423 — a source that fails. The 4100-byte MIME sniff head is read
+// before the write starts, so a failure inside it and a failure after it take
+// different paths through `stage`; both must reject the same way, promptly,
+// with nothing written and nothing raised as an uncaught error.
+describe('UploadPipeline.stage — a source that fails', () => {
+  const dirs: string[] = [];
+
+  afterEach(async () => {
+    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
+  async function localStager() {
+    const baseDir = await mkdtemp(join(tmpdir(), 'assets-library-stage-'));
+    dirs.push(baseDir);
+    const adapter = new LocalFsStorageAdapter({
+      baseDir,
+      publicUrlBase: '',
+      publicApiBaseUrl: 'https://api.example.test',
+      privateUrlTtlSec: 300,
+      signer: HmacSigner.fromEnv('00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff'),
+    });
+    const p = new UploadPipeline({
+      emFactory: () => ({}) as unknown as EntityManager,
+      adapters: { getActive: async () => adapter } as unknown as AdapterRegistry,
+      loadPolicy: async () => ({ allowedTypes: ['*'], maxFileSizeMb: 0 }),
+    });
+    const stage = (stream: NodeJS.ReadableStream) =>
+      p.stage({
+        adapter,
+        locator: 'aa/bb/aabbccdd-1111-2222-3333-444455556666.stage-1.bin',
+        filename: 'broken.bin',
+        declaredMime: 'application/octet-stream',
+        stream,
+        declaredSize: 0,
+        visibility: 'private',
+      });
+    return { baseDir, stage };
+  }
+
+  /** The files under `dir`, temporary ones included; directories are not counted. */
+  async function filesUnder(dir: string): Promise<string[]> {
+    const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+    return entries.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
+  }
+
+  /** Every error the process reports as uncaught while `run` runs, and shortly after. */
+  async function uncaughtDuring(run: () => Promise<void>): Promise<unknown[]> {
+    const seen: unknown[] = [];
+    const listener = (err: unknown): void => {
+      seen.push(err);
+    };
+    process.on('uncaughtException', listener);
+    process.on('unhandledRejection', listener);
+    try {
+      await run();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    } finally {
+      process.off('uncaughtException', listener);
+      process.off('unhandledRejection', listener);
+    }
+    return seen;
+  }
+
+  /** Settles with what `promise` did, or with `'pending'` once `ms` have passed. */
+  function settledWithin(promise: Promise<unknown>, ms: number): Promise<{ rejected: unknown } | 'resolved' | 'pending'> {
+    return Promise.race([
+      promise.then(
+        () => 'resolved' as const,
+        (rejected: unknown) => ({ rejected }),
+      ),
+      new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), ms)),
+    ]);
+  }
+
+  it.each([
+    ['inside the sniff head', 100],
+    ['after the sniff head', 5000],
+  ])('rejects with the source error when it fails %s, writing nothing', async (_label, firstChunkBytes) => {
+    const s = await localStager();
+    const failure = new Error('source broke');
+    async function* breaks(): AsyncGenerator<Buffer> {
+      yield Buffer.alloc(firstChunkBytes, 0x61);
+      throw failure;
+    }
+
+    let outcome: Awaited<ReturnType<typeof settledWithin>> = 'pending';
+    const uncaught = await uncaughtDuring(async () => {
+      outcome = await settledWithin(s.stage(Readable.from(breaks())), 2_000);
+    });
+
+    expect(outcome).toEqual({ rejected: failure });
+    expect((outcome as { rejected: unknown }).rejected).toBe(failure);
+    expect(uncaught).toEqual([]);
+    expect(await filesUnder(s.baseDir)).toEqual([]);
+  }, 10_000);
 });
