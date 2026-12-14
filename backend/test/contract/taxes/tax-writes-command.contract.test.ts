@@ -15,6 +15,7 @@ import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
  * neither the rule it was about nor the default rule it would have replaced.
  */
 const ADMIN = { b2b_session: 'stub-admin-session' };
+const CODES = ['c2474_std', 'c2474_gone', 'c2474_default', 'c2474_next'];
 
 describe('tax rule writes run as Commands (#2474)', () => {
   let h: BackendServerHandle;
@@ -28,8 +29,10 @@ describe('tax rule writes run as Commands (#2474)', () => {
   });
 
   beforeEach(async () => {
-    await h.em().getConnection().execute('truncate table taxes cascade');
-    await h.em().getConnection().execute(`delete from audit_log_entries where object_type = 'tax'`);
+    // This file's own rules only. Nothing shared is wiped: every assertion
+    // below reads audit entries by the id of a rule this test created, or
+    // counts across the write it is about.
+    await h.em().fork().nativeDelete(Tax, { code: { $in: CODES } });
   });
 
   async function entries(action: string, objectId: string): Promise<AuditLogEntry[]> {
@@ -78,6 +81,7 @@ describe('tax rule writes run as Commands (#2474)', () => {
     const previous = await put('c2474_default', { name: 'Default', rate: 0.23, isDefault: true });
     expect(previous.statusCode).toBe(200);
 
+    const entriesBefore = await h.em().fork().count(AuditLogEntry, { objectType: 'tax' });
     const refused = await put('c2474_next', { name: 'Next', rate: 0.2, isDefault: true, country: 'ZZ' });
     expect(refused.statusCode).toBe(409);
     expect(refused.json().error.code).toMatch(/^DICTIONARY_/);
@@ -85,6 +89,6 @@ describe('tax rule writes run as Commands (#2474)', () => {
     const defaults = await h.em().fork().find(Tax, { isDefault: true });
     expect(defaults.map((t) => t.code)).toEqual(['c2474_default']);
     expect(await h.em().fork().count(Tax, { code: 'c2474_next' })).toBe(0);
-    expect(await h.em().fork().count(AuditLogEntry, { objectType: 'tax' })).toBe(1);
+    expect(await h.em().fork().count(AuditLogEntry, { objectType: 'tax' })).toBe(entriesBefore);
   });
 });
