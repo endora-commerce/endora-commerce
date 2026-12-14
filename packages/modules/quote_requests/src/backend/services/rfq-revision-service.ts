@@ -129,9 +129,12 @@ export class RfqRevisionService {
     return em.find(QuoteRequestRevision, { quoteRequestId, $or: or });
   }
 
-  /** Returns the revision whose `revisionNumber === n`, if any. */
-  async byNumber(quoteRequestId: string, n: number): Promise<QuoteRequestRevision | null> {
-    const em = this.emFactory();
+  /**
+   * Returns the revision whose `revisionNumber === n`, if any. `em` is the
+   * write's own when it is read inside one, which then sees the revision the
+   * write recorded (issue #2390); a fresh one otherwise.
+   */
+  async byNumber(quoteRequestId: string, n: number, em: EntityManager = this.emFactory()): Promise<QuoteRequestRevision | null> {
     const found = await em.find(
       QuoteRequestRevision,
       { quoteRequestId, revisionNumber: n },

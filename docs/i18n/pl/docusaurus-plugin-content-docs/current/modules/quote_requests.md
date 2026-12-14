@@ -36,6 +36,12 @@ organizacyjne*; endpointy administracyjne są chronione uprawnieniem `rfqs:handl
 potrzeby optymistycznej kontroli współbieżności, a akceptacja i odrzucenie wersji przez klienta
 dodatkowo wymagają podania `expectedRevisionNumber`.
 
+Zapis administracyjny — utworzenie, modyfikacja, udostępnienie, zmiana stron, zatwierdzenie,
+anulowanie, przypisanie — który został zapisany, zawsze odpowiada sukcesem. Jego odpowiedź (oferta
+w zapisanym stanie, a przy utworzeniu także ostrzeżenia) powstaje, zanim zmiana zostanie
+zapisana, więc zapis, który odpowiedział błędem, niczego nie zmienił, a ponowienie utworzenia,
+które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
+
 | Metoda + ścieżka | Odbiorca | Cel |
 | --- | --- | --- |
 | `GET /api/v1/quote-requests` | klient | Lista widocznych zapytań ofertowych (rola *Administrator* rozszerza widoczność na całą organizację — zob. *Model widoczności*), od ostatnio otrzymanego: według chwili, w której operator udostępnił ofertę, a w jej braku według utworzenia. Oferty nieudostępnione nigdy się na niej nie pojawiają. |
