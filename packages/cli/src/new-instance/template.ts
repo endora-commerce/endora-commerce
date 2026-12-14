@@ -2371,7 +2371,9 @@ function adminFiles(
           skipLibCheck: true,
           noEmit: true,
           types: ['vite/client'],
-          baseUrl: '.',
+          // No `baseUrl`: TypeScript 6 deprecates it (TS5101), and every target
+          // below starts with `./`, which resolves against this file without one.
+          //
           // The `"@/*"` alias is how `endora generate` finds this project: both
           // artefacts land in the source root of the workspace member that
           // declares it, which is the derivation `check:admin-surface` and

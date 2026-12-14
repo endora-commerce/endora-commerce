@@ -13,7 +13,6 @@
   // being here. `packages/cli` and `packages/test-kit` are the same shape.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "./dist",
     "noEmit": true,
     "types": []
   },
