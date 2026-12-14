@@ -353,7 +353,11 @@ status, same error code — never as "forbidden", and nothing is written.
 | The in-process order placement port `orderCommandPort.place` | **Judged by who acts; the caller is the gate**: a customer acts as the buyer; an administrator impersonating a customer acts as that customer; an API key, a worker or the system acts with the system scope; an administrator without an impersonation is **not checked** by this module | it places the lines a basket already holds; no shipped admin route places through it, and every administrator entry that chooses a basket's lines is checked |
 | A product a website rule alone leaves off the order's channel: admin order create and preview, an operator's reorder and clone-to-quote | **Accepted** for an administrator who may see the product (see [Sales-team purchase paths](#sales-team-paths)) | the sales team sells what the storefront does not list |
 | Product list rows, product detail and admin quote lines | carry `noFixedPrice: true` for a product the user sees only at price 0 (see [The "no fixed price" marker](#no-fixed-price)) | tells the user the product has no fixed price for them |
-| Product feeds; product inputs and mentions in CMS, blog, CRM, projects, tasks | **Accepted** | not admin product reads |
+| Product feeds: create, duplicate, token rotate, the file download (the published file and a run's file), the delivery target update | **Refused** `403` (see [Refusals for a restricted administrator](#restricted-refusals)) | a feed's file holds every product of its selection, prices included, whatever the user's category |
+| Product feeds: edit, generate, delete, token revoke, runs, templates, category mappings; of delivery the read, the attempts list and the target's removal | **Accepted** | none of them hands the file to the user |
+| Product feeds: the delivery connection test `POST /api/v1/admin/product-feeds/:id/delivery/test` | **Accepted** | it checks a connection and delivers no product data |
+| Webhooks | **Accepted**, unchanged | they carry ids and SKUs only, and the overview's warning about restricted roles holding `integrations:manage` covers them |
+| Product inputs and mentions in CMS, blog, CRM, projects, tasks | **Accepted** | not admin product reads |
 
 Admin product list answers and the product detail are sent `Cache-Control: private, no-store`
 whatever the module's state, so no browser or proxy cache serves one user's answer to another.
@@ -469,27 +473,44 @@ applies **even while this module is off or absent**.
 
 ### Refusals for a restricted administrator {#restricted-refusals}
 
-Two actions would let a restricted administrator place a product on an order or a quote through a
-path that checks no administrator, so they are refused:
+Seven actions are refused to a restricted administrator. Two would let them place a product on an
+order or a quote through a path that checks no administrator: creating an API key and starting an
+impersonation. Five would let product data leave through a product feed's file, which holds every
+product of the feed's selection, prices included, whatever the administrator's category: creating
+or duplicating a feed, replacing its link, downloading its file and setting where its file is
+delivered.
 
 | Action | Route | `details.code` | Message |
 | --- | --- | --- | --- |
 | Create an API key | `POST /api/v1/admin/api-keys` | `product_visibility_restricted_api_key_create` | "Your role has limited product visibility, so it cannot create API keys. Ask an administrator with full product visibility." |
 | Start an impersonation | `POST /api/v1/admin/customers/:id/impersonate`, `POST /api/v1/admin/organizations/:id/impersonate` | `product_visibility_restricted_impersonation_start` | "Your role has limited product visibility, so it cannot log in as a customer. Ask an administrator with full product visibility." |
+| Create a product feed | `POST /api/v1/admin/product-feeds` | `product_visibility_restricted_product_feed_create` | "Your role has limited product visibility, so it cannot create product feeds. Ask an administrator with full product visibility." |
+| Duplicate a product feed | `POST /api/v1/admin/product-feeds/:id/duplicate` | `product_visibility_restricted_product_feed_duplicate` | "Your role has limited product visibility, so it cannot duplicate product feeds. Ask an administrator with full product visibility." |
+| Replace a product feed's link | `POST /api/v1/admin/product-feeds/:id/token/rotate` | `product_visibility_restricted_product_feed_token_rotate` | "Your role has limited product visibility, so it cannot replace a product feed's link. Ask an administrator with full product visibility." |
+| Download a product feed file | `GET /api/v1/admin/product-feeds/:id/artefact`, `GET /api/v1/admin/product-feeds/:id/runs/:runId/artefact` | `product_visibility_restricted_product_feed_download` | "Your role has limited product visibility, so it cannot download product feed files. Ask an administrator with full product visibility." |
+| Save a product feed's delivery settings | `PUT /api/v1/admin/product-feeds/:id/delivery` | `product_visibility_restricted_product_feed_delivery_update` | "Your role has limited product visibility, so it cannot save a product feed's delivery settings. Ask an administrator with full product visibility." |
 
-Both answer `403 FORBIDDEN` with `details` of exactly
+Each answers `403 FORBIDDEN` with `details` of exactly
 `{ "reason": "product_visibility_restricted", "code": <the code above> }`, so a client can tell
-them from a missing permission. The message is translated (English and Polish) and names no
+it from a missing permission. The message is translated (English and Polish) and names no
 category, condition or product.
 
 - The refusal comes after the route's permission check and **before the target is looked up**, so
-  the answer is the same whether the customer, organisation or binding exists.
+  the answer is the same whether the customer, organisation, binding, feed or run exists. On the
+  product feed routes it also comes before the body is validated, so a body that fails validation
+  answers the refusal, not `400 VALIDATION_FAILED`.
 - It is judged from the administrator's role at the time of the request: a mapping change applies
   from the next request.
 - Unrestricted administrators are not refused, and nobody is refused while this module is absent,
   disabled or switched off.
 - Listing and revoking API keys are unchanged. Keys created earlier by an administrator who is now
   restricted keep working; they are not revoked or flagged.
+- Every other product feed action is not refused (see the surface table). Feeds, tokens, public
+  URLs, scheduled runs and delivery targets that exist keep working, whoever created them: nothing
+  is revoked or flagged, and a delivery target set earlier keeps receiving each run's file. A
+  public URL that a restricted administrator obtained before their role was restricted stays
+  readable through the public route, which checks no administrator. That residual is accepted, as
+  for API keys created earlier.
 
 ### Impersonations already running {#running-impersonations}
 
@@ -518,6 +539,11 @@ A screen opened before the role was mapped may still offer an action; the server
 and the screen shows the refusal's message. Unrestricted administrators, and everyone while the
 module is off, see both actions as before. The overview's warnings about roles holding these
 permissions are described under [Role mappings](#role-mappings).
+
+The product feed refusals disable nothing on the screens: the feed screens still offer creating a
+feed, *Duplicate*, *Replace link*, *Download file* and *Save delivery settings*, and the server
+refuses them. *Download file* is a plain link, so it opens the refusal as a JSON page. The overview
+adds no warning about roles holding `product_feeds:write`.
 
 ## The "no fixed price" marker {#no-fixed-price}
 

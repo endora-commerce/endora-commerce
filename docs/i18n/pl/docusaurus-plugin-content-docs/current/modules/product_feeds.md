@@ -389,6 +389,53 @@ błędu**, a nie przy każdym uruchomieniu, więc feed zepsuty od doby nie zape�
 Administrator z dostępem tylko do odczytu widzi każdy ekran, a kontrolki zapisu są **widoczne, ale
 nieaktywne** i każda wyjaśnia dlaczego — nigdy nie są ukrywane.
 
+### Ograniczona widoczność produktów
+
+Gdy moduł reguł widoczności produktów (`product_visibility_rules`) jest obecny i włączony,
+administrator, którego rola jest przypisana do kategorii widoczności albo pozostała bez kategorii i
+przez to nie widzi żadnych produktów, jest **ograniczony**. Plik feedu zawiera każdy produkt jego
+wyboru, razem z cenami, niezależnie od kategorii tego administratora, więc odmawia mu się pięciu
+akcji:
+
+| Akcja | Ścieżka | `details.code` | Komunikat |
+| --- | --- | --- | --- |
+| Utworzenie feedu | `POST /api/v1/admin/product-feeds` | `product_visibility_restricted_product_feed_create` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może tworzyć feedów produktowych. Poproś administratora z pełną widocznością produktów.” |
+| Zduplikowanie feedu | `POST /api/v1/admin/product-feeds/:id/duplicate` | `product_visibility_restricted_product_feed_duplicate` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może duplikować feedów produktowych. Poproś administratora z pełną widocznością produktów.” |
+| Wymiana linku | `POST /api/v1/admin/product-feeds/:id/token/rotate` | `product_visibility_restricted_product_feed_token_rotate` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może zastąpić linku feedu produktowego. Poproś administratora z pełną widocznością produktów.” |
+| Pobranie pliku — opublikowanego pliku lub pliku z generowania | `GET /api/v1/admin/product-feeds/:id/artefact`, `GET /api/v1/admin/product-feeds/:id/runs/:runId/artefact` | `product_visibility_restricted_product_feed_download` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może pobierać plików feedów produktowych. Poproś administratora z pełną widocznością produktów.” |
+| Zapisanie ustawień dostarczania | `PUT /api/v1/admin/product-feeds/:id/delivery` | `product_visibility_restricted_product_feed_delivery_update` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może zapisywać ustawień dostarczania feedu produktowego. Poproś administratora z pełną widocznością produktów.” |
+
+Każda odpowiada `403 FORBIDDEN` z `details` równym dokładnie
+`{ "reason": "product_visibility_restricted", "code": <kod powyżej> }`, więc klient API odróżni ją
+od braku uprawnienia. Komunikat jest tłumaczony (angielski i polski) i nie wymienia żadnej
+kategorii, warunku ani produktu. Nic nie jest tworzone, zmieniane ani zwracane: żaden feed, token,
+publiczny adres URL ani plik, a zapisany link i cel dostarczania pozostają bez zmian.
+
+- Odmowa pada **po sprawdzeniu uprawnienia ścieżki** (`product_feeds:write`) i **przed
+  wyszukaniem feedu lub generowania oraz walidacją treści żądania**, więc odpowiedź jest taka sama
+  niezależnie od tego, czy feed lub generowanie istnieją, a treść, która nie przechodzi walidacji,
+  dostaje odmowę, a nie `400 VALIDATION_FAILED`.
+- Jest oceniana według roli administratora w chwili żądania; zmiana przypisania działa od
+  następnego żądania. Każda odmowa jest zapisywana w logu na poziomie `warn` z identyfikatorem
+  administratora i akcją.
+- **Bez odmowy**: edycja, generowanie, usunięcie, unieważnienie linku, generowania, szablony,
+  mapowania kategorii, a z dostarczania odczyt, lista prób, usunięcie celu i **Test połączenia**,
+  który sprawdza połączenie i nie dostarcza żadnych danych produktów. Edycja i generowanie zmieniają
+  to, co udostępnia istniejący link, ale żadne z nich nie przekazuje pliku administratorowi.
+- **Nic, co istnieje, nie jest wycofywane.** Feedy, linki, zaplanowane generowania i cele
+  dostarczania utworzone, zanim rola została ograniczona, nadal działają, niezależnie od tego, kto
+  je utworzył; cel dostarczania ustawiony wcześniej nadal dostaje plik z każdego generowania.
+  Publiczny adres URL, który administrator uzyskał, zanim jego rola została ograniczona, nadal daje
+  się odczytać przez publiczną ścieżkę, która nie sprawdza żadnego administratora.
+- **Żadna kontrolka nie jest wyłączana.** Ekrany nadal oferują *Duplikuj*, *Zastąp link*, *Pobierz
+  plik* i *Zapisz ustawienia dostarczania*, a serwer ich odmawia. *Pobierz plik* to zwykły link,
+  więc otwiera odmowę jako stronę JSON.
+- Administratorzy bez ograniczeń, a gdy `product_visibility_rules` jest nieobecny, wyłączony lub
+  przełączony na wyłączony — wszyscy, nie dostają odmowy.
+
+Strona modułu reguł widoczności produktów wymienia każdą powierzchnię panelu, którą zawęża, odrzuca
+lub akceptuje.
+
 ### Ustawienia
 
 W **Settings → Product feeds**:

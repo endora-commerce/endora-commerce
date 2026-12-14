@@ -364,7 +364,11 @@ istnieje** — ten sam status, ten sam kod błędu — nigdy jako „zabronione�
 | Wewnętrzny port składania zamówienia `orderCommandPort.place` | **Oceniany według tego, kto działa; bramką jest wywołujący**: klient działa jako kupujący; administrator podszywający się pod klienta działa jako ten klient; klucz API, proces w tle lub system działa w zakresie systemowym; administrator bez podszywania się **nie jest sprawdzany** przez ten moduł | port składa wiersze, które koszyk już zawiera; żadna dostarczona trasa panelu nie składa przez niego zamówień, a każde wejście administratora, które wybiera wiersze koszyka, jest sprawdzane |
 | Produkt, który tylko reguła witryny trzyma poza kanałem zamówienia: tworzenie zamówienia w panelu i jego podgląd, ponowienie zamówienia i klonowanie do zapytania ofertowego przez operatora | **Akceptowany** dla administratora, który może widzieć produkt (zob. [Ścieżki zakupu zespołu sprzedaży](#sales-team-paths)) | zespół sprzedaży sprzedaje to, czego sklep nie pokazuje |
 | Wiersze listy produktów, szczegóły produktu i wiersze oferty w panelu | zawierają `noFixedPrice: true` dla produktu, który użytkownik widzi tylko przy cenie 0 (zob. [Oznaczenie „brak ustalonej ceny”](#no-fixed-price)) | mówi użytkownikowi, że produkt nie ma dla niego ustalonej ceny |
-| Feedy produktowe; produkty wskazywane i wzmiankowane w CMS, blogu, CRM, projektach, zadaniach | **Akceptowane** | to nie są odczyty produktów w panelu |
+| Feedy produktowe: tworzenie, duplikowanie, wymiana tokena, pobranie pliku (opublikowanego pliku i pliku z generowania), zmiana celu dostarczania | **Odrzucane** kodem `403` (zob. [Odmowy dla ograniczonego administratora](#restricted-refusals)) | plik feedu zawiera każdy produkt jego wyboru, razem z cenami, niezależnie od kategorii użytkownika |
+| Feedy produktowe: edycja, generowanie, usunięcie, unieważnienie tokena, generowania, szablony, mapowania kategorii; z dostarczania odczyt, lista prób i usunięcie celu | **Akceptowane** | żadna z tych akcji nie przekazuje pliku użytkownikowi |
+| Feedy produktowe: test połączenia dostarczania `POST /api/v1/admin/product-feeds/:id/delivery/test` | **Akceptowany** | sprawdza połączenie i nie dostarcza żadnych danych produktów |
+| Webhooki | **Akceptowane**, bez zmian | przenoszą tylko identyfikatory i SKU, a obejmuje je ostrzeżenie przeglądu o ograniczonych rolach z uprawnieniem `integrations:manage` |
+| Produkty wskazywane i wzmiankowane w CMS, blogu, CRM, projektach, zadaniach | **Akceptowane** | to nie są odczyty produktów w panelu |
 
 Odpowiedzi panelu z listą produktów i ze szczegółami produktu są wysyłane z
 `Cache-Control: private, no-store` niezależnie od stanu modułu, więc żadna pamięć podręczna
@@ -488,27 +492,45 @@ lub nieobecny**.
 
 ### Odmowy dla ograniczonego administratora {#restricted-refusals}
 
-Dwie akcje pozwoliłyby ograniczonemu administratorowi dodać produkt do zamówienia lub oferty
-ścieżką, która nie sprawdza żadnego administratora, więc są odrzucane:
+Ograniczonemu administratorowi odmawia się siedmiu akcji. Dwie pozwoliłyby mu dodać produkt do
+zamówienia lub oferty ścieżką, która nie sprawdza żadnego administratora: utworzenie klucza API i
+rozpoczęcie logowania jako klient. Pięć pozwoliłoby wyprowadzić dane produktów przez plik feedu
+produktowego, który zawiera każdy produkt wyboru feedu, razem z cenami, niezależnie od kategorii
+administratora: utworzenie lub zduplikowanie feedu, wymiana jego linku, pobranie jego pliku i
+ustawienie, dokąd jego plik jest dostarczany.
 
 | Akcja | Ścieżka | `details.code` | Komunikat |
 | --- | --- | --- | --- |
 | Utworzenie klucza API | `POST /api/v1/admin/api-keys` | `product_visibility_restricted_api_key_create` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może tworzyć kluczy API. Poproś administratora z pełną widocznością produktów.” |
 | Rozpoczęcie logowania jako klient | `POST /api/v1/admin/customers/:id/impersonate`, `POST /api/v1/admin/organizations/:id/impersonate` | `product_visibility_restricted_impersonation_start` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może logować się jako klient. Poproś administratora z pełną widocznością produktów.” |
+| Utworzenie feedu produktowego | `POST /api/v1/admin/product-feeds` | `product_visibility_restricted_product_feed_create` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może tworzyć feedów produktowych. Poproś administratora z pełną widocznością produktów.” |
+| Zduplikowanie feedu produktowego | `POST /api/v1/admin/product-feeds/:id/duplicate` | `product_visibility_restricted_product_feed_duplicate` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może duplikować feedów produktowych. Poproś administratora z pełną widocznością produktów.” |
+| Wymiana linku feedu produktowego | `POST /api/v1/admin/product-feeds/:id/token/rotate` | `product_visibility_restricted_product_feed_token_rotate` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może zastąpić linku feedu produktowego. Poproś administratora z pełną widocznością produktów.” |
+| Pobranie pliku feedu produktowego | `GET /api/v1/admin/product-feeds/:id/artefact`, `GET /api/v1/admin/product-feeds/:id/runs/:runId/artefact` | `product_visibility_restricted_product_feed_download` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może pobierać plików feedów produktowych. Poproś administratora z pełną widocznością produktów.” |
+| Zapisanie ustawień dostarczania feedu produktowego | `PUT /api/v1/admin/product-feeds/:id/delivery` | `product_visibility_restricted_product_feed_delivery_update` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może zapisywać ustawień dostarczania feedu produktowego. Poproś administratora z pełną widocznością produktów.” |
 
-Obie odpowiadają `403 FORBIDDEN` z `details` równym dokładnie
-`{ "reason": "product_visibility_restricted", "code": <kod powyżej> }`, więc klient API odróżni je
+Każda odpowiada `403 FORBIDDEN` z `details` równym dokładnie
+`{ "reason": "product_visibility_restricted", "code": <kod powyżej> }`, więc klient API odróżni ją
 od braku uprawnienia. Komunikat jest tłumaczony (angielski i polski) i nie wymienia żadnej
 kategorii, warunku ani produktu.
 
 - Odmowa pada po sprawdzeniu uprawnienia ścieżki i **przed wyszukaniem celu**, więc odpowiedź jest
-  taka sama niezależnie od tego, czy klient, organizacja lub powiązanie istnieją.
+  taka sama niezależnie od tego, czy klient, organizacja, powiązanie, feed lub generowanie istnieją.
+  Na ścieżkach feedów produktowych pada też przed walidacją treści żądania, więc treść, która nie
+  przechodzi walidacji, dostaje odmowę, a nie `400 VALIDATION_FAILED`.
 - Jest oceniana według roli administratora w chwili żądania: zmiana przypisania działa od
   następnego żądania.
 - Administratorzy bez ograniczeń nie dostają odmowy, a nikt jej nie dostaje, gdy ten moduł jest
   nieobecny, wyłączony lub przełączony na wyłączony.
 - Wyświetlanie i unieważnianie kluczy API działa bez zmian. Klucze utworzone wcześniej przez
   administratora, który jest teraz ograniczony, nadal działają; nie są unieważniane ani oznaczane.
+- Pozostałym akcjom feedów produktowych się nie odmawia (zob. tabelę powierzchni). Istniejące feedy,
+  tokeny, publiczne adresy URL, zaplanowane generowania i cele dostarczania nadal działają,
+  niezależnie od tego, kto je utworzył: nic nie jest unieważniane ani oznaczane, a cel dostarczania
+  ustawiony wcześniej nadal dostaje plik z każdego generowania. Publiczny adres URL, który
+  ograniczony administrator uzyskał, zanim jego rola została ograniczona, nadal daje się odczytać
+  przez publiczną ścieżkę, która nie sprawdza żadnego administratora. Ta pozostałość jest
+  akceptowana, tak jak dla kluczy API utworzonych wcześniej.
 
 ### Trwające logowania jako klient {#running-impersonations}
 
@@ -540,6 +562,11 @@ Ekran otwarty, zanim rola została przypisana, może nadal oferować akcję; ser
 ekran pokazuje komunikat odmowy. Administratorzy bez ograniczeń, a gdy moduł jest wyłączony —
 wszyscy, widzą obie akcje jak dotąd. Ostrzeżenia przeglądu o rolach z tymi uprawnieniami opisuje
 [Przypisania ról](#role-mappings).
+
+Odmowy feedów produktowych niczego nie wyłączają na ekranach: ekrany feedów nadal oferują
+utworzenie feedu, *Duplikuj*, *Zastąp link*, *Pobierz plik* i *Zapisz ustawienia dostarczania*, a
+serwer ich odmawia. *Pobierz plik* to zwykły link, więc otwiera odmowę jako stronę JSON. Przegląd
+nie dodaje ostrzeżenia o rolach z uprawnieniem `product_feeds:write`.
 
 ## Oznaczenie „brak ustalonej ceny” {#no-fixed-price}
 

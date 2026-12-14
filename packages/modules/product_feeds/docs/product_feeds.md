@@ -365,6 +365,50 @@ once per tick, so a feed that has been broken for a day does not fill the bell.
 A read-only administrator sees every screen with the write controls **visible but disabled**, each
 explaining why — never hidden.
 
+### Restricted product visibility
+
+With the Product visibility rules module (`product_visibility_rules`) present and switched on, an
+administrator whose role is mapped to a visibility category, or whose role is left without one and
+so sees no products, is **restricted**. A feed's file holds every product of its selection, prices
+included, whatever that administrator's category, so five actions are refused to them:
+
+| Action | Route | `details.code` | Message |
+| --- | --- | --- | --- |
+| Create a feed | `POST /api/v1/admin/product-feeds` | `product_visibility_restricted_product_feed_create` | "Your role has limited product visibility, so it cannot create product feeds. Ask an administrator with full product visibility." |
+| Duplicate a feed | `POST /api/v1/admin/product-feeds/:id/duplicate` | `product_visibility_restricted_product_feed_duplicate` | "Your role has limited product visibility, so it cannot duplicate product feeds. Ask an administrator with full product visibility." |
+| Replace the link | `POST /api/v1/admin/product-feeds/:id/token/rotate` | `product_visibility_restricted_product_feed_token_rotate` | "Your role has limited product visibility, so it cannot replace a product feed's link. Ask an administrator with full product visibility." |
+| Download a file — the published file or a run's file | `GET /api/v1/admin/product-feeds/:id/artefact`, `GET /api/v1/admin/product-feeds/:id/runs/:runId/artefact` | `product_visibility_restricted_product_feed_download` | "Your role has limited product visibility, so it cannot download product feed files. Ask an administrator with full product visibility." |
+| Save the delivery settings | `PUT /api/v1/admin/product-feeds/:id/delivery` | `product_visibility_restricted_product_feed_delivery_update` | "Your role has limited product visibility, so it cannot save a product feed's delivery settings. Ask an administrator with full product visibility." |
+
+Each answers `403 FORBIDDEN` with `details` of exactly
+`{ "reason": "product_visibility_restricted", "code": <the code above> }`, so a client can tell it
+from a missing permission. The message is translated (English and Polish) and names no category,
+condition or product. Nothing is created, changed or returned: no feed, token, public URL or file,
+and the stored link and delivery target stay as they were.
+
+- The refusal comes **after the route's permission check** (`product_feeds:write`) and **before
+  the feed or the run is looked up and the body is validated**, so the answer is the same whether
+  the feed or the run exists, and a body that fails validation answers the refusal, not
+  `400 VALIDATION_FAILED`.
+- It is judged from the administrator's role at the time of the request; a mapping change applies
+  from the next request. Each refusal is logged at `warn` with the administrator's id and the
+  action.
+- **Not refused**: edit, generate, delete, revoking the link, the runs, the templates, the category
+  mappings, and of delivery the read, the attempts list, removing the target and **Test
+  connection**, which checks a connection and delivers no product data. Edit and generate change
+  what the existing link serves, but neither hands the file to the administrator.
+- **Nothing that exists is withdrawn.** Feeds, links, scheduled runs and delivery targets created
+  before the role was restricted keep working, whoever created them; a delivery target set earlier
+  keeps receiving each run's file. A public URL the administrator obtained before their role was
+  restricted stays readable through the public route, which checks no administrator.
+- **No control is disabled.** The screens still offer *Duplicate*, *Replace link*, *Download file*
+  and *Save delivery settings*, and the server refuses them. *Download file* is a plain link, so it
+  opens the refusal as a JSON page.
+- Unrestricted administrators, and everyone while `product_visibility_rules` is absent, disabled or
+  switched off, are not refused.
+
+The Product visibility rules module's page lists every admin surface it narrows, refuses or accepts.
+
 ### Settings
 
 Under **Settings → Product feeds**:
