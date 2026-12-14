@@ -59,6 +59,7 @@ export const SUMMARY = {
       statusCounts: { current: 4, base_changed: 0, incompatible: 0, orphaned: 0 },
     },
   ],
+  moduleNames: { quote_requests: 'Quote requests', carts: 'Carts' },
 } as const;
 
 export function messageRow(over: Partial<TranslationRow> = {}): TranslationRow {
