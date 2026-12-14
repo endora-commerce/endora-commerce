@@ -38,6 +38,12 @@ gated by `rfqs:handle`. PATCH-shaped endpoints accept `If-Match`
 versions for optimistic concurrency, and customer accept/reject
 revision additionally pin `expectedRevisionNumber`.
 
+An admin write — create, modify, share, change parties, approve, cancel,
+assign — that has been saved always answers success. Its answer (the quote as
+written and, on the create, the warnings) is built before the change is saved,
+so a write that answers an error changed nothing, and retrying a create that
+answered an error makes one quote request, not two.
+
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/quote-requests` | customer | List visible Quote Requests (the *Administrator* role expands to whole-org visibility — see *Visibility model*), newest received first: by the moment an operator shared the quote, else by its creation. Unshared quotes are never listed. |

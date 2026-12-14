@@ -786,6 +786,29 @@ Można więc bezpiecznie przechowywać `ctx.log`. Cztery moduły przekazują go 
 przez cały czas życia procesu (`invoices`, `payments`, `pwa`, `shipments`), a zarówno miejsce
 docelowe, jak i powiązanie z żądaniem są odczytywane przy każdym wierszu.
 
+## Kolejność zamykania {#shutdown-order}
+
+`index.ts` i `worker.ts` kończą pracę tak samo: najpierw `app.close()`, potem
+`composition.dispose()`. Każdy konsument kolejki, którego moduł dołączył przez `ctx.worker` —
+gdziekolwiek go dołączył, także w treści `ctx.routes` — jest na liście workerów kompozycji, a
+kontraktem jest kolejność wokół tej listy:
+
+1. **`app.close()`** najpierw uruchamia hook `preClose` kompozycji, który równolegle zamyka każdy
+   worker z listy, niezależnie od obecności jego modułu, i czeka na zadania w toku. Dopiero potem
+   Fastify się zatrzymuje i uruchamia hooki `onClose` modułów — to w nich drenowanie outboxa i
+   record-merge zamykają kolejki producentów, do których trafiają zadania ich własnych workerów.
+2. **`composition.dispose()`** ponownie drenuje listę (po kroku 1 nic nie robi; to drenowanie dla
+   procesu, który nie zbudował serwera, na przykład polecenia CLI), usuwa subskrypcje modułów w
+   magistrali zdarzeń, zwalnia kontener, a potem zamyka zapis escape-hatch, połączenia z Redisem i
+   ORM. Drugie wywołanie w trakcie pierwszego czeka na to samo zamknięcie.
+
+Drenowanie poprzedza kontener, ponieważ kontener, który zaczął się zwalniać, nie rozwiązuje już
+niczego, czego wcześniej nie zbudował: każda bramka portu jest rejestracją przejściową (transient),
+więc zadanie pozostawione do dokończenia w disposerze kontenera nie dotarłoby do portu.
+**`.disposer(...)` zamyka to, czego właścicielem jest jego rejestracja, i nie rozwiązuje niczego
+przez kontener.** Rejestracja workera może zachować disposer zamykający worker, tak jak robi to
+`webhooks`, jako zabezpieczenie: zamknięcie zamkniętego workera nic nie robi.
+
 ## Kolejność kompozycji — przeczytaj, zanim napiszesz hook startowy
 
 Kompozycja wykonuje się w **jednym przebiegu** po wygenerowanej liście modułów, a każdy hook

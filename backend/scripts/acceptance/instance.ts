@@ -130,6 +130,7 @@ import {
 import { resolveDatabaseTarget } from './assertions.js';
 import { measureActorScope } from './instance-actor-scope.js';
 import { startInstanceProcess } from './instance-boot.js';
+import { describeUnready, waitForThisBoot } from './instance-readiness.js';
 import { stopProcessGroup } from './process-teardown.js';
 import {
   compareToExpectation,
@@ -996,6 +997,14 @@ interface BootObservation {
   readonly healthStatus: number | null;
   /** The module ids the presence route enumerated, in its own order. */
   readonly enumerated: readonly string[] | null;
+  /** The same route's `present` for each id it enumerated; `null` when it was not read. */
+  readonly presence: ReadonlyMap<string, boolean> | null;
+  /**
+   * Why the process this boot started was never the one answering — `null` when it was.
+   * Names the condition (`instance-readiness.ts`): it exited, nothing answered, or the
+   * port was answered by an older process (the server was not restarted).
+   */
+  readonly unready: string | null;
   /**
    * `"<METHOD> <path>"` for every endpoint the served OpenAPI document holds;
    * `null` when no administrator session was available to read it with.
@@ -1043,13 +1052,15 @@ async function bootOnce(
   // A port nothing listens on, and a process group of its own that the
   // `finally` below empties: a later boot is answered by its own tree, never
   // by a server this one left behind (`instance-boot.ts`).
-  const { child, port } = await startInstanceProcess(target, environment);
+  const { child, port, spawnedAt } = await startInstanceProcess(target, environment);
   let output = '';
   child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
   child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
-  const unserved = (): BootObservation => ({
+  const unserved = (unready: string): BootObservation => ({
     healthStatus: null,
     enumerated: null,
+    presence: null,
+    unready,
     servedRoutes: null,
     probes: new Map(),
     loginStatus: null,
@@ -1081,97 +1092,114 @@ async function bootOnce(
     }
   };
   try {
-    const deadline = Date.now() + 180_000;
-    for (;;) {
-      if (child.exitCode !== null) return unserved();
-      if (Date.now() > deadline) return unserved();
-      await new Promise((wait) => setTimeout(wait, 2_000));
-      const health = await ask(HEALTH_PATH);
-      if (health === null) continue;
+    // Until the process this boot started answers — not until anything answers on the port
+    // (issue #2343). An older server's answer is never taken for this boot's, and the bound
+    // ends the wait with the condition that was not met rather than with a bare "no answer".
+    const readiness = await waitForThisBoot({
+      health: () => ask(HEALTH_PATH),
+      exitCode: () => child.exitCode ?? (child.signalCode === null ? null : -1),
+      spawnedAt,
+      timeoutMs: 180_000,
+      intervalMs: 1_000,
+    });
+    if (readiness.kind !== 'ready') return unserved(describeUnready(readiness, port));
+    const health = readiness.health;
 
-      const presence = await ask(PRESENCE_PATH);
-      const modules = (presence?.body as { modules?: readonly unknown[] } | undefined)?.modules;
-      const enumerated = Array.isArray(modules)
-        ? modules
-            .map((entry) => (entry as { id?: unknown }).id)
-            .filter((id): id is string => typeof id === 'string')
+    const presenceAnswer = await ask(PRESENCE_PATH);
+    const modules = (presenceAnswer?.body as { modules?: readonly unknown[] } | undefined)?.modules;
+    const listed = Array.isArray(modules)
+      ? modules
+          .map((entry) => entry as { id?: unknown; present?: unknown })
+          .filter((entry): entry is { id: string; present?: unknown } => typeof entry.id === 'string')
+      : null;
+    const enumerated = listed === null ? null : listed.map((entry) => entry.id);
+    const presence =
+      listed === null ? null : new Map(listed.map((entry) => [entry.id, entry.present === true] as const));
+
+    const probes = new Map<string, { status: number; body: unknown }>();
+    for (const path of probePaths) {
+      const answer = await ask(path);
+      if (answer !== null) probes.set(path, answer);
+    }
+    // A15's second half. It is asked on the same boot rather than on one of
+    // its own for the reason A4's probe is: a second `start` is a second
+    // process whose failure would be a different finding.
+    let loginStatus: number | null = null;
+    let sessionCookie = false;
+    let adminCookie: string | null = null;
+    let loginBody = '';
+    if (withLogin) {
+      try {
+        const login = await fetch(`http://127.0.0.1:${String(port)}${ADMIN_LOGIN_PATH}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
+          signal: AbortSignal.timeout(20_000),
+        });
+        loginStatus = login.status;
+        const issued = (login.headers.getSetCookie?.() ?? []).find((cookie) =>
+          cookie.startsWith(`${ADMIN_SESSION_COOKIE_NAME}=`),
+        );
+        sessionCookie = issued !== undefined;
+        adminCookie = issued === undefined ? null : (issued.split(';')[0] ?? null);
+        loginBody = await login.text();
+      } catch (thrown) {
+        // Not a `catch` that decides anything: the transport failing is a
+        // measurement of its own and is reported as `loginStatus: null` with
+        // the reason in the body, never as a passing login.
+        loginBody = thrown instanceof Error ? thrown.message : String(thrown);
+      }
+    }
+    // The API surface, read off the document the platform generates from the
+    // routes Fastify actually registered — never off a list of what this
+    // composition was supposed to serve. The document is served to an
+    // administrator holding `platform.api_description.read`, which the
+    // administrator A15 signed in as holds through the wildcard role, so it is
+    // read with that session; without one it is not served and A7 says so.
+    const document = adminCookie === null ? null : await ask(OPENAPI_PATH, adminCookie);
+    const paths = (document?.body as { paths?: Record<string, unknown> } | undefined)?.paths;
+    const servedRoutes =
+      document?.status === 200 && paths !== undefined && paths !== null
+        ? Object.entries(paths).flatMap(([path, operations]) =>
+            Object.keys(operations as Record<string, unknown>).map(
+              (method) => `${method.toUpperCase()} ${path}`,
+            ),
+          )
         : null;
 
-      const probes = new Map<string, { status: number; body: unknown }>();
-      for (const path of probePaths) {
-        const answer = await ask(path);
-        if (answer !== null) probes.set(path, answer);
-      }
-      // A15's second half. It is asked on the same boot rather than on one of
-      // its own for the reason A4's probe is: a second `start` is a second
-      // process whose failure would be a different finding.
-      let loginStatus: number | null = null;
-      let sessionCookie = false;
-      let adminCookie: string | null = null;
-      let loginBody = '';
-      if (withLogin) {
-        try {
-          const login = await fetch(`http://127.0.0.1:${String(port)}${ADMIN_LOGIN_PATH}`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
-            signal: AbortSignal.timeout(20_000),
-          });
-          loginStatus = login.status;
-          const issued = (login.headers.getSetCookie?.() ?? []).find((cookie) =>
-            cookie.startsWith(`${ADMIN_SESSION_COOKIE_NAME}=`),
-          );
-          sessionCookie = issued !== undefined;
-          adminCookie = issued === undefined ? null : (issued.split(';')[0] ?? null);
-          loginBody = await login.text();
-        } catch (thrown) {
-          // Not a `catch` that decides anything: the transport failing is a
-          // measurement of its own and is reported as `loginStatus: null` with
-          // the reason in the body, never as a passing login.
-          loginBody = thrown instanceof Error ? thrown.message : String(thrown);
-        }
-      }
-      // The API surface, read off the document the platform generates from the
-      // routes Fastify actually registered — never off a list of what this
-      // composition was supposed to serve. The document is served to an
-      // administrator holding `platform.api_description.read`, which the
-      // administrator A15 signed in as holds through the wildcard role, so it is
-      // read with that session; without one it is not served and A7 says so.
-      const document = adminCookie === null ? null : await ask(OPENAPI_PATH, adminCookie);
-      const paths = (document?.body as { paths?: Record<string, unknown> } | undefined)?.paths;
-      const servedRoutes =
-        document?.status === 200 && paths !== undefined && paths !== null
-          ? Object.entries(paths).flatMap(([path, operations]) =>
-              Object.keys(operations as Record<string, unknown>).map(
-                (method) => `${method.toUpperCase()} ${path}`,
-              ),
-            )
-          : null;
-
-      // A17, after the login it depends on and on the same boot. A login that
-      // did not earn a session is A15's finding; asking as nobody would only
-      // report it a second time.
-      const actorScope =
-        actorScopeDsn !== null && loginStatus === 200 && sessionCookie
-          ? await measureActorScope(`http://127.0.0.1:${String(port)}`, actorScopeDsn, {
-              email: ADMIN_EMAIL,
-              password: ADMIN_PASSWORD,
-            })
-          : null;
-      return {
-        healthStatus: health.status,
-        enumerated,
-        servedRoutes,
-        probes,
-        loginStatus,
-        sessionCookie,
-        loginBody,
-        actorScope,
-        output,
-      };
-    }
+    // A17, after the login it depends on and on the same boot. A login that
+    // did not earn a session is A15's finding; asking as nobody would only
+    // report it a second time.
+    const actorScope =
+      actorScopeDsn !== null && loginStatus === 200 && sessionCookie
+        ? await measureActorScope(`http://127.0.0.1:${String(port)}`, actorScopeDsn, {
+            email: ADMIN_EMAIL,
+            password: ADMIN_PASSWORD,
+          })
+        : null;
+    return {
+      healthStatus: health.status,
+      enumerated,
+      presence,
+      unready: null,
+      servedRoutes,
+      probes,
+      loginStatus,
+      sessionCookie,
+      loginBody,
+      actorScope,
+      output,
+    };
   } finally {
-    await stopProcessGroup(child, { signal: 'SIGTERM' });
+    const stopped = await stopProcessGroup(child, { signal: 'SIGTERM' });
+    if (stopped === 'survived') {
+      // The next boot's wait refuses this group's answers by their age; this is the line
+      // that says whose they were.
+      notes.push(
+        `a boot's process group ${String(child.pid)} (port ${String(port)}) was still there after SIGKILL — ` +
+          'a later boot answered by an older process names it as not restarted',
+      );
+    }
   }
 }
 
@@ -2086,7 +2114,22 @@ async function measureOverlayScaffold(
   }
   const boot = await bootOnce(target, environment, false, [SCAFFOLD_PROBE_PATH]);
   const probe = boot.healthStatus === null ? null : (boot.probes.get(SCAFFOLD_PROBE_PATH) ?? null);
-  return { ...base, scaffolded, migrationName, built, migrated, applied, probe };
+  // What the same process says about the module, so a wrong answer names its condition —
+  // inactive, or composed without the route — rather than only its status (issue #2343).
+  const listed = boot.presence?.get(SCAFFOLD_MODULE_ID);
+  const modulePresence =
+    boot.presence === null ? null : listed === undefined ? 'unlisted' : listed ? 'present' : 'inactive';
+  return {
+    ...base,
+    scaffolded,
+    migrationName,
+    built,
+    migrated,
+    applied,
+    probe,
+    modulePresence,
+    ...(boot.unready === null ? {} : { bootFailure: boot.unready }),
+  };
 }
 
 async function measureOverlay(

@@ -847,6 +847,32 @@ platform than the one this replaced.
 it for the life of the process (`invoices`, `payments`, `pwa`, `shipments`), and
 both the destination and the request correlation are read per line.
 
+## Shutdown order {#shutdown-order}
+
+`index.ts` and `worker.ts` stop the same way: `app.close()`, then
+`composition.dispose()`. Every queue consumer a module attached through
+`ctx.worker` — wherever it attached it, a `ctx.routes` body included — is on the
+composition's worker list, and the order around that list is the contract:
+
+1. **`app.close()`** first runs the composition's `preClose` hook, which closes
+   every worker on the list in parallel, whatever its module's presence, and waits
+   for their in-flight jobs. Only then does Fastify stop and run the modules'
+   `onClose` hooks — which is where the outbox drain and record-merge close the
+   producer queues their own jobs enqueue into.
+2. **`composition.dispose()`** drains the list again (a no-op after step 1; the
+   drain for a process that never built a server, such as a CLI command), drops
+   the modules' event-bus subscriptions, disposes the container, and then closes
+   the escape-hatch writer, the Redis connections and the ORM. A second call while
+   the first runs waits for the same shutdown.
+
+The drain comes before the container because the container no longer resolves
+anything it has not already built once it starts disposing: every port gate is a
+transient registration, so a job left to finish inside a container disposer could
+not reach a port. **A `.disposer(...)` closes what its registration owns and does
+not resolve through the container.** A worker registration may keep a disposer
+that closes the worker, as `webhooks` does, as a backstop: closing a closed worker
+does nothing.
+
 ## Composition order — read this before writing a boot hook
 
 Composition runs in **one pass** over the generated module list, and every boot
