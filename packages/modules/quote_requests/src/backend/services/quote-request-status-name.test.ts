@@ -12,7 +12,7 @@ import { quoteRequestStatusName } from './quote-request-status-name.js';
  * a consumer never keeps a copy of the wording, and never shows the stored
  * code.
  */
-function bundleTranslate(key: string, language: 'en' | 'pl'): Promise<string> {
+function bundleTranslate(key: string, language: string): Promise<string> {
   const value = (language === 'pl' ? pl : en)[key as keyof typeof en];
   return Promise.resolve(typeof value === 'string' ? value : key);
 }

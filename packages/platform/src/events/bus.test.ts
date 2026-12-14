@@ -169,3 +169,158 @@ describe('EventBus.run (unchanged behaviour)', () => {
     expect(log).toEqual(['event:3']);
   });
 });
+
+/**
+ * Issue #1987, defect 1 — a dispatch calls the handlers that were subscribed
+ * when it began and are still subscribed when it reaches them. A handler
+ * subscribed while an earlier one is awaited does not receive the event in
+ * flight, a handler removed before it is reached is not called, and removing
+ * a handler never makes the dispatch skip the one after it.
+ */
+describe('EventBus dispatch — handlers subscribed or removed while it runs', () => {
+  interface Pong extends EventBase {
+    readonly n: number;
+  }
+  const ping = (n: number): Ping => ({ eventId: `ping-${n}`, occurredAt: new Date(0).toISOString(), n });
+  const pong = (n: number): Pong => ({ eventId: `pong-${n}`, occurredAt: new Date(0).toISOString(), n });
+
+  /** A handler that stays suspended until `release()` and reports when it was entered. */
+  function gatedHandler() {
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const wasEntered = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const handler = async (): Promise<void> => {
+      entered();
+      await gate;
+    };
+    return { handler, release, wasEntered };
+  }
+
+  /** Lets every queued microtask and the current macrotask turn finish. */
+  const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  it('outside a scope, a handler subscribed while an earlier one is awaited does not receive the event in flight', async () => {
+    const bus = new EventBus<{ ping: Ping }>();
+    const received: number[] = [];
+    const slow = gatedHandler();
+    bus.on('ping', slow.handler);
+
+    bus.emit('ping', ping(1));
+    await slow.wasEntered;
+    bus.on('ping', (payload) => {
+      received.push(payload.n);
+    });
+    slow.release();
+    await settle();
+    expect(received).toEqual([]);
+
+    bus.emit('ping', ping(2));
+    await settle();
+    expect(received).toEqual([2]);
+  });
+
+  it('inside a scope, a handler subscribed while an earlier one is awaited does not receive the event in flight', async () => {
+    const bus = new EventBus<{ ping: Ping }>();
+    const received: number[] = [];
+    const slow = gatedHandler();
+    bus.on('ping', slow.handler);
+
+    const scoped = bus.run(async () => {
+      bus.emit('ping', ping(1));
+    });
+    await slow.wasEntered;
+    bus.on('ping', (payload) => {
+      received.push(payload.n);
+    });
+    slow.release();
+    await scoped;
+    expect(received).toEqual([]);
+
+    await bus.run(async () => {
+      bus.emit('ping', ping(2));
+    });
+    expect(received).toEqual([2]);
+  });
+
+  it('a handler that unsubscribes itself does not make the dispatch skip the next handler', async () => {
+    const bus = new EventBus<{ ping: Ping }>();
+    const called: string[] = [];
+    const offFirst = bus.on('ping', () => {
+      offFirst();
+      called.push('h1');
+    });
+    bus.on('ping', () => {
+      called.push('h2');
+    });
+    bus.on('ping', () => {
+      called.push('h3');
+    });
+
+    await bus.run(async () => {
+      bus.emit('ping', ping(1));
+    });
+    expect(called).toEqual(['h1', 'h2', 'h3']);
+
+    called.length = 0;
+    await bus.run(async () => {
+      bus.emit('ping', ping(2));
+    });
+    expect(called).toEqual(['h2', 'h3']);
+  });
+
+  it('a handler removed by an earlier handler before the dispatch reaches it is not called', async () => {
+    const bus = new EventBus<{ ping: Ping }>();
+    const called: string[] = [];
+    let offSecond: () => void = () => undefined;
+    bus.on('ping', () => {
+      offSecond();
+      called.push('h1');
+    });
+    offSecond = bus.on('ping', () => {
+      called.push('h2');
+    });
+    bus.on('ping', () => {
+      called.push('h3');
+    });
+
+    await bus.run(async () => {
+      bus.emit('ping', ping(1));
+    });
+    expect(called).toEqual(['h1', 'h3']);
+  });
+
+  it('inside a scope, an event a handler emits while dispatching is dispatched before run resolves', async () => {
+    const bus = new EventBus<{ ping: Ping; pong: Pong }>();
+    const log: string[] = [];
+    bus.on('ping', (payload) => {
+      log.push(`ping:${payload.n}`);
+      bus.emit('pong', pong(payload.n));
+    });
+    bus.on('pong', (payload) => {
+      log.push(`pong:${payload.n}`);
+    });
+
+    await bus.run(async () => {
+      bus.emit('ping', ping(1));
+    });
+    expect(log).toEqual(['ping:1', 'pong:1']);
+  });
+
+  it('a function subscribed twice and unsubscribed once is called once', async () => {
+    const bus = new EventBus<{ ping: Ping }>();
+    const handler = vi.fn();
+    bus.on('ping', handler);
+    const off = bus.on('ping', handler);
+    off();
+
+    await bus.run(async () => {
+      bus.emit('ping', ping(1));
+    });
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+});

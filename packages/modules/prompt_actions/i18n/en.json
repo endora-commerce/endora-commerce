@@ -1,4 +1,5 @@
 {
+  "adminRoles.permission.prompt_actions:configure": "Configure the prompt assistant",
   "adminRoles.permission.prompt_actions:use": "Use the prompt assistant",
   "palette.entry.label": "Ask the assistant…",
   "palette.entry.description": "Describe what you want to do in plain language",

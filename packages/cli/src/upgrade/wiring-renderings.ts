@@ -15,6 +15,11 @@
  * renderers were byte-identical between `v0.112.0` and the commit before it. A release that changes a wiring file appends the
  * rendering it replaces, so an instance two releases behind is still recognised;
  * `wiring.test.ts` holds that the newest entry is not the current template's own rendering.
+ *
+ * **0.115.0** records `admin/tsconfig.json` alone, the one wiring file #2409 changed: it dropped
+ * `baseUrl`, which TypeScript 6 deprecates. It was rendered by `currentWiring` with the tokens
+ * as the name and scope at the commit before that change, whose renderer was byte-identical to
+ * `v0.115.0`'s; `v0.113.0` and `v0.114.0` rendered the same bytes.
  */
 export interface PreviousWiring {
   readonly release: string;
@@ -35,6 +40,12 @@ export const PREVIOUS_WIRING: readonly PreviousWiring[] = [
       "admin/src/main.tsx": "import { createRoot } from 'react-dom/client';\nimport { AdminRoot } from '{{scope}}admin-shell';\nimport { MODULE_ADMIN_CONTRIBUTIONS } from './modules.generated.js';\nimport './index.css';\n\nconst root = document.getElementById('root');\nif (root === null) throw new Error('index.html has no #root to mount into.');\n\ncreateRoot(root).render(<AdminRoot contributions={MODULE_ADMIN_CONTRIBUTIONS} />);\n",
       "admin/vite.config.ts": "import { defineConfig, loadEnv } from 'vite';\nimport react from '@vitejs/plugin-react';\nimport tailwindcss from '@tailwindcss/vite';\n\nexport default defineConfig(({ mode }) => {\n  // `loadEnv(mode, cwd, '')` \u2014 the empty prefix lets this file read an\n  // unprefixed variable such as `PORT`. Only `VITE_*` reaches the bundle.\n  const env = loadEnv(mode, process.cwd(), '');\n  const port = Number(env['PORT']) || 3002;\n  // The path this admin is served under, with its trailing slash \u2014 `/admin/`\n  // when it shares a host with the storefront, and the root otherwise. It moves\n  // every asset URL, and the admin shell's router takes its basename from it.\n  const base = env['ADMIN_BASE_PATH'] || '/';\n  return {\n    base,\n    plugins: [react(), tailwindcss()],\n    server: { port, strictPort: true },\n    preview: { port, strictPort: true },\n    // No source maps in a built admin: `dist` is served as static files, and a\n    // `.map` beside a chunk is every module's screens, route guards and\n    // permission codes, readable by anyone who can reach the app. A\n    // reproduction runs `pnpm run dev`, which has them.\n    build: { outDir: 'dist', sourcemap: false },\n  };\n});\n",
       "admin/tsconfig.json": "{\n  \"compilerOptions\": {\n    \"target\": \"ES2023\",\n    \"lib\": [\n      \"DOM\",\n      \"DOM.Iterable\",\n      \"ES2023\"\n    ],\n    \"module\": \"ESNext\",\n    \"moduleResolution\": \"Bundler\",\n    \"jsx\": \"react-jsx\",\n    \"strict\": true,\n    \"skipLibCheck\": true,\n    \"noEmit\": true,\n    \"types\": [\n      \"vite/client\"\n    ],\n    \"baseUrl\": \".\",\n    \"paths\": {\n      \"@/*\": [\n        \"./src/*\"\n      ]\n    }\n  },\n  \"include\": [\n    \"src\"\n  ]\n}\n"
+    },
+  },
+  {
+    release: '0.115.0',
+    files: {
+      "admin/tsconfig.json": "{\n  \"compilerOptions\": {\n    \"target\": \"ES2023\",\n    \"lib\": [\n      \"DOM\",\n      \"DOM.Iterable\",\n      \"ES2023\"\n    ],\n    \"module\": \"ESNext\",\n    \"moduleResolution\": \"Bundler\",\n    \"jsx\": \"react-jsx\",\n    \"strict\": true,\n    \"skipLibCheck\": true,\n    \"noEmit\": true,\n    \"types\": [\n      \"vite/client\"\n    ],\n    \"baseUrl\": \".\",\n    \"paths\": {\n      \"@/*\": [\n        \"./src/*\"\n      ],\n      \"@endora-commerce-deployment/admin\": [\n        \"./src/deployments/none.generated.ts\"\n      ],\n      \"{{scope}}admin-kit/*\": [\n        \"./node_modules/{{scope}}admin-kit/dist/*/index.d.ts\"\n      ],\n      \"{{scope}}admin-shell\": [\n        \"./node_modules/{{scope}}admin-shell/dist/index.d.ts\"\n      ],\n      \"*\": [\n        \"./node_modules/@types/*\",\n        \"./node_modules/*\"\n      ]\n    }\n  },\n  \"include\": [\n    \"src\",\n    \"../apps/*/modules/*/admin/**/*\"\n  ]\n}\n"
     },
   },
 ];

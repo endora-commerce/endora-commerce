@@ -2,6 +2,7 @@ import { OptionalProps } from '@mikro-orm/core';
 import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { GlobalEntity } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
+import type { CampaignStatus } from '@endora-commerce/contracts';
 
 /** NewsletterCampaign — feature 048. A one-off bulk send to a target audience. */
 @GlobalEntity()
@@ -47,7 +48,7 @@ export class NewsletterCampaign {
   trackingEnabled: boolean = true;
 
   @Property({ type: 'string', length: 16 })
-  status: 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' = 'draft';
+  status: CampaignStatus = 'draft';
 
   @Property({ type: 'datetime', fieldName: 'scheduled_at', nullable: true })
   scheduledAt: Date | null = null;

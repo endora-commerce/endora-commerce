@@ -712,6 +712,37 @@ describe('permission gate scanner — permissions declared for the platform to e
     expect(sites()).toEqual([['delta', 'enforcement', 'code', 'DELTA_VAT', ['delta:change-vat']]]);
   });
 
+  it('reads a setting’s readPermission and writePermission in a settings manifest', () => {
+    // The generic Settings routes ask for them on top of `settings:read` /
+    // `settings:write`, so a code a module declares only there is enforced.
+    writeModule(
+      'lambda',
+      'manifest.ts',
+      [
+        `export const LAMBDA_CONFIGURE = 'lambda:configure';`,
+        `const settings = defineModuleSettingsManifest({`,
+        `  moduleCode: 'lambda',`,
+        `  groups: [{ code: 'lambda', name: 'Lambda' }],`,
+        `  settings: [`,
+        `    { code: 'lambda.plain', name: 'Plain (no codes)', valueType: 'string', defaultValue: '' },`,
+        `    {`,
+        `      code: 'lambda.credentials',`,
+        `      name: 'Credentials',`,
+        `      valueType: 'credential_ref',`,
+        `      defaultValue: '',`,
+        `      readPermission: 'lambda:read',`,
+        `      writePermission: LAMBDA_CONFIGURE,`,
+        `    },`,
+        `  ],`,
+        `});`,
+      ].join('\n'),
+    );
+    expect(sites()).toEqual([
+      ['lambda', 'enforcement', 'code', `'lambda:read'`, ['lambda:read']],
+      ['lambda', 'enforcement', 'code', 'LAMBDA_CONFIGURE', ['lambda:configure']],
+    ]);
+  });
+
   it('counts a code used only that way as enforced', () => {
     writeModule(
       'epsilon',

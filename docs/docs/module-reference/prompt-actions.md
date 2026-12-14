@@ -40,6 +40,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Code | Label | Also needs |
 | --- | --- | --- |
+| `prompt_actions:configure` | Configure the prompt assistant | `settings:read`, `settings:write` |
 | `prompt_actions:use` | Use the prompt assistant | — |
 
 ## Command palette

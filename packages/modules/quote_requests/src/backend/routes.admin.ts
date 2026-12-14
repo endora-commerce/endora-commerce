@@ -21,7 +21,7 @@ import {
   isCustomFieldFilterUnavailableFailure,
   updateQuoteRequestSavedViewRequestSchema,
   type AdminQuoteRequestListPagination,
-  type SupportedLanguage,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { savedViewActor } from './saved-view-actor.js';
 import type { RfqAdminService, AdminContext } from './services/rfq-admin-service.js';
@@ -40,7 +40,7 @@ export interface QuoteRequestsAdminDeps {
   /** `specs/147-saved-views/` (US3) — the Quote Request list's saved views. */
   listViewService: QuoteRequestListViewService;
   /** A status's name in a language, in this module's wording (issue #455). */
-  statusName: (status: string, language: SupportedLanguage) => Promise<string>;
+  statusName: (status: string, language: TranslationLanguage) => Promise<string>;
 }
 
 /** The list's one query member with a schema: the custom-field filters (feature 157). */

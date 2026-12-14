@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/cli",
-  "version": "0.114.0",
+  "version": "0.115.0",
   "type": "module",
   "description": "The `endora` command line: scaffolding and conformance tooling for Endora Commerce modules and integrations.",
   "license": "MIT",
@@ -52,7 +52,7 @@
   },
   "dependencies": {
     "@endora-commerce/contracts": "workspace:*",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

@@ -20,11 +20,14 @@ import type { ModuleContext } from '@endora-commerce/platform/kernel';
  *     enabled translation language (422).
  *   - `TRANSLATION_OVERRIDE_INVALID` — an override the validator refuses (422,
  *     `details.findings`); WP-3's editor writes.
+ *   - `STOREFRONT_CATALOGUE_UNAVAILABLE` — a refresh of the storefront key
+ *     catalogue that could not read the running storefront (502); WP-7.
  */
 export const i18nErrorCodes = defineModuleErrorCodes([
   'I18N_OVERRIDES_NOT_OFFERED',
   'TRANSLATION_LANGUAGE_DISABLED',
   'TRANSLATION_OVERRIDE_INVALID',
+  'STOREFRONT_CATALOGUE_UNAVAILABLE',
 ]);
 
 /**
@@ -364,6 +367,10 @@ export const manifest = defineModuleManifest({
     // every module's keys can be overridden, so no module owns the refusal
     // (422, the validator's findings in details).
     { code: 'TRANSLATION_OVERRIDE_INVALID' },
+    // T3 (1) — spec 206 WP-7. The noun is the storefront's message catalogue,
+    // which the storefront app ships and no backend module owns (502, the
+    // stored copy kept).
+    { code: 'STOREFRONT_CATALOGUE_UNAVAILABLE' },
   ],
 });
 

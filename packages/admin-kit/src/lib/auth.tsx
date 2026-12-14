@@ -60,8 +60,11 @@ export interface AdminMe {
     adminRoleId: string | null;
     twoFactorEnabled: boolean;
     status: 'active' | 'inactive';
-    /** Feature 019 — Admin UI preferred language; null = no preference saved (default to English). */
-    preferredLanguage: 'en' | 'pl' | null;
+    /**
+     * Feature 019 — Admin UI preferred language; null = no preference saved
+     * (default to English). Any enabled translation language since spec 206.
+     */
+    preferredLanguage: string | null;
     /** Feature 171 (US6) — the author avatar, a library asset id. */
     avatarAssetId?: string | null;
     /** Feature 171 (US6) — the author biography per language. */

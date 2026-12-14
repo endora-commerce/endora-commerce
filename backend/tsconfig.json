@@ -13,7 +13,6 @@
   // `test/unit/harness/tsx-runtime-config.test.ts` holds it.
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "./dist",
     // The two Fastify plugins whose *type augmentations* this application's modules
     // write against: `@fastify/rate-limit` adds `rateLimit` to `FastifyContextConfig`
     // (`settings/routes.cache.ts`, `product_feeds/routes.public.ts`) and

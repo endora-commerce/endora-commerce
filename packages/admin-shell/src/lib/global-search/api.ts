@@ -3,7 +3,7 @@ import {
   AdminSearchResponseSchema,
   type AdminSearchCapability,
   type AdminSearchResponse,
-  type SupportedAdminLanguage,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 
@@ -19,7 +19,7 @@ import { apiClient } from '@endora-commerce/admin-kit/lib';
 const BASE = '/api/v1/admin/global-search';
 
 export async function getAdminSearchCapability(
-  language: SupportedAdminLanguage,
+  language: TranslationLanguage,
   signal?: AbortSignal,
 ): Promise<AdminSearchCapability> {
   const res = await apiClient.get<{ data: unknown }>(
@@ -31,7 +31,7 @@ export async function getAdminSearchCapability(
 
 export interface AdminSearchRecordsQuery {
   readonly q: string;
-  readonly language: SupportedAdminLanguage;
+  readonly language: TranslationLanguage;
   readonly limit?: number;
   readonly entityTypes?: readonly string[];
 }

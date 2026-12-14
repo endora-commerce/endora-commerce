@@ -35,11 +35,19 @@ export type CustomFieldType = z.infer<typeof customFieldTypeSchema>;
 export const campaignTargetTypeSchema = z.enum(['all', 'group', 'tag', 'tag_list']);
 export type CampaignTargetType = z.infer<typeof campaignTargetTypeSchema>;
 
+/**
+ * A campaign's lifecycle. A dispatched campaign ends, once no send record is
+ * left queued, in `sent` (every recipient was handed to the provider),
+ * `partially_failed` (some sends failed) or `failed` (every send failed) —
+ * issue #1394.
+ */
 export const campaignStatusSchema = z.enum([
   'draft',
   'scheduled',
   'sending',
   'sent',
+  'partially_failed',
+  'failed',
   'cancelled',
 ]);
 export type CampaignStatus = z.infer<typeof campaignStatusSchema>;
@@ -463,6 +471,12 @@ export const providerConfigSchema = z.object({
     fromName: z.string(),
   }),
   rateLimitPerSecond: z.number().int().positive(),
+  /**
+   * Whether a campaign can be sent: a usable e-mail credential is chosen, or
+   * the instance allows the console sink. The same answer the send is refused
+   * on with `NEWSLETTER_PROVIDER_NOT_CONFIGURED` (issue #1394).
+   */
+  configured: z.boolean(),
 });
 export type ProviderConfig = z.infer<typeof providerConfigSchema>;
 

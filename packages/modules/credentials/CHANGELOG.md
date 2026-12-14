@@ -1,5 +1,111 @@
 # @endora-commerce/mod-credentials
 
+## 0.115.0
+
+### Minor Changes
+
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+- ccc739e: Credential and feed-token values are bound to where they are stored, like settings and MFA. A secret credential field is now written as a `v: 2` envelope (key id required) whose AES-GCM additional authenticated data is `credential_configurations:<configuration id>:values:<field key>`, and a feed's stored token as a `v: 2` envelope bound to `product_feeds:<feed id>:token_secret`; a value copied into another configuration, field or feed fails to decrypt the same way as a damaged one, and a feed showing such a token shows its link masked. `v: 1` envelopes written by earlier releases keep reading anywhere. `credentials reencrypt-secrets` and `product_feeds reencrypt-secrets` now also move `v: 1` values under the current key to `v: 2`, keep a re-encrypted value only if it decrypts again at its location (otherwise it is reported as unreadable with `its re-encryption under the key with id "<id>" does not read back` and the stored value stays), report a value stored where nothing can be bound to it (such as an empty field key) as unreadable with `its location cannot be bound: …` instead of stopping the run, and count only a `v: 2` value under the current key as already current; their arguments and exit codes are unchanged. Run both after upgrading. The codecs take the location: `encryptSecretValue(plaintext, { configurationId, field }, key)`, `decryptSecretValue(stored, location, key, previousKeys)` and `reencryptSecretValue(stored, location, ring)` in `credentials`; `encryptFeedToken(token, { feedId }, key)`, `decryptFeedToken(stored, location, key, previousKeys)` and `reencryptFeedToken(stored, location, ring)` in `product_feeds`; `buildPersistableValues` takes the `configurationId` it seals new secrets for. The credentials codec now builds on the kernel's `EncryptionKeyRing` instead of repeating the settings codec. A release before this one cannot read a `v: 2` value.
+- 844253e: Each module that stores encrypted values writes the key id with them, reads values written under a previous key, and declares a `reencrypt-secrets` operator command that re-encrypts its stored values under the current key in batches (`--dry-run`, `--batch-size=<n>`), reports how many were re-encrypted, already current and unreadable, and exits 1 when any is unreadable: `settings` (secret setting values), `credentials` (secret credential fields), `product_feeds` (stored feed tokens) read `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`; `mfa` (TOTP secrets) reads the new optional `MFA_SECRET_ENCRYPTION_KEY_PREVIOUS` and stores the key id as a `v2:<kid>:` prefix of the ciphertext, with no migration. A value naming a key id no configured key has is refused with a message naming that id.
+- ecb5878: A credential's endpoint field — a `url` field such as an LLM Base URL, or a text endpoint such as an SMTP host — must be a public address when a write sets or changes it: one that is or resolves to an internal address answers `422 OUTBOUND_DESTINATION_NOT_ALLOWED` with `details.field` the field's key. A name that does not resolve yet is accepted, and an endpoint a configuration already stores is not judged again on a write that keeps it. `OUTBOUND_ALLOWED_CIDRS` lists the internal networks a deployment may reach.
+
+### Patch Changes
+
+- c68fde0: The AES-256-GCM key ring behind the settings and credentials secret values, the TOTP secret and the feed-token copy states a 16-byte authentication tag when they encrypt and when they decrypt, so a shortened tag is refused rather than checked on its first bytes. Sixteen bytes is the cipher's default, so every value written before reads as it did.
+- Updated dependencies [e8de3cb]
+- Updated dependencies [b752e4d]
+- Updated dependencies [4115dc6]
+- Updated dependencies [c1d7c84]
+- Updated dependencies [18d8d1f]
+- Updated dependencies [65c17f8]
+- Updated dependencies [00c9f87]
+- Updated dependencies [902205c]
+- Updated dependencies [902205c]
+- Updated dependencies [ab3b096]
+- Updated dependencies [9aa4a71]
+- Updated dependencies [c2fd547]
+- Updated dependencies [a588bca]
+- Updated dependencies [4c7775c]
+- Updated dependencies [8bba200]
+- Updated dependencies [a7bac1e]
+- Updated dependencies [b0e5b36]
+- Updated dependencies [0fa4833]
+- Updated dependencies [4b64e71]
+- Updated dependencies [e417e92]
+- Updated dependencies [6aae166]
+- Updated dependencies [227b229]
+- Updated dependencies [8e24692]
+- Updated dependencies [b259bef]
+- Updated dependencies [898c25b]
+- Updated dependencies [633dad8]
+- Updated dependencies [8fba6df]
+- Updated dependencies [85549e7]
+- Updated dependencies [96f664f]
+- Updated dependencies [02d7930]
+- Updated dependencies [77f973e]
+- Updated dependencies [87fe1f4]
+- Updated dependencies [1474442]
+- Updated dependencies [a1a36de]
+- Updated dependencies [20892fb]
+- Updated dependencies [47aeda4]
+- Updated dependencies [23af52e]
+- Updated dependencies [1c7c958]
+- Updated dependencies [3cf4582]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b921632]
+- Updated dependencies [8099ebb]
+- Updated dependencies [427d4e2]
+- Updated dependencies [c06ba24]
+- Updated dependencies [3f63dbd]
+- Updated dependencies [edfc1fc]
+- Updated dependencies [3519a41]
+- Updated dependencies [e8e4564]
+- Updated dependencies [b49f22b]
+- Updated dependencies [299bc90]
+- Updated dependencies [28d99dc]
+- Updated dependencies [50b79e4]
+- Updated dependencies [5c4e3d0]
+- Updated dependencies [b49f22b]
+- Updated dependencies [bfba6eb]
+- Updated dependencies [8b26dd1]
+- Updated dependencies [3828263]
+- Updated dependencies [844253e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [9e7f36e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [17bb992]
+- Updated dependencies [ecb5878]
+- Updated dependencies [ecb5878]
+- Updated dependencies [b375985]
+- Updated dependencies [55de05f]
+- Updated dependencies [c68fde0]
+- Updated dependencies [120680d]
+- Updated dependencies [120680d]
+- Updated dependencies [9b4c362]
+- Updated dependencies [8a57286]
+- Updated dependencies [24b69c8]
+- Updated dependencies [c68fde0]
+- Updated dependencies [908ecfc]
+- Updated dependencies [744dcbd]
+  - @endora-commerce/contracts@0.115.0
+  - @endora-commerce/admin-kit@0.115.0
+  - @endora-commerce/platform@0.115.0
+
 ## 0.114.0
 
 ### Patch Changes

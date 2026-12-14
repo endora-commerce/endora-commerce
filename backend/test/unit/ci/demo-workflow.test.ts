@@ -290,12 +290,16 @@ describe('demo data is seeded only by an explicit act (FR-104, D-274 clause 1.5)
     expect(deploySteps.indexOf(steps[0]!)).toBeGreaterThan(up);
   });
 
-  /** `${NAME:-default}` resolved to its default, the way an unset `.env` would. */
-  const withDefaults = (value: string): string => value.replace(/\$\{[A-Z_]+:-([^}]*)\}/g, '$1');
+  /**
+   * `${NAME:-default}` resolved to its default, the way an unset `.env` would, and a
+   * required `${NAME:?…}` to a value of its own: compose refuses to start without one.
+   */
+  const withDefaults = (value: string): string =>
+    value.replace(/\$\{[A-Z_]+:-([^}]*)\}/g, '$1').replace(/\$\{[A-Z_]+:\?[^}]*\}/g, 'operator-set');
 
   it('types overrides the seed guard lets through, over the stack it runs in', () => {
     const nodeEnv = /^ {2}NODE_ENV: (\S+)$/m.exec(COMPOSE)?.[1];
-    const databaseUrl = /^ {2}DATABASE_URL: (\S+)$/m.exec(COMPOSE)?.[1];
+    const databaseUrl = /^ {2}DATABASE_URL: (.+)$/m.exec(COMPOSE)?.[1]?.trim();
     expect(nodeEnv).toBe('production');
     expect(databaseUrl).toBeDefined();
     const stack: NodeJS.ProcessEnv = { NODE_ENV: nodeEnv, DATABASE_URL: withDefaults(databaseUrl!) };

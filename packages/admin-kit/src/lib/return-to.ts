@@ -13,7 +13,15 @@
 
 export const RETURN_TO_PARAM = 'returnTo';
 
-const IN_APP_PATH = /^\/(?![/\\])/;
+/**
+ * One leading `/`, not followed by a second `/` or a `\`, and no control
+ * character or whitespace anywhere: a browser drops tabs and line breaks from
+ * a URL before it reads it, so `/\t/evil.example` would be followed as
+ * `//evil.example`, another host. An address this application builds is
+ * percent-encoded and carries none of them.
+ */
+// eslint-disable-next-line no-control-regex -- the control characters are what it refuses
+const IN_APP_PATH = /^\/(?![/\\])[^\u0000-\u0020\u007f]*$/;
 
 /**
  * The return address a query names, or `null` when it names none this application would follow.

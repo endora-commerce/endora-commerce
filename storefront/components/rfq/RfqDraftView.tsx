@@ -26,10 +26,10 @@ import { readDraftMinimums, submitQuoteRequest } from '../../app/(commerce)/quot
 import type { CreateRfqLine } from '../../lib/api/rfq';
 import { belowMinimumText } from '../../lib/cartMinimum';
 import { formatCount, minimumStatement } from '../../lib/orderMinimum';
-import { tForLocale } from '../../lib/i18n/messages';
 import { format } from '../../lib/i18n/format';
-import { pluralKey } from '../../lib/i18n/plural';
 import { LocalizedLink, LocalizedAnchor } from '../../lib/i18n/localized-link';
+import { tForLocale, type Translator } from '../../lib/i18n/messages';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * Quote-request draft view — the cart-modelled "review & submit" page at
@@ -68,7 +68,7 @@ export function RfqDraftView(props: {
    */
   canSubmit?: boolean;
 }): ReactNode {
-  const t = strings(props.locale);
+  const t = strings(props.locale, useTranslator(props.locale));
   const proposalsAllowed = props.priceProposalsAllowed;
   const router = useRouter();
   const localize = useLocalizedPath();
@@ -412,6 +412,7 @@ export function DraftLine({
   onProposedPrice: (price: number | null) => void;
   onRemove: () => void;
 }): ReactNode {
+  const translate = useTranslator(locale);
   // The line total reflects the buyer's proposed price when given, otherwise
   // the catalogue snapshot — so it tracks whatever they actually want quoted.
   // A locked buyer's stored proposal is neither shown nor counted (FR-021).
@@ -422,8 +423,8 @@ export function DraftLine({
   // then reads as invalid (`aria-invalid`), "−" is off and "+" or the fix lifts it to the floor.
   const floor = draftQuantityFloor(minimum);
   const below = floor > 1 && line.quantity < floor;
-  const belowText = below ? belowMinimumText({ belowMinimum: { kind: 'pieces', minimum: floor } }, locale) : null;
-  const statement = !below ? minimumStatement({ minOrderQuantity: minimum }, null, locale) : null;
+  const belowText = below ? belowMinimumText({ belowMinimum: { kind: 'pieces', minimum: floor } }, locale, translate) : null;
+  const statement = !below ? minimumStatement({ minOrderQuantity: minimum }, null, locale, translate) : null;
   const belowId = `rfq-line-${line.productId}-minimum`;
   const [qtyText, setQtyText] = useState<string | null>(null);
   return (
@@ -485,7 +486,7 @@ export function DraftLine({
               aria-describedby={belowId}
               className="cursor-pointer rounded-sm border border-line bg-surface px-[8px] py-[2px] text-[12px] font-medium text-fg hover:border-line-strong hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-[720px]:min-h-[44px]"
             >
-              {format(tForLocale(locale)('cart.line.setToMinimum'), { count: formatCount(floor, locale) })}
+              {format(translate('cart.line.setToMinimum'), { count: formatCount(floor, locale) })}
             </button>
           </div>
         ) : null}
@@ -649,20 +650,21 @@ export interface Strings {
   errorGeneric: string;
 }
 
-export function strings(locale: string): Strings {
-  const t = tForLocale(locale);
+/**
+ * The view's wording in `locale`. The view passes `useTranslator(locale)`, so an operator's
+ * wording applies (spec 206); without `t` the shipped catalogue answers.
+ */
+export function strings(locale: string, t: Translator = tForLocale(locale)): Strings {
   return {
     home: t('nav.home'),
     breadcrumbLabel: t('commerce.common.breadcrumb'),
     heading: t('commerce.rfqDraft.heading'),
-    subheading: (n) =>
-      format(t(pluralKey('commerce.rfqDraft.subheading', n, locale)), { count: formatCount(n, locale) }),
+    subheading: (n) => t.plural('commerce.rfqDraft.subheading', n),
     empty: t('commerce.rfqDraft.empty'),
     browseCatalog: t('commerce.common.browseCatalog'),
     myRequests: t('commerce.rfqDraft.myRequests'),
     cardHeading: t('commerce.rfqDraft.cardHeading'),
-    itemCount: (n) =>
-      format(t(pluralKey('lineGroups.summary.items', n, locale)), { count: formatCount(n, locale) }),
+    itemCount: (n) => t.plural('lineGroups.summary.items', n),
     continueShopping: t('commerce.common.continueShopping'),
     clearAll: t('commerce.rfqDraft.clearAll'),
     summaryHeading: t('commerce.common.summary'),

@@ -36,7 +36,9 @@ import { accountCreatedAuditState, withBuyerSelfServiceCaller } from '../service
  * action, the object and the audit state are the ones the port's hand-written
  * entry recorded before, so an account's audit history is continuous: the names
  * of the fields it was created with, its role by id and whether its address was
- * confirmed (`specs/conventions/audit-state.md`, D-288).
+ * confirmed (`specs/conventions/audit-state.md`, D-288). Since issue #2470 it
+ * also names, as `changedCustomFields`, the keys of the custom fields the
+ * account was created with — never their values, and only when there are any.
  *
  * Issue #2146 — a personal Organization belongs to the customer it was created
  * for (#1407). The Command asks `organizations`' rule first, on its own `em`, so
@@ -159,6 +161,12 @@ function makeCreateCustomerAccountCommand(
       }
       const after = accountCreatedAuditState(account);
       createdFields = after['changedFields'] as string[];
+      // Issue #2470 (option A) — the keys of the custom fields the account was
+      // created with, by name only and only when there are any, so a caller
+      // needs no entry of its own to say which were set. The outbox keeps
+      // `changedCustomFields: []`, as its contract states for a creation.
+      const customFieldKeys = Object.keys(account.customFieldValues ?? {}).sort();
+      if (customFieldKeys.length > 0) after['changedCustomFields'] = customFieldKeys;
       return { result: deps.toRecord(account), before: null, after: withBuyerSelfServiceCaller(after, deps.buyerSelfServiceCaller) };
     },
   };

@@ -855,6 +855,16 @@ palette's *Registration company lookup settings* opens it):
 | `organizations.registration.registry_lookup_pl_sources` | `gus_mf` | `gus_mf` \| `gus` \| `mf`, as above. Read per lookup; an unreadable value counts as `gus_mf`. The Settings screen warns beside it while `gus` is chosen and no GUS credential is selected. |
 | `organizations.registration.gus_credentials` | empty | The GUS REGON credential the lookup uses. Optional under `gus_mf` and `mf`. |
 
+`organizations.registration.gus_credentials` asks for this module's permissions
+**in addition to** the Settings permissions: a role sees it on the Settings
+screen, and reads it through the generic settings routes, with
+`customers:read` and `settings:read`, and changes it with `customers:manage`
+and `settings:write`. A role with `settings:read` or `settings:write` alone does
+not see it; one with `customers:read` but not `customers:manage` sees it
+read-only. The warning beside the Polish-sources setting reads this setting, so
+a role that may not read it gets no warning there. The other settings above need
+`settings:read` / `settings:write` alone.
+
 **The GUS credential.** Create it on the **Credentials** screen with the type
 *GUS REGON registry (BIR1.1)*: the **user key** GUS issued to you (secret —
 stored encrypted, shown masked, never returned in full) and the
@@ -1818,7 +1828,10 @@ field (`organization_admin` / `regular_user`) any more.
   Admin UI is still refused `409 EMAIL_BELONGS_TO_ANOTHER_ORGANIZATION` there.
 - **Invitation limit.** An organization creates at most 30 invitations an
   hour on the storefront; the 31st is the platform's `429 RATE_LIMITED`, with
-  `Retry-After`. The count is per organization and per server process.
+  `Retry-After`. The count is kept in Redis, one per organization, so every
+  API process of a deployment spends the same 30. While Redis does not answer,
+  an invitation is refused with the same `429 RATE_LIMITED` and
+  `Retry-After: 5`, and nothing is sent.
 - **Addresses.** Creating, editing and deleting the organization's shared
   addresses needs the `addresses.manage` permission (declared by `addresses`,
   held by Member by default); reading them does not.
@@ -2118,15 +2131,35 @@ never a custom role's name or description.
 - **`organization.sales_rep_assign`**, **`.sales_rep_unassign`** — the
   representative by id. Assigning a representative already assigned, or
   removing one who is not, changes nothing and records nothing.
-- **`customer_account.admin_create`**, **`.admin_profile_update`**,
-  **`.admin_remove`** — the member's role by id, its roll-up, e-mail-confirmed
-  and two-factor flags and, after a change, the names of what changed (`email`,
-  `firstName`, `lastName`, …).
+- Adding a member records one entry, `customer_accounts`' **`customer_account.create`**,
+  written in the creation's transaction and naming the operator: the names of the
+  fields the member was created with, its role by id, whether its address is
+  confirmed and the keys of the custom fields it was created with
+  (`changedCustomFields`), never their values. Before 0.115.0 the screen also
+  wrote a second entry, `customer_account.admin_create`, which is no longer
+  recorded.
+- **`customer_account.update_profile`** — a member's profile edit: the names of
+  the fields that changed (`email`, `firstName`, `lastName`,
+  `emailVerifiedAt`), never their values. One entry per edit, written in the
+  edit's transaction and naming the operator. Before 0.115.0 the screen also
+  wrote a second entry, `customer_account.admin_profile_update`, which is no
+  longer recorded.
+- **`customer_account.remove_member`** — a member's removal, recorded against
+  the Organization: the member by id and its role by id and kind. One entry per
+  removal, written in the removal's transaction. Before 0.115.0 the screen also
+  wrote a second entry against the member, `customer_account.admin_remove`,
+  which is no longer recorded.
 - **`customer_account.set_subtree_rollup`** — the member's roll-up flag before
   and after.
 - **`organization_invitation.create`**, **`.revoke`** — the invitation's id and
   its role by id and kind. **`organization.invite_accept`** — the new account
-  and its role by id.
+  and its role by id; since 0.115.0 a Command, written in the transaction that
+  marks the invitation accepted. The new account has its own
+  `customer_account.create` entry.
+- **`organization.tax_id_validation`** — a VAT validation: the provider and the
+  outcome as codes, and whether the legal name was filled in
+  (`appliedAutoFill`), never the tax ID or the legal name. Since 0.115.0 a
+  Command, written in the transaction that stores the validation.
 - **`organization_role.create`**, **`.update`**, **`.delete`** — as described
   under the roles above.
 - **`organization.anonymized`** — the retention sweep's scrub of a personal

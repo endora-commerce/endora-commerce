@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { PUSH_DISMISS_KEY, getPwaConfig, subscribeToPush } from '../../lib/api/pwa';
-import { tForLocale } from '../../lib/i18n/messages';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * Push opt-in (feature 046, US4). Shown only when the channel has push enabled
@@ -26,7 +26,7 @@ function isIos(): boolean {
 
 /** @param locale The page's locale, from the root layout (issue #85). */
 export function PushOptIn({ locale }: { locale: string }): React.ReactElement | null {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const [vapidKey, setVapidKey] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [iosHint, setIosHint] = useState(false);

@@ -1058,7 +1058,8 @@ async function assertErrorTranslationsInstalled(i18n: {
  * counters are keyed by an administrator's e-mail address and id, both of which
  * are the same in every file, and they outlive the file by half an hour. A file
  * that leaves the seeded administrator throttled must not hand that state to
- * the next one in the run.
+ * the next one in the run. `organizations:invitation-create:*` is here for the
+ * same reason: the invitation limit's counters are keyed by Organization id.
  */
 async function dropStaleCaches(redis: Redis): Promise<void> {
   // `sales-channels:*` covers every cache version (feature 053 bumped it to v2).
@@ -1071,6 +1072,9 @@ async function dropStaleCaches(redis: Redis): Promise<void> {
     'sales-channel-access:*',
     'settings:v1:*',
     'admin-auth-throttle:*',
+    // The storefront invitation limit counts per Organization in Redis for an
+    // hour, and the seeded Organizations have the same id in every file.
+    'organizations:invitation-create:*',
   ]) {
     const keys = await redis.keys(pattern);
     if (keys.length > 0) await redis.del(keys);

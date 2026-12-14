@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AdminSearchGroup, SupportedAdminLanguage } from '@endora-commerce/contracts';
+import type { AdminSearchGroup, TranslationLanguage } from '@endora-commerce/contracts';
 import { getAdminSearchCapability, searchAdminRecords } from './api.js';
 
 /** How long typing has to pause before records are searched (contracts/admin-ui.md §1.1). */
@@ -40,7 +40,7 @@ const IDLE = (available: boolean, minimumQueryLength: number): GlobalSearchState
 export function useGlobalSearch(
   open: boolean,
   query: string,
-  language: SupportedAdminLanguage,
+  language: TranslationLanguage,
 ): GlobalSearchState {
   const [capability, setCapability] = useState<{ minimumQueryLength: number; resultsPerEntity: number } | null>(
     null,

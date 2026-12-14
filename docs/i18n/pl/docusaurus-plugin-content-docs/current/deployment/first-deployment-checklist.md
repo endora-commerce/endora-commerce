@@ -98,11 +98,14 @@ wdrożenia referencyjnego tego repozytorium, oraz `deploy/.env.example`, który
 `endora new instance` umieszcza w szkielecie nowej instancji (`packages/cli/src/new-instance/deploy.ts`).
 Żaden z nich nie zawiera użytecznego sekretu, a każdy zawodzi na inny sposób:
 
-- **Sekrety podpisujące i hasła mają wartości zastępcze** (`change-me-hex-32`,
-  `change-me-base64-32`, `change-me-strong-password` w pierwszym pliku, `change-me-generate-one` w
-  drugim). Przy `NODE_ENV=production` backend nie startuje, dopóki klucz, którym podpisuje lub
-  szyfruje, wciąż ją zawiera albo jest krótszy niż 32 bajty, i wymienia każdą taką zmienną w jednym
-  komunikacie (`packages/platform/src/kernel/production-secrets.ts`).
+- **Sekrety podpisujące mają wartości zastępcze** (`change-me-hex-32` i `change-me-base64-32` w
+  pierwszym pliku, `change-me-generate-one` w drugim). Przy `NODE_ENV=production` backend nie
+  startuje, dopóki klucz, którym podpisuje lub szyfruje, wciąż ją zawiera albo jest krótszy niż 32
+  bajty, i wymienia każdą taką zmienną w jednym komunikacie
+  (`packages/platform/src/kernel/production-secrets.ts`).
+- **Hasła bazy danych i Redisa są puste**: `POSTGRES_PASSWORD` i `REDIS_PASSWORD`, w obu plikach.
+  Pliki compose nie mają dla nich wartości domyślnej, więc `docker compose` nie uruchomi stosu,
+  dopóki oba nie są ustawione.
 - **Cztery wiersze są celowo puste**: `NEWSLETTER_TOKEN_SECRET`, `SETTINGS_SECRET_ENCRYPTION_KEY`,
   `MFA_SECRET_ENCRYPTION_KEY` i `ASSETS_LIBRARY_HMAC_KEY`. Oba klucze szyfrujące to klucze
   AES-256 i po zdekodowaniu z base64 muszą mieć dokładnie 32 bajty, czego nie spełnia żadna wartość
@@ -114,7 +117,8 @@ Niezależnie od reszty start backendu w produkcji zatrzymują: pusty `SESSION_CO
 `NEWSLETTER_TOKEN_SECRET`; wartość zastępcza albo wartość krótsza niż 32 bajty w
 `SESSION_COOKIE_SECRET`, `NEWSLETTER_TOKEN_SECRET`, `REVALIDATE_SECRET`,
 `SETTINGS_SECRET_ENCRYPTION_KEY`, `MFA_SECRET_ENCRYPTION_KEY` lub `ASSETS_LIBRARY_HMAC_KEY`, w
-przypadku czterech ostatnich tylko wtedy, gdy są ustawione; oraz brak publicznego adresu API (B2).
+przypadku czterech ostatnich tylko wtedy, gdy są ustawione; brak publicznego adresu API (B2); oraz
+brak serwera pocztowego — pusty `SMTP_URL`, gdy `MAIL_DRIVER` nie jest ustawiony na `console` (B3).
 Błędny `MFA_SECRET_ENCRYPTION_KEY` również przerywa start, gdy zainstalowany jest moduł `mfa`.
 
 **Do zrobienia (inżynier).** Wygeneruj każdy sekret poleceniem z tabeli, wpisz go do pliku `.env`
@@ -130,7 +134,8 @@ znaki szesnastkowe dekodują się do 48 bajtów, a nie 32).
 | `MFA_SECRET_ENCRYPTION_KEY` | `openssl rand -base64 32` (musi dekodować się do 32 bajtów) | Moduł `mfa` udostępnia swoje ekrany, ale odrzuca każdą rejestrację drugiego składnika, więc żaden administrator nie włączy weryfikacji dwuetapowej (D4). Włączenie `mfa.admin.totp_enforced` jest odrzucane z `409 MFA_ENFORCEMENT_UNAVAILABLE`; jeśli jest już włączone, nie jest stosowane: **Ustawienia** pokazują pod nim *Nie obowiązuje: brak klucza szyfrowania*, a każdy start zapisuje o tym błąd w logu. To samo dotyczy wymagań wobec klientów: włączenie `mfa.storefront.totp_enforced` albo polityki organizacji jest odrzucane z tym samym kodem, a każde z nich, jeśli jest już włączone, nie jest stosowane. Drugi składnik nie jest w ogóle wymagany: wymóg w roli również nie jest stosowany (mówi o tym ekran ról), a konta zarejestrowane, gdy klucz był ustawiony, logują się bez kodu. | Przy `NODE_ENV=production` wartość zastępcza albo krótsza niż 32 bajty zatrzymuje start. Gdy `mfa` jest zainstalowany, backend nie startuje: `MFA_SECRET_ENCRYPTION_KEY must decode to 32 bytes (got N)`. |
 | `ASSETS_LIBRARY_HMAC_KEY` | `openssl rand -hex 32` | Backend startuje. Każde żądanie, które podpisuje lub sprawdza link do prywatnego pliku, kończy się błędem `ASSETS_LIBRARY_HMAC_KEY is unset`. | Przy `NODE_ENV=production` wartość zastępcza albo krótsza niż 32 bajty zatrzymuje start. Wartość zaczynająca się od `change-me` — wartość zastępcza ze starszych plików przykładowych — jest odrzucana przy pierwszym linku do prywatnego pliku, tak samo jak brak klucza: `ASSETS_LIBRARY_HMAC_KEY is still the placeholder an env example carried`. Każda inna wartość, która nie jest szesnastkowa, jest używana jako surowe bajty i akceptowana. |
 | `MEILI_MASTER_KEY` | `openssl rand -base64 32` | `deploy/compose.prod.yml` uruchamia Meilisearch z `MEILI_ENV: production`, który bez klucza głównego odmawia startu. Backend odczytuje tę samą wartość jako `MEILISEARCH_API_KEY`. | Meilisearch akceptuje każdy klucz o długości co najmniej 16 bajtów, więc wartość zastępcza daje wyszukiwarce publicznie znany klucz. |
-| `POSTGRES_PASSWORD` | `openssl rand -hex 32` (szesnastkowo, nie base64: wartość trafia bez kodowania do `DATABASE_URL`, gdzie `/` albo `+` psuje adres) | `deploy/compose.prod.yml` przyjmuje wtedy `b2b` (`${POSTGRES_PASSWORD:-b2b}`). | Wartość zastępcza działa i jest publicznie znana. |
+| `POSTGRES_PASSWORD` | `openssl rand -hex 32` (szesnastkowo, nie base64: wartość trafia bez kodowania do `DATABASE_URL`, gdzie `/` albo `+` psuje adres) | `docker compose` nie uruchamia stosu: `required variable POSTGRES_PASSWORD is missing a value`. Wartości domyślnej nie ma. | Każda wartość uruchamia stos, więc wartość skopiowana z przykładu albo z innego wdrożenia to hasło, które zna ktoś inny. |
+| `REDIS_PASSWORD` | `openssl rand -hex 32` (szesnastkowo, z tego samego powodu: wartość trafia bez kodowania do `REDIS_URL`) | `docker compose` nie uruchamia stosu: `required variable REDIS_PASSWORD is missing a value`. `deploy/compose.prod.yml` uruchamia Redisa z `--requirepass` ustawionym na tę wartość, przekazuje backendowi `redis://:<hasło>@redis:6379`, a healthcheck Redisa uwierzytelnia się nią. | Jak przy `POSTGRES_PASSWORD`. Późniejsza zmiana działa od następnego `up -d`, jednocześnie dla Redisa i backendu: Redis nie przechowuje jej kopii w swoim wolumenie. |
 | `REVALIDATE_SECRET` | `openssl rand -hex 32` | Zobacz B2. | Wartość zastępcza albo krótsza niż 32 bajty zatrzymuje start w produkcji. Zobacz B2. |
 | `STOREFRONT_COOKIE_SECRET` | `openssl rand -hex 32` | Storefront serwuje strony, ale storefront produkcyjny odmawia zapisania ciasteczka rejestracji drugiego składnika, więc żaden kupujący nie zarejestruje drugiego składnika: `Refusing to start with NODE_ENV=production: STOREFRONT_COOKIE_SECRET is not set.` To własny klucz storefrontu; backend nigdy go nie odczytuje. | Wartość zastępcza albo krótsza niż 32 bajty jest odrzucana w ten sam sposób. |
 
@@ -145,7 +150,8 @@ obraz bazy danych odczytuje go tylko przy pierwszej inicjalizacji wolumenu, wię
 wymaga zmiany hasła roli również w PostgreSQL.
 
 **Weryfikacja.** `grep change-me /opt/b2b/.env` niczego nie zwraca, a żaden z wierszy pustych w
-przykładzie nie jest już pusty. Oba klucze szyfrujące dekodują się do 32 bajtów:
+przykładzie nie jest już pusty. `docker compose --env-file .env -f compose.prod.yml config --quiet`
+kończy się kodem `0`: brakujący `POSTGRES_PASSWORD` lub `REDIS_PASSWORD` zgłasza z nazwy. Oba klucze szyfrujące dekodują się do 32 bajtów:
 
 ```bash
 grep -E '^(SETTINGS|MFA)_SECRET_ENCRYPTION_KEY=' /opt/b2b/.env | cut -d= -f2- | while read -r key; do printf '%s' "$key" | base64 -d | wc -c; done
@@ -202,13 +208,14 @@ działa gdzie indziej.
 
 ### B3. Skieruj `SMTP_URL` na prawdziwy serwer pocztowy
 
-**Dlaczego.** `SMTP_URL` jest pusty w `deploy/.env.prod.example` i opisany jako opcjonalny: „unset
-falls back to a console mailer” (`deploy/compose.prod.yml:52`). Na produkcji oznacza to, że e-maile
-weryfikujące konto, zaproszenia, potwierdzenia zamówień i faktury trafiają do logu kontenera i
-nigdzie indziej. Nie ma żadnego błędu, a klienci po prostu nic nie dostają.
+**Dlaczego.** `SMTP_URL` jest pusty w `deploy/.env.prod.example`. Przy `NODE_ENV=production`
+backend odmawia startu, dopóki jest pusty: `Refusing to start with NODE_ENV=production: no mail
+transport is configured`. Jedyna droga dalej bez serwera pocztowego to `MAIL_DRIVER=console`, przy
+którym e-maile weryfikujące konto, zaproszenia, potwierdzenia zamówień i faktury trafiają do logu
+kontenera i nigdzie indziej. To właściwe dla instancji demo, a niewłaściwe dla sklepu klienta.
 
 **Do zrobienia (inżynier).** Ustaw `SMTP_URL` i `SMTP_FROM` na serwer pocztowy klienta i adres
-nadawcy, w domenie z SPF i DKIM zgodnymi z tym nadawcą.
+nadawcy, w domenie z SPF i DKIM zgodnymi z tym nadawcą. Zostaw `MAIL_DRIVER` pusty.
 
 **Weryfikacja.** Zarejestruj testowego klienta w produkcyjnym storefroncie i odbierz e-mail
 weryfikacyjny w prawdziwej skrzynce. Zrób to, zanim zrobi to pierwszy klient twojego klienta.

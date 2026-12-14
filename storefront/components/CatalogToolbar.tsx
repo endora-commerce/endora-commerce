@@ -3,10 +3,9 @@
 import { useRouter, usePathname } from 'next/navigation';
 import { useMemo, useTransition, type ChangeEvent, type ReactNode } from 'react';
 import type { ProductListSort } from '@endora-commerce/contracts';
-import { tForLocale } from '../lib/i18n/messages';
 import { format } from '../lib/i18n/format';
-import { pluralKey } from '../lib/i18n/plural';
 import { formatCount } from '../lib/orderMinimum';
+import { useTranslator } from '../lib/i18n/translation-overrides';
 
 /**
  * Optional mobile-only Filters trigger (the `MobileFilterSheet` element)
@@ -57,7 +56,7 @@ export function CatalogToolbar(props: {
   /** Feature 044 / US2 — mobile Filters trigger rendered at the toolbar start. */
   filtersSlot?: ReactNode;
 }): ReactNode {
-  const t = tForLocale(props.locale);
+  const t = useTranslator(props.locale);
   const router = useRouter();
   const pathname = usePathname() ?? '/catalog';
   const [pending, startTransition] = useTransition();
@@ -110,7 +109,7 @@ export function CatalogToolbar(props: {
             <>
               {t('commerce.listing.showing')}{' '}
               <strong className="font-mono font-semibold text-fg">1–{props.shown}</strong>{' '}
-              <span className="max-md:hidden">{t(pluralKey('commerce.listing.results', props.shown, props.locale))}</span>
+              <span className="max-md:hidden">{t.plural('commerce.listing.results', props.shown)}</span>
             </>
           )}
         </span>

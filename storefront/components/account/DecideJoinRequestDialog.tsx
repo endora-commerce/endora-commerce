@@ -3,8 +3,8 @@
 import { useId, useState, type ReactNode } from 'react';
 import type { JoinRequestPlacementList } from '@endora-commerce/contracts';
 import { format } from '../../lib/i18n/format';
-import { tForLocale } from '../../lib/i18n/messages';
 import { ModalDialog, ModalDialogAction, ModalDialogClose } from '../ModalDialog';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * `specs/191-membership-join-requests/` (`contracts/storefront-api.md` §4;
@@ -54,7 +54,7 @@ export function DecideJoinRequestDialog({
   loadPlacements: (requestId: string, q?: string) => Promise<PlacementsAnswer>;
   approveAction: (input: ApproveJoinRequestInput) => Promise<{ refusal: ApproveJoinRequestRefusal } | void>;
 }): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const fieldId = useId();
   const [load, setLoad] = useState<Load>({ state: 'idle' });
   const [placementId, setPlacementId] = useState<string | null>(null);

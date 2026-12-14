@@ -4,7 +4,6 @@
   // there is no `rootDir` in this file and why `noEmit` is set.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "./dist",
     "noEmit": true,
     "jsx": "react-jsx",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],

@@ -18,7 +18,6 @@
   // entity files as *source*, which is the load D-164 measured dying.
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "./dist",
     "noEmit": true,
     "types": ["node"]
   },

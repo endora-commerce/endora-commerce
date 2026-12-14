@@ -3,7 +3,6 @@
 import { startTransition, useActionState, useEffect, useRef, type FormEvent, type ReactNode } from 'react';
 import type { PermissionCatalogueGroup } from '../../lib/api/organization';
 import type { OrganizationRoleKind } from '@endora-commerce/contracts';
-import { tForLocale } from '../../lib/i18n/messages';
 import { format } from '../../lib/i18n/format';
 import { LocalizedLink, useLocalizedPath } from '../../lib/i18n/localized-link';
 import {
@@ -15,6 +14,7 @@ import {
 } from '../../lib/account/organization-roles';
 import { RolePermissionsFields } from './RolePermissionsFields';
 import { CartSubmitButton } from '../CartSubmitButton';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * The role create / edit form (`specs/170-organization-roles/`, FR-004,
@@ -69,7 +69,7 @@ export function RoleEditorForm({
   /** `useActionState`'s starting state — no refusal. */
   initialState?: RoleFormState;
 }): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const localize = useLocalizedPath();
   const [state, formAction] = useActionState(action, initialState);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -171,7 +171,7 @@ export function RoleEditorForm({
           {format(t('account.roles.editor.memberHint'), { role: role?.name ?? '' })}
         </p>
       )}
-      <RolePermissionsFields groups={groups} granted={granted} locale={locale} />
+      <RolePermissionsFields groups={groups} granted={granted} locale={locale} t={t} />
       <div className="b2b-auth__actions flex flex-wrap items-center gap-3">
         <CartSubmitButton
           className="btn btn--dark min-h-11"

@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { tForLocale } from '../../lib/i18n/messages';
 import { ModalDialog, ModalDialogAction, ModalDialogClose } from '../ModalDialog';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * "Clear list" control for the shopping-list detail page. Renders a button
@@ -32,7 +32,7 @@ export function ClearListButton({
   locale: string;
   clearAction: (formData: FormData) => void | Promise<void>;
 }): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const [failed, setFailed] = useState(false);
 
   const confirmClear = async (): Promise<void> => {

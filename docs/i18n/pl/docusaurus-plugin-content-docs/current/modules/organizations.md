@@ -814,6 +814,14 @@ albo kraj spoza UE nie powodują żadnego zapytania.
 | `organizations.registration.registry_lookup_pl_sources` | `gus_mf` | `gus_mf` \| `gus` \| `mf`, jak wyżej. Odczytywane przy każdym wyszukiwaniu; nieczytelna wartość liczy się jako `gus_mf`. Ekran Ustawienia ostrzega obok niego, gdy wybrano `gus`, a nie wybrano danych dostępowych GUS. |
 | `organizations.registration.gus_credentials` | puste | Dane dostępowe GUS REGON używane przez wyszukiwanie. Opcjonalne przy `gus_mf` i `mf`. |
 
+`organizations.registration.gus_credentials` wymaga uprawnień tego modułu **oprócz** uprawnień
+ustawień: rola widzi je na ekranie Ustawienia i odczytuje przez ogólne trasy ustawień, mając
+`customers:read` i `settings:read`, a zmienia je, mając `customers:manage` i `settings:write`. Rola
+mająca tylko `settings:read` lub `settings:write` go nie widzi; rola z `customers:read`, ale bez
+`customers:manage`, widzi je tylko do odczytu. Ostrzeżenie obok ustawienia rejestrów dla Polski
+odczytuje to ustawienie, więc rola, która nie może go odczytać, nie dostaje tam ostrzeżenia. Pozostałe
+ustawienia powyżej wymagają tylko `settings:read` / `settings:write`.
+
 **Dane dostępowe GUS.** Utwórz je na ekranie **Dane dostępowe** z typem *GUS REGON registry (BIR1.1)*:
 **klucz użytkownika** wydany przez GUS (tajny — przechowywany w postaci zaszyfrowanej, pokazywany
 zamaskowany, nigdy nie zwracany w całości) oraz **środowisko**, *Production* albo *Test*. Zmiana
@@ -1736,7 +1744,10 @@ faktycznie ma — aby sklep mógł ukryć to, czego członek nie może zrobić. 
   tam `409 EMAIL_BELONGS_TO_ANOTHER_ORGANIZATION`.
 - **Limit zaproszeń.** Organizacja tworzy w storefroncie najwyżej 30 zaproszeń
   na godzinę; 31. dostaje platformowe `429 RATE_LIMITED` z nagłówkiem
-  `Retry-After`. Licznik jest liczony na organizację i na proces serwera.
+  `Retry-After`. Licznik jest przechowywany w Redis, jeden na organizację, więc
+  wszystkie procesy API wdrożenia korzystają z tej samej puli 30 zaproszeń.
+  Dopóki Redis nie odpowiada, zaproszenie jest odrzucane tym samym
+  `429 RATE_LIMITED` z `Retry-After: 5` i nic nie zostaje wysłane.
 - **Adresy.** Tworzenie, edycja i usuwanie wspólnych adresów organizacji wymaga
   uprawnienia `addresses.manage` (deklarowanego przez `addresses`, domyślnie
   w roli Członek); ich odczyt — nie.
@@ -2044,16 +2055,35 @@ zaproszonej osoby; nigdy nazwy ani opisu roli niestandardowej.
 - **`organization.sales_rep_assign`**, **`.sales_rep_unassign`** — identyfikator przedstawiciela.
   Przypisanie przedstawiciela, który jest już przypisany, albo usunięcie takiego, który nie jest,
   niczego nie zmienia i niczego nie zapisuje.
-- **`customer_account.admin_create`**, **`.admin_profile_update`**,
-  **`.admin_remove`** — identyfikator roli członka, jego flagi zbiorczego
-  widoku, potwierdzenia adresu e-mail i weryfikacji dwuetapowej, a po zmianie —
-  nazwy tego, co się zmieniło (`email`, `firstName`, `lastName`, …).
+- Dodanie członka zapisuje jeden wpis, **`customer_account.create`** modułu
+  `customer_accounts`, w transakcji utworzenia konta i ze wskazaniem operatora:
+  nazwy pól, z którymi członek powstał, identyfikator jego roli, to, czy adres
+  jest potwierdzony, oraz klucze pól niestandardowych, z którymi powstał
+  (`changedCustomFields`), nigdy ich wartości. Przed wersją 0.115.0 ekran
+  zapisywał też drugi wpis, `customer_account.admin_create`, który nie jest już
+  zapisywany.
+- **`customer_account.update_profile`** — edycja profilu członka: nazwy pól,
+  które się zmieniły (`email`, `firstName`, `lastName`, `emailVerifiedAt`),
+  nigdy ich wartości. Jeden wpis na edycję, zapisywany w transakcji edycji i
+  wskazujący operatora. Przed wersją 0.115.0 ekran zapisywał też drugi wpis,
+  `customer_account.admin_profile_update`, który nie jest już zapisywany.
+- **`customer_account.remove_member`** — usunięcie członka, zapisywane przy
+  organizacji: identyfikator członka oraz identyfikator i rodzaj jego roli.
+  Jeden wpis na usunięcie, zapisywany w transakcji usunięcia. Przed wersją 0.115.0
+  ekran zapisywał też drugi wpis przy członku, `customer_account.admin_remove`,
+  który nie jest już zapisywany.
 - **`customer_account.set_subtree_rollup`** — flaga zbiorczego widoku członka
   przed zmianą i po niej.
 - **`organization_invitation.create`**, **`.revoke`** — identyfikator
   zaproszenia oraz identyfikator i rodzaj jego roli.
   **`organization.invite_accept`** — nowe konto i jego rola jako
-  identyfikatory.
+  identyfikatory; od wersji 0.115.0 polecenie (Command), zapisywane w transakcji,
+  która oznacza zaproszenie jako przyjęte. Nowe konto ma własny wpis
+  `customer_account.create`.
+- **`organization.tax_id_validation`** — walidacja VAT: dostawca i wynik jako
+  kody oraz to, czy uzupełniono nazwę prawną (`appliedAutoFill`), nigdy numer
+  podatkowy ani nazwa prawna. Od wersji 0.115.0 polecenie (Command), zapisywane
+  w transakcji, która zapisuje walidację.
 - **`organization_role.create`**, **`.update`**, **`.delete`** — jak opisano
   przy rolach powyżej.
 - **`organization.anonymized`** — anonimizacja organizacji osobistej bez aktywnego członka przez

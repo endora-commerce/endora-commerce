@@ -172,9 +172,13 @@ function typecheckConfig(spec: ModuleScaffoldSpec, depth: number): string {
   // \`node\`, so an entry would make a \`tsx\` process load this package's sources
   // rather than its \`dist\`, which is the split D-164 measured killing a
   // decorated entity.
+  //
+  // No \`outDir\` here: this program writes nothing, and TypeScript 6 takes an
+  // unset \`rootDir\` to be this directory once \`outDir\` is set, so every
+  // sibling source the \`paths\` block reaches would be TS6059. The emit layout
+  // is the emitting configurations' own.
   "extends": "${rootPrefixFor(depth)}/tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "./dist",
     "noEmit": true,
     "types": ["node"]
   },
@@ -218,6 +222,7 @@ function buildConfig(spec: ModuleScaffoldSpec): string {
   "compilerOptions": {
     "paths": {},
     "rootDir": "./src",
+    "outDir": "./dist",
     "noEmit": false,
     // A compile that failed must ship nothing. Without this a diagnostic is not
     // a stop — the artefacts are written before the exit code is.
@@ -250,7 +255,7 @@ function uiConfig(): string {
   // \`@endora-commerce/admin-kit/*\` resolves through its own \`exports\` map at
   // its built \`.d.ts\`, which is the resolution the admin's Vite build gets too.
   //
-  // \`rootDir\` and \`outDir\` are \`tsconfig.build.json\`'s, deliberately: the
+  // \`rootDir\` and \`outDir\` are \`tsconfig.build.json\`'s values, deliberately: the
   // package publishes one \`dist\`, and the manifest generator derives the
   // \`"./admin"\` target from that single emit layout. Two layouts would be two
   // answers to "where does src/admin/index.ts end up".
@@ -258,6 +263,7 @@ function uiConfig(): string {
   "compilerOptions": {
     "paths": {},
     "rootDir": "./src",
+    "outDir": "./dist",
     "noEmit": false,
     "noEmitOnError": true,
     "jsx": "react-jsx",

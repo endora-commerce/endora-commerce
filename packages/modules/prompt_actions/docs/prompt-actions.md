@@ -95,6 +95,15 @@ the same permission as the equivalent manual action (e.g. `catalog:write`
 for a stock change), so the assistant can never exceed what the operator
 could do by hand.
 
+Grant the **Configure the prompt assistant** (`prompt_actions:configure`)
+permission to the roles that choose the assistant's LLM credentials. The
+Settings screen shows `prompt_actions.llm_credentials`, and the generic
+settings routes read and change it, only for a role that holds
+`prompt_actions:configure` **in addition to** `settings:read` (to see it) or
+`settings:write` (to change it). A role with `settings:read` or
+`settings:write` alone does not see the setting. `prompt_actions:configure`
+does not let a role use the assistant; that stays `prompt_actions:use`.
+
 ## Extending the catalogue (module authors)
 
 Modules contribute tools at composition time through the

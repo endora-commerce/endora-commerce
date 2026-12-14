@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { CreateProjectLinkBodySchema, RecordProjectParamsSchema } from '@endora-commerce/contracts';
+import { CreateProjectLinkBodySchema, RecordProjectParamsSchema, supportedLanguageOf } from '@endora-commerce/contracts';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { LinkService } from '../services/link-service.js';
 import type { RecordProjectService } from '../services/record-project-service.js';
@@ -28,7 +28,7 @@ export async function registerLinkRoutes(app: FastifyInstance, deps: LinkRoutesD
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/projects/:id/links',
     { preHandler: requireAdmin('projects:read') },
-    async (request) => ({ data: await links.list(request.params.id, await request.responseLanguage()) }),
+    async (request) => ({ data: await links.list(request.params.id, supportedLanguageOf(await request.responseLanguage())) }),
   );
 
   app.post<{ Params: { id: string } }>(
@@ -38,7 +38,7 @@ export async function registerLinkRoutes(app: FastifyInstance, deps: LinkRoutesD
       const link = await links.add(
         request.params.id,
         CreateProjectLinkBodySchema.parse(request.body),
-        await request.responseLanguage(),
+        supportedLanguageOf(await request.responseLanguage()),
       );
       reply.code(201);
       return { data: link };

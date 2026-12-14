@@ -4,8 +4,8 @@ import { useActionState, useState, type ReactNode } from 'react';
 import { ADD_TO_CART_IDLE, type AddToCartResult } from '../../lib/cartAddState';
 import { CartAddedPopup } from '../CartAddedPopup';
 import { CartSubmitButton } from '../CartSubmitButton';
-import { tForLocale } from '../../lib/i18n/messages';
 import { LINE_QUANTITY_MAX } from '@endora-commerce/contracts';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * Feature 044 / US3 — sticky bottom add-to-cart bar for the PDP (Industria
@@ -30,7 +30,7 @@ export function PdpStickyBuyBar(props: {
   /** The page's language, from the server parent. */
   locale: string;
 }): ReactNode {
-  const t = tForLocale(props.locale);
+  const t = useTranslator(props.locale);
   const [qty, setQty] = useState(1);
   const clamp = (n: number): number => (Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), LINE_QUANTITY_MAX) : 1);
   // `CartSubmitButton` renders its own pending spinner via `useFormStatus`, so

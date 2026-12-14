@@ -43,9 +43,10 @@ function commands(overrides: Partial<TranslationOverrideCommandsDeps>, warnings:
         (await command.run({ em })).result) as never,
     },
     em: () => em,
-    catalogue: {
-      keyOf: async () => ({ namespace: 'orders', key: 'detail.title', shape: 'message' }),
-    } as unknown as TranslationCatalogue,
+    catalogueFor: () =>
+      ({
+        keyOf: async () => ({ namespace: 'orders', key: 'detail.title', shape: 'message' }),
+      }) as unknown as TranslationCatalogue,
     isLanguageEnabled: () => true,
     isChannelActive: async () => true,
     publishChange: async () => undefined,

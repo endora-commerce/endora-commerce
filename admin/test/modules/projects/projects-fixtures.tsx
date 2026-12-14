@@ -81,13 +81,21 @@ export function renderProjects(
     readonly contributions?: Parameters<typeof withSession>[1]['contributions'];
     /** The operator's language; English unless a test reads the Polish copy. */
     readonly language?: 'en' | 'pl';
+    /** The navigation state the screen is arrived at with, if any — a create screen's hand-back. */
+    readonly state?: unknown;
   } = {},
 ): RenderResult {
   const language = options.language ?? 'en';
+  const path = options.path ?? '/';
+  const [pathname = '/', search = ''] = path.split('?');
   return renderWithI18n(
     withSession(
       <AppLanguageContext.Provider value={{ language, setLanguage: (): void => {} }}>
-        <MemoryRouter initialEntries={[options.path ?? '/']}>
+        <MemoryRouter
+          initialEntries={[
+            options.state === undefined ? path : { pathname, search: search ? `?${search}` : '', state: options.state },
+          ]}
+        >
           <Routes>
             <Route path={options.pattern ?? '*'} element={ui} />
             {options.routes}

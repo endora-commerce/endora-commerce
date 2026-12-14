@@ -12,7 +12,7 @@
 // directive — would be the file quietly leaving a rule it was written under,
 // which is the laundering the root config's own comment refuses one extension
 // over. The rule follows the code.
-import rootConfig from '../../eslint.config.js';
+import rootConfig, { pluralRulesSelectors } from '../../eslint.config.js';
 import reactHooks from 'eslint-plugin-react-hooks';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 
@@ -28,6 +28,16 @@ export default [
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
       'jsx-a11y/alt-text': 'warn',
+    },
+  },
+  // Spec 206 (WP-5) — plural forms through the kit's `tPlural`, never
+  // `Intl.PluralRules`. The root config's block names this package by its path
+  // from the repository root, which a config in this directory does not match.
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.ts', '**/*.test.tsx'],
+    rules: {
+      'no-restricted-syntax': ['error', ...pluralRulesSelectors()],
     },
   },
 ];

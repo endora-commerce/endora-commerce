@@ -90,7 +90,6 @@ import { rfqStatusLabels } from '../lib/labels.js';
 import { activeRfqTab } from '../lib/rfq-detail-tabs.js';
 import { QuoteRequestPdfDialog, type QuoteRequestPdfMode } from '../components/QuoteRequestPdfDialog.js';
 import { shareConfirmMessage, shareCustomerName } from '../share-confirm.js';
-import { translatePlural } from '../plural.js';
 
 /**
  * Admin Quote Request detail (feature 008 / T043). Restructured to mirror the
@@ -258,7 +257,7 @@ const STATUS_VARIANT: Record<
 };
 
 export function RfqDetail(): ReactNode {
-  const { language } = useTranslationContext();
+  const { language, tPlural } = useTranslationContext();
   const t = useTranslation('core');
   const { confirm, confirmDialog } = useConfirmDialog();
   const format = useRfqNumberFormat();
@@ -518,7 +517,7 @@ export function RfqDetail(): ReactNode {
   const shareAsked = async (rfq: AdminRfqDetail): Promise<void> => {
     const ok = await confirm({
       title: tPdf('share.confirm.title', { id: rfq.businessId ?? rfq.id.slice(0, 8) }),
-      message: shareConfirmMessage(tPdf, {
+      message: shareConfirmMessage(tPdf, (key, count, params) => tPlural('quote_requests', key, count, params), {
         customer: shareCustomerName(tPdf, rfq.customer),
         days: rfq.shareValidityDays ?? null,
         now: new Date(),
@@ -818,7 +817,7 @@ export function RfqDetail(): ReactNode {
             {shareAhead
               ? ` · ${tPdf('share.meta.unshared')}${
                   shareDays !== null
-                    ? ` · ${translatePlural(tPdf, language, 'share.meta.validityDays', shareDays, { days: shareDays })}`
+                    ? ` · ${tPlural('quote_requests', 'share.meta.validityDays', shareDays, { days: shareDays })}`
                     : ''
                 }`
               : rfq.sharedAt
@@ -1517,7 +1516,7 @@ function ModifyCard({
   /** Issue #1469 — this card's save, for the leave dialog's *Save and continue*. */
   saveRef?: { current: (() => Promise<boolean>) | null } | undefined;
 }): ReactNode {
-  const { language } = useTranslationContext();
+  const { language, tPlural } = useTranslationContext();
   const t = useTranslation('core');
   const tGroups = useTranslation('quote_requests');
   const groupLabels = useQuoteLineGroupLabels();
@@ -1861,7 +1860,7 @@ function ModifyCard({
     if (unshared) {
       const days = validityDeadlineDays(typedInput.kind === 'days' ? typedInput.days : null);
       return days !== null
-        ? translatePlural(tGroups, language, 'validity.unshared.days', days, { days })
+        ? tPlural('quote_requests', 'validity.unshared.days', days, { days })
         : tGroups('validity.unshared.none');
     }
     if (previewDeadline !== null) {

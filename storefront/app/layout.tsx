@@ -17,6 +17,8 @@ import { HeaderSwitch } from '../components/HeaderSwitch';
 import { getActiveMegamenu } from '../lib/api/megamenu';
 import { getServerContext } from '../lib/server-context';
 import { LocalePathProvider } from '../lib/i18n/localized-link';
+import { loadTranslationOverrides } from '../lib/i18n/overrides';
+import { TranslationOverridesProvider } from '../lib/i18n/translation-overrides';
 import { localizePath } from '../lib/i18n/locale-path';
 import { blockPresenceOf } from '../lib/page-builder/presence';
 import { BlockRenderScope } from '../components/BlockRenderScope';
@@ -235,6 +237,7 @@ export default async function RootLayout({
     metaConfig,
     gtmConfig,
     sessionUnread,
+    translationOverrides,
   ] = await Promise.all([
     getActiveMegamenu(ctx),
     fetchDictionary({ ctx }),
@@ -265,6 +268,10 @@ export default async function RootLayout({
     session && modules.isPresent('customer_notifications')
       ? getUnreadNotificationCount(session, ctx.salesChannelCode, ctx.locale)
       : Promise.resolve(0),
+    // Spec 206 (FR-054) — the operator's wording for this language and channel, which
+    // `getServerContext()` already loaded for the server components: the same cached read,
+    // handed to the client components below through `TranslationOverridesProvider`.
+    loadTranslationOverrides(locale, ctx.salesChannelCode),
   ]);
   const me = viewer.me;
   // Read beside the identity, counted only for a buyer the identity read confirmed.
@@ -295,6 +302,9 @@ export default async function RootLayout({
       {/* Feature 167 — every link below gets the current language's prefix through
           `LocalizedLink` / `useLocalizedPath`, which read this. */}
       <LocalePathProvider value={urlState}>
+      {/* Spec 206 — client components read the operator's wording through `useTranslator`,
+          which reads this: the overridden entries only, never the catalogue. */}
+      <TranslationOverridesProvider value={translationOverrides}>
       {/* Feature 141 — every Page Builder tree below renders the installed
           modules' blocks under one presence answer: the modules the backend
           reports as not present, resolved once here. */}
@@ -430,6 +440,7 @@ export default async function RootLayout({
         locale={locale}
       />
       </BlockRenderScope>
+      </TranslationOverridesProvider>
     </LocalePathProvider>
     </StorefrontDocument>
   );

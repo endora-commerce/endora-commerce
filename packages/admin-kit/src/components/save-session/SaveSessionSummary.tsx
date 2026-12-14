@@ -34,14 +34,13 @@ function problemCount(issues: ParticipantIssues | undefined): number {
 
 export function SaveSessionSummary({ outcome, notices, onShow }: SaveSessionSummaryProps): ReactNode {
   const t = useTranslation('core');
-  const { language } = useTranslationContext();
+  const { tPlural } = useTranslationContext();
   const headingRef = useRef<HTMLHeadingElement | null>(null);
 
   useEffect(() => {
     if (outcome !== null && outcome.result !== 'saved') headingRef.current?.focus();
   }, [outcome]);
 
-  const plural = (count: number): string => new Intl.PluralRules(language).select(count);
   const labels = (parts: readonly SaveOutcomePart[]): string => parts.map((part) => part.label).join(', ');
   const showButton = (part: SaveOutcomePart): ReactNode => (
     <button
@@ -77,7 +76,7 @@ export function SaveSessionSummary({ outcome, notices, onShow }: SaveSessionSumm
               const count = problemCount(part.issues);
               return (
                 <li key={part.id}>
-                  {t(`saveSession.summary.problems.${plural(count)}`, { label: part.label, count: String(count) })}
+                  {tPlural('core', 'saveSession.summary.problems', count, { label: part.label })}
                   {showButton(part)}
                 </li>
               );

@@ -106,7 +106,7 @@ function CreateMegamenuDialog({ onClose }: { onClose: () => void }): ReactNode {
  */
 export function MegamenuListPage(): ReactNode {
   const t = useTranslation('megamenu');
-  const { language } = useTranslationContext();
+  const { language, tPlural } = useTranslationContext();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('megamenu.write');
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -191,7 +191,7 @@ export function MegamenuListPage(): ReactNode {
       header: t('columns.active'),
       render: (row) =>
         row.activeIn > 0 ? (
-          <Badge variant="success">{t(`list.activeScopes.${new Intl.PluralRules(language).select(row.activeIn)}`, { count: new Intl.NumberFormat(language).format(row.activeIn) })}</Badge>
+          <Badge variant="success">{tPlural('megamenu', 'list.activeScopes', row.activeIn, { count: new Intl.NumberFormat(language).format(row.activeIn) })}</Badge>
         ) : (
           <Badge variant="outline">{t('state.staged')}</Badge>
         ),

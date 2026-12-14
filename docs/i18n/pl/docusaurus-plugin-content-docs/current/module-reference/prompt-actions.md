@@ -40,6 +40,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
+| `prompt_actions:configure` | Configure the prompt assistant | `settings:read`, `settings:write` |
 | `prompt_actions:use` | Use the prompt assistant | — |
 
 ## Paleta poleceń

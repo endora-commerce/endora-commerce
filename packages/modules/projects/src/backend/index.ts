@@ -30,10 +30,11 @@ import type {
   TransactionalEmailSender,
   WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
-import { PROJECT_WEBHOOK_EVENT_TYPES } from '@endora-commerce/contracts';
+import { PROJECT_WEBHOOK_EVENT_TYPES, RFQ_CREATED_BY_ADMIN_EVENT } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
   effectiveState,
+  enterSystemScope,
   lazyEntityExtensionReads,
   lazyPort,
   type AuditPort,
@@ -44,6 +45,7 @@ import {
   type SchemaExtensionReads,
   type SettingsReadPort,
 } from '@endora-commerce/platform/kernel';
+import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { createProjectAdminSearchProvider } from './admin-search-provider.js';
 import { projectFieldSetRegistration } from './forms/project-field-set.js';
 import { STAGE_ALERT_DEFAULT, STAGE_ALERT_EMAIL_CODE } from './email-templates/stage-alert-defaults.js';
@@ -105,6 +107,7 @@ import { registerProjectAuditReferences } from './services/project-audit-referen
 import { ProjectCommandService } from './services/project-command-port.js';
 import { createProjectNotifier, type ProjectNotifier } from './services/project-notifier.js';
 import { ProjectReadPortService } from './services/project-read-port.js';
+import { namesProjectOrigin, QuoteRequestOriginLinkService } from './services/quote-request-origin-link-service.js';
 import { reportingTimeZoneOf } from './services/reporting-time-zone.js';
 import { ProjectReadService } from './services/project-read-service.js';
 import { ProjectListViewService } from './services/project-list-view-service.js';
@@ -164,6 +167,7 @@ interface ProjectsCradle {
   readonly projectsLinkedRecordOwners: LinkedRecordOwners;
   readonly projectsLinkService: LinkService;
   readonly projectsRecordProjectService: RecordProjectService;
+  readonly projectsQuoteRequestOriginLinkService: QuoteRequestOriginLinkService;
   readonly auditLogService: AuditPort;
   readonly projectsReferenceService: ProjectReferenceService;
   readonly projectsNotifier: ProjectNotifier;
@@ -445,6 +449,43 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   });
   // --- end of Linked records -----------------------------------------------------------
+
+  // --- Created from a Project (specs/207-new-quote-entry-points/, research R-02) ----
+  // The Project screen's *New quote request* opens the create screen of
+  // `quote_requests` with this Project as its `origin`; that module hands the
+  // origin on, unread, on `rfq.created_by_admin.v1`. An origin is a claim: the
+  // service below checks it as the administrator who created the Quote Request
+  // — Project visible to them, `projects:write`, `rfqs:handle` — and only then
+  // runs the link Command, acting for them, so the link is audited as theirs
+  // and announced with `RECORD_LINKED` like any other. A refusal is one line in
+  // the operator's log and nothing in the create's reply.
+  //
+  // Every other create costs one parse and one compare: no scope is entered and
+  // no escape-hatch record is written unless the origin names a Project.
+  // `quote_requests` emits nothing while it is off, and `ctx.subscribe` runs
+  // nothing while this module is.
+  ctx.di.register({
+    projectsQuoteRequestOriginLinkService: ctx
+      .asFunction(
+        ({ projectsAccess, projectsLinkedRecordOwners, projectsLinkService }: ProjectsCradle) =>
+          new QuoteRequestOriginLinkService({
+            access: projectsAccess,
+            permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+            owners: projectsLinkedRecordOwners,
+            links: projectsLinkService,
+            actingFor: withSystemScopeActingFor,
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+  });
+  ctx.subscribe(RFQ_CREATED_BY_ADMIN_EVENT, async (payload) => {
+    if (!namesProjectOrigin(payload)) return;
+    await enterSystemScope('projects: a quote request named a project as its origin', () =>
+      ctx.cradle<ProjectsCradle>().projectsQuoteRequestOriginLinkService.onCreated(payload),
+    );
+  });
+  // --- end of Created from a Project ---------------------------------------------------
 
   // --- Platform integration (User Story 11) ----------------------------------------
   /**

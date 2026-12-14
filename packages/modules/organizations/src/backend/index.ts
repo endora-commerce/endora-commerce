@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   ORGANIZATION_POLICY_POINTS,
   ORGANIZATION_WEBHOOK_EVENT_TYPES,
+  LANGUAGE_FALLBACK,
   supportedLanguageOf,
   type ChannelMemberEntityType,
   isUuidShape,
@@ -120,6 +121,7 @@ import {
 import { OrganizationEffectivePriceListsService } from './services/organization-effective-pricelists-service.js';
 import { PasswordResetDelivery } from './services/password-reset-delivery.js';
 import { PasswordResetThrottleNotices, type ThrottleNoticeStore } from './services/password-reset-throttle-notices.js';
+import { InvitationCreateLimit, type InvitationCreateLimitStore } from './services/invitation-create-limit.js';
 import {
   createPasswordResetRequestProducer,
   passwordResetRequestProcessor,
@@ -419,12 +421,12 @@ export interface OrganizationsCradle {
   readonly organizations: ReturnType<typeof organizationsModule>;
   /**
    * Feature 170 (`specs/170-organization-roles/` WP-02a, research R-16). The
-   * composition's two Redis connections, typed by the halves the role cache
-   * and the password-reset throttle claim use, and the resolved manifest registry the permission catalogue reads —
+   * composition's two Redis connections, typed by the halves the role cache,
+   * the password-reset throttle claim and the invitation limit use, and the resolved manifest registry the permission catalogue reads —
    * core manifests plus the deployment's overlay modules, a host input as it is
    * for `admin_roles`' operator catalogue.
    */
-  readonly redis: OrganizationRolePublisher & RegistryLookupRedis & ThrottleNoticeStore;
+  readonly redis: OrganizationRolePublisher & RegistryLookupRedis & ThrottleNoticeStore & InvitationCreateLimitStore;
   readonly redisSubscriber: OrganizationRoleSubscriber;
   readonly resolvedModuleRegistry: readonly OrganizationPermissionManifestEntry[];
   readonly organizationRoleCatalogue: OrganizationRoleCatalogue;
@@ -443,6 +445,8 @@ export interface OrganizationsCradle {
   readonly organizationsPasswordResetDelivery: PasswordResetDelivery;
   /** Owner ruling of 2026-12-09 — one `throttled` job per address per delay, on the throttle's Redis. */
   readonly organizationsPasswordResetThrottleNotices: PasswordResetThrottleNotices;
+  /** The storefront invitation limit, on the composition's Redis: one budget per Organization across processes. */
+  readonly organizationsInvitationCreateLimit: InvitationCreateLimit;
   readonly organizationsPasswordResetProcessor: (job: PasswordResetRequestJobLike) => Promise<unknown>;
 }
 
@@ -617,10 +621,10 @@ export function registerModule(ctx: ModuleContext): void {
           organizationRoleCatalogue,
           code,
           'label',
-          supportedLanguageOf(language),
+          language ?? LANGUAGE_FALLBACK,
         ),
       // WP-03 — the role as the session views and the impersonation answer name it (FR-008).
-      predefinedRoleName: (kind, language) => predefinedRoleName(moduleTranslate, kind, supportedLanguageOf(language)),
+      predefinedRoleName: (kind, language) => predefinedRoleName(moduleTranslate, kind, language ?? LANGUAGE_FALLBACK),
     });
 
   ctx.di.register({
@@ -1007,6 +1011,9 @@ export function registerModule(ctx: ModuleContext): void {
               claim: (email, seconds) => cradle().organizationsPasswordResetThrottleNotices.claim(email, seconds),
               release: (email) => cradle().organizationsPasswordResetThrottleNotices.release(email),
             },
+            invitationCreateLimit: {
+              take: (organizationId) => cradle().organizationsInvitationCreateLimit.take(organizationId),
+            },
             exposeTestProbe: cradle().organizationsExposeTestProbe,
             // `specs/191-membership-join-requests/` WP-3 — the conflict policy,
             // the join path and the submit on confirmation.
@@ -1068,7 +1075,8 @@ export function registerModule(ctx: ModuleContext): void {
             }),
             taxIdValidationService: new OrganizationTaxIdValidationService({
               emFactory,
-              auditLog: auditLogService,
+              // Issue #2470 — the validation's write and its one entry.
+              commandBus,
               ...cradle().organizationsTaxIdClients,
               // `specs/188-policy-points/` FR-036 — a resolved deferred lookup
               // re-evaluates the moderation policy (the subscriber below).
@@ -1535,6 +1543,9 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
     organizationsPasswordResetThrottleNotices: ctx
       .asFunction(({ redis }: OrganizationsCradle) => new PasswordResetThrottleNotices(redis))
+      .singleton(),
+    organizationsInvitationCreateLimit: ctx
+      .asFunction(({ redis }: OrganizationsCradle) => new InvitationCreateLimit({ redis, log: ctx.log }))
       .singleton(),
     organizationsPasswordResetProcessor: ctx
       .asFunction(({ organizationsPasswordResetDelivery }: OrganizationsCradle) =>

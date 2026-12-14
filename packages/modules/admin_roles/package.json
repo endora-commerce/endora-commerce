@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-admin-roles",
-  "version": "0.114.0",
+  "version": "0.115.0",
   "type": "module",
   "sideEffects": false,
   "description": "Admin RBAC — roles, permissions, and policy enforcement for admin sessions.",
@@ -70,7 +70,7 @@
     "@mikro-orm/decorators": "^7.2.13",
     "@mikro-orm/postgresql": "^7.2.13",
     "@types/node": "^22.20.7",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vitest": "^4.1.12"
   }
 }

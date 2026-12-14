@@ -92,7 +92,10 @@ const BUNDLE = {
       'campaign.settings.title',
       'campaign.field.audience',
     ]).newsletter,
+    // Plural groups as the shipped bundle has them: a lone `.other` is a message (spec 206).
+    'campaign.send.message.one': '{subject} → {count} ({audience})',
     'campaign.send.message.other': '{subject} → {count} ({audience})',
+    'campaign.send.confirm.one': 'Send to {count} subscriber',
     'campaign.send.confirm.other': 'Send to {count} subscribers',
   },
   ...passthroughBundle('core', ['common.action.cancel', 'common.confirm.title']),

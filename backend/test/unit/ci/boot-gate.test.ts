@@ -291,4 +291,15 @@ describe('the gate itself', () => {
     expect(source).toContain('backend/src/apps/$DEPLOYMENT/modules');
     expect(source).not.toContain('EXPECTED_OVERLAYS="example_overlay"');
   });
+
+  it('boots the image with a mail transport chosen, which a production composition refuses to default (issue #1393)', () => {
+    // The gate has no relay to deliver to, so it chooses the console driver by
+    // name; without a choice the `email` module refuses the production boot and
+    // every case reads as `did-not-boot`.
+    const source = spawnSync('cat', [join(REPO_ROOT, 'scripts/boot-gate.sh')], {
+      encoding: 'utf8',
+    }).stdout;
+    const appEnv = source.slice(source.indexOf('app_env() {'), source.indexOf('\n}\n', source.indexOf('app_env() {')));
+    expect(appEnv).toContain('-e MAIL_DRIVER=console ');
+  });
 });

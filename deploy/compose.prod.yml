@@ -41,8 +41,11 @@ x-backend-env: &backend-env
   NODE_ENV: production
   LOG_LEVEL: ${LOG_LEVEL:-info}
   PORT: "3001"
-  DATABASE_URL: postgresql://${POSTGRES_USER:-b2b}:${POSTGRES_PASSWORD:-b2b}@postgres:5432/${POSTGRES_DB:-b2b}
-  REDIS_URL: redis://redis:6379
+  # Both passwords are required: `docker compose` refuses to start the stack
+  # while either is unset or empty. Generate them with `openssl rand -hex 32` —
+  # hex, because each goes unescaped into the URL below.
+  DATABASE_URL: postgresql://${POSTGRES_USER:-b2b}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see deploy/.env.prod.example)}@postgres:5432/${POSTGRES_DB:-b2b}
+  REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env (see deploy/.env.prod.example)}@redis:6379
   MEILISEARCH_URL: http://meilisearch:7700
   MEILISEARCH_API_KEY: ${MEILI_MASTER_KEY}
   # Public URLs (OAuth redirects, email links, CORS).
@@ -98,9 +101,11 @@ x-backend-env: &backend-env
   # Sales channels.
   DEFAULT_SALES_CHANNEL_CODE: ${DEFAULT_SALES_CHANNEL_CODE:-default}
   SALES_CHANNEL_HOST_MAP: ${SALES_CHANNEL_HOST_MAP:-}
-  # Email (optional — unset SMTP_URL falls back to a console mailer).
+  # Email. The backend refuses to boot with neither SMTP_URL nor
+  # MAIL_DRIVER=console — see deploy/.env.prod.example.
   SMTP_URL: ${SMTP_URL:-}
   SMTP_FROM: ${SMTP_FROM:-no-reply@${STOREFRONT_DOMAIN}}
+  MAIL_DRIVER: ${MAIL_DRIVER:-}
 
 services:
   postgres:
@@ -108,7 +113,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-b2b}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-b2b}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see deploy/.env.prod.example)}
       POSTGRES_DB: ${POSTGRES_DB:-b2b}
     volumes:
       - postgres-data:/var/lib/postgresql/data
@@ -123,13 +128,21 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ['redis-server', '--appendonly', 'yes']
+    # Redis answers only to a client that sends REDIS_PASSWORD; the backend's
+    # REDIS_URL above carries it.
+    command: ['redis-server', '--appendonly', 'yes', '--requirepass', '${REDIS_PASSWORD:?set REDIS_PASSWORD in .env (see deploy/.env.prod.example)}']
+    environment:
+      # `redis-cli` reads its password from here, so the healthcheck below
+      # authenticates without putting the password on a command line.
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env (see deploy/.env.prod.example)}
     volumes:
       - redis-data:/data
     networks:
       - internal
     healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
+      # `grep`, because redis-cli exits 0 on an error reply such as NOAUTH:
+      # without it a probe that failed to authenticate would pass.
+      test: ['CMD-SHELL', 'redis-cli ping | grep -q PONG']
       interval: 5s
       timeout: 3s
       retries: 12

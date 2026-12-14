@@ -6,7 +6,7 @@ import {
   type ModerationReasonView,
   type OrganizationModerationReason,
   type OrganizationModerationSummary,
-  type SupportedLanguage,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { OrganizationModerationEvaluation } from '../entities/organization-moderation-evaluation.entity.js';
@@ -28,7 +28,7 @@ import { OrganizationModerationEvaluation } from '../entities/organization-moder
  */
 
 /** Resolves a key of `moduleId`'s bundle in `language`; answers `${moduleId}.${key}` for a miss. */
-export type ModuleTranslate = (moduleId: string, key: string, language: SupportedLanguage) => Promise<string>;
+export type ModuleTranslate = (moduleId: string, key: string, language: TranslationLanguage) => Promise<string>;
 
 const POINT_ID = ORGANIZATION_POLICY_POINTS.moderation.id;
 const LATEST_LIMIT = 10;
@@ -40,7 +40,7 @@ const LATEST_LIMIT = 10;
  */
 export function reasonLabeller(
   translate: ModuleTranslate | undefined,
-  language: SupportedLanguage,
+  language: TranslationLanguage,
 ): (reasons: readonly OrganizationModerationReason[]) => Promise<ModerationReasonView[]> {
   const cache = new Map<string, Promise<string>>();
   const label = (owner: string, code: string): Promise<string> => {

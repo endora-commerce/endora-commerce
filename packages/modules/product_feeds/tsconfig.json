@@ -20,7 +20,6 @@
   // decorator semantics while MikroORM's are legacy.
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "./dist",
     "noEmit": true,
     "types": ["node"]
   },

@@ -5,7 +5,6 @@
   // (`specs/conventions/building-packages.md`).
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "./dist",
     "noEmit": true,
     "lib": ["ES2022", "DOM"],
     "types": ["node"]

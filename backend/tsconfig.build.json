@@ -11,6 +11,7 @@
     // `@endora-commerce/*` at the packages' *sources*, pulls those files into the program
     // and tsc emits them next to themselves, in `packages/*/src`.
     "rootDir": "./src",
+    "outDir": "./dist",
     // Cleared so the build resolves the workspace packages through `node_modules` — i.e.
     // against their emitted `.d.ts` — exactly as an installed consumer does.
     "paths": {}

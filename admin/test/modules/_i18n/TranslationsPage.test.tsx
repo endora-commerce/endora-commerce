@@ -39,6 +39,7 @@ vi.mock('../../../../packages/modules/_i18n/src/admin/api', () => ({
   listTranslationLanguages: (...a: unknown[]) => languagesSpy(...a),
   listModuleNames: (...a: unknown[]) => moduleNamesSpy(...a),
   listSalesChannelNames: (...a: unknown[]) => channelNameSpy(...a),
+  listTranslationScopeChannels: async () => [],
   putTranslationOverride: vi.fn(),
   deleteTranslationOverride: vi.fn(),
   reviewTranslationOverride: vi.fn(),

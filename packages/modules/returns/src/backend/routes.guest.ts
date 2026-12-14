@@ -22,6 +22,7 @@ import {
   type ReturnFormConfig,
   type ReturnReasonDto,
   type ReturnUploadDto,
+  supportedLanguageOf,
 } from '@endora-commerce/contracts';
 import { HttpError, productAudienceOf } from '@endora-commerce/platform/http';
 import { getResolvedChannel, scopeRequestToActor } from '@endora-commerce/platform/kernel';
@@ -235,7 +236,7 @@ export async function registerReturnsGuestRoutes(app: FastifyInstance, deps: Ret
     guest.get(`${API}/form-config`, async (request): Promise<{ data: GuestFormConfig }> => {
       const session = await guestOf(request);
       const [base, reasons] = await Promise.all([
-        deps.complaintFormConfig(session.salesChannelId, await request.responseLanguage()),
+        deps.complaintFormConfig(session.salesChannelId, supportedLanguageOf(await request.responseLanguage())),
         deps.complaintReasons(),
       ]);
       return {
@@ -277,7 +278,7 @@ export async function registerReturnsGuestRoutes(app: FastifyInstance, deps: Ret
           { id: session.id, email: session.email, verifiedAt: session.verifiedAt },
           {
             channel: { id: channel.id, defaultCurrency: channel.defaultCurrency },
-            language: await request.responseLanguage(),
+            language: supportedLanguageOf(await request.responseLanguage()),
             // Anonymous by the gate above: a product is judged for the anonymous audience.
             audience: productAudienceOf(request),
           },
@@ -291,7 +292,7 @@ export async function registerReturnsGuestRoutes(app: FastifyInstance, deps: Ret
     // keeps working while guest complaints are off (FR-002).
     guest.get(TRACK, rateLimited(RETURNS_GUEST_RATE_LIMITS.trackingRead), async (request): Promise<{ data: GuestCaseView }> => {
       const rc = await trackedCase(request);
-      return { data: await access.view(rc, await request.responseLanguage()) };
+      return { data: await access.view(rc, supportedLanguageOf(await request.responseLanguage())) };
     });
 
     // G9 — a guest's comment (FR-042), Command `return_case.comment.add_by_guest`.

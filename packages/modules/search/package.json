@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-search",
-  "version": "0.114.0",
+  "version": "0.115.0",
   "type": "module",
   "sideEffects": false,
   "description": "Per-channel Meilisearch indexes, suggest popup, and optional LLM-augmented search.",
@@ -68,7 +68,7 @@
     "@types/node": "^22.20.7",
     "fastify": "^5.12.8",
     "meilisearch": "^0.63.0",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vitest": "^4.1.12",
     "zod": "^4.6.7"
   }
