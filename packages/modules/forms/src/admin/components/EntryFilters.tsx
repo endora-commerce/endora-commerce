@@ -2,7 +2,7 @@ import { useId, type ComponentProps, type ReactNode } from 'react';
 import { FORM_ENTRY_STATUSES, type FormEntryStatus, type FormSummary } from '@endora-commerce/contracts';
 import { ListToolbar, ListToolbarSearch, SalesChannelPicker } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { Badge, Input, Label, MultiSelect, Select } from '@endora-commerce/admin-kit/ui';
+import { Badge, DateInput, Input, Label, MultiSelect, Select } from '@endora-commerce/admin-kit/ui';
 
 /**
  * The entries list's filters (`specs/170-forms-module/` FR-050, contracts/admin-surfaces.md §4):
@@ -130,22 +130,20 @@ export function EntryFilters({ values, forms, onChange, searchRef, className }: 
           </div>
           <div className="space-y-1">
             <Label htmlFor={`${id}-from`}>{t('entries.filter.from')}</Label>
-            <Input
+            <DateInput
               id={`${id}-from`}
-              type="date"
               value={values.from}
               max={values.to || undefined}
-              onChange={(event) => set({ from: event.target.value })}
+              onChange={(picked) => set({ from: picked })}
             />
           </div>
           <div className="space-y-1">
             <Label htmlFor={`${id}-to`}>{t('entries.filter.to')}</Label>
-            <Input
+            <DateInput
               id={`${id}-to`}
-              type="date"
               value={values.to}
               min={values.from || undefined}
-              onChange={(event) => set({ to: event.target.value })}
+              onChange={(picked) => set({ to: picked })}
             />
           </div>
         </>
