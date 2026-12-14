@@ -49,7 +49,9 @@ describe('invoice writes run as Commands (#2474)', () => {
         `select count(*) as "count" from "audit_log_entries" where "action" = 'invoice.issued' and "state_after"->>'orderId' = ?`,
         [orderId],
       );
-    return Number(rows[0]?.count ?? 0);
+    // `count(*)` always answers one row; a missing one is a broken query, not zero.
+    expect(rows).toHaveLength(1);
+    return Number(rows[0]!.count);
   }
 
   function issue(orderId: string) {
