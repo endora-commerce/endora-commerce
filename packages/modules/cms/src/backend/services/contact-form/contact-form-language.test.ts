@@ -20,7 +20,7 @@ afterEach(() => {
 const SUBMISSION = {
   email: 'shopper@example.com',
   message: 'Please call me back about the order.',
-  privacyConsent: true,
+  privacyConsent: true as const,
   subject: 'Typed subject',
   name: 'Ada',
 };

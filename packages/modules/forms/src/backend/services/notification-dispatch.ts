@@ -1,14 +1,13 @@
 import { createHash } from 'node:crypto';
-import {
-  supportedLanguageOf,
-  type AdminI18nTranslatePort,
-  type AnswerValue,
-  type EmailMailerPort,
-  type FormDefinition,
-  type FormEntryStatus,
+import type {
+  AdminI18nTranslatePort,
+  AnswerValue,
+  EmailMailerPort,
+  FormDefinition,
+  FormEntryStatus,
 } from '@endora-commerce/contracts';
 import type { CommandContext } from '@endora-commerce/platform/commands';
-import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
+import { messageLanguageOf, ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { Form } from '../entities/form.entity.js';
 import { FormEntry } from '../entities/form-entry.entity.js';
 import { FormVersion } from '../entities/form-version.entity.js';
@@ -277,10 +276,13 @@ export function createNotificationStore(emFactory: () => Em, now: () => Date = (
   };
 }
 
-/** The translate dependency over `adminI18nService`: the bundle language nearest to the tag. */
+/**
+ * The translate dependency over `adminI18nService`: the tag's primary language
+ * when that is an enabled translation language, else English (issue #2457).
+ */
 export function bundleTranslate(
   i18n: Pick<AdminI18nTranslatePort, 'translate'>,
 ): NotificationDispatchDeps['translate'] {
   return (language, key, params, salesChannelId) =>
-    i18n.translate('forms', key, supportedLanguageOf(language), params, { channel: salesChannelId });
+    i18n.translate('forms', key, messageLanguageOf(language), params, { channel: salesChannelId });
 }

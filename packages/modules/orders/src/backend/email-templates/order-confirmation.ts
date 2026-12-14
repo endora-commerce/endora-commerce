@@ -1,4 +1,5 @@
-import { supportedLanguageOf, unitPriceDisplayText } from '@endora-commerce/contracts';
+import { unitPriceDisplayText } from '@endora-commerce/contracts';
+import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 import type {
   EmailMailerSendInput,
   PaymentEmailRendererPort,
@@ -198,7 +199,9 @@ export const ORDER_CONFIRMATION_PROSE_EN: OrderConfirmationProse = Object.fromEn
 
 /**
  * The sentences in `language` — the order's content language, a BCP-47 tag —
- * from this module's bundle, English where it cannot answer (issue #95).
+ * from this module's bundle, English where it cannot answer (issue #95). The
+ * tag is read as its primary language when that is an enabled translation
+ * language, else as English (issue #2457).
  */
 export function resolveOrderConfirmationProse(
   translate: OrdersTranslate | undefined,
@@ -209,7 +212,7 @@ export function resolveOrderConfirmationProse(
   return ordersProseTable(
     translate,
     ORDER_CONFIRMATION_KEYS,
-    supportedLanguageOf(language),
+    messageLanguageOf(language),
     salesChannelId === undefined ? undefined : { channel: salesChannelId },
   );
 }
