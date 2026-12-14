@@ -51,8 +51,6 @@ export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
   'packages/modules/assets_library/src/backend/services/folders.service.ts:deleteFolder': TRACKING,
   'packages/modules/assets_library/src/backend/services/folders.service.ts:patchFolder': TRACKING,
   'packages/modules/assets_library/src/backend/services/upload-pipeline.ts:run': TRACKING,
-  'packages/modules/carts/src/backend/services/cart-abandonment-worker.ts:sweep': TRACKING,
-  'packages/modules/carts/src/backend/services/cart-abandonment-worker.ts:sweepInScope': TRACKING,
   'packages/modules/carts/src/backend/services/cart-admin-service.ts:reject': TRACKING,
   'packages/modules/carts/src/backend/services/cart-approval-service.ts:approve': TRACKING,
   'packages/modules/carts/src/backend/services/cart-approval-service.ts:onMemberRoleChanged': TRACKING,
