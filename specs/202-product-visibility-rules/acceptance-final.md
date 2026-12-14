@@ -1,6 +1,6 @@
 # Final acceptance — spec 202, product visibility rules (issue #1908, ClickUp TM-208)
 
-Product owner (`endora-commerce-product-owner`), 2026-12-07, branch `feat/193-product-visibility-rules`, tip `b4cfa72cf2`
+Product owner (`endora-commerce-product-owner`), 2026-12-07, branch `feat/193-product-visibility-rules`, as it stood
 before this file. I did not author the code. This is the spec's closing acceptance. It does not repeat the checkpoint
 reviews: it joins them, records the owner's confirmations of 2026-12-07 (spec D22 – D26) and lists what remains.
 No Docker here: no database-backed suite was run by me for this file; the evidence is the checkpoint files, which name what
@@ -69,8 +69,8 @@ committed write answers without the marker and logs the full error. Earlier ruli
 4. Accepted tells, recorded and not defects: all-variants-hidden product answers `variant_not_resolved` on quick-order import
    (D19 clarification); submit-for-approval has no end-to-end DB case; search and type-ahead have no "storefront unchanged"
    test for rule-excluded products (checkpoint 3c conditions 1 and 2).
-5. Price-book wizard focus: the step focus moves in an animation frame, which raced a test on master. The test is fixed
-   (`2882bde66a`); moving the focus in an effect is a price_lists follow-up, not a requirement of this spec.
+5. Price-book wizard focus: the step focus moves in an animation frame, which raced a test on master. The test is fixed;
+   moving the focus in an effect is a price_lists follow-up, not a requirement of this spec.
 
 ## Remaining human checks (browser; accepted on tests until done)
 From 3b (`acceptance-checkpoint-9a-2.md`):
@@ -88,13 +88,13 @@ The same four checks also apply to the quick-order screen of 3e (sentence once, 
 first marked row); the designer fixed two WARNs there and no browser pass is on record. Add it to the pass.
 
 ## Pre-PR steps (status 2026-12-07, verified by the coordinator; I did not rerun them)
-1. **Merge `origin/master`: done.** `67a5c86643` merged master `555d2bb655`. The only conflict was the `_i18n` en/pl error
-   keys; both sides were kept. The earlier merge `7886b0d21a` had already moved this spec's sections from `0.114.0` into
+1. **Merge `origin/master`: done.** Master `555d2bb655` was merged. The only conflict was the `_i18n` en/pl error
+   keys; both sides were kept. An earlier merge had already moved this spec's sections from `0.114.0` into
    `0.115.0.md` (EN and PL). The changesets are all `minor`: `check-release-intent --since origin/master` gives
    violations=0 and the release gate passes 32/32. The fork's `quality` job re-checks the generated artefacts.
-2. **Renumber to 202: done, except the PR branch name.** `e8753a4403` renamed the spec to 202 and every reference to it; the
-   references to `specs/193-admin-form-extensions` were left alone. `e40aa59dcf` made the public pages cite the spec by path,
-   not by a bare number. `847a3c7e1a` re-pinned the three Polish pages to their English bodies. **Pending:** the branch for
+2. **Renumber to 202: done, except the PR branch name.** A commit renamed the spec to 202 and every reference to it; the
+   references to `specs/193-admin-form-extensions` were left alone. Another made the public pages cite the spec by path,
+   not by a bare number. A third re-pinned the three Polish pages to their English bodies. **Pending:** the branch for
    the PR, `feat/202-product-visibility-rules`, is to be built from the final tree.
 3. **DCO: local pass, real CI pending.** Local `dco-signoff.ts origin/master HEAD` reports findings=0. Confirmation on the
    real repository's CI is still pending: the fork's `dco` and `release:changeset` jobs measure against the fork's stale
@@ -104,13 +104,12 @@ first marked row); the designer fixed two WARNs there and no browser pass is on 
    parties tests. The same run happens again on the upstream CI with the pull request.
 
 ## New since this acceptance
-- A post-acceptance code and security review of `5797ab9f1a..HEAD` found no BLOCKER and no WARN. Two NITs: the
+- A post-acceptance code and security review of the commits after this acceptance found no BLOCKER and no WARN. Two NITs: the
   flags-change-feed wait does not fail on a swallowed handler error; `withModulesDeactivated` is process-wide, so the files
   that use it must stay non-concurrent.
-- Three more master tests now run their unmapped `rfqs:handle` creates with the module off (FR-023, by design):
-  `61403afeb0`.
-- A timing race between a test and the price-book wizard's focus already existed on master. It is fixed in the test only
-  (`2882bde66a`). The product-side fix (move focus in an effect, not in an animation frame) is a price_lists follow-up outside
+- Three more master tests now run their unmapped `rfqs:handle` creates with the module off (FR-023, by design).
+- A timing race between a test and the price-book wizard's focus already existed on master. It is fixed in the test only.
+  The product-side fix (move focus in an effect, not in an animation frame) is a price_lists follow-up outside
   this spec (open item 5 above).
 
 ## What I read and ran for this file

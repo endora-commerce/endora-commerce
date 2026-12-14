@@ -1,14 +1,14 @@
 # Threat model: Product visibility rules (spec 202)
 
-Reviewed: plan stage, `plan.md`, `research.md`, `data-model.md`, `contracts/*`, `tasks.md` at
-`9eb9e8eb1`; platform code read at `c3e8a8755` / the worktree. No code of this feature exists yet.
+Reviewed: plan stage, `plan.md`, `research.md`, `data-model.md`, `contracts/*`, `tasks.md` as they
+stood at the plan stage; platform code read at `c3e8a8755` / the worktree. No code of this feature exists yet.
 This document extends the ten "Threat-model items" at the end of `tasks.md`; each finding names
 the task to add or amend. Hardening requirements only; no attack procedures.
 
-**Amended 2026-12-03** at `920f022807` (block 9a-1 built) for the owner decisions D1 – D5, D7 – D10: actors,
+**Amended 2026-12-03** (block 9a-1 built) for the owner decisions D1 – D5, D7 – D10: actors,
 TM-15 (one more accepted oracle), TM-17 – TM-19 and the §3 mapping.
 
-**Amended 2026-12-04** at `f584b49da2` (after the merge of `origin/master`; research R-26): TM-20
+**Amended 2026-12-04** (after the merge of `origin/master`; research R-26): TM-20
 (note; accepted, owner D18) and TM-21 (block; fixed in this spec, owner D19, FR-104), and the §3 mapping.
 
 **Amended 2026-12-09** (product owner, recording the maintainer's public ruling on PR #2388, spec
@@ -366,7 +366,7 @@ dependency added.
     context with no id fails;
   - the refusal holds whatever the state of `product_visibility_rules` (P3): it is the port's own
     authorisation.
-- No caller in the tree resolves the port at `920f022807`; the risk is an overlay's. The upgrade note
+- No caller in the tree resolved the port when block 9a-1 was built; the risk is an overlay's. The upgrade note
   lists the behaviour change.
 
 ### TM-20 [note] The in-process order placement port runs no visibility-category check
@@ -492,7 +492,7 @@ direction; FR-105 – FR-107, US5-29 – US5-38).*
 
 ## 3. Task changes requested (summary)
 
-> **Pointer (architect, analyze round)**: the task ids below are the ids of `tasks.md` at `9eb9e8eb1`;
+> **Pointer (architect, analyze round)**: the task ids below are the ids of `tasks.md` at the plan stage;
 > tasks were renumbered since — the current mapping is `tasks.md` § *Threat-model finding → task map*.
 > TM-4 (b)'s `liftable` flag is named `mapping_without_effect` in the plan (owner OQ-G 1 made such roles
 > always unrestricted). TM-11's per-channel admin scope check is not applicable: the platform has no

@@ -1,6 +1,6 @@
 # Spec 202 product visibility rules — cross-artifact analysis
 
-Analyzed: `feat/193-product-visibility-rules` @ `1324af947` (spec, plan, research, data-model, contracts, tasks, threat-model, quickstart; constitution I, III, VIII, XI, XIII, XVII). Read-only, no builds/tests. Date 2026-11-25. Saved by the coordinator from the product-owner's report.
+Analyzed: `feat/193-product-visibility-rules` (spec, plan, research, data-model, contracts, tasks, threat-model, quickstart; constitution I, III, VIII, XI, XIII, XVII). Read-only, no builds/tests. Date 2026-11-25. Saved by the coordinator from the product-owner's report.
 
 **Verdict: not clean** — 1 CRITICAL, 3 HIGH, 10 MEDIUM, 17 LOW.
 
@@ -43,7 +43,7 @@ Plan/contracts/tasks (architect): 8 admin-api §2 heading/OQ-D wording; 9 table 
 
 ## Round 2 — 2026-11-25
 
-Analyzed `503f528fb` (read-only). `origin/master` `c3e8a8755`, 0 commits on widened drift paths. Spec 192: issue #1901 open, no PR, fork branch `3c740f2c0` (+14 since `bd1edae62`, near done); overlap now also `contracts/src/index.ts`, `error-code-routing/reference-ledgers.ts`, `_i18n/i18n/{en,pl}.json`, `carts/docs/carts.md`. PR #1914 open.
+Analyzed the branch as it stood (read-only). `origin/master` `c3e8a8755`, 0 commits on widened drift paths. Spec 192: issue #1901 open, no PR, fork branch `3c740f2c0` (+14 since `bd1edae62`, near done); overlap now also `contracts/src/index.ts`, `error-code-routing/reference-ledgers.ts`, `_i18n/i18n/{en,pl}.json`, `carts/docs/carts.md`. PR #1914 open.
 
 **Verdict: not clean** — 0 CRITICAL, 1 HIGH, 7 MEDIUM, 8 LOW (new). Round 1: all closed (H1 code-verified) except M5 partly (→ N4).
 
@@ -64,7 +64,7 @@ Related client-side finding (TM analyze round 2): a PIM connector under a "follo
 
 ## Round 3 — 2026-11-25
 
-Analyzed `dda1f554a` (read-only). `origin/master` `c3e8a8755`, 0 commits on widened paths (incl. `crm`, `projects`). Spec 192: issue open, no PR, fork `53db5236f` (+1 docs-only: `docs/docs/upgrading-an-instance.md` en+pl, carts docs, changeset). PR #1914 open. R-19 verified (CRM "create from opportunity" only navigates to `/orders/new`, `/quote-requests/new`; CRM/projects only read orders/quotes).
+Analyzed the branch as it stood (read-only). `origin/master` `c3e8a8755`, 0 commits on widened paths (incl. `crm`, `projects`). Spec 192: issue open, no PR, fork `53db5236f` (+1 docs-only: `docs/docs/upgrading-an-instance.md` en+pl, carts docs, changeset). PR #1914 open. R-19 verified (CRM "create from opportunity" only navigates to `/orders/new`, `/quote-requests/new`; CRM/projects only read orders/quotes).
 
 **Verdict: analyze clean** — 0 CRITICAL, 0 HIGH, 2 MEDIUM, 5 LOW. Round 2: N1–N8, L1–L7 closed; L8 deferred.
 
@@ -80,7 +80,7 @@ Analyzed `dda1f554a` (read-only). `origin/master` `c3e8a8755`, 0 commits on wide
 
 ## Round 4 — 2026-11-30 (Phase 11, T104 – T117; research R-22)
 
-Analyzed `9465705aea` plus the owner answers of the same day (Q-S1 – Q-S4, spec.md *Session 2026-11-30*). Read: spec FR-059 / FR-061 / SC-005, plan.md § *Owner answers — Phase 11* and *Timing*, research R-11 / R-16 / R-21 / R-22, tasks T098 – T117 and the traceability tables, `contracts/events-and-errors.md` §1a. Code cross-checked read-only: `search/src/backend/index.ts` (per-product subscriptions, `reindexProducts` — the organisation-merge caller), `catalog/.../routes.public.ts` (hydration through `filterAvailable`).
+Analyzed the branch plus the owner answers of the same day (Q-S1 – Q-S4, spec.md *Session 2026-11-30*). Read: spec FR-059 / FR-061 / SC-005, plan.md § *Owner answers — Phase 11* and *Timing*, research R-11 / R-16 / R-21 / R-22, tasks T098 – T117 and the traceability tables, `contracts/events-and-errors.md` §1a. Code cross-checked read-only: `search/src/backend/index.ts` (per-product subscriptions, `reindexProducts` — the organisation-merge caller), `catalog/.../routes.public.ts` (hydration through `filterAvailable`).
 
 **Verdict: analyze clean** — 0 CRITICAL, 0 HIGH, 0 MEDIUM, 2 LOW, both fixed in this round.
 
@@ -93,7 +93,7 @@ Checked and consistent: R-11 (membership commits per batch) and R-16 (+33 / +51 
 
 ## Round 5 — 2026-12-02 (Phases 9a / 9b re-planned; owner answers Q1 – Q4 and 9b-C1 – C3)
 
-Analyzed `6e5cf928a4`, read-only for code. Read: spec.md FR-037 / FR-039 – FR-043 / FR-090 / FR-091 and *Session 2026-12-02*; plan.md § *Phases 9a / 9b — design*, blocks table; research R-6, R-23, R-24; tasks T080a – T093b, checkpoints 1, 2, 3a – 3c, the FR → test map; `contracts/ports.md` §2 / §6, `contracts/admin-api.md`, `contracts/events-and-errors.md` §1.
+Analyzed the branch, read-only for code. Read: spec.md FR-037 / FR-039 – FR-043 / FR-090 / FR-091 and *Session 2026-12-02*; plan.md § *Phases 9a / 9b — design*, blocks table; research R-6, R-23, R-24; tasks T080a – T093b, checkpoints 1, 2, 3a – 3c, the FR → test map; `contracts/ports.md` §2 / §6, `contracts/admin-api.md`, `contracts/events-and-errors.md` §1.
 
 Owner answers recorded this round (spec.md *Session 2026-12-02*): **9b-C1** only the website rule is bypassed, window and audience still apply; **9b-C2** a customer's checkout of an operator-reordered cart does not keep a rule-excluded line (as today); **9b-C3** the buyer's `POST /cart/from-quote-request/:id` is not an accepted-quote conversion (as today), the conversion is `seedBasketFromApproved`. FR-090 and FR-091 amended; C1 – C3 marked resolved in plan.md, tasks.md and research.md (the tasks were already written to these answers, so no task scope changed).
 
@@ -102,7 +102,7 @@ Owner answers recorded this round (spec.md *Session 2026-12-02*): **9b-C1** only
 | ID | Severity | Location | Summary | Fix |
 | --- | --- | --- | --- | --- |
 | V1 | LOW | spec FR-090 / FR-091 | "Absent for any other reason" did not list the publication window and the audience; C3 and C2 not stated | FR-090 / FR-091 and the edge-case and out-of-scope lines name window, audience, the accepted-quote conversion paths and the reorder / from-quote-request exclusions |
-| V2 | LOW | spec R-6 wording; research R-6; contracts/events-and-errors.md §1; tasks T014 | Said every pricing-generation bump announces `price_lists.catalogue_prices_changed`; commit `fb8287a218` made the Organization merge step an exception (`announceCataloguePrices: false`: no event, no watermark move; a merge step publishes none, spec 192 R-13; audience and display-mode changes cannot move a catalogue price) | the four places carry the exception; `ports.md` `changeWatermark()` ("every write or status flip that emits the event") already agrees |
+| V2 | LOW | spec R-6 wording; research R-6; contracts/events-and-errors.md §1; tasks T014 | Said every pricing-generation bump announces `price_lists.catalogue_prices_changed`; a later commit made the Organization merge step an exception (`announceCataloguePrices: false`: no event, no watermark move; a merge step publishes none, spec 192 R-13; audience and display-mode changes cannot move a catalogue price) | the four places carry the exception; `ports.md` `changeWatermark()` ("every write or status flip that emits the event") already agrees |
 | V3 | LOW | research R-24 vs T090 | R-24 said T090 pins the seeding only; T090 also pins the customer's refusal at placement (needed so C2 has a test) | research aligned to T090 |
 | V4 | LOW | T090 | 9b-C1 had a test only on the quote path (T089) and the catalog contract (T091a); no window / audience case on admin create, preview, clone-to-quote | case added to T090 |
 | V5 | LOW | checkpoints 3a / 3b; FR → test map | US1-9, US1-13, US1-14, US1-20 (gated at checkpoint 2) and Q1 – Q4 / C1 – C3 had no accepting checkpoint or map row | added to 3a / 3b acceptance, T080 / T089 / T090 acceptance lines, and map rows |
@@ -110,11 +110,11 @@ Owner answers recorded this round (spec.md *Session 2026-12-02*): **9b-C1** only
 
 Coverage checked: FR-037 / FR-039 (T080a, T080, T081, T081a, T082, T087a); FR-040 – FR-043 (T083 (a) – (e), T084, T085 – T087a); Q1 (T083 share, T084 `share-command.ts` untouched); Q2 and Q4 (T083 (a) – (d), T084 unit cases); Q3 (T085 server flag on any agreed price, T086 screen hides once priced, distinct from `rfqCreate.line.priceMissing`); FR-090 / FR-091, C1 – C3 (T089, T090, T091, T091a, T092, T093, T093c). Contradictions: none left between spec, plan, tasks, research and contracts on C1 – C3 or on the event rule. Ambiguity: none material. Constitution fit: ports stay behind `productRuleGovernancePort` / the availability flag, no new module edge, TDD order (failing test before implementation in every task), changesets and docs tasks present. Scopes: 3a (line checks, backend; security on TM-15 and the `null` system scope) / 3b (+ designer; marker and screens) / 3c (security: no buyer path sets the flag, quote origin vouched, window and audience apply) match the block table; 9b is serial after 9a-1 (shared `orders/backend/routes.ts`), may run beside 9a-2 in its own checkout.
 
-Not verified (out of scope for analyze): the code line citations in R-24 / T089 – T093 were not re-measured against `6e5cf928a4`; the architect measured them at design time.
+Not verified (out of scope for analyze): the code line citations in R-24 / T089 – T093 were not re-measured in this round; the architect measured them at design time.
 
 ## Round 6 — 2026-12-03 (block 9a-3: FR-095 – FR-103, US5, SC-010; owner decisions D1 – D15, P1 – P4)
 
-Analyzed `2baf41e0f6` plus this round's spec amendment, read-only for code except to confirm cited facts. Read: spec.md *Session 2026-12-03* (D1 – D15, P1 – P4), FR-037 / FR-039 / FR-041 / FR-086 / FR-088 / FR-095 – FR-103, US5-1 – US5-13, SC-010, *Edge Cases*, *Dependencies*, *Out of Scope*; plan.md § *Block 9a-3 — design*, § *Open for the product owner*, the checkpoints table; research R-25 (decisions 1 – 8); tasks T118 – T134, checkpoints 3d-1, 3d-2, 9a-3c, the FR → test map; `contracts/admin-api.md` §4, `contracts/ports.md` §7; threat-model.md TM-17 – TM-19. Code confirmed: `backend/test/integration/auth/session-destroy-all-for-admin.test.ts` (an administrator's revocation takes the impersonations they started).
+Analyzed the branch plus this round's spec amendment, read-only for code except to confirm cited facts. Read: spec.md *Session 2026-12-03* (D1 – D15, P1 – P4), FR-037 / FR-039 / FR-041 / FR-086 / FR-088 / FR-095 – FR-103, US5-1 – US5-13, SC-010, *Edge Cases*, *Dependencies*, *Out of Scope*; plan.md § *Block 9a-3 — design*, § *Open for the product owner*, the checkpoints table; research R-25 (decisions 1 – 8); tasks T118 – T134, checkpoints 3d-1, 3d-2, 9a-3c, the FR → test map; `contracts/admin-api.md` §4, `contracts/ports.md` §7; threat-model.md TM-17 – TM-19. Code confirmed: `backend/test/integration/auth/session-destroy-all-for-admin.test.ts` (an administrator's revocation takes the impersonations they started).
 
 Owner answers recorded this round (spec.md *Session 2026-12-03*): **D11** refusal keys spelled with `_` (`product_visibility_restricted_api_key_create`, `…_impersonation_start`), envelope `403 FORBIDDEN`, `details = { reason, code }`; **D12** no organisation screen has an impersonation action — FR-102 covers the customer detail's "Impersonate" and any later entry; **D13** the D8 window is up to 30 days, kept and documented with the remedy; **D14** `audit_log:read` spelling; **D15** the architect's deviation (`customers` asks `admin_users`' `ImpersonationPort.assertMayStart` before its customer lookup, no `customers` → PVR edge) accepted. The plan's and tasks' `[NEEDS CLARIFICATION]` items are marked resolved.
 
@@ -132,11 +132,11 @@ Coverage checked: FR-095 (T118 – T120; US5-7 with the module off for P3; US5-8
 
 Contradictions: none left between spec, plan, tasks, research, contracts and threat model on the envelope, the token spelling, the screens, the 30-day window, the P2 ordering (refusal after the route's permission, before any target lookup — R-25 decision 4, TM-17, TM-18, T122, T124) or the module-off behaviour. The `/admin/me` catch (R-25 decision 6) fails open only for the courtesy flag; the refusals never catch, which FR-102 ("a courtesy, not the control") allows. Constitution fit: the two new `degrades-without` edges (`api_keys`, `admin_users`) are non-binding; `customers` gains no edge (D15); TDD order holds (each implement task follows its failing tests, regression pins marked); changesets minor (D1); docs and upgrade note tasks present; no D6 content in docs, plan or threat model.
 
-Not verified (out of scope for analyze): the code line citations of R-25 and T118 – T134 were not re-measured; the architect measured them at `920f022807`.
+Not verified (out of scope for analyze): the code line citations of R-25 and T118 – T134 were not re-measured; the architect measured them when block 9a-1 was built.
 
 ## Round 7 — 2026-12-04 (block 9b re-anchored after the master merge; block 9c; owner answers D18 – D21)
 
-Analyzed `88b8cebfd0` plus this round's spec amendment, read-only for code except to confirm cited
+Analyzed the branch plus this round's spec amendment, read-only for code except to confirm cited
 facts. `.specify/scripts/bash/check-prerequisites.sh` refuses the branch name
 (`feat/193-product-visibility-rules` is not `NNN-slug`), so the feature directory was taken directly:
 `specs/202-product-visibility-rules/` (not `specs/193-admin-form-extensions/`, which shared the
@@ -245,7 +245,7 @@ product-owner clarification that a build line naming a missing product is refuse
 one; it is not one of the owner's four answers.
 
 Not verified (out of scope for analyze): the code line citations of R-26, T089 – T093c and
-T135 – T138a were not re-measured; the architect measured them at `f584b49da2`.
+T135 – T138a were not re-measured; the architect measured them after the 2026-12-04 merge of `origin/master`.
 
 ### Round 7 follow-up — 2026-12-04 (checkpoint 3e security review; consistency fix only)
 

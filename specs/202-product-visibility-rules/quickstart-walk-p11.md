@@ -1,6 +1,6 @@
 # Quickstart walk, Phase 11 re-walk (T099)
 
-Tip 04cf59e0ae (feat/193-product-visibility-rules, merged with `master`). 2026-12-01. Walk run by QA against a
+Branch feat/193-product-visibility-rules, merged with `master`. 2026-12-01. Walk run by QA against a
 **fresh `pnpm run setup` database** (4 min 42 s including `build:packages`), with the Phase 11 stack: own
 Postgres 16, Redis 7.4.12 and Meilisearch 1.11 containers, the API as `BACKEND_ROLE=api` and a separate
 `worker:dev` process (the strict case: the worker has to drain `search.index_sync` and revalidate the

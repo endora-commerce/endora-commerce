@@ -1,7 +1,7 @@
 # Acceptance — spec 202, block 9a-2 (the "no fixed price" marker and the line refusal on admin screens; checkpoint 3b)
 
-Product owner, 2026-12-04, tip 4cc26fc92e (feat/193-product-visibility-rules). I did not author this code.
-Scope: T085 – T088 and T087b, range a9ce7feb3a..4cc26fc92e. Code, security, QA and designer reviews of 3b (and the fix round
+Product owner, 2026-12-04 (feat/193-product-visibility-rules). I did not author this code.
+Scope: T085 – T088 and T087b. Code, security, QA and designer reviews of 3b (and the fix round
 and re-review: no blocker) are inputs, not repeated.
 
 **Verdict: ACCEPTED-WITH-CONDITIONS.** No blocking drift between spec, code, tests and docs. Six decisions taken during the
@@ -10,7 +10,7 @@ block were confirmed by the human owner on 2026-12-07 (D23 – D26); browser che
 ## Verdict per item
 | Item | Verdict | Evidence |
 |---|---|---|
-| FR-040 (picker / browser narrowed by the Phase 5a list; variant half is the server's) | accepted | The picker and browser read the admin product list, which the server narrows (Phase 5a, checkpoint 1/2); `admin-product-visibility` tests and the catalog `visibility-list` integration test pass on fork CI (6f6db3b6aa). The variant half is T083 per variant, as the checkpoint text says. No quote screen has a variant chooser. |
+| FR-040 (picker / browser narrowed by the Phase 5a list; variant half is the server's) | accepted | The picker and browser read the admin product list, which the server narrows (Phase 5a, checkpoint 1/2); `admin-product-visibility` tests and the catalog `visibility-list` integration test pass on fork CI. The variant half is T083 per variant, as the checkpoint text says. No quote screen has a variant chooser. |
 | FR-043 (marker for restricted users; hidden once priced; fixed text; never blocks; not on order create) | accepted-with-conditions | Kit `NoFixedPriceMarker` is the one component; texts `productBrowser.marker.noFixedPrice` en "no fixed price" / pl "brak ustalonej ceny" (owner's fixed text). Shown only with `showNoFixedPriceMarker` and a row `noFixedPrice`. API field absent for unrestricted, module off, customers (contract test `no-fixed-price-field.contract.test.ts`, off-state tests, CI). `QUOTE_INCOMPLETE` and the share unchanged (`RfqCreatePage` / `RfqDetail` `.no-fixed-price` tests: share enabled state equal with and without the marker). Distinct from 192's unpriced note (different element and text, asserted). Conditions: decisions 1, 4, 5 below. |
 | US3-3 (marker in search and on the line, interface language; none for unrestricted) | accepted | kit-pickers / kit-product-browser / `RfqCreatePage.no-fixed-price` / `RfqDetail.no-fixed-price` tests, en and pl texts asserted. |
 | US3-4 (unrestricted: today's behaviour) | accepted | field absent byte for byte (contract test); no-marker case in the kit tests. |

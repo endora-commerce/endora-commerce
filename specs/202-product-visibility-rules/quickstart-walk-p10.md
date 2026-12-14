@@ -1,6 +1,6 @@
 # Quickstart walk, Phase 10 (T099) and checkpoint-2 condition C4
 
-Tip a7c6ca3d00 (feat/193-product-visibility-rules-b). 2026-11-30. QA run in a real Chromium (Playwright),
+Branch feat/193-product-visibility-rules-b. 2026-11-30. QA run in a real Chromium (Playwright),
 Polish admin first, English spot check. Stack: own Postgres/Redis/Meilisearch containers, fresh database
 from `pnpm run setup`, backend :3151, admin :3152, storefront :3153 (storefront resolved to channel X through
 `SALES_CHANNEL_HOST_MAP` on a second host name of the same backend). Screenshots live outside the repo, in

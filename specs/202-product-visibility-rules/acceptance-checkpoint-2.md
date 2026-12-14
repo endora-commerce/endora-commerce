@@ -1,6 +1,6 @@
 # Acceptance — spec 202, review checkpoint 2 (UI block)
 
-Product owner, 2026-11-27, tip 052a7957e (feat/193-product-visibility-rules). Scope: US1 (not US1-9, -13, -14, -20),
+Product owner, 2026-11-27, on the build branch (feat/193-product-visibility-rules). Scope: US1 (not US1-9, -13, -14, -20),
 US2, US4 (not US4-10, -12, -13), FR-074, FR-076. Phases 9a/9b out of scope.
 
 **Verdict: ACCEPTED WITH CONDITIONS.** No blocking spec drift. Conditions C1–C4 below.
@@ -8,7 +8,7 @@ US2, US4 (not US4-10, -12, -13), FR-074, FR-076. Phases 9a/9b out of scope.
 ## Evidence run by me
 - `pnpm --filter admin exec vitest run test/modules/product_visibility_rules`: 5 files, 92 tests, green (the 123/123 figure includes the extra
   paths of T103's verification line; I did not re-run those).
-- CI on 052a7957e (`gh pr checks 25`): all green except `dco` and `test:frontend`.
+- CI on that tip (`gh pr checks 25`): all green except `dco` and `test:frontend`.
   - `test:frontend`: one failure, `packages/cli test/dev-all.test.ts > superviseDev … an interrupt stops every layer` (10 s timing
     test). Not a spec 202 file; looks like a flake. Re-run before merge.
   - `dco`: exit 2 in CI, but `node backend/scripts/dco-signoff.ts origin/master HEAD` run locally reports 183 commits, 0 findings, and every
@@ -64,7 +64,7 @@ Quickstart steps not walked:
 ## Owner ruling 2026-11-27
 
 - **C3 closed:** module activation stays one click with no confirmation; the FR-076 / TM-13 consequence text in the module description is enough. No platform hook; FR-076 unchanged.
-- **C2 landed:** walk-through follow-ups a918bef15, eb70de483 (roles stacked below 1024 px, currencies behind a disclosure with the base currency pinned, role-editor panel above the editor). Platform has no confirm-on-enable hook (`ModuleActivationSchema`, `ModuleActivationControl.tsx`).
+- **C2 landed:** walk-through follow-ups (roles stacked below 1024 px, currencies behind a disclosure with the base currency pinned, role-editor panel above the editor). Platform has no confirm-on-enable hook (`ModuleActivationSchema`, `ModuleActivationControl.tsx`).
 
 ## Status 2026-11-30 (Phase 10)
 
@@ -78,4 +78,4 @@ Quickstart steps not walked:
   (`product.bulk_update.item`, upstream slug `193-admin-form-extensions`, FR-113) is never hookable. A bulk edit
   therefore refuses, per product, to switch on a product that is a member of a governed channel
   (`PRODUCT_REACTIVATION_GOVERNED`); the rest of the batch proceeds. FR-059 keeps holding without a window.
-- **C1:** closed (fork CI green except `dco` on db96c0396). **C4:** still open (before checkpoint 3).
+- **C1:** closed (fork CI green except `dco`). **C4:** still open (before checkpoint 3).

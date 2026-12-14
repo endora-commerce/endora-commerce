@@ -8,6 +8,9 @@ description: "Tasks for spec 202 — product visibility rules"
 contracts/ (ports.md, admin-api.md, events-and-errors.md), quickstart.md.
 **Measured against**: `origin/master` `c3e8a8755`. Re-run before each phase:
 `git log --oneline c3e8a8755..origin/master -- packages/modules/{catalog,price_lists,sales_channels,admin_users,orders,quote_requests,carts,inventory,import_export} packages/contracts/src packages/platform/src/kernel/sales-channels packages/platform/src/kernel/ports packages/admin-kit/src/components/{product-picker,product-browser} backend/src/db backend/test/fixtures/openapi-baseline.json`.
+**Squashed history**: The build history of this spec was squashed for PR #2388 (2026-12-11); commit
+hashes that no longer name a commit of this branch were removed. Hashes that remain resolve on the
+branch or on `origin/master`.
 **Rebased (2026-11-25, after Phase 3)** onto `origin/master` **`26a40f13a`** (#1910, MikroORM 7.2.11 with legacy decorators): entity decorators come from `@mikro-orm/decorators/legacy`; no file this plan cites by line changed in that drift except entity imports (`price_lists` entities, catalog ordering). Phase 4 on is built on MikroORM 7; earlier line citations stay as measured at `c3e8a8755`.
 **Conflict note (M8, L2)**: spec 192 (fork branch at `53db5236f`, not merged) also edits
 `packages/contracts/src/errors.ts`, `packages/contracts/src/index.ts`,
@@ -17,8 +20,8 @@ and upgrade note must merge there, not overwrite), `backend/test/fixtures/openap
 migrations registry (`backend/src/db/migrations-registry.generated.ts`) — files of T003, T004, T008,
 T025, T092, T094. Whichever merges
 second regenerates the registry and the baseline (never hand-merges) and re-checks the error-code ledger.
-*Resolved (2026-12-01)*: 192 merged first (PR #2009); this branch merged `master` `ba325b30f` in
-`f0ea8f33a`, regenerating the registries and keeping the baseline (its contract test passes
+*Resolved (2026-12-01)*: 192 merged first (PR #2009); this branch merged `master` `ba325b30f`,
+regenerating the registries and keeping the baseline (its contract test passes
 unchanged). 192's three codes (`RFQ_ALREADY_SHARED`, `RFQ_SHARE_CUSTOMER_UNAVAILABLE`,
 `RFQ_NOT_SHARED`) do not overlap this spec's. The release note moved to
 `docs/docs/upgrading-an-instance/0.114.0.md` (master now gives each release a page of its own).
@@ -119,8 +122,7 @@ migration up/down on a fresh test DB (`backend-test-suite.md` § *Which backend 
   JSDoc per composition item 2/8.
 - [x] T014 Failing test then implementation: `price_lists.catalogue_prices_changed` emitted once
   per bump by the writer from `PL/backend/services/pricing-generation.ts` `afterBump` path, payload
-  mapped from `SurfaceChange` (none → not emitted); status-sweep flip emits; **exception** (commit
-  fb8287a218): a bump with `announceCataloguePrices: false` (the Organization merge participant's
+  mapped from `SurfaceChange` (none → not emitted); status-sweep flip emits; **exception**: a bump with `announceCataloguePrices: false` (the Organization merge participant's
   step; spec 192 R-13) emits nothing and does not move the watermark
   (`BT/integration/price_lists/catalogue-prices-changed-event.test.ts`).
 - [x] T015 [P] Pricing set in the same change (pricing.md): `specs/pricing/current-model.md`
@@ -364,7 +366,7 @@ Stream A owns `packages/modules/catalog/**` and `PL/backend/services/price-book-
   stream B's, in T065). Test
   `BT/integration/catalog/visibility-error-details.test.ts` (product save, scoped values, bulk, variants).
   *Build note*: done for `URL_KEY_TAKEN` and `URL_KEY_REDIRECT_TAKEOVER_REQUIRED` on the operator's paths (`PUT …/url-keys`, the scoped-values save); integration mode (connector, CSV) holds no admin scope and keeps naming holders. The rest of the sweep found no catalog refusal naming a product other than one the caller sent (`SKU_ALREADY_EXISTS` names the SKU only); `price_lists` was **not** swept — open.
-  *Sweep*: `price_lists` refusals name only ids the caller sent (`Product <id> not found.`, a variant not of the product) — none names a holder, nothing to redact. The test covers `PUT …/url-keys` and the scoped-values save (written after their code, which was wired in c16baf10f); bulk and variant refusals name no other product.
+  *Sweep*: `price_lists` refusals name only ids the caller sent (`Product <id> not found.`, a variant not of the product) — none names a holder, nothing to redact. The test covers `PUT …/url-keys` and the scoped-values save (written after their code, which was wired earlier); bulk and variant refusals name no other product.
 - [x] T047 [A] **FR-031**, **TM-6** aggregate inventory: category `productCount`
   (`CAT/backend/services/catalog-category-read.service.ts:257-268`), attribute-set `productCount` and the
   `assertNotInUse` error details (`attribute-set.service.ts:118-140,319,536-545`),
@@ -595,7 +597,7 @@ Stream B owns the files listed in plan.md § *Parallel builders*.
   apply job inserts a fresh row, so the exemption applies again — test case: admit → first
   channel-status write (exempt) → later inactive → active (evicted, row deleted) → re-admit → first
   channel-status write after re-admission exempt again;
-  **inherit cases (FR-092 as worded at `35b32350d`)**: (1) on a governed channel, a stored channel
+  **inherit cases (FR-092 as worded before the 2026-11-30 amendment)**: (1) on a governed channel, a stored channel
   status `inactive` cleared to inherit while the global status is active ⇒ a reactivation: membership
   removed in the same transaction, re-admitted ≤ 5 min; (2) the same clear while the global status is
   inactive ⇒ not a reactivation (nothing removed, nothing marked); (3) the first channel-status write
@@ -631,7 +633,7 @@ Stream B owns the files listed in plan.md § *Parallel builders*.
   (bulk path, recorded status, Q1 A pending case, null row), `PVR/backend/services/website-rule.reactivation.test.ts`,
   `CAT/backend/services/catalog-product-read.channel-statuses.test.ts`,
   `BT/contract/catalog/product-read-port-channel-statuses.test.ts`.
-- [x] T069 [B] ("hook not run" case built with T068, 116428c22) Off-state test `BT/integration/product_visibility_rules/off-state.governance.test.ts`:
+- [x] T069 [B] ("hook not run" case built with T068) Off-state test `BT/integration/product_visibility_rules/off-state.governance.test.ts`:
   module off ⇒ no write refused or skipped, hook not run, pending-admission scoped values refused as
   today (FR-073).
 - [x] T070 [A] (after T060, T063, T066) **FR-093 (I-4)** — the refusal seam is
@@ -824,11 +826,11 @@ not start until spec 192 merges (it merged on 2026-11-30, PR #2009).
 ## Phase 9a — lines, picker, marker (US3, FR-037, FR-039 – FR-043, RQ-2 C; TM-15)
 
 **Gate met**: spec 192 (issue #1901, PR #2009) merged to `master` on 2026-11-30. This branch merged
-`master` `ba325b30f` in `f0ea8f33a`. **Re-designed 2026-12-02** at `cc7bd1af46` with the owner answers
+`master` `ba325b30f`. **Re-designed 2026-12-02** with the owner answers
 Q1 – Q4 (spec.md *Session 2026-12-02*). The design is plan.md § *Phases 9a / 9b — design*, research
 R-23 (line checks) and R-24 (9b allowance). Every path and line below was re-measured on that tip.
 
-**Merged `origin/master` (`ba3d2bc255`) in `471ae485d` (2026-12-02)**, before 9a-1; see plan.md
+**Merged `origin/master` (`ba3d2bc255`) (2026-12-02)**, before 9a-1; see plan.md
 § *Sequencing*. Re-checked every path and line cited in T080 – T093 against the merge:
 - **Unchanged**: every cited line. Master touched none of the cited `quote_requests`, `carts`,
   `orders/backend/routes.ts` and `orders` services files (one comment line in
@@ -1205,7 +1207,7 @@ text fit.
 ## Phase 9a-3 — restricted-role refusals (FR-095 – FR-103, US5, SC-010; owner decisions 2026-12-03 D1 – D5, D7 – D10, P1 – P4)
 
 **Design**: plan.md § *Block 9a-3 — design*, research R-25, contracts/admin-api.md §4, ports.md §7,
-events-and-errors.md §2, threat-model.md TM-17 – TM-19. Measured at `920f022807` (9a-1 built).
+events-and-errors.md §2, threat-model.md TM-17 – TM-19. Measured when 9a-1 was built, before the squash.
 **Analyze gate**: the spec (header, 2026-12-03) requires FR-095 – FR-101 to be re-analysed before
 they are built. **Met 2026-12-03**: `endora-commerce-product-owner` ran `speckit.analyze` (round 6,
 `analysis.md`) clean on this plan and these tasks, and answered the items of plan.md § *Open for the
@@ -1584,7 +1586,7 @@ legibility on the overview, and confirmation that no organisation screen offers 
     and the build environment had no database, so it was neither regenerated nor run. Run it on a
     machine with the test services; the second stream to merge regenerates, never hand-merges.
   - *Status (2026-12-04, fork CI)*: `test/contract/kernel/openapi-baseline.test.ts` and
-    `test/contract/http/malformed-id.contract.test.ts` ran against Postgres on the fork CI at a412eb4d29:
+    `test/contract/http/malformed-id.contract.test.ts` ran against Postgres on the fork CI:
     2 files, 28 tests, 0 failed. The committed baseline already matches, so nothing was regenerated.
     Ticked.
 
@@ -1598,7 +1600,7 @@ FR-096 / FR-097.
 
 Design: research R-24, **R-26 decision 4**, contracts/ports.md §2 and §6, plan.md § *Sales-team
 allowance*.
-**Re-measured at `f584b49da2`** (2026-12-04, after the merge of `origin/master`). Master made order
+**Re-measured** (2026-12-04, after the merge of `origin/master`, before the squash). Master made order
 placement one Command (`order.place`, issue #1887), so the placement half of T093 now lives inside
 that Command's `write`. Every other 9b file is unchanged by the merge. The anchors below are the
 merged tree's. Before starting, `git log` these files against `origin/master` for further drift.
@@ -1669,7 +1671,7 @@ merged tree's. Before starting, `git log` these files against `origin/master` fo
   - *Acceptance*: FR-090, US4-10, US4-12, US4-13, N1, H2 A, FR-051, FR-073, 9b-C1, 9b-C3, D18
     (the port case), D21 (the cart view: available, judged on its minimums, no product link).
   *Build note (2026-12-04)*: written, typechecked and linted here (no Docker). Red first on the fork
-  CI against the pre-change tree `f543bee08d`: 8 of this file's cases failed there (14 of 44 across
+  CI against the pre-change tree: 8 of this file's cases failed there (14 of 44 across
   the three new DB files). Shared fixture `BT/helpers/rule-excluded-fixture.ts` (product, exclude / detach /
   reattach, channel status, every-language off, window, audience, inactive, archive, soft delete,
   teardown, on the system-default channel). Covers: kept through the buyer's convert and the
@@ -1681,9 +1683,9 @@ merged tree's. Before starting, `git log` these files against `origin/master` fo
   storefront page, listing and add unchanged; 9b-C3 from-quote-request drops the line; module off
   on both axes; rule detached. Not covered: submit-for-approval end to end (needs an organisation
   with approval roles; the shared helper is unit-tested) and type-ahead / search (Meilisearch).
-  *Fix round (2026-12-04, checkpoint 3c)*: CI at `92d4164b07` failed the other-organisation case
+  *Fix round (2026-12-04, checkpoint 3c)*: CI failed the other-organisation case
   (`410 QUOTE_VALIDITY_ENDED`, `withdrawn`, not `404`). That is today's answer, not a regression:
-  on `f543bee08d` too, issue #167's commitment check (`#quoteCommitmentRefusal`) runs before the
+  on the pre-change tree too, issue #167's commitment check (`#quoteCommitmentRefusal`) runs before the
   minimums step that raises the unavailable-line `404`, and the vouch moving ahead of the catalogue
   read did not move either. `withdrawn` is the token for a gone or no-longer-binding quote as well,
   so nothing about the other organisation's quote is told; the case now pins `410` and that no
@@ -1707,8 +1709,8 @@ merged tree's. Before starting, `git log` these files against `origin/master` fo
     create, preview and clone-to-quote with today's out-of-channel answer.
   - *Acceptance*: FR-091, Q3, 9b-C1, 9b-C2, US4-12, US4-13.
   *Build note (2026-12-04)*: written, typechecked and linted here (no Docker). Red first on the fork
-  CI against the pre-change tree `f543bee08d`: 3 of this file's cases failed there; green at
-  `92d4164b07`. Create, preview and clone-to-quote accept the kept product and H2 A; reorder seeds
+  CI against the pre-change tree: 3 of this file's cases failed there; green after the
+  fix round. Create, preview and clone-to-quote accept the kept product and H2 A; reorder seeds
   it and the buyer's own checkout refuses it (`404`, 9b-C2); stored inactive, window, audience and
   inactive refused on all three paths as today; the restricted administrator meets `422
   PRODUCT_NOT_IN_VISIBILITY_CATEGORY` first, then `201` once an EUR price is set; module off on
@@ -1751,8 +1753,8 @@ merged tree's. Before starting, `git log` these files against `origin/master` fo
   `whenAbsent` of `productRuleGovernancePort` reworded (≤ 200 chars) and the module reference
   regenerated (en; pl mirrored). Unit tests (second pass, SQL) were written after the code; the DB
   contract `BT/contract/catalog/availability-admit-rule-excluded.contract.test.ts` was red first on
-  the fork CI against the pre-change tree `f543bee08d` (3 cases failed there) and is green at
-  `92d4164b07`. Fix round (checkpoint 3c): the second pass's membership test of the dropped ids is
+  the fork CI against the pre-change tree (3 cases failed there) and is green after the fix
+  round. Fix round (checkpoint 3c): the second pass's membership test of the dropped ids is
   a `Set`.
 - [x] T092 `carts`. *Precondition met*: the owner confirmed plan.md item 8 as **D21** (2026-12-04):
   an admitted line in the cart view reads available, is judged on its minimums and has no product
@@ -1912,7 +1914,7 @@ merged tree's. Before starting, `git log` these files against `origin/master` fo
 
 ### ✅ Review checkpoint 3c — sales-team allowance
 
-*Accepted with conditions 2026-12-07 at `2c90010425`: see `acceptance-checkpoint-9b.md`.*
+*Accepted with conditions 2026-12-07: see `acceptance-checkpoint-9b.md`.*
 
 An independent security review, on a model other than the author's, re-checks:
 - no buyer-initiated path sets the flag;
@@ -1941,7 +1943,7 @@ Independent QA and code review in parallel, on a model other than the author's.
 
 The tasks line-check the build and narrow the import (D19). The round-7 items C1, C2 and C4 are
 folded into T135 and T136 below.
-Measured at `f584b49da2`. Module `quick_order` only, plus its manifest, docs and changeset.
+Measured after the 2026-12-04 merge of `origin/master`, before the squash. Module `quick_order` only, plus its manifest, docs and changeset.
 Disjoint from 9b, so it may run as its own stream in a separate checkout. The generated artefacts
 and the release / docs files are serialised as in plan.md § *Parallel builders*.
 **Failing first**: every case marked "fails today" must be seen failing before the change.
@@ -2134,7 +2136,7 @@ Independent QA and code review run in parallel. `endora-commerce-designer` revie
 `endora-commerce-product-owner` accepts FR-104, US5-14 – US5-18 and D19 as built, and confirms the
 FR-104 product-owner clarification (a missing product is refused like a hidden one).
 
-*Acceptance (product owner, 2026-12-07, tip `cd725d6bd8`)*: FR-104, US5-14 – US5-18, D19 (with its
+*Acceptance (product owner, 2026-12-07)*: FR-104, US5-14 – US5-18, D19 (with its
 2026-12-04 clarification), T135 – T138a accepted with conditions; see `acceptance-checkpoint-9c.md`.
 The missing-product refusal is judged as built and awaits the owner's confirmation.
 
@@ -2184,7 +2186,7 @@ The missing-product refusal is judged as built and awaits the owner's confirmati
 - [x] T099 *(run after Phase 11, so the walk sees the queued search index)* Walk quickstart.md on a fresh `pnpm run setup` database; record results in the PR, including
   the **SC-006** timing (category + mapping + website rule configured in under 5 minutes, stopwatch
   from the first screen to the confirmed preview).
-  *Done 2026-12-01*: walked again on the branch as merged with `master` (tip `04cf59e0ae`), with Redis,
+  *Done 2026-12-01*: walked again on the branch as merged with `master`, with Redis,
   Meilisearch and the search worker; record in `quickstart-walk-p11.md` (SC-006 and the FR-061 / SC-005
   search checks included).
 
@@ -2205,7 +2207,7 @@ rows and nothing stays inline in queued mode; Q-S1 / Q-S3 / Q-S4 accepted. One s
 **[PG]** = needs the Postgres, Redis and Meilisearch services (`pnpm run dev:infra:test`); every
 other test here runs in `test:unit:fast` or the package's own suite. Owner per task: the module
 named; builder `endora-commerce-dev`. Re-measure before starting:
-`git log --oneline 7f932d0f8c..origin/master -- packages/modules/search packages/platform/src/events packages/platform/src/kernel/sales-channels packages/contracts/src/search.ts`
+`git log --oneline <the branch's base>..origin/master -- packages/modules/search packages/platform/src/events packages/platform/src/kernel/sales-channels packages/contracts/src/search.ts`
 (at `4d77386d82`: only `271f1b5c55`, a version bump).
 
 - [x] T104 [P] **Owner `search`.** Failing unit tests `SRCH/services/search-indexer-sync-products.test.ts`
@@ -2292,7 +2294,7 @@ named; builder `endora-commerce-dev`. Re-measure before starting:
   `new Worker` site scoped the way `platform/src/commands/outbox/drain-worker.ts` is) and
   `check:queue-names` 0 violations.
   *Build note*: `check:port-catches` reports one violation, in
-  `catalog/.../product-page-revalidation.ts` `#touchesGoverned` (from `06f2f5becb`, before Phase 11;
+  `catalog/.../product-page-revalidation.ts` `#touchesGoverned` (from before Phase 11;
   nothing in `search` is reported) — T113's file. The lease heartbeat's `setInterval` is ledgered in
   `check:entry-scope`'s `NO_SCOPE_NEEDED`. T106 was written after T111's code was committed, so it
   did not run red first.
@@ -2373,7 +2375,7 @@ short page (Q-S3).
   - **A search worker process must run** (a process in the worker role). An API-only process with a
     queue connection marks and never drains; it logs one `warn` at boot
     (`searchIndexSyncNoWorker: true`) saying so.
-  - **What repairs edits made while `search` was off** (as the code behaves at `c0fa6640e1`): the
+  - **What repairs edits made while `search` was off** (as the code behaved when this was written): the
     module's subscriptions are gated, so nothing is marked while it is off, and marks already
     pending stay in Redis and drain on re-enable. The edits themselves are repaired by the periodic
     full reindex: its timer keeps polling every 60 s while the module is off and runs the sweep on

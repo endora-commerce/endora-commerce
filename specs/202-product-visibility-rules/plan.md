@@ -18,17 +18,17 @@ R-22; Phase 11, T104 – T117). Re-measured `packages/modules/search`, `packages
 and `packages/platform/src/kernel/sales-channels` at `origin/master` `4d77386d82`: only a version bump
 (`271f1b5c55`) since this branch's base.
 
-**Phases 9a / 9b re-designed (2026-12-02)** on `feat/193-product-visibility-rules` at `cc7bd1af46`
-(contains `master` `ba325b30f8` with spec 192, PR #2009) and the owner answers of 2026-12-02 (Q1 – Q4,
+**Phases 9a / 9b re-designed (2026-12-02)** on `feat/193-product-visibility-rules`
+(containing `master` `ba325b30f8` with spec 192, PR #2009) and the owner answers of 2026-12-02 (Q1 – Q4,
 spec.md *Session 2026-12-02*): § *Phases 9a / 9b — design*, research R-23 (line checks) and R-24
 (sales-team allowance). Upstream drift at that date: § *Sequencing and spec 192*.
 
-**Block 9a-3 added (2026-12-03)** on `feat/193-product-visibility-rules` at `920f022807` (9a-1 built)
+**Block 9a-3 added (2026-12-03)** on `feat/193-product-visibility-rules` (9a-1 built)
 for the owner decisions D1 – D5, D7 – D10 and P1 – P4 (spec.md *Session 2026-12-03*; FR-095 – FR-103, SC-010,
 User Story 5): § *Block 9a-3 — design*, research R-25, contracts/admin-api.md §4, ports.md §7,
 threat-model.md TM-17 – TM-19.
 
-**Merged `origin/master` (2026-12-04)** at `f584b49da2`; architect ruling before block 9b (research
+**Merged `origin/master` (2026-12-04)**; architect ruling before block 9b (research
 R-26):
 - 9b's anchors are re-measured, and its placement half now sits inside the `order.place` Command
   (§ *Sales-team allowance*, tasks.md Phase 9b);
@@ -341,7 +341,7 @@ every other change is a seam in the owner of the surface it narrows.
 
 ### Where each check lives
 
-| Surface | Check | Where (as built; re-measured at `f584b49da2`, after the master merge) | `items.<i>` = |
+| Surface | Check | Where (as built; re-measured after the master merge, before the squash) | `items.<i>` = |
 | --- | --- | --- | --- |
 | Admin order create (FR-037) | `assertLinesInCategory` | `OrderCreationAdminService.create` (`order-creation-admin-service.ts:147`): `assertOrderLinesInCategory` (`:214`) **before** `assertNoArchivedProducts` (`:218`), before anything is written; it then places through `OrderService.placeOrder` directly (`:340`), not through `orderCommandPort`. Route `orders/backend/routes.ts:859` (its only caller — the API-key intake places orders itself and is unchanged) | `body.items` index |
 | Admin order preview (FR-039) | same refusal | route `routes.ts:879`, after `assertCustomerInScope` (`:890`), at `:893-896`, before price and membership reads | `body.items` index |
@@ -399,7 +399,7 @@ every other change is a seam in the owner of the surface it narrows.
 without the membership clause, with the **channel-row** status only (never per-language). The
 window, audience, archive and delete still apply: "as if the product were on that channel".
 
-**Re-measured at `f584b49da2`** (the merge of `origin/master`; research R-26). Master made order
+**Re-measured after the merge** of `origin/master`, before the squash (research R-26). Master made order
 placement one Command (`order.place`, issue #1887): `OrderService.placeOrder` (`order-service.ts:1928`)
 now builds `makeOrderPlaceCommand` (`:2034`) and runs everything from the basket read to the cart's
 completion inside its `write` (`:2037`). The allowance plugs in **inside that `write`**, not around
@@ -535,7 +535,7 @@ The tasks were written to these answers, so no task changes.
   hover text. FR-100's sentence is only the server refusal's message and the stale-screen fallback.
   While restricted, the create form's fields are disabled and the empty key list offers no create
   action. List and revoke of keys and every other customer action are unchanged.
-- **No organisation-screen action exists** at `920f022807` (R-25): the organisation half of FR-102 has
+- **No organisation-screen action exists** as of block 9a-1 (R-25): the organisation half of FR-102 has
   no surface. Raised to the product owner; the designer confirms at checkpoint 3d-2.
 - **Stale screen**: a `403` whose `details.reason` is `product_visibility_restricted` shows the server's
   translated sentence (`error.message`) on both screens, not the generic permission text.
@@ -660,7 +660,7 @@ answer: R-26 decision 3 confirms the merge's resolution.
   the *Gate met* note at the head of Phase 9a in tasks.md. The earlier early-release deviation for T080 – T081
   is moot. Phase 9b needs the 192 re-measurement of `cart-conversion-service.ts` (done in that note).
 - Cross-reference (2026-12-02): `193-admin-form-extensions` D-300.36 is amended with this branch. `product.scopes.update` is hookable (T049's reactivation hook) and the bulk edit's channel status is the rule-check-only `product.bulk_update.scoped_status`.
-- Re-measured 2026-12-02 at `cc7bd1af46`: the line numbers in § *Phases 9a / 9b — design* and tasks.md are
+- Re-measured 2026-12-02 (before the squash): the line numbers in § *Phases 9a / 9b — design* and tasks.md are
   current.
 - **Upstream drift (2026-12-02, `git fetch`)**: `origin/master` is **177 commits** past `ba325b30f8`.
   - Of the files 9a / 9b edit, only these changed:
@@ -677,7 +677,7 @@ answer: R-26 decision 3 confirms the merge's resolution.
     index / manifest / i18n, contracts).
   - **Before 9a-1 starts: merge `origin/master` into the branch** as its own step (regenerate the
     registries and baseline, never hand-merge; move the T070 writers off the removed port). It is not
-    part of this plan's tasks. **Done 2026-12-02 in `471ae485d`** (master `ba3d2bc255`); the
+    part of this plan's tasks. **Done 2026-12-02** (master `ba3d2bc255`); the
     re-check of 9a / 9b's citations is in tasks.md at the head of Phase 9a.
   - **Needs an architect ruling**: master's `specs/193-admin-form-extensions/` D-300.36 made
     `product.scopes.update` a rule-check-only writer (never hookable) because the bulk edit ran it in
@@ -748,7 +748,7 @@ No owner question blocks a phase: Phases 1 – 10 (H2 answered 2026-11-25; 9a / 
 | I-4 values for not-yet-admitted products (FR-093) | **A**: stored, never add membership | R-11; T070 |
 | Q2 designation rebuild and the website rule | **A**: the rule's price conditions keep the previous evaluation (no storefront drop / re-add); admin restricted reads stay fail-closed | R-11, R-17; T026, T059 |
 | H2 which channel status counts (FR-090 – FR-092) | **A**: only the channel-row status; per-language statuses decide storefront per-language visibility only, never a sales-team path or a reactivation; FR-093 pending cells do not count | R-11, R-18; T068, T089, T090 |
-| Analyze round (spec `7297a69c7`): FR-079 rules only narrow; FR-031 aggregates; FR-033 bulk operations; FR-036 `no-store` in every module state; FR-043 pinned texts; FR-086 only the `audit_log:read` warning | recorded in spec | FR-079: T037, T055; FR-031: T037, T039, T047; FR-033: T036, T042; FR-036: T037, T039; FR-043: T085 – T087; FR-086: T021 |
+| Analyze round: FR-079 rules only narrow; FR-031 aggregates; FR-033 bulk operations; FR-036 `no-store` in every module state; FR-043 pinned texts; FR-086 only the `audit_log:read` warning | recorded in spec | FR-079: T037, T055; FR-031: T037, T039, T047; FR-033: T036, T042; FR-036: T037, T039; FR-043: T085 – T087; FR-086: T021 |
 | N1 stored channel status for rule-excluded products (FR-090, FR-091) | the currently stored channel status always counts, whenever it was written; per-language never | ports §2, R-18; T089, T091 |
 | FR-093 writers and read (round 2) | every writer stores pending values; unrestricted admins read them | R-11; T070 |
 | Release of order checks before spec 192 | **moot** — 192 merged 2026-11-30, gate released | § *Sequencing*; tasks.md Phase 9a |

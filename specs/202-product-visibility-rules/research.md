@@ -160,7 +160,7 @@ turns it into marks: a change concerning the base book or a designated book's ro
 targeted marks; a book change with `selections: 'stored'` or category/attribute rows, a
 `categories`/`attributes`/`all`/`channels` change → a whole-currency rebuild of the currencies it
 names (all designated currencies when it names none). The status sweep already bumps when it flips
-a book and so emits too. **Exception (commit fb8287a218)**: the Organization merge participant bumps
+a book and so emits too. **Exception**: the Organization merge participant bumps
 after each batch with `announceCataloguePrices: false`, which skips the announcement and the
 watermark move together. A merge step publishes no event (spec 192 R-13), and it changes only
 price-book audiences and display-mode overrides, which cannot move a catalogue price (the catalogue
@@ -514,7 +514,7 @@ and ≤ 300 ms (architect-set, owner may override, recorded like D-5 in
 unrestricted + 50 ms and ≤ 300 ms. The budget against the real catalog list endpoint is asserted when
 the catalog seam lands (Phase 5a).
 
-**Measured (T098, 2026-11-30, on `1bffb8e668`; WSL2, 20 cores / 15 GB, load average 1 – 2.6 at the
+**Measured (T098, 2026-11-30, before the squash; WSL2, 20 cores / 15 GB, load average 1 – 2.6 at the
 start; Postgres 16 container with fsync off; same bench, `BACKEND_TEST_WORKERS=1`):** two runs of the
 whole file at 50 000 products / 150 000 variants / 3 currencies, run 2 in brackets.
 
@@ -552,7 +552,7 @@ whole file at 50 000 products / 150 000 variants / 3 currencies, run 2 in bracke
 - Restricted global search p95 75.8 ms: under the constitution's 200 ms product-search target.
 
 **T098 follow-up (2026-11-30, coordinator ruling "fix the shortfalls; the targets stay"; same
-machine and container; on `c66b1ba092`).**
+machine and container).**
 
 *Where the apply's time goes.* The bench now times the post-commit dispatch of
 `sales_channels.membership_changed` to **all** its subscribers (search, page revalidation), which
@@ -621,7 +621,7 @@ request took 32 – 36 s in two runs (slowest statement: the restricted count); 
 passed 0.21 s. Not reproduced outside the bench — a risk to watch after a bulk import that
 precedes autovacuum's analyze.
 
-**T117 closing run (2026-12-01, on `dcba7f416c` + the bound below; same machine, WSL2, 20 cores /
+**T117 closing run (2026-12-01, with the bound below; same machine, WSL2, 20 cores /
 15 GB; Postgres 16 container with fsync off, Redis 7, Meilisearch 1.11 in containers;
 `BACKEND_TEST_WORKERS=1`).** The whole file twice at 50 000 products / 150 000 variants / 3
 currencies (runs A and B; load average 4.0 and 1.7 at the start, 1.6 – 3.7 during), and the
@@ -844,7 +844,7 @@ Meilisearch task and waits for it (`search-indexer.ts`, `upsertProduct`, `awaitT
 channels. The 5-minute bound breaks at ≈ 1 100 admissions; 34 288 take ≈ 2.5 h. R-11's estimate
 assumed "index updates in `search`'s own queue"; no such queue existed.
 
-**Upstream drift checked (2026-11-30):** `git log 7f932d0f8c..origin/master -- packages/modules/search
+**Upstream drift checked (2026-11-30):** `git log <the branch's base>..origin/master -- packages/modules/search
 packages/platform/src/events packages/platform/src/kernel/sales-channels` shows only `271f1b5c55`
 (version bump, `CHANGELOG.md` + `package.json`). No queue exists in `search` on `origin/master` or
 on any `origin/*` branch; the module has one in-process timer (the periodic full reindex,
@@ -1147,7 +1147,7 @@ next sweep. One writer is what makes item 3 hold.
 
 ## R-23 Where the order and quote line checks live after spec 192 (FR-037, FR-039, FR-041, FR-042; owner answers 2026-12-02 Q1 – Q4)
 
-Measured on `feat/193-product-visibility-rules` at `cc7bd1af46` (contains `master` `ba325b30f8`, spec 192
+Measured on `feat/193-product-visibility-rules` before the squash (containing `master` `ba325b30f8`, spec 192
 merged in PR #2009).
 
 **Decision 1: the refusal is raised by `product_visibility_rules` itself.** The port gains
@@ -1275,8 +1275,8 @@ lines.**
 
 ## R-24 The sales-team allowance for rule-excluded products (FR-090, FR-091; owner OQ-B B, Q3, N1, H2 A)
 
-> **Re-measured at `f584b49da2` (2026-12-04, after the merge of `origin/master`; R-26 decision 4).**
-> The line numbers below are those of `cc7bd1af46`; plan.md § *Sales-team allowance* and tasks.md
+> **Re-measured (2026-12-04, after the merge of `origin/master`; R-26 decision 4).**
+> The line numbers below are those measured on 2026-12-02; plan.md § *Sales-team allowance* and tasks.md
 > Phase 9b carry the current ones. Three statements below are **corrected** there:
 > - `addItems` asks availability only in `#resolveLine`. `cart-minimums.ts:395` is
 >   `assertCartMeetsMinimums`, which only submit-for-approval calls. The batch minimums inside
@@ -1391,7 +1391,7 @@ today's (FR-073, FR-058).
 
 ## R-25 Who the line checks apply to, and the two ways around them (FR-095 – FR-103; owner decisions 2026-12-03 D1 – D5, D7 – D10, P1 – P4)
 
-Measured on `feat/193-product-visibility-rules` at `920f022807` (block 9a-1 built). Paths as above;
+Measured on `feat/193-product-visibility-rules` when block 9a-1 was built, before the squash. Paths as above;
 `CON/` is `packages/contracts/src/`, `BT/` is `backend/test/`.
 
 **Decision 1: the customer refusal lives in `quote_requests/backend/services/command-port-operator.ts`,
@@ -1420,8 +1420,8 @@ and the operator is decided first in every port method** (FR-095, D2, D3, P3).
   - (c) gating on `product_visibility_rules` — P3 says the refusal is not a visibility rule;
   - (d) a `401` — the caller is authenticated; it is not allowed.
 - **Callers in the tree**: none. `quoteRequestCommandPort` is provided (`quote_requests/backend/index.ts:718`)
-  and named as `custom_fields`' aggregate port (`CON/custom-fields.ts:119`), but no module resolves it
-  at `920f022807`. The refusal therefore changes no in-tree path; it is a behaviour change for
+  and named as `custom_fields`' aggregate port (`CON/custom-fields.ts:119`), but no module resolved it
+  when block 9a-1 was built. The refusal therefore changes no in-tree path; it is a behaviour change for
   composers' overlay modules (upgrade note, P4). Its test drives the port under a customer
   `TenantContext` directly.
 
@@ -1582,7 +1582,7 @@ token, in `_i18n`'s bundle** (FR-100, P1).
   restating the same fact, and `customers` would need its own edge; (c) inferring it on the client
   from permissions — the mapping is not in the permissions.
 
-**Where the "Log in as customer" actions are** (FR-102, US5-11): at `920f022807` the only one is on
+**Where the "Log in as customer" actions are** (FR-102, US5-11): when block 9a-1 was built the only one was on
 the customer detail (`CustomerDetail.tsx:659-665`, label `detail.action.impersonate`, en
 "Impersonate", pl "Zaloguj jako klient"). No organisation screen offers one: a search of
 `packages/modules/organizations/src/admin`, `packages/admin-shell/src` and `admin/src` for
@@ -1632,7 +1632,7 @@ A running impersonation ends early when:
 administrator or reset their password, which ends the impersonations they started. *For the owner*:
 D8 was accepted without this figure.
 
-## R-26 After the merge of `origin/master` (`f584b49da2`): order placement as one Command, admin quick order on behalf, the import dry run, and the 9b seams (2026-12-04)
+## R-26 After the merge of `origin/master`: order placement as one Command, admin quick order on behalf, the import dry run, and the 9b seams (2026-12-04)
 
 **Context**: the merge brought master's "order placement is one Command" (#1887, #2165, #2166): the
 `order.place` hookable action (`contracts/src/order-hooks.ts:111`) and `orderCommandPort.place`
@@ -1643,7 +1643,7 @@ with this one's until it was renumbered to 202). Before block 9b is built, four 
 the recommended answers on 2026-12-04: **D18** and **D19** (spec.md; plan.md § *Open for the
 product owner*, items 5 and 6; `analysis.md` round 7).
 
-**Who writes the lines an order or a quote is made of** (measured at `f584b49da2`; every caller of
+**Who writes the lines an order or a quote is made of** (measured after that merge, before the squash; every caller of
 `addItems`, `replaceItemsForCustomer` and `createForCustomer` outside tests):
 
 | Writer | Caller | Actor | Visibility-category check |

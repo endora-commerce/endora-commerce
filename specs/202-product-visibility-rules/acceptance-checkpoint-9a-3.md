@@ -1,6 +1,6 @@
 # Acceptance — spec 202, block 9a-3 (FR-095 – FR-103, User Story 5, SC-010, docs and upgrade note)
 
-Product owner, 2026-12-04, tip 4d0d736bc0 (feat/193-product-visibility-rules). I did not author this code.
+Product owner, 2026-12-04 (feat/193-product-visibility-rules). I did not author this code.
 Scope: block 9a-3 only (T118 – T134). Backend reviews of checkpoint 3d-1 and UI reviews of 3d-2 are inputs, not repeated.
 
 **Verdict: ACCEPTED-WITH-CONDITIONS.** No blocking drift between spec, code, tests and docs. Conditions are
@@ -22,7 +22,7 @@ listed at the end (T134 baseline; human browser checks).
 
 ## User Story 5
 US5-1 – US5-10 and US5-13: accepted — QA mapping of checkpoint 3d-1 to the DB-backed files, which pass on fork CI
-(18342937bc: 80 files, 646 tests, 0 failed); I re-ran the unit-level parts listed above. US5-11, US5-12: accepted
+(80 files, 646 tests, 0 failed); I re-ran the unit-level parts listed above. US5-11, US5-12: accepted
 with the 3d-2 conditions. I did not re-run any DB-backed suite (no Docker).
 
 ## Documentation check

@@ -277,7 +277,7 @@ interface ProductAvailabilityScope {
 }
 ```
 
-Callers that set it (and only these, R-24 table; re-measured at `f584b49da2`, R-26 decision 4):
+Callers that set it (and only these, R-24 table; re-measured before the squash, R-26 decision 4):
 - `carts`: the cart view (`carts/backend/routes.ts:521`) and submit-for-approval
   (`cart-approval-service.ts:206-221`), for the products of basket lines carrying `quoteRequestId`
   only, which only the accepted-quote seeding writes (`cart-read-port.ts:150`). The cart view still

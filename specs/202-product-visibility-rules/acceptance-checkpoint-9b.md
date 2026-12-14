@@ -1,6 +1,6 @@
 # Acceptance — spec 202, block 9b (sales-team purchase paths for products the website rule alone leaves out; checkpoint 3c)
 
-Product owner, 2026-12-07, tip 2c90010425 (feat/193-product-visibility-rules), block range f543bee08d..2c90010425.
+Product owner, 2026-12-07 (feat/193-product-visibility-rules), block 9b.
 I did not author this code. Scope: T089 – T093c (incl. T093a, T093b). The code+QA and security reviews of 3c are inputs, not repeated.
 
 **Verdict: ACCEPTED-WITH-CONDITIONS.** No blocking drift between spec, code, tests and docs. The two recorded coverage gaps are
