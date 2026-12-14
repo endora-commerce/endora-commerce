@@ -372,14 +372,17 @@ describe('website rule pass fence (spec 202, T156; FR-108)', () => {
     const secondLock = createWebsiteRulePassLock(idleTimeoutFactory(300), log);
     let entered!: () => void;
     const inside = new Promise<void>((resolve) => (entered = resolve));
-    // The first worker's pass idles past the timeout before it evaluates.
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    // The first worker's pass idles past the timeout before it evaluates, and does not evaluate
+    // before the second worker's poll has been checked.
     const slow = {
       runPreview: (id: string) => service.runPreview(id),
       applyPreview: (id: string, fence: WebsiteRulePassFence) => service.applyPreview(id, fence),
       reconcileAll: (fence: WebsiteRulePassFence) => service.reconcileAll(fence),
       evaluateMarked: async (fence: WebsiteRulePassFence) => {
         entered();
-        await sleep(1_000);
+        await Promise.all([sleep(1_000), released]);
         return service.evaluateMarked(fence);
       },
     };
@@ -392,9 +395,13 @@ describe('website rule pass fence (spec 202, T156; FR-108)', () => {
     await paint(product, 'blue');
     await mark(product);
     const recorder = recordMembershipEvents(h);
-    expect(await runWebsiteRuleJob(WR_EVALUATE_JOB, {}, service, log, steady, secondLock)).toBe('skipped');
-    expect(recorder.events).toEqual([]);
-    expect(await isMember(h, channel, product)).toBe(true);
+    try {
+      expect(await runWebsiteRuleJob(WR_EVALUATE_JOB, {}, service, log, steady, secondLock)).toBe('skipped');
+      expect(recorder.events).toEqual([]);
+      expect(await isMember(h, channel, product)).toBe(true);
+    } finally {
+      release();
+    }
 
     expect(await first).toBe('ran');
     recorder.stop();

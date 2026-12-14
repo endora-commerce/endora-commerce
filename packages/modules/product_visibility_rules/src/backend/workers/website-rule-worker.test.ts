@@ -1,5 +1,6 @@
 import { DelayedError } from 'bullmq';
 import { describe, expect, it, vi } from 'vitest';
+import type { EntityManager } from '@mikro-orm/postgresql';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import {
   WR_APPLY_JOB,
@@ -7,7 +8,9 @@ import {
   WR_EVALUATE_JOB,
   WR_PREVIEW_JOB,
   WR_RECONCILE_JOB,
+  WEBSITE_RULE_PASS_APPLICATION_NAME,
   WebsiteRulePassFencedError,
+  createWebsiteRulePassLock,
   recordPresenceTransitions,
   runWebsiteRuleJob,
   websiteRuleProcessor,
@@ -251,6 +254,78 @@ describe('runWebsiteRuleJob — a fenced pass (FR-108)', () => {
     expect([err.passEpoch, err.foundEpoch]).toEqual(['11', '12']);
     expect(err.message).toContain('11');
     expect(err.message).toContain('12');
+  });
+});
+
+/**
+ * FR-108 (spec 202, T157) — the lock's statements, against a stand-in `EntityManager`: the holder's
+ * timeouts first, then the try-lock, then the epoch bump on another fork; a refused lock bumps
+ * nothing; a missing epoch row fails the pass closed with a plain error (not a fence, which would
+ * be retried quietly), without running `work`, and the holder is still rolled back.
+ */
+describe('createWebsiteRulePassLock — statements (FR-108)', () => {
+  function stubFactory(input: { locked: boolean; bumped: Array<{ epoch: string }> }) {
+    const statements: string[] = [];
+    let rolledBack = 0;
+    let forks = 0;
+    const factory = () =>
+      ({
+        fork: () => {
+          forks += 1;
+          const tag = forks === 1 ? 'holder' : `fork${forks}`;
+          return {
+            begin: async () => void statements.push(`${tag}: begin`),
+            rollback: async () => void (rolledBack += 1),
+            execute: async (sql: string, params: unknown[] = []) => {
+              statements.push(`${tag}: ${sql.replace(/\s+/g, ' ').trim()} ${JSON.stringify(params)}`);
+              return sql.includes('pg_try_advisory_xact_lock') ? [{ locked: input.locked }] : [];
+            },
+            getConnection: () => ({
+              execute: async (sql: string) => {
+                statements.push(`${tag} connection: ${sql.replace(/\s+/g, ' ').trim()}`);
+                return input.bumped;
+              },
+            }),
+          };
+        },
+      }) as unknown as EntityManager;
+    return { factory, statements, rolledBack: () => rolledBack };
+  }
+
+  it('switches the holder’s timeouts off first, then tries the lock, then bumps the epoch on another fork', async () => {
+    const stub = stubFactory({ locked: true, bumped: [{ epoch: '42' }] });
+    const handed: WebsiteRulePassFence[] = [];
+    const outcome = await createWebsiteRulePassLock(stub.factory, log).exclusive(async (fence) => (handed.push(fence), 'done'));
+    expect(outcome).toEqual({ ran: true, value: 'done' });
+    expect(handed).toHaveLength(1);
+    expect(stub.statements).toHaveLength(4);
+    expect(stub.statements[0]).toBe('holder: begin');
+    expect(stub.statements[1]).toContain(`set_config(s."name", '0', true) from pg_settings s`);
+    expect(stub.statements[1]).toContain(`'idle_in_transaction_session_timeout', 'transaction_timeout'`);
+    expect(stub.statements[1]).toContain(`set_config('application_name', ?, true)`);
+    expect(stub.statements[1]).toContain(JSON.stringify([WEBSITE_RULE_PASS_APPLICATION_NAME]));
+    expect(stub.statements[2]).toContain('holder: select pg_try_advisory_xact_lock');
+    expect(stub.statements[3]).toMatch(/^fork2 connection: update "website_rule_pass_epochs" set "epoch" = "epoch" \+ 1 where "id" = 1 returning/);
+    expect(stub.rolledBack()).toBe(1);
+  });
+
+  it('a refused lock bumps nothing and runs nothing', async () => {
+    const stub = stubFactory({ locked: false, bumped: [{ epoch: '42' }] });
+    const work = vi.fn();
+    expect(await createWebsiteRulePassLock(stub.factory, log).exclusive(work)).toEqual({ ran: false });
+    expect(work).not.toHaveBeenCalled();
+    expect(stub.statements.some((s) => s.includes('website_rule_pass_epochs'))).toBe(false);
+    expect(stub.rolledBack()).toBe(1);
+  });
+
+  it('a missing epoch row fails the pass closed with a plain error; work does not run; the holder is rolled back', async () => {
+    const stub = stubFactory({ locked: true, bumped: [] });
+    const work = vi.fn();
+    const failed = createWebsiteRulePassLock(stub.factory, log).exclusive(work);
+    await expect(failed).rejects.toThrow('website_rule_pass_epochs');
+    await expect(failed).rejects.not.toBeInstanceOf(WebsiteRulePassFencedError);
+    expect(work).not.toHaveBeenCalled();
+    expect(stub.rolledBack()).toBe(1);
   });
 });
 
