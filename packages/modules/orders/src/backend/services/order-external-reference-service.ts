@@ -67,6 +67,10 @@ export class OrderExternalReferenceService implements OrderExternalReferencePort
  * `404 ORDER_NOT_FOUND` an unknown one is. `caller` is the port caller's
  * `source` and extension input.
  *
+ * **The entry names, it does not quote** (issue #470): `{ system, state }`
+ * before, and the same plus `changedFields` after. The reference and the
+ * message are read from the row, never from the audit log.
+ *
  * **One Command per write.** The order row is read `for update` inside the
  * Command's transaction, which both refuses an order the caller's tenant
  * context cannot see and serialises two writers of the same order, so the
@@ -136,9 +140,27 @@ function setCommand(
       row.updatedAt = new Date();
       em.persist(row);
       await em.flush();
-      return { result: toRecord(row), before: stored, after: { ...next } };
+      return {
+        result: toRecord(row),
+        before: stored ? { system: stored.system, state: stored.state } : null,
+        after: { system, state: next.state, changedFields: changedFieldNames(stored, next) },
+      };
     },
   };
+}
+
+/**
+ * The sorted names of what a write changed, against nothing for a first entry
+ * (issue #470, `specs/conventions/audit-state.md`): the audit entry records
+ * the system key, the state code and these names, never the outside system's
+ * reference or the message, which stay on the row.
+ */
+function changedFieldNames(
+  stored: ReturnType<typeof snapshot> | null,
+  next: ReturnType<typeof snapshot>,
+): string[] {
+  const fields = ['message', 'reference', 'state', 'system'] as const;
+  return fields.filter((field) => (stored?.[field] ?? null) !== next[field]);
 }
 
 /** What an entry says, with the ORM's hydrated `undefined` read as the `null` it stores. */

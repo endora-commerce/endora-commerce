@@ -1,6 +1,6 @@
 /**
  * RP-15 — a link's validity window is two instants. The operator picks calendar dates
- * (`<input type="date">`, `YYYY-MM-DD`); the panel turns *from* into the start of that day
+ * (the kit's `DateInput`, `YYYY-MM-DD`); the panel turns *from* into the start of that day
  * and *to* into its last millisecond, in the operator's own (browser) time zone, and shows a
  * stored instant back as the local date it falls on.
  */

@@ -779,8 +779,10 @@ the correction's outcome, with the lines and charges it concerns by id or kind;
 `return.status_changed` records the status and whether a reason was given. The
 amounts are on the case and its refund. A reason given with a status change is
 passed to the status events that change emits and
-is not recorded anywhere else. Entries recorded before this change keep what they
-were written with.
+is not recorded anywhere else. Choosing a return delivery method
+(`return_case.select_delivery_method`) records the method's id and who bears the
+cost, never the cost, which is on the case. Entries recorded before this change keep
+what they were written with.
 
 A complaint without a platform order settled outside the platform records
 `offPlatform: true` and whether a note was given, never the note. Filing a case

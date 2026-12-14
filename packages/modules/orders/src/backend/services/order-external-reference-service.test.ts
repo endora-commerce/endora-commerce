@@ -106,19 +106,21 @@ describe('OrderExternalReferenceService (issue #1030)', () => {
         objectType: 'order',
         objectId: ORDER_ID,
         before: null,
-        after: { system: 'erp_connector', reference: null, state: 'pending', message: null },
+        after: { system: 'erp_connector', state: 'pending', changedFields: ['state', 'system'] },
       },
     ]);
   });
 
-  it('records each change with the state before it', async () => {
+  it('records each change with the state before it and the names of what changed, never the reference (#470)', async () => {
     const { port, audit } = harness();
     await port.set(ORDER_ID, 'erp_connector', { state: 'pending' });
     await port.set(ORDER_ID, 'erp_connector', { state: 'synced', reference: 'ZS/1042' });
-    expect(audit[1]).toMatchObject({
-      before: { system: 'erp_connector', reference: null, state: 'pending', message: null },
-      after: { system: 'erp_connector', reference: 'ZS/1042', state: 'synced', message: null },
-    });
+    expect(audit[1]).toEqual(
+      expect.objectContaining({
+        before: { system: 'erp_connector', state: 'pending' },
+        after: { system: 'erp_connector', state: 'synced', changedFields: ['reference', 'state'] },
+      }),
+    );
   });
 
   it('records nothing, and keeps `updatedAt`, when a resend changes nothing', async () => {
