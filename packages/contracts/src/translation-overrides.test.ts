@@ -241,6 +241,7 @@ describe('summary and languages', () => {
             statusCounts: { current: 10, base_changed: 1, incompatible: 0, orphaned: 2 },
           },
         ],
+        moduleNames: { carts: 'Carts', catalog: 'Catalog' },
       },
     };
     expect(TranslationSummaryResponseSchema.safeParse(summary).success).toBe(true);

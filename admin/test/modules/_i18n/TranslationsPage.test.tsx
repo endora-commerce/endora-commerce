@@ -29,7 +29,6 @@ const listSpy = vi.fn();
 const entrySpy = vi.fn();
 const summarySpy = vi.fn();
 const languagesSpy = vi.fn();
-const moduleNamesSpy = vi.fn();
 const channelNameSpy = vi.fn();
 
 vi.mock('../../../../packages/modules/_i18n/src/admin/api', () => ({
@@ -37,7 +36,6 @@ vi.mock('../../../../packages/modules/_i18n/src/admin/api', () => ({
   getTranslationEntry: (...a: unknown[]) => entrySpy(...a),
   getTranslationSummary: (...a: unknown[]) => summarySpy(...a),
   listTranslationLanguages: (...a: unknown[]) => languagesSpy(...a),
-  listModuleNames: (...a: unknown[]) => moduleNamesSpy(...a),
   listSalesChannelNames: (...a: unknown[]) => channelNameSpy(...a),
   listTranslationScopeChannels: async () => [],
   putTranslationOverride: vi.fn(),
@@ -67,7 +65,7 @@ const { TranslationsPage } = await import('../../../../packages/modules/_i18n/sr
 
 const EN = shippedCoreBundle('en');
 
-function renderPage(permissions: readonly string[] = ['translations:read', 'translations:write', 'platform.modules.read']): ReturnType<typeof renderWithSession> {
+function renderPage(permissions: readonly string[] = ['translations:read', 'translations:write']): ReturnType<typeof renderWithSession> {
   return renderWithSession(
     <MemoryRouter initialEntries={['/settings/translations']}>
       <TranslationsPage />
@@ -90,9 +88,7 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
     entrySpy.mockReset();
     summarySpy.mockReset();
     languagesSpy.mockReset();
-    moduleNamesSpy.mockReset();
     channelNameSpy.mockReset();
-    moduleNamesSpy.mockResolvedValue(new Map([['quote_requests', 'Quote requests'], ['carts', 'Carts']]));
     channelNameSpy.mockResolvedValue(new Map([[CHANNEL_ID, 'B2B'], [OTHER_CHANNEL_ID, 'B2C']]));
     listSpy.mockResolvedValue({ items: [messageRow(), pluralRow()], total: 2, page: 1, pageSize: 25 });
     summarySpy.mockResolvedValue(SUMMARY);
@@ -152,7 +148,6 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
     await waitFor(() => expect(within(filter).getByRole('option', { name: 'Zapytania ofertowe' })).toBeTruthy());
     expect(within(filter).getByRole('option', { name: 'Koszyki' })).toBeTruthy();
     expect(within(filter).queryByRole('option', { name: 'quote_requests' })).toBeNull();
-    expect(moduleNamesSpy).not.toHaveBeenCalled();
   });
 
   it('offers every translation language with its native label and completeness (FR-010, FR-012)', async () => {
@@ -221,9 +216,6 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
     renderPage(['translations:read']);
     expect(await screen.findByRole('button', { name: 'View actions.submit.label' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit actions.submit.label' })).toBeNull();
-    // Without platform.modules.read the module filter falls back to ids.
-    await waitFor(() => expect(screen.getByRole('option', { name: 'quote_requests' })).toBeTruthy());
-    expect(moduleNamesSpy).not.toHaveBeenCalled();
   });
 
   it('marks an empty cell as missing for a screen reader', async () => {
