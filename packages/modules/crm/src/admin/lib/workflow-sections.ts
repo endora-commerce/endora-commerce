@@ -10,6 +10,7 @@
  * *Configure card*, a palette action) can open it directly.
  */
 
+import { surfaceConditionHolds } from '@endora-commerce/contracts';
 import { CRM_CONFIGURATION_PATH } from './configuration-paths.js';
 
 /** The workflow is the configuration's first tab (issue #1557). */
@@ -45,14 +46,13 @@ export const WORKFLOW_SECTION_TABS: readonly WorkflowSectionTab[] = [
 
 /**
  * The tabs the strip offers under the session's surface flags: a conditioned tab only while its
- * flag has the value it asks for — a flag the session lacks offers it for neither (fail closed).
+ * flag has the value it asks for — a flag the session lacks reads as its declared default, `false`,
+ * by the one predicate the nav and the palette use (`surfaceConditionHolds`).
  */
 export function offeredWorkflowSectionTabs(
   flag: (code: string) => boolean | undefined,
 ): readonly WorkflowSectionTab[] {
-  return WORKFLOW_SECTION_TABS.filter(
-    (tab) => tab.whenSetting === undefined || flag(tab.whenSetting.code) === tab.whenSetting.equals,
-  );
+  return WORKFLOW_SECTION_TABS.filter((tab) => surfaceConditionHolds(tab.whenSetting, flag));
 }
 
 /** The anchor the board's *Configure card* link has always pointed at. */

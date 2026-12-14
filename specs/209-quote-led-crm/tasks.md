@@ -606,6 +606,22 @@ green by the reviewer, not the author.
 `pnpm --filter backend exec vitest run --config vitest.unit.config.ts test/unit/docs/agents-router.test.ts`;
 `pnpm --filter backend run test:unit:fast`; `pnpm -r run typecheck && pnpm -r run lint`.
 
+## Maintainer review (2026-12-12) — lands in 0.116.0
+
+- [x] R1 An unknown surface flag reads as its declared default, pinned to `false`
+  (`SURFACE_FLAG_DEFAULT`, refined in `SettingManifestEntrySchema`), through one predicate
+  (`surfaceConditionHolds`) the kit, CRM's workflow tabs and `admin_actions` call: classic CRM
+  surfaces stay with presence failed or unloaded and with no `surfaceFlags`; quote-led ones stay
+  hidden. Tests: `packages/contracts/src/settings.test.ts`, `admin/test/kit/kit-surface-visibility.test.tsx`,
+  `admin/test/components/AppShell.surface-flags.test.tsx`,
+  `packages/modules/admin_actions/src/backend/services/surface-conditions.unit.test.ts`.
+- [x] R2 OpenAPI baseline regenerated with the trigger-mapping and pairing routes.
+- [x] R3 `origin/master` merged (not rebased); the upgrade section moved to 0.116.0.
+- [x] R4a The quote-led subscribers ask the mode before they open a system scope
+  (`quote-led-off-state.test.ts`: no quote-led escape-hatch record with the mode off).
+- [x] R4b A timed-out sweep create backs off at least the lease
+  (`quote-led-sweep-service.test.ts`, `quote-led-pairing-service.test.ts`).
+
 ---
 
 ## FR → test

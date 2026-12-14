@@ -2891,7 +2891,8 @@ export const AdminModulePresenceResponseSchema = z.object({
   /**
    * `specs/209-quote-led-crm/` R-11 — the global value of every boolean setting a **present**
    * module declares `surfaceFlag: true`, by code. Read by `whenSetting` on nav entries, palette
-   * actions and zone contributions; a code absent here hides every surface conditioned on it.
+   * actions and zone contributions; a code absent here reads as the flag's declared default,
+   * `false` (`surfaceConditionHolds`), and so does every code when the key itself is absent.
    * Display only: the routes behind those surfaces enforce the setting themselves.
    *
    * Optional on the wire type so a client of an older server — and every fixture written before

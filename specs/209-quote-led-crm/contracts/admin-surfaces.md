@@ -10,11 +10,13 @@ RT17 (a dated amendment line is added there in T059).
 // CT/settings.ts — SettingManifestEntrySchema
 /** Published to every admin session as a surface flag (booleans only, global value). */
 surfaceFlag: z.boolean().optional(),
+// refined: surfaceFlag: true requires valueType 'boolean' and defaultValue: false
+// (SURFACE_FLAG_DEFAULT) — the value an unknown flag reads as.
 
 // The effective-state payload the shell reads for module presence gains:
 surfaceFlags: SurfaceFlagsSchema.optional(),       // code → global value, declared flags only
 // Optional on the wire (an older server omits it), always sent by this one: an absent payload
-// reads as "no flags", so every conditioned surface stays hidden (fail closed).
+// reads as "no flags", and every flag it does not carry reads as its declared default, false.
 
 // CT/admin-contributions.ts and CT/admin-actions.ts
 export const SurfaceSettingConditionSchema = z.object({
@@ -25,9 +27,18 @@ export const SurfaceSettingConditionSchema = z.object({
 // contribution (zoneComponent, recordTabComponent, recordTabForward options)
 ```
 
-- Evaluated in `useSurfaceVisibility` (`packages/admin-kit/src/lib/surface-visibility.ts`), the one
-  predicate, after presence and permission. A flag the payload lacks (undeclared, owner absent)
-  reads as **not visible** — fail closed.
+- Evaluated by `surfaceConditionHolds` (`CT/settings.ts`), the one predicate: the admin's
+  `useSurfaceVisibility` (`packages/admin-kit/src/lib/surface-visibility.ts`, after presence and
+  permission) and the palette's server filter (`admin_actions`) both call it.
+- **An unknown flag reads as its declared default, `false`** (maintainer review, 2026-12-12; this
+  replaces the original fail-closed rule). Unknown means: the payload lacks the flag (owner absent,
+  its read failed), the payload has no `surfaceFlags` (an older backend), presence has not loaded
+  or its fetch failed, or — on the server — the flags read failed. So a surface asking
+  `equals: false` (CRM's classic *Opportunities* entries) behaves exactly as before the flag
+  existed, and one asking `equals: true` (the quote-led surfaces) is shown only while the flag is
+  known to be on. The default is pinned rather than carried per condition: the schema refuses a
+  `surfaceFlag` whose `defaultValue` is not `false`, so the client needs no manifest to know it and
+  no condition can disagree with its declaration.
 - The composer refuses a `whenSetting.code` that no manifest declares with `surfaceFlag: true`
   (`whenSetting-undeclared`).
 - **Refresh.** The session reads the flags with module presence. A write on the Settings page
@@ -77,7 +88,8 @@ forward of a forward is ignored. Each forwarded tab carries its **own** module's
 `admin/test/kit/kit-record-tab-zone-available.test.tsx` and `-forward.test.tsx` (the kit's tests live in `admin/test/kit/`): `available` true/false/pending/
 rejected, `?tab=` to an unavailable tab, no count before `true`; forward with resolved/null props,
 reserved-id collision, module off on either axis for the forwarder and the forwarded, permission
-missing, `whenSetting` false. `admin/test/kit/kit-surface-visibility.test.tsx`: flag true/false/missing.
+missing, `whenSetting` false. `admin/test/kit/kit-surface-visibility.test.tsx`: flag true/false/missing,
+no `surfaceFlags` in the payload, presence loading and its fetch failed (missing reads as `false`).
 
 ## 5. CRM contributions (stream C, `CRM/admin/index.ts`)
 

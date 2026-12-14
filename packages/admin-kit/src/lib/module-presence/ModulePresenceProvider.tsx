@@ -100,7 +100,7 @@ export function ModulePresenceProvider(props: ModulePresenceProviderProps): Reac
         if (cancelled) return;
         setModules(res.modules);
         setDegraded(res.degraded);
-        // An older server sends no flags: none is known, so every conditioned surface hides.
+        // An older server sends no flags: none is known, so each reads as its declared default, false.
         setSurfaceFlags(res.surfaceFlags ?? {});
         setError(null);
       } catch (err) {

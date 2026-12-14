@@ -5,6 +5,7 @@ import {
   SurfaceFlagsSchema,
   declaredSurfaceFlags,
   refuseUndeclaredWhenSettings,
+  surfaceConditionHolds,
 } from './settings.js';
 
 /**
@@ -139,6 +140,49 @@ describe('SettingManifestEntrySchema — surfaceFlag', () => {
     expect(parsed.success).toBe(false);
     expect(parsed.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['surfaceFlag']);
   });
+
+  // Review (2026-12-12): an unknown flag reads as its declared default, so the default of every
+  // surface flag is pinned to `false` — the one value a session without the flag can assume.
+  it.each([true, undefined])('refuses surfaceFlag: true with defaultValue %s, and names the field', (defaultValue) => {
+    const parsed = SettingManifestEntrySchema.safeParse({ ...base, defaultValue, surfaceFlag: true });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.'))).toContain('defaultValue');
+  });
+});
+
+describe('surfaceConditionHolds — an unknown flag reads as its declared default, false', () => {
+  const classic = { code: 'crm.quote_led_mode', equals: false } as const;
+  const quoteLed = { code: 'crm.quote_led_mode', equals: true } as const;
+
+  it('no condition always holds', () => {
+    expect(surfaceConditionHolds(undefined, undefined)).toBe(true);
+    expect(surfaceConditionHolds(null, {})).toBe(true);
+  });
+
+  it('a known flag is compared as it is', () => {
+    expect(surfaceConditionHolds(classic, { 'crm.quote_led_mode': false })).toBe(true);
+    expect(surfaceConditionHolds(quoteLed, { 'crm.quote_led_mode': false })).toBe(false);
+    expect(surfaceConditionHolds(classic, { 'crm.quote_led_mode': true })).toBe(false);
+    expect(surfaceConditionHolds(quoteLed, { 'crm.quote_led_mode': true })).toBe(true);
+  });
+
+  it.each([
+    ['an empty record (flag left out: read failed, owner absent)', {}],
+    ['no record at all (no surfaceFlags in the payload, presence not loaded or failed)', undefined],
+    ['a reader that does not know the flag', () => undefined],
+  ] as const)('%s: an equals-false surface is shown, an equals-true one hidden', (_label, flags) => {
+    expect(surfaceConditionHolds(classic, flags)).toBe(true);
+    expect(surfaceConditionHolds(quoteLed, flags)).toBe(false);
+  });
+
+  it('reads a flag through a reader as through a record', () => {
+    expect(surfaceConditionHolds(quoteLed, (code) => (code === 'crm.quote_led_mode' ? true : undefined))).toBe(true);
+  });
+
+  it('never reads an inherited property as a flag', () => {
+    expect(surfaceConditionHolds({ code: 'constructor', equals: true }, {})).toBe(false);
+    expect(surfaceConditionHolds({ code: 'constructor', equals: false }, {})).toBe(true);
+  });
 });
 
 describe('SurfaceFlagsSchema', () => {
@@ -196,5 +240,6 @@ describe('refuseUndeclaredWhenSettings — whenSetting-undeclared', () => {
       site: 'crm action open-quotes-board',
     });
     expect(refusals[0]?.message).toContain('surfaceFlag: true');
+    expect(refusals[0]?.message).toContain('default');
   });
 });

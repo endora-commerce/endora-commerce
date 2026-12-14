@@ -18,7 +18,9 @@ import { MODULE_ADMIN_CONTRIBUTIONS } from '../../src/modules.generated.js';
 /**
  * `specs/209-quote-led-crm/` R-11 (contracts/admin-surfaces.md §1) — a module's sidebar entry
  * conditioned on a surface flag (`whenSetting`) goes through the one predicate: shown while the
- * flag has the value it asks for, hidden otherwise and while the session carries no flag. A
+ * flag has the value it asks for, hidden otherwise. While the session carries no flag it reads as
+ * its declared default, `false` (maintainer review, 2026-12-12): the out-of-mode entry is shown,
+ * the in-mode one hidden — mode off looks exactly as before the flag existed. A
  * re-read of the presence payload — what the Settings screen does after a write — re-renders the
  * sidebar without a reload. With no flag declared, nothing else in the sidebar changes.
  */
@@ -129,10 +131,10 @@ describe('AppShell — sidebar entries conditioned on a surface flag', () => {
     expect(fixtureLinks()).toEqual(['/fixture-flags/plain', '/fixture-flags/out-of-mode']);
   });
 
-  it('hides both conditioned entries when the payload carries no flag, and changes nothing else', () => {
+  it('shows the out-of-mode entry when the payload carries no flags (an older backend), and changes nothing else', () => {
     renderShell();
     const withoutFlags = otherLinks();
-    expect(fixtureLinks()).toEqual(['/fixture-flags/plain']);
+    expect(fixtureLinks()).toEqual(['/fixture-flags/plain', '/fixture-flags/out-of-mode']);
     cleanup();
     renderShell({ [MODE]: true });
     expect(otherLinks()).toEqual(withoutFlags);

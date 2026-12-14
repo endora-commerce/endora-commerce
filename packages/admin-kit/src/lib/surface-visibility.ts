@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import type { SurfaceSettingCondition } from '@endora-commerce/contracts';
+import { surfaceConditionHolds, type SurfaceSettingCondition } from '@endora-commerce/contracts';
 import { useAuth } from './auth.js';
 import { useModulePresence } from './module-presence/index.js';
 
@@ -55,24 +55,26 @@ export interface GatedSurface {
    */
   readonly requiredPermission?: PermissionRequirement;
   /**
-   * `specs/209-quote-led-crm/` R-11 — shown only while the session's surface flag `code` is
-   * present and equals `equals`. A flag the session does not carry (undeclared, owner absent,
-   * read failed, payload not loaded) hides the surface whichever value it asks for: fail closed.
+   * `specs/209-quote-led-crm/` R-11 — shown only while the session's surface flag `code` equals
+   * `equals`. A flag the session does not carry (owner absent, read failed, payload not loaded or
+   * failed, a backend that sends no `surfaceFlags`) reads as its declared default, `false`: an
+   * `equals: false` surface is shown as before the flag existed, an `equals: true` one stays
+   * hidden (maintainer review, 2026-12-12).
    */
   readonly whenSetting?: SurfaceSettingCondition;
 }
 
 /**
- * Whether `whenSetting` holds for the session's flags. No condition always holds; a condition
- * with no flag reader, or a flag the reader does not know, never does.
+ * Whether `whenSetting` holds for the session's flags. No condition always holds; with no flag
+ * reader, or a flag the reader does not know, the flag reads as its declared default, `false`.
+ * The contracts' `surfaceConditionHolds` decides — the predicate the palette's server filter
+ * applies too, so the two cannot disagree.
  */
 export function satisfiesSurfaceSetting(
   condition: SurfaceSettingCondition | undefined,
   surfaceFlag: ((code: string) => boolean | undefined) | undefined,
 ): boolean {
-  if (condition === undefined) return true;
-  const value = surfaceFlag?.(condition.code);
-  return value !== undefined && value === condition.equals;
+  return surfaceConditionHolds(condition, surfaceFlag);
 }
 
 /** Whether `hasPermission` satisfies the requirement (any-of for the array form). */
@@ -103,8 +105,8 @@ export function isSurfaceVisible(
     isModulePresent: (moduleId: string) => boolean;
     /**
      * The session's surface flag `code`, or `undefined` when the session carries none. Optional
-     * so a caller predating flags keeps compiling; without it a surface with `whenSetting` is
-     * hidden and every other surface is judged as before.
+     * so a caller predating flags keeps compiling; without it every flag reads as its declared
+     * default, `false`.
      */
     surfaceFlag?: (code: string) => boolean | undefined;
   },

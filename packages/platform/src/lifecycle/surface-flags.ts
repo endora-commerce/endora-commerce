@@ -11,8 +11,10 @@ import { declaredSurfaceFlags, type SurfaceFlagManifestSource, type SurfaceFlags
  *
  * **Never throws.** A failed presence fetch makes the admin show everything (feature 073's
  * degrade-open), so a broken flag read must not be allowed to fail the route it rides on. A flag
- * that cannot be read is left out, which the admin reads as "not visible" for every surface
- * conditioned on it — the fail-closed direction — and the failure is logged with the full error.
+ * that cannot be read is left out, which the admin and the palette read as the flag's declared
+ * default, `false` (`surfaceConditionHolds`): a surface conditioned on `equals: false` is shown as
+ * before the flag existed, one on `equals: true` stays hidden. The failure is logged with the full
+ * error.
  */
 export interface SurfaceFlagSources {
   /** The resolved module registry's manifests — every module this deployment composes. */
@@ -43,7 +45,7 @@ export async function readSurfaceFlags(sources: SurfaceFlagSources): Promise<Sur
       } catch (err) {
         sources.log.error(
           { err, code, moduleId },
-          `[surface-flags] the surface flag '${code}' could not be read; it is left out, so every surface conditioned on it is hidden`,
+          `[surface-flags] the surface flag '${code}' could not be read; it is left out, so every surface conditioned on it is judged by its default (false)`,
         );
       }
     }),

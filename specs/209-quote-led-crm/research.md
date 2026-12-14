@@ -451,6 +451,15 @@ re-read of presence after a settings write: the generic Settings screen now call
 `refresh()` after a write (T057). The `whenSetting-undeclared` refusal is a pure function in
 `CT/settings.ts`, run by `check:admin-zones` over the admin declarations and the manifests (T058).
 
+**Amended 2026-12-12 (maintainer review of PR #2460).** Fail closed for *every* condition made mode
+off depend on the flag being delivered: with presence failed or not loaded, or an older backend
+sending no `surfaceFlags`, the classic CRM entries (`equals: false`) vanished. An unknown flag now
+reads as its **declared default**, pinned to `false` for every surface flag by
+`SettingManifestEntrySchema` (`SURFACE_FLAG_DEFAULT`), through one predicate in `CT/settings.ts`
+(`surfaceConditionHolds`) that the kit and `admin_actions` both call. Rejected: carrying the default
+in each `whenSetting` (a second statement of the declaration, needing a drift check and a stored-row
+migration) and shipping defaults in the payload (useless exactly when the payload is missing).
+
 **Rejected.** One "Sales" tab with a sub-strip (FR-020 asks for record tabs); a nav entry whose
 page swaps by mode (the label would stay *Opportunities*, FR-032); CRM asking `quote_requests` to
 pass more props (the host would name a contributor, RT10); hard-coding the CRM in `admin-shell`.
@@ -552,3 +561,8 @@ the classic auto-create miss resubmits today (spec note under A-1).
   stays there. **Renumbered 203 → 209**: `specs/203*` on `origin/master` is now
   `203-request-scope-anonymous`; 204–208 are held by other work (master, open PRs, branches).
   The records above keep the number they were made under.
+- **Review merge (2026-12-14)** against `origin/master` `a6fcb2ddaa` (217 commits since the last merge):
+  merged, not rebased. Conflicts only in the 0.115.0 upgrade note (EN, PL, translation pin). The
+  maintainer review places this feature in **0.116.0**, so its upgrade section moved to the
+  0.116.0 page (anchors `after-0-116-0-crm-quote-led*`), the 0.115.0 page is master's, and the
+  deprecations in `@endora-commerce/contracts` read *since 0.116.0*.

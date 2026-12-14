@@ -138,8 +138,9 @@ export interface AdminActionsServiceDeps {
   /**
    * `specs/209-quote-led-crm/` T057 — the surface flags an action's `whenSetting` is judged
    * against, read per request (never cached: a settings write in another process drops no
-   * snapshot here). Omitted, or a failed read ⇒ no flag holds, so every **conditioned** action is
-   * hidden and every unconditioned one is served (fail closed, for the conditioned ones only).
+   * snapshot here). Omitted, or a failed read ⇒ every flag is judged by its declared default,
+   * `false` (`surfaceConditionHolds`): an action conditioned on `equals: false` is served as before
+   * the flag existed, one conditioned on `equals: true` is hidden — as the admin judges them.
    */
   surfaceFlags?: SurfaceFlagsReadPort;
   /** The clock the cache's time to live is read against; `Date.now` by default. */
@@ -448,8 +449,9 @@ export class AdminActionsService {
   /**
    * `specs/209-quote-led-crm/` T057 — drop every action whose `whenSetting` does not hold under
    * the surface flags read now. The flags are read only when some action is conditioned, and a
-   * read that fails is logged with its full error and treated as "no flag", which hides the
-   * conditioned actions and nothing else.
+   * read that fails is logged with its full error and treated as "no flag": each flag is judged by
+   * its declared default (`false`), which serves the `equals: false` actions and hides the
+   * `equals: true` ones.
    */
   private async judgeSurfaceConditions(snapshot: CachedSnapshot): Promise<ListVisibleResult> {
     const conditioned = snapshot.entries.some((entry) => entry.whenSetting !== null);
@@ -459,7 +461,7 @@ export class AdminActionsService {
         flags = await this.surfaceFlags.read();
       } catch (err) {
         this.log.warn(
-          `[admin_actions] the surface flags could not be read; every action conditioned on one is hidden: ${
+          `[admin_actions] the surface flags could not be read; every action conditioned on one is judged by the flag's default (false): ${
             err instanceof Error ? (err.stack ?? err.message) : String(err)
           }`,
         );
@@ -492,7 +494,8 @@ export class AdminActionsService {
 /**
  * A stored `when_setting`, read forgivingly: the driver hands `jsonb` back parsed, a raw string
  * is parsed here, and anything that is not `{ code: string, equals: boolean }` is kept as a
- * condition no flag can meet — a malformed condition hides its action rather than showing it.
+ * condition no flag can meet — `equals: true` on a code no flag has, which holds under no flags
+ * because an unknown flag reads as `false` — so a malformed condition hides its action.
  */
 function parseCondition(value: ModuleActionRow['when_setting']): SurfaceSettingCondition | null {
   if (value == null) return null;

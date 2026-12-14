@@ -1656,9 +1656,9 @@ export const AdminNavDeclarationSchema = z.object({
   weight: z.number().int(),
   requiredPermission: PermissionRequirementSchema.optional(),
   /**
-   * `specs/209-quote-led-crm/` R-11 — shown only while the surface flag `code` is present and
-   * equals `equals`; a flag the session does not carry hides the entry (fail closed). The flag
-   * must be a boolean setting declared `surfaceFlag: true` (`whenSetting-undeclared`).
+   * `specs/209-quote-led-crm/` R-11 — shown only while the surface flag `code` equals `equals`; a
+   * flag the session does not carry reads as its declared default, `false` (`surfaceConditionHolds`).
+   * The flag must be a boolean setting declared `surfaceFlag: true` (`whenSetting-undeclared`).
    */
   whenSetting: SurfaceSettingConditionSchema.optional(),
 });
@@ -1776,9 +1776,9 @@ export const AdminZoneContributionSchema = z.object({
   /** The tab this contribution adds — on a record-tab zone, and only there. */
   tab: RecordTabDeclarationSchema.optional(),
   /**
-   * `specs/209-quote-led-crm/` R-11 — shown only while the surface flag `code` is present and
-   * equals `equals`, decided with presence and permission before any chunk is touched; a flag the
-   * session does not carry hides the contribution (fail closed).
+   * `specs/209-quote-led-crm/` R-11 — shown only while the surface flag `code` equals `equals`,
+   * decided with presence and permission before any chunk is touched; a flag the session does not
+   * carry reads as its declared default, `false` (`surfaceConditionHolds`).
    */
   whenSetting: SurfaceSettingConditionSchema.optional(),
   /**

@@ -5,8 +5,10 @@ import { AdminActionsService } from './admin-actions-service.js';
 
 /**
  * `specs/209-quote-led-crm/` T057 — a manifest action's `whenSetting` reaches the palette: the
- * row's condition is judged on every read against the surface flags of that moment, and a flag
- * that is missing or could not be read hides the conditioned action only (fail closed).
+ * row's condition is judged on every read against the surface flags of that moment. A flag that is
+ * missing or could not be read is judged by its declared default, `false` (maintainer review,
+ * 2026-12-12): the classic actions (`equals: false`) are served as before the flag existed, and the
+ * quote-led ones (`equals: true`) stay hidden — the same predicate the admin applies.
  */
 
 function row(actionId: string, whenSetting: unknown = null): Record<string, unknown> {
@@ -75,37 +77,42 @@ describe('admin_actions — whenSetting on palette actions', () => {
     expect(svc.stats.cacheHits).toBe(1);
   });
 
-  it('hides every conditioned action when the flag is missing (either value)', async () => {
-    expect(await ids(service(async () => ({})))).toEqual(['open-calendar']);
+  it('judges a missing flag by its default: the equals-false action is served, the equals-true one hidden', async () => {
+    expect(await ids(service(async () => ({})))).toEqual(['open-calendar', 'open-opportunities']);
   });
 
-  it('hides every conditioned action when no reader is wired', async () => {
-    expect(await ids(service(undefined))).toEqual(['open-calendar']);
+  it('judges every flag by its default when no reader is wired', async () => {
+    expect(await ids(service(undefined))).toEqual(['open-calendar', 'open-opportunities']);
   });
 
-  it('hides every conditioned action when the read fails, and logs the full error', async () => {
+  it('judges every flag by its default when the read fails, and logs the full error', async () => {
     const log = { info: vi.fn(), warn: vi.fn() };
     const svc = service(async () => {
       throw new Error('settings down');
     }, log);
-    expect(await ids(svc)).toEqual(['open-calendar']);
+    expect(await ids(svc)).toEqual(['open-calendar', 'open-opportunities']);
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('settings down'));
   });
 
-  it('reads a condition stored as text, and hides an action whose condition is malformed', async () => {
+  it.each([
+    [{ 'crm.quote_led_mode': true }, ['as-text']],
+    [{ 'crm.quote_led_mode': false }, []],
+    [{}, []],
+  ] as const)('reads a condition stored as text, and hides an action whose condition is malformed (flags %j)', async (flags, expected) => {
     const svc = new AdminActionsService({
       em: () =>
         ({
           execute: async () => [
             row('as-text', JSON.stringify({ code: 'crm.quote_led_mode', equals: true })),
             row('malformed', { code: 'crm.quote_led_mode' }),
+            row('malformed-text', '{not json'),
           ],
         }) as unknown as EntityManager,
       i18nService: i18n,
       permissionService: permissions,
-      surfaceFlags: { read: async () => ({ 'crm.quote_led_mode': true }) },
+      surfaceFlags: { read: async () => flags },
     });
-    expect(await ids(svc)).toEqual(['as-text']);
+    expect(await ids(svc)).toEqual(expected);
   });
 
   it('does not read the flags when no action is conditioned', async () => {

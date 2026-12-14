@@ -83,6 +83,14 @@ export const GroupManifestEntrySchema = z.object({
 });
 export type GroupManifestEntry = z.infer<typeof GroupManifestEntrySchema>;
 
+/**
+ * The declared default of every surface flag, pinned by `SettingManifestEntrySchema`, and so the
+ * value a flag is judged by wherever it is unknown (maintainer review of `specs/209-quote-led-crm/`,
+ * 2026-12-12): a surface conditioned on `equals: false` behaves as before the flag existed, and one
+ * conditioned on `equals: true` stays hidden until the flag is known to be on.
+ */
+export const SURFACE_FLAG_DEFAULT = false;
+
 export const SettingManifestEntrySchema = z
   .object({
     code: z.string().regex(settingCodeRe),
@@ -164,6 +172,10 @@ export const SettingManifestEntrySchema = z
      * authenticated presence payload (`AdminModulePresenceResponse.surfaceFlags`), so declare it
      * only for a setting every administrator may know the value of. A display rule only: the
      * routes behind a conditioned surface still enforce the setting themselves.
+     *
+     * Its `defaultValue` must be `false` ({@link SURFACE_FLAG_DEFAULT}): a session that does not
+     * know the flag — no payload yet, a failed read, a backend that predates flags — judges a
+     * condition on it by that default, so a surface flag names what an operator switches **on**.
      */
     surfaceFlag: z.boolean().optional(),
   })
@@ -197,6 +209,12 @@ export const SettingManifestEntrySchema = z
   .refine((s) => s.surfaceFlag !== true || s.valueType === 'boolean', {
     message: "surfaceFlag is only supported for valueType 'boolean'.",
     path: ['surfaceFlag'],
+  })
+  .refine((s) => s.surfaceFlag !== true || s.valueType !== 'boolean' || s.defaultValue === SURFACE_FLAG_DEFAULT, {
+    message:
+      'A surfaceFlag setting must declare defaultValue: false — a session that does not know the flag judges ' +
+      'every whenSetting on it by that default.',
+    path: ['defaultValue'],
   });
 export type SettingManifestEntry = z.infer<typeof SettingManifestEntrySchema>;
 
@@ -214,16 +232,17 @@ export type ModuleSettingsManifest = z.infer<typeof ModuleSettingsManifestSchema
 /**
  * The surface flags an admin session reads: setting code → global value, for the settings
  * declared `surfaceFlag: true` by a present module and only those. A flag the record lacks
- * (undeclared, owner absent, read failed) is **not** a `false`: the admin treats a surface
- * conditioned on it as not visible, whichever value it asks for (fail closed).
+ * (undeclared, owner absent, read failed) — or a session with no record at all (presence not
+ * loaded or failed, a backend that predates flags) — reads as its declared default,
+ * {@link SURFACE_FLAG_DEFAULT}, on the admin and in the palette alike.
  */
 export const SurfaceFlagsSchema = z.record(z.string().regex(settingCodeRe), z.boolean());
 export type SurfaceFlags = z.infer<typeof SurfaceFlagsSchema>;
 
 /**
  * A condition on one surface flag — `whenSetting` on a nav entry, a palette action, a zone or
- * record-tab contribution. The surface is visible only while the flag is present and equals
- * `equals`.
+ * record-tab contribution. The surface is visible while the flag's value — its declared default,
+ * `false`, when the flag is unknown — equals `equals`.
  */
 export const SurfaceSettingConditionSchema = z
   .object({
@@ -255,25 +274,33 @@ export function declaredSurfaceFlags(
 }
 
 /**
- * Does `condition` hold under `flags`? Only while the flag is present and equals what the
- * condition asks for: a flag the record lacks holds for neither value (fail closed). The one
- * reading for a server-side consumer of `whenSetting` (the command palette's `admin_actions`);
- * the admin's `useSurfaceVisibility` reads the same way.
+ * Does `condition` hold under `flags`? The flag's value is compared with `equals`; a flag `flags`
+ * does not carry — or no `flags` at all — reads as {@link SURFACE_FLAG_DEFAULT}. `flags` is the
+ * record the presence payload carries or a reader of it. The one predicate: the palette's server
+ * filter (`admin_actions`) and the admin's `useSurfaceVisibility` both call it.
  */
 export function surfaceConditionHolds(
   condition: SurfaceSettingCondition | null | undefined,
-  flags: Readonly<SurfaceFlags>,
+  flags: Readonly<SurfaceFlags> | ((code: string) => boolean | undefined) | null | undefined,
 ): boolean {
   if (condition == null) return true;
-  if (!Object.prototype.hasOwnProperty.call(flags, condition.code)) return false;
-  return flags[condition.code] === condition.equals;
+  return surfaceFlagValue(condition.code, flags) === condition.equals;
+}
+
+function surfaceFlagValue(
+  code: string,
+  flags: Readonly<SurfaceFlags> | ((code: string) => boolean | undefined) | null | undefined,
+): boolean {
+  if (flags == null) return SURFACE_FLAG_DEFAULT;
+  if (typeof flags === 'function') return flags(code) ?? SURFACE_FLAG_DEFAULT;
+  return Object.prototype.hasOwnProperty.call(flags, code) ? (flags[code] ?? SURFACE_FLAG_DEFAULT) : SURFACE_FLAG_DEFAULT;
 }
 
 /**
  * The declared surface flags' current global values, read per call — the same reading the
  * module-presence payload serves the admin (`specs/209-quote-led-crm/` R-11). Registered by
  * `_lifecycle`. A flag whose read failed is left out (logged by the provider), so a condition
- * on it does not hold.
+ * on it is judged by the flag's declared default.
  *
  * Container name: `surfaceFlagsReadPort`. Owner: `_lifecycle`.
  */
@@ -296,9 +323,10 @@ export interface WhenSettingRefusal {
 }
 
 /**
- * Refuse a `whenSetting` naming a setting no manifest declares `surfaceFlag: true`. Such a
- * condition could never be met — the payload never carries the flag — so the surface would be
- * hidden for ever, silently; the composition refuses it instead.
+ * Refuse a `whenSetting` naming a setting no manifest declares `surfaceFlag: true`. The payload
+ * never carries such a flag, so the condition would be judged by the default for ever — the
+ * surface always shown or never, whatever the setting says, silently; the composition refuses
+ * it instead.
  */
 export function refuseUndeclaredWhenSettings(
   uses: readonly SurfaceConditionUse[],
@@ -312,7 +340,8 @@ export function refuseUndeclaredWhenSettings(
       site: use.site,
       message:
         `${use.site} is conditioned on the setting '${use.code}', which no module declares as a ` +
-        'boolean with surfaceFlag: true; the surface could never be shown. Declare the flag in ' +
+        'boolean with surfaceFlag: true; the payload never carries it, so the surface would follow its default ' +
+        "(false) for ever. Declare the flag in " +
         "the owning module's settings manifest, or remove the condition.",
     }));
 }

@@ -178,7 +178,7 @@ async function startRecordMergeRunner(ctx: ModuleContext, app: FastifyInstance):
 /**
  * `specs/209-quote-led-crm/` R-11 — the declared surface flags' global values, read per call.
  * Declarations come from the resolved registry, the values through the kernel's settings reader;
- * a failed read is logged with the full error and leaves that flag out (fail closed).
+ * a failed read is logged with the full error and leaves that flag out (judged by its default, `false`).
  */
 function surfaceFlagsReader(
   ctx: ModuleContext,

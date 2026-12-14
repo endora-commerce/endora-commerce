@@ -46,7 +46,7 @@ describe('offeredWorkflowSectionTabs', () => {
     expect(sections({ 'crm.quote_led_mode': true })).toEqual(['statuses', 'orderSync', 'value', 'boardCard', 'quoteTriggers']);
   });
 
-  it('offers the four tabs it always did with the mode off, or with no flag (fail closed)', () => {
+  it('offers the four tabs it always did with the mode off, or with no flag (its default, off)', () => {
     expect(sections({ 'crm.quote_led_mode': false })).toEqual(['statuses', 'orderSync', 'value', 'boardCard']);
     expect(sections({})).toEqual(['statuses', 'orderSync', 'value', 'boardCard']);
   });
