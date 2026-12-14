@@ -1425,8 +1425,39 @@ placeholder and its day / month / year order from the browser's locale — a Pol
 - **A date that does not exist (`31.02.2026`) is refused**: on blur or Enter the field shows
   `FormField`'s kind of error — icon, sentence, polite live region, `aria-invalid` — and carries a
   custom validity, so a validating form is not submitted; Enter on it never submits.
-- One text field, named like any `Input` (`<label for>`, `FormField`, `aria-label`). No calendar
-  popover: the native one would bring the browser's month names back.
+- One text field, named like any `Input` (`<label for>`, `FormField`, `aria-label`).
+
+#### The calendar
+
+A calendar button sits inside the field's end (28 px, above the 24 px target floor) and opens the
+kit's own calendar — no calendar library and no popover dependency (owner ruling on #1881, option
+b). The native picker is not used: it would bring the browser's month names back.
+
+- **Language.** The month heading, the weekday headers (short, with the full name as `abbr`) and
+  every day's name (`dateStyle: 'full'`) come from `Intl.DateTimeFormat` in the translation
+  context's language — the field's own. The week starts on the language's first day:
+  `Intl.Locale(language).maximize()`'s week data (`getWeekInfo()`, or the older `weekInfo`) —
+  Sunday for `en`, which maximises to `en-US`, Monday for `pl`. Where an engine has no week data
+  (Firefox), Sunday for US, CA, MX, BR, JP, KR, TW, HK, PH and IL, Monday (ISO 8601) elsewhere.
+- **Roles.** The WAI-ARIA APG date-picker dialog: `role="dialog"` `aria-modal`, named
+  *Choose date* / *Wybierz datę*; a month heading that is `aria-live="polite"` and labels a
+  `role="grid"` table; each day a `gridcell` named with its full date, `aria-selected` on the chosen
+  day, `aria-current="date"` on today (also underlined), `aria-disabled` outside `min` / `max`
+  (also struck through and dimmed). One day is in the tab order at a time. The trigger is
+  `aria-haspopup="dialog"` / `aria-expanded`, named *Choose date* or *Change date, Wednesday,
+  November 25, 2026*.
+- **Keys.** ← / → a day, ↑ / ↓ a week, PageUp / PageDown a month, Shift+PageUp / PageDown a year,
+  Home / End the first / last day of the week, Enter or Space picks, Escape closes. Alt+↓ in the
+  field opens it. Movement never leaves `min` / `max`, and the month buttons are disabled at them.
+- **Focus.** Opening focuses the chosen day, else today (the nearest allowed day when today is out
+  of range); the kit's `useFocusTrap` holds Tab inside; closing returns focus to the trigger. A
+  press outside closes it and keeps its own target. Escape is answered with `preventDefault`, so an
+  enclosing `ModalDialog` or `InlineEdit` stays open.
+- **Placement.** Inline under the field, `absolute z-50` like the kit's other popovers, so inside a
+  `ModalDialog` it stays in that dialog's layer and trap.
+- **Picking** fills the field and calls the same `onChange` with `YYYY-MM-DD`; the field stays
+  typeable. `calendar={false}` leaves the button out; a read-only field never shows it, a disabled
+  one disables it.
 
 ## Counted and formatted messages — `tPlural` and `tRich`
 
