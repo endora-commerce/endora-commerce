@@ -1573,6 +1573,46 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'The request is `related_payers`\' own row. `VERSION_CONFLICT` is not reused: re-reading does ' +
       'not help, the request is closed.',
   },
+  STAFF_ANNOUNCEMENT_INCOMPLETE: {
+    to: 'staff_announcements',
+    reason:
+      'Minted by `specs/212-staff-announcements/` (contracts/admin-api.md) for publishing a draft that ' +
+      'lacks a title, a body or an audience, or names a role that no longer exists; `details.fields` ' +
+      'carries a reason token per field. Raised by `assertPublishable` in the module\'s domain guards. ' +
+      '`VALIDATION_ERROR` is not reused: a draft may be incomplete, and only publishing refuses it.',
+  },
+  STAFF_ANNOUNCEMENT_NOT_DRAFT: {
+    to: 'staff_announcements',
+    reason:
+      'Minted by `specs/212-staff-announcements/` (FR-016, FR-018) for an update, a delete or a publish ' +
+      'of an announcement that is already published or withdrawn. The announcement is ' +
+      '`staff_announcements`\' own row; raised by `assertDraft`.',
+  },
+  STAFF_ANNOUNCEMENT_NOT_PUBLISHED: {
+    to: 'staff_announcements',
+    reason:
+      'Minted by `specs/212-staff-announcements/` (FR-017) for withdrawing a draft or an announcement ' +
+      'already withdrawn. Raised by `assertPublished`.',
+  },
+  STAFF_ANNOUNCEMENT_VERSION_CONFLICT: {
+    to: 'staff_announcements',
+    reason:
+      'Minted by `specs/212-staff-announcements/` (research R-14) for a write whose `expectedVersion` ' +
+      'is stale. Raised by `assertVersion`. The platform `VERSION_CONFLICT` is not reused so the ' +
+      'sentence can name the announcement and offer a reload.',
+  },
+  STAFF_ANNOUNCEMENT_WITHDRAWN: {
+    to: 'staff_announcements',
+    reason:
+      'Minted by `specs/212-staff-announcements/` for a recipient acknowledging an announcement that ' +
+      'was withdrawn after their screen loaded. Raised by `assertAcknowledgeable`.',
+  },
+  STAFF_ANNOUNCEMENT_ACKNOWLEDGEMENT_NOT_REQUIRED: {
+    to: 'staff_announcements',
+    reason:
+      'Minted by `specs/212-staff-announcements/` (FR-008) for acknowledging an announcement that does ' +
+      'not ask for an acknowledgement. Raised by `assertAcknowledgeable`.',
+  },
   RFQ_SAVED_VIEW_NAME_TAKEN: {
     to: 'quote_requests',
     reason:

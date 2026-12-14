@@ -5,7 +5,7 @@
   "settingLabels.staff_announcements.enabled.name": "Ogłoszenia dla pracowników włączone",
   "settingLabels.staff_announcements.enabled.description": "Pokazuje ogłoszenia dla pracowników, listę Moje ogłoszenia i ich powiadomienia w dzwonku. Wyłączenie niczego nie usuwa.",
   "settingLabels.staff_announcements.acknowledgement_required_default.name": "Domyślnie wymagaj potwierdzenia",
-  "settingLabels.staff_announcements.acknowledgement_required_default.description": "Czy nowe ogłoszenie zaczyna z włączonym przełącznikiem „Wymagaj potwierdzenia”. Autor może to zmienić przed publikacją.",
+  "settingLabels.staff_announcements.acknowledgement_required_default.description": "Czy nowe ogłoszenia startują z włączonym „Wymagaj potwierdzenia”. Autor może to zmienić przed publikacją.",
   "notifications.published.title": "Ogłoszenie: {title}",
   "errors.STAFF_ANNOUNCEMENT_INCOMPLETE": "Tego ogłoszenia nie można jeszcze opublikować: potrzebuje tytułu, treści i co najmniej jednej grupy odbiorców, która nadal istnieje.",
   "errors.STAFF_ANNOUNCEMENT_NOT_DRAFT": "To ogłoszenie zostało już opublikowane, więc nie można go już zmienić, usunąć ani opublikować ponownie.",

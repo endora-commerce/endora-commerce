@@ -57,7 +57,8 @@ describe('admin_notifications — removeBySubjectWithin / markReadBySubjectWithi
         `select count(*)::int as "count" from "admin_notification_reads" where "notification_id" = any(?::uuid[])`,
         [uuidArray(ids)],
       );
-    return result[0]?.count ?? 0;
+    expect(result).toHaveLength(1);
+    return result[0]!.count;
   };
 
   const clean = async () => {
