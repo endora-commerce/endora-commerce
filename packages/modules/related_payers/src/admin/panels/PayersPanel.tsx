@@ -14,6 +14,7 @@ import {
   AlertDescription,
   Button,
   Checkbox,
+  DateInput,
   EditorSection,
   Input,
   Label,
@@ -360,21 +361,19 @@ function WindowFields(props: {
     <div className="flex flex-wrap gap-3">
       <div className="grid gap-1">
         <Label htmlFor={`${props.id}-from`}>{t('panel.field.validFrom')}</Label>
-        <Input
+        <DateInput
           id={`${props.id}-from`}
-          type="date"
           value={props.from}
-          onChange={(e) => props.onChange({ from: e.target.value, to: props.to })}
+          onChange={(from) => props.onChange({ from, to: props.to })}
         />
       </div>
       <div className="grid gap-1">
         <Label htmlFor={`${props.id}-to`}>{t('panel.field.validTo')}</Label>
-        <Input
+        <DateInput
           id={`${props.id}-to`}
-          type="date"
           value={props.to}
           min={props.from || undefined}
-          onChange={(e) => props.onChange({ from: props.from, to: e.target.value })}
+          onChange={(to) => props.onChange({ from: props.from, to })}
         />
       </div>
     </div>

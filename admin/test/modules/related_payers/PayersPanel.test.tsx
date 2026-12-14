@@ -121,6 +121,8 @@ const { relatedPayerLinkStateLabels, payerCommercialTermsLabels } = await import
 );
 const contributions = (await import('../../../../packages/modules/related_payers/src/admin/index')).contributions;
 const enBundle = (await import('../../../../packages/modules/related_payers/i18n/en.json')).default as Record<string, string>;
+/** The kit's own words (`core`), as shipped — what the date fields' placeholder and errors read. */
+const plCore = (await import('../../../../packages/modules/_i18n/i18n/pl.json')).default as Record<string, string>;
 
 function renderPanel() {
   const register = vi.fn();
@@ -276,6 +278,52 @@ describe('PayersPanel', () => {
     const post = calls.find((c) => c.method === 'POST')!;
     expect(post.url).toBe(`/api/v1/admin/organizations/${X}/related-payers/new-organization`);
     expect((post.body as { link: unknown }).link).toMatchObject({ commercialTerms: 'buyer', notifyPayerOnOrders: true });
+  });
+
+  // Issue #1881 — the validity window is read in the admin UI language, whatever the
+  // browser's: a Polish admin types day first, and the link is sent as the start and the end
+  // of those days.
+  it('reads the validity window in the admin language, not the browser locale', async () => {
+    permissions.add('related_payers:manage');
+    renderWithI18n(<PayersPanel organizationId={X} saveSession={{ register: vi.fn() } as never} />, { core: plCore }, { language: 'pl' });
+    await screen.findByText('Payer Y');
+    fireEvent.click(screen.getByRole('button', { name: 'related_payers.panel.actions.add' }));
+    const form = screen.getByRole('form', { name: 'related_payers.panel.add.title' });
+    expect(form.querySelector('input[type="date"]')).toBeNull();
+    fireEvent.click(within(form).getByTestId('org-picker'));
+
+    const from = within(form).getByRole('textbox', { name: 'related_payers.panel.field.validFrom' }) as HTMLInputElement;
+    const to = within(form).getByRole('textbox', { name: 'related_payers.panel.field.validTo' }) as HTMLInputElement;
+    expect(from.placeholder).toBe('DD.MM.RRRR');
+    expect(to.placeholder).toBe('DD.MM.RRRR');
+    fireEvent.change(from, { target: { value: '01.12.2026' } });
+    fireEvent.change(to, { target: { value: '31.12.2026' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'related_payers.panel.add.submit' }));
+
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    expect((calls.find((c) => c.method === 'POST')!.body as Record<string, unknown>)).toMatchObject({
+      validFrom: new Date(2026, 11, 1, 0, 0, 0, 0).toISOString(),
+      validTo: new Date(2026, 11, 31, 23, 59, 59, 999).toISOString(),
+    });
+  });
+
+  it('does not send a validity window that ends before it starts', async () => {
+    permissions.add('related_payers:manage');
+    renderWithI18n(<PayersPanel organizationId={X} saveSession={{ register: vi.fn() } as never} />, { core: plCore }, { language: 'pl' });
+    await screen.findByText('Payer Y');
+    fireEvent.click(screen.getByRole('button', { name: 'related_payers.panel.actions.add' }));
+    const form = screen.getByRole('form', { name: 'related_payers.panel.add.title' });
+    fireEvent.click(within(form).getByTestId('org-picker'));
+    const from = within(form).getByRole('textbox', { name: 'related_payers.panel.field.validFrom' });
+    const to = within(form).getByRole('textbox', { name: 'related_payers.panel.field.validTo' });
+    fireEvent.change(from, { target: { value: '10.12.2026' } });
+    fireEvent.change(to, { target: { value: '01.12.2026' } });
+    fireEvent.blur(to);
+    expect(to).toHaveAttribute('aria-invalid', 'true');
+    expect(within(form).getByText('Wpisz 10.12.2026 lub późniejszą datę.')).toBeTruthy();
+    fireEvent.click(within(form).getByRole('button', { name: 'related_payers.panel.add.submit' }));
+    await new Promise((settle) => setTimeout(settle, 0));
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });
 
   it('writes no English: every rendered word is a key or data', async () => {

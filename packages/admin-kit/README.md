@@ -1401,6 +1401,33 @@ Every admin date is written one way, in the admin UI language — pass `useAppLa
   well as `toLocaleDateString` / `toLocaleTimeString` in admin code and any `toLocaleString` call
   not listed there as a number.
 
+### Entering a date — `DateInput`
+
+A date is *entered* in the admin UI language too (#1881). `<input type="date">` draws its
+placeholder and its day / month / year order from the browser's locale — a Polish browser showed
+`dd.mm.rrrr` under English labels — so admin code uses `DateInput` (`./ui`) instead:
+
+```tsx
+<FormField label={t('field.validTo')}>
+  <DateInput value={to} min={from || undefined} onChange={setTo} />
+</FormField>
+```
+
+- **`YYYY-MM-DD` in and out**, `''` for none, as the native control: `onChange(value)` gives `''`
+  while the field is empty, half-typed or not a date, so a call site and its API stay unchanged. A
+  date outside `min` / `max` is given back and marked invalid, as natively.
+- **Shown in the language** — `MM/DD/YYYY` in English, `DD.MM.RRRR` in Polish — from
+  `Intl.DateTimeFormat(language).formatToParts`, with the letters from the `core` bundle; the format
+  is also the field's accessible description.
+- **Typing is read liberally** (`1.2.2026`, `1-2-2026`, `01022026`, a pasted `2026-02-01`) and
+  tidied on blur; ArrowUp / ArrowDown step the day, month or year under the caret, never past a
+  bound, and start an empty field at today.
+- **A date that does not exist (`31.02.2026`) is refused**: on blur or Enter the field shows
+  `FormField`'s kind of error — icon, sentence, polite live region, `aria-invalid` — and carries a
+  custom validity, so a validating form is not submitted; Enter on it never submits.
+- One text field, named like any `Input` (`<label for>`, `FormField`, `aria-label`). No calendar
+  popover: the native one would bring the browser's month names back.
+
 ## Counted and formatted messages — `tPlural` and `tRich`
 
 The admin language is any enabled translation language (`string`, `TranslationLanguage`), not only
