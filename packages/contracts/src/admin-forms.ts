@@ -550,7 +550,7 @@ export interface FieldDeclaration<K extends string = string> {
    * The operator form-layout screen translates it. It is not an override, so it
    * is not copied onto an effective field's `label`.
    */
-  readonly labelKey?: string;
+  readonly labelKey?: string | undefined;
   readonly type: FieldValueType;
   /** For `enum` / `enum[]` only: the core vocabulary. An `options` tightening must be a subset. */
   readonly options?: readonly string[];
@@ -590,7 +590,7 @@ export interface AdminFormSection<K extends string = string, S extends string = 
    * The host form's section title, a key of the module that declares the form
    * (issue #2463). The operator form-layout screen translates it.
    */
-  readonly labelKey?: string;
+  readonly labelKey?: string | undefined;
   /** The keys this section shows, in order. */
   readonly keys: readonly K[];
 }
