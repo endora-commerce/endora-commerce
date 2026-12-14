@@ -58,6 +58,17 @@ describe('default ordering preference writes run as one Command (#2474)', () => 
     return { id: id!, added };
   }
 
+  /** An entry's actor columns, a NULL column as `null` (the ORM leaves it `undefined`). */
+  function actorOf(entry: AuditLogEntry | undefined) {
+    return {
+      objectType: entry?.objectType,
+      objectId: entry?.objectId,
+      actorAdminUserId: entry?.actorAdminUserId ?? null,
+      impersonatedCustomerAccountId: entry?.impersonatedCustomerAccountId ?? null,
+      actorCustomerAccountId: entry?.actorCustomerAccountId ?? null,
+    };
+  }
+
   async function entriesSince(objectId: string, since: Date): Promise<AuditLogEntry[]> {
     return h.em().fork().find(AuditLogEntry, { action: ACTION, objectId, actedAt: { $gte: since } });
   }
@@ -74,7 +85,7 @@ describe('default ordering preference writes run as one Command (#2474)', () => 
         expect(put.statusCode, put.body).toBe(200);
       });
       expect(added).toHaveLength(1);
-      expect(added[0]).toMatchObject({
+      expect(actorOf(added[0])).toEqual({
         objectType: 'QuickOrderDefaultPreference',
         objectId: id,
         actorAdminUserId: null,
@@ -95,7 +106,7 @@ describe('default ordering preference writes run as one Command (#2474)', () => 
       expect(put.statusCode, put.body).toBe(200);
     });
     expect(added).toHaveLength(1);
-    expect(added[0]).toMatchObject({
+    expect(actorOf(added[0])).toEqual({
       objectType: 'QuickOrderDefaultPreference',
       objectId: id,
       actorAdminUserId: TEST_ADMIN_ID,
