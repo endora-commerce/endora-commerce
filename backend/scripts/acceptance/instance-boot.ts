@@ -12,6 +12,9 @@
  *     from the moment it starts, so `stopProcessGroup` reaches the server
  *     under `pnpm run start` and not only the `pnpm` leader, and returns only
  *     once the group is empty.
+ *
+ * Neither is what decides that the boot answered: `instance-readiness.ts` asks
+ * that of the answer itself (issue #2343).
  */
 
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
@@ -38,6 +41,11 @@ export interface InstanceProcess {
   /** The `pnpm run start` leader of the boot's own process group. Stop it with `stopProcessGroup`. */
   readonly child: ChildProcessByStdio<null, Readable, Readable>;
   readonly port: number;
+  /**
+   * `Date.now()` just before the spawn: no process this boot started can be older than this,
+   * which is what tells its answer from an earlier boot's (`instance-readiness.ts`).
+   */
+  readonly spawnedAt: number;
 }
 
 /** `pnpm run start` in `target`, on a free loopback port, in a tracked process group of its own. */
@@ -46,6 +54,7 @@ export async function startInstanceProcess(
   environment: NodeJS.ProcessEnv,
 ): Promise<InstanceProcess> {
   const port = await freeLoopbackPort();
+  const spawnedAt = Date.now();
   const child = trackProcessGroup(
     spawn('pnpm', ['run', 'start'], {
       cwd: target,
@@ -54,5 +63,5 @@ export async function startInstanceProcess(
       detached: true,
     }),
   );
-  return { child, port };
+  return { child, port, spawnedAt };
 }
