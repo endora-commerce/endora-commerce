@@ -71,6 +71,32 @@ showing who has read or acknowledged it and who has not.
   acknowledgement) was recorded before leaving counts in "read" (or "acknowledged"), not in "no
   longer active"? → A: Both confirmed.
 
+### Session 2026-12-14 (analyze)
+
+Rulings on questions raised by `speckit.analyze` against the plan:
+
+- Q: Who may start the erasure of one staff member's announcement records? → A: **C** — no one in
+  v1. The erasure itself is part of the feature (audited, the only removal path — FR-010), but no
+  way to start it ships in v1: neither an admin-panel action nor a shell command. When and by whom
+  it is started is decided together with the deferred retention question (FR-015b).
+- Q: After a still-employed person's records are erased, do they still see those announcements?
+  → A: **A** — no. Erasure removes their link to those announcements: they disappear from the
+  person's list and bell, and opening one shows "not available". Nothing is recorded (FR-015b).
+- Q: May the platform audit log keep who read or acknowledged what, and when, after erasure? →
+  A: **A** — yes. Erasure covers this feature's own records; the platform audit log keeps its
+  entries under its own retention, as for every existing erasure. The documentation says so
+  (FR-015b, FR-023).
+- Q: Is the feature switched on or off by default? → A: **B** — off. It ships switched off,
+  including on instances that upgrade; the operator switches it on in the platform's modules
+  screen, which refuses while the admin notification bell is off (FR-022, FR-022a).
+- Recorded with the rulings (no owner choice needed): a withdrawn report is "frozen" in its
+  figures and states, not in names, and erasure still applies to it (FR-017); the acknowledgement
+  default is part of this feature and is managed on the Settings screen (FR-012); limits are 200
+  characters for the title and 20,000 for the body; using "I have read it" counts as opening
+  (FR-009); the report narrows to "outstanding" (FR-014); erasure does not remove authorship
+  (FR-015b); with the feature on, switching the bell off is refused rather than taking the
+  feature with it (FR-022a).
+
 ## User Scenarios & Testing *(mandatory)*
 
 The motivating example throughout: a sales manager publishes a pricing-policy change to the
@@ -236,7 +262,7 @@ report at each step.
 2. **Given** a published announcement, **When** the author withdraws it, **Then** it disappears
    from recipients' bells and announcement lists without a trace and without any notice to them,
    the acknowledgement action is no longer available, and the report stays viewable to those with
-   report access, frozen as it was at withdrawal and marked withdrawn.
+   report access, frozen as it was at withdrawal and marked withdrawn (FR-017 defines "frozen").
 3. **Given** the announcements list, **When** a manager opens it, **Then** each announcement shows
    its title, author, status (draft / published / withdrawn), publication date, recipients summary
    and read progress (e.g. "12 of 15 read").
@@ -258,9 +284,13 @@ report at each step.
   recorded before, still count in "recipients", and — if they had not read (or acknowledged, where
   required) — count in "no longer active" instead of "outstanding" (FR-014). Subject to erasure
   under FR-015b.
-- **One recipient's records erased** (audited erasure path): their row stays in the report,
-  anonymised as "former staff member", without dates; it counts in "recipients" and always in "no
-  longer active", even if the person is still employed; re-opening records nothing new (FR-015b).
+- **One recipient's records erased** (audited erasure path; no way to start it ships in v1 —
+  FR-010): their row stays in the report, anonymised as "former staff member", without dates; it
+  counts in "recipients" and always in "no longer active", even if the person is still employed. A
+  still-employed person no longer sees those announcements at all: they are gone from their list
+  and bell, and opening one shows "not available"; nothing is recorded (FR-015b).
+- **Erasure after withdrawal**: still applies; the withdrawn report's row is anonymised like any
+  other (FR-017).
 - **Author loses the "manage announcements" permission**: they lose access to the management
   screens and to the reports of their own announcements (FR-015); the announcements themselves are
   unaffected and stay manageable by others with the permission (A-9).
@@ -277,12 +307,18 @@ report at each step.
 - **Announcements feature switched off by the operator**: it behaves as absent — no screens, no bell
   entries for announcements, no API; nothing is deleted, and switching it back on restores
   announcements, recipients and read records exactly.
-- **Admin notification bell switched off**: announcements behave exactly as when their own module
-  is off (FR-022a); switching the bell back on restores everything, read records included.
+- **Admin notification bell switched off**: while announcements are on, switching the bell off is
+  refused, naming announcements; the operator switches announcements off first. Switching
+  announcements on is refused while the bell is off. Switching the bell back on does not switch
+  announcements on by itself; once the operator switches them on again, everything is restored,
+  read records included (FR-022a).
+- **Upgrade of an existing instance**: the feature arrives switched off; nothing appears in any
+  sidebar, palette or bell until the operator switches it on (FR-022).
 - **Empty title or body**: publishing is refused with a field-level message; drafts may be
   incomplete.
-- **Very long body**: accepted up to a stated limit (plan decides the number); the bell shows the
-  title only, the full body is shown when the announcement is opened.
+- **Very long title or body**: the title is accepted up to 200 characters and the body up to
+  20,000 characters; longer input is refused with a field-level message. The bell shows the title
+  only; the full body is shown when the announcement is opened.
 
 ## Requirements *(mandatory)*
 
@@ -323,11 +359,15 @@ report at each step.
 - **FR-009**: Only opening the announcement itself (from the bell or from the recipient's list)
   MUST count as reading it. Bulk actions in the bell ("mark all as read") MUST NOT record a read
   for an announcement. (Whether the bulk action also leaves the announcement's bell entry unread is
-  a presentation choice for the plan; it does not affect the report.)
+  a presentation choice for the plan; it does not affect the report.) Using "I have read it" counts
+  as opening: if no first-read date is recorded yet, the acknowledgement records it too.
 - **FR-010**: Read and acknowledgement records MUST be append-only from the users' point of view:
   no one — recipient, author or administrator — can edit or delete an individual record through
   the admin panel. The only removal is an erasure that meets the retention or legal obligation
-  decided under FR-015b (constitution: erasure Commands), which is itself audited.
+  decided under FR-015b (constitution: erasure Commands), which is itself audited. **In v1 no way
+  to start an erasure ships** — neither an admin-panel action nor a shell command; the erasure is
+  part of the feature so that a trigger can be added later without redesign. When and by whom it
+  is started is decided together with the deferred retention question (FR-015b).
 - **FR-011**: A recipient MUST be able to list the announcements addressed to them (published, not
   withdrawn), newest first, with their own read/acknowledged state, and open any of them —
   independently of whether the bell still shows it.
@@ -336,8 +376,9 @@ report at each step.
 
 - **FR-012**: Whether an announcement requires acknowledgement MUST be set per announcement by a
   switch on the announcement form. A new announcement's switch MUST be pre-filled from a
-  platform-wide "acknowledgement required by default" setting that the operator manages in
-  Settings (the default belongs to the settings module). The default MUST ship switched **off**.
+  platform-wide "acknowledgement required by default" setting that the operator manages on the
+  Settings screen. The setting is part of this feature: like the rest of it, it is neither shown
+  nor editable while the feature is switched off (FR-022). The default MUST ship switched **off**.
   Changing the default MUST affect only announcements created afterwards; existing drafts keep
   their own switch. The switch MUST be locked once the announcement is published
   (FR-016).
@@ -348,8 +389,9 @@ report at each step.
   listing every recipient with: name, the role they held at publication, read date (or "not
   read"), and — when acknowledgement is required — acknowledgement date (or "not acknowledged").
 - **FR-014**: The report MUST show totals — recipients, read, acknowledged (where required),
-  outstanding and no longer active — and MUST let the viewer narrow the list to recipients who
-  have not read, or not acknowledged, the announcement. "Outstanding" counts active recipients who
+  outstanding and no longer active — and MUST let the viewer narrow the list to the outstanding
+  recipients (as defined below; people who are no longer active stay in the full list, marked).
+  "Outstanding" counts active recipients who
   have not yet read it (or, where acknowledgement is required, not yet acknowledged it); "no longer
   active" counts deactivated or deleted recipients who had not done so before leaving, plus every
   row anonymised by erasure (FR-015b). A deactivated recipient whose read (or acknowledgement) was
@@ -367,12 +409,19 @@ report at each step.
   accommodate:* whether the customer wants a narrower audience (author only, or a separate
   permission). **The plan builds to author + "manage announcements".**
 - **FR-015b**: Read and acknowledgement records MUST be kept for as long as their announcement
-  exists. A single person's records MAY be removed only through the audited erasure path (FR-010).
+  exists. A single person's records MAY be removed only through the audited erasure path (FR-010;
+  no trigger ships in v1). Erasure covers all of that person's records in this feature at once:
+  their read and acknowledgement dates, the role recorded at publication, and their link to each
+  announcement they received.
   After erasure, that person's report row MUST remain, anonymised as "former staff member" and
   without dates; it counts in "recipients" and always in "no longer active" (never in "read",
-  "acknowledged" or "outstanding"), whether or not the person is still employed. If a
-  still-employed person whose records were erased opens the announcement again, nothing new is
-  recorded.
+  "acknowledged" or "outstanding"), whether or not the person is still employed. A still-employed
+  person whose records were erased MUST no longer see those announcements: they disappear from
+  the person's list and bell, opening one shows "not available", and nothing is recorded.
+  Erasure does **not** remove: who authored, published or withdrew an announcement (business
+  records of the announcement itself), and the platform audit log's entries of reads and
+  acknowledgements, which stay under the audit log's own retention, as for every existing
+  erasure in the platform.
   *Deferred to customer — non-blocking for plan,
   design must accommodate:* whether a fixed retention period with automatic removal is required.
   **The plan builds to "kept as long as the announcement"**; the design must not preclude a later
@@ -386,7 +435,10 @@ report at each step.
 - **FR-017**: Staff allowed to manage announcements MUST be able to withdraw a published
   announcement. Withdrawal MUST remove it from recipients' bells and lists without a trace (no
   notice is sent to recipients), stop new reads and acknowledgements, and keep the report viewable
-  to those with report access, marked withdrawn and frozen.
+  to those with report access, marked withdrawn and frozen. "Frozen" means the totals and each
+  row's state stay as they were at withdrawal: a recipient deactivated or deleted afterwards does
+  not move a figure. Names are shown as they are now, and a later erasure (FR-015b) still
+  anonymises the person's row.
 - **FR-018**: Staff allowed to manage announcements MUST see a list of all announcements with
   title, author, status, publication date, recipient summary and read progress, and MUST be able
   to delete a draft. Published or withdrawn announcements MUST NOT be deletable through the admin
@@ -405,14 +457,21 @@ report at each step.
   title and body are shown exactly as the author wrote them.
 - **FR-022**: The feature MUST be an operator-toggleable module: when switched off it behaves as if
   never installed (no screens, no API, no announcement entries in bells) and nothing is deleted;
-  switching it on again restores everything, read records included.
-- **FR-022a**: The feature MUST require the admin notification bell module. While the bell module
-  is switched off, announcements MUST behave exactly as under FR-022 (unavailable, nothing
-  deleted); switching the bell back on restores everything. Announcement data MUST NOT depend on
+  switching it on again restores everything, read records included. The feature MUST ship
+  switched **off**, including on existing instances that upgrade; the operator switches it on in
+  the platform's modules screen.
+- **FR-022a**: The feature MUST require the admin notification bell module, and MUST never be
+  available while the bell is off. Switching the feature on MUST be refused while the bell is off;
+  while the feature is on, switching the bell off MUST be refused with a message naming
+  announcements, so the operator switches announcements off first. Switching the bell back on
+  does not switch announcements on by itself; when the operator switches them on again,
+  everything is restored, read records included. Announcement data MUST NOT depend on
   the bell's own records for anything the report or the recipient's list needs, so that this
   dependency can later be relaxed without data migration (A-6).
 - **FR-023**: The feature MUST have an end-user documentation page (English and Polish) describing
-  authoring, recipients, acknowledgement, the report and who can see what.
+  authoring, recipients, acknowledgement, the report and who can see what, switching the feature
+  on (it ships off) and its dependency on the bell, and what an erasure removes and what it does
+  not (authorship, and the platform audit log under its own retention — FR-015b).
 
 ### Key Entities
 
@@ -463,9 +522,10 @@ report at each step.
 - **A-5 Read = opened.** "Read" means the recipient opened the full announcement, not that the
   bell entry was cleared in bulk (FR-009). *(Confirmed 2026-12-14.)*
 - **A-6 Announcements require the admin notification bell.** The feature reuses the existing bell
-  for delivery; if the operator switches the bell module off, announcements are unavailable too —
-  the dependency fails closed and the feature behaves as not installed (FR-022a). The plan
-  confirms how this is expressed in the module activation rules. *(Confirmed 2026-12-14.)*
+  for delivery and is never available while the bell is off — the dependency fails closed and
+  the feature behaves as not installed (FR-022a). With announcements on, the bell cannot be
+  switched off until announcements are switched off first. *(Confirmed 2026-12-14; operator
+  experience settled in the analyze session 2026-12-14.)*
 - **A-7 Body format.** The body is plain text with paragraphs and clickable links; no attachments,
   images or rich formatting in v1.
 - **A-8 Single language.** The author writes the announcement in one language; there is no
@@ -487,6 +547,8 @@ report at each step.
 - Translating an announcement into several languages.
 - Staff teams/groups and picking individual staff members as recipients (FR-002, deferred to the
   customer; the design keeps them addable — FR-002a).
+- A way to start an erasure of one person's records (admin-panel action or shell command) in v1;
+  decided together with the deferred retention question (FR-010, FR-015b).
 - Using announcements while the admin notification bell is switched off (own list plus an unread
   badge in navigation). A non-goal for now that may be relaxed later (A-6, FR-022a).
 

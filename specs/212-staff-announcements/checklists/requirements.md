@@ -13,9 +13,10 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain — three open (FR-002 teams, FR-012 acknowledgement
-  setting location, FR-015 report visibility and retention); for the clarify loop
-- [x] Requirements are testable and unambiguous (apart from the three markers)
+- [x] No [NEEDS CLARIFICATION] markers remain — FR-012 resolved in clarify; FR-002 (teams /
+  individual staff), FR-015a (report audience) and FR-015b (retention, and with it the erasure
+  trigger) are deferred to the customer as non-blocking, with the build target stated
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
@@ -32,7 +33,8 @@
 
 ## Notes
 
-- Clarify-loop candidates beyond the markers: A-3 (fixed recipient list), A-4 (no editing after
-  publication), A-5 (bulk "mark all as read" does not count as read), A-6 (behaviour when the
-  notification bell is switched off).
-- Items marked incomplete require spec updates before `/speckit.plan`.
+- Clarify complete 2026-12-14 (three rounds); A-3, A-4, A-5 and A-6 confirmed.
+- Analyze session 2026-12-14: owner rulings on the erasure trigger (none in v1), erased-but-employed
+  visibility, the audit log under its own retention and the default-off activation recorded in
+  spec.md § Clarifications; FR-009, FR-010, FR-012, FR-014, FR-015b, FR-017, FR-022, FR-022a and
+  FR-023 amended.
