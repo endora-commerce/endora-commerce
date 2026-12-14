@@ -235,10 +235,10 @@ export interface DateInputProps
    * back as typed and marked invalid, as the native control does.
    */
   onChange: (value: string) => void;
-  /** The earliest date accepted, `YYYY-MM-DD`. */
-  min?: string;
-  /** The latest date accepted, `YYYY-MM-DD`. */
-  max?: string;
+  /** The earliest date accepted, `YYYY-MM-DD`; `undefined` or `''` for none, as natively. */
+  min?: string | undefined;
+  /** The latest date accepted, `YYYY-MM-DD`; `undefined` or `''` for none, as natively. */
+  max?: string | undefined;
 }
 
 /**
