@@ -42,7 +42,6 @@ const MAX_PAGE_SIZE = 100;
 
 const READ_PERMISSION = 'translations:read';
 const WRITE_PERMISSION = 'translations:write';
-const MODULES_READ_PERMISSION = 'platform.modules.read';
 
 /** The statuses that need an operator — the stale-override report (FR-043). */
 const ATTENTION_STATUSES = ['base_changed', 'incompatible', 'orphaned'] as const satisfies readonly TranslationOverrideStatus[];
@@ -186,8 +185,6 @@ export function TranslationsPage(): ReactNode {
   const { hasPermission } = useAuth();
   const canRead = hasPermission(READ_PERMISSION);
   const canWrite = hasPermission(WRITE_PERMISSION);
-  // Module names come from the platform screen's API, behind its own code; without it, ids.
-  const canReadModules = hasPermission(MODULES_READ_PERMISSION);
   const pager = useListPagination({ scope: 'i18n-translations', maxPageSize: MAX_PAGE_SIZE });
   const { resetPage, syncTotal } = pager;
   const { page, pageSize } = pager.query;
@@ -290,8 +287,9 @@ export function TranslationsPage(): ReactNode {
     };
   }, [canRead, language, surface, namespace, query, scope, filter, page, pageSize, reloadKey, syncTotal, t]);
 
+  // Module names — the editor's own route, behind translations:read (issue #2480).
   useEffect(() => {
-    if (!canRead || !canReadModules) return;
+    if (!canRead) return;
     let alive = true;
     listModuleNames()
       .then((names) => {
@@ -301,7 +299,7 @@ export function TranslationsPage(): ReactNode {
     return (): void => {
       alive = false;
     };
-  }, [canRead, canReadModules]);
+  }, [canRead]);
 
   // Channel names — for the editor's title and the channel an orphan belongs to — read
   // once, when a channel is first in view.

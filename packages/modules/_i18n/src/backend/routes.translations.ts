@@ -12,6 +12,7 @@ import {
   type TranslationRow,
   type TranslationScope,
   type TranslationScopeChannel,
+  type TranslationScopeModule,
   type TranslationSurface,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -34,6 +35,7 @@ import type { TranslationOverrideCommands } from './services/translation-overrid
  *   GET    /api/v1/admin/i18n/translations/entry            translations:read
  *   GET    /api/v1/admin/i18n/translations/summary          translations:read
  *   GET    /api/v1/admin/i18n/translations/channels         translations:read
+ *   GET    /api/v1/admin/i18n/translations/modules          translations:read
  *   PUT    /api/v1/admin/i18n/translations/override         translations:write
  *   DELETE /api/v1/admin/i18n/translations/override         translations:write
  *   POST   /api/v1/admin/i18n/translations/override/review  translations:write
@@ -64,6 +66,8 @@ export interface TranslationEditorDeps {
   readonly isChannelActive: (salesChannelId: string) => Promise<boolean>;
   /** Every sales channel, active or not, as the Scope picker shows it. */
   readonly listScopeChannels: () => Promise<TranslationScopeChannel[]>;
+  /** Every present module that ships a bundle, named in the reader's language. */
+  readonly listScopeModules: (language: string) => Promise<TranslationScopeModule[]>;
 }
 
 const BASE = '/api/v1/admin/i18n/translations';
@@ -151,6 +155,17 @@ export async function registerTranslationEditorRoutes(app: FastifyInstance, deps
     `${BASE}/channels`,
     { preHandler: read },
     async (): Promise<{ data: TranslationScopeChannel[] }> => ({ data: await deps.listScopeChannels() }),
+  );
+
+  // Issue #2480 — the module filter's display names. Served here under the
+  // editor's own read code: `GET /api/v1/admin/modules` needs
+  // `platform.modules.read`, which a translation-only role does not hold.
+  app.get(
+    `${BASE}/modules`,
+    { preHandler: read },
+    async (request): Promise<{ data: TranslationScopeModule[] }> => ({
+      data: await deps.listScopeModules(await request.responseLanguage()),
+    }),
   );
 
   // WP-7 — pull the storefront catalogue now. Not a Command (owner ruling):

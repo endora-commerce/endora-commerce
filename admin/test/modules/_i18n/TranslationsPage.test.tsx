@@ -67,7 +67,7 @@ const { TranslationsPage } = await import('../../../../packages/modules/_i18n/sr
 
 const EN = shippedCoreBundle('en');
 
-function renderPage(permissions: readonly string[] = ['translations:read', 'translations:write', 'platform.modules.read']): ReturnType<typeof renderWithSession> {
+function renderPage(permissions: readonly string[] = ['translations:read', 'translations:write']): ReturnType<typeof renderWithSession> {
   return renderWithSession(
     <MemoryRouter initialEntries={['/settings/translations']}>
       <TranslationsPage />
@@ -210,9 +210,10 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
     renderPage(['translations:read']);
     expect(await screen.findByRole('button', { name: 'View actions.submit.label' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit actions.submit.label' })).toBeNull();
-    // Without platform.modules.read the module filter falls back to ids.
-    await waitFor(() => expect(screen.getByRole('option', { name: 'quote_requests' })).toBeTruthy());
-    expect(moduleNamesSpy).not.toHaveBeenCalled();
+    // Module names come from the editor's own route (issue #2480), behind
+    // translations:read — no platform.modules.read required.
+    await waitFor(() => expect(moduleNamesSpy).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Quote requests' })).toBeTruthy());
   });
 
   it('marks an empty cell as missing for a screen reader', async () => {

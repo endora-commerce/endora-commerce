@@ -16,6 +16,7 @@ import {
   ImportTranslationsResponseSchema,
   ListTranslationLanguagesResponseSchema,
   ListTranslationScopeChannelsResponseSchema,
+  ListTranslationScopeModulesResponseSchema,
   ListTranslationsQuerySchema,
   ListTranslationsResponseSchema,
   PutTranslationOverrideBodySchema,
@@ -272,6 +273,19 @@ describe('summary and languages', () => {
     expect(ListTranslationScopeChannelsResponseSchema.safeParse({ data: [{ ...response.data[0], name: {} }] }).success).toBe(false);
     const { active: _active, ...withoutActive } = response.data[0]!;
     expect(ListTranslationScopeChannelsResponseSchema.safeParse({ data: [withoutActive] }).success).toBe(false);
+  });
+
+  it('scope modules: id and display name in the reader’s language', () => {
+    const response = {
+      data: [
+        { id: 'carts', name: 'Koszyki' },
+        { id: 'quote_requests', name: 'Zapytania ofertowe' },
+      ],
+    };
+    expect(ListTranslationScopeModulesResponseSchema.parse(response)).toEqual(response);
+    expect(ListTranslationScopeModulesResponseSchema.safeParse({ data: [{ id: '', name: 'x' }] }).success).toBe(false);
+    expect(ListTranslationScopeModulesResponseSchema.safeParse({ data: [{ id: 'carts', name: '' }] }).success).toBe(false);
+    expect(ListTranslationScopeModulesResponseSchema.safeParse({ data: [{ id: 'carts' }] }).success).toBe(false);
   });
 });
 

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   GetTranslationEntryResponseSchema,
   ListTranslationScopeChannelsResponseSchema,
+  ListTranslationScopeModulesResponseSchema,
   ListTranslationsResponseSchema,
   PutTranslationOverrideResponseSchema,
   TranslationSummaryResponseSchema,
@@ -220,6 +221,30 @@ describe('the translations editor API (spec 206 WP-3)', () => {
       expect((res.body['data'] as Array<{ id: string }>).map((channel) => channel.id)).toEqual(
         expect.arrayContaining([liveChannel, inactiveChannel]),
       );
+    });
+
+    it('refuses a role without translations:read', async () => {
+      expect((await call('GET', url, NO_ROLE)).status).toBe(403);
+    });
+  });
+
+  describe('the module filter’s names (issue #2480)', () => {
+    const url = `${BASE}/translations/modules`;
+
+    it('serves module display names to a role holding translations:read alone', async () => {
+      const res = await call('GET', url, READER);
+      expect(res.status).toBe(200);
+      const body = ListTranslationScopeModulesResponseSchema.parse(res.body);
+      const i18n = body.data.find((module) => module.id === '_i18n' || module.id === 'core');
+      const carts = body.data.find((module) => module.id === 'carts');
+      expect(i18n?.name).toBeTruthy();
+      expect(i18n!.name).not.toBe(i18n!.id);
+      expect(carts?.name).toBeTruthy();
+      expect(carts!.name).not.toBe('carts');
+      // Nothing beyond what the filter shows: id and name only.
+      for (const module of res.body['data'] as Array<Record<string, unknown>>) {
+        expect(Object.keys(module).sort()).toEqual(['id', 'name']);
+      }
     });
 
     it('refuses a role without translations:read', async () => {

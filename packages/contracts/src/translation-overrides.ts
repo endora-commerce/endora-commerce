@@ -311,6 +311,22 @@ export type TranslationScopeChannel = z.infer<typeof TranslationScopeChannelSche
 export const ListTranslationScopeChannelsResponseSchema = dataEnvelope(z.array(TranslationScopeChannelSchema));
 export type ListTranslationScopeChannelsResponse = z.infer<typeof ListTranslationScopeChannelsResponseSchema>;
 
+/**
+ * One module of the editor's module filter — `GET /api/v1/admin/i18n/translations/modules`,
+ * behind `translations:read` (issue #2480). Every present module that ships a
+ * translation bundle, as its `id` and its display `name` in the reader's
+ * language. No other module setting is served here: the platform modules list
+ * needs `platform.modules.read`, which a translation-only role does not hold.
+ */
+export const TranslationScopeModuleSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+});
+export type TranslationScopeModule = z.infer<typeof TranslationScopeModuleSchema>;
+
+export const ListTranslationScopeModulesResponseSchema = dataEnvelope(z.array(TranslationScopeModuleSchema));
+export type ListTranslationScopeModulesResponse = z.infer<typeof ListTranslationScopeModulesResponseSchema>;
+
 // ---------------------------------------------------------------------------
 // Storefront surface
 // ---------------------------------------------------------------------------

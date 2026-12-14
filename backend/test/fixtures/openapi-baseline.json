@@ -4145,6 +4145,15 @@
         }
       }
     },
+    "/api/v1/admin/i18n/translations/modules": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/i18n/translations/orphan": {
       "delete": {
         "responses": {

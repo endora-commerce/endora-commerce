@@ -2,9 +2,11 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
 import {
   LANGUAGE_CHANGED_EVENT,
+  LANGUAGE_FALLBACK,
   type AdminUserPreferencePort,
   type LanguageReadPort,
   type TranslationScopeChannel,
+  type TranslationScopeModule,
 } from '@endora-commerce/contracts';
 import {
   inProcessCaches,
@@ -522,6 +524,7 @@ export function registerModule(ctx: ModuleContext): void {
       isLanguageEnabled: (language) => translationLanguages.isEnabled(language),
       isChannelActive: (id) => isChannelActive(ctx, id),
       listScopeChannels: () => listScopeChannels(ctx),
+      listScopeModules: (language) => listScopeModules(ctx, language),
     });
     // Spec 206 WP-9 — its CSV export and import.
     await registerTranslationCsvRoutes(app, {
@@ -606,6 +609,35 @@ async function afterStorefrontCatalogueChange(ctx: ModuleContext): Promise<void>
 async function listScopeChannels(ctx: ModuleContext): Promise<TranslationScopeChannel[]> {
   const channels = await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').listAll();
   return channels.map(({ id, code, name, active }) => ({ id, code, name, active }));
+}
+
+/** Bundle key every module ships for its own display name (issue #1809). */
+const MODULE_NAME_KEY = 'module.name';
+
+/**
+ * Issue #2480 — every present module that ships a translation bundle, as the
+ * editor's module filter names it: id and display name in the reader's
+ * language. Read from this module's own snapshots and `translate`, so a role
+ * holding only `translations:read` needs no platform-modules permission.
+ */
+async function listScopeModules(ctx: ModuleContext, language: string): Promise<TranslationScopeModule[]> {
+  const { adminI18nService, translationSnapshotStore } = ctx.cradle<AdminI18nCradle>();
+  const english = await translationSnapshotStore.get(LANGUAGE_FALLBACK);
+  const ids = [...english.bundles.keys()].filter((id) => translationSnapshotStore.isNamespacePresent(id)).sort();
+  return Promise.all(ids.map(async (id) => ({ id, name: await moduleDisplayName(adminI18nService, id, language) })));
+}
+
+/** A module's `module.name` in `language`, then English, then the id. */
+async function moduleDisplayName(i18n: I18nService, moduleId: string, language: string): Promise<string> {
+  const isPlaceholder = (text: string): boolean =>
+    text === `${moduleId}.${MODULE_NAME_KEY}` || text === MODULE_NAME_KEY || text === '';
+  const localized = await i18n.translate(moduleId, MODULE_NAME_KEY, language);
+  if (!isPlaceholder(localized)) return localized;
+  if (language !== LANGUAGE_FALLBACK) {
+    const english = await i18n.translate(moduleId, MODULE_NAME_KEY, LANGUAGE_FALLBACK);
+    if (!isPlaceholder(english)) return english;
+  }
+  return moduleId;
 }
 
 /** Whether a sales channel exists and is active — the gated port, resolved per call (D-70). */

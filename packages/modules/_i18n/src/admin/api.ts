@@ -10,8 +10,8 @@
 import type { z } from 'zod';
 import type {
   ListTranslationScopeChannelsResponse,
+  ListTranslationScopeModulesResponse,
   ListTranslationsResponse,
-  ModuleListResponse,
   PutTranslationOverrideBody,
   PutTranslationOverrideResponseSchema,
   TranslationEntry,
@@ -91,13 +91,14 @@ export async function deleteTranslationOrphan(body: TranslationOverrideIdentity)
 }
 
 /**
- * Module display names by id — `GET /api/v1/admin/modules`, behind
- * `platform.modules.read` (the command-hooks screen's precedent). The caller
- * asks only for a holder of that code and shows ids otherwise.
+ * Module display names by id — `GET …/translations/modules`, behind
+ * `translations:read` (issue #2480). Same pattern as
+ * {@link listTranslationScopeChannels}: the platform modules list needs a code
+ * no translation role holds.
  */
 export async function listModuleNames(): Promise<Map<string, string>> {
-  const res = await apiClient.get<ModuleListResponse>('/api/v1/admin/modules');
-  return new Map(res.modules.map((module) => [module.id, module.name]));
+  const res = await apiClient.get<ListTranslationScopeModulesResponse>(`${BASE}/translations/modules`);
+  return new Map(res.data.map((module) => [module.id, module.name]));
 }
 
 /**
