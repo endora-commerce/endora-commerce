@@ -20,23 +20,7 @@
  * by running the check over the tree, never computed; re-measure the same way.
  */
 
-/** PR #2468 moves the newsletter content writes onto the Command Bus. */
-const NEWSLETTER = '#2468 — newsletter content writes run as Commands';
-
-/**
- * Issue #1382: the member profile PATCH and member DELETE already run a
- * Command through `customerAccountCommandPort` and then write a second row.
- */
-const ORGANIZATION_MEMBER_WRITES = '#1382 — the member route writes a second row beside its Command';
-
-/**
- * Issue #2470: the member create route's second row beside the Command's, the
- * invitation accept and the tax-id validation, and the routes file's `audit`
- * helper that the create route still calls.
- */
-const ORGANIZATION_SECOND_ROWS = '#2470 — organizations rows written by hand';
-
-/** The remaining sites, one checklist per module in issue #2474. */
+/** Every site drains under issue #2474, one checklist per module. */
 const TRACKING = '#2474 — hand-written audit sites, per module';
 
 export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
@@ -171,35 +155,6 @@ export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
   'packages/modules/mfa/src/backend/services/mfa-enrolment-service.ts:setup': TRACKING,
   'packages/modules/mfa/src/backend/services/social-identity-service.ts:signInAdmin': TRACKING,
   'packages/modules/mfa/src/backend/services/social-identity-service.ts:signInCustomer': TRACKING,
-  'packages/modules/newsletter/src/backend/services/automation.service.ts:#audit': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/automation.service.ts:activate': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/automation.service.ts:create': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/automation.service.ts:pause': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/automation.service.ts:update': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/campaign.service.ts:#audit': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/campaign.service.ts:cancel': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/campaign.service.ts:create': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/campaign.service.ts:send': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/campaign.service.ts:setGroup': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/campaign.service.ts:update': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/custom-field.service.ts:#audit': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/custom-field.service.ts:create': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/custom-field.service.ts:remove': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/custom-field.service.ts:update': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/email-block.service.ts:#audit': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/email-block.service.ts:create': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/email-block.service.ts:remove': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/email-block.service.ts:update': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/tag.service.ts:#audit': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/tag.service.ts:create': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/tag.service.ts:remove': NEWSLETTER,
-  'packages/modules/newsletter/src/backend/services/tag.service.ts:update': NEWSLETTER,
-  'packages/modules/organizations/src/backend/routes.admin.ts:DELETE /api/v1/admin/organizations/:id/members/:customerAccountId': ORGANIZATION_MEMBER_WRITES,
-  'packages/modules/organizations/src/backend/routes.admin.ts:PATCH /api/v1/admin/organizations/:id/members/:customerAccountId': ORGANIZATION_MEMBER_WRITES,
-  'packages/modules/organizations/src/backend/routes.admin.ts:POST /api/v1/admin/organizations/:id/members': ORGANIZATION_SECOND_ROWS,
-  'packages/modules/organizations/src/backend/routes.admin.ts:registerOrganizationsAdminRoutes': ORGANIZATION_SECOND_ROWS,
-  'packages/modules/organizations/src/backend/services/invitation-service.ts:acceptByToken': ORGANIZATION_SECOND_ROWS,
-  'packages/modules/organizations/src/backend/services/organization-tax-id-validation-service.ts:trigger': ORGANIZATION_SECOND_ROWS,
   'packages/modules/promotions/src/backend/services/coupon-service.ts:#audit': TRACKING,
   'packages/modules/promotions/src/backend/services/coupon-service.ts:setActiveBulk': TRACKING,
   'packages/modules/promotions/src/backend/services/promotion-rule-store.ts:#audit': TRACKING,
