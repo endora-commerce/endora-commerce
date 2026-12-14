@@ -8,6 +8,9 @@ import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { AuditLogService } from '@endora-commerce/platform/composition';
 
 import { CartAuditService } from '../../../../packages/modules/carts/src/backend/services/cart-audit-service.js';
+import { CARTS_AUDIT_KEYS } from '../../../../packages/modules/carts/src/backend/services/cart-audit-state.js';
+import { CART_AUDIT_ACTIONS } from '../../../../packages/modules/carts/src/backend/entities/cart-audit-entry.entity.js';
+import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 
 
 /**
@@ -126,5 +129,41 @@ describe('CartAuditService — dual-landing audit writer', () => {
     expect(platformRow.actorAdminUserId ?? null).toBeNull();
     expect(platformRow.impersonatedCustomerAccountId ?? null).toBeNull();
     expect(platformRow.action).toBe('cart.abandonment_swept');
+  });
+
+  it('lands every cart action in audit_log_entries with state codes only (#470)', async () => {
+    const em = db.em();
+    const cart = em.create(Cart, {
+      anonymousCartToken: `anon-sentinel-audit-${Date.now()}`,
+      salesChannelId: systemDefaultChannelId,
+    });
+    await em.persist(cart).flush();
+    const customer = '00000000-0000-4000-8000-000000470c11';
+
+    for (const action of CART_AUDIT_ACTIONS) {
+      await cartAudit.record({
+        cartId: cart.id,
+        actorType: 'customer',
+        actorId: customer,
+        action,
+        fromState: 'active',
+        toState: 'rejected',
+        reason: 'S470-REASON',
+        metadata: { quantity: 470470.47, note: 'S470-NOTE', sourceAnonTokenHash: 'S470-TOKEN' },
+      });
+    }
+
+    const rows = await em.find(AuditLogEntry, { objectType: 'cart', objectId: cart.id });
+    expect(rows.map((row) => row.action).sort()).toEqual(CART_AUDIT_ACTIONS.map((action) => `cart.${action}`).sort());
+    // The reason and the metadata stay on the cart-detail feed.
+    expect(await em.count(CartAuditEntry, { cartId: cart.id, reason: 'S470-REASON' })).toBe(CART_AUDIT_ACTIONS.length);
+    expectNoAuditValues(rows, [customer, 'S470-REASON', 'S470-NOTE', 'S470-TOKEN', 470470.47]);
+    for (const row of rows) {
+      expect(row.stateBefore).toEqual({ state: 'active' });
+      expect(row.stateAfter).toEqual({ state: 'rejected' });
+      for (const key of [...Object.keys(row.stateBefore ?? {}), ...Object.keys(row.stateAfter ?? {})]) {
+        expect(CARTS_AUDIT_KEYS.has(key), key).toBe(true);
+      }
+    }
   });
 });
