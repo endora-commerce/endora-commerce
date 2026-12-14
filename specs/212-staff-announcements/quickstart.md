@@ -13,6 +13,10 @@ pnpm run setup                            # db:fresh, then module:install --all 
 pnpm run dev
 ```
 
+The feature ships **switched off**: first open *Platform → Modules* (`/platform/modules`) as a
+platform admin and switch *Staff announcements* on. Before that, no sidebar row, palette action,
+Settings group or API exists for it.
+
 Create four administrators (`pnpm --filter backend run cli admin_users create …`):
 `manager@example.test` (role holding `staff_announcements:manage`), `rep1@` and `rep2@` (role
 `sales_representative`, which holds **no** `admin:read`), `other@` (a third role).
@@ -66,13 +70,8 @@ gone from the bell but still listed and openable in *My announcements*.
 
 ## 7. Erasure (FR-015b)
 
-```bash
-pnpm --filter backend run cli staff_announcements erase-recipient --email=rep1@example.test --dry-run
-pnpm --filter backend run cli staff_announcements erase-recipient --email=rep1@example.test
-```
-
-The report shows "Former staff member" without dates, counted in *No longer active*; the audit log
-has one `staff_announcement.recipient.erase_for_admin_user` entry with counts only.
+No way to start an erasure ships in v1 (FR-010). The erasure Command is covered by
+`backend/test/integration/staff_announcements/erasure.test.ts` only.
 
 ## 8. Off state (FR-022, FR-022a)
 
@@ -82,5 +81,5 @@ has one `staff_announcement.recipient.erase_for_admin_user` entry with counts on
    announcement entries gone from every bell (and from the unread count),
    `/api/v1/admin/staff-announcements` answers 503 `MODULE_DISABLED`. *Admin notifications* can now
    be switched off; switching announcements on while the bell is off is refused.
-3. Switch the bell, then announcements back on: everything returns, read records and unread bell
-   entries included.
+3. Switch the bell back on: announcements stay **off** (nothing switches them on by itself). Switch
+   announcements on: everything returns, read records and unread bell entries included.

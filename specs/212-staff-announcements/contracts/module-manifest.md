@@ -3,7 +3,7 @@
 **Package**: `packages/modules/staff_announcements` — `@endora-commerce/mod-staff-announcements`,
 `endora: { type: 'module', id: 'staff_announcements' }`. Layout per AGENTS.md § Repo map:
 `src/manifest.ts`, `src/backend/` (`index.ts` composition, `entities/`, `commands/`, `services/`,
-`routes/`, `domain/`, `cli/`), `src/migrations/`, `src/admin/`, `src/test-support/`, package-root
+`routes/`, `domain/`), `src/migrations/`, `src/admin/`, `src/test-support/`, package-root
 `i18n/` and `docs/`. Tests beside their subjects (`*.test.ts`); no `test/` directory. Package
 scaffolding (package.json exports `.`, `./backend`, `./migrations`, `./admin`, `./test-support`,
 `./tailwind.css`, `./package.json`; tsconfig, tsconfig.build, tsconfig.ui*, vitest config,
@@ -24,27 +24,19 @@ export const manifest = defineModuleManifest({
     moduleCode: 'staff_announcements',
     groups: [{ code: 'staff_announcements', name: 'Staff announcements' }],
     settings: [
-      { code: 'staff_announcements.enabled', valueType: 'boolean', defaultValue: true, groupCode: 'staff_announcements', name: 'Staff announcements enabled', description: '…' },
+      { code: 'staff_announcements.enabled', valueType: 'boolean', defaultValue: false, groupCode: 'staff_announcements', name: 'Staff announcements enabled', description: '…' },
       { code: 'staff_announcements.acknowledgement_required_default', valueType: 'boolean', defaultValue: false, groupCode: 'staff_announcements', name: 'Require acknowledgement by default', description: '…' },
     ],
   },
-  activation: { settingCode: 'staff_announcements.enabled', default: true },
+  activation: { settingCode: 'staff_announcements.enabled', default: false }, // ships off (FR-022)
   permissions: [
     { code: 'staff_announcements:manage', module: 'staff_announcements', label: 'Manage staff announcements and view their read reports' },
   ],
   errorCodes: [ /* the six STAFF_ANNOUNCEMENT_* codes, contracts/admin-api.md */ ],
-  erasureActions: ['staff_announcement.recipient.erase_for_admin_user'],
+  erasureActions: ['staff_announcement.recipient.erase_for_admin_user'], // no trigger in v1 (FR-010)
   actions: [ /* contracts/admin-ui.md §2 */ ],
 });
 
-export const cliCommands: ReadonlyArray<ModuleCliCommand<ModuleContext>> = [
-  {
-    name: 'erase-recipient',
-    summary: "Erase one staff member's announcement read records (audited).",
-    help: `usage: staff_announcements erase-recipient (--admin-user-id=<uuid> | --email=<address>) [--dry-run]`,
-    run: async (context) => (await import('./backend/cli/erase-recipient.js')).eraseRecipient(context),
-  },
-];
 ```
 
 Every port the module resolves is in `dependencies` (`check:port-dependencies`):

@@ -28,6 +28,10 @@ an unfinished task in the same phase.
     them — D-198 — so they are run locally and named in the MR description)
   - `ADM` = `pnpm --filter admin exec vitest run`
 - Never commit with an AI trailer; commit with `-s`.
+- **The module ships switched off** (FR-022). Every contract and integration file of Phases 5–11
+  and 15 switches it on in its setup with `switchOnStaffAnnouncements(h)` from
+  `backend/test/integration/staff_announcements/fixtures.ts` (T027a) — otherwise every route answers
+  503 `MODULE_DISABLED`.
 - **Every block leaves the pull request's `quality` job green.** A declaration lands in the same
   phase as what enforces it: the permission with its first gate (T034), the palette actions with
   the admin routes (T061), the docs page and the changeset as stubs in Phase 1 (T005), completed in
@@ -48,15 +52,15 @@ an unfinished task in the same phase.
   `dist`, `i18n`, `docs`, `tailwind.css`; vitest `name: 'mod-staff-announcements'`.
 - [ ] T002 Write the failing manifest test — `packages/modules/staff_announcements/src/backend/manifest.test.ts`:
   id, `dependencies` exactly `['admin_notifications','admin_roles','admin_users','auth','settings']`,
-  activation `{ settingCode: 'staff_announcements.enabled', default: true }`, setting
+  activation `{ settingCode: 'staff_announcements.enabled', default: false }` and the setting's
+  `defaultValue: false` (FR-022), setting
   `staff_announcements.acknowledgement_required_default` boolean default `false`, `erasureActions`,
-  `cliCommands[0].name === 'erase-recipient'`, `docs: { dir: 'docs' }` (permission: T034; actions:
+  no `cliCommands` export (FR-010), `docs: { dir: 'docs' }` (permission: T034; actions:
   T061 extend this test).
   Run: `MOD exec vitest run src/backend/manifest.test.ts`
 - [ ] T003 Write `packages/modules/staff_announcements/src/manifest.ts` per
   `contracts/module-manifest.md` §1 **without** `permissions`, `actions` and `errorCodes` (added by
-  T034, T061 and T011 with what enforces them; CLI body
-  file created as a stub returning exit code 2 "not implemented" until T057).
+  T034, T061 and T011 with what enforces them). No `cliCommands` (no erasure trigger in v1).
 - [ ] T004 [P] Seed the bundles `packages/modules/staff_announcements/i18n/en.json` and `pl.json`
   (flat maps): settings group/name/description keys (copy the key shapes from
   `packages/modules/admin_notifications/i18n/en.json`) and `notifications.published.title`
@@ -205,6 +209,11 @@ test/integration/admin_notifications/off-state.test.ts`; `BE test/unit/db/migrat
   `lazyPort<T>(ctx, '<literal>')` per use; `ctx.erasureGrant('staff_announcement.recipient.erase_for_admin_user')`;
   `ctx.routes` registering three empty route files `src/backend/routes/routes.{manage,report,inbox}.ts`.
 - [ ] T027 `pnpm --filter backend run composer:generate` (entities + migrations registries); commit.
+- [ ] T027a Test fixture `backend/test/integration/staff_announcements/fixtures.ts`:
+  `switchOnStaffAnnouncements(h)` (writes `staff_announcements.enabled = true` through the settings
+  API and waits for the presence refresh — precedent `setSetting` in
+  `backend/test/integration/related_payers/fixtures.ts`), plus `makeAdmin(h, { roleId, status })`,
+  `makeRole(h, codes)` and `publish(h, input)` helpers shared by Phases 5–11.
 
 **Verification**: `MOD exec vitest run src/backend/domain src/backend/services/audit-state.test.ts`;
 `BE test/unit/db/migrations-registry.test.ts test/unit/db/fk-dependency-drift.test.ts`;
@@ -235,7 +244,9 @@ entry, a member of another role does not.
   duplicates; inactive/deleted never recipients; zero-recipient publish allowed with
   `recipientCount: 0`; concurrent publish → one 200, one 409 `STAFF_ANNOUNCEMENT_NOT_DRAFT`; published
   title/body/audience/ack not editable (FR-016); audience label snapshot survives role rename/delete;
-  500-recipient publish completes in one transaction.
+  500-recipient publish completes in one transaction; A-3: an admin who joins the role after
+  publication is not a recipient (no bell entry, 404 on open); one who leaves the role after
+  publication stays a recipient, keeps `role_name_at_publication` and still sees and opens it.
   Run: `BE test/integration/staff_announcements/publish-delivery.test.ts` [PG]
 - [ ] T031 [P] [US1] Failing audit sentinel test —
   `packages/modules/staff_announcements/src/backend/commands/announcement-commands.audit.test.ts`
@@ -284,8 +295,10 @@ date recorded; ack-required stays unacknowledged until the action.
 - [ ] T037 [US2] Commands `open.command.ts`, `acknowledge.command.ts` in
   `packages/modules/staff_announcements/src/backend/commands/` (guarded `update … where first_read_at is null`,
   `skipAudit` on no change; open calls `markReadBySubjectWithin`; names-only audit state).
-- [ ] T038 [US2] `services/inbox-service.ts` (`open`, `acknowledge`, recipient row lookup by
-  `(announcement_id, admin_user_id)` with `status = 'published'`).
+- [ ] T038 [US2] `services/inbox-service.ts` (`open`, `acknowledge`). Look the recipient row up by
+  `(announcement_id, admin_user_id)` **without** a status filter, then decide by the
+  announcement's status: `withdrawn` → `open` 404 `NOT_FOUND` ("without a trace"), `acknowledge`
+  409 `STAFF_ANNOUNCEMENT_WITHDRAWN`; no row (non-recipient, draft, erased link) → 404 for both.
 - [ ] T039 [US2] Routes `POST /api/v1/admin/my-announcements/:id/open` and `/acknowledge` in
   `src/backend/routes/routes.inbox.ts`, `preHandler: requireAdmin()`.
 
@@ -397,32 +410,38 @@ entries push the announcement out of the bell; it is still listed and openable.
   the Command nulls the person's columns and sets `erased_at` on every row, removes their
   announcement bell entries, writes one audit entry with counts only (no entry when nothing to erase);
   report row becomes `former`, no dates, counted in recipients and noLongerActive even while the
-  person is still active (FR-015b); the erased person's open/ack → 404 and nothing recorded; the
+  person is still active (FR-015b); the erased person's `GET /my-announcements` no longer lists
+  those announcements and their bell holds no entry for them; open/ack → 404 and nothing recorded;
+  erasure after withdrawal: the withdrawn report's row becomes `former` and its totals still add
+  up (FR-017); authorship ids are untouched; the
   Command is refused without the erasure grant (`COMMAND_ERASURE_UNBOUND`); no HTTP route can erase
-  or edit a recipient row (FR-010).
+  or edit a recipient row, and the package declares no `cliCommands` (FR-010, no trigger in v1).
+  The Command is run through the composed `CommandBus` with the module's grant (via
+  `staffAnnouncementErasureService` from the test container).
   Run: `BE test/integration/staff_announcements/erasure.test.ts` [PG]
-- [ ] T054 [P] Failing unit test — `packages/modules/staff_announcements/src/backend/cli/erase-recipient.test.ts`
-  (argument parsing: exactly one of `--admin-user-id` / `--email`, `--dry-run`, unknown email
-  reported, exit codes).
-  Run: `MOD exec vitest run src/backend/cli/erase-recipient.test.ts`
+- ~~T054~~ removed (owner ruling H1: no erasure trigger in v1).
 - [ ] T055 [P] Failing off-state test — `backend/test/integration/staff_announcements/off-state.test.ts`
   using `withModuleOff` / `expectModuleAbsent` (`backend/test/helpers/off-state.ts`), both axes:
+  on a fresh install (no stored activation) the module is absent until switched on — routes 503,
+  setting group absent; after switching on: every route answers; then off again:
   every route 503 `MODULE_DISABLED`; no served palette action, nav entry or settings group; the
   setting not editable; announcement bell entries absent from list and unread count; re-enable
   restores rows, read records and unread bell entries; bell activation off refused with 409
   `MODULE_DEPENDENTS_PRESENT` and `details.blockedBy: ['staff_announcements']`; announcements
   activation on refused while the bell is off
-  (`MODULE_DEPENDENCIES_ABSENT`); `module:disable admin_notifications --cascade` disables
-  announcements too.
+  (`MODULE_DEPENDENCIES_ABSENT`); switching the bell back on leaves announcements off;
+  `module:disable admin_notifications --cascade` disables announcements too. (Palette and nav
+  absence are asserted again in T079/T058 once T061 has declared them — here they would pass
+  vacuously.)
   Run: `BE test/integration/staff_announcements/off-state.test.ts` [PG]
 - [ ] T056 Command `erase-recipient.command.ts` in `src/backend/commands/` (declared erasure, carries
-  the grant, objectType `admin_user`) and `services/erasure-service.ts` (closes over the grant).
-- [ ] T057 CLI body `packages/modules/staff_announcements/src/backend/cli/erase-recipient.ts`
-  (resolves the erasure service from `ctx.cradle`, `adminUserReadPort` via `lazyPort`, runs under
-  `enterSystemScope(…)`; `--dry-run` reports counts only).
+  the grant, objectType `admin_user`) and `services/erasure-service.ts` (closes over the grant, runs
+  the Command under a system scope). Registered in the container; **no** trigger (no route, no CLI,
+  no subscriber) in v1.
+- ~~T057~~ removed (owner ruling H1: no erasure trigger in v1).
 
 **Verification**: `BE test/integration/staff_announcements/erasure.test.ts test/integration/staff_announcements/off-state.test.ts`;
-`MOD exec vitest run src/backend/cli`; `pnpm --filter backend run check:entry-presence`;
+`pnpm --filter backend run check:entry-presence`;
 `pnpm --filter backend run check:subscribe-seam`; `pnpm --filter backend run check:port-catches`.
 
 ### ✅ Review checkpoint A — backend block (after Phase 11)
@@ -440,7 +459,9 @@ transaction boundaries of publish/withdraw/erase. Fix before the UI block starts
 **Goal**: contributions registered; authors can list, compose, save, publish.
 
 - [ ] T058 [P] [US1] Failing contribution test — `packages/modules/staff_announcements/src/admin/index.test.ts`
-  (routes, gates, nav sections/icons, static before `/:id`, factories are dynamic imports).
+  (routes, gates, nav sections/icons, static before `/:id`, factories are dynamic imports); and
+  extend `backend/test/integration/staff_announcements/off-state.test.ts` (T055) with nav-entry
+  and palette-action absence while off, presence after switching on, now that T061 declares them.
   Run: `MOD exec vitest run src/admin/index.test.ts`
 - [ ] T059 [P] [US1] Failing component tests — `admin/test/modules/staff_announcements/editor.test.tsx`
   (new form pre-fills the switch from `/form-defaults` on and off — US4 AS-1; audience radio/role
@@ -525,8 +546,12 @@ screen, link rendering safety, quickstart §1–§6 walked on a dev instance.
 
 - [ ] T075 [P] Documentation page (en) — `packages/modules/staff_announcements/docs/staff-announcements.md`
   (front matter `title`, `description`; authoring, recipients, acknowledgement and its Settings
-  default, the report and its totals, who can see what, withdrawal, erasure CLI, switching off and
-  the bell dependency; no relative links to sibling modules or the site tree — FR-023).
+  default, the report and its totals, who can see what, withdrawal; switching the feature **on**
+  (it ships off, also on upgrade) and the bell dependency (bell off refused while on; on refused
+  while the bell is off); what an erasure removes (read/ack dates, role at publication, the link —
+  the person loses those announcements) and what it does not (authorship, the platform audit log
+  under its own retention), and that no way to start an erasure ships in v1; no relative links to
+  sibling modules or the site tree — FR-023).
 - [ ] T076 Polish page — `docs/i18n/pl/docusaurus-plugin-content-docs/current/modules/staff-announcements.md`
   (headings keep the English ids, `{#…}`), then `pnpm --filter backend run docs:translations:pin
   packages/modules/staff_announcements/docs/staff-announcements.md` →
@@ -539,8 +564,8 @@ screen, link rendering safety, quickstart §1–§6 walked on a dev instance.
   `UPDATE_OPENAPI_BASELINE=1 pnpm --filter backend exec vitest run test/contract/kernel/openapi-baseline.test.ts`
   and review the fixture diff (`backend/test/fixtures/openapi-baseline.json`).
 - [ ] T079 [P] Palette contract test — `backend/test/contract/staff_announcements/palette-actions.test.ts`
-  (three actions served to a manager; only `open-my-announcements` to a role without `manage`; none
-  while off) — precedent `backend/test/contract/tasks/palette-actions.test.ts`.
+  (by default — module off — no action is served to anyone; after switching it on: three actions
+  to a manager, only `open-my-announcements` to a role without `manage`; none after switching off) — precedent `backend/test/contract/tasks/palette-actions.test.ts`.
   Run: `BE test/contract/staff_announcements/palette-actions.test.ts` [PG]
 - [ ] T080 Run the estate's checks and fix findings (never widen a band or add a ledger entry a
   declaration would answer).
@@ -605,7 +630,7 @@ rebased, then regenerated.
 | FR-002a | `staff-announcements.test.ts` (union), `publish-delivery.test.ts` (audience snapshot) |
 | FR-005, FR-006 | `publish-delivery.test.ts`, `read-acknowledge.test.ts`, `admin-api.test.ts` |
 | FR-007, FR-008, FR-009 | `read-acknowledge.test.ts`, `my-announcement.test.tsx` |
-| FR-010, FR-015b | `erasure.test.ts`, `cli/erase-recipient.test.ts`, `domain/report.test.ts` |
+| FR-010, FR-015b | `erasure.test.ts`, `manifest.test.ts` (no `cliCommands`), `domain/report.test.ts` |
 | FR-011 | `inbox.test.ts`, `my-announcements.test.tsx` |
 | FR-012 | `acknowledgement-default.test.ts`, `editor.test.tsx`, `manifest.test.ts` |
 | FR-013, FR-014 | `domain/report.test.ts`, `report.test.ts`, `report.test.tsx` |
@@ -614,7 +639,7 @@ rebased, then regenerated.
 | FR-019 | `permission-inventory.test.ts`, `palette-actions.test.ts`, `palette-coverage.test.ts`, `index.test.ts` |
 | FR-020 | `announcement-commands.audit.test.ts`, `lifecycle.test.ts` |
 | FR-021 | `registered-bundles-shape.test.ts`, component tests (bundle keys) |
-| FR-022, FR-022a | `off-state.test.ts`, `source-module-presence.test.ts` |
+| FR-022, FR-022a | `off-state.test.ts` (incl. default off), `manifest.test.ts`, `palette-actions.test.ts`, `source-module-presence.test.ts` |
 | FR-023 | `check:module-docs`, `check:docs-translations`, docs build |
 | SC-004 | `perf/staff_announcements/report-500.perf.test.ts` |
 

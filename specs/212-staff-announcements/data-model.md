@@ -116,7 +116,7 @@ Check constraints:
 | `recipient.open` | `first_read_at` where null | announcement `published`; row of the caller; not erased |
 | `recipient.acknowledge` | `acknowledged_at` where null (+ `first_read_at` where null) | `requires_acknowledgement`; `published`; row of the caller; not erased |
 | `withdraw` | `inactive_at_withdrawal` | announcement `published`, locked |
-| `recipient.erase_for_admin_user` | nulls the personal columns, sets `erased_at` | declared erasure, CLI only |
+| `recipient.erase_for_admin_user` | nulls the personal columns, sets `erased_at` | declared erasure; no trigger in v1 (tests run it through the bus) |
 
 No route updates or deletes a recipient row otherwise; there is no admin-panel write to these rows.
 
@@ -143,7 +143,7 @@ invariant `done + outstanding + noLongerActive = recipients`.
 
 | Code | Type | Scope | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `staff_announcements.enabled` | boolean | platform-wide | `true` | the module's activation control (Principle XVII) |
+| `staff_announcements.enabled` | boolean | platform-wide | `false` | the module's activation control (Principle XVII); off on fresh and upgraded instances |
 | `staff_announcements.acknowledgement_required_default` | boolean | platform-wide | `false` | pre-fills a new announcement's switch (FR-012) |
 
 Group: `staff_announcements` ("Staff announcements").
@@ -175,8 +175,8 @@ Nothing is back-filled; existing rows keep `null` and are shown exactly as befor
 | `staff_announcement.delete` | same | `{ status, version }` / null |
 | `staff_announcement.publish` | same | `{ status, version }` / `{ status, publishedAt, recipientCount, requiresAcknowledgement, audienceKinds, roleIds, version }` |
 | `staff_announcement.withdraw` | same | `{ status }` / `{ status, withdrawnAt, version }` |
-| `staff_announcement.recipient.open` | same | null / `{ recipientId, firstReadAt }` (`skipAudit` on a re-open) |
-| `staff_announcement.recipient.acknowledge` | same | null / `{ recipientId, firstReadAt, acknowledgedAt }` (`skipAudit` when already acknowledged) |
+| `staff_announcement.recipient.open` | same | null / `{ firstReadAt }` (`skipAudit` on a re-open) |
+| `staff_announcement.recipient.acknowledge` | same | null / `{ firstReadAt, acknowledgedAt }` (`skipAudit` when already acknowledged) |
 | `staff_announcement.recipient.erase_for_admin_user` | `admin_user` / admin id | null / `{ erasedRecipientRows, removedBellEntries }` (`skipAudit` when 0 rows) |
 
 `STAFF_ANNOUNCEMENTS_AUDIT_KEYS` lists every key above; titles, bodies, names and role names are

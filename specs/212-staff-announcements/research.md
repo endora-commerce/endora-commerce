@@ -3,8 +3,9 @@
 **Feature**: `specs/212-staff-announcements/` | **Date**: 2026-12-14
 
 Every decision is written as decision → rationale → alternatives rejected. Paths are real and were
-read while planning. Nothing here is left `NEEDS CLARIFICATION`; the open product questions are in
-`plan.md` § *Spec observations for the product-owner*.
+read while planning. Nothing here is left `NEEDS CLARIFICATION`; the product questions raised by
+analyze are settled by the owner's rulings of 2026-12-14 (spec.md, analyze session) and listed in
+`plan.md` § *Resolved product decisions*.
 
 ---
 
@@ -57,9 +58,12 @@ half-executing.
 - *`refuses-without`*: meant for a dependent that is non-deactivatable; ours is deactivatable, and a
   binding edge expresses "requires" in the one place the lifecycle reads.
 
-**Consequence to tell the PO**: with announcements on, the operator can no longer switch the bell off
-directly — the refusal names `staff_announcements`; they switch announcements off first (or use the
-CLI `--cascade`). This is the platform's standard behaviour, not a design choice of this feature.
+**Consequence (decided, FR-022a as ruled 2026-12-14)**: with announcements on, switching the bell off
+is refused, naming `staff_announcements` (the CLI `--cascade` disables dependents first);
+switching announcements on is refused while the bell is off; switching the bell back on does not
+switch announcements on. With the module shipping **off** (R-17), a fresh or upgraded instance
+never blocks the bell until an operator deliberately switches announcements on — the binding edge
+only bites once the feature is in use.
 
 **Relaxing later (A-6)**: moving the edge to `nonBindingDependencies` (`degrades-without`) and adding
 an own unread badge needs no data migration — the announcement data never reads bell rows (R-4).
@@ -239,10 +243,11 @@ names them.
 `check:command-coverage --strict` fails a module write that runs no Command. The acknowledgement has
 evidentiary weight; an audit entry is its natural witness.
 
-**Consequence (flagged to the PO)**: the platform audit log then holds one entry per read and per
-acknowledgement, attributed to the reader. The erasure Command (R-10) erases the module's records;
-it does not redact `audit_log_entries`, which has its own retention. If the legal obligation behind
-FR-015b also covers the audit log, that is a platform-wide staff-erasure question outside this spec.
+**Consequence (decided, FR-015b as ruled 2026-12-14)**: the platform audit log holds one entry per
+read and per acknowledgement, attributed to the reader, and keeps them under its own retention, as
+for every existing erasure. The erasure Command (R-10) erases this module's records only. The
+documentation page says so (FR-023). The open/acknowledge audit state carries no `recipientId`
+(the actor and the announcement id already identify it; `data-model.md` §6).
 
 **Alternative rejected**: *`skipAudit` on every read and acknowledgement* (as the bell treats its
 read state, `command-coverage-ignore`) — keeps personal data in one erasable table, but silently
@@ -287,13 +292,12 @@ at publication* — see R-5.
 
 ---
 
-## R-10 Erasure: a declared erasure Command, triggered by an operator CLI command
+## R-10 Erasure: a declared erasure Command, with no trigger in v1
 
 **Finding**: the four `erasureActions` in the tree (`forms`, `newsletter`, `organizations`,
 `returns`) all hang off customer-account anonymisation (`customer_account.anonymized.v1`). There is
 **no** admin-user erasure or anonymisation event (`packages/modules/admin_users/src` publishes none).
-The spec's "audited erasure path" therefore does not exist for staff yet; this feature owns its
-trigger.
+The owner ruled (2026-12-14, FR-010) that no trigger ships in v1.
 
 **Decision**:
 - Command `staff_announcement.recipient.erase_for_admin_user`, listed in the manifest's
@@ -304,19 +308,20 @@ trigger.
   `acknowledged_at`, `role_id_at_publication`, `role_name_at_publication` set to null, `erased_at`
   set; then `adminNotificationRecordPort.removeBySubjectWithin(em, { subjectType:
   'staff_announcement', targetAdminUserId })` in the same transaction.
-- Trigger: a manifest `cliCommands` entry, `staff_announcements erase-recipient
-  --admin-user-id=<uuid> | --email=<address> [--dry-run]`, body in
-  `src/backend/cli/erase-recipient.ts` (precedent `admin_users unlock`). It runs the Command under
-  `enterSystemScope('staff_announcements: erase one recipient's records')`. It is reachable from a
-  shell on the instance only — FR-010 forbids removal "through the admin panel".
+- Trigger: **none in v1** (FR-010). The Command and `services/erasure-service.ts` (which closes over
+  the grant and runs the Command under a system scope) exist so a trigger — an event subscriber, a
+  retention worker or an operator command — can be added with the deferred retention decision
+  (FR-015b) without redesign. Tests run the Command through the composed bus.
+- Not erased: authorship/publisher/withdrawer ids on the announcement, and the platform audit log
+  (R-8).
 
-**Consequence (flagged to the PO)**: severing the link is what makes the row anonymous; a
-still-employed person whose records were erased is no longer a recipient of those announcements:
-they vanish from their list and bell, and opening a stale link answers 404. "Re-opening records
-nothing new" holds trivially. The spec's wording implies the person can still open it.
+**Consequence (decided, FR-015b as ruled 2026-12-14)**: severing the link is what makes the row
+anonymous; a still-employed person whose records were erased no longer sees those announcements:
+they vanish from their list and bell, opening one answers 404 ("not available"), and nothing is
+recorded.
 
 **Alternatives rejected**: *Keep `admin_user_id` and anonymise only in presentation* — not an
-erasure. *An admin-panel button* — FR-010. *Automatic erasure on admin-user deletion* — admin users
+erasure. *An admin-panel button or a shell command in v1* — FR-010 as ruled. *Automatic erasure on admin-user deletion* — admin users
 are soft-deleted and no event exists; and the retention rule is deferred (FR-015b).
 
 ---
@@ -353,8 +358,8 @@ draft is created without an explicit value; a draft always stores its own value 
 visible and editable while announcements is off. The author may hold no `settings:read`, hence the
 own route.
 
-**Wording note for the PO**: "the default belongs to the settings module" is read as "stored in and
-edited from Settings", not "declared by `packages/modules/settings`".
+**Settled (FR-012 as amended 2026-12-14)**: the setting is part of this feature, managed on the
+Settings screen, and neither shown nor editable while the feature is off.
 
 **Alternative rejected**: *declare it in `packages/modules/settings/src/manifest.ts`* — violates XVII
 off-state and couples a core module to a feature.
@@ -433,12 +438,15 @@ destinations and the landing route need an action, which these three provide).
 
 ## R-17 Activation default
 
-**Decision**: `activation: { settingCode: 'staff_announcements.enabled', default: true }`, matching
-`forms`, `tasks`, `crm`. Off is non-destructive (no hooks, no deletes).
+**Decision (owner ruling 2026-12-14, FR-022)**: `activation: { settingCode:
+'staff_announcements.enabled', default: false }` and the setting's `defaultValue: false` (precedent
+`related_payers`). On upgrade no activation value is stored, so the effective state resolves to the
+manifest default — off — and nothing appears in any sidebar, palette, Settings group or bell until
+the operator switches it on in `/platform/modules` (refused while the bell is off, R-2). Off is
+non-destructive (no hooks, no deletes).
 
-**Alternative considered**: `default: false` (as `related_payers`) to keep the new *My announcements*
-row out of every sidebar on upgrade. Rejected for now: the row is empty-state only, and the
-customer asked for the capability; the PO may flip it with one line.
+**Alternative rejected**: `default: true` (as `forms`, `tasks`, `crm`) — puts *My announcements* in
+every admin's sidebar on upgrade; ruled out by the owner.
 
 ---
 

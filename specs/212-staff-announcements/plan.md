@@ -1,8 +1,8 @@
 # Implementation Plan: Staff announcements with read confirmation
 
 **Branch**: `feat/212-staff-announcements` | **Date**: 2026-12-14 | **Spec**: [spec.md](./spec.md)
-**Input**: Feature specification from `specs/212-staff-announcements/spec.md` (clarify complete,
-2026-12-14)
+**Input**: Feature specification from `specs/212-staff-announcements/spec.md` (clarify and
+analyze complete, 2026-12-14; owner rulings H1–H4 in its analyze session)
 
 ## Summary
 
@@ -58,17 +58,19 @@ AGENTS.md's summary for the rest. Verdict: **PASS**, no violation to justify.*
 | XIV Extensibility | N/A | No "add a field" requirement. |
 | XV Core / overlay | PASS | Core module; no overlay; bell change is the owner's additive change. |
 | XVI Palette | PASS | Three actions covering the landing and both sidebar destinations; the two management actions carry `staff_announcements:manage`; `open-my-announcements` carries none because its surface is gated by sign-in only (precedent `mfa:open-security`), so it never advertises a 403. |
-| XVII Toggleable (NN) | PASS | Own activation setting; routes via `ctx.routes`; admin surfaces from the enabled-set; bell entries hidden while off via `source_module_id` (R-7); bell is a binding dependency, so "bell off" is refused/cascaded by the platform (R-2); off-state tests for both axes. |
+| XVII Toggleable (NN) | PASS | Own activation setting, default **off** (FR-022); routes via `ctx.routes`; admin surfaces from the enabled-set; bell entries hidden while off via `source_module_id` (R-7); bell is a binding dependency, so "bell off" is refused/cascaded by the platform (R-2); off-state tests for both axes. |
 
 ## Architecture
 
 - **Module**: `packages/modules/staff_announcements` (new), id `staff_announcements`, dependencies
-  `admin_notifications`, `admin_roles`, `admin_users`, `auth`, `settings`.
+  `admin_notifications`, `admin_roles`, `admin_users`, `auth`, `settings`; ships **switched off**
+  (activation default `false`, FR-022).
 - **Tables**: `staff_announcements`, `staff_announcement_audience_entries` (kind + ref, FR-002a),
   `staff_announcement_recipients` (one row per recipient = the read record; nulled + `erased_at` on
   erasure) — `data-model.md`.
 - **Writes**: eight Commands — create / update / delete (draft), publish, withdraw, recipient.open,
-  recipient.acknowledge, recipient.erase_for_admin_user (declared erasure, CLI-triggered).
+  recipient.acknowledge, recipient.erase_for_admin_user (declared erasure; no trigger ships in v1,
+  FR-010).
 - **Routes**: management + report under `/api/v1/admin/staff-announcements` (`manage`; report
   through a separable `requireAdminAny` gate), recipient side under `/api/v1/admin/my-announcements`
   (signed-in only) — `contracts/admin-api.md`.
@@ -124,11 +126,10 @@ packages/modules/staff_announcements/    # new package
     │   ├── index.ts                     # registerModule, entities
     │   ├── manifest.test.ts
     │   ├── entities/{staff-announcement,staff-announcement-audience-entry,staff-announcement-recipient}.entity.ts
-    │   ├── domain/{audience,report,body-limits}.ts (+ .test.ts)
+    │   ├── domain/{audience,report}.ts (+ .test.ts)   # limits live in contracts
     │   ├── commands/{create,update,delete,publish,withdraw,open,acknowledge,erase-recipient}.command.ts
     │   ├── services/{announcement-service,inbox-service,report-service,erasure-service,audit-state}.ts
-    │   ├── routes/{routes.manage,routes.report,routes.inbox}.ts
-    │   └── cli/erase-recipient.ts (+ .test.ts)
+    │   └── routes/{routes.manage,routes.report,routes.inbox}.ts
     └── admin/
         ├── index.ts (+ index.test.ts)
         ├── api.ts
@@ -144,12 +145,14 @@ packages/modules/admin_notifications/    # foreign-module change (owner: admin_n
 └── CHANGELOG via changeset
 
 admin/src/lib/admin-actions/icon-map.ts  # +Megaphone
+admin/test/modules/staff_announcements/{editor,list,announcement-body,my-announcement,
+                                       my-announcements,report,detail}.test.tsx
 admin/package.json, backend/package.json # +workspace dependency
 backend/src/*.generated.ts, backend/src/db/*.generated.ts, admin/src/modules.generated.ts  # regenerated
 backend/test/
 ├── contract/staff_announcements/{admin-api,permissions,palette-actions}.test.ts
-├── integration/staff_announcements/{publish-delivery,read-acknowledge,report,acknowledgement-default,
-│                                    inbox,lifecycle,erasure,off-state}.test.ts
+├── integration/staff_announcements/{fixtures.ts,publish-delivery,read-acknowledge,report,
+│                                    acknowledgement-default,inbox,lifecycle,erasure,off-state}.test.ts
 ├── integration/admin_notifications/{source-module-presence,subject-methods}.test.ts
 ├── perf/staff_announcements/report-500.perf.test.ts
 └── fixtures/openapi-baseline.json       # regenerated
@@ -171,42 +174,38 @@ module, recorded for review:
 | Bell `source_module_id` + presence filter (R-7) | FR-022 "no announcement entries in bells" while off, restored on re-enable; no hook may run on deactivation | parsing `kind` prefixes is false for existing kinds; leaving entries visible breaks XVII (NN) |
 | Two `*Within` methods on the bell port (R-6) | withdrawal "without a trace" and erasure must remove bell rows in the same transaction | writing the bell's table from this module breaks Principle I and `check:module-boundary` R2 |
 
-## Spec observations for the product-owner
+## Resolved product decisions (analyze session 2026-12-14, spec.md)
 
-None blocks implementation; each is built as stated in research and listed for `speckit.analyze`.
+Every observation raised before analyze is settled in the spec; the plan builds to these rulings.
 
-1. **Bell switch becomes blocked (FR-022a, R-2).** With announcements on, switching the bell off is
-   refused, naming `staff_announcements`; the operator switches announcements off first (or CLI
-   `--cascade`). The spec's "while the bell module is switched off" therefore only occurs after
-   announcements is off — the requirement holds, but the operator experience is "refused", not
-   "announcements go away by themselves".
-2. **Erasure trigger does not exist yet (FR-010, FR-015b, R-10).** There is no staff/admin-user
-   erasure event in the platform; all existing erasure Commands follow customer-account
-   anonymisation. The plan adds an operator CLI command as the trigger. Confirm that a shell-only
-   trigger is acceptable, or say who should be able to start an erasure.
-3. **Erased but still employed (FR-015b, R-10).** Erasing severs the person↔announcement link, so a
-   still-employed erased person no longer sees those announcements at all (list, bell, page answer
-   "not available"). The spec's "if they open it again nothing is recorded" implies they still can
-   open it. Confirm.
-4. **Audit log keeps reads and acknowledgements (R-8).** Read and acknowledge are audited Commands
-   (Principle XIII), so `audit_log_entries` holds who read/acknowledged what and when, attributed to
-   the reader; the erasure does not redact the audit log. If FR-015b's obligation covers the audit
-   log, that is a platform-wide question beyond this spec; the alternative (no audit entry for
-   reads/acks) needs an owner decision against XIII.
-5. **"Frozen" withdrawn report (FR-017, R-9).** Built literally: account activity is snapshotted at
-   withdrawal, so later deactivations do not move a withdrawn report's figures. Names stay live and
-   an erasure after withdrawal still anonymises the row.
-6. **Authorship adds nothing in v1 (FR-015).** With report access = "manage", the author clause is
-   implied; FR-015's value is only that authorship never grants access, which the design keeps.
-7. **"The default belongs to the settings module" (FR-012, R-12)** is built as "stored in and edited
-   from Settings", declared by the announcements module (so it disappears with the module when off).
-   Confirm the reading.
-8. **Withdrawn vs. stale acknowledge.** Opening a withdrawn announcement answers "not available"
-   (FR-017 "without a trace"), while acknowledging it from a stale screen answers "was withdrawn"
-   (edge case). Both are as specified; noting that the two messages differ on purpose.
-9. **Limits (edge case "very long body")**: title ≤ 200, body ≤ 20 000 characters.
-10. **Inbox in every sidebar (R-17)**: activation default `true` puts *My announcements* in every
-   admin's sidebar after upgrade. Say if the factory default should be off.
+1. **Bell switch (FR-022a, R-2) — decided.** With announcements on, switching the bell off is
+   refused, naming `staff_announcements`; switching announcements on is refused while the bell is
+   off; switching the bell back on does not switch announcements on. All three are the platform's
+   standard refusals for a binding dependency.
+2. **Erasure trigger (FR-010, R-10) — decided: no trigger in v1.** The erasure Command is declared
+   (`erasureActions`, `ctx.erasureGrant`) and exercised by tests only; no admin-panel action and no
+   shell command ships. A trigger is added with the deferred retention decision (FR-015b).
+3. **Erased but still employed (FR-015b, R-10) — decided.** Erasure severs the link: the person no
+   longer sees those announcements (list, bell, page answers "not available"); nothing is recorded.
+4. **Audit log (FR-015b, R-8) — decided.** Read and acknowledge stay audited Commands; the platform
+   audit log keeps those entries under its own retention; the docs say so (FR-023).
+5. **"Frozen" withdrawn report (FR-017, R-9)** — figures and states frozen via
+   `inactive_at_withdrawal`; names live; erasure still applies after withdrawal.
+6. **Authorship (FR-015)** — never grants access; report access = `staff_announcements:manage`.
+7. **Acknowledgement default (FR-012, R-12)** — declared by this module, edited on the Settings
+   screen, absent while the module is off.
+8. **Withdrawn vs. stale acknowledge** — open → 404 "not available"; acknowledge → 409
+   `STAFF_ANNOUNCEMENT_WITHDRAWN`.
+9. **Limits** — title ≤ 200, body ≤ 20 000 characters (contracts constants).
+10. **Activation default (FR-022, R-17) — decided: off**, also on upgrade (no stored value resolves
+    to the manifest default `false`).
+
+## Follow-ups (out of scope)
+
+- **Other bell writers and `sourceModuleId` (R-7)**: only this module passes `sourceModuleId`; the
+  other modules writing bell entries (`tasks`, `crm`, `organizations`, `quote_requests`, …) still
+  leave their entries visible while they are switched off. Converting them is a separate change.
+- **Erasure trigger**: added with the retention decision (FR-015b).
 
 ## Risks and open technical decisions
 
@@ -223,12 +222,15 @@ None blocks implementation; each is built as stated in research and listed for `
   per-admin query; no new index needed for it.
 - **Unread state hidden while off**: `markAllRead` skips hidden rows by design; verify the bell's
   unread badge does not count them (tested).
+- **Module off by default in tests**: every contract/integration file switches the module on in
+  its setup (`backend/test/integration/staff_announcements/fixtures.ts`, T027a), or it gets 503s;
+  checks that read only *present* modules (palette, permission inventory's grantable set) see the
+  module only when a test switches it on.
 - **Generated artefacts**: composition, manifest index, entities and migration registries, admin
   module registry, docs sidebar, package manifests and lockfile must be regenerated in the same MR
   (AGENTS.md trap 5).
 
 ## Handoff
 
-Next: `speckit.analyze` by the product-owner against this plan, `research.md`, `data-model.md`,
-`contracts/` and `tasks.md`, with the ten observations above. Not ready for implement until analyze
-is clean.
+Analyze findings and owner rulings H1–H4 are applied. Next: the product-owner confirms analyze is
+clean on this revision; then implement in the builder blocks of `tasks.md`.
