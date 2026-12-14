@@ -7,6 +7,7 @@ import type {
   OrderRecord,
   SupportedLanguage,
 } from '@endora-commerce/contracts';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { describe, expect, it } from 'vitest';
 
@@ -49,6 +50,28 @@ function recordingEm(): { emFactory: () => EntityManager; lines: Array<Record<st
     transactional: async <T>(cb: (t: unknown) => Promise<T>): Promise<T> => cb(tx),
   } as unknown as EntityManager;
   return { emFactory: () => em, lines };
+}
+
+/**
+ * Runs an issuance Command on the fake entity manager's transaction, as the
+ * Command Bus does since issue #2474, with no operator in scope. What the
+ * Command would record is kept in `recorded`.
+ */
+function transactionalRunner(
+  emFactory: () => EntityManager,
+  recorded: Array<Record<string, unknown>> = [],
+): Pick<CommandBus, 'run'> {
+  return {
+    run: <T>(command: Command<T>): Promise<T> =>
+      emFactory().transactional(async (em) => {
+        const outcome = await command.run({
+          em,
+          actor: { actorAdminUserId: null, impersonatedCustomerAccountId: null, kind: 'system' },
+        });
+        if (!outcome.skipAudit) recorded.push({ action: command.action, objectId: command.objectId, stateAfter: outcome.after ?? null });
+        return outcome.result;
+      }),
+  };
 }
 
 const order = {
@@ -110,7 +133,7 @@ async function issuedLines(prose: ConstructorParameters<typeof InvoiceService>[1
         country: 'PL',
       }),
     } as unknown as ConstructorParameters<typeof InvoiceService>[3],
-    undefined,
+    transactionalRunner(emFactory),
     undefined,
     undefined,
     undefined,

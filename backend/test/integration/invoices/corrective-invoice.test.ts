@@ -29,6 +29,7 @@ import {
  * assertion these tests were always making; before the move it was true for free.
  */
 import { CorrectiveInvoiceProvider } from '../../../../packages/modules/invoices/dist/backend/services/corrective-invoice.js';
+import { invoicesTestCommandBus } from '../../helpers/invoices-command-bus.js';
 
 import {
   InvoiceNumberGenerator,
@@ -79,6 +80,7 @@ describe('invoices — corrective invoice from a return (US3)', () => {
     provider = new CorrectiveInvoiceProvider(
       h.em,
       () => new InvoiceNumberGenerator(createSettingsPatternResolver(h.settings.settingsService)),
+      invoicesTestCommandBus(h),
     );
   });
   afterAll(async () => {
