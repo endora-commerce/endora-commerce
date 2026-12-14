@@ -694,8 +694,10 @@ liczą, a nie zawierają żadnej kwoty ani wolnego tekstu: `return.settled` zapi
 rozliczenia, walutę, stan rozliczenia i wynik korekty, a pozycje i opłaty, których dotyczy, przez
 identyfikator albo rodzaj; `return.status_changed` zapisuje status i to, czy podano powód. Kwoty
 są w sprawie i w jej zwrocie pieniędzy. Powód podany przy zmianie statusu trafia do zdarzeń statusu, które
-ta zmiana emituje, i nie jest zapisywany nigdzie indziej. Wpisy
-zapisane przed tą zmianą zachowują to, z czym zostały zapisane.
+ta zmiana emituje, i nie jest zapisywany nigdzie indziej. Wybór metody dostawy zwrotu
+(`return_case.select_delivery_method`) zapisuje identyfikator metody i to, kto ponosi koszt, nigdy
+sam koszt, który jest w sprawie. Wpisy zapisane przed tą zmianą zachowują to, z czym zostały
+zapisane.
 
 Reklamacja bez zamówienia na platformie rozliczona poza platformą zapisuje `offPlatform: true` i to,
 czy podano notatkę, nigdy samą notatkę. Złożenie sprawy (`return_case.create`), dodanie pliku i
