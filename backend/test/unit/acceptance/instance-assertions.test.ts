@@ -2047,5 +2047,52 @@ describe('A21 — a module `endora new module --entities` scaffolds builds, migr
     expect(evaluateA21(observation({ probe: null })).state).toBe('unmeasured');
     expect(evaluateA21(observation({ failure: 'no deployment' })).state).toBe('unmeasured');
   });
+
+  // Issue #2343: the route answered 404 once and passed on a re-run. A wrong answer has three
+  // causes worth telling apart, and the report says which one the run observed.
+  describe('says which condition a wrong answer is', () => {
+    const notFound = { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Resource not found.' } } };
+
+    it('the module is composed and switched off — module inactive', () => {
+      const result = evaluateA21(observation({ probe: notFound, modulePresence: 'inactive' }));
+      expect(result.state).toBe('fail');
+      expect(result.detail).toContain('module inactive');
+      const refused = evaluateA21(
+        observation({ probe: { status: 503, body: { error: { code: 'MODULE_DISABLED' } } }, modulePresence: null }),
+      );
+      expect(refused.detail).toContain('module inactive');
+    });
+
+    it('the answering server does not compose the module at all — route missing from the composed app', () => {
+      const result = evaluateA21(observation({ probe: notFound, modulePresence: 'unlisted' }));
+      expect(result.state).toBe('fail');
+      expect(result.detail).toContain('route missing from the composed app');
+      expect(result.detail).toContain('does not list');
+    });
+
+    it('the module is composed and present and the route is still not there — route missing from the composed app', () => {
+      const result = evaluateA21(observation({ probe: notFound, modulePresence: 'present' }));
+      expect(result.state).toBe('fail');
+      expect(result.detail).toContain('route missing from the composed app');
+      expect(result.detail).toContain('present');
+    });
+
+    it('says when presence could not be read rather than guessing', () => {
+      const result = evaluateA21(observation({ probe: notFound, modulePresence: null }));
+      expect(result.state).toBe('fail');
+      expect(result.detail).toContain('presence');
+    });
+
+    it('is unmeasured, naming why, when the process this boot started never answered — server not restarted', () => {
+      const result = evaluateA21(
+        observation({
+          probe: null,
+          bootFailure: 'server not restarted: port 4321 was answered by a process up 600 s',
+        }),
+      );
+      expect(result.state).toBe('unmeasured');
+      expect(result.detail).toContain('server not restarted');
+    });
+  });
 });
 
