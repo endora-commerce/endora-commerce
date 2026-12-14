@@ -185,13 +185,13 @@ export async function registerQuoteRequestsAdminRoutes(
     async (request, reply) => {
       const ctx = await resolveAdminContext(request);
       const body = adminCreateQuoteRequestSchema.parse(request.body);
-      const rfq = await adminService.createOnBehalf(ctx, body);
       // Feature 163 (FR-018) — accepted, and each line not available to the
-      // Organization here is named for the operator.
-      const warnings = await adminService.onBehalfWarnings(body);
-      setEtag(reply, rfq.version);
+      // Organization here is named for the operator. Both are built inside the
+      // create, so it answers an error only when nothing was written (#2390).
+      const { quote, warnings } = await adminService.createOnBehalf(ctx, body);
+      setEtag(reply, quote.version);
       reply.code(201);
-      return { data: rfq, ...(warnings.length > 0 ? { warnings } : {}) };
+      return { data: quote, ...(warnings.length > 0 ? { warnings } : {}) };
     },
   );
 

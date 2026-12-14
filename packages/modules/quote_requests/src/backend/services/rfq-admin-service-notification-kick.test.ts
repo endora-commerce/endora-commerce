@@ -17,9 +17,11 @@ const ADMIN = { adminUserId: '00000000-0000-4000-8000-0000000001a1', roleLabel: 
 function service() {
   const quote = Object.assign(new QuoteRequest(), { id: '00000000-0000-4000-8000-0000000001a2', sharedWithCustomer: false });
   const order: string[] = [];
+  // The Command's `run` is not called, so this answers what a write answering
+  // inside its Command returns (issue #2390): what it wrote, and its answer.
   const run = vi.fn(async () => {
     order.push('commit');
-    return quote;
+    return { written: quote, answer: { id: quote.id } };
   });
   const notificationKick = vi.fn(() => {
     order.push('kick');
