@@ -13,8 +13,38 @@ showing who has read or acknowledged it and who has not.
 ## Owner rulings *(binding)*
 
 - **2026-12-14** — Whether an announcement requires an explicit "I have read it" acknowledgement
-  MUST be configurable in the admin panel. *Where* the setting lives (per announcement, a default,
-  or both) is open: see FR-012.
+  MUST be configurable in the admin panel. *Where* the setting lives was settled in clarify session
+  2026-12-14: a per-announcement switch pre-filled from a platform default in Settings (FR-012).
+
+## Clarifications
+
+### Session 2026-12-14
+
+- Q: Where does the acknowledgement setting live (FR-012)? → A: **B** — a per-announcement switch,
+  pre-filled from a platform-wide default the operator sets in Settings; the default lives in the
+  settings module; the switch is locked after publication.
+- Q: Is the recipient list frozen at publication (A-3)? → A: Confirmed — resolved once at
+  publication; later role changes do not add or remove recipients.
+- Q: Can a published announcement be edited (A-4)? → A: Confirmed — no; a correction is a
+  withdrawal plus a new announcement.
+- Q: What counts as "read" (A-5)? → A: Confirmed — opening the full announcement; the bell's
+  "mark all as read" does not count.
+- **Deferred to customer — non-blocking for plan, design must accommodate** (FR-002): recipient
+  kinds — teams/groups, everyone + roles, or individual staff. Plan builds to **everyone + roles**;
+  the design must let another recipient kind (individual staff, groups) be added later without
+  migrating existing announcements.
+- **Deferred to customer — non-blocking for plan, design must accommodate** (FR-015a): who besides
+  the author may view the read report. Plan builds to **the author plus anyone holding the "manage
+  announcements" permission** (consistent with A-9); the design must keep a separate "view
+  announcement reports" permission possible.
+- **Deferred to customer — non-blocking for plan, design must accommodate** (FR-015b): retention
+  of read records. Plan builds to **kept as long as the announcement exists**; a single person's
+  records are removed only through the audited erasure path.
+- Q: What happens to announcements when the admin notification bell module is switched off (A-6)?
+  → A: Announcements require the bell module. With the bell off, announcements are unavailable
+  too — the dependency fails closed and the feature behaves as not installed (as FR-022). Keeping
+  announcements usable without the bell (own list + unread badge in navigation) is a non-goal for
+  now and may be relaxed later; the design must allow that without data migration.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -105,15 +135,16 @@ open the report and check each row and the counts.
    with the corresponding dates — and the author can narrow the list to those still outstanding.
 4. **Given** any published announcement, **When** the report is opened, **Then** it shows totals:
    recipients, read, acknowledged (when required), outstanding.
-5. **Given** a staff member who is neither the author nor allowed to view announcement reports,
-   **When** they try to open a report, **Then** they are refused.
+5. **Given** a staff member who is neither the author nor allowed to view announcement reports
+   (FR-015a), **When** they try to open a report, **Then** they are refused.
 
 ---
 
 ### User Story 4 — Choose whether acknowledgement is required (Priority: P2)
 
 When composing an announcement, the author decides whether recipients must explicitly confirm
-"I have read it". Per the owner ruling, this is configurable in the admin panel.
+"I have read it". Per the owner ruling, this is configurable in the admin panel: each announcement
+has its own switch, pre-filled from a platform default the operator sets in Settings (FR-012).
 
 **Why this priority**: A pricing-policy change needs proof of acknowledgement; a minor notice does
 not. Both must be possible, but delivery and the read report (US1–US3) are useful without it.
@@ -123,10 +154,14 @@ verify US2 scenarios 2–4 and US3 scenario 3 for each.
 
 **Acceptance Scenarios**:
 
-1. **Given** the author is composing an announcement, **When** they view the form, **Then** the
-   acknowledgement option is present and pre-filled according to FR-012.
+1. **Given** the platform default in Settings is "acknowledgement required", **When** the author
+   starts a new announcement, **Then** its acknowledgement switch is on; with the default off, the
+   switch is off. Either way the author can change it before publishing.
 2. **Given** an announcement has been published, **When** anyone tries to change whether it
    requires acknowledgement, **Then** the change is refused (see FR-016).
+3. **Given** existing drafts and published announcements, **When** the operator changes the
+   platform default in Settings, **Then** only announcements created afterwards are pre-filled
+   with the new value; existing drafts keep their own switch and published ones are unaffected.
 
 ---
 
@@ -186,7 +221,7 @@ report at each step.
   report.
 - **Recipient deactivated or deleted after publication**: they no longer see anything (they cannot
   sign in), stay in the report marked as no longer active, and are not counted as outstanding —
-  subject to any erasure of their personal data under the retention rule (FR-015).
+  subject to any erasure of their personal data under the retention rule (FR-015b).
 - **Role with no active members at publication**: publishing is allowed but the author is warned
   that the announcement currently reaches no one; the report shows zero recipients.
 - **Selected role is deleted after publication**: the recipient list is unaffected; the report
@@ -200,7 +235,8 @@ report at each step.
 - **Announcements feature switched off by the operator**: it behaves as absent — no screens, no bell
   entries for announcements, no API; nothing is deleted, and switching it back on restores
   announcements, recipients and read records exactly.
-- **Admin notification bell switched off**: see Assumption A-6.
+- **Admin notification bell switched off**: announcements behave exactly as when their own module
+  is off (FR-022a); switching the bell back on restores everything, read records included.
 - **Empty title or body**: publishing is refused with a field-level message; drafts may be
   incomplete.
 - **Very long body**: accepted up to a stated limit (plan decides the number); the bell shows the
@@ -216,11 +252,14 @@ report at each step.
   title, a body, a recipient selection and the acknowledgement option (FR-012), save it as a
   draft, and publish it.
 - **FR-002**: The recipient selection MUST offer "everyone" (every active staff account) and one or
-  more admin roles. [NEEDS CLARIFICATION: The source asks for "roles / teams", but the platform has
-  no staff team or group concept today — only admin roles (one per staff account). Should v1
-  (A) target everyone and roles only, with teams deferred to a later feature; (B) introduce staff
-  groups, managed in the admin panel, as part of this feature; or (C) additionally allow picking
-  individual staff members as a stand-in for teams?]
+  more admin roles; a selection of several roles reaches every active member of any of them.
+  *Deferred to customer — non-blocking for plan, design must accommodate:* the source asks for
+  "roles / teams", but the platform has no staff team or group concept today — only admin roles
+  (one per staff account). Whether the customer needs teams/groups or individual staff members as
+  well is open. **The plan builds to everyone + roles.**
+- **FR-002a**: The recipient selection MUST be stored so that another recipient kind (individual
+  staff members, staff groups) can be added later without migrating or reinterpreting existing
+  announcements, their recipient lists or their reports.
 - **FR-003**: On publication the system MUST resolve the recipient selection into a fixed list of
   individual staff members and deliver the announcement to each of them.
 - **FR-004**: A published announcement MUST appear in each recipient's admin notification bell,
@@ -246,17 +285,19 @@ report at each step.
 - **FR-010**: Read and acknowledgement records MUST be append-only from the users' point of view:
   no one — recipient, author or administrator — can edit or delete an individual record through
   the admin panel. The only removal is an erasure that meets the retention or legal obligation
-  decided under FR-015 (constitution: erasure Commands), which is itself audited.
+  decided under FR-015b (constitution: erasure Commands), which is itself audited.
 - **FR-011**: A recipient MUST be able to list the announcements addressed to them (published, not
   withdrawn), newest first, with their own read/acknowledged state, and open any of them —
   independently of whether the bell still shows it.
 
 **Acknowledgement configuration (owner ruling 2026-12-14)**
 
-- **FR-012**: Whether an announcement requires acknowledgement MUST be configurable in the admin
-  panel. [NEEDS CLARIFICATION: Where should the setting live — (A) a per-announcement switch only;
-  (B) a per-announcement switch pre-filled from a platform-wide default the operator sets in
-  Settings; or (C) a platform-wide setting only, applying to every announcement?]
+- **FR-012**: Whether an announcement requires acknowledgement MUST be set per announcement by a
+  switch on the announcement form. A new announcement's switch MUST be pre-filled from a
+  platform-wide "acknowledgement required by default" setting that the operator manages in
+  Settings (the default belongs to the settings module). Changing the default MUST affect only
+  announcements created afterwards. The switch MUST be locked once the announcement is published
+  (FR-016).
 
 **Read report**
 
@@ -266,11 +307,20 @@ report at each step.
 - **FR-014**: The report MUST show totals (recipients, read, acknowledged where required,
   outstanding) and MUST let the viewer narrow the list to recipients who have not read, or not
   acknowledged, the announcement.
-- **FR-015**: The report MUST be available to the announcement's author. [NEEDS CLARIFICATION: The
-  report is a per-employee log of personal data. Who else may view it — (A) the author only;
-  (B) the author plus anyone holding a dedicated "view announcement reports" permission; or
-  (C) anyone allowed to manage announcements? And how long must read records be kept — as long as
-  the announcement exists, or for a fixed retention period after which they are removed?]
+- **FR-015**: The report MUST be available to the announcement's author.
+- **FR-015a**: Besides the author, the report MUST be available to anyone holding the "manage
+  announcements" permission (consistent with A-9). The report is a per-employee log of personal
+  data, so access to it MUST be checked as its own permission decision, kept separable from
+  managing announcements, so that a dedicated "view announcement reports" permission can be
+  introduced without redesign. *Deferred to customer — non-blocking for plan, design must
+  accommodate:* whether the customer wants a narrower audience (author only, or a separate
+  permission). **The plan builds to author + "manage announcements".**
+- **FR-015b**: Read and acknowledgement records MUST be kept for as long as their announcement
+  exists. A single person's records MAY be removed only through the audited erasure path (FR-010).
+  *Deferred to customer — non-blocking for plan,
+  design must accommodate:* whether a fixed retention period with automatic removal is required.
+  **The plan builds to "kept as long as the announcement"**; the design must not preclude a later
+  retention period.
 
 **Lifecycle**
 
@@ -283,7 +333,7 @@ report at each step.
 - **FR-018**: Staff allowed to manage announcements MUST see a list of all announcements with
   title, author, status, publication date, recipient summary and read progress, and MUST be able
   to delete a draft. Published or withdrawn announcements MUST NOT be deletable through the admin
-  panel except as provided by the retention rule in FR-015.
+  panel except as provided by the retention rule in FR-015b.
 
 **Platform conventions**
 
@@ -298,21 +348,27 @@ report at each step.
 - **FR-022**: The feature MUST be an operator-toggleable module: when switched off it behaves as if
   never installed (no screens, no API, no announcement entries in bells) and nothing is deleted;
   switching it on again restores everything, read records included.
+- **FR-022a**: The feature MUST require the admin notification bell module. While the bell module
+  is switched off, announcements MUST behave exactly as under FR-022 (unavailable, nothing
+  deleted); switching the bell back on restores everything. Announcement data MUST NOT depend on
+  the bell's own records for anything the report or the recipient's list needs, so that this
+  dependency can later be relaxed without data migration (A-6).
 - **FR-023**: The feature MUST have an end-user documentation page (English and Polish) describing
   authoring, recipients, acknowledgement, the report and who can see what.
 
 ### Key Entities
 
 - **Announcement**: a message authored in the admin panel. Title, body, author, status (draft,
-  published, withdrawn), recipient selection as chosen (everyone / roles), whether acknowledgement
+  published, withdrawn), recipient selection as chosen (everyone / roles in v1; open to further kinds — FR-002a), whether acknowledgement
   is required, created / published / withdrawn dates.
 - **Announcement recipient**: one staff member an announcement was delivered to, fixed at
   publication. Links the announcement and the staff member; keeps the role they held at
   publication for the report.
 - **Read record**: per recipient — first-opened date and time, acknowledgement date and time
   (when required). Personal data: it is a per-employee activity log.
-- **Acknowledgement default** *(only if FR-012 resolves to B or C)*: the operator's platform-wide
-  choice of whether announcements require acknowledgement.
+- **Acknowledgement default**: the operator's platform-wide choice, kept in Settings, of whether a
+  new announcement's acknowledgement switch starts on or off (FR-012). It pre-fills; it never
+  overrides an announcement's own switch.
 - **Existing — Admin notification**: the bell entry each recipient receives; the announcement
   reuses the bell for delivery rather than introducing a second inbox.
 - **Existing — Staff account and admin role**: who can be a recipient and how recipients are
@@ -330,8 +386,9 @@ report at each step.
 - **SC-004**: For an announcement with 500 recipients, the report opens in under 2 seconds.
 - **SC-005**: 100% of recipients who opened the announcement appear in the report with a read
   date; no one who did not open it (including via "mark all as read") appears as read.
-- **SC-006**: No staff member outside the recipient list can open an announcement or its report
-  (verified for every role in the test matrix).
+- **SC-006**: No staff member who is neither a recipient nor allowed to manage announcements can
+  open an announcement, and no one without report access (FR-015, FR-015a) can open its report —
+  recipients included (A-10); verified for every role in the test matrix.
 
 ## Assumptions
 
@@ -341,17 +398,16 @@ report at each step.
   accounts with no role assigned. Inactive or deleted accounts are never recipients.
 - **A-3 Fixed recipient list.** Recipients are resolved once, at publication. People who join a
   selected role later do not receive it; people who leave it stay recipients. This keeps the
-  report's denominator stable. *(Clarify-loop candidate.)*
+  report's denominator stable. *(Confirmed 2026-12-14.)*
 - **A-4 No editing after publication.** A published announcement is immutable; corrections are a
   withdrawal plus a new announcement, so a read record always refers to the text that was read.
-  *(Clarify-loop candidate.)*
+  *(Confirmed 2026-12-14.)*
 - **A-5 Read = opened.** "Read" means the recipient opened the full announcement, not that the
-  bell entry was cleared in bulk (FR-009). *(Clarify-loop candidate.)*
-- **A-6 Delivery depends on the admin notification bell.** The feature reuses the existing bell for
-  delivery; if the operator switches the notification centre off, the announcements feature is
-  unavailable too (a dependency that fails closed). The plan confirms this against the activation
-  rules. *(Clarify-loop candidate: alternatively, announcements stay reachable from the recipient's
-  list while the bell is off.)*
+  bell entry was cleared in bulk (FR-009). *(Confirmed 2026-12-14.)*
+- **A-6 Announcements require the admin notification bell.** The feature reuses the existing bell
+  for delivery; if the operator switches the bell module off, announcements are unavailable too —
+  the dependency fails closed and the feature behaves as not installed (FR-022a). The plan
+  confirms how this is expressed in the module activation rules. *(Confirmed 2026-12-14.)*
 - **A-7 Body format.** The body is plain text with paragraphs and clickable links; no attachments,
   images or rich formatting in v1.
 - **A-8 Single language.** The author writes the announcement in one language; there is no
@@ -371,10 +427,14 @@ report at each step.
 - Exporting the report (CSV/PDF).
 - Comments or replies on an announcement.
 - Translating an announcement into several languages.
-- Staff teams/groups — unless the FR-002 clarification decides to include them.
+- Staff teams/groups and picking individual staff members as recipients (FR-002, deferred to the
+  customer; the design keeps them addable — FR-002a).
+- Using announcements while the admin notification bell is switched off (own list plus an unread
+  badge in navigation). A non-goal for now that may be relaxed later (A-6, FR-022a).
 
 ## Dependencies
 
-- Admin notification bell — delivery and the per-person read indicator in the top navigation.
+- Admin notification bell — delivery and the per-person read indicator in the top navigation; a
+  hard dependency (A-6, FR-022a).
 - Admin roles and staff accounts — recipient selection and the permission codes.
-- Settings — only if FR-012 resolves to a platform-wide default.
+- Settings — holds the platform-wide acknowledgement default (FR-012).
