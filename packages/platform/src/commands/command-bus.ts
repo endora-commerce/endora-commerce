@@ -7,7 +7,7 @@ import { getTenantContext } from '../tenancy/tenant-context.js';
 import { HttpError } from '../http/error-envelope.js';
 import type { EventBus } from '../events/bus.js';
 import { COMMAND_HOOK_MAX_DEPTH, hookableActionRe, outboxDataViolations } from '@endora-commerce/contracts';
-import { resolveCommandActor } from './actor.js';
+import { recordsNetworkDetails, resolveCommandActor } from './actor.js';
 import type { AuditState, Command, CommandActor, CommandContext } from './command.js';
 import { buyerSelfServiceUnbound, type BuyerSelfServiceGrant, type BuyerSelfServiceGrantRegistry } from './buyer-self-service-grant.js';
 import { erasureUnbound, type ErasureGrantRegistry } from './erasure-grant.js';
@@ -621,8 +621,10 @@ export class CommandBus {
         actorCustomerAccountId: actor.actorCustomerAccountId ?? null,
         stateBefore: skipAudit ? null : (before ?? captured ?? null),
         stateAfter: withNotedChanges(skipAudit ? null : (after ?? null), noted),
-        ipAddress: meta.ipAddress ?? null,
-        userAgent: meta.userAgent ?? null,
+        // Issue #2502 — a customer-caused entry keeps the request id and
+        // neither the IP nor the user agent (`audit-state.md` §7).
+        ipAddress: recordsNetworkDetails(actor) ? (meta.ipAddress ?? null) : null,
+        userAgent: recordsNetworkDetails(actor) ? (meta.userAgent ?? null) : null,
         requestId: meta.requestId ?? null,
       });
       if (entry) entry.recorded = true;

@@ -114,6 +114,14 @@ and the customers retention sweep is its one caller.
 `actedAt`. For an anonymised customer, a value in `stateBefore`, `stateAfter`,
 `ipAddress` or `userAgent` may be the marker `"[erased]"`.
 
+`requestId` is recorded on every entry written in a request. `ipAddress` and
+`userAgent` are recorded only when the actor is an admin user (also while
+impersonating a customer) or an API key. On an entry a customer caused — the
+actor is a customer, or there is no actor and the entry is about a customer
+account or a tenant's record — they are empty; join `requestId` to the request
+log to find that request's address. Entries written before 0.116.0 are
+unchanged.
+
 ## Extension points
 
 - **External SIEM ship-out** — emit a domain event on each new audit row

@@ -59,3 +59,16 @@ export function actorFromContext(ctx: TenantContext): CommandActor {
     kind: ctx.actor.kind,
   };
 }
+
+/**
+ * Whether an audit entry written for `actor` records the request's IP address
+ * and user agent (issue #2502, `specs/conventions/audit-state.md` §7).
+ *
+ * They are recorded for a platform-global principal — an administrator, also
+ * while impersonating a customer, or an API key — and not for a customer acting
+ * for themselves, whose entry is found in the request log through its request
+ * id instead. A system actor keeps what it records today.
+ */
+export function recordsNetworkDetails(actor: Pick<CommandActor, 'kind' | 'actorAdminUserId'>): boolean {
+  return !(actor.kind === 'customer' && actor.actorAdminUserId === null);
+}
