@@ -860,10 +860,11 @@ composition's worker list, and the order around that list is the contract:
    `onClose` hooks — which is where the outbox drain and record-merge close the
    producer queues their own jobs enqueue into.
 2. **`composition.dispose()`** drains the list again (a no-op after step 1; the
-   drain for a process that never built a server, such as a CLI command), drops
-   the modules' event-bus subscriptions, disposes the container, and then closes
-   the escape-hatch writer, the Redis connections and the ORM. A second call while
-   the first runs waits for the same shutdown.
+   drain for a process that never built a server, such as a CLI command), then
+   drains the event bus (below), drops the modules' event-bus subscriptions,
+   disposes the container, and then closes the escape-hatch writer, the Redis
+   connections and the ORM. A second call while the first runs waits for the same
+   shutdown.
 
 The drain comes before the container because the container no longer resolves
 anything it has not already built once it starts disposing: every port gate is a
@@ -872,6 +873,29 @@ not reach a port. **A `.disposer(...)` closes what its registration owns and doe
 not resolve through the container.** A worker registration may keep a disposer
 that closes the worker, as `webhooks` does, as a backstop: closing a closed worker
 does nothing.
+
+**In-flight event handlers.** The event bus does not wait for its handlers: a
+dispatch starts when an event is emitted and nothing awaits it. Step 2 therefore
+drains the bus before the container, so a handler that is still running can
+still resolve a port or `em`:
+
+- From the start of the drain the bus **starts no dispatch**. An event emitted
+  from then on is logged (`event dispatch refused: the bus is shutting down`) and
+  not delivered. That includes an event that a running handler emits: a handler
+  must not count on a follow-up event that it emits during shutdown.
+- A dispatch that has already started runs its remaining handlers, and the
+  drain waits for it.
+- The wait is bounded at 10 seconds (`EVENT_BUS_DRAIN_TIMEOUT_MS`). If the bound
+  is hit, the handlers still running are logged by event name and subscriber
+  (the module id for a `ctx.subscribe` subscription), and an unfinished dispatch
+  skips the handlers it has not reached. The container is disposed anyway. A
+  handler still running past the bound can fail on its next resolution, as
+  before.
+
+The bus is drained in `dispose()` and not in the `preClose` hook, because
+Fastify runs `preClose` while HTTP requests are still in flight, and the events
+those requests emit are still delivered. The workers drain before the bus so
+that the events their last jobs emit are delivered too.
 
 ## Composition order — read this before writing a boot hook
 

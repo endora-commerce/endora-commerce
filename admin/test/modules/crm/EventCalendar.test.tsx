@@ -383,22 +383,26 @@ describe('EventCalendar — the toolbar', () => {
     expect(screen.getByRole('region', { name: /October 5\s–\s11, 2026/ })).toContainElement(title);
   });
 
-  it('goes to a chosen date through a labelled native date field', async () => {
+  // Issue #1881 — the field is the kit's DateInput: the date in the admin UI language
+  // (MM/DD/YYYY in English), typed as an operator types it.
+  it('goes to a chosen date through a labelled date field in the admin language', async () => {
     show({ events: [], view: 'week' });
-    const field = screen.getByLabelText(en('calendar.goToDate'));
-    expect(field).toHaveAttribute('type', 'date');
-    expect(field).toHaveValue(TODAY);
-    fireEvent.change(field, { target: { value: '2026-12-24' } });
+    const field = screen.getByRole('textbox', { name: en('calendar.goToDate') });
+    expect(field).not.toHaveAttribute('type', 'date');
+    expect(field).toHaveValue('10/08/2026');
+    await userEvent.clear(field);
+    await userEvent.type(field, '12/24/2026');
     await waitFor(() => expect(asked()).toBe('week 2026-12-24'));
-    expect(field).toHaveValue('2026-12-24');
+    expect(field).toHaveValue('12/24/2026');
   });
 
   it('waits for a date being typed to stop changing, and goes once — not through every date on the way', async () => {
     show({ events: [], view: 'week' });
-    const field = screen.getByLabelText(en('calendar.goToDate'));
-    // What a native field reports while "2027" is typed into its year.
-    for (const value of ['0002-10-08', '0020-10-08', '0202-10-08', '2027-10-08']) {
-      fireEvent.change(field, { target: { value } });
+    const field = screen.getByRole('textbox', { name: en('calendar.goToDate') });
+    await userEvent.clear(field);
+    // Typed one key at a time: no partial date along the way is a place to go.
+    for (const key of '10/08/2027') {
+      await userEvent.type(field, key);
       expect(asked()).toBe(`week ${TODAY}`);
     }
     await waitFor(() => expect(asked()).toBe('week 2027-10-08'));
@@ -406,18 +410,18 @@ describe('EventCalendar — the toolbar', () => {
 
   it('does not go anywhere for an emptied field, and shows where it is again once left', async () => {
     show({ events: [], view: 'week' });
-    const field = screen.getByLabelText(en('calendar.goToDate'));
-    fireEvent.change(field, { target: { value: '' } });
+    const field = screen.getByRole('textbox', { name: en('calendar.goToDate') });
+    await userEvent.clear(field);
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(asked()).toBe(`week ${TODAY}`);
     fireEvent.blur(field);
-    expect(field).toHaveValue(TODAY);
+    expect(field).toHaveValue('10/08/2026');
   });
 
   it('follows the calendar when it is moved by other means', async () => {
     show({ events: [], view: 'week' });
     await userEvent.click(screen.getByRole('button', { name: en('calendar.next.week') }));
-    expect(screen.getByLabelText(en('calendar.goToDate'))).toHaveValue('2026-10-15');
+    expect(screen.getByRole('textbox', { name: en('calendar.goToDate') })).toHaveValue('10/15/2026');
   });
 
   it('offers the views as one radio group, the shown one checked', async () => {

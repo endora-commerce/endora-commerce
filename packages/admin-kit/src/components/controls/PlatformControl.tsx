@@ -16,6 +16,7 @@ import type { PlatformInputControlId } from '@endora-commerce/contracts';
 
 import { useTranslation } from '../../i18n/useTranslation.js';
 import { ColorPicker } from '../../ui/color-picker.js';
+import { DateInput } from '../../ui/date-input.js';
 import type { FormFieldControlProps } from '../../ui/form-field.js';
 import { Input } from '../../ui/input.js';
 import { MultiSelect } from '../../ui/multi-select.js';
@@ -52,7 +53,7 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : va
  * from a factory call would run code at import (#175), which a package that
  * declares `sideEffects: false` must not.
  */
-function TextControl({ type, ...props }: DeclaredControlProps & { readonly type: 'text' | 'email' | 'tel' | 'url' | 'date' }): ReactNode {
+function TextControl({ type, ...props }: DeclaredControlProps & { readonly type: 'text' | 'email' | 'tel' | 'url' }): ReactNode {
   return (
     <Input
       {...props.control}
@@ -95,8 +96,16 @@ function TelControl(props: DeclaredControlProps): ReactNode {
 function UrlControl(props: DeclaredControlProps): ReactNode {
   return <TextControl {...props} type="url" />;
 }
+/** A calendar date in the admin UI language (#1881); the format is its placeholder, so a declared one gives way. */
 function DateControl(props: DeclaredControlProps): ReactNode {
-  return <TextControl {...props} type="date" />;
+  return (
+    <DateInput
+      {...props.control}
+      value={text(props.value)}
+      readOnly={props.readOnly}
+      onChange={(next): void => props.onChange(next === '' ? undefined : next)}
+    />
+  );
 }
 function DecimalControl(props: DeclaredControlProps): ReactNode {
   return <NumberControl {...props} step="any" />;

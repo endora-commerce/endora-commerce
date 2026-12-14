@@ -15,13 +15,22 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, CalendarDays } from 'lucide-react';
 import { useTranslation } from '../i18n/useTranslation.js';
 import { useTranslationContext } from '../i18n/TranslationProvider.js';
 import { cn } from '../lib/utils.js';
+import {
+  type CalendarDate,
+  type DatePart,
+  clamp,
+  daysInMonth,
+  isoOf,
+  step,
+  today,
+} from './calendar-date.js';
+import { Button } from './button.js';
+import { DateCalendar } from './date-calendar.js';
 import { Input } from './input.js';
-
-type DatePart = 'day' | 'month' | 'year';
 
 /** The order of a language's numeric date and the text between its parts. */
 interface DatePattern {
@@ -78,20 +87,6 @@ function datePattern(language: string): DatePattern {
   return pattern;
 }
 
-interface CalendarDate {
-  year: number;
-  month: number;
-  day: number;
-}
-
-function daysInMonth(year: number, month: number): number {
-  return new Date(year, month, 0).getDate();
-}
-
-function isoOf(date: CalendarDate): string {
-  return `${String(date.year).padStart(4, '0')}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
-}
-
 function calendarDateOf(value: string): CalendarDate | null {
   const match = CALENDAR_DATE.exec(value);
   if (!match) return null;
@@ -117,6 +112,22 @@ function partText(date: CalendarDate, part: DatePart): string {
 function formatDate(date: CalendarDate, pattern: DatePattern): string {
   const [a, b, c] = pattern.order;
   return `${partText(date, a)}${pattern.separators[0]}${partText(date, b)}${pattern.separators[1]}${partText(date, c)}`;
+}
+
+const fullDates = new Map<string, Intl.DateTimeFormat>();
+
+/** A date in full in the language — `Wednesday, November 25, 2026` — for the calendar button's name. */
+function calendarDateLabel(date: CalendarDate, language: string): string {
+  let format = fullDates.get(language);
+  if (!format) {
+    try {
+      format = new Intl.DateTimeFormat(language, { dateStyle: 'full' });
+    } catch {
+      format = new Intl.DateTimeFormat('en', { dateStyle: 'full' });
+    }
+    fullDates.set(language, format);
+  }
+  return format.format(new Date(date.year, date.month - 1, date.day));
 }
 
 /** What the field shows for a value: the date the language's way, or the value as it came. */
@@ -189,29 +200,6 @@ function rangeOfPart(text: string, index: number): [number, number] {
   return group?.index === undefined ? [text.length, text.length] : [group.index, group.index + group[0].length];
 }
 
-function step(date: CalendarDate, part: DatePart, by: number): CalendarDate {
-  if (part === 'day') {
-    const next = new Date(date.year, date.month - 1, date.day + by);
-    return { year: next.getFullYear(), month: next.getMonth() + 1, day: next.getDate() };
-  }
-  const months = date.year * 12 + (date.month - 1) + (part === 'month' ? by : by * 12);
-  const year = Math.floor(months / 12);
-  const month = (months % 12) + 1;
-  return { year, month, day: Math.min(date.day, daysInMonth(year, month)) };
-}
-
-function today(): CalendarDate {
-  const now = new Date();
-  return { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() };
-}
-
-function clamp(date: CalendarDate, min: CalendarDate | null, max: CalendarDate | null): CalendarDate {
-  const iso = isoOf(date);
-  if (min && iso < isoOf(min)) return min;
-  if (max && iso > isoOf(max)) return max;
-  return date;
-}
-
 function joinIds(...ids: (string | false | null | undefined)[]): string | undefined {
   const joined = ids.filter((id): id is string => typeof id === 'string' && id !== '').join(' ');
   return joined === '' ? undefined : joined;
@@ -239,6 +227,12 @@ export interface DateInputProps
   min?: string | undefined;
   /** The latest date accepted, `YYYY-MM-DD`; `undefined` or `''` for none, as natively. */
   max?: string | undefined;
+  /**
+   * Whether the field offers its calendar button (default `true`). `false` leaves the
+   * typed field alone — for a place where a popover cannot open, not as a style choice.
+   * A read-only field never offers it.
+   */
+  calendar?: boolean | undefined;
 }
 
 /**
@@ -272,9 +266,13 @@ export interface DateInputProps
  *   custom validity, so a form that validates is not submitted, and Enter on an invalid
  *   date does not submit even a `noValidate` one.
  *
- * There is no calendar popover: the native one would bring the browser's month names
- * back. `id`, `disabled`, `required`, `readOnly`, `aria-*` and `className` reach the
- * `<input>`.
+ * - **A calendar button** beside the field opens `DateCalendar`, the APG date-picker
+ *   dialog: month and weekday names from `Intl` in the same language, the week from the
+ *   language's first day, `min` / `max` days disabled, the full keyboard map; a picked
+ *   day comes back through the same `onChange`. Alt+ArrowDown in the field opens it too.
+ *   `calendar={false}` leaves it out.
+ *
+ * `id`, `disabled`, `required`, `readOnly`, `aria-*` and `className` reach the `<input>`.
  *
  * ```tsx
  * <FormField label={t('field.validFrom')}>
@@ -283,7 +281,7 @@ export interface DateInputProps
  * ```
  */
 export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(function DateInput(
-  { value, onChange, min, max, id, className, onBlur, onKeyDown, onInvalid, ...rest },
+  { value, onChange, min, max, calendar = true, id, className, onBlur, onKeyDown, onInvalid, ...rest },
   ref,
 ): ReactNode {
   const t = useTranslation('core');
@@ -291,8 +289,14 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(function D
   const pattern = datePattern(language);
   const generatedId = useId();
   const inputId = id ?? `${generatedId}-date`;
-  const formatId = `${inputId}-format`;
-  const errorId = `${inputId}-error`;
+  // Never derived from the caller's `id`: a host that names its own message `${id}-error`
+  // (CustomFieldValuesPanel does) would otherwise find this field's empty region instead.
+  const formatId = `${generatedId}-date-format`;
+  const errorId = `${generatedId}-date-error`;
+  const calendarId = `${generatedId}-date-calendar`;
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const offersCalendar = calendar && !rest.readOnly;
 
   const [field, setField] = useState(() => ({ text: textOf(value, pattern), value, pattern, touched: false }));
   // The value or the language changed from outside — not by this field's own typing:
@@ -374,6 +378,14 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(function D
     }
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
     if (rest.readOnly || rest.disabled) return;
+    if (event.altKey) {
+      // Alt+ArrowDown opens the calendar, as it opens a native picker or a select.
+      if (event.key === 'ArrowDown' && offersCalendar) {
+        event.preventDefault();
+        setCalendarOpen(true);
+      }
+      return;
+    }
     const by = event.key === 'ArrowUp' ? 1 : -1;
     let next: CalendarDate;
     let index: number;
@@ -398,28 +410,70 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(function D
     onInvalid?.(event);
   };
 
+  const pickFromCalendar = (date: CalendarDate): void => {
+    setCalendarOpen(false);
+    emit(formatDate(date, pattern), field.touched);
+  };
+  const closeCalendar = useCallback((): void => setCalendarOpen(false), []);
+  const selected = reading.kind === 'date' ? reading.date : null;
+  const triggerLabel = selected
+    ? t('common.dateInput.calendar.change', { date: calendarDateLabel(selected, language) })
+    : t('common.dateInput.calendar.open');
+
   const callerInvalid = rest['aria-invalid'];
   return (
     <div className="min-w-0">
-      <Input
-        {...rest}
-        ref={setInput}
-        id={inputId}
-        type="text"
-        inputMode="numeric"
-        autoComplete="off"
-        spellCheck={false}
-        size={format.length + 2}
-        placeholder={format}
-        className={cn('tabular-nums', className)}
-        value={field.text}
-        aria-invalid={shown || callerInvalid === true || callerInvalid === 'true' ? true : undefined}
-        aria-describedby={joinIds(shown && errorId, rest['aria-describedby'], formatId)}
-        onChange={handleChange}
-        onBlur={handleBlur}
-        onKeyDown={handleKeyDown}
-        onInvalid={handleInvalid}
-      />
+      <div className="relative flex items-center">
+        <Input
+          {...rest}
+          ref={setInput}
+          id={inputId}
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          spellCheck={false}
+          size={format.length + 2}
+          placeholder={format}
+          className={cn('tabular-nums', offersCalendar && 'pr-10', className)}
+          value={field.text}
+          aria-invalid={shown || callerInvalid === true || callerInvalid === 'true' ? true : undefined}
+          aria-describedby={joinIds(shown && errorId, rest['aria-describedby'], formatId)}
+          onChange={handleChange}
+          onBlur={handleBlur}
+          onKeyDown={handleKeyDown}
+          onInvalid={handleInvalid}
+        />
+        {offersCalendar ? (
+          <Button
+            ref={trigger}
+            type="button"
+            variant="ghost"
+            size="icon"
+            // 28 px, inside the field's own padding: above the 24 px target floor (WCAG 2.5.8).
+            className="-ml-9 h-7 w-7 shrink-0"
+            aria-label={triggerLabel}
+            aria-haspopup="dialog"
+            aria-expanded={calendarOpen}
+            aria-controls={calendarOpen ? calendarId : undefined}
+            disabled={rest.disabled}
+            onClick={(): void => setCalendarOpen((open) => !open)}
+          >
+            <CalendarDays aria-hidden="true" />
+          </Button>
+        ) : null}
+        {calendarOpen && offersCalendar ? (
+          <DateCalendar
+            id={calendarId}
+            language={language}
+            selected={selected}
+            min={minDate}
+            max={maxDate}
+            triggerRef={trigger}
+            onPick={pickFromCalendar}
+            onClose={closeCalendar}
+          />
+        ) : null}
+      </div>
       <span id={formatId} className="sr-only">
         {t('common.dateInput.format', { format })}
       </span>

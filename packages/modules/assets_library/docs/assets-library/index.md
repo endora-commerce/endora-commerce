@@ -74,6 +74,9 @@ by the file extension. SVG is accepted (logos, icons) and is always stored as
 `image/svg+xml`. Any other file is stored under the type sniffed from its
 content when the content is recognised, and under its declared type otherwise.
 An upload takes one `file` part; a second one is ignored.
+A body that breaks off inside the file part — a dropped connection, a request
+cut short — is refused with `400 ASSET_UPLOAD_INCOMPLETE`, and nothing is
+stored; a replace keeps the current file.
 
 ## Which URLs are stable
 
