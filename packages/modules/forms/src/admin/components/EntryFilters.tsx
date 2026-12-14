@@ -2,7 +2,7 @@ import { useId, type ComponentProps, type ReactNode } from 'react';
 import { FORM_ENTRY_STATUSES, type FormEntryStatus, type FormSummary } from '@endora-commerce/contracts';
 import { ListToolbar, ListToolbarSearch, SalesChannelPicker } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { Badge, DateInput, Input, Label, MultiSelect, Select } from '@endora-commerce/admin-kit/ui';
+import { Badge, DateInput, type Input, Label, MultiSelect, Select } from '@endora-commerce/admin-kit/ui';
 
 /**
  * The entries list's filters (`specs/170-forms-module/` FR-050, contracts/admin-surfaces.md §4):

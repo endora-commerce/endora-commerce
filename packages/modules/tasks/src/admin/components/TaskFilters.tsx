@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import type { CustomFieldFilter, TaskPriorityConfig, TaskStatusConfig } from '@endora-commerce/contracts';
-import { Button, DateInput, Input, Label, MultiSelect, Select } from '@endora-commerce/admin-kit/ui';
+import { Button, DateInput, type Input, Label, MultiSelect, Select } from '@endora-commerce/admin-kit/ui';
 import {
   CustomFieldListFilters,
   FilterChip,
