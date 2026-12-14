@@ -87,7 +87,9 @@ export function loadModuleBundles(
   }
 
   const supported = new Set<string>(SUPPORTED_LANGUAGES);
-  const files = o.readDir(dirPath).filter((f) => f.endsWith('.json'));
+  // `renames.json` sits beside the bundles and is not one (spec 206 WP-9,
+  // `key-renames.ts`).
+  const files = o.readDir(dirPath).filter((f) => f.endsWith('.json') && f !== 'renames.json');
   const byLanguage = new Map<SupportedAdminLanguage, TranslationBundleEntries>();
 
   for (const file of files) {

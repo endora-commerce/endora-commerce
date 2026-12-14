@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { tForLocale } from '../../lib/i18n/messages';
+import { tForLocale, type Translator } from '../../lib/i18n/messages';
 import { ModalDialog, ModalDialogAction, ModalDialogClose } from '../ModalDialog';
 
 /**
@@ -27,8 +27,10 @@ export function accessConfirmDialog(props: {
   copy: { trigger: string; title: string; body: ReactNode; confirm: string; pending: string; failed: string };
   failed: boolean;
   setFailed: (failed: boolean) => void;
+  /** The calling component's `useTranslator(locale)`, so an operator's wording applies (spec 206). */
+  t?: Translator;
 }): ReactNode {
-  const t = tForLocale(props.locale);
+  const t = props.t ?? tForLocale(props.locale);
 
   const confirm = async (): Promise<void> => {
     props.setFailed(false);

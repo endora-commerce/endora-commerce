@@ -44,14 +44,16 @@ export class NewsletterProviderAdminService {
 
   async getConfig(): Promise<ProviderConfig> {
     const C = NEWSLETTER_SETTING_CODES;
-    const [fromEmail, fromName, rate] = await Promise.all([
+    const [fromEmail, fromName, rate, configured] = await Promise.all([
       this.str(C.SENDER_FROM_EMAIL),
       this.str(C.SENDER_FROM_NAME),
       this.num(C.RATE_LIMIT_PER_SECOND, 14),
+      this.providers.isConfigured(),
     ]);
     return {
       sender: { fromEmail, fromName },
       rateLimitPerSecond: rate,
+      configured,
     };
   }
 

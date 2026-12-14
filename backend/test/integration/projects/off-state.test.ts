@@ -9,7 +9,8 @@ import {
 } from '../../helpers/test-server.js';
 import { expectModuleAbsent, withModuleOff, type OffStateAxis } from '../../helpers/off-state.js';
 import { AdminNotification } from '../../helpers/package-entities.js';
-import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
+import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
+import { TEST_ADMIN_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { createProject, deleteProjects, patchStage, stageNamed } from './helpers.js';
 
 /**
@@ -316,5 +317,59 @@ describe('projects off-state (Constitution XVII)', () => {
       expect(await alertsAbout(projectId)).toBe(1);
       expect(await deliveriesOf(design)).toBe(1);
     });
+  });
+
+  /**
+   * `specs/207-new-quote-entry-points/` FR-016 — while `projects` is off its
+   * subscriber on `rfq.created_by_admin.v1` runs nothing: a create naming a
+   * Project as its origin is created as any other, and nothing is linked —
+   * not while off, and not once the module is back (the event is not replayed).
+   */
+  describe('a quote request naming a Project as its origin (207 FR-016)', () => {
+    const created: string[] = [];
+
+    afterAll(async () => {
+      await deleteProjects(h, created);
+    });
+
+    const linkedQuoteRequests = async (quoteRequestId: string): Promise<number> =>
+      (
+        (await h
+          .em()
+          .getConnection()
+          .execute(
+            `select count(*)::int as "n" from "project_links" where "record_kind" = 'quote_request' and "record_id" = ?`,
+            [quoteRequestId],
+          )) as Array<{ n: number }>
+      )[0]!.n;
+
+    it.each<OffStateAxis>(['deactivated', 'platform-unavailable'])(
+      'is created and linked nowhere while %s, and stays unlinked after',
+      async (axis) => {
+        const project = await createProject(h, { title: `Origin while off ${axis}`, organizationIds: [TEST_ORGANIZATION_ID] });
+        created.push(project.id);
+        const quoteRequestId = await withModuleOff('projects', axis, async () => {
+          const response = await h.app.inject({
+            method: 'POST',
+            url: '/api/v1/admin/quote-requests',
+            cookies: admin,
+            payload: {
+              organizationId: TEST_ORGANIZATION_ID,
+              customerAccountId: TEST_CUSTOMER_ID,
+              items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 10 }],
+              origin: { type: 'projects_project', id: project.id },
+            },
+          });
+          expect(response.statusCode, response.body).toBe(201);
+          const id = (response.json() as { data: { id: string } }).data.id;
+          expect(await linkedQuoteRequests(id)).toBe(0);
+          return id;
+        });
+        expect(await linkedQuoteRequests(quoteRequestId)).toBe(0);
+        const links = await h.app.inject({ method: 'GET', url: `${API}/${project.id}/links`, cookies: admin });
+        expect(links.statusCode, links.body).toBe(200);
+        expect((links.json() as { data: unknown[] }).data).toEqual([]);
+      },
+    );
   });
 });

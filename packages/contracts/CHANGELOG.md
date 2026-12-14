@@ -1,5 +1,454 @@
 # @endora-commerce/contracts
 
+## 0.115.0
+
+### Minor Changes
+
+- e8de3cb: A newsletter campaign now ends in a status that says what happened to its e-mails (issue #1394). `campaignStatusSchema` (`CampaignStatus`) gains `partially_failed` and `failed`: once no send record is left queued, a dispatched campaign ends `sent` when no send failed, `partially_failed` when some did, and `failed` when every one did. A consumer that switches over `CampaignStatus` needs a branch for the two new values. Before this change a campaign sent through the queue stayed `sending`, and one dispatched inline ended `sent` even when every send failed.
+
+  `providerConfigSchema` (`ProviderConfig`, the reply of `GET` and `PUT /api/v1/admin/newsletter/provider`) gains `configured: boolean`: whether a campaign can be sent now, the same answer the send is refused on with `NEWSLETTER_PROVIDER_NOT_CONFIGURED`. The campaign editor reads it to warn before **Send**.
+
+- c1d7c84: Record-tab zones gain host declarations, and a contributed tab id may carry its module's prefix
+  (`specs/197-universal-record-tabs/`, WP-1). Additive; nothing is renamed or removed.
+
+  - New export `RecordTabHostDeclaration`: `hostModule`, `reservedIds` (the host's own tab ids and
+    every retired alias it still redirects) and `defaultTab` (where an unknown or hidden `?tab=`
+    lands, a member of `reservedIds`).
+  - New export `RECORD_TAB_HOSTS`, one declaration per member of `RECORD_TAB_ZONE_NAMES`, typed
+    `satisfies Record<RecordTabZoneName, RecordTabHostDeclaration>`. Its first entry is
+    `opportunity.detail.tabs` (`crm`; `overview`, `links`, `events`, `notes`, `messages`,
+    `attachments`, `history`; default `overview`).
+  - `RecordTabDeclarationSchema.id` now also accepts `<moduleId>.<localId>`, for example
+    `quote_requests.notes`: the pattern is `^(_?[a-z][a-z0-9_]*\.)?[a-z][a-z0-9-]{0,31}$`, at most
+    96 characters. Every plain id that was valid stays valid, so an existing contribution needs no
+    change. The prefixed form is the recommended convention for new contributed tabs, because it
+    shows where a tab comes from; every character is RFC 3986 unreserved, so the id travels in
+    `?tab=` unencoded.
+
+- 65c17f8: A record-tab host declaration can say that its zone carries the host's save session
+  (`specs/197-universal-record-tabs/`, WP-11, layer 2a). Additive; nothing is renamed or removed.
+
+  - `RecordTabHostDeclaration` gains the optional `saveSession?: boolean`. `true` means the zone's
+    props carry `saveSession: EditorSaveSessionHandle`, so a contributed panel may join the host's one
+    Save through `useSaveParticipant` from `@endora-commerce/admin-kit/lib`. Absent or `false` means
+    the host has no session, and a contributed panel there writes immediately. A type test in the
+    package holds every `RECORD_TAB_HOSTS` entry's flag equal to its zone props carrying the handle.
+  - `product.editor.tabs`, `organization.detail.tabs` and `customer.detail.tabs` set it (WP-12);
+    `opportunity.detail.tabs` edits inline, has no session and does not.
+
+- 00c9f87: The product editor, the organization detail and the customer detail offer their one Save to the
+  tabs other modules add (`specs/197-universal-record-tabs/`, WP-12, layer 2a).
+
+  - `ProductEditorTabZoneProps` gains the required `saveSession: EditorSaveSessionHandle`.
+  - `organization.detail.tabs` takes `OrganizationDetailZoneProps` (`organizationId`, `saveSession`)
+    and `customer.detail.tabs` takes `CustomerDetailZoneProps` (`customerId`, `saveSession`) in
+    `AdminZonePropsMap`. `OrganizationDetailSalesZoneProps` stays the props of
+    `organization.detail.sales` and does not change.
+  - `RECORD_TAB_HOSTS` sets `saveSession: true` on the three hosts.
+  - A contributed panel takes part in the host's Save by passing `props.saveSession` to
+    `useSaveParticipant` from `@endora-commerce/admin-kit/lib`. A panel that does not call it saves
+    its own data immediately, as before.
+  - Code that builds these zones' props, such as a test harness that renders a panel, now passes a
+    `saveSession` handle.
+
+- 902205c: A tab another module adds to a scoped host can say which editor scopes it supports
+  (`specs/197-universal-record-tabs/`, WP-13, layer 2b). Additive; a tab that declares no scopes
+  renders at every scope, as before.
+
+  - `RecordTabHostDeclaration` gains `scopeLevels?: readonly ScopeRef['level'][]`: the editor scope
+    levels the host edits at. In `RECORD_TAB_HOSTS` only `product.editor.tabs` declares them
+    (`global`, `channel`, `channel_language`).
+  - `RecordTabDeclarationSchema` gains optional `scopes`: the levels the tab's panel supports. It must
+    include `'global'` and must not repeat a level.
+  - `AdminZoneContributionSchema` refuses `tab.scopes` on a zone whose host declares no
+    `scopeLevels`, and a level the host does not declare.
+
+- 9aa4a71: A slot field can be anchored to a record tab its own module contributes
+  (`specs/197-universal-record-tabs/`, WP-14, layer 2b). Every existing anchor, layout and host
+  declaration behaves as before, but the anchor union widens, so read the first item if you narrow it.
+
+  - `AdminFieldContributionSchema.anchor` accepts a third variant, `{ tab: '<tabId>', position:
+'start' | 'end' }`, where `<tabId>` follows the record-tab id pattern. `FormLayoutSlot['anchor']`
+    widens with it. **A consumer that narrows the anchor with `'field' in anchor` and treats the
+    else branch as a section anchor now misreads a tab anchor**: test `'tab' in anchor` (or
+    `'section' in anchor`) explicitly and handle the new case.
+  - `RecordTabHostDeclaration` gains `slotForms?: readonly string[]`: the declared forms whose slot
+    fields may be anchored to a contributed tab on that host. `RECORD_TAB_HOSTS` lists
+    `organization.edit` on `organization.detail.tabs`, `customer_account.edit` on
+    `customer.detail.tabs` and `product.edit` on `product.editor.tabs`.
+  - `formTabLayout({ tab, slots, hidden?, values? })` lays out the slots on one tab: `start` before
+    `end`, then weight, module id and key, each slot followed by its own module's slots anchored on
+    it, as in a section. `formLayout` never places a tab-anchored slot in a section.
+  - `formLayoutSlotTab(wireKey, slots)` names the tab a slot is laid out on, following its own
+    module's anchor chain, or `null`.
+
+- a588bca: The product editor becomes a record-tab host: a module may add a whole tab to its strip
+  (`specs/197-universal-record-tabs/`, WP-3). Additive; nothing is renamed or removed.
+
+  - `AdminZoneNameSchema` and `RECORD_TAB_ZONE_NAMES` gain `product.editor.tabs`. Contribute to it
+    with `recordTabComponent('product.editor.tabs', …)` from `@endora-commerce/admin-kit`.
+  - New export `ProductEditorTabZoneProps`, the zone's props in `AdminZonePropsMap`: `productId`,
+    `productType` (the product's type as a string, empty until the editor has read the product, so
+    `match: { productType: 'configurable' }` narrows a tab to configurable products) and `scope`
+    (`ScopeRef`, the editor scope the panel is shown at).
+  - `RECORD_TAB_HOSTS` gains `product.editor.tabs`: host `catalog`, reserved ids `details`,
+    `attributes`, `pricing`, `variants`, `composite`, `media`, `inventory`, `links`, `channels`,
+    `seo` and the retired aliases `attachments` and `scopes`; default tab `details`. A contributed
+    tab claiming one of them is not drawn.
+  - `RecordTabZoneName` widens to include `product.editor.tabs`. Code that switches exhaustively over
+    it gains a case.
+
+- 4c7775c: The order detail becomes a record-tab host: a module may add a whole tab to its strip
+  (`specs/197-universal-record-tabs/`, WP-4). Additive; nothing is renamed or removed.
+
+  - `AdminZoneNameSchema` and `RECORD_TAB_ZONE_NAMES` gain `order.detail.tabs`. Contribute to it
+    with `recordTabComponent('order.detail.tabs', …)` from `@endora-commerce/admin-kit`.
+  - Its props in `AdminZonePropsMap` are the existing `OrderDetailZoneProps`: `orderId` and no save
+    session, because the order detail has no Save and a contributed panel writes immediately.
+  - `RECORD_TAB_HOSTS` gains `order.detail.tabs`: host `orders`, reserved ids `overview`,
+    `payment`, `delivery` and `comments`; default tab `overview`. A contributed tab claiming one of
+    them is not drawn.
+  - `RecordTabZoneName` widens to include `order.detail.tabs`. Code that switches exhaustively over
+    it gains a case.
+  - `order.detail.payment`, the body of the screen's own Payment tab, is unchanged.
+
+- 8bba200: The organization detail becomes a record-tab host: a module may add a whole tab to its strip
+  (`specs/197-universal-record-tabs/`, WP-5). Additive; nothing is renamed or removed.
+
+  - `AdminZoneNameSchema` and `RECORD_TAB_ZONE_NAMES` gain `organization.detail.tabs`. Contribute to
+    it with `recordTabComponent('organization.detail.tabs', …)` from `@endora-commerce/admin-kit`.
+  - Its props in `AdminZonePropsMap` are the existing `OrganizationDetailZoneProps`:
+    `organizationId` and the page's `saveSession` (WP-12, layer 2a).
+  - `RECORD_TAB_HOSTS` gains `organization.detail.tabs`: host `organizations`, reserved ids
+    `overview`, `members`, `commerce`, `tax` and `sales`; default tab `overview`. A contributed tab
+    claiming one of them is not drawn.
+  - `RecordTabZoneName` widens to include `organization.detail.tabs`. Code that switches
+    exhaustively over it gains a case.
+  - `organization.detail.sales`, the body of the screen's own Sales tab, is unchanged.
+
+- a7bac1e: The customer detail becomes a record-tab host: a module may add a whole tab to its strip
+  (`specs/197-universal-record-tabs/`, WP-6). Additive; nothing is renamed or removed.
+
+  - `AdminZoneNameSchema` and `RECORD_TAB_ZONE_NAMES` gain `customer.detail.tabs`. Contribute to it
+    with `recordTabComponent('customer.detail.tabs', …)` from `@endora-commerce/admin-kit`.
+  - Its props in `AdminZonePropsMap` are the existing `CustomerDetailZoneProps`: `customerId` and the
+    page's `saveSession` (WP-12, layer 2a).
+  - `RECORD_TAB_HOSTS` gains `customer.detail.tabs`: host `customers`, reserved ids `profile` and
+    `activity`, default tab `profile`. A contributed tab claiming one of them is not drawn.
+  - `RecordTabZoneName` widens to include `customer.detail.tabs`. Code that switches exhaustively over
+    it gains a case.
+
+- b0e5b36: The quote request detail becomes a record-tab host: a module may add a whole tab to its strip
+  (`specs/197-universal-record-tabs/`, WP-7). Additive; nothing is renamed or removed.
+
+  - `AdminZoneNameSchema` and `RECORD_TAB_ZONE_NAMES` gain `quote_request.detail.tabs`. Contribute to
+    it with `recordTabComponent('quote_request.detail.tabs', …)` from `@endora-commerce/admin-kit`.
+  - Its props in `AdminZonePropsMap` reuse `QuoteRequestDetailZoneProps`: `quoteRequestId` and
+    nothing else.
+  - `RECORD_TAB_HOSTS` gains `quote_request.detail.tabs`: host `quote_requests`, reserved ids
+    `overview`, `modify` and `history`; default tab `overview`; no save session. A contributed tab
+    claiming one of them is not drawn.
+  - `RecordTabZoneName` widens to include `quote_request.detail.tabs`. Code that switches
+    exhaustively over it gains a case.
+
+- 0fa4833: The Project detail becomes a record-tab host: a module may add a whole tab to its strip
+  (`specs/197-universal-record-tabs/`, WP-8). Additive; nothing is renamed or removed.
+
+  - `AdminZoneNameSchema` and `RECORD_TAB_ZONE_NAMES` gain `project.detail.tabs`. Contribute to it
+    with `recordTabComponent('project.detail.tabs', …)` from `@endora-commerce/admin-kit`.
+  - Its props in `AdminZonePropsMap` reuse `ProjectDetailZoneProps`: `projectId` and nothing else.
+  - `RECORD_TAB_HOSTS` gains `project.detail.tabs`: host `projects`, reserved ids `overview`,
+    `stages`, `tasks`, `links`, `stage-history`, `notes`, `messages`, `attachments` and `history`;
+    default tab `overview`; no save session. A contributed tab claiming one of them is not drawn,
+    `tasks` included while the Tasks tab is not offered.
+  - `project.detail.after`'s doc comment no longer records an open owner question about Project tabs:
+    spec 197 answers it with this member.
+  - `RecordTabZoneName` widens to include `project.detail.tabs`. Code that switches exhaustively over
+    it gains a case.
+
+- 4b64e71: The Task detail becomes a record-tab host: a module may add a whole tab to its strip
+  (`specs/197-universal-record-tabs/`, WP-9). Additive; nothing is renamed or removed.
+
+  - `AdminZoneNameSchema` and `RECORD_TAB_ZONE_NAMES` gain `task.detail.tabs`. Contribute to it with
+    `recordTabComponent('task.detail.tabs', …)` from `@endora-commerce/admin-kit`.
+  - Its props in `AdminZonePropsMap` reuse `TaskDetailZoneProps`: `taskId` and nothing else.
+  - `RECORD_TAB_HOSTS` gains `task.detail.tabs`: host `tasks`, reserved ids `comments`,
+    `attachments` and `history`; default tab `comments`; no save session. A contributed tab claiming
+    one of them is not drawn.
+  - `RecordTabZoneName` widens to include `task.detail.tabs`. Code that switches exhaustively over it
+    gains a case.
+
+- 85549e7: The Scope picker on Settings → Translations lists the sales channels for a role holding only `translations:read` or `translations:write`. It used to read `GET /api/v1/admin/sales-channels`, which those roles are refused, so the picker showed a permission message and no channel could be chosen.
+
+  - `_i18n` serves `GET /api/v1/admin/i18n/translations/channels` behind `translations:read`: every sales channel, active and inactive, as its `id`, `code`, `name` and `active` flag, and no other channel setting. The Scope picker offers the active ones; the editor's title and the orphaned-override list name an inactive channel from the same list.
+  - `@endora-commerce/contracts` adds `TranslationScopeChannelSchema` and `ListTranslationScopeChannelsResponseSchema` for that reply.
+  - `SalesChannelPicker` takes an optional `loadChannels` prop: a screen that serves the channel list from its own route passes the loader, and the picker reads it once on mount instead of the sales-channels admin list. Without the prop it behaves as before.
+
+- 96f664f: The message format of every translatable string, and the shapes of operator-editable translations
+  (`specs/206-module-translation-overrides/`, WP-1). Additive; nothing is renamed or removed.
+
+  - New module `translation-messages`, pure and dependency-free: `parseMessage(text, { mode })` reads
+    `{name}` placeholders and the closed tag set `<b>`, `<i>`, `<link>`, `<link:name>` into nodes,
+    placeholders and a tag multiset (`mode: 'override'` refuses any other HTML-like token as
+    `MARKUP_NOT_ALLOWED`); `validateOverride(input)` returns `{ errors, warnings }` with the codes
+    `PLACEHOLDER_UNKNOWN`, `PLURAL_FORM_MISSING`, `PLURAL_FORM_UNEXPECTED`, `MARKUP_NOT_ALLOWED`,
+    `TAG_MALFORMED`, `TAG_SET_MISMATCH`, `EMPTY`, `TOO_LONG`, `PLACEHOLDER_OMITTED`,
+    `LONGER_THAN_DEFAULT`, `LINE_BREAK_ADDED`; `requiredCategories(language)`,
+    `pluralCategoryOf`, `selectForm`, `splitPluralKey`, `isPluralGroup`, `pluralGroupsOf`,
+    `isSourcePluralGroup(bundle, base)`, `translationShapeOf` (a key is a plural group when its English source has `.other` and at least
+    one other category; a lone `.other` is a message; `validateOverride` applies the same rule to its
+    English reference) and
+    `resolvePluralGroup(chain, lookup, count)`, which falls back between languages as a whole group
+    and selects with the answering language's rules; `renderPlain`, `renderHtml` (writes
+    `<strong>`, `<em>`, `<a>` itself, escapes every text, value and address), `renderMessageNodes`
+    for element renderers, and `formatPlain`.
+  - New module `translation-overrides`: Zod schemas for the translations editor
+    (`ListTranslationsQuerySchema`, `ListTranslationsResponseSchema`, `GetTranslationEntry*`,
+    `PutTranslationOverride*`, `DeleteTranslationOverrideBodySchema`,
+    `ReviewTranslationOverrideBodySchema`, `DeleteTranslationOrphanBodySchema`,
+    `TranslationSummaryResponseSchema`, `ListTranslationLanguagesResponseSchema`), the storefront
+    delivery (`StorefrontTranslationOverrides*`, `StorefrontCatalogueResponseSchema`,
+    `RefreshStorefrontCatalogueResponseSchema`), CSV (`TRANSLATION_CSV_COLUMNS`,
+    `ImportTranslations*`), `TranslationOverrideInvalidDetailsSchema`, and the
+    `TRANSLATIONS_CHANGED_EVENT` (`'i18n.translations.changed'`) payload.
+  - `TranslationLanguageSchema` (a lower-case primary subtag, `/^[a-z]{2,3}$/`) and
+    `translationLanguageOf(tag)` (`'de-AT'` → `'de'`, `null` when there is none) join
+    `platform-language`; `SupportedLanguageSchema` is unchanged.
+  - `ModuleI18nManifestSchema` gains an optional `overridesDir`. The platform does not read it yet.
+
+- 02d7930: Operator-editable module translations, backend core (`specs/206-module-translation-overrides/`, WP-2).
+
+  - `mod-i18n` stores translation overrides per instance and per sales channel in the new
+    platform-global table `translation_overrides`, and resolves every key through the layers
+    channel → instance → overlay → default, then the same chain in English. Lookups read
+    per-process snapshots and channel deltas instead of the database; every process drops them on
+    the Redis channel `b2b:_i18n:translations-changed`, with a 5-second rebuild while unsubscribed, and
+    emits `i18n.translations.changed`. Each override carries a status (`current`, `base_changed`,
+    `incompatible`, `orphaned`) re-derived after every bundle reconcile; only `current` and
+    `base_changed` apply.
+  - Translation languages are English, Polish and every language active on the Languages screen.
+    `GET /api/v1/admin/i18n/bundles` and `PATCH /api/v1/admin/me/preferred-language` accept any
+    enabled language code (a disabled one is refused: 400 on the bundle route, 422
+    `TRANSLATION_LANGUAGE_DISABLED` on the preference), the bundle reply carries an `ETag` and answers
+    304 to a matching `If-None-Match`, and `GET /api/v1/admin/i18n/languages` lists the enabled
+    languages. A request's `Accept-Language` resolves to any enabled language for module wording and
+    error replies; `request.responseLanguage()`, which modules use to pick labels from their own
+    records, still answers English or Polish.
+  - Overlay modules may declare `i18n.overridesDir` with `<namespace>.<language>.json` files laid over
+    other modules' keys at instance scope; a core module or an installed package declaring it is
+    refused at composition with `I18N_OVERRIDES_NOT_OFFERED`. An overlay that ships override files
+    and no `<lang>.json` bundle of its own is counted as `skipped` in the
+    `[i18n] reconcile complete` line.
+  - `AdminI18nTranslatePort` (`contracts`): `language` widens to `TranslationLanguage`, `translate`
+    takes an optional `options: { channel?: string | null }`, and the port gains `translatePlural` and
+    `translateRich`. Existing calls compile unchanged; an implementation or test double of the port
+    must declare the two new methods. `TranslateOptions` is new.
+  - `platform`: `normalise` in the request-language resolver returns any enabled translation language,
+    supplied by `registerTranslationLanguageProvider`; `currentRequestMeta` is exported for the
+    channel rule; `assertTranslationOverridesOffered` refuses `overridesDir` outside overlays at
+    composition.
+
+- 77f973e: The translations editor API (`specs/206-module-translation-overrides/`, WP-3).
+
+  - `_i18n` serves the editor under `/api/v1/admin/i18n/translations`: the list (one row per key of
+    every module that is on, a plural group as one row, with each shown language's effective text,
+    where it is inherited from and the override at the requested scope; filters, search and paging),
+    one key's entry (required forms, the layer chain, the shipped defaults, and `previousBase` for a
+    `base_changed` override), and a completeness summary per enabled language. Orphaned overrides (removed key, uninstalled
+    module, deleted channel) are listed and open with their stored text only; at the instance scope
+    `filter=status:orphaned` lists every channel's. A disabled language in `languages` or `missingIn`
+    answers 422 `TRANSLATION_LANGUAGE_DISABLED`; `surface=storefront` lists nothing yet.
+  - Writes are five Commands: `i18n.translation_override.set`, `.reverted` (instance), `.reset`
+    (channel), `.reviewed` and `.deleted` (an orphaned override). Each records the whole override in its
+    before and after states, with `changedFields`. A save is validated with `validateOverride`; errors
+    answer 422 `TRANSLATION_OVERRIDE_INVALID` with `details.findings`, warnings come back on 200. A
+    stale `revision`, or a delete or review of an override that is gone, answers 409
+    `VERSION_CONFLICT`. Status re-derivation writes a row only at the revision it read; a failure in
+    the work after a commit is logged and the write still answers success.
+  - New permission codes `translations:read` and `translations:write`, held by no role. A caller
+    without the code is answered 403 before the request is validated; a body that is not valid JSON
+    answers 400 first.
+  - New error code `TRANSLATION_OVERRIDE_INVALID`, with sentences in English and Polish.
+  - Migration: `translation_overrides.base_forms_at_save` keeps the text an override was saved over;
+    the override revision moves from the sequence `translation_overrides_revision_seq` to the one-row
+    table `translation_override_revision`, bumped inside each write's transaction, and the snapshot
+    reads it with the instance overrides in one statement.
+  - `@endora-commerce/contracts`: `ERROR_CODES.TRANSLATION_OVERRIDE_INVALID` is new;
+    `TranslationOverrideStateSchema` gains the optional `salesChannelId` (an orphaned channel override
+    listed at the instance scope). `I18nCoverageQuerySchema.language` and
+    `I18nCoverageLanguageSchema.languageCode` accept any translation language (they accepted English and
+    Polish only); the coverage report lists every enabled translation language.
+
+- 1474442: Backend consumers of operator-edited translations (`specs/206-module-translation-overrides/`, WP-6).
+
+  - `contracts`: `GetAdminActionsQuerySchema`, the palette reply's `meta.language`,
+    `AdminSearchCapabilityQuerySchema`, `AdminSearchQuerySchema` and
+    `AdminSearchProviderQuery.language` take a `TranslationLanguage` instead of `'en' | 'pl'`. A
+    global-search provider that switches on the two values must handle any language code.
+  - `contracts`: `TranslationsChangedEventPayloadSchema` gains a second shape, `{ scope: 'all' }`, with
+    no `language` and no `surface`; a consumer narrows on `scope` before reading them.
+  - `mod-i18n`: every full drop of the translation snapshots — a subscriber reconnect, an unreadable
+    message, a reset after a reconcile — announces `i18n.translations.changed` with `scope: 'all'`.
+  - `platform`: `isEnabledTranslationLanguage(code)` on `./kernel` — whether a route may answer in a
+    language code; the rule the `_i18n` bundle route applies to `?language=`.
+  - `mod-admin-actions`: `GET /api/v1/admin/admin-actions` accepts any enabled translation language
+    (400 for one that is not enabled). The palette asks for instance wording and, on
+    `i18n.translations.changed` with `scope: 'instance'`, drops the snapshots of that language — every
+    language's for English — and everything on `scope: 'all'`; channel and storefront changes leave it
+    alone. A palette built while a change arrived is not kept, and a snapshot expires after five
+    minutes (`ADMIN_ACTIONS_CACHE_TTL_MS`).
+  - `mod-admin-search`: the capability, search and configuration routes accept any enabled translation
+    language and hand it to providers.
+  - `mod-cms`: the contact-form e-mail looks its sentences up with `translateRich` and renders them
+    with the contracts' `renderHtml` (HTML part) and `renderPlain` (text part and subject), at
+    instance scope: it is addressed to the shop's recipients.
+  - `mod-customer-notifications`: an entry is worded for the reader's resolved channel.
+  - `mod-forms`: the confirmation e-mail is worded for the entry's channel, the shop notification at
+    instance scope; the notification dispatch's `translate` dependency takes the channel as a fourth
+    argument.
+  - `mod-pwa`: an order status push is worded for the channel it is sent on.
+  - `mod-quote-requests`: a quote push is worded for the request's channel, or for the system default
+    channel of a request raised with none.
+  - `mod-organizations`: the new-registration e-mail to the shop's recipients asks for instance
+    wording (it is sent inside the buyer's registration request); `organizationsProse` and
+    `OrganizationsTranslate` take optional translate options. An invitation's role label is worded for
+    the channel the invitation is for (its accept link's), also when an operator invites.
+  - `mod-orders`: the in-code order confirmation is worded for the order's channel;
+    `ordersProseTable` and `OrdersTranslate` take optional translate options.
+  - `mod-catalog`, `mod-crm`, `mod-customers`, `mod-organizations`, `mod-projects`, `mod-tasks`: their
+    global-search providers take any translation language.
+
+- a1a36de: The storefront surface of the translations editor (`specs/206-module-translation-overrides/`, WP-7).
+
+  - `_i18n` reads the storefront's message catalogue from the running storefront
+    (`<STOREFRONT_BASE_URL>/api/i18n/catalogue`, with `If-None-Match` and a timeout) and keeps a copy in
+    the new platform-global table `translation_catalogue_snapshots`, so the editor keeps working while
+    the storefront is unreachable. Storefront locale tags map to translation languages by primary
+    subtag.
+  - The editor routes accept `surface=storefront` (namespace `storefront`): list, entry, summary and
+    the five override Commands. The list reply carries `storefrontCatalogue: { fetchedAt, reachable }`
+    for that surface; the summary counts both surfaces. Storefront overrides are re-classified when the
+    catalogue changes, and left as stored until it was read once.
+  - `POST /api/v1/admin/i18n/translations/storefront-catalogue/refresh` (`translations:write`) reads the
+    catalogue now, or answers 502 `STOREFRONT_CATALOGUE_UNAVAILABLE` with the stored copy kept. It is
+    logged, not audited: it refreshes cached data.
+  - New public route `GET /api/v1/i18n/storefront-overrides?language=` — the operator's storefront wording
+    of one language on the channel the request resolves (overlay files, instance overrides, channel
+    overrides; plural groups as `key.<category>`), and nothing else. `ETag` with weak `If-None-Match`,
+    `Cache-Control: public, max-age=60`; a language that is not enabled answers no entries. No channel
+    access check applies (`salesChannelAccess: 'open'`): any caller can name any active channel and read
+    its storefront wording, which is not protected content — do not put confidential information into
+    storefront translation overrides.
+  - Every storefront write posts `i18n:storefront:<language>` (instance) or
+    `i18n:storefront:<language>:<channel code>` (channel) through `StorefrontRevalidator`.
+  - `@endora-commerce/contracts`: `ERROR_CODES.STOREFRONT_CATALOGUE_UNAVAILABLE` is new, and
+    `ListTranslationsResponseSchema` gains the optional `storefrontCatalogue`. Additive.
+
+- 20892fb: `storefrontTranslationCacheTags(language, salesChannelCode)` — the one spelling of the storefront's
+  cache tags on its read of operator translation overrides (`specs/206-module-translation-overrides/`,
+  WP-8): `i18n:storefront:<language>`, plus `i18n:storefront:<language>:<channelCode>` when a channel
+  is given. The storefront tags its fetch with it; the backend posts the same tags to revalidate after
+  an instance or a channel change. Additive.
+- 47aeda4: CSV round trip and key renames for operator translations (`specs/206-module-translation-overrides/`,
+  WP-9). Additive, except the CSV shapes WP-1 published, which no route served yet.
+
+  - The RFC 4180 codec `parseCsv`, `serializeCsv` and `rowsToRecords` is published from
+    `@endora-commerce/contracts` (it moves out of `mod-import-export`, which now imports it).
+    `parseCsv` takes an optional `{ delimiter: ',' | ';' }`; the default is unchanged.
+  - `TRANSLATION_CSV_COLUMNS` is now `surface, namespace, key, form, language, channel,
+placeholders, reference, current, override, status, revision`; new `TRANSLATION_CSV_IMPORT_COLUMNS`
+    (the columns an import reads), `TRANSLATION_CSV_MAX_BYTES` (5 MiB), `TRANSLATION_CSV_MAX_ROWS`
+    (5,000 rows with an override), `TRANSLATION_CSV_FILE_REFUSALS` (with `csv_too_many_rows` and
+    `csv_encoding`), `ExportTranslationsQuerySchema`,
+    `TRANSLATION_IMPORT_ROW_CODES`, `TranslationImportFindingSchema` (with the optional `column` and
+    `salesChannelId`), `TranslationImportReportSchema`
+    and `ImportTranslationsRefusedDetailsSchema`. `ImportTranslationsResponseSchema` now answers
+    `{ dryRun, applied, rowsRead, overridesChanged, overridesUnchanged, rowsWithErrors, findings }`.
+  - `TranslationKeyRenamesSchema` — the shape of a module's `<bundlesDir>/renames.json`.
+
+- 1c7c958: `CustomerAccountRoleCommandPort.holdersOfWithin(em, organizationId, roleId)` (issue #2241): lists every account holding an Organization role, blocked and deleted ones included, on the caller's `EntityManager` and transaction. It takes no lock, writes nothing and loads nothing into the caller's unit of work. `customer_accounts` implements it on `customerAccountRoleCommandPort`.
+
+  `CustomerAccountRoleCommandPort` is now generic over the caller's `EntityManager` type, `CustomerAccountRoleCommandPort<EM = unknown>`, because `@endora-commerce/contracts` holds no MikroORM import (`AdminNotificationRecordPort` is the precedent). Resolve it as `CustomerAccountRoleCommandPort<EntityManager>`; the bare name still compiles, with `em` typed `unknown`.
+
+  **Deprecated since 0.115.0: `CustomerAccountRoleCommandPort.holdersOf`**, the same read on a database connection of its own. It may be removed from 0.116.0. Pass the `EntityManager` your Command runs on:
+
+  - old: `customerAccountRoleCommandPort.holdersOf(organizationId, roleId)`
+  - new: `customerAccountRoleCommandPort.holdersOfWithin(ctx.em, organizationId, roleId)`
+
+  A class that implements `CustomerAccountRoleCommandPort` must now implement `holdersOfWithin`. `customer_accounts` is the only implementer.
+
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+- edfc1fc: `request.responseLanguage()` answers any enabled translation language (#2437).
+
+  - `platform`: **breaking for module and overlay code.** `request.responseLanguage()` now returns a
+    `TranslationLanguage` — any language enabled on the Languages screen, as the error envelope
+    already did — instead of `'en' | 'pl'`. Code that assigns it to a `SupportedLanguage` no longer
+    compiles: pass it on as a `TranslationLanguage` where it only reaches module prose, read operator
+    text with `pickOperatorText`, or keep the old answer with
+    `supportedLanguageOf(await request.responseLanguage())`.
+  - `contracts`: `pickOperatorText(texts, language, recordDefault)` reads operator-entered text in a
+    language: the exact key, then the same primary language (`de-AT` for `de`), then the record's own
+    default, then English — never a third language, and never a blank entry. `operatorTextIn(texts,
+language)` answers the text with the language that supplied it, or `null`.
+  - `contracts`: `CustomFieldValuePort.validateForCustomerInput` and
+    `validateAndMergeForCustomerInput`, `QuoteRequestReadPort.statusName` and
+    `TaskContextDescriptor.renderNote` take a `TranslationLanguage`. An implementation of
+    `renderNote` or `statusName` must accept any language code.
+  - `mod-custom-fields`: field and option labels on the buyer input surfaces and in
+    `describeForCustomer` are read with `pickOperatorText`.
+  - `mod-tasks`, `mod-projects`, `mod-organizations`, `mod-quote-requests`, `mod-cms`,
+    `mod-customer-notifications`, `mod-transactional-emails`: replies worded from the module's own
+    bundle follow any enabled language.
+  - `mod-projects`, `mod-quote-requests`, `mod-returns`: project links, quote channel names and return
+    labels still answer in English or Polish; the remaining sites are listed in #2437.
+
+- 3519a41: Every line of a price book's price history (`GET /api/v1/admin/price-books/:id/price-history/:changeId/lines` and `…/price-history/products/:productId`) now carries `labels`, naming what it priced as the price grid does: product name and SKU, variant label and SKU, category path, attribute label and value, in the admin's language (`?lang=`, else the caller's own). A soft-deleted product keeps its name; a product gone from the catalogue keeps its line with `null` names. `priceBookHistoryLineSchema` gains the required `labels` field (issue #470, a stage 3 amendment made with stage 4).
+- 299bc90: `AdminRolePort.remove(id, options?)` takes an optional `RemoveAdminRoleOptions` — the same `{ grantor }` shape as `UpsertAdminRoleOptions`. Given a grantor, the owner holds the deletion to the grantor's permissions and refuses a role holding a code the grantor lacks with `403 ADMIN_ROLE_GRANT_EXCEEDED`. A call without it is a platform write, unchanged. Existing callers and implementations compile as they are.
+- 50b79e4: Adds two customer-account events: `CUSTOMER_ACCOUNT_BLOCKED_EVENT` (`'customer_account.blocked.v1'`) with `CustomerAccountBlockedEventV1Schema`, and `CUSTOMER_ACCOUNT_DELETED_EVENT` (`'customer_account.deleted.v1'`) with `CustomerAccountDeletedEventV1Schema`. Both carry `eventId`, `occurredAt`, `customerAccountId` and `organizationId`, the shape of `customer_account.anonymized.v1`.
+- 5c4e3d0: **A comparison product carries its base image's asset id.** `comparisonProductSummarySchema` gains `primaryAssetId` (uuid, nullable, optional): the assets-library id behind `primaryAssetUrl`, `null` with it. `CatalogGalleryPort` gains `baseImages(productIds, channelId, languageCode?)`, answering `Map<productId, CatalogBaseImage | null>` with `{ assetId, url }` — the same holder and the same one entry per requested id as `baseImageUrls`, which `catalog` now answers from it.
+- c68fde0: `%` and `_` in a search text are matched as characters in the storefront catalogue listing, the quick-order product search and the admin lists of products, orders, returns, customer accounts, organizations, administrators, stock, CMS pages, blog posts and tags, newsletter subscribers, assets and taxonomy nodes. `@endora-commerce/contracts` exports `escapeLikePattern(text)`, which escapes `\`, `%` and `_` with PostgreSQL's default `\` escape so the pattern can be bound as a parameter, `$like` / `$ilike` included. `CustomerAccountAdminSearchCriteria.q` is now matched literally with or without `qFields`.
+- 6f75231: Adds `weakSecretReason(value)` and `MIN_SECRET_BYTES`, the rule a production boot and the storefront apply to a signing or encryption key (unset, a `change-me…` placeholder, or under 32 bytes), and `acceptInvitationByTokenRequestSchema` / `AcceptInvitationByTokenRequest`, the body of `POST /api/v1/organizations/invitations/accept`: `{ token, password, firstName, lastName }`.
+- ecb5878: `ERROR_CODES.OUTBOUND_DESTINATION_NOT_ALLOWED` (422): an operator-configured destination — a webhook target, a feed delivery host, a relay or tag-container URL, a credential's endpoint — that is not a public address and that the deployment's `OUTBOUND_ALLOWED_CIDRS` does not list. `details.field` names the field, `details.reason` why. Nothing was saved.
+- b375985: `CustomerPasswordResetPort` (`passwordResetService`) gains `countResetRequest(email, context?)`, which counts a self-service reset request in the customer authentication throttle and reads no account; `issueResetToken(email)`, which looks the folded address up and, when an account has it, retires its earlier tokens and mints a new one without counting; and `recordResetRequestThrottled(email, { retryAfterSeconds })`, which writes the `customer_account.authentication_throttled` audit log entry when an account has the address. `requestReset` is unchanged. See _The password-reset e-mail is sent by the worker process_ in the 0.115.0 upgrade notes.
+- c68fde0: The quick-order file import refuses a file before parsing it: an upload over `QUICK_ORDER_IMPORT_MAX_FILE_BYTES` (5 MiB, CSV or .xlsx), a workbook whose parts unpack to more than `QUICK_ORDER_IMPORT_MAX_EXPANDED_BYTES` (50 MiB, measured, not the sizes the archive states), or a sheet with more than the 10 000-row import ceiling below its header. Each is `413 QUICK_ORDER_IMPORT_TOO_LARGE` (new in `ERROR_CODES`, declared by `quick_order`), `details.code` `file_bytes`, `expanded_bytes` or `rows`, worded in English and Polish. A workbook row is read up to `QUICK_ORDER_IMPORT_MAX_COLUMNS` (256) columns. No new dependency: the workbook is measured with `node:zlib` before `exceljs` reads it.
+- 120680d: Adds `ERROR_CODES.REQUEST_ORIGIN_NOT_ALLOWED` (403): a state-changing request that carries cookies, sent from a page outside the deployment's configured origins. Adds `ADMIN_SESSION_COOKIE_SAME_SITE` (`'strict'`), the `SameSite` attribute every module that sets `ADMIN_SESSION_COOKIE_NAME` uses.
+- 9b4c362: `CustomerAuthPort` gains `logoutByCookie(sessionCookieValue)`, which ends the session the raw session cookie proves — its id and its token — and ends nothing for a value that resolves to no session. `CustomerAuthPort.logout(sessionId)` is deprecated: it ends a session by id alone. Replace `customerAuthPort.logout(sessionId)` with `customerAuthPort.logoutByCookie(sessionCookieValue)`, passing the cookie as the request carried it.
+- 8a57286: A setting may name the owning module's permission codes for the generic settings routes. Additive; nothing is renamed or removed.
+
+  - `SettingManifestEntrySchema` gains two optional fields, `readPermission` and `writePermission` (non-empty permission codes). Each is required **in addition to** `settings:read` / `settings:write` on `GET /api/v1/admin/settings`, `GET …/:code`, `PUT …/:code/value` and `DELETE …/:code/values`. Nothing is inferred: a setting without them answers to `settings:*` alone, as before.
+  - `SettingDtoSchema` gains the optional `missingWritePermission`: the declared write permission the caller lacks, present only then, beside `editable: false`.
+
+- 24b69c8: `receivePaymentSchema` and `receivePaymentRequestSchema` accept two optional fields, `amount` (the settled amount in major units, a finite non-negative number) and `currency` (a three-letter ISO 4217 code). `ReceivePaymentResult` gains an optional `settlementMismatch: ReceivePaymentSettlementMismatch`, present only when a `success` was not applied because the reported amount or currency differs from what the payment attempt was owed. The new `ReceivePaymentSettlementMismatch` carries `amountDiffers`, `currencyDiffers`, `expectedAmount`, `expectedCurrency`, `notifiedAmount`, `notifiedCurrency`, `externalReference` and `recordedAt`. Both additions are optional, so existing callers of `receivePaymentPort.receive` and existing readers of its result compile unchanged. Deprecated since 0.115.0: omitting `amount` or `currency` on a `success`; use `receivePaymentPort.receive({ ..., outcome: 'success', amount, currency })` instead, since both become required on a `success` in a later minor release.
+- c68fde0: Every CSV writer writes its cells through one shared `csvCell(value, { separator?, numeric? })`, new in `@endora-commerce/contracts`: a cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with an apostrophe so a spreadsheet does not read it as a formula, then quoted per RFC 4180. A column the writer marks `numeric` keeps a plain number such as `-12.50` or `-3,00` as it is. `readCsvCell(value)` is the inverse an import applies: it drops that apostrophe. `neutraliseSpreadsheetCell` moves to the same file and is still exported from `forms-logic`. The writers: the order and return exports, the newsletter subscriber export, the import and export centre (whose products file keeps its own guard, `ImportExportAdapter.guardsOwnCells`), a product feed's run issues, a coupon batch export, the forms entry export, the price-book export and refused rows, and the dictionary orphan list. The categories, stock and price-book imports read the prefix back off.
+- 744dcbd: `registerOrganizationResponseSchema` is now the one reply of `POST /api/v1/organizations/register`, `{ outcome: 'registration_received' }`, strict, the same for every tax ID. `registerOrganizationRegisteredResponseSchema` and `registerOrganizationJoinRequestResponseSchema` are removed: the reply no longer carries `organization`, `customerAccount`, `emailVerificationSent` or `emailConfirmationSent`. See _Registration and invitations answer every tax ID and address the same way_ in the 0.115.0 upgrade notes.
+
+### Patch Changes
+
+- e417e92: Categories announce their creation and deletion. The category create (the admin `POST …/categories` and `catalogCategoryCommandPort.create`) emits `category.created.v1`, and the category delete (the admin `DELETE …/categories/:id` and `catalogCategoryCommandPort.delete`) emits `category.deleted.v1`, each on commit with the category id as `categoryId`. Their payload schemas are the new `categoryCreatedEventSchema` and `categoryDeletedEventSchema` (types `CategoryCreatedEvent`, `CategoryDeletedEvent`) in `@endora-commerce/contracts`. Both events flush the storefront's `catalog:categories` cache, so a created or deleted category reaches the navigation at once; on `category.deleted.v1`, `mod-search` re-indexes the products of the deleted category (issue #1971).
+
+  `CatalogCategoryReadPort.listAssignmentsForProducts(ids, { activeOnly: true })` now also leaves out assignments to a soft-deleted category, so a re-indexed product no longer carries a deleted category's slug.
+
+  A new category is bound to the default sales channel inside the create's own transaction rather than after it commits: a create that fails leaves no category, no channel membership and no record of the membership in the change history, and repeating it with the same slug succeeds instead of answering `409 CATEGORY_SLUG_TAKEN` (issue #1970).
+
+  Scoped product writes (`catalogProductCommandPort.applyScopedValues`, the admin scoped-values save, the product scopes write, URL-key writes and the completeness gate) issue their reads on the transaction's connection one at a time instead of concurrently, so they no longer depend on the database driver to queue statements that share one connection; pg 8.20 warns about concurrent queries on one client and pg 9 refuses them (issue #1634).
+
+- b259bef: The documentation of `CatalogProductCommandPort` in `@endora-commerce/contracts` and the catalog module's integration page now name the codes `setCustomFieldValues` (and the admin product `PATCH` with `attributeValues`) actually refuses with: a key outside the product's attribute set is `400 ATTRIBUTE_VALUE_REJECTED`, not `400 VALIDATION_FAILED`, and a merge that drops a required attribute of the set is `400 ATTRIBUTE_VALUES_REQUIRED`. They also state that only a key new to the product is held to its attribute set: a key the product already holds outside the set, such as one left behind by an attribute set swap, may still change. Behaviour is unchanged; a caller that matched `VALIDATION_FAILED` for an attribute outside the set never saw it and should match `ATTRIBUTE_VALUE_REJECTED` (issue #1989).
+- b7775f6: JSDoc only, no signature or schema change (issue #2294). `RECORD_MERGE_ERROR_CODES.IN_PROGRESS` now says that it also answers a write that moves a reference **off** a record a running merge has frozen, not only one that names it.
+- b49f22b: A session an administrator opened on a customer's behalf can no longer change how that customer signs in. Two-step verification setup, activation, disabling and new recovery codes, removing a linked Google or Microsoft identity, the organization's two-step requirement and `POST /api/v1/me/password` now answer `403 IMPERSONATION_NOT_PERMITTED` there, before anything is read or written; the customer's own session is served as before. The new code is in `ERROR_CODES`, with its sentence in English and Polish. `customerActorResolver` now carries `impersonatorAdminUserId` (`null` for the customer's own session), and `recordAuditFromContext` accepts an optional `ipAddress`. The history entries `mfa.enabled`, `mfa.disabled` and `mfa.recovery_codes_regenerated` now name the user who acted, as the other two-step verification entries already did.
+- b49f22b: The current password a signed-in customer types on the account screens is now checked against the sign-in attempt limit, under the account's e-mail address: changing the password (`POST /api/v1/me/password`) and switching two-step verification off with the password (`customerPasswordVerificationPort`). Wrong passwords there and at sign-in share one budget, and while its wait runs every check answers `429 CUSTOMER_AUTHENTICATION_THROTTLED` with `Retry-After`, as the sign-in form does. A device the account has signed in on keeps its own budget. `CustomerPasswordVerificationPort.verifyPassword` and `CustomerChangePasswordContext` gain an optional known-device origin; `CustomerPasswordVerificationService` now takes the throttle as a required second constructor argument.
+- 908ecfc: A Google or Microsoft sign-in on the storefront now signs into the account the provider account is linked to, and into no other, whatever e-mail address the provider reports and whether or not it marks it verified. An unlinked provider account whose e-mail address belongs to an existing account is refused with the new `account_link_required` sign-in error, and nothing is written; an address nobody holds still creates a new account, only when the provider has verified it. A signed-in customer links a provider from account settings: `POST /api/v1/account/mfa/social-links/:provider/link` checks the current password or a second-factor code and answers a single-use ticket for the customer OAuth `start` (`?linkTicket=`), and the exchange writes the link, with an `mfa.social_link` history entry, only for a request carrying that customer's own session (`{ status: 'linked' }`). A provider account linked to another account is refused, a second account of an already linked provider answers `409 MFA_SOCIAL_PROVIDER_ALREADY_LINKED`, and a session opened on the customer's behalf answers `403 IMPERSONATION_NOT_PERMITTED`. `customerSocialLoginPort` gains `resolveById`, and the contracts gain `federatedLinkErrorCodeSchema`, the link ticket schemas and the `linked` exchange answer.
+
 ## 0.114.0
 
 ### Minor Changes

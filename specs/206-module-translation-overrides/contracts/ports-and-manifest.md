@@ -46,3 +46,13 @@ a manifest declaring `overridesDir` that was not discovered as an overlay is ref
 `<bundlesDir>/renames.json` — `{ "old.key": "new.key" }`, optional, any module. On reconcile, an
 override whose key is a rename source and whose target exists is moved (system actor, audited as
 `i18n.translation_override.renamed`), then re-derived.
+
+**As built (#2425).** Shape `TranslationKeyRenamesSchema` (a plural group by its base key; a
+self-rename is refused). Read by `services/key-renames.ts` on every reconcile path — boot,
+`i18n:reload` (`reloadAll`) and `module:install` — before the status derivation; the language
+bundle loader ignores the file. A chain is followed to its end; a cycle, a parse failure or an
+invalid shape refuses the module's file (logged, nothing moved). An override stays where it is when
+the target is not in the module's English bundle (`target_missing`) or an override of the target
+already exists at the same language and scope (`target_taken`); the derivation then lists it
+`orphaned`. Each move is one Command, `revision + 1`, `updated_by` null, the audit entry's changed
+fields including `key`.

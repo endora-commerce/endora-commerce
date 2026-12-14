@@ -22,7 +22,7 @@ import {
   type ListPageLoad,
   type ResponsiveColumn,
 } from '@endora-commerce/admin-kit/components';
-import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { AppLanguageContext, useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { isScopeNarrowing, previewAttributeScopeChange, scopableOf, type AttributeScopePreview } from '../lib/attribute-scope.js';
 import {
   ATTRIBUTE_CAPABILITIES,
@@ -126,6 +126,7 @@ const messageOf = (err: unknown, fallback: string): string =>
 export function AttributesManager(): ReactNode {
   const t = useTranslation('catalog');
   const language = useContext(AppLanguageContext)?.language ?? 'en';
+  const { tPlural } = useTranslationContext();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('catalog:write');
   const [attrs, setAttrs] = useState<AdminAttribute[]>([]);
@@ -507,11 +508,8 @@ export function AttributesManager(): ReactNode {
           <p id={narrowingBodyId} className="text-sm">
             {pendingNarrowing.preview.orphanedOverrides === 0
               ? t('attributes.scope.confirmNone')
-              : t(
-                  // D21 — the plural form the admin language needs (PL: one / few / many).
-                  `attributes.scope.confirmBody.${new Intl.PluralRules(language).select(pendingNarrowing.preview.orphanedOverrides)}`,
-                  { count: String(pendingNarrowing.preview.orphanedOverrides) },
-                )}
+              : // D21 — the plural form the admin language needs (PL: one / few / many).
+                tPlural('catalog', 'attributes.scope.confirmBody', pendingNarrowing.preview.orphanedOverrides)}
           </p>
           {pendingNarrowing.preview.byChannel.length > 0 ? (
             <ul className="mt-3 space-y-1 text-sm">

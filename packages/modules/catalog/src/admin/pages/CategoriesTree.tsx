@@ -171,7 +171,7 @@ function CategoriesTreeScreen({
   // editor to the content screen. Without one the screen can show nothing but
   // the sentence saying so, and a link to that is a dead end.
   const hasContentEditor = useAdminZone('category.content.editor', CONTENT_EDITOR_PROBE).length > 0;
-  const { language } = useTranslationContext();
+  const { language, tPlural } = useTranslationContext();
   const locale = adminLanguageToLocale(language);
   const label = (name: Record<string, string>, slug: string): string =>
     pickCategoryDisplayName(name, slug, locale);
@@ -406,7 +406,7 @@ function CategoriesTreeScreen({
         ? t('categories.guard.title', { name: label(editingRecord.name, editingRecord.slug) })
         : undefined,
     message: editDirty
-      ? t(`categories.guard.body.${new Intl.PluralRules(language).select(totalUnsaved)}`, { count: String(totalUnsaved) })
+      ? tPlural('catalog', 'categories.guard.body', totalUnsaved)
       : undefined,
   });
 
@@ -942,7 +942,7 @@ function EditForm({
 }): ReactNode {
   const t = useTranslation('catalog');
   const tc = useTranslation('core');
-  const { language } = useTranslationContext();
+  const { language, tPlural } = useTranslationContext();
   const locale = adminLanguageToLocale(language);
   const fieldId = useId();
   const contributions = useAdminZone('category.editor.after', { categoryId: category.id, saveSession });
@@ -950,7 +950,7 @@ function EditForm({
   const saveLabel = saving
     ? tc('saveSession.action.saving')
     : changeCount > 0
-      ? tc(`saveSession.action.count.${new Intl.PluralRules(language).select(changeCount)}`, { count: String(changeCount) })
+      ? tPlural('core', 'saveSession.action.count', changeCount)
       : t('categories.action.save');
   return (
     <form

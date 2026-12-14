@@ -125,6 +125,10 @@ const settings = defineModuleSettingsManifest({
       valueType: 'credential_ref',
       configurationType: 'organizations_gus_bir',
       defaultValue: '',
+      // Which key the registry lookup runs on is this module's configuration:
+      // the generic Settings routes ask for these on top of `settings:*`.
+      readPermission: 'customers:read',
+      writePermission: 'customers:manage',
     },
     {
       code: ORGANIZATIONS_SETTING_CODES.REGISTRY_LOOKUP_PL_SOURCES,

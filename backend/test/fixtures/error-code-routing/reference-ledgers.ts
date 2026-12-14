@@ -1864,6 +1864,19 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'was `409 VALIDATION_FAILED` reading `This order is settled out of band; there is nothing ' +
       'to retry.`',
   },
+  PAYMENT_REFUND_EXCEEDS_REMAINING: {
+    to: 'payments',
+    reason:
+      'Minted by issue #1630 for a gateway refund above what the paid payment can still refund, ' +
+      'refused by the refund ledger before the gateway is called. There was no refusal before: ' +
+      'the amount went to the gateway unchecked.',
+  },
+  PAYMENT_REFUND_AMOUNT_CHANGED: {
+    to: 'payments',
+    reason:
+      'Minted by issue #1630 for a gateway refund whose idempotency key was already used for ' +
+      'another amount, refused by the refund ledger before the gateway is called.',
+  },
   PAYMENT_METHOD_IN_USE: {
     to: 'payment_methods',
     reason:
@@ -3024,6 +3037,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by spec 206 WP-3 (FR-030) for an override the validator refuses (422), the findings ' +
       'in `details.findings` — the editor save today, the CSV import of WP-9 next. Sits in the ' +
       'platform block.',
+  },
+  // `specs/206-module-translation-overrides/` WP-7 — the storefront surface.
+  STOREFRONT_CATALOGUE_UNAVAILABLE: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 206 WP-7 (FR-003) for a refresh of the storefront key catalogue that could not ' +
+      'read the running storefront (502); the stored copy stays. Sits in the platform block.',
   },
 };
 
@@ -4279,5 +4299,14 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'belongs to whichever module ships it — every module\'s keys can be overridden, so the refusal ' +
       'is about texts of any owner and no module owns it. The platform\'s translation layer validates ' +
       'it with the contracts\' `validateOverride`.',
+  },
+
+  // ---- Spec 206 (WP-7) — the storefront surface (1).
+  STOREFRONT_CATALOGUE_UNAVAILABLE: {
+    tier: 'T3',
+    reason:
+      'The storefront key catalogue could not be read from the running storefront. The noun is the ' +
+      'storefront\'s message catalogue, which the storefront app ships and the platform\'s translation ' +
+      'layer copies — no backend module owns the storefront, so no module owns the refusal.',
   },
 };

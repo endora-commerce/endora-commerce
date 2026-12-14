@@ -38,6 +38,12 @@ gated by `rfqs:handle`. PATCH-shaped endpoints accept `If-Match`
 versions for optimistic concurrency, and customer accept/reject
 revision additionally pin `expectedRevisionNumber`.
 
+An admin write — create, modify, share, change parties, approve, cancel,
+assign — that has been saved always answers success. Its answer (the quote as
+written and, on the create, the warnings) is built before the change is saved,
+so a write that answers an error changed nothing, and retrying a create that
+answered an error makes one quote request, not two.
+
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/quote-requests` | customer | List visible Quote Requests (the *Administrator* role expands to whole-org visibility — see *Visibility model*), newest received first: by the moment an operator shared the quote, else by its creation. Unshared quotes are never listed. |
@@ -1824,6 +1830,23 @@ The create screen (`/quote-requests/new`) reads the same from its query string
 when another screen opens it: `originType` and `originId`, `organizationId` and
 `customerAccountId` to preselect the customer, and `returnTo`, a path inside
 the Admin UI to go back to once the quote request exists.
+
+The screens that open it this way, besides an opportunity's:
+
+- **A project.** Its linked records offer **New quote request**, which opens
+  this screen with the project as the origin (`originType=projects_project`),
+  the project's organization as the branch when it has exactly one, and the
+  way back to the project. This module hands the origin on as above; whether
+  the new quote request is then linked to the project is the Projects module's
+  rule, described on its own page.
+- **An organization's Sales tab.** This module adds a **New quote request** panel
+  there, shown to whoever handles quote requests, with one action of the same
+  name: it opens this screen with the organization as the branch — the payer
+  preset by the usual rules, the contact picked on the screen — and the way back to the Sales tab, with no origin.
+  Back on the tab, the panel says *Quote request … created.*, naming its
+  number, with a link to open it; when the number cannot be read it says so
+  without it. The panel needs neither CRM nor Projects, and alone it is enough
+  for the Sales tab to be offered. It is gone while this module is switched off.
 
 ## Server-side writes
 

@@ -1,5 +1,29 @@
 # @endora-commerce/email-components
 
+## 0.115.0
+
+### Minor Changes
+
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+### Patch Changes
+
+- 19d9ab3: Stored rich-text html and footer text are cleaned on save. The new `cleanEmailBuilderContent` export (`@endora-commerce/email-components/tree/clean-stored-html`) returns e-mail builder content with every `EmailRichText` `html` and `EmailFooterLegal` `text` passed through `sanitizeEmailHtml`, keeping the footer's line breaks as typed. `mod-transactional-emails` applies it when an e-mail body, a template or a block is saved, and `mod-newsletter` when a campaign, an automation's steps or a block is created or updated, so the builder canvas and the sent e-mail read the same stored markup.
+- 19d9ab3: The e-mail builder canvas renders a rich-text block and a footer block the same way as the sent e-mail: `EmailRichText` draws its `html` through `sanitizeEmailHtml`, and `EmailFooterLegal` draws its `text` through the new `cleanFooterLegalHtml` export, which is the footer html the renderer writes once the unsubscribe URL is set. `prepareFooterLegalHtml` — that html with the unsubscribe link wrapped in `{{if unsubscribeUrl}}` — is now exported as well.
+- Updated dependencies [427d4e2]
+- Updated dependencies [bfba6eb]
+  - @endora-commerce/page-builder-core@0.115.0
+
 ## 0.114.0
 
 ### Patch Changes

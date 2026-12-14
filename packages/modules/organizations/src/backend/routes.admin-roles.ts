@@ -3,7 +3,6 @@ import { z } from 'zod';
 import {
   createOrganizationRoleRequestSchema,
   deleteOrganizationRoleRequestSchema,
-  supportedLanguageOf,
   updateOrganizationRoleRequestSchema,
 } from '@endora-commerce/contracts';
 import type { RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commerce/platform/kernel';
@@ -42,7 +41,7 @@ export async function registerOrganizationAdminRoleRoutes(
   const { roleService, requireAdmin, requireAdminAny } = deps;
   const readRoles = requireAdminAny(['organizations:read-roles', 'organizations:manage-roles']);
   const manageRoles = requireAdmin('organizations:manage-roles');
-  const language = async (request: FastifyRequest) => supportedLanguageOf(await request.responseLanguage());
+  const language = (request: FastifyRequest) => request.responseLanguage();
 
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/organizations/:id/roles',

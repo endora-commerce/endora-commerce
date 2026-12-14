@@ -21,6 +21,7 @@ import {
   SUPPORTED_LANGUAGES,
   storefrontPagePathFor,
   type SupportedLanguage,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import {
   configuredAdminBaseUrl,
@@ -232,7 +233,7 @@ export interface ChannelAdapterDeps {
    */
   translate: (
     key: string,
-    language: SupportedLanguage,
+    language: TranslationLanguage,
     params?: Record<string, string | number>,
     options?: TranslateOptions,
   ) => Promise<string>;

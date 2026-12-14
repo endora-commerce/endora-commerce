@@ -1,4 +1,4 @@
-import type { SupportedLanguage } from '@endora-commerce/contracts';
+import type { TranslationLanguage } from '@endora-commerce/contracts';
 
 import type { Organization } from '../entities/organization.entity.js';
 import {
@@ -21,7 +21,7 @@ import {
 export async function describeModerationStatus(
   translate: OrganizationsTranslate | undefined,
   status: Organization['status'],
-  language: SupportedLanguage,
+  language: TranslationLanguage,
 ): Promise<string | null> {
   if (status === 'active') return null;
   const key: Record<Exclude<Organization['status'], 'active'>, OrganizationsProseKey> = {
@@ -36,7 +36,7 @@ export async function describeModerationStatus(
 export async function describeCheckoutRefusal(
   translate: OrganizationsTranslate | undefined,
   status: string,
-  language: SupportedLanguage,
+  language: TranslationLanguage,
 ): Promise<string> {
   const key: OrganizationsProseKey =
     status === 'pending_verification'

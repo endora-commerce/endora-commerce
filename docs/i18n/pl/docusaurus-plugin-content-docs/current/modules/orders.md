@@ -1072,6 +1072,12 @@ synchronizacji wysyła dane ponownie. Zamówienie, którego wywołujący nie wid
 `404 ORDER_NOT_FOUND`, a błędny klucz systemu, stan, numer lub komunikat z `400 VALIDATION_FAILED`,
 zanim cokolwiek zostanie zapisane.
 
+Wpis w dzienniku audytu nazywa zmianę, a nie ją cytuje: klucz systemu i stan przed zmianą i po niej
+oraz `changedFields`, posortowane nazwy tego, co się zmieniło spośród `system`, `reference`, `state`
+i `message`. Numer i komunikat zostają na zamówieniu, gdzie pokazuje je sekcja *Systemy
+zewnętrzne*; odczytuj je przez port, nie z dziennika audytu. Wpisy zapisane przed 0.116.0 zachowują
+wartości, z którymi zostały zapisane.
+
 Wpis przeżywa swojego autora: odinstalowanie modułu, który go zapisał, zostawia wpis na zamówieniu
 jako historię. Migracja `20261110T143322_orders_order_external_references.ts` tworzy pustą tabelę
 (`order_external_references`, unikalną dla pary zamówienie i system).

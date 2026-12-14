@@ -85,6 +85,14 @@ Każda zaplanowana operacja wymaga dodatkowo tego samego uprawnienia co odpowiad
 ręczna (np. `catalog:write` przy zmianie stanu magazynowego), więc asystent nigdy nie zrobi więcej,
 niż operator mógłby zrobić ręcznie.
 
+Uprawnienie **Configure the prompt assistant** (`prompt_actions:configure`) przyznaj rolom, które
+wybierają dane uwierzytelniające LLM asystenta. Ekran Ustawienia pokazuje
+`prompt_actions.llm_credentials`, a ogólne trasy ustawień odczytują je i zmieniają, tylko dla roli,
+która ma `prompt_actions:configure` **oprócz** `settings:read` (aby je zobaczyć) lub
+`settings:write` (aby je zmienić). Rola mająca tylko `settings:read` lub `settings:write` nie widzi
+tego ustawienia. `prompt_actions:configure` nie pozwala korzystać z asystenta; do tego nadal służy
+`prompt_actions:use`.
+
 ## Rozszerzanie katalogu (dla autorów modułów)
 
 Moduły dodają narzędzia podczas kompozycji przez port `PromptActionToolRegistry` — ten sam wzorzec

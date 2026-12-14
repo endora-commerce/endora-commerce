@@ -21,8 +21,19 @@ export type { TranslationProviderProps } from './TranslationProvider.js';
 export { AppLanguageContext, useAppLanguage } from './app-language-context.js';
 export type { AppLanguageContextValue } from './app-language-context.js';
 export { interpolate } from './interpolate.js';
-export { getBundles, reloadBundles, setPreferredLanguage } from './language-storage.js';
-export { resolve } from './resolver.js';
-export type { ResolveArgs, ResolveResult } from './resolver.js';
-export type { Bundle, GetBundlesResponse, ResolveOutcome, ScopedBundle, SupportedAdminLanguage, TranslationBundleEntries } from './types.js';
+export { getBundles, getTranslationLanguages, reloadBundles, setPreferredLanguage } from './language-storage.js';
+export { resolve, resolvePlural, resolveTemplate } from './resolver.js';
+export type { ResolveArgs, ResolvePluralArgs, ResolveResult, ResolveTemplateResult } from './resolver.js';
+export { renderRichText } from './rich.js';
+export type { RichLinkRenderer, RichTranslationOptions } from './rich.js';
+export type {
+  Bundle,
+  GetBundlesResponse,
+  ResolveOutcome,
+  ScopedBundle,
+  SupportedAdminLanguage,
+  TranslationBundleEntries,
+  TranslationLanguage,
+  TranslationLanguageEntry,
+} from './types.js';
 export { useTranslation } from './useTranslation.js';

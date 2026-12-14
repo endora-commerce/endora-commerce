@@ -15,7 +15,7 @@
  * is measured against the bytes a client receives rather than against a
  * string this file expects.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -349,5 +349,91 @@ describe('#1855 — the admin member builds one deployment’s overlay admin lay
 
   it('git-ignores the deployment registries', () => {
     expect(fileOf('.gitignore', withAdmin).content).toContain('admin/src/deployments/*.generated.ts');
+  });
+});
+
+/**
+ * #2409 — an instance compiles with the TypeScript this CLI declares, and
+ * TypeScript 6 turns several 5.x options into errors: `baseUrl` (TS5101) among
+ * the deprecated ones, `moduleResolution: node10` and `outFile` among the
+ * removed. Each rendered configuration is handed to the installed compiler,
+ * so the claim is measured against the bytes a client receives.
+ */
+describe('#2409 — the rendered configurations hold under TypeScript 6', () => {
+  const withAdmin = planInput({
+    adminShellVersion: '1.2.3',
+    adminKitVersion: '1.2.3',
+    adminRanges: new Map(
+      ['react', 'react-dom', '@tailwindcss/vite', '@vitejs/plugin-react', 'tailwindcss', 'vite'].map(
+        (name) => [name, '^1'] as const,
+      ),
+    ),
+  });
+  const rendered = planInstance(withAdmin).files;
+  const configs = rendered
+    .filter((file) => /(^|\/)tsconfig[^/]*\.json$/.test(file.path))
+    .map((file) => file.path)
+    .sort();
+
+  it('renders the four configurations the next assertion compiles', () => {
+    expect(configs).toEqual([
+      'admin/tsconfig.json',
+      'backend/tsconfig.apps.json',
+      'backend/tsconfig.json',
+      'tsconfig.json',
+    ]);
+  });
+
+  it.each(configs)('%s sets no option the installed compiler deprecates or refuses', (path) => {
+    const root = mkdtempSync(join(tmpdir(), 'instance-tsconfig-'));
+    try {
+      for (const file of rendered.filter((candidate) => /(^|\/)tsconfig[^/]*\.json$/.test(candidate.path))) {
+        mkdirSync(dirname(join(root, file.path)), { recursive: true });
+        writeFileSync(join(root, file.path), file.content);
+      }
+      const parsed = ts.getParsedCommandLineOfConfigFile(
+        join(root, path),
+        {},
+        { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} },
+      );
+      expect(parsed, 'the rendered configuration did not parse').toBeDefined();
+      const program = ts.createProgram({
+        rootNames: [],
+        options: parsed!.options,
+        configFileParsingDiagnostics: parsed!.errors,
+      });
+      // TS5xxx is the compiler-option family: a deprecated option, a removed
+      // value, a contradictory pair. The trees this writes hold no sources and no
+      // `node_modules`, so a missing type package (TS2688) is not this question.
+      const optionErrors = [...parsed!.errors, ...program.getOptionsDiagnostics()]
+        .filter((diagnostic) => diagnostic.code >= 5000 && diagnostic.code < 6000)
+        .map((diagnostic) => `TS${String(diagnostic.code)} ${ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')}`);
+      expect(optionErrors).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('writes no `baseUrl` into the admin member, whose `paths` targets are all `./`-relative', () => {
+    const admin = JSON.parse(fileOf('admin/tsconfig.json', withAdmin).content) as {
+      compilerOptions: Record<string, unknown> & { paths: Record<string, string[]> };
+    };
+    expect(admin.compilerOptions).not.toHaveProperty('baseUrl');
+    for (const targets of Object.values(admin.compilerOptions.paths)) {
+      for (const target of targets) expect(target).toMatch(/^\.\.?\//);
+    }
+  });
+
+  it('declares the TypeScript range an instance is given at a 6.x floor', () => {
+    // `typescriptRangeOf` hands an instance the CLI's own range, read from
+    // either block, so this manifest is the floor every generated instance
+    // compiles with. The CLI loads the compiler at run time, so it is a
+    // dependency here.
+    const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const range = manifest.dependencies?.['typescript'] ?? manifest.devDependencies?.['typescript'];
+    expect(range).toMatch(/^\^6\.\d+\.\d+$/);
   });
 });

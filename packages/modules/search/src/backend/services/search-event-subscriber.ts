@@ -3,6 +3,7 @@ import type { EventBase } from '@endora-commerce/platform/events';
 import type { SearchIndexer, SearchIndexWriteGuard } from './search-indexer.js';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { z } from 'zod';
+import { categoryDeletedEventSchema } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { SEARCH_SETTING_CODES } from '../../manifest.js';
 import {
@@ -251,6 +252,21 @@ export class SearchEventSubscriber {
    * projection no longer includes a soft-deleted category. Marked like
    * `category.updated.v1` (spec 202, R-22).
    */
+  /**
+   * `category.deleted.v1` as it arrives on the bus — issue #2428: a payload
+   * that fails the contract's schema is logged under the event name with its
+   * parse issues, like any other failure here, rather than dropped unseen.
+   */
+  async onCategoryDeletedEvent(payload: unknown): Promise<void> {
+    const parsed = categoryDeletedEventSchema.safeParse(payload);
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`);
+      this.log(new Error(`malformed payload: ${issues.join('; ')}`), 'category.deleted.v1');
+      return;
+    }
+    await this.onCategoryDeleted(parsed.data.categoryId);
+  }
+
   async onCategoryDeleted(categoryId: string): Promise<void> {
     let productIds: string[];
     try {

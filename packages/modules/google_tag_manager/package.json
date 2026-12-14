@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-google-tag-manager",
-  "version": "0.114.0",
+  "version": "0.115.0",
   "type": "module",
   "sideEffects": false,
   "description": "Google Tag Manager integration: per-sales-channel container injection behind the storefront consent decision, a documented commerce dataLayer vocabulary, and an optional server-side tagging relay.",
@@ -58,7 +58,7 @@
     "bullmq": "^5.76.1",
     "fastify": "^5.12.8",
     "ioredis": "^5.10.1",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vitest": "^4.1.12",
     "zod": "^4.6.7"
   }

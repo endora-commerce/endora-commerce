@@ -21,7 +21,7 @@ import {
   isCustomFieldFilterUnavailableFailure,
   updateQuoteRequestSavedViewRequestSchema,
   type AdminQuoteRequestListPagination,
-  type SupportedLanguage,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { savedViewActor } from './saved-view-actor.js';
 import type { RfqAdminService, AdminContext } from './services/rfq-admin-service.js';
@@ -40,7 +40,7 @@ export interface QuoteRequestsAdminDeps {
   /** `specs/147-saved-views/` (US3) — the Quote Request list's saved views. */
   listViewService: QuoteRequestListViewService;
   /** A status's name in a language, in this module's wording (issue #455). */
-  statusName: (status: string, language: SupportedLanguage) => Promise<string>;
+  statusName: (status: string, language: TranslationLanguage) => Promise<string>;
 }
 
 /** The list's one query member with a schema: the custom-field filters (feature 157). */
@@ -185,13 +185,13 @@ export async function registerQuoteRequestsAdminRoutes(
     async (request, reply) => {
       const ctx = await resolveAdminContext(request);
       const body = adminCreateQuoteRequestSchema.parse(request.body);
-      const rfq = await adminService.createOnBehalf(ctx, body);
       // Feature 163 (FR-018) — accepted, and each line not available to the
-      // Organization here is named for the operator.
-      const warnings = await adminService.onBehalfWarnings(body);
-      setEtag(reply, rfq.version);
+      // Organization here is named for the operator. Both are built inside the
+      // create, so it answers an error only when nothing was written (#2390).
+      const { quote, warnings } = await adminService.createOnBehalf(ctx, body);
+      setEtag(reply, quote.version);
       reply.code(201);
-      return { data: rfq, ...(warnings.length > 0 ? { warnings } : {}) };
+      return { data: quote, ...(warnings.length > 0 ? { warnings } : {}) };
     },
   );
 

@@ -3,11 +3,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { PaymentMethodSummary } from '../../lib/api/methods';
 import { resolvePaymentMethodRenderer } from '../../lib/payment-renderers/registry';
-import { tForLocale } from '../../lib/i18n/messages';
 import {
   filterPaymentMethodsForApplePaySupport,
   isApplePayAvailable,
 } from '../../lib/apple-pay';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * Checkout "Payment methods" section (feature 034, US2). Renders each eligible
@@ -46,7 +46,7 @@ export function PaymentMethods({
     setVisibleMethods(filterPaymentMethodsForApplePaySupport(methods, isApplePayAvailable()));
   }, [methods]);
 
-  const t = tForLocale(locale ?? 'en-US');
+  const t = useTranslator(locale ?? 'en-US');
 
   const preferredIdx = preferredId
     ? visibleMethods.findIndex((m) => m.id === preferredId)

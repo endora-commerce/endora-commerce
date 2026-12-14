@@ -30,7 +30,7 @@
  */
 import { useMemo } from 'react';
 import { resolve, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import type { Bundle, SupportedAdminLanguage } from '@endora-commerce/admin-kit/i18n';
+import type { Bundle, TranslationLanguage } from '@endora-commerce/admin-kit/i18n';
 
 /** `settingLabels.<setting code>.name` */
 export function settingNameKey(settingCode: string): string {
@@ -69,7 +69,7 @@ export function settingGroupNameKey(groupCode: string): string {
 
 /** What the translation provider holds for the current administrator. */
 export interface SettingLabelSource {
-  readonly language: SupportedAdminLanguage;
+  readonly language: TranslationLanguage;
   readonly bundle: Bundle;
   readonly fallbackBundle?: Bundle | undefined;
 }
@@ -138,7 +138,7 @@ export function resolveSettingDescription(
 }
 
 /** The language a manifest declares its settings' strings in. */
-const DESCRIPTION_SOURCE_LANGUAGE: SupportedAdminLanguage = 'en';
+const DESCRIPTION_SOURCE_LANGUAGE: TranslationLanguage = 'en';
 
 /**
  * Issue #1479 (UX audit SHELL-02) — an enum setting's option in the

@@ -48,6 +48,11 @@ export const ORDER_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'commentId',
   'isCustomerVisible',
   'notifyCustomer',
+  // `order.external_reference.set` (#470) — the system key and the state code of
+  // the entry, and the names of what changed; never the reference or the message.
+  'system',
+  'state',
+  'changedFields',
 ]);
 
 /** The sorted keys whose value differs between two custom-field bags. */

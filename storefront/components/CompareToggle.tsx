@@ -8,7 +8,7 @@ import {
   removeProductFromCompare,
 } from '../lib/api/comparisons';
 import { LocalizedAnchor } from '../lib/i18n/localized-link';
-import { tForLocale } from '../lib/i18n/messages';
+import { useTranslator } from '../lib/i18n/translation-overrides';
 
 /**
  * `<CompareToggle>` — feature 007 / T030.
@@ -35,7 +35,7 @@ export function CompareToggle(props: {
   /** The page's language, from the server parent. */
   locale: string;
 }): ReactNode {
-  const t = tForLocale(props.locale);
+  const t = useTranslator(props.locale);
   const [hydrated, setHydrated] = useState(false);
   const [active, setActive] = useState(false);
   const [busy, setBusy] = useState(false);

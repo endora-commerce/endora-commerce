@@ -3,7 +3,7 @@ import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { createImportProfile } from '../../helpers/import-profile.js';
 import { createMinimumProduct, minimumFixtureRun } from '../../helpers/order-minimum-fixture.js';
-import { parseCsv, serializeCsv } from '../../../../packages/modules/import_export/src/backend/services/csv-codec.js';
+import { parseCsv, serializeCsv } from '@endora-commerce/contracts';
 
 /**
  * Feature 174 (`specs/174-product-editor-scope-switcher/` T081; FR-043, FR-114, FR-118) — export

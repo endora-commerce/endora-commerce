@@ -1,5 +1,118 @@
 # @endora-commerce/mod-mfa
 
+## 0.115.0
+
+### Minor Changes
+
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+- 3828263: Secret setting values and second-factor secrets open only where they are stored. `settings` writes a secret value set from the admin once per location — the platform-wide value, or each sales channel's row — each bound to that location. `mfa` writes each TOTP secret with a `v3:<kid>:` prefix bound to its enrolment, so a secret copied into another enrolment row fails to decrypt like a damaged one; rows with the `v2:<kid>:` prefix or no prefix keep reading. `settings reencrypt-secrets` and `mfa reencrypt-secrets` move values still in the earlier format to the current one, counting them as re-encrypted even under the current key; a second run reports 0. A value whose re-encryption does not open at its own location again is reported as unreadable and left as stored. No migration. A release before this one cannot read a value in the new format.
+- 844253e: Each module that stores encrypted values writes the key id with them, reads values written under a previous key, and declares a `reencrypt-secrets` operator command that re-encrypts its stored values under the current key in batches (`--dry-run`, `--batch-size=<n>`), reports how many were re-encrypted, already current and unreadable, and exits 1 when any is unreadable: `settings` (secret setting values), `credentials` (secret credential fields), `product_feeds` (stored feed tokens) read `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`; `mfa` (TOTP secrets) reads the new optional `MFA_SECRET_ENCRYPTION_KEY_PREVIOUS` and stores the key id as a `v2:<kid>:` prefix of the ciphertext, with no migration. A value naming a key id no configured key has is refused with a message naming that id.
+- 299bc90: `POST /api/v1/admin/customers/:customerId/mfa/reset` resolves the buyer within the acting administrator's reach before it removes anything: a buyer outside the administrator's organizations, or one that does not exist, is answered `404 NOT_FOUND`, and the enrolment is kept. `POST /api/v1/admin/mfa/reset-bulk` answers `404` for an `organizationId` outside the reach and skips such a buyer among `customerIds`, counting it in `skipped`. `MfaModuleOptions` gains a required `resolveCustomerOrganization`, which the module's own composition supplies.
+
+### Patch Changes
+
+- b49f22b: A session an administrator opened on a customer's behalf can no longer change how that customer signs in. Two-step verification setup, activation, disabling and new recovery codes, removing a linked Google or Microsoft identity, the organization's two-step requirement and `POST /api/v1/me/password` now answer `403 IMPERSONATION_NOT_PERMITTED` there, before anything is read or written; the customer's own session is served as before. The new code is in `ERROR_CODES`, with its sentence in English and Polish. `customerActorResolver` now carries `impersonatorAdminUserId` (`null` for the customer's own session), and `recordAuditFromContext` accepts an optional `ipAddress`. The history entries `mfa.enabled`, `mfa.disabled` and `mfa.recovery_codes_regenerated` now name the user who acted, as the other two-step verification entries already did.
+- 48b4f15: The module hands its admin routes `deferRequireAdmin(() => cradle.requireAdmin)` (and `deferRequireAdminAny` where it uses the any-of guard) instead of a bare forwarding closure, so every admin route it registers carries a marked admin guard and passes the platform's registration check. Behaviour is unchanged. `admin_users` also declares `config: { adminGuard: 'none' }` on `POST /api/v1/admin/impersonation/end`, which authenticates the request from its cookies.
+- 120680d: The admin session cookie set after the second step and by the federated (Google / Microsoft) sign-in callback is now `SameSite=Strict` (was `Lax`), through `ADMIN_SESSION_COOKIE_SAME_SITE`. A federated sign-in still completes: the cookie is set on the provider's top-level redirect back, and the Admin UI's calls after it are same-site. The customer session cookie is unchanged.
+- b49f22b: The current password a signed-in customer types on the account screens is now checked against the sign-in attempt limit, under the account's e-mail address: changing the password (`POST /api/v1/me/password`) and switching two-step verification off with the password (`customerPasswordVerificationPort`). Wrong passwords there and at sign-in share one budget, and while its wait runs every check answers `429 CUSTOMER_AUTHENTICATION_THROTTLED` with `Retry-After`, as the sign-in form does. A device the account has signed in on keeps its own budget. `CustomerPasswordVerificationPort.verifyPassword` and `CustomerChangePasswordContext` gain an optional known-device origin; `CustomerPasswordVerificationService` now takes the throttle as a required second constructor argument.
+- c68fde0: The AES-256-GCM key ring behind the settings and credentials secret values, the TOTP secret and the feed-token copy states a 16-byte authentication tag when they encrypt and when they decrypt, so a shortened tag is refused rather than checked on its first bytes. Sixteen bytes is the cipher's default, so every value written before reads as it did.
+- 6f75231: The federated sign-in's callback route keeps the provider's `code` and the transaction's `state` out of the request log, and its start route the storefront's `binding`, through `config.logMaskedParameters`.
+- 918a53a: The `mfa.social_link` and `mfa.social_unlink` audit entries of a customer account no longer record the e-mail address the provider reported. They record the provider, the link row's `id`, `linkedAt` and `changedFields: ['email', 'provider', 'providerSubject']`, following `specs/conventions/audit-state.md`. An administrator's entries (`admin_user`) record the same and keep the e-mail address, because an administrator account is a platform-wide record. Entries written before this release are not changed. See the 0.115.0 upgrade notes.
+- 908ecfc: A Google or Microsoft sign-in on the storefront now signs into the account the provider account is linked to, and into no other, whatever e-mail address the provider reports and whether or not it marks it verified. An unlinked provider account whose e-mail address belongs to an existing account is refused with the new `account_link_required` sign-in error, and nothing is written; an address nobody holds still creates a new account, only when the provider has verified it. A signed-in customer links a provider from account settings: `POST /api/v1/account/mfa/social-links/:provider/link` checks the current password or a second-factor code and answers a single-use ticket for the customer OAuth `start` (`?linkTicket=`), and the exchange writes the link, with an `mfa.social_link` history entry, only for a request carrying that customer's own session (`{ status: 'linked' }`). A provider account linked to another account is refused, a second account of an already linked provider answers `409 MFA_SOCIAL_PROVIDER_ALREADY_LINKED`, and a session opened on the customer's behalf answers `403 IMPERSONATION_NOT_PERMITTED`. `customerSocialLoginPort` gains `resolveById`, and the contracts gain `federatedLinkErrorCodeSchema`, the link ticket schemas and the `linked` exchange answer.
+- Updated dependencies [e8de3cb]
+- Updated dependencies [b752e4d]
+- Updated dependencies [4115dc6]
+- Updated dependencies [c1d7c84]
+- Updated dependencies [18d8d1f]
+- Updated dependencies [65c17f8]
+- Updated dependencies [00c9f87]
+- Updated dependencies [902205c]
+- Updated dependencies [902205c]
+- Updated dependencies [ab3b096]
+- Updated dependencies [9aa4a71]
+- Updated dependencies [c2fd547]
+- Updated dependencies [a588bca]
+- Updated dependencies [4c7775c]
+- Updated dependencies [8bba200]
+- Updated dependencies [a7bac1e]
+- Updated dependencies [b0e5b36]
+- Updated dependencies [0fa4833]
+- Updated dependencies [4b64e71]
+- Updated dependencies [e417e92]
+- Updated dependencies [6aae166]
+- Updated dependencies [227b229]
+- Updated dependencies [8e24692]
+- Updated dependencies [b259bef]
+- Updated dependencies [898c25b]
+- Updated dependencies [633dad8]
+- Updated dependencies [8fba6df]
+- Updated dependencies [85549e7]
+- Updated dependencies [96f664f]
+- Updated dependencies [02d7930]
+- Updated dependencies [77f973e]
+- Updated dependencies [87fe1f4]
+- Updated dependencies [1474442]
+- Updated dependencies [a1a36de]
+- Updated dependencies [20892fb]
+- Updated dependencies [47aeda4]
+- Updated dependencies [23af52e]
+- Updated dependencies [1c7c958]
+- Updated dependencies [3cf4582]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b921632]
+- Updated dependencies [8099ebb]
+- Updated dependencies [427d4e2]
+- Updated dependencies [c06ba24]
+- Updated dependencies [3f63dbd]
+- Updated dependencies [edfc1fc]
+- Updated dependencies [3519a41]
+- Updated dependencies [e8e4564]
+- Updated dependencies [b49f22b]
+- Updated dependencies [299bc90]
+- Updated dependencies [28d99dc]
+- Updated dependencies [50b79e4]
+- Updated dependencies [5c4e3d0]
+- Updated dependencies [b49f22b]
+- Updated dependencies [bfba6eb]
+- Updated dependencies [8b26dd1]
+- Updated dependencies [3828263]
+- Updated dependencies [844253e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [9e7f36e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [17bb992]
+- Updated dependencies [ecb5878]
+- Updated dependencies [ecb5878]
+- Updated dependencies [b375985]
+- Updated dependencies [55de05f]
+- Updated dependencies [c68fde0]
+- Updated dependencies [120680d]
+- Updated dependencies [120680d]
+- Updated dependencies [9b4c362]
+- Updated dependencies [8a57286]
+- Updated dependencies [24b69c8]
+- Updated dependencies [c68fde0]
+- Updated dependencies [908ecfc]
+- Updated dependencies [744dcbd]
+  - @endora-commerce/contracts@0.115.0
+  - @endora-commerce/admin-kit@0.115.0
+  - @endora-commerce/platform@0.115.0
+
 ## 0.114.0
 
 ### Patch Changes

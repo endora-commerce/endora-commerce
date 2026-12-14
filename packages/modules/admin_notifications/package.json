@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-admin-notifications",
-  "version": "0.114.0",
+  "version": "0.115.0",
   "type": "module",
   "sideEffects": false,
   "description": "In-app notification feed surfaced in the admin top-nav bell. Generic so any module can write entries.",
@@ -64,7 +64,7 @@
     "@mikro-orm/postgresql": "^7.2.13",
     "@types/node": "^22.20.7",
     "fastify": "^5.12.8",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "zod": "^4.6.7"
   }
 }

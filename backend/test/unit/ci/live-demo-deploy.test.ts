@@ -115,13 +115,17 @@ describe('no job can deploy over the live demo (D-274, FR-105)', () => {
  * remembering the README.
  */
 describe('the documented demo-seed command passes the seed guard', () => {
-  /** `${NAME:-default}` resolved to its default, the way an unset `.env` would. */
-  const withDefaults = (value: string): string => value.replace(/\$\{[A-Z_]+:-([^}]*)\}/g, '$1');
+  /**
+   * `${NAME:-default}` resolved to its default, the way an unset `.env` would, and a
+   * required `${NAME:?…}` to a value of its own: compose refuses to start without one.
+   */
+  const withDefaults = (value: string): string =>
+    value.replace(/\$\{[A-Z_]+:-([^}]*)\}/g, '$1').replace(/\$\{[A-Z_]+:\?[^}]*\}/g, 'operator-set');
 
   /** The stack's own backend environment, as far as the guard reads it. */
   function stackEnvironment(): NodeJS.ProcessEnv {
     const nodeEnv = /^ {2}NODE_ENV: (\S+)$/m.exec(COMPOSE)?.[1];
-    const databaseUrl = /^ {2}DATABASE_URL: (\S+)$/m.exec(COMPOSE)?.[1];
+    const databaseUrl = /^ {2}DATABASE_URL: (.+)$/m.exec(COMPOSE)?.[1]?.trim();
     expect(nodeEnv, 'deploy/compose.prod.yml declares no backend NODE_ENV').toBeDefined();
     expect(databaseUrl, 'deploy/compose.prod.yml declares no backend DATABASE_URL').toBeDefined();
     return { NODE_ENV: nodeEnv, DATABASE_URL: withDefaults(databaseUrl!) };

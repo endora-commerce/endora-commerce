@@ -1,5 +1,99 @@
 # @endora-commerce/admin-shell
 
+## 0.115.0
+
+### Minor Changes
+
+- 87fe1f4: The admin's language menu offers every enabled translation language
+  (`specs/206-module-translation-overrides/`, WP-5, FR-013). When it first opens it reads
+  `GET /api/v1/admin/i18n/languages` and lists each language in its own name, with the share of the
+  interface translated where it is incomplete (the new `core` key
+  `appShell.languageIndicator.completeness`, in English and Polish); until the list arrives, or if it
+  cannot, it offers English and Polish. The menu and its trigger no longer show flags. The command
+  palette and the global search ask in the admin language itself; the boot skeleton's name reads the
+  shipped language an admin language falls back to. The shell's ESLint config refuses `Intl.PluralRules` in `src/`.
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+### Patch Changes
+
+- c2fd547: The Form extensions screen says where a slot field anchored to a contributed record tab sits —
+  "Start of tab …" or "End of tab …" (`specs/197-universal-record-tabs/` FR-050). The platform's
+  lifecycle bundle gains `platform.formExtensions.anchor.tabStart` and `…tabEnd` in English and
+  Polish.
+- ae99f42: A sidebar entry contributed by `_i18n` is labelled from the `core` namespace, where that module's bundle is served, instead of rendering as a missing key (`specs/206-module-translation-overrides/`, WP-4). Every other module's entry is labelled from its own id, as before.
+- 3cf4582: The Form extensions presence-unreadable warning and the Modules degraded note gain a Retry button that calls `useModulePresence().refresh()`, disabled while the refresh runs. `ModulePresenceProvider.refresh` collapses a double-click to one in-flight fetch. New `platform.formExtensions.retry` and `platform.modules.retry` strings ship in English and Polish; the Modules warning icon is `aria-hidden`.
+- b921632: `AppShell`: PageDown, Space, End and the arrow keys scroll the page again when nothing is focused, and after navigating from the sidebar or the top bar the focus moves to the page's `<main>` (focusable by script only, `tabIndex={-1}`), so the keys scroll the new page and Tab continues into it. A page that focuses its own field and an open dialog keep their focus (issue #2295).
+- 8099ebb: `AppShell` wraps `<main>` in a `.b2b-main-scroller` and `<main>` is no longer a scroll container, so the sticky Save bar of a long editor stays in view while the form scrolls instead of scrolling away with the page (issue #2295).
+- 9b4c362: `IdleLogout` tells the server an administrator is active: on mouse or keyboard activity it reads `GET /api/v1/admin/me` at most every five minutes, or every half idle window when that is shorter. The server now ends an administrator session idle for the `admin.idle_logout_minutes` window, and sees only requests, so an administrator working in a page that makes none — writing a long text — stays signed in.
+- Updated dependencies [e8de3cb]
+- Updated dependencies [b752e4d]
+- Updated dependencies [4115dc6]
+- Updated dependencies [c1d7c84]
+- Updated dependencies [18d8d1f]
+- Updated dependencies [65c17f8]
+- Updated dependencies [00c9f87]
+- Updated dependencies [902205c]
+- Updated dependencies [902205c]
+- Updated dependencies [ab3b096]
+- Updated dependencies [9aa4a71]
+- Updated dependencies [a588bca]
+- Updated dependencies [4c7775c]
+- Updated dependencies [8bba200]
+- Updated dependencies [a7bac1e]
+- Updated dependencies [b0e5b36]
+- Updated dependencies [0fa4833]
+- Updated dependencies [4b64e71]
+- Updated dependencies [e417e92]
+- Updated dependencies [b259bef]
+- Updated dependencies [85549e7]
+- Updated dependencies [96f664f]
+- Updated dependencies [02d7930]
+- Updated dependencies [77f973e]
+- Updated dependencies [87fe1f4]
+- Updated dependencies [1474442]
+- Updated dependencies [a1a36de]
+- Updated dependencies [20892fb]
+- Updated dependencies [47aeda4]
+- Updated dependencies [23af52e]
+- Updated dependencies [1c7c958]
+- Updated dependencies [3cf4582]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b921632]
+- Updated dependencies [8099ebb]
+- Updated dependencies [427d4e2]
+- Updated dependencies [edfc1fc]
+- Updated dependencies [3519a41]
+- Updated dependencies [e8e4564]
+- Updated dependencies [b49f22b]
+- Updated dependencies [299bc90]
+- Updated dependencies [50b79e4]
+- Updated dependencies [5c4e3d0]
+- Updated dependencies [b49f22b]
+- Updated dependencies [c68fde0]
+- Updated dependencies [6f75231]
+- Updated dependencies [ecb5878]
+- Updated dependencies [b375985]
+- Updated dependencies [c68fde0]
+- Updated dependencies [120680d]
+- Updated dependencies [9b4c362]
+- Updated dependencies [8a57286]
+- Updated dependencies [24b69c8]
+- Updated dependencies [c68fde0]
+- Updated dependencies [908ecfc]
+- Updated dependencies [744dcbd]
+  - @endora-commerce/contracts@0.115.0
+  - @endora-commerce/admin-kit@0.115.0
+
 ## 0.114.0
 
 ### Minor Changes

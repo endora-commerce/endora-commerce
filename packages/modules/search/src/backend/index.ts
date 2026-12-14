@@ -9,10 +9,7 @@ import type {
   SearchQueryPort,
   SearchReindexPort,
 } from '@endora-commerce/contracts';
-import {
-  SEARCH_INDEX_PRODUCTS_SYNCED_EVENT,
-  categoryDeletedEventSchema,
-} from '@endora-commerce/contracts';
+import { SEARCH_INDEX_PRODUCTS_SYNCED_EVENT } from '@endora-commerce/contracts';
 import type { Redis } from 'ioredis';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
@@ -311,9 +308,7 @@ export function registerModule(ctx: ModuleContext): void {
   });
   // Issue #1971 — a deleted category's slug leaves its products' documents.
   ctx.subscribe('category.deleted.v1', async (payload) => {
-    const parsed = categoryDeletedEventSchema.safeParse(payload);
-    if (!parsed.success) return;
-    await subscriber().onCategoryDeleted(parsed.data.categoryId);
+    await subscriber().onCategoryDeletedEvent(payload);
   });
   ctx.subscribe('attribute.updated.v1', async () => {
     await subscriber().onAttributeUpdated();

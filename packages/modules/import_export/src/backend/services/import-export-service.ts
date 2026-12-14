@@ -1,5 +1,8 @@
 import {
   ERROR_CODES,
+  parseCsv,
+  rowsToRecords,
+  serializeCsv,
   type BulkImportReport,
   type BulkImportRowErrorDetail,
   type ImportExportEntity,
@@ -7,7 +10,6 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { effectiveState } from '@endora-commerce/platform/kernel';
-import { parseCsv, rowsToRecords, serializeCsv } from './csv-codec.js';
 import type { AdapterImportReport, ImportExportAdapter, ImportExportPorts } from './adapter.js';
 import { productsAdapter } from './adapters/products.adapter.js';
 import { ProductsFileError } from './adapters/products-csv-grammar.js';

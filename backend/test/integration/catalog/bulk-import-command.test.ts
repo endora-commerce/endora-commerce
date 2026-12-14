@@ -128,6 +128,65 @@ describe('CatalogBulkImportService — one Command per run [real DB]', () => {
     expect(links).toHaveLength(1);
   });
 
+  // Issue #2428 — the bind ran after the import's commit, so a bind that threw
+  // on row N left N..end committed with no channel, and a re-import (which
+  // matches by slug and binds only new ids) never bound them.
+  it('binds inside the import: a bind that fails applies no row of the run', async () => {
+    const membership = h.salesChannels.membershipService;
+    let calls = 0;
+    const failingSecond = {
+      bindToDefaultIfEmpty: async (...args: Parameters<typeof membership.bindToDefaultIfEmpty>) => {
+        calls += 1;
+        if (calls === 2) throw new Error('bind refused (test)');
+        return membership.bindToDefaultIfEmpty(...args);
+      },
+    };
+    const commandBus = new CommandBus(h.orm, h.auditLogService, h.eventBus);
+    const failing = new CatalogBulkImportService(commandBus, failingSecond as never);
+
+    await expect(
+      run('bind fails on row 2', () =>
+        failing.importCategories([
+          { slug: 'bi-rollback-1', parentSlug: null, sortOrder: 0, name: { 'en-US': 'One' } },
+          { slug: 'bi-rollback-2', parentSlug: null, sortOrder: 0, name: { 'en-US': 'Two' } },
+        ]),
+      ),
+    ).rejects.toThrow('bind refused (test)');
+
+    expect(await h.em().count(Category, { slug: { $in: ['bi-rollback-1', 'bi-rollback-2'] } })).toBe(0);
+  });
+
+  it('a retry after a failed bind binds every category it creates', async () => {
+    await run('retry after the failed bind', () =>
+      service.importCategories([
+        { slug: 'bi-rollback-1', parentSlug: null, sortOrder: 0, name: { 'en-US': 'One' } },
+        { slug: 'bi-rollback-2', parentSlug: null, sortOrder: 0, name: { 'en-US': 'Two' } },
+      ]),
+    );
+    for (const slug of ['bi-rollback-1', 'bi-rollback-2']) {
+      const created = await h.em().findOneOrFail(Category, { slug });
+      const links = (await h
+        .em()
+        .getConnection()
+        .execute('select sales_channel_id from sales_channel_categories where category_id = ?', [created.id])) as unknown[];
+      expect(links).toHaveLength(1);
+    }
+  });
+
+  it('a re-import binds an existing category that is in no channel', async () => {
+    const em = h.em().fork();
+    const orphan = em.create(Category, { slug: 'bi-unbound', sortOrder: 0, name: { 'en-US': 'Unbound' } });
+    await em.flush();
+    await run('re-import over an unbound category', () =>
+      service.importCategories([{ slug: 'bi-unbound', name: { 'en-US': 'Unbound again' } }]),
+    );
+    const links = (await h
+      .em()
+      .getConnection()
+      .execute('select sales_channel_id from sales_channel_categories where category_id = ?', [orphan.id])) as unknown[];
+    expect(links).toHaveLength(1);
+  });
+
   it('updates an existing category rather than creating a second one', async () => {
     await run('seed the update target', () =>
       service.importCategories([

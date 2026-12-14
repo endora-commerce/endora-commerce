@@ -34,7 +34,15 @@ function service(marked: readonly boolean[] | Error) {
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const svc = new RfqAdminService({
     emFactory: () => ({ findOne: vi.fn(async () => quote) }),
-    commandBus: { run: vi.fn(async () => quote) },
+    // Issue #2390 — the write's answer is built inside its Command; the bus answers what that
+    // wrapped Command would: what it wrote, and the serializer's view of it (on the create, with
+    // its availability warnings).
+    commandBus: {
+      run: vi.fn(async (command: { action: string }) => ({
+        written: quote,
+        answer: command.action === 'quote_request.create_on_behalf' ? { quote: dto, warnings: [] } : dto,
+      })),
+    },
     rfqService: { serializeFull: vi.fn(async () => dto) },
     productVisibility: { assertLinesInCategory: vi.fn(), noFixedPriceLines },
     log,
@@ -66,7 +74,7 @@ describe('RfqAdminService — the no-fixed-price marker on an admin quote line (
     ['assign', (svc: RfqAdminService) => svc.assign(ADMIN, QUOTE_ID, ADMIN_ID)],
     ['changeParties', (svc: RfqAdminService) => svc.changeParties(ADMIN, QUOTE_ID, null, {} as never)],
     ['modify', (svc: RfqAdminService) => svc.modify(ADMIN, QUOTE_ID, null, {} as never)],
-    ['createOnBehalf', (svc: RfqAdminService) => svc.createOnBehalf(ADMIN, {} as never)],
+    ['createOnBehalf', async (svc: RfqAdminService) => (await svc.createOnBehalf(ADMIN, {} as never)).quote],
   ])('%s answers through the marker too', async (_name, write) => {
     const { svc, noFixedPriceLines } = service([true, false]);
     const answer = await write(svc);
@@ -77,7 +85,7 @@ describe('RfqAdminService — the no-fixed-price marker on an admin quote line (
   /**
    * The marker is informational. A write answers after its Command committed, so a failed read of
    * it must not turn a saved change into an error (a retried create would make a second quote): the
-   * answer is the serializer's, unmarked, and the failure is logged in full. The detail read has
+   * answer is the one the Command built, unmarked, and the failure is logged in full. The detail read has
    * written nothing and still fails loud.
    */
   describe('the marker read fails after a committed write', () => {
@@ -89,9 +97,8 @@ describe('RfqAdminService — the no-fixed-price marker on an admin quote line (
       ['assign', (svc: RfqAdminService) => svc.assign(ADMIN, QUOTE_ID, ADMIN_ID)],
       ['changeParties', (svc: RfqAdminService) => svc.changeParties(ADMIN, QUOTE_ID, null, {} as never)],
       ['modify', (svc: RfqAdminService) => svc.modify(ADMIN, QUOTE_ID, null, {} as never)],
-      // The share reads the quote back as a platform-wide administrator may.
       ['share', (svc: RfqAdminService) => withSystemScope('test: a platform-wide administrator', () => svc.share(ADMIN, QUOTE_ID, null))],
-      ['createOnBehalf', (svc: RfqAdminService) => svc.createOnBehalf(ADMIN, {} as never)],
+      ['createOnBehalf', async (svc: RfqAdminService) => (await svc.createOnBehalf(ADMIN, {} as never)).quote],
     ])('%s answers the dto with no key, and logs the error with its details', async (operation, write) => {
       const { svc, dto, log } = service(failure);
       const answer = await write(svc);

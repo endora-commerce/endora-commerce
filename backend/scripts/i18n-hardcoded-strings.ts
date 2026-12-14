@@ -1434,6 +1434,10 @@ export const HARDCODED_STRINGS_BASELINE: Readonly<Record<string, number>> = {
   // translation: it was a hex colour placeholder, which is not copy.
   'packages/admin-kit/src/zones/ZoneErrorBoundary.tsx': 1,
   'packages/admin-shell/src/components/AppShell.tsx': 5,
+  // Spec 206 WP-5 — the language picker's two shipped languages are written
+  // in their own names ('English', 'Polski'): a language's name for itself is
+  // data, the same in every admin language, not copy to translate.
+  'packages/admin-shell/src/components/LanguagePicker.tsx': 2,
   'packages/modules/cms/src/admin/components/BackgroundFields.tsx': 5,
   'packages/modules/cms/src/admin/components/CarouselPreviewNav.tsx': 5,
   'packages/modules/cms/src/admin/components/ContentSliderActionBarExtras.tsx': 2,

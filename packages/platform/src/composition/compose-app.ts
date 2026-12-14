@@ -177,6 +177,7 @@ import { nodeModulesRootsFor } from '../packages/installed-packages.js';
 import { createCursorSeal } from './cursor-seal.js';
 import { newsletterTokenSecretFrom } from './newsletter-token-secret.js';
 import { processRunsWorkersFor } from './process-runs-workers.js';
+import { createCompositionDispose, workerDrainPlugin } from './shutdown.js';
 import { forkScopedEm } from '../tenancy/scoped-em.js';
 import type { TenantContext } from '../tenancy/tenant-context.js';
 
@@ -457,7 +458,11 @@ export interface ComposeAppHandle {
    * from: core, this deployment's overlay modules and every installed package.
    */
   resolvedModules: readonly RegisteredManifestEntry[];
-  /** Closes the ORM + redis connections; call from a SIGTERM handler. */
+  /**
+   * Drains the workers, disposes the container, then closes the Redis and ORM
+   * connections; call from a SIGTERM handler. Idempotent — a second call while
+   * the first runs waits for the same shutdown.
+   */
   dispose: () => Promise<void>;
 }
 
@@ -1584,6 +1589,10 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     // every composition root already passes `composition.modules` — including
     // the one `endora new instance` writes. Nothing was asked of a root.
     healthRoutePlugin({ orm, redis }),
+    // Issue #2408 — `app.close()` drains every worker the modules attached,
+    // before any module's `onClose` hook closes a producer queue those jobs
+    // enqueue into, and while the container still resolves.
+    workerDrainPlugin(() => composedModules.workers()),
     // Feature 072 — every module's route contribution, in the composer's order.
     //
     // They sit ahead of the root plugins, and that is not an ordering claim:
@@ -1722,25 +1731,31 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
       adminUserReadPort: () => reads().adminUserReadPort,
       translate: () => reads().adminI18nService,
     }),
-    dispose: async () => {
-      // Feature 062 — drain the webhook delivery pipeline before dropping the
-      // Redis connections (graceful shutdown). Every part of that is the
-      // container's job since T143a: `ctx.subscribe` unsubscribes with the
-      // module, the queue registration carries its own disposer, and the
-      // delivery worker is `webhooks`' own. Disposing the container runs those
-      // disposers — for every module, not only one — and it runs *before* the
-      // Redis sockets go, which is the ordering the drain needs.
-      await container.dispose();
-      // After the container — a disposer draining a queue may still widen
-      // scope — and before the ORM closes, so the last records are written
-      // rather than printed as unpersisted.
-      await escapeHatchAudit.detach();
-      // The wake-up's producer queue shares `redis`; close it first.
-      await commandOutboxWake.close();
-      await recordMergeRuntime.close();
-      redis.disconnect();
-      redisSubscriber.disconnect();
-      await ormLifecycle.close();
-    },
+    // Issue #2408 — the shutdown order (`./shutdown.ts`). Every worker a module
+    // attached through `ctx.worker` is drained first, while the container
+    // still resolves: awilix 14 refuses uncached resolutions during disposal,
+    // so a job left to drain inside a container disposer could not reach a
+    // port. `app.close()` has normally drained them already (the `preClose`
+    // plugin in `modules`); this second drain covers a composition that never
+    // built a server. Then the modules' event-bus subscriptions go, then the
+    // container — whose disposers close what they own and must not resolve —
+    // and all of it *before* the Redis sockets go. Idempotent: two shutdown
+    // signals share one sequence.
+    dispose: createCompositionDispose({
+      workers: () => composedModules.workers(),
+      unsubscribes: composedModules.sink.unsubscribes,
+      container,
+      afterContainer: async () => {
+        // After the container and before the ORM closes, so the last records
+        // are written rather than printed as unpersisted.
+        await escapeHatchAudit.detach();
+        // The wake-up's producer queue shares `redis`; close it first.
+        await commandOutboxWake.close();
+        await recordMergeRuntime.close();
+        redis.disconnect();
+        redisSubscriber.disconnect();
+        await ormLifecycle.close();
+      },
+    }),
   };
 }

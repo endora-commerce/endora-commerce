@@ -36,6 +36,12 @@ organizacyjne*; endpointy administracyjne są chronione uprawnieniem `rfqs:handl
 potrzeby optymistycznej kontroli współbieżności, a akceptacja i odrzucenie wersji przez klienta
 dodatkowo wymagają podania `expectedRevisionNumber`.
 
+Zapis administracyjny — utworzenie, modyfikacja, udostępnienie, zmiana stron, zatwierdzenie,
+anulowanie, przypisanie — który został zapisany, zawsze odpowiada sukcesem. Jego odpowiedź (oferta
+w zapisanym stanie, a przy utworzeniu także ostrzeżenia) powstaje, zanim zmiana zostanie
+zapisana, więc zapis, który odpowiedział błędem, niczego nie zmienił, a ponowienie utworzenia,
+które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
+
 | Metoda + ścieżka | Odbiorca | Cel |
 | --- | --- | --- |
 | `GET /api/v1/quote-requests` | klient | Lista widocznych zapytań ofertowych (rola *Administrator* rozszerza widoczność na całą organizację — zob. *Model widoczności*), od ostatnio otrzymanego: według chwili, w której operator udostępnił ofertę, a w jej braku według utworzenia. Oferty nieudostępnione nigdy się na niej nie pojawiają. |
@@ -1705,6 +1711,21 @@ utworzono. Endpoint klienta takiego pola nie przyjmuje.
 Ekran tworzenia (`/quote-requests/new`) czyta to samo z adresu, gdy otwiera go inny ekran:
 `originType` i `originId`, `organizationId` i `customerAccountId` do wstępnego wyboru klienta oraz
 `returnTo`, czyli ścieżkę w Admin UI, do której wraca się po utworzeniu zapytania.
+
+Ekrany, które go tak otwierają, oprócz ekranu szansy sprzedażowej:
+
+- **Projekt.** Jego powiązane dokumenty oferują **Nowe zapytanie ofertowe**, które otwiera ten
+  ekran z projektem jako źródłem (`originType=projects_project`), organizacją projektu jako
+  oddziałem, gdy projekt ma dokładnie jedną, i drogą powrotu do projektu. Ten moduł przekazuje
+  źródło dalej jak wyżej; to, czy nowe zapytanie zostanie potem podpięte do projektu, rozstrzyga
+  reguła modułu Projekty, opisana na jego własnej stronie.
+- **Zakładka Sprzedaż organizacji.** Ten moduł dodaje tam panel **Nowe zapytanie ofertowe**, widoczny
+  dla osób obsługujących zapytania ofertowe, z jedną akcją o tej samej nazwie: otwiera ona ten
+  ekran z organizacją jako oddziałem — płatnik ustawiany według zwykłych reguł, osobę
+  kontaktową wybiera się na ekranie — i drogą powrotu do zakładki Sprzedaż, bez źródła. Po powrocie panel informuje
+  *Utworzono zapytanie ofertowe …*, podając jego numer, z odnośnikiem, który je otwiera; gdy
+  numeru nie da się odczytać, mówi to bez niego. Panel nie potrzebuje ani CRM, ani Projektów i sam
+  wystarcza, aby zakładka Sprzedaż była dostępna. Znika, gdy ten moduł jest wyłączony.
 
 ## Zapisy po stronie serwera
 

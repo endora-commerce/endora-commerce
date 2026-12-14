@@ -70,6 +70,8 @@ status is unchanged.
 | `PAYMENT_ALREADY_PAID` | `409` | a retry of a paid order (`code` `retry`), or `POST /api/v1/payments/receive` with `outcome: "failure"` for a paid payment (`code` `mark_failed`; nothing is downgraded) | `orderId`, `paymentId`, `status` |
 | `PAYMENT_REFUNDED` | `409` | a retry of a refunded or partially refunded payment | `orderId`, `paymentId`, `status` |
 | `PAYMENT_SETTLED_OUT_OF_BAND` | `409` | a retry of an order settled out of band (`deferred`) | `orderId`, `paymentId` |
+| `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | a gateway refund above what the payment can still refund (see *Gateway refunds*) | `requested`, `maximum`, `currency` |
+| `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | a gateway refund whose idempotency key was already used for another amount | `requested`, `recorded`, `currency` |
 
 The buyer's retry answers `PAYMENT_NOT_DUE`, `PAYMENT_ORDER_CLOSED` or
 `PAYMENT_ADAPTER_UNAVAILABLE` from its own gates first; it reaches the three
@@ -132,6 +134,39 @@ gateway's refund reference, and the payment is marked for manual attention
 (`providerDetails.refundAnomaly` in the payment history). The webhook is still
 acknowledged, so the gateway does not deliver it again; an operator checks the
 refund with the gateway and settles it by hand.
+
+### What a refund may ask for
+
+A refund the platform asks of a gateway — a return settlement's lines, delivery
+cost and payment surcharge together — goes through `paymentRefundPort`, with
+an idempotency key (the return case's id). Before the gateway is called, the
+order's paid payment is locked and the key is looked up in the refund records
+(`payment_refund_records`, one row per key):
+
+- **A new key** is capped at what the payment can still refund: its amount less
+  the larger of the refunded amount the gateway reported and the refunds the
+  platform has already issued or asked for under other keys. Above it, the
+  refund is refused with `422 PAYMENT_REFUND_EXCEEDS_REMAINING`, `maximum` says
+  what can still be refunded, the gateway is not called and nothing is written.
+  Within it, the key is recorded as pending.
+- **A key already refunded** for the same amount is not refunded again: the
+  gateway's earlier answer is returned and the gateway is not called. This is
+  what lets a return settlement retried after a later step failed — the
+  corrective invoice, say — settle, although the payment has nothing left to
+  refund.
+- **A key already used for another amount** is refused with
+  `422 PAYMENT_REFUND_AMOUNT_CHANGED`; `recorded` is the amount asked for first.
+- **A key still pending** — the gateway call ended without an answer — is sent
+  to the gateway again with the same key, so a gateway module recognises it.
+- **A key whose refund failed** is capped again like a new one.
+
+The gateway is called after the payment is released, and its answer is stored
+on the key's record. The record's claim and its outcome are written in the
+audit log as `payment.refund_claim` and `payment.refund_record`, with the
+record's id, the key and the state, and no amount.
+
+A gateway order with no paid payment row has nothing to cap against: its
+refund is sent to the gateway as before, and nothing is recorded.
 
 ## Events emitted
 

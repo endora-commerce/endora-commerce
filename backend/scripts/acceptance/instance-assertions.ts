@@ -2163,6 +2163,9 @@ export function instanceEnvValues(input: {
     MEILISEARCH_URL: addresses['MEILISEARCH_URL']!,
     PUBLIC_API_BASE_URL: 'https://instance.acceptance.invalid',
     NODE_ENV: 'production',
+    // Issue #1393 — a production boot with no mail transport is refused, and
+    // this run has no relay: the console driver is chosen by name.
+    MAIL_DRIVER: 'console',
   };
 }
 
@@ -2703,8 +2706,53 @@ export interface OverlayScaffoldObservation {
   readonly applied: readonly string[] | null;
   /** The scaffolded route's answer; `null` when the instance never answered. */
   readonly probe: { readonly status: number; readonly body: unknown } | null;
+  /**
+   * What the process that answered the route says of the module on its presence route:
+   * `present`, `inactive` (listed, switched off), `unlisted` (not composed by that process), or
+   * `null` when the presence route was not read. Absent when the probe never got that far.
+   */
+  readonly modulePresence?: 'present' | 'inactive' | 'unlisted' | null;
+  /**
+   * Why the process the boot started never answered — the readiness wait's own sentence, which
+   * names the condition: it exited, nothing answered, or an older server held the port.
+   */
+  readonly bootFailure?: string;
   /** Why nothing could be measured, when nothing could. */
   readonly failure?: string;
+}
+
+/**
+ * Which condition a wrong answer from the scaffolded route is (issue #2343). The boot's
+ * readiness wait has already established that the answering process is the one the boot
+ * started, so "server not restarted" is reported there, as the boot's failure; what is left
+ * is the module's state in that process.
+ */
+function scaffoldRouteDiagnosis(observed: OverlayScaffoldObservation): string {
+  const probe = observed.probe;
+  const code = (probe?.body as { error?: { code?: unknown } } | null | undefined)?.error?.code;
+  if (observed.modulePresence === 'inactive' || (probe?.status === 503 && code === 'MODULE_DISABLED')) {
+    return (
+      `module inactive: the process this boot started composes '${observed.moduleId}' and reports it ` +
+      'switched off, so its route is gated'
+    );
+  }
+  switch (observed.modulePresence) {
+    case 'unlisted':
+      return (
+        `route missing from the composed app: the process this boot started does not list ` +
+        `'${observed.moduleId}' on its presence route, so it did not compose the module at all`
+      );
+    case 'present':
+      return (
+        `route missing from the composed app: the process this boot started reports ` +
+        `'${observed.moduleId}' present and serves no GET ${observed.route}`
+      );
+    default:
+      return (
+        'the presence route was not read, so whether the process this boot started composed the ' +
+        'module, or has it switched off, is unknown'
+      );
+  }
 }
 
 /**
@@ -2744,14 +2792,21 @@ export function evaluateA21(observed: OverlayScaffoldObservation): AssertionResu
     );
   }
   if (observed.probe === null) {
-    return { id: 'A21', state: 'unmeasured', detail: 'the instance never answered, so the route was not asked' };
+    return {
+      id: 'A21',
+      state: 'unmeasured',
+      detail:
+        observed.bootFailure === undefined
+          ? 'the instance never answered, so the route was not asked'
+          : `the route was not asked — ${observed.bootFailure}`,
+    };
   }
   const module = (observed.probe.body as { data?: { module?: unknown } } | null)?.data?.module;
   if (observed.probe.status !== 200 || module !== observed.moduleId) {
     return fail(
       `'${observed.migrationName}' is applied, and GET ${observed.route} answered ` +
         `${String(observed.probe.status)} with ${JSON.stringify(observed.probe.body).slice(0, 160)} ` +
-        `rather than the module it was scaffolded as`,
+        `rather than the module it was scaffolded as — ${scaffoldRouteDiagnosis(observed)}`,
     );
   }
   return {

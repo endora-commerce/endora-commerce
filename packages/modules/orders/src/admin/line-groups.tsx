@@ -89,20 +89,16 @@ export function orderSectionTotals(lines: readonly OrderSummaryLine[]): OrderSec
 /** "3 items · Net 300,00 zł · VAT 69,00 zł · Gross 369,00 zł". */
 export function useOrderSectionSummaryText(): (totals: OrderSectionTotals, currency: string) => string {
   const t = useTranslation('orders');
-  const { language } = useTranslationContext();
+  const { tPlural } = useTranslationContext();
   return useMemo(() => {
-    const plural = new Intl.PluralRules(language);
     return (totals, currency) => {
-      const itemsKey = `lineGroups.summary.items.${plural.select(totals.count)}`;
-      const items = t(itemsKey, { count: totals.count });
-      // A language shipping no form for this count answers the key back: fall back to `other`.
-      const parts = [items === itemsKey || items.startsWith('orders.') ? t('lineGroups.summary.items.other', { count: totals.count }) : items];
+      const parts = [tPlural('orders', 'lineGroups.summary.items', totals.count)];
       if (totals.net !== null) parts.push(t('lineGroups.summary.net', { amount: formatMoney(totals.net, currency) }));
       if (totals.vat !== null) parts.push(t('lineGroups.summary.vat', { amount: formatMoney(totals.vat, currency) }));
       if (totals.gross !== null) parts.push(t('lineGroups.summary.gross', { amount: formatMoney(totals.gross, currency) }));
       return parts.join(' · ');
     };
-  }, [t, language]);
+  }, [t, tPlural]);
 }
 
 export function OrderSectionSummary(props: { text: string }): ReactNode {

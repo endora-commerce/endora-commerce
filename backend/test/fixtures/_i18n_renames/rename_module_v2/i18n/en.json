@@ -1,0 +1,6 @@
+{
+  "order.title": "Order",
+  "order.lines.one": "{count} line",
+  "order.lines.other": "{count} lines",
+  "taken.target": "Target"
+}

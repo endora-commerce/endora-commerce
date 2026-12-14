@@ -16,9 +16,9 @@ import {
 } from '../lib/api/comparisons';
 import { CompareAddToCartButton } from './CompareAddToCartButton';
 import { toAbsoluteAssetUrl } from '../lib/asset-url';
-import { tForLocale } from '../lib/i18n/messages';
 import { format } from '../lib/i18n/format';
 import { LocalizedAnchor } from '../lib/i18n/localized-link';
+import { useTranslator } from '../lib/i18n/translation-overrides';
 
 /**
  * Comparison table — feature 007 / T032, restyled to match the Industria
@@ -57,7 +57,7 @@ export function ComparisonTable(props: {
   readonly canAddToCart?: boolean;
 }): ReactNode {
   const locale = props.locale ?? 'en-US';
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const localised = (value: Record<string, string>): string => localisedValue(value, locale);
   const [view, setView] = useState<ComparisonOwnerView | null | 'loading'>('loading');
   // `text: null` is an error with no message of its own: the catalogue's fallback is used.
@@ -260,7 +260,7 @@ function ExportPdfButton(props: {
 }): ReactNode {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const t = tForLocale(props.locale);
+  const t = useTranslator(props.locale);
   const onClick = async (): Promise<void> => {
     if (busy || props.disabled) return;
     setBusy(true);
@@ -296,7 +296,7 @@ function ExportPdfButton(props: {
 }
 
 function CopyShareLinkButton(props: { shareToken: string; locale: string }): ReactNode {
-  const t = tForLocale(props.locale);
+  const t = useTranslator(props.locale);
   const [copied, setCopied] = useState(false);
   const onCopy = async (): Promise<void> => {
     const url =
@@ -467,7 +467,7 @@ export function CompareActionCell(props: {
         />
       ) : null}
       <LocalizedAnchor href={`/p/${p.slug}`} className="btn btn--outline btn--sm">
-        {tForLocale(locale)('commerce.compare.productPage')}
+        {useTranslator(locale)('commerce.compare.productPage')}
       </LocalizedAnchor>
     </div>
   );

@@ -1616,14 +1616,10 @@ export class RfqService {
 
     let comparison: RfqComparisonAgainstLastSeen | null = null;
     if (rfq.awaitingCustomerRevisionAcceptance) {
-      const last = await this.deps.revisionService.byNumber(
-        rfq.id,
-        rfq.lastCustomerSeenRevisionNumber,
-      );
-      const current = await this.deps.revisionService.byNumber(
-        rfq.id,
-        rfq.currentRevisionNumber,
-      );
+      // On `em`: an operator's write builds its answer inside its Command
+      // (issue #2390), where only `em` sees the revision it recorded.
+      const last = await this.deps.revisionService.byNumber(rfq.id, rfq.lastCustomerSeenRevisionNumber, em);
+      const current = await this.deps.revisionService.byNumber(rfq.id, rfq.currentRevisionNumber, em);
       if (current) {
         const beforeItems: QuoteRequestRevisionLine[] = last?.itemsSnapshot ?? [];
         const beforeHeaderNote = last?.headerNoteSnapshot ?? null;
