@@ -21,6 +21,8 @@ import { seedShippedOrder, RFQ_SHIPPED_ORDER_ID } from '../../helpers/seed-comme
 import { seedOtherTestOrganization } from '../../helpers/seed-organizations.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { makePushDeliveryProcessor } from '../../../../packages/modules/pwa/src/backend/workers/push-delivery-worker.js';
+import { PWA_AUDIT_KEYS } from '../../../../packages/modules/pwa/src/backend/services/push-audit-state.js';
+import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 
 /**
  * Settings writes invalidate the cache via a fire-and-forget EventBus handler
@@ -362,6 +364,15 @@ describe('PWA module — admin + storefront', () => {
         state_before: null,
         state_after: { orderStatus: true, quoteStatus: false },
       });
+      // #470 — names and switches, never the account or the Organization the preference is theirs.
+      const entries = audit.map((row) => ({
+        stateBefore: row.state_before as Record<string, unknown> | null,
+        stateAfter: row.state_after as Record<string, unknown> | null,
+      }));
+      expectNoAuditValues(entries, [TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID]);
+      for (const key of entries.flatMap((entry) => [...Object.keys(entry.stateBefore ?? {}), ...Object.keys(entry.stateAfter ?? {})])) {
+        expect(PWA_AUDIT_KEYS.has(key), key).toBe(true);
+      }
     });
 
     it.each([
