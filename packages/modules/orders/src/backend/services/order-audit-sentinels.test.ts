@@ -6,7 +6,7 @@
  * `stateAfter.status`, a code — so the values are not stored anywhere else:
  * the Order row holds the current ones.
  *
- * The two Commands run through the **real** `CommandBus` with a recording
+ * The Commands run through the **real** `CommandBus` with a recording
  * audit port; the EntityManager is an in-memory stand-in, because what is
  * under test is what the Command hands the bus, not SQL. The two placements
  * record through the audit port directly (they are not Commands), so their
@@ -28,6 +28,7 @@ import {
   placeOnBehalfAuditState,
 } from './order-audit-state.js';
 import { OrderCustomFieldCarryReceiver } from './order-custom-field-carry-receiver.js';
+import { setOrderExternalReference } from './order-external-reference-service.js';
 
 // ---------------------------------------------------------------------------
 // The sentinel assertion. A local copy of `expectNoAuditValues` from
@@ -85,6 +86,10 @@ const S = {
   group: 'S470-GROUP',
   total: '470470.47',
   currency: 'XTS',
+  reference: 'S470-REFERENCE',
+  referenceNew: 'S470-REFERENCE-NEW',
+  message: 'S470-MESSAGE',
+  messageNew: 'S470-MESSAGE-NEW',
 } as const;
 
 const SENTINELS: readonly Sentinel[] = [...Object.values(S), 470470.47, ORG, CONTACT];
@@ -285,6 +290,45 @@ describe('orders audit state carries names, never values (#470)', () => {
     expectNoAuditValues(entries, SENTINELS);
     expect(state).toEqual({ status: 'new', changedCustomFields: ['risk', 'zone'] });
     expect(topLevelKeys(entries).filter((key) => !ORDER_AUDIT_KEYS.has(key))).toEqual([]);
+  });
+
+  it('order.external_reference.set — the system key, the state code and what changed; never the reference or the message', async () => {
+    const h = harness();
+    const order = seedOrder(h.em, {});
+    const set = (value: { reference?: string | null; state: 'pending' | 'synced' | 'error'; message?: string | null }) =>
+      asAdmin(() => setOrderExternalReference(h.commandBus, { orderId: order.id, system: 'erp_connector', value }));
+
+    await set({ state: 'synced', reference: S.reference, message: S.message });
+    await set({ state: 'error', reference: S.referenceNew, message: S.messageNew });
+    await set({ state: 'pending', reference: S.referenceNew, message: S.messageNew });
+    await set({ state: 'pending', reference: null });
+
+    expectNoAuditValues(h.entries, SENTINELS);
+    expect(h.entries.map((entry) => entry.action)).toEqual(Array(4).fill('order.external_reference.set'));
+    expect(h.entries.map((entry) => [entry.stateBefore ?? null, entry.stateAfter])).toEqual([
+      [null, { system: 'erp_connector', state: 'synced', changedFields: ['message', 'reference', 'state', 'system'] }],
+      [
+        { system: 'erp_connector', state: 'synced' },
+        { system: 'erp_connector', state: 'error', changedFields: ['message', 'reference', 'state'] },
+      ],
+      [{ system: 'erp_connector', state: 'error' }, { system: 'erp_connector', state: 'pending', changedFields: ['state'] }],
+      [{ system: 'erp_connector', state: 'pending' }, { system: 'erp_connector', state: 'pending', changedFields: ['message', 'reference'] }],
+    ]);
+    expect(topLevelKeys(h.entries).filter((key) => !ORDER_AUDIT_KEYS.has(key))).toEqual([]);
+  });
+
+  it('order.external_reference.set — a first entry with no reference or message names only what it set', async () => {
+    const h = harness();
+    const order = seedOrder(h.em, {});
+
+    await asAdmin(() =>
+      setOrderExternalReference(h.commandBus, { orderId: order.id, system: 'erp_connector', value: { state: 'pending' } }),
+    );
+
+    expect(h.entries).toHaveLength(1);
+    expect(h.entries[0]?.stateBefore ?? null).toBeNull();
+    expect(h.entries[0]?.stateAfter).toEqual({ system: 'erp_connector', state: 'pending', changedFields: ['state', 'system'] });
+    expect(topLevelKeys(h.entries).filter((key) => !ORDER_AUDIT_KEYS.has(key))).toEqual([]);
   });
 
   it('order.place_via_api_key — the key and the order number; not the tenant anchor', () => {
