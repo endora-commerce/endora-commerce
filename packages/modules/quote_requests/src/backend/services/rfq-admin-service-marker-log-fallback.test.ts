@@ -19,15 +19,16 @@ describe('quoteRequestsModule — the marker-read failure is logged without a co
     const quote = Object.assign(new QuoteRequest(), { id: QUOTE_ID, sharedWithCustomer: false });
     const failure = new Error('visibility port unavailable');
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const dto = { id: QUOTE_ID, items: [] };
     const module = quoteRequestsModule({
       emFactory: () => ({}),
-      commandBus: { run: vi.fn(async () => quote) },
+      // Issue #2390 — the write answers what its Command built before the commit.
+      commandBus: { run: vi.fn(async () => ({ written: quote, answer: dto })) },
       productVisibility: { assertLinesInCategory: vi.fn(), noFixedPriceLines: vi.fn(async () => Promise.reject(failure)) },
       organizationRoles: () => ({}),
       delivery: {},
     } as never);
     const { adminService } = module.handle();
-    const dto = { id: QUOTE_ID, items: [] };
     vi.spyOn(module.handle().rfqService, 'serializeFull').mockResolvedValue(dto as never);
 
     const answer = await adminService.cancel(ADMIN, QUOTE_ID, null, undefined);
