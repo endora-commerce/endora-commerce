@@ -45,8 +45,10 @@ describe('quote_requests — the line settings', () => {
     });
   });
 
-  it.each([COLUMNS, KIND])('%s is visible under the ordinary settings permissions', (code) => {
-    expect(declared(code)?.hidden).not.toBe(true);
+  // Hidden until the quote line table that reads them ships (tasks T036 note): the H1/D2 PR that
+  // adds their consumer un-hides them and turns this back into a visibility assertion.
+  it.each([COLUMNS, KIND])('%s ships hidden, with no permission of its own', (code) => {
+    expect(declared(code)?.hidden).toBe(true);
     expect(declared(code)?.readPermission).toBeUndefined();
     expect(declared(code)?.writePermission).toBeUndefined();
   });

@@ -554,6 +554,11 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - `resolveLineAttributeColumns()` returns the stored order and reads the **global** value only (a
     per-channel row, if one existed, is ignored);
   - `resolveKindAttribute()` returns `''` by default and reads the global value only.
+
+  *Note (PR review):* both settings ship with `hidden: true` — nothing reads them until the quote line
+  table lands, so they are off the Settings page and the generic settings routes answer `404` for them.
+  The H1/D2 PR that adds their consumer un-hides them. Until then T037 drives the write rule through
+  the settings admin service rather than `PUT` on the generic route, and asserts the `404`.
 - [x] T037 [PG] [US2] [US6] Failing contract test `CTT/quote_requests/line-settings-validator.test.ts`
   (new), through `PUT` on the generic settings route (as `CTT/settings/admin-set-value.contract.test.ts` L71):
   - columns:

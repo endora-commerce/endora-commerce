@@ -132,6 +132,9 @@ const settings = defineModuleSettingsManifest({
       valueType: 'string_list',
       referenceSource: 'catalog.attribute',
       defaultValue: [],
+      // Hidden until the quote line table that reads it ships: with no consumer, an operator
+      // would set a value that changes nothing. Un-hidden by the line-table work (plan H1/D2).
+      hidden: true,
     },
     {
       // `specs/208-quote-line-editing/` (FR-027; data-model §1.5) — the single-select attribute
@@ -145,6 +148,8 @@ const settings = defineModuleSettingsManifest({
       referenceSource: 'catalog.attribute',
       referenceFilter: 'single_select',
       defaultValue: '',
+      // Hidden until the per-kind summary that reads it ships (plan H1/D2), as the columns above.
+      hidden: true,
     },
   ],
 });

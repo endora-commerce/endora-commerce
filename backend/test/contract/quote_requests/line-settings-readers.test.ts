@@ -11,7 +11,9 @@ import {
  * routes for the two line settings read the **platform-wide** value: the manifest defaults before
  * any write, the all-channels value after one, and never a per-channel row, which the validator
  * refuses to write and a seeded one must not change. Reached through the module's own container
- * registration, which is what its plugin options call.
+ * registration, which is what its plugin options call. Both settings ship `hidden` (tasks T036
+ * note), so the generic settings routes answer 404 for them and the writes here go through the
+ * settings admin service.
  */
 interface LineSettingsReaders {
   lineAttributeColumns(): Promise<string[]>;
@@ -80,20 +82,9 @@ describe('quote_requests line settings — readers', () => {
   });
 
   it('returns the all-channels value after a write: the stored order and the kind key', async () => {
-    const columns = await h.app.inject({
-      method: 'PUT',
-      url: `/api/v1/admin/settings/${COLUMNS}/value`,
-      cookies: admin,
-      payload: { scope: 'all', value: [`${PREFIX}height`, `${PREFIX}width`] },
-    });
-    expect(columns.statusCode, columns.body).toBe(200);
-    const kind = await h.app.inject({
-      method: 'PUT',
-      url: `/api/v1/admin/settings/${KIND}/value`,
-      cookies: admin,
-      payload: { scope: 'all', value: `${PREFIX}kind` },
-    });
-    expect(kind.statusCode, kind.body).toBe(200);
+    const actor = { actorAdminUserId: null } as const;
+    await h.settings.adminService.setValueForAllChannels(COLUMNS, [`${PREFIX}height`, `${PREFIX}width`], null, actor);
+    await h.settings.adminService.setValueForAllChannels(KIND, `${PREFIX}kind`, null, actor);
 
     expect(await readers.lineAttributeColumns()).toEqual([`${PREFIX}height`, `${PREFIX}width`]);
     expect(await readers.kindAttribute()).toBe(`${PREFIX}kind`);
