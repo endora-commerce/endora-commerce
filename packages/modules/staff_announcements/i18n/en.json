@@ -6,5 +6,11 @@
   "settingLabels.staff_announcements.enabled.description": "Shows staff announcements, My announcements and their bell entries. Switching it off deletes nothing.",
   "settingLabels.staff_announcements.acknowledgement_required_default.name": "Require acknowledgement by default",
   "settingLabels.staff_announcements.acknowledgement_required_default.description": "Whether a new announcement starts with \"Require acknowledgement\" switched on. The author can still change it before publishing.",
-  "notifications.published.title": "Announcement: {title}"
+  "notifications.published.title": "Announcement: {title}",
+  "errors.STAFF_ANNOUNCEMENT_INCOMPLETE": "This announcement cannot be published yet: it needs a title, a text and at least one recipient group that still exists.",
+  "errors.STAFF_ANNOUNCEMENT_NOT_DRAFT": "This announcement has already been published, so it can no longer be changed, deleted or published again.",
+  "errors.STAFF_ANNOUNCEMENT_NOT_PUBLISHED": "Only a published announcement can be withdrawn. This one is a draft or has already been withdrawn.",
+  "errors.STAFF_ANNOUNCEMENT_VERSION_CONFLICT": "Someone changed this announcement in the meantime. Reload it and try again.",
+  "errors.STAFF_ANNOUNCEMENT_WITHDRAWN": "This announcement has been withdrawn and no longer needs to be acknowledged.",
+  "errors.STAFF_ANNOUNCEMENT_ACKNOWLEDGEMENT_NOT_REQUIRED": "This announcement does not ask for an acknowledgement."
 }

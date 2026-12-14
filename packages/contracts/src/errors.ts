@@ -660,6 +660,21 @@ export const ERROR_CODES = {
   /** 409 — the request was already decided, or decided concurrently (FR-045). */
   RELATED_PAYER_REQUEST_DECIDED: 'RELATED_PAYER_REQUEST_DECIDED',
 
+  // Staff announcements — `specs/212-staff-announcements/` (contracts/admin-api.md). The
+  // spellings of `STAFF_ANNOUNCEMENT_ERROR_CODES`, declared by the module's manifest.
+  /** 422 — publish with an empty title, body or audience, or a role that no longer exists. */
+  STAFF_ANNOUNCEMENT_INCOMPLETE: 'STAFF_ANNOUNCEMENT_INCOMPLETE',
+  /** 409 — update / delete / publish of a published or withdrawn announcement. */
+  STAFF_ANNOUNCEMENT_NOT_DRAFT: 'STAFF_ANNOUNCEMENT_NOT_DRAFT',
+  /** 409 — withdraw of a draft or an already withdrawn announcement. */
+  STAFF_ANNOUNCEMENT_NOT_PUBLISHED: 'STAFF_ANNOUNCEMENT_NOT_PUBLISHED',
+  /** 409 — the announcement changed since the caller read it (`expectedVersion`). */
+  STAFF_ANNOUNCEMENT_VERSION_CONFLICT: 'STAFF_ANNOUNCEMENT_VERSION_CONFLICT',
+  /** 409 — acknowledge on a withdrawn announcement by one of its recipients. */
+  STAFF_ANNOUNCEMENT_WITHDRAWN: 'STAFF_ANNOUNCEMENT_WITHDRAWN',
+  /** 409 — acknowledge on an announcement that does not require it. */
+  STAFF_ANNOUNCEMENT_ACKNOWLEDGEMENT_NOT_REQUIRED: 'STAFF_ANNOUNCEMENT_ACKNOWLEDGEMENT_NOT_REQUIRED',
+
   // Credit Limit
   CREDIT_LIMIT_NOT_GRANTED: 'CREDIT_LIMIT_NOT_GRANTED',
   CREDIT_LIMIT_ALREADY_GRANTED: 'CREDIT_LIMIT_ALREADY_GRANTED',

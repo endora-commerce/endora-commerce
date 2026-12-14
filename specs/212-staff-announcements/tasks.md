@@ -93,22 +93,22 @@ an unfinished task in the same phase.
 
 **Goal**: every shape in `contracts/admin-api.md` exists as Zod, with error codes and the icon.
 
-- [ ] T007 Write failing schema tests — `packages/contracts/src/staff-announcements.test.ts`:
+- [x] T007 Write failing schema tests — `packages/contracts/src/staff-announcements.test.ts`:
   audience union (`everyone` alone; `role` with uuid; `everyone`+`role` refused; duplicates refused;
   ≤ 50 entries; unknown `kind` refused), title ≤ 200 / body ≤ 20 000 (trimmed), create/update/publish
   bodies (`expectedVersion` required on update/publish), report and inbox response schemas,
   `labelSnapshot` ignored on input.
   Run: `CT exec vitest run src/staff-announcements.test.ts`
-- [ ] T008 Implement `packages/contracts/src/staff-announcements.ts` (schemas, types,
+- [x] T008 Implement `packages/contracts/src/staff-announcements.ts` (schemas, types,
   `STAFF_ANNOUNCEMENT_TITLE_MAX`, `STAFF_ANNOUNCEMENT_BODY_MAX`, `STAFF_ANNOUNCEMENTS_PERMISSIONS`,
   `STAFF_ANNOUNCEMENTS_SETTING_CODES`, `STAFF_ANNOUNCEMENT_ERROR_CODES`) and re-export it from
   `packages/contracts/src/index.ts`.
-- [ ] T009 [P] Add the six `STAFF_ANNOUNCEMENT_*` codes to `ERROR_CODES` in
+- [x] T009 [P] Add the six `STAFF_ANNOUNCEMENT_*` codes to `ERROR_CODES` in
   `packages/contracts/src/errors.ts` (contracts/admin-api.md table) and their sentences to
   `packages/modules/staff_announcements/i18n/{en,pl}.json` (listed in the manifest by T011).
-- [ ] T010 [P] Add `'Megaphone'` to `KnownIconNameSchema` in `packages/contracts/src/admin-actions.ts`
+- [x] T010 [P] Add `'Megaphone'` to `KnownIconNameSchema` in `packages/contracts/src/admin-actions.ts`
   and the matching entry in `admin/src/lib/admin-actions/icon-map.ts`.
-- [ ] T011 Declare the manifest's `errorCodes` from `STAFF_ANNOUNCEMENT_ERROR_CODES` —
+- [x] T011 Declare the manifest's `errorCodes` from `STAFF_ANNOUNCEMENT_ERROR_CODES` —
   `packages/modules/staff_announcements/src/manifest.ts` (and assert them in `manifest.test.ts`).
 
 **Verification**: `CT exec vitest run src/staff-announcements.test.ts`; `CT run typecheck`;

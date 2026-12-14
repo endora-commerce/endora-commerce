@@ -53,6 +53,16 @@ export const manifest = defineModuleManifest({
     ],
   },
   activation: { settingCode: 'staff_announcements.enabled', default: false },
+  // `STAFF_ANNOUNCEMENT_ERROR_CODES` of the contracts package, spelled as literals
+  // because the estate's checks read manifests as source (contracts/admin-api.md).
+  errorCodes: [
+    { code: 'STAFF_ANNOUNCEMENT_INCOMPLETE' },
+    { code: 'STAFF_ANNOUNCEMENT_NOT_DRAFT' },
+    { code: 'STAFF_ANNOUNCEMENT_NOT_PUBLISHED' },
+    { code: 'STAFF_ANNOUNCEMENT_VERSION_CONFLICT' },
+    { code: 'STAFF_ANNOUNCEMENT_WITHDRAWN' },
+    { code: 'STAFF_ANNOUNCEMENT_ACKNOWLEDGEMENT_NOT_REQUIRED' },
+  ],
   // Declared, with no way to start it in v1 (FR-010): no `cliCommands` export.
   erasureActions: ['staff_announcement.recipient.erase_for_admin_user'],
 });

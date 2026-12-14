@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { STAFF_ANNOUNCEMENT_ERROR_CODES } from '@endora-commerce/contracts';
 import * as manifestModule from '../manifest.js';
 import { manifest } from '../manifest.js';
 
@@ -49,5 +50,9 @@ describe('staff_announcements manifest', () => {
   it('documents itself in its own docs layer', () => {
     expect(manifest.docs).toEqual({ dir: 'docs' });
     expect(manifest.i18n).toEqual({ bundlesDir: 'i18n' });
+  });
+
+  it('declares exactly the contracts error codes (contracts/admin-api.md)', () => {
+    expect((manifest.errorCodes ?? []).map((e) => e.code)).toEqual([...STAFF_ANNOUNCEMENT_ERROR_CODES]);
   });
 });

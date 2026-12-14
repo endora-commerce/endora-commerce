@@ -6,5 +6,11 @@
   "settingLabels.staff_announcements.enabled.description": "Pokazuje ogłoszenia dla pracowników, listę Moje ogłoszenia i ich powiadomienia w dzwonku. Wyłączenie niczego nie usuwa.",
   "settingLabels.staff_announcements.acknowledgement_required_default.name": "Domyślnie wymagaj potwierdzenia",
   "settingLabels.staff_announcements.acknowledgement_required_default.description": "Czy nowe ogłoszenie zaczyna z włączonym przełącznikiem „Wymagaj potwierdzenia”. Autor może to zmienić przed publikacją.",
-  "notifications.published.title": "Ogłoszenie: {title}"
+  "notifications.published.title": "Ogłoszenie: {title}",
+  "errors.STAFF_ANNOUNCEMENT_INCOMPLETE": "Tego ogłoszenia nie można jeszcze opublikować: potrzebuje tytułu, treści i co najmniej jednej grupy odbiorców, która nadal istnieje.",
+  "errors.STAFF_ANNOUNCEMENT_NOT_DRAFT": "To ogłoszenie zostało już opublikowane, więc nie można go już zmienić, usunąć ani opublikować ponownie.",
+  "errors.STAFF_ANNOUNCEMENT_NOT_PUBLISHED": "Wycofać można tylko opublikowane ogłoszenie. To jest wersją roboczą albo zostało już wycofane.",
+  "errors.STAFF_ANNOUNCEMENT_VERSION_CONFLICT": "Ktoś w międzyczasie zmienił to ogłoszenie. Wczytaj je ponownie i spróbuj jeszcze raz.",
+  "errors.STAFF_ANNOUNCEMENT_WITHDRAWN": "To ogłoszenie zostało wycofane i nie trzeba już potwierdzać jego przeczytania.",
+  "errors.STAFF_ANNOUNCEMENT_ACKNOWLEDGEMENT_NOT_REQUIRED": "To ogłoszenie nie wymaga potwierdzenia przeczytania."
 }
