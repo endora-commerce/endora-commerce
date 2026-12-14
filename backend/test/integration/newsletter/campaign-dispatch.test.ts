@@ -216,4 +216,87 @@ describe('newsletter campaign dispatch (US2)', () => {
     expect(message.text).toContain(DEAL);
     expect(message.text).not.toContain('/api/v1/newsletter/click');
   });
+
+  describe('the status a campaign ends in (issue #1394)', () => {
+    /** A provider that refuses the listed recipients and delivers the rest. */
+    function refusing(emails: readonly string[]): void {
+      const inner = provider;
+      service = new NewsletterCampaignDispatchService({
+        emFactory: () => db.em(),
+        audience: new NewsletterAudienceResolver(() => db.em()),
+        content: new NewsletterContentService(),
+        optIn: new NewsletterOptInService({} as unknown as SettingsService, tokens),
+        links: {
+          confirm: (t) => `${API}/api/v1/newsletter/confirm?token=${t}`,
+          unsubscribe: (t) => `${API}/api/v1/newsletter/unsubscribe?token=${t}`,
+        },
+        resolveProvider: async () => ({
+          send: async (msg) => {
+            if (emails.includes(msg.to)) throw new Error('550 mailbox unavailable');
+            return inner.send(msg);
+          },
+          verify: async () => ({ ok: true as const }),
+        }),
+        resolveSender: async () => ({ fromEmail: 'news@shop.test', fromName: 'Shop' }),
+      });
+    }
+
+    async function campaignFor(emails: readonly string[]): Promise<string> {
+      const em = db.em();
+      const tag = em.create(NewsletterTag, { code: 'outcome', name: 'Outcome' });
+      const subscribers = emails.map((email) => em.create(NewsletterSubscriber, { email, status: 'active' }));
+      await em.flush();
+      for (const s of subscribers) em.create(NewsletterSubscriberTag, { subscriberId: s.id, tagId: tag.id });
+      const campaign = em.create(NewsletterCampaign, {
+        name: 'Outcome',
+        subject: 'S',
+        content: textTree('B'),
+        language: 'en-US',
+        targetType: 'tag',
+        targetTagIds: [tag.id],
+      });
+      await em.flush();
+      return campaign.id;
+    }
+
+    async function statusOf(campaignId: string): Promise<string> {
+      db.em().clear();
+      return (await db.em().findOneOrFail(NewsletterCampaign, { id: campaignId })).status;
+    }
+
+    it('ends sent when every recipient was handed to the provider', async () => {
+      const id = await campaignFor(['a@x.test', 'b@x.test']);
+      const res = await service.dispatchCampaign(id);
+      expect(res).toMatchObject({ claimed: 2, sent: 2, failed: 0 });
+      expect(await statusOf(id)).toBe('sent');
+    });
+
+    it('ends failed, not sent, when every send failed', async () => {
+      refusing(['a@x.test', 'b@x.test']);
+      const id = await campaignFor(['a@x.test', 'b@x.test']);
+      const res = await service.dispatchCampaign(id);
+      expect(res).toMatchObject({ claimed: 2, sent: 0, failed: 2 });
+      expect(await statusOf(id)).toBe('failed');
+      const records = await db.em().find(NewsletterSendRecord, { campaignId: id });
+      expect(records.map((r) => r.status)).toEqual(['failed', 'failed']);
+      expect(records.every((r) => r.error === '550 mailbox unavailable')).toBe(true);
+    });
+
+    it('ends partially failed when some sends failed and some went out', async () => {
+      refusing(['b@x.test']);
+      const id = await campaignFor(['a@x.test', 'b@x.test']);
+      const res = await service.dispatchCampaign(id);
+      expect(res).toMatchObject({ claimed: 2, sent: 1, failed: 1 });
+      expect(await statusOf(id)).toBe('partially_failed');
+    });
+
+    it('a second dispatch of a failed campaign leaves it failed', async () => {
+      refusing(['a@x.test']);
+      const id = await campaignFor(['a@x.test']);
+      await service.dispatchCampaign(id);
+      const again = await service.dispatchCampaign(id);
+      expect(again.claimed).toBe(0);
+      expect(await statusOf(id)).toBe('failed');
+    });
+  });
 });

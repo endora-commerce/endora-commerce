@@ -73,7 +73,7 @@ describe('ProductBuyActions — page language', () => {
   });
 
   it('flashes the quote confirmation through quoteAddButtonLabel', () => {
-    expect(source('components/ProductBuyActions.tsx')).toContain('quoteAddButtonLabel(quoteAdded, locale)');
+    expect(source('components/ProductBuyActions.tsx')).toContain('quoteAddButtonLabel(quoteAdded, locale, t)');
   });
 });
 
@@ -107,7 +107,7 @@ describe('AddToRfqButton — page language', () => {
     const rfq = source('components/rfq/AddToRfqButton.tsx');
     expect(rfq).not.toContain("'Dodaj do zapytania'");
     expect(rfq).not.toContain("'Add to quote'");
-    expect(rfq).toContain('quoteAddButtonLabel(added, locale)');
+    expect(rfq).toContain('quoteAddButtonLabel(added, locale, t)');
   });
 });
 

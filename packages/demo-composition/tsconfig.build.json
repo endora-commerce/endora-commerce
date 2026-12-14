@@ -6,6 +6,7 @@
   "compilerOptions": {
     "paths": {},
     "rootDir": "./src",
+    "outDir": "./dist",
     "noEmit": false,
     // A compile that failed must ship nothing (feature 080, R11).
     "noEmitOnError": true

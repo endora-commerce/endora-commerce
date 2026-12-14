@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import type { RecordAdminNotificationInput, SupportedLanguage } from '@endora-commerce/contracts';
+import type { RecordAdminNotificationInput, SupportedLanguage, TranslationLanguage } from '@endora-commerce/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { OrgRegistrationNotifier } from './org-registration-notifier.js';
@@ -15,13 +15,13 @@ import { OrgRegistrationNotifier } from './org-registration-notifier.js';
  * before the move, because it is what a Polish deployment's recipients read.
  */
 
-const bundle = (language: SupportedLanguage): Record<string, string> =>
+const bundle = (language: TranslationLanguage): Record<string, string> =>
   JSON.parse(
     readFileSync(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8'),
   ) as Record<string, string>;
 
 /** `adminI18nService.translate` over this module's real bundles, English fallback included. */
-function bundleTranslate(key: string, language: SupportedLanguage, params?: Record<string, string | number>) {
+function bundleTranslate(key: string, language: TranslationLanguage, params?: Record<string, string | number>) {
   const template = bundle(language)[key] ?? bundle('en')[key];
   if (template === undefined) return Promise.resolve(`organizations.${key}`);
   return Promise.resolve(
@@ -181,7 +181,7 @@ describe('OrgRegistrationNotifier — the language is a parameter (issue #94)', 
 describe('OrgRegistrationNotifier — instance wording for the staff e-mail (spec 206)', () => {
   it('asks for instance wording, not the registration request channel', async () => {
     const asked: unknown[] = [];
-    const translate = ((key: string, language: SupportedLanguage, params?: Record<string, string | number>, options?: unknown) => {
+    const translate = ((key: string, language: TranslationLanguage, params?: Record<string, string | number>, options?: unknown) => {
       asked.push(options);
       return bundleTranslate(key, language, params);
     }) as typeof bundleTranslate;

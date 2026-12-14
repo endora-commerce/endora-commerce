@@ -37,6 +37,9 @@ vi.mock('react', async () => {
     useRef: <T,>(initial: T) => ({ current: initial }),
     useEffect: () => undefined,
     useId: () => ':n:',
+    // `useTranslator` (spec 206): no provider here, so a context reads its default.
+    useContext: <T,>(context: { _currentValue: T }) => context._currentValue,
+    useMemo: <T,>(make: () => T) => make(),
   };
 });
 

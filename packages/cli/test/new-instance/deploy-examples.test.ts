@@ -510,7 +510,7 @@ describe('§3 R3.7 — the origin triple is scoped by declared consumer, never b
       const input = withAdmin({ topology: compose.includes('three-host') ? 'three-host' : 'single-host' });
       const referenced = [
         ...new Set(
-          [...fileAt(input, compose).matchAll(/\$\{([A-Z0-9_]+)(?::-[^}]*)?\}/g)].map(
+          [...fileAt(input, compose).matchAll(/\$\{([A-Z0-9_]+)(?::[-?][^}]*)?\}/g)].map(
             (match) => match[1]!,
           ),
         ),
@@ -960,6 +960,32 @@ describe('S6 — the backend of a deployed stack receives every generable secret
 });
 
 /**
+ * Issue #1393 — a production backend refuses to boot with no mail transport,
+ * unless `MAIL_DRIVER=console` chooses the log on purpose. So the backend of a
+ * deployed stack is handed `MAIL_DRIVER` beside `SMTP_URL`, and the fallback
+ * sentence for an empty `SMTP_URL` no longer promises a console mailer.
+ */
+describe('issue #1393 — the backend of a deployed stack can choose its mail transport', () => {
+  const paths = {
+    'single-host': ['deploy/compose.prod.yml', 'deploy/.env.example'],
+    'three-host': ['deploy/three-host/compose.backend.yml', 'deploy/three-host/.env.backend.example'],
+  } as const;
+
+  for (const [topology, [compose, example]] of Object.entries(paths) as [Topology, readonly [string, string]][]) {
+    it(`${topology}: passes MAIL_DRIVER through, with a line in the .env.example`, () => {
+      const input = planInput({ topology, declared: [] });
+      const env = parseComposeYaml(fileAt(input, compose))['x-backend-env'] as Record<string, unknown>;
+      expect(env['SMTP_URL']).toBe('${SMTP_URL}');
+      expect(env['MAIL_DRIVER']).toBe('${MAIL_DRIVER}');
+      const text = fileAt(input, example);
+      expect(text).toMatch(/^MAIL_DRIVER=$/m);
+      expect(text).not.toMatch(/falls back to a console mailer/);
+      expect(text).toMatch(/refuses to boot/);
+    });
+  }
+});
+
+/**
  * `SETTINGS_SECRET_ENCRYPTION_KEY` is rendered empty, with a comment saying how
  * to generate it and what empty costs — on the declaration's sentence and on the
  * fallback alike.
@@ -1226,5 +1252,94 @@ describe('the response headers the examples put in front of each layer', () => {
     expect(render).toContain('http://localhost:3001');
     expect(dockerfile).toMatch(/^COPY --from=build \S+ \/etc\/nginx\/conf\.d\/default\.conf$/m);
     expect(dockerfile.indexOf('RUN pnpm run build:admin')).toBeLessThan(dockerfile.indexOf(render!));
+  });
+});
+
+/**
+ * The backend host's stack starts only with a database password and a cache
+ * password the operator chose, and the cache asks for its password.
+ *
+ * The production rendering expanded `${POSTGRES_PASSWORD}` with no guard, so a
+ * `.env` that left it out started a stack with an empty value and only a
+ * warning, and its `.env.example` carried `change-me-generate-one`, a value
+ * every copy of the file shares. Redis ran with no password at all. Both are
+ * now `${NAME:?…}` expansions, which `docker compose` refuses to interpolate
+ * while the variable is unset or empty. The development rendering is untouched:
+ * it listens on this machine only and has to run with an unopened `.env`.
+ */
+describe('the deployed stack refuses to start without its own database and cache passwords', () => {
+  const backendCompose = (topology: Topology): string =>
+    fileAt(
+      withAdmin({ topology }),
+      topology === 'single-host' ? 'deploy/compose.prod.yml' : 'deploy/three-host/compose.backend.yml',
+    );
+  const backendEnvExample = (topology: Topology): string =>
+    fileAt(
+      withAdmin({ topology }),
+      topology === 'single-host' ? 'deploy/.env.example' : 'deploy/three-host/.env.backend.example',
+    );
+  const services = (text: string): Record<string, Record<string, unknown>> =>
+    parseComposeYaml(text)['services'] as Record<string, Record<string, unknown>>;
+  const required = (name: string): RegExp => new RegExp(`^\\$\\{${name}:\\?[^}]+\\}$`);
+
+  for (const topology of TOPOLOGIES) {
+    for (const name of ['POSTGRES_PASSWORD', 'REDIS_PASSWORD']) {
+      it(`${topology}: expands ${name} only as a required variable`, () => {
+        const text = backendCompose(topology);
+        const found = [...text.matchAll(new RegExp(`\\$\\{${name}(?:[:?-][^}]*)?\\}`, 'g'))].map(
+          (match) => match[0],
+        );
+        expect(found.length, `${name} is never expanded`).toBeGreaterThanOrEqual(2);
+        expect(found.filter((expansion) => !required(name).test(expansion))).toEqual([]);
+      });
+
+      it(`${topology}: leaves ${name} empty in the .env example, with how to generate it`, () => {
+        const text = backendEnvExample(topology);
+        expect(text).toMatch(new RegExp(`^${name}=$`, 'm'));
+        expect(text).toMatch(
+          new RegExp(`openssl rand -hex 32[^\\n]*\\n(#[^\\n]*\\n)*${name}=`),
+        );
+      });
+    }
+
+    it(`${topology}: builds DATABASE_URL and REDIS_URL with the required passwords`, () => {
+      const environment = parseComposeYaml(backendCompose(topology))['x-backend-env'] as Record<string, string>;
+      expect(environment['DATABASE_URL']).toMatch(
+        /^postgresql:\/\/\$\{POSTGRES_USER\}:\$\{POSTGRES_PASSWORD:\?[^}]+\}@postgres:5432\/\$\{POSTGRES_DB\}$/,
+      );
+      expect(environment['REDIS_URL']).toMatch(/^redis:\/\/:\$\{REDIS_PASSWORD:\?[^}]+\}@redis:6379$/);
+      const postgres = services(backendCompose(topology))['postgres']!['environment'] as Record<string, string>;
+      expect(postgres['POSTGRES_PASSWORD']).toMatch(required('POSTGRES_PASSWORD'));
+    });
+
+    it(`${topology}: runs Redis with the password, and its healthcheck authenticates`, () => {
+      const redis = services(backendCompose(topology))['redis']!;
+      const command = String(redis['command']);
+      expect(command).toMatch(/'--requirepass', '\$\{REDIS_PASSWORD:\?[^}]+\}'\]$/);
+      const environment = redis['environment'] as Record<string, string>;
+      expect(environment['REDISCLI_AUTH']).toMatch(required('REDIS_PASSWORD'));
+      const test = String((redis['healthcheck'] as Record<string, unknown>)['test']);
+      expect(test).toContain('redis-cli');
+      // A NOAUTH error reply has to fail the probe rather than pass it.
+      expect(test).toContain('PONG');
+    });
+  }
+
+  it('the storefront and admin hosts are handed neither password', () => {
+    const input = withAdmin({ topology: 'three-host' });
+    for (const path of [
+      'deploy/three-host/compose.storefront.yml',
+      'deploy/three-host/.env.storefront.example',
+      'deploy/three-host/compose.admin.yml',
+      'deploy/three-host/.env.admin.example',
+    ]) {
+      expect(fileAt(input, path), path).not.toMatch(/POSTGRES_PASSWORD|REDIS_PASSWORD/);
+    }
+  });
+
+  it('the development rendering keeps a passwordless Redis and no required expansion', () => {
+    const text = fileAt(withAdmin(), 'compose.dev.yml');
+    expect(text).not.toContain('--requirepass');
+    expect(text).not.toContain(':?');
   });
 });

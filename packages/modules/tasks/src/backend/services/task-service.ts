@@ -12,7 +12,7 @@ import {
   type CustomFieldValuePort,
   type MyTasksQuery,
   type PermissionReadPort,
-  type SupportedLanguage,
+  type TranslationLanguage,
   type TaskAssigneeOption,
   type TaskBoardCardField,
   type TaskBoardQuery,
@@ -164,7 +164,7 @@ export interface TaskServiceDeps {
    * A sentence of this module's bundle in the reader's language — the label of
    * a context its owner did not describe (`_i18n`'s resolver, lazy).
    */
-  translate: (key: string, language: SupportedLanguage) => Promise<string>;
+  translate: (key: string, language: TranslationLanguage) => Promise<string>;
 }
 
 const ADMIN_PERMISSION_WILDCARD = '*';
@@ -272,7 +272,7 @@ export class TaskService {
   }
 
   /** `GET /tasks/:id`. */
-  async get(id: string, language: SupportedLanguage): Promise<TaskDetail> {
+  async get(id: string, language: TranslationLanguage): Promise<TaskDetail> {
     return this.#detail(await this.deps.access.loadVisible(id), language);
   }
 
@@ -291,7 +291,7 @@ export class TaskService {
    */
   async list(
     query: TaskListQuery,
-    language: SupportedLanguage,
+    language: TranslationLanguage,
     options: { scope?: TaskVisibilityScope; cardFields?: readonly TaskBoardCardField[] } = {},
   ): Promise<TaskListResponse> {
     const scope = options.scope ?? (await this.deps.visibility.scope());
@@ -510,7 +510,7 @@ export class TaskService {
    * by the list's filters (US3 scenario 6), `assignee=me`, `statusCategory=open`
    * and no draft implied. A `sort` orders them as the list would.
    */
-  async mine(query: MyTasksQuery, language: SupportedLanguage): Promise<TaskSummary[]> {
+  async mine(query: MyTasksQuery, language: TranslationLanguage): Promise<TaskSummary[]> {
     const me = actingAdminUserId();
     if (me === null) return [];
     const scope = await this.deps.visibility.scope();
@@ -626,7 +626,7 @@ export class TaskService {
   }
 
   /** A status's name in a language, for global search's hit — the workflow's own words. */
-  async statusLabel(code: string, language: SupportedLanguage): Promise<string> {
+  async statusLabel(code: string, language: TranslationLanguage): Promise<string> {
     return statusRef(await this.deps.workflow.graph(), code, language).name;
   }
 
@@ -636,7 +636,7 @@ export class TaskService {
    * runs: the assignees may read Tasks, the priority and the tags exist, the
    * custom-field values fit their definitions.
    */
-  async create(body: CreateTaskBody, language: SupportedLanguage): Promise<TaskDetail> {
+  async create(body: CreateTaskBody, language: TranslationLanguage): Promise<TaskDetail> {
     return this.#detail(await this.createTask(body), language);
   }
 
@@ -709,7 +709,7 @@ export class TaskService {
    * Task. Somebody else's draft does not exist for the caller (404, through
    * `loadVisible`); a Task that is not a draft is 409 `TASK_ALREADY_PUBLISHED`.
    */
-  async publish(id: string, language: SupportedLanguage): Promise<TaskDetail> {
+  async publish(id: string, language: TranslationLanguage): Promise<TaskDetail> {
     return this.#detail(await this.publishTask(id), language);
   }
 
@@ -749,7 +749,7 @@ export class TaskService {
    * refused inside its Command (a cycle or a depth, under the hierarchy lock),
    * so a refusal leaves the rest of the request unwritten.
    */
-  async update(id: string, body: UpdateTaskBody, language: SupportedLanguage): Promise<TaskDetail> {
+  async update(id: string, body: UpdateTaskBody, language: TranslationLanguage): Promise<TaskDetail> {
     return this.#detail(await this.updateTask(id, body), language);
   }
 
@@ -1000,7 +1000,7 @@ export class TaskService {
    * still open, for the screen's warning. A move to the status the Task is
    * already in changes nothing.
    */
-  async changeStatus(id: string, body: TaskStatusChangeBody, language: SupportedLanguage): Promise<TaskStatusChangeResult> {
+  async changeStatus(id: string, body: TaskStatusChangeBody, language: TranslationLanguage): Promise<TaskStatusChangeResult> {
     const { taskId } = await this.deps.transitions.apply(id, body, language);
     const task = await this.#detail(await this.deps.access.rowAfterWrite(taskId), language);
     const subtasks = (await this.#subtaskCounts([taskId], await this.deps.visibility.scope())).get(taskId);
@@ -1233,7 +1233,7 @@ export class TaskService {
 
   // --- Shaping rows for the reader ---------------------------------------------
 
-  async #detail(row: TaskRow, language: SupportedLanguage): Promise<TaskDetail> {
+  async #detail(row: TaskRow, language: TranslationLanguage): Promise<TaskDetail> {
     const scope = await this.deps.visibility.scope();
     const [[summary], subtaskRows, relatedRows, counts, creator, me] = await Promise.all([
       this.#summaries([row], language, scope),
@@ -1341,7 +1341,7 @@ export class TaskService {
    * The Task's note in the reader's language — worded by the context's owner
    * when it says how (`renderNote`), otherwise as it was stored.
    */
-  async #note(row: TaskRow, language: SupportedLanguage): Promise<string | null> {
+  async #note(row: TaskRow, language: TranslationLanguage): Promise<string | null> {
     if (row.context_note === null || !row.context_type) return row.context_note;
     const descriptor = this.deps.contexts.presentFor(row.context_type);
     return descriptor?.renderNote ? descriptor.renderNote(row.context_note, language) : row.context_note;
@@ -1349,7 +1349,7 @@ export class TaskService {
 
   async #summaries(
     rows: readonly TaskRow[],
-    language: SupportedLanguage,
+    language: TranslationLanguage,
     scope: TaskVisibilityScope,
     cardFields?: readonly TaskBoardCardField[],
   ): Promise<TaskSummary[]> {

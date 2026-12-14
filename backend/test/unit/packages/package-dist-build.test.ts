@@ -1102,6 +1102,14 @@ describe('the built declarations compile under `moduleResolution: NodeNext` (D-1
       for (const [file, body] of Object.entries(sources)) {
         writeFileSync(join(consumer, 'src', file), body);
       }
+      // A stylesheet imported for its side effect is copied into the emitted `.d.ts`
+      // (`mod-cms`'s and `page-builder-admin`'s editors import `@puckeditor/core/puck.css`
+      // and `@endora-commerce/cms-components/styles.css`). Every program that consumes those
+      // layers is a bundler's — the admin's Vite build, whose `vite/client` declares `*.css`
+      // — and TypeScript 5.9 checked no side-effect import at all. Since TypeScript 6 does
+      // (`noUncheckedSideEffectImports`, TS2882), this consumer declares stylesheets the way
+      // those programs do, so the gate keeps asking what it was written for (#2409).
+      writeFileSync(join(consumer, 'src', 'stylesheets.d.ts'), "declare module '*.css';\n");
 
       const seen = await spawnCheck(
         join(ROOT!, 'node_modules', '.bin', 'tsc'),

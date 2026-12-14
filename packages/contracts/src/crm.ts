@@ -44,15 +44,15 @@ export const opportunityStatusCodeSchema = z
 /**
  * What a status means for the Opportunity: still worked, or closed as won / lost.
  *
- * @deprecated since 0.115.0; use {@link OpportunityStageKind} instead.
+ * @deprecated since 0.116.0; use {@link OpportunityStageKind} instead.
  */
 export const opportunityStatusKindSchema = z.enum(['open', 'won', 'lost']);
-/** @deprecated since 0.115.0; use {@link OpportunityStageKind} instead. */
+/** @deprecated since 0.116.0; use {@link OpportunityStageKind} instead. */
 export type OpportunityStatusKind = z.infer<typeof opportunityStatusKindSchema>;
 
-/** @deprecated since 0.115.0; use {@link OpportunityStageKind} instead. */
+/** @deprecated since 0.116.0; use {@link OpportunityStageKind} instead. */
 export const opportunityClosedKindSchema = z.enum(['won', 'lost']);
-/** @deprecated since 0.115.0; use {@link OpportunityStageKind} instead. */
+/** @deprecated since 0.116.0; use {@link OpportunityStageKind} instead. */
 export type OpportunityClosedKind = z.infer<typeof opportunityClosedKindSchema>;
 
 /** The values of {@link OpportunityStageKind}. */
@@ -1618,7 +1618,7 @@ export interface OpportunityStatusActor {
   adminUserId?: string;
 }
 
-/** @deprecated since 0.115.0; use {@link OpportunityStageTransitionCause} instead. */
+/** @deprecated since 0.116.0; use {@link OpportunityStageTransitionCause} instead. */
 export type OpportunityTransitionCause = 'manual' | 'order_status' | 'system';
 
 /** Payload of the four templated status events, and what a guard is handed. */

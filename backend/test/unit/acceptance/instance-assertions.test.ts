@@ -1190,6 +1190,19 @@ describe('the values the run fills into the instance `.env`', () => {
     });
     expect(Object.keys(filled)).not.toContain('SESSION_COOKIE_SECRET');
   });
+
+  it('chooses the console mail driver by name, which a production boot with no relay requires (issue #1393)', () => {
+    // The instance runs under `NODE_ENV=production` with no relay to deliver
+    // to, and the `email` module refuses that boot unless the console driver is
+    // chosen explicitly. `MAIL_DRIVER` is `email`'s own declared input, so the
+    // instance's `.env.example` carries it.
+    const filled = instanceEnvValues({
+      databaseUrl: 'postgresql://x/y',
+      env: { MEILISEARCH_URL: 'http://meilisearch:7700', REDIS_URL: 'redis://redis:6379' },
+    });
+    expect(filled['NODE_ENV']).toBe('production');
+    expect(filled['MAIL_DRIVER']).toBe('console');
+  });
 });
 
 describe('the `.npmrc` the host directory installs the CLI through', () => {

@@ -2,7 +2,8 @@
 
 import type { ReactNode } from 'react';
 import type { ComparisonDisplayMode } from '@endora-commerce/contracts';
-import { tForLocale, type MessageKey } from '../lib/i18n/messages';
+import { type MessageKey } from '../lib/i18n/messages';
+import { useTranslator } from '../lib/i18n/translation-overrides';
 
 /**
  * Three-button mode switcher for the comparison page (feature 007 / T031).
@@ -29,7 +30,7 @@ export function CompareModeSwitcher(props: {
   /** The page's language, from the server parent. */
   locale: string;
 }): ReactNode {
-  const t = tForLocale(props.locale);
+  const t = useTranslator(props.locale);
   return (
     <div
       className="inline-flex overflow-hidden rounded-md border border-line"

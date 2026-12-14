@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-prompt-actions",
-  "version": "0.114.0",
+  "version": "0.115.0",
   "type": "module",
   "sideEffects": false,
   "description": "Natural-language prompt mode for the admin command palette: interpret an operator instruction with an LLM, preview the plan, execute it through existing module services after explicit confirmation.",
@@ -68,7 +68,7 @@
     "@mikro-orm/postgresql": "^7.2.13",
     "@types/node": "^22.20.7",
     "fastify": "^5.12.8",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vitest": "^4.1.12",
     "zod": "^4.6.7"
   }

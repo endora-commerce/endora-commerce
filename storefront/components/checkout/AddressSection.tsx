@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import type { AddressSummary } from '../../lib/api/organization';
-import { tForLocale } from '../../lib/i18n/messages';
 import { PayerBillingSection, useCheckoutPayer } from './CheckoutPayer';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * Checkout address section (feature 036, US2). Per address kind the buyer can
@@ -76,7 +76,7 @@ function NewAddressFields({
   locale: string;
   countries: CountryOption[];
 }): React.ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   return (
     <div className="b2b-auth__form" style={{ border: 0, padding: 0 }}>
       <input
@@ -143,7 +143,7 @@ export function AddressSection({
   personalOrganization = false,
   initialCompanyInvoice = false,
 }: AddressSectionProps): React.ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   // `specs/182-related-payers/` FR-061 — with a payer chosen at checkout, billing is the
   // payer's: its company data read-only and one of its allowed billing addresses.
   const payer = useCheckoutPayer();

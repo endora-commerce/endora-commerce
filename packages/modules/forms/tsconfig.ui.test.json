@@ -25,7 +25,10 @@
     "src/admin/**/*.test.ts",
     "src/admin/**/*.test.tsx",
     "src/admin/**/*.spec.ts",
-    "src/admin/**/*.spec.tsx"
+    "src/admin/**/*.spec.tsx",
+    // The tests compile the screens they import, and `FormPreview.tsx` imports a
+    // stylesheet for its side effect, so its declaration is read here as well.
+    "src/admin/stylesheets.d.ts"
   ],
   "exclude": []
 }

@@ -68,7 +68,8 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   errorItem: { kind: 'id', why: 'the cart line id the refusal sits beside' },
   variant: { kind: 'id', why: 'a variant SKU the product page matches against its own variants' },
   cursor: { kind: 'id', why: 'an opaque pagination cursor the API reads' },
-  salesChannel: { kind: 'code', why: 'the sales-channel code on the OAuth start link, which the backend resolves' },
+  salesChannel: { kind: 'code', why: 'a sales-channel code the backend resolves (the OAuth start link, the translation-override read)' },
+  language: { kind: 'code', why: 'a translation language code on the backend’s translation-override read (spec 206)' },
   binding: {
     kind: 'id',
     why: 'the SHA-256 digest of the federated sign-in binding secret, sent to the API’s OAuth start and never printed (#1279)',
@@ -239,6 +240,8 @@ const CODE_THROUGH_SEARCH_PARAMS = new Set<string>([
   'lib/cartMinimum.ts:error', // `code`, a `CART_ERRORS` code (`cartLineEditErrorHref`)
   'app/auth/federated/start/route.ts:salesChannel', // the channel code the middleware or a proxy stamped (#1279)
   'app/account/security/page.tsx:provider', // narrowed to `'google' | 'microsoft'` before the link starts
+  'lib/i18n/overrides.ts:language', // `translationLanguageOf(locale)`, a two- or three-letter language code (spec 206)
+  'lib/i18n/overrides.ts:salesChannel', // the page's sales-channel code, on a backend read (spec 206)
 ]);
 
 /**

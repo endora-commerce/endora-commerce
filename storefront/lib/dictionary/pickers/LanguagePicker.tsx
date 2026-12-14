@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type SelectHTMLAttributes } from 'react';
 import type { ResolvedLanguage } from '@endora-commerce/contracts';
 import { useDictionary } from '../DictionaryProvider';
-import { tForLocale } from '../../i18n/messages';
+import { useTranslator } from '../../i18n/translation-overrides';
 import { format } from '../../i18n/format';
 
 export interface LanguagePickerProps
@@ -21,7 +21,7 @@ export function LanguagePicker({
   ...props
 }: LanguagePickerProps): React.ReactElement {
   const dictionary = useDictionary();
-  const t = tForLocale(dictionary.locale ?? '');
+  const t = useTranslator(dictionary.locale ?? '');
   const selected = String(value ?? defaultValue ?? '');
   const [archived, setArchived] = useState<ResolvedLanguage & { isActive: boolean } | null>(null);
 

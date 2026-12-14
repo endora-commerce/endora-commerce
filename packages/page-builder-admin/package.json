@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/page-builder-admin",
-  "version": "0.114.0",
+  "version": "0.115.0",
   "type": "module",
   "sideEffects": [
     "*.css",
@@ -68,7 +68,7 @@
     "lucide-react": "^1.87.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vite": "^8.4.0"
   }
 }

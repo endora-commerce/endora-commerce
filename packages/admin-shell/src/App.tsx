@@ -21,7 +21,7 @@ import {
   AppLanguageContext,
 } from '@endora-commerce/admin-kit/i18n';
 import { appBootstrapCopy } from './i18n/preauth-login-copy.js';
-import { adminBootCopy } from './i18n/admin-boot-copy.js';
+import { adminBootLabel } from './i18n/admin-boot-copy.js';
 import { AdminBootSkeleton } from './components/AdminBootSkeleton.js';
 import { AdminActionsProvider } from './lib/admin-actions/AdminActionsProvider.js';
 import { AdminContributionsProvider } from '@endora-commerce/admin-kit/zones';
@@ -30,7 +30,7 @@ import {
   registryRoutes,
   type AdminRegistryEntry,
 } from './lib/module-registry/index.js';
-import type { Bundle, SupportedAdminLanguage } from '@endora-commerce/admin-kit/i18n';
+import type { Bundle, TranslationLanguage } from '@endora-commerce/admin-kit/i18n';
 import { HomePage } from './modules/home/HomePage.js';
 import { ModulesPage as PlatformModulesPage } from './modules/platform/ModulesPage.js';
 import { ApiDescriptionPage } from './modules/platform/ApiDescriptionPage.js';
@@ -139,7 +139,7 @@ function BootGate({
   language,
   children,
 }: {
-  language: SupportedAdminLanguage;
+  language: TranslationLanguage;
   children: ReactNode;
 }): ReactNode {
   const { ready: translationsReady } = useTranslationContext();
@@ -148,7 +148,7 @@ function BootGate({
   // an empty projection that is loading without an error can only be the boot.
   const presenceBooting = isLoading && modules.length === 0 && error === null;
   if (!translationsReady || presenceBooting) {
-    return <AdminBootSkeleton label={adminBootCopy[language]} />;
+    return <AdminBootSkeleton label={adminBootLabel(language)} />;
   }
   return children;
 }
@@ -212,8 +212,8 @@ export function App({ contributions, modulePresence, translations }: AppProps): 
   // payload's `preferredLanguage`; falls back to English (FR-003).
   // Lives at App scope so changes to it (driven by ProfilePage's
   // language selector) re-render the whole authenticated tree.
-  const initialLanguage = (me?.adminUser.preferredLanguage ?? 'en') as SupportedAdminLanguage;
-  const [language, setLanguage] = useState<SupportedAdminLanguage>(initialLanguage);
+  const initialLanguage: TranslationLanguage = me?.adminUser.preferredLanguage ?? 'en';
+  const [language, setLanguage] = useState<TranslationLanguage>(initialLanguage);
 
   // `useState` reads `initialLanguage` only on first mount, when `me` is
   // still null (auth is loading) — so without this sync the language is
@@ -224,7 +224,7 @@ export function App({ contributions, modulePresence, translations }: AppProps): 
   const sessionLanguage = me?.adminUser.preferredLanguage ?? null;
   useEffect(() => {
     if (sessionLanguage && sessionLanguage !== language) {
-      setLanguage(sessionLanguage as SupportedAdminLanguage);
+      setLanguage(sessionLanguage);
     }
     // We intentionally depend only on sessionLanguage — re-running on every
     // `language` change would clobber the user's in-session override.
@@ -266,7 +266,7 @@ export function App({ contributions, modulePresence, translations }: AppProps): 
         {/* The session's language, not the state's: on the first signed-in
             render the state still holds the 'en' it was seeded with while the
             session was loading, and the effect above has not run yet. */}
-        <BootGate language={(sessionLanguage as SupportedAdminLanguage | null) ?? language}>
+        <BootGate language={sessionLanguage ?? language}>
         <Routes>
           <Route path="/login" element={<SignedInLoginRedirect />} />
           <Route element={<AppShell />}>

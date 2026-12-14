@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   pickLocalized,
-  type SupportedLanguage,
+  type TranslationLanguage,
   type TaskContextDescription,
   type TaskContextDescriptor,
   type TaskContextSearchHit,
@@ -64,7 +64,7 @@ export function createProjectTaskContext(deps: {
   access: ProjectAccess;
   emFactory: () => EntityManager;
   /** `_i18n`'s resolver over this module's bundles. */
-  translate: (key: string, language: SupportedLanguage, params?: Record<string, string | number>) => Promise<string>;
+  translate: (key: string, language: TranslationLanguage, params?: Record<string, string | number>) => Promise<string>;
 }): TaskContextDescriptor {
   const { access, emFactory, translate } = deps;
 

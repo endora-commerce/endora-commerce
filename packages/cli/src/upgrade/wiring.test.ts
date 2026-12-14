@@ -24,6 +24,13 @@ function fill(text: string): string {
   return text.replaceAll('{{name}}', NAME).replaceAll('{{scope}}', SCOPE);
 }
 
+/** The renderings one release recorded; a later release appends its own after it. */
+function released(release: string): (typeof PREVIOUS_WIRING)[number] {
+  const entry = PREVIOUS_WIRING.find((candidate) => candidate.release === release);
+  if (entry === undefined) throw new Error(`no recorded wiring for ${release}`);
+  return entry;
+}
+
 /** An instance exactly as 0.112.0 rendered it, as far as the upgrade reads it. */
 function instance0112(): string {
   const root = mkdtempSync(join(tmpdir(), 'wiring-'));
@@ -61,7 +68,7 @@ function instance0112(): string {
       2,
     )}\n`,
   );
-  for (const [path, content] of Object.entries(PREVIOUS_WIRING.at(-1)!.files)) write(path, fill(content));
+  for (const [path, content] of Object.entries(released('0.112.0').files)) write(path, fill(content));
   return root;
 }
 
@@ -161,6 +168,18 @@ describe('planWiring / applyWiringPlan', () => {
 
     applyWiringPlan(planWiring(root));
     expect(read(root, '.gitignore')).toBe(ignore);
+  });
+
+  it('moves a 0.115.0 admin/tsconfig.json off `baseUrl`, which TypeScript 6 deprecates (#2409)', () => {
+    const root = instance0112();
+    writeFileSync(join(root, 'admin/tsconfig.json'), fill(released('0.115.0').files['admin/tsconfig.json']!), 'utf8');
+
+    const plan = planWiring(root);
+    expect(plan.edited).toEqual([]);
+    applyWiringPlan(plan);
+    const current = currentWiring({ name: NAME, scope: SCOPE });
+    expect(read(root, 'admin/tsconfig.json')).toBe(current.files['admin/tsconfig.json']);
+    expect(read(root, 'admin/tsconfig.json')).not.toContain('baseUrl');
   });
 
   it('records a previous rendering that is not the current one', () => {

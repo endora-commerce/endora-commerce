@@ -273,7 +273,7 @@ describe('catalogProductCommandPort — the admin routes’ Commands (#1825)', (
     const before = (await entries(id)).length;
     expect(
       await refusal(asAdmin(() => port.setCustomFieldValues(id, async (current) => ({ ...current, not_in_the_set: 1 })))),
-    ).toMatchObject({ statusCode: 400 });
+    ).toMatchObject({ statusCode: 400, code: ERROR_CODES.ATTRIBUTE_VALUE_REJECTED });
     expect(
       await refusal(asAdmin(() => port.setCustomFieldValues(id, async () => Promise.reject(new Error('caller refused'))))),
     ).toMatchObject({ code: 'Error: caller refused' });
@@ -301,6 +301,37 @@ describe('catalogProductCommandPort — the admin routes’ Commands (#1825)', (
     ).toMatchObject({ statusCode: 400, code: ERROR_CODES.ATTRIBUTE_VALUES_REQUIRED });
     expect(await entries(id)).toHaveLength(before);
     expect(await bag()).toEqual(stored);
+  });
+
+  it('setCustomFieldValues — a price key and a Page Builder content attribute are refused, nothing written (#1989)', async () => {
+    const content = await fx.attribute({ key: 'content', valueType: 'page_builder' });
+    const id = await fresh({ attributeValues: { [note]: 'kept' } });
+    const before = (await entries(id)).length;
+    const bag = async () =>
+      (await fx.sql<{ attribute_values: Record<string, unknown> }>(`select attribute_values from products where id = ?`, [id]))[0]!
+        .attribute_values;
+    const stored = await bag();
+    expect(
+      await refusal(asAdmin(() => port.setCustomFieldValues(id, async (current) => ({ ...current, price: 10 })))),
+    ).toMatchObject({ statusCode: 400, code: ERROR_CODES.PRICE_SET_IN_PRICE_BOOKS });
+    expect(
+      await refusal(
+        asAdmin(() => port.setCustomFieldValues(id, async (current) => ({ ...current, [content]: { content: [], root: {} } }))),
+      ),
+    ).toMatchObject({ statusCode: 400, code: ERROR_CODES.ATTRIBUTE_VALUE_REJECTED });
+    expect(await entries(id)).toHaveLength(before);
+    expect(await bag()).toEqual(stored);
+  });
+
+  it('setCustomFieldValues — a key already stored outside the set may change; only a key new to the product is held to the set (#1989)', async () => {
+    const id = await fresh();
+    // A value left behind by an attribute set swap: stored, but not in the product's set.
+    await fx.sql(`update products set attribute_values = attribute_values || '{"legacy_key":"old"}'::jsonb where id = ?`, [id]);
+    const record = await asAdmin(() => port.setCustomFieldValues(id, async (current) => ({ ...current, legacy_key: 'new' })));
+    expect(record.attributeValues).toMatchObject({ legacy_key: 'new' });
+    expect(
+      await refusal(asAdmin(() => port.setCustomFieldValues(id, async (current) => ({ ...current, another_key: 1 })))),
+    ).toMatchObject({ statusCode: 400, code: ERROR_CODES.ATTRIBUTE_VALUE_REJECTED });
   });
 
   it('applyScopedValues — product.scoped_values.import, one entry with the source, the product announced', async () => {

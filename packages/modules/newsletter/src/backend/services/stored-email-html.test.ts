@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { NewsletterAutomationService, type AutomationServiceDeps } from './automation.service.js';
 import { NewsletterCampaignService, type CampaignServiceDeps } from './campaign.service.js';
 import { NewsletterEmailBlockService } from './email-block.service.js';
@@ -61,6 +62,14 @@ function fakeEm(existing: Record<string, unknown> | null = null): { em: EntityMa
   return { em: em as unknown as EntityManager, created: () => created! };
 }
 
+/**
+ * Runs a Command straight on the fake manager: this file is about what is
+ * stored, and `commands/content-commands.test.ts` covers the bus and the audit.
+ */
+const passthroughBus = (em: EntityManager): Pick<CommandBus, 'run'> => ({
+  run: async <T>(command: Command<T>) => (await command.run({ em, actor: {} as never })).result,
+});
+
 const fresh = <T extends Record<string, unknown>>(extra: T) => ({
   id: ROW_ID,
   status: 'draft',
@@ -76,6 +85,7 @@ describe('NewsletterCampaignService stores rich text and footer text cleaned', (
   const service = (em: EntityManager) =>
     new NewsletterCampaignService({
       emFactory: () => em,
+      commandBus: passthroughBus(em),
       audience: { count: async () => 0 },
     } as unknown as CampaignServiceDeps);
 
@@ -102,7 +112,7 @@ describe('NewsletterCampaignService stores rich text and footer text cleaned', (
 
 describe('NewsletterAutomationService stores rich text and footer text cleaned in its send steps', () => {
   const service = (em: EntityManager) =>
-    new NewsletterAutomationService({ emFactory: () => em } as unknown as AutomationServiceDeps);
+    new NewsletterAutomationService({ emFactory: () => em, commandBus: passthroughBus(em) } as unknown as AutomationServiceDeps);
   const steps = () => [
     { type: 'wait' as const, days: 1 },
     { type: 'send' as const, subject: 'Welcome', content: content() },
@@ -135,7 +145,7 @@ describe('NewsletterEmailBlockService stores rich text and footer text cleaned',
 
   it('on create', async () => {
     const { em, created } = fakeEm();
-    const detail = await new NewsletterEmailBlockService(() => em).create({ code: 'promo', name: 'Promo', content: content() });
+    const detail = await new NewsletterEmailBlockService(() => em, passthroughBus(em)).create({ code: 'promo', name: 'Promo', content: content() });
     expectCleaned(unwrap(created()['content']));
     expectCleaned(detail.content);
   });
@@ -143,7 +153,7 @@ describe('NewsletterEmailBlockService stores rich text and footer text cleaned',
   it('on update', async () => {
     const row = fresh({ code: 'promo', name: 'Promo', description: null, content: {} });
     const { em } = fakeEm(row);
-    await new NewsletterEmailBlockService(() => em).update(ROW_ID, { content: content(), expectedVersion: 1 });
+    await new NewsletterEmailBlockService(() => em, passthroughBus(em)).update(ROW_ID, { content: content(), expectedVersion: 1 });
     expectCleaned(unwrap(row.content));
   });
 });

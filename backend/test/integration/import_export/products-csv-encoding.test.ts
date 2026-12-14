@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
-import type { ScopedValuesResponse } from '@endora-commerce/contracts';
+import { serializeCsv, type ScopedValuesResponse } from '@endora-commerce/contracts';
 import { SCOPED_WRITE_CASES, type ScopedWriteCase } from '../../../../packages/contracts/src/scoped-write-encoding.cases.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { createImportProfile } from '../../helpers/import-profile.js';
 import { scopedValuesFixture, type ScopedValuesFixture } from '../../helpers/scoped-values-fixture.js';
-import { serializeCsv } from '../../../../packages/modules/import_export/src/backend/services/csv-codec.js';
 
 /**
  * Feature 174 (`specs/174-product-editor-scope-switcher/` T079; US4 #9; FR-110…FR-113, FR-118,

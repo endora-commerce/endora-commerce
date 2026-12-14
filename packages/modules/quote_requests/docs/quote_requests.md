@@ -1825,6 +1825,23 @@ when another screen opens it: `originType` and `originId`, `organizationId` and
 `customerAccountId` to preselect the customer, and `returnTo`, a path inside
 the Admin UI to go back to once the quote request exists.
 
+The screens that open it this way, besides an opportunity's:
+
+- **A project.** Its linked records offer **New quote request**, which opens
+  this screen with the project as the origin (`originType=projects_project`),
+  the project's organization as the branch when it has exactly one, and the
+  way back to the project. This module hands the origin on as above; whether
+  the new quote request is then linked to the project is the Projects module's
+  rule, described on its own page.
+- **An organization's Sales tab.** This module adds a **New quote request** panel
+  there, shown to whoever handles quote requests, with one action of the same
+  name: it opens this screen with the organization as the branch — the payer
+  preset by the usual rules, the contact picked on the screen — and the way back to the Sales tab, with no origin.
+  Back on the tab, the panel says *Quote request … created.*, naming its
+  number, with a link to open it; when the number cannot be read it says so
+  without it. The panel needs neither CRM nor Projects, and alone it is enough
+  for the Sales tab to be offered. It is gone while this module is switched off.
+
 ## Server-side writes
 
 Another module, an overlay module or an integration worker (an ERP or CRM

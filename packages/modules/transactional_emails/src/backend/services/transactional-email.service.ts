@@ -17,6 +17,7 @@ import {
   type EmailVariableDescriptor,
   type PreviewEmailResponse,
   type SupportedLanguage,
+  type TranslationLanguage,
   type ResolvedEmailContent,
   type TransactionalEmailDetail,
   type TransactionalEmailSender,
@@ -321,7 +322,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     email: Pick<TransactionalEmail, 'code' | 'ownerModule'>,
     field: 'name' | 'description' | 'reason',
     declared: string,
-    reader: SupportedLanguage | undefined,
+    reader: TranslationLanguage | undefined,
   ): Promise<string> {
     const translator = this.translator;
     if (!translator || !reader || reader === LANGUAGE_FALLBACK) return declared;
@@ -337,7 +338,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
   /** The name, description and protection of one e-mail, in the reader's language. */
   private async declaredFor(
     email: TransactionalEmail,
-    reader: SupportedLanguage | undefined,
+    reader: TranslationLanguage | undefined,
   ): Promise<{ name: string; description: string | null; deactivatable: boolean; nonDeactivatableReason: string | null }> {
     const protection = this.protectionOf(email.code);
     return {
@@ -355,7 +356,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
   private async summarize(
     em: EntityManager,
     email: TransactionalEmail,
-    reader?: SupportedLanguage,
+    reader?: TranslationLanguage,
   ): Promise<TransactionalEmailSummary> {
     const globalCount = await em.count(TransactionalEmailContent, { emailId: email.id, salesChannelId: null });
     const channelCount = await em.count(TransactionalEmailContent, { emailId: email.id, salesChannelId: { $ne: null } });
@@ -375,7 +376,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
   }
 
   /** `reader` is the language the response is read in (issue #1809); absent reads English. */
-  async list(reader?: SupportedLanguage): Promise<TransactionalEmailSummary[]> {
+  async list(reader?: TranslationLanguage): Promise<TransactionalEmailSummary[]> {
     const em = this.emFactory();
     const emails = await em.find(TransactionalEmail, {}, { orderBy: { name: 'asc' } });
     const out: TransactionalEmailSummary[] = [];
@@ -395,7 +396,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
    * the auth guard put there, and discarding those to re-read one row is a
    * wider blast radius than the question needs.
    */
-  async summary(code: string, reader?: SupportedLanguage): Promise<TransactionalEmailSummary> {
+  async summary(code: string, reader?: TranslationLanguage): Promise<TransactionalEmailSummary> {
     const em = this.emFactory();
     const email = await em.findOne(TransactionalEmail, { code }, { refresh: true });
     if (!email) throw new HttpError(404, ERROR_CODES.NOT_FOUND, `Transactional email "${code}" not found.`);
@@ -416,7 +417,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     code: string,
     salesChannelId: string | null,
     language?: string,
-    reader?: SupportedLanguage,
+    reader?: TranslationLanguage,
   ): Promise<TransactionalEmailDetail> {
     const em = this.emFactory();
     const email = await this.loadEmailOrThrow(em, code);

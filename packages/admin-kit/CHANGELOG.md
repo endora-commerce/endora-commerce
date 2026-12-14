@@ -1,5 +1,177 @@
 # @endora-commerce/admin-kit
 
+## 0.115.0
+
+### Minor Changes
+
+- 4115dc6: `useRecordTabZone` reads a record-tab host's reserved ids from its declaration, and a contributed
+  tab names its module in the DOM (`specs/197-universal-record-tabs/`, WP-1). Additive.
+
+  - `useRecordTabZone(zone, props, options)` reserves `RECORD_TAB_HOSTS[zone].reservedIds` from
+    `@endora-commerce/contracts` itself: a contribution claiming one of those ids is not drawn, even
+    when the host passes no `reservedIds` option. The `reservedIds` option stays and now adds ids
+    beyond the declaration's; a host that passes its full tab list there keeps working unchanged.
+  - `TabItem` gains an optional `module`, which `Tabs` and `RecordTabs` draw as `data-module` on the
+    tab button. Spread a `RecordTabZoneItem`'s `module` into the item to mark a contributed tab.
+  - `renderPanel(id)` wraps the contributed panel in a plain `<div data-module="<module>">`, so the
+    panel names its origin too.
+
+- 18d8d1f: A contributed record tab can join its host's one Save (`specs/197-universal-record-tabs/`, WP-11,
+  layer 2a). Additive; a host or contribution that uses none of it behaves as before.
+
+  - `useRecordTabZone`'s `renderPanel(id)` tells the save session which tab the panel is: a
+    participant registered inside it with `useSaveParticipant` records that tab.
+  - `useSaveSession()` gains `tabOf(partId): string | null` — the contributed tab a participant lives
+    on, or `null` for a host-owned section and a stack zone's part. A host's **Show** handler selects
+    it, when it is not `null`, before its own zone-to-tab mapping.
+  - `RecordTabZoneItem` gains `unsaved?: string`: the `core` words "unsaved changes" while a counted
+    participant of that tab holds a change, absent otherwise. It is set only when the zone props carry
+    a live `saveSession`. Spread it into `TabItem.unsaved`, which draws the dot and adds the words to
+    the tab's accessible name.
+  - `RecordTabZoneOptions` gains `panelKey?: string | number`, which keys the selected contributed
+    panel: pass the key the host bumps on discard-and-reload, so the panel remounts and re-reads.
+
+- 902205c: Record-tab hosts that edit at several scopes can hide a contributed panel outside the scopes it
+  supports (`specs/197-universal-record-tabs/`, WP-13, layer 2b). Additive; a host that does not pass
+  the new option behaves as before.
+
+  - `RecordTabZoneOptions` gains `scopeLevel?: ScopeRef['level']`, the host's current editor scope
+    level.
+  - `RecordTabZoneItem` gains `availableAtScope: boolean`. It is `true` without `scopeLevel`, for a
+    tab with no `scopes`, and for a tab whose `scopes` include the level. When it is `false`,
+    `renderPanel(id)` returns `null` and the panel's chunk is not fetched. The host shows its own
+    notice in the tab's body.
+  - `recordTabComponent`'s `tab` option is now `RecordTabDeclarationFor<Z>`. On a zone whose host
+    declares `scopeLevels`, `tab.scopes` accepts those levels only. On any other zone, `tab.scopes` is
+    a type error. The new types `RecordTabDeclarationFor` and `RecordTabHostScopeLevel` are exported
+    from `@endora-commerce/admin-kit/contributions`.
+
+- ab3b096: A module's slot fields can sit on its own contributed record tab (`specs/197-universal-record-tabs/`,
+  WP-14, layer 2b). Additive; a host or panel that uses none of it behaves as before.
+
+  - `ContributedTabFields` (`@endora-commerce/admin-kit/components`), rendered inside a contributed
+    record tab's panel, renders that module's slot fields anchored `{ tab: '<this tab>' }`, in layout
+    order, through the same field rendering as `DeclaredFormSection`: read-only from the served
+    `slotPermissions`, absent when the host read did not serve the module's `extensions` key, and
+    inline on a host whose form saves slots inline. It renders nothing, with a development warning,
+    outside the host's `DeclaredFormProvider` or under a form the zone's host does not list in
+    `RECORD_TAB_HOSTS[…].slotForms`.
+  - `useDeclaredForm(…)` returns `tabOfKey(key)`: the contributed tab a slot lives on, by its wire key
+    or a refusal detail's path (`extensions.<moduleId>.<key>`), or `null`. A host selects it before
+    focusing a refused field.
+  - `refusedFieldPath(error)` (`@endora-commerce/admin-kit/lib`) is the first refused field's path of
+    a `FIELD_RULE_VIOLATION`, `FIELD_SLOT_INPUT_INVALID` or `FIELD_WRITE_FORBIDDEN` refusal, or
+    `null`: what a host hands `tabOfKey`.
+  - A slot value staged on a tab is submitted with the host's request whether or not the tab is open.
+    An operator position on a tab-anchored slot is ignored: positions apply within the tab only.
+  - `declaredFormTabs` (`@endora-commerce/admin-kit/lib`) lays out every contributed tab's slot
+    fields, as `declaredFormLayout` lays out the sections.
+
+- 85549e7: The Scope picker on Settings → Translations lists the sales channels for a role holding only `translations:read` or `translations:write`. It used to read `GET /api/v1/admin/sales-channels`, which those roles are refused, so the picker showed a permission message and no channel could be chosen.
+
+  - `_i18n` serves `GET /api/v1/admin/i18n/translations/channels` behind `translations:read`: every sales channel, active and inactive, as its `id`, `code`, `name` and `active` flag, and no other channel setting. The Scope picker offers the active ones; the editor's title and the orphaned-override list name an inactive channel from the same list.
+  - `@endora-commerce/contracts` adds `TranslationScopeChannelSchema` and `ListTranslationScopeChannelsResponseSchema` for that reply.
+  - `SalesChannelPicker` takes an optional `loadChannels` prop: a screen that serves the channel list from its own route passes the loader, and the picker reads it once on mount instead of the sales-channels admin list. Without the prop it behaves as before.
+
+- 87fe1f4: The admin kit counts, formats and speaks any enabled translation language
+  (`specs/206-module-translation-overrides/`, WP-5). **Breaking** for code that reads the admin
+  language as `'en' | 'pl'`.
+
+  - `useTranslationContext()` gains `tPlural(scope, key, count, params?)`: the plural group
+    `<key>.one` … `<key>.other` of the first language that has it — the reader's, then English — with
+    the form selected by that language's rules, so a group is never mixed across languages. Whether
+    `key` is a plural group is the English source's to say — `<key>.other` plus at least one other
+    category; a lone `<key>.other` is a message, and `tPlural` answers the `scope.key` placeholder. `count` is
+    offered as a placeholder; a `count` you pass wins. Replace
+    ``t(`items.${new Intl.PluralRules(language).select(n)}`, { count: n })`` with
+    `tPlural('<module>', 'items', n)`.
+  - `useTranslationContext()` gains `tRich(scope, key, { values, links })`, which returns React nodes:
+    `<b>` → `<strong>`, `<i>` → `<em>`, `<link:name>` → `links[name](children)`. Values and text are
+    React text nodes; nothing is rendered as HTML. A text that is not a valid message renders as plain
+    text.
+  - A plain `t()` on a key whose text has formatting tags answers the words without the tags, and
+    warns once in development.
+  - The admin language is a `TranslationLanguage` (`string`): `useTranslationContext().language`,
+    `TranslationProvider`'s `language`, `AppLanguageContext`, `getBundles(language)` and
+    `setPreferredLanguage(language)`. The session's `adminUser.preferredLanguage` is `string | null`.
+    Code that switches on `'en'` / `'pl'` must handle any code, usually by falling back to English.
+  - New: `getTranslationLanguages()` (`GET /api/v1/admin/i18n/languages`), the pure `resolvePlural`,
+    `resolveTemplate` and `renderRichText`, and the types `TranslationLanguage`,
+    `TranslationLanguageEntry`, `ResolvePluralArgs`, `ResolveTemplateResult`, `RichLinkRenderer` and
+    `RichTranslationOptions`.
+  - Deprecated: `SupportedAdminLanguage` (still `'en' | 'pl'`; use `TranslationLanguage`) and
+    `interpolate` (use `t()`, `tPlural()`, `tRich()`, or `formatPlain` from
+    `@endora-commerce/contracts`). `resolve` and `interpolate` now render through the shared message
+    format: formatting tags are dropped and their text kept.
+
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+- e8e4564: `RecordHistoryCopy.hint` accepts a React node, not only a string, so a record's history can put a secondary text link in its hint (issue #470: a price book's history links its audit log). A string hint renders as before.
+
+### Patch Changes
+
+- b752e4d: `ResponsiveColumn.meta` documents where it is read: under the card headline on mobile, on the headline's columns only, never in the desktop table; a secondary line on any other column belongs in its `render` (issue #1402). No behaviour change.
+- 23af52e: `readReturnTo` and `withReturnTo` refuse a return address that carries a control character or whitespace. A browser drops tabs and line breaks from a URL before reading it, so `/<tab>/evil.example` was followed as `//evil.example`, another host. Addresses the admin builds are percent-encoded and unaffected.
+- 3cf4582: The Form extensions presence-unreadable warning and the Modules degraded note gain a Retry button that calls `useModulePresence().refresh()`, disabled while the refresh runs. `ModulePresenceProvider.refresh` collapses a double-click to one in-flight fetch. New `platform.formExtensions.retry` and `platform.modules.retry` strings ship in English and Polish; the Modules warning icon is `aria-hidden`.
+- b921632: `theme.css`: `.b2b-main` draws no focus ring when the admin shell focuses it by script to route the scroll keys to the page (issue #2295).
+- 8099ebb: `theme.css`: at 1024 px and wider the admin layout is now exactly one viewport tall and the new `.b2b-main-scroller` is what scrolls, so `StickyFormActions desktop="sticky"` stays at the bottom of the screen while a long form scrolls, and `lg:sticky top-0` page bars stay under the top bar (issue #2295). Below 1024 px and in print the document keeps scrolling and `.b2b-main-scroller` is no scroll container, so sticky boxes there stick to the document as before.
+- Updated dependencies [e8de3cb]
+- Updated dependencies [c1d7c84]
+- Updated dependencies [65c17f8]
+- Updated dependencies [00c9f87]
+- Updated dependencies [902205c]
+- Updated dependencies [9aa4a71]
+- Updated dependencies [a588bca]
+- Updated dependencies [4c7775c]
+- Updated dependencies [8bba200]
+- Updated dependencies [a7bac1e]
+- Updated dependencies [b0e5b36]
+- Updated dependencies [0fa4833]
+- Updated dependencies [4b64e71]
+- Updated dependencies [e417e92]
+- Updated dependencies [b259bef]
+- Updated dependencies [85549e7]
+- Updated dependencies [96f664f]
+- Updated dependencies [02d7930]
+- Updated dependencies [77f973e]
+- Updated dependencies [1474442]
+- Updated dependencies [a1a36de]
+- Updated dependencies [20892fb]
+- Updated dependencies [47aeda4]
+- Updated dependencies [1c7c958]
+- Updated dependencies [b7775f6]
+- Updated dependencies [427d4e2]
+- Updated dependencies [edfc1fc]
+- Updated dependencies [3519a41]
+- Updated dependencies [b49f22b]
+- Updated dependencies [299bc90]
+- Updated dependencies [50b79e4]
+- Updated dependencies [5c4e3d0]
+- Updated dependencies [b49f22b]
+- Updated dependencies [c68fde0]
+- Updated dependencies [6f75231]
+- Updated dependencies [ecb5878]
+- Updated dependencies [b375985]
+- Updated dependencies [c68fde0]
+- Updated dependencies [120680d]
+- Updated dependencies [9b4c362]
+- Updated dependencies [8a57286]
+- Updated dependencies [24b69c8]
+- Updated dependencies [c68fde0]
+- Updated dependencies [908ecfc]
+- Updated dependencies [744dcbd]
+  - @endora-commerce/contracts@0.115.0
+
 ## 0.114.0
 
 ### Minor Changes

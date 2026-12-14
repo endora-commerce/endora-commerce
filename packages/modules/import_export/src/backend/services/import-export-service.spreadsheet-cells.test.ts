@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { parseCsv } from './csv-codec.js';
+import { parseCsv } from '@endora-commerce/contracts';
 
 vi.mock('@endora-commerce/platform/kernel', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@endora-commerce/platform/kernel')>();

@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { ERROR_CODES, LANGUAGE_FALLBACK, type SupportedLanguage } from '@endora-commerce/contracts';
+import { ERROR_CODES, LANGUAGE_FALLBACK, type TranslationLanguage } from '@endora-commerce/contracts';
 import { HttpError, registerErrorEnvelope } from './error-envelope.js';
 import { installResponseLanguage } from './response-language.js';
 
@@ -10,7 +10,7 @@ import { installResponseLanguage } from './response-language.js';
  * product in a refusal names it in the sentence's language.
  */
 describe('request.responseLanguage()', () => {
-  const build = (resolve?: () => Promise<SupportedLanguage | null>) => {
+  const build = (resolve?: () => Promise<TranslationLanguage | null>) => {
     const app = Fastify();
     let calls = 0;
     registerErrorEnvelope(app, {
@@ -44,6 +44,14 @@ describe('request.responseLanguage()', () => {
     const res = await probe.app.inject({ method: 'GET', url: '/language' });
     expect(res.json()).toEqual({ first: 'pl', second: 'pl' });
     expect(probe.calls()).toBe(1);
+    await probe.app.close();
+  });
+
+  it('answers any enabled translation language the ladder resolves, as the envelope does (#2437)', async () => {
+    const probe = build(async () => 'de');
+    expect((await probe.app.inject({ method: 'GET', url: '/language' })).json()).toEqual({ first: 'de', second: 'de' });
+    const refused = await probe.app.inject({ method: 'GET', url: '/refuse' });
+    expect(refused.json().error.message).toBe('[de] not found');
     await probe.app.close();
   });
 

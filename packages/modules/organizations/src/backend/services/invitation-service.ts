@@ -14,11 +14,11 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { Organization } from '../entities/organization.entity.js';
 import { OrganizationInvitation } from '../entities/organization-invitation.entity.js';
 import type { OrganizationRole } from '../entities/organization-role.entity.js';
-import { recordAuditFromContext, type Command } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { Command } from '@endora-commerce/platform/commands';
 import { currentSalesChannel } from '@endora-commerce/platform/kernel';
 import { storefrontPagePathFor } from '@endora-commerce/contracts';
 import { buildInvitationEmail } from '../email-templates/invitation.js';
+import { makeAcceptOrganizationInvitationCommand } from '../commands/organization-invite-accept.command.js';
 import { makeCreateOrganizationInvitationCommand } from '../commands/organization-invitation-create.command.js';
 import { makeRevokeOrganizationInvitationCommand } from '../commands/organization-invitation-revoke.command.js';
 import { noopOrgTemplateEmail, type OrgTemplateEmail } from './org-template-email.js';
@@ -49,8 +49,9 @@ import {
  *   - Creating and revoking run as the `organization_invitation.create` /
  *     `.revoke` Commands (Principle XIII; FR-065).
  *   - acceptByToken: anonymous flow that needs password + first/last name.
- *     Creates the CustomerAccount with the role the invitation names, marks
- *     the invitation consumed.
+ *     Creates the CustomerAccount with the role the invitation names, then
+ *     marks the invitation consumed as the `organization.invite_accept`
+ *     Command (issue #2470).
  *   - Pending means neither accepted, revoked nor expired (FR-010a, PR-7).
  */
 
@@ -99,15 +100,13 @@ export interface InvitationAccountPorts {
 export interface InvitationServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly accounts: InvitationAccountPorts;
-  /** Runs the two invitation Commands (Principle XIII). */
+  /** Runs the invitation Commands: create, revoke and accept (Principle XIII). */
   readonly commandBus: { run<T>(command: Command<T>): Promise<T> };
   readonly mailer?: EmailMailerPort | null;
   /** Storefront base used when building the redemption link. */
   readonly acceptBaseUrl?: string;
   readonly events?: OrganizationEventBus;
   readonly templateEmail?: OrgTemplateEmail;
-  /** The invitation accept's audit row (the accept is anonymous and not a Command). */
-  readonly auditLog?: AuditPort;
   /**
    * This module's bundle, for the role label the template e-mail shows
    * (#667, FR-008). Absent, the English label.
@@ -397,21 +396,15 @@ export class InvitationService {
       // module's grant (`specs/189-command-middleware/` D-296.15).
       { buyerSelfService: this.deps.buyerSelfService },
     );
-    invitation.consumedAt = new Date();
-    if (this.deps.auditLog) {
-      recordAuditFromContext(this.deps.auditLog, em, {
-        action: 'organization.invite_accept',
-        objectType: 'organization',
-        objectId: invitation.organizationId,
-        stateBefore: null,
-        // The account and the role by id, never the address (D-288).
-        stateAfter: {
-          organizationRoleId: invitation.organizationRoleId,
-          customerAccountId: customer.id,
-        },
-      });
-    }
-    await em.flush();
+    // Issue #2470 — the consumption and its one entry, the account and the
+    // role by id (D-288), commit together on the bus.
+    await this.deps.commandBus.run(
+      makeAcceptOrganizationInvitationCommand({
+        invitationId: invitation.id,
+        organizationId: invitation.organizationId,
+        customerAccountId: customer.id,
+      }),
+    );
 
     if (this.deps.events) {
       emitCustomerAccountCreated(this.deps.events, customer.id, invitation.organizationId);

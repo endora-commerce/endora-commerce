@@ -378,7 +378,10 @@ function* collectRequiredPermissionData(
  * - every value of `writePermissions: { key: code }` in a `fieldSlotHook({ … })`
  *   — a slot write without the code is `403 FIELD_WRITE_FORBIDDEN`;
  * - `writePermission:` in an element of a manifest's `formOverrides: [ … ]` —
- *   a field override, whose write the field-rule check refuses without it.
+ *   a field override, whose write the field-rule check refuses without it;
+ * - `readPermission:` and `writePermission:` on a setting in a
+ *   `defineModuleSettingsManifest({ … })` call — the generic Settings routes
+ *   ask for them on top of `settings:read` / `settings:write`.
  *
  * The property names alone are not enough: an Admin UI permission map, a type
  * annotation or a forwarded copy carries them too and enforces nothing, so a
@@ -408,7 +411,10 @@ function* collectDeclaredPermissions(
     const value = readValue(source, re.lastIndex).trim();
     if (value === '') continue;
     const property = m[1];
-    if (property === 'readPermission') {
+    if (property !== 'writePermissions' && enclosingCallee(source, m.index) === 'defineModuleSettingsManifest') {
+      const read = site(value);
+      if (read !== null) yield read;
+    } else if (property === 'readPermission') {
       const callee = enclosingCallee(source, m.index);
       if (callee !== 'defineColumnExtension' && callee !== 'entityExtensionLoaders') continue;
       const read = site(value);

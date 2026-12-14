@@ -257,6 +257,42 @@ describe('it hands the backend every generable secret the platform declares', ()
 });
 
 /**
+ * Issue #1393 — a production backend refuses to boot with no mail transport, so
+ * the stack hands it the one input that chooses the console driver on purpose,
+ * and the example says what an empty `SMTP_URL` now costs.
+ *
+ * The example used to say *"Leave SMTP_URL empty to use the console mailer"*:
+ * every transactional e-mail went to the container log and reached nobody, with
+ * nothing telling the operator.
+ */
+describe('it hands the backend a mail transport or an explicit console choice', () => {
+  const ENV_EXAMPLE = readFileSync(join(REPO_ROOT, 'deploy/.env.prod.example'), 'utf8');
+
+  function backendEnv(): string[] {
+    const lines = COMPOSE.split('\n');
+    const start = lines.findIndex((line) => /^x-backend-env:\s*&backend-env\s*$/.test(line));
+    expect(start, 'no `x-backend-env: &backend-env` block').toBeGreaterThan(-1);
+    const end = lines.findIndex((line, index) => index > start && /^\S/.test(line) && !line.startsWith('#'));
+    return lines.slice(start + 1, end === -1 ? undefined : end);
+  }
+
+  it('passes SMTP_URL and MAIL_DRIVER to the backend through `x-backend-env`', () => {
+    const env = backendEnv();
+    expect(env.some((line) => /^ {2}SMTP_URL: \$\{SMTP_URL[:}]/.test(line))).toBe(true);
+    expect(env.some((line) => /^ {2}MAIL_DRIVER: \$\{MAIL_DRIVER[:}]/.test(line))).toBe(true);
+  });
+
+  it('no longer describes an empty SMTP_URL as a working production state', () => {
+    expect(`${COMPOSE}\n${ENV_EXAMPLE}`).not.toMatch(/falls back to a console mailer|to use the console mailer/);
+  });
+
+  it('gives MAIL_DRIVER an empty line, saying production refuses to boot with neither set', () => {
+    expect(ENV_EXAMPLE).toMatch(/^MAIL_DRIVER=$/m);
+    expect(ENV_EXAMPLE).toMatch(/refuses to boot/);
+  });
+});
+
+/**
  * `SETTINGS_SECRET_ENCRYPTION_KEY` is left empty in `deploy/.env.prod.example`,
  * with a comment saying how to generate it and what empty costs.
  *
@@ -402,5 +438,92 @@ describe('it restarts a backend that stops answering (issue #596)', () => {
       expect(command![0]).toBe('node');
       expect(four(block, 'restart'), name).toBe("'no'");
     }
+  });
+});
+
+/**
+ * The stack starts only with a database password and a cache password of its
+ * own, and the cache asks for its password.
+ *
+ * The database password used to fall back to `b2b` (`${POSTGRES_PASSWORD:-b2b}`),
+ * so a `.env` that left it out started a stack whose database password is
+ * printed in this file. Redis ran with no password at all. Each password is now
+ * a `${NAME:?…}` expansion, which `docker compose` refuses to interpolate while
+ * the variable is unset or empty, and every address the stack builds for either
+ * service carries it.
+ */
+describe('it refuses to start without its own database and cache passwords', () => {
+  const ENV_EXAMPLE = readFileSync(join(REPO_ROOT, 'deploy/.env.prod.example'), 'utf8');
+
+  /** Every `${NAME…}` expansion of one variable, whole, comments dropped. */
+  function expansionsOf(name: string): readonly string[] {
+    const body = COMPOSE.split('\n')
+      .filter((line) => !line.trimStart().startsWith('#'))
+      .join('\n');
+    return [...body.matchAll(new RegExp(`\\$\\{${name}(?:[:?-][^}]*)?\\}`, 'g'))].map((match) => match[0]);
+  }
+
+  /** The value of `<name>:` at two spaces in `x-backend-env`. */
+  function backendEnvValue(name: string): string | undefined {
+    return new RegExp(`^ {2}${name}: (.+)$`, 'm').exec(COMPOSE)?.[1]?.trim();
+  }
+
+  for (const name of ['POSTGRES_PASSWORD', 'REDIS_PASSWORD']) {
+    it(`expands ${name} only as a required variable, never with a default`, () => {
+      const found = expansionsOf(name);
+      expect(found.length, `${name} is never expanded`).toBeGreaterThanOrEqual(2);
+      expect(found.filter((expansion) => !expansion.startsWith(`\${${name}:?`))).toEqual([]);
+      expect(COMPOSE).not.toContain(`\${${name}:-`);
+    });
+
+    it(`gives ${name} an empty line in deploy/.env.prod.example, saying how to generate it`, () => {
+      expect(ENV_EXAMPLE).toMatch(new RegExp(`^${name}=$`, 'm'));
+      const lines = ENV_EXAMPLE.split('\n');
+      const at = lines.findIndex((line) => line.startsWith(`${name}=`));
+      const comment: string[] = [];
+      for (let index = at - 1; index >= 0 && lines[index]!.startsWith('#'); index -= 1) {
+        comment.unshift(lines[index]!);
+      }
+      expect(comment.join(' ')).toContain('openssl rand -hex 32');
+      expect(comment.join(' ')).toMatch(/refuses to start/);
+    });
+  }
+
+  it('builds DATABASE_URL from the required database password', () => {
+    expect(backendEnvValue('DATABASE_URL')).toMatch(
+      /^postgresql:\/\/\$\{POSTGRES_USER:-b2b\}:\$\{POSTGRES_PASSWORD:\?[^}]+\}@postgres:5432\//,
+    );
+    const postgres = SERVICES.get('postgres')!;
+    expect(postgres.some((line) => /^ {6}POSTGRES_PASSWORD: \$\{POSTGRES_PASSWORD:\?[^}]+\}$/.test(line))).toBe(
+      true,
+    );
+  });
+
+  it('runs Redis with the required password', () => {
+    const command = commandOf(SERVICES.get('redis')!);
+    expect(command, 'redis declares no one-line command').not.toBeNull();
+    const at = command!.indexOf('--requirepass');
+    expect(at, 'redis-server is started without --requirepass').toBeGreaterThan(-1);
+    expect(command![at + 1]).toMatch(/^\$\{REDIS_PASSWORD:\?[^}]+\}$/);
+  });
+
+  it('hands the backend a REDIS_URL that carries the password', () => {
+    const urls = COMPOSE.split('\n').filter((line) => /^\s+REDIS_URL:/.test(line));
+    expect(urls.length).toBeGreaterThanOrEqual(1);
+    for (const line of urls) {
+      expect(line.trim()).toMatch(/^REDIS_URL: redis:\/\/:\$\{REDIS_PASSWORD:\?[^}]+\}@redis:6379(\/\d+)?$/);
+    }
+  });
+
+  it('authenticates the Redis healthcheck', () => {
+    const redis = SERVICES.get('redis')!;
+    const test = redis.find((line) => /^ {6}test:/.test(line));
+    expect(test, 'redis has no healthcheck test').toBeDefined();
+    // `redis-cli` reads REDISCLI_AUTH from its environment; `-a` would put the
+    // password on the command line of every probe.
+    expect(redis.some((line) => /^ {6}REDISCLI_AUTH: \$\{REDIS_PASSWORD:\?[^}]+\}$/.test(line))).toBe(true);
+    expect(test).toMatch(/redis-cli/);
+    // A NOAUTH error reply must fail the probe, not pass it.
+    expect(test).toMatch(/PONG/);
   });
 });

@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-product-feeds",
-  "version": "0.114.0",
+  "version": "0.115.0",
   "type": "module",
   "sideEffects": false,
   "description": "Publishes the catalogue of a sales channel as a provider-shaped feed file (Google Merchant Center, Meta, Amazon, eBay, Allegro) at a stable tokenised URL, on a per-feed schedule.",
@@ -109,7 +109,7 @@
     "react": "^19.3.1",
     "react-router-dom": "^7.18.7",
     "ssh2-sftp-client": "^12.1.1",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vitest": "^4.1.12",
     "zod": "^4.6.7"
   }

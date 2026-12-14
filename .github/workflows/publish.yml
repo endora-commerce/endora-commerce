@@ -169,7 +169,13 @@ jobs:
       - run: corepack enable && corepack prepare pnpm@9.15.0 --activate
       # npm performs the publish — pnpm delegates to it — and npm exchanges the
       # OIDC token for trusted publishing from 11.5.1; Node 22 ships npm 10.
-      - run: npm install --global --ignore-scripts npm@11.21.3
+      # npm 11 goes into its own prefix, first on PATH, rather than over the
+      # bundled one: the npm 10 of Node 22.22.2 fails to replace itself in
+      # place (`Cannot find module 'promise-retry'`, run 49096195322).
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/npm11" --ignore-scripts --no-audit --no-fund npm@11.21.3
+          echo "$RUNNER_TEMP/npm11/node_modules/.bin" >> "$GITHUB_PATH"
+      - run: test "$(npm --version)" = 11.21.3
       # No install script runs in the job that can read the token.
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

@@ -93,6 +93,7 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     const provider = new InMemoryNewsletterProvider();
     automations = new NewsletterAutomationService({
       emFactory: () => db.em(),
+      commandBus: newsletterTestCommandBus(() => db.em()),
       content: new NewsletterContentService(),
       optIn,
       links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },

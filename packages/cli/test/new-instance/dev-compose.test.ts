@@ -276,6 +276,10 @@ describe('FR-111 / T1-D — the guard `envExampleFor` does not give you', () => 
     expect(undefaultedExpansions('a: ${FOO:-1}\n')).toEqual([]);
   });
 
+  it('reports a required expansion too: it has no default, and refuses an unopened `.env`', () => {
+    expect(undefaultedExpansions('a: ${FOO:?set FOO}\nb: ${BAR:-2}\n')).toEqual(['FOO']);
+  });
+
   it('reports each name once, sorted, however often it is expanded', () => {
     expect(undefaultedExpansions('${B} ${A} ${B}')).toEqual(['A', 'B']);
   });
@@ -298,8 +302,8 @@ describe('FR-111 / T1-D — the guard `envExampleFor` does not give you', () => 
     // says nothing about which of the two forms it was. Reusing the constant
     // would report every expansion as defaulted — which is a guard that is
     // green on the document it was written to refuse.
-    expect(source).toContain('/\\$\\{([A-Z0-9_]+)(?::-[^}]*)?\\}/g');
-    expect(source).toContain('/\\$\\{([A-Z0-9_]+)(:-[^}]*)?\\}/g');
+    expect(source).toContain('/\\$\\{([A-Z0-9_]+)(?::[-?][^}]*)?\\}/g');
+    expect(source).toContain('/\\$\\{([A-Z0-9_]+)(:[-?][^}]*)?\\}/g');
   });
 });
 

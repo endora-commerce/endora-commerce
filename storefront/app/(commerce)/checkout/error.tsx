@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { tForLocale } from '../../../lib/i18n/messages';
 import { documentLocale, FALLBACK_LOCALE } from '../../../lib/i18n/document-locale';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
+import { useTranslator } from '../../../lib/i18n/translation-overrides';
 
 /**
  * The checkout segment's error boundary — and the first one anywhere under
@@ -50,7 +50,7 @@ export default function CheckoutError({
     setLocale(documentLocale());
   }, []);
 
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
 
   return (
     <div className="b2b-auth">

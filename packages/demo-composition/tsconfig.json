@@ -12,7 +12,6 @@
   // `paths` entry of its own either.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "./dist",
     "noEmit": true,
     "types": ["node"]
   },

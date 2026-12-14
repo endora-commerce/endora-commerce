@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-pwa",
-  "version": "0.114.0",
+  "version": "0.115.0",
   "type": "module",
   "sideEffects": false,
   "description": "Installability, static-asset caching, controlled service-worker updates, and provider-agnostic push notifications for the storefront and admin.",
@@ -101,7 +101,7 @@
     "lucide-react": "^1.87.0",
     "react": "^19.3.1",
     "sharp": "^0.35.6",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vitest": "^4.1.12",
     "web-push": "^3.6.7",
     "zod": "^4.6.7"

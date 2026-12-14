@@ -164,7 +164,7 @@ function GroupView(props: {
 }): ReactNode {
   const { node, depth, disabled, pickers, ensurePicker, onChange } = props;
   const t = useTranslation('pwa');
-  const { language } = useTranslationContext();
+  const { tPlural } = useTranslationContext();
   const [collapsed, setCollapsed] = useState(false);
 
   const updateChild = (idx: number, next: PushAudienceRule | null): void => {
@@ -233,8 +233,7 @@ function GroupView(props: {
           ))}
         </div>
         <p className="flex-1 text-xs text-muted-foreground">
-          {t(`audience.groupSummary.${new Intl.PluralRules(language).select(node.children.length)}`, {
-            count: node.children.length,
+          {tPlural('pwa', 'audience.groupSummary', node.children.length, {
             depth: depth + 1,
             max: DEPTH_CAP,
           })}

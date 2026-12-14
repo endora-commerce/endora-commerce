@@ -1,5 +1,5 @@
 import { apiClient } from '@endora-commerce/admin-kit/lib';
-import type { GetAdminActionsResponse, SupportedAdminLanguage } from '@endora-commerce/contracts';
+import type { GetAdminActionsResponse, TranslationLanguage } from '@endora-commerce/contracts';
 
 /**
  * Fetch the operator-visible action list for the requested language.
@@ -9,7 +9,7 @@ import type { GetAdminActionsResponse, SupportedAdminLanguage } from '@endora-co
  * lifecycle invalidation.
  */
 export async function getAdminActions(
-  language: SupportedAdminLanguage,
+  language: TranslationLanguage,
 ): Promise<GetAdminActionsResponse> {
   const res = await apiClient.get<{ data: GetAdminActionsResponse }>(
     `/api/v1/admin/admin-actions?language=${encodeURIComponent(language)}`,

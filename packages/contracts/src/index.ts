@@ -389,4 +389,7 @@ export * from './schema-extensions.js';
 // A cell of a CSV file a person may open in a spreadsheet, the one rule every CSV writer applies,
 // and a search text matched as itself inside a LIKE pattern.
 export * from './csv-cell.js';
+// The RFC 4180 codec those files are read and written with (spec 206 WP-9: shared by
+// `import_export` and `_i18n`'s translations CSV).
+export * from './csv-codec.js';
 export * from './like-pattern.js';

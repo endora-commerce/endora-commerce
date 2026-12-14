@@ -14,7 +14,6 @@ import {
 import { SalesChannel, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { NewsletterTokenHelper } from './services/token.helper.js';
@@ -119,11 +118,12 @@ export interface NewsletterModuleOptions {
    * the compile-time coupling Principle I forbids even when nothing is called.
    */
   mailer?: EmailMailerPort;
-  auditLog: AuditPort;
   /**
    * The platform's Command Bus. Every subscriber write — subscribe, confirm,
    * unsubscribe, suppress, deactivate, delete — runs a Command on it (issue
-   * #1381, Principle XIII).
+   * #1381, Principle XIII), and so does every write to a tag, custom field,
+   * e-mail block, campaign and automation (issue #1395). The bus records each
+   * write's one audit entry; nothing in the module records one by hand.
    */
   commandBus: CommandBus;
   /** Optional observability emitter (wraps the in-process EventBus). */
@@ -198,11 +198,11 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
   };
 
   const subscriberAdmin = new NewsletterSubscriberAdminService(options.emFactory, options.commandBus);
-  const tags = new NewsletterTagService(options.emFactory, options.auditLog);
-  const customFields = new NewsletterCustomFieldService(options.emFactory, options.auditLog);
+  const tags = new NewsletterTagService(options.emFactory, options.commandBus);
+  const customFields = new NewsletterCustomFieldService(options.emFactory, options.commandBus);
   const tracking = new NewsletterTrackingService(options.emFactory);
   const stats = new NewsletterStatsService(options.emFactory);
-  const blocks = new NewsletterEmailBlockService(options.emFactory, options.auditLog);
+  const blocks = new NewsletterEmailBlockService(options.emFactory, options.commandBus);
   const providerAdmin = new NewsletterProviderAdminService(
     options.settings,
     options.settingsWrite,
@@ -245,7 +245,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         await automationStepQueue.add('step', { runId, stepIndex }, delayMs ? { delay: delayMs } : {});
       }
     },
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
+    commandBus: options.commandBus,
     ...(options.resolveEmailBranding
       ? { resolveEmailBranding: options.resolveEmailBranding }
       : {}),
@@ -297,7 +297,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     dispatch,
     content,
     isProviderConfigured: () => providers.isConfigured(),
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
+    commandBus: options.commandBus,
     ...(options.resolveEmailBranding
       ? { resolveEmailBranding: options.resolveEmailBranding }
       : {}),

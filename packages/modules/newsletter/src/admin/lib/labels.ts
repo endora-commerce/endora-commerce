@@ -20,6 +20,8 @@ export const campaignStatusLabels = defineEnumLabels<CampaignStatus>({
   scheduled: 'campaign.status.scheduled',
   sending: 'campaign.status.sending',
   sent: 'campaign.status.sent',
+  partially_failed: 'campaign.status.partially_failed',
+  failed: 'campaign.status.failed',
   cancelled: 'campaign.status.cancelled',
 });
 

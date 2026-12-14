@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { toAbsoluteAssetUrl } from '../lib/asset-url';
-import { tForLocale } from '../lib/i18n/messages';
+import { useTranslator } from '../lib/i18n/translation-overrides';
 
 const SLIDE_EASING = 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)';
 
@@ -70,7 +70,7 @@ export function GallerySwitcher(rawProps: {
   /** The page's language, from the server parent. */
   locale: string;
 }): ReactNode {
-  const t = tForLocale(rawProps.locale);
+  const t = useTranslator(rawProps.locale);
   // Host-relative asset URLs (e.g. `/assets/file/<id>`) must be rebased onto the
   // public API origin, otherwise the browser resolves them against the
   // storefront origin and every image/video 404s. Normalise once here so every

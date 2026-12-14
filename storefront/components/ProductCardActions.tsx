@@ -20,6 +20,7 @@ import {
 import { channelHeaders } from '../lib/channel/channel-header';
 import { cardAddToCartPayload, quoteAddQuantity } from '../lib/orderMinimum';
 import { productCardActionLabels, type CardActionState } from '../lib/buyActionLabels';
+import { useTranslator } from '../lib/i18n/translation-overrides';
 import { useLocalizedPath } from '../lib/i18n/localized-link';
 import { withModulePresence, type ModuleActionPresence } from '../lib/module-action-presence';
 
@@ -112,6 +113,7 @@ export function ProductCardActions(props: {
   /** Which action modules are present, resolved by the server page (issue #672). */
   presence: ModuleActionPresence;
 }): ReactNode {
+  const translate = useTranslator(props.locale ?? 'pl-PL');
   const [cfg, setCfg] = useState<CardState | null>(null);
   const [cartState, setCartState] = useState<ActionState>('idle');
   const [listState, setListState] = useState<ActionState>('idle');
@@ -238,6 +240,7 @@ export function ProductCardActions(props: {
   // Order: shopping list → quote → cart. Each action is an icon button (icons
   // consistent with the header) and reveals its label as a tooltip on hover.
   const labels = productCardActionLabels({
+    t: translate,
     locale: props.locale ?? 'pl-PL',
     cartState,
     listState,

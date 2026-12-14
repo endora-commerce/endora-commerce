@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-addresses",
-  "version": "0.114.0",
+  "version": "0.115.0",
   "type": "module",
   "sideEffects": false,
   "description": "Reusable address entities used by organizations, customers, and order fulfilment.",
@@ -58,7 +58,7 @@
     "@mikro-orm/decorators": "^7.2.13",
     "@mikro-orm/postgresql": "^7.2.13",
     "@types/node": "^22.20.7",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vitest": "^4.1.12"
   }
 }

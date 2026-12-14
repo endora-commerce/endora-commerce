@@ -536,6 +536,15 @@ Kwoty są ciągami z dwoma miejscami po przecinku. Nieznana pozycja zamówienia 
 identyfikator powodu, brak metody płatności zwrotu, pusty powód odrzucenia i przejście wskazujące
 nieistniejący status nadal dają `VALIDATION_FAILED`.
 
+Rozliczenie zwrotu pieniędzy dla zamówienia opłaconego przez bramkę może też odrzucić moduł
+`payments`, zanim bramka zostanie wywołana, bez rozliczania czegokolwiek:
+`422 PAYMENT_REFUND_EXCEEDS_REMAINING`, gdy zwrot — pozycje razem z opłatami — przekracza kwotę, którą
+można jeszcze zwrócić z płatności zamówienia (`maximum` podaje, ile można), oraz
+`422 PAYMENT_REFUND_AMOUNT_CHANGED`, gdy ponowione rozliczenie prosi o inną kwotę niż zwrot już
+wykonany dla sprawy. Rozliczenie ponowione po tym, jak zwrot przeszedł — na przykład gdy nie powiodła
+się faktura korygująca — kończy się bez drugiego zwrotu. Oba przypadki opisuje strona modułu
+*Płatności*.
+
 ## Liczenie terminów
 
 Oba terminy, które ocenia ten moduł — okres bezpłatnego zwrotu kanału i ustawowy termin konsumenta

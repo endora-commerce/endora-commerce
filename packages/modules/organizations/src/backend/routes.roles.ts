@@ -4,7 +4,6 @@ import {
   ERROR_CODES,
   createOrganizationRoleRequestSchema,
   deleteOrganizationRoleRequestSchema,
-  supportedLanguageOf,
   updateOrganizationRoleRequestSchema,
   type OrganizationPermissionPort,
   type OrganizationPermissionSubject,
@@ -70,7 +69,7 @@ export async function registerOrganizationRoleRoutes(
     }
   };
   const administrator = [requireCustomer, requireOrganizationAdministrator];
-  const language = async (request: FastifyRequest) => supportedLanguageOf(await request.responseLanguage());
+  const language = (request: FastifyRequest) => request.responseLanguage();
 
   app.get('/api/v1/organizations/mine/roles', { preHandler: administrator }, async (request) => {
     const { organizationId } = resolveCustomerContext(request);

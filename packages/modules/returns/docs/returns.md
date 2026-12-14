@@ -592,6 +592,16 @@ Amounts are two-decimal strings. An unknown order line or return line, an
 unknown reason id, a missing refund payment method, a blank rejection reason
 and a transition naming a status that does not exist stay `VALIDATION_FAILED`.
 
+A refund settlement on a gateway order can also be refused by the `payments`
+module before the gateway is called, with nothing settled:
+`422 PAYMENT_REFUND_EXCEEDS_REMAINING` when the refund, lines and charges
+together, is more than the order's payment can still refund (`maximum` says how
+much can), and `422 PAYMENT_REFUND_AMOUNT_CHANGED` when a retried settlement
+asks for a different amount than the refund already made for the case. A
+settlement retried after its refund went through — the corrective invoice
+failed, say — settles without refunding a second time. The *Payments* module
+page describes both.
+
 ## Counting the windows
 
 Both windows this module judges — the channel's free-return window and the

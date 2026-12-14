@@ -88,4 +88,67 @@ describe('newsletter campaign queue phases (US2 / Principle X)', () => {
     expect(await dispatch.sendRecord(first[1]!)).toBe('sent');
     expect(provider.sent).toHaveLength(2);
   });
+
+  describe('the last send record settles the campaign (issue #1394)', () => {
+    async function plannedCampaign(emails: readonly string[]): Promise<{ id: string; records: string[] }> {
+      const em = db.em();
+      const tag = em.create(NewsletterTag, { code: 'settle', name: 'Settle' });
+      const subscribers = emails.map((email) => em.create(NewsletterSubscriber, { email, status: 'active' }));
+      await em.flush();
+      for (const s of subscribers) em.create(NewsletterSubscriberTag, { subscriberId: s.id, tagId: tag.id });
+      const campaign = em.create(NewsletterCampaign, {
+        name: 'C',
+        subject: 'S',
+        content: textTree('Body'),
+        language: 'en-US',
+        targetType: 'tag',
+        targetTagIds: [tag.id],
+      });
+      await em.flush();
+      return { id: campaign.id, records: await dispatch.planCampaign(campaign.id) };
+    }
+
+    async function statusOf(campaignId: string): Promise<string> {
+      db.em().clear();
+      return (await db.em().findOneOrFail(NewsletterCampaign, { id: campaignId })).status;
+    }
+
+    function refusingEverything(): void {
+      dispatch = new NewsletterCampaignDispatchService({
+        emFactory: () => db.em(),
+        audience: new NewsletterAudienceResolver(() => db.em()),
+        content: new NewsletterContentService(),
+        optIn: new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s')),
+        links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
+        resolveProvider: async () => ({
+          send: async () => {
+            throw new Error('No usable e-mail credential');
+          },
+          verify: async () => ({ ok: false as const, error: 'none' }),
+        }),
+        resolveSender: async () => ({ fromEmail: 'n@s.test', fromName: '' }),
+      });
+    }
+
+    it('stays sending while a record is queued, and ends sent after the last one', async () => {
+      const { id, records } = await plannedCampaign(['1@x.test', '2@x.test']);
+      await dispatch.sendRecord(records[0]!);
+      expect(await statusOf(id)).toBe('sending');
+      await dispatch.sendRecord(records[1]!);
+      expect(await statusOf(id)).toBe('sent');
+    });
+
+    it('ends failed when every record failed', async () => {
+      refusingEverything();
+      const { id, records } = await plannedCampaign(['1@x.test', '2@x.test']);
+      for (const record of records) expect(await dispatch.sendRecord(record)).toBe('failed');
+      expect(await statusOf(id)).toBe('failed');
+    });
+
+    it('ends sent when the audience is empty, rather than sending forever', async () => {
+      const { id, records } = await plannedCampaign([]);
+      expect(records).toEqual([]);
+      expect(await statusOf(id)).toBe('sent');
+    });
+  });
 });

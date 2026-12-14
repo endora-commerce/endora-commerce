@@ -17,7 +17,7 @@ import {
   type OrganizationJoinRequestView,
   type RegisterOrganizationRequest,
   type RegistrationConflictInput,
-  type SupportedLanguage,
+  type TranslationLanguage,
   type TaxIdScope,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -293,7 +293,7 @@ export class RegistrationService {
    */
   async registerOrganization(
     req: RegisterOrganizationRequest,
-    context: { salesChannelId: string | null; language?: SupportedLanguage; preferredLanguage?: string | null } = {
+    context: { salesChannelId: string | null; language?: TranslationLanguage; preferredLanguage?: string | null } = {
       salesChannelId: null,
     },
   ): Promise<RegistrationResult> {
@@ -441,7 +441,7 @@ export class RegistrationService {
     taxId: string,
     target: Organization,
     customerValues: Record<string, unknown>,
-    context: { salesChannelId: string | null; language?: SupportedLanguage; preferredLanguage?: string | null },
+    context: { salesChannelId: string | null; language?: TranslationLanguage; preferredLanguage?: string | null },
   ): Promise<RegistrationResult> {
     const joins = this.deps.joinRequests!;
     const settings = await joins.settings();
@@ -498,7 +498,7 @@ export class RegistrationService {
    */
   private async validateCustomFieldGroups(
     req: RegisterOrganizationRequest,
-    language: SupportedLanguage | undefined,
+    language: TranslationLanguage | undefined,
   ): Promise<{ organization: Record<string, unknown>; customer: Record<string, unknown> }> {
     const groups = [
       { prefix: 'organization', entityType: 'organization', values: req.organization.customFieldValues },

@@ -13,7 +13,7 @@ three-member sets are unchanged and deprecated (`specs/209-quote-led-crm/`, rese
   `@extensible unknown values: treat it as system.`
 - New `legacyStatusKind(kind)` (`closed` → `lost`) and `legacyTransitionCause(cause)`
   (`quote_trigger` → `system`): the reading every legacy field carries.
-- Deprecated since 0.115.0, unchanged: `opportunityStatusKindSchema` / `OpportunityStatusKind` and
+- Deprecated since 0.116.0, unchanged: `opportunityStatusKindSchema` / `OpportunityStatusKind` and
   `opportunityClosedKindSchema` / `OpportunityClosedKind` (use `OpportunityStageKind`),
   `OpportunityTransitionCause` (use `OpportunityStageTransitionCause`).
 - `OpportunityStatusEvent` (what a guard is handed) gains `fromStageKind`, `toStageKind`,

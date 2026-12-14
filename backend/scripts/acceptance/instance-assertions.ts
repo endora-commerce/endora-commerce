@@ -2163,6 +2163,9 @@ export function instanceEnvValues(input: {
     MEILISEARCH_URL: addresses['MEILISEARCH_URL']!,
     PUBLIC_API_BASE_URL: 'https://instance.acceptance.invalid',
     NODE_ENV: 'production',
+    // Issue #1393 — a production boot with no mail transport is refused, and
+    // this run has no relay: the console driver is chosen by name.
+    MAIL_DRIVER: 'console',
   };
 }
 

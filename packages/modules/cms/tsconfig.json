@@ -18,7 +18,6 @@
   // its `dist`, which is the split D-164 measured killing a decorated entity.
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "./dist",
     "noEmit": true,
     "types": ["node"]
   },

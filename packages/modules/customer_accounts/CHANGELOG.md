@@ -1,5 +1,157 @@
 # @endora-commerce/mod-customer-accounts
 
+## 0.115.0
+
+### Minor Changes
+
+- 1c7c958: `CustomerAccountRoleCommandPort.holdersOfWithin(em, organizationId, roleId)` (issue #2241): lists every account holding an Organization role, blocked and deleted ones included, on the caller's `EntityManager` and transaction. It takes no lock, writes nothing and loads nothing into the caller's unit of work. `customer_accounts` implements it on `customerAccountRoleCommandPort`.
+
+  `CustomerAccountRoleCommandPort` is now generic over the caller's `EntityManager` type, `CustomerAccountRoleCommandPort<EM = unknown>`, because `@endora-commerce/contracts` holds no MikroORM import (`AdminNotificationRecordPort` is the precedent). Resolve it as `CustomerAccountRoleCommandPort<EntityManager>`; the bare name still compiles, with `em` typed `unknown`.
+
+  **Deprecated since 0.115.0: `CustomerAccountRoleCommandPort.holdersOf`**, the same read on a database connection of its own. It may be removed from 0.116.0. Pass the `EntityManager` your Command runs on:
+
+  - old: `customerAccountRoleCommandPort.holdersOf(organizationId, roleId)`
+  - new: `customerAccountRoleCommandPort.holdersOfWithin(ctx.em, organizationId, roleId)`
+
+  A class that implements `CustomerAccountRoleCommandPort` must now implement `holdersOfWithin`. `customer_accounts` is the only implementer.
+
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+- 36d5e8b: Issue #2470: three organization writes now record one audit entry each, the Command's, written in the write's transaction.
+
+  - Adding a member (`POST /api/v1/admin/organizations/:id/members`) records `customer_account.create` from `customer_accounts` only. The hand-written `customer_account.admin_create` entry is no longer recorded.
+  - `customer_account.create` names the keys of the custom fields an account was created with as `changedCustomFields`: never their values, and only when there are any. This holds for every caller: the admin member add, a business registration's first user and a join request. The outbox data of the hookable action is unchanged.
+  - Accepting an invitation runs the `organization.invite_accept` Command, which marks the invitation accepted and records the entry with it. The entry's state is unchanged: the new account and the role by id.
+  - A VAT validation runs the `organization.tax_id_validation` Command, which stores the validation row, the Organization's validation summary and an auto-filled legal name, and records the entry with them. The state is the provider and outcome codes and `appliedAutoFill`, which is now always a boolean.
+
+  `InvitationService` no longer takes an `auditLog` dependency, and `OrganizationTaxIdValidationService` takes a `commandBus` in place of its `auditLog`. The responses, status codes and permissions are unchanged. If you filter the audit log on `customer_account.admin_create`, filter on `customer_account.create` instead. Older entries keep their action.
+
+- 50b79e4: A customer account's withdrawal is announced once its write has committed: a block that blocked the account announces `customer_account.blocked.v1`, after the account's sessions have ended, and a soft delete or a member's removal from its organization announces `customer_account.deleted.v1`. A block that changes nothing, an unblock, a restore and a write that does not commit announce nothing.
+- b375985: `passwordResetService` implements `countResetRequest`, `issueResetToken` and `recordResetRequestThrottled`. A self-service reset request is counted against the address without an account lookup, so the throttle's log line for a delay on reset requests reads `accountKnown: false` for every address: for an address an account has, it no longer carries `accountKnown: true` or the account id. The `customer_account.authentication_throttled` audit log entry for reset requests is still written, now asynchronously: the queue consumer calls `recordResetRequestThrottled`, which writes it (`stateAfter: { factor: 'password_reset', retryAfterSeconds }`) only when an account has the address. The limit itself (five requests per address per hour) is unchanged.
+- 9b4c362: `customerAuthPort.logoutByCookie(sessionCookieValue)` is implemented: it resolves the cookie through `authSessionPort.loadSession` and ends that session only. `logout(sessionId)` still answers as before, and is deprecated.
+
+### Patch Changes
+
+- 36f5e83: Issue #1382: two member writes on the organization screen now record one audit entry each, the Command's, written in the write's transaction. Before, the route also wrote a second entry by hand after the write had committed.
+
+  - Editing a member's profile (`PATCH /api/v1/admin/organizations/:id/members/:customerAccountId`) records `customer_account.update_profile` from `customer_accounts`: the names of the fields that changed and the operator. The hand-written `customer_account.admin_profile_update` entry is no longer recorded.
+  - Removing a member (`DELETE /api/v1/admin/organizations/:id/members/:customerAccountId`) records `customer_account.remove_member` against the Organization: the member by id and its role by id and kind. The hand-written `customer_account.admin_remove` entry, recorded against the member, is no longer recorded.
+
+  The responses, status codes and permissions are unchanged. If you filter the audit log on `customer_account.admin_profile_update` or `customer_account.admin_remove`, filter on `customer_account.update_profile` or `customer_account.remove_member` instead; for a removal, look it up on the Organization rather than on the member. Older entries keep their action.
+
+  `customer_accounts`' documentation no longer says that the member panel's profile edit and removal record a `customer_account.admin_*` entry of their own; only adding a member still does (`customer_account.admin_create`).
+
+- 48b4f15: The module hands its admin routes `deferRequireAdmin(() => cradle.requireAdmin)` (and `deferRequireAdminAny` where it uses the any-of guard) instead of a bare forwarding closure, so every admin route it registers carries a marked admin guard and passes the platform's registration check. Behaviour is unchanged. `admin_users` also declares `config: { adminGuard: 'none' }` on `POST /api/v1/admin/impersonation/end`, which authenticates the request from its cookies.
+- b49f22b: The current password a signed-in customer types on the account screens is now checked against the sign-in attempt limit, under the account's e-mail address: changing the password (`POST /api/v1/me/password`) and switching two-step verification off with the password (`customerPasswordVerificationPort`). Wrong passwords there and at sign-in share one budget, and while its wait runs every check answers `429 CUSTOMER_AUTHENTICATION_THROTTLED` with `Retry-After`, as the sign-in form does. A device the account has signed in on keeps its own budget. `CustomerPasswordVerificationPort.verifyPassword` and `CustomerChangePasswordContext` gain an optional known-device origin; `CustomerPasswordVerificationService` now takes the throttle as a required second constructor argument.
+- c68fde0: `%` and `_` in a search text are matched as characters in the storefront catalogue listing, the quick-order product search and the admin lists of products, orders, returns, customer accounts, organizations, administrators, stock, CMS pages, blog posts and tags, newsletter subscribers, assets and taxonomy nodes. `@endora-commerce/contracts` exports `escapeLikePattern(text)`, which escapes `\`, `%` and `_` with PostgreSQL's default `\` escape so the pattern can be bound as a parameter, `$like` / `$ilike` included. `CustomerAccountAdminSearchCriteria.q` is now matched literally with or without `qFields`.
+- 908ecfc: A Google or Microsoft sign-in on the storefront now signs into the account the provider account is linked to, and into no other, whatever e-mail address the provider reports and whether or not it marks it verified. An unlinked provider account whose e-mail address belongs to an existing account is refused with the new `account_link_required` sign-in error, and nothing is written; an address nobody holds still creates a new account, only when the provider has verified it. A signed-in customer links a provider from account settings: `POST /api/v1/account/mfa/social-links/:provider/link` checks the current password or a second-factor code and answers a single-use ticket for the customer OAuth `start` (`?linkTicket=`), and the exchange writes the link, with an `mfa.social_link` history entry, only for a request carrying that customer's own session (`{ status: 'linked' }`). A provider account linked to another account is refused, a second account of an already linked provider answers `409 MFA_SOCIAL_PROVIDER_ALREADY_LINKED`, and a session opened on the customer's behalf answers `403 IMPERSONATION_NOT_PERMITTED`. `customerSocialLoginPort` gains `resolveById`, and the contracts gain `federatedLinkErrorCodeSchema`, the link ticket schemas and the `linked` exchange answer.
+- Updated dependencies [36f5e83]
+- Updated dependencies [e8de3cb]
+- Updated dependencies [b752e4d]
+- Updated dependencies [4115dc6]
+- Updated dependencies [c1d7c84]
+- Updated dependencies [bd6b5ee]
+- Updated dependencies [18d8d1f]
+- Updated dependencies [65c17f8]
+- Updated dependencies [00c9f87]
+- Updated dependencies [00c9f87]
+- Updated dependencies [902205c]
+- Updated dependencies [902205c]
+- Updated dependencies [ab3b096]
+- Updated dependencies [9aa4a71]
+- Updated dependencies [c2fd547]
+- Updated dependencies [3df2817]
+- Updated dependencies [a588bca]
+- Updated dependencies [4c7775c]
+- Updated dependencies [8bba200]
+- Updated dependencies [658df71]
+- Updated dependencies [a7bac1e]
+- Updated dependencies [b0e5b36]
+- Updated dependencies [0fa4833]
+- Updated dependencies [4b64e71]
+- Updated dependencies [e417e92]
+- Updated dependencies [6aae166]
+- Updated dependencies [227b229]
+- Updated dependencies [8e24692]
+- Updated dependencies [b259bef]
+- Updated dependencies [898c25b]
+- Updated dependencies [633dad8]
+- Updated dependencies [8fba6df]
+- Updated dependencies [85549e7]
+- Updated dependencies [96f664f]
+- Updated dependencies [02d7930]
+- Updated dependencies [77f973e]
+- Updated dependencies [87fe1f4]
+- Updated dependencies [1474442]
+- Updated dependencies [a1a36de]
+- Updated dependencies [20892fb]
+- Updated dependencies [47aeda4]
+- Updated dependencies [23af52e]
+- Updated dependencies [1c7c958]
+- Updated dependencies [1c7c958]
+- Updated dependencies [3cf4582]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b921632]
+- Updated dependencies [8099ebb]
+- Updated dependencies [1ba5c50]
+- Updated dependencies [427d4e2]
+- Updated dependencies [c06ba24]
+- Updated dependencies [3f63dbd]
+- Updated dependencies [edfc1fc]
+- Updated dependencies [36d5e8b]
+- Updated dependencies [3519a41]
+- Updated dependencies [e8e4564]
+- Updated dependencies [b49f22b]
+- Updated dependencies [299bc90]
+- Updated dependencies [48b4f15]
+- Updated dependencies [28d99dc]
+- Updated dependencies [50b79e4]
+- Updated dependencies [5c4e3d0]
+- Updated dependencies [b49f22b]
+- Updated dependencies [bfba6eb]
+- Updated dependencies [8b26dd1]
+- Updated dependencies [3828263]
+- Updated dependencies [844253e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [9e7f36e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [17bb992]
+- Updated dependencies [ecb5878]
+- Updated dependencies [ecb5878]
+- Updated dependencies [b375985]
+- Updated dependencies [b375985]
+- Updated dependencies [55de05f]
+- Updated dependencies [c68fde0]
+- Updated dependencies [120680d]
+- Updated dependencies [120680d]
+- Updated dependencies [9b4c362]
+- Updated dependencies [9b4c362]
+- Updated dependencies [8a57286]
+- Updated dependencies [24b69c8]
+- Updated dependencies [c68fde0]
+- Updated dependencies [908ecfc]
+- Updated dependencies [744dcbd]
+- Updated dependencies [744dcbd]
+  - @endora-commerce/mod-organizations@0.115.0
+  - @endora-commerce/contracts@0.115.0
+  - @endora-commerce/admin-kit@0.115.0
+  - @endora-commerce/platform@0.115.0
+
 ## 0.114.0
 
 ### Minor Changes
