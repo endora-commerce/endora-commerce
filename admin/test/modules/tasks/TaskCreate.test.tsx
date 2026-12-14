@@ -125,7 +125,7 @@ describe('TaskCreate', () => {
     renderPage();
     await userEvent.type(await screen.findByLabelText(new RegExp(en('field.title'))), 'Order the racking');
     await userEvent.type(screen.getByLabelText(en('field.description')), 'Three bays.');
-    await userEvent.type(screen.getByLabelText(en('field.dueOn')), '2026-11-05');
+    await userEvent.type(screen.getByLabelText(en('field.dueOn')), '11/05/2026');
     await userEvent.click(screen.getByRole('button', { name: en('detail.assignToMe') }));
     await userEvent.click(screen.getByRole('button', { name: en('create.submit') }));
     expect(postSpy).toHaveBeenCalledWith('/api/v1/admin/tasks', {

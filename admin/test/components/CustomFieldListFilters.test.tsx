@@ -234,9 +234,9 @@ describe('CustomFieldListFilters', () => {
     const group = screen.getByRole('group', { name: 'Due' });
     const from = within(group).getByLabelText(/from/i);
     const to = within(group).getByLabelText(/to/i);
-    fireEvent.change(from, { target: { value: '2026-01-01' } });
+    fireEvent.change(from, { target: { value: '01/01/2026' } });
     expect(calls.at(-1)).toEqual(['due', { from: '2026-01-01' }]);
-    fireEvent.change(to, { target: { value: '2026-01-31' } });
+    fireEvent.change(to, { target: { value: '01/31/2026' } });
     expect(calls.at(-1)).toEqual(['due', { from: '2026-01-01', to: '2026-01-31' }]);
     fireEvent.change(from, { target: { value: '' } });
     fireEvent.change(to, { target: { value: '' } });
@@ -331,8 +331,8 @@ describe('CustomFieldListFilters', () => {
     });
     expect(screen.getByText("The minimum can't be greater than the maximum.")).toBeInTheDocument();
     expect(calls.filter(([key]) => key === 'weight')).toEqual([]);
-    fireEvent.change(screen.getByLabelText('Due: From'), { target: { value: '2026-03-01' } });
-    fireEvent.change(screen.getByLabelText('Due: To'), { target: { value: '2026-02-01' } });
+    fireEvent.change(screen.getByLabelText('Due: From'), { target: { value: '03/01/2026' } });
+    fireEvent.change(screen.getByLabelText('Due: To'), { target: { value: '02/01/2026' } });
     expect(screen.getByText("The start date can't be after the end date.")).toBeInTheDocument();
     expect(calls.filter(([key]) => key === 'due')).toEqual([['due', { from: '2026-03-01' }]]);
   });
