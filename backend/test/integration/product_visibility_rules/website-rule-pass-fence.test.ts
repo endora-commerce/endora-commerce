@@ -4,12 +4,15 @@ import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import {
   WEBSITE_RULE_PASS_LOCK_KEY,
+  WR_APPLY_JOB,
   WR_EVALUATE_JOB,
+  WR_RECONCILE_JOB,
   WebsiteRulePassFencedError,
   createWebsiteRulePassLock,
   runWebsiteRuleJob,
   type PresenceEpochs,
   type WebsiteRulePassFence,
+  type WebsiteRulePassLock,
 } from '../../../../packages/modules/product_visibility_rules/src/backend/workers/website-rule-worker.js';
 import { ADMIN, call } from './fixtures.js';
 import {
@@ -411,5 +414,106 @@ describe('website rule pass fence (spec 202, T156; FR-108)', () => {
     expect(await runWebsiteRuleJob(WR_EVALUATE_JOB, {}, service, log, steady, secondLock)).toBe('ran');
     expect(await channelMembers(h, channel)).toEqual(othersBefore);
     expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Spec 202 T169 (review round 1 addendum 3) — each job, through the worker's own entry, on a pass a
+   * newer pass took over: the lock is held and the epoch bumped, then (standing for a newer pass that
+   * got the lock after this one's holder lapsed) the epoch moves again before the first batch. The
+   * pass writes no membership, keeps its work for a later pass, and says so in one `warn` line naming
+   * the job and both epochs.
+   */
+  describe('a pass whose epoch a newer pass bumped writes nothing (T169)', () => {
+    /** The real lock, with the epoch moved on after it handed out its fence. */
+    function overtakenLock(log: PlatformLogger): WebsiteRulePassLock {
+      const real = createWebsiteRulePassLock(() => h.em(), log);
+      return {
+        exclusive: (work) =>
+          real.exclusive(async (fence) => {
+            await sql(`update "website_rule_pass_epochs" set "epoch" = "epoch" + 1 where "id" = 1`);
+            return work(fence);
+          }),
+      };
+    }
+
+    function expectOneFencedWarn(log: ReturnType<typeof quietLog>, job: string, before: string | undefined): void {
+      expect(log.warn).toHaveBeenCalledOnce();
+      expect(log.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ job, passEpoch: plus(before, 1), foundEpoch: plus(before, 2) }),
+        expect.stringContaining('newer website rule pass'),
+      );
+    }
+
+    it('apply: deferred; the snapshot is whole and nothing joined; a later pass applies it', async () => {
+      await clearWebsiteRules(h);
+      const channel = await createChannel(h, 'wf-t169-apply');
+      const product = await createProduct(h, { color: 'red' });
+      const previewId = await confirmedAttach(RED, [channel]);
+      const snapshot = await previewChanges(h, previewId);
+      expect(snapshot).toContain(`${channel}:${product}:join`);
+      const service = websiteRulesFenced(h);
+      const log = quietLog();
+      const before = await epoch();
+      const recorder = recordMembershipEvents(h);
+      const outcome = await runWebsiteRuleJob(WR_APPLY_JOB, { previewId }, service, log, steady, overtakenLock(log));
+      recorder.stop();
+      expect(outcome).toBe('deferred');
+      expect(recorder.events).toEqual([]);
+      expect(await isMember(h, channel, product)).toBe(false);
+      expect(await previewChanges(h, previewId)).toEqual(snapshot);
+      expectOneFencedWarn(log, WR_APPLY_JOB, before);
+
+      const later = createWebsiteRulePassLock(() => h.em(), quietLog());
+      expect(await runWebsiteRuleJob(WR_APPLY_JOB, { previewId }, service, quietLog(), steady, later)).toBe('ran');
+      expect(await isMember(h, channel, product)).toBe(true);
+    });
+
+    it('evaluate: skipped; the mark stays and the membership is unchanged; a later poll evaluates it', async () => {
+      await clearWebsiteRules(h);
+      const channel = await createChannel(h, 'wf-t169-eval');
+      const product = await createProduct(h, { color: 'red' });
+      await attach(RED, [channel]);
+      expect(await isMember(h, channel, product)).toBe(true);
+      await paint(product, 'blue');
+      await mark(product);
+      const service = websiteRulesFenced(h);
+      const log = quietLog();
+      const before = await epoch();
+      const recorder = recordMembershipEvents(h);
+      const outcome = await runWebsiteRuleJob(WR_EVALUATE_JOB, {}, service, log, steady, overtakenLock(log));
+      recorder.stop();
+      expect(outcome).toBe('skipped');
+      expect(recorder.events).toEqual([]);
+      expect(await isMember(h, channel, product)).toBe(true);
+      expect(await marks(product)).toBe(1);
+      expectOneFencedWarn(log, WR_EVALUATE_JOB, before);
+
+      const later = createWebsiteRulePassLock(() => h.em(), quietLog());
+      expect(await runWebsiteRuleJob(WR_EVALUATE_JOB, {}, service, quietLog(), steady, later)).toBe('ran');
+      expect(await isMember(h, channel, product)).toBe(false);
+      expect(await marks(product)).toBe(0);
+    });
+
+    it('reconcile: deferred; the product it would admit is not admitted; a later pass admits it', async () => {
+      await clearWebsiteRules(h);
+      const channel = await createChannel(h, 'wf-t169-reconcile');
+      await attach(RED, [channel]);
+      const admitted = await createProduct(h, { color: 'red' }); // not marked: only a reconcile admits it
+      expect(await isMember(h, channel, admitted)).toBe(false);
+      const service = websiteRulesFenced(h);
+      const log = quietLog();
+      const before = await epoch();
+      const recorder = recordMembershipEvents(h);
+      const outcome = await runWebsiteRuleJob(WR_RECONCILE_JOB, {}, service, log, steady, overtakenLock(log));
+      recorder.stop();
+      expect(outcome).toBe('deferred');
+      expect(recorder.events).toEqual([]);
+      expect(await isMember(h, channel, admitted)).toBe(false);
+      expectOneFencedWarn(log, WR_RECONCILE_JOB, before);
+
+      const later = createWebsiteRulePassLock(() => h.em(), quietLog());
+      expect(await runWebsiteRuleJob(WR_RECONCILE_JOB, {}, service, quietLog(), steady, later)).toBe('ran');
+      expect(await isMember(h, channel, admitted)).toBe(true);
+    });
   });
 });
