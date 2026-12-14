@@ -126,8 +126,8 @@ export function modulePresence(options: {
   readonly degraded?: boolean;
   /**
    * `specs/209-quote-led-crm/` R-11 — the surface flags the payload carries. Omitted, the
-   * projection carries none, as a server whose modules declare none answers: every surface
-   * conditioned on a flag is then hidden.
+   * projection carries none, as a server whose modules declare none answers: every flag then
+   * reads as its declared default, `false`.
    */
   readonly surfaceFlags?: Readonly<Record<string, boolean>>;
 }): AdminModulePresenceResponse {
