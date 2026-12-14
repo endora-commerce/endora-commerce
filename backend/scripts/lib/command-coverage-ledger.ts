@@ -207,8 +207,6 @@ export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
   'packages/modules/settings/src/backend/services/settings-admin.service.ts:setValueForAllChannels': TRACKING,
   'packages/modules/settings/src/backend/services/settings-admin.service.ts:setValueForSubset': TRACKING,
   'packages/modules/settings/src/backend/services/settings-admin.service.ts:updateGroup': TRACKING,
-  'packages/modules/tasks/src/backend/services/reminder-schedule.ts:followDueMoment': TRACKING,
-  'packages/modules/tasks/src/backend/services/task-reassignment.ts:recordReassignments': TRACKING,
   'packages/modules/taxes/src/backend/services/tax-service.ts:#audit': TRACKING,
   'packages/modules/taxes/src/backend/services/tax-service.ts:remove': TRACKING,
   'packages/modules/taxes/src/backend/services/tax-service.ts:upsertByCode': TRACKING,
