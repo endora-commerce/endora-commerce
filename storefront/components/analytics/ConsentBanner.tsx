@@ -3,11 +3,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { updateAnalyticsConsent } from '../../lib/analytics/gtag';
 import { broadcastConsent } from '../../lib/analytics/consent';
-import { tForLocale } from '../../lib/i18n/messages';
 import {
   shouldPromptConsent,
   type ConsentRequiringPlatform,
 } from '../../lib/analytics/consent-gate';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 const STORAGE_KEY = 'ga-consent';
 
@@ -35,7 +35,7 @@ export function ConsentBanner({
   /** The page language — the banner's own chrome is keyed (issue #85). */
   locale: string;
 }): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {

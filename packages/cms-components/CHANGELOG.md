@@ -1,5 +1,88 @@
 # @endora-commerce/cms-components
 
+## 0.115.0
+
+### Minor Changes
+
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+- aeb4dac: **A carousel can stop scrolling with its last slide at a chosen place, leaving empty space after it.**
+
+  - New track fields on the Carousel, the product slider and the latest posts carousel, per breakpoint: `scrollEnd` (`'edge'`, the default and today's, or `'slot'`) and `scrollEndSlot` (1–8, unset 1). With `'slot'`, the scroll ends when the last slide stands at the N-th place from the track's start, the content edge under `bleed: 'both'`.
+  - `CarouselShell` sizes the empty space (`--cmsc-carousel-end-space` on `.cmsc-pb-carousel__slides[data-end-space]`, drawn by its `::after`) so the track's end is the snap position of that place. The arrows, the dots, the page count, the disabled next arrow, a swipe and a wheel all stop there with no jump. The space is not focusable, not announced and not a slide.
+  - Nothing changes when the slides fit or when the place is past what a view shows. The fields are hidden, and ignored, with the loop on, under the fade effect and in the grid layout. Unset, every carousel renders and scrolls as before.
+
+### Patch Changes
+
+- bfba6eb: Dependency updates. Runtime ranges a consumer installs:
+
+  - `@endora-commerce/platform`: `@fastify/type-provider-zod` `^1.0.3` → `^1.0.4`.
+  - `@endora-commerce/cms-components`: `lucide-react` `^1.82.0` → `^1.87.0`.
+  - `@endora-commerce/page-builder-core`: bundled `postcss` `^8.5.33` → `^8.5.34`.
+
+  Development-only ranges, with nothing a consumer installs changing: `@types/node` `^22.9.0` → `^22.20.7` across the workspace; `lucide-react` `^1.82.0` → `^1.87.0` and `@fastify/type-provider-zod` `^1.0.3` → `^1.0.4` in the module packages' devDependencies; `tailwind-merge` `^3.7.1` → `^3.7.3` in `@endora-commerce/admin-kit`; `nodemailer` `^10.6.1` → `^10.6.3` in `@endora-commerce/mod-email` and `@endora-commerce/mod-newsletter`; `sharp` `^0.35.2` → `^0.35.6` in `@endora-commerce/mod-pwa`; `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` `^3.1178.0` → `^3.1184.0` in `@endora-commerce/mod-assets-library`. No exported symbol changes.
+
+- b3b1136: **`@endora-commerce/cms-components/styles.css` is rebuilt with Tailwind CSS 4.3.5** (was 4.3.0). No source rule changed; the differences are Tailwind's own output: zero-valued spacing utilities (`cmsc:m-0`, `cmsc:p-0`, `cmsc:mb-0`, `cmsc:inset-0`, `cmsc:left-0`, `cmsc:min-w-0` and the `[&_p]:m-0` variant) emit a literal `0` instead of `calc(var(--cmsc-spacing) * 0)`, `cmsc:rounded-full` emits `2147483647px` instead of `3.40282e38px`, and the `@supports` feature query that guards the `@layer properties` fallback tests a different CSS property value. A consumer that overrides `--cmsc-spacing` no longer affects those zero-valued utilities, which it could only ever multiply by zero.
+- 19d9ab3: A `cms.Map` marker's popup shows its label as plain text whether or not the marker has a link: `markerPopup` now always returns a DOM element (`<span>` or `<a>`) whose text is the label, so a label holding markup is shown as typed.
+- Updated dependencies [e8de3cb]
+- Updated dependencies [c1d7c84]
+- Updated dependencies [65c17f8]
+- Updated dependencies [00c9f87]
+- Updated dependencies [902205c]
+- Updated dependencies [9aa4a71]
+- Updated dependencies [a588bca]
+- Updated dependencies [4c7775c]
+- Updated dependencies [8bba200]
+- Updated dependencies [a7bac1e]
+- Updated dependencies [b0e5b36]
+- Updated dependencies [0fa4833]
+- Updated dependencies [4b64e71]
+- Updated dependencies [e417e92]
+- Updated dependencies [b259bef]
+- Updated dependencies [85549e7]
+- Updated dependencies [96f664f]
+- Updated dependencies [02d7930]
+- Updated dependencies [77f973e]
+- Updated dependencies [1474442]
+- Updated dependencies [a1a36de]
+- Updated dependencies [20892fb]
+- Updated dependencies [47aeda4]
+- Updated dependencies [1c7c958]
+- Updated dependencies [b7775f6]
+- Updated dependencies [427d4e2]
+- Updated dependencies [edfc1fc]
+- Updated dependencies [3519a41]
+- Updated dependencies [b49f22b]
+- Updated dependencies [299bc90]
+- Updated dependencies [50b79e4]
+- Updated dependencies [5c4e3d0]
+- Updated dependencies [b49f22b]
+- Updated dependencies [bfba6eb]
+- Updated dependencies [c68fde0]
+- Updated dependencies [6f75231]
+- Updated dependencies [ecb5878]
+- Updated dependencies [b375985]
+- Updated dependencies [c68fde0]
+- Updated dependencies [120680d]
+- Updated dependencies [9b4c362]
+- Updated dependencies [8a57286]
+- Updated dependencies [24b69c8]
+- Updated dependencies [c68fde0]
+- Updated dependencies [908ecfc]
+- Updated dependencies [744dcbd]
+  - @endora-commerce/contracts@0.115.0
+  - @endora-commerce/page-builder-core@0.115.0
+
 ## 0.114.0
 
 ### Minor Changes

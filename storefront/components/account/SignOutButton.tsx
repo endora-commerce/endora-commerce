@@ -1,7 +1,7 @@
 'use client';
 
 import { releasePushSubscription } from '../../lib/api/pwa';
-import { tForLocale } from '../../lib/i18n/messages';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * Release this browser's push subscription, then end the session (#258).
@@ -38,7 +38,8 @@ export function SignOutButton({
   locale: string;
   className?: string;
 }): React.ReactElement {
-  const caption = label ?? tForLocale(locale)('auth.signOut.button');
+  const t = useTranslator(locale);
+  const caption = label ?? t('auth.signOut.button');
   return (
     <form action={signOutReleasingPush(signOut)}>
       <button type="submit" className={className}>

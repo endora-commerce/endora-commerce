@@ -194,6 +194,14 @@ describe('shopping-list detail — the shop language (issue #85)', () => {
     );
   });
 
+  // Issue #2436 — the English group, with English rules, for a language the catalogue does not ship.
+  it('counts what a cart conversion added in English for a locale the catalogue does not ship', async () => {
+    locale = 'ja-JP';
+    const html = await renderDetail({ cartAdded: '1', cartSkipped: '0' });
+    expect(html).toContain('Added 1 item to your cart.');
+    expect(html).not.toContain('Added 1 items');
+  });
+
   it('words the quote-request conversion in both languages', async () => {
     locale = 'en-US';
     expect(await renderDetail({ rfqId: 'r1', rfqAdded: '2', rfqSkipped: '1' })).toContain(

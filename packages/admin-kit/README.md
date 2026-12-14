@@ -880,6 +880,29 @@ Adopted by the role editor, the profile, the promotion editor, RFQ Modify and RF
 sales-channel editor, and the task, opportunity, project and project-template forms. Pinned in
 `admin/test/kit/kit-sticky-form-actions.test.tsx`, including an axe pass.
 
+### Counted unsaved changes
+
+Pass `dirtyCount` when the editor knows how many changes are pending (issue #2372):
+
+```tsx
+<StickyFormActions
+  desktop="sticky"
+  dirtyCount={pendingChangeCount}
+  primary={<Button type="submit" disabled={busy} aria-busy={busy}>{t('…save')}</Button>}
+/>
+```
+
+The caller supplies the count; no `SaveSessionProvider` is needed. A positive count shows
+"1 unsaved change" or "3 unsaved changes", pluralised in the operator's language through the
+English and Polish `core` bundles. Zero clears the hint while keeping its polite live region
+mounted, so subsequent changes can be announced.
+
+When supplied, `dirtyCount` takes precedence over `dirty`, including zero. When the count is
+omitted, `dirty` keeps its existing boolean behaviour. Omit both props to render no hint.
+`UnsavedChangesHint` also accepts `dirtyCount` with the same precedence over its required
+`dirty` prop. Counted hints use `form.unsavedChanges.count.*`; the
+`saveSession.action.count.*` keys remain the Save button's action wording.
+
 ## A record's facts — `InlineEdit` and `InlineEditTitle`
 
 Issue #1453 (UX audit 2026-11-17, DS-21; owner decision DEC-05). An operator moving from an
@@ -1046,7 +1069,7 @@ Do not hand-roll a `role="menu"` panel. The top bar's notification bell and lang
   <DropdownMenuTrigger asChild><button aria-label={t('appShell.languageIndicator.label')}>…</button></DropdownMenuTrigger>
   <DropdownMenuContent>
     <DropdownMenuRadioGroup value={language} onValueChange={pick}>
-      <DropdownMenuRadioItem value="en" textValue={t('…option.en')}>🇬🇧 EN English</DropdownMenuRadioItem>
+      <DropdownMenuRadioItem value="en" textValue={t('…option.en')}>EN English</DropdownMenuRadioItem>
     </DropdownMenuRadioGroup>
   </DropdownMenuContent>
 </DropdownMenu>
@@ -1377,3 +1400,31 @@ Every admin date is written one way, in the admin UI language — pass `useAppLa
   release. Inside the repository `admin/test/unit/no-browser-locale-dates.test.ts` refuses it, as
   well as `toLocaleDateString` / `toLocaleTimeString` in admin code and any `toLocaleString` call
   not listed there as a number.
+
+## Counted and formatted messages — `tPlural` and `tRich`
+
+The admin language is any enabled translation language (`string`, `TranslationLanguage`), not only
+`en` and `pl` (`specs/206-module-translation-overrides/`). A language no module ships answers from
+the operator's translations and, for everything else, from English. Two helpers on
+`useTranslationContext()` cover what a plain `t()` cannot:
+
+- `tPlural(scope, key, count, params?)` — a counted sentence from the plural group `<key>.one` …
+  `<key>.other` — a group only when the English bundle has `<key>.other` and at least one other
+  category; a lone `<key>.other` is a message. The group of the first language that has it (`<key>.other` present) answers — the
+  reader's, then English — and **that** language's rules select the form, so a Polish reader of an
+  untranslated group reads the whole English group. `count` is offered as a placeholder; pass your
+  own `count` to format the number. Never select a form with `Intl.PluralRules` yourself: ESLint
+  refuses it in admin code outside `src/i18n/` (`admin/test/unit/plural-rules-lint.test.ts`).
+- `tRich(scope, key, { values, links })` — a message with `<b>`, `<i>` or `<link:name>` tags as
+  React nodes: `<strong>`, `<em>`, and `links[name](children)`, a render function you supply (a
+  router `Link`, an `<a>`). A link's address comes from the code, never from the translation, and
+  nothing is rendered as HTML. A plain `t()` on such a key answers its words without the tags and
+  warns once in development.
+
+```tsx
+const { tPlural, tRich } = useTranslationContext();
+tPlural('orders', 'lineGroups.summary.items', lines.length);
+tRich('cms', 'consent', { links: { terms: (children) => <Link to="/terms">{children}</Link> } });
+```
+
+Pinned in `admin/test/i18n/plural.test.ts` and `admin/test/kit/kit-translation-format.test.tsx`.

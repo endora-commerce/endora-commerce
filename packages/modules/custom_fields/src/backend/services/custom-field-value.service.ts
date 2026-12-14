@@ -1,10 +1,11 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type {
-  CustomFieldCustomerDescription,
-  CustomFieldInputSurface,
-  CustomFieldValidationError as CustomFieldValidationErrorDto,
-  SupportedEntityType,
-  SupportedLanguage,
+import {
+  pickOperatorText,
+  type CustomFieldCustomerDescription,
+  type CustomFieldInputSurface,
+  type CustomFieldValidationError as CustomFieldValidationErrorDto,
+  type SupportedEntityType,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import type { CachedDefinition } from './custom-field-definitions-cache.js';
 import { hostStorageBinding } from './host-storage-binding.js';
@@ -43,7 +44,7 @@ const CUSTOMER_INPUT_MAX_KEYS = 50;
  * when the bundle has none. Injected by the composition (`_i18n`'s
  * `adminI18nService`), so the service stays testable with a stub.
  */
-export type ValueMessageTranslate = (key: string, language: SupportedLanguage) => Promise<string | null>;
+export type ValueMessageTranslate = (key: string, language: TranslationLanguage) => Promise<string | null>;
 
 /**
  * Feature 175 — what a BUYER reads beside a refused field, per code, when no
@@ -146,7 +147,7 @@ export class CustomFieldValueService {
     entityType: SupportedEntityType,
     values: Record<string, unknown> | undefined,
     surface: CustomFieldInputSurface,
-    language?: SupportedLanguage,
+    language?: TranslationLanguage,
   ): Promise<Record<string, unknown>> {
     const supplied = values ?? {};
     const keys = Object.keys(supplied);
@@ -185,7 +186,7 @@ export class CustomFieldValueService {
     currentBag: Record<string, unknown>,
     patch: Record<string, unknown> | undefined,
     surface: CustomFieldInputSurface,
-    language?: SupportedLanguage,
+    language?: TranslationLanguage,
   ): Promise<Record<string, unknown>> {
     const supplied = patch ?? {};
     const keys = Object.keys(supplied);
@@ -233,10 +234,10 @@ export class CustomFieldValueService {
         key: definition.key,
         valueType: definition.valueType as CustomFieldCustomerDescription['valueType'],
         required: definition.required,
-        label: definition.label?.[language] || definition.labelDefault,
+        label: pickOperatorText(definition.label ?? {}, language, definition.labelDefault),
         options: [...options]
           .sort((a, b) => a.sortOrder - b.sortOrder)
-          .map((option) => ({ value: option.value, label: option.label?.[language] || option.labelDefault })),
+          .map((option) => ({ value: option.value, label: pickOperatorText(option.label ?? {}, language, option.labelDefault) })),
         sortOrder: definition.sortOrder,
         value: stored ?? null,
         open: (definition.customerInput ?? []).includes(surface),
@@ -252,7 +253,7 @@ export class CustomFieldValueService {
    */
   private async worded(
     errors: CustomFieldValidationErrorDto[],
-    language: SupportedLanguage | undefined,
+    language: TranslationLanguage | undefined,
   ): Promise<CustomFieldValidationErrorDto[]> {
     const translate = this.translate;
     if (language === undefined || translate === undefined) return errors;

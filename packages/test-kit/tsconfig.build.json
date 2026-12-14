@@ -12,6 +12,7 @@
   "compilerOptions": {
     "paths": {},
     "rootDir": "./src",
+    "outDir": "./dist",
     "noEmit": false,
     // A compile that failed must ship nothing (feature 080, R11). Without this a
     // diagnostic is not a stop — the artefacts are written before the exit code

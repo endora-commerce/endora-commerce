@@ -8,6 +8,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { gatewayRefundRegistry } from './registry-singleton.js';
+import type { RefundLedger } from './payment-refund-ledger.js';
 
 /**
  * Payments-side implementation of the returns module's `PaymentRefundPort`
@@ -41,6 +42,27 @@ import { gatewayRefundRegistry } from './registry-singleton.js';
  * that never installed a PSP integration is not in a temporary state and has
  * nothing to switch on, so its refunds belong on the platform's books for a
  * person to settle.
+ *
+ * **A gateway refund is capped and recognised by its key (issue #1630).** The
+ * caller's total — a return settlement's lines, delivery and surcharge — was
+ * never compared with the payment, and a settlement retried after its refund
+ * went through (the corrective invoice failed, say) asked the gateway again.
+ * Before the handler is called, {@link RefundLedger.claim} locks the order's
+ * paid payment and decides by the idempotency key:
+ *
+ *  - a key already **issued** (or `pending_manual`) for the same amount is
+ *    replayed: its stored answer is returned and the handler is not called;
+ *  - a key already used for **another amount** is refused,
+ *    `422 PAYMENT_REFUND_AMOUNT_CHANGED`;
+ *  - a key still **pending** — the handler threw, so nobody knows whether the
+ *    money moved — is asked of the gateway again with the same key, uncapped;
+ *  - a **new or failed** key is capped at `amount − max(refundedAmount, the
+ *    payment's other issued and pending refunds)` and refused above it,
+ *    `422 PAYMENT_REFUND_EXCEEDS_REMAINING`, or recorded `pending`.
+ *
+ * The handler is called after that transaction has committed, never under the
+ * lock, and its answer is stored on the record. A gateway order with no paid
+ * payment row has nothing to cap against and is dispatched as before.
  */
 export class PaymentRefundProvider implements PaymentRefundPort {
   /**
@@ -54,6 +76,7 @@ export class PaymentRefundProvider implements PaymentRefundPort {
   constructor(
     private readonly orderRead: OrderReadPort,
     private readonly paymentMethodRead: PaymentMethodReadPort,
+    private readonly ledger: RefundLedger,
   ) {}
 
   async refund(input: PaymentRefundInput): Promise<PaymentRefundResult> {
@@ -63,7 +86,13 @@ export class PaymentRefundProvider implements PaymentRefundPort {
       const adapterKey = await this.resolveOrderAdapterKey(order, input.paymentMethodId);
       const handler = gatewayRefundRegistry.resolve(adapterKey);
       if (handler) {
-        return handler.refund(input);
+        const claim = await this.ledger.claim(input);
+        if (claim.kind === 'replay') return claim.result;
+        const result = await handler.refund(input);
+        // A throw above leaves the record `pending`: the next attempt asks the
+        // gateway again with the same key rather than capping it.
+        if (claim.kind === 'dispatch') await this.ledger.record(claim.recordId, result);
+        return result;
       }
       // Two different situations behind one empty `resolve`, and only one of
       // them is an outcome. A gateway whose module is switched off is a

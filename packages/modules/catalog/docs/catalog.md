@@ -543,10 +543,13 @@ content and returns no warnings, as for imports and connectors.
 hands your `merge` the product's current `attributeValues` and stores what it
 returns, in one `product.update` entry; a key it leaves out is removed. Unlike
 the other entities, the catalog checks the result itself, with the rules of the
-admin edit: every changed key belongs to the product's attribute set
-(`400 VALIDATION_FAILED`), the set's required attributes keep a value, and
-neither a price (`400 PRICE_SET_IN_PRICE_BOOKS`) nor a Page Builder content
-attribute (`400 ATTRIBUTE_VALUE_REJECTED`) is accepted.
+admin edit: every changed key the product does not already hold belongs to its
+attribute set (`400 ATTRIBUTE_VALUE_REJECTED`), the set's required attributes
+keep a value (`400 ATTRIBUTE_VALUES_REQUIRED`), and neither a price
+(`400 PRICE_SET_IN_PRICE_BOOKS`) nor a Page Builder content attribute
+(`400 ATTRIBUTE_VALUE_REJECTED`) is accepted. A key the product already holds
+outside its set, such as one left behind when the attribute set was changed, may
+still be updated.
 
 **Scoped values.** `applyScopedValues` writes cells — a field at Global, a
 channel or a channel and language — exactly as the connector port always has:

@@ -120,5 +120,14 @@ export const contributions: AdminContributions = {
       weight: 200,
       requiredPermission: NEGOTIATION_READ_PERMISSION,
     }),
+    // `specs/207-new-quote-entry-points/` US2 — *New quote request* on the
+    // Organization's Sales tab. Weight 500: before `crm`'s Opportunities (600)
+    // and `projects`' Projects (650), the most frequent starting point first
+    // (research R-07). Gated on the code the create screen asks for, so the
+    // kit applies it and both presence axes before the chunk is fetched.
+    zoneComponent('organization.detail.sales', () => import('./zones/OrganizationNewQuoteRequest.js'), {
+      weight: 500,
+      requiredPermission: HANDLE_PERMISSION,
+    }),
   ],
 };

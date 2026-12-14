@@ -11,7 +11,6 @@
   // trap the two-config split exists to make unreachable.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "./dist",
     "noEmit": true,
     "types": ["node"]
   },

@@ -173,7 +173,7 @@ describe('RfqCreatePage opened with an origin', () => {
     expect(screen.queryByRole('link', { name: /rfq.list.title/ })).toBeNull();
   });
 
-  it.each(['https://evil.example/x', '//evil.example/x'])(
+  it.each(['https://evil.example/x', '//evil.example/x', '/\t/evil.example', '/\nfoo', '/\\evil'])(
     'does not follow a return address that leaves the application: %s',
     async (returnTo) => {
       renderPage({ returnTo });

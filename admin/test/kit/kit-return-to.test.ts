@@ -20,6 +20,23 @@ describe('readReturnTo', () => {
     },
   );
 
+  // A browser drops tabs and line breaks from a URL before it reads it, so
+  // `/\t/evil.example` is followed as `//evil.example` — another host. No
+  // control character and no whitespace is part of an address this
+  // application builds (its own are percent-encoded), so none is accepted.
+  it.each([
+    ['a tab after the slash, as sent', 'returnTo=%2F%09%2Fevil.example'],
+    ['a line break', 'returnTo=%2F%0Afoo'],
+    ['a carriage return before a second slash', 'returnTo=%2F%0D%2Fevil.example'],
+    ['a space', 'returnTo=%2Ffoo%20bar'],
+    ['a DEL', 'returnTo=%2Ffoo%7F'],
+    ['a NUL', 'returnTo=%2Ffoo%00'],
+    ['two slashes', 'returnTo=%2F%2Fevil'],
+    ['a slash and a backslash', 'returnTo=%2F%5Cevil'],
+  ])('refuses %s', (_label, query) => {
+    expect(readReturnTo(new URLSearchParams(query))).toBeNull();
+  });
+
   it('is null when the address names none', () => {
     expect(readReturnTo(new URLSearchParams('tab=x'))).toBeNull();
   });
@@ -41,5 +58,6 @@ describe('withReturnTo', () => {
 
   it('leaves the target alone for a return address it would refuse to read back', () => {
     expect(withReturnTo('/orders/1', 'https://evil.example/')).toBe('/orders/1');
+    expect(withReturnTo('/orders/1', '/\t/evil.example')).toBe('/orders/1');
   });
 });

@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/page-builder-core",
-  "version": "0.114.0",
+  "version": "0.115.0",
   "type": "module",
   "description": "Shared Page Builder primitives — responsive props, context filtering, and component definition helpers for CMS, email, and invoice builders.",
   "license": "MIT",
@@ -106,7 +106,7 @@
     "@types/react-dom": "^19.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vitest": "^4.1.12"
   }
 }

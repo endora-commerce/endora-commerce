@@ -10,7 +10,7 @@ import {
 import type {
   AdminActionView,
   GetAdminActionsResponse,
-  SupportedAdminLanguage,
+  TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { getAdminActions } from './api.js';
 
@@ -37,7 +37,8 @@ export interface AdminActionsContextValue {
 const AdminActionsContext = createContext<AdminActionsContextValue | null>(null);
 
 export interface AdminActionsProviderProps {
-  language: SupportedAdminLanguage;
+  /** The admin language — any enabled translation language (spec 206). */
+  language: TranslationLanguage;
   /** Optional pre-supplied response; tests use this to skip the boot fetch. */
   initial?: GetAdminActionsResponse;
   children: ReactNode;

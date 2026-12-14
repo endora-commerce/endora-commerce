@@ -3468,7 +3468,7 @@ export type CatalogProductCreateInput = Omit<CreateProductRequest, 'extensions'>
  * **Inputs and refusals are the admin route's**, as the platform's `HttpError`
  * with its `code` — `404 PRODUCT_NOT_FOUND` for an unknown, deleted or
  * malformed product id, `409 SKU_ALREADY_EXISTS`, `400 PRICE_SET_IN_PRICE_BOOKS`,
- * `400 VALIDATION_FAILED` for an attribute outside the product's set, and so on.
+ * `400 ATTRIBUTE_VALUE_REJECTED` for an attribute outside the product's set, and so on.
  * The inputs are not parsed again: a typed caller's input is the route body's
  * type, and the service holds the rules a schema does not.
  *
@@ -3538,9 +3538,11 @@ export interface CatalogProductCommandPort {
    * `product.update` Command with the admin `PATCH`'s entry (research R-19.2).
    *
    * **Unlike the other hosts, the owner validates what `merge` answers**, with the rules of the
-   * admin `PATCH`'s `attributeValues`: every changed key belongs to the product's attribute set
-   * (`400 VALIDATION_FAILED`), the set's required attributes keep a value, no price key
-   * (`400 PRICE_SET_IN_PRICE_BOOKS`) and no content attribute (`400 ATTRIBUTE_VALUE_REJECTED`).
+   * admin `PATCH`'s `attributeValues`: every changed key new to the product belongs to its
+   * attribute set (`400 ATTRIBUTE_VALUE_REJECTED`), the set's required attributes keep a value
+   * (`400 ATTRIBUTE_VALUES_REQUIRED`), no price key (`400 PRICE_SET_IN_PRICE_BOOKS`) and no
+   * content attribute (`400 ATTRIBUTE_VALUE_REJECTED`). A key the product already holds outside
+   * its set, such as one left behind by an attribute set swap, may still change.
    * `CustomFieldValuePort.validateAndMerge('product', …)` is not the validator: its `required`
    * rule spans every product attribute, not the product's set. A refusal `merge` throws
    * propagates unchanged and writes nothing.

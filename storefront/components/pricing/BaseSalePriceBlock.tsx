@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { DisplayMode } from '@endora-commerce/contracts';
 import type { PricingMoney } from '../../lib/api/pricing';
 import { formatMoney, grossUnitPriceFromNet } from '../../lib/i18n/money';
-import { tForLocale } from '../../lib/i18n/messages';
+import { tForLocale, type Translator } from '../../lib/i18n/messages';
 
 /**
  * Renders the customer-facing price block from a resolver-provided
@@ -59,8 +59,10 @@ export function BaseSalePriceBlock(props: {
   grossSuffix?: string;
   /** Optional copy for the net-tax tag. */
   netSuffix?: string;
+  /** A client parent's `useTranslator(locale)` (spec 206); the request's translator otherwise. */
+  t?: Translator;
 }): ReactNode {
-  const t = tForLocale(props.locale);
+  const t = props.t ?? tForLocale(props.locale);
   const {
     basePrice,
     salePrice = null,

@@ -7,6 +7,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { effectiveState, type AuditPort, type ModuleContext } from '@endora-commerce/platform/kernel';
 
+import { assertProductionMailTransport } from './production-transport.js';
 import { resolveSmtpUrlFromEnv } from './resolve-smtp-url.js';
 import { EmailBlockRendererRegistry } from './services/email-block-renderer-registry.js';
 import { ConsoleMailer } from './services/mailer.js';
@@ -78,6 +79,10 @@ export interface EmailCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  // Issue #1393 — a production instance with no mail transport does not boot,
+  // rather than delivering every message to the log.
+  assertProductionMailTransport();
+
   ctx.di.register({
     emailSmtpUrl: ctx.asFunction((): string | null => resolveSmtpUrlFromEnv()).singleton(),
 

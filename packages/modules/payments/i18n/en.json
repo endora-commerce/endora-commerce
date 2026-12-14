@@ -8,6 +8,8 @@
   "errors.PAYMENT_ALREADY_PAID.mark_failed": "Payment {paymentId} is already paid, so it cannot be marked as failed.",
   "errors.PAYMENT_REFUNDED": "This payment has been refunded, so it cannot be retried.",
   "errors.PAYMENT_SETTLED_OUT_OF_BAND": "This order is settled outside the payment gateway, so there is nothing to retry.",
+  "errors.PAYMENT_REFUND_EXCEEDS_REMAINING": "The refund of {requested} {currency} is more than the {maximum} {currency} this payment can still refund.",
+  "errors.PAYMENT_REFUND_AMOUNT_CHANGED": "A refund of {recorded} {currency} was already requested, so it cannot be retried with {requested} {currency}. Retry it with the same amount.",
   "settingGroups.payments.name": "Payments",
   "settingLabels.payments.enabled.name": "Payments enabled",
   "transactionalEmails.payment_status_changed.name": "Payment status changed",

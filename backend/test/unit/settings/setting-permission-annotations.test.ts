@@ -13,7 +13,9 @@ import { manifest as googleAnalytics } from '../../../../packages/modules/google
 import { manifest as invoiceLedger } from '../../../../packages/modules/invoice_ledger/src/manifest.js';
 import { manifest as linkedinAds } from '../../../../packages/modules/linkedin_ads/src/manifest.js';
 import { manifest as newsletter } from '../../../../packages/modules/newsletter/src/manifest.js';
+import { manifest as organizations } from '../../../../packages/modules/organizations/src/manifest.js';
 import { manifest as priceLists } from '../../../../packages/modules/price_lists/src/manifest.js';
+import { manifest as promptActions } from '../../../../packages/modules/prompt_actions/src/manifest.js';
 import { manifest as search } from '../../../../packages/modules/search/src/manifest.js';
 import { manifest as tasks } from '../../../../packages/modules/tasks/src/manifest.js';
 import { manifest as transactionalEmails } from '../../../../packages/modules/transactional_emails/src/manifest.js';
@@ -54,6 +56,8 @@ const EXPECTED: ReadonlyArray<
   [googleAnalytics, 'google_analytics.server_side_api_secret', 'google_analytics:read', 'google_analytics:write'],
   [linkedinAds, 'linkedin_ads.access_token', 'linkedin_ads:read', 'linkedin_ads:write'],
   [newsletter, 'newsletter.email_credentials', 'newsletter:read', 'newsletter:write'],
+  [organizations, 'organizations.registration.gus_credentials', 'customers:read', 'customers:manage'],
+  [promptActions, 'prompt_actions.llm_credentials', 'prompt_actions:configure', 'prompt_actions:configure'],
 ];
 
 describe("settings manifests declare their owning module's permissions", () => {

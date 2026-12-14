@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { calendarDateSchema, isoDateTimeSchema, uuidSchema } from './common.js';
-import type { SupportedLanguage } from './platform-language.js';
+import type { TranslationLanguage } from './platform-language.js';
 
 /**
  * Custom Fields Layer (feature 055) — entity-agnostic runtime custom fields
@@ -979,7 +979,7 @@ export interface CustomFieldValuePort {
     entityType: SupportedEntityType,
     values: Record<string, unknown> | undefined,
     surface: CustomFieldInputSurface,
-    language?: SupportedLanguage,
+    language?: TranslationLanguage,
   ): Promise<Record<string, unknown>>;
   /**
    * A BUYER's edit of an EXISTING record's values on an account surface
@@ -1009,7 +1009,7 @@ export interface CustomFieldValuePort {
     currentBag: Record<string, unknown>,
     patch: Record<string, unknown> | undefined,
     surface: CustomFieldInputSurface,
-    language?: SupportedLanguage,
+    language?: TranslationLanguage,
   ): Promise<Record<string, unknown>>;
   /**
    * A record's custom fields as its BUYER reads them: every live

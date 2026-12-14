@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { tForLocale } from '../../lib/i18n/messages';
 import { richText } from '../../lib/account/labels';
 import { accessConfirmDialog } from './AccessConfirmDialog';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * "Remove" control for a row of `/organization/members` (issue #1178). Removing
@@ -31,10 +31,11 @@ export function RemoveMemberButton({
   triggerClassName?: string;
   removeAction: (formData: FormData) => void | Promise<void>;
 }): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const [failed, setFailed] = useState(false);
 
   return accessConfirmDialog({
+    t,
     locale,
     triggerClassName,
     field: { name: 'memberId', value: memberId },

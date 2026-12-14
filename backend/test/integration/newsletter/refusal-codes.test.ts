@@ -124,6 +124,8 @@ describe('newsletter refusals carry their own code and sentence (issue #626)', (
             async (request) => {
               const service = new NewsletterCampaignService({
                 emFactory: () => h.em(),
+                // Refused before any write: the version and provider checks come first.
+                commandBus: undefined as never,
                 audience: undefined as never,
                 dispatch: undefined as never,
                 content: undefined as never,

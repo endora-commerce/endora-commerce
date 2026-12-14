@@ -5,7 +5,7 @@ import type {
   QuoteRequestLineRecord,
   QuoteRequestReadPort,
   QuoteRequestRecord,
-  SupportedLanguage,
+  TranslationLanguage,
   WithEntityExtensions,
 } from '@endora-commerce/contracts';
 import { OPEN_QUOTE_REQUEST_STATUSES, isUuidShape } from '@endora-commerce/contracts';
@@ -44,7 +44,7 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
   ) {}
 
   /** Issue #455 — a status by this module's own name for it, in `language`. */
-  statusName(status: string, language: SupportedLanguage): Promise<string> {
+  statusName(status: string, language: TranslationLanguage): Promise<string> {
     return quoteRequestStatusName(this.translate, status, language);
   }
 

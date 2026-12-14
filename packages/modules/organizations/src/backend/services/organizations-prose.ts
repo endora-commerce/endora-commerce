@@ -1,4 +1,4 @@
-import type { SupportedLanguage, TranslateOptions } from '@endora-commerce/contracts';
+import type { TranslationLanguage, TranslateOptions } from '@endora-commerce/contracts';
 
 /**
  * The prose this module's backend composes for a reader whose language it
@@ -52,7 +52,7 @@ export type ProseParams = Record<string, string | number>;
  */
 export type OrganizationsTranslate = (
   key: string,
-  language: SupportedLanguage,
+  language: TranslationLanguage,
   params?: ProseParams,
   options?: TranslateOptions,
 ) => Promise<string>;
@@ -65,7 +65,7 @@ export type OrganizationsTranslate = (
 export async function organizationsProse(
   translate: OrganizationsTranslate | undefined,
   key: OrganizationsProseKey,
-  language: SupportedLanguage,
+  language: TranslationLanguage,
   params?: ProseParams,
   options?: TranslateOptions,
 ): Promise<string> {

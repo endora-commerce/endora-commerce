@@ -228,6 +228,11 @@ integrators).**
 >
 > *Narrowed during WP-2:* `request.responseLanguage()` still answers a shipped language, because the
 > modules reading it pick labels from their own records; widening it is #2437.
+>
+> *Widened by #2437:* `request.responseLanguage()` answers any enabled translation language, and the
+> last sentence of B-2 in the 0.115.0 notes now names what is still English or Polish. Those sites
+> carry an explicit wrapper; `git grep -n 'supportedLanguageOf(await request.responseLanguage())'`
+> lists what remains, and #2437 tracks it.
 
 **B-3 — Admin kit language types widen (WP-5, module and overlay authors).**
 

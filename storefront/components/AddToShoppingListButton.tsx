@@ -14,9 +14,9 @@ import {
   type ShoppingListOption,
 } from '../lib/actions/shoppingList';
 import { useLocalizedPath, useUrlLanguageState } from '../lib/i18n/localized-link';
-import { tForLocale } from '../lib/i18n/messages';
 import { shoppingListDisplayName } from '../lib/shopping-list-name';
 import { format } from '../lib/i18n/format';
+import { useTranslator } from '../lib/i18n/translation-overrides';
 
 /**
  * Heart toggle for the customer's default shopping list. A first click adds the
@@ -54,7 +54,7 @@ export function AddToShoppingListButton(props: {
   locale?: string;
 }): ReactNode {
   const urlLanguage = useUrlLanguageState();
-  const t = tForLocale(props.locale ?? urlLanguage.current);
+  const t = useTranslator(props.locale ?? urlLanguage.current);
   const [state, setState] = useState<'idle' | 'busy' | 'error'>('idle');
   /** Whether this product is currently in the customer's default list. */
   const localize = useLocalizedPath();

@@ -165,11 +165,15 @@ export function registerModule(ctx: ModuleContext): void {
      * The delivery consumer: HMAC signing, retries and the
      * `webhook_deliveries` bookkeeping (T143a).
      *
-     * A registration rather than a `new` inside the route body, so it carries
-     * a **disposer** exactly as the queue does — a composition that disposes
-     * its container drains the worker before the Redis sockets go, which is
-     * what the graceful shutdown in `composition.ts` used to spell by hand.
-     * Nothing resolves it unless `webhooksRunWorkers` is true, and a
+     * The drain is not this registration's job: `ctx.worker` puts the worker
+     * on the composition's list, and the composition closes it on
+     * `app.close()` and again at the start of `dispose()`, while the container
+     * still resolves — an in-flight job's `recordDelivery` goes through this
+     * module's gated port, which no longer resolves once the container is
+     * disposing (issue #2408). The **disposer** stays as a backstop, so a
+     * composition that disposes its container without either still closes the
+     * worker before the Redis sockets go; `close()` on a closed worker is a
+     * no-op. Nothing resolves it unless `webhooksRunWorkers` is true, and a
      * registration nobody resolves is never constructed, so a composition that
      * runs no consumer pays nothing for this.
      */

@@ -5,7 +5,6 @@
     "jsx": "react-jsx",
     "noEmit": true,
     "types": ["vite/client", "react"],
-    "baseUrl": ".",
     "paths": {
       "@endora-commerce/contracts": ["../packages/contracts/src/index.ts"],
       "@endora-commerce/contracts/*": ["../packages/contracts/src/*"],

@@ -1,6 +1,17 @@
 {
   "extends": "@docusaurus/tsconfig",
   "compilerOptions": {
-    "baseUrl": "."
+    // `@docusaurus/tsconfig` (3.10.2, the latest) still sets `baseUrl`, which
+    // TypeScript 6 deprecates (TS5101). `null` unsets the inherited value, and
+    // `@site/*` is restated here because without a `baseUrl` a `paths` target is
+    // resolved against the file that declares it — this one, so `./*` is `docs/`.
+    "baseUrl": null,
+    "paths": {
+      "@site/*": ["./*"]
+    },
+    // TypeScript 6 turns `strict` on by default. This program never ran strict:
+    // the shared configuration does not set it and this member installs no
+    // `@types/react`. Stated so the upgrade does not change what is checked here.
+    "strict": false
   }
 }

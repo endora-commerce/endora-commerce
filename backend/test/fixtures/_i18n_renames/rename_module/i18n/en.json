@@ -1,0 +1,8 @@
+{
+  "old.title": "Order",
+  "old.count.one": "{count} line",
+  "old.count.other": "{count} lines",
+  "old.gone": "Removed in the next version",
+  "old.taken": "Taken",
+  "taken.target": "Target"
+}

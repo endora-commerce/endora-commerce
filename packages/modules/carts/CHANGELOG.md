@@ -1,5 +1,122 @@
 # @endora-commerce/mod-carts
 
+## 0.115.0
+
+### Minor Changes
+
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+### Patch Changes
+
+- b752e4d: The admin carts list shows each cart's item count under its total, in the table and on the phone card; it was declared as the total column's secondary line, which the shared table never draws on a column that is not primary (issue #1402).
+- 96f664f: Translation keys follow the one plural-group spelling: a base key with `<key>.other` and at least
+  one other CLDR category, `<key>.one`, `<key>.few`, … (a lone `<key>.other`, such as an enum label, is
+  an ordinary message) (`specs/206-module-translation-overrides/`, WP-1). An overlay that overrides one of
+  these keys must rename it too:
+
+  - `mod-carts`: `minicart.item_count_one` / `_other` → `minicart.item_count.one` / `.other`.
+  - `mod-product-feeds`: `builder.needsAttention` → `builder.needsAttention.other`; the template
+    builder's attention bar reads the new key.
+  - `mod-pwa`: `push.queued`, which nothing read, is removed; `push.queued.one` … `.other` are
+    unchanged.
+
+- a31752e: An organization cart's approval covers the lines (product, variant, quantity, unit price) and the payer it was approved with. Replacing the lines through `cartWritePort.replaceItemsForCustomer` (a reorder, an accepted quote), merging guest lines in at sign-in, choosing, clearing or resetting the payer, and storing a moved price after a placement refusal now send an approved cart back to pending approval, and a submitted one back to its buyer, as a line edit already did. The approval stores a fingerprint of the cart's contents in the new `carts.approved_contents_fingerprint` column; `cartPlacementApplyPort.awaitsApproval` takes an optional second `EntityManager` argument and an optional `cart.id`, and answers an approved basket whose contents no longer match as awaiting approval. The migration sends every approved cart that can still be ordered and has no recorded contents back to pending approval.
+- Updated dependencies [e8de3cb]
+- Updated dependencies [b752e4d]
+- Updated dependencies [4115dc6]
+- Updated dependencies [c1d7c84]
+- Updated dependencies [18d8d1f]
+- Updated dependencies [65c17f8]
+- Updated dependencies [00c9f87]
+- Updated dependencies [902205c]
+- Updated dependencies [902205c]
+- Updated dependencies [ab3b096]
+- Updated dependencies [9aa4a71]
+- Updated dependencies [c2fd547]
+- Updated dependencies [a588bca]
+- Updated dependencies [4c7775c]
+- Updated dependencies [8bba200]
+- Updated dependencies [a7bac1e]
+- Updated dependencies [b0e5b36]
+- Updated dependencies [0fa4833]
+- Updated dependencies [4b64e71]
+- Updated dependencies [e417e92]
+- Updated dependencies [6aae166]
+- Updated dependencies [227b229]
+- Updated dependencies [8e24692]
+- Updated dependencies [b259bef]
+- Updated dependencies [898c25b]
+- Updated dependencies [633dad8]
+- Updated dependencies [8fba6df]
+- Updated dependencies [85549e7]
+- Updated dependencies [96f664f]
+- Updated dependencies [02d7930]
+- Updated dependencies [77f973e]
+- Updated dependencies [87fe1f4]
+- Updated dependencies [1474442]
+- Updated dependencies [a1a36de]
+- Updated dependencies [20892fb]
+- Updated dependencies [47aeda4]
+- Updated dependencies [23af52e]
+- Updated dependencies [1c7c958]
+- Updated dependencies [3cf4582]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b921632]
+- Updated dependencies [8099ebb]
+- Updated dependencies [427d4e2]
+- Updated dependencies [c06ba24]
+- Updated dependencies [3f63dbd]
+- Updated dependencies [edfc1fc]
+- Updated dependencies [3519a41]
+- Updated dependencies [e8e4564]
+- Updated dependencies [b49f22b]
+- Updated dependencies [299bc90]
+- Updated dependencies [28d99dc]
+- Updated dependencies [50b79e4]
+- Updated dependencies [5c4e3d0]
+- Updated dependencies [b49f22b]
+- Updated dependencies [bfba6eb]
+- Updated dependencies [8b26dd1]
+- Updated dependencies [19d9ab3]
+- Updated dependencies [19d9ab3]
+- Updated dependencies [3828263]
+- Updated dependencies [844253e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [9e7f36e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [17bb992]
+- Updated dependencies [ecb5878]
+- Updated dependencies [ecb5878]
+- Updated dependencies [b375985]
+- Updated dependencies [55de05f]
+- Updated dependencies [c68fde0]
+- Updated dependencies [120680d]
+- Updated dependencies [120680d]
+- Updated dependencies [9b4c362]
+- Updated dependencies [8a57286]
+- Updated dependencies [24b69c8]
+- Updated dependencies [c68fde0]
+- Updated dependencies [908ecfc]
+- Updated dependencies [744dcbd]
+  - @endora-commerce/contracts@0.115.0
+  - @endora-commerce/admin-kit@0.115.0
+  - @endora-commerce/platform@0.115.0
+  - @endora-commerce/email-components@0.115.0
+
 ## 0.114.0
 
 ### Patch Changes

@@ -1,8 +1,8 @@
-import { useContext, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Save } from 'lucide-react';
 import { StickyFormActions } from '@endora-commerce/admin-kit/components';
 import { Button, InlineStatus, type InlineStatusProps } from '@endora-commerce/admin-kit/ui';
-import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 
 /**
  * Issue #717 — the product editor's one primary action, rendered once, in the scope bar's
@@ -33,7 +33,7 @@ export interface ProductEditorSaveActionProps {
 export function ProductEditorSaveAction(props: ProductEditorSaveActionProps): ReactNode {
   const { stagedCount, saving, ready, scopeWords, status, onSave } = props;
   const t = useTranslation('catalog');
-  const adminLanguage = useContext(AppLanguageContext)?.language ?? 'en';
+  const { tPlural } = useTranslationContext();
   const inert = stagedCount === 0 || saving || !ready;
   return (
     <StickyFormActions>
@@ -66,9 +66,7 @@ export function ProductEditorSaveAction(props: ProductEditorSaveActionProps): Re
           {saving
             ? t('productEditor.save.saving')
             : stagedCount > 0
-              ? t(`productEditor.save.actionCount.${new Intl.PluralRules(adminLanguage).select(stagedCount)}`, {
-                  count: String(stagedCount),
-                })
+              ? tPlural('catalog', 'productEditor.save.actionCount', stagedCount)
               : t('productEditor.save.action')}{' '}
           <span className="sr-only">{t('productEditor.save.atScope', { scope: scopeWords })}</span>
         </Button>

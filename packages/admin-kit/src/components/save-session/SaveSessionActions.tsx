@@ -39,7 +39,7 @@ export function SaveSessionActions({
   describedBy,
 }: SaveSessionActionsProps): ReactNode {
   const t = useTranslation('core');
-  const { language } = useTranslationContext();
+  const { tPlural } = useTranslationContext();
   const session = useSaveSession();
   const noteId = useId();
   if (!canSave && !session.hasWritableParticipant) return null;
@@ -49,7 +49,7 @@ export function SaveSessionActions({
   const label = busy
     ? t('saveSession.action.saving')
     : total > 0
-      ? t(`saveSession.action.count.${new Intl.PluralRules(language).select(total)}`, { count: String(total) })
+      ? tPlural('core', 'saveSession.action.count', total)
       : t('saveSession.action.save');
   return (
     <StickyFormActions>

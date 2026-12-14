@@ -135,7 +135,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
       objectType: 'category',
       // The run, not a row: a bulk command's `objectId` is the operation id.
       objectId: randomUUID(),
-      run: async ({ em }) => {
+      run: async ({ em, actor }) => {
         const existing = await em.find(Category, {});
         const bySlug = new Map(existing.map((category) => [category.slug, category]));
 
@@ -186,6 +186,22 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         }
         await em.flush();
 
+        // Issue #2428 — bound on this `em`, inside the run, as `category.create`
+        // does: the membership writer enlists in the open transaction, so a
+        // bind that fails rolls the whole import back and a retry creates and
+        // binds again. An existing category the file names is bound too when it
+        // is in no channel (a category an earlier, post-commit bind missed);
+        // `bindToDefaultIfEmpty` leaves one that has a channel as it is.
+        if (this.salesChannelMembership) {
+          const touched = [...new Set(rows.map((row) => bySlug.get(row.slug)?.id).filter((id): id is string => !!id))];
+          for (const id of touched) {
+            await this.salesChannelMembership.bindToDefaultIfEmpty('category', id, {
+              em,
+              actorAdminUserId: actor.actorAdminUserId,
+            });
+          }
+        }
+
         return {
           result: { report: { imported: rows.length, errors: [] }, createdIds },
           after: { rows: rows.length, created: createdIds.length, updated: rows.length - createdIds.length },
@@ -193,13 +209,6 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
       },
     });
 
-    // After commit, like the interactive create — a membership row for a
-    // category the transaction rolled back would point at nothing.
-    if (this.salesChannelMembership) {
-      for (const id of outcome.createdIds) {
-        await this.salesChannelMembership.bindToDefaultIfEmpty('category', id);
-      }
-    }
     return outcome.report;
   }
 

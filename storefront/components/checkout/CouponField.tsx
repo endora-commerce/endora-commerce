@@ -8,8 +8,8 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { tForLocale } from '../../lib/i18n/messages';
 import { Spinner } from './PlaceOrderButton';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * Checkout coupon control (feature 036, US3). The code is applied to the **cart** (the source
@@ -79,7 +79,7 @@ const STATUS_ID = 'couponCode-status';
 const ERROR_ID = 'couponCode-error';
 
 export function CouponField({ applied, locale }: CouponFieldProps): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const { state, pending } = useContext(CouponContext);
   const [pressed, setPressed] = useState<'apply' | 'remove' | null>(null);
   const error = state?.outcome === 'rejected' ? state.message : null;

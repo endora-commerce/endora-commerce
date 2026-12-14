@@ -1,5 +1,224 @@
 # @endora-commerce/mod-catalog
 
+## 0.115.0
+
+### Minor Changes
+
+- 00c9f87: A tab other modules add to the product editor can join the editor's one Save
+  (`specs/197-universal-record-tabs/`, WP-12, layer 2a). A contributed panel that does not take part
+  behaves as before.
+
+  - The panel receives the editor's `saveSession` beside `productId`, `productType` and `scope`. A
+    participant it registers with `useSaveParticipant` is counted in the editor's Save, unsaved-change
+    count and guard. Its write runs after the product's own write.
+  - The tab shows the unsaved marker (a dot, and "unsaved changes" in its accessible name) while its
+    participant holds a change.
+  - In the save summary, **Show** for that participant opens its tab and focuses the first invalid
+    field.
+  - **Reload** after a version conflict discards the participant's change with the rest, and the
+    open panel remounts and reads its values again.
+
+- 902205c: A tab other modules add to the product editor can declare the editor scopes it supports
+  (`specs/197-universal-record-tabs/`, WP-13, layer 2b). A tab that declares none renders at every
+  scope with the scope in its props, as before.
+
+  - Outside a tab's declared `scopes`, the tab stays in the strip and its body is the editor's
+    global-only notice: "This tab is not available at {scope}.", in English and Polish. An operator
+    who may write also gets **Edit at Global**. The panel is not mounted.
+  - New translation key `productEditor.contributedTab.notAtScope`.
+
+- 307ea3c: The product editor draws tabs other modules contribute to `product.editor.tabs`
+  (`specs/197-universal-record-tabs/`, WP-3). With no contribution the editor's tabs, their order and
+  their behaviour are unchanged.
+
+  - Contributed tabs follow the editor's last tab (SEO), ordered by weight, then module id, each with
+    its label, count and `data-module="<module>"`. Their panels receive `productId`, `productType`
+    and the editor `scope`, render at every scope, and save their own data immediately: the editor's
+    one Save, its unsaved count and its guard do not include them.
+  - `?tab=<id>` selects a contributed tab on first paint and keeps `?scope=` and the other
+    parameters; selecting one replaces the history entry. An id nobody may see now (module off on
+    either axis, permission missing, `match` disagreeing) opens Details and leaves the address alone.
+  - The create form offers no contributed tab.
+
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+- 5c4e3d0: **A comparison product carries its base image's asset id.** `comparisonProductSummarySchema` gains `primaryAssetId` (uuid, nullable, optional): the assets-library id behind `primaryAssetUrl`, `null` with it. `CatalogGalleryPort` gains `baseImages(productIds, channelId, languageCode?)`, answering `Map<productId, CatalogBaseImage | null>` with `{ assetId, url }` — the same holder and the same one entry per requested id as `baseImageUrls`, which `catalog` now answers from it.
+
+### Patch Changes
+
+- ea0a637: Linking a missing or hidden main image now answers `404 ASSET_NOT_FOUND` with `details.assetId`, matching `assets_library` and Page Builder content refusals instead of a bare `NOT_FOUND`.
+- 09a6cd6: The product editor keeps the navigation state it was opened with (for example the product list it came from) when a tab is selected, when a missing field opens its tab at the same scope, and on every other in-place address change: scope, Scope map, a retired tab alias (spec 197 RT12).
+- bd6b5ee: Each module's documentation page now says that other modules may add tabs to its record screen,
+  names the record-tab zone (`product.editor.tabs`, `order.detail.tabs`, `organization.detail.tabs`,
+  `customer.detail.tabs`, `quote_request.detail.tabs`, `project.detail.tabs`, `task.detail.tabs`),
+  what the zone hands a contribution and where contributed tabs go, and points to the _Admin record
+  tabs_ guide (`specs/197-universal-record-tabs/`, WP-10). The Projects page no longer says a project
+  takes no contributed tab. Documentation only; no code changes.
+- 9123465: The product editor renders a contributed record tab inside the product's declared form, so a
+  module's slot fields anchored to its own tab render there with `ContributedTabFields`
+  (`specs/197-universal-record-tabs/` WP-14, FR-050 – FR-052), and a refusal of such a field, or
+  Show on the host part, opens that tab and focuses the field.
+- e417e92: Categories announce their creation and deletion. The category create (the admin `POST …/categories` and `catalogCategoryCommandPort.create`) emits `category.created.v1`, and the category delete (the admin `DELETE …/categories/:id` and `catalogCategoryCommandPort.delete`) emits `category.deleted.v1`, each on commit with the category id as `categoryId`. Their payload schemas are the new `categoryCreatedEventSchema` and `categoryDeletedEventSchema` (types `CategoryCreatedEvent`, `CategoryDeletedEvent`) in `@endora-commerce/contracts`. Both events flush the storefront's `catalog:categories` cache, so a created or deleted category reaches the navigation at once; on `category.deleted.v1`, `mod-search` re-indexes the products of the deleted category (issue #1971).
+
+  `CatalogCategoryReadPort.listAssignmentsForProducts(ids, { activeOnly: true })` now also leaves out assignments to a soft-deleted category, so a re-indexed product no longer carries a deleted category's slug.
+
+  A new category is bound to the default sales channel inside the create's own transaction rather than after it commits: a create that fails leaves no category, no channel membership and no record of the membership in the change history, and repeating it with the same slug succeeds instead of answering `409 CATEGORY_SLUG_TAKEN` (issue #1970).
+
+  Scoped product writes (`catalogProductCommandPort.applyScopedValues`, the admin scoped-values save, the product scopes write, URL-key writes and the completeness gate) issue their reads on the transaction's connection one at a time instead of concurrently, so they no longer depend on the database driver to queue statements that share one connection; pg 8.20 warns about concurrent queries on one client and pg 9 refuses them (issue #1634).
+
+- b259bef: The documentation of `CatalogProductCommandPort` in `@endora-commerce/contracts` and the catalog module's integration page now name the codes `setCustomFieldValues` (and the admin product `PATCH` with `attributeValues`) actually refuses with: a key outside the product's attribute set is `400 ATTRIBUTE_VALUE_REJECTED`, not `400 VALIDATION_FAILED`, and a merge that drops a required attribute of the set is `400 ATTRIBUTE_VALUES_REQUIRED`. They also state that only a key new to the product is held to its attribute set: a key the product already holds outside the set, such as one left behind by an attribute set swap, may still change. Behaviour is unchanged; a caller that matched `VALIDATION_FAILED` for an attribute outside the set never saw it and should match `ATTRIBUTE_VALUE_REJECTED` (issue #1989).
+- 87fe1f4: Counted sentences in these modules' admin screens select their plural form through the admin kit's
+  `tPlural` (`specs/206-module-translation-overrides/`, WP-5): an admin language without the group
+  reads the whole English group, with English rules, instead of an English form picked by its own
+  rules. `quote_requests`' internal `translatePlural` helper and its `shareConfirmMessage(t, input)`
+  signature change: `shareConfirmMessage(t, plural, input)` takes the kit's `tPlural` bound to
+  `quote_requests`. Neither is exported from the package.
+
+  `@endora-commerce/mod-admin-search`, `@endora-commerce/mod-admin-users` and
+  `@endora-commerce/mod-settings` take any admin language: `admin_search`'s screens ask its endpoints
+  in the admin language, and the permission and setting label
+  resolvers accept a `TranslationLanguage`.
+
+- 1474442: Backend consumers of operator-edited translations (`specs/206-module-translation-overrides/`, WP-6).
+
+  - `contracts`: `GetAdminActionsQuerySchema`, the palette reply's `meta.language`,
+    `AdminSearchCapabilityQuerySchema`, `AdminSearchQuerySchema` and
+    `AdminSearchProviderQuery.language` take a `TranslationLanguage` instead of `'en' | 'pl'`. A
+    global-search provider that switches on the two values must handle any language code.
+  - `contracts`: `TranslationsChangedEventPayloadSchema` gains a second shape, `{ scope: 'all' }`, with
+    no `language` and no `surface`; a consumer narrows on `scope` before reading them.
+  - `mod-i18n`: every full drop of the translation snapshots — a subscriber reconnect, an unreadable
+    message, a reset after a reconcile — announces `i18n.translations.changed` with `scope: 'all'`.
+  - `platform`: `isEnabledTranslationLanguage(code)` on `./kernel` — whether a route may answer in a
+    language code; the rule the `_i18n` bundle route applies to `?language=`.
+  - `mod-admin-actions`: `GET /api/v1/admin/admin-actions` accepts any enabled translation language
+    (400 for one that is not enabled). The palette asks for instance wording and, on
+    `i18n.translations.changed` with `scope: 'instance'`, drops the snapshots of that language — every
+    language's for English — and everything on `scope: 'all'`; channel and storefront changes leave it
+    alone. A palette built while a change arrived is not kept, and a snapshot expires after five
+    minutes (`ADMIN_ACTIONS_CACHE_TTL_MS`).
+  - `mod-admin-search`: the capability, search and configuration routes accept any enabled translation
+    language and hand it to providers.
+  - `mod-cms`: the contact-form e-mail looks its sentences up with `translateRich` and renders them
+    with the contracts' `renderHtml` (HTML part) and `renderPlain` (text part and subject), at
+    instance scope: it is addressed to the shop's recipients.
+  - `mod-customer-notifications`: an entry is worded for the reader's resolved channel.
+  - `mod-forms`: the confirmation e-mail is worded for the entry's channel, the shop notification at
+    instance scope; the notification dispatch's `translate` dependency takes the channel as a fourth
+    argument.
+  - `mod-pwa`: an order status push is worded for the channel it is sent on.
+  - `mod-quote-requests`: a quote push is worded for the request's channel, or for the system default
+    channel of a request raised with none.
+  - `mod-organizations`: the new-registration e-mail to the shop's recipients asks for instance
+    wording (it is sent inside the buyer's registration request); `organizationsProse` and
+    `OrganizationsTranslate` take optional translate options. An invitation's role label is worded for
+    the channel the invitation is for (its accept link's), also when an operator invites.
+  - `mod-orders`: the in-code order confirmation is worded for the order's channel;
+    `ordersProseTable` and `OrdersTranslate` take optional translate options.
+  - `mod-catalog`, `mod-crm`, `mod-customers`, `mod-organizations`, `mod-projects`, `mod-tasks`: their
+    global-search providers take any translation language.
+
+- 46c651a: The category edit panel on wide screens is sized to the admin content area, so its last fields stay on screen while it is sticky (issue #2295).
+- aeb4dac: The carousels' **Scroll end** and **Last slide at place** fields have English and Polish labels. The CMS module guide describes them, with its Polish page.
+- fe9af2b: A category import now binds each category it creates to the default sales channel inside the import itself, as a single create does. If one bind fails, no row of the file is applied, and a retry creates and binds every category again. A re-import also binds an existing category the file names when that category is in no sales channel. A `category.deleted.v1` event whose payload does not match its schema is now logged by `search` under the event name, with the reasons, instead of being dropped without a trace.
+- 48b4f15: The module hands its admin routes `deferRequireAdmin(() => cradle.requireAdmin)` (and `deferRequireAdminAny` where it uses the any-of guard) instead of a bare forwarding closure, so every admin route it registers carries a marked admin guard and passes the platform's registration check. Behaviour is unchanged. `admin_users` also declares `config: { adminGuard: 'none' }` on `POST /api/v1/admin/impersonation/end`, which authenticates the request from its cookies.
+- c68fde0: `%` and `_` in a search text are matched as characters in the storefront catalogue listing, the quick-order product search and the admin lists of products, orders, returns, customer accounts, organizations, administrators, stock, CMS pages, blog posts and tags, newsletter subscribers, assets and taxonomy nodes. `@endora-commerce/contracts` exports `escapeLikePattern(text)`, which escapes `\`, `%` and `_` with PostgreSQL's default `\` escape so the pattern can be bound as a parameter, `$like` / `$ilike` included. `CustomerAccountAdminSearchCriteria.q` is now matched literally with or without `qFields`.
+- Updated dependencies [e8de3cb]
+- Updated dependencies [b752e4d]
+- Updated dependencies [4115dc6]
+- Updated dependencies [c1d7c84]
+- Updated dependencies [18d8d1f]
+- Updated dependencies [65c17f8]
+- Updated dependencies [00c9f87]
+- Updated dependencies [902205c]
+- Updated dependencies [902205c]
+- Updated dependencies [ab3b096]
+- Updated dependencies [9aa4a71]
+- Updated dependencies [1451b5c]
+- Updated dependencies [c2fd547]
+- Updated dependencies [a588bca]
+- Updated dependencies [4c7775c]
+- Updated dependencies [8bba200]
+- Updated dependencies [a7bac1e]
+- Updated dependencies [b0e5b36]
+- Updated dependencies [0fa4833]
+- Updated dependencies [4b64e71]
+- Updated dependencies [e417e92]
+- Updated dependencies [6aae166]
+- Updated dependencies [227b229]
+- Updated dependencies [8e24692]
+- Updated dependencies [b259bef]
+- Updated dependencies [898c25b]
+- Updated dependencies [633dad8]
+- Updated dependencies [8fba6df]
+- Updated dependencies [85549e7]
+- Updated dependencies [96f664f]
+- Updated dependencies [02d7930]
+- Updated dependencies [77f973e]
+- Updated dependencies [87fe1f4]
+- Updated dependencies [1474442]
+- Updated dependencies [a1a36de]
+- Updated dependencies [20892fb]
+- Updated dependencies [47aeda4]
+- Updated dependencies [23af52e]
+- Updated dependencies [1c7c958]
+- Updated dependencies [3cf4582]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b921632]
+- Updated dependencies [8099ebb]
+- Updated dependencies [427d4e2]
+- Updated dependencies [c06ba24]
+- Updated dependencies [3f63dbd]
+- Updated dependencies [edfc1fc]
+- Updated dependencies [3519a41]
+- Updated dependencies [e8e4564]
+- Updated dependencies [b49f22b]
+- Updated dependencies [299bc90]
+- Updated dependencies [28d99dc]
+- Updated dependencies [50b79e4]
+- Updated dependencies [5c4e3d0]
+- Updated dependencies [b49f22b]
+- Updated dependencies [bfba6eb]
+- Updated dependencies [8b26dd1]
+- Updated dependencies [3828263]
+- Updated dependencies [844253e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [9e7f36e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [17bb992]
+- Updated dependencies [ecb5878]
+- Updated dependencies [ecb5878]
+- Updated dependencies [b375985]
+- Updated dependencies [55de05f]
+- Updated dependencies [c68fde0]
+- Updated dependencies [120680d]
+- Updated dependencies [120680d]
+- Updated dependencies [9b4c362]
+- Updated dependencies [8a57286]
+- Updated dependencies [24b69c8]
+- Updated dependencies [c68fde0]
+- Updated dependencies [908ecfc]
+- Updated dependencies [744dcbd]
+  - @endora-commerce/contracts@0.115.0
+  - @endora-commerce/admin-kit@0.115.0
+  - @endora-commerce/mod-custom-fields@0.115.0
+  - @endora-commerce/platform@0.115.0
+  - @endora-commerce/page-builder-core@0.115.0
+
 ## 0.114.0
 
 ### Minor Changes

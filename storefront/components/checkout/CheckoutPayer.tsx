@@ -3,10 +3,10 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CheckoutPayer } from '@endora-commerce/contracts';
 import type { PaymentMethodSummary } from '../../lib/api/methods';
-import { tForLocale } from '../../lib/i18n/messages';
 import { formatMoney } from '../../lib/i18n/money';
 import { format } from '../../lib/i18n/format';
 import { PaymentMethods } from './PaymentMethods';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * `specs/182-related-payers/` (FR-060, FR-061, FR-066) — the checkout's *Paid by* choice.
@@ -68,7 +68,7 @@ export function PayerSelector({
   organizationName?: string | null;
 }): ReactNode {
   const state = useContext(CheckoutPayerContext);
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   if (!state || state.payers.length === 0) return null;
   if (state.fixed && state.selected) {
     return (
@@ -109,7 +109,7 @@ export function PayerSelector({
  * is refused), and a billing address chosen among the payer's allowed ones only.
  */
 export function PayerBillingSection({ payer, locale }: { payer: CheckoutPayer; locale: string }): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   return (
     <fieldset className="b2b-auth__form" style={{ border: 0, padding: 0 }}>
       <legend style={{ fontWeight: 600 }}>{t('checkout.payer.billingTitle')}</legend>
@@ -199,7 +199,7 @@ export function PayerTotals({ action, locale }: { action: PayerTotalsAction; loc
   const anchor = useRef<HTMLDivElement>(null);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ readonly totals: PayerTotalsResult | null } | null>(null);
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
 
   useEffect(() => {
     const form = anchor.current?.closest('form');

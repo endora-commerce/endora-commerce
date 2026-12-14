@@ -206,6 +206,10 @@ app_env() {
   printf -- '-e SESSION_COOKIE_SECRET=boot-gate-secret-not-a-real-deployment '
   printf -- '-e NEWSLETTER_TOKEN_SECRET=boot-gate-newsletter-not-a-real-deployment '
   printf -- '-e PUBLIC_API_BASE_URL=https://boot-gate.invalid '
+  # The gate has no relay to deliver to, and a production composition refuses
+  # to boot with no mail transport (issue #1393): the console driver is chosen
+  # by name, which is the opt-out that refusal accepts.
+  printf -- '-e MAIL_DRIVER=console '
 }
 
 # The migration set is applied once, into a template every case is cloned from.

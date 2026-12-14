@@ -1,4 +1,4 @@
-import { tForLocale } from './i18n/messages';
+import { tForLocale, type Translator } from './i18n/messages';
 
 /**
  * Feature 155 — the storefront's reading of a product's order minimums (FR-014, FR-016).
@@ -62,8 +62,9 @@ export function minimumStatement(
   product: MinimumProduct,
   unit: MinimumPackagingUnit | null,
   locale: string,
+  /** A client component's `useTranslator(locale)` (spec 206); the request's otherwise. */
+  t: Translator = tForLocale(locale),
 ): string | null {
-  const t = tForLocale(locale);
   const floor = orderFloor(product, unit);
   if (floor <= 1) return null;
   if (unit === null) {
@@ -123,18 +124,26 @@ export function cardAddToCartPayload(
  * The accessible name of the card's icon-only "add to cart" when it adds more than one piece
  * ("Add 10 pcs to cart"), or `null` to keep the existing label.
  */
-export function cardAddLabel(minOrderQuantity: number | null | undefined, locale: string): string | null {
+export function cardAddLabel(
+  minOrderQuantity: number | null | undefined,
+  locale: string,
+  t: Translator = tForLocale(locale),
+): string | null {
   const minimum = piecesMinimum({ minOrderQuantity });
   if (minimum === null) return null;
-  return tForLocale(locale)('product.minimum.addToCart').replace('{count}', formatCount(minimum, locale));
+  return t('product.minimum.addToCart').replace('{count}', formatCount(minimum, locale));
 }
 
 /**
  * The product card's add-to-cart label: the quantity it adds when the product has a minimum,
  * else the catalogue's plain label — always in the request's language.
  */
-export function cardAddToCartLabel(minOrderQuantity: number | null | undefined, locale: string): string {
-  return cardAddLabel(minOrderQuantity, locale) ?? tForLocale(locale)('product.addToCart');
+export function cardAddToCartLabel(
+  minOrderQuantity: number | null | undefined,
+  locale: string,
+  t: Translator = tForLocale(locale),
+): string {
+  return cardAddLabel(minOrderQuantity, locale, t) ?? t('product.addToCart');
 }
 
 /**

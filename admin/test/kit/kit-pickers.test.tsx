@@ -181,6 +181,25 @@ describe('SalesChannelPicker', () => {
     });
   });
 
+  it('reads the channels from the caller’s loader instead, when one is given (spec 206 FR-022)', async () => {
+    // A screen whose readers hold no `sales_channels:read` serves the list from
+    // its own route; the picker then asks the sales-channels endpoint nothing.
+    const loadChannels = vi.fn().mockResolvedValue([
+      { id: 'ch-1', code: 'web', name: { 'en-US': 'Web store' }, active: true },
+      { id: 'ch-3', code: 'old', name: { 'en-US': 'Old store' }, active: false },
+    ]);
+    renderWithI18n(
+      withLanguage(<SalesChannelPicker value={null} onChange={vi.fn()} loadChannels={loadChannels} activeOnly />),
+      shippedCoreBundle('en'),
+    );
+
+    await userEvent.setup().click(screen.getByRole('combobox', { name: 'Select sales channel' }));
+    const options = await screen.findAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual(['Web storeweb']);
+    expect(loadChannels).toHaveBeenCalledTimes(1);
+    expect(getSpy).not.toHaveBeenCalled();
+  });
+
   describe('with activeOnly (#912)', () => {
     // The CRM's `SalesChannelSelect` rule: the list is read whole and narrowed
     // here, so a value already stored stays selectable, active or not, while

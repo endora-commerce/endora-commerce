@@ -66,6 +66,8 @@ kupującego). Do zgłoszenia #630 były to odpowiedzi `409 VALIDATION_FAILED`; s
 | `PAYMENT_ALREADY_PAID` | `409` | ponowienie płatności opłaconego zamówienia (`code` `retry`) albo `POST /api/v1/payments/receive` z `outcome: "failure"` dla opłaconej płatności (`code` `mark_failed`; status nie jest obniżany) | `orderId`, `paymentId`, `status` |
 | `PAYMENT_REFUNDED` | `409` | ponowienie płatności zwróconej w całości lub w części | `orderId`, `paymentId`, `status` |
 | `PAYMENT_SETTLED_OUT_OF_BAND` | `409` | ponowienie płatności zamówienia rozliczanego poza bramką (`deferred`) | `orderId`, `paymentId` |
+| `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | zwrot przez bramkę większy niż kwota, którą można jeszcze zwrócić z płatności (zob. *Zwroty przez bramkę płatności*) | `requested`, `maximum`, `currency` |
+| `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | zwrot przez bramkę z kluczem idempotencji użytym już dla innej kwoty | `requested`, `recorded`, `currency` |
 
 Ponowienie przez kupującego najpierw odpowiada z własnych sprawdzeń kodem `PAYMENT_NOT_DUE`,
 `PAYMENT_ORDER_CLOSED` albo `PAYMENT_ADAPTER_UNAVAILABLE`; do trzech powyższych dochodzi tylko wtedy,
@@ -119,6 +121,35 @@ zmian, odmowa trafia do logu z płatnością, zamówieniem, zgłoszoną kwotą i
 bramce, a płatność zostaje oznaczona do ręcznego sprawdzenia (`providerDetails.refundAnomaly` w
 historii płatności). Webhook i tak zostaje potwierdzony, więc bramka nie wysyła go ponownie; operator
 sprawdza zwrot w bramce i rozlicza go ręcznie.
+
+### O jaki zwrot można poprosić
+
+Zwrot, o który platforma prosi bramkę — pozycje rozliczenia zwrotu towaru razem z kosztem dostawy i
+dopłatą za płatność — przechodzi przez `paymentRefundPort` z kluczem idempotencji (identyfikatorem
+zgłoszenia zwrotu). Zanim bramka zostanie wywołana, opłacona płatność zamówienia jest blokowana, a
+klucz jest wyszukiwany w zapisach zwrotów (`payment_refund_records`, jeden wiersz na klucz):
+
+- **Nowy klucz** jest ograniczony do kwoty, którą można jeszcze zwrócić z płatności: jej kwoty
+  pomniejszonej o większą z dwóch wartości — zwróconą kwotę zgłoszoną przez bramkę albo zwroty, które
+  platforma już wykonała lub zleciła pod innymi kluczami. Zwrot powyżej tej kwoty jest odrzucany kodem
+  `422 PAYMENT_REFUND_EXCEEDS_REMAINING`, `maximum` podaje, ile można jeszcze zwrócić, bramka nie jest
+  wywoływana i nic nie jest zapisywane. W granicach tej kwoty klucz zostaje zapisany jako oczekujący.
+- **Klucz już zwrócony** z tą samą kwotą nie jest zwracany ponownie: zwracana jest wcześniejsza
+  odpowiedź bramki, a bramka nie jest wywoływana. Dzięki temu rozliczenie zwrotu towaru ponowione po
+  niepowodzeniu dalszego kroku — na przykład faktury korygującej — kończy się, choć z płatności nie
+  zostało już nic do zwrotu.
+- **Klucz użyty już dla innej kwoty** jest odrzucany kodem `422 PAYMENT_REFUND_AMOUNT_CHANGED`;
+  `recorded` to kwota, o którą poproszono za pierwszym razem.
+- **Klucz nadal oczekujący** — wywołanie bramki skończyło się bez odpowiedzi — jest wysyłany do bramki
+  ponownie z tym samym kluczem, aby moduł bramki go rozpoznał.
+- **Klucz, którego zwrot się nie powiódł**, jest ograniczany ponownie jak nowy.
+
+Bramka jest wywoływana po zwolnieniu blokady płatności, a jej odpowiedź zostaje zapisana przy kluczu.
+Zlecenie i jego wynik trafiają do dziennika audytu jako `payment.refund_claim` i
+`payment.refund_record`, z identyfikatorem zapisu, kluczem i stanem, bez kwoty.
+
+Zamówienie opłacone przez bramkę bez opłaconego wiersza płatności nie ma czego ograniczać: jego zwrot
+trafia do bramki jak dotąd i nic nie jest zapisywane.
 
 ## Emitowane zdarzenia
 

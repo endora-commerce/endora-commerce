@@ -12,7 +12,7 @@ import {
   type OrganizationRoleKind,
   type OrganizationRoleRef,
   type OrganizationRoleView,
-  type SupportedLanguage,
+  type TranslationLanguage,
   type UpdateOrganizationRoleRequest,
   isUuidShape,
 } from '@endora-commerce/contracts';
@@ -45,7 +45,7 @@ import { entityManagerRoleStore, type OrganizationRoleRow } from './organization
  */
 
 /** Resolves a key of a module's bundle; `${moduleId}.${key}` when it has none. */
-export type ModuleTranslate = (moduleId: string, key: string, language: SupportedLanguage) => Promise<string>;
+export type ModuleTranslate = (moduleId: string, key: string, language: TranslationLanguage) => Promise<string>;
 
 export interface OrganizationRoleServiceDeps {
   readonly emFactory: () => EntityManager;
@@ -86,7 +86,7 @@ export class OrganizationRoleService {
   constructor(private readonly deps: OrganizationRoleServiceDeps) {}
 
   /** Every role of a company Organization, administrator and member first, then custom by name. */
-  async list(organizationId: string, language: SupportedLanguage): Promise<OrganizationRoleView[]> {
+  async list(organizationId: string, language: TranslationLanguage): Promise<OrganizationRoleView[]> {
     const em = this.deps.emFactory();
     const organization = await this.requireCompanyOrganization(em, organizationId);
     const roles = await em.find(OrganizationRole, { organizationId });
@@ -97,7 +97,7 @@ export class OrganizationRoleService {
     );
   }
 
-  async get(organizationId: string, roleId: string, language: SupportedLanguage): Promise<OrganizationRoleView> {
+  async get(organizationId: string, roleId: string, language: TranslationLanguage): Promise<OrganizationRoleView> {
     const em = this.deps.emFactory();
     const organization = await this.requireCompanyOrganization(em, organizationId);
     if (!isUuidShape(roleId)) throw roleNotFound();
@@ -109,7 +109,7 @@ export class OrganizationRoleService {
   async create(
     organizationId: string,
     body: CreateOrganizationRoleRequest,
-    language: SupportedLanguage,
+    language: TranslationLanguage,
   ): Promise<OrganizationRoleView> {
     await this.requireCompanyOrganization(this.deps.emFactory(), organizationId);
     const role = await runRoleCommandAndAnnounce(
@@ -130,7 +130,7 @@ export class OrganizationRoleService {
     organizationId: string,
     roleId: string,
     body: UpdateOrganizationRoleRequest,
-    language: SupportedLanguage,
+    language: TranslationLanguage,
   ): Promise<OrganizationRoleView> {
     await this.requireCompanyOrganization(this.deps.emFactory(), organizationId);
     if (!isUuidShape(roleId)) throw roleNotFound();
@@ -179,7 +179,7 @@ export class OrganizationRoleService {
   }
 
   /** The present codes, grouped by declaring module, translated (R-31). */
-  async permissionCatalogue(language: SupportedLanguage): Promise<OrganizationPermissionCatalogueResponse['data']> {
+  async permissionCatalogue(language: TranslationLanguage): Promise<OrganizationPermissionCatalogueResponse['data']> {
     const present = new Set(this.deps.catalogue.presentCodes());
     const groups = new Map<string, OrganizationPermissionCatalogueResponse['data']['groups'][number]>();
     for (const entry of this.deps.catalogue.declarations()) {
@@ -206,7 +206,7 @@ export class OrganizationRoleService {
   /** The member's own role and what it allows, translated (FR-058). */
   async ownRole(
     subject: OrganizationPermissionSubject,
-    language: SupportedLanguage,
+    language: TranslationLanguage,
   ): Promise<OrganizationOwnRoleResponse['data']> {
     const effective = await this.deps.permissions.effective(subject);
     const em = this.deps.emFactory();
@@ -227,20 +227,20 @@ export class OrganizationRoleService {
   }
 
   /** A role as every response names it (FR-008): translated when predefined, stored when custom. */
-  async ref(role: Pick<OrganizationRoleRow, 'id' | 'kind' | 'name'>, language: SupportedLanguage): Promise<OrganizationRoleRef> {
+  async ref(role: Pick<OrganizationRoleRow, 'id' | 'kind' | 'name'>, language: TranslationLanguage): Promise<OrganizationRoleRef> {
     return { id: role.id, kind: role.kind, name: await this.roleName(role, language) };
   }
 
   /** The translated label of a declared code, the manifest's English when the bundle has none. */
-  permissionLabel(code: string, language: SupportedLanguage): Promise<string> {
+  permissionLabel(code: string, language: TranslationLanguage): Promise<string> {
     return translatePermissionText(this.deps.translate, this.deps.catalogue, code, 'label', language);
   }
 
-  private permissionDescription(code: string, language: SupportedLanguage): Promise<string> {
+  private permissionDescription(code: string, language: TranslationLanguage): Promise<string> {
     return translatePermissionText(this.deps.translate, this.deps.catalogue, code, 'description', language);
   }
 
-  private async roleName(role: Pick<OrganizationRoleRow, 'kind' | 'name'>, language: SupportedLanguage): Promise<string> {
+  private async roleName(role: Pick<OrganizationRoleRow, 'kind' | 'name'>, language: TranslationLanguage): Promise<string> {
     if (role.kind === 'custom') return role.name ?? '';
     return this.moduleText(
       'organizations',
@@ -250,7 +250,7 @@ export class OrganizationRoleService {
     );
   }
 
-  private moduleText(moduleId: string, key: string, fallback: string, language: SupportedLanguage): Promise<string> {
+  private moduleText(moduleId: string, key: string, fallback: string, language: TranslationLanguage): Promise<string> {
     return translatedOr(this.deps.translate, moduleId, key, fallback, language);
   }
 
@@ -308,7 +308,7 @@ export class OrganizationRoleService {
   private async view(
     role: OrganizationRole,
     counts: { members: Map<string, number>; pendingInvitations: Map<string, number> },
-    language: SupportedLanguage,
+    language: TranslationLanguage,
   ): Promise<OrganizationRoleView> {
     return {
       id: role.id,
@@ -330,7 +330,7 @@ async function translatedOr(
   moduleId: string,
   key: string,
   fallback: string,
-  language: SupportedLanguage,
+  language: TranslationLanguage,
 ): Promise<string> {
   const text = await translate(moduleId, key, language);
   return text === `${moduleId}.${key}` || text === key ? fallback : text;
@@ -347,7 +347,7 @@ export function translatePermissionText(
   catalogue: OrganizationRoleCatalogue,
   code: string,
   field: 'label' | 'description',
-  language: SupportedLanguage,
+  language: TranslationLanguage,
 ): Promise<string> {
   const entry = catalogue.declarationOf(code);
   if (!entry) return Promise.resolve(code);
@@ -362,7 +362,7 @@ export function translatePermissionText(
 export function predefinedRoleName(
   translate: ModuleTranslate,
   kind: 'administrator' | 'member',
-  language: SupportedLanguage,
+  language: TranslationLanguage,
 ): Promise<string> {
   return translatedOr(translate, 'organizations', `organizationRoles.${kind}.name`, PREDEFINED_FALLBACK_NAMES[kind], language);
 }

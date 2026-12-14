@@ -1,5 +1,137 @@
 # @endora-commerce/mod-price-lists
 
+## 0.115.0
+
+### Minor Changes
+
+- 427d4e2: **The Node.js floor is 22.22.2** (issue #2326): every package's `engines.node` moves from
+  `>=22.18.0` to `>=22.22.2`, so a deployment on Node.js 22.18 to 22.22.1 has to move to 22.22.2 or
+  later before it takes this release. The admin and storefront
+  test environment moved to jsdom 31, which supports Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`,
+  and CI now runs on 22.22.2; the floor states the oldest release that is tested. No exported API
+  changes with it.
+
+  `@endora-commerce/cli` and `create-endora-commerce`: the installer refuses to start on a Node.js
+  older than 22.22.2, and the root `package.json` that the installer and `endora new` write declares
+  `engines.node` `>=22.22.2`. An existing instance raises its own root `engines.node` by hand;
+  `endora upgrade` does not rewrite it. The upgrade notes for 0.115.0 list the steps.
+
+- 9fa58f3: A price book's page has a Price history tab (`/price-lists/:id?tab=history`), and the header's history link opens it instead of the audit log. It lists the book's price changes newest first, a page at a time: who made each one and when, what it did, the settings it changed before and after (name, priority, who the prices are for with organizations outside the reader's reach counted, not named), and, on request, its price lines named as the price grid names them, with "Deleted product" and similar for anything gone from the catalogue. `&product=<id>` shows one product's own and its variants' price changes. An empty history, and the end of a whole one, say that prices are recorded from release 0.111.0 on and a book's settings from 0.112.0. In the product editor, each currency's base prices link to that product's price history in the base price book. Status, channel and activation changes stay in the audit log (issue #470, stage 4).
+- 3519a41: Every line of a price book's price history (`GET /api/v1/admin/price-books/:id/price-history/:changeId/lines` and `…/price-history/products/:productId`) now carries `labels`, naming what it priced as the price grid does: product name and SKU, variant label and SKU, category path, attribute label and value, in the admin's language (`?lang=`, else the caller's own). A soft-deleted product keeps its name; a product gone from the catalogue keeps its line with `null` names. `priceBookHistoryLineSchema` gains the required `labels` field (issue #470, a stage 3 amendment made with stage 4).
+
+### Patch Changes
+
+- 445cb1b: Focus the price-book create step heading when the step is committed, so delayed focus cannot interrupt priority entry after navigation.
+- 48b4f15: The module hands its admin routes `deferRequireAdmin(() => cradle.requireAdmin)` (and `deferRequireAdminAny` where it uses the any-of guard) instead of a bare forwarding closure, so every admin route it registers carries a marked admin guard and passes the platform's registration check. Behaviour is unchanged. `admin_users` also declares `config: { adminGuard: 'none' }` on `POST /api/v1/admin/impersonation/end`, which authenticates the request from its cookies.
+- 8a8845d: Issue #470, fifth stage: price-book audit entries hold names, not values. `price_list.create`, `update`, `rows_replace`, `base_prices_set`, `duplicate`, `delete`, `channels_replace`, `activate`, `expire` and `draftify` no longer record the book's name, its priority, its audience member ids, a duplicate's `amountMultiplier`, or any row's price, percentage or quantity window (`rows`, `deleted`, `byCurrency` tiers), following `specs/conventions/audit-state.md`.
+
+  - A book's state is its id, `type`, `status`, `currencyCode`, `audienceKind`, `memberCount`, `startsAt`, `endsAt`, `isSystem`, `channelIds`, `version` and, for a copy, `sourceBookId` and `rowCount`.
+  - Every entry names what changed in `changedFields` (`name`, `priority`, `audience`, `startsAt`, `endsAt`, `status`, `channelIds`, `rows`, `amountMultiplier`, `everActivated`) and points at the book's price history with `valueChangeId` (`valueChangeIds` by currency for `base_prices_set`).
+  - A row write records `addedCount`, `changedCount`, `removedCount` and the variant ids it touched, as `book_rows_set` and `book_rows_remove` already did. A base-price write records those counts and `rowCount` per currency under `byCurrency`.
+
+  The values are served by the price-history reads (`GET /api/v1/admin/price-books/:id/price-history`). Deleting a book deletes its history, so after a delete nothing on the instance keeps its name, members or prices. Entries written before this release are not changed. No migration. See the 0.115.0 upgrade notes.
+
+- 8a57286: These modules' settings manifests declare `readPermission` / `writePermission` on the settings their own screens guard, with the codes those screens already ask for, so the generic Settings screen asks for the same codes on top of `settings:read` / `settings:write`. A role that holds only `settings:read` or `settings:write` no longer sees, or no longer edits, them there; grant the module's permission:
+
+  - `crm.board_card_fields`: see `crm:read`, change `crm:configure`.
+  - `tasks.board_card_fields`, `tasks.time_zone`: see `tasks:read`, change `tasks:configure`.
+  - `search.llm.enabled`, `search.llm.embedder_credentials`: change `search:write` (seeing stays on `settings:read`).
+  - `invoice_ledger.numbering.mode`, `invoice_ledger.ksef.routing`: see `invoice_ledger:read`, change `invoice_ledger:write`.
+  - The four `transactional_emails` branding settings (`logo_asset_id`, `accent_color`, `header_block_code`, `footer_block_code`): see `transactional_emails:read`, change `transactional_emails:write`.
+  - `cms.page_builder.color_palette`, `cms.page_builder.translation.llm_credentials`: see `cms.read`, change `cms.write`.
+  - `pricing.show_list_price`: see `price_lists:read`, change `price_lists:write`.
+  - `assets.s3.bucket`, `assets.s3.access_key_id`, `assets.s3.secret_access_key`, `assets.s3.endpoint`, `assets.gcs.bucket`, `assets.gcs.service_account_json`: see `assets.read`, change `assets.write`.
+  - `forms.captcha_secret_key`: see `forms:read`, change `forms:write`.
+  - `google_analytics.server_side_api_secret`: see `google_analytics:read`, change `google_analytics:write`.
+  - `linkedin_ads.access_token`: see `linkedin_ads:read`, change `linkedin_ads:write`.
+  - `newsletter.email_credentials`: see `newsletter:read`, change `newsletter:write`.
+
+  `LINKEDIN_ADS_READ_PERMISSION` and `LINKEDIN_ADS_WRITE_PERMISSION` are unchanged; they are now declared before the settings manifest that names them.
+
+- c68fde0: Every CSV writer writes its cells through one shared `csvCell(value, { separator?, numeric? })`, new in `@endora-commerce/contracts`: a cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with an apostrophe so a spreadsheet does not read it as a formula, then quoted per RFC 4180. A column the writer marks `numeric` keeps a plain number such as `-12.50` or `-3,00` as it is. `readCsvCell(value)` is the inverse an import applies: it drops that apostrophe. `neutraliseSpreadsheetCell` moves to the same file and is still exported from `forms-logic`. The writers: the order and return exports, the newsletter subscriber export, the import and export centre (whose products file keeps its own guard, `ImportExportAdapter.guardsOwnCells`), a product feed's run issues, a coupon batch export, the forms entry export, the price-book export and refused rows, and the dictionary orphan list. The categories, stock and price-book imports read the prefix back off.
+- Updated dependencies [e8de3cb]
+- Updated dependencies [b752e4d]
+- Updated dependencies [4115dc6]
+- Updated dependencies [c1d7c84]
+- Updated dependencies [18d8d1f]
+- Updated dependencies [65c17f8]
+- Updated dependencies [00c9f87]
+- Updated dependencies [902205c]
+- Updated dependencies [902205c]
+- Updated dependencies [ab3b096]
+- Updated dependencies [9aa4a71]
+- Updated dependencies [c2fd547]
+- Updated dependencies [a588bca]
+- Updated dependencies [4c7775c]
+- Updated dependencies [8bba200]
+- Updated dependencies [a7bac1e]
+- Updated dependencies [b0e5b36]
+- Updated dependencies [0fa4833]
+- Updated dependencies [4b64e71]
+- Updated dependencies [e417e92]
+- Updated dependencies [6aae166]
+- Updated dependencies [227b229]
+- Updated dependencies [8e24692]
+- Updated dependencies [b259bef]
+- Updated dependencies [898c25b]
+- Updated dependencies [633dad8]
+- Updated dependencies [8fba6df]
+- Updated dependencies [85549e7]
+- Updated dependencies [96f664f]
+- Updated dependencies [02d7930]
+- Updated dependencies [77f973e]
+- Updated dependencies [87fe1f4]
+- Updated dependencies [1474442]
+- Updated dependencies [a1a36de]
+- Updated dependencies [20892fb]
+- Updated dependencies [47aeda4]
+- Updated dependencies [23af52e]
+- Updated dependencies [1c7c958]
+- Updated dependencies [3cf4582]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b7775f6]
+- Updated dependencies [b921632]
+- Updated dependencies [8099ebb]
+- Updated dependencies [427d4e2]
+- Updated dependencies [c06ba24]
+- Updated dependencies [3f63dbd]
+- Updated dependencies [edfc1fc]
+- Updated dependencies [3519a41]
+- Updated dependencies [e8e4564]
+- Updated dependencies [b49f22b]
+- Updated dependencies [299bc90]
+- Updated dependencies [28d99dc]
+- Updated dependencies [50b79e4]
+- Updated dependencies [5c4e3d0]
+- Updated dependencies [b49f22b]
+- Updated dependencies [bfba6eb]
+- Updated dependencies [8b26dd1]
+- Updated dependencies [3828263]
+- Updated dependencies [844253e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [9e7f36e]
+- Updated dependencies [c68fde0]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [6f75231]
+- Updated dependencies [17bb992]
+- Updated dependencies [ecb5878]
+- Updated dependencies [ecb5878]
+- Updated dependencies [b375985]
+- Updated dependencies [55de05f]
+- Updated dependencies [c68fde0]
+- Updated dependencies [120680d]
+- Updated dependencies [120680d]
+- Updated dependencies [9b4c362]
+- Updated dependencies [8a57286]
+- Updated dependencies [24b69c8]
+- Updated dependencies [c68fde0]
+- Updated dependencies [908ecfc]
+- Updated dependencies [744dcbd]
+  - @endora-commerce/contracts@0.115.0
+  - @endora-commerce/admin-kit@0.115.0
+  - @endora-commerce/platform@0.115.0
+
 ## 0.114.0
 
 ### Patch Changes

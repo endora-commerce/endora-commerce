@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
-import { tForLocale, type MessageKey } from '../../lib/i18n/messages';
+import { type MessageKey } from '../../lib/i18n/messages';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 import { format } from '../../lib/i18n/format';
 import {
   RETURN_FORM_LIMITS,
@@ -63,7 +64,7 @@ export function AttachmentField({
   uploadAction?: string;
 }): ReactNode {
   const prefix = line === undefined ? '' : `lines.${line}.`;
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const [enhanced, setEnhanced] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -215,7 +216,7 @@ export function AttachmentField({
         {held && uploading ? (
           <span className="font-medium text-warn">{t('returns.attachments.waitForUploads')}</span>
         ) : enhanced && rows.length > 0 ? (
-          budgetLine(budget, locale)
+          budgetLine(budget, locale, t)
         ) : null}
       </p>
     </div>

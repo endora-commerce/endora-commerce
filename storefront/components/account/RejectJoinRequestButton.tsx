@@ -3,8 +3,8 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { JOIN_REQUEST_REJECTION_REASON_MAX } from '@endora-commerce/contracts';
 import { format } from '../../lib/i18n/format';
-import { tForLocale } from '../../lib/i18n/messages';
 import { ModalDialog, ModalDialogAction, ModalDialogClose } from '../ModalDialog';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
  * `specs/191-membership-join-requests/` FR-061 — **Reject** for one request on
@@ -28,7 +28,7 @@ export function RejectJoinRequestButton({
   triggerClassName: string;
   rejectAction: (formData: FormData) => void | Promise<void>;
 }): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const [failed, setFailed] = useState(false);
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   const fieldId = useId();

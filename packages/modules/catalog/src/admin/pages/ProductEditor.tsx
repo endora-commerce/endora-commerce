@@ -64,7 +64,7 @@ import {
   useUnsavedChangesGuard,
   type UnsavedChangesGuard,
 } from '@endora-commerce/admin-kit/components';
-import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { AppLanguageContext, useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { ProductInventoryTab } from '../components/ProductInventoryTab.js';
 import { ProductVariantsSection } from '../components/ProductVariantsSection.js';
@@ -240,6 +240,7 @@ function ScopedProductEditor({
   // The admin's language names languages (`Intl.DisplayNames`); a screen mounted without the
   // shell's provider (a test) falls back to English.
   const adminLanguage = useContext(AppLanguageContext)?.language ?? 'en';
+  const { tPlural } = useTranslationContext();
   const navigate = useNavigate();
   const [searchParams, setSearchParamsAndDropState] = useSearchParams();
   // Every address this editor rewrites in place (a tab, a scope, the Scope map) keeps the
@@ -425,9 +426,9 @@ function ScopedProductEditor({
   const words = (scope: ScopeRef, v: ValidScopes = valid): string => scopeInWords(scope, v, t, adminLanguage);
   const scopeLabel = scopeShortWords(state.scope, valid, t, adminLanguage);
   const parentLabel = scopeShortWords(parentScope(state.scope), valid, t, adminLanguage);
-  /** `key.one|few|many|other` by the admin language's plural rules (PL needs few / many). */
+  /** `key.one|few|many|other` through the kit's plural groups (PL needs few / many). */
   const plural = (key: string, count: number, params: Record<string, string> = {}): string =>
-    t(`${key}.${new Intl.PluralRules(adminLanguage).select(count)}`, { count: String(count), ...params });
+    tPlural('catalog', key, count, params);
 
   // The live region is cleared first, so the same sentence twice is announced twice (WCAG 4.1.3).
   const announceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -679,7 +680,7 @@ function ScopedProductEditor({
       }
       go(next, note, field, tab);
     },
-    // `plural` reads `t` and the admin language only.
+    // `plural` reads the kit's `tPlural`, which changes with `t` (the language and its bundles).
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [go, setSearchParams, hasUnsaved, t, adminLanguage],
   );
@@ -703,7 +704,7 @@ function ScopedProductEditor({
       dispatch({ type: 'version', version });
       announce(plural('productEditor.copy.done', count, { field: fieldLabel }));
     },
-    // `plural` reads `t` and the admin language only.
+    // `plural` reads the kit's `tPlural`, which changes with `t` (the language and its bundles).
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [announce, t, adminLanguage],
   );
@@ -865,7 +866,8 @@ function ScopedProductEditor({
         setSaving(false);
       }
     },
-    // `hostPart` and `plural` read `t`, the admin language, `productId` and `readOnly` only.
+    // `hostPart` and `plural` read `t` (and the kit's `tPlural`, which changes with it), the admin
+    // language, `productId` and `readOnly` only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [productId, readOnly, t, adminLanguage],
   );

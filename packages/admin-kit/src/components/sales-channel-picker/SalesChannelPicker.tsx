@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SalesChannelListResponse } from '@endora-commerce/contracts';
 // `apiClient` comes through the kit's published `lib` **barrel** rather than
 // through `../../lib/api-client.js`, which is what the kit's five older
@@ -51,6 +51,14 @@ function listSalesChannels(): Promise<SalesChannelListResponse> {
   return apiClient.get<SalesChannelListResponse>(`/api/v1/admin/sales-channels?${qs.toString()}`);
 }
 
+/** What the picker reads of a channel — all a caller-supplied loader has to answer. */
+export type SalesChannelPickerChannel = Pick<SalesChannelListResponse['items'][number], 'id' | 'code' | 'name' | 'active'>;
+
+/** The default loader: the sales-channels admin list's items. */
+async function listSalesChannelItems(): Promise<readonly SalesChannelPickerChannel[]> {
+  return (await listSalesChannels()).items;
+}
+
 export interface SalesChannelPickerProps {
   value: string | null;
   onChange: (salesChannelId: string | null) => void;
@@ -60,6 +68,14 @@ export interface SalesChannelPickerProps {
    * replaced; it is marked inactive like any other inactive channel.
    */
   activeOnly?: boolean;
+  /**
+   * Where the channels come from, when not `GET /api/v1/admin/sales-channels`.
+   * A screen whose readers are not expected to hold that route's permission
+   * serves the list from a route of its own (spec 206: the Translations
+   * screen's Scope picker, under `translations:read`). Read once, on mount;
+   * every channel, inactive ones included — `activeOnly` narrows them here.
+   */
+  loadChannels?: () => Promise<readonly SalesChannelPickerChannel[]>;
   placeholder?: string;
   emptyMessage?: string;
   clearable?: boolean;
@@ -72,7 +88,7 @@ export interface SalesChannelPickerProps {
 export function SalesChannelPicker(props: SalesChannelPickerProps): ReactNode {
   const { language } = useAppLanguage();
   const t = useTranslation('core');
-  const [channels, setChannels] = useState<SalesChannelListResponse['items']>([]);
+  const [channels, setChannels] = useState<readonly SalesChannelPickerChannel[]>([]);
   const [loading, setLoading] = useState(true);
   // The server's sentence when it sent one, `null` for a failure it did not
   // explain — translated at render, so the load effect does not depend on `t`.
@@ -80,19 +96,23 @@ export function SalesChannelPicker(props: SalesChannelPickerProps): ReactNode {
 
   const activeOnly = props.activeOnly ?? false;
   const value = props.value;
+  // Read once, on mount: held in a ref so a caller passing an inline function
+  // does not re-read the list on every render.
+  const loadChannels = useRef(props.loadChannels ?? listSalesChannelItems);
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
     setError(null);
-    listSalesChannels()
-      .then((res) => {
+    loadChannels
+      .current()
+      .then((items) => {
         if (!alive) return;
         // Checked here, inside the load: a body with no list fails into the
         // `.catch` below as a failed load. Held in state, it would throw at
         // render instead, outside every handler.
-        if (!Array.isArray(res.items)) throw new TypeError('The sales channel list has no items.');
-        setChannels(res.items);
+        if (!Array.isArray(items)) throw new TypeError('The sales channel list has no items.');
+        setChannels(items);
       })
       .catch((err: unknown) => {
         if (!alive) return;

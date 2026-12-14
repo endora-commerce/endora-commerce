@@ -26,8 +26,7 @@ import {
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { shoppingListDisplayName } from '../../../../lib/shopping-list-name';
 import { format } from '../../../../lib/i18n/format';
-import { formatCount } from '../../../../lib/orderMinimum';
-import { pluralKey, richText } from '../../../../lib/account/labels';
+import { richText } from '../../../../lib/account/labels';
 import { readShoppingListEdits, shoppingListEditorKey } from '../../../../lib/account/shopping-list-edits';
 import { ShoppingListEditor } from '../../../../components/shopping-lists/ShoppingListEditor';
 import type { Metadata } from 'next';
@@ -117,10 +116,7 @@ export default async function ShoppingListDetailPage({
   // endpoint accepts an id or a slug; failures (archived / removed) fall back
   // to the raw id so the row still renders.
   /** A counted sentence of this page — "Added 3 items to your cart." — in the page's language. */
-  const counted = (base: string, raw: string | undefined): string => {
-    const count = Number(raw ?? 0);
-    return format(t(pluralKey(base, count, locale)), { count: formatCount(count, locale) });
-  };
+  const counted = (base: string, raw: string | undefined): string => t.plural(base, Number(raw ?? 0));
   // Feature 155 (FR-011) — which rows the conversion left out, and why (a minimum included).
   // Carried capped (the first rows plus a count), so the URL stays bounded.
   const cartSkipReport = sp.cartAdded !== undefined ? decodeConversionSkips(sp.cartSkips) : { lines: [], more: 0 };

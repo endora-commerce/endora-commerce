@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
-import { tForLocale } from '../../lib/i18n/messages';
 import { LIST_QUANTITY_MAX, parseListQuantity } from '../../lib/shoppingListQuantity';
 import {
   NAME_FIELD,
@@ -11,6 +10,7 @@ import {
   quantityField,
   quantityWasField,
 } from '../../lib/account/shopping-list-edits';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 type FormAction = (formData: FormData) => void | Promise<void>;
 
@@ -80,7 +80,7 @@ export function ShoppingListEditor({
   convertAllToRfqAction: FormAction;
   convertSelectedToRfqAction: FormAction;
 }): ReactNode {
-  const t = tForLocale(locale);
+  const t = useTranslator(locale);
   const shown = useMemo(
     () => Object.fromEntries(rows.map((row) => [row.id, String(row.quantity)])) as Record<string, string>,
     [rows],
