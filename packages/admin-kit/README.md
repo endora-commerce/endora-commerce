@@ -1426,6 +1426,12 @@ placeholder and its day / month / year order from the browser's locale — a Pol
   `FormField`'s kind of error — icon, sentence, polite live region, `aria-invalid` — and carries a
   custom validity, so a validating form is not submitted; Enter on it never submits.
 - One text field, named like any `Input` (`<label for>`, `FormField`, `aria-label`).
+- **A raw date input is refused.** In admin code, the kit and module admin layers, ESLint's
+  `no-restricted-syntax` refuses `type="date"` on any element (`rawDateInputSelectors()` in the
+  root `eslint.config.js`, held by `admin/test/unit/raw-date-input-lint.test.ts`). `datetime-local`
+  and `time` are not refused — `DateInput` enters a day only. A site that must keep the native
+  control says why on the line above:
+  `// eslint-disable-next-line no-restricted-syntax -- <reason>`.
 
 #### The calendar
 
