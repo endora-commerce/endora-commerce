@@ -10,7 +10,41 @@
  *      neither runs a Command (`commandBus.run(...)`) nor writes audit
  *      (`.record*(...)`) in the same method;
  *   2. a **double-audit** — a method that BOTH runs a Command AND writes audit by
- *      hand (a converted write must remove its manual audit call, FR-010).
+ *      hand (a converted write must remove its manual audit call, FR-010);
+ *   3. a **hand-written audit** — any other method that writes an audit row by
+ *      hand, directly or through a helper (issue #1383). See below.
+ *
+ * ## A hand-written audit row is not coverage (issue #1383)
+ *
+ * Principle XIII makes the Command Bus the **single** writer of a write's audit
+ * entry. Until issue #1383 this check counted a hand-placed
+ * `auditLog.record(...)`, `recordAuditFromContext(...)` or a call to a helper
+ * that makes one as coverage, so a write that never went near the bus read
+ * clean, and so did a route that ran a Command through a port and then wrote a
+ * second row of its own — the write half cannot see a port's Command, and the
+ * row is all there is to see.
+ *
+ * So every unit that writes a row by hand is reported as `hand-written-audit`,
+ * whether or not it also writes: the row is the site. Two things keep the
+ * report to one finding per site:
+ *
+ *   - the write half still reads a hand-written row as *an* audit entry, so a
+ *     hand-audited write is reported once, as `hand-written-audit`, and never
+ *     also as `unaudited-sensitive-write` (nor are the private helpers it writes
+ *     through — they are converted with it);
+ *   - a unit that runs a Command *and* records by hand stays a `double-audit`.
+ *
+ * A row about a **different object**, written on the Command's own transaction
+ * (a relation's entry on the other record, a child's entry when its parent is
+ * deleted), is not a second entry for the Command's write. It is documented
+ * with `command-coverage-ignore: <reason>` where the row is written; a caller of
+ * a marked recorder is not reported, and an audit row counts as a write for the
+ * staleness sweep, so the marker is not called dead. A second row about the
+ * **same** object is the duplicate this rule exists to find.
+ *
+ * The repository host ledgers the sites that predate the rule
+ * (`HAND_WRITTEN_AUDIT_TO_DRAIN`); the package-scope host has no ledger and
+ * judges strictly.
  *
  * Method-level (not file-level) so a partially-migrated file is judged per
  * method: a converted `adjust` no longer masks an unaudited `grant` in the same
@@ -289,7 +323,11 @@ const AUDIT_RECEIVER =
   /(auditLog|auditLogService|auditService|AuditLogService|cartAuditService|\.audit)$/;
 const SUPPRESS_TOKEN = 'command-coverage-ignore';
 
-export type FindingKind = 'unaudited-sensitive-write' | 'double-audit' | 'stale-ignore';
+export type FindingKind =
+  | 'unaudited-sensitive-write'
+  | 'double-audit'
+  | 'hand-written-audit'
+  | 'stale-ignore';
 
 export interface CoverageFinding {
   filePath: string;
@@ -303,6 +341,8 @@ interface UnitScan {
   hasMutation: boolean;
   mutationLine: number | null;
   hasAuditWrite: boolean;
+  /** The 1-based line of the first hand-written audit call, or `null`. */
+  auditLine: number | null;
   runsCommand: boolean;
   /** Contains a `Command` object literal (has `action` + `run` properties). */
   definesCommand: boolean;
@@ -315,6 +355,8 @@ interface UnitScan {
    * was unreachable while only `this.` counted.
    */
   calls: Set<string>;
+  /** The 1-based line of each name's first call, for pointing a finding at it. */
+  callLines: Map<string, number>;
   /**
    * Writes anything at all, by the widest reading: an ORM mutation call OR a raw
    * SQL write statement. Only the staleness sweep uses it — see the header.
@@ -343,10 +385,24 @@ function scanUnit(node: ts.Node, sf: ts.SourceFile, nested: ReadonlySet<ts.Node>
     hasMutation: false,
     mutationLine: null,
     hasAuditWrite: false,
+    auditLine: null,
     runsCommand: false,
     definesCommand: false,
     calls: new Set(),
+    callLines: new Map(),
     writesAnything: false,
+  };
+  const lineOf = (n: ts.Node): number => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+  // An audit row is a row: the staleness sweep counts it as a write, so a
+  // marker documenting a row about another object is not called dead.
+  const auditWrite = (n: ts.Node): void => {
+    scan.hasAuditWrite = true;
+    scan.writesAnything = true;
+    if (scan.auditLine === null) scan.auditLine = lineOf(n);
+  };
+  const called = (name: string, n: ts.Node): void => {
+    scan.calls.add(name);
+    if (!scan.callLines.has(name)) scan.callLines.set(name, lineOf(n));
   };
   const visit = (n: ts.Node): void => {
     if (nested.has(n)) return;
@@ -363,11 +419,11 @@ function scanUnit(node: ts.Node, sf: ts.SourceFile, nested: ReadonlySet<ts.Node>
       ts.isIdentifier(n.expression) &&
       n.expression.text === 'recordAuditFromContext'
     ) {
-      scan.hasAuditWrite = true;
+      auditWrite(n);
     }
     // A bare `helper(...)` — delegation to a module-level function.
     if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) {
-      scan.calls.add(n.expression.text);
+      called(n.expression.text, n);
     }
     if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
       const method = n.expression.name.text;
@@ -382,20 +438,18 @@ function scanUnit(node: ts.Node, sf: ts.SourceFile, nested: ReadonlySet<ts.Node>
         scan.writesAnything = true;
         if (!AMBIGUOUS_MUTATIONS.has(method) || isEntityManagerReceiver(receiver)) {
           scan.hasMutation = true;
-          if (scan.mutationLine === null) {
-            scan.mutationLine = sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
-          }
+          if (scan.mutationLine === null) scan.mutationLine = lineOf(n);
         }
       }
       if ((method === 'record' || method === 'recordWithin') && AUDIT_RECEIVER.test(receiverText)) {
-        scan.hasAuditWrite = true;
+        auditWrite(n);
       }
       if (method === 'run' && /commandBus$/.test(receiverText)) {
         scan.runsCommand = true;
       }
       // `this.<name>(...)` — a candidate delegation to an audited runner.
       if (receiver.kind === ts.SyntaxKind.ThisKeyword) {
-        scan.calls.add(method);
+        called(method, n);
       }
     }
     ts.forEachChild(n, visit);
@@ -632,6 +686,19 @@ export function analyzeSource(filePath: string, source: string): CoverageFinding
   // instead of flagging an already-audited write as unaudited.
   const recorderNames = new Set(delegates.filter((u) => u.scan.hasAuditWrite).map((u) => u.name));
 
+  /** Does this delegate carry a marker of its own? Helpers never do. */
+  const carriesMarker = (unit: (typeof delegates)[number]): boolean =>
+    'suppressed' in unit && unit.suppressed === true;
+
+  // Issue #1383 — the recorders whose row is *reported*: every one except a
+  // unit whose marker documents its row (a row about another object). A caller
+  // of a marked recorder is not reported for it; the decision is made once,
+  // where the row is written. `recorderNames` above is unchanged, because it
+  // answers the other question — whether a write is audited at all.
+  const handAuditorNames = new Set(
+    delegates.filter((u) => u.scan.hasAuditWrite && !carriesMarker(u)).map((u) => u.name),
+  );
+
   // A unit is directly covered if it runs a Command, defines one, records audit,
   // or forward-delegates to a runner/recorder.
   const isDirectlyCovered = (u: { name: string; scan: UnitScan }): boolean =>
@@ -655,9 +722,6 @@ export function analyzeSource(filePath: string, source: string): CoverageFinding
   // `#reserveFlat()`, a reaper delegating to `release()`. Memoised over the
   // recursion so a cycle terminates.
   const byName = new Map(delegates.map((u) => [u.name, u]));
-  /** Does this delegate carry a marker of its own? Helpers never do. */
-  const carriesMarker = (unit: (typeof delegates)[number]): boolean =>
-    'suppressed' in unit && unit.suppressed === true;
   const reachesWrite = (name: string, seen = new Set<string>()): boolean => {
     if (seen.has(name)) return false;
     seen.add(name);
@@ -714,6 +778,24 @@ export function analyzeSource(filePath: string, source: string): CoverageFinding
         method: u.name,
         kind: 'double-audit',
         message: `${label(u.name)} runs a Command AND records audit by hand (remove the manual record() — FR-010)`,
+      });
+      continue;
+    }
+    const recorder = s.hasAuditWrite
+      ? null
+      : ([...s.calls].find((n) => n !== u.name && handAuditorNames.has(n)) ?? null);
+    if (s.hasAuditWrite || recorder !== null) {
+      findings.push({
+        filePath,
+        line: recorder === null ? s.auditLine : (s.callLines.get(recorder) ?? null),
+        method: u.name,
+        kind: 'hand-written-audit',
+        message:
+          `${label(u.name)} writes an audit entry by hand` +
+          (recorder === null ? '' : ` through ${label(recorder)}`) +
+          ' — the Command Bus is the one writer of a write’s audit entry (Principle XIII, issue #1383). ' +
+          'Run the write as a Command; a row about a different object on the Command’s transaction ' +
+          'takes a command-coverage-ignore with its reason',
       });
     }
   }

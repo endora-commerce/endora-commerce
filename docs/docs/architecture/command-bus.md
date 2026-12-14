@@ -69,8 +69,8 @@ audit row (a no-op business outcome), keeping "no write ⇒ no audit" honest.
 
 ## Two audit paths
 
-Two sanctioned mechanisms satisfy the coverage guarantee; both write **one**
-co-transactional audit entry and derive the actor from the ambient `TenantContext`:
+Two mechanisms write an audit entry, and only the first satisfies the coverage guarantee
+(see below); both write **one** co-transactional audit entry and derive the actor from the ambient `TenantContext`:
 
 - **`CommandBus.run(command)`** — owns its own scoped-fork transaction. Use it when
   the write can be expressed as a self-contained unit of work (the default, and the
@@ -86,9 +86,15 @@ co-transactional audit entry and derive the actor from the ambient `TenantContex
   path: it carries the system context, so a pre-auth write such as a storefront
   self-registration runs as a Command (`organization.register`) with a null actor.
 
-Most module writes use a small private `#audit(em, action, objectId, before, after)`
+Many older module writes use a small private `#audit(em, action, objectId, before, after)`
 helper that delegates to `recordAuditFromContext`, keeping the audit call one line at
-each write site.
+each write site. Since issue #1383 the coverage check no longer counts that as coverage:
+each such site is reported as `hand-written-audit`, and the sites that predate the rule are
+listed in a ledger until their writes become Commands (see *Coverage check* below). A new
+write runs as a Command.
+`recordAuditFromContext` stays the primitive for one case: a row about a **different**
+object, written on a Command's own transaction (the other Task when two Tasks are related,
+each sub-task when its parent is deleted), documented with a `command-coverage-ignore`.
 
 ## What an audit entry holds
 
@@ -465,7 +471,7 @@ Not every mutation is an audited domain event. A write is classified as one of:
 - **Audited** — an operator- or customer-initiated change to a durable domain record
   (create/update/delete of catalog/orders/pricing/organizations/…), a security event
   (password/role/MFA change, API key), or financial config (tax, promotion). These run
-  a Command or `recordAuditFromContext`.
+  a Command; a `recordAuditFromContext` site is reported until it is converted.
 - **Escape-hatched** — a write that is *not* an audited domain event, marked with a
   `command-coverage-ignore: <reason>` comment inside the method. Recognized categories,
   each documented at the call site:
@@ -498,6 +504,28 @@ literal, records audit (`auditLog.record`/`recordWithin`, `recordAuditFromContex
 a function-valued local such as a route file's `const audit = …`), is itself a helper
 invoked by a covered unit (reverse delegation), or carries a `command-coverage-ignore`
 comment.
+
+### A hand-written audit row is reported (issue #1383)
+
+A unit that writes an audit row by hand — directly, or by calling a helper that does — is
+reported as `hand-written-audit`, whether or not it writes anything else. Counting such a
+row as coverage let a write that never went near the Command Bus read clean, and so did a
+route that runs a Command through a port and then writes a second row of its own: the
+route writes nothing itself, so the row is all there is to see. A hand-audited write is
+reported once, as `hand-written-audit` and not also as unaudited; a unit that runs a Command
+and records by hand stays a `double-audit`.
+
+A row about a **different** object, written on the Command's transaction, is not a second
+entry for the Command's write. Document it with `command-coverage-ignore: <reason>` where
+the row is written; a caller of a marked helper is not reported. A second row about the
+**same** object as the Command's own entry is the duplicate the rule exists to find.
+
+The sites that predate the rule are listed, one per unit, in `HAND_WRITTEN_AUDIT_TO_DRAIN`
+(`backend/scripts/lib/command-coverage-ledger.ts`), each naming the issue it drains under.
+The ledger works both ways: a listed site is printed as `[ledgered]` and does not fail the
+run, a site it does not list fails, and an entry that no longer describes a site fails too.
+Converting a listed write therefore deletes its entry in the same change. `endora check`
+over a module package has no ledger and judges every site.
 
 ### What it opens
 
@@ -560,9 +588,10 @@ marker nobody had written.
 
 For a Command: extract the pure write onto the transactional `em` and run it through
 `commandBus.run(...)`; delete any prior manual audit call in the same change (avoid the
-double-audit shape). For the lightweight path: add the `#audit(...)` helper delegating
-to `recordAuditFromContext` and call it immediately before the method's `flush()`. For
-a non-audited write: add a `command-coverage-ignore: <reason>` comment.
+double-audit shape), and delete the site's `HAND_WRITTEN_AUDIT_TO_DRAIN` entry. There is
+no lightweight path for a new write any more: an `#audit(...)` helper delegating to
+`recordAuditFromContext` is reported as `hand-written-audit`. For a non-audited write: add
+a `command-coverage-ignore: <reason>` comment.
 
 **There is no action to register anywhere.** Previously this paragraph ended with
 *"register every new Command action in `backend/src/commands/command-registry.ts`"*, and
