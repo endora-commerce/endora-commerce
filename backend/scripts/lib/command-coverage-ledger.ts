@@ -166,7 +166,6 @@ export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
   'packages/modules/prompt_actions/src/backend/services/prompt-request.service.ts:confirm': TRACKING,
   'packages/modules/prompt_actions/src/backend/services/prompt-request.service.ts:get': TRACKING,
   'packages/modules/prompt_actions/src/backend/services/prompt-request.service.ts:runInterpretation': TRACKING,
-  'packages/modules/quick_order/src/backend/services/default-preference-service.ts:upsert': TRACKING,
   'packages/modules/quote_requests/src/backend/services/rfq-admin-service.ts:#audit': TRACKING,
   'packages/modules/quote_requests/src/backend/services/rfq-admin-service.ts:prepareCustomerBasket': TRACKING,
   'packages/modules/quote_requests/src/backend/services/rfq-service.ts:#audit': TRACKING,
