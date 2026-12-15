@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { seedOtherTestCustomer } from '../../helpers/seed-organizations.js';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -71,6 +73,39 @@ describe('returns — comments (US4)', () => {
     const comments = (detail.json() as { data: { comments: Array<{ body: string; isCustomerVisible: boolean }> } }).data.comments;
     expect(comments).toHaveLength(1);
     expect(comments[0]!.body).toBe('hello customer');
+  });
+
+  // Issue #2537 — a case's comments are its own rows: a buyer of another
+  // Organization reads none of them, and is answered as for an unknown case.
+  // The buyer's thread is carried by the case detail; there is no separate
+  // buyer comment list.
+  it('answers a buyer of another Organization with the unknown-case 404, serving none of the comments', async () => {
+    const id = await createCase();
+    const body = `2537 visible note ${id}`;
+    const added = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/returns/${id}/comments`,
+      cookies: ADMIN_COOKIE,
+      payload: { body, isCustomerVisible: true, notifyCustomer: false },
+    });
+    expect(added.statusCode, added.body).toBe(201);
+
+    await seedOtherTestCustomer(h.em());
+    const foreignBuyer = { b2b_session: 'stub-customer-session-other-org' };
+    const foreign = await h.app.inject({ method: 'GET', url: `/api/v1/returns/${id}`, cookies: foreignBuyer });
+    const unknown = await h.app.inject({ method: 'GET', url: `/api/v1/returns/${randomUUID()}`, cookies: foreignBuyer });
+    const withoutRequestId = (res: { json(): unknown }) => {
+      const { requestId: _requestId, ...rest } = (res.json() as { error: Record<string, unknown> }).error;
+      return rest;
+    };
+    expect(unknown.statusCode).toBe(404);
+    expect(foreign.statusCode).toBe(404);
+    expect(withoutRequestId(foreign)).toEqual(withoutRequestId(unknown));
+    expect(foreign.body).not.toContain(body);
+
+    const own = await h.app.inject({ method: 'GET', url: `/api/v1/returns/${id}`, cookies: CUSTOMER_COOKIE });
+    expect(own.statusCode, own.body).toBe(200);
+    expect((own.json() as { data: { comments: Array<{ body: string }> } }).data.comments.map((c) => c.body)).toContain(body);
   });
 
   it('lets the customer reply and the admin see it', async () => {
