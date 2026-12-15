@@ -96,11 +96,9 @@ describe('staff_announcements — QA edges and races', () => {
     expect(offenders, 'acknowledged after the withdrawal had committed').toEqual([]);
   });
 
-  // DEFECT (reported, product code untouched): open/acknowledge read the announcement's status
-  // without locking it, so a call that queues behind a committing withdrawal's recipient-row
-  // writes records a read/acknowledgement AFTER the withdrawal. `it.fails` keeps CI green and
-  // flips red when the Commands lock the announcement (as withdraw does) — then drop `.fails`.
-  it.fails.each([
+  // Open and acknowledge take a share lock on the announcement row before reading its status
+  // (212 review F1), so a call queued behind a committing withdrawal sees `withdrawn`.
+  it.each([
     ['acknowledge', 409],
     ['open', 404],
   ] as const)(
