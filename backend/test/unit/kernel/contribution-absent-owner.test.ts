@@ -392,3 +392,39 @@ describe('a contributes-to push survives an absent owner (feature 117, A4)', () 
     });
   }
 });
+
+/**
+ * `crm` declares `settings` in `dependencies`, so a complete instance always has
+ * `settingNoticeRegistry`; a composition that boots `crm` alone (the
+ * asset-reference proof in `test/integration/crm/attachments.test.ts` is one)
+ * does not. The quote-led notice (`specs/209-quote-led-crm/` FR-002) is then
+ * skipped rather than failing the boot hook, and still pushed when the
+ * registry is there.
+ */
+describe('crm boots without the settings notice registry (specs/209-quote-led-crm/)', () => {
+  const crmValues = (notices: Record<string, unknown>): Record<string, unknown> => ({
+    assetReferenceRegistry: { register: () => {} },
+    salesChannelAttributionRegistry: { register: () => {} },
+    auditReferenceRegistry: { register: () => {} },
+    emailDefaultsPort: { register: () => {} },
+    ...notices,
+  });
+
+  it('boots with no settingNoticeRegistry registered', async () => {
+    const composition = compose('crm', registerCrm, ['webhookEventRegistry'], true, crmValues({}));
+    await expect(composition.runBootHooks()).resolves.toBeUndefined();
+  });
+
+  it('registers the quote-led notice when the registry is there', async () => {
+    const registered: unknown[] = [];
+    const composition = compose(
+      'crm',
+      registerCrm,
+      ['webhookEventRegistry'],
+      true,
+      crmValues({ settingNoticeRegistry: { register: (notice: unknown) => registered.push(notice) } }),
+    );
+    await composition.runBootHooks();
+    expect(registered).toHaveLength(1);
+  });
+});

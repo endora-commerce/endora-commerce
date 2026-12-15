@@ -1230,8 +1230,11 @@ export function registerModule(ctx: ModuleContext): void {
 
   // --- Quote-led mode (`specs/209-quote-led-crm/`) ------------------------------
   // FR-002, research R-02 — while the mode is on, the Settings screen shows the old
-  // per-quote auto-create setting as included in it.
+  // per-quote auto-create setting as included in it. Resolved only when registered: a
+  // composition that boots crm without `settings` (an absent-owner harness) skips the
+  // notice rather than failing the boot hook; with `settings` present nothing changes.
   ctx.onBoot(() => {
+    if (!('settingNoticeRegistry' in ctx.cradle())) return;
     lazyPort<SettingNoticeRegistryPort>(ctx, 'settingNoticeRegistry').register(
       createQuoteLedAutoCreateNotice(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort')),
     );
