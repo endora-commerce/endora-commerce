@@ -132,36 +132,18 @@ function asAdmin<T>(fn: () => Promise<T>): Promise<T> {
   return withSystemScopeActingFor(ADMIN_USER, 'linkedin_ads command test', fn);
 }
 
-/*
- * The calls below pass the request-derived actor the service took before the
- * conversion as a trailing argument. The converted service no longer declares
- * it and ignores it; the Command Bus names the operator from the scope. It is
- * passed so this file runs against both shapes and the red run is a failed
- * assertion, not a missing argument.
- */
-const LEGACY_CTX = { actorAdminUserId: ADMIN_USER } as never;
-type AnyService = {
-  create(input: unknown, ctx?: unknown): Promise<Record<string, unknown>>;
-  update(id: string, input: unknown, ctx?: unknown): Promise<Record<string, unknown>>;
-  remove(id: string, ctx?: unknown): Promise<void>;
-};
-
 describe('a LinkedIn conversion mapping write is a Command (#2474)', () => {
   it('a create records one `created` entry naming the operator, on the transaction', async () => {
     const h = harness();
-    const service = h.service as unknown as AnyService;
 
     const dto = await asAdmin(() =>
-      service.create(
-        {
-          salesChannelId: CHANNEL_ID,
-          triggerAction: 'add_to_cart',
-          conversionId: '24740001',
-          conversionRuleUrn: RULE_URN,
-          enabled: true,
-        },
-        LEGACY_CTX,
-      ),
+      h.service.create({
+        salesChannelId: CHANNEL_ID,
+        triggerAction: 'add_to_cart',
+        conversionId: '24740001',
+        conversionRuleUrn: RULE_URN,
+        enabled: true,
+      }),
     );
 
     expect(h.handWritten).toEqual([]);
@@ -169,13 +151,13 @@ describe('a LinkedIn conversion mapping write is a Command (#2474)', () => {
     expect(h.entries[0]).toMatchObject({
       action: 'linkedin_ads.conversion_mapping.created',
       objectType: 'linkedin_conversion_mapping',
-      objectId: dto['id'],
+      objectId: dto.id,
       actorAdminUserId: ADMIN_USER,
       stateBefore: null,
       stateAfter: { triggerAction: 'add_to_cart', conversionId: '24740001' },
     });
     expect(h.writesOutside).toEqual([]);
-    expect(h.rows.map((r) => r['id'])).toEqual([dto['id']]);
+    expect(h.rows.map((r) => r['id'])).toEqual([dto.id]);
     expect(dto).toMatchObject({
       salesChannelId: CHANNEL_ID,
       triggerAction: 'add_to_cart',
@@ -189,10 +171,9 @@ describe('a LinkedIn conversion mapping write is a Command (#2474)', () => {
 
   it('a create with no channel, rule URN or enabled flag applies to every channel and is enabled', async () => {
     const h = harness();
-    const service = h.service as unknown as AnyService;
 
     const dto = await asAdmin(() =>
-      service.create({ triggerAction: 'purchase', conversionId: '24740002' }, LEGACY_CTX),
+      h.service.create({ triggerAction: 'purchase', conversionId: '24740002' }),
     );
 
     expect(dto).toMatchObject({ salesChannelId: null, conversionRuleUrn: null, enabled: true, version: 1 });
@@ -203,14 +184,14 @@ describe('a LinkedIn conversion mapping write is a Command (#2474)', () => {
   it('a change records one `updated` entry naming the operator, on the transaction', async () => {
     const existing = storedMapping('24740003');
     const h = harness([existing]);
-    const service = h.service as unknown as AnyService;
 
     const dto = await asAdmin(() =>
-      service.update(
-        existing['id'] as string,
-        { enabled: false, conversionId: '24740004', conversionRuleUrn: RULE_URN, version: 1 },
-        LEGACY_CTX,
-      ),
+      h.service.update(existing['id'] as string, {
+        enabled: false,
+        conversionId: '24740004',
+        conversionRuleUrn: RULE_URN,
+        version: 1,
+      }),
     );
 
     expect(h.handWritten).toEqual([]);
@@ -236,10 +217,9 @@ describe('a LinkedIn conversion mapping write is a Command (#2474)', () => {
   it('a stale version is refused with 409, leaves the mapping unchanged and records nothing', async () => {
     const existing = storedMapping('24740005', { version: 3 });
     const h = harness([existing]);
-    const service = h.service as unknown as AnyService;
 
     await expect(
-      asAdmin(() => service.update(existing['id'] as string, { enabled: false, version: 2 }, LEGACY_CTX)),
+      asAdmin(() => h.service.update(existing['id'] as string, { enabled: false, version: 2 })),
     ).rejects.toMatchObject({ statusCode: 409 });
 
     expect(existing).toMatchObject({ enabled: true, version: 3 });
@@ -250,13 +230,12 @@ describe('a LinkedIn conversion mapping write is a Command (#2474)', () => {
 
   it('a change to a mapping that does not exist answers 404 and records nothing', async () => {
     const h = harness([storedMapping('24740006')]);
-    const service = h.service as unknown as AnyService;
 
     await expect(
-      asAdmin(() => service.update(randomUUID(), { enabled: false, version: 1 }, LEGACY_CTX)),
+      asAdmin(() => h.service.update(randomUUID(), { enabled: false, version: 1 })),
     ).rejects.toMatchObject({ statusCode: 404 });
     await expect(
-      asAdmin(() => service.update('not-a-uuid', { enabled: false, version: 1 }, LEGACY_CTX)),
+      asAdmin(() => h.service.update('not-a-uuid', { enabled: false, version: 1 })),
     ).rejects.toMatchObject({ statusCode: 404 });
 
     expect(h.entries).toEqual([]);
@@ -267,9 +246,8 @@ describe('a LinkedIn conversion mapping write is a Command (#2474)', () => {
   it('a removal records one `deleted` entry naming the operator, on the transaction', async () => {
     const existing = storedMapping('24740007');
     const h = harness([existing]);
-    const service = h.service as unknown as AnyService;
 
-    await asAdmin(() => service.remove(existing['id'] as string, LEGACY_CTX));
+    await asAdmin(() => h.service.remove(existing['id'] as string));
 
     expect(h.handWritten).toEqual([]);
     expect(h.entries).toHaveLength(1);
@@ -288,12 +266,11 @@ describe('a LinkedIn conversion mapping write is a Command (#2474)', () => {
 
   it('removing a mapping that does not exist answers 404, writes nothing and records nothing', async () => {
     const h = harness([storedMapping('24740008')]);
-    const service = h.service as unknown as AnyService;
 
-    await expect(asAdmin(() => service.remove(randomUUID(), LEGACY_CTX))).rejects.toMatchObject({
+    await expect(asAdmin(() => h.service.remove(randomUUID()))).rejects.toMatchObject({
       statusCode: 404,
     });
-    await expect(asAdmin(() => service.remove('not-a-uuid', LEGACY_CTX))).rejects.toMatchObject({
+    await expect(asAdmin(() => h.service.remove('not-a-uuid'))).rejects.toMatchObject({
       statusCode: 404,
     });
 
