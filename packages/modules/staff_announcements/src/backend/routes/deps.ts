@@ -2,6 +2,7 @@ import type { RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commer
 import type { StaffAnnouncementsPorts } from '../ports.js';
 import type { AnnouncementService } from '../services/announcement-service.js';
 import type { InboxService } from '../services/inbox-service.js';
+import type { ReportService } from '../services/report-service.js';
 
 /** What every route file of the module is handed by the composition root. */
 export interface StaffAnnouncementsRouteDeps {
@@ -12,4 +13,6 @@ export interface StaffAnnouncementsRouteDeps {
   announcements: () => AnnouncementService;
   /** The recipient-side service. */
   inbox: () => InboxService;
+  /** The read report service. */
+  reports: () => ReportService;
 }

@@ -313,18 +313,18 @@ date recorded; ack-required stays unacknowledged until the action.
 report gate at the time of viewing. **Independent test**: role of three; one opens, one acknowledges;
 check rows and totals.
 
-- [ ] T040 [P] [US3] Failing integration tests — `backend/test/integration/staff_announcements/report.test.ts`:
+- [x] T040 [P] [US3] Failing integration tests — `backend/test/integration/staff_announcements/report.test.ts`:
   US3 AS-1…AS-7 (read date per person; outstanding list; three states with ack; totals rule for both
   modes; deactivated-before-reading → noLongerActive, deactivated-after-reading → read; deleted
   account; recipient without report access 403 (A-10, SC-006); author who lost `manage` 403 (FR-015);
   draft → 404; role name at publication shown after the role was renamed/deleted).
   Run: `BE test/integration/staff_announcements/report.test.ts` [PG]
-- [ ] T041 [P] [US3] Failing perf test — `backend/test/perf/staff_announcements/report-500.perf.test.ts`
+- [x] T041 [P] [US3] Failing perf test — `backend/test/perf/staff_announcements/report-500.perf.test.ts`
   (seed 500 recipients with mixed states; `GET …/report` < 2 s, SC-004).
   Run: `PERF_RUN=true BE test/perf/staff_announcements/report-500.perf.test.ts` [PG]
-- [ ] T042 [US3] `services/report-service.ts` — one recipient query, one `adminUserReadPort.findByIds`
+- [x] T042 [US3] `services/report-service.ts` — one recipient query, one `adminUserReadPort.findByIds`
   for non-erased ids, `domain/report.ts` for rows/totals, `filter` applied after totals.
-- [ ] T043 [US3] Route `GET /api/v1/admin/staff-announcements/:id/report` in
+- [x] T043 [US3] Route `GET /api/v1/admin/staff-announcements/:id/report` in
   `src/backend/routes/routes.report.ts` with `preHandler: requireAdminAny(['staff_announcements:manage'])`
   written literally; export `REPORT_ACCESS_PERMISSIONS` from `src/backend/routes/routes.report.ts`
   for tests and mirror it in the admin layer (T061).
