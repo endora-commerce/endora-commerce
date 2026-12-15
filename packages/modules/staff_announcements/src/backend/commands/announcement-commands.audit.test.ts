@@ -17,15 +17,26 @@ import { EventBus } from '@endora-commerce/platform/events';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
+import { sealedErasureGrants } from '@endora-commerce/test-kit/command-middleware';
 import { StaffAnnouncementAudienceEntry } from '../entities/staff-announcement-audience-entry.entity.js';
 import { StaffAnnouncement } from '../entities/staff-announcement.entity.js';
 import type { StaffAnnouncementsPorts } from '../ports.js';
 import { STAFF_ANNOUNCEMENTS_AUDIT_KEYS } from '../services/audit-state.js';
 import { makeCreateAnnouncementCommand } from './create.command.js';
 import { makeDeleteAnnouncementCommand } from './delete.command.js';
+import {
+  makeEraseRecipientCommand,
+  STAFF_ANNOUNCEMENT_ERASE_FOR_ADMIN_USER_ACTION,
+} from './erase-recipient.command.js';
 import { makePublishAnnouncementCommand } from './publish.command.js';
 import { makeUpdateAnnouncementCommand } from './update.command.js';
 import { makeWithdrawAnnouncementCommand } from './withdraw.command.js';
+
+/** The grant `registerModule` receives for the declared erasure: the Command requires it. */
+const ERASURE_GRANTS = sealedErasureGrants([
+  { action: STAFF_ANNOUNCEMENT_ERASE_FOR_ADMIN_USER_ACTION, moduleId: 'staff_announcements' },
+]);
+const ERASURE_GRANT = ERASURE_GRANTS.grantOf(STAFF_ANNOUNCEMENT_ERASE_FOR_ADMIN_USER_ACTION);
 
 const AUTHOR = randomUUID();
 const RECIPIENT = randomUUID();
@@ -72,7 +83,7 @@ function harness() {
       return em;
     },
     findOne: async (_cls: unknown, where: { id: string }) => announcements.get(where.id) ?? null,
-    // The raw statements of withdraw: one recipient row of a sentinel person.
+    // The raw statements of withdraw and erase: one recipient row of a sentinel person.
     execute: async (sql: string) =>
       sql.trimStart().startsWith('select') ? [{ admin_user_id: RECIPIENT }] : [{ id: randomUUID() }],
     find: async () => [...audience],
@@ -87,7 +98,9 @@ function harness() {
       return input as never;
     },
   };
-  const bus = new CommandBus({ em } as never, audit as never, new EventBus());
+  const bus = new CommandBus({ em } as never, audit as never, new EventBus(), {
+    erasureGrants: ERASURE_GRANTS.registry,
+  });
   const role: AdminRoleRecord = {
     id: ROLE_ID,
     code: 'night_shift',
@@ -231,5 +244,36 @@ describe('staff announcement audit state carries names, never values', () => {
     expect(remove?.stateAfter ?? null).toBeNull();
     expectNoAuditValues(h.entries, SENTINELS);
     expectClassifiedKeys(h.entries);
+  });
+
+  it('the erasure records counts only, under the person, with the grant', async () => {
+    const h = harness();
+    await withSystemScopeActingFor(AUTHOR, 'staff announcement erasure sentinel test', () =>
+      h.bus.run(makeEraseRecipientCommand({ adminUserId: RECIPIENT, erasure: ERASURE_GRANT }, h.ports)),
+    );
+    expect(h.entries).toHaveLength(1);
+    expect(h.entries[0]).toMatchObject({
+      action: 'staff_announcement.recipient.erase_for_admin_user',
+      objectType: 'admin_user',
+      objectId: RECIPIENT,
+      stateBefore: null,
+      stateAfter: { erasedRecipientRows: 1, removedBellEntries: 1 },
+    });
+    expectNoAuditValues(h.entries, SENTINELS);
+    expectClassifiedKeys(h.entries);
+  });
+
+  it('the erasure without its grant is refused before it writes', async () => {
+    const h = harness();
+    const { erasure: _grant, ...unbound } = makeEraseRecipientCommand(
+      { adminUserId: RECIPIENT, erasure: ERASURE_GRANT },
+      h.ports,
+    );
+    await expect(
+      withSystemScopeActingFor(AUTHOR, 'staff announcement erasure sentinel test', () =>
+        h.bus.run(unbound as ReturnType<typeof makeEraseRecipientCommand>),
+      ),
+    ).rejects.toMatchObject({ code: 'COMMAND_ERASURE_UNBOUND' });
+    expect(h.entries).toHaveLength(0);
   });
 });

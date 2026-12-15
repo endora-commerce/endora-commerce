@@ -20,12 +20,11 @@ import type { StaffAnnouncementsRouteDeps } from './routes/deps.js';
 import { registerStaffAnnouncementsInboxRoutes } from './routes/routes.inbox.js';
 import { registerStaffAnnouncementsManageRoutes } from './routes/routes.manage.js';
 import { registerStaffAnnouncementsReportRoutes } from './routes/routes.report.js';
+import { STAFF_ANNOUNCEMENT_ERASE_FOR_ADMIN_USER_ACTION } from './commands/erase-recipient.command.js';
 import { AnnouncementService } from './services/announcement-service.js';
+import { StaffAnnouncementErasureService } from './services/erasure-service.js';
 import { InboxService } from './services/inbox-service.js';
 import { ReportService } from './services/report-service.js';
-
-/** The erasure this module's manifest declares in `erasureActions` (FR-010). */
-const ERASE_FOR_ADMIN_USER_ACTION = 'staff_announcement.recipient.erase_for_admin_user';
 
 export interface StaffAnnouncementsCradle {
   readonly emFactory: () => EntityManager;
@@ -36,6 +35,7 @@ export interface StaffAnnouncementsCradle {
   readonly staffAnnouncementService: AnnouncementService;
   readonly staffAnnouncementInboxService: InboxService;
   readonly staffAnnouncementReportService: ReportService;
+  readonly staffAnnouncementErasureService: StaffAnnouncementErasureService;
 }
 
 /**
@@ -86,10 +86,18 @@ export function registerModule(ctx: ModuleContext): void {
 
   // --- Erasure -----------------------------------------------------------
   // The kernel's grant for the declared erasure, closed over by the erasure
-  // service (Phase 11) and never registered in the container: the bus runs
-  // the erasure Command only with it.
-  const erasure = ctx.erasureGrant(ERASE_FOR_ADMIN_USER_ACTION);
-  void erasure;
+  // service and never registered in the container: the bus runs the erasure
+  // Command only with it. No trigger in v1 (FR-010): no route, no CLI
+  // command, no subscriber calls the service.
+  const erasure = ctx.erasureGrant(STAFF_ANNOUNCEMENT_ERASE_FOR_ADMIN_USER_ACTION);
+  ctx.di.register({
+    staffAnnouncementErasureService: ctx
+      .asFunction(
+        ({ commandBus, staffAnnouncementsPorts }: StaffAnnouncementsCradle) =>
+          new StaffAnnouncementErasureService({ commandBus, ports: staffAnnouncementsPorts, erasure }),
+      )
+      .singleton(),
+  });
 
   // --- Routes ------------------------------------------------------------
   // Registered through `ctx.routes`, gated on the module's effective state:

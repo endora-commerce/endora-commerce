@@ -406,7 +406,7 @@ entries push the announcement out of the bell; it is still listed and openable.
 
 **Goal**: FR-010/FR-015b erasure; FR-022/FR-022a off state on both axes.
 
-- [ ] T053 [P] Failing integration tests — `backend/test/integration/staff_announcements/erasure.test.ts`:
+- [x] T053 [P] Failing integration tests — `backend/test/integration/staff_announcements/erasure.test.ts`:
   the Command nulls the person's columns and sets `erased_at` on every row, removes their
   announcement bell entries, writes one audit entry with counts only (no entry when nothing to erase);
   report row becomes `former`, no dates, counted in recipients and noLongerActive even while the
@@ -420,7 +420,7 @@ entries push the announcement out of the bell; it is still listed and openable.
   `staffAnnouncementErasureService` from the test container).
   Run: `BE test/integration/staff_announcements/erasure.test.ts` [PG]
 - ~~T054~~ removed (owner ruling H1: no erasure trigger in v1).
-- [ ] T055 [P] Failing off-state test — `backend/test/integration/staff_announcements/off-state.test.ts`
+- [x] T055 [P] Failing off-state test — `backend/test/integration/staff_announcements/off-state.test.ts`
   using `withModuleOff` / `expectModuleAbsent` (`backend/test/helpers/off-state.ts`), both axes:
   on a fresh install (no stored activation) the module is absent until switched on — routes 503,
   setting group absent; after switching on: every route answers; then off again:
@@ -434,7 +434,7 @@ entries push the announcement out of the bell; it is still listed and openable.
   absence are asserted again in T079/T058 once T061 has declared them — here they would pass
   vacuously.)
   Run: `BE test/integration/staff_announcements/off-state.test.ts` [PG]
-- [ ] T056 Command `erase-recipient.command.ts` in `src/backend/commands/` (declared erasure, carries
+- [x] T056 Command `erase-recipient.command.ts` in `src/backend/commands/` (declared erasure, carries
   the grant, objectType `admin_user`) and `services/erasure-service.ts` (closes over the grant, runs
   the Command under a system scope). Registered in the container; **no** trigger (no route, no CLI,
   no subscriber) in v1.
