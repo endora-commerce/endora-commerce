@@ -161,7 +161,7 @@ export function LinkedQuoteRequests(props: LinkedQuoteRequestsProps): ReactNode 
       setNotice(done);
     } catch (failure) {
       if (disabledModuleOf(failure) === QUOTE_REQUESTS_MODULE) setSwitchedOff(true);
-      else setError(errorMessage(failure, t('links.error.generic')));
+      else setError(errorMessage(failure, t('links.error.generic'), t));
     } finally {
       setBusy(null);
     }

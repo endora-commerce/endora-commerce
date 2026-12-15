@@ -4,6 +4,7 @@ import {
   TRANSLATIONS_CHANGED_EVENT,
   type AdminI18nTranslatePort,
   type PermissionReadPort,
+  type SurfaceFlagsReadPort,
   type TranslationsChangedEventPayload,
 } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
@@ -103,6 +104,9 @@ export function registerModule(ctx: ModuleContext): void {
               ctx.cradle<AdminActionsCradle>().modulePresenceProbe.isActivated(moduleId),
             version: () => ctx.cradle<AdminActionsCradle>().modulePresenceProbe.version(),
           },
+          // `specs/209-quote-led-crm/` T057 — `_lifecycle`'s reader, the one the sidebar's
+          // presence payload is built from, resolved per read.
+          surfaceFlags: { read: () => lazyPort<SurfaceFlagsReadPort>(ctx, 'surfaceFlagsReadPort').read() },
         }),
       )
       .singleton(),

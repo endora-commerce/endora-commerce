@@ -2,14 +2,12 @@ import {
   DictionaryReferenceError,
   requestScopeLanguage,
   resolveTexts,
-  supportedLanguageOf,
   searchTextOf,
   sharedAnswers,
   validateSubmission,
   type AnswerValue,
   type FormConsentRecord,
   type FormDefinition,
-  type FormFieldErrorCode,
   type FormSubmitBody,
   type FormSubmitResponse,
   type PublicFormDefinition,
@@ -27,6 +25,7 @@ import { submissionAvailability } from './availability.js';
 import type { CaptchaVerifier } from './captcha-verifier.js';
 import { isSignedInCustomer, resolveEntryOwner, type SubmissionActor } from './attribution.js';
 import { submitEntryCommand } from './entry-commands.js';
+import { fieldMessages } from './field-messages.js';
 import { isHoneypotHit } from './honeypot.js';
 
 /**
@@ -101,9 +100,14 @@ export function isFormId(id: string): boolean {
  * of the form's translations is shown and stored with the entry — so never the platform's
  * message-bundle language. `?language=` stays an exact match, as before.
  */
-export function resolveLanguage(channel: SubmissionChannel, request: Omit<PublicRequest, 'channel'>): string {
+export function resolveLanguage(
+  channel: SubmissionChannel,
+  request: Omit<PublicRequest, 'channel'>,
+): string {
   const named = request.language?.toLowerCase();
-  const match = named ? channel.languages.find((language) => language.toLowerCase() === named) : undefined;
+  const match = named
+    ? channel.languages.find((language) => language.toLowerCase() === named)
+    : undefined;
   return match ?? requestScopeLanguage(channel, request.acceptLanguage);
 }
 
@@ -125,7 +129,9 @@ export class PublicFormService {
     if (!isUuidShape(formId)) return null;
     const form = await em.findOne(Form, { id: formId });
     if (!form) return null;
-    const version = form.publishedVersionId ? await em.findOne(FormVersion, { id: form.publishedVersionId }) : null;
+    const version = form.publishedVersionId
+      ? await em.findOne(FormVersion, { id: form.publishedVersionId })
+      : null;
     return { form, version };
   }
 
@@ -154,7 +160,11 @@ export class PublicFormService {
             key: served.form.key,
             status: served.form.status,
             version: version
-              ? { number: version.number, definition: version.definition, defaultLanguage: version.defaultLanguage }
+              ? {
+                  number: version.number,
+                  definition: version.definition,
+                  defaultLanguage: version.defaultLanguage,
+                }
               : null,
             acceptedEntryCount: served.form.acceptedEntryCount,
           }
@@ -164,7 +174,8 @@ export class PublicFormService {
         language,
         now: this.#now(),
         captcha:
-          isCaptchaConfigured(captcha) && (captcha.provider === 'turnstile' || captcha.provider === 'hcaptcha')
+          isCaptchaConfigured(captcha) &&
+          (captcha.provider === 'turnstile' || captcha.provider === 'hcaptcha')
             ? { provider: captcha.provider, siteKey: captcha.siteKey }
             : null,
         confirmationPagePath: confirmationPath,
@@ -173,7 +184,11 @@ export class PublicFormService {
   }
 
   /** `POST /api/v1/storefront/forms/:formId/entries` — the pipeline of the class comment (§2). */
-  async submit(formId: string, body: FormSubmitBody, request: SubmissionRequest): Promise<FormSubmitResponse> {
+  async submit(
+    formId: string,
+    body: FormSubmitBody,
+    request: SubmissionRequest,
+  ): Promise<FormSubmitResponse> {
     // Step 2 — the channel is the route's; the language is constrained to it.
     const language = resolveLanguage(request.channel, request);
 
@@ -198,7 +213,10 @@ export class PublicFormService {
     const text = resolveTexts(definition, language, version!.defaultLanguage);
     const answer = async (): Promise<FormSubmitResponse> => ({
       status: 'accepted',
-      confirmation: await this.#confirmation(definition, text, { salesChannelId: request.channel.id, language }),
+      confirmation: await this.#confirmation(definition, text, {
+        salesChannelId: request.channel.id,
+        language,
+      }),
     });
 
     // Step 4 — a bot filled the honeypot: answered as accepted, and nothing else happens (FR-040).
@@ -207,8 +225,20 @@ export class PublicFormService {
     // Step 5 — the values against the served version (FR-034): hidden and unknown values dropped,
     // every rule of the version applied, a country checked against the dictionary.
     const countries = await this.#knownCountries(definition, body.values);
-    const validated = validateSubmission(definition, body.values, { isKnownCountry: (code) => countries.has(code) });
-    if (!validated.ok) throw formSubmissionInvalid(await this.#fieldMessages(definition, validated.errors, text, language));
+    const validated = validateSubmission(definition, body.values, {
+      isKnownCountry: (code) => countries.has(code),
+    });
+    if (!validated.ok)
+      throw formSubmissionInvalid(
+        await fieldMessages(
+          definition,
+          validated.errors,
+          text,
+          language,
+          (moduleId, key, bundleLanguage) =>
+            this.deps.ports.i18n.translate(moduleId, key, bundleLanguage),
+        ),
+      );
 
     // Step 6 — CAPTCHA, only after the answers passed (R-12): a single-use token is spent on a
     // submission that can be taken. Unconfigured, the form is taken unchecked (US6-4, warned).
@@ -257,7 +287,11 @@ export class PublicFormService {
     for (const section of definition.sections) {
       for (const field of section.fields) {
         const posted =
-          field.type === 'country' ? values[field.key] : field.type === 'address' ? values[`${field.key}.country`] : undefined;
+          field.type === 'country'
+            ? values[field.key]
+            : field.type === 'address'
+              ? values[`${field.key}.country`]
+              : undefined;
         const first = (Array.isArray(posted) ? posted[0] : posted) as string | undefined;
         const code = (first ?? '').trim().toUpperCase();
         if (/^[A-Z]{2}$/.test(code)) candidates.add(code);
@@ -275,33 +309,6 @@ export class PublicFormService {
       }),
     );
     return known;
-  }
-
-  /**
-   * One sentence per refused field, in the submission language (research R-24): the version's
-   * `fields.<id>.errors.<code>` when the operator wrote one (default-language fallback included),
-   * else the built-in `validation.<code>` of this module's bundle. An address part's key is
-   * `<key>.<part>`; its override is the address field's.
-   */
-  async #fieldMessages(
-    definition: FormDefinition,
-    errors: readonly { fieldKey: string; code: FormFieldErrorCode }[],
-    text: (textId: string) => string | undefined,
-    language: string,
-  ): Promise<{ fieldKey: string; code: FormFieldErrorCode; message: string }[]> {
-    const idByKey = new Map<string, string>();
-    for (const section of definition.sections) {
-      for (const field of section.fields) if ('key' in field) idByKey.set(field.key, field.id);
-    }
-    const bundleLanguage = supportedLanguageOf(language);
-    return Promise.all(
-      errors.map(async (error) => {
-        const fieldId = idByKey.get(error.fieldKey) ?? idByKey.get(error.fieldKey.split('.')[0]!);
-        const override = fieldId === undefined ? undefined : text(`fields.${fieldId}.errors.${error.code}`);
-        const message = override ?? (await this.deps.ports.i18n.translate('forms', `validation.${error.code}`, bundleLanguage));
-        return { fieldKey: error.fieldKey, code: error.code, message };
-      }),
-    );
   }
 
   /** The confirmation of an accepted submission (FR-038): a CMS page falls back to the message. */
@@ -339,7 +346,10 @@ function consentRecords(
 }
 
 /** The answer of the e-mail field marked as the submitter's, lower-cased; `null` when hidden or empty. */
-function submitterEmailOf(definition: FormDefinition, answers: Readonly<Record<string, AnswerValue>>): string | null {
+function submitterEmailOf(
+  definition: FormDefinition,
+  answers: Readonly<Record<string, AnswerValue>>,
+): string | null {
   for (const section of definition.sections) {
     for (const field of section.fields) {
       if (field.type === 'email' && field.submitterEmail) {

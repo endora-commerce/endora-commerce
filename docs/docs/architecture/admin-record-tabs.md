@@ -411,6 +411,9 @@ against `RECORD_TAB_HOSTS` from the built contracts (run `pnpm run build:package
 | `computed-tab-id` | refusal | a `tab.id` that is not a string literal |
 | `record-tab-id-foreign-prefix` | refusal | a dotted id whose prefix is another module's id |
 | `record-tab-scopes-unscoped` | refusal | `scopes` on a zone whose host declares no `scopeLevels`, without `global`, with a level the host does not declare, or not written as an inline array of string literals |
+| `record-tab-forward-unreadable` | refusal | a `recordTabForward` whose `from` is not a string literal |
+| `record-tab-forward-wrong-zone` | refusal | a `recordTabForward` joining a zone that is not a record-tab zone, or a zone to itself |
+| `whenSetting-undeclared` | refusal | a `whenSetting` (a nav entry, a palette action, a contribution) naming a setting no module declares as a boolean with `surfaceFlag: true`, or whose `code` is not a string literal |
 | `record-tab-id-not-namespaced` | warning; exit status unaffected | a contributed id without the `<moduleId>.` prefix |
 
 `pnpm --filter backend run check:admin-forms` adds `unknown-anchor-tab`, a refusal: a slot anchored

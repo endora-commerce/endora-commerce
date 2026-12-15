@@ -8,6 +8,7 @@ import {
   type EmailBlockRenderingOptions,
 } from './block-renderers.js';
 import { footerLegalPlainText, guardLoneVariableHref, renderEmailHtml } from './render-email-html.js';
+import type { EmailOrderLabelOverrides } from './order-labels.js';
 import { emailHtmlToPlainText } from './sanitize-email-html.js';
 
 export interface RenderEmailTextEmbeds {
@@ -22,6 +23,8 @@ export interface RenderEmailTextOptions extends EmailBlockRenderingOptions {
   language?: string;
   /** Handed to contributed renderers whose text is derived from their HTML. */
   accentColor?: string;
+  /** Handed to the HTML a contributed block's slots are drawn with (issue #2457). */
+  orderLabels?: EmailOrderLabelOverrides;
 }
 
 interface PuckNode {
@@ -36,6 +39,7 @@ interface Ctx {
   tree: PuckDataTree;
   language: string;
   accent: string;
+  orderLabels: EmailOrderLabelOverrides;
   contributed: EmailBlockRenderingOptions;
 }
 
@@ -211,6 +215,7 @@ function renderNode(node: PuckNode, ctx: Ctx): string {
                 maxDepth: ctx.maxDepth,
                 language: ctx.language,
                 accentColor: ctx.accent,
+                orderLabels: ctx.orderLabels,
                 ...ctx.contributed,
               },
             ),
@@ -242,6 +247,7 @@ export function renderEmailText(
     tree: safeTree,
     language: opts.language ?? 'en-US',
     accent: opts.accentColor ?? '#1f2937',
+    orderLabels: opts.orderLabels ?? {},
     contributed: {
       ...(opts.blockRenderers ? { blockRenderers: opts.blockRenderers } : {}),
       ...(opts.onBlockError ? { onBlockError: opts.onBlockError } : {}),
