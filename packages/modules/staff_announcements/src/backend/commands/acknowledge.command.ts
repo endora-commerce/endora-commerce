@@ -2,6 +2,7 @@ import { STAFF_ANNOUNCEMENT_SUBJECT_TYPE } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { assertAcknowledgeable } from '../domain/guards.js';
 import type { StaffAnnouncementsPorts } from '../ports.js';
+import { STAFF_ANNOUNCEMENTS_MODULE_ID } from './publish.command.js';
 import { findOwnRecipient, storedDates } from './recipient.js';
 import { actingAdminOf, ANNOUNCEMENT_OBJECT_TYPE } from './shared.js';
 
@@ -43,6 +44,7 @@ export function makeAcknowledgeAnnouncementCommand(
           subjectType: STAFF_ANNOUNCEMENT_SUBJECT_TYPE,
           subjectId: announcementId,
           targetAdminUserId: adminUserId,
+          sourceModuleId: STAFF_ANNOUNCEMENTS_MODULE_ID,
         });
       }
       const dates = await storedDates(em, own.recipient.id);

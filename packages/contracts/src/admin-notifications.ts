@@ -92,6 +92,26 @@ export interface AdminNotificationRecord {
   sourceModuleId?: string | null;
 }
 
+/** The input of {@link AdminNotificationRecordPort.removeBySubjectWithin}. */
+export interface RemoveAdminNotificationsBySubjectInput {
+  subjectType: string;
+  subjectId?: string;
+  targetAdminUserId?: string;
+  /** The calling module's id: only the entries it wrote (`sourceModuleId`) are removed. */
+  sourceModuleId: string;
+  /** Remove the `all_admins` entries about the subject too. Default: personal entries only. */
+  includeBroadcasts?: boolean;
+}
+
+/** The input of {@link AdminNotificationRecordPort.markReadBySubjectWithin}. */
+export interface MarkAdminNotificationsReadBySubjectInput {
+  subjectType: string;
+  subjectId: string;
+  targetAdminUserId: string;
+  /** The calling module's id: only the entries it wrote (`sourceModuleId`) are marked. */
+  sourceModuleId: string;
+}
+
 /**
  * Container name: `adminNotificationRecordPort`. Owner: `admin_notifications`.
  *
@@ -130,20 +150,20 @@ export interface AdminNotificationRecordPort<EM = unknown> {
    * transaction. Refuses an input naming neither `subjectId` nor
    * `targetAdminUserId`. Answers how many entries went.
    *
+   * Scoped to the caller's own entries: only rows whose `sourceModuleId` is
+   * the one named (required — a subject type is not a namespace another
+   * module cannot write into, 212 review F2), and only personal
+   * (`admin_user`) entries unless `includeBroadcasts` is `true`.
+   *
    * Bookkeeping of the bell, not an audited Command of its own: the caller's
    * Command is the write (`specs/212-staff-announcements/` R-6).
    */
-  removeBySubjectWithin(
-    em: EM,
-    input: { subjectType: string; subjectId?: string; targetAdminUserId?: string },
-  ): Promise<number>;
+  removeBySubjectWithin(em: EM, input: RemoveAdminNotificationsBySubjectInput): Promise<number>;
 
   /**
    * Mark one person's entries about one subject read (`read_at = now()` where
-   * null), on the caller's `em` and transaction. Answers how many changed.
+   * null), on the caller's `em` and transaction — only the entries written by
+   * `sourceModuleId` (required). Answers how many changed.
    */
-  markReadBySubjectWithin(
-    em: EM,
-    input: { subjectType: string; subjectId: string; targetAdminUserId: string },
-  ): Promise<number>;
+  markReadBySubjectWithin(em: EM, input: MarkAdminNotificationsReadBySubjectInput): Promise<number>;
 }

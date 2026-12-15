@@ -51,23 +51,42 @@ export interface AdminNotificationRecordPort<EM = unknown> {
    * (`targetAdminUserId`), or one person's entry about one subject (both) — with their per-admin
    * read cursors, on the caller's `em` and transaction. Refuses an input naming neither
    * `subjectId` nor `targetAdminUserId`. Answers how many entries went.
+   * Only the caller's own entries (`source_module_id = sourceModuleId`, required) and only
+   * personal (`admin_user`) entries unless `includeBroadcasts: true`.
    * Bookkeeping of the bell, not an audited Command of its own: the caller's Command is the write.
    */
-  removeBySubjectWithin(
-    em: EM,
-    input: { subjectType: string; subjectId?: string; targetAdminUserId?: string },
-  ): Promise<number>;
+  removeBySubjectWithin(em: EM, input: RemoveAdminNotificationsBySubjectInput): Promise<number>;
 
   /**
    * Mark one person's entries about one subject read (`read_at = now()` where null), on the
-   * caller's `em`. Answers how many changed.
+   * caller's `em` — only the entries `sourceModuleId` (required) wrote. Answers how many changed.
    */
-  markReadBySubjectWithin(
-    em: EM,
-    input: { subjectType: string; subjectId: string; targetAdminUserId: string },
-  ): Promise<number>;
+  markReadBySubjectWithin(em: EM, input: MarkAdminNotificationsReadBySubjectInput): Promise<number>;
+}
+
+export interface RemoveAdminNotificationsBySubjectInput {
+  subjectType: string;
+  subjectId?: string;
+  targetAdminUserId?: string;
+  sourceModuleId: string;       // required: the calling module's id
+  includeBroadcasts?: boolean;  // default false: personal (`admin_user`) entries only
+}
+
+export interface MarkAdminNotificationsReadBySubjectInput {
+  subjectType: string;
+  subjectId: string;
+  targetAdminUserId: string;
+  sourceModuleId: string;       // required: the calling module's id
 }
 ```
+
+**Scoped by source module (212 review F2).** A subject type is a string any module may write, so
+both methods match `source_module_id = sourceModuleId` as well as the subject: another module's
+entry about the same subject is neither removed nor marked read, and an entry with no
+`source_module_id` is reached by neither. Removal is further restricted to `audience =
+'admin_user'` unless the caller passes `includeBroadcasts: true`; `staff_announcements` writes
+personal entries only and never passes it. A missing or malformed `sourceModuleId` is refused
+before anything is written.
 
 JSDoc keeps the port's opening block (container name `adminNotificationRecordPort`, owner, owner-off
 sentence: resolving the port throws `ModuleDisabledError` → 503 `MODULE_DISABLED`). Both methods
@@ -98,5 +117,7 @@ integration tree beside the existing ones:
 - `backend/test/integration/admin_notifications/subject-methods.test.ts` (new):
   `removeBySubjectWithin` refuses an input naming neither `subjectId` nor `targetAdminUserId`;
   removes by subject and by target; rolls back with the caller's transaction;
-  `markReadBySubjectWithin` only touches the named person.
+  `markReadBySubjectWithin` only touches the named person; another module's entry about the same
+  subject survives / stays unread; a broadcast about the subject survives unless
+  `includeBroadcasts: true`.
 - `backend/test/integration/admin_notifications/record-within.test.ts` (existing) stays green.

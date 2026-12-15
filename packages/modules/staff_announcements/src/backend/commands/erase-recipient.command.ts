@@ -1,6 +1,7 @@
 import { STAFF_ANNOUNCEMENT_SUBJECT_TYPE } from '@endora-commerce/contracts';
 import type { Command, ErasureGrant } from '@endora-commerce/platform/commands';
 import type { StaffAnnouncementsPorts } from '../ports.js';
+import { STAFF_ANNOUNCEMENTS_MODULE_ID } from './publish.command.js';
 
 /** The erasure's action, as the manifest's `erasureActions` lists it. */
 export const STAFF_ANNOUNCEMENT_ERASE_FOR_ADMIN_USER_ACTION = 'staff_announcement.recipient.erase_for_admin_user';
@@ -54,6 +55,7 @@ export function makeEraseRecipientCommand(
       const removedBellEntries = await ports.bell.removeBySubjectWithin(em, {
         subjectType: STAFF_ANNOUNCEMENT_SUBJECT_TYPE,
         targetAdminUserId: input.adminUserId,
+        sourceModuleId: STAFF_ANNOUNCEMENTS_MODULE_ID,
       });
       const result: EraseRecipientResult = { erasedRecipientRows: erased.length, removedBellEntries };
       if (erased.length === 0 && removedBellEntries === 0) return { result, skipAudit: true };

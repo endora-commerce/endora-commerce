@@ -24,7 +24,9 @@ sidebar entry may name, and `@endora-commerce/admin-kit` draws it.
 `admin_notifications.source_module_id`). Such an entry is listed, counted and marked read — one or
 all — only while that module is switched on; it comes back unread when the module does. Entries
 without one behave as before, and no existing writer sets it. The record port gains two methods on
-the caller's transaction: `removeBySubjectWithin` (the entries about a subject — every recipient's,
-one person's, or both — with their read cursors; refuses an input naming neither) and
-`markReadBySubjectWithin` (one person's entries about one subject). The optional
+the caller's transaction, both scoped to the calling module's own entries by a required
+`sourceModuleId`: `removeBySubjectWithin` (the personal entries about a subject — every
+recipient's, one person's, or both — with their read cursors, broadcasts too only with
+`includeBroadcasts: true`; refuses an input naming neither) and `markReadBySubjectWithin` (one
+person's entries about one subject). The optional
 `adminNotificationsModule()` composition now takes `presentModuleIds`.

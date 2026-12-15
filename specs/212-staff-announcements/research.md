@@ -166,13 +166,16 @@ with two co-transactional methods, implemented in
 service:
 
 ```ts
-removeBySubjectWithin(em: EM, input: { subjectType: string; subjectId?: string; targetAdminUserId?: string }): Promise<number>;
-markReadBySubjectWithin(em: EM, input: { subjectType: string; subjectId: string; targetAdminUserId: string }): Promise<number>;
+removeBySubjectWithin(em: EM, input: { subjectType: string; subjectId?: string; targetAdminUserId?: string; sourceModuleId: string; includeBroadcasts?: boolean }): Promise<number>;
+markReadBySubjectWithin(em: EM, input: { subjectType: string; subjectId: string; targetAdminUserId: string; sourceModuleId: string }): Promise<number>;
 ```
 
 `removeBySubjectWithin` refuses an input naming neither `subjectId` nor `targetAdminUserId` (it would
-empty a whole subject type). It deletes personal (`admin_user`) and broadcast rows of the subject,
-with their `admin_notification_reads`. Withdrawal calls it with `subjectId` (every recipient's entry
+empty a whole subject type). Both methods reach only the caller's own entries
+(`source_module_id = sourceModuleId`, required — 212 review F2: a subject type is not a namespace
+another module cannot write into). `removeBySubjectWithin` deletes personal (`admin_user`) rows of
+the subject — broadcast rows too only with `includeBroadcasts: true`, which this module never
+passes, since it writes personal entries only — with their `admin_notification_reads`. Withdrawal calls it with `subjectId` (every recipient's entry
 disappears "without a trace", FR-017); erasure calls it with `targetAdminUserId` (R-10). A new index
 on `admin_notifications (subject_type, subject_id)` keeps both cheap.
 

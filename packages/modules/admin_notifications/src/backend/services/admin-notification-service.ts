@@ -5,7 +5,11 @@ import {
   type StoredNotificationMessage,
 } from '../entities/admin-notification.entity.js';
 import { AdminNotificationRead } from '../entities/admin-notification-read.entity.js';
-import { isUuidShape } from '@endora-commerce/contracts';
+import {
+  isUuidShape,
+  type MarkAdminNotificationsReadBySubjectInput,
+  type RemoveAdminNotificationsBySubjectInput,
+} from '@endora-commerce/contracts';
 
 export interface RecordNotificationInput {
   audience: AdminNotificationAudience;
@@ -430,10 +434,15 @@ export class AdminNotificationService {
    * (`specs/212-staff-announcements/contracts/bell-port.md` §3). The per-admin
    * read cursors go with them (`admin_notification_reads` cascades). Hidden or
    * archived entries are removed too: this is the subject's end, not a view.
+   *
+   * Only the caller's own entries (`source_module_id` = `sourceModuleId`,
+   * required), and only personal (`admin_user`) ones unless `includeBroadcasts`
+   * — another module's entry about the same subject, or a broadcast, is not the
+   * caller's to delete (212 review F2).
    */
   async removeBySubjectWithin(
     em: EntityManager,
-    input: { subjectType: string; subjectId?: string; targetAdminUserId?: string },
+    input: RemoveAdminNotificationsBySubjectInput,
   ): Promise<number> {
     // Admin notification bookkeeping on the caller's unit of work — the
     // caller's Command is what commits it.
@@ -442,8 +451,10 @@ export class AdminNotificationService {
         'AdminNotificationService.removeBySubjectWithin: name a subjectId, a targetAdminUserId, or both — a subject type alone would remove every entry of it.',
       );
     }
-    const where = [`"subject_type" = ?`];
-    const params: string[] = [input.subjectType];
+    const where = [`"subject_type" = ?`, `"source_module_id" = ?`];
+    const sourceModuleId = requireSourceModuleId('removeBySubjectWithin', input.sourceModuleId);
+    const params: string[] = [input.subjectType, sourceModuleId];
+    if (input.includeBroadcasts !== true) where.push(`"audience" = 'admin_user'`);
     if (input.subjectId) {
       where.push(`"subject_id" = ?`);
       params.push(input.subjectId);
@@ -462,11 +473,12 @@ export class AdminNotificationService {
   /**
    * Mark one person's entries about one subject read, on the **caller's**
    * EntityManager and transaction (`bell-port.md` §3). Only entries still
-   * unread change, so a repeat answers 0.
+   * unread change, so a repeat answers 0. Only the caller's own entries
+   * (`source_module_id` = `sourceModuleId`, required, 212 review F2).
    */
   async markReadBySubjectWithin(
     em: EntityManager,
-    input: { subjectType: string; subjectId: string; targetAdminUserId: string },
+    input: MarkAdminNotificationsReadBySubjectInput,
   ): Promise<number> {
     // command-coverage-ignore: admin notification read-state on the caller's
     // unit of work — the caller's Command is what commits it.
@@ -476,12 +488,18 @@ export class AdminNotificationService {
          set "read_at" = now()
        where "subject_type" = ?
          and "subject_id" = ?
+         and "source_module_id" = ?
          and "audience" = 'admin_user'
          and "target_admin_user_id" = ?
          and "read_at" is null
       returning "id";
     `,
-      [input.subjectType, input.subjectId, input.targetAdminUserId],
+      [
+        input.subjectType,
+        input.subjectId,
+        requireSourceModuleId('markReadBySubjectWithin', input.sourceModuleId),
+        input.targetAdminUserId,
+      ],
     );
     return marked.length;
   }
@@ -564,6 +582,14 @@ export class AdminNotificationService {
  * A writer's module id, or a refusal (`specs/212-staff-announcements/` R-7) —
  * the shape and length of a message scope, since both are module ids.
  */
+/** A subject method's required `sourceModuleId`, or a refusal (212 review F2). */
+function requireSourceModuleId(method: string, value: string | null | undefined): string {
+  if (typeof value !== 'string' || value.length > MESSAGE_SCOPE_MAX_LENGTH || !MESSAGE_SCOPE_RE.test(value)) {
+    throw new Error(`AdminNotificationService.${method}: sourceModuleId is required and must be a module id.`);
+  }
+  return value;
+}
+
 function normalizeSourceModuleId(value: string | null | undefined): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value !== 'string' || value.length > MESSAGE_SCOPE_MAX_LENGTH || !MESSAGE_SCOPE_RE.test(value)) {

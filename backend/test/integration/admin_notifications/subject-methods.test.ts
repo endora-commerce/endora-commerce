@@ -22,11 +22,18 @@ import { AdminNotification } from '../../helpers/package-entities.js';
  * read cursors; `markReadBySubjectWithin` marks one person's entries about one
  * subject read. Both run on the caller's EntityManager and commit or roll back
  * with the caller's transaction.
+ *
+ * Both are scoped to the calling module's own entries (`sourceModuleId`,
+ * required — 212 review F2): another module's entry about the same subject is
+ * neither removed nor marked read. Removal touches personal (`admin_user`)
+ * entries only, unless the caller asks for broadcasts too (`includeBroadcasts`).
  */
 describe('admin_notifications — removeBySubjectWithin / markReadBySubjectWithin', () => {
   let h: BackendServerHandle;
   const SUBJECT_TYPE = 'test_subject_methods';
   const KIND = 'test.subject_methods';
+  const SOURCE = 'test_subject_source';
+  const OTHER_SOURCE = 'test_other_source';
 
   const port = (): AdminNotificationRecordPort<EntityManager> =>
     h.container.resolve<AdminNotificationRecordPort<EntityManager>>('adminNotificationRecordPort');
@@ -39,6 +46,7 @@ describe('admin_notifications — removeBySubjectWithin / markReadBySubjectWithi
     kind: KIND,
     subjectType: SUBJECT_TYPE,
     title: 'An entry',
+    sourceModuleId: SOURCE,
     ...overrides,
   });
 
@@ -90,12 +98,34 @@ describe('admin_notifications — removeBySubjectWithin / markReadBySubjectWithi
   it('refuses a removal naming neither a subject id nor a target', async () => {
     await port().record(input({ subjectId: randomUUID() }));
     await expect(
-      h.em().transactional((em) => port().removeBySubjectWithin(em, { subjectType: SUBJECT_TYPE })),
+      h.em().transactional((em) => port().removeBySubjectWithin(em, { subjectType: SUBJECT_TYPE, sourceModuleId: SOURCE })),
     ).rejects.toThrow(/subjectId|targetAdminUserId/);
     expect(await rows()).toHaveLength(1);
   });
 
-  it('removes every recipient’s entries about one subject, with their read cursors', async () => {
+  it('refuses either method without a sourceModuleId, before anything is written', async () => {
+    const subject = randomUUID();
+    await port().record(input({ subjectId: subject }));
+    await expect(
+      h.em().transactional((em) =>
+        port().removeBySubjectWithin(em, { subjectType: SUBJECT_TYPE, subjectId: subject } as never),
+      ),
+    ).rejects.toThrow(/sourceModuleId/);
+    await expect(
+      h.em().transactional((em) =>
+        port().markReadBySubjectWithin(em, {
+          subjectType: SUBJECT_TYPE,
+          subjectId: subject,
+          targetAdminUserId: TEST_ADMIN_ID,
+        } as never),
+      ),
+    ).rejects.toThrow(/sourceModuleId/);
+    const [row] = await rows();
+    expect(row?.readAt ?? null).toBeNull();
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it('removes every recipient’s personal entries about one subject; a broadcast about it survives', async () => {
     const subject = randomUUID();
     const other = randomUUID();
     const a = await port().record(input({ subjectId: subject }));
@@ -112,13 +142,65 @@ describe('admin_notifications — removeBySubjectWithin / markReadBySubjectWithi
         [broadcast.id, TEST_ADMIN_ID],
       );
 
-    const removed = await h
-      .em()
-      .transactional((em) => port().removeBySubjectWithin(em, { subjectType: SUBJECT_TYPE, subjectId: subject }));
+    const removed = await h.em().transactional((em) =>
+      port().removeBySubjectWithin(em, { subjectType: SUBJECT_TYPE, subjectId: subject, sourceModuleId: SOURCE }),
+    );
 
-    expect(removed).toBe(3);
-    expect((await rows()).map((r) => r.id)).toEqual([c.id]);
-    expect(await readCursors([a.id, b.id, broadcast.id])).toBe(0);
+    expect(removed).toBe(2);
+    expect((await rows()).map((r) => r.id).sort()).toEqual([c.id, broadcast.id].sort());
+    expect(await readCursors([broadcast.id])).toBe(1);
+    expect(a.id).not.toBe(b.id);
+  });
+
+  it('removes the broadcasts about a subject too, with their read cursors, only when asked', async () => {
+    const subject = randomUUID();
+    const personal = await port().record(input({ subjectId: subject }));
+    const broadcast = await port().record(
+      input({ audience: 'all_admins', targetAdminUserId: null, subjectId: subject }),
+    );
+    await h
+      .em()
+      .getConnection()
+      .execute(
+        `insert into "admin_notification_reads" ("notification_id", "admin_user_id", "read_at") values (?, ?, now())`,
+        [broadcast.id, TEST_ADMIN_ID],
+      );
+
+    const removed = await h.em().transactional((em) =>
+      port().removeBySubjectWithin(em, {
+        subjectType: SUBJECT_TYPE,
+        subjectId: subject,
+        sourceModuleId: SOURCE,
+        includeBroadcasts: true,
+      }),
+    );
+
+    expect(removed).toBe(2);
+    expect(await rows()).toHaveLength(0);
+    expect(await readCursors([personal.id, broadcast.id])).toBe(0);
+  });
+
+  it('leaves another module’s entry about the same subject in place', async () => {
+    const subject = randomUUID();
+    await port().record(input({ subjectId: subject }));
+    const foreign = await port().record(input({ subjectId: subject, sourceModuleId: OTHER_SOURCE }));
+    const unscoped = await port().record(input({ subjectId: subject, sourceModuleId: null }));
+
+    const bySubject = await h.em().transactional((em) =>
+      port().removeBySubjectWithin(em, { subjectType: SUBJECT_TYPE, subjectId: subject, sourceModuleId: SOURCE }),
+    );
+    expect(bySubject).toBe(1);
+    expect((await rows()).map((r) => r.id).sort()).toEqual([foreign.id, unscoped.id].sort());
+
+    const byPerson = await h.em().transactional((em) =>
+      port().removeBySubjectWithin(em, {
+        subjectType: SUBJECT_TYPE,
+        targetAdminUserId: TEST_ADMIN_ID,
+        sourceModuleId: SOURCE,
+      }),
+    );
+    expect(byPerson).toBe(0);
+    expect((await rows()).map((r) => r.id).sort()).toEqual([foreign.id, unscoped.id].sort());
   });
 
   it('removes one person’s entries across subjects of the type', async () => {
@@ -130,7 +212,11 @@ describe('admin_notifications — removeBySubjectWithin / markReadBySubjectWithi
     const otherType = await port().record(input({ subjectType: 'test_other_type', subjectId: randomUUID() }));
 
     const removed = await h.em().transactional((em) =>
-      port().removeBySubjectWithin(em, { subjectType: SUBJECT_TYPE, targetAdminUserId: TEST_ADMIN_ID }),
+      port().removeBySubjectWithin(em, {
+        subjectType: SUBJECT_TYPE,
+        targetAdminUserId: TEST_ADMIN_ID,
+        sourceModuleId: SOURCE,
+      }),
     );
 
     expect(removed).toBe(2);
@@ -150,6 +236,7 @@ describe('admin_notifications — removeBySubjectWithin / markReadBySubjectWithi
         subjectType: SUBJECT_TYPE,
         subjectId: subject,
         targetAdminUserId: TEST_ADMIN_ID,
+        sourceModuleId: SOURCE,
       }),
     );
 
@@ -163,7 +250,13 @@ describe('admin_notifications — removeBySubjectWithin / markReadBySubjectWithi
     await port().record(input({ subjectId: subject }));
     await expect(
       h.em().transactional(async (em) => {
-        expect(await port().removeBySubjectWithin(em, { subjectType: SUBJECT_TYPE, subjectId: subject })).toBe(1);
+        expect(
+          await port().removeBySubjectWithin(em, {
+            subjectType: SUBJECT_TYPE,
+            subjectId: subject,
+            sourceModuleId: SOURCE,
+          }),
+        ).toBe(1);
         throw new Error('caller failed');
       }),
     ).rejects.toThrow('caller failed');
@@ -181,6 +274,7 @@ describe('admin_notifications — removeBySubjectWithin / markReadBySubjectWithi
         subjectType: SUBJECT_TYPE,
         subjectId: subject,
         targetAdminUserId: TEST_ADMIN_ID,
+        sourceModuleId: SOURCE,
       }),
     );
     expect(marked).toBe(1);
@@ -196,9 +290,32 @@ describe('admin_notifications — removeBySubjectWithin / markReadBySubjectWithi
         subjectType: SUBJECT_TYPE,
         subjectId: subject,
         targetAdminUserId: TEST_ADMIN_ID,
+        sourceModuleId: SOURCE,
       }),
     );
     expect(again).toBe(0);
+  });
+
+  it('does not mark another module’s entry about the same subject read', async () => {
+    const subject = randomUUID();
+    const mine = await port().record(input({ subjectId: subject }));
+    const foreign = await port().record(input({ subjectId: subject, sourceModuleId: OTHER_SOURCE }));
+    const unscoped = await port().record(input({ subjectId: subject, sourceModuleId: null }));
+
+    const marked = await h.em().transactional((em) =>
+      port().markReadBySubjectWithin(em, {
+        subjectType: SUBJECT_TYPE,
+        subjectId: subject,
+        targetAdminUserId: TEST_ADMIN_ID,
+        sourceModuleId: SOURCE,
+      }),
+    );
+
+    expect(marked).toBe(1);
+    const byId = new Map((await rows()).map((r) => [r.id, r]));
+    expect(byId.get(mine.id)?.readAt).toBeInstanceOf(Date);
+    expect(byId.get(foreign.id)?.readAt ?? null).toBeNull();
+    expect(byId.get(unscoped.id)?.readAt ?? null).toBeNull();
   });
 
   it('marking read rolls back with the caller’s transaction', async () => {
@@ -210,6 +327,7 @@ describe('admin_notifications — removeBySubjectWithin / markReadBySubjectWithi
           subjectType: SUBJECT_TYPE,
           subjectId: subject,
           targetAdminUserId: TEST_ADMIN_ID,
+          sourceModuleId: SOURCE,
         });
         throw new Error('caller failed');
       }),

@@ -1,6 +1,7 @@
 import { STAFF_ANNOUNCEMENT_SUBJECT_TYPE } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import type { StaffAnnouncementsPorts } from '../ports.js';
+import { STAFF_ANNOUNCEMENTS_MODULE_ID } from './publish.command.js';
 import { findOwnRecipient, storedDates, type OwnRecipient } from './recipient.js';
 import { actingAdminOf, ANNOUNCEMENT_OBJECT_TYPE, announcementNotFound } from './shared.js';
 
@@ -39,6 +40,7 @@ export function makeOpenAnnouncementCommand(
         subjectType: STAFF_ANNOUNCEMENT_SUBJECT_TYPE,
         subjectId: announcementId,
         targetAdminUserId: adminUserId,
+        sourceModuleId: STAFF_ANNOUNCEMENTS_MODULE_ID,
       });
       const dates = await storedDates(em, own.recipient.id);
       const firstReadAt = dates.firstReadAt as Date;

@@ -4,6 +4,7 @@ import { isActiveAccount } from '../domain/audience.js';
 import { assertPublished } from '../domain/guards.js';
 import type { StaffAnnouncement } from '../entities/staff-announcement.entity.js';
 import type { StaffAnnouncementsPorts } from '../ports.js';
+import { STAFF_ANNOUNCEMENTS_MODULE_ID } from './publish.command.js';
 import { actingAdminOf, ANNOUNCEMENT_OBJECT_TYPE, lockAnnouncement } from './shared.js';
 
 /**
@@ -46,7 +47,12 @@ export function makeWithdrawAnnouncementCommand(
           where "announcement_id" = ?`,
         [`{${active.join(',')}}`, id],
       );
-      await ports.bell.removeBySubjectWithin(em, { subjectType: STAFF_ANNOUNCEMENT_SUBJECT_TYPE, subjectId: id });
+      // Personal entries only (the default): this module writes no broadcast.
+      await ports.bell.removeBySubjectWithin(em, {
+        subjectType: STAFF_ANNOUNCEMENT_SUBJECT_TYPE,
+        subjectId: id,
+        sourceModuleId: STAFF_ANNOUNCEMENTS_MODULE_ID,
+      });
 
       const withdrawnAt = new Date();
       announcement.status = 'withdrawn';
