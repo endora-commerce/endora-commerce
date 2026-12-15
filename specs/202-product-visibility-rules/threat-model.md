@@ -26,6 +26,12 @@ OP-27a – OP-27e): TM-22 adds feed duplicate and the delivery target update to 
 keeps the delivery connection test, edit and generate allowed, and turns its open residual into an
 accepted one; its §3 row is updated.
 
+**Amended 2026-12-14** (architect, spec D31 and D32, owner decisions): TM-22's run-count oracle is
+withheld (D31, FR-109); its remaining run-outcome oracle — a run's status, publication and delivery
+answering for a selection the restricted user wrote — is closed by refusing generate and a
+selection-changing edit (D32, FR-110). Planned in plan.md § *Review round 1, addendum 4*, tasks
+T171 – T178.
+
 Severity: **block** = the plan cannot meet its own stated guarantee (FR-031/033/036, SC-003,
 FR-073) until fixed; **warn** = close before the Phase 5/7 review checkpoint; **note** = record.
 
@@ -478,8 +484,17 @@ direction; FR-105 – FR-107, US5-29 – US5-38).*
   - all three read the same per-request restriction, first in the handler, never caught (no
     fail-open: T150, T153); absent / off or unrestricted ⇒ today's answers; the docs (FR-088,
     FR-101) say it: T158, T159.
+  - (D32, FR-110, 2026-12-14; tests T172 – T175, build T176) generate and an edit that changes a
+    selection field (`selectionRule`, `salesChannelId`, `priceListId`, `currencyCode`,
+    `pricePresentation`, `taxCountry`, `languageCode`, `feedTemplateId`) refuse a restricted user with
+    the D27 envelope and their own codes; nothing is written or queued; the generate refusal precedes
+    the feed lookup; the edit refusal reads only the feed's stored selection fields, only for a
+    restricted caller whose body carries one, and discloses nothing the edit's own answer does not
+    already return to a writer; no read is caught; unrestricted, absent / off and the system scope
+    (scheduled runs) are byte-identical.
 - Residual (accepted by the owner, 2026-12-11, spec D27 OP-27c – OP-27e): edit and generate change
-  what an existing URL serves but hand no file to the restricted user; a URL the user obtained, or a
+  what an existing URL serves but hand no file to the restricted user (superseded 2026-12-14 by D32:
+  generate and a selection-changing edit are refused; a name, slug, schedule or enabled edit stays); a URL the user obtained, or a
   delivery target set, before the restriction keeps working (documented, as D7 for API keys; from
   D28 the admin no longer shows them the link, so "held" means obtained before the restriction); no
   feed action is disabled in the Admin UI and no overview warning is shown in this round. Webhooks are accepted (ids and SKUs only; the `integrations:manage`
@@ -487,7 +502,11 @@ direction; FR-105 – FR-107, US5-29 – US5-38).*
   feed's `publishedItemCount` stayed global as an accepted oracle until D31 (owner, 2026-12-14)
   withheld them from a restricted user (FR-109; T161 – T165): with the selection editable and
   generate allowed, they answered for products the user cannot see. A run's status and whether it
-  published remain visible, recorded as open for the owner; the feed screen
+  published remained visible until D32 (owner, 2026-12-14) refused a restricted user generate and a
+  selection-changing edit (FR-110), so no run outcome answers for a selection they wrote. Still open
+  for the owner (D32): a feed template edit changes which products every feed using it skips, and a
+  restricted user may still change a feed's schedule or enable it, so a scheduled run of a selection
+  they did not write answers through its status; the feed screen
   shows a restricted user the masked-link copy written for early tokens, which suggests *Replace*,
   a refused action (no UI work this round, OP-27e).
 

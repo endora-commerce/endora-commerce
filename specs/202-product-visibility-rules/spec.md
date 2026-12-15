@@ -38,6 +38,10 @@ follow-ups): D31 (*Session 2026-12-14*) withdraws the product owner's reading of
 accepted oracle. A restricted user is given a feed's and a run's recorded counts as withheld (`null`)
 on every admin read (FR-109, US5-39 – US5-41); it amends FR-088, FR-101 and FR-107 and replaces
 US5-38's first half. Plan (§ *Review round 1, addendum 3*) and tasks (T161 – T170) take it up.
+**Amended 2026-12-14 (continued)** after the D31 build's review: D32 (*Session 2026-12-14 (continued)*)
+refuses a restricted user feed generate and any feed edit that changes which products or prices the
+file holds (FR-110, US5-42 – US5-47); it amends OP-27c, FR-087, FR-088, FR-101 and US5-40 and closes
+D31's open point. Plan (§ *Review round 1, addendum 4*) and tasks (T171 – T178) take it up.
 **Acceptance**: `acceptance-final.md` (2026-12-07) — accepted with conditions; the branch is ready to be prepared for the upstream PR once the pre-PR steps listed there are done
 **Input**: Issue #1908 (product visibility for admin roles by catalogue price, and a configurable
 website rule), with the owner decisions of 2026-11-24.
@@ -711,6 +715,9 @@ answer, recorded here as given; the product owner did not decide it. Verbatim:
       existing public URL serves.
       - **Closed 2026-12-11 (owner)**: unchanged. Neither hands the file to the restricted user;
         refusing them goes beyond the ruling. → FR-087.
+      - **Superseded in part 2026-12-14 by D32 (owner)**: generate, and an edit that changes what the
+        file selects or prices, are refused; the rest of the edit stays allowed. See *Session
+        2026-12-14 (continued)*. → FR-110.
     - **OP-27d — Earlier links held by a restricted user.** A restricted user who copied a feed's
       public URL before their role was restricted (or who created the feed then) can still read it
       through the public route, which checks no administrator. FR-087 keeps existing feeds and
@@ -857,6 +864,73 @@ or switched off (FR-073), keep today's behaviour.
     does not withhold these, so a selection narrow enough to name one product still tells empty from
     not empty through them. Closing that is a further owner decision (for example withholding
     `status` too, or refusing a restricted user `generate`, which OP-27c allows).
+    **Closed 2026-12-14 by D32** (owner): a restricted user may no longer generate a feed nor change
+    what it selects or prices, so no run outcome answers for a selection they wrote.
+
+### Session 2026-12-14 (continued) — owner decision after the review of the D31 build
+
+- **D32** (owner decision, 2026-12-14; residual found by the D31 builder) — After D31 a run's
+  `status` (`empty` against `succeeded`, a `failed` run with `skip_threshold_exceeded`), whether it
+  published and whether a delivery followed still tell a restricted user (FR-023: mapped to a
+  category, or fail-closed) whether a selection they wrote matches a product they cannot see.
+  May a restricted user generate a feed, or change what it selects or prices? → **No.** While
+  `product_visibility_rules` is present and on, a restricted user is refused, the same way as the
+  five D27 refusals (`403 FORBIDDEN`, `details` exactly `{ reason: 'product_visibility_restricted',
+  code }`, a translated sentence in English and Polish, one `warn` log line, nothing written):
+  - **feed generate** (`POST /api/v1/admin/product-feeds/:id/generate`) — code
+    `product_visibility_restricted_product_feed_generate`; refused after the route's permission check
+    and before the feed is looked up, as D27 (P2);
+  - **a feed edit that changes what the file selects or prices** (`PATCH
+    /api/v1/admin/product-feeds/:id` whose body changes a selection field, FR-110) — code
+    `product_visibility_restricted_product_feed_selection_update`. Every other edit (the name, the
+    slug, the schedule, enabled) stays allowed.
+
+  Scheduled runs of existing feeds keep running in the system scope; D31's withheld counts stay as
+  built; unrestricted users, everyone while the module is absent, disabled or off, and the system
+  scope are byte-identical to today (SC-003). This **goes beyond the maintainer's ruling** of
+  2026-12-11 (OP-27c: edit and generate allowed because neither hands the file to the user). The
+  owner's reason, recorded as given: *a restricted user who controls a feed's selection and can run
+  it learns about hidden products from any run outcome* — the counts (closed by D31) were one such
+  outcome; the status, the publication and the delivery are others, and withholding each in turn
+  leaves the next. Refusing the control closes them together. → FR-110, FR-087, FR-088, FR-101,
+  OP-27c, US5-40, US5-42 – US5-47.
+  - *Architect's choices under D32, to be confirmed by the owner*:
+    - **The selection fields** (from `updateProductFeedRequestSchema` and what a run reads; FR-110):
+      `selectionRule`, `salesChannelId`, `priceListId`, `currencyCode`, `pricePresentation`,
+      `taxCountry`, `languageCode` and `feedTemplateId`. Each one decides which products the file
+      holds or which prices it carries: the rule and the channel decide which products are
+      considered; the price book, the currency, the price presentation and the tax country decide the
+      prices, and a product without a price, or a gross price without a tax rate, is skipped; the
+      language picks the texts and links through the language chain, and a required field left empty
+      or a link that cannot be built skips the product; the template decides the fields, and a
+      required field, an image, a category mapping or a product type the product cannot meet skips
+      it. The name, the slug (it names the file and the link's path, not what the file holds), the
+      schedule and enabled change none of that and stay allowed.
+    - **Compared to the stored value.** A body that sends a selection field with the value the feed
+      already holds (after the same normalisation the write applies: currency and tax country in
+      upper case, an empty tax country as none, ids compared without regard to case, the rule
+      compared as parsed) is not a change and passes: the Admin UI's settings form re-sends the rule
+      and the price fields on every save. A value that cannot be parsed is not the stored one and is
+      refused. One changed selection field refuses the whole request: nothing is written, not even
+      the allowed fields of the same body.
+    - **What the comparison reads.** The refusal reads the user's restriction first; only for a
+      restricted user whose body carries a selection field does it read that feed's stored selection
+      fields, and nothing else (no catalog, no run). When the feed does not exist, or its id is
+      malformed, the refusal does not answer and the route answers as today (`404` / `400`), the
+      same answer every writer gets. It reveals nothing a writer may not already read: the edit's own
+      answer returns the whole feed, selection included, to anyone allowed to edit it (FR-105,
+      FR-109 apply to it). This is the one D27-style refusal that is not decided before the feed is
+      looked up; its decision depends on the feed by definition.
+    - **Admin UI**: no control is disabled (OP-27e stands); the settings form sends a selection field
+      only when the user changed it; the refusal's sentence is shown where the action's error is
+      shown today (the feed screen's *Generate now*, the feed list's row action and the settings
+      form's save), never a generic failure.
+  - *Open for the owner (recorded, not decided)*: a feed **template** edit (`PATCH
+    /api/v1/admin/feed-templates/:id` and its field routes, `product_feeds:write`) changes which
+    products every feed using that template skips, and a restricted user may still change a feed's
+    schedule or enable it, so a scheduled run of a selection they did not write can still answer
+    through its status. D32 names the feed's own edit and generate; it does not refuse template edits
+    or schedule changes.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -1337,13 +1411,41 @@ repeat as an unrestricted user and with the feature off.
     its runs or open the run, **Then** every recorded count is `null` and each such answer carries
     `countsWithheld: true`; the feed's other fields, the run's status and the issue list (narrowed,
     FR-107) are as they are for that user without D31 (D31, FR-109).
-40. **Given** the same user with `product_feeds:write`, **When** they edit the feed's selection
-    (`PATCH …/:id`) or revoke its token, **Then** the feed in the answer has its counts withheld too;
-    **When** they generate it (`POST …/:id/generate`) and read the run, **Then** the run's counts
-    are withheld (D31, OP-27c, FR-109).
+40. **Given** the same user with `product_feeds:write`, **When** they rename the feed (`PATCH …/:id`)
+    or revoke its token, **Then** the feed in the answer has its counts withheld too; **When** a
+    scheduled run of the feed finishes and they read it, **Then** the run's counts are withheld
+    (D31, FR-109). *(Amended 2026-12-14 by D32: before, "edit the feed's selection" and "generate it";
+    both are refused now, US5-42, US5-43.)*
 41. **Given** the same user, **When** the read of their product visibility fails, **Then** the
     feed and run reads answer `5xx` and no count; **Given** the Admin UI, **When** a count is
     withheld, **Then** it shows "—" with an explanation and never `0` (D31, FR-109, TM-22).
+42. **Given** a domestic user, or a fail-closed user, whose role holds `product_feeds:write`, **When**
+    they generate a feed (`POST /api/v1/admin/product-feeds/:id/generate`), **Then** the server
+    answers `403 FORBIDDEN` with `details = { reason: 'product_visibility_restricted', code:
+    'product_visibility_restricted_product_feed_generate' }` and that key's sentence; no run is
+    created or queued; the answer is the same whether the feed exists, is disabled or has an unbound
+    template, and names no category (D32, FR-110).
+43. **Given** the same user and an existing feed, **When** they save a change to any of its selection
+    fields (`selectionRule`, `salesChannelId`, `priceListId`, `currencyCode`, `pricePresentation`,
+    `taxCountry`, `languageCode`, `feedTemplateId`), alone or together with other fields, **Then** the
+    server answers `403 FORBIDDEN` with `code:
+    'product_visibility_restricted_product_feed_selection_update'` and that key's sentence; nothing of
+    the feed is changed, the allowed fields of the same body included, and no audit entry is written
+    (D32, FR-110).
+44. **Given** the same user, **When** they change only the feed's name, slug, schedule or enabled
+    flag, or re-send a selection field with the value the feed already holds, **Then** the edit is
+    saved as today and its answer is the feed with the masked link and withheld counts (D32, FR-105,
+    FR-109, FR-110).
+45. **Given** the same user, **When** they edit a feed that does not exist, or with a malformed id,
+    **Then** the answer is today's (`404 NOT_FOUND` / `400`), whatever the body (D32, FR-110).
+46. **Given** an unrestricted user, or `product_visibility_rules` absent, disabled or switched off,
+    **When** a user generates a feed or edits any field, **Then** the behaviour is today's, byte for
+    byte; **Given** a feed's schedule, **When** it fires, **Then** the run goes on in the system scope
+    whoever last edited the feed (D32, FR-073, SC-003).
+47. **Given** a restricted user on the feed screen, **When** they press *Generate now* (on the feed or
+    in the feed list) or save the settings with a changed rule or price book, **Then** no control was
+    disabled beforehand and the refusal's sentence is shown in the interface language (D32, FR-110,
+    OP-27e).
 
 ---
 
@@ -1840,6 +1942,9 @@ repeat as an unrestricted user and with the feature off.
     as they were; code `product_visibility_restricted_product_feed_delivery_update`. The connection
     test (`POST /api/v1/admin/product-feeds/:id/delivery/test`) is **not** refused: it only checks a
     connection and delivers no product data (owner).
+  - **feed generate** and **a feed edit that changes what the file selects or prices** (owner,
+    2026-12-14, D32): FR-110 states them; the comparison of the edit with the stored feed is the one
+    exception to "before the feed is looked up" below.
 
   These refusals follow FR-100 in every respect but their keys and sentences: they are judged from
   the user's role at the time of the request (FR-060); they do not apply to unrestricted users (the
@@ -1887,15 +1992,16 @@ repeat as an unrestricted user and with the feature off.
   Likewise a delivery target set before the user's role was restricted keeps receiving each run's
   file.
 
-  Every other product feed action — list, detail, edit, generate, delete, token revoke, runs and
-  run issues, the selection preview, templates, and of delivery the read, the attempts list, the
+  Every other product feed action — list, detail, edit (except FR-110's selection fields), delete,
+  token revoke, runs and run issues, the selection preview, templates, and of delivery the read, the attempts list, the
   target's removal (`DELETE …/:id/delivery`) and the connection test — is not refused. Since
   2026-12-11 several of them answer a restricted user differently: list, detail, edit and token revoke
   give the feed's masked link, not the working one (FR-105, D28); the template and selection
   previews are narrowed (FR-106, D29); and a run's issue list and export are narrowed (FR-107, D30).
   The rest is unchanged. Edit and
-  generate stay allowed because neither hands the file to the restricted user; refusing them goes
-  beyond the ruling (owner, 2026-12-11, OP-27c). No Admin UI control is disabled and no overview
+  generate stayed allowed because neither hands the file to the restricted user (owner, 2026-12-11,
+  OP-27c); since 2026-12-14 generate and a selection-changing edit are refused (D32, FR-110), going
+  beyond the ruling for the reason D32 records. No Admin UI control is disabled and no overview
   warning is added for these refusals in this round; FR-086's "only permission warnings" stays true
   (owner, 2026-12-11, OP-27e).
 
@@ -1924,7 +2030,8 @@ repeat as an unrestricted user and with the feature off.
   restricted user already holds stays readable, accepted as D7 does for API keys (OP-27d); the
   delivery connection test as **accepted** because it only checks a connection and delivers no
   product data (OP-27b); edit and generate as **accepted** because neither hands the file to the
-  restricted user (OP-27c); the other product feed actions as **accepted**; and webhooks as **accepted** with the reason that they carry ids and SKUs only
+  restricted user (OP-27c; superseded 2026-12-14 by D32: generate and an edit of a selection field
+  are **refused**, FR-110, and the rest of the edit stays **accepted**); the other product feed actions as **accepted**; and webhooks as **accepted** with the reason that they carry ids and SKUs only
   and that the configuration overview's `integrations:manage` warning covers them. It MUST also list
   (2026-12-11, D28 – D30): the feed's link in the list, detail, edit and token revoke answers as
   **narrowed** (masked) for a restricted user (FR-105), that the public URL keeps serving, and that
@@ -1936,7 +2043,11 @@ repeat as an unrestricted user and with the feature off.
   **withheld** for a restricted user on every admin read that carries them (FR-109), and the values
   that follow from the counts and are not withheld (a run's status, whether it published) as an
   open point for the owner. *(Amended 2026-12-14: before D31 the counts were listed as accepted
-  oracles.)*
+  oracles.)* It MUST also list (2026-12-14, D32): feed generate and a feed edit that changes a
+  selection field as **refused** (FR-110), with the list of selection fields and that a re-sent
+  stored value passes; that scheduled runs go on in the system scope; and, as an open point for the
+  owner, the template edit and the schedule change. D31's open point on the run's status is closed
+  by D32 for selections the user writes.
 
 **Product feeds — what a restricted user reads** (owner direction 2026-12-11, D28 – D30)
 
@@ -1994,6 +2105,47 @@ Nothing here is a refusal: no `403` is added, and no route's permission changes.
   today's (SC-003). The Admin UI MUST show a withheld count as "—" with an explanation (en, pl),
   never as `0`. The contract's count fields become nullable; FR-101's upgrade note and a changeset
   record that.
+- **FR-110** (D32, 2026-12-14; amends OP-27c, FR-087 and FR-088): While `product_visibility_rules` is
+  present and on, a restricted user (FR-023) MUST be refused with `403 FORBIDDEN` and `details`
+  exactly `{ reason: 'product_visibility_restricted', code: <key> }` on:
+  - **feed generate** (`POST /api/v1/admin/product-feeds/:id/generate`): no run is created or
+    queued; code `product_visibility_restricted_product_feed_generate`; refused after the route's
+    permission check and before the feed is looked up, so the answer is the same whether the feed
+    exists, is disabled or has an unbound template (P2);
+  - **a feed edit that changes a selection field** (`PATCH /api/v1/admin/product-feeds/:id`): the
+    selection fields are `selectionRule`, `salesChannelId`, `priceListId`, `currencyCode`,
+    `pricePresentation`, `taxCountry`, `languageCode` and `feedTemplateId` — every field of the update
+    body that decides which products the file holds or which prices it carries (D32 gives the reason
+    per field). A field changes when the body carries it with a value other than the stored one,
+    after the normalisation the write applies; a value that cannot be parsed counts as a change. One
+    changed field refuses the whole request and nothing is written. The name, the slug, the schedule
+    and enabled are not selection fields and stay allowed. The refusal reads the user's restriction
+    first and, only for a restricted user whose body carries a selection field, the feed's stored
+    selection fields; a feed that does not exist (or a malformed id) gets today's answer. Code
+    `product_visibility_restricted_product_feed_selection_update`.
+
+  Both follow FR-087's refusals in everything else: judged per request (FR-060); a failed read of the
+  restriction (or of the stored feed) is not caught and answers a `5xx`, never a pass (TM-22); one
+  `warn` log line names the administrator, the action and the reason and nothing about the feed;
+  nothing is written or audited. Scheduled runs are not refused: they run in the system scope.
+  Unrestricted users, everyone while the module is absent, disabled or off, and the system scope get
+  today's behaviour byte for byte (SC-003). D31's withheld counts (FR-109) are unchanged. No Admin UI
+  control is disabled (OP-27e); the Admin UI MUST show the refusal's sentence where the action's
+  error is shown, and the settings form MUST send a selection field only when the user changed it.
+  The texts (architect's wording on FR-087's template, with the feed screen's "Generate now" /
+  "Generuj teraz"):
+  - Generate, en: "Your role has limited product visibility, so it cannot generate product feeds. Ask
+    an administrator with full product visibility."
+  - Generate, pl: "Twoja rola ma ograniczoną widoczność produktów, więc nie może generować feedów
+    produktowych. Poproś administratora z pełną widocznością produktów."
+  - Selection update, en: "Your role has limited product visibility, so it cannot change which
+    products or prices a product feed holds. Ask an administrator with full product visibility."
+  - Selection update, pl: "Twoja rola ma ograniczoną widoczność produktów, więc nie może zmieniać
+    produktów ani cen, które zawiera feed produktowy. Poproś administratora z pełną widocznością
+    produktów."
+
+  FR-101's upgrade note and the `product_feeds` and `product_visibility_rules` pages list both:
+  seven refusal codes on eight routes.
 
 **Website rule — sales-team purchase paths and channel-level status** (OQ-B, OQ-F, I-4 — 2026-11-25)
 
@@ -2153,7 +2305,10 @@ Nothing here is a refusal: no `403` is added, and no route's permission changes.
   (2026-12-14, D31): the upgrade note MUST list the withheld counts of FR-109 as a behaviour change
   for API clients and the nullable count fields as a contract change for module and overlay authors,
   and the module page MUST describe them as shipped (before D31 it described the counts as staying
-  global).
+  global). Likewise (2026-12-14, D32): the upgrade note MUST list the generate and selection-update
+  refusals of FR-110 as behaviour changes (seven refusal codes on eight routes in all), and the
+  `product_feeds` and `product_visibility_rules` pages MUST describe them as shipped, with the list
+  of selection fields.
 - **FR-102** (D9, D12, D16): For a restricted user (mapped to a category, or fail-closed), the
   Admin UI MUST show **disabled**, each with a reason that says why, in English and Polish: the
   "Create API key" action (on the API keys screen), and the action that starts an impersonation —

@@ -180,7 +180,21 @@ either exists (FR-087, P2):
 | `POST /api/v1/admin/product-feeds/:id/token/rotate` | `…_product_feed_token_rotate` | the feed keeps its token and URL; no new token or URL |
 | `GET /api/v1/admin/product-feeds/:id/artefact`, `GET /api/v1/admin/product-feeds/:id/runs/:runId/artefact` (and the `HEAD` Fastify derives from each) | `…_product_feed_download` | no file content, whoever created the feed |
 | `PUT /api/v1/admin/product-feeds/:id/delivery` | `…_product_feed_delivery_update` | no delivery target created or changed; the stored target and its credentials stay |
-| every other route of the module, including `POST …/:id/delivery/test`, `PATCH`, `POST …/:id/generate`, `DELETE …/:id/delivery`, token revoke, the public route | — | not refused (FR-087, OP-27b – OP-27d); some answers are narrowed, see below |
+| `POST /api/v1/admin/product-feeds/:id/generate` *(2026-12-14, D32)* | `…_product_feed_generate` | no run created or queued; the answer does not depend on the feed, its enabled flag or its template |
+| `PATCH /api/v1/admin/product-feeds/:id` whose body changes a selection field *(2026-12-14, D32)* | `…_product_feed_selection_update` | nothing written, the other fields of the same body included; no Command, no audit entry |
+| every other route of the module, including `POST …/:id/delivery/test`, a `PATCH` that changes no selection field, `DELETE …/:id/delivery`, token revoke, the public route | — | not refused (FR-087, FR-110, OP-27b – OP-27d); some answers are narrowed, see below |
+
+*2026-12-14 (spec D32, FR-110; planned in plan.md § *Review round 1, addendum 4*, tasks
+T171 – T178).* The selection fields of the `PATCH` are `selectionRule`, `salesChannelId`,
+`priceListId`, `currencyCode`, `pricePresentation`, `taxCountry`, `languageCode` and
+`feedTemplateId`; `name`, `slug`, `schedule` and `enabled` stay allowed. A field counts as changed
+only when its value differs from the stored one after the write's normalisation (upper-case currency
+and tax country, `''` tax country as `null`, ids without regard to case, the rule compared as
+parsed); a value that does not parse is a change. **Unlike the other refusals, this one reads the
+feed**: after `requireAdmin` and the restriction, and only for a restricted caller whose body carries
+a selection field, it reads the feed's stored selection fields; a malformed id or a missing feed is
+left to the handler (`400` / `404` as today). Generate follows the general rule (before the params
+and the feed). No request or response shape changes; the OpenAPI baseline is unchanged.
 
 *2026-12-11 (spec D28 – D30; planned in plan.md § *Review round 1, addendum 2*, built by tasks
 T150 – T153, review checkpoint 3g):* none of these routes is refused and no request or response
@@ -192,7 +206,7 @@ unnarrowed answer (TM-22).
 
 | Route | For a restricted user | Spec |
 | --- | --- | --- |
-| `GET /api/v1/admin/product-feeds`, `GET …/:id`, `PATCH …/:id` | each feed's `token` is the **masked** view: `url` is the public URL built from `prefix` and `…` (a form that serves nothing), `urlIsLive: false`; `prefix`, `rotatedAt`, `revokedAt` as stored; no plaintext in any part of the body | FR-105, US5-29 – US5-31 |
+| `GET /api/v1/admin/product-feeds`, `GET …/:id`, `PATCH …/:id` (when not refused, FR-110) | each feed's `token` is the **masked** view: `url` is the public URL built from `prefix` and `…` (a form that serves nothing), `urlIsLive: false`; `prefix`, `rotatedAt`, `revokedAt` as stored; no plaintext in any part of the body | FR-105, US5-29 – US5-31 |
 | `POST …/:id/token/revoke` | `token.url: null`, `urlIsLive: false` (as for every user after a revoke); the link stops serving as today | FR-105, US5-30 |
 | (the masking, in general) | withdraws nothing: the token stays live, the public URL keeps serving, scheduled runs and deliveries go on | FR-105, US5-32 |
 | `POST /api/v1/admin/feed-previews/template` | a product hidden from the user answers exactly as a product id that does not exist (`404 NOT_FOUND`, `Product not found.`, nothing rendered); a hidden variant of a visible product named by id answers as an unknown variant (`404 NOT_FOUND`, `Product variant not found.`); with no variant named a hidden variant is never picked; a product with no visible variant answers `Product not found.` | FR-106, US5-33 |

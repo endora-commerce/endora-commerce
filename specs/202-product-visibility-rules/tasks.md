@@ -2556,7 +2556,7 @@ From the admin browser walk-through (configuration screen, role editor, `/platfo
 | TM-17 restricted administrator mints an API key | T122, T123, T126, T129 – T131, T132 |
 | TM-18 restricted administrator impersonates a customer (D8 window accepted) | T124, T125, T126, T127, T129 – T131, T132 |
 | TM-19 customer context on the in-process port | T118, T119, T120 |
-| TM-22 restricted administrator takes product data out through a product feed (D27; OP-27a – OP-27e; D28 – D30) | T139, T140, T141, T142, T143, T144; docs T145, T146; record T149; 2026-12-11 (D28 – D30): T150 – T153, checkpoint 3g, docs T158, T159, record T160 |
+| TM-22 restricted administrator takes product data out through a product feed (D27; OP-27a – OP-27e; D28 – D30) | T139, T140, T141, T142, T143, T144; docs T145, T146; record T149; 2026-12-11 (D28 – D30): T150 – T153, checkpoint 3g, docs T158, T159, record T160; 2026-12-14 (D31): T161 – T165, T170; 2026-12-14 (D32): T171 – T178 |
 | TM-12 (by analogy) `search.index.products_synced` is a hint | T112 (channel ids only; unparsable ⇒ drop), checkpoint 4 |
 
 ---
@@ -3380,3 +3380,39 @@ in order: spec → red tests → code → docs.
   `product_feeds` minor for the nullable counts; `202-website-rule-pass-fence.md` → `minor`; the
   "same answers as before" and upper-case `variantId` sentences of
   `202-product-feeds-restricted-refusals.md` corrected).
+
+## Review round 1, addendum 4 (2026-12-14) — generate and selection edits refused (D32)
+
+**Input**: spec.md *Session 2026-12-14 (continued)* (D32, FR-110, US5-40, US5-42 – US5-47); plan.md
+§ *Review round 1, addendum 4*. One builder, in order: spec → red tests → code → docs.
+
+- [x] T171 **Spec record for D32** (spec.md header, *Session 2026-12-14 (continued)*, OP-27c, D31's
+  open point, FR-087, FR-088, FR-101, FR-110, US5-40, US5-42 – US5-47; plan.md addendum 4;
+  threat-model.md TM-22; `contracts/admin-api.md` §4, `contracts/events-and-errors.md`).
+- [ ] T172 [red first] **Refusals — unit** (FR-110): `PF/backend/product-visibility-refusal.test.ts`
+  (seven codes and sentences; `PRODUCT_FEED_SELECTION_FIELDS` pinned against the update schema's
+  keys; `changedSelectionFields` per field, normalisation, unparsable values; the selection
+  pre-handler: unrestricted reads nothing more, no selection key reads no feed, a missing feed
+  passes, a change refuses with `{ reason, code }` and one `warn`, failures not caught);
+  `PF/backend/routes.restricted-refusal.test.ts` (generate refused after the write permission and
+  before any dependency; `PATCH` asks the refusal second and the viewer after it).
+- [ ] T173 [red first] **Refusals — contract** (FR-110): extend
+  `backend/test/contract/product_feeds/restricted-refusals.contract.test.ts` with generate and a
+  selection-changing `PATCH` (the envelope, the code, the sentence) and a rename that passes.
+- [ ] T174 [red first] **Refusals — DB** (FR-110, SC-003, FR-073): extend
+  `backend/test/integration/product_feeds/product-visibility-refusals.test.ts` — mapped and fail-closed
+  are refused generate (no run row) and each of the eight selection fields (nothing written, the
+  allowed fields of the same body included); a re-sent stored value and a rename pass; a missing
+  feed answers `404`; unrestricted and module off are today's; en and pl sentences.
+- [ ] T175 [red first] **Refusals — Admin UI** (FR-110): `admin/test/modules/product_feeds/`
+  — the refusal's sentence is shown on a failed generate (detail and list) and on a failed settings
+  save; *Generate now* is not disabled; the settings form sends only changed selection fields.
+- [ ] T176 **Refusals — code** (FR-110): `product-visibility-refusal.ts`, `routes.admin.ts`,
+  `plugin.ts`, `ProductFeedService.findSelection`; `_i18n` en / pl and its `FORBIDDEN` token list;
+  `PF/admin` pages and form.
+- [ ] T177 **Docs and release intent** (FR-088, FR-101): `product_feeds.md`,
+  `product-visibility-rules.md` (surface table and refusals table), the 0.116.0 note (seven codes on
+  eight routes; en + pl, re-pinned); changesets for `product_feeds` and `_i18n`.
+- [ ] T178 **Verification**: the targeted unit, contract and integration suites, the admin tests,
+  typecheck and lint of the touched packages, every `check:*`, `check:docs-translations`,
+  `check:release-intent`, `composer:check`, DCO.

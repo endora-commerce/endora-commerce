@@ -1343,3 +1343,91 @@ outside FR-108 and not fenced.
 parameter to `WebsiteRuleService` methods: a break of an exported signature in `0.x` is `minor`
 (`specs/conventions/release-intent.md`), not `patch`.
 
+
+## Review round 1, addendum 4 (2026-12-14): generate and selection edits refused — design
+
+**Input**: spec.md *Session 2026-12-14 (continued)* (D32, FR-110, US5-40, US5-42 – US5-47; OP-27c,
+FR-087, FR-088, FR-101 amended); the residual the D31 builder recorded (a run's status still answers
+for a selection the restricted user wrote). Tasks: tasks.md § *Review round 1, addendum 4*
+(T171 – T178). Measured at `2811bd28a`.
+
+### FR-110 — generate (D32)
+
+- **Decision — the D27 pre-handler with a sixth code.** `PF/backend/product-visibility-refusal.ts`:
+  `PRODUCT_FEED_REFUSAL_CODES` gains `product_visibility_restricted_product_feed_generate` (sentence,
+  action `product_feed.generate`); `routes.admin.ts` `POST …/:id/generate` takes
+  `[requireAdmin(PRODUCT_FEEDS_WRITE_PERMISSION), refuseRestricted('…_generate')]`. It reads nothing
+  but the acting administrator, so it precedes the params, `startManualRun` (the disabled and
+  unbound-template `409`s) and the enqueue: the answer does not depend on the feed (P2).
+- Scheduled runs (`feed-schedule-reconciler.ts`, the BullMQ repeatable job) never pass through the
+  route and run in the system scope: unchanged.
+
+### FR-110 — a selection-changing edit (D32)
+
+- **Decision — the selection fields** (`updateProductFeedRequestSchema`,
+  `packages/contracts/src/product-feeds.ts:1033`, against what `feed-generation.service.ts` reads):
+
+  | Field | Refused when changed | Why (what a run does with it) |
+  | --- | --- | --- |
+  | `selectionRule` | yes | which products are considered |
+  | `salesChannelId` | yes | the channel's products and its prices |
+  | `priceListId` | yes | the prices; a product without a price is skipped (`missing_price`) |
+  | `currencyCode` | yes | the prices; `missing_price` |
+  | `pricePresentation` | yes | gross or net prices; `zero_tax_rate_on_gross_feed` skips |
+  | `taxCountry` | yes | the tax rule of a gross price; skips as above |
+  | `languageCode` | yes | texts and links through the language chain; `missing_required_field`, `unresolvable_link` skip |
+  | `feedTemplateId` | yes | the fields; `missing_required_field`, `missing_image`, `unmapped_provider_category`, `unsupported_product_type`, the sub-cent pack skips |
+  | `name`, `slug`, `schedule`, `enabled` | no | none of them changes which products or prices the file holds (the slug names the file and the link's path) |
+
+  The list lives in one exported constant, `PRODUCT_FEED_SELECTION_FIELDS`; a unit test pins it
+  against the update schema's keys, so a new key in the schema fails until it is classified.
+- **Decision — compare with the stored value, not the key's presence.** The Admin UI's settings form
+  (`FeedSettingsForm.tsx:71`) sends `selectionRule`, `pricePresentation` and `taxCountry` on every
+  save; refusing on presence would refuse a rename. `changedSelectionFields(body, stored)` (pure,
+  exported) normalises as `toPartialWriteValues` (`product-feed.service.ts:477`) does: currency and
+  tax country upper-cased, `''` / `null` tax country as `null`, ids lower-cased, `priceListId`
+  `null` as `null`; `selectionRule` is parsed with `productSelectionRuleSchema` (both sides) and
+  compared as canonical JSON (sorted keys). A value that does not parse is a change. The form is
+  changed too, to send a selection field only when the user changed it (fewer comparisons, the same
+  result).
+- **Decision — a second pre-handler, after `requireAdmin`.** `createProductFeedSelectionRefusal({
+  restriction, resolveAdminUserId, log, storedSelection })`: (1) `isRestricted` — unrestricted ⇒
+  return, nothing more read (SC-003); (2) the body carries no selection key ⇒ return; (3)
+  `storedSelection(id)` — `null` for a malformed id or a missing feed ⇒ return, the handler answers
+  `400` / `404` as today; (4) any changed field ⇒ `warn` (administrator, action
+  `product_feed.selection_update`, reason; no field names, no feed) and `403` with the code's
+  sentence. No read is caught (TM-22). `storedSelection` is `ProductFeedService.findSelection(id)`,
+  one `findOne` on `product_feeds` by id.
+  - *Why it may read the feed*: the decision depends on the stored value by definition. What it
+    discloses (whether the sent value equals the stored one, and whether the feed exists) the
+    edit's own `200` answer already returns to any writer; it reads no product, run or category.
+  - *Rejected*: (a) refuse on presence — breaks the rename (above); (b) compare inside the handler
+    after the parse — a malformed body would answer `400` and a restricted caller would reach
+    `ProductFeedService.update`'s binding validation before the refusal; (c) one shared
+    `ProductFeedActorRestriction` read with the viewer — the viewer asks first in the handler and
+    the refusal must precede it; two reads per request is D27's existing shape on create and
+    duplicate.
+- **Composition** (`plugin.ts:1084`): built beside `refuseRestricted`, passed to
+  `registerProductFeedsAdminRoutes` as `refuseRestrictedSelectionChange`.
+
+### i18n, contract, Admin UI
+
+- `_i18n`: `errors.FORBIDDEN.product_visibility_restricted_product_feed_generate` and
+  `…_selection_update` (en, pl; FR-110's sentences); the `FORBIDDEN` token list in
+  `packages/modules/_i18n/src/manifest.ts` gains both (the platform error-code block test reads it).
+- Contract and OpenAPI: no request or response shape changes (a `403 FORBIDDEN` envelope is already
+  the platform's); `contracts/admin-api.md` §4 and `contracts/events-and-errors.md` list the codes.
+- Admin UI (`PF/admin`): no control disabled (OP-27e). `ProductFeedDetailPage` and
+  `ProductFeedsListPage` show the API error's message on a failed generate (the list today shows
+  `feeds.loadFailed`, which hides the refusal); `FeedSettingsForm` shows `envelope.error.message`
+  and sends a selection field only when changed.
+
+### Constitution check (addendum 4)
+
+I (the refusal stays inside `product_feeds`, through the restriction port it already composes), II
+(no shape change), III (red first: T172 – T175), XI / XII n/a, XIII (a refused edit runs no Command,
+so no audit entry), XVII (module off ⇒ `isRestricted` false ⇒ nothing refused). No new dependency.
+
+### Sequencing (addendum 4)
+
+T171 (spec) → T172 – T175 red → T176 code → T177 docs, changesets, re-pin → T178 verification.
