@@ -434,6 +434,109 @@ describe('ModuleLifecycleOrchestrator (unit)', () => {
     });
   });
 
+  /**
+   * Issue #2566 — an already-installed module still converges what its manifest
+   * drives, on every `install`.
+   *
+   * In an instance every core module is an installed package, and a package is
+   * excluded from the boot settings reconcile (D-157.6(b)): `install` is its only
+   * settings author. The short-circuit above made that author a one-shot, so a
+   * setting, a palette action or a translation bundle a later release added to an
+   * installed package's manifest was never written — `endora upgrade --finish`
+   * runs `module:install --all`, which answered `already-installed` for all of
+   * them. The settings reconcile and the participant pass are idempotent, so they
+   * run again; migrations and the install hook do not, and the registration row
+   * is left exactly as it was.
+   */
+  describe('install — an already-installed module converges its manifest projections', () => {
+    function installedRow(moduleId: string): FakeRow {
+      return {
+        moduleId,
+        state: 'installed',
+        version: '1.0.0',
+        installedAt: new Date('2026-01-01T00:00:00Z'),
+        lastStateChangeAt: new Date('2026-01-01T00:00:00Z'),
+        lastInstallFailedAt: null,
+        lastInstallError: null,
+        bootConvergedAt: null,
+      };
+    }
+
+    function withParticipant(
+      registry: LoadedManifestRegistry,
+      onModuleInstalled: (ctx: { moduleId: string }) => Promise<void>,
+    ): LoadedManifestRegistry {
+      return {
+        ...registry,
+        participants: [
+          {
+            moduleId: 'fixture_projection',
+            participant: {
+              onModuleInstalled,
+              onModuleHardUninstalled: async () => {},
+            },
+          },
+        ] as never,
+      };
+    }
+
+    it('runs the participant pass again, but neither migrations nor the install hook', async () => {
+      let hookCalled = 0;
+      const seen: string[] = [];
+      const reg = withParticipant(
+        buildRegistry([
+          {
+            id: 'upgraded',
+            installHook: async () => {
+              hookCalled++;
+            },
+          },
+        ]),
+        async ({ moduleId }) => {
+          seen.push(moduleId);
+        },
+      );
+      const { orchestrator, migrator, em, auditLog } = buildOrchestrator({
+        registry: reg,
+        em: new FakeEm([installedRow('upgraded')]),
+      });
+      migrator.pending = [{ name: 'should-not-run' }];
+
+      const result = await orchestrator.install('upgraded');
+
+      expect(result.state).toBe('already-installed');
+      expect(seen).toEqual(['upgraded']);
+      expect(hookCalled).toBe(0);
+      expect(migrator.applied).toHaveLength(0);
+      // The row is not the subject: no `installing` detour, no new timestamps,
+      // and no `module.installed` audit entry for an install that did not happen.
+      expect(em.rows).toHaveLength(1);
+      expect(em.rows[0]?.state).toBe('installed');
+      expect(em.rows[0]?.lastStateChangeAt).toEqual(new Date('2026-01-01T00:00:00Z'));
+      expect(auditLog.records.some((r) => r['action'] === 'module.installed')).toBe(false);
+    });
+
+    it('a failed refresh is reported and leaves the installed row installed', async () => {
+      const reg = withParticipant(buildRegistry([{ id: 'upgraded' }]), async () => {
+        throw new Error('bundle unreadable');
+      });
+      const { orchestrator, em } = buildOrchestrator({
+        registry: reg,
+        em: new FakeEm([installedRow('upgraded')]),
+      });
+
+      const failure = await orchestrator.install('upgraded').catch((err: unknown) => err);
+
+      expect(failure).toBeInstanceOf(LifecycleError);
+      expect((failure as LifecycleError).kind).toBe('install-failed');
+      expect((failure as LifecycleError).message).toContain('bundle unreadable');
+      // The install path's rollback demotes the row to `uninstalled`; a refresh
+      // of a module that is installed and serving must never do that.
+      expect(em.rows[0]?.state).toBe('installed');
+      expect(em.rows[0]?.lastInstallFailedAt).toBeNull();
+    });
+  });
+
   describe('install — SC-002: failed installs leave pre-install state', () => {
     it('reverts migrations and avoids the installed-state row when the install hook throws', async () => {
       let hookCalled = 0;
