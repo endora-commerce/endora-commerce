@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import {
   ERROR_CODES,
@@ -34,6 +35,7 @@ import {
   shouldHoldForVendorNumber,
   type LedgerNumberingLookup,
 } from './vendor-number-hold.js';
+import { makeIssueInvoiceCommand } from '../commands/invoice-issue.commands.js';
 
 /** The greater of two decimals, as the first one's text when they are equal. */
 function maxDecimal(a: string, b: string): string {
@@ -71,16 +73,12 @@ export interface ReturnRefundsLookup {
   refundedChargesFor(orderId: string): Promise<OrderRefundedCharges>;
 }
 
-/** Minimal audit-log seam (FR-035). */
-export interface InvoiceAuditRecorder {
-  record(input: {
-    actorAdminUserId?: string | null;
-    action: string;
-    objectType: string;
-    objectId: string;
-    stateAfter?: Record<string, unknown> | null;
-  }): Promise<unknown>;
-}
+/**
+ * What issuing runs its writes on (issue #2474, Constitution XIII): an invoice
+ * and a correction are each one Command, and the bus records the one audit
+ * entry (FR-035) in the transaction the document is written in.
+ */
+export type InvoiceCommandRunner = Pick<CommandBus, 'run'>;
 
 /**
  * Domain-event seam (feature 059, contracts/invoices-integration.md §1).
@@ -123,7 +121,8 @@ export class InvoiceService {
     private readonly orders: OrderReadPort,
     private readonly numbers: InvoiceNumberGenerator,
     private readonly sellerSettings: SellerSettingsResolver,
-    private readonly audit?: InvoiceAuditRecorder,
+    /** Runs `invoice.issued`; the bus, not this service, records the entry. */
+    private readonly commandBus: InvoiceCommandRunner,
     private readonly events?: InvoiceDomainEventEmitter,
     private readonly emailOnReady?: (invoiceId: string) => Promise<void>,
     private readonly ledgerRouting?: LedgerNumberingLookup,
@@ -346,10 +345,12 @@ export class InvoiceService {
       order.salesChannelId,
     );
     let drawnNumber: string | null = null;
-    const invoice = await this.issueInTransaction(em, async (tx) => {
+    const invoiceId = randomUUID();
+    const write = async (tx: EntityManager): Promise<Invoice> => {
       const number = await this.numbers.next(tx, kind, order.salesChannelId, issuedAt);
       drawnNumber = number;
       const inv = tx.create(Invoice, {
+        id: invoiceId,
         orderId,
         salesChannelId: order.salesChannelId,
         kind,
@@ -389,27 +390,16 @@ export class InvoiceService {
       }
       await tx.flush();
       return inv;
-    }, () => drawnNumber, order.salesChannelId);
-
-    // Audit (FR-035) — best-effort; never fails issuance.
-    if (this.audit) {
-      await this.audit
-        .record({
-          actorAdminUserId: opts.issuedBy && isUuidShape(opts.issuedBy) ? opts.issuedBy : null,
-          action: 'invoice.issued',
-          objectType: 'invoice',
-          objectId: invoice.id,
-          stateAfter: {
-            number: invoice.number,
-            kind: invoice.kind,
-            orderId,
-            salesChannelId: order.salesChannelId,
-            // No amount (#470, D-288): the invoice is the Organization's, and the
-            // audit log is read without its reach. The total is on the invoice.
-          },
-        })
-        .catch(() => undefined);
-    }
+    };
+    // Issue #2474 — the `invoice.issued` Command: the document, its lines, its
+    // number and its one audit entry (FR-035) commit together, and the entry
+    // names the operator in scope — the one who issued it, or the one whose
+    // order status change auto-issued it — or nobody under a system scope.
+    const invoice = await this.runIssuance(
+      makeIssueInvoiceCommand({ invoiceId, orderId, salesChannelId: order.salesChannelId }, write),
+      () => drawnNumber,
+      order.salesChannelId,
+    );
 
     // Feature 059 — domain event for downstream consumers (e.g. KSeF submission).
     this.events?.emit('invoice.issued.v1', {
@@ -425,22 +415,21 @@ export class InvoiceService {
   }
 
   /**
-   * Run the issuing transaction, translating a duplicated invoice number into
+   * Run the issuing Command, translating a duplicated invoice number into
    * `409 INVOICE_NUMBER_ALREADY_ISSUED` (feature 078, D-95.2).
    *
    * `rethrowIfModuleDisabled` is the **first** line of the catch, before any
    * other test. `ModuleDisabledError` is an `HttpError`, so a status-code or
    * class test would let it through by accident rather than by decision, and
-   * everything inside the callback can reach a port.
+   * everything inside the Command can reach a port.
    */
-  private async issueInTransaction(
-    em: EntityManager,
-    work: (tx: EntityManager) => Promise<Invoice>,
+  private async runIssuance(
+    command: Command<Invoice>,
     drawnNumber: () => string | null,
     salesChannelId: string | null,
   ): Promise<Invoice> {
     try {
-      return await em.transactional(work);
+      return await this.commandBus.run(command);
     } catch (err) {
       rethrowIfModuleDisabled(err);
       await refuseDuplicateInvoiceNumber({

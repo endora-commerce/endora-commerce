@@ -14,7 +14,7 @@ import type {
 import {
   InvoiceService,
   type CapturedPaymentsLookup,
-  type InvoiceAuditRecorder,
+  type InvoiceCommandRunner,
   type ReturnRefundsLookup,
 } from './services/invoice-service.js';
 import type { LedgerNumberingLookup } from './services/vendor-number-hold.js';
@@ -106,8 +106,11 @@ export interface InvoicesModuleOptions {
   channelUrlFactsFor?: (salesChannelId: string | null) => Promise<ChannelUrlFacts | null>;
   /** Feature 059 — emits `invoice.issued.v1` / `invoice.corrected.v1`. */
   eventBus?: InvoicesEventBus;
-  /** FR-035 — audit-log recorder for issuance / correction. */
-  audit?: InvoiceAuditRecorder;
+  /**
+   * Runs issuance as the `invoice.issued` Command (issue #2474); the bus
+   * records its one audit entry (FR-035).
+   */
+  commandBus: InvoiceCommandRunner;
   /** Feature 054 — the full audit sink (co-transactional). */
   auditLog?: AuditPort;
   /**
@@ -163,7 +166,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     options.orderReadPort,
     numberGenerator,
     sellerSettings,
-    options.audit,
+    options.commandBus,
     options.eventBus?.emit
       ? {
           emit: (eventName: string, payload: Record<string, unknown>) =>
