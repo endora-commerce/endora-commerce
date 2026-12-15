@@ -13,6 +13,8 @@ import { Cart, CartItem, CreditLimit, Organization, PaymentMethod } from '../../
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { TaxService } from '../../../../packages/modules/taxes/src/backend/services/tax-service.js';
+import { taxesTestCommandBus } from '../../helpers/taxes-command-bus.js';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
@@ -188,7 +190,7 @@ describe('related payers — placement with a payer (US2)', () => {
 
   it('SC-001: tax follows Y\'s VAT status and billing country, and preview equals placement', async () => {
     // A default 23 % rule, so a VAT payer is charged and an exempt payer is not.
-    const taxes0 = new TaxService(h.em);
+    const taxes0 = new TaxService(h.em, taxesTestCommandBus(h.container.resolve<CommandBus>('commandBus')));
     await taxes0.upsertByCode({ code: 'rp182_default', name: 'RP182 default 23%', rate: 0.23, isDefault: true });
     const cases: Array<{ vatStatus: string; country: string }> = [
       { vatStatus: 'vat_payer', country: 'PL' },
