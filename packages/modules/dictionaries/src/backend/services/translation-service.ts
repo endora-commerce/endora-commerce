@@ -1,23 +1,26 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import {
-  ERROR_CODES,
-  type CurrencyReadPort,
-  type DictionaryEntryType,
-  type LanguageReadPort,
+import type {
+  CurrencyReadPort,
+  DictionaryEntryType,
+  LanguageReadPort,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { Country } from '../entities/country.entity.js';
 import { DictionaryTranslation } from '../entities/dictionary-translation.entity.js';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import {
+  makeRemoveTranslationCommand,
+  makeUpsertTranslationCommand,
+  translationNotFound,
+  type UpsertTranslationInput,
+} from '../commands/translation.commands.js';
 
-export interface UpsertTranslationInput {
-  entryType: DictionaryEntryType;
-  entryCode: string;
-  languageCode: string;
-  label: string;
-}
+export type { UpsertTranslationInput } from '../commands/translation.commands.js';
 
+/**
+ * Every write runs as a Command (issue #2474, `../commands/translation.commands.ts`);
+ * the Command Bus records the write's one audit entry. The dictionary cache is
+ * told after the commit.
+ */
 export class TranslationService {
   /**
    * Feature 075, Phase C — a translation's parent may be a country (this
@@ -27,73 +30,38 @@ export class TranslationService {
    */
   constructor(
     private readonly emFactory: () => EntityManager,
+    /** Issue #2474 — runs the `dictionary_translation.*` Commands, which record each write's audit entry. */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
     private readonly currencies: CurrencyReadPort,
     private readonly languages: LanguageReadPort,
     private readonly invalidateDictionaryCache?: () => Promise<void>,
-    private readonly auditLog?: AuditPort,
   ) {}
 
+  /** Runs `dictionary_translation.upsert`. */
   async upsert(input: UpsertTranslationInput): Promise<DictionaryTranslation> {
-    const em = this.emFactory();
-    await this.assertParentExists(em, input.entryType, input.entryCode);
-    const language = await this.languages.findByCode(input.languageCode);
-    if (!language) throw notFound('language', input.languageCode);
-    if (!language.isActive) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.DICTIONARY_ENTRY_INACTIVE,
-        `Language ${input.languageCode} is inactive.`,
-      );
-    }
-
-    let row = await em.findOne(DictionaryTranslation, {
-      entryType: input.entryType,
-      entryCode: input.entryCode,
-      languageCode: input.languageCode,
-    });
-    if (!row) {
-      row = em.create(DictionaryTranslation, {
-        entryType: input.entryType,
-        entryCode: input.entryCode,
-        languageCode: input.languageCode,
-        label: input.label,
-      });
-      em.persist(row);
-    } else {
-      row.label = input.label;
-    }
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, {
-        action: 'dictionary_translation.upsert',
-        objectType: 'dictionary_translation',
-        objectId: `${input.entryType}:${input.entryCode}:${input.languageCode}`,
-        stateBefore: null,
-        stateAfter: { label: input.label },
-      });
-    }
-    await em.flush();
+    const row = await this.commandBus.run(
+      makeUpsertTranslationCommand(
+        {
+          foreignParentExists: async (entryType, entryCode) =>
+            (entryType === 'currency'
+              ? await this.currencies.findByCode(entryCode)
+              : await this.languages.findByCode(entryCode)) !== null,
+          findLanguage: (code) => this.languages.findByCode(code),
+        },
+        input,
+      ),
+    );
     await this.invalidateDictionaryCache?.();
     return row;
   }
 
+  /** Runs `dictionary_translation.delete`. */
   async remove(
     entryType: DictionaryEntryType,
     entryCode: string,
     languageCode: string,
   ): Promise<void> {
-    const em = this.emFactory();
-    const row = await em.findOne(DictionaryTranslation, { entryType, entryCode, languageCode });
-    if (!row) throw notFound(entryType, entryCode);
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, {
-        action: 'dictionary_translation.delete',
-        objectType: 'dictionary_translation',
-        objectId: `${entryType}:${entryCode}:${languageCode}`,
-        stateBefore: { label: row.label },
-        stateAfter: null,
-      });
-    }
-    await em.remove(row).flush();
+    await this.commandBus.run(makeRemoveTranslationCommand(entryType, entryCode, languageCode));
     await this.invalidateDictionaryCache?.();
   }
 
@@ -117,14 +85,6 @@ export class TranslationService {
         : entryType === 'currency'
           ? await this.currencies.findByCode(entryCode)
           : await this.languages.findByCode(entryCode);
-    if (!exists) throw notFound(entryType, entryCode);
+    if (!exists) throw translationNotFound(entryType, entryCode);
   }
-}
-
-function notFound(entryType: DictionaryEntryType, entryCode: string): HttpError {
-  return new HttpError(
-    404,
-    ERROR_CODES.DICTIONARY_ENTRY_NOT_FOUND,
-    `Dictionary ${entryType} ${entryCode} not found.`,
-  );
 }
