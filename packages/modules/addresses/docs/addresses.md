@@ -65,6 +65,15 @@ of the fields that changed (`changedFields`, for example `['phone', 'street']`).
 It never holds the recipient, the street, the city, the postal code, the phone
 or the organization's id. Entries written before this rule are not rewritten.
 
+Creating, updating and deleting an address run as Commands (issue #2474): the
+address and its entry are written in one transaction, and the entry names who
+made the change. That is the customer for a change made on the storefront, and
+the administrator for an address typed on an order in the admin panel, with the
+request's IP address and user agent, as on every administrator's entry. An
+address `customers`' address book retirement job created names nobody. A refused
+change, such as an address the organization does not hold or a country no longer
+available, writes no entry.
+
 ## Entities
 
 `Address` — partial unique index `(organization_id, kind) WHERE

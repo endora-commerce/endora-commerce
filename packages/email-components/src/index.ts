@@ -22,5 +22,6 @@ export * from './defaults/default-footer.js';
 export * from './defaults/simple-email-body.js';
 export * from './components/email-embeds-context.js';
 export * from './components/email-branding-preview-context.js';
+export * from './components/email-preview-messages-context.js';
 export * from './editor/email-row-layout-presets.js';
 export * from './config.js';

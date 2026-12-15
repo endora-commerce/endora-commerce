@@ -9,6 +9,7 @@ import {
 } from '@endora-commerce/page-builder-core';
 import { useEmailEmbeds } from './components/email-embeds-context.js';
 import { useEmailBrandingPreview } from './components/email-branding-preview-context.js';
+import { useEmailPreviewMessages } from './components/email-preview-messages-context.js';
 import type {
   EmailButtonProps,
   EmailCalloutProps,
@@ -914,6 +915,7 @@ function makeOrderLabeledVarConfig(
   name: keyof typeof EMAIL_ORDER_LABELED_FIELDS,
 ): ComponentConfig<EmailOrderLabeledVarProps> {
   const meta = EMAIL_ORDER_LABELED_FIELDS[name];
+  const previewHintKey = 'previewHintKey' in meta ? meta.previewHintKey : undefined;
   return {
     label: meta.label,
     fields: {
@@ -927,12 +929,18 @@ function makeOrderLabeledVarConfig(
       marginBottom: EMAIL_ORDER_BLOCK_MARGIN_DEFAULT,
     },
     render: ({ title, marginTop, marginBottom }: EmailOrderLabeledVarProps) => {
+      // Issue #2457 — the hint in the language being edited, from the `core`
+      // bundle the editor supplies; the declared hint when it carries no entry.
+      // Puck mounts `render` as a component (see `EmailLogo` above).
+      // eslint-disable-next-line react-hooks/rules-of-hooks
+      const messages = useEmailPreviewMessages();
+      const previewHint = (previewHintKey ? messages[previewHintKey] : undefined) || meta.previewHint;
       const mt = marginTop ?? EMAIL_ORDER_BLOCK_MARGIN_DEFAULT;
       const mb = marginBottom ?? EMAIL_ORDER_BLOCK_MARGIN_DEFAULT;
       return (
         <div style={{ padding: 8, marginTop: mt, marginBottom: mb }}>
           {title ? <div style={{ fontWeight: 600, marginBottom: 6 }}>{title}</div> : null}
-          <div style={{ fontSize: 13, color: '#6b7280', whiteSpace: 'pre-wrap' }}>{meta.previewHint}</div>
+          <div style={{ fontSize: 13, color: '#6b7280', whiteSpace: 'pre-wrap' }}>{previewHint}</div>
         </div>
       );
     },
