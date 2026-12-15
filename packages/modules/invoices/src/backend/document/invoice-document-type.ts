@@ -1,11 +1,11 @@
-import {
-  supportedLanguageOf,
-  type DocumentBlockRenderer,
-  type DocumentTypeRegistration,
-  type InvoiceDocumentData,
-  type InvoicePdfBlockRegistration,
-  type SupportedLanguage,
+import type {
+  DocumentBlockRenderer,
+  DocumentTypeRegistration,
+  InvoiceDocumentData,
+  InvoicePdfBlockRegistration,
+  TranslationLanguage,
 } from '@endora-commerce/contracts';
+import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 import { invoicesProseTable, type InvoicesTranslate } from '../invoices-prose.js';
 import { embedInvoiceLogoImages, type LoadAssetImage } from '../pdf-components/embed-logo-images.js';
 import { sampleInvoiceDetail } from '../pdf-components/sample.js';
@@ -53,7 +53,8 @@ const OWN = new Set<string>(INVOICE_COMPONENT_NAMES);
  *   sample prints the amount in words in English, as the old editor did.
  * - **Labels** a template prop does not supply are drawn in the document's
  *   `language`, from this module's bundle through `translate`; without it, in
- *   English (issue #95).
+ *   English (issue #95). The language is the document's primary language when
+ *   that is an enabled translation language, else English (issue #2457).
  */
 export function createInvoiceDocumentType(deps: {
   readonly contributed: InvoicePdfBlockRegistry;
@@ -62,18 +63,18 @@ export function createInvoiceDocumentType(deps: {
 }): DocumentTypeRegistration<InvoiceDocumentData, InvoicePrepared> {
   // One resolution per render and language: every own block of one PDF draws
   // from the same table, keyed on the render's data object.
-  const labelsByRender = new WeakMap<object, Map<SupportedLanguage, Promise<InvoicePdfLabels>>>();
+  const labelsByRender = new WeakMap<object, Map<TranslationLanguage, Promise<InvoicePdfLabels>>>();
   const labelsFor = (data: InvoiceDocumentData, language: string): Promise<InvoicePdfLabels> => {
-    const supported = supportedLanguageOf(language);
+    const labelLanguage = messageLanguageOf(language);
     let byLanguage = labelsByRender.get(data);
     if (!byLanguage) {
       byLanguage = new Map();
       labelsByRender.set(data, byLanguage);
     }
-    let labels = byLanguage.get(supported);
+    let labels = byLanguage.get(labelLanguage);
     if (!labels) {
-      labels = invoicesProseTable(deps.translate, INVOICE_PDF_LABEL_KEYS, supported);
-      byLanguage.set(supported, labels);
+      labels = invoicesProseTable(deps.translate, INVOICE_PDF_LABEL_KEYS, labelLanguage);
+      byLanguage.set(labelLanguage, labels);
     }
     return labels;
   };
