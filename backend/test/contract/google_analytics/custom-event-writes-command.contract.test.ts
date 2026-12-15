@@ -72,7 +72,11 @@ describe('GA custom event writes run as Commands (#2474)', () => {
       'google_analytics.custom_event.updated',
     ]);
     for (const row of rows) expect(row.actorAdminUserId).toBe(TEST_ADMIN_ID);
-    const byAction = (suffix: string) => rows.find((r) => r.action === `google_analytics.custom_event.${suffix}`);
+    // A NULL state column is loaded as `undefined`, so a missing state is read as `null`.
+    const byAction = (suffix: string) => {
+      const row = rows.find((r) => r.action === `google_analytics.custom_event.${suffix}`);
+      return { stateBefore: row?.stateBefore ?? null, stateAfter: row?.stateAfter ?? null };
+    };
     expect(byAction('created')).toMatchObject({
       stateBefore: null,
       stateAfter: { eventName: 'c2474_ga_write', triggerAction: 'add_to_cart' },
