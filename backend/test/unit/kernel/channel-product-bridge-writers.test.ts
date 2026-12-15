@@ -25,12 +25,17 @@ const ROOTS = [join(REPO, 'packages'), join(REPO, 'backend/src')];
 const WRITERS: Readonly<Record<string, string>> = {
   'packages/platform/src/kernel/sales-channels/sales-channel-membership.service.ts':
     'The single mutator; the membership governor is applied here (R-10).',
-  'packages/modules/sales_channels/src/backend/services/sales-channels.service.ts':
+  'packages/modules/sales_channels/src/backend/commands/lifecycle.command.ts':
     'Channel delete rebinds orphans to the default only after the membership port confirms the ' +
-    'default is not governed for `product` (spec 202 T100); non-product bridges are never governed.',
+    'default is not governed for `product` (spec 202 T100); non-product bridges are never governed. ' +
+    'The delete runs as a Command since issue #2474, so the rebind lives in its run.',
   'packages/demo-composition/src/composition.ts':
     'The demo seed bridges its own demo products to the demo channels at seed time; a seed, not a ' +
     'runtime writer, and it runs on a demo instance only.',
+  'packages/modules/crm/src/backend/commands/crm-opportunity-merge-reassign.command.ts':
+    'Not a bridge writer: the pattern matches its `update "${ref.table}"`, but every target is a crm ' +
+    'table re-pointed to the surviving Organization on a merge (`crm_opportunities`, ' +
+    '`crm_quote_opportunities`); it never writes channel-product membership.',
   'packages/modules/orders/src/backend/commands/order-merge-reassign.command.ts':
     'Not a bridge writer: the pattern matches its `update "${target.table}"`, but every target is an ' +
     'orders table re-pointed to the surviving Organization on a merge (`orders`, ' +
