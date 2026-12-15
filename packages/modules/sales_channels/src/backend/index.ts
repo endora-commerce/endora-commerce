@@ -7,7 +7,6 @@ import type {
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
@@ -54,8 +53,7 @@ import { registerSalesChannelsStorefrontRoutes } from './routes.storefront.js';
 export interface SalesChannelsCradle {
   readonly emFactory: () => EntityManager;
   readonly eventBus: EventBus;
-  readonly auditLogService: AuditPort;
-  /** D-51 — moving the system-default flag is a Command (Principle XIII). */
+  /** Every channel write is a Command (Principle XIII): D-51, #467, #2474. */
   readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
   readonly adminAuditActorResolver: (req: FastifyRequest) => AdminAuditContext;
@@ -99,7 +97,6 @@ export function registerModule(ctx: ModuleContext): void {
         ({
           emFactory,
           eventBus,
-          auditLogService,
           commandBus,
           salesChannelAttributionRegistry,
         }: SalesChannelsCradle) =>
@@ -121,10 +118,9 @@ export function registerModule(ctx: ModuleContext): void {
             // captured while this module registers would be the empty one.
             lazyPort<ChannelBridgeRead>(ctx, 'salesChannelBridgeRegistry'),
             // A deployment input, like `emFactory` and `eventBus` — not a port,
-            // so it is captured with them. Required: identity writes and
-            // `setDefault` are Commands.
+            // so it is captured with them. Required: every write the service
+            // makes is a Command, and it writes no audit row by hand (#2474).
             commandBus,
-            auditLogService,
             // Resolved per call rather than captured: the cache is composed by a
             // root. Narrowed to the invalidating half (D-93): this service drops
             // the cache at its write seam and must not be able to seed it, which

@@ -3,7 +3,6 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   DictionaryReferenceError,
   ERROR_CODES,
-  SALES_CHANNEL_AUDIT_ACTIONS,
   dispatchValidatorMode,
   unlinkableAssetIds,
   type AssetReadPort,
@@ -13,7 +12,6 @@ import {
   type SalesChannelUpdateBody,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
@@ -29,6 +27,10 @@ import {
   makeCreateSalesChannelCommand,
   makeUpdateSalesChannelCommand,
 } from '../commands/identity.command.js';
+import {
+  makeDeleteSalesChannelCommand,
+  makeSetSalesChannelActiveCommand,
+} from '../commands/lifecycle.command.js';
 
 /**
  * SalesChannelsService — feature 005 / T017 (skeleton) + T035-T037 (US2).
@@ -47,10 +49,11 @@ import {
  * Every successful identity / lifecycle change writes one audit row
  * (`sales_channel.identity.changed` / `sales_channel.lifecycle.changed`),
  * **drops the channel cache**, and then emits one EventBus event. Identity
- * writes (create, update) are Commands — `commands/identity.command.ts` — so
- * their row is the Command Bus's, written in the write's own transaction with
- * the actor from the ambient TenantContext; lifecycle writes are still audited
- * by hand here.
+ * writes (create, update) and lifecycle writes (deactivate, activate, delete)
+ * are Commands — `commands/identity.command.ts` and
+ * `commands/lifecycle.command.ts` — so their row is the Command Bus's, written
+ * in the write's own transaction with the actor from the ambient TenantContext.
+ * This class writes no audit row by hand (issue #2474).
  *
  * That order is the whole of D-93 (issue #160). The drop used to be a
  * subscriber — `attachSalesChannelsCacheInvalidator` listened for those two
@@ -131,7 +134,7 @@ export class SalesChannelsService {
      * feature 072's T019 moved `SalesChannelMembershipService` into the kernel:
      * the platform names `packages/modules/sales_channels` in zero import
      * specifiers and D-52/D-53 forbid it ever doing so. The copy was the worse
-     * of the two, because {@link findOrphansForChannel} runs a `select` against
+     * of the two, because the delete's orphan check runs a `select` against
      * **all nine** tables on the channel-**delete** path, inside a module the
      * platform refuses to switch off — so on an instance without `cms` deleting
      * a channel failed on a relation that is not there.
@@ -145,14 +148,14 @@ export class SalesChannelsService {
      */
     private readonly bridgeRegistry: ChannelBridgeRead,
     /**
-     * Required: identity writes (create, update) and `setDefault` are Commands
+     * Required: every write here — identity (create, update), lifecycle
+     * (deactivate, activate, delete) and `setDefault` — is a Command
      * (Principle XIII). It was optional while only `setDefault` used it, which
-     * then refused at call time without one; an identity write must not have
-     * an absent form that skips the bus.
+     * then refused at call time without one; a write must not have an absent
+     * form that skips the bus. The audit writer the lifecycle writes took
+     * after it went with their hand-written row (issue #2474).
      */
     private readonly commandBus: CommandBus,
-    /** The lifecycle writes (deactivate, activate, delete) still audit by hand. */
-    private readonly auditLogService?: AuditPort,
     /**
      * The invalidating half of the channel cache, narrowed to what a writer
      * needs (D-93). A service that can only invalidate cannot seed the cache
@@ -373,8 +376,13 @@ export class SalesChannelsService {
   // Lifecycle
   // -------------------------------------------------------------------------
 
-  async deactivate(code: string, context?: AdminAuditContext): Promise<SalesChannel> {
-    const em = this.emFactory();
+  /**
+   * Deactivate a channel, as a Command (Principle XIII, issue #2474). Needs an
+   * ambient TenantContext — the bus refuses without one — and writes exactly
+   * one `sales_channel.lifecycle.changed` row. Deactivating an inactive
+   * channel is a no-op success that writes nothing.
+   */
+  async deactivate(code: string): Promise<SalesChannel> {
     const channel = await this.requireByCode(code);
     if (channel.systemDefault) {
       throw new HttpError(
@@ -384,34 +392,22 @@ export class SalesChannelsService {
       );
     }
     if (!channel.active) return channel; // idempotent
-    channel.active = false;
-    channel.status = 'inactive';
-    channel.version += 1;
-    await em.persist(channel).flush();
-
-    await this.auditLifecycle(context, channel.id, {
-      action: 'deactivated',
-      channelCode: channel.code,
-    });
-    await this.emitLifecycleChanged(channel.code);
-    return channel;
+    return this.setActive(channel.id, false);
   }
 
-  async activate(code: string, context?: AdminAuditContext): Promise<SalesChannel> {
-    const em = this.emFactory();
+  /** Activate a channel, as a Command; the mirror of {@link deactivate}. */
+  async activate(code: string): Promise<SalesChannel> {
     const channel = await this.requireByCode(code);
     if (channel.active) return channel; // idempotent
-    channel.active = true;
-    channel.status = 'active';
-    channel.version += 1;
-    await em.persist(channel).flush();
+    return this.setActive(channel.id, true);
+  }
 
-    await this.auditLifecycle(context, channel.id, {
-      action: 'activated',
-      channelCode: channel.code,
-    });
-    await this.emitLifecycleChanged(channel.code);
-    return channel;
+  private async setActive(channelId: string, active: boolean): Promise<SalesChannel> {
+    const result = await this.commandBus.run(makeSetSalesChannelActiveCommand(channelId, active));
+    // D-93 — committed by now, so drop, then announce. A concurrent writer
+    // that got there first leaves nothing to drop or announce.
+    if (result.changed) await this.emitLifecycleChanged(result.channel.code);
+    return result.channel;
   }
 
   /**
@@ -449,12 +445,12 @@ export class SalesChannelsService {
     return result;
   }
 
-  async delete(
-    code: string,
-    options: DeleteOptions = {},
-    context?: AdminAuditContext,
-  ): Promise<void> {
-    const em = this.emFactory();
+  /**
+   * Delete a channel, as a Command (Principle XIII, issue #2474). The orphan
+   * check, the rebind to the system default, the removal and the one
+   * `sales_channel.lifecycle.changed` row commit together or not at all.
+   */
+  async delete(code: string, options: DeleteOptions = {}): Promise<void> {
     const channel = await this.requireByCode(code);
     if (channel.systemDefault) {
       throw new HttpError(
@@ -487,33 +483,21 @@ export class SalesChannelsService {
       );
     }
 
-    // FR-007: orphan check across every bridge. Returns the (entityType,entityId)
-    // pairs that would have zero memberships if this channel were removed.
-    const orphans = await this.findOrphansForChannel(em, channel.id);
-    if (orphans.length > 0 && !options.fallbackToDefault) {
-      throw new HttpError(
-        422,
-        ERROR_CODES.ENTITY_WOULD_HAVE_ZERO_CHANNELS,
-        `Deleting sales channel "${channel.code}" would orphan ${orphans.length} channel-scoped ` +
-          `entity(ies). Pass fallbackToDefault=true to rebind them to the system default.`,
-        orphans.slice(0, 10).map((o) => ({ path: o.entityType, issue: o.entityId })),
-      );
-    }
+    // FR-007: the orphan check across every bridge, and the rebind it allows,
+    // run inside the Command, on the same transaction as the removal.
+    const deleted = await this.commandBus.run(
+      makeDeleteSalesChannelCommand(
+        channel.id,
+        { fallbackToDefault: options.fallbackToDefault ?? false },
+        this.bridgeRegistry,
+      ),
+    );
 
-    if (orphans.length > 0) {
-      const defaultId = await this.requireSystemDefaultId(em);
-      await this.rebindOrphansToDefault(em, defaultId, orphans);
-    }
-
-    await em.remove(channel).flush();
+    // Committed by now. The deleted channel's Organization rows went by
+    // cascade and orphans may have moved to the default, so every cached
+    // permitted-channel set can be stale (feature 154).
     await this.accessCache?.invalidateAllAfterWrite();
-
-    await this.auditLifecycle(context, channel.id, {
-      action: 'deleted',
-      channelCode: channel.code,
-      rebindCount: orphans.length,
-    });
-    await this.emitLifecycleChanged(channel.code, /*invalidateAll=*/ true);
+    await this.emitLifecycleChanged(deleted.channelCode, /*invalidateAll=*/ true);
   }
 
   // -------------------------------------------------------------------------
@@ -604,106 +588,6 @@ export class SalesChannelsService {
       }
       throw err;
     }
-  }
-
-  /**
-   * Read through the kernel's own entity rather than the raw statement this
-   * replaces (feature 075, D-87). `sales_channels` is the kernel's table since
-   * feature 072 moved the resolution machinery there, and a module relating
-   * into the kernel by ORM is the sanctioned access — it was the SQL, not the
-   * read, that crossed a boundary nothing could see. It reads through the
-   * caller's `em` on purpose: this runs inside the delete path, so the
-   * resolver's own fork would not see that path's uncommitted state.
-   */
-  private async requireSystemDefaultId(em: EntityManager): Promise<string> {
-    const channel = await em.findOne(SalesChannel, { systemDefault: true });
-    if (channel === null) {
-      throw new HttpError(
-        500,
-        ERROR_CODES.INTERNAL,
-        'No system-default sales channel found; cannot apply fallback.',
-      );
-    }
-    return channel.id;
-  }
-
-  /**
-   * For every M:N bridge, find the entities whose ONLY channel membership is
-   * `channelId`. Returned shape is the (entityType, entityId) pair so the
-   * delete path can either refuse with a sample list or rebind to Default.
-   */
-  private async findOrphansForChannel(
-    em: EntityManager,
-    channelId: string,
-  ): Promise<Array<{ entityType: string; entityId: string; bridgeTable: string; entityIdColumn: string }>> {
-    const orphans: Array<{
-      entityType: string;
-      entityId: string;
-      bridgeTable: string;
-      entityIdColumn: string;
-    }> = [];
-    for (const bridge of this.bridgeRegistry.list()) {
-      const rows = await em
-        .getConnection()
-        .execute<Array<{ entity_id: string }>>(
-          `select b."${bridge.entityIdColumn}" as entity_id ` +
-            `from "${bridge.table}" b ` +
-            `where b."sales_channel_id" = ? ` +
-            `and not exists ( ` +
-            `  select 1 from "${bridge.table}" b2 ` +
-            `  where b2."${bridge.entityIdColumn}" = b."${bridge.entityIdColumn}" ` +
-            `    and b2."sales_channel_id" <> b."sales_channel_id" ` +
-            `)`,
-          [channelId],
-          'all',
-          em.getTransactionContext(),
-        );
-      for (const r of rows) {
-        orphans.push({
-          entityType: bridge.entityType,
-          entityId: r.entity_id,
-          bridgeTable: bridge.table,
-          entityIdColumn: bridge.entityIdColumn,
-        });
-      }
-    }
-    return orphans;
-  }
-
-  private async rebindOrphansToDefault(
-    em: EntityManager,
-    defaultId: string,
-    orphans: Array<{ entityId: string; bridgeTable: string; entityIdColumn: string }>,
-  ): Promise<void> {
-    for (const o of orphans) {
-      await em
-        .getConnection()
-        .execute(
-          `insert into "${o.bridgeTable}" ("sales_channel_id", "${o.entityIdColumn}") ` +
-            `values (?, ?) ` +
-            `on conflict ("sales_channel_id", "${o.entityIdColumn}") do nothing`,
-          [defaultId, o.entityId],
-          'run',
-          em.getTransactionContext(),
-        );
-    }
-  }
-
-  /** The lifecycle writes' hand-written row; identity writes are audited by the Command Bus. */
-  private async auditLifecycle(
-    context: AdminAuditContext | undefined,
-    channelId: string,
-    payload: Record<string, unknown>,
-  ): Promise<void> {
-    if (!this.auditLogService) return;
-    await this.auditLogService.record({
-      actorAdminUserId: context?.actorAdminUserId ?? null,
-      action: SALES_CHANNEL_AUDIT_ACTIONS.LIFECYCLE_CHANGED,
-      objectType: 'sales_channel',
-      objectId: channelId,
-      stateAfter: payload,
-      ...(context?.requestId ? { requestId: context.requestId } : {}),
-    });
   }
 
   /**

@@ -1,0 +1,5 @@
+---
+"@endora-commerce/mod-meta-ads": patch
+---
+
+A Meta custom event mapping write runs as a Command: `POST /api/v1/admin/meta-ads/custom-events` as `meta_ads.custom_event.created`, `PATCH /api/v1/admin/meta-ads/custom-events/:id` as `meta_ads.custom_event.updated` and `DELETE /api/v1/admin/meta-ads/custom-events/:id` as `meta_ads.custom_event.deleted`. The write and its one audit-log entry commit together, and the entry names the operator the Command Bus resolves from the request. The action names, the object and the recorded state are unchanged; a refused write (an unknown mapping, a stale version) writes and records nothing, as before. `MetaCustomEventMappingsService` takes the Command Bus as its second constructor argument, in place of the audit writer, and its `create`, `update` and `remove` no longer take an audit context; the `MetaAuditContext` and `MetaAuditSink` types are gone. The module no longer resolves `auditLogService` or `adminAuditActorResolver` from the container, and resolves `commandBus` instead.

@@ -249,8 +249,9 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted for a change only the account holder may make — the password, two-step ' +
       'verification, linked sign-in identities, an organization\'s two-step requirement — asked ' +
-      'from a session an administrator opened on the customer\'s behalf. Two modules raise it, ' +
-      '`organizations` for the password and `mfa` for the rest, so it sits in the platform block. ' +
+      'from a session an administrator opened on the customer\'s behalf. Three modules raise it, ' +
+      '`organizations` and `customers` for the password and `mfa` for the rest, so it sits in the ' +
+      'platform block. ' +
       '`FORBIDDEN` is not reused: its sentence is about permissions, and the reader has to be told ' +
       'that the account holder can make the change.',
   },
@@ -1007,6 +1008,26 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted with saved views on the CRM Opportunities page (issue #1734): a saved view of the page ' +
       'named as one its owner already has, case-insensitively. One raise site, `OpportunityListViewService`.',
+  },
+  CRM_QUOTE_LED_MANAGED: {
+    to: 'crm',
+    reason:
+      'Minted with quote-led CRM (`specs/209-quote-led-crm/`, research R-10): an operator write on a ' +
+      "quote's Opportunity (or a create or link) refused while quote-led mode is on, the act named in " +
+      '`details.code`. Raised by `QuoteLedGuard` from the Opportunity, link, assignment and transition services.',
+  },
+  CRM_QUOTE_LED_OFF: {
+    to: 'crm',
+    reason:
+      'Minted with quote-led CRM (`specs/209-quote-led-crm/`, admin-api.md §2): the quote trigger mapping ' +
+      'read or written while quote-led mode is off or Quote Requests is absent. One raise site, ' +
+      '`routes.quote-led.ts`.',
+  },
+  CRM_STATUS_IN_TRIGGER_MAPPING: {
+    to: 'crm',
+    reason:
+      'Minted with quote-led CRM (`specs/209-quote-led-crm/`, admin-api.md §4): deleting a stage a quote ' +
+      'trigger maps to. One raise site, `WorkflowConfigService.deleteStatus`.',
   },
   PROJECT_SAVED_VIEW_NAME_TAKEN: {
     to: 'projects',
@@ -3894,8 +3915,8 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
     reason:
       'A change only the account holder may make, refused in a session an administrator opened on ' +
       'a customer\'s behalf. The noun is that session, which no one module owns: `organizations` ' +
-      'raises it for the password and `mfa` for two-step verification, linked identities and an ' +
-      'organization\'s two-step requirement — D-122\'s identical-claimants proof.',
+      'and `customers` raise it for the password and `mfa` for two-step verification, linked ' +
+      'identities and an organization\'s two-step requirement — D-122\'s identical-claimants proof.',
   },
   LINE_QUANTITY_EXCEEDED: {
     tier: 'T3',
