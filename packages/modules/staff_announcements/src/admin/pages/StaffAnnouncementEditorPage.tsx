@@ -23,12 +23,12 @@ import {
   Textarea,
 } from '@endora-commerce/admin-kit/ui';
 import { useAppLanguage, useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useFocusFirstInvalid } from '@endora-commerce/admin-kit/lib';
 import { staffAnnouncementsApi } from '../api.js';
 import { AudiencePicker, type AudienceMode } from '../components/AudiencePicker.js';
 import { reachOf } from '../lib/audience.js';
 import { errorCodeOf, errorMessage, incompleteFieldsOf } from '../lib/errors.js';
 import { formatCount } from '../lib/format.js';
-import { useFocusFirstInvalid } from '../lib/use-focus-first-invalid.js';
 
 const LIST_PATH = '/staff-announcements';
 
