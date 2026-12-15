@@ -225,6 +225,21 @@ export const PERMISSIONLESS_ADMIN_ROUTES: Readonly<Record<string, Permissionless
       "Acknowledging the caller's own feed: their own rows, and the broadcasts only when the " +
       'caller holds `admin:read`, which the handler checks.',
   },
+  // `specs/212-staff-announcements/` FR-005 — a recipient reads and confirms the
+  // announcements addressed to them whatever their role holds; each route answers
+  // only for the caller's own recipient row, any other id is 404.
+  'POST /api/v1/admin/my-announcements/:id/open': {
+    guard: 'session',
+    reason:
+      "Opening one of the caller's own staff announcements: records the caller's own first read " +
+      'on their own recipient row; a non-recipient gets 404 (FR-005, FR-006).',
+  },
+  'POST /api/v1/admin/my-announcements/:id/acknowledge': {
+    guard: 'session',
+    reason:
+      "Confirming one of the caller's own staff announcements: records the caller's own " +
+      'acknowledgement on their own recipient row; a non-recipient gets 404 (FR-005, FR-006).',
+  },
   // `specs/150-admin-global-search/` research R-4, R-20 — the command palette's
   // record search. A single code would grant a lookup into every record type
   // regardless of the role's read permissions; instead each record type is

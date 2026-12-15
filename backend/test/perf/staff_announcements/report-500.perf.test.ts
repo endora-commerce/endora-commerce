@@ -1,3 +1,4 @@
+// perf-weight: fast — about 10 s locally (2026-12-15: seeding and publishing to 500 accounts, then one report read of 48 ms); not yet timed on the CI runner.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { staffAnnouncementReportResponseSchema } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
