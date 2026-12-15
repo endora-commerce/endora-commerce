@@ -2335,7 +2335,7 @@ export type ModuleUninstallHook<EM = unknown, Redis = unknown> = (
  * *"my module is arriving"*; a participant answers *"a module is arriving and I
  * keep a projection of every module".*
  */
-export interface ModuleInstalledEvent<EM = unknown> {
+export interface ModuleInstalledEvent<EM = unknown, R = unknown, A = unknown> {
   /** The module being installed. */
   moduleId: string;
   /** That module's manifest, already validated. */
@@ -2353,6 +2353,18 @@ export interface ModuleInstalledEvent<EM = unknown> {
    */
   em: EM;
   log: ModuleLifecycleLogger;
+  /**
+   * The orchestrator's Redis client, when available — used by participants
+   * that publish cache invalidations (e.g. `_i18n` snapshot reset) without
+   * composing a DI container.
+   */
+  redis?: R;
+  /**
+   * The orchestrator's audit log port, when available — used by participants
+   * that run audited Commands (Constitution Principle XIII) without composing
+   * a DI container.
+   */
+  auditLog?: A;
 }
 
 /**
@@ -2362,7 +2374,7 @@ export interface ModuleInstalledEvent<EM = unknown> {
  * data so a re-install picks it up unchanged, and a projection of the manifest
  * is data on those terms.
  */
-export interface ModuleHardUninstalledEvent<EM = unknown> {
+export interface ModuleHardUninstalledEvent<EM = unknown, R = unknown> {
   /** The module being removed. */
   moduleId: string;
   /**
@@ -2375,6 +2387,8 @@ export interface ModuleHardUninstalledEvent<EM = unknown> {
   /** The orchestrator's EntityManager — see {@link ModuleInstalledEvent.em}. */
   em: EM;
   log: ModuleLifecycleLogger;
+  /** The orchestrator's Redis client, when available. */
+  redis?: R;
 }
 
 /**
@@ -2402,16 +2416,16 @@ export interface ModuleHardUninstalledEvent<EM = unknown> {
  * statically imported an ORM-dependent service graph would pull it into every
  * one of them.
  */
-export interface ModuleLifecycleParticipant<EM = unknown> {
+export interface ModuleLifecycleParticipant<EM = unknown, R = unknown, A = unknown> {
   /**
    * Runs after the installed module's settings are reconciled and before its
    * own install hook. A throw aborts the install and reverts its migrations,
    * which is the property FR-016 rests on: an operator installing a module with
    * an unreadable bundle is told while they can still choose not to install it.
    */
-  onModuleInstalled(event: ModuleInstalledEvent<EM>): Promise<void>;
+  onModuleInstalled(event: ModuleInstalledEvent<EM, R, A>): Promise<void>;
   /** Runs on `uninstall --hard` only. */
-  onModuleHardUninstalled(event: ModuleHardUninstalledEvent<EM>): Promise<void>;
+  onModuleHardUninstalled(event: ModuleHardUninstalledEvent<EM, R>): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------

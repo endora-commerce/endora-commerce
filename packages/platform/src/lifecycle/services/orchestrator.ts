@@ -348,6 +348,8 @@ export class ModuleLifecycleOrchestrator {
               modulePath: dirname(entry.filePath),
               em: participantEm,
               log: taggedLogger(this.log, owner),
+              redis: this.deps.redis,
+              auditLog: this.deps.auditLog,
             });
           }
         }
@@ -608,6 +610,7 @@ export class ModuleLifecycleOrchestrator {
             manifest,
             em,
             log: taggedLogger(this.log, owner),
+            redis: this.deps.redis,
           });
         }
       } else {
