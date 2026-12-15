@@ -7,12 +7,14 @@ import { activeSchemaExtensionContext } from '../../kernel/schema-extensions/reg
 import { settingsManifestWithRecentActivity } from '@endora-commerce/contracts';
 import type {
   ModuleInstallHook,
+  ModuleLifecycleRegistryEntry,
   ModuleLifecycleLogger,
   ModuleUninstallHook,
   RegistryState,
   ModuleListItem,
   ModuleListItemFlag,
 } from '@endora-commerce/contracts';
+import type { CommandBus } from '../../commands/command-bus.js';
 import { currentPlatformLogger, platformLogger } from '../../kernel/logging.js';
 import { ManifestReconciler } from '../../kernel/settings/manifest-reconciler.js';
 import { SettingsCache } from '../../kernel/settings/settings-cache.js';
@@ -38,6 +40,7 @@ import type {
 } from './manifest-loader.js';
 import { moduleDependencyCycles } from './dep-graph.js';
 import type { MigrationOwnership } from './migration-ownership.js';
+import type { SalesChannelResolutionPort } from '../../kernel/ports/sales-channel.js';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -48,6 +51,8 @@ export interface OrchestratorDeps {
   redis: Redis;
   em: () => EntityManager;
   auditLog: AuditPort;
+  commandBus: Pick<CommandBus, 'run'>;
+  salesChannelResolutionPort: SalesChannelResolutionPort;
   /**
    * The loaded manifest registry — built once at boot or per CLI run.
    *
@@ -349,7 +354,9 @@ export class ModuleLifecycleOrchestrator {
               em: participantEm,
               log: taggedLogger(this.log, owner),
               redis: this.deps.redis,
-              auditLog: this.deps.auditLog,
+              commandBus: this.deps.commandBus,
+              salesChannelResolutionPort: this.deps.salesChannelResolutionPort,
+              moduleEntries: this.lifecycleEntries(),
             });
           }
         }
@@ -611,6 +618,8 @@ export class ModuleLifecycleOrchestrator {
             em,
             log: taggedLogger(this.log, owner),
             redis: this.deps.redis,
+            salesChannelResolutionPort: this.deps.salesChannelResolutionPort,
+            moduleEntries: this.lifecycleEntries(moduleId),
           });
         }
       } else {
@@ -946,6 +955,17 @@ export class ModuleLifecycleOrchestrator {
       `module "${moduleId}" declares itself non-deactivatable: ${activation.reason}`,
       { moduleId, reason: activation.reason },
     );
+  }
+
+  /** The module locations a projection sees after this lifecycle operation. */
+  private lifecycleEntries(excludeModuleId?: string): ModuleLifecycleRegistryEntry[] {
+    return [...this.deps.registry.modules.values()]
+      .filter((entry) => entry.manifest.id !== excludeModuleId)
+      .map((entry) => ({
+        manifest: entry.manifest,
+        modulePath: dirname(entry.filePath),
+        ...(entry.origin === undefined ? {} : { origin: entry.origin }),
+      }));
   }
 
   // -------------------------------------------------------------------------

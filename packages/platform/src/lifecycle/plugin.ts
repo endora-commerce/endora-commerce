@@ -1,7 +1,9 @@
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
+import type { CommandBus } from '../commands/command-bus.js';
 import type { ModulePlugin } from '../http/server.js';
 import type { AuditPort } from '../kernel/ports/audit.js';
+import type { SalesChannelResolutionPort } from '../kernel/ports/sales-channel.js';
 import {
   ModuleLifecycleOrchestrator,
   type OrchestratorDeps,
@@ -21,6 +23,8 @@ export interface LifecycleModuleDeps {
   redisSubscriber: Redis;
   emFactory: () => EntityManager;
   auditLog: AuditPort;
+  commandBus: Pick<CommandBus, 'run'>;
+  salesChannelResolutionPort: SalesChannelResolutionPort;
   /**
    * Either a pre-built registry (production composition root supplies the
    * static one), or a manifest list the module composes itself.
@@ -62,6 +66,8 @@ export function lifecycleModule(deps: LifecycleModuleDeps): LifecycleModule {
     redis: deps.redis,
     em: deps.emFactory,
     auditLog: deps.auditLog,
+    commandBus: deps.commandBus,
+    salesChannelResolutionPort: deps.salesChannelResolutionPort,
     registry: deps.registry,
     ...(deps.migrationOwnership ? { migrationOwnership: deps.migrationOwnership } : {}),
   } satisfies OrchestratorDeps);

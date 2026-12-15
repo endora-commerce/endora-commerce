@@ -1281,7 +1281,15 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
   // the field a hard uninstall is refused naming it, which is the right answer
   // for a path no route reaches.
   const lifecycle = lifecycleModuleFromStaticEntries(
-    { orm, redis, redisSubscriber, emFactory: em, auditLog: auditLogService },
+    {
+      orm,
+      redis,
+      redisSubscriber,
+      emFactory: em,
+      auditLog: auditLogService,
+      commandBus,
+      salesChannelResolutionPort: salesChannels.resolver,
+    },
     resolvedRegistry,
   );
   composedModules.contribute({

@@ -2326,6 +2326,14 @@ export type ModuleUninstallHook<EM = unknown, Redis = unknown> = (
 // Lifecycle participants (feature 080, T036a / D-159)
 // ---------------------------------------------------------------------------
 
+/** The loaded module locations available to a lifecycle projection. */
+export interface ModuleLifecycleRegistryEntry {
+  manifest: ModuleManifest;
+  /** Directory holding the module's manifest and declared on-disk assets. */
+  modulePath: string;
+  origin?: 'core' | 'package' | 'overlay';
+}
+
 /**
  * What a participant is told when **another** module is installed.
  *
@@ -2335,7 +2343,7 @@ export type ModuleUninstallHook<EM = unknown, Redis = unknown> = (
  * *"my module is arriving"*; a participant answers *"a module is arriving and I
  * keep a projection of every module".*
  */
-export interface ModuleInstalledEvent<EM = unknown, R = unknown, A = unknown> {
+export interface ModuleInstalledEvent<EM = unknown, R = unknown, C = unknown, S = unknown> {
   /** The module being installed. */
   moduleId: string;
   /** That module's manifest, already validated. */
@@ -2359,12 +2367,12 @@ export interface ModuleInstalledEvent<EM = unknown, R = unknown, A = unknown> {
    * composing a DI container.
    */
   redis?: R;
-  /**
-   * The orchestrator's audit log port, when available — used by participants
-   * that run audited Commands (Constitution Principle XIII) without composing
-   * a DI container.
-   */
-  auditLog?: A;
+  /** The already-composed Command Bus, when available. */
+  commandBus?: C;
+  /** The kernel's channel-resolution capability, when available. */
+  salesChannelResolutionPort?: S;
+  /** The post-operation module locations, when available. */
+  moduleEntries?: readonly ModuleLifecycleRegistryEntry[];
 }
 
 /**
@@ -2374,7 +2382,7 @@ export interface ModuleInstalledEvent<EM = unknown, R = unknown, A = unknown> {
  * data so a re-install picks it up unchanged, and a projection of the manifest
  * is data on those terms.
  */
-export interface ModuleHardUninstalledEvent<EM = unknown, R = unknown> {
+export interface ModuleHardUninstalledEvent<EM = unknown, R = unknown, S = unknown> {
   /** The module being removed. */
   moduleId: string;
   /**
@@ -2389,6 +2397,10 @@ export interface ModuleHardUninstalledEvent<EM = unknown, R = unknown> {
   log: ModuleLifecycleLogger;
   /** The orchestrator's Redis client, when available. */
   redis?: R;
+  /** The kernel's channel-resolution capability, when available. */
+  salesChannelResolutionPort?: S;
+  /** The post-operation module locations, when available. */
+  moduleEntries?: readonly ModuleLifecycleRegistryEntry[];
 }
 
 /**
@@ -2416,16 +2428,16 @@ export interface ModuleHardUninstalledEvent<EM = unknown, R = unknown> {
  * statically imported an ORM-dependent service graph would pull it into every
  * one of them.
  */
-export interface ModuleLifecycleParticipant<EM = unknown, R = unknown, A = unknown> {
+export interface ModuleLifecycleParticipant<EM = unknown, R = unknown, C = unknown, S = unknown> {
   /**
    * Runs after the installed module's settings are reconciled and before its
    * own install hook. A throw aborts the install and reverts its migrations,
    * which is the property FR-016 rests on: an operator installing a module with
    * an unreadable bundle is told while they can still choose not to install it.
    */
-  onModuleInstalled(event: ModuleInstalledEvent<EM, R, A>): Promise<void>;
+  onModuleInstalled(event: ModuleInstalledEvent<EM, R, C, S>): Promise<void>;
   /** Runs on `uninstall --hard` only. */
-  onModuleHardUninstalled(event: ModuleHardUninstalledEvent<EM, R>): Promise<void>;
+  onModuleHardUninstalled(event: ModuleHardUninstalledEvent<EM, R, S>): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
