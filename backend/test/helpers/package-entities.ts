@@ -23,6 +23,7 @@ import type { CreditLimit as CreditLimitRow } from '../../../packages/modules/cr
 import type { CreditLimitReservation as CreditLimitReservationRow } from '../../../packages/modules/credit_limits/src/backend/entities/credit-limit-reservation.entity.js';
 import type { Currency as CurrencyRow } from '../../../packages/modules/currencies/src/backend/entities/currency.entity.js';
 import type { GaCustomEvent as GaCustomEventRow } from '../../../packages/modules/google_analytics/src/backend/entities/ga-custom-event.entity.js';
+import type { MetaCustomEventMapping as MetaCustomEventMappingRow } from '../../../packages/modules/meta_ads/src/backend/entities/meta-custom-event-mapping.entity.js';
 import type { Language as LanguageRow } from '../../../packages/modules/languages/src/backend/entities/language.entity.js';
 import type { TranslationBundle as TranslationBundleRow } from '../../../packages/modules/_i18n/src/backend/entities/translation-bundle.entity.js';
 import type { PaymentMethod as PaymentMethodRow } from '../../../packages/modules/payment_methods/src/backend/entities/payment-method.entity.js';
@@ -284,6 +285,11 @@ export const GaCustomEvent = classNamed<GaCustomEventRow>(
   installedModuleEntities,
   'google_analytics',
   'GaCustomEvent',
+);
+export const MetaCustomEventMapping = classNamed<MetaCustomEventMappingRow>(
+  installedModuleEntities,
+  'meta_ads',
+  'MetaCustomEventMapping',
 );
 
 export const CreditLimit = classNamed<CreditLimitRow>(

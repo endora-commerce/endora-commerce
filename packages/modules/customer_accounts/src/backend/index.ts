@@ -368,13 +368,13 @@ export function registerModule(ctx: ModuleContext): void {
     'customerAccountMemberWritePort',
     ctx
       .asFunction(
-        ({ emFactory, auditLogService }: CustomerAccountsCradle) =>
+        ({ commandBus }: CustomerAccountsCradle) =>
           new CustomerAccountMemberWriteService(
-            emFactory,
+            // Issue #2474 — the attach is the `customer_account.attach_organization` Command.
+            commandBus,
             twoFactorEnrolments,
-            // Issue #2146 — asked on the direct write's own transaction, for every caller.
+            // Issue #2146 — asked on the Command's own transaction, for every caller.
             lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
-            auditLogService,
           ),
       )
       .singleton(),
@@ -579,7 +579,7 @@ export function registerModule(ctx: ModuleContext): void {
     'customerAuthService',
     ctx
       .asFunction(
-        ({ emFactory, auditLogService, customerAuthenticationThrottle, commandBus }: CustomerAccountsCradle) =>
+        ({ emFactory, customerAuthenticationThrottle, commandBus }: CustomerAccountsCradle) =>
           new CustomerAuthService(
             emFactory,
             // Feature 075, Phase C — `auth`'s **published** session surface,
@@ -595,7 +595,8 @@ export function registerModule(ctx: ModuleContext): void {
             // `if (mfaPort)` branch — the password-only fallback of feature 042
             // FR-033 — is what `undefined` selects.
             () => (effectiveState.isPresent('mfa') ? mfaLoginPort : undefined),
-            auditLogService,
+            // Issue #2474 — the password change is the `customer_account.change_password` Command.
+            commandBus,
             customerAuthenticationThrottle,
             // Feature 154 — kernel-provided and ungated, like the membership
             // port; resolved per call so the singleton holds no captured value.

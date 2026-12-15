@@ -53,7 +53,12 @@ function makeHarness(rows: WebhookRow[]): {
     find: async (_entity: unknown, where: { status?: string }) =>
       rows.filter((r) => (where.status ? r.status === where.status : true)),
   };
-  const service = new WebhookService(() => fakeEm as unknown as EntityManager);
+  // The lookup writes nothing, so the subscription Commands (issue #2474) are never run.
+  const service = new WebhookService(() => fakeEm as unknown as EntityManager, {
+    run: async () => {
+      throw new Error('[event-bridge-org-filter] this test runs no Command');
+    },
+  });
   const bus = new EventBus();
   const jobs: WebhookJobData[] = [];
   const queue = {

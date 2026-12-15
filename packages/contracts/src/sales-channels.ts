@@ -414,8 +414,12 @@ export type SalesChannelAccessResponse = z.infer<typeof SalesChannelAccessRespon
  *    create or update, committed in the write's own transaction, with the
  *    channel snapshot before the write in `stateBefore` (`null` on create) and
  *    after it in `stateAfter`;
- *  - `LIFECYCLE_CHANGED` — `SalesChannelsService` for deactivate, activate and
- *    delete, through `AuditLogService.record`;
+ *  - `LIFECYCLE_CHANGED` — the lifecycle Commands
+ *    (`makeSetSalesChannelActiveCommand`, `makeDeleteSalesChannelCommand` in
+ *    `sales_channels`), through `CommandBus.run` since issue #2474: one row per
+ *    deactivate, activate or delete, committed in the write's own transaction,
+ *    with `stateBefore` null and `{ action, channelCode }` in `stateAfter`,
+ *    plus `rebindCount` on a delete;
  *  - `MEMBERSHIP_CHANGED` — the platform's `SalesChannelMembershipService`:
  *    co-transactional (`AuditPort.recordWithin`) when the caller passes its
  *    transaction's `em`, so the entry rolls back with the caller's write

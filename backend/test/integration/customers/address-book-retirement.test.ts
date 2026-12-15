@@ -17,6 +17,7 @@ import type { Address as AddressRow } from '../../../../packages/modules/address
 import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
 import { AddressService } from '../../../../packages/modules/addresses/src/backend/services/address-service.js';
+import { addressesTestCommandBus } from '../../helpers/addresses-command-bus.js';
 import {
   AddressReadService,
   createAddressServicePort,
@@ -92,7 +93,7 @@ describe('AddressBookRetirementService', () => {
     em = await db.beginTx();
     audit = new AuditLogService(() => em);
     personalOrgs = new PersonalOrganizationService(() => em, customerAccountPortsFor(() => em), audit);
-    addresses = createAddressServicePort(() => new AddressService(() => em, validator, audit));
+    addresses = createAddressServicePort(() => new AddressService(() => em, validator, addressesTestCommandBus(() => em, audit), audit));
     missingOrganizations = new Set();
   });
 
