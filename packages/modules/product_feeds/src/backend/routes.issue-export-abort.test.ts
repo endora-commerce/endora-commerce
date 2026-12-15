@@ -59,7 +59,7 @@ async function serve(failOnCall: number | null) {
   const viewer: ProductFeedViewer = {
     linkViewFor: async () => 'masked',
     countsViewFor: async () => 'withheld',
-    feedViewFor: async () => ({ link: 'masked', counts: 'withheld' }),
+    feedViewFor: async () => ({ link: 'masked', counts: 'withheld', selectionWrite: null }),
     narrowerFor: async () => narrower,
   };
   const instance = Fastify({ logger: { level: 'error', stream: { write: (line: string) => void logs.push(line) } } });

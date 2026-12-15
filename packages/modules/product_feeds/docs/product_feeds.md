@@ -410,7 +410,10 @@ and the stored link and delivery target stay as they were.
   the feed or the run exists, and a body that fails validation answers the refusal, not
   `400 VALIDATION_FAILED`. The edit is the one exception: to tell a change from a re-sent value it
   reads the feed's stored selection fields, and only when a restricted administrator's body carries
-  one. An edit of a feed that does not exist answers `404` as before.
+  one. An edit of a feed that does not exist answers `404` as before. The comparison is made again
+  inside the save, against the feed as it is stored at that moment (locked until the save ends): if
+  another administrator changed a selection field in between, re-sending the old value is a change
+  and is refused, and the other administrator's change stays.
 - It is judged from the administrator's role at the time of the request; a mapping change applies
   from the next request. Each refusal is logged at `warn` with the administrator's id and the
   action.

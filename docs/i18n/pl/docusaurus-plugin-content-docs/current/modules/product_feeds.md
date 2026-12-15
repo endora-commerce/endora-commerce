@@ -436,7 +436,10 @@ publiczny adres URL ani plik, a zapisany link i cel dostarczania pozostają bez 
   dostaje odmowę, a nie `400 VALIDATION_FAILED`. Wyjątkiem jest edycja: aby odróżnić zmianę od
   ponownie wysłanej wartości, odczytuje zapisane pola wyboru feedu, i to tylko wtedy, gdy treść
   żądania ograniczonego administratora zawiera któreś z nich. Edycja feedu, który nie istnieje,
-  odpowiada `404` jak dotąd.
+  odpowiada `404` jak dotąd. Porównanie jest powtarzane w trakcie zapisu, z feedem w postaci
+  zapisanej w tej chwili (zablokowanym do końca zapisu): jeśli w międzyczasie inny administrator
+  zmienił któreś pole wyboru, ponowne wysłanie starej wartości jest zmianą i dostaje odmowę, a
+  zmiana tamtego administratora zostaje.
 - Jest oceniana według roli administratora w chwili żądania; zmiana przypisania działa od
   następnego żądania. Każda odmowa jest zapisywana w logu na poziomie `warn` z identyfikatorem
   administratora i akcją.

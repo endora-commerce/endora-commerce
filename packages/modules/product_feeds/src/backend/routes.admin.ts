@@ -306,7 +306,7 @@ export async function registerProductFeedsAdminRoutes(
   // Spec 202 D32 (FR-110, TM-22) — the write permission first (the marked admin guard), then the
   // selection refusal: for a restricted administrator whose body changes a selection field, compared
   // with the stored feed, nothing is parsed or written. A rename, a schedule or enabled change and a
-  // body re-sending the stored values reach the handler.
+  // body re-sending the stored values reach the handler, whose write re-checks the locked row.
   app.patch(
     '/api/v1/admin/product-feeds/:id',
     { preHandler: [deps.requireAdmin(PRODUCT_FEEDS_WRITE_PERMISSION), deps.refuseRestrictedSelectionChange] },
@@ -315,7 +315,9 @@ export async function registerProductFeedsAdminRoutes(
       const view = await deps.viewer.feedViewFor(request);
       const { id } = parse(idParamsSchema, request.params);
       const body = parse(updateProductFeedRequestSchema, request.body ?? {});
-      await deps.feeds.update(id, body);
+      // D32 (maintainer ruling 2026-12-15) — the authoritative check: for a restricted
+      // administrator, `update` re-compares the body with the row it locks inside the write.
+      await deps.feeds.update(id, body, { selectionWrite: view.selectionWrite });
       const row = await deps.feeds.row(id);
       return reply.send({ data: toFeedDto(row, deps.feeds, view.link, view.counts) });
     },

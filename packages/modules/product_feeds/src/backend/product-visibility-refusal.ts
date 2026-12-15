@@ -249,6 +249,57 @@ export function changedSelectionFields(body: unknown, stored: StoredFeedSelectio
   });
 }
 
+/** A feed row's selection fields, in the shape `changedSelectionFields` compares a body with. */
+export function storedSelectionOf(feed: {
+  selectionRule: ProductSelectionRule;
+  salesChannelId: string;
+  priceListId?: string | null | undefined;
+  currencyCode: string;
+  pricePresentation: string;
+  taxCountry?: string | null | undefined;
+  languageCode: string;
+  feedTemplateId: string;
+}): StoredFeedSelection {
+  return {
+    selectionRule: feed.selectionRule,
+    salesChannelId: feed.salesChannelId,
+    priceListId: feed.priceListId ?? null,
+    currencyCode: feed.currencyCode,
+    pricePresentation: feed.pricePresentation,
+    taxCountry: feed.taxCountry ?? null,
+    languageCode: feed.languageCode,
+    feedTemplateId: feed.feedTemplateId,
+  };
+}
+
+/**
+ * Spec 202 D32 (FR-110, TM-22; maintainer ruling 2026-12-15) — the authoritative selection check,
+ * made **inside the write**. The pre-handler compares the body with the feed it read before the
+ * transaction; another administrator's edit can commit between that read and the write, after which
+ * a body re-sending the old value is unchanged against the pre-handler's read but changed against
+ * the row. So the update command loads the row under a row lock (`SELECT … FOR UPDATE`) and hands it
+ * here: a change against **that** row is the same `403` as the pre-handler's — same code, `details`,
+ * sentence and one `warn` line — thrown inside the transaction, so nothing is written, audited or
+ * emitted.
+ */
+export interface ProductFeedSelectionWriteGuard {
+  /** Throws the refusal when `sent` changes a selection field against `stored`. */
+  refuseChange(sent: unknown, stored: StoredFeedSelection): void;
+}
+
+/** The guard for one restricted administrator, built per request from the restriction read. */
+export function createProductFeedSelectionWriteGuard(deps: {
+  adminUserId: string;
+  log: Pick<PlatformLogger, 'warn'>;
+}): ProductFeedSelectionWriteGuard {
+  return {
+    refuseChange(sent, stored) {
+      if (changedSelectionFields(sent, stored).length === 0) return;
+      throw refusal(deps.log, deps.adminUserId, 'product_visibility_restricted_product_feed_selection_update');
+    },
+  };
+}
+
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -267,6 +318,10 @@ const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  * Unlike the other refusals it reads the feed, because the decision is a comparison with it. What it
  * discloses — whether the sent value is the stored one — the edit's own answer already returns to
  * anyone allowed to edit. No read is caught: a failure is a `5xx`, never a pass.
+ *
+ * It is the early answer, not the authoritative one: its read precedes the transaction, so the
+ * update command re-checks the row it locks (`ProductFeedSelectionWriteGuard`, maintainer ruling
+ * 2026-12-15).
  */
 export function createProductFeedSelectionRefusal(deps: {
   restriction: Pick<ProductFeedActorRestriction, 'isRestricted'>;
@@ -296,8 +351,16 @@ export interface ProductFeedViewer {
   linkViewFor(request: FastifyRequest): Promise<FeedLinkView>;
   /** FR-109 (D31) — `'withheld'` for a restricted administrator: the recorded counts are `null`. */
   countsViewFor(request: FastifyRequest): Promise<FeedCountsView>;
-  /** FR-105 and FR-109 together, from one restriction read: the routes that answer a feed. */
-  feedViewFor(request: FastifyRequest): Promise<{ link: FeedLinkView; counts: FeedCountsView }>;
+  /**
+   * FR-105 and FR-109 together, from one restriction read: the routes that answer a feed. D32
+   * (FR-110) — the same read decides `selectionWrite`: the in-write guard for a restricted
+   * administrator, `null` for everyone else (the update is then today's, SC-003).
+   */
+  feedViewFor(request: FastifyRequest): Promise<{
+    link: FeedLinkView;
+    counts: FeedCountsView;
+    selectionWrite: ProductFeedSelectionWriteGuard | null;
+  }>;
   /** FR-106 / FR-107 — the narrower of the previews and the run issues; `null` narrows nothing. */
   narrowerFor(request: FastifyRequest): Promise<ProductFeedVisibilityNarrower | null>;
 }
@@ -310,7 +373,8 @@ export interface ProductFeedViewer {
  *   or fail-closed) gets the masked link; nothing is revoked, the link keeps serving.
  * - FR-106 / FR-107 — both previews, the issue list and the issue export ask `narrowerFor`.
  * - FR-109 (D31) — the runs list and the run detail ask `countsViewFor`; the routes that answer a feed
- *   ask `feedViewFor`, which answers the link and the counts from one read.
+ *   ask `feedViewFor`, which answers the link and the counts from one read — and, for `PATCH` (D32,
+ *   FR-110), the in-write selection guard `update` re-checks the locked row with.
  * - Each call asks the restriction once, for the administrator `requireAdmin` admitted, and caches
  *   nothing between calls (FR-060). A route asks first in its handler, before any read or write.
  * - TM-22, TM-3 (4) — a failure is **not caught**: it rejects the request (a 5xx), and never reads as
@@ -319,6 +383,7 @@ export interface ProductFeedViewer {
 export function createProductFeedViewer(deps: {
   restriction: ProductFeedActorRestriction;
   resolveAdminUserId: (request: FastifyRequest) => string;
+  log: Pick<PlatformLogger, 'warn'>;
 }): ProductFeedViewer {
   return {
     async linkViewFor(request) {
@@ -328,8 +393,15 @@ export function createProductFeedViewer(deps: {
       return (await deps.restriction.isRestricted(deps.resolveAdminUserId(request))) ? 'withheld' : 'shown';
     },
     async feedViewFor(request) {
-      const restricted = await deps.restriction.isRestricted(deps.resolveAdminUserId(request));
-      return restricted ? { link: 'masked', counts: 'withheld' } : { link: 'live', counts: 'shown' };
+      const adminUserId = deps.resolveAdminUserId(request);
+      const restricted = await deps.restriction.isRestricted(adminUserId);
+      return restricted
+        ? {
+            link: 'masked',
+            counts: 'withheld',
+            selectionWrite: createProductFeedSelectionWriteGuard({ adminUserId, log: deps.log }),
+          }
+        : { link: 'live', counts: 'shown', selectionWrite: null };
     },
     async narrowerFor(request) {
       return deps.restriction.narrowerFor(deps.resolveAdminUserId(request));

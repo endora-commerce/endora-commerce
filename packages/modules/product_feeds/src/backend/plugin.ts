@@ -1101,6 +1101,7 @@ export function productFeedsModule(
   const viewer = createProductFeedViewer({
     restriction: options.feedActorRestriction,
     resolveAdminUserId: options.resolveAdminUserId,
+    log: options.log,
   });
 
   // Encapsulated, not gated — `backend.ts` mounts this through `ctx.routes`,

@@ -20,7 +20,11 @@ import { FeedRun } from '../entities/feed-run.entity.js';
 import { FeedTemplate } from '../entities/feed-template.entity.js';
 import { FeedTemplateField } from '../entities/feed-template-field.entity.js';
 import { ProductFeed } from '../entities/product-feed.entity.js';
-import type { StoredFeedSelection } from '../product-visibility-refusal.js';
+import {
+  storedSelectionOf,
+  type ProductFeedSelectionWriteGuard,
+  type StoredFeedSelection,
+} from '../product-visibility-refusal.js';
 import { isValidCronExpression, isValidTimezone } from './cron-expression.js';
 import { decryptFeedToken } from './token-secret-codec.js';
 import {
@@ -152,16 +156,7 @@ export class ProductFeedService {
     if (!isUuidShape(feedId)) return null;
     const feed = await this.deps.emFactory().findOne(ProductFeed, { id: feedId });
     if (!feed) return null;
-    return {
-      selectionRule: feed.selectionRule,
-      salesChannelId: feed.salesChannelId,
-      priceListId: feed.priceListId ?? null,
-      currencyCode: feed.currencyCode,
-      pricePresentation: feed.pricePresentation,
-      taxCountry: feed.taxCountry ?? null,
-      languageCode: feed.languageCode,
-      feedTemplateId: feed.feedTemplateId,
-    };
+    return storedSelectionOf(feed);
   }
 
   // -------------------------------------------------------------------------
@@ -281,11 +276,27 @@ export class ProductFeedService {
     );
   }
 
-  async update(feedId: string, request: UpdateProductFeedRequest): Promise<ProductFeed> {
+  /**
+   * Spec 202 D32 (FR-110; maintainer ruling 2026-12-15) — `selectionWrite` is the acting
+   * administrator's in-write guard, resolved by the route from its restriction read for this
+   * request: present only for a restricted administrator, in which case the command re-checks the
+   * selection fields of `request` against the row it loads under a row lock. Absent or `null`, the
+   * update is today's (SC-003).
+   */
+  async update(
+    feedId: string,
+    request: UpdateProductFeedRequest,
+    options: { selectionWrite?: ProductFeedSelectionWriteGuard | null } = {},
+  ): Promise<ProductFeed> {
     const current = await this.getOrFail(feedId);
     const patch = toPartialWriteValues(request);
     await this.validateBindings(patch, current);
-    return this.deps.commandBus.run(makeUpdateFeedCommand(feedId, patch));
+    const selectionWrite = options.selectionWrite ?? null;
+    return this.deps.commandBus.run(
+      selectionWrite
+        ? makeUpdateFeedCommand(feedId, patch, { guard: selectionWrite, sent: request })
+        : makeUpdateFeedCommand(feedId, patch),
+    );
   }
 
   async duplicate(
