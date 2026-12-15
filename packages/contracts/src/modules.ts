@@ -1483,6 +1483,18 @@ export const ModuleManifestSchema = z.object({
    */
   buyerSelfServiceCalls: z.array(z.string().regex(hookableActionRe)).readonly().optional(),
   /**
+   * The audit object types whose entries keep the request's IP address and
+   * user agent when written in a request that identifies nobody — no session —
+   * or outside any request (issue #2574, `specs/conventions/audit-state.md`
+   * §7). Every other such entry leaves both columns empty. `admin_users` lists
+   * `admin_user`: an administrator's own anonymous paths, a sign-in among
+   * them, are a platform-global principal's.
+   *
+   * Read by the Command Bus from the composed manifests; absent means none.
+   * Never list a customer account, an Organization or a tenant-scoped record.
+   */
+  keepNetworkDetailsObjectTypes: z.array(z.string().min(1)).readonly().optional(),
+  /**
    * This module's rule-check-only actions (`specs/193-admin-form-extensions/`
    * `contracts/field-rules.md` §2, issue #2030): Commands it runs that are
    * never hookable and that a field set may list as a `ruleCheckOnly` writer.

@@ -25,9 +25,7 @@ import type { TenantContext } from '../tenancy/tenant-context.js';
  * an administrator's, a customer's, an unbound API key's — behaves as before.
  */
 
-type BusOptions = NonNullable<ConstructorParameters<typeof CommandBus>[3]> & {
-  keepNetworkDetailsObjectTypes?: readonly string[];
-};
+type BusOptions = NonNullable<ConstructorParameters<typeof CommandBus>[3]>;
 
 const ORG = '00000000-0000-4000-8000-000000002574';
 const CUSTOMER = '00000000-0000-4000-8000-000000002575';
@@ -80,7 +78,7 @@ afterEach(async () => {
  * One app: a stand-in auth hook, the platform's request-scope hook, and routes
  * that write one entry through the bus or `recordAuditFromContext`.
  */
-async function harness(options: BusOptions = { keepNetworkDetailsObjectTypes: ['admin_user'] }): Promise<Harness> {
+async function harness(options: BusOptions = { keepNetworkDetailsObjectTypes: new Set(['admin_user']) }): Promise<Harness> {
   const entries: RecordAuditInput[] = [];
   const fakeEm = {
     async transactional<T>(cb: (em: EntityManager) => Promise<T>): Promise<T> {
