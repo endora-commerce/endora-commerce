@@ -19,6 +19,7 @@ import type { ProductValueOverride as ProductValueOverrideRow } from '../../../p
 import type { ProductVariant as ProductVariantRow } from '../../../packages/modules/catalog/src/backend/entities/product-variant.entity.js';
 import type { Address as AddressRow } from '../../../packages/modules/addresses/src/backend/entities/address.entity.js';
 import type { AnalyticsEvent as AnalyticsEventRow } from '../../../packages/modules/analytics/src/backend/entities/analytics-event.entity.js';
+import type { LinkedInConversionMapping as LinkedInConversionMappingRow } from '../../../packages/modules/linkedin_ads/src/backend/entities/linkedin-conversion-mapping.entity.js';
 import type { CreditLimit as CreditLimitRow } from '../../../packages/modules/credit_limits/src/backend/entities/credit-limit.entity.js';
 import type { CreditLimitReservation as CreditLimitReservationRow } from '../../../packages/modules/credit_limits/src/backend/entities/credit-limit-reservation.entity.js';
 import type { Currency as CurrencyRow } from '../../../packages/modules/currencies/src/backend/entities/currency.entity.js';
@@ -297,6 +298,11 @@ export const Promotion = classNamed<PromotionRow>(
   installedModuleEntities,
   'promotions',
   'Promotion',
+);
+export const LinkedInConversionMapping = classNamed<LinkedInConversionMappingRow>(
+  installedModuleEntities,
+  'linkedin_ads',
+  'LinkedInConversionMapping',
 );
 
 export const Address = classNamed<AddressRow>(installedModuleEntities, 'addresses', 'Address');
