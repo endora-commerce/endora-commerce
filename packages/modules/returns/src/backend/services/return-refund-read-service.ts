@@ -24,6 +24,7 @@ import { isOrderCaseItem } from './default-refund-service.js';
 export class ReturnRefundReadService implements ReturnRefundReadPort {
   constructor(private readonly emFactory: () => EntityManager) {}
 
+  /** The org-scoped load of the order's cases is the scope: refunds are read only for those cases. */
   async listForOrder(orderId: string): Promise<OrderReturnRefund[]> {
     const em = this.emFactory();
     const cases = await em.find(ReturnCase, { orderId });

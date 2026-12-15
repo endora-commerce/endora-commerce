@@ -600,6 +600,16 @@ export function registerModule(ctx: ModuleContext): void {
                 params,
                 options,
               ),
+            // Issue #2457 — the order e-mail's totals and address labels are
+            // the `core` bundle's.
+            translateCore: (key, language, params, options) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
+                'core',
+                key,
+                language,
+                params,
+                options,
+              ),
             // Ports, every one of them read lazily: this registration is a
             // singleton and a gate may not be frozen inside one.
             cartWritePort: lazyPort<CartWritePort>(ctx, 'cartWritePort'),

@@ -46,10 +46,15 @@ function serviceFor(options: { bound: boolean; account: AccountState; accountOrg
         : { id, organizationId: options.accountOrganizationId ?? row.organizationId, ...options.account };
     },
   } as unknown as CustomerAccountReadPort;
-  const service = new ApiKeyService(() => em, {
-    organizations: {},
-    customerAccounts,
-  } as unknown as ApiKeyBindingPorts);
+  const service = new ApiKeyService(
+    () => em,
+    { organizations: {}, customerAccounts } as unknown as ApiKeyBindingPorts,
+    {
+      run: async () => {
+        throw new Error('authenticating a key runs no Command');
+      },
+    },
+  );
   return { service, row, lookups };
 }
 
