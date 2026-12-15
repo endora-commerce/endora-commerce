@@ -1592,7 +1592,8 @@ role change after the change was saved adds nobody.
 - **Bell entry** — one entry per administrator, naming the request by number
   only, linking to the request's admin screen.
 - **Operator e-mail** — for a submitted or re-submitted request only, in the
-  administrator's Admin UI language (Polish for Polish, English otherwise),
+  administrator's Admin UI language while it is enabled on the **Languages**
+  screen (English for a language that is not, or when none is saved),
   naming the request number, the organization, the buyer who acted and the
   number of lines. With `ADMIN_BASE_URL` set (the address the admin panel is
   served at), it carries an **Open the quote request** button to the request's

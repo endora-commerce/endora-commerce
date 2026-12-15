@@ -6,12 +6,12 @@ import type {
   PermissionReadPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { messageLanguageOf, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { eventWhen } from '../domain/event-time.js';
 import type { CrmEventReminderOutcome } from '../entities/crm-opportunity-event.entity.js';
 import type { AdminReach } from './admin-reach.js';
 import { crmNotificationText, type CrmNotifier } from './crm-notifier.js';
-import { reminderEmailLanguage, type EventReminderEmail } from './event-reminder-email.js';
+import type { EventReminderEmail } from './event-reminder-email.js';
 import { isActiveAdministrator } from './opportunity-assignment-service.js';
 import { anyRowExists, type WorkRows } from './scheduled-work-probe.js';
 
@@ -320,8 +320,10 @@ export class EventReminderService {
         return;
       }
 
-      // Worded for the one person who is told, in the language of their Admin UI.
-      const when = eventWhen(claim, reminderEmailLanguage(recipient.preferredLanguage));
+      // Worded for the one person who is told, in the language of their Admin
+      // UI while it is enabled, else English — the language the e-mail is sent
+      // in. The bell param stays a pre-worded string (issue #2457).
+      const when = eventWhen(claim, messageLanguageOf(recipient.preferredLanguage));
       const bell = await this.deps.notifier.notify({
         kind: 'crm.opportunity.event_reminder',
         targetAdminUserId: recipient.id,

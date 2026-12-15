@@ -6,7 +6,6 @@ import {
   ORGANIZATION_POLICY_POINTS,
   ORGANIZATION_WEBHOOK_EVENT_TYPES,
   LANGUAGE_FALLBACK,
-  supportedLanguageOf,
   type ChannelMemberEntityType,
   isUuidShape,
   type WebhookEventRegistryPort,
@@ -137,6 +136,7 @@ import {
 import { OrgRegistrationNotifier } from './services/org-registration-notifier.js';
 import type { OrganizationsTranslate } from './services/organizations-prose.js';
 import { invitationEmailLanguage } from './services/invitation-email-language.js';
+import { registrationEmailLanguage } from './services/registration-email-language.js';
 import { Organization } from './entities/organization.entity.js';
 import { OrganizationRole } from './entities/organization-role.entity.js';
 import {
@@ -915,10 +915,7 @@ export function registerModule(ctx: ModuleContext): void {
             // Issue #94 — the fallback e-mail is written in the language the
             // template path sends in: the system-default channel's.
             translate: organizationsTranslate,
-            resolveLanguage: async () =>
-              supportedLanguageOf(
-                (await cradle().salesChannelResolutionPort.getSystemDefault()).defaultLanguage,
-              ),
+            resolveLanguage: () => registrationEmailLanguage(cradle().salesChannelResolutionPort),
           }),
       )
       .singleton(),

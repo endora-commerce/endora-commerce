@@ -1052,8 +1052,9 @@ person offline five minutes later at most.
 **The e-mail** is the transactional e-mail **Event reminder**
 (`crm_event_reminder`). It carries the same three facts as the bell entry —
 the event's name, when it starts and the opportunity's number — and is written
-in the language of the recipient's Admin UI: Polish for a Polish preference,
-English otherwise. It is sent with the platform-wide branding, not a sales
+in the language of the recipient's Admin UI whenever that language is
+enabled on the **Languages** screen, and in English for a language that is
+not or when none is saved. It is sent with the platform-wide branding, not a sales
 channel's.
 
 **The e-mail links to the event when the admin panel's address is known.**

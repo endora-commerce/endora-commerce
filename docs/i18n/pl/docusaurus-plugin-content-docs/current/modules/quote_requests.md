@@ -1465,8 +1465,9 @@ nie dodaje.
 - **Wpis w dzwonku** — jeden wpis na administratora, z samym numerem zapytania,
   prowadzący do ekranu zapytania w panelu administracyjnym.
 - **E-mail do operatora** — tylko przy złożonym lub ponownie złożonym
-  zapytaniu, w języku panelu administracyjnego administratora (po polsku dla
-  polskiego, w pozostałych przypadkach po angielsku); podaje numer zapytania,
+  zapytaniu, w języku panelu administracyjnego administratora, o ile jest on
+  włączony na ekranie **Języki** (po angielsku, gdy nie jest albo gdy
+  administrator nie zapisał języka); podaje numer zapytania,
   organizację, kupującego, który działał, i liczbę pozycji. Gdy ustawiono
   `ADMIN_BASE_URL` (adres, pod którym działa panel administracyjny), e-mail ma
   przycisk **Otwórz zapytanie ofertowe**, prowadzący do ekranu zapytania w

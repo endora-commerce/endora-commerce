@@ -1097,9 +1097,9 @@ minutach.
 
 **E-mail** to mail transakcyjny **Event reminder** (`crm_event_reminder`).
 Zawiera te same trzy informacje co wpis w dzwonku — nazwę wydarzenia, jego
-początek i numer szansy — i jest napisany w języku Admin UI odbiorcy: po
-polsku, gdy odbiorca wybrał polski, a w pozostałych przypadkach po angielsku.
-Wysyłany jest z oprawą wspólną dla całej platformy, a nie z oprawą kanału
+początek i numer szansy — i jest napisany w języku Admin UI odbiorcy, o ile
+ten język jest włączony na ekranie **Języki**, a po angielsku, gdy nie jest
+albo gdy odbiorca nie zapisał języka. Wysyłany jest z oprawą wspólną dla całej platformy, a nie z oprawą kanału
 sprzedaży.
 
 **E-mail prowadzi do wydarzenia, gdy adres panelu administracyjnego jest
