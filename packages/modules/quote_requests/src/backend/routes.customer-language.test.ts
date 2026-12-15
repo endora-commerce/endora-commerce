@@ -51,7 +51,7 @@ async function buildApp(language: string): Promise<{ asked: string[] }> {
   app = Fastify();
   // The routes' Zod schemas are not this test's subject: bodies and params pass through as sent.
   app.setValidatorCompiler(() => (data) => ({ value: data }));
-  app.decorateRequest('actor', null);
+  app.decorateRequest('actor', null as never);
   app.decorateRequest('responseLanguage', async () => language);
   app.addHook('onRequest', async (request) => {
     (request as unknown as { actor: unknown }).actor = CUSTOMER;
