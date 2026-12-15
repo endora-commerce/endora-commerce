@@ -1,6 +1,6 @@
 import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
-import { GlobalEntity } from '@endora-commerce/platform/tenancy';
+import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 
 /**
@@ -15,8 +15,20 @@ import { randomUUID } from 'crypto';
  *     refreshes these on every full-cart-view read (with a 30 s Redis
  *     cache between mini-cart / full-cart / checkout-entry walks).
  *     Cleared on any cart-side write.
+ *
+ * Classified `@TransitivelyScoped('Cart', 'cartId')` (issue #2537): a line has
+ * no tenant column of its own and belongs to exactly one `@CustomerScoped`
+ * cart, so its tenant is the cart's. The classification attaches no query
+ * filter: every request-driven read loads the cart through its scoped path
+ * first (the buyer's basket resolution, or `CartAdminService.getById`, which
+ * refuses a cart outside the caller's scope with the unknown-cart 404) and
+ * reads lines by that cart's id only; a read by line id loads the line's cart
+ * and checks it before using the line. The one read that does not is
+ * `catalog`'s product-deletion guard, which counts lines naming a product
+ * across every tenant by design: a product is global, and the guard answers
+ * only whether any line names it.
  */
-@GlobalEntity()
+@TransitivelyScoped('Cart', 'cartId')
 @Entity({ tableName: 'cart_items' })
 export class CartItem {
   [OptionalProps]?:

@@ -48,6 +48,20 @@ export interface OwnedZoneContribution extends AdminZoneContribution {
   readonly module: string;
 }
 
+/** A record-tab forward (RT17), with the module that shipped it. */
+export interface OwnedForwardContribution extends OwnedZoneContribution {
+  readonly forward: NonNullable<AdminZoneContribution['forward']>;
+  readonly resolve: NonNullable<AdminZoneContribution['resolve']>;
+}
+
+/**
+ * Whether a contribution is a record-tab forward (RT17) rather than a panel or a tab. Its
+ * `component` is never rendered: the renderer draws the tabs of `forward.from` instead.
+ */
+export function isForwardContribution(contribution: OwnedZoneContribution): contribution is OwnedForwardContribution {
+  return contribution.forward !== undefined && contribution.resolve !== undefined;
+}
+
 /**
  * An editor renderer for one Page Builder block, with the module that shipped
  * it (`specs/141-module-block-renderers/contracts/block-renderers.md` §5.1).

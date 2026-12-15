@@ -70,10 +70,9 @@ async function composeAndMountRoutes(host: { role: string | undefined; moduleQue
   const log = { info: noop, warn: noop, error: noop, debug: noop };
   const cradle: Record<string, unknown> = {
     emFactory: () => ({}),
-    auditLogService: {},
+    commandBus: { run: async () => undefined },
     settingsReadPort: { get: async () => undefined },
     requireAdmin: () => undefined,
-    adminAuditActorResolver: () => ({ actorAdminUserId: null }),
     moduleQueueRedis: host.moduleQueueRedis,
   };
   const ctx = {

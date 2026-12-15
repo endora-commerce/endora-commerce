@@ -337,6 +337,16 @@ export interface AttemptThrottleProfile {
   readonly countAddress: boolean;
   readonly throttled: { readonly code: ErrorCode | ModuleErrorCode; readonly message: string };
   readonly unavailable: { readonly code: ErrorCode | ModuleErrorCode; readonly message: string };
+  /**
+   * Whether the throttled entry records the address the attempt came from. `true` only for a
+   * profile whose accounts are platform-global principals — administrators.
+   * The entry has no actor and names the throttled account, so for a customer
+   * account it is customer-caused and records none (issue #2502,
+   * `specs/conventions/audit-state.md` §7); its request id finds the address
+   * in the request log. The log line carries the address either way. Default
+   * `false`.
+   */
+  readonly auditAddress?: boolean;
   /** The audit object type, and the key the account id is logged under. */
   readonly objectType: string;
   readonly subjectLogKey: string;
@@ -774,7 +784,7 @@ export class AuthenticationAttemptThrottle {
         scope: activation.scope,
         retryAfterSeconds: activation.retryAfterSeconds,
       },
-      ...(attempt.ip === undefined ? {} : { ipAddress: attempt.ip }),
+      ...(attempt.ip === undefined || this.profile.auditAddress !== true ? {} : { ipAddress: attempt.ip }),
     });
   }
 }

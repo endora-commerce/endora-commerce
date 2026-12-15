@@ -17,6 +17,7 @@ import {
   crmLookupResponse,
   detail,
   en,
+  pl,
   renderCrm,
   returningHere,
 } from './crm-fixtures';
@@ -54,6 +55,9 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 const { ApiError } = await import('@endora-commerce/admin-kit/lib');
 const { OpportunityDetail } = await import(
   '../../../../packages/modules/crm/src/admin/pages/OpportunityDetail'
+);
+const { HistoryTab } = await import(
+  '../../../../packages/modules/crm/src/admin/pages/opportunity-detail/tabs/HistoryTab'
 );
 const { historyChanges } = await import(
   '../../../../packages/modules/crm/src/admin/components/OpportunityHistory'
@@ -885,5 +889,164 @@ describe('historyChanges', () => {
         after: { status: 'won', cause: 'manual', causeOrderId: 'x', linkId: 'y', reason: 'r' },
       }),
     ).toEqual([{ field: 'reason', before: null, after: 'r' }]);
+  });
+});
+
+/**
+ * `specs/209-quote-led-crm/` T062 — a quote's progress in the history: a move it caused names
+ * the trigger and the quote; a trigger that moved nothing (refused, or the record was closed)
+ * says so, with the refusal in words. The quote is a link only for a reader who may open quotes.
+ */
+describe('the Change history tab — quote triggers', () => {
+  const QUOTE_ID = '00000000-0000-4000-8000-0000000000f1';
+
+  function serve(entries: OpportunityHistoryEntry[]): void {
+    pages = { '': { data: entries, pagination: { cursor: null, hasMore: false, limit: 50 }, truncated: false } };
+    getSpy.mockImplementation((path: string) => {
+      const lookup = crmLookupResponse(path);
+      if (lookup) return lookup;
+      if (path === DETAIL_PATH) {
+        return Promise.resolve({ data: detail({ quoteRequest: { id: QUOTE_ID, businessId: 'RFQ-0042' }, quoteLed: true }) });
+      }
+      if (path === '/api/v1/admin/crm/workflow') return Promise.resolve({ data: WORKFLOW });
+      if (path === '/api/v1/admin/orders/statuses') return Promise.resolve({ data: ORDER_STATUS_GRAPH });
+      if (path.startsWith(HISTORY_PATH)) return Promise.resolve(pages['']);
+      return Promise.reject(new Error(`unexpected GET ${path}`));
+    });
+  }
+
+  const moved = entry({
+    id: 'audit-t1',
+    action: 'crm.opportunity.transition',
+    actor: { kind: 'system', id: null, name: null },
+    before: { status: 'new' },
+    after: { status: 'qualified', cause: 'quote_trigger', causeTrigger: 'shared', causeQuoteRequestId: QUOTE_ID },
+  });
+  const skipped = entry({
+    id: 'audit-t2',
+    action: 'crm.quote_trigger.outcome',
+    actor: { kind: 'system', id: null, name: null },
+    after: {
+      triggerOutcome: 'skipped',
+      triggerCode: 'accepted',
+      triggerQuoteRequestId: QUOTE_ID,
+      triggerTargetStatus: 'won',
+      triggerRefusal: 'CRM_TRANSITION_CONFLICT',
+    },
+  });
+  const ignored = entry({
+    id: 'audit-t3',
+    action: 'crm.quote_trigger.outcome',
+    actor: { kind: 'system', id: null, name: null },
+    after: {
+      triggerOutcome: 'ignored_closed',
+      triggerCode: 'expired',
+      triggerQuoteRequestId: QUOTE_ID,
+      triggerTargetStatus: null,
+      triggerRefusal: null,
+    },
+  });
+
+  /**
+   * A reader who may open quotes is led from the Opportunity's own address to the quote page
+   * (T067): there the history is the quote's *History* tab, the same component, drawn here.
+   */
+  async function openOnQuotePage(
+    options: { language?: 'en' | 'pl'; payerOrganization?: { id: string; name: string } } = {},
+  ): Promise<HTMLElement> {
+    renderCrm(
+      <section aria-label="quote history">
+        <HistoryTab
+          opportunity={detail({
+            quoteRequest: { id: QUOTE_ID, businessId: 'RFQ-0042' },
+            quoteLed: true,
+            ...(options.payerOrganization ? { payerOrganization: options.payerOrganization } : {}),
+          })}
+          onChange={(): void => {}}
+          reload={(): Promise<void> => Promise.resolve()}
+          orderStatuses={[]}
+          host="quote"
+        />
+      </section>,
+      {
+        permissions: ['crm:read', 'rfqs:handle'],
+        surfaceFlags: { 'crm.quote_led_mode': true },
+        language: options.language ?? 'en',
+      },
+    );
+    return screen.getByRole('region', { name: 'quote history' });
+  }
+
+  it('names the trigger and the quote that moved it, linking the quote for a reader who may open it', async () => {
+    serve([moved]);
+    const panel = await openOnQuotePage();
+    const first = await waitFor(() => item(panel, 0));
+    expect(first.textContent).toContain(en('history.cause.quote', { trigger: en('quoteLed.trigger.shared.label') }));
+    const link = within(first).getByRole('link', { name: 'RFQ-0042' });
+    expect(link.getAttribute('href')).toContain(`/quote-requests/${QUOTE_ID}`);
+  });
+
+  it('says what a refused trigger would have done and why, and what one that found the record closed did', async () => {
+    serve([skipped, ignored]);
+    const panel = await openOnQuotePage();
+    const first = await waitFor(() => item(panel, 0));
+    expect(within(first).getByRole('heading').textContent).toContain(en('auditLog.crm.quote_trigger.outcome'));
+    expect(first.textContent).toContain(
+      en('history.trigger.skipped', { trigger: en('quoteLed.trigger.accepted.label'), stage: 'Won' }),
+    );
+    expect(first.textContent).toContain(en('errors.CRM_TRANSITION_CONFLICT'));
+    // No code is shown as stored.
+    expect(first.textContent).not.toContain('CRM_TRANSITION_CONFLICT');
+    const second = item(panel, 1);
+    expect(second.textContent).toContain(en('history.trigger.ignored', { trigger: en('quoteLed.trigger.expired.label') }));
+  });
+
+  // Manual test of 2026-12-10, B3 — the reason a trigger stored is its own sentence, written in
+  // the platform's default language; the reader reads it in theirs.
+  it('says a trigger\'s own sentence in the reader\'s language, and somebody\'s words as written', async () => {
+    const sentence = entry({
+      ...moved,
+      after: { ...(moved.after as Record<string, unknown>), reason: crmEn['quoteLed.trigger.shared.reason'], reasonIsTriggerSentence: true },
+    });
+    const typed = entry({
+      id: 'audit-t4',
+      action: 'crm.opportunity.transition',
+      actor: { kind: 'system', id: null, name: null },
+      before: { status: 'qualified' },
+      after: { status: 'lost', cause: 'quote_trigger', causeTrigger: 'canceled', causeQuoteRequestId: QUOTE_ID, reason: 'Duplicate request' },
+    });
+    serve([sentence, typed]);
+    const panel = await openOnQuotePage({ language: 'pl' });
+    const items = await waitFor(() =>
+      within(within(panel).getByRole('list', { name: corePl['history.title'] })).getAllByRole('listitem'),
+    );
+    expect(items[0]?.textContent).toContain(pl('quoteLed.trigger.shared.reason'));
+    expect(items[0]?.textContent).not.toContain(crmEn['quoteLed.trigger.shared.reason']);
+    expect(items[1]?.textContent).toContain('Duplicate request');
+  });
+
+  // Manual test of 2026-12-10, B4 — the payer is an Organization, named; never its identifier.
+  it('names the payer on the creation entry, and never shows its identifier', async () => {
+    const PAYER_ID = '00000000-0000-4000-8000-0000000000e1';
+    const UNKNOWN_ID = '00000000-0000-4000-8000-0000000000e2';
+    const created = (id: string, payerOrganizationId: string) =>
+      entry({ id, action: 'crm.opportunity.create', before: null, after: { title: 'Fleet renewal', payerOrganizationId } });
+    serve([created('audit-c1', PAYER_ID), created('audit-c2', UNKNOWN_ID)]);
+    const panel = await openOnQuotePage({ payerOrganization: { id: PAYER_ID, name: 'Payer Holding' } });
+    const first = await waitFor(() => item(panel, 0));
+    expect(first.textContent).toContain(en('history.field.payerOrganizationId'));
+    expect(first.textContent).toContain('Payer Holding');
+    expect(first.textContent).not.toContain(PAYER_ID);
+    const second = item(panel, 1);
+    expect(second.textContent).toContain(en('history.value.set'));
+    expect(second.textContent).not.toContain(UNKNOWN_ID);
+  });
+
+  it('names the quote in plain text, with no link, for a reader who may not open quotes (A-4)', async () => {
+    serve([moved, skipped]);
+    const panel = await openHistory(['crm:read']);
+    const first = await waitFor(() => item(panel, 0));
+    expect(first.textContent).toContain('RFQ-0042');
+    expect(within(panel).queryByRole('link', { name: 'RFQ-0042' })).toBeNull();
   });
 });
