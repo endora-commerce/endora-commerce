@@ -71,7 +71,10 @@ describe('currency writes run as Commands, against Postgres (#2474)', () => {
   });
 
   it('a refused default promotion leaves the previous default and records nothing', async () => {
-    await em.nativeUpdate(Currency, { code: 'XRB' }, { isActive: false });
+    // Through the entity, not `nativeUpdate`: the Command's transaction is a
+    // savepoint on this same EntityManager, whose identity map it reads.
+    (await em.findOneOrFail(Currency, { code: 'XRB' })).isActive = false;
+    await em.flush();
 
     await expect(service.setDefault('XRB')).rejects.toMatchObject({
       statusCode: 409,
