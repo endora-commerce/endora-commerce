@@ -166,9 +166,10 @@ describe('product feed viewer (spec 202 FR-105 – FR-107)', () => {
       return answer.narrower ?? null;
     });
     const resolveAdminUserId = vi.fn((request: FastifyRequest) => (request as unknown as { adminUserId: string }).adminUserId);
-    const viewer = createProductFeedViewer({ restriction: { isRestricted, narrowerFor }, resolveAdminUserId });
+    const warn = vi.fn();
+    const viewer = createProductFeedViewer({ restriction: { isRestricted, narrowerFor }, resolveAdminUserId, log: { warn } });
     const request = { adminUserId: ADMIN_ID } as unknown as FastifyRequest;
-    return { viewer, isRestricted, narrowerFor, resolveAdminUserId, request };
+    return { viewer, isRestricted, narrowerFor, resolveAdminUserId, request, warn };
   }
 
   it("restricted ⇒ linkViewFor answers 'masked'", async () => {
@@ -230,13 +231,47 @@ describe('product feed viewer (spec 202 FR-105 – FR-107)', () => {
     await expect(unrestricted.viewer.countsViewFor(unrestricted.request)).resolves.toBe('shown');
   });
 
-  it('feedViewFor answers the link and the counts from one read', async () => {
+  it('feedViewFor answers the link, the counts and the in-write selection guard from one read', async () => {
     const restricted = viewerWith({ restricted: true });
-    await expect(restricted.viewer.feedViewFor(restricted.request)).resolves.toEqual({ link: 'masked', counts: 'withheld' });
+    await expect(restricted.viewer.feedViewFor(restricted.request)).resolves.toEqual({
+      link: 'masked',
+      counts: 'withheld',
+      selectionWrite: { refuseChange: expect.any(Function) },
+    });
     expect(restricted.isRestricted).toHaveBeenCalledTimes(1);
     const unrestricted = viewerWith({ restricted: false });
-    await expect(unrestricted.viewer.feedViewFor(unrestricted.request)).resolves.toEqual({ link: 'live', counts: 'shown' });
+    await expect(unrestricted.viewer.feedViewFor(unrestricted.request)).resolves.toEqual({
+      link: 'live',
+      counts: 'shown',
+      selectionWrite: null,
+    });
     expect(unrestricted.isRestricted).toHaveBeenCalledTimes(1);
+  });
+
+  it('T190 (D32): the restricted guard refuses a change against the row it is handed, as the acting administrator', async () => {
+    const { viewer, request, warn } = viewerWith({ restricted: true });
+    const { selectionWrite } = await viewer.feedViewFor(request);
+    const stored = { ...STORED, currencyCode: 'EUR' };
+    expect(() => selectionWrite!.refuseChange({ name: 'Renamed', currencyCode: 'eur' }, stored)).not.toThrow();
+    expect(warn).not.toHaveBeenCalled();
+    let thrown: unknown;
+    try {
+      selectionWrite!.refuseChange({ currencyCode: 'PLN' }, stored);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(HttpError);
+    expect(thrown).toMatchObject({ statusCode: 403, code: 'FORBIDDEN' });
+    expect((thrown as HttpError).details).toEqual({
+      reason: 'product_visibility_restricted',
+      code: 'product_visibility_restricted_product_feed_selection_update',
+    });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toEqual({
+      adminUserId: ADMIN_ID,
+      action: 'product_feed.selection_update',
+      reason: 'product_visibility_restricted',
+    });
   });
 
   it('a reader that rejects ⇒ countsViewFor and feedViewFor reject with that error, not caught (TM-22)', async () => {

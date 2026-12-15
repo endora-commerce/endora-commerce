@@ -40,6 +40,10 @@ import {
  * edit that changes a selection field: no run row, nothing of the feed written, no audit entry. A
  * rename, a schedule or enabled change and a body re-sending the stored values are saved. A feed
  * that does not exist answers `404` as today. Unrestricted roles and the module off are today's.
+ *
+ * T191 (D32, maintainer ruling 2026-12-15) — the interleaving: another administrator's edit commits
+ * after the pre-handler read the feed and before the write; the restricted role re-sending the old
+ * value is refused by the re-check inside the write, and the row keeps the other edit.
  */
 
 const FEEDS = '/api/v1/admin/product-feeds';
@@ -563,6 +567,42 @@ describe('product feeds — refused for a restricted administrator (spec 202 T14
         const toggled = await send('PATCH', `${FEEDS}/${feed.id}`, role.cookies, { enabled: false, schedule: null });
         expect(toggled.status, `${who}: ${toggled.raw}`).toBe(200);
         expect(toggled.body.data.enabled).toBe(false);
+      }
+    });
+
+    it('T191: another administrator’s edit lands between the pre-handler and the write — the old value re-sent is refused, nothing written (maintainer ruling 2026-12-15)', async () => {
+      const feeds = h.productFeeds.feeds;
+      const original = feeds.findSelection;
+      const otherRule = { kind: 'condition', field: { kind: 'builtin', key: 'brand' }, op: 'eq', values: ['other-admin'] };
+      try {
+        for (const [who, role] of restricted()) {
+          const feed = await publishedFeed();
+          let interleaved = 0;
+          // The pre-handler's read returns the feed as it was; before the handler's write runs, the
+          // platform administrator's edit of the rule commits.
+          feeds.findSelection = async (feedId: string) => {
+            const read = await original.call(feeds, feedId);
+            if (feedId === feed.id && interleaved++ === 0) {
+              const other = await send('PATCH', `${FEEDS}/${feed.id}`, ADMIN, { selectionRule: otherRule });
+              expect(other.status, `${who}, the other edit: ${other.raw}`).toBe(200);
+            }
+            return read;
+          };
+          const audits = await auditCount(role);
+          const res = await send('PATCH', `${FEEDS}/${feed.id}`, role.cookies, {
+            name: `Renamed by ${who}`,
+            selectionRule: { kind: 'all' },
+          });
+          feeds.findSelection = original;
+          expect(interleaved, who).toBe(1);
+          expectRefused(res, 'product_visibility_restricted_product_feed_selection_update');
+          const row = await feedRow(feed.id);
+          expect(row['selection_rule'], who).toEqual(otherRule);
+          expect(row['name'], who).toBe('PVR refusal feed');
+          expect(await auditCount(role), who).toBe(audits);
+        }
+      } finally {
+        feeds.findSelection = original;
       }
     });
 

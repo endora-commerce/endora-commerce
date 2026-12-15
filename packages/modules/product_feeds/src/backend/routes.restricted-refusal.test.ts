@@ -124,7 +124,11 @@ interface ViewerAnswer {
   narrower?: 'none' | 'narrows' | Error;
 }
 
-async function appFor(restricted: boolean, viewerAnswer: ViewerAnswer = {}) {
+async function appFor(
+  restricted: boolean,
+  viewerAnswer: ViewerAnswer = {},
+  feedsOverride?: ProductFeedsAdminRoutesDeps['feeds'],
+) {
   const order: string[] = [];
   const used: string[] = [];
   // One log for the viewer and every dependency, so "the viewer first" is an order, not a guess.
@@ -161,6 +165,7 @@ async function appFor(restricted: boolean, viewerAnswer: ViewerAnswer = {}) {
       },
     },
     resolveAdminUserId: () => '33333333-3333-4333-8333-333333333333',
+    log: { warn: () => undefined },
   });
   const requireAdmin = ((permission?: string) => async () => {
     order.push(`requireAdmin:${permission}`);
@@ -219,7 +224,7 @@ async function appFor(restricted: boolean, viewerAnswer: ViewerAnswer = {}) {
     refuseRestrictedSelectionChange,
     viewer,
     emFactory: tripwire<ProductFeedsAdminRoutesDeps['emFactory']>('emFactory', recordingUse),
-    feeds: tripwire<ProductFeedsAdminRoutesDeps['feeds']>('feeds', recordingUse),
+    feeds: feedsOverride ?? tripwire<ProductFeedsAdminRoutesDeps['feeds']>('feeds', recordingUse),
     selection: tripwire<ProductFeedsAdminRoutesDeps['selection']>('selection', recordingUse),
     catalogProducts: tripwire<ProductFeedsAdminRoutesDeps['catalogProducts']>('catalogProducts', recordingUse),
     artefactStore: tripwire<ProductFeedsAdminRoutesDeps['artefactStore']>('artefactStore', recordingUse),
@@ -429,6 +434,36 @@ describe('product feed routes — where the restricted-visibility refusal sits (
       });
       expect(res.body).not.toContain('product_visibility_restricted');
       expect(order).toEqual(['requireAdmin:product_feeds:write', 'isRestricted', 'storedSelection:66666666-6666-4666-8666-666666666666']);
+    });
+
+    /** T190 (D32, maintainer ruling 2026-12-15) — a `feeds` that records what `update` is handed. */
+    const recordingFeeds = () => {
+      const updates: Array<{ id: string; body: unknown; options: unknown }> = [];
+      const feeds = {
+        update: async (id: string, body: unknown, options?: unknown) => {
+          updates.push({ id, body, options });
+          throw new Error('stop after update');
+        },
+      } as unknown as ProductFeedsAdminRoutesDeps['feeds'];
+      return { feeds, updates };
+    };
+
+    it('T190 restricted: the PATCH that passes the pre-handler hands update the in-write guard from the same restriction read', async () => {
+      const { feeds, updates } = recordingFeeds();
+      const { app: server, events } = await appFor(true, {}, feeds);
+      await inject(server, { method: 'PATCH', url: `${BASE}/${FEED}`, payload: { name: 'Renamed', currencyCode: 'pln' } });
+      expect(updates).toHaveLength(1);
+      expect(updates[0]!.body).toEqual({ name: 'Renamed', currencyCode: 'pln' });
+      expect(updates[0]!.options).toEqual({ selectionWrite: { refuseChange: expect.any(Function) } });
+      expect(events.filter((e) => e === 'viewer.isRestricted')).toHaveLength(1);
+    });
+
+    it('T190 unrestricted: update is handed no guard (SC-003)', async () => {
+      const { feeds, updates } = recordingFeeds();
+      const { app: server } = await appFor(false, {}, feeds);
+      await inject(server, { method: 'PATCH', url: `${BASE}/${FEED}`, payload: { currencyCode: 'EUR' } });
+      expect(updates).toHaveLength(1);
+      expect(updates[0]!.options).toEqual({ selectionWrite: null });
     });
 
     it('unrestricted: a changed selection field reaches the handler and no stored feed is read', async () => {
