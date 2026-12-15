@@ -14,21 +14,42 @@ function port() {
     [
       {
         code: 'proposal',
-        name: { en: 'Proposal', pl: 'Propozycja' },
+        name: { en: 'Proposal', pl: 'Propozycja', 'de-DE': 'Angebot' },
         defaultName: 'Proposal sent',
         kind: 'open',
         isInitial: true,
         weight: 1,
         color: '#000000',
       },
-      { code: 'won', name: {}, defaultName: 'Won', kind: 'won', isInitial: false, weight: 2, color: '#000000' },
+      {
+        code: 'won',
+        name: {},
+        defaultName: 'Won',
+        kind: 'won',
+        isInitial: false,
+        weight: 2,
+        color: '#000000',
+      },
+      {
+        code: 'lost',
+        name: { en: 'Lost' },
+        defaultName: null,
+        kind: 'lost',
+        isInitial: false,
+        weight: 3,
+        color: '#000000',
+      },
     ],
     [],
   );
   const workflowRead = { loadGraph: vi.fn(async () => graph) } as unknown as WorkflowReadService;
-  return new OpportunityReadPortService((() => ({})) as unknown as () => EntityManager, workflowRead, () => ({
-    listNotes: vi.fn(),
-  }));
+  return new OpportunityReadPortService(
+    (() => ({})) as unknown as () => EntityManager,
+    workflowRead,
+    () => ({
+      listNotes: vi.fn(),
+    }),
+  );
 }
 
 describe('OpportunityReadPort.statusName (issue #455)', () => {
@@ -40,5 +61,22 @@ describe('OpportunityReadPort.statusName (issue #455)', () => {
   it('falls back to the default name, then to the code', async () => {
     expect(await port().statusName('won', 'pl')).toBe('Won');
     expect(await port().statusName('gone', 'pl')).toBe('gone');
+  });
+});
+
+/**
+ * Issue #2557 — the port takes any translation language and names a status in
+ * the order every operator-entered name follows (`pickOperatorText`): the
+ * language asked for, a name stored for the same primary language, the
+ * default name, English, and only then the code.
+ */
+describe('OpportunityReadPort.statusName — every enabled language (issue #2557)', () => {
+  it('answers a name stored for the same primary language', async () => {
+    expect(await port().statusName('proposal', 'de')).toBe('Angebot');
+  });
+
+  it('answers the default name before English, and English before the code', async () => {
+    expect(await port().statusName('proposal', 'fr')).toBe('Proposal sent');
+    expect(await port().statusName('lost', 'de')).toBe('Lost');
   });
 });
