@@ -641,9 +641,12 @@ alternatives are in R-31.
     `organization_remove`, `organizations_set` and `merge_reassign_organization`.
   - Widening a field on D-300.26's pattern is the route when a case asks (R-31.1).
 - **D-300.65** *(architect ruling, raised by WP-E2)*: A PATCH that carries `extensions` runs
-  `projects.project.update` even when it names no core field. Its `changedFields` is then `[]`. It
-  takes the row lock and advances `version`, so `projects.project.update` is an inline host under
-  `field-slots.md` §4. The host's concurrency token is the body's `version` (R-31.2).
+  `projects.project.update` even when it names no core field. `changedFields` is `[]` when no
+  core value changes. With slot values, it takes the row lock and advances `version`, so
+  `projects.project.update` is an inline host under `field-slots.md` §4. An empty `extensions: {}`
+  carries no slot values; when core values are unchanged, the Command skips the Project's audit
+  state, version bump and `project_value_changes` row. The host's concurrency token is the body's
+  `version` (R-31.2).
 - **D-300.66** *(architect ruling, raised by WP-E2)*: On update, `extensions` go to
   `projects.project.update` only, the first of the PATCH's four Commands, so a slot refusal leaves
   nothing written. On create, they go to `projects.project.create`. D-300.56's reservation does not

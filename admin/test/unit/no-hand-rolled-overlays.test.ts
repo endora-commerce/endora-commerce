@@ -51,6 +51,11 @@ const LEDGER: Record<string, { shapes: Partial<Record<OverlayShape, number>>; re
     shapes: { 'create-portal': 1 },
     reason: 'wraps ModalDialog; the portal is redundant since DS-11 and goes when #1581 (which edits this file) has merged',
   },
+  'packages/admin-kit/src/ui/date-calendar.tsx': {
+    shapes: { 'role-dialog': 1 },
+    reason:
+      "DateInput's calendar (#1881): the APG date-picker dialog, anchored under its field with no scrim, held by the kit's useFocusTrap and answering its own Escape",
+  },
   'packages/admin-kit/src/components/product-browser/ProductBrowserDialog.tsx': {
     shapes: { 'role-dialog': 1 },
     reason: DRAWER,

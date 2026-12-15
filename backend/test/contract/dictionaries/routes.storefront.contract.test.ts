@@ -59,6 +59,33 @@ describe('Dictionary storefront routes (feature 017 / US2)', () => {
     expect(missing.json().error.code).toBe('DICTIONARY_ENTRY_NOT_FOUND');
   });
 
+  it('labels entries for a bare language code through the active language it prefixes (issue #1902)', async () => {
+    // The precondition: `pl-PL` is active, while the bare `pl` the language
+    // catalogue seeds exists but is not — the shape every seeded install has.
+    const rows = (await h
+      .em()
+      .getConnection()
+      .execute(
+        `select "code", "is_active" from "languages" where "code" in ('pl', 'pl-PL')`,
+      )) as Array<{
+      code: string;
+      is_active: boolean;
+    }>;
+    expect(Object.fromEntries(rows.map((row) => [row.code, row.is_active]))).toEqual({
+      pl: false,
+      'pl-PL': true,
+    });
+    const full = dictionaryRegistryResponseSchema.parse(
+      (await h.app.inject({ method: 'GET', url: '/api/v1/dictionary?locale=pl-PL' })).json(),
+    );
+    expect(full.data.countries.find((country) => country.code === 'PL')?.label).toBe('Polska');
+
+    const res = await h.app.inject({ method: 'GET', url: '/api/v1/dictionary?locale=pl' });
+    expect(res.statusCode).toBe(200);
+    const bare = dictionaryRegistryResponseSchema.parse(res.json());
+    expect(bare.data.countries.find((country) => country.code === 'PL')?.label).toBe('Polska');
+  });
+
   it('keeps the language catalogue out of the registry until a language is activated', async () => {
     const res = await h.app.inject({ method: 'GET', url: '/api/v1/dictionary?locale=en-US' });
     const body = dictionaryRegistryResponseSchema.parse(res.json());

@@ -1103,8 +1103,9 @@ describe('T076 — the drift between the roots is an exact ledger', () => {
       'operator path by `contract/_lifecycle/cli-status.contract.test.ts`, and the writer ' +
       "itself by the platform's `escape-hatch-audit-writer.test.ts`.",
     createCompositionDispose:
-      "Production's `dispose()` drains the composition's workers, drops the modules' event-bus " +
-      'subscriptions and is idempotent (issue #2408); the harness tears down through ' +
+      "Production's `dispose()` drains the composition's workers, then its event bus (issue " +
+      "#2500), drops the modules' event-bus subscriptions and is idempotent (issue #2408); the " +
+      'harness tears down through ' +
       '`teardownTestServer`, which disposes the container directly and runs once per file. The ' +
       'harness starts no queue consumer (it sets no `*RunWorkers` flag), so there is no in-flight ' +
       "job for it to drain. The sequence is proved by the platform's " +

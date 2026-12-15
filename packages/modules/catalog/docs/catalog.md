@@ -491,6 +491,15 @@ modules are present. The payload is sent whole; the strict schemas are
   record-tab zone `product.editor.tabs` (props: `productId`, `productType`, `scope`,
   `saveSession`). Contributed tabs come after **SEO**; a tab may join the editor's one Save and
   may declare the scopes it supports, and the catalog names no contributor. The *Admin record tabs* guide, in the Architecture section of this documentation, explains how.
+- **Attribute picker for settings** — `catalog` contributes the editor of any setting declared
+  with `referenceSource: 'catalog.attribute'` to the `settings.setting.input` zone, for
+  administrators holding `catalog:read`. Attributes are chosen by their label in the admin's
+  language (the search also matches the key). A `string_list` setting is an ordered list,
+  reordered by drag or by the *Move up* / *Move down* buttons, which name the position; a `string`
+  setting with `referenceFilter: 'single_select'` offers only single-select attributes and has a
+  *Clear* action. A stored key that no longer names an attribute stays in its place as
+  *Unavailable attribute* until it is removed. The picker only reports the choice; the Settings
+  screen saves it.
 - **Slug uniqueness** — the slug is unique across all Sales Channels by
   default; override the slugifier in `catalog-admin.service.ts` if locale
   collisions become a concern.

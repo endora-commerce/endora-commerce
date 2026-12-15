@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   CardContent,
+  DateInput,
   FormField,
   HelpTip,
   Input,
@@ -460,12 +461,11 @@ export function OpportunityCreatePage(): ReactNode {
           >
             {(control): ReactNode =>
               p.overrideControl?.(control) ?? (
-                <Input
+                <DateInput
                   {...control}
-                  type="date"
                   value={expectedCloseDate}
                   readOnly={p.readOnly}
-                  onChange={(event): void => p.onChange(event.target.value)}
+                  onChange={(picked): void => p.onChange(picked)}
                 />
               )
             }

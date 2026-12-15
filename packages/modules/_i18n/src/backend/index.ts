@@ -158,6 +158,9 @@ export const I18N_TRANSLATIONS_CACHE_NAMESPACE = 'i18n_translations';
 /** The stored id of this module's bundle; its keys are served whatever presence says. */
 const SELF = '_i18n';
 
+/** Where every module keeps its name in its bundle — the key the module list reads (issue #1809). */
+const MODULE_NAME_KEY = 'module.name';
+
 /** The lifecycle-orchestrator-shaped hook surface (feature 019 FR-016). */
 export interface AdminI18nReconciler {
   install(args: {
@@ -522,6 +525,18 @@ export function registerModule(ctx: ModuleContext): void {
       isLanguageEnabled: (language) => translationLanguages.isEnabled(language),
       isChannelActive: (id) => isChannelActive(ctx, id),
       listScopeChannels: () => listScopeChannels(ctx),
+      // Issue #2480 — the lookup the module list makes for a module's name
+      // (`module.name` in its own bundle, overrides applied, English behind
+      // the reader's language); the placeholder means the bundle has none, and
+      // a failed lookup leaves the id shown rather than the summary refused.
+      moduleName: async (moduleId, language) => {
+        try {
+          const name = await adminI18nService.translate(moduleId, MODULE_NAME_KEY, language);
+          return name === '' || name === MODULE_NAME_KEY || name === `${moduleId}.${MODULE_NAME_KEY}` ? null : name;
+        } catch {
+          return null;
+        }
+      },
     });
     // Spec 206 WP-9 — its CSV export and import.
     await registerTranslationCsvRoutes(app, {

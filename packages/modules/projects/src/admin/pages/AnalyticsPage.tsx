@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import type { ProjectTemplateSummary } from '@endora-commerce/contracts';
-import { Card, Input, Label, PageHeader, Select } from '@endora-commerce/admin-kit/ui';
+import { Card, DateInput, Label, PageHeader, Select } from '@endora-commerce/admin-kit/ui';
 import { useFigure } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { RANGE_PRESETS, isDayRange, presetRange, type DayRange, type RangePreset } from '@endora-commerce/admin-kit/lib';
@@ -141,29 +141,27 @@ export function AnalyticsPage(): ReactNode {
             </Select>
           </div>
           <div className="space-y-1">
+            {/* No min / max on the two days: the range's own sentence below names an inverted range once,
+                for both fields, rather than each field adding a bound error of its own (#1881). */}
             <Label htmlFor={`${ids}-from`}>{t('analytics.filter.from')}</Label>
-            <Input
+            <DateInput
               id={`${ids}-from`}
               className="min-h-11 sm:min-h-9"
-              type="date"
               value={range.from}
-              max={range.to || undefined}
               aria-invalid={!valid}
               aria-describedby={valid ? undefined : invalidId}
-              onChange={(event): void => editRange({ from: event.target.value })}
+              onChange={(picked): void => editRange({ from: picked })}
             />
           </div>
           <div className="space-y-1">
             <Label htmlFor={`${ids}-to`}>{t('analytics.filter.to')}</Label>
-            <Input
+            <DateInput
               id={`${ids}-to`}
               className="min-h-11 sm:min-h-9"
-              type="date"
               value={range.to}
-              min={range.from || undefined}
               aria-invalid={!valid}
               aria-describedby={valid ? undefined : invalidId}
-              onChange={(event): void => editRange({ to: event.target.value })}
+              onChange={(picked): void => editRange({ to: picked })}
             />
           </div>
           <div className="space-y-1">

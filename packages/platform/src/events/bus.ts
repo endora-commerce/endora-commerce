@@ -11,6 +11,10 @@
  * A scope also holds work deferred through {@link EventBus.afterScope} (issue
  * #1926): it runs once the scope's function has resolved — on the Command path,
  * once the transaction has committed — and before the buffered events dispatch.
+ *
+ * At shutdown the composition calls {@link EventBus.drain} (issue #2500): the
+ * bus stops starting dispatches, waits a bounded time for the ones already
+ * running, and only then is the container disposed.
  */
 
 import { AsyncLocalStorage } from 'async_hooks';
@@ -23,11 +27,61 @@ export interface EventBase {
 
 type Handler<P> = (payload: P) => void | Promise<void>;
 
+/** Optional details of one {@link EventBus.on} subscription. */
+export interface EventSubscriptionOptions {
+  /**
+   * Who subscribed — a module id, for a subscription made through
+   * `ctx.subscribe`. Named in the shutdown drain's log lines; when absent the
+   * handler's function name stands in.
+   */
+  readonly subscriber?: string;
+}
+
+/** A handler a dispatch was running when {@link EventBus.drain} stopped waiting. */
+export interface EventHandlerInFlight {
+  readonly eventName: string;
+  readonly subscriber: string;
+}
+
+export interface EventBusDrainOptions {
+  /** How long to wait for the running dispatches. Defaults to {@link EVENT_BUS_DRAIN_TIMEOUT_MS}. */
+  readonly timeoutMs?: number;
+}
+
+export interface EventBusDrainResult {
+  /** True when every running dispatch finished within the bound. */
+  readonly drained: boolean;
+  /** The handlers still running when the bound was hit; empty when `drained`. */
+  readonly stillRunning: readonly EventHandlerInFlight[];
+}
+
+/**
+ * The default bound of {@link EventBus.drain}: long enough for a handler's
+ * database write or enqueue, short enough to fit inside a container
+ * orchestrator's default termination grace period (30 s on Kubernetes) with
+ * the rest of the shutdown.
+ */
+export const EVENT_BUS_DRAIN_TIMEOUT_MS = 10_000;
+
 /** One `on` call. `active` turns false when it is unsubscribed (issue #1987). */
 interface Registration {
   readonly fn: Handler<unknown>;
+  readonly subscriber: string;
   active: boolean;
 }
+
+/** One dispatch that has started and not finished, and the handler it is in. */
+interface InFlightDispatch {
+  readonly eventName: string;
+  current: string | undefined;
+}
+
+/**
+ * `open` dispatches; `draining` lets the dispatches already started finish and
+ * starts none; `closed` (once a drain has stopped waiting) also skips the
+ * handlers an unfinished dispatch had not reached.
+ */
+type BusState = 'open' | 'draining' | 'closed';
 
 interface Scope {
   pending: Array<{ eventName: string; payload: unknown }>;
@@ -38,9 +92,20 @@ const scopeStorage = new AsyncLocalStorage<Scope>();
 
 export class EventBus<Events extends Record<string, EventBase> = Record<string, EventBase>> {
   private readonly handlers = new Map<string, Registration[]>();
+  private readonly inFlight = new Set<InFlightDispatch>();
+  private idleWaiters: Array<() => void> = [];
+  private state: BusState = 'open';
 
-  on<K extends keyof Events & string>(eventName: K, handler: Handler<Events[K]>): () => void {
-    const registration: Registration = { fn: handler as Handler<unknown>, active: true };
+  on<K extends keyof Events & string>(
+    eventName: K,
+    handler: Handler<Events[K]>,
+    options: EventSubscriptionOptions = {},
+  ): () => void {
+    const registration: Registration = {
+      fn: handler as Handler<unknown>,
+      subscriber: options.subscriber ?? (handler.name || 'anonymous'),
+      active: true,
+    };
     const list = this.handlers.get(eventName) ?? [];
     list.push(registration);
     this.handlers.set(eventName, list);
@@ -128,24 +193,110 @@ export class EventBus<Events extends Record<string, EventBase> = Record<string, 
   }
 
   /**
+   * Stop starting dispatches and wait for the ones already running (issue
+   * #2500). The composition calls this at shutdown, before it disposes its
+   * container: awilix 14 refuses every uncached resolution while a container
+   * disposes, so a handler still running then could not reach a port or `em`.
+   *
+   * From the call on, a dispatch that would start — an `emit` outside a scope,
+   * a scope's buffered events, an event a running handler emits — is not run,
+   * and is logged. A dispatch already started runs its remaining handlers
+   * while the drain waits. The wait is bounded by `timeoutMs`; when the bound
+   * is hit the handlers still running are logged and returned, and from then
+   * on an unfinished dispatch skips the handlers it has not reached, each
+   * logged. A handler already running cannot be stopped.
+   *
+   * The bus does not reopen. Calling this again waits again for what is still
+   * running.
+   */
+  async drain(options: EventBusDrainOptions = {}): Promise<EventBusDrainResult> {
+    if (this.state === 'open') this.state = 'draining';
+    const timeoutMs = options.timeoutMs ?? EVENT_BUS_DRAIN_TIMEOUT_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const idle = new Promise<void>((resolve) => {
+      if (this.inFlight.size === 0) resolve();
+      else this.idleWaiters.push(resolve);
+    });
+    const bound = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+      timer.unref?.();
+    });
+    await Promise.race([idle, bound]);
+    clearTimeout(timer);
+    this.state = 'closed';
+    const stillRunning = [...this.inFlight]
+      .filter((dispatch) => dispatch.current !== undefined)
+      .map((dispatch) => ({ eventName: dispatch.eventName, subscriber: dispatch.current as string }));
+    if (stillRunning.length > 0) {
+      console.warn(
+        JSON.stringify({
+          level: 'warn',
+          msg: 'event handlers still running when the shutdown drain timed out',
+          timeoutMs,
+          handlers: stillRunning,
+        }),
+      );
+    }
+    return { drained: stillRunning.length === 0, stillRunning };
+  }
+
+  private hasShutDown(): boolean {
+    return this.state === 'closed';
+  }
+
+  /**
    * Calls the handlers subscribed when the dispatch began that are still
    * subscribed when it reaches them (issue #1987). Handlers are awaited one by
    * one, so the list can change mid-dispatch: iterating a snapshot keeps a late
    * subscriber from receiving the event in flight and an unsubscribe from
    * shifting the next handler out of reach, and the `active` check keeps a
    * handler removed before its turn from being called.
+   *
+   * Once a shutdown drain has begun no dispatch starts, and once it has stopped
+   * waiting no further handler is called (issue #2500, {@link drain}).
    */
   private async dispatch(eventName: string, payload: unknown): Promise<void> {
     const list = this.handlers.get(eventName);
     if (!list || list.length === 0) return;
-    for (const registration of [...list]) {
-      if (!registration.active) continue;
-      try {
-        await registration.fn(payload);
-      } catch (err) {
-        // Handlers are isolated; one failure MUST NOT break the others or the emitter.
-        // Logging is delegated to the Fastify request logger where available.
-        console.warn(JSON.stringify({ level: 'warn', msg: 'event handler threw', eventName, error: String(err) }));
+    if (this.state !== 'open') {
+      console.warn(
+        JSON.stringify({ level: 'warn', msg: 'event dispatch refused: the bus is shutting down', eventName }),
+      );
+      return;
+    }
+    const tracked: InFlightDispatch = { eventName, current: undefined };
+    this.inFlight.add(tracked);
+    try {
+      for (const registration of [...list]) {
+        if (!registration.active) continue;
+        // Read through a call: the state changes while this loop awaits.
+        if (this.hasShutDown()) {
+          console.warn(
+            JSON.stringify({
+              level: 'warn',
+              msg: 'event handler skipped: the bus has shut down',
+              eventName,
+              subscriber: registration.subscriber,
+            }),
+          );
+          continue;
+        }
+        tracked.current = registration.subscriber;
+        try {
+          await registration.fn(payload);
+        } catch (err) {
+          // Handlers are isolated; one failure MUST NOT break the others or the emitter.
+          // Logging is delegated to the Fastify request logger where available.
+          console.warn(JSON.stringify({ level: 'warn', msg: 'event handler threw', eventName, error: String(err) }));
+        }
+        tracked.current = undefined;
+      }
+    } finally {
+      this.inFlight.delete(tracked);
+      if (this.inFlight.size === 0 && this.idleWaiters.length > 0) {
+        const waiters = this.idleWaiters;
+        this.idleWaiters = [];
+        for (const resolve of waiters) resolve();
       }
     }
   }

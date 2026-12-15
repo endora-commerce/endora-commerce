@@ -2338,6 +2338,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'the refusal of a permalink that breaks the shared permalink rule, the broken rule named by the `details.code` token. ' +
       'The noun is the asset, its file and its permalink — `assets_library`\' own row — and every raise site is in that module.',
   },
+  ASSET_UPLOAD_INCOMPLETE: {
+    to: 'assets_library',
+    reason:
+      'Minted by issue #1423 (owner ruling, 2026-12-14) for the admin upload and replace routes\' ' +
+      'refusal of a request body that breaks off inside the file part. It answered `500 INTERNAL`, ' +
+      'or never answered once the break came after the MIME sniff head. The noun is the uploaded ' +
+      'file, the asset\'s, and both raise sites are in `assets_library`\'s admin routes.',
+  },
   MEGAMENU_ASSET_URL_UNSUPPORTED: {
     to: 'megamenu',
     reason:

@@ -15,6 +15,7 @@
 // Folder CRUD, soft-delete, restore, bulk move, and storage self-check
 // land in subsequent user stories.
 
+import type { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import type { Multipart } from '@fastify/multipart';
 import type { EntityManager } from '@mikro-orm/postgresql';
@@ -94,6 +95,36 @@ function isExtraFilePart(err: unknown): boolean {
   return (err as { code?: unknown } | null)?.code === 'FST_FILES_LIMIT';
 }
 
+/**
+ * Issue #1423 — the request body broke off inside the file part: the client
+ * went away mid-upload, or sent a multipart body cut short. The parser fails
+ * the file stream, and the upload pipeline rejects with that stream's own
+ * error, before anything is stored. The routes answer it as a refusal rather
+ * than as a server fault. Only the routes do: `AssetsLibraryPort` hands its
+ * caller's own error back unchanged, because a module's source failing is not
+ * necessarily anyone's bad request.
+ */
+function uploadIncomplete(cause: unknown): HttpError {
+  const error = new HttpError(
+    400,
+    ERROR_CODES.ASSET_UPLOAD_INCOMPLETE,
+    'The file did not arrive completely. Try uploading it again.',
+  );
+  error.cause = cause;
+  return error;
+}
+
+/**
+ * Whether a rejection is the error the multipart file stream failed with —
+ * the one way to tell the body breaking off from any other failure of the same
+ * call. The parser can fail the stream before the route reads the part (all of
+ * a short body arrives at once), so this reads the stream's recorded error
+ * rather than listening for one.
+ */
+function isFileStreamFailure(file: Readable, err: unknown): boolean {
+  return err !== null && err !== undefined && file.errored === err;
+}
+
 export async function registerAssetsLibraryAdminRoutes(
   app: FastifyInstance,
   deps: AdminRoutesDeps,
@@ -129,16 +160,20 @@ export async function registerAssetsLibraryAdminRoutes(
               part.file.resume();
               continue;
             }
-            asset = await service.upload({
-              filename: part.filename ?? 'unknown',
-              declaredMime: part.mimetype ?? 'application/octet-stream',
-              stream: part.file,
-              // @fastify/multipart does not provide a guaranteed size.
-              declaredSize: 0,
-              folderId,
-              label,
-              visibility,
-            });
+            try {
+              asset = await service.upload({
+                filename: part.filename ?? 'unknown',
+                declaredMime: part.mimetype ?? 'application/octet-stream',
+                stream: part.file,
+                // @fastify/multipart does not provide a guaranteed size.
+                declaredSize: 0,
+                folderId,
+                label,
+                visibility,
+              });
+            } catch (err) {
+              throw isFileStreamFailure(part.file, err) ? uploadIncomplete(err) : err;
+            }
           } else if (part.fieldname === 'folderId') {
             folderId = (part.value as string | null) || null;
           } else if (part.fieldname === 'label') {
@@ -215,16 +250,20 @@ export async function registerAssetsLibraryAdminRoutes(
         if (next.done) break;
         const part = next.value;
         if (part.type === 'file') {
-          detail = await service.replaceFromRoute({
-            assetId: req.params.id,
-            filename: part.filename ?? 'unknown',
-            declaredMime: part.mimetype ?? 'application/octet-stream',
-            stream: part.file,
-            // @fastify/multipart does not provide a guaranteed size.
-            declaredSize: 0,
-            ...(expectedContentVersion !== undefined ? { expectedContentVersion } : {}),
-            afterStaged: readRest,
-          });
+          try {
+            detail = await service.replaceFromRoute({
+              assetId: req.params.id,
+              filename: part.filename ?? 'unknown',
+              declaredMime: part.mimetype ?? 'application/octet-stream',
+              stream: part.file,
+              // @fastify/multipart does not provide a guaranteed size.
+              declaredSize: 0,
+              ...(expectedContentVersion !== undefined ? { expectedContentVersion } : {}),
+              afterStaged: readRest,
+            });
+          } catch (err) {
+            throw isFileStreamFailure(part.file, err) ? uploadIncomplete(err) : err;
+          }
           break;
         } else if (part.fieldname === 'expectedContentVersion') {
           const value = String(part.value ?? '').trim();

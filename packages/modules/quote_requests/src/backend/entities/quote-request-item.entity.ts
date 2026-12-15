@@ -22,6 +22,7 @@ export class QuoteRequestItem {
     | 'variantLabel'
     | 'productSlug'
     | 'lineNote'
+    | 'lineDescription'
     | 'desiredUnitPrice'
     | 'agreedUnitPrice'
     | 'discountPercent'
@@ -79,6 +80,16 @@ export class QuoteRequestItem {
 
   @Property({ type: 'text', nullable: true })
   lineNote?: string | null;
+
+  /**
+   * `specs/208-quote-line-editing/` (R-1) — the representative's description
+   * of the line, separate from the customer's `lineNote`; at most 2000
+   * characters, `null` = none. Written only by the administrator's `modify`
+   * and `createOnBehalf`; carried, never written, by the customer's edit; not
+   * copied by a resubmission nor to a basket or an order (FR-004).
+   */
+  @Property({ type: 'text', nullable: true })
+  lineDescription?: string | null;
 
   @Property({ type: 'decimal', precision: 14, scale: 4, nullable: true })
   desiredUnitPrice?: string | null;

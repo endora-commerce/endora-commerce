@@ -221,7 +221,7 @@ describe('TasksPage — the list', () => {
     await waitFor(() => expect(lastListQuery().get('overdue')).toBe('true'));
     await userEvent.click(screen.getByRole('button', { name: en('filter.draft') }));
     await waitFor(() => expect(lastListQuery().get('draft')).toBe('true'));
-    await userEvent.type(screen.getByLabelText(en('filter.dueFrom')), '2026-11-01');
+    await userEvent.type(screen.getByLabelText(en('filter.dueFrom')), '11/01/2026');
     await waitFor(() => expect(lastListQuery().get('dueFrom')).toBe('2026-11-01'));
     await userEvent.type(screen.getByLabelText(en('list.search')), 'rack');
     await waitFor(() => expect(lastListQuery().get('q')).toBe('rack'));

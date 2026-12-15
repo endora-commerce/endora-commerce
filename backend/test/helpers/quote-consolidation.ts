@@ -95,6 +95,8 @@ export interface MultiLineQuoteItem {
   agreedUnitPrice: number;
   groupKey?: string | null;
   packagingUnitId?: string;
+  /** `specs/208-quote-line-editing/` — the representative's description, set when the operator prices. */
+  lineDescription?: string;
 }
 
 /**
@@ -143,6 +145,7 @@ export async function acceptedMultiLineQuote(
         quantity: item.quantity,
         agreedUnitPrice: item.agreedUnitPrice,
         ...(item.groupKey !== undefined ? { groupKey: item.groupKey } : {}),
+        ...(item.lineDescription !== undefined ? { lineDescription: item.lineDescription } : {}),
       })),
     },
   });

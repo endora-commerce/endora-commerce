@@ -24,6 +24,7 @@ import {
   analyzeSource as commandCoverageAnalyze,
   collectScannedFiles,
   isMigratedModulePath,
+  judgeCommandCoverage,
 } from '../../../scripts/check-command-coverage.js';
 import {
   checkActionPins,
@@ -1204,6 +1205,34 @@ const DOUBLE_AUDITED_WRITE = `
       await this.commandBus.run(renameThing(id));
       await this.auditLog.record({ action: 'thing.renamed' });
     }
+  }`;
+
+/**
+ * A write whose only audit is a row placed by hand (issue #1383) — once
+ * accepted as coverage, now the finding.
+ */
+const HAND_AUDITED_WRITE = `
+  export class ThingService {
+    async rename(id: string) {
+      await this.em().persistAndFlush({ id });
+      await this.auditLog.record({ action: 'thing.renamed' });
+    }
+  }`;
+
+/**
+ * A route that runs a Command through a port and then writes a second row
+ * through the file's `audit` closure: the handler writes nothing itself, so the
+ * row is the only thing there is to see.
+ */
+const COMMAND_PORT_THEN_HAND_ROW = `
+  export function registerThingRoutes(app: any, deps: any) {
+    const audit = async (action: string) => {
+      await deps.auditLogService.record({ action });
+    };
+    app.patch('/api/v1/admin/things/:id', {}, async (request: any) => {
+      await deps.thingCommandPort.rename(request.params.id);
+      await audit('thing.admin_rename');
+    });
   }`;
 
 const STALE_IGNORE = `
@@ -5826,6 +5855,36 @@ const CHECKS: readonly CheckEntry[] = [
         () =>
           commandCoverageAnalyze('src/modules/catalog/services/thing.service.ts', STALE_IGNORE)
             .filter((f) => f.kind === 'stale-ignore').length,
+      ),
+      // --- a hand-written audit row is not coverage (issue #1383) -----------
+      //
+      // The row placed beside a write, the row placed through a helper by a
+      // unit that writes nothing (a Command run through a port, then a second
+      // row), and the two directions of the repository host's ledger.
+      'hand-written-audit': top(
+        () =>
+          commandCoverageAnalyze('src/modules/catalog/services/thing.service.ts', HAND_AUDITED_WRITE)
+            .filter((f) => f.kind === 'hand-written-audit' && f.method === 'rename').length,
+      ),
+      'hand-written-audit-through-a-helper': top(
+        () =>
+          commandCoverageAnalyze('src/modules/catalog/routes.admin.ts', COMMAND_PORT_THEN_HAND_ROW).filter(
+            (f) => f.kind === 'hand-written-audit' && f.method === 'PATCH /api/v1/admin/things/:id',
+          ).length,
+      ),
+      'hand-written-audit-unledgered': top(
+        () =>
+          judgeCommandCoverage(
+            new Map([['packages/modules/catalog/src/backend/services/thing.service.ts', HAND_AUDITED_WRITE]]),
+            {},
+          ).findings.filter((f) => f.kind === 'hand-written-audit').length,
+      ),
+      'hand-written-audit-ledger-stale': top(
+        () =>
+          judgeCommandCoverage(
+            new Map([['packages/modules/catalog/src/backend/services/thing.service.ts', 'export const x = 1;']]),
+            { 'packages/modules/catalog/src/backend/services/thing.service.ts:rename': '#1383 fixture' },
+          ).staleEntries.length,
       ),
       // The two stages above the analyzer, which nothing proved until issue
       // #134: the disk walk that decides what is judged at all, and the
@@ -12825,8 +12884,9 @@ describe('every red proof enters at the top of the analysis', () => {
       // Five, plus D-89's five: `em.create` joining the vocabulary, the two
       // narrowings that keep it from manufacturing findings, the field
       // assignment the header says in writing it cannot see, and the staleness
-      // half's new subtraction.
-      'backend/scripts/check-command-coverage.ts': 10,
+      // half's new subtraction. Issue #1383's four: a hand-written row beside a
+      // write and through a helper, and both directions of its ledger.
+      'backend/scripts/check-command-coverage.ts': 14,
       'backend/scripts/check-container-imports.ts': 5,
       'backend/scripts/check-entity-decorators.ts': 5,
       // Two decomposing forms, four spellings of the strip, the strip standing

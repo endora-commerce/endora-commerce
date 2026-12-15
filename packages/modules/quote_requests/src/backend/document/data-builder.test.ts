@@ -322,6 +322,34 @@ describe('QuoteDocumentDataBuilder', () => {
     ]);
   });
 
+  it('spec 208 — each line carries its description (blank as none) and the data its printable separators', async () => {
+    const data = await new QuoteDocumentDataBuilder(deps()).build({
+      quote: quote(),
+      groups: [
+        { id: 'g-first', name: 'First', position: 0 },
+        { id: 'g-empty', name: 'Empty', position: 1 },
+      ],
+      lines: [
+        line({ id: 'first', groupId: 'g-first', position: 0, lineDescription: 'Oak, matt' }),
+        line({ id: 'u', groupId: null, position: 0, lineDescription: '   ' }),
+      ],
+      separators: [
+        { id: 's-end', title: 'After first', groupId: 'g-first', lineIndex: 1, ordinal: 0 },
+        { id: 's-empty', title: 'Empty group', groupId: 'g-empty', lineIndex: 0, ordinal: 0 },
+        { id: 's-u', title: '<script>{{customerName}}', groupId: null, lineIndex: 5, ordinal: 0 },
+      ],
+      language: 'en-US',
+    });
+    expect(data.lines.map((l) => [l.id, l.lineDescription])).toEqual([
+      ['first', 'Oak, matt'],
+      ['u', null],
+    ]);
+    expect(data.separators).toEqual([
+      { id: 's-end', title: 'After first', groupId: 'g-first', lineIndex: 1, ordinal: 0 },
+      { id: 's-u', title: '<script>{{customerName}}', groupId: null, lineIndex: 1, ordinal: 0 },
+    ]);
+  });
+
   it('feature 159 — an ungrouped quote keeps the order it was handed and carries no group', async () => {
     const data = await new QuoteDocumentDataBuilder(deps()).build({
       quote: quote(),

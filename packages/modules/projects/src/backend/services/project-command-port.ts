@@ -50,9 +50,11 @@ import type { ProjectService } from './project-service.js';
  * `configurationVersion` their own read saw, held to the lock — where the
  * admin `PUT`s pass nothing and are not checked (research R-22.3, addendum
  * #1986): a port call is refused a set committed between its read and its
- * lock; the routes keep their published answer. An `update` with an empty
- * patch runs no Command unless it carries `extensions`, which run
- * `projects.project.update` as the route's PATCH does (D-300.65).
+ * lock; the routes keep their published answer. For `update`, core values are
+ * compared in stored form; an unchanged patch without slot values skips the
+ * Project's audit state, value-history row and version bump. Keys in
+ * `extensions` keep the edit active when core values are unchanged and advance
+ * `version` under the row lock (D-300.65).
  *
  * The answer is the published record, read after the write under the
  * Organization rule alone (`ProjectAccess.rowAfterWrite`), so a write that took
@@ -117,9 +119,12 @@ export class ProjectCommandService implements ProjectCommandPort {
     const caller = callerOf(options);
     const body = parseOrRefuse(updatePatchSchema, patch ?? {});
     const version = parseOrRefuse(expectedVersionSchema, options.expectedVersion);
-    // `specs/193-admin-form-extensions/` D-300.65 — as the route's PATCH: a
-    // call carrying `extensions` runs `projects.project.update` even with an
-    // empty patch, which takes the lock and advances `version`.
+    // `specs/193-admin-form-extensions/` D-300.65, D-300.66 — as the route's
+    // PATCH: supplied `extensions` run only through `projects.project.update`,
+    // even with an empty patch. Keys keep the edit active and advance `version`
+    // under the lock; `{}` carries no slot values. With unchanged core values
+    // and no slot keys, Project skips its own audit, value-history and version
+    // writes.
     const visible = await this.deps.projects.updateProject(
       id,
       { ...body, version, ...(options.extensions !== undefined ? { extensions: options.extensions } : {}) },
