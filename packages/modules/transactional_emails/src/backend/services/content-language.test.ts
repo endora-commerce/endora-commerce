@@ -55,6 +55,34 @@ describe('pickContentLanguage — the order a template body is looked up in', ()
     expect(picked).toEqual({ scope: 'global', language: 'de-AT' });
   });
 
+  it('answers the exact tag in a later scope before a same-primary tag in an earlier one', () => {
+    // Language beats scope, as in the translation-override resolver (#2437):
+    // the exact tag is the more specific language, so it is tried across every
+    // scope before any tag of the same primary language.
+    enable('de');
+    const picked = pickContentLanguage(
+      [
+        { scope: 'channel', languages: ['de-DE'] },
+        { scope: 'global', languages: ['en-US', 'de-AT'] },
+        { scope: 'default', languages: ['en-US', 'pl-PL'] },
+      ],
+      'de-AT',
+    );
+    expect(picked).toEqual({ scope: 'global', language: 'de-AT' });
+  });
+
+  it('answers en-US in a later scope before another English tag in an earlier one', () => {
+    enable();
+    const picked = pickContentLanguage(
+      [
+        { scope: 'channel', languages: ['en-GB'] },
+        { scope: 'global', languages: ['en-US'] },
+      ],
+      'fr-FR',
+    );
+    expect(picked).toEqual({ scope: 'global', language: 'en-US' });
+  });
+
   it('skips a language that is not enabled and answers English', () => {
     enable();
     const picked = pickContentLanguage(
