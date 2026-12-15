@@ -29,23 +29,22 @@ import {
 } from '@endora-commerce/contracts';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
+import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import {
+  makeBuyerConvertToOrderCommand,
   makeBuyerCreateQuoteRequestCommand,
+  makeBuyerPatchDraftCommand,
+  makeBuyerRespondToRevisionCommand,
   makeBuyerResubmitQuoteRequestCommand,
   type QuoteRequestBuyerCommandDeps,
+  type QuoteRequestDraftRewrite,
   type QuoteRequestBuyerLine,
 } from '../commands/quote-request-buyer-commands.js';
 import type { AssigneeEligibility } from './assignee-eligibility.js';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
-import type { QuoteRequestSeparator } from '../entities/quote-request-separator.entity.js';
-import {
-  QuoteRequestEvent,
-  type QuoteRequestEventType,
-} from '../entities/quote-request-event.entity.js';
+import { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
 import type { QuoteRequestRevisionLine } from '../entities/quote-request-revision.entity.js';
 import type { RfqEventService } from './rfq-event-service.js';
 import type { RfqRevisionService } from './rfq-revision-service.js';
@@ -55,11 +54,10 @@ import type { QuoteRequestBusinessIdGenerator } from './quote-request-business-i
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { raisedInScopeLanguage, raisedOnChannelId } from './raised-on-channel.js';
 import { hasUnpricedLine, quoteIncompleteError, unitPriceText } from './agreed-price.js';
-import { underRowLock } from './transition-lock.js';
 import { channelMismatchError, conversionStorefrontOrigin, quoteChannelName } from './conversion-storefront.js';
 import type { NotificationKick } from './notifications/kick.js';
 import { summarize } from './summarize.js';
-import { assertLineCurrencies, channelCurrency } from './line-currency.js';
+import { channelCurrency } from './line-currency.js';
 import type { PartyCandidatesService } from './party-candidates-service.js';
 import { contactEligibility } from './recipient-eligibility.js';
 import {
@@ -71,16 +69,14 @@ import {
 } from './reference-price.js';
 import { carriedProposal, pairLines } from './line-carry-over.js';
 import { consolidateSeedLines } from './conversion-consolidation.js';
-import { convertToOrderAuditState } from './quote-request-audit-state.js';
 import { LINE_STORAGE_ORDER, loadArrangedQuoteLines, nonEmptyGroups, toLineGroup } from './line-order.js';
 import { planLineGrouping, type PlannedLineGroup } from './line-grouping.js';
-import { planSeparators, type SeparatorPlan } from './separator-placement.js';
+import { planSeparators } from './separator-placement.js';
 import {
   customerSeparators,
   loadQuoteSeparators,
   orderSeparators,
   toSeparatorReply,
-  writeSeparators,
 } from './quote-separators.js';
 import type { NegotiationPolicyService } from './negotiation-policy-service.js';
 import {
@@ -233,12 +229,12 @@ export interface RfqServiceDeps {
    * Required since issue #124 — see `QuoteRequestsModuleOptions.resolveTaxRate`.
    */
   resolveTaxRate: (organizationId: string) => Promise<number>;
-  /** Feature 054 — audits RFQ writes co-transactionally when provided. */
-  auditLog?: AuditPort;
   /**
    * Issue #1906 — the buyer's create-and-submit and submit-again run as the
    * Commands `quote_request.create` and `.resubmit` (Principle XIII), declared
-   * hookable; the buyer's other writes keep their hand audit through {@link auditLog}.
+   * hookable; issue #2474 — the draft edit, the answer to an offer and the
+   * conversion run as `.patch_draft`, `.respond_to_revision` and
+   * `.convert_to_order`, not hookable (`commands/quote-request-buyer-commands.ts`).
    */
   commandBus: Pick<CommandBus, 'run'>;
   /**
@@ -467,25 +463,6 @@ export class RfqService {
    */
   private kickNotificationDelivery(): void {
     this.deps.notificationKick?.();
-  }
-
-  /** Feature 054 — co-transactional RFQ audit on `em` (actor from context). */
-  #audit(
-    em: EntityManager,
-    action: string,
-    objectId: string,
-    stateBefore: Record<string, unknown> | null,
-    stateAfter: Record<string, unknown> | null,
-  ): void {
-    if (this.deps.auditLog) {
-      recordAuditFromContext(this.deps.auditLog, em, {
-        action,
-        objectType: 'quote_request',
-        objectId,
-        stateBefore,
-        stateAfter,
-      });
-    }
   }
 
   /**
@@ -781,14 +758,9 @@ export class RfqService {
     // Everything the line rewrite needs is read and priced before the row is
     // taken: the reference is a call into `price_lists`, and the lock is held
     // for the row's own write only. What was read here is what is rewritten —
-    // every write to a request bumps its `version`, and `underRowLock` refuses
+    // every write to a request bumps its `version`, and the Command refuses
     // the change if the version it locks is not the one read here.
-    let rewrite: {
-      existing: QuoteRequestItem[];
-      lines: QuoteRequestItemDraft[];
-      separators: QuoteRequestSeparator[];
-      separatorPlan: SeparatorPlan;
-    } | null = null;
+    let rewrite: QuoteRequestDraftRewrite | null = null;
     if (body.items) {
       const productById = await this.#acquirableProductsById(
         body.items.map((it) => it.productId),
@@ -909,64 +881,55 @@ export class RfqService {
           position: grouping.lines[index]!.position,
         };
       });
-      rewrite = { existing, lines, separators, separatorPlan };
-    }
-
-    await underRowLock(em, rfq, async () => {
-      // Threat model T3 — the version check passed, so this is the row that was
-      // read; but an admin `modify` commits its revision and lines before it
-      // appends its event, so the guard is asked again, of what is committed
-      // now, while the row is held.
-      const [current] = await em.execute<Array<{ awaiting: boolean }>>(
-        `select "awaiting_customer_revision_acceptance" as "awaiting" from "quote_requests" where "id" = ?`,
-        [rfq.id],
-      );
-      await assertDraftOpenForCustomer(em, rfq.id, current?.awaiting === true);
-
-      // FR-022 / FR-037 — the lock of the request's **owner**, not of whoever
-      // is editing (an organization administrator editing a colleague's draft
-      // is held to the colleague's value). Asked of the body as sent: the
-      // rewrite's lines also carry the stored proposals an edit omits (T5),
-      // which are not a proposal being made. Inside the row lock, after the
-      // version and guard checks and before any line is written (T4).
-      await this.deps.negotiationPolicy.assertProposalsAllowed(rfq.customerAccountId, body.items, em);
-
-      if (body.headerNote !== undefined) rfq.headerNote = body.headerNote ?? null;
-
-      if (rewrite) {
-        await em.remove(rewrite.existing).flush();
-        const items = rewrite.lines.map((line) => em.create(QuoteRequestItem, line));
-        // `specs/199-quote-request-parties/` data-model I-1 — must never fire.
-        assertLineCurrencies(rfq.currency, items);
-        await em.persist(items).flush();
+      rewrite = {
+        existingLineIds: existing.map((line) => line.id),
+        lines,
+        separatorPlan,
         // No group changes on this path, so a planned group is a stored one;
         // a new one would mean the plan and this path disagree — refuse it.
-        await writeSeparators(em, rfq.id, rewrite.separators, rewrite.separatorPlan, (group) => {
+        groupIdOf: (group) => {
           if (group === null) return null;
           if (group.kind === 'new') {
             throw new Error(`patchDraft: separator plan names a new group "${group.key}" on a path that creates none`);
           }
           return group.id;
-        });
-      }
+        },
+      };
+    }
 
-      rfq.currentRevisionNumber += 1;
-      rfq.lastCustomerSeenRevisionNumber = rfq.currentRevisionNumber;
-      rfq.version += 1;
-      this.#audit(em, 'quote_request.patch_draft', rfq.id, null, {
-        currentRevisionNumber: rfq.currentRevisionNumber,
-      });
-      await em.flush();
-    });
+    // Issue #2474 — the write and its one audit entry are the Command
+    // `quote_request.patch_draft`, on the row taken `for update` at the version
+    // read here. Inside it, before anything is written: threat model T3 — an
+    // admin `modify` commits its revision and lines before it appends its
+    // event, so the draft guard is asked again, of what is committed now; and
+    // FR-022 / FR-037 — the lock of the request's **owner**, not of whoever is
+    // editing (an organization administrator editing a colleague's draft is
+    // held to the colleague's value), asked of the body as sent: the rewrite's
+    // lines also carry the stored proposals an edit omits (T5), which are not a
+    // proposal being made (T4).
+    const edited = await this.deps.commandBus.run(
+      makeBuyerPatchDraftCommand(
+        { negotiationPolicy: this.deps.negotiationPolicy },
+        {
+          quoteRequest: rfq,
+          ownerCustomerAccountId: rfq.customerAccountId,
+          proposals: body.items,
+          headerNote: body.headerNote,
+          rewrite,
+        },
+      ),
+    );
 
-    // Feature 159 — the revision records the lines in display order.
-    const items = (await loadArrangedQuoteLines(em, rfq.id)).lines;
+    // Feature 159 — the revision records the lines in display order. Read on
+    // a fresh EntityManager: `em` still holds the lines and the row as read.
+    const after = this.deps.emFactory();
+    const items = (await loadArrangedQuoteLines(after, edited.id)).lines;
     const previousRevision = await this.deps.revisionService.byNumber(
-      rfq.id,
-      rfq.currentRevisionNumber - 1,
+      edited.id,
+      edited.currentRevisionNumber - 1,
     );
     const revision = await this.deps.revisionService.record({
-      rfq,
+      rfq: edited,
       items,
       actor: { customerAccountId: ctx.customerAccountId },
       previousRevisionId: previousRevision?.id ?? null,
@@ -975,14 +938,14 @@ export class RfqService {
     const diff = previousRevision
       ? this.deps.revisionService.diffRevisions({
           beforeHeaderNote: previousRevision.headerNoteSnapshot ?? null,
-          afterHeaderNote: rfq.headerNote ?? null,
+          afterHeaderNote: edited.headerNote ?? null,
           beforeItems: previousRevision.itemsSnapshot,
           afterItems: revision.itemsSnapshot,
         })
       : [];
 
     const evt = await this.deps.eventService.append({
-      quoteRequestId: rfq.id,
+      quoteRequestId: edited.id,
       eventType: 'modified',
       actor: { customerAccountId: ctx.customerAccountId, roleLabel: 'Customer' },
       payload: { type: 'modified', diff },
@@ -990,7 +953,7 @@ export class RfqService {
     });
     void evt;
 
-    return this.serializeFull(em, rfq, false);
+    return this.serializeFull(after, edited, false);
   }
 
   // -------------------------------------------------------------------------
@@ -1196,65 +1159,23 @@ export class RfqService {
     }
 
     const now = new Date();
-    const eventType: QuoteRequestEventType =
-      decision === 'accept' ? 'customer-accepted-revision' : 'customer-rejected-revision';
-    const eventPayload: Record<string, unknown> = {
-      type: eventType,
-      revisionNumber: rfq.currentRevisionNumber,
-    };
-    if (decision === 'reject' && reason) eventPayload['reason'] = reason;
-    const terminalEventType: QuoteRequestEventType = decision === 'accept' ? 'approved' : 'canceled';
-    const terminalPayload: Record<string, unknown> =
-      decision === 'accept'
-        ? { type: 'approved', approvedBy: 'customer' }
-        : { type: 'canceled', canceledBy: 'customer', reason: reason ?? null };
     // FR-001 — the answer, its two history entries and the records naming the
-    // terminal one commit together.
-    await underRowLock(em, rfq, async () => {
-      if (decision === 'accept') {
-        rfq.status = 'Approved';
-        rfq.approvedAt = now;
-      } else {
-        rfq.status = 'Canceled';
-        rfq.canceledAt = now;
-        if (reason) rfq.cancellationReason = reason;
-      }
-      rfq.awaitingCustomerRevisionAcceptance = false;
-      rfq.lastCustomerSeenRevisionNumber = rfq.currentRevisionNumber;
-      rfq.version += 1;
-      this.#audit(em, 'quote_request.respond_to_revision', rfq.id, null, {
-        decision,
-        status: rfq.status,
-        revisionNumber: rfq.currentRevisionNumber,
-      });
-      await em.flush();
-
-      await this.deps.eventService.append(
+    // terminal one commit together, with the one audit entry: the Command
+    // `quote_request.respond_to_revision` (issue #2474), on the row taken `for
+    // update` at the version read here.
+    const answered = await this.deps.commandBus.run(
+      makeBuyerRespondToRevisionCommand(
+        { eventService: this.deps.eventService, notificationService: this.deps.notificationService },
         {
-          quoteRequestId: rfq.id,
-          eventType,
-          actor: { customerAccountId: ctx.customerAccountId, roleLabel: 'Customer' },
-          payload: eventPayload,
+          quoteRequest: rfq,
+          customerAccountId: ctx.customerAccountId,
+          decision,
+          reason,
+          revisionNumber: rfq.currentRevisionNumber,
+          now,
         },
-        em,
-      );
-      const terminalEvt = await this.deps.eventService.append(
-        {
-          quoteRequestId: rfq.id,
-          eventType: terminalEventType,
-          actor: { customerAccountId: ctx.customerAccountId, roleLabel: 'Customer' },
-          payload: terminalPayload,
-        },
-        em,
-      );
-
-      await this.deps.notificationService.record(em, {
-        change: decision === 'accept' ? 'offer_accepted' : 'offer_rejected',
-        sourceEvent: terminalEvt,
-        rfq,
-        actor: { customerAccountId: ctx.customerAccountId },
-      });
-    });
+      ),
+    );
     this.kickNotificationDelivery();
 
     if (decision === 'accept') {
@@ -1272,7 +1193,8 @@ export class RfqService {
       });
     }
 
-    return this.serializeFull(em, rfq, false);
+    // A fresh EntityManager: `em` still holds the row as read.
+    return this.serializeFull(this.deps.emFactory(), answered, false);
   }
 
   // -------------------------------------------------------------------------
@@ -1315,14 +1237,20 @@ export class RfqService {
     // is written when the buyer could not reach that channel's checkout.
     const basketChannelId = rfq.salesChannelId ?? salesChannelId;
     const storefront = basketChannelId === salesChannelId ? '' : await this.#conversionStorefront(basketChannelId, options.language);
-    const seeded = await this.seedBasketFromApproved(em, rfq, {
-      customerAccountId: ctx.customerAccountId,
-      organizationId: ctx.organizationId,
-      salesChannelId: basketChannelId,
-    });
+    // Issue #2474 — the seed and its one audit entry are the Command
+    // `quote_request.convert_to_order`; the basket itself commits in `carts`.
+    const seeded = await this.deps.commandBus.run(
+      makeBuyerConvertToOrderCommand({
+        quoteRequestId: rfq.id,
+        seed: (within) =>
+          this.seedBasketFromApproved(within, rfq, {
+            customerAccountId: ctx.customerAccountId,
+            organizationId: ctx.organizationId,
+            salesChannelId: basketChannelId,
+          }),
+      }),
+    );
     const cartId = seeded.cartId;
-    this.#audit(em, 'quote_request.convert_to_order', rfq.id, null, convertToOrderAuditState(seeded));
-    await em.flush();
 
     return {
       cartId,
@@ -1366,7 +1294,9 @@ export class RfqService {
    * place. The customer's own conversion calls it for the caller on the
    * channel they convert on; the admin's `prepareCustomerBasket` (issue #170)
    * for the customer who owns the request, on the channel it was raised on.
-   * Records nothing itself: each caller audits its own action.
+   * Records nothing itself: each caller runs it inside its own Command
+   * (`quote_request.convert_to_order`, `.prepare_customer_basket`), whose entry
+   * is the record of the seed.
    *
    * One basket line per quote line, with one exception
    * (`specs/205-quote-conversion-line-consolidation/`): with
@@ -1898,7 +1828,7 @@ function customerDisplayName(c: CustomerAccountRecord): string {
 }
 
 /** The columns of a quote line a rewrite creates. */
-type QuoteRequestItemDraft = Pick<
+export type QuoteRequestItemDraft = Pick<
   QuoteRequestItem,
   | 'quoteRequestId'
   | 'productId'

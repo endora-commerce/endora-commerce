@@ -37,7 +37,12 @@ import { loadQuoteSeparators, writeSeparators } from '../services/quote-separato
 import { planSeparators, type SeparatorPlan } from '../services/separator-placement.js';
 import { groupingShape, planLineGrouping, type GroupingShapeEntry, type LineGroupingPlan } from '../services/line-grouping.js';
 import { LINE_STORAGE_ORDER, loadArrangedQuoteLines } from '../services/line-order.js';
-import { cancelAuditState, lineContentAuditCounts } from '../services/quote-request-audit-state.js';
+import {
+  cancelAuditState,
+  lineContentAuditCounts,
+  prepareBasketAuditState,
+  type ConversionAuditFacts,
+} from '../services/quote-request-audit-state.js';
 import { raisedOnChannelId } from '../services/raised-on-channel.js';
 import { storedReferenceColumns } from '../services/reference-price.js';
 import type { RfqEventService } from '../services/rfq-event-service.js';
@@ -72,9 +77,9 @@ import { normaliseShareValidityDays, operatorQuoteStartsUnshared } from '../serv
  *
  * The buyer's writes are not here. Their create-and-submit and submit-again,
  * `quote_request.create` and `.resubmit`, are Commands of their own since
- * issue #1906 (`quote-request-buyer-commands.ts`, declared hookable);
- * `.patch_draft`, `.respond_to_revision` and `.convert_to_order` keep their
- * hand audit in `rfq-service.ts` (T067).
+ * issue #1906 (`quote-request-buyer-commands.ts`, declared hookable), and so
+ * are `.patch_draft`, `.respond_to_revision` and `.convert_to_order` since
+ * issue #2474 (same file, not hookable).
  */
 
 /**
@@ -701,6 +706,45 @@ export function makeModifyQuoteRequestCommand(
           },
           input.source,
         ),
+      };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// quote_request.prepare_customer_basket (issue #170)
+// ---------------------------------------------------------------------------
+
+/**
+ * `quote_request.prepare_customer_basket` — the operator puts an `Approved`
+ * request's lines into the basket of its contact, at the agreed prices, for
+ * them to check out (issue #2474: a Command, not hookable). Every refusal —
+ * reach, status, the contact being a member of the branch — is
+ * `RfqAdminService.prepareCustomerBasket`'s, before this runs.
+ *
+ * As the buyer's `quote_request.convert_to_order`: the request is not written,
+ * and the basket is `carts`', seeded by `seed` through its port, which commits
+ * on a connection of its own: not part of this Command's transaction, which
+ * holds the entry alone.
+ * The entry states the basket, its size, the quote lines it was seeded from and
+ * whether they were consolidated — never the customer, the request's tenant
+ * anchor (D-288).
+ */
+export function makePrepareCustomerBasketCommand(input: {
+  readonly quoteRequestId: string;
+  readonly customerAccountId: string;
+  readonly seed: (em: EntityManager) => Promise<ConversionAuditFacts>;
+}): Command<ConversionAuditFacts> {
+  return {
+    action: 'quote_request.prepare_customer_basket',
+    objectType: 'quote_request',
+    objectId: input.quoteRequestId,
+    run: async ({ em }) => {
+      const seeded = await input.seed(em);
+      return {
+        result: seeded,
+        before: null,
+        after: prepareBasketAuditState({ ...seeded, customerAccountId: input.customerAccountId }),
       };
     },
   };
