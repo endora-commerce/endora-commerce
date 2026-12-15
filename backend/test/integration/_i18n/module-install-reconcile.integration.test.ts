@@ -225,7 +225,7 @@ describe('module:install lifecycle participant i18n reconcile (issue #2483)', ()
       redis,
       commandBus,
       salesChannelResolutionPort,
-      moduleEntries: moduleEntries(WORDING_MODULE_ID, WORDING_MODULE_V2),
+      moduleEntries: moduleEntries(WORDING_MODULE_ID, WORDING_V2),
     } as never);
 
     await waitForReset();
