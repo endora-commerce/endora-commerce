@@ -519,17 +519,17 @@ transaction boundaries of publish/withdraw/erase. Fix before the UI block starts
 
 **Goal**: the report screen and the read-only detail with withdraw.
 
-- [ ] T071 [P] [US3] Failing component tests — `admin/test/modules/staff_announcements/report.test.tsx`
+- [x] T071 [P] [US3] Failing component tests — `admin/test/modules/staff_announcements/report.test.tsx`
   (stat tiles incl. Acknowledged only when required; All/Outstanding toggle refetches; "Former staff
   member" row without dates; "No longer active" marker; withdrawn header "Withdrawn — frozen").
   Run: `ADM test/modules/staff_announcements/report.test.tsx`
-- [ ] T072 [P] [US6] Failing component tests — `admin/test/modules/staff_announcements/detail.test.tsx`
+- [x] T072 [P] [US6] Failing component tests — `admin/test/modules/staff_announcements/detail.test.tsx`
   (read-only view; *View report* only with report access; *Withdraw* only when published, behind a
   confirm dialog; no delete control).
   Run: `ADM test/modules/staff_announcements/detail.test.tsx`
-- [ ] T073 [US3] `components/ReportTotals.tsx`, `pages/StaffAnnouncementReportPage.tsx` —
+- [x] T073 [US3] `components/ReportTotals.tsx`, `pages/StaffAnnouncementReportPage.tsx` —
   `packages/modules/staff_announcements/src/admin/`.
-- [ ] T074 [US6] `pages/StaffAnnouncementDetailPage.tsx` (and status-based switch on
+- [x] T074 [US6] `pages/StaffAnnouncementDetailPage.tsx` (and status-based switch on
   `/staff-announcements/:id`) — `packages/modules/staff_announcements/src/admin/pages/`; strings in
   `i18n/{en,pl}.json`.
 

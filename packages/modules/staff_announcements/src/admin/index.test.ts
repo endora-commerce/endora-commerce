@@ -21,10 +21,12 @@ function bundle(language: 'en' | 'pl'): Record<string, string> {
 }
 
 describe('staff_announcements admin contributions', () => {
-  it('declares the management and recipient screens, static paths before /:id, each on the code its API enforces', () => {
+  it('declares the six screens, static paths before /:id, each on the code its API enforces', () => {
     expect((contributions.routes ?? []).map((route) => [route.path, route.requiredPermission])).toEqual([
       ['/staff-announcements', 'staff_announcements:manage'],
       ['/staff-announcements/new', 'staff_announcements:manage'],
+      ['/staff-announcements/:id/report', REPORT_ACCESS_PERMISSIONS],
+      ['/staff-announcements/:id', 'staff_announcements:manage'],
       ['/my-announcements', undefined],
       ['/my-announcements/:id', undefined],
     ]);

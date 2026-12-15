@@ -13,7 +13,7 @@
  * dynamic-import factory, so none of the screens is in the admin's entry chunk.
  */
 import type { AdminContributions } from '@endora-commerce/admin-kit/contributions';
-import { MANAGE_PERMISSION } from './lib/permissions.js';
+import { MANAGE_PERMISSION, REPORT_ACCESS_PERMISSIONS } from './lib/permissions.js';
 
 const MANAGE_PATH = '/staff-announcements';
 const MINE_PATH = '/my-announcements';
@@ -30,6 +30,18 @@ export const contributions: AdminContributions = {
       // Static segments before `/:id`.
       path: `${MANAGE_PATH}/new`,
       component: () => import('./pages/StaffAnnouncementEditorPage.js'),
+      requiredPermission: MANAGE_PERMISSION,
+    },
+    {
+      // The separable report gate (research R-13): any of the listed codes.
+      path: `${MANAGE_PATH}/:id/report`,
+      component: () => import('./pages/StaffAnnouncementReportPage.js'),
+      requiredPermission: [...REPORT_ACCESS_PERMISSIONS],
+    },
+    {
+      // The editor for a draft, the read-only detail otherwise — chosen by status.
+      path: `${MANAGE_PATH}/:id`,
+      component: () => import('./pages/StaffAnnouncementPage.js'),
       requiredPermission: MANAGE_PERMISSION,
     },
     {
