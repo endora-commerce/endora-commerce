@@ -4769,6 +4769,15 @@
         }
       }
     },
+    "/api/v1/admin/my-announcements": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/my-announcements/{id}/acknowledge": {
       "post": {
         "responses": {

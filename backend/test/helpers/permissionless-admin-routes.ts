@@ -228,6 +228,12 @@ export const PERMISSIONLESS_ADMIN_ROUTES: Readonly<Record<string, Permissionless
   // `specs/212-staff-announcements/` FR-005 — a recipient reads and confirms the
   // announcements addressed to them whatever their role holds; each route answers
   // only for the caller's own recipient row, any other id is 404.
+  'GET /api/v1/admin/my-announcements': {
+    guard: 'session',
+    reason:
+      "Listing the caller's own staff announcements: only the published announcements the caller " +
+      'is a recipient of, from their own recipient rows (FR-005, FR-011).',
+  },
   'POST /api/v1/admin/my-announcements/:id/open': {
     guard: 'session',
     reason:

@@ -72,8 +72,8 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
     staffAnnouncementInboxService: ctx
       .asFunction(
-        ({ commandBus, staffAnnouncementsPorts }: StaffAnnouncementsCradle) =>
-          new InboxService({ commandBus, ports: staffAnnouncementsPorts }),
+        ({ emFactory, commandBus, staffAnnouncementsPorts }: StaffAnnouncementsCradle) =>
+          new InboxService({ emFactory, commandBus, ports: staffAnnouncementsPorts }),
       )
       .singleton(),
     staffAnnouncementReportService: ctx

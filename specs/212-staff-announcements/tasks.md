@@ -359,15 +359,15 @@ publish. **Independent test**: one announcement with and one without acknowledge
 **Goal**: the recipient's own list, independent of the bell. **Independent test**: more than 50 bell
 entries push the announcement out of the bell; it is still listed and openable.
 
-- [ ] T046 [P] [US5] Failing integration tests — `backend/test/integration/staff_announcements/inbox.test.ts`:
+- [x] T046 [P] [US5] Failing integration tests — `backend/test/integration/staff_announcements/inbox.test.ts`:
   US5 AS-1…AS-2 (published, non-withdrawn, own only, newest first, read/ack state, cursor paging,
   `state=unread|unacknowledged` filters, `unreadCount`; after 51 later personal bell entries the
   announcement is archived in the bell but listed and openable; drafts and other people's
   announcements never listed).
   Run: `BE test/integration/staff_announcements/inbox.test.ts` [PG]
-- [ ] T047 [US5] `listMine` in `services/inbox-service.ts` (join recipients → announcements,
+- [x] T047 [US5] `listMine` in `services/inbox-service.ts` (join recipients → announcements,
   `status = 'published'`, index `(admin_user_id, created_at desc)`, cursor on `published_at|id`).
-- [ ] T048 [US5] Route `GET /api/v1/admin/my-announcements` in `src/backend/routes/routes.inbox.ts`
+- [x] T048 [US5] Route `GET /api/v1/admin/my-announcements` in `src/backend/routes/routes.inbox.ts`
   (`requireAdmin()`).
 
 **Verification**: `BE test/integration/staff_announcements/inbox.test.ts`.
