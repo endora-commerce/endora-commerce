@@ -284,5 +284,11 @@ describe('staff_announcements — publish and delivery (US1)', () => {
     expect(await bellEntryOf(leaver.cookies, published.id)).toHaveLength(1);
     const rows = await recipients(published.id);
     expect(rows[0]).toMatchObject({ role_id_at_publication: role.id, role_name_at_publication: 'Day shift' });
+
+    const open = (cookies: Record<string, string>) =>
+      h.app.inject({ method: 'POST', url: `/api/v1/admin/my-announcements/${published.id}/open`, cookies, payload: {} });
+    expect((await open(joiner.cookies)).statusCode).toBe(404);
+    const opened = await open(leaver.cookies);
+    expect(opened.statusCode, opened.body).toBe(200);
   });
 });

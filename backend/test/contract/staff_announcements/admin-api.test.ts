@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  myStaffAnnouncementOpenResponseSchema,
+  staffAnnouncementAcknowledgeResponseSchema,
   staffAnnouncementAudienceOptionsSchema,
   staffAnnouncementDetailSchema,
   type StaffAnnouncementDetail,
@@ -13,6 +15,7 @@ import {
   ADMIN,
   makeAdmin,
   makeRole,
+  publish,
   switchOnStaffAnnouncements,
 } from '../../integration/staff_announcements/fixtures.js';
 
@@ -189,6 +192,67 @@ describe('staff_announcements admin API — contract', () => {
       expect(errorOf(res).details?.fields).toEqual({
         audience: 'role_missing',
       });
+    });
+  });
+
+  describe('recipient (US2)', () => {
+    it('POST /my-announcements/:id/open answers the announcement with the first read date', async () => {
+      const role = await makeRole(h, []);
+      const reader = await makeAdmin(h, { roleId: role.id });
+      const published = await publish(h, {
+        title: 'Open me',
+        body: 'The text',
+        audience: [{ kind: 'role', refId: role.id }],
+        requiresAcknowledgement: true,
+      });
+      const res = await call('POST', `/api/v1/admin/my-announcements/${published.id}/open`, {}, reader.cookies);
+      expect(res.statusCode, res.body).toBe(200);
+      const opened = myStaffAnnouncementOpenResponseSchema.parse(res.json());
+      expect(opened).toMatchObject({
+        id: published.id,
+        title: 'Open me',
+        body: 'The text',
+        requiresAcknowledgement: true,
+        acknowledgedAt: null,
+      });
+      expect(opened.author.id).toBe(published.author.id);
+    });
+
+    it('POST /my-announcements/:id/acknowledge answers both dates', async () => {
+      const role = await makeRole(h, []);
+      const reader = await makeAdmin(h, { roleId: role.id });
+      const published = await publish(h, {
+        audience: [{ kind: 'role', refId: role.id }],
+        requiresAcknowledgement: true,
+      });
+      const res = await call(
+        'POST',
+        `/api/v1/admin/my-announcements/${published.id}/acknowledge`,
+        {},
+        reader.cookies,
+      );
+      expect(res.statusCode, res.body).toBe(200);
+      const ack = staffAnnouncementAcknowledgeResponseSchema.parse(res.json());
+      expect(ack.firstReadAt).toBeTruthy();
+      expect(ack.acknowledgedAt).toBeTruthy();
+    });
+
+    it('a recipient whose role holds no permission at all opens and acknowledges (FR-005)', async () => {
+      const bare = await makeRole(h, []);
+      const noRole = await makeAdmin(h, { roleId: null });
+      const withBareRole = await makeAdmin(h, { roleId: bare.id });
+      const published = await publish(h, { audience: [{ kind: 'everyone' }], requiresAcknowledgement: true });
+      for (const reader of [noRole, withBareRole]) {
+        const open = await call('POST', `/api/v1/admin/my-announcements/${published.id}/open`, {}, reader.cookies);
+        expect(open.statusCode, open.body).toBe(200);
+        const ack = await call(
+          'POST',
+          `/api/v1/admin/my-announcements/${published.id}/acknowledge`,
+          {},
+          reader.cookies,
+        );
+        expect(ack.statusCode, ack.body).toBe(200);
+      }
     });
   });
 });

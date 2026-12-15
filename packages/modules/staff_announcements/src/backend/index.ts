@@ -21,6 +21,7 @@ import { registerStaffAnnouncementsInboxRoutes } from './routes/routes.inbox.js'
 import { registerStaffAnnouncementsManageRoutes } from './routes/routes.manage.js';
 import { registerStaffAnnouncementsReportRoutes } from './routes/routes.report.js';
 import { AnnouncementService } from './services/announcement-service.js';
+import { InboxService } from './services/inbox-service.js';
 
 /** The erasure this module's manifest declares in `erasureActions` (FR-010). */
 const ERASE_FOR_ADMIN_USER_ACTION = 'staff_announcement.recipient.erase_for_admin_user';
@@ -32,6 +33,7 @@ export interface StaffAnnouncementsCradle {
   readonly requireAdminAny: RequireAdminAnyFactory;
   readonly staffAnnouncementsPorts: StaffAnnouncementsPorts;
   readonly staffAnnouncementService: AnnouncementService;
+  readonly staffAnnouncementInboxService: InboxService;
 }
 
 /**
@@ -66,6 +68,12 @@ export function registerModule(ctx: ModuleContext): void {
           new AnnouncementService({ emFactory, commandBus, ports: staffAnnouncementsPorts }),
       )
       .singleton(),
+    staffAnnouncementInboxService: ctx
+      .asFunction(
+        ({ commandBus, staffAnnouncementsPorts }: StaffAnnouncementsCradle) =>
+          new InboxService({ commandBus, ports: staffAnnouncementsPorts }),
+      )
+      .singleton(),
   });
 
   // --- Erasure -----------------------------------------------------------
@@ -86,6 +94,7 @@ export function registerModule(ctx: ModuleContext): void {
       requireAdminAny,
       ports: staffAnnouncementsPorts,
       announcements: () => ctx.cradle<StaffAnnouncementsCradle>().staffAnnouncementService,
+      inbox: () => ctx.cradle<StaffAnnouncementsCradle>().staffAnnouncementInboxService,
     };
     await registerStaffAnnouncementsManageRoutes(app, deps);
     await registerStaffAnnouncementsReportRoutes(app, deps);

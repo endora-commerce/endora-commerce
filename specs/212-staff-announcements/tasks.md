@@ -279,7 +279,7 @@ entry, a member of another role does not.
 acknowledgement once; mark-all-read records nothing. **Independent test**: open from the bell → read
 date recorded; ack-required stays unacknowledged until the action.
 
-- [ ] T035 [P] [US2] Failing integration tests — `backend/test/integration/staff_announcements/read-acknowledge.test.ts`:
+- [x] T035 [P] [US2] Failing integration tests — `backend/test/integration/staff_announcements/read-acknowledge.test.ts`:
   US2 AS-1…AS-6 (open returns body and records `first_read_at`; open marks the bell entry read; re-open
   keeps the first date and writes no audit entry; two concurrent opens → one date; acknowledge
   required → recorded once, second call idempotent; not required → 409
@@ -288,18 +288,18 @@ date recorded; ack-required stays unacknowledged until the action.
   not a recipient 404 on `/my-announcements/:id/open`; author who is a recipient is unread until
   opening (edge case)).
   Run: `BE test/integration/staff_announcements/read-acknowledge.test.ts` [PG]
-- [ ] T036 [P] [US2] Failing contract test cases in `backend/test/contract/staff_announcements/admin-api.test.ts`
+- [x] T036 [P] [US2] Failing contract test cases in `backend/test/contract/staff_announcements/admin-api.test.ts`
   for `POST /my-announcements/:id/open` and `/acknowledge` response shapes, and a recipient with **no**
   role permissions succeeding (FR-005).
   Run: `BE test/contract/staff_announcements/admin-api.test.ts` [PG]
-- [ ] T037 [US2] Commands `open.command.ts`, `acknowledge.command.ts` in
+- [x] T037 [US2] Commands `open.command.ts`, `acknowledge.command.ts` in
   `packages/modules/staff_announcements/src/backend/commands/` (guarded `update … where first_read_at is null`,
   `skipAudit` on no change; open calls `markReadBySubjectWithin`; names-only audit state).
-- [ ] T038 [US2] `services/inbox-service.ts` (`open`, `acknowledge`). Look the recipient row up by
+- [x] T038 [US2] `services/inbox-service.ts` (`open`, `acknowledge`). Look the recipient row up by
   `(announcement_id, admin_user_id)` **without** a status filter, then decide by the
   announcement's status: `withdrawn` → `open` 404 `NOT_FOUND` ("without a trace"), `acknowledge`
   409 `STAFF_ANNOUNCEMENT_WITHDRAWN`; no row (non-recipient, draft, erased link) → 404 for both.
-- [ ] T039 [US2] Routes `POST /api/v1/admin/my-announcements/:id/open` and `/acknowledge` in
+- [x] T039 [US2] Routes `POST /api/v1/admin/my-announcements/:id/open` and `/acknowledge` in
   `src/backend/routes/routes.inbox.ts`, `preHandler: requireAdmin()`.
 
 **Verification**: `BE test/integration/staff_announcements/read-acknowledge.test.ts test/contract/staff_announcements/admin-api.test.ts`;
