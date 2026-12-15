@@ -25,10 +25,6 @@
 const TRACKING = '#2474 — hand-written audit sites, per module';
 
 export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
-  'packages/modules/addresses/src/backend/services/address-service.ts:#audit': TRACKING,
-  'packages/modules/addresses/src/backend/services/address-service.ts:createAddress': TRACKING,
-  'packages/modules/addresses/src/backend/services/address-service.ts:deleteAddress': TRACKING,
-  'packages/modules/addresses/src/backend/services/address-service.ts:updateAddress': TRACKING,
   'packages/modules/admin_users/src/backend/services/admin-user-service.ts:#audit': TRACKING,
   'packages/modules/admin_users/src/backend/services/admin-user-service.ts:resetPassword': TRACKING,
   'packages/modules/admin_users/src/backend/services/admin-user-service.ts:restoreFromCli': TRACKING,
