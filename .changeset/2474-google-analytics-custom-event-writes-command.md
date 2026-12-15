@@ -1,0 +1,5 @@
+---
+"@endora-commerce/mod-google-analytics": patch
+---
+
+A GA custom event write runs as a Command: `POST /api/v1/admin/google-analytics/custom-events` as `google_analytics.custom_event.created`, `PATCH /api/v1/admin/google-analytics/custom-events/:id` as `google_analytics.custom_event.updated` and `DELETE /api/v1/admin/google-analytics/custom-events/:id` as `google_analytics.custom_event.deleted`. The write and its one audit-log entry commit together, and the entry names the operator the Command Bus resolves from the request. The action names, the object and the recorded state are unchanged; a refused write (an unknown event, a stale version, an unknown sales channel) writes and records nothing, as before. `GaCustomEventsService` takes the Command Bus as its third constructor argument, in place of the audit writer, and its `create`, `update` and `remove` no longer take an audit context; the module no longer resolves `auditLogService` or `adminAuditActorResolver` from the container, and resolves `commandBus` instead.

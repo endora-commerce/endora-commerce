@@ -12,7 +12,8 @@
  * it equal to {@link ORGANIZATION_TAB_IDS}, so a tab added here changes the declaration in the same
  * merge request (FR-024).
  *
- * **Overview**: status, address, hierarchy, custom fields. **Members & roles**. **Commerce**:
+ * **Overview**: status, the `organization.detail.overview` panels, address, hierarchy, custom
+ * fields. **Members & roles**. **Commerce**:
  * channels, ordering rules, price lists and the `organization.detail.after` panels. **Tax**: the
  * tax identity, its corrections and the VAT validation. **Sales**: the sales representatives and
  * the `organization.detail.sales` panels, offered only while one of them has something to show.

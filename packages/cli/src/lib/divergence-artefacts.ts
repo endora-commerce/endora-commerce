@@ -596,24 +596,6 @@ export const INSTANCE_BOUNDARY_NOTES: ReadonlyArray<{
       'this deployment actually runs; it is not the module’s source tree, and a name reachable ' +
       'only from a layer the package does not publish is in no owner map',
   },
-  {
-    seam: 'the module that declares a hooked action hookable',
-    why:
-      'a `command-hook` entry names the action it hooks, and this repository attributes it to ' +
-      'the module whose manifest declares the action. An instance reads no module manifest — ' +
-      'that would execute an installed package’s code at generate time — so the owner is shown ' +
-      'as a composition root’s; the composition itself refuses a hook on an action no installed ' +
-      'module declares, at boot',
-  },
-  {
-    seam: 'the module that owns an overridden field set',
-    why:
-      'a `form-override` or `form-override-grant` entry names the field set it changes, and this ' +
-      'repository attributes it to the module whose manifest declares the field set. An instance ' +
-      'reads no module manifest here, for the reason above, so the owner is shown as a composition ' +
-      'root’s; the composition itself refuses an override of a field no installed module declares, ' +
-      'at boot (`unknown-field`)',
-  },
 ];
 
 /** One installed package this run could not read, named rather than skipped. */
@@ -890,9 +872,82 @@ export interface DeclarationLiterals {
    * Read since WP-D (issue #2020): until then this reader dropped the field,
    * and a grant was in no report.
    */
-  readonly formOverrideGrants?: Readonly<
-    Record<string, ReadonlyArray<{ readonly moduleId: string; readonly packageName: string; readonly reason: string }>>
-  >;
+  readonly formOverrideGrants?: GrantTable;
+  /**
+   * `specs/188-policy-points/` FR-016 (D-295 item 5) — policy point id → the
+   * installed packages granted to take part in it; absent when the file does
+   * not write it. Read since issue #2549: until then this reader dropped the
+   * field, so an instance's report recorded no grant and could never say one
+   * named a core module.
+   */
+  readonly policyParticipantGrants?: GrantTable;
+}
+
+/** A deployment's grants to installed packages, keyed by the subject granted — a field set or a policy point. */
+export type GrantTable = Readonly<
+  Record<string, ReadonlyArray<{ readonly moduleId: string; readonly packageName: string; readonly reason: string }>>
+>;
+
+/**
+ * One grant table of the declaration — `formOverrideGrants` or
+ * `policyParticipantGrants`, which share a shape: subject → a literal array of
+ * `{ moduleId, packageName, reason }`. `undefined` when the file does not write
+ * the field or grants nothing readable; every part it cannot read as literals
+ * is named in `unresolved`, never read as no grant.
+ */
+function grantTableIn(
+  fields: ReadonlyMap<string, ts.Expression>,
+  field: 'formOverrideGrants' | 'policyParticipantGrants',
+  unresolved: string[],
+): GrantTable | undefined {
+  const declared = fields.get(field);
+  if (declared === undefined) return undefined;
+  if (!ts.isObjectLiteralExpression(declared)) {
+    unresolved.push(`${field} (not an object literal)`);
+    return undefined;
+  }
+  const read: Record<string, Array<{ moduleId: string; packageName: string; reason: string }>> = {};
+  for (const property of declared.properties) {
+    if (!ts.isPropertyAssignment(property)) {
+      unresolved.push(`${field} (a property whose value is not written in place)`);
+      continue;
+    }
+    const subject = propertyNameOf(property.name);
+    const value = unwrap(property.initializer);
+    const grants: Array<{ moduleId: string; packageName: string; reason: string }> = [];
+    let readable = subject !== null && ts.isArrayLiteralExpression(value);
+    if (readable && ts.isArrayLiteralExpression(value)) {
+      for (const element of value.elements) {
+        const entry = unwrap(element);
+        if (!ts.isObjectLiteralExpression(entry)) {
+          readable = false;
+          break;
+        }
+        let moduleId: string | null = null;
+        let packageName: string | null = null;
+        let reason: string | null = null;
+        for (const property of entry.properties) {
+          if (!ts.isPropertyAssignment(property)) continue;
+          const name = propertyNameOf(property.name);
+          const text = stringLiteralOf(unwrap(property.initializer));
+          if (name === 'moduleId') moduleId = text;
+          if (name === 'packageName') packageName = text;
+          if (name === 'reason') reason = text;
+        }
+        if (moduleId === null || packageName === null || reason === null) {
+          readable = false;
+          break;
+        }
+        grants.push({ moduleId, packageName, reason });
+      }
+    }
+    if (!readable) {
+      unresolved.push(`${field}.${subject ?? '<computed>'} (not a literal array of grants)`);
+      continue;
+    }
+    read[subject!] = grants;
+  }
+  return Object.keys(read).length > 0 ? read : undefined;
 }
 
 /** The empty declaration — what a deployment that has declared nothing says. */
@@ -1102,56 +1157,8 @@ export function readDivergenceDeclaration(source: string, file: string): Declara
     }
   }
 
-  let formOverrideGrants: Record<string, Array<{ moduleId: string; packageName: string; reason: string }>> | undefined;
-  const declaredGrants = fields.get('formOverrideGrants');
-  if (declaredGrants !== undefined) {
-    if (!ts.isObjectLiteralExpression(declaredGrants)) {
-      unresolved.push('formOverrideGrants (not an object literal)');
-    } else {
-      const read: Record<string, Array<{ moduleId: string; packageName: string; reason: string }>> = {};
-      for (const property of declaredGrants.properties) {
-        if (!ts.isPropertyAssignment(property)) {
-          unresolved.push('formOverrideGrants (a property whose value is not written in place)');
-          continue;
-        }
-        const fieldSet = propertyNameOf(property.name);
-        const value = unwrap(property.initializer);
-        const grants: Array<{ moduleId: string; packageName: string; reason: string }> = [];
-        let readable = fieldSet !== null && ts.isArrayLiteralExpression(value);
-        if (readable && ts.isArrayLiteralExpression(value)) {
-          for (const element of value.elements) {
-            const entry = unwrap(element);
-            if (!ts.isObjectLiteralExpression(entry)) {
-              readable = false;
-              break;
-            }
-            let moduleId: string | null = null;
-            let packageName: string | null = null;
-            let reason: string | null = null;
-            for (const field of entry.properties) {
-              if (!ts.isPropertyAssignment(field)) continue;
-              const name = propertyNameOf(field.name);
-              const text = stringLiteralOf(unwrap(field.initializer));
-              if (name === 'moduleId') moduleId = text;
-              if (name === 'packageName') packageName = text;
-              if (name === 'reason') reason = text;
-            }
-            if (moduleId === null || packageName === null || reason === null) {
-              readable = false;
-              break;
-            }
-            grants.push({ moduleId, packageName, reason });
-          }
-        }
-        if (!readable) {
-          unresolved.push(`formOverrideGrants.${fieldSet ?? '<computed>'} (not a literal array of grants)`);
-          continue;
-        }
-        read[fieldSet!] = grants;
-      }
-      if (Object.keys(read).length > 0) formOverrideGrants = read;
-    }
-  }
+  const formOverrideGrants = grantTableIn(fields, 'formOverrideGrants', unresolved);
+  const policyParticipantGrants = grantTableIn(fields, 'policyParticipantGrants', unresolved);
 
   return {
     declaration: {
@@ -1160,6 +1167,7 @@ export function readDivergenceDeclaration(source: string, file: string): Declara
       reasons,
       ...(commandMiddlewareOrder === undefined ? {} : { commandMiddlewareOrder }),
       ...(formOverrideGrants === undefined ? {} : { formOverrideGrants }),
+      ...(policyParticipantGrants === undefined ? {} : { policyParticipantGrants }),
     },
     unresolved,
   };

@@ -168,6 +168,15 @@ language. The back-in-stock e-mail passes the channel and language the subscript
 each variable's declared sample value (and any unsaved draft content), returning
 `{ subject, html, text }`. The admin opens the HTML in a new tab.
 
+The order labels — the column headers of an order summary, the totals lines and the address
+tax ID — come from the `core` messages on the **Translations** screen, in the language of the
+message, so a German message shows German labels once German is enabled and translated. A sent
+message uses the wording of its sales channel. The editor's **Preview email**, and the hint an
+order block shows on the canvas, use the language being edited and the wording set for all
+channels only: a wording changed for one sales channel shows in the messages sent on that
+channel, not in the editor's preview. While those messages load, or when they cannot be read,
+the preview shows the built-in English or Polish labels.
+
 ## Switching an email off
 
 The module itself is **non-deactivatable**: every deployment sends account

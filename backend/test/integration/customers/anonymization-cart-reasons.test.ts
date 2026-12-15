@@ -21,6 +21,7 @@ import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
 // `dist`, not `src` (feature 146): see `test/helpers/customer-account-ports.ts`.
 import { CustomerAccountReadService } from '../../../../packages/modules/customer_accounts/dist/backend/services/customer-account-ports.js';
 import { AddressService } from '../../../../packages/modules/addresses/src/backend/services/address-service.js';
+import { addressesTestCommandBus } from '../../helpers/addresses-command-bus.js';
 import { createAddressServicePort } from '../../../../packages/modules/addresses/src/backend/services/address-ports.js';
 import { PersonalOrganizationService } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-service.js';
 // `specs/193-admin-form-extensions/` D-300.34 — the provisioning's body on a test's `em`; module-local, never exported.
@@ -150,7 +151,7 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
     audit = new AuditLogService(() => em);
     cartAudit = new CartAuditService(() => em, audit);
     carts = new CartAnonymizationService(() => em, audit);
-    addresses = createAddressServicePort(() => new AddressService(() => em, undefined, audit));
+    addresses = createAddressServicePort(() => new AddressService(() => em, undefined, addressesTestCommandBus(() => em, audit), audit));
     // `specs/193-admin-form-extensions/` D-300.31 — the repair and the detach run `organization.personal.provision` on the bus.
     personalOrgs = new PersonalOrganizationService(() => em, customerAccountPortsFor(() => em), audit, undefined, transactionBoundCommandBus(() => em, audit, new EventBus()));
     anonymizedEvents = [];

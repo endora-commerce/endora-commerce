@@ -32,8 +32,10 @@ import type { ScopedValuesData } from './product-scoped-values.js';
 import type { ScopedWriteOp } from './scoped-write-encoding.js';
 
 import { KnownIconNameSchema } from './admin-actions.js';
+import { SurfaceSettingConditionSchema } from './settings.js';
 import { blockNameRe } from './cms.js';
 import type { InvoiceKind } from './invoices.js';
+import type { OrganizationStatus } from './organizations.js';
 import type { ShipmentStatus } from './shipping-methods.js';
 import type { AdminFieldBehaviour, AdminFieldContribution, AdminInputControlContribution } from './admin-forms.js';
 
@@ -381,6 +383,26 @@ export const AdminZoneNameSchema = z.enum([
    * `organization.detail.sales` (issue #1452, UX audit DS-20).
    */
   'organization.detail.after',
+  /**
+   * The stack of panels on the organization detail's Overview tab, directly
+   * under the host's moderation panel (issue #2550).
+   *
+   * Mounted **once** per organization, on `organization.detail.after`'s terms:
+   * every contribution is a **section** of the tab's card (the zone's default
+   * `chrome="section"`), and an empty zone renders nothing at all, so the tab is
+   * identical to one without the member. Props:
+   * {@link OrganizationDetailOverviewZoneProps} — the id and the page's save
+   * session, plus the organization's current `status`, so a panel about a
+   * registration under review can render only while it is
+   * `pending_verification`. The status is the page's: after a moderation
+   * decision the host re-reads the organization and the zone renders again
+   * with the new one.
+   *
+   * A panel that calls `useSaveParticipant` with the session joins the page's
+   * one Save, and the host marks the Overview tab while it holds a change.
+   * `organizations` names no contributor and gains no edge.
+   */
+  'organization.detail.overview',
   /**
    * The **body** of the organization detail's Sales tab, after the host's own
    * sales-rep section.
@@ -1344,6 +1366,21 @@ export interface OrganizationDetailZoneProps {
 }
 
 /**
+ * A zone mounted once on an organization detail's Overview tab, under the
+ * moderation panel (`organization.detail.overview`, issue #2550).
+ *
+ * {@link OrganizationDetailZoneProps} plus the organization's current status:
+ * the one fact a panel there needs to decide whether it has anything to say —
+ * a contribution about a registration under review renders only while the
+ * status is `pending_verification`. The host passes the status it shows, so
+ * after a moderation decision the panel renders again with the new one.
+ */
+export interface OrganizationDetailOverviewZoneProps extends OrganizationDetailZoneProps {
+  /** The organization's current status, as the page shows it. */
+  readonly status: OrganizationStatus;
+}
+
+/**
  * A zone mounted once as the body of an organization detail's Sales tab.
  *
  * The organization's id and nothing else. Not {@link OrganizationDetailZoneProps}:
@@ -1625,6 +1662,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'product.editor.tabs': ProductEditorTabZoneProps;
   'sales_channel.editor.after': SalesChannelEditorZoneProps;
   'organization.detail.after': OrganizationDetailZoneProps;
+  'organization.detail.overview': OrganizationDetailOverviewZoneProps;
   'organization.detail.sales': OrganizationDetailSalesZoneProps;
   'organization.detail.tabs': OrganizationDetailZoneProps;
   'customer.detail.after': CustomerDetailZoneProps;
@@ -1708,6 +1746,12 @@ export const AdminNavDeclarationSchema = z.object({
   /** Order within the section. Ties are broken by module id, so it is stable. */
   weight: z.number().int(),
   requiredPermission: PermissionRequirementSchema.optional(),
+  /**
+   * `specs/209-quote-led-crm/` R-11 — shown only while the surface flag `code` equals `equals`; a
+   * flag the session does not carry reads as its declared default, `false` (`surfaceConditionHolds`).
+   * The flag must be a boolean setting declared `surfaceFlag: true` (`whenSetting-undeclared`).
+   */
+  whenSetting: SurfaceSettingConditionSchema.optional(),
 });
 
 /**
@@ -1822,8 +1866,45 @@ export const AdminZoneContributionSchema = z.object({
     .optional(),
   /** The tab this contribution adds — on a record-tab zone, and only there. */
   tab: RecordTabDeclarationSchema.optional(),
+  /**
+   * `specs/209-quote-led-crm/` R-11 — shown only while the surface flag `code` equals `equals`,
+   * decided with presence and permission before any chunk is touched; a flag the session does not
+   * carry reads as its declared default, `false` (`surfaceConditionHolds`).
+   */
+  whenSetting: SurfaceSettingConditionSchema.optional(),
+  /**
+   * `specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT17 — this contribution adds
+   * no tab of its own: it draws, in its record-tab zone's strip, the visible tabs of the
+   * record-tab zone `from`, with props its `resolve` chunk derives from this zone's. Declared with
+   * the kit's `recordTabForward()`. One level: a forward of a forward is ignored.
+   */
+  forward: z.object({ from: z.enum(RECORD_TAB_ZONE_NAMES) }).strict().optional(),
 }).superRefine((contribution, context) => {
   const tabZone = isRecordTabZoneName(contribution.zone);
+  if (contribution.forward !== undefined) {
+    if (!tabZone) {
+      context.addIssue({
+        code: 'custom',
+        path: ['forward'],
+        message: `'${contribution.zone}' is not a record-tab zone; only a record-tab zone forwards tabs`,
+      });
+    }
+    if (contribution.forward.from === contribution.zone) {
+      context.addIssue({
+        code: 'custom',
+        path: ['forward', 'from'],
+        message: `A forward of '${contribution.zone}' cannot draw its own zone's tabs`,
+      });
+    }
+    if (contribution.tab !== undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['tab'],
+        message: 'A forward draws the tabs of the zone it forwards from and declares no tab of its own',
+      });
+    }
+    return;
+  }
   if (tabZone && contribution.tab === undefined) {
     context.addIssue({
       code: 'custom',
@@ -1923,7 +2004,28 @@ export type AdminNavDeclaration = z.infer<typeof AdminNavDeclarationSchema>;
  */
 export type AdminCountFactory = () => Promise<{ readonly default: unknown }>;
 
-/** A contribution a module makes into a zone another module's screen renders. */
+/**
+ * A lazily-loaded availability probe for a record tab (`specs/197-universal-record-tabs/contracts/record-tab-hosts.md`
+ * RT16). Structural, on {@link AdminComponentFactory}'s terms: the kit's `recordTabComponent()`
+ * constrains the default export to `(props: AdminZoneProps<Z>, signal: AbortSignal) => Promise<boolean>`.
+ */
+export type AdminAvailabilityFactory = () => Promise<{ readonly default: unknown }>;
+
+/**
+ * A lazily-loaded props resolver for a record-tab forward (RT17). Structural: the kit's
+ * `recordTabForward()` constrains the default export to
+ * `(props: AdminZoneProps<To>, signal: AbortSignal) => Promise<AdminZoneProps<From> | null>`.
+ */
+export type AdminForwardResolverFactory = () => Promise<{ readonly default: unknown }>;
+
+/**
+ * A contribution a module makes into a zone another module's screen renders.
+ *
+ * One shape for a panel, a record tab and a record-tab forward (RT17), so a reader of `component`
+ * written before forwards existed keeps compiling: a forward's `component` is a factory that
+ * rejects, and the kit never calls it — it draws the tabs of `forward.from` with the props
+ * `resolve` derives instead.
+ */
 export interface AdminZoneContribution extends z.infer<typeof AdminZoneContributionSchema> {
   readonly component: AdminComponentFactory;
   /**
@@ -1932,6 +2034,14 @@ export interface AdminZoneContribution extends z.infer<typeof AdminZoneContribut
    * permission, so a tab nobody may see downloads nothing (091 FR-013).
    */
   readonly count?: AdminCountFactory;
+  /**
+   * RT16 — whether the tab is drawn for this record, for a contribution to a record-tab zone: a
+   * chunk imported only for a tab that passed presence, permission, `whenSetting` and `match`,
+   * run once per props value; the tab is drawn only after it answers `true`.
+   */
+  readonly available?: AdminAvailabilityFactory;
+  /** RT17 — a forward's props resolver; present exactly when `forward` is. */
+  readonly resolve?: AdminForwardResolverFactory;
 }
 
 /**

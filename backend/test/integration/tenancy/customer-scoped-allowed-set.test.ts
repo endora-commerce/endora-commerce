@@ -246,6 +246,38 @@ describe('@CustomerScoped surfaces honour the sales-rep assignment scope', () =>
     expect(asRep.body).toContain(`history probe own ${stamp}`);
   });
 
+  it('answers the detail of a cart outside the scope exactly as an unknown cart, serving none of its lines, and serves its lines inside it (#2537)', async () => {
+    // One line on each side, so "refused" cannot pass on an empty cart and
+    // "served" has a line of the cart's own to carry.
+    const lines: Record<'own' | 'foreign', string> = { own: randomUUID(), foreign: randomUUID() };
+    for (const key of ['own', 'foreign'] as const) {
+      await h.em().getConnection().execute(
+        `insert into "cart_items" (id, cart_id, product_id, quantity, unit_price, currency, created_at, updated_at)
+         values (?, ?, ?, 1, 10, 'PLN', now(), now())`,
+        [lines[key], carts[`${key}-read`], randomUUID()],
+      );
+    }
+    const detail = (id: string, session: string) =>
+      h.app.inject({ method: 'GET', url: `/api/v1/admin/carts/${id}`, cookies: { b2b_session: session } });
+    const errorOf = (res: { json: () => unknown }) => {
+      const { requestId: _requestId, ...rest } = (res.json() as { error: Record<string, unknown> }).error;
+      return rest;
+    };
+
+    const foreign = await detail(carts['foreign-read']!, repCookie);
+    const unknown = await detail(randomUUID(), repCookie);
+    expect(unknown.statusCode).toBe(404);
+    expect(foreign.statusCode).toBe(404);
+    expect(errorOf(foreign)).toEqual(errorOf(unknown));
+    expect(foreign.body).not.toContain(lines.foreign);
+
+    const own = await detail(carts['own-read']!, repCookie);
+    expect(own.statusCode, own.body).toBe(200);
+    expect((own.json() as { data: { items: Array<{ id: string }> } }).data.items.map((item) => item.id)).toEqual([
+      lines.own,
+    ]);
+  });
+
   it('refuses rejecting a cart outside the scope, writing nothing', async () => {
     const refused = await h.app.inject({
       method: 'POST',

@@ -70,7 +70,8 @@ export function MessagesTab(props: OpportunityTabProps): ReactNode {
       orderStatusLabel={orderStatusLabel}
       onEntries={onEntries}
       copy={{
-        title: t('opportunity.tabs.messages'),
+        // On the quote page these are told apart from the customer's quote messages (R-13).
+        title: props.host === 'quote' ? t('quoteTabs.messages') : t('opportunity.tabs.messages'),
         empty: t('comments.messages.empty'),
         hint: t('comments.messages.hint'),
         composerLabel: t('comments.messages.composer.label'),

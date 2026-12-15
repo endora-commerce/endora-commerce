@@ -1,9 +1,22 @@
 import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
-import { GlobalEntity } from '@endora-commerce/platform/tenancy';
+import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 
-@GlobalEntity()
+/**
+ * A line of a placed order.
+ *
+ * Classified `@TransitivelyScoped('Order', 'orderId')` (issue #2537): a line
+ * has no tenant column and belongs to exactly one `@OrgScoped` order. The
+ * classification attaches no query filter, so every request-driven read loads
+ * the order through its scoped read first (`OrderService.getById` for a buyer,
+ * the tenant-filtered `Order` load of the admin routes, `findById` for a port
+ * caller) and reads lines by that order's id only. The one read that does not is
+ * `catalog`'s product-deletion guard, which counts lines naming a product
+ * across every tenant by design: a product is global, and the guard answers
+ * only whether any line names it.
+ */
+@TransitivelyScoped('Order', 'orderId')
 @Entity({ tableName: 'order_items' })
 export class OrderItem {
   [OptionalProps]?:

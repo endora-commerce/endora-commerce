@@ -1861,7 +1861,7 @@ open tab (`?tab=members`, `commerce`, `tax`, `sales`), so a link can open one di
 
 | Tab | What it holds |
 | --- | --- |
-| **Overview** | Moderation (the status and the actions it allows), the registered address, the hierarchy, custom fields |
+| **Overview** | Moderation (the status and the actions it allows), the panels other modules add under it, the registered address, the hierarchy, custom fields |
 | **Members & roles** | The members, **Add member**, and the roles |
 | **Commerce** | Sales channels, order-confirmation e-mails, restrictions, fulfilment strategy, the price books that apply, and the panels other modules add (price display mode, ordering defaults, payers, price negotiation) |
 | **Tax** | The tax ID and VAT status with **Change tax ID…**, **Change VAT status…** or, for a personal organization, **Convert to company…**; then VAT validation |
@@ -1871,6 +1871,13 @@ For module authors: the Commerce tab's panels are the admin zone `organization.d
 the Sales tab's are `organization.detail.sales`, which hands a contribution `{ organizationId }`
 and no save session — the Sales tab is not part of the screen's one Save. Contributions to
 `organization.detail.after` keep working unchanged.
+
+The Overview tab has a zone of its own, `organization.detail.overview`, directly under the
+moderation panel. It hands a contribution `{ organizationId, saveSession, status }`: `status` is
+the organization's current status, so a panel can show itself only while the organization is
+`pending_verification`, and after a moderation decision it receives the new status. A panel that
+edits something joins the screen's one Save through `saveSession`, and its unsaved changes mark
+the Overview tab. Without a contribution the tab looks as it does without the zone.
 
 Other modules may also add whole tabs to this screen, after **Sales**, through the record-tab
 zone `organization.detail.tabs`, which hands a contribution `{ organizationId, saveSession }`: a
