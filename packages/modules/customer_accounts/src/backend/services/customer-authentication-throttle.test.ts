@@ -273,6 +273,19 @@ describe('CustomerAuthenticationThrottle — refusals and reports', () => {
     ]);
   });
 
+  it('records no address on the customer audit row, and keeps it in the log line (issue #2502)', async () => {
+    const h = harness({ fail: [60_000, 1] });
+    // A caller that slips an address through structurally, as the second
+    // factor's routes do: the entry is customer-caused and carries none.
+    await h.throttle.verify(
+      { factor: 'password', account: 'buyer@example.test', ip: '203.0.113.9' } as never,
+      async () => ({ ok: false, customerAccountId: 'c-1' }),
+    );
+    expect(h.audits()).toHaveLength(1);
+    expect(h.audits()[0]).not.toHaveProperty('ipAddress');
+    expect(h.warnings()[0]).toMatchObject({ customerAccountId: 'c-1', ip: '203.0.113.9' });
+  });
+
   it('only logs a delay for an address that belongs to nobody', async () => {
     const h = harness({ fail: [60_000, 1] });
     await h.throttle.verify(

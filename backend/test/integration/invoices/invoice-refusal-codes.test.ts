@@ -12,6 +12,7 @@ import { ADMIN_COOKIE, seedInvoiceableOrder, setSellerSettings } from './helpers
 // value-imports this module's entities, and a second copy from `src` is refused
 // at ORM init.
 import { CorrectiveInvoiceProvider } from '../../../../packages/modules/invoices/dist/backend/services/corrective-invoice.js';
+import { invoicesTestCommandBus } from '../../helpers/invoices-command-bus.js';
 import {
   InvoiceNumberGenerator,
   createSettingsPatternResolver,
@@ -76,6 +77,7 @@ describe('invoice refusals carry their own code and sentence (issue #633)', () =
     provider = new CorrectiveInvoiceProvider(
       h.em,
       () => new InvoiceNumberGenerator(createSettingsPatternResolver(h.settings.settingsService)),
+      invoicesTestCommandBus(h),
     );
   }, 60_000);
 

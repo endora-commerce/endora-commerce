@@ -5,9 +5,9 @@
  * codes, ids and counts, never a buyer's name, tax id or address, a line's name, an amount
  * or the Organization anchor.
  *
- * Issuance and correction hand their entry to the module's audit recorder directly (FR-035);
- * the merge batch runs through the real `CommandBus`. Each records into a recording port over
- * an in-memory entity manager, seeded with sentinels in every value-bearing field.
+ * Issuance, correction (issue #2474) and the merge batch each run through the real
+ * `CommandBus`, which records into a recording port over an in-memory entity manager, seeded
+ * with sentinels in every value-bearing field.
  */
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
@@ -50,16 +50,20 @@ function expectClassifiedKeys(entries: readonly AuditStateCarrier[]): void {
   for (const key of keys) expect(INVOICES_AUDIT_KEYS.has(key), key).toBe(true);
 }
 
-function recordingAudit() {
-  const entries: Array<{ action: string; stateAfter?: Record<string, unknown> | null }> = [];
-  return {
-    entries,
-    recorder: {
-      record: async (input: { action: string; stateAfter?: Record<string, unknown> | null }) => {
+/** The real `CommandBus` over `em`, and every entry it records. */
+function recordingBus(em: unknown) {
+  const entries: RecordAuditInput[] = [];
+  const bus = new CommandBus(
+    { em: { fork: () => em } } as never,
+    {
+      recordWithin: (_em: unknown, input: RecordAuditInput) => {
         entries.push(structuredClone(input));
+        return input as never;
       },
-    },
-  };
+    } as never,
+    new EventBus(),
+  );
+  return { entries, bus };
 }
 
 describe('invoices audit state carries names, never values (#470)', () => {
@@ -117,7 +121,7 @@ describe('invoices audit state carries names, never values (#470)', () => {
       taxRate: '0',
       lineTotal: '470470.47',
     } as unknown as OrderItemRecord;
-    const audit = recordingAudit();
+    const audit = recordingBus(em);
     const service = new InvoiceService(
       () => em,
       { findById: async () => order, listItems: async () => [item] } as unknown as OrderReadPort,
@@ -133,7 +137,7 @@ describe('invoices audit state carries names, never values (#470)', () => {
           country: 'PL',
         }),
       } as unknown as ConstructorParameters<typeof InvoiceService>[3],
-      audit.recorder,
+      audit.bus,
     );
 
     await withSystemScope('invoices audit sentinel test', () => service.issue('ord-470', 'invoice'));
@@ -213,17 +217,17 @@ describe('invoices audit state carries names, never values (#470)', () => {
       flush: async () => undefined,
       transactional: async <T>(cb: (tx: unknown) => Promise<T>) => cb(em),
     };
-    const audit = recordingAudit();
-    const provider = new CorrectiveInvoiceProvider(() => em as unknown as EntityManager, undefined, audit.recorder);
+    const audit = recordingBus(em);
+    const provider = new CorrectiveInvoiceProvider(() => em as unknown as EntityManager, undefined, audit.bus);
 
-    const result = await provider.createCorrection({
+    const result = await withSystemScope('invoices audit sentinel test', () => provider.createCorrection({
       orderId: 'ord-470',
       lines: [{ orderItemId: 'A', productName: 'S470-PRODUCT', quantity: 1, amount: 4704.7, basis: 'price_reduction' }],
       charges: { delivery: 470.47 },
       total: 4704.7 + 470.47,
       currency: 'PLN',
       caseReference: 'S470-CASE',
-    });
+    }));
 
     expect(result.issued).toBe(true);
     expectNoAuditValues(audit.entries, SENTINELS);

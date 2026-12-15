@@ -42,6 +42,7 @@ import { OrderStatusGraphService } from '../../../../packages/modules/orders/dis
 import { InvoiceEmailDispatcher } from '../../../../packages/modules/invoices/dist/backend/services/invoice-email-dispatch.js';
 
 import { InvoiceService } from '../../../../packages/modules/invoices/dist/backend/services/invoice-service.js';
+import { invoicesTestCommandBus } from '../../helpers/invoices-command-bus.js';
 
 
 import {
@@ -101,6 +102,7 @@ audit);
       orderReadPort,
       new InvoiceNumberGenerator(createSettingsPatternResolver(h.settings.settingsService)),
       new SellerSettingsResolver(h.settings.settingsService),
+      invoicesTestCommandBus(h),
     );
     dispatcher = new InvoiceEmailDispatcher({
       orderReadPort,
@@ -170,6 +172,7 @@ audit);
         new OrderReadService(h.em, h.container.resolve<OrganizationPermissionPort>('organizationPermissionPort'), () => new OrderStatusGraphService(h.em)),
         new InvoiceNumberGenerator(createSettingsPatternResolver(h.settings.settingsService)),
         new SellerSettingsResolver(h.settings.settingsService),
+        invoicesTestCommandBus(h),
       ),
       // `specs/152-compare-pdf-template/` — the real document-template engine,
       // the same one the download renders through (owner answer N1).

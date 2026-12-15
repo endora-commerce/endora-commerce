@@ -94,6 +94,7 @@ const NOT_A_FIELD_SET_WRITE: Readonly<Record<string, string>> = {
   'customer_account.promote_organization_admin': 'writes organizationRoleId',
   'customer_account.remove_member': 'soft-deletes the membership (deletedAt)',
   'customer_account.organization.change': 'writes organizationId and organizationRoleId (the membership move)',
+  'customer_account.password_reset_requested': 'writes a password-reset token, not the account (issue #2474)',
   'customer_group.upsert': 'a customer group, not an account',
   'customer_group.delete': 'a customer group, not an account',
 };

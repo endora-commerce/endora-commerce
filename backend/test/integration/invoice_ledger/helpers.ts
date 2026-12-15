@@ -5,6 +5,7 @@ import {
 import { InvoiceLedgerDelivery } from '../../helpers/package-entities.js';
 import type { InvoiceLedgerDelivery as InvoiceLedgerDeliveryRow } from '../../../../packages/modules/invoice_ledger/src/backend/entities/invoice-ledger-delivery.entity.js';
 import { CorrectiveInvoiceProvider } from '../../../../packages/modules/invoices/dist/backend/services/corrective-invoice.js';
+import { invoicesTestCommandBus } from '../../helpers/invoices-command-bus.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { setSellerSettings } from '../invoices/helpers.js';
@@ -55,7 +56,7 @@ export async function issueCorrection(
   const provider = new CorrectiveInvoiceProvider(
     h.em,
     () => h.invoices.numberGenerator,
-    h.auditLogService,
+    invoicesTestCommandBus(h),
     h.eventBus,
     {
       numberingModeFor: async (salesChannelId) =>

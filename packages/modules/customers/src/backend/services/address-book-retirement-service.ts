@@ -363,8 +363,8 @@ export class AddressBookRetirementService {
         const decision = decisions.get(row.id);
         // A row that arrived after the first phase waits for the next run.
         if (decision === undefined) continue;
-        // command-coverage-ignore: a system-initiated, one-time move run by a
-        // worker, audited below with the null actor that fact deserves.
+        // A system-initiated, one-time move run by a worker, audited below with
+        // the null actor that fact deserves (see `#audit`).
         if (decision.kind === 'refuse') {
           row.mergeRefusal = decision.code;
           this.#audit(em, 'customer_address.merge_refused', row, { mergeRefusal: decision.code });
@@ -395,8 +395,8 @@ export class AddressBookRetirementService {
       const rows = await this.#pendingRows(em, customerAccountId);
       const now = new Date();
       for (const row of rows) {
-        // command-coverage-ignore: a system-initiated, one-time erasure run by a
-        // worker (OD-9), audited below with a null actor and no personal data.
+        // A system-initiated, one-time erasure run by a worker (OD-9), audited
+        // below with a null actor and no personal data (see `#audit`).
         row.recipientName = ERASED;
         row.street = ERASED;
         row.city = ERASED;
@@ -413,6 +413,10 @@ export class AddressBookRetirementService {
   }
 
   #audit(em: EntityManager, action: string, row: CustomerAddress, stateAfter: Record<string, unknown>): void {
+    // command-coverage-ignore: system-initiated, no operator — the release-1
+    // retirement job's one-time move and erasure, run by a worker with no
+    // Command in scope; each row is recorded with a null actor, in the write's
+    // own transaction, and the erasure's with no personal data (OD-9).
     this.deps.auditLog.recordWithin(em, {
       actorAdminUserId: null,
       action,
