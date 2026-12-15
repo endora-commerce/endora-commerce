@@ -11,7 +11,6 @@ import {
   makeDeleteWebhookCommand,
   makeUpdateWebhookCommand,
   type WebhookChange,
-  type WebhookCommandDeps,
 } from '../commands/webhook.commands.js';
 
 /**
@@ -126,29 +125,27 @@ export class WebhookService {
   }
 
   /**
-   * Runs `webhook.update`. A malformed or unknown id is refused (404); added
-   * event types are judged deliverable and a changed URL public against the row
-   * the Command reads, so a refusal writes and records nothing.
+   * Runs `webhook.update`. A malformed or unknown id is refused (404) first;
+   * then the change is judged against the stored row — added event types must
+   * be deliverable (422) and a changed target URL public (422) — **before** the
+   * Command runs, so the URL's DNS lookup never holds a transaction open and a
+   * refusal opens no Command, writing and recording nothing. A URL the row
+   * already carries is not judged again. The Command re-reads the row and
+   * refuses a webhook removed in between (404).
    */
   async update(id: string, patch: WebhookChange): Promise<Webhook> {
     if (!isUuidShape(id)) throw notFound();
-    return this.commandBus.run(makeUpdateWebhookCommand(this.#commandDeps(), id, patch));
+    const stored = await this.emFactory().findOne(Webhook, { id });
+    if (!stored) throw notFound();
+    if (patch.eventTypes !== undefined) this.#assertDeliverable(patch.eventTypes, stored.eventTypes);
+    if (patch.url !== undefined && patch.url !== stored.url) await this.#assertDestination(patch.url);
+    return this.commandBus.run(makeUpdateWebhookCommand({ notFound }, id, patch));
   }
 
   /** Runs `webhook.delete`. A malformed or unknown id is refused (404). */
   async remove(id: string): Promise<void> {
     if (!isUuidShape(id)) throw notFound();
-    await this.commandBus.run(makeDeleteWebhookCommand(this.#commandDeps(), id));
-  }
-
-  #commandDeps(): WebhookCommandDeps {
-    return {
-      notFound,
-      assertChangeAllowed: async (change, stored) => {
-        if (change.eventTypes !== undefined) this.#assertDeliverable(change.eventTypes, stored.eventTypes);
-        if (change.url !== undefined && change.url !== stored.url) await this.#assertDestination(change.url);
-      },
-    };
+    await this.commandBus.run(makeDeleteWebhookCommand({ notFound }, id));
   }
 
   /**

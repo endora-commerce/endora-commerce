@@ -24,7 +24,7 @@ export const WEBHOOK_UPDATE_ACTION = 'webhook.update';
 export const WEBHOOK_DELETE_ACTION = 'webhook.delete';
 export const WEBHOOK_OBJECT_TYPE = 'webhook';
 
-/** A subscription as `webhook.create` writes it, already judged deliverable and public. */
+/** A subscription as `webhook.create` writes it, already judged deliverable and public before the Command. */
 export interface WebhookCreateValues {
   name: string;
   url: string;
@@ -44,12 +44,6 @@ export interface WebhookChange {
 export interface WebhookCommandDeps {
   /** Refuses an unknown webhook (404). Thrown inside the Command, so nothing is written or recorded. */
   notFound(): Error;
-  /**
-   * Judges a change against the stored row: event types the change adds must
-   * be deliverable, and a target URL the change alters must be public. A
-   * refusal is thrown inside the Command, so nothing is written or recorded.
-   */
-  assertChangeAllowed(change: WebhookChange, stored: Webhook): Promise<void>;
 }
 
 async function load(em: EntityManager, id: string, deps: WebhookCommandDeps): Promise<Webhook> {
@@ -96,8 +90,10 @@ export function makeCreateWebhookCommand(values: WebhookCreateValues, rowId: str
 /**
  * `webhook.update` — applies a change; an absent member leaves the stored
  * value, and a `null` organization id makes the subscription platform-wide.
- * An unknown webhook and a refused change are refused inside the Command, so a
- * refusal writes and records nothing.
+ * The change arrives already judged (deliverable event types, a public target
+ * URL): that judgement, and the URL's DNS lookup, run before the Command, so no
+ * transaction is held open across a lookup. Inside, only an unknown webhook is
+ * refused, so a refusal writes and records nothing.
  */
 export function makeUpdateWebhookCommand(
   deps: WebhookCommandDeps,
@@ -110,7 +106,6 @@ export function makeUpdateWebhookCommand(
     objectId: id,
     run: async ({ em }) => {
       const row = await load(em, id, deps);
-      await deps.assertChangeAllowed(change, row);
       if (change.name !== undefined) row.name = change.name;
       if (change.url !== undefined) row.url = change.url;
       if (change.eventTypes !== undefined) row.eventTypes = change.eventTypes;
