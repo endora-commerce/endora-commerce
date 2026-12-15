@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * Issue #2557 — the invoice template editor's canvas draws a label the template
  * leaves empty in the language of the tree being edited, and that language is
  * any enabled translation language, not only English or Polish. A German tree
- * reads the German bundle (`de-DE` included, by its primary subtag); a language
+ * reads the German bundle (a regional tag by its primary subtag); a language
  * with no bundle, and a bundle still loading, draw English, as the PDF does.
  */
 
@@ -31,6 +31,7 @@ vi.mock('@endora-commerce/admin-kit/i18n', async (importOriginal) => ({
 const EN = { invoices: { 'pdf.label.seller': 'Seller', 'pdf.label.buyer': 'Buyer' } };
 const PL = { invoices: { 'pdf.label.seller': 'Sprzedawca', 'pdf.label.buyer': 'Nabywca' } };
 const DE = { invoices: { 'pdf.label.seller': 'Verkäufer', 'pdf.label.buyer': 'Käufer' } };
+const NL = { invoices: { 'pdf.label.seller': 'Verkoper', 'pdf.label.buyer': 'Koper' } };
 
 type Modules = {
   config: typeof import('./invoice-puck-config.js');
@@ -42,16 +43,20 @@ let modules: Modules;
 let root: Root | null = null;
 let container: HTMLElement | null = null;
 
-beforeEach(async () => {
-  // The canvas remembers a tree language's bundle for the session; each case
-  // starts a new one, and imports the provider beside it so both share a context.
-  vi.resetModules();
-  getBundles.mockReset();
+// The canvas remembers a tree language's bundle for the session, so each case
+// below draws a tree in a language no other case reads. The modules are imported
+// once: a fresh import per case re-evaluates the editor's whole dependency tree,
+// which outlasts the hook timeout on a loaded runner.
+beforeAll(async () => {
   modules = {
     config: await import('./invoice-puck-config.js'),
     i18n: await import('@endora-commerce/admin-kit/i18n'),
     environment: await import('@endora-commerce/page-builder-core/contributions'),
   };
+}, 60_000);
+
+beforeEach(() => {
+  getBundles.mockReset();
 });
 
 afterEach(() => {
@@ -104,14 +109,14 @@ describe('invoice canvas labels follow any enabled tree language (issue #2557)',
     expect(drawn.textContent).not.toContain('Seller');
   });
 
-  it('a de-DE tree reads the bundle of its primary subtag', async () => {
+  it('a regional tree (nl-BE) reads the bundle of its primary subtag', async () => {
     getBundles.mockImplementation((language: string) =>
-      Promise.resolve({ language, version: 1, bundles: language === 'de' ? DE : EN }),
+      Promise.resolve({ language, version: 1, bundles: language === 'nl' ? NL : EN }),
     );
-    const drawn = await drawParties({ tree: 'de-DE', admin: 'en' });
-    expect(getBundles).toHaveBeenCalledWith('de');
-    expect(getBundles).not.toHaveBeenCalledWith('de-DE');
-    expect(drawn.textContent).toContain('Verkäufer');
+    const drawn = await drawParties({ tree: 'nl-BE', admin: 'en' });
+    expect(getBundles).toHaveBeenCalledWith('nl');
+    expect(getBundles).not.toHaveBeenCalledWith('nl-BE');
+    expect(drawn.textContent).toContain('Verkoper');
   });
 
   it('a language no module ships a bundle for draws English', async () => {
@@ -131,10 +136,10 @@ describe('invoice canvas labels follow any enabled tree language (issue #2557)',
     expect(drawn.textContent).not.toContain('Sprzedawca');
   });
 
-  it('a German tree draws English while its bundle is loading', async () => {
+  it('a Swedish tree draws English while its bundle is loading', async () => {
     getBundles.mockImplementation(() => new Promise(() => undefined));
-    const drawn = await drawParties({ tree: 'de', admin: 'pl' });
-    expect(getBundles).toHaveBeenCalledWith('de');
+    const drawn = await drawParties({ tree: 'sv', admin: 'pl' });
+    expect(getBundles).toHaveBeenCalledWith('sv');
     expect(drawn.textContent).toContain('Seller');
     expect(drawn.textContent).not.toContain('Sprzedawca');
   });
