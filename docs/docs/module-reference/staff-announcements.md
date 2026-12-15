@@ -37,7 +37,9 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 ## Permissions
 
-_None._
+| Code | Label | Also needs |
+| --- | --- | --- |
+| `staff_announcements:manage` | Manage staff announcements and view their read reports | — |
 
 ## Command palette
 

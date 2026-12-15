@@ -11,9 +11,9 @@ const API = '/api/v1/admin/staff-announcements';
 
 /**
  * The management routes (contracts/admin-api.md §1, `staff_announcements:manage`):
- * audience options, create, read, update and publish. Static
- * paths are declared before `/:id`. Filled further by Phases 8
- * (form defaults) and 10 (list, delete, withdraw).
+ * form defaults, audience options, create, read, update and publish. Static
+ * paths are declared before `/:id`. Filled further by Phase 10
+ * (list, delete, withdraw).
  *
  * Registered through `ctx.routes`, so every route answers 503
  * `MODULE_DISABLED` while the module is off (Principle XVII).
@@ -23,6 +23,13 @@ export async function registerStaffAnnouncementsManageRoutes(
   deps: StaffAnnouncementsRouteDeps,
 ): Promise<void> {
   const { requireAdmin, announcements } = deps;
+
+  // US4 AS-1 — the editor pre-fills the switch from the setting (FR-012).
+  app.get(
+    `${API}/form-defaults`,
+    { preHandler: requireAdmin('staff_announcements:manage') },
+    async () => announcements().formDefaults(),
+  );
 
   app.get(
     `${API}/audience-options`,

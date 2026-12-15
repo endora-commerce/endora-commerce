@@ -28,6 +28,7 @@ describe('staff_announcements — management permissions', () => {
   let withManage: Record<string, string>;
 
   const routes = (): Array<{ method: 'GET' | 'POST' | 'PATCH'; url: string; payload?: Record<string, unknown> }> => [
+    { method: 'GET', url: `${API}/form-defaults` },
     { method: 'GET', url: `${API}/audience-options` },
     { method: 'POST', url: API, payload: { title: 'Nope' } },
     { method: 'GET', url: `${API}/${draft.id}` },

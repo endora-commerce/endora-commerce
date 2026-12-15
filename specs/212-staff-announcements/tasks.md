@@ -339,13 +339,13 @@ check rows and totals.
 **Goal**: per-announcement switch pre-filled from the platform default (factory off), locked after
 publish. **Independent test**: one announcement with and one without acknowledgement behave per US2.
 
-- [ ] T044 [P] [US4] Failing integration tests — `backend/test/integration/staff_announcements/acknowledgement-default.test.ts`:
+- [x] T044 [P] [US4] Failing integration tests — `backend/test/integration/staff_announcements/acknowledgement-default.test.ts`:
   US4 AS-1…AS-3 (`GET /form-defaults` = setting, factory `false`; create without the field takes the
   setting; changing the setting leaves existing drafts' values; PATCH of `requiresAcknowledgement` on
   a published announcement 409 `STAFF_ANNOUNCEMENT_NOT_DRAFT`; the setting appears in the generic
   Settings API under group `staff_announcements`).
   Run: `BE test/integration/staff_announcements/acknowledgement-default.test.ts` [PG]
-- [ ] T045 [US4] Read the setting through `settingsReadPort.get(code, null, z.boolean())` in
+- [x] T045 [US4] Read the setting through `settingsReadPort.get(code, null, z.boolean())` in
   `services/announcement-service.ts` (default on create) and add `GET
   /api/v1/admin/staff-announcements/form-defaults` to `src/backend/routes/routes.manage.ts` (before
   `/:id`).
