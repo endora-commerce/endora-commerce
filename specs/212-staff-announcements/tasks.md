@@ -228,15 +228,15 @@ test/integration/admin_notifications/off-state.test.ts`; `BE test/unit/db/migrat
 entry; non-recipients see nothing. **Independent test**: publish to one role; a member sees the bell
 entry, a member of another role does not.
 
-- [ ] T028 [P] [US1] Failing contract tests — `backend/test/contract/staff_announcements/admin-api.test.ts`
+- [x] T028 [P] [US1] Failing contract tests — `backend/test/contract/staff_announcements/admin-api.test.ts`
   (POST create 201 shape, GET detail, PATCH draft with `expectedVersion`, stale version 409
   `STAFF_ANNOUNCEMENT_VERSION_CONFLICT`, `GET /audience-options` shape, publish 200 shape, publish of
   an incomplete draft 422 `STAFF_ANNOUNCEMENT_INCOMPLETE` with `details.fields`).
   Run: `BE test/contract/staff_announcements/admin-api.test.ts` [PG]
-- [ ] T029 [P] [US1] Failing permission tests — `backend/test/contract/staff_announcements/permissions.test.ts`
+- [x] T029 [P] [US1] Failing permission tests — `backend/test/contract/staff_announcements/permissions.test.ts`
   (every management route 403 without `staff_announcements:manage`, 401 signed out; US1 AS-5).
   Run: `BE test/contract/staff_announcements/permissions.test.ts` [PG]
-- [ ] T030 [P] [US1] Failing integration tests — `backend/test/integration/staff_announcements/publish-delivery.test.ts`:
+- [x] T030 [P] [US1] Failing integration tests — `backend/test/integration/staff_announcements/publish-delivery.test.ts`:
   US1 AS-1…AS-4 (role recipient sees unread bell entry with `titleMessage` and `linkPath` in the
   bell API, and `source_module_id = 'staff_announcements'` on the `admin_notifications` row (read
   from the database — the bell payload does not carry it); other role does not; everyone reaches active staff incl. no-role accounts and a
@@ -248,20 +248,20 @@ entry, a member of another role does not.
   publication is not a recipient (no bell entry, 404 on open); one who leaves the role after
   publication stays a recipient, keeps `role_name_at_publication` and still sees and opens it.
   Run: `BE test/integration/staff_announcements/publish-delivery.test.ts` [PG]
-- [ ] T031 [P] [US1] Failing audit sentinel test —
+- [x] T031 [P] [US1] Failing audit sentinel test —
   `packages/modules/staff_announcements/src/backend/commands/announcement-commands.audit.test.ts`
   (create/update/publish through a real `CommandBus` with a recording audit port; title/body
   sentinels absent via `expectNoAuditValues` from `@endora-commerce/test-kit/audit`;
   `changedFields` names `title`/`body`).
   Run: `MOD exec vitest run src/backend/commands/announcement-commands.audit.test.ts`
-- [ ] T032 [US1] Commands `create.command.ts`, `update.command.ts`, `publish.command.ts` in
+- [x] T032 [US1] Commands `create.command.ts`, `update.command.ts`, `publish.command.ts` in
   `packages/modules/staff_announcements/src/backend/commands/` (publish: lock, completeness check,
   role existence via `adminRolePort`, resolve via `domain/audience.ts`, insert recipients, refresh
   audience `label_snapshot`, `recordWithin` per recipient per research R-3, set
   `recipient_count`/`published_*`, `version+1`).
-- [ ] T033 [US1] `services/announcement-service.ts` (create/update/get/publish, audience options,
+- [x] T033 [US1] `services/announcement-service.ts` (create/update/get/publish, audience options,
   live author/publisher names via one `adminUserReadPort.findByIds`).
-- [ ] T034 [US1] Routes in `src/backend/routes/routes.manage.ts`: POST/GET/PATCH, `GET /audience-options`,
+- [x] T034 [US1] Routes in `src/backend/routes/routes.manage.ts`: POST/GET/PATCH, `GET /audience-options`,
   `POST /:id/publish`, all `preHandler: requireAdmin('staff_announcements:manage')`, Zod-validated with
   the contracts schemas; static paths before `/:id`. In the same task declare the permission in
   `src/manifest.ts` (`contracts/module-manifest.md` §1), its label

@@ -53,6 +53,15 @@ export const manifest = defineModuleManifest({
     ],
   },
   activation: { settingCode: 'staff_announcements.enabled', default: false },
+  // One code for the whole management side and the read report (research
+  // R-13): reading or acknowledging one's own announcements needs none (FR-005).
+  permissions: [
+    {
+      code: 'staff_announcements:manage',
+      module: 'staff_announcements',
+      label: 'Manage staff announcements and view their read reports',
+    },
+  ],
   // `STAFF_ANNOUNCEMENT_ERROR_CODES` of the contracts package, spelled as literals
   // because the estate's checks read manifests as source (contracts/admin-api.md).
   errorCodes: [

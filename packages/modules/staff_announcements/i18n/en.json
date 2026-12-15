@@ -1,6 +1,7 @@
 {
   "module.name": "Staff announcements",
   "module.description": "Announcements written in the admin panel to all staff or to roles, delivered to the bell, with read confirmation and a read report.",
+  "adminRoles.permission.staff_announcements:manage": "Manage staff announcements and view their read reports",
   "settingGroups.staff_announcements.name": "Staff announcements",
   "settingLabels.staff_announcements.enabled.name": "Staff announcements enabled",
   "settingLabels.staff_announcements.enabled.description": "Shows staff announcements, My announcements and their bell entries. Switching it off deletes nothing.",

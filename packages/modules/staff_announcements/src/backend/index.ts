@@ -4,6 +4,7 @@ import type {
   AdminRolePort,
   AdminUserReadPort,
 } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
   lazyPort,
   type ModuleContext,
@@ -19,15 +20,18 @@ import type { StaffAnnouncementsRouteDeps } from './routes/deps.js';
 import { registerStaffAnnouncementsInboxRoutes } from './routes/routes.inbox.js';
 import { registerStaffAnnouncementsManageRoutes } from './routes/routes.manage.js';
 import { registerStaffAnnouncementsReportRoutes } from './routes/routes.report.js';
+import { AnnouncementService } from './services/announcement-service.js';
 
 /** The erasure this module's manifest declares in `erasureActions` (FR-010). */
 const ERASE_FOR_ADMIN_USER_ACTION = 'staff_announcement.recipient.erase_for_admin_user';
 
 export interface StaffAnnouncementsCradle {
   readonly emFactory: () => EntityManager;
+  readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
   readonly requireAdminAny: RequireAdminAnyFactory;
   readonly staffAnnouncementsPorts: StaffAnnouncementsPorts;
+  readonly staffAnnouncementService: AnnouncementService;
 }
 
 /**
@@ -53,6 +57,17 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   });
 
+  // --- Services ----------------------------------------------------------
+  // Every write runs as a Command on the bus (Principle XIII).
+  ctx.di.register({
+    staffAnnouncementService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, staffAnnouncementsPorts }: StaffAnnouncementsCradle) =>
+          new AnnouncementService({ emFactory, commandBus, ports: staffAnnouncementsPorts }),
+      )
+      .singleton(),
+  });
+
   // --- Erasure -----------------------------------------------------------
   // The kernel's grant for the declared erasure, closed over by the erasure
   // service (Phase 11) and never registered in the container: the bus runs
@@ -70,6 +85,7 @@ export function registerModule(ctx: ModuleContext): void {
       requireAdmin,
       requireAdminAny,
       ports: staffAnnouncementsPorts,
+      announcements: () => ctx.cradle<StaffAnnouncementsCradle>().staffAnnouncementService,
     };
     await registerStaffAnnouncementsManageRoutes(app, deps);
     await registerStaffAnnouncementsReportRoutes(app, deps);

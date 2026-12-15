@@ -55,4 +55,14 @@ describe('staff_announcements manifest', () => {
   it('declares exactly the contracts error codes (contracts/admin-api.md)', () => {
     expect((manifest.errorCodes ?? []).map((e) => e.code)).toEqual([...STAFF_ANNOUNCEMENT_ERROR_CODES]);
   });
+
+  it('declares the one management permission (contracts/module-manifest.md §1)', () => {
+    expect(manifest.permissions).toEqual([
+      {
+        code: 'staff_announcements:manage',
+        module: 'staff_announcements',
+        label: 'Manage staff announcements and view their read reports',
+      },
+    ]);
+  });
 });

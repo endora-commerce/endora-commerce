@@ -1,6 +1,7 @@
 {
   "module.name": "Ogłoszenia dla pracowników",
   "module.description": "Ogłoszenia pisane w panelu administracyjnym do wszystkich pracowników lub do wybranych ról, dostarczane do dzwonka, z potwierdzeniem przeczytania i raportem odczytów.",
+  "adminRoles.permission.staff_announcements:manage": "Zarządzanie ogłoszeniami dla pracowników i wgląd w raporty przeczytania",
   "settingGroups.staff_announcements.name": "Ogłoszenia dla pracowników",
   "settingLabels.staff_announcements.enabled.name": "Ogłoszenia dla pracowników włączone",
   "settingLabels.staff_announcements.enabled.description": "Pokazuje ogłoszenia dla pracowników, listę Moje ogłoszenia i ich powiadomienia w dzwonku. Wyłączenie niczego nie usuwa.",
