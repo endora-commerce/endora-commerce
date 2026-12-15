@@ -3416,3 +3416,34 @@ in order: spec → red tests → code → docs.
 - [x] T178 **Verification**: the targeted unit, contract and integration suites, the admin tests,
   typecheck and lint of the touched packages, every `check:*`, `check:docs-translations`,
   `check:release-intent`, `composer:check`, DCO.
+
+## Review round 1, addendum 5 (2026-12-15) — the selection check inside the write (D32)
+
+**Input**: the maintainer's ruling on PR #2388, 2026-12-15 (spec.md D32 *Maintainer ruling
+2026-12-15*, FR-110); plan.md § *Review round 1, addendum 5*.
+
+- [x] T179 **Spec record** — spec.md header, D32 ruling and FR-110; plan.md addendum 5;
+  threat-model.md TM-22 (the residual closed); `contracts/admin-api.md` §4.
+- [x] T180 [red first] **In-write re-check — unit** (FR-110):
+  `PF/backend/commands/product-feed.commands.selection-recheck.test.ts` (with a guard the row is loaded
+  under `PESSIMISTIC_WRITE` with `refresh`, in `capture` and `run`; a value unchanged against the
+  pre-handler's read but changed against the loaded row is the `403` with `{ reason, code }`, the
+  sentence and one `warn`, nothing persisted or flushed; the stored values re-sent and a rename are
+  written; a missing feed is `404`; without a guard the reads are today's, unlocked);
+  `PF/backend/product-visibility-refusal.test.ts` (`feedViewFor` answers `selectionWrite` from the
+  one restriction read; the guard refuses as the acting administrator);
+  `PF/backend/routes.restricted-refusal.test.ts` (`PATCH` hands `update` the guard when restricted,
+  `null` when not, with one restriction read).
+- [x] T181 [red first] **In-write re-check — DB, the interleaving** (FR-110):
+  `backend/test/integration/product_feeds/product-visibility-refusals.test.ts` — for a mapped and a
+  fail-closed role, the platform administrator's rule edit commits after the pre-handler's read
+  (`findSelection` wrapped) and before the write; the restricted role re-sends the old rule with a
+  rename ⇒ `403` with the D32 code, the row keeps the other edit and the old name, no audit entry for
+  the restricted role.
+- [x] T182 **In-write re-check — code**: `makeUpdateFeedCommand`'s `selectionCheck`,
+  `ProductFeedService.update(id, body, { selectionWrite })`, `storedSelectionOf`,
+  `createProductFeedSelectionWriteGuard`, the viewer's `selectionWrite`, `routes.admin.ts`,
+  `plugin.ts`.
+- [x] T183 **Docs, release intent, verification**: `product_feeds.md` (en + pl, re-pinned); the D32
+  changeset amended; the targeted unit, contract and integration suites, typecheck and lint, every
+  `check:*`, `check:docs-translations`, `check:release-intent`, `composer:check`, DCO.

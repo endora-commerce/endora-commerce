@@ -193,8 +193,12 @@ and tax country, `''` tax country as `null`, ids without regard to case, the rul
 parsed); a value that does not parse is a change. **Unlike the other refusals, this one reads the
 feed**: after `requireAdmin` and the restriction, and only for a restricted caller whose body carries
 a selection field, it reads the feed's stored selection fields; a malformed id or a missing feed is
-left to the handler (`400` / `404` as today). Generate follows the general rule (before the params
-and the feed). No request or response shape changes; the OpenAPI baseline is unchanged.
+left to the handler (`400` / `404` as today). *2026-12-15 (maintainer ruling, T179 – T183):* that
+read is the early answer; the authoritative one is made again inside the write, against the row the
+update Command loads under a row lock (`SELECT … FOR UPDATE`), so an edit another administrator
+committed in between is compared against — the old value re-sent is refused with the same `403`, and
+nothing is written or audited. Generate follows the general rule (before the params and the feed).
+No request or response shape changes; the OpenAPI baseline is unchanged.
 
 *2026-12-11 (spec D28 – D30; planned in plan.md § *Review round 1, addendum 2*, built by tasks
 T150 – T153, review checkpoint 3g):* none of these routes is refused and no request or response

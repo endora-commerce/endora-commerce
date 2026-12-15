@@ -42,6 +42,10 @@ US5-38's first half. Plan (§ *Review round 1, addendum 3*) and tasks (T161 – 
 refuses a restricted user feed generate and any feed edit that changes which products or prices the
 file holds (FR-110, US5-42 – US5-47); it amends OP-27c, FR-087, FR-088, FR-101 and US5-40 and closes
 D31's open point. Plan (§ *Review round 1, addendum 4*) and tasks (T171 – T178) take it up.
+**Amended 2026-12-15** (maintainer ruling on PR #2388): the D32 residual — the edit's comparison
+was made against the pre-handler's read, before the write — is **not accepted**; `update` re-checks
+the selection fields against the row it loads under a row lock inside the write (D32, *Maintainer
+ruling 2026-12-15*; FR-110). Plan (§ *Review round 1, addendum 5*) and tasks (T179 – T183) take it up.
 **Acceptance**: `acceptance-final.md` (2026-12-07) — accepted with conditions; the branch is ready to be prepared for the upstream PR once the pre-PR steps listed there are done
 **Input**: Issue #1908 (product visibility for admin roles by catalogue price, and a configurable
 website rule), with the owner decisions of 2026-11-24.
@@ -925,6 +929,20 @@ or switched off (FR-073), keep today's behaviour.
       only when the user changed it; the refusal's sentence is shown where the action's error is
       shown today (the feed screen's *Generate now*, the feed list's row action and the settings
       form's save), never a generic failure.
+  - *Maintainer ruling, 2026-12-15 (PR #2388), verbatim*: "The D32 residual: not accepted as a
+    residual. Please make `update` re-check against the row it loads, inside the write, so a value
+    that is unchanged against the pre-handler's read but changed against the stored row is still
+    refused. Please add a test for the interleaving: another administrator's edit lands between the
+    pre-handler and the write, and the restricted user re-sends the old value, which gets a 403 and
+    leaves nothing written." → **The residual is closed.** The pre-handler stays as the early answer
+    (it refuses before the body is parsed or the bindings are validated). The authoritative check is
+    inside the write: for a restricted user, the update Command loads the feed under a row lock
+    (`SELECT … FOR UPDATE`, held until the transaction ends, so no other edit can commit between the
+    check and the write) and compares the sent selection fields with that row by the same rule; a
+    change is the same refusal (code, `details`, sentence, one `warn` line), and nothing is written,
+    audited or emitted. The restriction comes from the route's one restriction read of the request,
+    passed to `update` explicitly; it is not cached. Unrestricted users, the module off and the system
+    scope take today's path unchanged (SC-003). → FR-110, T179 – T183.
   - *Open for the owner (recorded, not decided)*: a feed **template** edit (`PATCH
     /api/v1/admin/feed-templates/:id` and its field routes, `product_feeds:write`) changes which
     products every feed using that template skips, and a restricted user may still change a feed's
@@ -2121,8 +2139,11 @@ Nothing here is a refusal: no `403` is added, and no route's permission changes.
     changed field refuses the whole request and nothing is written. The name, the slug, the schedule
     and enabled are not selection fields and stay allowed. The refusal reads the user's restriction
     first and, only for a restricted user whose body carries a selection field, the feed's stored
-    selection fields; a feed that does not exist (or a malformed id) gets today's answer. Code
-    `product_visibility_restricted_product_feed_selection_update`.
+    selection fields; a feed that does not exist (or a malformed id) gets today's answer. The write
+    MUST make the same comparison again against the row it loads under a row lock, inside its
+    transaction (maintainer ruling 2026-12-15): a value unchanged against the earlier read but
+    changed against the stored row — another user's edit committed in between — is refused the same
+    way, and nothing is written. Code `product_visibility_restricted_product_feed_selection_update`.
 
   Both follow FR-087's refusals in everything else: judged per request (FR-060); a failed read of the
   restriction (or of the stored feed) is not caught and answers a `5xx`, never a pass (TM-22); one

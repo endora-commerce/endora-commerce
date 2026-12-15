@@ -1431,3 +1431,41 @@ so no audit entry), XVII (module off ⇒ `isRestricted` false ⇒ nothing refuse
 ### Sequencing (addendum 4)
 
 T171 (spec) → T172 – T175 red → T176 code → T177 docs, changesets, re-pin → T178 verification.
+
+## Review round 1, addendum 5 (2026-12-15): the selection check inside the write
+
+**Input**: the maintainer's ruling on PR #2388 of 2026-12-15 (spec.md D32, *Maintainer ruling
+2026-12-15*; FR-110): the D32 residual is not accepted. The pre-handler of addendum 4 compares the
+body with `findSelection`'s read, taken before the transaction; another administrator's edit that
+commits between that read and the write makes a re-sent old value "unchanged" against the read and
+"changed" against the row, and the write stored it.
+
+- **Decision — keep the pre-handler, add the authoritative check inside the Command.** The
+  pre-handler stays: it answers before the body is parsed and the bindings are validated, which
+  addendum 4's rejected (b) relies on. `makeUpdateFeedCommand(feedId, patch, selectionCheck?)` takes
+  an optional `{ guard, sent }`. With it, `capture` — the transaction's first statement — and `run`
+  load the feed with `{ lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true }` (`SELECT … FOR UPDATE`,
+  past the identity map), and `run` calls `guard.refuseChange(sent, storedSelectionOf(feed))` before
+  `Object.assign`. A change throws the pre-handler's `HttpError` (same code, `details`, sentence and
+  one `warn` line, via the module's one `refusal()` builder) inside `CommandBus.run`'s transaction:
+  rolled back, no audit entry, no event. The lock is held to the commit, so no edit can land between
+  the check and the flush; a concurrent edit waits, and Postgres's `FOR UPDATE` under read-committed
+  returns the row as that edit committed it.
+- **Decision — where the restriction comes from.** The `PATCH` handler already asks
+  `viewer.feedViewFor(request)` once, first; that one read now also answers `selectionWrite`: a
+  `ProductFeedSelectionWriteGuard` bound to the acting administrator and the module log when
+  restricted, `null` otherwise. The handler passes it as `feeds.update(id, body, { selectionWrite })`;
+  nothing is cached between requests (FR-060), and a failed read rejects before any write (TM-22).
+  `sent` is the parsed body; `changedSelectionFields` normalises as the write does, so the parsed and
+  the raw body compare alike.
+- **SC-003**: without a guard (unrestricted, module absent / disabled / off — `isRestricted` is
+  `false` — and every non-route caller, the system scope included) `makeUpdateFeedCommand` is called
+  with two arguments and reads exactly as before: no lock, same audit, same event.
+- **Rejected**: (a) an optimistic `version` check — a restricted user's stale `version` would be a
+  `409` that still discloses nothing, but the update body carries no version and adding one is a
+  contract change; (b) re-reading without a lock inside the Command — narrows the window, does not
+  close it; (c) locking for every caller — unnecessary for SC-003's byte-identical path.
+- **Composition**: `createProductFeedViewer` takes the module log (`plugin.ts`). Constitution: XIII
+  (the check is inside the Command, so a refused write audits nothing), III (red first: T180, T181),
+  IV (no dependency: `LockMode` is `@mikro-orm/core`'s, already a dependency).
+- **Sequencing**: T179 (spec) → T180 – T181 red → T182 code → T183 docs, changeset, verification.

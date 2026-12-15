@@ -32,6 +32,12 @@ answering for a selection the restricted user wrote — is closed by refusing ge
 selection-changing edit (D32, FR-110). Planned in plan.md § *Review round 1, addendum 4*, tasks
 T171 – T178.
 
+**Amended 2026-12-15** (maintainer ruling on PR #2388): the D32 residual — the selection-changing
+edit was decided against the pre-handler's read, taken before the write, so another administrator's
+edit committed in between let a restricted user's re-sent old value through — is **not accepted** and
+is closed: the update Command re-checks the sent selection fields against the row it loads under a
+row lock inside the write (TM-22, D32 item). Tasks T179 – T183.
+
 Severity: **block** = the plan cannot meet its own stated guarantee (FR-031/033/036, SC-003,
 FR-073) until fixed; **warn** = close before the Phase 5/7 review checkpoint; **note** = record.
 
@@ -492,6 +498,14 @@ direction; FR-105 – FR-107, US5-29 – US5-38).*
     restricted caller whose body carries one, and discloses nothing the edit's own answer does not
     already return to a writer; no read is caught; unrestricted, absent / off and the system scope
     (scheduled runs) are byte-identical.
+  - (D32, FR-110, maintainer ruling 2026-12-15; tests T180, T181, build T182) the edit's comparison
+    is made again **inside the write**: for a restricted user the update Command loads the feed
+    under a row lock (`SELECT … FOR UPDATE`) and compares the sent selection fields with that row, so
+    an edit another administrator committed after the pre-handler's read is compared against and none
+    can commit between the check and the write; a change is the same `403`, inside the transaction,
+    with nothing written, audited or emitted. The restriction is the route's own read for the request,
+    passed to `update` explicitly; a failure of it is not caught. *Closed: there is no residual
+    between the pre-handler's read and the write.*
 - Residual (accepted by the owner, 2026-12-11, spec D27 OP-27c – OP-27e): edit and generate change
   what an existing URL serves but hand no file to the restricted user (superseded 2026-12-14 by D32:
   generate and a selection-changing edit are refused; a name, slug, schedule or enabled edit stays); a URL the user obtained, or a
@@ -542,7 +556,7 @@ direction; FR-105 – FR-107, US5-29 – US5-38).*
 | TM-19 | T118, T119, T120 (current ids) |
 | TM-20 | T093 (the allowance unreachable through the port), T089 (the port keeps only vouched quote-bound lines), T093b (the D18 row); the follow-up is tasks.md § *Open items outside this spec* |
 | TM-21 | T135, T135a, T136, T137, T138, T138a (D19; gate met, `analysis.md` round 7) |
-| TM-22 | 2026-12-11 additions (D28 – D30, FR-105 – FR-107): T150 – T153 (masked link, narrowed previews, narrowed run issues; restricted, fail-closed, unrestricted and off), T158, T159 (docs), T160 (record); review checkpoint 3g. T139 – T144 (the five refusals on six routes, the en / pl keys, the tests for restricted, unrestricted and off and that the delivery connection test stays allowed, release intent), T145, T146 (docs tables, upgrade note); review checkpoint 3f |
+| TM-22 | 2026-12-15 (maintainer ruling, D32 in-write re-check): T179 – T183. 2026-12-11 additions (D28 – D30, FR-105 – FR-107): T150 – T153 (masked link, narrowed previews, narrowed run issues; restricted, fail-closed, unrestricted and off), T158, T159 (docs), T160 (record); review checkpoint 3g. T139 – T144 (the five refusals on six routes, the en / pl keys, the tests for restricted, unrestricted and off and that the delivery connection test stays allowed, release intent), T145, T146 (docs tables, upgrade note); review checkpoint 3f |
 
 Re-review on the diff: Phase 4 (flags, scope), Phase 5a/5b (by-id inventory, bulk), Phase 7
 (governor), Phase 9 (lines) — against TM-1 - TM-14; block 9a-3 (checkpoints 3d-1, 3d-2) against
