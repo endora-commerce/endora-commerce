@@ -169,6 +169,7 @@ export class PasswordResetService {
       deletedAt: null,
     });
     if (!customer) return { recorded: false };
+    // command-coverage-ignore: a throttled reset request changes no data; the throttle is decided in the reset-request queue consumer, which records it here.
     await this.auditLog.record({
       action: CUSTOMER_THROTTLE_PROFILE.auditActions.throttled,
       objectType: CUSTOMER_THROTTLE_PROFILE.objectType,
