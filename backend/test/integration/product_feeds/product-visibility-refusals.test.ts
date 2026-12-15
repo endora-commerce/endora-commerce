@@ -35,6 +35,11 @@ import {
  * not refused. Unrestricted administrators, and everyone while `product_visibility_rules` is off,
  * get today's answers. What existed before the role was mapped keeps working (D7 pattern): the
  * feed's public URL, its runs and its delivery target.
+ *
+ * T174 (D32, FR-110, SC-003; US5-42 – US5-46) — the same roles cannot generate a feed or save an
+ * edit that changes a selection field: no run row, nothing of the feed written, no audit entry. A
+ * rename, a schedule or enabled change and a body re-sending the stored values are saved. A feed
+ * that does not exist answers `404` as today. Unrestricted roles and the module off are today's.
  */
 
 const FEEDS = '/api/v1/admin/product-feeds';
@@ -47,9 +52,11 @@ type Code =
   | 'product_visibility_restricted_product_feed_duplicate'
   | 'product_visibility_restricted_product_feed_token_rotate'
   | 'product_visibility_restricted_product_feed_download'
-  | 'product_visibility_restricted_product_feed_delivery_update';
+  | 'product_visibility_restricted_product_feed_delivery_update'
+  | 'product_visibility_restricted_product_feed_generate'
+  | 'product_visibility_restricted_product_feed_selection_update';
 
-/** FR-087's five pairs, verbatim. */
+/** FR-087's five pairs and FR-110's two (D32), verbatim. */
 const SENTENCE: Record<Code, { en: string; pl: string }> = {
   product_visibility_restricted_product_feed_create: {
     en: 'Your role has limited product visibility, so it cannot create product feeds. Ask an administrator with full product visibility.',
@@ -70,6 +77,14 @@ const SENTENCE: Record<Code, { en: string; pl: string }> = {
   product_visibility_restricted_product_feed_delivery_update: {
     en: "Your role has limited product visibility, so it cannot save a product feed's delivery settings. Ask an administrator with full product visibility.",
     pl: 'Twoja rola ma ograniczoną widoczność produktów, więc nie może zapisywać ustawień dostarczania feedu produktowego. Poproś administratora z pełną widocznością produktów.',
+  },
+  product_visibility_restricted_product_feed_generate: {
+    en: 'Your role has limited product visibility, so it cannot generate product feeds. Ask an administrator with full product visibility.',
+    pl: 'Twoja rola ma ograniczoną widoczność produktów, więc nie może generować feedów produktowych. Poproś administratora z pełną widocznością produktów.',
+  },
+  product_visibility_restricted_product_feed_selection_update: {
+    en: 'Your role has limited product visibility, so it cannot change which products or prices a product feed holds. Ask an administrator with full product visibility.',
+    pl: 'Twoja rola ma ograniczoną widoczność produktów, więc nie może zmieniać produktów ani cen, które zawiera feed produktowy. Poproś administratora z pełną widocznością produktów.',
   },
 };
 
@@ -122,7 +137,7 @@ describe('product feeds — refused for a restricted administrator (spec 202 T14
   const sql = <T>(query: string, params: unknown[] = []) => h.em().getConnection().execute<T[]>(query, params);
 
   const send = async (
-    method: 'GET' | 'POST' | 'PUT',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH',
     url: string,
     cookies: Record<string, string>,
     payload?: unknown,
@@ -476,6 +491,132 @@ describe('product feeds — refused for a restricted administrator (spec 202 T14
           expectToday(await sixRoutes(role.cookies, feed, deliveryFeed.id), `${axis} — ${who}`);
         }
       });
+    });
+  });
+
+  describe('generate and a selection-changing edit are refused (T174, D32, FR-110)', () => {
+    const runCount = async (feedId: string) =>
+      (await sql<{ n: number }>(`select count(*)::int as n from "product_feed_runs" where "product_feed_id" = ?`, [feedId]))[0]!.n;
+    const feedRow = async (feedId: string) =>
+      (await sql<{ row: Record<string, unknown> }>(`select row_to_json(f) as "row" from "product_feeds" f where f."id" = ?`, [feedId]))[0]!.row;
+    const changes = (): Array<[string, Record<string, unknown>]> => [
+      ['selectionRule', { selectionRule: { kind: 'condition', field: { kind: 'builtin', key: 'brand' }, op: 'eq', values: ['x'] } }],
+      ['salesChannelId', { salesChannelId: randomUUID() }],
+      ['priceListId', { priceListId: randomUUID() }],
+      ['currencyCode', { currencyCode: 'EUR' }],
+      ['pricePresentation', { pricePresentation: 'gross', taxCountry: 'PL' }],
+      ['taxCountry', { taxCountry: 'DE' }],
+      ['languageCode', { languageCode: 'pl' }],
+      ['feedTemplateId', { feedTemplateId: randomUUID() }],
+      ['with allowed fields beside it', { name: 'Renamed', schedule: null, enabled: false, selectionRule: { kind: 'condition', field: { kind: 'builtin', key: 'brand' }, op: 'eq', values: ['y'] } }],
+    ];
+
+    it.each([
+      ['a role mapped to a category', () => domestic],
+      ['a fail-closed role', () => failClosed],
+    ])('%s: generate creates and queues no run, for an existing, a disabled and an unknown feed (US5-42)', async (_who, role) => {
+      const feed = await publishedFeed();
+      const disabled = await publishedFeed();
+      expect((await send('PATCH', `${FEEDS}/${disabled.id}`, ADMIN, { enabled: false })).status).toBe(200);
+      const runs = await runCount(feed.id);
+      const audits = await auditCount(role());
+      for (const id of [feed.id, disabled.id, randomUUID()]) {
+        expectRefused(await send('POST', `${FEEDS}/${id}/generate`, role().cookies), 'product_visibility_restricted_product_feed_generate');
+      }
+      expect(await runCount(feed.id)).toBe(runs);
+      expect(await auditCount(role())).toBe(audits);
+    });
+
+    it.each([
+      ['a role mapped to a category', () => domestic],
+      ['a fail-closed role', () => failClosed],
+    ])('%s: each selection field refuses the whole edit and writes nothing (US5-43)', async (_who, role) => {
+      const feed = await publishedFeed();
+      const before = await feedRow(feed.id);
+      const audits = await auditCount(role());
+      for (const [label, body] of changes()) {
+        const res = await send('PATCH', `${FEEDS}/${feed.id}`, role().cookies, body);
+        expect(res.status, `${label}: ${res.raw}`).toBe(403);
+        expectRefused(res, 'product_visibility_restricted_product_feed_selection_update');
+      }
+      expect(await feedRow(feed.id)).toEqual(before);
+      expect(await auditCount(role())).toBe(audits);
+    });
+
+    it('a rename, a schedule or enabled change and the stored values re-sent are saved (US5-44)', async () => {
+      for (const [who, role] of restricted()) {
+        const feed = await publishedFeed();
+        const renamed = await send('PATCH', `${FEEDS}/${feed.id}`, role.cookies, {
+          name: `Renamed by ${who}`,
+          selectionRule: { kind: 'all' },
+          currencyCode: 'pln',
+          pricePresentation: 'net',
+          taxCountry: null,
+          priceListId: null,
+          languageCode: 'en-US',
+          feedTemplateId: templateId,
+          salesChannelId: channelId,
+        });
+        expect(renamed.status, `${who}: ${renamed.raw}`).toBe(200);
+        expect(renamed.body.data.name).toBe(`Renamed by ${who}`);
+        expect(renamed.body.data.countsWithheld).toBe(true);
+        const toggled = await send('PATCH', `${FEEDS}/${feed.id}`, role.cookies, { enabled: false, schedule: null });
+        expect(toggled.status, `${who}: ${toggled.raw}`).toBe(200);
+        expect(toggled.body.data.enabled).toBe(false);
+      }
+    });
+
+    it('a feed that does not exist answers 404 as today (US5-45)', async () => {
+      for (const [who, role] of restricted()) {
+        const res = await send('PATCH', `${FEEDS}/${randomUUID()}`, role.cookies, { currencyCode: 'EUR' });
+        expect(res.status, `${who}: ${res.raw}`).toBe(404);
+        expect(res.body.error.details?.reason).toBeUndefined();
+      }
+    });
+
+    it('answers in the administrator’s stored language', async () => {
+      const feed = await publishedFeed();
+      for (const [, role] of restricted()) {
+        for (const language of ['pl', 'en'] as const) {
+          await speaking(role, language, async () => {
+            expectRefused(await send('POST', `${FEEDS}/${feed.id}/generate`, role.cookies), 'product_visibility_restricted_product_feed_generate', language);
+            expectRefused(
+              await send('PATCH', `${FEEDS}/${feed.id}`, role.cookies, { currencyCode: 'EUR' }),
+              'product_visibility_restricted_product_feed_selection_update',
+              language,
+            );
+          });
+        }
+      }
+    });
+
+    it('unrestricted roles and the module off: generate queues a run and the edit is saved (US5-46)', async () => {
+      const twin = await roleWith(h, FEED_PERMISSIONS, 'pvr_feed_d32_twin');
+      const today = async (who: string, cookies: Record<string, string>) => {
+        const feed = await publishedFeed();
+        const runs = await runCount(feed.id);
+        const generated = await send('POST', `${FEEDS}/${feed.id}/generate`, cookies);
+        expect(generated.status, `${who}: ${generated.raw}`).toBe(202);
+        expect(await runCount(feed.id)).toBe(runs + 1);
+        const edited = await send('PATCH', `${FEEDS}/${feed.id}`, cookies, { currencyCode: 'EUR', languageCode: 'pl' });
+        expect(edited.status, `${who}: ${edited.raw}`).toBe(200);
+        expect(edited.body.data.currencyCode).toBe('EUR');
+      };
+      await today('the platform administrator', ADMIN);
+      await today('an unmapped role that is not fail-closed', twin.cookies);
+      for (const axis of ['deactivated', 'platform-unavailable'] as const) {
+        await withModuleOff(MODULE, axis, async () => {
+          for (const [who, role] of restricted()) await today(`${axis} — ${who}`, role.cookies);
+        });
+      }
+    });
+
+    it('a scheduled run of a feed goes on whoever last edited it (system scope)', async () => {
+      const feed = await publishedFeed();
+      const renamed = await send('PATCH', `${FEEDS}/${feed.id}`, domestic.cookies, { name: 'Edited by a restricted role' });
+      expect(renamed.status, renamed.raw).toBe(200);
+      const run = await h.productFeeds.generation.generateNow(feed.id, { trigger: 'scheduled' });
+      expect(['completed', 'completed_with_warnings']).toContain(run.status);
     });
   });
 

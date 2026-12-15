@@ -1,12 +1,18 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { HttpError } from '@endora-commerce/platform/http';
+import { updateProductFeedRequestSchema } from '@endora-commerce/contracts';
 import {
   PRODUCT_FEED_REFUSAL_CODES,
+  PRODUCT_FEED_SELECTION_FIELDS,
+  changedSelectionFields,
   createProductFeedRefusal,
+  createProductFeedSelectionRefusal,
   createProductFeedViewer,
+  type ProductFeedActionRefusalCode,
   type ProductFeedRefusalCode,
   type ProductFeedVisibilityNarrower,
+  type StoredFeedSelection,
 } from './product-visibility-refusal.js';
 
 /**
@@ -18,7 +24,7 @@ import {
 
 const ADMIN_ID = '00000000-0000-4000-8000-000000202f01';
 
-const SENTENCES: Record<ProductFeedRefusalCode, string> = {
+const SENTENCES: Record<ProductFeedActionRefusalCode, string> = {
   product_visibility_restricted_product_feed_create:
     'Your role has limited product visibility, so it cannot create product feeds. Ask an administrator with full product visibility.',
   product_visibility_restricted_product_feed_token_rotate:
@@ -29,9 +35,16 @@ const SENTENCES: Record<ProductFeedRefusalCode, string> = {
     'Your role has limited product visibility, so it cannot duplicate product feeds. Ask an administrator with full product visibility.',
   product_visibility_restricted_product_feed_delivery_update:
     "Your role has limited product visibility, so it cannot save a product feed's delivery settings. Ask an administrator with full product visibility.",
+  // T172 (D32, FR-110).
+  product_visibility_restricted_product_feed_generate:
+    'Your role has limited product visibility, so it cannot generate product feeds. Ask an administrator with full product visibility.',
 };
 
-const CODES = Object.keys(SENTENCES) as ProductFeedRefusalCode[];
+/** T172 (D32, FR-110) — the seventh code, refused by its own pre-handler (it compares with the feed). */
+const SELECTION_UPDATE_SENTENCE =
+  'Your role has limited product visibility, so it cannot change which products or prices a product feed holds. Ask an administrator with full product visibility.';
+
+const CODES = Object.keys(SENTENCES) as ProductFeedActionRefusalCode[];
 
 function build(answer: boolean | Error) {
   const isRestricted = vi.fn(async (adminUserId: string) => {
@@ -50,8 +63,9 @@ function build(answer: boolean | Error) {
 }
 
 describe('product feed refusal pre-handler (spec 202 FR-087, TM-22)', () => {
-  it('declares exactly the five codes', () => {
-    expect([...PRODUCT_FEED_REFUSAL_CODES].sort()).toEqual([...CODES].sort());
+  it('declares exactly the seven codes (D27, D32)', () => {
+    const all: ProductFeedRefusalCode[] = [...CODES, 'product_visibility_restricted_product_feed_selection_update'];
+    expect([...PRODUCT_FEED_REFUSAL_CODES].sort()).toEqual(all.sort());
   });
 
   it.each(CODES)('restricted ⇒ %s rejects 403 FORBIDDEN with exactly { reason, code } and the FR-087 sentence', async (code) => {
@@ -119,10 +133,12 @@ describe('product feed refusal pre-handler (spec 202 FR-087, TM-22)', () => {
     expect(log.warn).not.toHaveBeenCalled();
   });
 
-  it('accepts only the five codes (type level)', () => {
+  it('accepts only the six unconditional codes (type level)', () => {
     const { refuseRestricted } = build(false);
-    // @ts-expect-error — a sixth code is not a product feed refusal.
-    expect(() => refuseRestricted('product_visibility_restricted_product_feed_generate')).not.toThrow();
+    // @ts-expect-error — the selection update compares with the feed: it has a pre-handler of its own.
+    expect(() => refuseRestricted('product_visibility_restricted_product_feed_selection_update')).not.toThrow();
+    // @ts-expect-error — an unknown code is not a product feed refusal.
+    expect(() => refuseRestricted('product_visibility_restricted_product_feed_delete')).not.toThrow();
     // @ts-expect-error — nor is the API key one.
     expect(() => refuseRestricted('product_visibility_restricted_api_key_create')).not.toThrow();
   });
@@ -228,5 +244,227 @@ describe('product feed viewer (spec 202 FR-105 – FR-107)', () => {
     const { viewer, request } = viewerWith({ restricted: failure });
     await expect(viewer.countsViewFor(request)).rejects.toBe(failure);
     await expect(viewer.feedViewFor(request)).rejects.toBe(failure);
+  });
+});
+
+/**
+ * T172 (D32, FR-110) — which `PATCH` fields change what a feed's file selects or prices, and when a
+ * body changes one. Compared with the stored feed after the write's own normalisation, so the Admin
+ * UI's settings form, which re-sends the rule and the price fields, still saves a rename.
+ */
+const STORED: StoredFeedSelection = {
+  selectionRule: { kind: 'all' },
+  salesChannelId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  priceListId: null,
+  currencyCode: 'PLN',
+  pricePresentation: 'gross',
+  taxCountry: 'PL',
+  languageCode: 'pl',
+  feedTemplateId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+};
+
+describe('the selection fields of a feed edit (spec 202 D32, FR-110)', () => {
+  it('names exactly the eight fields, and classifies every key of the update body', () => {
+    expect([...PRODUCT_FEED_SELECTION_FIELDS].sort()).toEqual(
+      [
+        'currencyCode',
+        'feedTemplateId',
+        'languageCode',
+        'priceListId',
+        'pricePresentation',
+        'salesChannelId',
+        'selectionRule',
+        'taxCountry',
+      ].sort(),
+    );
+    // A new key of the update body fails here until it is classified: a selection field, or one of
+    // the four that change neither which products nor which prices the file holds.
+    const allowed = ['name', 'slug', 'schedule', 'enabled'];
+    expect(Object.keys(updateProductFeedRequestSchema.shape).sort()).toEqual(
+      [...PRODUCT_FEED_SELECTION_FIELDS, ...allowed].sort(),
+    );
+  });
+
+  it('a body without a selection field changes nothing', () => {
+    expect(changedSelectionFields({}, STORED)).toEqual([]);
+    expect(changedSelectionFields({ name: 'x', slug: 'y', schedule: null, enabled: false }, STORED)).toEqual([]);
+  });
+
+  it('a body re-sending the stored values changes nothing, after the write normalisation', () => {
+    expect(
+      changedSelectionFields(
+        {
+          selectionRule: { kind: 'all' },
+          salesChannelId: STORED.salesChannelId.toUpperCase(),
+          priceListId: null,
+          currencyCode: 'pln',
+          pricePresentation: 'gross',
+          taxCountry: 'pl',
+          languageCode: 'pl',
+          feedTemplateId: STORED.feedTemplateId,
+          name: 'Renamed',
+        },
+        STORED,
+      ),
+    ).toEqual([]);
+    // An empty tax country is stored as none.
+    expect(changedSelectionFields({ taxCountry: '' }, { ...STORED, taxCountry: null })).toEqual([]);
+    expect(changedSelectionFields({ taxCountry: null }, { ...STORED, taxCountry: null })).toEqual([]);
+  });
+
+  it('compares the rule as parsed, whatever the key order', () => {
+    const stored = {
+      ...STORED,
+      selectionRule: {
+        kind: 'group',
+        op: 'AND',
+        children: [{ kind: 'condition', field: { kind: 'builtin', key: 'brand' }, op: 'eq', values: ['A'] }],
+      },
+    } as StoredFeedSelection;
+    const reordered = {
+      children: [{ values: ['A'], op: 'eq', field: { key: 'brand', kind: 'builtin' }, kind: 'condition' }],
+      op: 'AND',
+      kind: 'group',
+    };
+    const parsed = updateProductFeedRequestSchema.safeParse({ selectionRule: stored.selectionRule });
+    // The fixture is a valid rule; otherwise the test proves nothing.
+    expect(parsed.success).toBe(true);
+    expect(changedSelectionFields({ selectionRule: reordered }, stored)).toEqual([]);
+    expect(
+      changedSelectionFields(
+        { selectionRule: { ...stored.selectionRule, children: [{ kind: 'condition', field: { kind: 'builtin', key: 'brand' }, op: 'eq', values: ['B'] }] } },
+        stored,
+      ),
+    ).toEqual(['selectionRule']);
+  });
+
+  it.each<[string, unknown]>([
+    ['selectionRule', { kind: 'condition', field: { kind: 'builtin', key: 'brand' }, op: 'eq', values: ['B'] }],
+    ['salesChannelId', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'],
+    ['priceListId', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'],
+    ['currencyCode', 'EUR'],
+    ['pricePresentation', 'net'],
+    ['taxCountry', 'DE'],
+    ['languageCode', 'en'],
+    ['feedTemplateId', 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'],
+  ])('a different %s is a change', (field, value) => {
+    expect(changedSelectionFields({ [field]: value, name: 'Renamed' }, STORED)).toEqual([field]);
+  });
+
+  it('a pinned price book cleared is a change; a value that does not parse is a change', () => {
+    expect(changedSelectionFields({ priceListId: null }, { ...STORED, priceListId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' })).toEqual([
+      'priceListId',
+    ]);
+    expect(changedSelectionFields({ selectionRule: 'everything' }, STORED)).toEqual(['selectionRule']);
+    expect(changedSelectionFields({ currencyCode: 42 }, STORED)).toEqual(['currencyCode']);
+    expect(changedSelectionFields({ taxCountry: '' }, STORED)).toEqual(['taxCountry']);
+  });
+
+  it('a body that is not an object carries no selection field', () => {
+    expect(changedSelectionFields(null, STORED)).toEqual([]);
+    expect(changedSelectionFields([], STORED)).toEqual([]);
+    expect(changedSelectionFields('selectionRule', STORED)).toEqual([]);
+  });
+});
+
+describe('the selection update refusal pre-handler (spec 202 D32, FR-110, TM-22)', () => {
+  const FEED_ID = '11111111-1111-4111-8111-111111111111';
+
+  function buildSelection(answer: boolean | Error, stored: StoredFeedSelection | null | Error = STORED) {
+    const calls: string[] = [];
+    const isRestricted = vi.fn(async (adminUserId: string) => {
+      calls.push(`isRestricted:${adminUserId}`);
+      if (answer instanceof Error) throw answer;
+      return answer;
+    });
+    const storedSelection = vi.fn(async (feedId: string) => {
+      calls.push(`storedSelection:${feedId}`);
+      if (stored instanceof Error) throw stored;
+      return stored;
+    });
+    const log = { warn: vi.fn() };
+    const guard = createProductFeedSelectionRefusal({
+      restriction: { isRestricted },
+      resolveAdminUserId: (request) => (request as unknown as { adminUserId: string }).adminUserId,
+      log,
+      storedSelection,
+    });
+    const requestWith = (body: unknown, id: string = FEED_ID) =>
+      ({ adminUserId: ADMIN_ID, params: { id }, body }) as unknown as FastifyRequest;
+    return { guard, isRestricted, storedSelection, log, calls, requestWith };
+  }
+  const reply = {} as FastifyReply;
+
+  it('unrestricted ⇒ passes after the restriction read and reads no feed (SC-003)', async () => {
+    const { guard, storedSelection, log, calls, requestWith } = buildSelection(false);
+    await expect(guard(requestWith({ selectionRule: { kind: 'condition', field: { kind: 'builtin', key: 'brand' }, op: 'eq', values: ['B'] } }), reply)).resolves.toBeUndefined();
+    expect(calls).toEqual([`isRestricted:${ADMIN_ID}`]);
+    expect(storedSelection).not.toHaveBeenCalled();
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it('restricted, no selection field in the body ⇒ passes and reads no feed', async () => {
+    const { guard, storedSelection, requestWith } = buildSelection(true);
+    for (const body of [{ name: 'Renamed' }, { schedule: null, enabled: false, slug: 'x' }, {}, null, { name: 42 }]) {
+      await expect(guard(requestWith(body), reply)).resolves.toBeUndefined();
+    }
+    expect(storedSelection).not.toHaveBeenCalled();
+  });
+
+  it('restricted, the stored values re-sent ⇒ passes after one read of the feed', async () => {
+    const { guard, calls, log, requestWith } = buildSelection(true);
+    await expect(
+      guard(requestWith({ name: 'Renamed', selectionRule: { kind: 'all' }, pricePresentation: 'gross', taxCountry: 'PL' }), reply),
+    ).resolves.toBeUndefined();
+    expect(calls).toEqual([`isRestricted:${ADMIN_ID}`, `storedSelection:${FEED_ID}`]);
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it('restricted, a missing feed or a malformed id ⇒ passes: the route answers as today', async () => {
+    const missing = buildSelection(true, null);
+    await expect(missing.guard(missing.requestWith({ currencyCode: 'EUR' }), reply)).resolves.toBeUndefined();
+    const malformed = buildSelection(true);
+    await expect(malformed.guard(malformed.requestWith({ currencyCode: 'EUR' }, 'not-a-uuid'), reply)).resolves.toBeUndefined();
+    expect(malformed.storedSelection).not.toHaveBeenCalled();
+  });
+
+  it('restricted, a changed selection field ⇒ 403 FORBIDDEN with exactly { reason, code }, the sentence and one warn', async () => {
+    const { guard, log, requestWith } = buildSelection(true);
+    const error = await guard(requestWith({ name: 'Renamed', priceListId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' }), reply).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(HttpError);
+    const http = error as HttpError;
+    expect(http.statusCode).toBe(403);
+    expect(http.code).toBe('FORBIDDEN');
+    expect(http.details).toEqual({
+      reason: 'product_visibility_restricted',
+      code: 'product_visibility_restricted_product_feed_selection_update',
+    });
+    expect(http.message).toBe(SELECTION_UPDATE_SENTENCE);
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    const [fields, message] = log.warn.mock.calls[0]! as [Record<string, unknown>, string];
+    // The administrator, the action and the reason; nothing of the feed or the body.
+    expect(fields).toEqual({ adminUserId: ADMIN_ID, action: 'product_feed.selection_update', reason: 'product_visibility_restricted' });
+    expect(message).not.toMatch(/category|priceListId|dddddddd/i);
+  });
+
+  it('a failing restriction read or a failing feed read rejects with that error, not caught (TM-22)', async () => {
+    const failure = new Error('scope read failed');
+    const restriction = buildSelection(failure);
+    await expect(restriction.guard(restriction.requestWith({ currencyCode: 'EUR' }), reply)).rejects.toBe(failure);
+    expect(restriction.storedSelection).not.toHaveBeenCalled();
+    const feedRead = buildSelection(true, failure);
+    await expect(feedRead.guard(feedRead.requestWith({ currencyCode: 'EUR' }), reply)).rejects.toBe(failure);
+    expect(feedRead.log.warn).not.toHaveBeenCalled();
+  });
+
+  it('judges every request afresh (FR-060)', async () => {
+    const { guard, isRestricted, requestWith } = buildSelection(false);
+    await guard(requestWith({ currencyCode: 'EUR' }), reply);
+    isRestricted.mockImplementation(async () => true);
+    await expect(guard(requestWith({ currencyCode: 'EUR' }), reply)).rejects.toBeInstanceOf(HttpError);
+    expect(isRestricted).toHaveBeenCalledTimes(2);
   });
 });

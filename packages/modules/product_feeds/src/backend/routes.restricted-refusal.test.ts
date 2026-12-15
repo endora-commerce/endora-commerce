@@ -5,7 +5,11 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { registerProductFeedsAdminRoutes, type ProductFeedsAdminRoutesDeps } from './routes.admin.js';
 import { registerProductFeedsDeliveryRoutes, type ProductFeedsDeliveryRoutesDeps } from './routes.delivery.js';
 import { registerProductFeedsTemplateRoutes, type ProductFeedsTemplateRoutesDeps } from './routes.templates.js';
-import { createProductFeedRefusal, createProductFeedViewer } from './product-visibility-refusal.js';
+import {
+  createProductFeedRefusal,
+  createProductFeedSelectionRefusal,
+  createProductFeedViewer,
+} from './product-visibility-refusal.js';
 
 /**
  * `specs/202-product-visibility-rules/` T142 (FR-087, P2, TM-22) — where the refusal sits, without a
@@ -22,6 +26,9 @@ import { createProductFeedRefusal, createProductFeedViewer } from './product-vis
  * issue export). Each asks the viewer once, first in the handler — before the params, the body and
  * any dependency — and lets a failure through uncaught, so a read failure answers a 5xx and touches
  * nothing; the export resolves the narrower before it sets any header.
+ *
+ * T172 (D32, FR-110) — generate joins the refused routes; `PATCH` asks a refusal of its own second,
+ * which reads the stored feed only for a restricted caller whose body carries a selection field.
  */
 
 const FEED = '11111111-1111-4111-8111-111111111111';
@@ -37,11 +44,13 @@ const REFUSED: Array<{ method: 'GET' | 'HEAD' | 'POST' | 'PUT'; url: string; cod
   { method: 'GET', url: `${BASE}/${FEED}/artefact`, code: 'product_visibility_restricted_product_feed_download' },
   { method: 'HEAD', url: `${BASE}/${FEED}/artefact`, code: 'product_visibility_restricted_product_feed_download' },
   { method: 'PUT', url: `${BASE}/${FEED}/delivery`, code: 'product_visibility_restricted_product_feed_delivery_update', payload: { protocol: 'gopher' } },
+  // T172 (D32, FR-110) — before the params: a malformed id answers the refusal too.
+  { method: 'POST', url: `${BASE}/not-a-uuid/generate`, code: 'product_visibility_restricted_product_feed_generate' },
+  { method: 'POST', url: `${BASE}/${FEED}/generate`, code: 'product_visibility_restricted_product_feed_generate' },
 ];
 
 const UNGUARDED: Array<{ method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; url: string; payload?: unknown }> = [
   { method: 'DELETE', url: `${BASE}/${FEED}` },
-  { method: 'POST', url: `${BASE}/${FEED}/generate` },
   { method: 'GET', url: `${BASE}/${FEED}/delivery` },
   { method: 'DELETE', url: `${BASE}/${FEED}/delivery` },
   { method: 'GET', url: `${BASE}/${FEED}/delivery/attempts` },
@@ -56,7 +65,6 @@ const UNGUARDED: Array<{ method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; url: strin
 const LINK_VIEW: Array<{ method: 'GET' | 'POST' | 'PATCH'; url: string; payload?: unknown }> = [
   { method: 'GET', url: `${BASE}?limit=nope` },
   { method: 'GET', url: `${BASE}/not-a-uuid` },
-  { method: 'PATCH', url: `${BASE}/${FEED}`, payload: { name: 42 } },
   { method: 'POST', url: `${BASE}/not-a-uuid/token/revoke` },
 ];
 
@@ -69,10 +77,14 @@ const COUNTS_VIEW: Array<{ method: 'GET'; url: string }> = [
   { method: 'GET', url: `${BASE}/not-a-uuid/runs/not-a-uuid` },
 ];
 
-/** Create and duplicate ask too, after the refusal let an unrestricted administrator through. */
-const LINK_VIEW_AFTER_REFUSAL: Array<{ method: 'POST'; url: string; payload?: unknown }> = [
+/**
+ * Create, duplicate and (T172, D32) `PATCH` ask too, after the refusal let an unrestricted
+ * administrator through.
+ */
+const LINK_VIEW_AFTER_REFUSAL: Array<{ method: 'POST' | 'PATCH'; url: string; payload?: unknown }> = [
   { method: 'POST', url: BASE, payload: { name: 42 } },
   { method: 'POST', url: `${BASE}/${FEED}/duplicate`, payload: { slug: 'Not A Slug' } },
+  { method: 'PATCH', url: `${BASE}/${FEED}`, payload: { name: 42 } },
 ];
 
 /** FR-106 / FR-107 (R9-W1) — the routes read through the narrower. */
@@ -166,6 +178,33 @@ async function appFor(restricted: boolean, viewerAnswer: ViewerAnswer = {}) {
     },
     log: { warn: () => undefined },
   });
+  // T172 (D32, FR-110) — the stored feed is `{ currencyCode: 'PLN', … }`; its read is recorded in
+  // `order`, never in `used`, so "no dependency touched" stays a statement about the handler.
+  const refuseRestrictedSelectionChange = createProductFeedSelectionRefusal({
+    restriction: {
+      isRestricted: async () => {
+        order.push('isRestricted');
+        return restricted;
+      },
+    },
+    resolveAdminUserId: () => '33333333-3333-4333-8333-333333333333',
+    log: { warn: () => undefined },
+    storedSelection: async (feedId) => {
+      order.push(`storedSelection:${feedId}`);
+      return feedId === FEED
+        ? {
+            selectionRule: { kind: 'all' },
+            salesChannelId: '44444444-4444-4444-8444-444444444444',
+            priceListId: null,
+            currencyCode: 'PLN',
+            pricePresentation: 'gross',
+            taxCountry: 'PL',
+            languageCode: 'pl',
+            feedTemplateId: '55555555-5555-4555-8555-555555555555',
+          }
+        : null;
+    },
+  });
   const instance = Fastify();
   // The platform envelope's shape, for what these assertions read.
   instance.setErrorHandler((error, _request, reply) => {
@@ -177,6 +216,7 @@ async function appFor(restricted: boolean, viewerAnswer: ViewerAnswer = {}) {
   await registerProductFeedsAdminRoutes(instance, {
     requireAdmin,
     refuseRestricted,
+    refuseRestrictedSelectionChange,
     viewer,
     emFactory: tripwire<ProductFeedsAdminRoutesDeps['emFactory']>('emFactory', recordingUse),
     feeds: tripwire<ProductFeedsAdminRoutesDeps['feeds']>('feeds', recordingUse),
@@ -249,7 +289,7 @@ describe('product feed routes — where the restricted-visibility refusal sits (
   });
 
   describe('the token view (FR-105)', () => {
-    it.each([true, false])('restricted=%s: list, detail, PATCH and revoke ask the viewer once, first in the handler, and never refuse', async (restricted) => {
+    it.each([true, false])('restricted=%s: list, detail and revoke ask the viewer once, first in the handler, and never refuse', async (restricted) => {
       const { app: server, order, events } = await appFor(restricted);
       for (const route of LINK_VIEW) {
         order.length = 0;
@@ -263,7 +303,7 @@ describe('product feed routes — where the restricted-visibility refusal sits (
       }
     });
 
-    it('an unrestricted administrator’s create and duplicate ask the viewer once, after the refusal and before anything else', async () => {
+    it('an unrestricted administrator’s create, duplicate and PATCH ask the viewer once, after the refusal and before anything else', async () => {
       const { app: server, order, events } = await appFor(false);
       for (const route of LINK_VIEW_AFTER_REFUSAL) {
         order.length = 0;
@@ -345,6 +385,57 @@ describe('product feed routes — where the restricted-visibility refusal sits (
       expect(res.headers['content-disposition']).toBeUndefined();
       expect(res.body).not.toContain('severity,reason');
       expect(res.json().error.code).toBe('INTERNAL');
+    });
+  });
+
+  describe('the selection update (T172, D32, FR-110)', () => {
+    it('restricted: a changed selection field is refused after the write permission and the stored feed, before the viewer and any dependency', async () => {
+      const { app: server, order, used, events } = await appFor(true);
+      for (const payload of [{ currencyCode: 'EUR' }, { name: 'Renamed', selectionRule: { kind: 'nope' } }, { feedTemplateId: 'not-a-uuid' }]) {
+        order.length = 0;
+        events.length = 0;
+        const res = await inject(server, { method: 'PATCH', url: `${BASE}/${FEED}`, payload });
+        const label = JSON.stringify(payload);
+        expect(res.statusCode, label).toBe(403);
+        expect(res.json().error, label).toEqual({
+          code: 'FORBIDDEN',
+          details: { reason: 'product_visibility_restricted', code: 'product_visibility_restricted_product_feed_selection_update' },
+        });
+        expect(order, label).toEqual(['requireAdmin:product_feeds:write', 'isRestricted', `storedSelection:${FEED}`]);
+        expect(events, label).toEqual([]);
+      }
+      expect(used).toEqual([]);
+    });
+
+    it('restricted: a rename, or the stored values re-sent, reaches the handler', async () => {
+      const { app: server, order, events } = await appFor(true);
+      for (const payload of [{ name: 'Renamed' }, { name: 'Renamed', currencyCode: 'pln', taxCountry: 'pl', selectionRule: { kind: 'all' } }]) {
+        order.length = 0;
+        events.length = 0;
+        const res = await inject(server, { method: 'PATCH', url: `${BASE}/${FEED}`, payload });
+        const label = JSON.stringify(payload);
+        expect(res.body, label).not.toContain('product_visibility_restricted');
+        expect(order[0], label).toBe('requireAdmin:product_feeds:write');
+        expect(events[0], label).toBe('viewer.isRestricted');
+      }
+    });
+
+    it('restricted: a feed that does not exist is left to the handler, as today', async () => {
+      const { app: server, order } = await appFor(true);
+      const res = await inject(server, {
+        method: 'PATCH',
+        url: `${BASE}/66666666-6666-4666-8666-666666666666`,
+        payload: { currencyCode: 'EUR' },
+      });
+      expect(res.body).not.toContain('product_visibility_restricted');
+      expect(order).toEqual(['requireAdmin:product_feeds:write', 'isRestricted', 'storedSelection:66666666-6666-4666-8666-666666666666']);
+    });
+
+    it('unrestricted: a changed selection field reaches the handler and no stored feed is read', async () => {
+      const { app: server, order } = await appFor(false);
+      const res = await inject(server, { method: 'PATCH', url: `${BASE}/${FEED}`, payload: { currencyCode: 'EUR' } });
+      expect(res.body).not.toContain('product_visibility_restricted');
+      expect(order).toEqual(['requireAdmin:product_feeds:write', 'isRestricted']);
     });
   });
 

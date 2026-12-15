@@ -30,6 +30,10 @@ import {
  * Every other route of the module answers the restricted roles as it answers an unrestricted role
  * holding the same permissions (guard coverage), and a role without `product_feeds:write` gets
  * `requireAdmin`'s own `403`, with no visibility reason.
+ *
+ * T173 (D32, FR-110; US5-42 – US5-45) — generate is the sixth refused action, placed as the five;
+ * a `PATCH` that changes a selection field is the seventh, refused after the stored feed is compared,
+ * while a rename, or a body re-sending the stored values, passes.
  */
 
 const FEEDS = '/api/v1/admin/product-feeds';
@@ -41,7 +45,9 @@ type Code =
   | 'product_visibility_restricted_product_feed_duplicate'
   | 'product_visibility_restricted_product_feed_token_rotate'
   | 'product_visibility_restricted_product_feed_download'
-  | 'product_visibility_restricted_product_feed_delivery_update';
+  | 'product_visibility_restricted_product_feed_delivery_update'
+  | 'product_visibility_restricted_product_feed_generate'
+  | 'product_visibility_restricted_product_feed_selection_update';
 
 type Method = 'GET' | 'HEAD' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
@@ -206,6 +212,13 @@ describe('product feeds — refusals for a restricted administrator [contract] (
       malformedBody: { protocol: 'gopher', host: 42 },
       takesId: true,
     },
+    {
+      label: 'generate',
+      code: 'product_visibility_restricted_product_feed_generate',
+      method: 'POST',
+      url: (id) => `${FEEDS}/${id}/generate`,
+      takesId: true,
+    },
   ];
 
   beforeAll(async () => {
@@ -271,7 +284,7 @@ describe('product feeds — refusals for a restricted administrator [contract] (
       ['a fail-closed role', failClosed],
     ] as const;
 
-  describe('the six routes refuse (FR-087)', () => {
+  describe('the seven routes refuse (FR-087, FR-110)', () => {
     it('answers 403 FORBIDDEN with exactly { reason, code }, JSON only, no file, token or URL', async () => {
       for (const [who, role] of restricted()) {
         for (const route of refused()) {
@@ -289,6 +302,57 @@ describe('product feeds — refusals for a restricted administrator [contract] (
           expect(res.headers['content-disposition'], `${who} — HEAD ${url}`).toBeUndefined();
         }
       }
+    });
+  });
+
+  describe('a PATCH that changes what the file selects or prices is refused (T173, D32, FR-110)', () => {
+    const SENTENCE =
+      'Your role has limited product visibility, so it cannot change which products or prices a product feed holds. Ask an administrator with full product visibility.';
+    const changes = (): Array<[string, Record<string, unknown>]> => [
+      ['selectionRule', { selectionRule: { kind: 'condition', field: { kind: 'builtin', key: 'brand' }, op: 'eq', values: ['x'] } }],
+      ['salesChannelId', { salesChannelId: randomUUID() }],
+      ['priceListId', { priceListId: randomUUID() }],
+      ['currencyCode', { currencyCode: 'EUR' }],
+      ['pricePresentation', { pricePresentation: 'gross', taxCountry: 'PL' }],
+      ['taxCountry', { taxCountry: 'DE' }],
+      ['languageCode', { languageCode: 'pl' }],
+      ['feedTemplateId', { feedTemplateId: randomUUID() }],
+      ['a rename with a changed currency', { name: 'Renamed', currencyCode: 'EUR' }],
+      ['an unparsable rule', { selectionRule: 'everything' }],
+    ];
+
+    it('answers 403 FORBIDDEN with exactly { reason, code } and the sentence, and writes nothing', async () => {
+      const before = await send('GET', `${FEEDS}/${feedId}`, ADMIN);
+      expect(before.status, before.raw).toBe(200);
+      for (const [who, role] of restricted()) {
+        for (const [label, body] of changes()) {
+          const res = await send('PATCH', `${FEEDS}/${feedId}`, role.cookies, body);
+          expectRefused(res, 'product_visibility_restricted_product_feed_selection_update', `${who} — ${label}`);
+          expect(res.body.error.message, `${who} — ${label}`).toBe(SENTENCE);
+        }
+      }
+      const after = await send('GET', `${FEEDS}/${feedId}`, ADMIN);
+      expect(after.body.data.name).toBe(before.body.data.name);
+      expect(after.body.data.currencyCode).toBe(before.body.data.currencyCode);
+      expect(after.body.data.selectionRule).toEqual(before.body.data.selectionRule);
+      expect(after.body.data.updatedAt).toBe(before.body.data.updatedAt);
+    });
+
+    it('a feed that does not exist answers as for the unrestricted twin', async () => {
+      for (const [who, role] of restricted()) {
+        const unknown = randomUUID();
+        const res = await send('PATCH', `${FEEDS}/${unknown}`, role.cookies, { currencyCode: 'EUR' });
+        const twin = await send('PATCH', `${FEEDS}/${unknown}`, unrestrictedTwin.cookies, { currencyCode: 'EUR' });
+        expectNotVisibilityRefusal(res, who);
+        expect(res.status, `${who}: ${res.raw}`).toBe(twin.status);
+      }
+    });
+
+    it('the unrestricted twin saves the same changes', async () => {
+      const id = await freshFeed();
+      const res = await send('PATCH', `${FEEDS}/${id}`, unrestrictedTwin.cookies, { currencyCode: 'EUR', languageCode: 'pl' });
+      expect(res.status, res.raw).toBe(200);
+      expect(res.body.data.currencyCode).toBe('EUR');
     });
   });
 
@@ -376,8 +440,23 @@ describe('product feeds — refusals for a restricted administrator [contract] (
       { label: 'GET list', method: 'GET', url: () => FEEDS },
       { label: 'GET detail', method: 'GET', url: (id) => `${FEEDS}/${id}` },
       { label: 'PATCH', method: 'PATCH', url: (id) => `${FEEDS}/${id}`, body: () => ({ name: 'Renamed by a pin' }) },
+      // T173 (D32) — the stored selection fields re-sent, in another spelling: not a change.
+      {
+        label: 'PATCH re-sending the stored selection',
+        method: 'PATCH',
+        url: (id) => `${FEEDS}/${id}`,
+        body: () => ({
+          name: 'Renamed with its selection',
+          selectionRule: { kind: 'all' },
+          currencyCode: 'pln',
+          pricePresentation: 'net',
+          salesChannelId: channelId.toUpperCase(),
+          feedTemplateId: templateId,
+          languageCode: 'en-US',
+        }),
+      },
+      { label: 'PATCH schedule and enabled', method: 'PATCH', fresh: {}, url: (id) => `${FEEDS}/${id}`, body: () => ({ schedule: null, enabled: false }) },
       { label: 'DELETE', method: 'DELETE', fresh: {}, url: (id) => `${FEEDS}/${id}` },
-      { label: 'generate', method: 'POST', fresh: {}, url: (id) => `${FEEDS}/${id}/generate` },
       { label: 'token revoke', method: 'POST', fresh: {}, url: (id) => `${FEEDS}/${id}/token/revoke` },
       { label: 'runs', method: 'GET', url: (id) => `${FEEDS}/${id}/runs` },
       { label: 'run detail', method: 'GET', url: (id, run) => `${FEEDS}/${id}/runs/${run}` },
