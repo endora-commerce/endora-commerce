@@ -2,7 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type {
   AddressReadPort,
   CartWritePort,
@@ -96,14 +96,14 @@ export interface QuickOrderCradle {
   readonly emFactory: () => EntityManager;
   /** The platform's Redis client — a kernel-owned name. */
   readonly redis: Redis;
-  readonly auditLogService: AuditPort;
+  /** The platform's Command Bus — a kernel-owned name. */
+  readonly commandBus: Pick<CommandBus, 'run'>;
   readonly requireAdmin: RequireAdminFactory;
   readonly requireCustomer: (req: FastifyRequest, reply: unknown) => Promise<void>;
   readonly customerContextResolver: (req: FastifyRequest) => {
     customerAccountId: string;
     organizationId: string;
   };
-  readonly adminContextResolver: (req: FastifyRequest) => { adminUserId: string };
   readonly settingsReadPort: SettingsReadPort;
   readonly quickOrderPipeline: QuickOrderImportPipeline;
   readonly quickOrderBuildService: QuickOrderBuildService;
@@ -155,11 +155,13 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(() => ({
         resolveForCustomer: (customerAccountId: string) =>
           cradle().quickOrderPreferenceService.resolveForCustomer(customerAccountId),
+        // The third argument, the caller's audit context, is not read: the
+        // write is a Command, and the Command Bus resolves the entry's actor
+        // and request details from the request itself (issue #2474).
         upsert: (
           actor: Parameters<DefaultPreferencePort['upsert']>[0],
           input: Parameters<DefaultPreferencePort['upsert']>[1],
-          audit: Parameters<DefaultPreferencePort['upsert']>[2],
-        ) => cradle().quickOrderPreferenceService.upsert(actor, input, audit),
+        ) => cradle().quickOrderPreferenceService.upsert(actor, input),
       }))
       .singleton(),
   );
@@ -199,8 +201,8 @@ export function registerModule(ctx: ModuleContext): void {
 
     quickOrderPreferenceService: ctx
       .asFunction(
-        ({ emFactory, auditLogService }: QuickOrderCradle) =>
-          new DefaultPreferenceService(emFactory, auditLogService, {
+        ({ emFactory, commandBus }: QuickOrderCradle) =>
+          new DefaultPreferenceService(emFactory, commandBus, {
             // Five gated ports. Every one of these was an
             // `em.findOne` against another module's entity until issue #216:
             // deactivation drops no tables, so a stored default kept resolving
@@ -393,7 +395,6 @@ export function registerModule(ctx: ModuleContext): void {
       customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
       organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
       requireAdmin,
-      resolveAdminContext: (req: FastifyRequest) => cradle().adminContextResolver(req),
     });
 
     await registerQuickOrderOneClickRoutes(app, {

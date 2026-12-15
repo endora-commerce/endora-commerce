@@ -554,12 +554,13 @@ export class ProjectService {
    * `PATCH /projects/:id` — title, description, value and start date, and who
    * sees the Project (User Story 5), against `version`.
    *
-   * Up to four Commands, each only when it changes something, in this order:
-   * `projects.project.update` (the fields), `.custom_fields_update`,
-   * `.visibility_set` and `.viewers_set` — so the trail names a change of who
-   * sees a Project, and of its custom fields, apart from an edit of its text. Every refusal is checked before the first; each
-   * Command locks the Project and checks the version the one before left, and
-   * bumps it.
+   * Up to four Commands, in this order: `projects.project.update` (the fields),
+   * `.custom_fields_update`, `.visibility_set` and `.viewers_set` — so the
+   * trail names a change of who sees a Project, and of its custom fields,
+   * apart from an edit of its text. The core update checks the version under
+   * the row lock, then skips its audit and version bump when its stored fields
+   * are unchanged and there are no slot values. Every writing Command locks
+   * the Project, checks the version the one before left and bumps it.
    */
   async update(id: string, body: UpdateProjectBody, language: string): Promise<ProjectDetail> {
     const visible = await this.updateProject(id, body);
@@ -603,9 +604,9 @@ export class ProjectService {
       body.title !== undefined || body.description !== undefined || body.value !== undefined || body.startOn !== undefined;
     // `specs/193-admin-form-extensions/` D-300.65, D-300.66 — the slot fields'
     // values go to `projects.project.update` alone, the first of this edit's
-    // Commands, so a slot's refusal leaves nothing written. Present, even
-    // empty, they run it when no core field is named: it takes the lock, holds
-    // the body's `version` and advances it, with `changedFields: []`.
+    // Commands, so a slot's refusal leaves nothing written. A non-empty
+    // envelope is an edit even when the Project fields are unchanged; an empty
+    // one counts as absent for the no-op check (D-300.65).
     const updateCaller: CallerOptions = body.extensions === undefined ? caller : { ...caller, extensions: body.extensions };
     const visibilityChange = body.visibility !== undefined && body.visibility !== visible.visibility;
 
@@ -643,12 +644,12 @@ export class ProjectService {
           const project = await claim(em as EntityManager);
           const before = projectSnapshot(project);
           const valueBefore = {
-            valueAmount: project.valueAmount ?? null,
+            valueAmount: storedAmount(project.valueAmount ?? null),
             valueCurrency: project.valueCurrency ?? null,
             title: project.title,
           };
           const fieldsBefore = editableFields(project);
-          if (body.title !== undefined) project.title = body.title;
+          if (body.title !== undefined && body.title !== project.title) project.title = body.title;
           if (body.description !== undefined && body.description !== project.description) {
             described.mentions = {
               projectId: visible.id,
@@ -663,15 +664,27 @@ export class ProjectService {
             );
           }
           if (body.value !== undefined) {
-            project.valueAmount = body.value?.amount ?? null;
-            project.valueCurrency = body.value?.currency ?? null;
+            const nextAmount = storedAmount(body.value?.amount ?? null);
+            const nextCurrency = body.value?.currency ?? null;
+            if (
+              storedAmount(project.valueAmount ?? null) !== nextAmount ||
+              (project.valueCurrency ?? null) !== nextCurrency
+            ) {
+              project.valueAmount = nextAmount;
+              project.valueCurrency = nextCurrency;
+            }
           }
-          if (body.startOn !== undefined) project.startOn = body.startOn;
-          bumped(project);
+          if (body.startOn !== undefined && body.startOn !== project.startOn) project.startOn = body.startOn;
           const fieldsAfter = editableFields(project);
           changedFields = (Object.keys(fieldsAfter) as Array<keyof typeof fieldsAfter>)
             .filter((field) => fieldsBefore[field] !== fieldsAfter[field])
             .sort();
+          const hasSlotValues = Object.keys(body.extensions ?? {}).length > 0;
+          if (changedFields.length === 0 && !hasSlotValues) {
+            return { result: null, skipAudit: true };
+          }
+
+          bumped(project);
           return {
             result: null,
             before,

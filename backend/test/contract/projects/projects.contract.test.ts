@@ -60,6 +60,17 @@ describe('projects (contract) — §2.1 Projects, §2.2 Stages and moves', () =>
     return project;
   }
 
+  async function projectValueChangeCount(projectId: string): Promise<number> {
+    const rows = await h
+      .em()
+      .getConnection()
+      .execute(
+        `select count(*)::int as "count" from "project_value_changes" where "project_id" = ?`,
+        [projectId],
+      );
+    return (rows as Array<{ count: number }>)[0]?.count as number;
+  }
+
   async function archivedRow(table: 'project_roles' | 'project_loss_reasons'): Promise<string> {
     const id = randomUUID();
     await h
@@ -276,6 +287,102 @@ describe('projects (contract) — §2.1 Projects, §2.2 Stages and moves', () =>
         });
         expect(response.statusCode, response.body).toBe(409);
         expect(errorShape(response.body)).toMatchObject({ code: 'PROJECT_CHANGED' });
+      }));
+
+    it('does not bump the version or write history when every submitted value is already stored', async () =>
+      withTasksOff(async () => {
+        const project = await make({
+          title: 'Unchanged project',
+          description: 'Kept as it is',
+          value: { amount: '120.00', currency: 'PLN' },
+          startOn: '2027-02-01',
+        });
+        const history = async () => {
+          const response = await callProjects(h, 'GET', `/${project.id}/history?limit=50`);
+          expect(response.statusCode, response.body).toBe(200);
+          return response.json().data as unknown[];
+        };
+        const historyBefore = await history();
+        const valueChangesBefore = await projectValueChangeCount(project.id);
+
+        const response = await callProjects(h, 'PATCH', `/${project.id}`, {
+          payload: {
+            // These inputs differ in their written form but parse to the stored values.
+            title: '  Unchanged project  ',
+            description: 'Kept as it is',
+            value: { amount: '120', currency: 'PLN' },
+            startOn: '2027-02-01',
+            version: project.version,
+          },
+        });
+
+        expect(response.statusCode, response.body).toBe(200);
+        const answered = ProjectDetailResponseSchema.parse(response.json()).data;
+        expect(answered).toMatchObject({
+          title: 'Unchanged project',
+          description: 'Kept as it is',
+          value: { amount: '120.00', currency: 'PLN' },
+          startOn: '2027-02-01',
+          version: project.version,
+        });
+        expect(
+          await h.auditLogService.query({
+            action: 'projects.project.update',
+            objectId: project.id,
+          }),
+        ).toEqual([]);
+        expect(await history()).toEqual(historyBefore);
+        expect(await projectValueChangeCount(project.id)).toBe(valueChangesBefore);
+      }));
+
+    it('still audits a real change and bumps the version once', async () =>
+      withTasksOff(async () => {
+        const project = await make({ title: 'Before change' });
+        const valueChangesBefore = await projectValueChangeCount(project.id);
+
+        const response = await callProjects(h, 'PATCH', `/${project.id}`, {
+          payload: { title: 'After change', version: project.version },
+        });
+
+        expect(response.statusCode, response.body).toBe(200);
+        expect(ProjectDetailResponseSchema.parse(response.json()).data).toMatchObject({
+          title: 'After change',
+          version: project.version + 1,
+        });
+        const entries = await h.auditLogService.query({
+          action: 'projects.project.update',
+          objectId: project.id,
+        });
+        expect(entries).toHaveLength(1);
+        expect(entries[0]?.stateAfter).toMatchObject({ changedFields: ['title'] });
+        expect(await projectValueChangeCount(project.id)).toBe(valueChangesBefore + 1);
+      }));
+
+    it('refuses a stale version on a no-op edit without writing another audit entry', async () =>
+      withTasksOff(async () => {
+        const project = await make({ title: 'Before stale no-op' });
+        const changed = await callProjects(h, 'PATCH', `/${project.id}`, {
+          payload: { title: 'Current value', version: project.version },
+        });
+        expect(changed.statusCode, changed.body).toBe(200);
+        const current = ProjectDetailResponseSchema.parse(changed.json()).data;
+
+        const staleNoOp = await callProjects(h, 'PATCH', `/${project.id}`, {
+          payload: { title: current.title, version: project.version },
+        });
+
+        expect(staleNoOp.statusCode, staleNoOp.body).toBe(409);
+        expect(errorShape(staleNoOp.body)).toMatchObject({ code: 'PROJECT_CHANGED' });
+        expect(
+          ProjectDetailResponseSchema.parse((await callProjects(h, 'GET', `/${project.id}`)).json())
+            .data.version,
+        ).toBe(current.version);
+        expect(
+          await h.auditLogService.query({
+            action: 'projects.project.update',
+            objectId: project.id,
+          }),
+        ).toHaveLength(1);
       }));
   });
 

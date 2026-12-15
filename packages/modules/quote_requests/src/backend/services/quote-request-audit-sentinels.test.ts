@@ -23,10 +23,12 @@ import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { makeSendDocumentCommand, type DocumentCommandDeps } from '../commands/document-template-commands.js';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { groupingShape, planLineGrouping } from './line-grouping.js';
+import { planSeparators } from './separator-placement.js';
 import {
   QUOTE_REQUEST_AUDIT_KEYS,
   cancelAuditState,
   convertToOrderAuditState,
+  lineContentAuditCounts,
   prepareBasketAuditState,
 } from './quote-request-audit-state.js';
 import { QuoteRequestCustomFieldCarryReceiver } from './quote-request-custom-field-carry-receiver.js';
@@ -87,6 +89,9 @@ const S = {
   reason: 'S470-REASON',
   group: 'S470-GROUP',
   groupNew: 'S470-GROUP-NEW',
+  // Spec 208 (T019) — a description and a separator title.
+  description: 'S470-DESC',
+  title: 'S470-TITLE',
   email: 's470@example.test',
   emailFailed: 's470-failed@example.test',
 } as const;
@@ -340,5 +345,48 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
     expect(entries[0]?.stateBefore).toEqual({ groups: [{ lineCount: 1 }] });
     expect(entries[0]?.stateAfter.groups).toEqual([{ lineCount: 2 }]);
     expectOnlyAllowedKeys(entries);
+  });
+
+  it('spec 208 — .modify / .create_on_behalf count separators and described lines, never a title or a description (T019)', () => {
+    const grouping = planLineGrouping({
+      storedGroups: [],
+      pairedRows: [null, null],
+      body: { groups: [{ key: 'g', name: S.group }], items: [{ groupKey: 'g' }, { groupKey: null }] },
+    } as never);
+    const separators = planSeparators({
+      storedGroups: [],
+      storedLines: [],
+      storedSeparators: [],
+      pairedRows: [null, null],
+      grouping,
+      body: {
+        groups: [{ key: 'g' }],
+        separators: [
+          { title: S.title, groupKey: 'g', lineIndex: 0 },
+          { title: `${S.title}-2`, groupKey: null, lineIndex: 1 },
+        ],
+      },
+    });
+    const lines = [{ lineDescription: S.description }, { lineDescription: null }];
+    const stored = [{ id: randomUUID(), title: S.title, groupId: null, lineIndex: 0, ordinal: 0 }];
+    const entries = [
+      {
+        action: 'quote_request.create_on_behalf',
+        stateBefore: null,
+        stateAfter: { status: 'Created from admin', itemCount: 2, ...lineContentAuditCounts(separators.create, lines) },
+      },
+      {
+        action: 'quote_request.modify',
+        stateBefore: lineContentAuditCounts(stored, lines),
+        stateAfter: { currentRevisionNumber: 2, status: 'Pending', ...lineContentAuditCounts([], [...lines, ...lines]) },
+      },
+    ];
+    expectNoAuditValues(entries as never, SENTINELS);
+    expect(entries[0]?.stateAfter).toMatchObject({ separatorCount: 2, lineDescriptionCount: 1 });
+    expect(entries[1]?.stateBefore).toEqual({ separatorCount: 1, lineDescriptionCount: 1 });
+    expect(entries[1]?.stateAfter).toMatchObject({ separatorCount: 0, lineDescriptionCount: 2 });
+    expectOnlyAllowedKeys(entries as never);
+    expect(QUOTE_REQUEST_AUDIT_KEYS.has('separatorCount')).toBe(true);
+    expect(QUOTE_REQUEST_AUDIT_KEYS.has('lineDescriptionCount')).toBe(true);
   });
 });

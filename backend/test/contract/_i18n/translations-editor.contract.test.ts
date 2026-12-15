@@ -43,6 +43,8 @@ describe('the translations editor API (spec 206 WP-3)', () => {
   const NO_ROLE = `stub-tr-none-${stamp}`;
   const READER = `stub-tr-reader-${stamp}`;
   const WRITER = `stub-tr-writer-${stamp}`;
+  /** Holds translations:read alone and reads the admin in Polish (issue #2480). */
+  const POLISH_READER = `stub-tr-reader-pl-${stamp}`;
   let liveChannel = '';
   let inactiveChannel = '';
 
@@ -121,7 +123,7 @@ describe('the translations editor API (spec 206 WP-3)', () => {
   beforeAll(async () => {
     h = await setupBackendServer();
     const em = h.em();
-    async function admin(label: string, permissions: readonly string[] | null): Promise<string> {
+    async function admin(label: string, permissions: readonly string[] | null, preferredLanguage?: string): Promise<string> {
       let adminRoleId: string | undefined;
       if (permissions !== null) {
         const role = em.create(AdminRole, { code: `tr_${label}_${stamp}`, name: `tr ${label}`, permissions: [...permissions] });
@@ -134,6 +136,7 @@ describe('the translations editor API (spec 206 WP-3)', () => {
         firstName: 'Tr',
         lastName: label,
         ...(adminRoleId === undefined ? {} : { adminRoleId }),
+        ...(preferredLanguage === undefined ? {} : { preferredLanguage }),
       });
       await em.persist(account).flush();
       return account.id;
@@ -141,6 +144,7 @@ describe('the translations editor API (spec 206 WP-3)', () => {
     ADMIN_COOKIES[NO_ROLE] = { adminUserId: await admin('none', ['orders:read']) };
     ADMIN_COOKIES[READER] = { adminUserId: await admin('reader', ['translations:read']) };
     ADMIN_COOKIES[WRITER] = { adminUserId: await admin('writer', ['translations:read', 'translations:write']) };
+    ADMIN_COOKIES[POLISH_READER] = { adminUserId: await admin('reader_pl', ['translations:read'], 'pl') };
 
     const channel = (code: string, active: boolean) =>
       em.create(SalesChannel, {
@@ -258,6 +262,24 @@ describe('the translations editor API (spec 206 WP-3)', () => {
       const en = summary.languages.find((entry) => entry.language === 'en')!;
       expect(en.completeness.overall).toBe(1);
       expect(Object.keys(en.statusCounts).sort()).toEqual(['base_changed', 'current', 'incompatible', 'orphaned']);
+    });
+
+    // Issue #2480 — the module filter names its modules for a role holding
+    // translations:read alone, which may not read the module list.
+    it('names every module it lists, in the reader’s language, to a role holding translations:read alone', async () => {
+      const res = await call('GET', `${BASE}/translations/summary`, POLISH_READER);
+      expect(res.status).toBe(200);
+      const data = (res.body as { data: { languages: Array<{ completeness: { byModule: Record<string, number> } }>; moduleNames?: Record<string, string> } }).data;
+      const listed = new Set(data.languages.flatMap((entry) => Object.keys(entry.completeness.byModule)));
+      listed.delete('storefront');
+      expect(data.moduleNames).toBeDefined();
+      for (const id of listed) expect(data.moduleNames![id], id).toEqual(expect.any(String));
+      expect(data.moduleNames!['_i18n']).toBe('Tłumaczenia panelu');
+      expect(data.moduleNames!['addresses']).toBe('Adresy');
+      expect(data.moduleNames!['carts']).toBe('Koszyki');
+
+      const english = await call('GET', `${BASE}/translations/summary`, READER);
+      expect(english.body.data.moduleNames['carts']).toBe('Carts');
     });
   });
 

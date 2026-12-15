@@ -119,6 +119,9 @@ describe('the committed platform’s transitive tenancy chains', () => {
     // -> `QuoteRequest`, `OrderComment` -> `Order` — each a record's own
     // history, one hop to a parent owned by the same module. They were
     // `@GlobalEntity`, which said "no tenant" of rows that have one.
+    // **One more since `specs/208-quote-line-editing/`** (data-model §1.2):
+    // `QuoteRequestSeparator` -> `QuoteRequest`, a titled heading row among a
+    // quote's lines, one hop to a parent owned by the same module, as the groups.
     expect(transitive.map((meta) => meta.className).sort()).toEqual(
       [
         ...CRM_OPPORTUNITY_CHILDREN,
@@ -133,6 +136,7 @@ describe('the committed platform’s transitive tenancy chains', () => {
         'QuoteRequestEvent',
         'QuoteRequestItemGroup',
         'QuoteRequestRevision',
+        'QuoteRequestSeparator',
       ].sort(),
     );
     const cartAuditEntry = transitive.find((meta) => meta.className === 'CartAuditEntry');
@@ -142,6 +146,7 @@ describe('the committed platform’s transitive tenancy chains', () => {
       ['QuoteRequestItemGroup', 'QuoteRequest', 'quoteRequestId'],
       ['QuoteRequestEvent', 'QuoteRequest', 'quoteRequestId'],
       ['QuoteRequestRevision', 'QuoteRequest', 'quoteRequestId'],
+      ['QuoteRequestSeparator', 'QuoteRequest', 'quoteRequestId'],
       ['OrderItemGroup', 'Order', 'orderId'],
       ['OrderComment', 'Order', 'orderId'],
     ] as const) {

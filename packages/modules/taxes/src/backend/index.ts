@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
@@ -25,7 +25,8 @@ import { Tax } from './entities/tax.entity.js';
  * wrong in three separate ways. Both roots passed all three, so nothing was
  * live; this is the eleventh, twelfth and thirteenth removal of that shape in
  * this transition, and the argument for removing it does not depend on any of
- * them having fired.
+ * them having fired. The audit writer has since gone altogether: the service
+ * runs its writes as Commands on the required `commandBus` (issue #2474).
  *
  * `taxService` is a **port**: `orders` and `carts` resolve it across a module
  * boundary to price a line, so an operator switching taxes off should get the
@@ -48,7 +49,7 @@ export interface TaxesCradle {
     }): void;
   };
   readonly emFactory: () => EntityManager;
-  readonly auditLogService: AuditPort;
+  readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
   readonly salesChannelMembershipPort: SalesChannelMembershipPort;
   readonly dictionaryValidator: DictionaryValidator | undefined;
@@ -86,13 +87,13 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(
         ({
           emFactory,
-          auditLogService,
+          commandBus,
         }: TaxesCradle) =>
           new TaxService(
             emFactory,
+            commandBus,
             lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
             lazyPort<DictionaryValidator>(ctx, 'dictionaryValidator'),
-            auditLogService,
           ),
       )
       .singleton(),
