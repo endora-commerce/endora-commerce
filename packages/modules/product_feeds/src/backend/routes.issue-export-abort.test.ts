@@ -66,6 +66,7 @@ async function serve(failOnCall: number | null) {
   await registerProductFeedsAdminRoutes(instance, {
     requireAdmin: (() => async () => undefined) as unknown as RequireAdminFactory,
     refuseRestricted: () => async () => undefined,
+    refuseRestrictedSelectionChange: async () => undefined,
     viewer,
     emFactory: () => emWith(),
     feeds: { getOrFail: async () => ({ id: FEED, slug: 'google-pl' }) } as unknown as ProductFeedsAdminRoutesDeps['feeds'],

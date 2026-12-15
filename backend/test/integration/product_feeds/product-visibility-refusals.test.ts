@@ -598,9 +598,9 @@ describe('product feeds — refused for a restricted administrator (spec 202 T14
         const generated = await send('POST', `${FEEDS}/${feed.id}/generate`, cookies);
         expect(generated.status, `${who}: ${generated.raw}`).toBe(202);
         expect(await runCount(feed.id)).toBe(runs + 1);
-        const edited = await send('PATCH', `${FEEDS}/${feed.id}`, cookies, { currencyCode: 'EUR', languageCode: 'pl' });
+        const edited = await send('PATCH', `${FEEDS}/${feed.id}`, cookies, { selectionRule: { kind: 'condition', field: { kind: 'builtin', key: 'brand' }, op: 'eq', values: ['twin'] } });
         expect(edited.status, `${who}: ${edited.raw}`).toBe(200);
-        expect(edited.body.data.currencyCode).toBe('EUR');
+        expect(edited.body.data.selectionRule.values).toEqual(['twin']);
       };
       await today('the platform administrator', ADMIN);
       await today('an unmapped role that is not fail-closed', twin.cookies);

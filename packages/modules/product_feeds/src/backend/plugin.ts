@@ -27,6 +27,7 @@ import type { PlatformLogger, SalesChannelMembershipPort } from '@endora-commerc
 import { ArtefactStore, type ArtefactStorePort } from './services/artefact-store.js';
 import {
   createProductFeedRefusal,
+  createProductFeedSelectionRefusal,
   createProductFeedViewer,
   type ProductFeedActorRestriction,
 } from './product-visibility-refusal.js';
@@ -1087,6 +1088,14 @@ export function productFeedsModule(
     resolveAdminUserId: options.resolveAdminUserId,
     log: options.log,
   });
+  // Spec 202 D32 (FR-110) — the `PATCH` refusal of a selection change, from the same restriction;
+  // it reads the stored feed only for a restricted administrator whose body carries a selection field.
+  const refuseRestrictedSelectionChange = createProductFeedSelectionRefusal({
+    restriction: options.feedActorRestriction,
+    resolveAdminUserId: options.resolveAdminUserId,
+    log: options.log,
+    storedSelection: (feedId) => feeds.findSelection(feedId),
+  });
   // Spec 202 (FR-105 – FR-107) — built once beside the refusal, from the same restriction: the
   // token view and the narrower of the previews and the run issues, read per request.
   const viewer = createProductFeedViewer({
@@ -1101,6 +1110,7 @@ export function productFeedsModule(
     await registerProductFeedsAdminRoutes(app, {
       requireAdmin: options.requireAdmin,
       refuseRestricted,
+      refuseRestrictedSelectionChange,
       viewer,
       emFactory: options.emFactory,
       feeds,

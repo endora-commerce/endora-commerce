@@ -350,9 +350,9 @@ describe('product feeds — refusals for a restricted administrator [contract] (
 
     it('the unrestricted twin saves the same changes', async () => {
       const id = await freshFeed();
-      const res = await send('PATCH', `${FEEDS}/${id}`, unrestrictedTwin.cookies, { currencyCode: 'EUR', languageCode: 'pl' });
+      const res = await send('PATCH', `${FEEDS}/${id}`, unrestrictedTwin.cookies, { selectionRule: { kind: 'condition', field: { kind: 'builtin', key: 'brand' }, op: 'eq', values: ['twin'] } });
       expect(res.status, res.raw).toBe(200);
-      expect(res.body.data.currencyCode).toBe('EUR');
+      expect(res.body.data.selectionRule.values).toEqual(['twin']);
     });
   });
 

@@ -247,6 +247,10 @@ export const manifest = defineModuleManifest({
       'product_visibility_restricted_product_feed_token_rotate',
       'product_visibility_restricted_product_feed_download',
       'product_visibility_restricted_product_feed_delivery_update',
+      // … and two more (spec 202 D32, FR-110): generate, and an edit that changes what the feed
+      // selects or prices.
+      'product_visibility_restricted_product_feed_generate',
+      'product_visibility_restricted_product_feed_selection_update',
     ] },
     { code: 'INTERNAL', tokens: ['customer_account_organization_missing'] },
     { code: 'NOT_FOUND' },

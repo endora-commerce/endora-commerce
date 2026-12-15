@@ -1,5 +1,10 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { ERROR_CODES, PRODUCT_VISIBILITY_RESTRICTED_REASON } from '@endora-commerce/contracts';
+import {
+  ERROR_CODES,
+  PRODUCT_VISIBILITY_RESTRICTED_REASON,
+  productSelectionRuleSchema,
+  type ProductSelectionRule,
+} from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { FeedCountsView, FeedLinkView } from './services/feed-dto.js';
@@ -12,20 +17,35 @@ import type { FeedCountsView, FeedLinkView } from './services/feed-dto.js';
  * product visibility. So while `product_visibility_rules` is present and on, an administrator whose
  * role is mapped to a visibility category, or fail-closed, may not create or duplicate a feed (both
  * hand back a token and a public URL), rotate its token, download its files or save its delivery
- * settings. Every other feed action is unchanged: edit and generate hand no file to the caller, and
- * the delivery connection test delivers no product data.
+ * settings. The delivery connection test delivers no product data and is not refused.
+ *
+ * D32 (FR-110, 2026-12-14) adds two: generate, and an edit that changes what the file selects or
+ * prices. A restricted administrator who controls a selection and can run it learns about hidden
+ * products from any run outcome (the counts, the status, the publication, the delivery). Every
+ * other edit (name, slug, schedule, enabled) stays allowed.
  */
 
-/** The five refusals, by their `details.code`; each selects an `_i18n` `FORBIDDEN` token. */
+/** The seven refusals, by their `details.code`; each selects an `_i18n` `FORBIDDEN` token. */
 export const PRODUCT_FEED_REFUSAL_CODES = [
   'product_visibility_restricted_product_feed_create',
   'product_visibility_restricted_product_feed_duplicate',
   'product_visibility_restricted_product_feed_token_rotate',
   'product_visibility_restricted_product_feed_download',
   'product_visibility_restricted_product_feed_delivery_update',
+  'product_visibility_restricted_product_feed_generate',
+  'product_visibility_restricted_product_feed_selection_update',
 ] as const;
 
 export type ProductFeedRefusalCode = (typeof PRODUCT_FEED_REFUSAL_CODES)[number];
+
+/**
+ * The refusals decided from the administrator alone. The selection update also compares the body
+ * with the stored feed, so it has a pre-handler of its own (`createProductFeedSelectionRefusal`).
+ */
+export type ProductFeedActionRefusalCode = Exclude<
+  ProductFeedRefusalCode,
+  'product_visibility_restricted_product_feed_selection_update'
+>;
 
 /**
  * FR-087's English sentences, verbatim. The envelope replaces them with the translation of
@@ -43,6 +63,10 @@ const SENTENCES: Readonly<Record<ProductFeedRefusalCode, string>> = {
     'Your role has limited product visibility, so it cannot download product feed files. Ask an administrator with full product visibility.',
   product_visibility_restricted_product_feed_delivery_update:
     "Your role has limited product visibility, so it cannot save a product feed's delivery settings. Ask an administrator with full product visibility.",
+  product_visibility_restricted_product_feed_generate:
+    'Your role has limited product visibility, so it cannot generate product feeds. Ask an administrator with full product visibility.',
+  product_visibility_restricted_product_feed_selection_update:
+    'Your role has limited product visibility, so it cannot change which products or prices a product feed holds. Ask an administrator with full product visibility.',
 };
 
 /** The action each refusal reports on the module's log. */
@@ -52,6 +76,8 @@ const ACTIONS: Readonly<Record<ProductFeedRefusalCode, string>> = {
   product_visibility_restricted_product_feed_token_rotate: 'product_feed.token_rotate',
   product_visibility_restricted_product_feed_download: 'product_feed.download',
   product_visibility_restricted_product_feed_delivery_update: 'product_feed.delivery_update',
+  product_visibility_restricted_product_feed_generate: 'product_feed.generate',
+  product_visibility_restricted_product_feed_selection_update: 'product_feed.selection_update',
 };
 
 /**
@@ -88,8 +114,8 @@ export interface ProductFeedVisibilityNarrower {
 /** A Fastify pre-handler refusing a restricted administrator one product feed action. */
 export type ProductFeedRefusalPreHandler = (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
 
-/** Builds the pre-handler for one of the five codes; a sixth code does not compile. */
-export type RefuseRestrictedProductFeedAction = (code: ProductFeedRefusalCode) => ProductFeedRefusalPreHandler;
+/** Builds the pre-handler for one of the six codes decided from the administrator alone. */
+export type RefuseRestrictedProductFeedAction = (code: ProductFeedActionRefusalCode) => ProductFeedRefusalPreHandler;
 
 /**
  * The pre-handler factory. Place what it returns **second** in a route's `preHandler` array, right
@@ -114,14 +140,153 @@ export function createProductFeedRefusal(deps: {
   return (code) => async (request) => {
     const adminUserId = deps.resolveAdminUserId(request);
     if (!(await deps.restriction.isRestricted(adminUserId))) return;
-    deps.log.warn(
-      { adminUserId, action: ACTIONS[code], reason: PRODUCT_VISIBILITY_RESTRICTED_REASON },
-      `${ACTIONS[code]} refused: the administrator has restricted product visibility`,
-    );
-    throw new HttpError(403, ERROR_CODES.FORBIDDEN, SENTENCES[code], {
-      reason: PRODUCT_VISIBILITY_RESTRICTED_REASON,
-      code,
-    });
+    throw refusal(deps.log, adminUserId, code);
+  };
+}
+
+/** Logs the one `warn` line and builds the `403`: the administrator, the action, the reason. */
+function refusal(log: Pick<PlatformLogger, 'warn'>, adminUserId: string, code: ProductFeedRefusalCode): HttpError {
+  log.warn(
+    { adminUserId, action: ACTIONS[code], reason: PRODUCT_VISIBILITY_RESTRICTED_REASON },
+    `${ACTIONS[code]} refused: the administrator has restricted product visibility`,
+  );
+  return new HttpError(403, ERROR_CODES.FORBIDDEN, SENTENCES[code], {
+    reason: PRODUCT_VISIBILITY_RESTRICTED_REASON,
+    code,
+  });
+}
+
+/**
+ * Spec 202 D32 (FR-110) — the fields of `PATCH /api/v1/admin/product-feeds/:id` that decide which
+ * products the file holds or which prices it carries. The rule and the channel choose the products;
+ * the price book, the currency, the presentation and the tax country choose the prices, and a product
+ * without a price (or a gross price without a tax rate) is skipped; the language picks texts and
+ * links, and an empty required field or a link that cannot be built skips the product; the template
+ * decides the fields, and a field the product cannot fill skips it. The update body's other keys —
+ * `name`, `slug`, `schedule`, `enabled` — change none of that; a unit test pins the split against the
+ * schema, so a new key fails until it is classified.
+ */
+export const PRODUCT_FEED_SELECTION_FIELDS = [
+  'selectionRule',
+  'salesChannelId',
+  'priceListId',
+  'currencyCode',
+  'pricePresentation',
+  'taxCountry',
+  'languageCode',
+  'feedTemplateId',
+] as const;
+
+export type ProductFeedSelectionField = (typeof PRODUCT_FEED_SELECTION_FIELDS)[number];
+
+/** A feed's stored selection fields, as `ProductFeedService.findSelection` reads them. */
+export interface StoredFeedSelection {
+  selectionRule: ProductSelectionRule;
+  salesChannelId: string;
+  priceListId: string | null;
+  currencyCode: string;
+  pricePresentation: string;
+  taxCountry: string | null;
+  languageCode: string;
+  feedTemplateId: string;
+}
+
+/** A value that cannot equal any stored one: what an unparsable body value compares as. */
+const UNPARSABLE = Symbol('unparsable');
+
+/** Sorted keys, so two spellings of one rule compare equal. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, inner: unknown) =>
+    inner && typeof inner === 'object' && !Array.isArray(inner)
+      ? Object.fromEntries(Object.entries(inner as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : inner,
+  );
+}
+
+function canonicalRule(value: unknown): string | typeof UNPARSABLE {
+  const parsed = productSelectionRuleSchema.safeParse(value);
+  return parsed.success ? canonicalJson(parsed.data) : UNPARSABLE;
+}
+
+/**
+ * The normalisation `toPartialWriteValues` applies on the write (`product-feed.service.ts`), so a
+ * value the write would store unchanged compares equal: currency and tax country upper-cased, an
+ * empty tax country as none, ids without regard to case, the rule as parsed.
+ */
+function normalised(field: ProductFeedSelectionField, value: unknown): unknown {
+  switch (field) {
+    case 'selectionRule':
+      return canonicalRule(value);
+    case 'currencyCode':
+      return typeof value === 'string' ? value.toUpperCase() : UNPARSABLE;
+    case 'taxCountry':
+      if (value === null || value === '') return null;
+      return typeof value === 'string' ? value.toUpperCase() : UNPARSABLE;
+    case 'priceListId':
+      if (value === null) return null;
+      return typeof value === 'string' ? value.toLowerCase() : UNPARSABLE;
+    case 'salesChannelId':
+    case 'feedTemplateId':
+      return typeof value === 'string' ? value.toLowerCase() : UNPARSABLE;
+    case 'pricePresentation':
+    case 'languageCode':
+      return typeof value === 'string' ? value : UNPARSABLE;
+  }
+}
+
+/**
+ * Spec 202 D32 (FR-110) — the selection fields a `PATCH` body changes: those it carries with a value
+ * other than the stored one, after the write's normalisation. A value that does not parse is a
+ * change. A body that is not an object carries no field (the route answers it `400` as today).
+ */
+export function changedSelectionFields(body: unknown, stored: StoredFeedSelection): ProductFeedSelectionField[] {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return [];
+  const sent = body as Record<string, unknown>;
+  return PRODUCT_FEED_SELECTION_FIELDS.filter((field) => {
+    if (!Object.hasOwn(sent, field) || sent[field] === undefined) return false;
+    const next = normalised(field, sent[field]);
+    return next === UNPARSABLE || next !== normalised(field, stored[field]);
+  });
+}
+
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Spec 202 D32 (FR-110, TM-22) — the pre-handler of `PATCH /api/v1/admin/product-feeds/:id`, placed
+ * **second**, right after `requireAdmin(PRODUCT_FEEDS_WRITE_PERMISSION)`.
+ *
+ * 1. It reads the acting administrator's restriction; unrestricted (or the module absent, disabled
+ *    or off) ⇒ it returns and reads nothing more, so the route is today's (SC-003).
+ * 2. A body that carries no selection field ⇒ it returns: a rename, a schedule or enabled change.
+ * 3. It reads the feed's stored selection fields. A malformed id or a missing feed ⇒ it returns and
+ *    the route answers `400` / `404`, as it does for every writer.
+ * 4. A changed field ⇒ `403 FORBIDDEN`, `details` exactly `{ reason, code }`, the code's sentence and
+ *    one `warn` line (the administrator, the action, the reason; no field, no feed). Nothing is
+ *    written: the whole request is refused, the allowed fields of the same body included.
+ *
+ * Unlike the other refusals it reads the feed, because the decision is a comparison with it. What it
+ * discloses — whether the sent value is the stored one — the edit's own answer already returns to
+ * anyone allowed to edit. No read is caught: a failure is a `5xx`, never a pass.
+ */
+export function createProductFeedSelectionRefusal(deps: {
+  restriction: Pick<ProductFeedActorRestriction, 'isRestricted'>;
+  resolveAdminUserId: (request: FastifyRequest) => string;
+  log: Pick<PlatformLogger, 'warn'>;
+  storedSelection: (feedId: string) => Promise<StoredFeedSelection | null>;
+}): ProductFeedRefusalPreHandler {
+  const code = 'product_visibility_restricted_product_feed_selection_update' as const;
+  return async (request) => {
+    const adminUserId = deps.resolveAdminUserId(request);
+    if (!(await deps.restriction.isRestricted(adminUserId))) return;
+    const body = request.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return;
+    if (!PRODUCT_FEED_SELECTION_FIELDS.some((field) => Object.hasOwn(body, field))) return;
+    const feedId = (request.params as { id?: unknown } | undefined)?.id;
+    if (typeof feedId !== 'string' || !UUID_SHAPE.test(feedId)) return;
+    const stored = await deps.storedSelection(feedId);
+    if (!stored) return;
+    if (changedSelectionFields(body, stored).length === 0) return;
+    throw refusal(deps.log, adminUserId, code);
   };
 }
 

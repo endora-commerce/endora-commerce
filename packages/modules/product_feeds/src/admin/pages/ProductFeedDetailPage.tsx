@@ -3,7 +3,7 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { Download, History, Play } from 'lucide-react';
 import { Alert, AlertDescription, Button, Card, CardContent, EmptyState, PageHeader, TabPanel, Tabs } from '@endora-commerce/admin-kit/ui';
 import { ResponsiveTable, type ResponsiveColumn } from '@endora-commerce/admin-kit/components';
-import { formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   productFeedsClient,
@@ -84,7 +84,9 @@ export function ProductFeedDetailPage(): ReactNode {
       await productFeedsClient.generate(feedId);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      // Spec 202 FR-110 — a refusal is shown in its own words (the server's translated sentence),
+      // never with its error code in front.
+      setError(err instanceof ApiError ? err.envelope.error.message : err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }

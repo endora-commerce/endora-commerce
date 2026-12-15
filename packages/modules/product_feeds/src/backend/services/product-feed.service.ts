@@ -20,6 +20,7 @@ import { FeedRun } from '../entities/feed-run.entity.js';
 import { FeedTemplate } from '../entities/feed-template.entity.js';
 import { FeedTemplateField } from '../entities/feed-template-field.entity.js';
 import { ProductFeed } from '../entities/product-feed.entity.js';
+import type { StoredFeedSelection } from '../product-visibility-refusal.js';
 import { isValidCronExpression, isValidTimezone } from './cron-expression.js';
 import { decryptFeedToken } from './token-secret-codec.js';
 import {
@@ -140,6 +141,27 @@ export class ProductFeedService {
     const feed = await this.deps.emFactory().findOne(ProductFeed, { id: feedId });
     if (!feed) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product feed not found.');
     return feed;
+  }
+
+  /**
+   * Spec 202 D32 (FR-110) — the feed's stored selection fields, for the selection refusal to compare
+   * a `PATCH` body with; `null` for a malformed id or a feed that does not exist (the route answers
+   * those as today). One read of `product_feeds`; a failure is not caught.
+   */
+  async findSelection(feedId: string): Promise<StoredFeedSelection | null> {
+    if (!isUuidShape(feedId)) return null;
+    const feed = await this.deps.emFactory().findOne(ProductFeed, { id: feedId });
+    if (!feed) return null;
+    return {
+      selectionRule: feed.selectionRule,
+      salesChannelId: feed.salesChannelId,
+      priceListId: feed.priceListId ?? null,
+      currencyCode: feed.currencyCode,
+      pricePresentation: feed.pricePresentation,
+      taxCountry: feed.taxCountry ?? null,
+      languageCode: feed.languageCode,
+      feedTemplateId: feed.feedTemplateId,
+    };
   }
 
   // -------------------------------------------------------------------------

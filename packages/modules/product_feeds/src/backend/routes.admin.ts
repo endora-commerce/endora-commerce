@@ -33,7 +33,11 @@ import {
 import { toFeedDto, toRunDto } from './services/feed-dto.js';
 import { artefactFilename } from './services/artefact-filename.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
-import type { ProductFeedViewer, RefuseRestrictedProductFeedAction } from './product-visibility-refusal.js';
+import type {
+  ProductFeedRefusalPreHandler,
+  ProductFeedViewer,
+  RefuseRestrictedProductFeedAction,
+} from './product-visibility-refusal.js';
 import { collectVisibleIssues, keepVisibleIssues, RUN_ISSUE_WALK_PAGE } from './services/run-issue-visibility.js';
 
 /**
@@ -76,6 +80,11 @@ export interface ProductFeedsAdminRoutesDeps {
    * and both downloads. Placed second, after `requireAdmin(PRODUCT_FEEDS_WRITE_PERMISSION)`.
    */
   refuseRestricted: RefuseRestrictedProductFeedAction;
+  /**
+   * Spec 202 D32 (FR-110) — refuses a restricted administrator a `PATCH` that changes what the feed
+   * selects or prices, after comparing the body with the stored feed (`PRODUCT_FEED_SELECTION_FIELDS`).
+   */
+  refuseRestrictedSelectionChange: ProductFeedRefusalPreHandler;
   /**
    * Spec 202 (FR-105 – FR-107, TM-22) — the acting administrator's view: the token view of every
    * feed answer (masked for a restricted administrator), and the narrower of the selection preview,
@@ -294,15 +303,23 @@ export async function registerProductFeedsAdminRoutes(
     },
   );
 
-  app.patch('/api/v1/admin/product-feeds/:id', write, async (request, reply) => {
-    // Before the write: a read failure writes nothing.
-    const view = await deps.viewer.feedViewFor(request);
-    const { id } = parse(idParamsSchema, request.params);
-    const body = parse(updateProductFeedRequestSchema, request.body ?? {});
-    await deps.feeds.update(id, body);
-    const row = await deps.feeds.row(id);
-    return reply.send({ data: toFeedDto(row, deps.feeds, view.link, view.counts) });
-  });
+  // Spec 202 D32 (FR-110, TM-22) — the write permission first (the marked admin guard), then the
+  // selection refusal: for a restricted administrator whose body changes a selection field, compared
+  // with the stored feed, nothing is parsed or written. A rename, a schedule or enabled change and a
+  // body re-sending the stored values reach the handler.
+  app.patch(
+    '/api/v1/admin/product-feeds/:id',
+    { preHandler: [deps.requireAdmin(PRODUCT_FEEDS_WRITE_PERMISSION), deps.refuseRestrictedSelectionChange] },
+    async (request, reply) => {
+      // Before the write: a read failure writes nothing.
+      const view = await deps.viewer.feedViewFor(request);
+      const { id } = parse(idParamsSchema, request.params);
+      const body = parse(updateProductFeedRequestSchema, request.body ?? {});
+      await deps.feeds.update(id, body);
+      const row = await deps.feeds.row(id);
+      return reply.send({ data: toFeedDto(row, deps.feeds, view.link, view.counts) });
+    },
+  );
 
   // Spec 202 (FR-087, P2, TM-22) — the write permission first (the marked admin guard), then
   // the restricted-visibility refusal, both before the params, the body and the feed are read.
@@ -342,13 +359,26 @@ export async function registerProductFeedsAdminRoutes(
     return reply.status(204).send();
   });
 
-  app.post('/api/v1/admin/product-feeds/:id/generate', write, async (request, reply) => {
-    const { id } = parse(idParamsSchema, request.params);
-    const run = await deps.feeds.startManualRun(id);
-    // Producer only: the work never runs inside the request (Principle X).
-    await deps.enqueueRun({ productFeedId: id, feedRunId: run.id });
-    return reply.status(202).send({ data: { runId: run.id, status: 'queued' } });
-  });
+  // Spec 202 D32 (FR-110, P2, TM-22) — the write permission first (the marked admin guard), then
+  // the restricted-visibility refusal, both before the params and the feed are read: the answer is
+  // the same whether the feed exists, is disabled or has an unbound template. Scheduled runs do not
+  // pass through here and run in the system scope.
+  app.post(
+    '/api/v1/admin/product-feeds/:id/generate',
+    {
+      preHandler: [
+        deps.requireAdmin(PRODUCT_FEEDS_WRITE_PERMISSION),
+        deps.refuseRestricted('product_visibility_restricted_product_feed_generate'),
+      ],
+    },
+    async (request, reply) => {
+      const { id } = parse(idParamsSchema, request.params);
+      const run = await deps.feeds.startManualRun(id);
+      // Producer only: the work never runs inside the request (Principle X).
+      await deps.enqueueRun({ productFeedId: id, feedRunId: run.id });
+      return reply.status(202).send({ data: { runId: run.id, status: 'queued' } });
+    },
+  );
 
   // Spec 202 (FR-087, P2, TM-22) — the write permission first (the marked admin guard), then
   // the restricted-visibility refusal, both before the params, the body and the feed are read.

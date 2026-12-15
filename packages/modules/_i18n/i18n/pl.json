@@ -929,6 +929,8 @@
   "errors.FORBIDDEN.product_visibility_restricted_product_feed_token_rotate": "Twoja rola ma ograniczoną widoczność produktów, więc nie może zastąpić linku feedu produktowego. Poproś administratora z pełną widocznością produktów.",
   "errors.FORBIDDEN.product_visibility_restricted_product_feed_download": "Twoja rola ma ograniczoną widoczność produktów, więc nie może pobierać plików feedów produktowych. Poproś administratora z pełną widocznością produktów.",
   "errors.FORBIDDEN.product_visibility_restricted_product_feed_delivery_update": "Twoja rola ma ograniczoną widoczność produktów, więc nie może zapisywać ustawień dostarczania feedu produktowego. Poproś administratora z pełną widocznością produktów.",
+  "errors.FORBIDDEN.product_visibility_restricted_product_feed_generate": "Twoja rola ma ograniczoną widoczność produktów, więc nie może generować feedów produktowych. Poproś administratora z pełną widocznością produktów.",
+  "errors.FORBIDDEN.product_visibility_restricted_product_feed_selection_update": "Twoja rola ma ograniczoną widoczność produktów, więc nie może zmieniać produktów ani cen, które zawiera feed produktowy. Poproś administratora z pełną widocznością produktów.",
   "errors.IMPERSONATION_NOT_PERMITTED": "Tę zmianę może wprowadzić tylko właściciel konta. Nie można jej wprowadzić w sesji otwartej w jego imieniu.",
   "errors.INTERNAL": "Wewnętrzny błąd serwera.",
   "errors.INTERNAL.customer_account_organization_missing": "Twoje konto nie jest powiązane z żadną organizacją, więc nie można zrealizować tego żądania. Skontaktuj się z pomocą techniczną.",

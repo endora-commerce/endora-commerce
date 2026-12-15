@@ -929,6 +929,8 @@
   "errors.FORBIDDEN.product_visibility_restricted_product_feed_token_rotate": "Your role has limited product visibility, so it cannot replace a product feed's link. Ask an administrator with full product visibility.",
   "errors.FORBIDDEN.product_visibility_restricted_product_feed_download": "Your role has limited product visibility, so it cannot download product feed files. Ask an administrator with full product visibility.",
   "errors.FORBIDDEN.product_visibility_restricted_product_feed_delivery_update": "Your role has limited product visibility, so it cannot save a product feed's delivery settings. Ask an administrator with full product visibility.",
+  "errors.FORBIDDEN.product_visibility_restricted_product_feed_generate": "Your role has limited product visibility, so it cannot generate product feeds. Ask an administrator with full product visibility.",
+  "errors.FORBIDDEN.product_visibility_restricted_product_feed_selection_update": "Your role has limited product visibility, so it cannot change which products or prices a product feed holds. Ask an administrator with full product visibility.",
   "errors.IMPERSONATION_NOT_PERMITTED": "Only the account holder can change this. It cannot be changed from a session opened on their behalf.",
   "errors.INTERNAL": "Internal server error.",
   "errors.INTERNAL.customer_account_organization_missing": "Your account is not linked to an organization, so this request cannot be completed. Contact support.",
