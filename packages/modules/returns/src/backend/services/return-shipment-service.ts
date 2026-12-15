@@ -29,8 +29,9 @@ export class ReturnShipmentService {
   /**
    * Resolve the case every method below is keyed on.
    *
-   * `ReturnShipment` is `@GlobalEntity` — no organization column, no filter —
-   * so a read keyed on `returnCaseId` answers for every case on the platform.
+   * `ReturnShipment` is `@TransitivelyScoped` through its case — no
+   * organization column, no filter — so a read keyed on `returnCaseId` answers
+   * for every case on the platform.
    * `ReturnCase` is `@OrgScoped`, so this read *is* the tenant boundary: an
    * assignment-scoped administrator gets nothing back and the caller stops.
    *

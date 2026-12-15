@@ -1,17 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { CommandBus } from '@endora-commerce/platform/commands';
+import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
+import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { CustomerAccountMemberWriteService } from './customer-account-ports.js';
 
 /**
- * Issue #2146 — `CustomerAccountMemberWritePort.attachToOrganization` writes the
- * account row directly, with no Command in front of it, so the single-owner
- * rule of a personal Organization (#1407) has to be asked here: an overlay or
- * an integration calling the port must not bind an account into someone else's
- * personal Organization. The rule is `organizations`'
+ * Issue #2146 — `CustomerAccountMemberWritePort.attachToOrganization` binds an
+ * account into an Organization, so the single-owner rule of a personal
+ * Organization (#1407) has to be asked on every call: an overlay or an
+ * integration calling the port must not bind an account into someone else's
+ * personal Organization. Since issue #2474 the write is the
+ * `customer_account.attach_organization` Command, and the Command Bus writes
+ * its one audit entry on the write's transaction. The rule is `organizations`'
  * (`PersonalOrganizationProvisionApi.assertMembershipAllowedWithin`); this module
  * only asks — on the transaction the write runs in, so the check and the write
  * see the same rows and the rule's lock is held until the write commits.
@@ -88,23 +92,26 @@ function world(options: { refuse?: boolean; roleGone?: boolean } = {}) {
       }
     },
   };
+  const entries: RecordAuditInput[] = [];
   const audit = {
-    recordWithin: (_em: unknown, input: { action: string }) => {
+    recordWithin: (onEm: unknown, input: RecordAuditInput) => {
+      if (onEm !== tx) throw new Error('test: the entry is written on the write\'s transaction');
       audited.push(input.action);
+      entries.push(structuredClone(input));
       return input as never;
     },
-    record: async (input: { action: string }) => {
-      audited.push(input.action);
-      return input as never;
+    record: async () => {
+      throw new Error('test: no entry is written outside the transaction');
     },
   };
+  const events = { run: async <T>(fn: () => Promise<T>) => fn(), emit: () => undefined };
+  const commandBus = new CommandBus({ em: { fork: () => em } } as never, audit as never, events as never);
   const service = new CustomerAccountMemberWriteService(
-    () => em as never,
+    commandBus as never,
     async () => new Set<string>(),
     personalMembership,
-    audit as never,
   );
-  return { account, service, asked, audited, within, steps, tx, flushed: () => flushed, transactions: () => transactions };
+  return { account, service, asked, audited, entries, within, steps, tx, flushed: () => flushed, transactions: () => transactions };
 }
 
 const run = <T>(fn: () => Promise<T>) => withSystemScope('test: attachToOrganization', fn);
@@ -179,5 +186,42 @@ describe('CustomerAccountMemberWritePort.attachToOrganization — the lock order
     expect(w.flushed()).toBe(0);
     expect(w.audited).toEqual([]);
     expect(w.account).toMatchObject({ organizationId: FROM, organizationRoleId: FROM_ROLE });
+  });
+});
+
+/**
+ * Issue #2474 — the attach is the `customer_account.attach_organization`
+ * Command: one entry, written by the Command Bus on the write's transaction,
+ * naming the actor of the ambient scope and the move by name — the role by id
+ * on each side and the names of what changed, never an Organization id.
+ */
+describe('CustomerAccountMemberWritePort.attachToOrganization — the customer_account.attach_organization Command (#2474)', () => {
+  const ADMIN = '00000000-0000-4000-8000-000000247404';
+
+  it('writes one entry on the transaction, naming the operator and the move by name', async () => {
+    const w = world();
+    await withSystemScopeActingFor(ADMIN, 'test: an operator attaches an account', () =>
+      w.service.attachToOrganization(ACCOUNT, TARGET, TARGET_ROLE),
+    );
+    expect(w.entries).toHaveLength(1);
+    expect(w.entries[0]).toMatchObject({
+      action: 'customer_account.attach_organization',
+      objectType: 'customer_account',
+      objectId: ACCOUNT,
+      actorAdminUserId: ADMIN,
+      impersonatedCustomerAccountId: null,
+      actorCustomerAccountId: null,
+      stateBefore: { organizationRoleId: FROM_ROLE },
+      stateAfter: { organizationRoleId: TARGET_ROLE, changedFields: ['organizationId', 'organizationRoleId'] },
+    });
+    expect(JSON.stringify(w.entries)).not.toContain(FROM);
+    expect(JSON.stringify(w.entries)).not.toContain(TARGET);
+  });
+
+  it('a worker\'s attach records the system actor, with no operator', async () => {
+    const w = world();
+    await run(() => w.service.attachToOrganization(ACCOUNT, TARGET, TARGET_ROLE));
+    expect(w.entries).toHaveLength(1);
+    expect(w.entries[0]).toMatchObject({ actorAdminUserId: null, actorCustomerAccountId: null, impersonatedCustomerAccountId: null });
   });
 });
