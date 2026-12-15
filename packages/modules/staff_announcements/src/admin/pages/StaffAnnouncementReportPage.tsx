@@ -97,7 +97,6 @@ export function StaffAnnouncementReportPage(): ReactNode {
     {
       id: 'role',
       header: t('report.column.role'),
-      hideOnMobile: true,
       render: (row) =>
         row.roleAtPublication?.name ?? <span className="text-muted-foreground">{t('report.role.none')}</span>,
     },

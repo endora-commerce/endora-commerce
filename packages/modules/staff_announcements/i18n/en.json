@@ -48,6 +48,8 @@
   "list.recipients.everyone": "Everyone",
   "list.recipients.none": "Not chosen yet",
   "list.recipients.more": "+{count}",
+  "list.recipients.moreHint": "show the other roles",
+  "list.recipients.less": "Show fewer",
   "list.recipients.deletedRole": "Deleted role",
   "list.progress.read": "{read} of {recipients} read",
   "list.progress.acknowledged": "{count} acknowledged",

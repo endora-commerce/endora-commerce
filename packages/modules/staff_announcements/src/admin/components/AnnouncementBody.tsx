@@ -8,7 +8,8 @@ import { useTranslation } from '@endora-commerce/admin-kit/i18n';
  *
  * A blank line starts a paragraph, a single newline is a `<br>`, and an
  * `http://` or `https://` address becomes a link that opens in a new tab with
- * `rel="noopener noreferrer"`. Everything else — markup, `javascript:` or
+ * `rel="noopener noreferrer"` — unless it carries a user name or password
+ * (`https://user:pass@host`), which stays text. Everything else — markup, `javascript:` or
  * `data:` addresses — is React text, so it is escaped and never interpreted.
  * No HTML is ever injected and no markdown is parsed.
  */
@@ -45,7 +46,8 @@ export function tokenizeLine(line: string): Token[] {
 function isSafeAddress(address: string): boolean {
   try {
     const url = new URL(address);
-    return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname !== '';
+    // An address carrying credentials stays text: linking it would hand them on in a click (review B10).
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname !== '' && url.username === '' && url.password === '';
   } catch {
     return false;
   }
@@ -60,7 +62,7 @@ export function AnnouncementBody(props: { text: string; className?: string }): R
     .filter((paragraph) => paragraph.trim() !== '');
 
   return (
-    <div className={`space-y-3 break-words text-sm leading-relaxed ${props.className ?? ''}`}>
+    <div className={`min-w-0 space-y-3 text-sm leading-relaxed [overflow-wrap:anywhere] ${props.className ?? ''}`}>
       {paragraphs.map((paragraph, p) => (
         <p key={p}>
           {paragraph.split('\n').map((line, l) => (

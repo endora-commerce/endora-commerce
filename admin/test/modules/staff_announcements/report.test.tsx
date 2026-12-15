@@ -86,6 +86,15 @@ describe('StaffAnnouncementReportPage', () => {
     expect(jan.queryByText(en('report.noLongerActive'))).toBeNull();
   });
 
+  it('shows the role at publication on the phone card too (review B3)', async () => {
+    setMobileViewport(true);
+    renderReport();
+    const card = (await screen.findByText('Ewa Kowal')).closest('.b2b-responsive-card') as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(within(card).getByText('Sales representative')).toBeInTheDocument();
+    expect(card.textContent).toContain(`${en('report.column.role')}: `);
+  });
+
   it('shows an erased row as "Former staff member", without dates', async () => {
     renderReport();
     const cells = await screen.findAllByText(en('report.formerName'));

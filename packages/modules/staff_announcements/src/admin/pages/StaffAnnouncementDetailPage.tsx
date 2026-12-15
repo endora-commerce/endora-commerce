@@ -125,8 +125,9 @@ export function StaffAnnouncementDetailPage(props: StaffAnnouncementDetailPagePr
           <AlertDescription>{t('detail.withdrawnNotice')}</AlertDescription>
         </Alert>
       ) : null}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <Card>
+      {/* One explicit track below lg: an implicit auto column grows to a long URL's width (review B1). */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle>{t('detail.body')}</CardTitle>
           </CardHeader>
@@ -134,7 +135,7 @@ export function StaffAnnouncementDetailPage(props: StaffAnnouncementDetailPagePr
             <AnnouncementBody text={announcement.body} />
           </CardContent>
         </Card>
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle>{t('detail.details')}</CardTitle>
           </CardHeader>
@@ -143,7 +144,7 @@ export function StaffAnnouncementDetailPage(props: StaffAnnouncementDetailPagePr
               {facts.map((fact) => (
                 <div key={fact.key} className="space-y-0.5">
                   <dt className="text-muted-foreground">{t(`detail.facts.${fact.key}`)}</dt>
-                  <dd>{fact.value}</dd>
+                  <dd className="[overflow-wrap:anywhere]">{fact.value}</dd>
                 </div>
               ))}
             </dl>

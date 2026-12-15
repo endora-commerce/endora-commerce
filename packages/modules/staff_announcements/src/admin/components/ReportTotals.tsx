@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { StaffAnnouncementReportTotals } from '@endora-commerce/contracts';
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { Badge } from '@endora-commerce/admin-kit/ui';
 import { formatCount } from '../lib/format.js';
 
 /**
@@ -11,7 +12,11 @@ import { formatCount } from '../lib/format.js';
  * done + outstanding + no longer active = recipients by construction.
  *
  * A `<dl>`, so each number is read with its name; the tile chrome is one
- * region per total (Common Region), the number its largest text.
+ * region per total (Common Region), the number its largest text. Two compact
+ * columns on a phone, so the list below starts on the first screen (review
+ * B2). An outstanding count above zero is drawn with the kit's `warning`
+ * badge — the token StatusBadge's variants come from — never a raw palette
+ * colour.
  */
 export function ReportTotals(props: { totals: StaffAnnouncementReportTotals; requiresAcknowledgement: boolean }): ReactNode {
   const t = useTranslation('staff_announcements');
@@ -26,12 +31,23 @@ export function ReportTotals(props: { totals: StaffAnnouncementReportTotals; req
   ];
   return (
     <section aria-label={t('report.totals.label')}>
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      {/* A wrapping row, not a grid: the kit theme turns every grid in the page into one column
+          below 1024px, which stacked five full-width tiles over the list (review B2). */}
+      <dl className="flex flex-wrap gap-2 sm:gap-3">
         {tiles.map((tile) => (
-          <div key={tile.key} className="rounded-lg border bg-card p-4">
-            <dt className="text-sm text-muted-foreground">{t(`report.totals.${tile.key}`)}</dt>
-            <dd className={`mt-1 text-2xl font-semibold tabular-nums ${tile.emphasis ? 'text-amber-700' : ''}`}>
-              {formatCount(tile.value, language)}
+          <div
+            key={tile.key}
+            className="min-w-0 basis-[calc((100%-0.5rem)/2)] rounded-lg border bg-card px-3 py-2 sm:basis-[calc((100%-1.5rem)/3)] sm:p-4 lg:flex-1 lg:basis-0"
+          >
+            <dt className="text-xs text-muted-foreground sm:text-sm">{t(`report.totals.${tile.key}`)}</dt>
+            <dd className="mt-0.5 text-xl font-semibold tabular-nums sm:mt-1 sm:text-2xl">
+              {tile.emphasis ? (
+                <Badge variant="warning" className="px-1.5 py-0 text-xl font-semibold sm:text-2xl">
+                  {formatCount(tile.value, language)}
+                </Badge>
+              ) : (
+                formatCount(tile.value, language)
+              )}
             </dd>
           </div>
         ))}

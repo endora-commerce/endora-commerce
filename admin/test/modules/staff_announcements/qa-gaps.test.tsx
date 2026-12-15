@@ -113,7 +113,7 @@ describe('MyAnnouncementPage — acknowledgement robustness', () => {
     const { container } = renderMine();
     await screen.findByRole('heading', { name: 'New price policy' });
     expect(container.querySelector('img')).toBeNull();
-    const links = [...container.querySelectorAll('.break-words a')];
+    const links = [...container.querySelectorAll('a[target="_blank"]')];
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['https://example.com/a']);
     expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer');
     expect(container.textContent).toContain('<img src=x onerror="alert(1)">');

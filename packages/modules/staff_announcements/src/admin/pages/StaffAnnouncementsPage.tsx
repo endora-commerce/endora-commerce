@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Megaphone, Plus } from 'lucide-react';
 import type {
@@ -26,6 +26,44 @@ const MAX_PAGE_SIZE = 100;
 
 type Filter = 'all' | StaffAnnouncementStatus;
 const FILTERS: readonly Filter[] = ['all', 'draft', 'published', 'withdrawn'];
+
+/**
+ * The first audience role, and the others behind a `+n` disclosure button
+ * (review B4): a `title` reaches neither the keyboard, nor touch, nor a screen
+ * reader, so the button shows the rest in place and hides them again. Its
+ * visible `+n` starts its accessible name (WCAG 2.5.3), and it stays the same
+ * element when toggled, so the focus stays on it.
+ */
+function AudienceNames(props: { names: readonly string[] }): ReactNode {
+  const t = useTranslation('staff_announcements');
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  const [first, ...rest] = props.names;
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      <span>{open ? `${first},` : first}</span>
+      {open ? <span id={listId}>{rest.join(', ')}</span> : null}
+      {rest.length > 0 ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          onClick={(): void => setOpen((value) => !value)}
+          className="inline-flex min-h-6 min-w-6 items-center rounded px-1 text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {open ? (
+            t('list.recipients.less')
+          ) : (
+            <>
+              {t('list.recipients.more', { count: rest.length })}
+              <span className="sr-only">{` ${t('list.recipients.moreHint')}`}</span>
+            </>
+          )}
+        </button>
+      ) : null}
+    </span>
+  );
+}
 
 /**
  * Every announcement, for those who manage them
@@ -86,17 +124,7 @@ export function StaffAnnouncementsPage(): ReactNode {
     if (row.audience.some((entry) => entry.kind === 'everyone')) return t('list.recipients.everyone');
     const names = roleNamesOf(row.audience, options);
     if (names.length === 0) return <span className="text-muted-foreground">{t('list.recipients.none')}</span>;
-    const [first, ...rest] = names;
-    return (
-      <span className="flex flex-wrap items-center gap-1">
-        <span>{first ?? t('list.recipients.deletedRole')}</span>
-        {rest.length > 0 ? (
-          <span className="text-muted-foreground" title={rest.map((name) => name ?? t('list.recipients.deletedRole')).join(', ')}>
-            {t('list.recipients.more', { count: rest.length })}
-          </span>
-        ) : null}
-      </span>
-    );
+    return <AudienceNames names={names.map((name) => name ?? t('list.recipients.deletedRole'))} />;
   };
 
   const progress = (row: StaffAnnouncementListItem): ReactNode => {

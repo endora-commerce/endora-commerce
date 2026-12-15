@@ -37,6 +37,20 @@ describe('AnnouncementBody', () => {
     expect(container.textContent).toContain('policy?a=1 ' + en('body.newTab') + '. Or');
   });
 
+  it('leaves an address carrying a user name or password as plain text (review B10)', () => {
+    const { container } = renderBody(
+      'Log in at https://user:secret@intranet.example.com/x or https://admin@intranet.example.com/y, then https://example.com/ok.',
+    );
+    expect([...container.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['https://example.com/ok']);
+    expect(container.textContent).toContain('https://user:secret@intranet.example.com/x or https://admin@intranet.example.com/y,');
+  });
+
+  it('lets a long address or an unbroken word wrap anywhere rather than widen its container (review B1)', () => {
+    const { container } = renderBody(`https://example.com/${'a'.repeat(200)} ${'b'.repeat(200)}`);
+    expect(container.firstElementChild?.className).toContain('[overflow-wrap:anywhere]');
+    expect(container.firstElementChild?.className).toContain('min-w-0');
+  });
+
   it('renders markup and script-like addresses as text, never as elements or links', () => {
     const { container } = renderBody('<script>alert(1)</script> <b>bold</b> javascript:alert(1) data:text/html,x <a href=javascript:alert(2)>x</a> ftp://files.local/a');
     expect(container.querySelector('script')).toBeNull();

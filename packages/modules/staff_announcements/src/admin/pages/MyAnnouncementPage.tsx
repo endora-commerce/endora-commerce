@@ -4,7 +4,7 @@ import { CheckCircle2, EyeOff, RotateCw } from 'lucide-react';
 import type { MyStaffAnnouncementOpenResponse } from '@endora-commerce/contracts';
 import { formatDateTime } from '@endora-commerce/admin-kit/lib';
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { Alert, AlertDescription, Button, Card, CardContent, DetailSkeleton, EmptyState, PageHeader } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, EmptyState, PageHeader } from '@endora-commerce/admin-kit/ui';
 import { staffAnnouncementsApi } from '../api.js';
 import { AnnouncementBody } from '../components/AnnouncementBody.js';
 import { errorCodeOf, errorMessage, errorStatusOf } from '../lib/errors.js';
@@ -43,6 +43,9 @@ export function MyAnnouncementPage(): ReactNode {
   const request = useRef<{ id: string; attempt: number; answer: Promise<MyStaffAnnouncementOpenResponse> } | null>(null);
   const [attempt, setAttempt] = useState(0);
 
+  // Opening the page is the read: the POST records it and answers everything the page shows, so it
+  // runs on mount. It is kept in a ref because StrictMode runs this effect twice, and a second POST
+  // would be a second open; the re-run reuses the first request's answer instead.
   useEffect(() => {
     let live = true;
     if (request.current === null || request.current.id !== id || request.current.attempt !== attempt) {
@@ -138,7 +141,7 @@ export function MyAnnouncementPage(): ReactNode {
         })}
         back={back}
       />
-      <Card className="max-w-3xl">
+      <Card className="min-w-0 max-w-3xl">
         <CardContent className="space-y-6">
           <AnnouncementBody text={announcement.body} />
           {/* Mounted whatever the state, so the acknowledgement's outcome is announced (WCAG 4.1.3). */}
@@ -148,9 +151,11 @@ export function MyAnnouncementPage(): ReactNode {
                 <AlertDescription>{t('errors.STAFF_ANNOUNCEMENT_WITHDRAWN')}</AlertDescription>
               </Alert>
             ) : announcement.acknowledgedAt !== null ? (
-              <p className="flex items-center gap-2 text-sm font-medium text-emerald-700">
-                <CheckCircle2 size={16} aria-hidden="true" />
-                {t('announcement.acknowledgedOn', { date: formatDateTime(announcement.acknowledgedAt, language) })}
+              <p>
+                <Badge variant="success" className="gap-1.5 whitespace-normal py-1 text-sm">
+                  <CheckCircle2 size={16} aria-hidden="true" className="shrink-0" />
+                  {t('announcement.acknowledgedOn', { date: formatDateTime(announcement.acknowledgedAt, language) })}
+                </Badge>
               </p>
             ) : needsAcknowledgement ? (
               <div className="flex flex-wrap items-center justify-between gap-3">

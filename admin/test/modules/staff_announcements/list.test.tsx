@@ -114,6 +114,27 @@ describe('StaffAnnouncementsPage', () => {
     expect(within(rowOf('Old rule')).queryByText(/acknowledged/)).toBeNull();
   });
 
+  it('names the roles behind "+n" to keyboard, touch and screen reader through a disclosure button (review B4)', async () => {
+    const user = userEvent.setup();
+    renderScreen(<StaffAnnouncementsPage />, { path: '/staff-announcements', pattern: '/staff-announcements' });
+    await screen.findByRole('link', { name: 'Holiday hours' });
+    const draft = within(rowOf('Holiday hours'));
+    expect(draft.queryByText('Support')).toBeNull();
+    const more = draft.getByRole('button', { name: new RegExp(`^\\${en('list.recipients.more', { count: 1 })}`) });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    expect(more).not.toHaveAttribute('title');
+    expect(more.textContent).toContain(en('list.recipients.moreHint'));
+    more.focus();
+    await user.keyboard('{Enter}');
+    expect(draft.getByText('Support')).toBeInTheDocument();
+    const less = draft.getByRole('button', { name: en('list.recipients.less') });
+    expect(less).toHaveAttribute('aria-expanded', 'true');
+    expect(less).toHaveFocus();
+    await user.click(less);
+    expect(draft.queryByText('Support')).toBeNull();
+    expect(draft.getByRole('button', { name: new RegExp(`^\\${en('list.recipients.more', { count: 1 })}`) })).toHaveFocus();
+  });
+
   it('opens a row on its title, and offers no delete control in any row (US6 AS-4)', async () => {
     renderScreen(<StaffAnnouncementsPage />, { path: '/staff-announcements', pattern: '/staff-announcements' });
     expect(await screen.findByRole('link', { name: 'New price policy' })).toHaveAttribute(
