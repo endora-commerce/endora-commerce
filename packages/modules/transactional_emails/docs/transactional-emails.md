@@ -22,9 +22,19 @@ substitutes at send time.
   default subject + content. Reconciled into `transactional_emails` at boot;
   orphaned definitions (owning module uninstalled) are pruned.
 - **Content** — the admin's per-scope, per-language customization, stored in
-  `transactional_email_contents`. Resolution at send time is
-  **per-channel → global → module default**, with a fallback to the channel's
-  default language. Absence of a row means "fall back"; **Reset** deletes it.
+  `transactional_email_contents`. Absence of a row means "fall back"; **Reset**
+  deletes it. At send time **language beats scope**:
+  1. the recipient's language across the **per-channel → global → module
+     default** content — in each, the exact tag (`de-AT`), then any tag of the
+     same primary language (`de-DE`). This step is skipped while that primary
+     language is not enabled on the Languages screen;
+  2. English across the same three, `en-US` first;
+  3. the e-mail's first language, as a last resort.
+
+  The e-mail is rendered in the language of the content that answered, not the
+  one asked for. A Polish recipient therefore gets the shipped Polish default
+  ahead of a global English override; to change what Polish recipients read,
+  edit the Polish content.
 - **Blocks & Templates** — reusable email-safe fragments. Blocks are embedded by
   `code` via `EmailInsertBlock`. Email templates remain a separate admin list
   (apply/save outside the canvas); `EmailInsertTemplate` is withdrawn from the
@@ -57,7 +67,14 @@ The transactional (and newsletter) editors share `EmailEditorPane`:
   Builder editor shares (`PageBuilderEditorLayout` from
   `@endora-commerce/page-builder-admin`): the canvas takes the full editor width, and
   one row above it carries the **Scope** (all channels, or one sales channel's
-  override), the **Language** and the **Subject**. Unlike the CMS and blog editors
+  override), the **Language** and the **Subject**. The **Language** list offers the
+  e-mail's own languages and every content language of a sales channel whose
+  language is enabled on the Languages screen, named in the admin's language; a
+  save under any other language is refused with `422 VALIDATION_FAILED`, and the
+  detail response lists the offered languages as `editableLanguages`. A regional
+  variant with no content of its own (`de-AT`) opens on the content of its
+  primary language (`de-DE`), which is also what its recipients get until it is
+  saved. Unlike the CMS and blog editors
   it has no collapsible settings panel — those three say which message is on the
   canvas or are part of it, so they are never hidden. The e-mail block and e-mail
   template editors use the same shell with the **Language** alone.
@@ -157,10 +174,10 @@ so behavior is unchanged in environments without the module.
 A module that also keeps an in-code fallback resolves `templateEmailPort` instead, whose
 `trySend` answers `false` only when no definition exists for the code. It takes the same
 `code`, `to`, `messageId` and `variables`, and optionally the recipient's `salesChannelId` and
-`language`: the message is rendered from that channel's content in that language. A missing or
-deleted channel renders on the system-default channel, and a missing language in the channel's
-default language, so a caller that names neither gets the system-default channel in its default
-language. The back-in-stock e-mail passes the channel and language the subscription recorded.
+`language`: the message is rendered for that channel in that language, in the order under
+**Content** above. A missing or deleted channel renders on the system-default channel, and a
+missing language in the channel's default language, so a caller that names neither gets the
+system-default channel in its default language. The back-in-stock e-mail passes the channel and language the subscription recorded.
 
 ## Preview
 
