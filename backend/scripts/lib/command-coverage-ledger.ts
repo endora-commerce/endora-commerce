@@ -13,8 +13,9 @@
  * one. **Two-way**, in the idiom of `BARE_SUBSCRIPTIONS_TO_DRAIN`: an unledgered
  * site fails the build, and an entry that no longer describes one fails it too.
  * So the ledger only shrinks: converting a write to a Command, or documenting a
- * row about a different object with a `command-coverage-ignore`, means deleting
- * its entry in the same change.
+ * row with a `command-coverage-ignore` (the categories that allows are stated
+ * once, in the header of `packages/cli/src/rules/command-coverage.ts`), means
+ * deleting its entry in the same change.
  *
  * Every value names the issue the site drains under. The entries were measured
  * by running the check over the tree, never computed; re-measure the same way.
