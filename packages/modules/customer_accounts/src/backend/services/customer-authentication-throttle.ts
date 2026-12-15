@@ -88,6 +88,8 @@ export const CUSTOMER_THROTTLE_PROFILE: AttemptThrottleProfile = {
   keyPrefix: 'customer-auth-throttle:v1:',
   factors: { password: 'email', second_factor: 'subject', password_reset: 'email' },
   countAddress: false,
+  // A customer-caused entry records no address (issue #2502).
+  auditAddress: false,
   throttled: {
     code: ERROR_CODES.CUSTOMER_AUTHENTICATION_THROTTLED,
     message: 'Too many unsuccessful attempts for this account. Wait before trying again.',

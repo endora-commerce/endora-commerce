@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -9,8 +10,15 @@ import {
   type GaTriggerAction,
   isUuidShape,
 } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { GaCustomEvent } from '../entities/ga-custom-event.entity.js';
+import {
+  makeCreateGaCustomEventCommand,
+  makeDeleteGaCustomEventCommand,
+  makeUpdateGaCustomEventCommand,
+  type GaCustomEventCommandDeps,
+} from '../commands/custom-event.commands.js';
 
 /**
  * Sales-channel code ⇄ id port. Injected so the module stays isolated from the
@@ -21,34 +29,20 @@ export interface GaChannelPort {
   codeById(id: string): Promise<string | null>;
 }
 
-/** Audit context resolved from the request at the route layer. */
-export interface GaAuditContext {
-  actorAdminUserId: string | null;
-}
-
-export interface GaAuditSink {
-  record(input: {
-    action: string;
-    objectType: string;
-    objectId: string;
-    actorAdminUserId?: string | null;
-    stateBefore?: Record<string, unknown>;
-    stateAfter?: Record<string, unknown>;
-  }): Promise<unknown>;
-}
-
 /**
  * CRUD + storefront resolution for GA custom events (feature 049, US3).
  * Boundary validation (buttonId⇄action, static-field-set) is enforced by the
- * Zod schemas at the route; this service owns channel-code resolution, the
- * optimistic-version guard, persistence, and audit.
+ * Zod schemas at the route; this service owns channel-code resolution and the
+ * reads. Its writes are Commands (issue #2474): the Command Bus runs each one
+ * and records its one audit entry in the write's own transaction.
  */
 export class GaCustomEventsService {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly channels: GaChannelPort,
-    private readonly audit?: GaAuditSink,
-    /** Fired after a create/update/delete so callers can invalidate caches. */
+    /** Issue #2474 — runs the custom event Commands, which record each write's audit entry. */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
+    /** Fired after a committed create/update/delete so callers can invalidate caches. */
     private readonly onChange?: () => void,
   ) {}
 
@@ -74,80 +68,43 @@ export class GaCustomEventsService {
     return this.toDto(row);
   }
 
-  async create(input: GaCustomEventCreate, ctx: GaAuditContext): Promise<GaCustomEventResponse> {
-    const em = this.emFactory();
-    const salesChannelId = await this.resolveChannelId(input.salesChannelCode);
-    const row = em.create(GaCustomEvent, {
-      salesChannelId,
-      eventName: input.eventName,
-      triggerAction: input.triggerAction,
-      buttonId: input.buttonId ?? null,
-      enabled: input.enabled,
-      fields: input.fields,
-    });
-    await em.persist(row).flush();
-    await this.audit?.record({
-      action: 'google_analytics.custom_event.created',
-      objectType: 'ga_custom_event',
-      objectId: row.id,
-      actorAdminUserId: ctx.actorAdminUserId,
-      stateAfter: { eventName: row.eventName, triggerAction: row.triggerAction },
-    });
+  /** Runs `google_analytics.custom_event.created`. An unknown sales channel is refused (400) before it. */
+  async create(input: GaCustomEventCreate): Promise<GaCustomEventResponse> {
+    const salesChannelId =
+      input.salesChannelCode === undefined ? null : await this.resolveChannelId(input.salesChannelCode);
+    const row = await this.commandBus.run(
+      makeCreateGaCustomEventCommand(
+        {
+          salesChannelId,
+          eventName: input.eventName,
+          triggerAction: input.triggerAction,
+          buttonId: input.buttonId ?? null,
+          enabled: input.enabled,
+          fields: input.fields,
+        },
+        randomUUID(),
+      ),
+    );
     this.onChange?.();
     return this.toDto(row);
   }
 
-  async update(
-    id: string,
-    input: GaCustomEventUpdate,
-    ctx: GaAuditContext,
-  ): Promise<GaCustomEventResponse> {
-    const em = this.emFactory();
+  /**
+   * Runs `google_analytics.custom_event.updated`. A malformed or unknown id is
+   * refused (404), a stale version (409) and an unknown sales channel (400);
+   * a refusal writes and records nothing.
+   */
+  async update(id: string, input: GaCustomEventUpdate): Promise<GaCustomEventResponse> {
     if (!isUuidShape(id)) throw this.notFound(id);
-    const row = await em.findOne(GaCustomEvent, { id });
-    if (!row) throw this.notFound(id);
-    if (row.version !== input.version) {
-      throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Custom event was modified concurrently.');
-    }
-    const before = { eventName: row.eventName, triggerAction: row.triggerAction, enabled: row.enabled };
-
-    if (input.salesChannelCode !== undefined) {
-      row.salesChannelId =
-        input.salesChannelCode === null ? null : await this.resolveChannelId(input.salesChannelCode);
-    }
-    if (input.eventName !== undefined) row.eventName = input.eventName;
-    if (input.triggerAction !== undefined) row.triggerAction = input.triggerAction;
-    if (input.buttonId !== undefined) row.buttonId = input.buttonId;
-    if (input.enabled !== undefined) row.enabled = input.enabled;
-    if (input.fields !== undefined) row.fields = input.fields;
-    row.version += 1;
-    await em.persist(row).flush();
-
-    await this.audit?.record({
-      action: 'google_analytics.custom_event.updated',
-      objectType: 'ga_custom_event',
-      objectId: row.id,
-      actorAdminUserId: ctx.actorAdminUserId,
-      stateBefore: before,
-      stateAfter: { eventName: row.eventName, triggerAction: row.triggerAction, enabled: row.enabled },
-    });
+    const row = await this.commandBus.run(makeUpdateGaCustomEventCommand(this.commandDeps(), id, input));
     this.onChange?.();
     return this.toDto(row);
   }
 
-  async remove(id: string, ctx: GaAuditContext): Promise<void> {
-    const em = this.emFactory();
+  /** Runs `google_analytics.custom_event.deleted`. A malformed or unknown id is refused (404). */
+  async remove(id: string): Promise<void> {
     if (!isUuidShape(id)) throw this.notFound(id);
-    const row = await em.findOne(GaCustomEvent, { id });
-    if (!row) throw this.notFound(id);
-    await em.remove(row).flush();
-    await this.audit?.record({
-      action: 'google_analytics.custom_event.deleted',
-      objectType: 'ga_custom_event',
-      objectId: id,
-      actorAdminUserId: ctx.actorAdminUserId,
-      stateBefore: { eventName: row.eventName, triggerAction: row.triggerAction },
-    });
+    await this.commandBus.run(makeDeleteGaCustomEventCommand(this.commandDeps(), id));
     this.onChange?.();
   }
 
@@ -170,8 +127,16 @@ export class GaCustomEventsService {
     }));
   }
 
-  private async resolveChannelId(code: string | undefined): Promise<string | null> {
-    if (code === undefined) return null;
+  private commandDeps(): GaCustomEventCommandDeps {
+    return {
+      notFound: (id) => this.notFound(id),
+      versionConflict: () =>
+        new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Custom event was modified concurrently.'),
+      resolveChannelId: (code) => this.resolveChannelId(code),
+    };
+  }
+
+  private async resolveChannelId(code: string): Promise<string> {
     const id = await this.channels.idByCode(code);
     if (id === null) {
       throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `Unknown sales channel: ${code}`);

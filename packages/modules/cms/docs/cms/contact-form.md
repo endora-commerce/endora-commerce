@@ -108,7 +108,8 @@ page looks right without measurements:
    whatever the block's settings, the server always requires an e-mail address, a message
    (up to 5 000 characters) and the privacy consent.
 3. The server sends **one e-mail per recipient** of the visitor's sales channel, through the
-   platform's mail transport. The e-mail is written in the channel's default language and
+   platform's mail transport. The e-mail is written in the channel's default language (in
+   English when that language is not enabled on the Languages screen) and
    lists the fields that were filled in, the page the form was sent from and both consents.
    Its **Reply-To** is the visitor's address, so answering it reaches the visitor.
 4. The visitor sees the **Sent** message. Without JavaScript, the browser comes back to the

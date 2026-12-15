@@ -234,6 +234,7 @@ export class CartAbandonmentWorker {
         cart.status = 'abandoned';
         cart.abandonmentNotifiedAt = now;
       }
+      // command-coverage-ignore: system-initiated by the abandonment sweep worker, no operator and no Command in scope (the `carts abandonment-sweep` CLI entry point, `sweep()`, shares this path); each row records one cart flipped `active` → `abandoned` by the sweep (`actorType: 'sweep'`).
       this.deps.cartAuditService.recordWithin(
         em,
         batch.map((cart) => ({

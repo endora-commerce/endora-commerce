@@ -178,6 +178,22 @@ export function currentRequestMeta(): RequestMeta | undefined {
   return scopeStorage.getStore()?.requestMeta ?? undefined;
 }
 
+/**
+ * The tenant context the request in flight was derived for — its session — or
+ * `undefined` outside an HTTP scope (issue #2502).
+ *
+ * Read from the innermost platform scope, like {@link currentRequestMeta}, so
+ * it answers only where request metadata exists. It is the request's context
+ * and not the ambient one: `withSystemScope` and `withOrgScope` replace the
+ * ambient context, never the scope's. For inspection only — the audit writers
+ * read it to tell a customer's request from an administrator's; it is never a
+ * substitute for `getTenantContext()`.
+ */
+export function currentRequestSession(): TenantContext | undefined {
+  const scope = scopeStorage.getStore();
+  return scope?.requestMeta ? scope.tenant : undefined;
+}
+
 let openScopes = 0;
 
 /**

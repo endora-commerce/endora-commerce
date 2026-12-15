@@ -34,6 +34,7 @@ import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 import { INVOICES_AUDIT_KEYS } from '../../../../packages/modules/invoices/src/backend/services/invoice-audit-state.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { ADMIN_COOKIE, seedInvoiceableOrder, setSellerSettings } from './helpers.js';
+import { invoicesTestCommandBus } from '../../helpers/invoices-command-bus.js';
 import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 
 // Feature 078, D-95: `{channel}` is rendered from the `sales_channels`
@@ -120,7 +121,7 @@ describe('invoices — audit logging (FR-035)', () => {
     const provider = new CorrectiveInvoiceProvider(
       h.em,
       () => new InvoiceNumberGenerator(createSettingsPatternResolver(h.settings.settingsService)),
-      h.auditLogService,
+      invoicesTestCommandBus(h),
     );
     const result = await provider.createCorrection({
       orderId,

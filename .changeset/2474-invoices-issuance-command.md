@@ -1,0 +1,5 @@
+---
+"@endora-commerce/mod-invoices": patch
+---
+
+Issuing an invoice or a proforma runs as the `invoice.issued` Command, and issuing a correction as the `invoice.corrected` Command. The document, its lines, its number and its one audit-log entry commit together, and a refused issuance leaves neither the document nor an entry. Until now the entry was written after the document had committed, and a failure to write it was ignored. The entry names the operator in scope: the one who issued the invoice, the one who settled the return a correction belongs to, or the one whose order status change triggered automatic issuance. Until now a correction's entry, and the entry of an automatically issued invoice, named no operator. The action names, the object and the recorded state are unchanged. `InvoiceService` and `CorrectiveInvoiceProvider` take the Command Bus in place of the audit writer they took before, and `invoicesModule` takes `commandBus` in place of `audit`. Issuing a correction now needs a tenant context, as issuing an invoice already did.

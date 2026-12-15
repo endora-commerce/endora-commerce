@@ -91,3 +91,4 @@ export { Migration20261103T162518CoreAuditActorCustomerAccount } from './2026110
 export { Migration20261110T140633CoreSchemaExtensionsLedger } from './20261110T140633_core_schema_extensions_ledger.js';
 export { Migration20261112T124348CoreCommandOutbox } from './20261112T124348_core_command_outbox.js';
 export { Migration20261125T082017CoreRecordMerges } from './20261125T082017_core_record_merges.js';
+export { Migration20261210T155304CoreSettingsReferenceSource } from './20261210T155304_core_settings_reference_source.js';

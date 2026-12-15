@@ -497,6 +497,10 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // palette and global search answer in every enabled language, so the barrel
     // published `isEnabledTranslationLanguage`, the bundle route's rule for a
     // `?language=` code. Measured, not computed.
+    // **136 -> 137 is the same event, on `./kernel`:** issue #2457 — e-mails,
+    // pushes and document labels composed outside a request follow every
+    // enabled language, so the barrel published `messageLanguageOf`. Measured,
+    // not computed.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -507,7 +511,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(136);
+    expect(total).toBe(137);
   });
 
   /**

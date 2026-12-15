@@ -239,6 +239,8 @@ const SUBJECTS: readonly Subject[] = [
       ['organizations/src/admin/pages/OrganizationDetail.tsx', 'organization.detail.after'],
       // Issue #1452 (UX audit DS-20) — the body of the Sales tab.
       ['organizations/src/admin/pages/OrganizationDetail.tsx', 'organization.detail.sales'],
+      // Issue #2550 — the Overview tab's stack, under the moderation panel.
+      ['organizations/src/admin/pages/OrganizationDetail.tsx', 'organization.detail.overview'],
     ],
     surfaceDirectories: ['organizations'],
     locked: true,

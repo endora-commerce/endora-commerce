@@ -136,6 +136,22 @@ export function isEnabledTranslationLanguage(code: string): boolean {
 }
 
 /**
+ * The language of a message composed outside a request — an e-mail, a push, a
+ * document's labels — for a reader known by a content-language tag, usually a
+ * sales channel's `defaultLanguage` (issue #2457): the tag's primary language
+ * when it is an enabled translation language, else {@link LANGUAGE_FALLBACK}.
+ *
+ * Checked against the enabled set on every call, so a deactivated language's
+ * overrides are never applied (spec 206, FR-010). Bundle wording for the answer
+ * then falls back through `_i18n`'s own chain; operator content stored per
+ * language is picked with `pickOperatorText` (`@endora-commerce/contracts`).
+ */
+export function messageLanguageOf(tag: string | null | undefined): TranslationLanguage {
+  const code = translationLanguageOf(tag);
+  return code !== null && isEnabledTranslationLanguage(code) ? code : LANGUAGE_FALLBACK;
+}
+
+/**
  * The ladder in this file's header, as a function of the request.
  *
  * Every rung that cannot *answer* falls to the next, and the last always

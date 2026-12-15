@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { unitPriceHalfUp, type CorrectiveInvoicePort, type OrderReturnContextPort } from '@endora-commerce/contracts';
 import { EventBus } from '@endora-commerce/platform/events';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { InMemoryMailer } from '../../../../../packages/modules/email/src/backend/services/mailer.js';
 import { OrderService, type OrderEventBus } from '../../../../../packages/modules/orders/dist/backend/services/order-service.js';
 import { PaymentAdapterRegistry } from '../../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
@@ -22,6 +23,18 @@ import {
 } from '../../../helpers/test-server.js';
 import { ADMIN_COOKIE, setSellerSettings } from '../../invoices/helpers.js';
 import { emptyCustomerBasket } from '../../../helpers/customer-basket.js';
+
+/**
+ * A correction is the `invoice.corrected` Command since issue #2474, and a
+ * Command refuses without a TenantContext. A return settlement calls the port
+ * under the operator's; this suite calls it from a bare test body.
+ */
+function correctAsSystem(
+  port: CorrectiveInvoicePort,
+  input: Parameters<CorrectiveInvoicePort['createCorrection']>[0],
+): ReturnType<CorrectiveInvoicePort['createCorrection']> {
+  return withSystemScope('test: a money-agreement correction', () => port.createCorrection(input));
+}
 
 /**
  * `specs/pricing/worked-examples.md` §10.17 (issue #417, owner ruling of
@@ -624,7 +637,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
       if (v.priceReduction) {
         // A complaint: the buyer keeps the goods, so it is not a return the defaults count (#885).
         const item = context.lines.find((l) => l.productId === v.lines[v.priceReduction!.line]!.productId)!;
-        const reduction = await cradle.correctiveInvoicePort.createCorrection({
+        const reduction = await correctAsSystem(cradle.correctiveInvoicePort, {
           orderId,
           lines: [
             {
@@ -664,7 +677,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
           current,
         });
         const refundTotal = refunds.reduce((sum, r) => sum + Math.round(Number(r.refund) * 100), 0) / 100;
-        const correction = await cradle.correctiveInvoicePort.createCorrection({
+        const correction = await correctAsSystem(cradle.correctiveInvoicePort, {
           orderId,
           lines: current.map((c, i) => ({
             orderItemId: c.orderItemId,
@@ -786,7 +799,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
     });
     // The line totals add up to 40.81; the order charged 40.80, and a complete return refunds exactly that.
     expect(refunds.map((r) => r.refund)).toEqual(['36.28', '4.52']);
-    const correction = await cradle.correctiveInvoicePort.createCorrection({
+    const correction = await correctAsSystem(cradle.correctiveInvoicePort, {
       orderId: order.id,
       lines: [lineA, lineB].map((l, i) => ({ orderItemId: l.id, productName: l.productSnapshot.name, quantity: 1, amount: Number(refunds[i]!.refund) })),
       total: 40.8,

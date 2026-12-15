@@ -17,6 +17,8 @@ export const CUSTOMER_ITEM_KEYS = [
   'desiredUnitPrice',
   'agreedUnitPrice',
   'lineNote',
+  // Spec 208 (FR-001, FR-008) — the representative's description of the line.
+  'lineDescription',
   'lineCurrency',
   'discountPercent',
   'taxRate',

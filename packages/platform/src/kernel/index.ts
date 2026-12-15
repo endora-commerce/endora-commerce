@@ -194,9 +194,11 @@ export {
 
 // Spec 206 (FR-014) — `_i18n` hands the enabled translation languages to the
 // request-language ladder.
-// WP-6 adds the predicate a route applies to a `?language=` code.
+// WP-6 adds the predicate a route applies to a `?language=` code; issue #2457
+// the language a message composed outside a request is worded in.
 export {
   isEnabledTranslationLanguage,
+  messageLanguageOf,
   registerTranslationLanguageProvider,
   type TranslationLanguageProvider,
 } from './i18n/request-language.js';

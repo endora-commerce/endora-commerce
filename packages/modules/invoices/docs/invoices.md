@@ -287,6 +287,14 @@ price and which kinds of charges were credited (`chargeKinds`). The totals are o
 the invoice itself. Entries recorded before this change keep the amounts they
 were written with.
 
+Each document is issued as a Command, so its entry is written in the same
+transaction as the document, its lines and its number: an issued document always
+has its entry, and a refused issuance leaves neither. The entry names the operator
+in scope: the one who issued the invoice, the one who settled the return a
+correction belongs to, or the one whose order status change triggered automatic
+issuance. Issuance with no operator in scope, such as a status change made by a
+background job, records the entry with no operator.
+
 ## Extension points
 
 - **Numbering scheme** — `services/invoice-number-generator.ts` renders the

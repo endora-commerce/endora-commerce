@@ -1,6 +1,6 @@
 import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
-import { GlobalEntity } from '@endora-commerce/platform/tenancy';
+import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 
 /**
@@ -38,7 +38,15 @@ export type QuoteRequestEventType =
   | 'parties-changed'
   | 'parties-filled';
 
-@GlobalEntity()
+/**
+ * Classified `@TransitivelyScoped('QuoteRequest', 'quoteRequestId')` (issue
+ * #2501): an event has no tenant column and belongs to exactly one
+ * `@OrgScoped` quote request. The classification attaches no query filter, so
+ * every read goes through the parent's visibility first
+ * (`findVisibleForAdmin` / `findVisibleForCustomer`) and reads events by the
+ * quote id it already holds.
+ */
+@TransitivelyScoped('QuoteRequest', 'quoteRequestId')
 @Entity({ tableName: 'quote_request_events' })
 export class QuoteRequestEvent {
   [OptionalProps]?:

@@ -16,6 +16,7 @@ import {
   type RecordTabHostDeclaration,
   type RecordTabZoneName,
   type SettingsSettingAfterZoneProps,
+  type SettingsSettingInputZoneProps,
   type TaskDetailZoneProps,
 } from './admin-contributions.js';
 import type { ScopeRef } from './product-scope-model.js';
@@ -55,6 +56,33 @@ describe('the settings.setting.after zone', () => {
       match: { settingCode: 'seo.robots_txt_custom' },
     });
     expect(parsed.match).toEqual({ settingCode: 'seo.robots_txt_custom' });
+  });
+});
+
+/**
+ * `settings.setting.input` — the control that edits one reference setting
+ * (`specs/208-quote-line-editing/` Q-11, Q-17). The source module contributes
+ * it and narrows itself by `referenceSource`.
+ */
+describe('the settings.setting.input zone', () => {
+  it('is a declared member of the closed zone enum', () => {
+    expect(AdminZoneNameSchema.options).toContain('settings.setting.input');
+  });
+
+  it('carries the setting, its source, the draft and the edit callback', () => {
+    expectTypeOf<AdminZoneProps<'settings.setting.input'>>().toEqualTypeOf<SettingsSettingInputZoneProps>();
+    expectTypeOf<SettingsSettingInputZoneProps['value']>().toEqualTypeOf<string | readonly string[]>();
+    expectTypeOf<SettingsSettingInputZoneProps['referenceSource']>().toEqualTypeOf<string>();
+  });
+
+  it('accepts a contribution narrowed to one reference source', () => {
+    const parsed = AdminZoneContributionSchema.parse({
+      zone: 'settings.setting.input',
+      weight: 0,
+      requiredPermission: 'catalog:read',
+      match: { referenceSource: 'catalog.attribute' },
+    });
+    expect(parsed.match).toEqual({ referenceSource: 'catalog.attribute' });
   });
 });
 
