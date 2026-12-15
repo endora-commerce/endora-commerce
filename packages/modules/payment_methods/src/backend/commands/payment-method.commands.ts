@@ -5,6 +5,7 @@ import {
   type PaymentMethodUpsert,
   type PaymentReadPort,
   isUuidShape,
+  paymentMethodUpsertSchema,
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -40,6 +41,7 @@ export function paymentMethodAuditState(row: PaymentMethod): Record<string, unkn
     adapter: row.adapter,
     status: row.status,
     additionalPrice: row.additionalPrice,
+    currency: row.currency,
     statusOnPending: row.statusOnPending,
     statusOnSuccess: row.statusOnSuccess,
     statusOnFailure: row.statusOnFailure,
@@ -85,6 +87,16 @@ export function makeUpsertPaymentMethodCommand(
         );
       }
       const before = row === null ? null : paymentMethodAuditState(row);
+      const effectiveAmount = body.additionalPrice ?? Number(row?.additionalPrice ?? 0);
+      const effectiveCurrency = body.additionalPrice !== undefined || body.currency !== undefined
+        ? body.currency ?? null
+        : row?.currency ?? null;
+      const validation = paymentMethodUpsertSchema.safeParse({
+        ...body, additionalPrice: effectiveAmount, currency: effectiveCurrency,
+      });
+      if (!validation.success) {
+        throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'Invalid payment surcharge configuration.');
+      }
 
       if (row) {
         row.name = body.name;
@@ -92,6 +104,7 @@ export function makeUpsertPaymentMethodCommand(
         row.adapter = input.adapter;
         if (body.status !== undefined) row.status = body.status;
         if (body.additionalPrice !== undefined) row.additionalPrice = roundHalfUp(body.additionalPrice);
+        if (body.additionalPrice !== undefined || body.currency !== undefined) row.currency = body.currency ?? null;
         if (body.statusOnPending !== undefined) row.statusOnPending = body.statusOnPending;
         if (body.statusOnSuccess !== undefined) row.statusOnSuccess = body.statusOnSuccess;
         if (body.statusOnFailure !== undefined) row.statusOnFailure = body.statusOnFailure;
@@ -104,6 +117,7 @@ export function makeUpsertPaymentMethodCommand(
           adapter: input.adapter,
           status: body.status ?? 'active',
           additionalPrice: roundHalfUp(body.additionalPrice ?? 0),
+          currency: body.currency ?? null,
           statusOnPending: body.statusOnPending ?? 'new',
           statusOnSuccess: body.statusOnSuccess ?? 'paid',
           // Feature 085 (FR-003) — a declined payment holds the order, it does

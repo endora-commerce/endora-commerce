@@ -227,12 +227,18 @@ export default async function ProductPage({
   let price = product.price;
   const vatRate = product.vatRate ?? null;
   const isQuoteOnly = resolved?.displayMode === 'none';
+  // Resolve the optional variant the buyer selected via `?variant=<sku>`
+  // to the UUID the purchase will use.
+  const selectedVariantId =
+    selectedVariantSku
+      ? product.variants.find((v) => v.sku === selectedVariantSku)?.id ?? null
+      : null;
   // Feature 039 (US5) — one-click buy is offered only to a logged-in buyer who
   // is eligible (setting enabled for the channel + all four valid defaults).
   // One-click buying is `quick_order`'s: while it is off it is not asked (issue #672).
   const oneClickSession = modules.isPresent('quick_order') ? await getSessionCookie() : null;
   const oneClick = oneClickSession
-    ? await getOneClickEligibility(oneClickSession, product.id, ctx).catch(() => null)
+    ? await getOneClickEligibility(oneClickSession, product.id, ctx, selectedVariantId).catch(() => null)
     : null;
   const oneClickEnabled = oneClick?.enabled === true;
   // Issue #359 — on for the channel and open to this member, but the defaults
@@ -241,12 +247,6 @@ export default async function ProductPage({
   const oneClickNeedsDefaults =
     oneClick?.enabled === false &&
     (oneClick.reason === 'missing_defaults' || oneClick.reason === 'ineligible_default');
-  // Resolve the optional variant the buyer selected via `?variant=<sku>`
-  // to its UUID so the Add-to-cart form posts the right variantId.
-  const selectedVariantId =
-    selectedVariantSku
-      ? product.variants.find((v) => v.sku === selectedVariantSku)?.id ?? null
-      : null;
   // Feature 160 (FR-031) — a selected variant is priced as itself: the price
   // the cart will charge for it, resolved by the price books. One resolution,
   // and only when a variant is selected; the listing's "from" price stands

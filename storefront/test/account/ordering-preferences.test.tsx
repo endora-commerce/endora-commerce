@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import type { ReactNode } from 'react';
@@ -26,6 +28,8 @@ let locale = 'en-US';
 let organizationRow: QuickOrderPreference | null = null;
 let customerRow: QuickOrderPreference | null = null;
 let organizationReadFails = false;
+let basketCurrency = 'PLN';
+let plnOffered = true;
 let refuse: StorefrontApiError | null = null;
 const reads: Array<[string, string]> = [];
 const upserts: QuickOrderPreferenceUpsert[] = [];
@@ -99,7 +103,12 @@ vi.mock('../../lib/i18n/navigation', () => ({
 }));
 vi.mock('../../lib/api/account', () => ({ getMe: async () => me() }));
 vi.mock('../../lib/api/methods', () => ({
-  listPaymentMethods: async () => [{ id: 'pay-1', name: { 'en-US': 'Bank transfer', 'pl-PL': 'Przelew' } }],
+  listPaymentMethods: async (_ctx: unknown, purpose?: string) => {
+    const currency = purpose === 'preferences' ? 'PLN' : basketCurrency;
+    return currency === 'PLN' && plnOffered
+      ? [{ id: 'pay-1', name: { 'en-US': 'Bank transfer', 'pl-PL': 'Przelew' }, additionalPrice: 10, currency }]
+      : [{ id: 'pay-free', name: { 'en-US': 'Free transfer' }, additionalPrice: 0, currency: null }];
+  },
   listDeliveryMethods: async () => [{ id: 'del-1', name: { 'en-US': 'Courier', 'pl-PL': 'Kurier' } }],
 }));
 vi.mock('../../lib/api/organization', () => ({
@@ -137,12 +146,32 @@ function form(fields: Record<string, string>): FormData {
   return data;
 }
 
+function renderedForm(html: string, scope: 'customer' | 'organization'): HTMLFormElement {
+  const root = document.createElement('div');
+  root.innerHTML = html;
+  return root.querySelector(`input[name="scope"][value="${scope}"]`)!.closest('form')!;
+}
+
+function control(form: HTMLFormElement, name: string): HTMLSelectElement {
+  return form.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!;
+}
+
+function savedPayment(scope: 'customer' | 'organization'): QuickOrderPreference {
+  return {
+    scope, scopeId: scope === 'customer' ? 'acc-1' : 'org-1',
+    defaultPaymentMethodId: 'pay-1', defaultDeliveryMethodId: null,
+    defaultBillingAddressId: null, defaultShippingAddressId: null,
+  };
+}
+
 beforeEach(() => {
   who = 'administrator';
   locale = 'en-US';
   organizationRow = null;
   customerRow = null;
   organizationReadFails = false;
+  basketCurrency = 'PLN';
+  plnOffered = true;
   refuse = null;
   reads.length = 0;
   upserts.length = 0;
@@ -256,5 +285,54 @@ describe('ordering preferences — saving (issue #359)', () => {
     ).rejects.toThrow('redirect /preferences?error=ADDRESS_NOT_OWNED');
     const { text } = await render({ error: 'ADDRESS_NOT_OWNED' });
     expect(text).toContain('That address is no longer one of your organization’s. Choose another one.');
+  });
+});
+
+describe('ordering preferences — payment defaults survive catalogue changes (#2467)', () => {
+  it.each(['customer', 'organization'] as const)('keeps the saved PLN %s preference when editing an address with a historical EUR basket', async (scope) => {
+    basketCurrency = 'EUR';
+    customerRow = savedPayment('customer');
+    organizationRow = savedPayment('organization');
+    const { html } = await render();
+    const settings = renderedForm(html, scope);
+    control(settings, 'defaultShippingAddressId').value = 'addr-d';
+    const data = new FormData(settings);
+    await expect(saveOrderingPreferencesAction(data)).rejects.toThrow('redirect /preferences?saved=');
+    expect(upserts).toHaveLength(1);
+    expect(upserts[0]).toMatchObject({ scope, defaultPaymentMethodId: 'pay-1', defaultShippingAddressId: 'addr-d' });
+  });
+
+  it.each(['customer', 'organization'] as const)('omits an unavailable %s payment but allows explicitly clearing it', async (scope) => {
+    plnOffered = false;
+    customerRow = savedPayment('customer');
+    organizationRow = savedPayment('organization');
+    const { html } = await render();
+    const settings = renderedForm(html, scope);
+    const payment = control(settings, 'defaultPaymentMethodId');
+    control(settings, 'defaultShippingAddressId').value = 'addr-d';
+    await expect(saveOrderingPreferencesAction(new FormData(settings))).rejects.toThrow('redirect /preferences?saved=');
+    expect(upserts[0]).not.toHaveProperty('defaultPaymentMethodId');
+    expect(upserts[0]).toMatchObject({ scope, defaultShippingAddressId: 'addr-d' });
+
+    payment.value = '';
+    await expect(saveOrderingPreferencesAction(new FormData(settings))).rejects.toThrow('redirect /preferences?saved=');
+    expect(upserts[1]).toMatchObject({ scope, defaultPaymentMethodId: null });
+  });
+
+  it('does not clear a payment default when the organization preference read fails', async () => {
+    organizationReadFails = true;
+    const { html } = await render();
+    const settings = renderedForm(html, 'organization');
+    control(settings, 'defaultBillingAddressId').value = 'addr-b';
+    await expect(saveOrderingPreferencesAction(new FormData(settings))).rejects.toThrow('redirect /preferences?saved=organization');
+    expect(upserts[0]).not.toHaveProperty('defaultPaymentMethodId');
+    expect(upserts[0]).toMatchObject({ scope: 'organization', defaultBillingAddressId: 'addr-b' });
+  });
+
+  it('treats omission and an explicit blank as different payment writes', async () => {
+    await expect(saveOrderingPreferencesAction(form({ defaultShippingAddressId: 'addr-d' }))).rejects.toThrow('redirect /preferences?saved=1');
+    expect(upserts[0]).not.toHaveProperty('defaultPaymentMethodId');
+    await expect(saveOrderingPreferencesAction(form({ defaultPaymentMethodId: '' }))).rejects.toThrow('redirect /preferences?saved=1');
+    expect(upserts[1]).toHaveProperty('defaultPaymentMethodId', null);
   });
 });

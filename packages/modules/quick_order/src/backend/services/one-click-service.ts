@@ -1,7 +1,9 @@
 import {
   ERROR_CODES,
   isOrderMinimumEligibleType,
+  type BuyerLinePricePort,
   type CartWritePort,
+  type CatalogProductAvailabilityPort,
   type CatalogProductReadPort,
   type OrderCommandPort,
   type OrganizationPermissionPort,
@@ -19,10 +21,13 @@ export interface OneClickContext {
   organizationRoleId?: string | null;
 }
 
-export interface OneClickPlaceInput {
+type OneClickPurchase = {
   productId: string;
   variantId?: string | null;
   quantity?: number;
+};
+
+export interface OneClickPlaceInput extends OneClickPurchase {
   idempotencyKey?: string;
 }
 
@@ -79,6 +84,10 @@ export class OneClickService {
      * composition and never captured.
      */
     private readonly permissions: OrganizationPermissionPort,
+    private readonly purchaseReads: {
+      readonly prices: BuyerLinePricePort;
+      readonly availability: Pick<CatalogProductAvailabilityPort, 'filterAvailable'>;
+    },
   ) {}
 
   /**
@@ -95,6 +104,8 @@ export class OneClickService {
   async eligibility(
     ctx: OneClickContext,
     salesChannelId: string | null,
+    purchase?: OneClickPurchase,
+    languageCode: string | null = null,
   ): Promise<QuickOrderOneClickEligibility> {
     const subject = subjectOf(ctx);
     if (!(await this.permissions.can(subject, 'quick_order.one_click'))) {
@@ -103,16 +114,22 @@ export class OneClickService {
     if (!(await this.permissions.can(subject, 'carts.order_without_approval'))) {
       return { enabled: false, reason: 'cart_approval_required' };
     }
-    return this.#availability(ctx.customerAccountId, salesChannelId);
+    const defaults = await this.#availableDefaults(ctx.customerAccountId, salesChannelId);
+    if (typeof defaults === 'string') return { enabled: false, reason: defaults };
+    const compatible = await this.preferenceService.paymentMatchesPurchaseCurrency(defaults.paymentMethodId!,
+      () => purchase && salesChannelId !== null
+        ? this.#purchaseCurrency(ctx, salesChannelId, purchase, languageCode)
+        : Promise.resolve(null), salesChannelId);
+    return compatible ? { enabled: true, reason: null } : { enabled: false, reason: 'ineligible_default' };
   }
 
   /** The operator setting and the four defaults — what decided eligibility before roles. */
-  async #availability(
+  async #availableDefaults(
     customerAccountId: string,
     salesChannelId: string | null,
-  ): Promise<QuickOrderOneClickEligibility> {
+  ) {
     const enabled = await this.resolveOneClickEnabled(salesChannelId);
-    if (!enabled) return { enabled: false, reason: 'setting_disabled' };
+    if (!enabled) return 'setting_disabled' as const;
 
     // For this channel: a default method the channel does not offer is not a
     // usable default, and the button must not be offered on the strength of it.
@@ -126,9 +143,38 @@ export class OneClickService {
       !defaults.billingAddressId ||
       !defaults.shippingAddressId
     ) {
-      return { enabled: false, reason: 'missing_defaults' };
+      return 'missing_defaults' as const;
     }
-    return { enabled: true, reason: null };
+    return defaults;
+  }
+
+  async #purchaseCurrency(
+    ctx: OneClickContext,
+    salesChannelId: string,
+    purchase: OneClickPurchase,
+    languageCode: string | null,
+  ): Promise<string | null> {
+    const available = await this.purchaseReads.availability.filterAvailable([purchase.productId], {
+      channelId: salesChannelId,
+      languageCode,
+      audience: { organizationId: ctx.organizationId, authenticated: true },
+    });
+    if (!available.has(purchase.productId)) return null;
+    if (purchase.variantId && !(await this.catalogProducts.findVariantInProduct(purchase.productId, purchase.variantId))) {
+      return null;
+    }
+    const [line] = await this.purchaseReads.prices.resolveForBuyer({
+      buyer: { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId },
+      salesChannelId,
+      lines: [{
+        key: 'purchase',
+        productId: purchase.productId,
+        variantId: purchase.variantId ?? null,
+        quantity: purchase.quantity ?? await this.#defaultQuantity(purchase.productId),
+      }],
+    });
+    // This is the pricing engine's denomination, not its channel input.
+    return line?.price?.currency ?? null;
   }
 
   /**
@@ -160,25 +206,20 @@ export class OneClickService {
     await this.permissions.assert(subject, 'quick_order.one_click', language);
     await this.permissions.assert(subject, 'carts.order_without_approval', language);
 
-    const eligibility = await this.#availability(ctx.customerAccountId, salesChannelId);
-    if (!eligibility.enabled) {
+    const defaults = await this.#availableDefaults(ctx.customerAccountId, salesChannelId);
+    if (typeof defaults === 'string') {
       // Issue #641 (#86) — a code of its own, since `VALIDATION_FAILED` is never
       // translated. The reason is the `details.code` token, so each one reads as
       // its own sentence (`errors.ONE_CLICK_UNAVAILABLE.<reason>`), and stays as
       // `reason` for a client that branched on it.
       throw new HttpError(422, ERROR_CODES.ONE_CLICK_UNAVAILABLE, 'One-click buy is not available.', {
-        code: eligibility.reason,
-        reason: eligibility.reason,
+        code: defaults,
+        reason: defaults,
       });
     }
 
-    // The same channel-aware read `#availability` just made, so the methods used
-    // below are the ones it vouched for — and the refusal above came before the
-    // basket is touched.
-    const defaults = await this.preferenceService.resolveForCustomer(
-      ctx.customerAccountId,
-      salesChannelId,
-    );
+    // Placement checks the saved method against the channel and working basket,
+    // even when prices or the method change after the eligibility read.
     const customerCtx = { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId };
     // Read before the basket is touched, so a failed read leaves it as it was.
     const quantity = input.quantity ?? (await this.#defaultQuantity(input.productId));

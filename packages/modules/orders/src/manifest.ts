@@ -744,7 +744,7 @@ export const manifest = defineModuleManifest({
     // `specs/199-quote-request-parties/` (FR-024) — a basket made from a quote whose
     // line currency is not the order's. Minted by this feature; owner and reason in
     // `MINTED_ERROR_CODES`.
-    { code: 'ORDER_CURRENCY_MISMATCH' },
+    { code: 'ORDER_CURRENCY_MISMATCH', tokens: ['payment_surcharge_currency_mismatch'] },
     // Issue #627 (#86) — the order-status configuration and the external API
     // intake. The status code is `details.statusCode`; the tokens pick the
     // sentence for the two raise sites a code has.

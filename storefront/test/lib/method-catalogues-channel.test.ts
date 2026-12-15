@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { listDeliveryMethods, listPaymentMethods } from '../../lib/api/methods';
+import { listDeliveryMethods, listPaymentMethods, listPaymentMethodsForPayer } from '../../lib/api/methods';
 
 /**
  * The checkout's two method catalogues are asked for the sales channel the
@@ -32,7 +32,7 @@ vi.mock('next/headers', () => ({
 }));
 
 const originalFetch = globalThis.fetch;
-let sent: Array<{ path: string; headers: Record<string, string>; cache: RequestCache | undefined }> = [];
+let sent: Array<{ path: string; search: string; headers: Record<string, string>; cache: RequestCache | undefined }> = [];
 
 beforeEach(() => {
   stamped.code = null;
@@ -40,6 +40,7 @@ beforeEach(() => {
   globalThis.fetch = vi.fn(async (url: unknown, init: unknown) => {
     sent.push({
       path: new URL(String(url)).pathname,
+      search: new URL(String(url)).search,
       headers: ((init as { headers?: Record<string, string> }).headers ?? {}) as Record<
         string,
         string
@@ -58,6 +59,34 @@ afterEach(() => {
 });
 
 describe('method catalogues carry the sales channel', () => {
+  it('forwards the buyer session for organization and payer eligibility (#2467)', async () => {
+    await listPaymentMethods({ salesChannelCode: 'b2b-eu', viewerSession: 'buyer-session' });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      path: '/api/v1/payment-methods', search: '', cache: 'no-store',
+      headers: { 'X-Sales-Channel': 'b2b-eu', Cookie: 'b2b_session=buyer-session' },
+    });
+  });
+
+  it('requests the preferences catalogue with the same buyer and channel (#2467)', async () => {
+    await listPaymentMethods({ salesChannelCode: 'b2b-eu', viewerSession: 'buyer-session' }, 'preferences');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      path: '/api/v1/payment-methods', search: '?purpose=preferences', cache: 'no-store',
+      headers: { 'X-Sales-Channel': 'b2b-eu', Cookie: 'b2b_session=buyer-session' },
+    });
+  });
+
+  it('preserves the payer identity alongside buyer session and channel (#2467)', async () => {
+    const payer = '00000000-0000-4000-8000-000000000246';
+    await listPaymentMethodsForPayer('buyer-session', { salesChannelCode: 'b2b-eu' }, payer);
+    expect(sent).toHaveLength(1);
+    expect(new URLSearchParams(sent[0]!.search).get('payerOrganizationId')).toBe(payer);
+    expect(sent[0]).toMatchObject({
+      path: '/api/v1/payment-methods', cache: 'no-store',
+      headers: { 'X-Sales-Channel': 'b2b-eu', Cookie: 'b2b_session=buyer-session' },
+    });
+  });
   it('listDeliveryMethods sends X-Sales-Channel', async () => {
     await listDeliveryMethods({ salesChannelCode: 'b2b-eu', locale: 'en-US' });
 

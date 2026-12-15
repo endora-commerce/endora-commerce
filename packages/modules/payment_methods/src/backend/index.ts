@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { ChannelMemberEntityType } from '@endora-commerce/contracts';
-import { ERROR_CODES, type PaymentMethodReadPort, type PaymentReadPort, type RelatedPayerPolicyPort } from '@endora-commerce/contracts';
+import { ERROR_CODES, type CurrencyReadPort, type PaymentMethodReadPort, type PaymentReadPort, type RelatedPayerPolicyPort } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
@@ -265,6 +265,8 @@ export function registerModule(ctx: ModuleContext): void {
         : null;
 
     await registerPaymentMethodsAdminRoutes(app, {
+      listCurrencyOptions: async () => (await lazyPort<CurrencyReadPort>(ctx, 'currencyReadPort').listActive())
+        .map(({ code }) => ({ code })),
       emFactory,
       requireAdmin,
       requireAdminAny,
@@ -318,4 +320,3 @@ export const salesChannelBridges: ReadonlyArray<{
     emptyMeansEveryChannel: true,
   },
 ];
-

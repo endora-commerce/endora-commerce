@@ -36,23 +36,70 @@ holder reaches the shared list any more.
 
 | Verb + Path | Audience | Gate | Purpose |
 | --- | --- | --- | --- |
-| `GET /api/v1/payment-methods` | anon | — | Eligible methods for the storefront checkout (active ∩ sales channel ∩ org allow-list ∩ registered adapter ∩ `validateUseOnStorefront`) |
-| `GET /api/v1/admin/payment-methods` | admin | `payment_methods:read` | Full config (active + inactive) incl. `adapter`, `additionalPrice`, `statusOn*`, sales channels |
+| `GET /api/v1/payment-methods` | public, buyer-aware | — | Eligible methods for checkout or, with `?purpose=preferences`, for configuring defaults |
+| `GET /api/v1/admin/payment-methods` | admin | `payment_methods:read` | Full config (active + inactive), including `adapter`, `additionalPrice`, `currency`, `statusOn*` and sales channels |
 | `GET /api/v1/admin/payment-methods/adapters` | admin | `payment_methods:read` | Registered adapter keys, for the admin adapter picker |
+| `GET /api/v1/admin/payment-methods/currencies` | admin | `payment_methods:read` | Active currency codes for the surcharge picker, as `{ data: [{ code }] }`; no separate currency permission is required |
 | `GET /api/v1/admin/payment-methods/sales-channels` | admin | `payment_methods:read` | The sales channels a method may be assigned to — `{ id, code, name, active }` for every channel, inactive ones included |
 | `GET /api/v1/admin/order-statuses` | admin | `payment_methods:read` **or** `delivery_methods:read` | Order-status options for the `statusOn*` selectors, here and on the delivery-method screen |
-| `PUT /api/v1/admin/payment-methods/:code` | admin | `payment_methods:write` | Upsert by code; `adapter` defaults to `kind`, `statusOn*` validated against the order-status registry |
+| `PUT /api/v1/admin/payment-methods/:code` | admin | `payment_methods:write` | Upsert by code; a positive `additionalPrice` requires `currency` in the same request. `adapter` defaults to `kind`; `statusOn*` is validated against the order-status registry |
 | `PATCH /api/v1/admin/payment-methods/:id/status` | admin | `payment_methods:write` | Availability alone — the one write the four gateway screens link to |
 | `DELETE /api/v1/admin/payment-methods/:id` | admin | `payment_methods:write` | Delete — blocked with `409 PAYMENT_METHOD_IN_USE` (`details`: `paymentMethodId`, `paymentMethodCode`, `paymentCount`) when a `Payment` references the method, and with `409 PAYMENT_METHOD_USAGE_UNKNOWN` (`details`: `paymentMethodId`, `module: "payments"`) while the `payments` module is off; set it `inactive` instead. Both were `409 VALIDATION_FAILED` until issue #635 |
 
 ## Entities
 
 `PaymentMethod` — `code`, `kind`, **`adapter`** (registry key), default +
-per-language `name`, `status`, **`additionalPrice`** (flat surcharge in the
-order currency), and the three Order-status references
+per-language `name`, `status`, **`additionalPrice`** (flat surcharge), **`currency`**
+(the surcharge's denomination, or `null` for a free method), and the three Order-status references
 **`statusOnPending` / `statusOnSuccess` / `statusOnFailure`**. Sales-channel
 scoping via `sales_channel_payment_methods`; per-Organization availability via
 `organization_payment_methods`.
+
+## Surcharge configuration {#surcharge-configuration}
+
+`additionalPrice` must be finite, non-negative and have at most two decimal places.
+When it is positive, send one three-letter uppercase `currency` code, for example
+`"additionalPrice": 10.25, "currency": "PLN"`. The amount is denominated in that currency;
+it is not converted or reinterpreted in the order currency. For zero, omit `currency` or
+send `null`. Omitting both fields on an update leaves the existing pair unchanged; setting
+the amount to zero clears its currency. An amount with too many decimal places returns
+`400 AMOUNT_PRECISION_EXCEEDED`; an invalid amount/currency combination returns
+`400 VALIDATION_FAILED`.
+
+`PaymentMethodSeedApi.ensureMethodForAdapter` takes the same pair when creating a method:
+pass `currency` with a positive `additionalPrice` (the seeder's amount is a string). Legacy
+API and seeder callers that omit the amount on creation or supply zero can still omit `currency`.
+The Public GET, Admin GET and admin upsert response all include `additionalPrice` and
+`currency`; the latter is `null` for a free method.
+
+On `/payment-methods`, the currency picker is required only for a positive surcharge. If
+the currency list fails to load, operators can retry in the editor. The method list and
+create/edit operations for free methods remain available.
+
+## Catalogue and checkout compatibility {#catalogue-and-checkout-compatibility}
+
+The catalogue applies active status, resolved sales-channel membership, the organization
+allow-list (or the validated related payer's allow-list), registered-adapter availability
+and `validateUseOnStorefront`. Currency compatibility narrows those results further:
+
+- **Checkout** uses `GET /api/v1/payment-methods` without `purpose`. Forward the buyer session
+  for organization and payer eligibility and the sales channel for its resolved default currency.
+  Paid methods must match that currency, including for a quote-sourced or stale basket;
+  free methods are currency-independent. Order preview and placement still refuse an
+  off-currency basket rather than treating it as an order in another currency.
+- **Preferences** uses `GET /api/v1/payment-methods?purpose=preferences` with the same buyer
+  and channel context. It uses the resolved channel's default currency regardless of the
+  current basket and keeps all other eligibility filters. An unavailable saved payment
+  preference is retained when saving unrelated changes unless the user explicitly clears
+  or replaces it. This catalogue does not determine whether that preference is usable at checkout.
+
+Order preview and placement also validate the surcharge against the resolved order channel. A payment
+surcharge mismatch returns `409 ORDER_CURRENCY_MISMATCH` before placement's financial effects.
+Payment refusals add `details.code: "payment_surcharge_currency_mismatch"` alongside the existing
+`orderCurrency` (the channel's default), `lineCurrencies` (diagnostic basket snapshot),
+`paymentCurrency` and `methodType` fields. The delivery mismatch payload remains distinct.
+At checkout, refresh the available
+methods and select a compatible payment method; handle a delivery refusal separately.
 
 ## Adapter framework
 

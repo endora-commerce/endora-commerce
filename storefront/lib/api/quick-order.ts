@@ -211,9 +211,12 @@ export async function getOneClickEligibility(
   // Required: one-click buy is switched on per sales channel, so the question
   // has to be asked for the channel the buyer is on — see `placeOneClickOrder`.
   ctx: RequestContext,
+  variantId?: string | null,
 ): Promise<QuickOrderOneClickEligibility> {
+  const query = new URLSearchParams({ productId });
+  if (variantId) query.set('variantId', variantId);
   return apiGetAuthed<QuickOrderOneClickEligibility>({
-    path: `/api/v1/quick-order/one-click/eligibility?productId=${encodeURIComponent(productId)}`,
+    path: `/api/v1/quick-order/one-click/eligibility?${query}`,
     sessionCookie,
     ctx,
   });

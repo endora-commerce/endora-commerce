@@ -90,7 +90,7 @@ export default async function PreferencesPage({
     await Promise.all([
       getMe(session),
       // The buyer's defaults are chosen from what this channel offers.
-      listPaymentMethods(ctx),
+      listPaymentMethods(ctx, 'preferences'),
       listDeliveryMethods(ctx),
       listAddresses(session, 'delivery'),
       listAddresses(session, 'billing'),
@@ -99,7 +99,7 @@ export default async function PreferencesPage({
   const organizationId = me.customerAccount.organizationId ?? me.organization?.id ?? null;
   const managesOrganization = organizationAreaAccess(me, 'members') === 'allowed';
   const [own, organization] = await Promise.all([
-    getQuickOrderPreference(session, 'customer', me.customerAccount.id).catch(() => null),
+    getQuickOrderPreference(session, 'customer', me.customerAccount.id).catch(() => undefined),
     // `undefined` — not known (no Organization, or the read failed); `null` — none set.
     organizationId
       ? getQuickOrderPreference(session, 'organization', organizationId).catch(() => undefined)
@@ -133,8 +133,8 @@ export default async function PreferencesPage({
   const inheritLabel = (field: FieldSpec): string => {
     if (organization === undefined) return t('account.preferences.inherit');
     const id = organization?.[field.name] ?? null;
-    // A stored id this channel does not offer is not a usable default here, so it reads as none.
     const option = id ? field.options.find((o) => o.id === id) : undefined;
+    if (id && !option && field.name === 'defaultPaymentMethodId') return t('account.preferences.inheritPaymentUnavailable');
     return option
       ? format(t('account.preferences.inheritValue'), { value: option.label })
       : t('account.preferences.inheritNone');
@@ -184,7 +184,7 @@ export default async function PreferencesPage({
           </p>
           <PreferenceForm
             scope="organization"
-            current={organization ?? null}
+            current={organization}
             fields={fields}
             emptyLabel={() => t('account.preferences.organization.none')}
             submit={t('account.preferences.organization.submit')}
@@ -205,7 +205,7 @@ function PreferenceForm({
   t,
 }: {
   scope: 'customer' | 'organization';
-  current: QuickOrderPreference | null;
+  current: QuickOrderPreference | null | undefined;
   fields: readonly FieldSpec[];
   emptyLabel: (field: FieldSpec) => string;
   submit: string;
@@ -217,10 +217,16 @@ function PreferenceForm({
       {fields.map((field) => {
         // The buyer's form keeps the ids it always had; the organization's prefixes its own.
         const id = scope === 'customer' ? field.name : `organization-${field.name}`;
+        const saved = current?.[field.name] ?? '';
+        // The keep choice is a no-op in the action, distinct from explicitly
+        // choosing the empty option to clear this field.
+        const keepPayment = field.name === 'defaultPaymentMethodId' &&
+          (current === undefined || (saved !== '' && !field.options.some((option) => option.id === saved)));
         return (
           <div className="b2b-auth__field" key={field.name}>
             <label htmlFor={id}>{t(field.label)}</label>
-            <select id={id} name={field.name} defaultValue={current?.[field.name] ?? ''}>
+            <select id={id} name={field.name} defaultValue={keepPayment ? 'keep' : saved}>
+              {keepPayment ? <option value="keep">{t('account.preferences.keepPayment')}</option> : null}
               <option value="">{emptyLabel(field)}</option>
               {field.options.map((o) => (
                 <option key={o.id} value={o.id}>

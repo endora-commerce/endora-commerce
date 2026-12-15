@@ -16,6 +16,7 @@ vi.mock(
       list: (...args: unknown[]) => list(...(args as [])),
       orderStatuses: (...args: unknown[]) => orderStatuses(...(args as [])),
       adapters: (...args: unknown[]) => adapters(...(args as [])),
+      currencies: vi.fn(async () => [{ code: 'PLN' }]),
       upsert: vi.fn(),
       remove: vi.fn(),
     },

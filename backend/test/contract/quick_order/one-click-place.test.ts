@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   ERROR_CODES,
   type CartWritePort,
   type CatalogProductReadPort,
+  type LinePricesPort,
   type OrderCommandPort,
 } from '@endora-commerce/contracts';
 import {
@@ -179,6 +180,53 @@ describe('POST /api/v1/quick-order/one-click — placement', () => {
     // Stated as the pair, because `setting_disabled` is what issue #99 shipped
     // to every deployment and it is indistinguishable from an operator switch.
     expect(data).toEqual({ enabled: true, reason: null });
+  });
+
+  it('checks the saved surcharge against the channel and purchase currency and preserves the preference', async () => {
+    const sql = (statement: string, params: unknown[] = []) => h.em().getConnection().execute(statement, params);
+    const [original] = await sql('select additional_price, currency from payment_methods where id = ?', [SEED_PAYMENT_METHOD_ID]);
+    const channel = await h.em().findOneOrFail(SalesChannel, { systemDefault: true });
+    expect(channel.defaultCurrency).toBe('PLN');
+    const pricing = h.container.resolve<LinePricesPort>('pricingService');
+    const resolve = pricing.resolveLinePrices.bind(pricing);
+    let purchaseCurrency = 'EUR';
+    // The channel is still PLN. Change only the denomination returned by the
+    // same pricing engine that prices the working basket.
+    const priced = vi.spyOn(pricing, 'resolveLinePrices').mockImplementation(async (input) =>
+      new Map(Array.from(await resolve(input), ([key, price]) => [key, price && { ...price, currency: purchaseCurrency }])));
+    const eligibility = async (product = true) => {
+      const res = await h.app.inject({ method: 'GET', cookies: COOKIE,
+        url: `/api/v1/quick-order/one-click/eligibility${product ? `?productId=${SEED_PRODUCT_101_ID}` : ''}` });
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json().data;
+    };
+    const configure = (amount: string, currency: string | null) => sql(
+      'update payment_methods set additional_price = ?, currency = ? where id = ?', [amount, currency, SEED_PAYMENT_METHOD_ID]);
+    const storedPreference = () => sql("select * from quick_order_default_preferences where scope = 'customer' and scope_id = ?", [TEST_CUSTOMER_ID]);
+    try {
+      const before = await storedPreference();
+      expect(before).toMatchObject([{ default_payment_method_id: SEED_PAYMENT_METHOD_ID }]);
+      await configure('10.00', 'PLN');
+      expect.soft(await eligibility()).toEqual({ enabled: false, reason: 'ineligible_default' });
+      expect.soft(await eligibility(false)).toEqual({ enabled: false, reason: 'ineligible_default' });
+      expect(await storedPreference()).toEqual(before);
+
+      await configure('10.00', 'EUR');
+      expect(await eligibility()).toEqual({ enabled: false, reason: 'missing_defaults' });
+      expect(priced).toHaveBeenCalledWith(expect.objectContaining({
+        lines: [expect.objectContaining({ product: expect.objectContaining({ id: SEED_PRODUCT_101_ID }), quantity: 1 })],
+        context: expect.objectContaining({ salesChannel: expect.objectContaining({ id: channel.id }) }),
+      }));
+
+      await configure('0.00', null);
+      expect(await eligibility()).toEqual({ enabled: true, reason: null });
+      purchaseCurrency = 'PLN';
+      expect(await eligibility()).toEqual({ enabled: true, reason: null });
+      expect(await storedPreference()).toEqual(before);
+    } finally {
+      priced.mockRestore();
+      await configure(original.additional_price, original.currency);
+    }
   });
 
   it('places a real order from the buyer defaults', async () => {

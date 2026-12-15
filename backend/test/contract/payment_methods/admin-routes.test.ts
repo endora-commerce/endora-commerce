@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PaymentMethod } from '../../helpers/package-entities.js';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -33,6 +34,7 @@ describe('Admin payment-methods (adapter-aware)', () => {
         kind: 'bank_transfer',
         adapter: 'bank_transfer',
         additionalPrice: 4.5,
+        currency: 'PLN',
         statusOnPending: 'new',
         statusOnSuccess: 'paid',
         statusOnFailure: 'cancelled',
@@ -42,6 +44,7 @@ describe('Admin payment-methods (adapter-aware)', () => {
     const created = (put.json() as { data: Record<string, unknown> }).data;
     expect(created.adapter).toBe('bank_transfer');
     expect(created.additionalPrice).toBeCloseTo(4.5);
+    expect(created.currency).toBe('PLN');
     expect(created.statusOnSuccess).toBe('paid');
 
     const list = await h.app.inject({
@@ -49,9 +52,77 @@ describe('Admin payment-methods (adapter-aware)', () => {
       url: '/api/v1/admin/payment-methods',
       ...admin,
     });
-    const rows = (list.json() as { data: Array<{ code: string; additionalPrice: number }> }).data;
+    const rows = (list.json() as { data: Array<{ code: string; additionalPrice: number; currency: string | null }> }).data;
     const mine = rows.find((r) => r.code === code);
     expect(mine?.additionalPrice).toBeCloseTo(4.5);
+    expect(mine?.currency).toBe('PLN');
+    const publicList = await h.app.inject({ method: 'GET', url: '/api/v1/payment-methods', ...admin });
+    expect(publicList.statusCode, publicList.body).toBe(200);
+    expect(publicList.json().data.find((row: { code: string }) => row.code === code))
+      .toMatchObject({ additionalPrice: 4.5, currency: 'PLN' });
+  });
+
+  it.each([
+    { additionalPrice: 10 },
+    { additionalPrice: 10, currency: null },
+    { additionalPrice: 0, currency: 'EUR' },
+  ])('rejects an inconsistent surcharge pair %j (#2467)', async (pair) => {
+    const res = await h.app.inject({
+      method: 'PUT', url: '/api/v1/admin/payment-methods/surcharge_pair_probe', ...admin,
+      payload: { name: { default: 'Pair probe' }, kind: 'bank_transfer', ...pair },
+    });
+    expect(res.statusCode, res.body).toBe(400);
+    expect(res.json()).toMatchObject({ error: { code: 'VALIDATION_FAILED' } });
+  });
+
+  it('round-trips a positive surcharge denomination through configuration reads (#2467)', async () => {
+    const res = await h.app.inject({
+      method: 'PUT', url: '/api/v1/admin/payment-methods/surcharge_currency_probe', ...admin,
+      payload: { name: { default: 'Currency probe' }, kind: 'bank_transfer', additionalPrice: 10, currency: 'EUR' },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect.soft(res.json().data).toMatchObject({ additionalPrice: 10, currency: 'EUR' });
+    const list = await h.app.inject({ method: 'GET', url: '/api/v1/admin/payment-methods', ...admin });
+    expect(list.statusCode, list.body).toBe(200);
+    expect(list.json().data.find((row: { code: string }) => row.code === 'surcharge_currency_probe'))
+      .toMatchObject({ additionalPrice: 10, currency: 'EUR' });
+    const stored = await h.em().fork().findOneOrFail(PaymentMethod, { code: 'surcharge_currency_probe' });
+    expect(stored.currency).toBe('EUR');
+    expect(Number(stored.additionalPrice)).toBe(10);
+  });
+
+  it('persists NULL when a paid method becomes free, including legacy callers omitting currency', async () => {
+    for (const currency of [null, undefined]) {
+      const url = '/api/v1/admin/payment-methods/surcharge_zero_probe';
+      const base = { name: { default: 'Zero probe' }, kind: 'bank_transfer' };
+      const paid = await h.app.inject({ method: 'PUT', url, ...admin,
+        payload: { ...base, additionalPrice: 10, currency: 'EUR' } });
+      expect(paid.statusCode, paid.body).toBe(200);
+      const paidStored = await h.em().fork().findOneOrFail(PaymentMethod, { code: 'surcharge_zero_probe' });
+      expect(paidStored.currency).toBe('EUR');
+      expect(Number(paidStored.additionalPrice)).toBe(10);
+      const free = await h.app.inject({ method: 'PUT', url, ...admin,
+        payload: { ...base, additionalPrice: 0, currency } });
+      expect(free.statusCode, free.body).toBe(200);
+      expect(free.json().data).toMatchObject({ additionalPrice: 0, currency: null });
+      const stored = await h.em().fork().findOneOrFail(PaymentMethod, { code: 'surcharge_zero_probe' });
+      // MikroORM's forceUndefined hydrates a SQL NULL as undefined.
+      expect(stored.currency ?? null).toBeNull();
+      const databaseRows = await h.em().getConnection().execute<Array<{ currency: string | null }>>(
+        'select "currency" from "payment_methods" where "code" = ?', ['surcharge_zero_probe'],
+      );
+      expect(databaseRows[0]?.currency).toBeNull();
+      expect(Number(stored.additionalPrice)).toBe(0);
+      // Subsequent requests use their own ORM reads, not the write response's
+      // entity where the command has just assigned an explicit null.
+      for (const path of ['/api/v1/admin/payment-methods', '/api/v1/payment-methods']) {
+        const list = await h.app.inject({ method: 'GET', url: path, ...admin });
+        expect(list.statusCode, list.body).toBe(200);
+        const row = list.json().data.find((method: { code: string }) => method.code === 'surcharge_zero_probe');
+        expect.soft(row, path).toMatchObject({ additionalPrice: 0, currency: null });
+        expect.soft(Object.hasOwn(row, 'currency'), path).toBe(true);
+      }
+    }
   });
 
   it('rejects an unregistered adapter (400)', async () => {

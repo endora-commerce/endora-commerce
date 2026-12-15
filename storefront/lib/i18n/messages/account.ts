@@ -524,6 +524,8 @@ export const account = defineMessages({
     'account.preferences.own.heading': 'Your defaults',
     'account.preferences.inheritValue': 'Organization default: {value}',
     'account.preferences.inheritNone': 'No organization default',
+    'account.preferences.inheritPaymentUnavailable': 'Use the organization default (currently unavailable)',
+    'account.preferences.keepPayment': 'Keep the saved payment preference (unavailable here)',
     'account.preferences.organization.heading': 'Organization defaults',
     'account.preferences.organization.hint': 'Every member of {organization} who has not chosen their own uses these.',
     'account.preferences.organization.none': 'No default',
@@ -1508,6 +1510,8 @@ export const account = defineMessages({
     'account.preferences.own.heading': 'Twoje ustawienia domyślne',
     'account.preferences.inheritValue': 'Domyślnie w organizacji: {value}',
     'account.preferences.inheritNone': 'Brak ustawienia organizacji',
+    'account.preferences.inheritPaymentUnavailable': 'Użyj domyślnej metody organizacji (obecnie niedostępna)',
+    'account.preferences.keepPayment': 'Zachowaj zapisaną metodę płatności (tutaj niedostępna)',
     'account.preferences.organization.heading': 'Ustawienia domyślne organizacji',
     'account.preferences.organization.hint':
       'Korzysta z nich każdy członek organizacji {organization}, który nie wybrał własnych.',
