@@ -47,6 +47,7 @@ import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
 import { Address, Order } from '../../helpers/package-entities.js';
 import { SEED_DELIVERY_METHOD_ID, SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 import { AddressService } from '../../../../packages/modules/addresses/src/backend/services/address-service.js';
+import { addressesTestCommandBus } from '../../helpers/addresses-command-bus.js';
 import {
   AddressReadService,
   createAddressServicePort,
@@ -173,7 +174,7 @@ describe('CustomerDeletionService', () => {
     em = await db.beginTx();
     sessions = new SessionService(() => em, redis);
     audit = new AuditLogService(() => em);
-    addresses = createAddressServicePort(() => new AddressService(() => em, undefined, audit));
+    addresses = createAddressServicePort(() => new AddressService(() => em, undefined, addressesTestCommandBus(() => em, audit), audit));
     // `specs/193-admin-form-extensions/` D-300.31 — the repair and the detach run `organization.personal.provision` on the bus.
     personalOrgs = new PersonalOrganizationService(
       () => em,
