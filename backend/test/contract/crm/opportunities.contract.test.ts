@@ -516,7 +516,7 @@ describe('crm opportunities (contract)', () => {
     });
 
     it('refuses a query the schema does not accept', async () => {
-      for (const query of ['?state=closed', '?limit=500', '?sort=title', '?organizationId=nope']) {
+      for (const query of ['?state=archived', '?limit=500', '?sort=title', '?organizationId=nope']) {
         const response = await call('GET', `/opportunities${query}`);
         expect(response.statusCode, `${query} ${response.body}`).toBe(400);
       }
