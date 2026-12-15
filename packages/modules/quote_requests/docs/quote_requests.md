@@ -1584,8 +1584,9 @@ role change after the change was saved adds nobody.
   sales channel only (on every channel for a request raised with none). See the
   *Customer notifications* module's page.
 - **Push** — the same sentence, under the title *Quote request update*, written
-  in the default language of the request's sales channel (Polish or English;
-  English for any other language), opening the request. It needs push switched
+  in the default language of the request's sales channel (any language enabled
+  on the *Languages* screen; English when that language is not enabled),
+  opening the request. It needs push switched
   on for the channel, quote pushes switched on (*Notify on quote status
   changes*), the buyer's own *Quote updates* choice left on, and a device the
   buyer subscribed on that channel. See the *PWA* module's page.

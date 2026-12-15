@@ -1456,8 +1456,9 @@ nie dodaje.
   sprzedaży zapytania (we wszystkich kanałach dla zapytania złożonego bez
   kanału). Zobacz stronę modułu *Powiadomienia klientów*.
 - **Push** — to samo zdanie, pod tytułem *Aktualizacja zapytania ofertowego*,
-  w domyślnym języku kanału sprzedaży zapytania (po polsku albo po angielsku;
-  po angielsku dla każdego innego języka); otwiera zapytanie. Wychodzi tylko
+  w domyślnym języku kanału sprzedaży zapytania (dowolnym języku włączonym
+  na ekranie *Języki*; po angielsku, gdy ten język nie jest włączony); otwiera
+  zapytanie. Wychodzi tylko
   wtedy, gdy w kanale są włączone powiadomienia push i powiadomienia o ofertach
   (*Notify on quote status changes*), kupujący nie wyłączył swojego wyboru
   *Quote updates* i ma urządzenie zarejestrowane w tym kanale. Zobacz stronę
