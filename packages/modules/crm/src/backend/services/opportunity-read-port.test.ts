@@ -33,7 +33,7 @@ function port() {
       {
         code: 'lost',
         name: { en: 'Lost' },
-        defaultName: null,
+        defaultName: '',
         kind: 'lost',
         isInitial: false,
         weight: 3,
