@@ -230,10 +230,7 @@ export async function registerSalesChannelsAdminRoutes(
     '/api/v1/admin/sales-channels/:code/deactivate',
     { preHandler: requireAdmin(SC_WRITE) },
     async (request, reply): Promise<SalesChannelDetail> => {
-      const channel = await salesChannelsService.deactivate(
-        request.params.code,
-        auditContext(request),
-      );
+      const channel = await salesChannelsService.deactivate(request.params.code);
       setEtag(reply, channel);
       return serializeDetail(channel);
     },
@@ -243,10 +240,7 @@ export async function registerSalesChannelsAdminRoutes(
     '/api/v1/admin/sales-channels/:code/activate',
     { preHandler: requireAdmin(SC_WRITE) },
     async (request, reply): Promise<SalesChannelDetail> => {
-      const channel = await salesChannelsService.activate(
-        request.params.code,
-        auditContext(request),
-      );
+      const channel = await salesChannelsService.activate(request.params.code);
       setEtag(reply, channel);
       return serializeDetail(channel);
     },
@@ -283,11 +277,9 @@ export async function registerSalesChannelsAdminRoutes(
     { preHandler: requireAdmin(SC_WRITE) },
     async (request, reply) => {
       const q = DeleteQuerySchema.parse(request.query ?? {});
-      await salesChannelsService.delete(
-        request.params.code,
-        { fallbackToDefault: q.fallbackToDefault ?? false },
-        auditContext(request),
-      );
+      await salesChannelsService.delete(request.params.code, {
+        fallbackToDefault: q.fallbackToDefault ?? false,
+      });
       reply.code(204);
       return reply.send();
     },

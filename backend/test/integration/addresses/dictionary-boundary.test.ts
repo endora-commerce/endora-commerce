@@ -5,7 +5,9 @@ import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 
 import type { DictionaryValidator } from '../../../../packages/modules/dictionaries/src/backend/services/dictionary-validator.js';
 import { dictionaryValidatorFor, runDictionarySeedReconcilerFor } from '../../helpers/dictionary-services.js';
+import { AuditLogService } from '@endora-commerce/platform/composition';
 import { AddressService } from '../../../../packages/modules/addresses/src/backend/services/address-service.js';
+import { addressesTestCommandBus } from '../../helpers/addresses-command-bus.js';
 import { Country } from '../../helpers/package-entities.js';
 
 describe('Addresses dictionary boundary', () => {
@@ -27,7 +29,7 @@ describe('Addresses dictionary boundary', () => {
   beforeEach(async () => {
     em = await db.beginTx();
     validator = dictionaryValidatorFor(() => em);
-    service = new AddressService(() => em, validator);
+    service = new AddressService(() => em, validator, addressesTestCommandBus(() => em, new AuditLogService(() => em)));
     const org = em.create(Organization, {
       name: 'Dictionary Boundary Org',
       taxId: `BOUNDARY-${crypto.randomUUID().slice(0, 8)}`,
