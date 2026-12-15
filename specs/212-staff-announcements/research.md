@@ -464,3 +464,29 @@ every admin's sidebar on upgrade; ruled out by the owner.
 **Decision**: All three entities are `@GlobalEntity()` (A-11: staff and roles are platform-wide, the
 bell's entities are global — `admin-notification.entity.ts`). No `organizationId` anywhere, so no
 merge participation (`module-composition.md` 2b) and no Principle XI path to design.
+
+---
+
+## R-19 The bell's unread cap and announcement entries
+
+**Finding (212 review F3, verified 2026-12-15)**: `AdminNotificationService.record()` prunes the
+recipient's personal entries beyond `maxUnreadPerAudience` (50) after every write. Pruning
+**archives** (`archived_at = now()`); it does not delete. An announcement's bell entry, written by
+`recordWithin` at publication, is therefore archived — and drops out of the bell's list and unread
+count, which read `archived_at is null` — once 50 newer personal entries reach that person, from
+any module, whether it was read or not. Checked against the composed bus: an entry pushed past the
+cap by 51 later `record()` calls is still in `admin_notifications` with `archived_at` set;
+`markReadBySubjectWithin` still marks it, and `removeBySubjectWithin` still deletes it, by
+`subjectId` (withdrawal) and by `targetAdminUserId` (erasure) — neither method filters on
+`archived_at`. So withdrawal and erasure leave no archived entry behind, and no fix is needed.
+
+**Decision**: the cap stays as it is. The durable inbox of an announcement is *My announcements*
+(R-4, US3), read from this module's recipient rows, which the cap never touches; the bell entry is
+a pointer to it that the platform cap may archive. A recipient whose entry was archived still sees
+the announcement — unread, and outstanding when it asks for acknowledgement — in *My
+announcements*, and the report still counts them.
+
+**Alternatives rejected**: *Exempt announcement entries from the cap* — changes the bell's bounded
+growth contract for every module to serve one; *Re-raise an archived entry* — a second
+notification for the same announcement, which FR-017's "without a new notification" spirit and the
+bell's own model both argue against.
