@@ -20,8 +20,8 @@ const bundle = (language: SupportedLanguage): Record<string, string> =>
     readFileSync(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8'),
   ) as Record<string, string>;
 
-const bundleTranslate = (key: string, language: SupportedLanguage): Promise<string> =>
-  Promise.resolve(bundle(language)[key] ?? bundle('en')[key] ?? `orders.${key}`);
+const bundleTranslate = (key: string, language: string): Promise<string> =>
+  Promise.resolve(bundle(language as SupportedLanguage)[key] ?? bundle('en')[key] ?? `orders.${key}`);
 
 const renderers = { payment: noGatewayPaymentLineRenderer, shipping: noCarrierShippingLineRenderer };
 

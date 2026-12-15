@@ -17,14 +17,12 @@ import type {
   TranslateOptions,
 } from '@endora-commerce/contracts';
 import {
-  LANGUAGE_FALLBACK,
-  SUPPORTED_LANGUAGES,
   storefrontPagePathFor,
-  type SupportedLanguage,
   type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import {
   configuredAdminBaseUrl,
+  messageLanguageOf,
   rethrowIfModuleDisabled,
   type SalesChannelResolutionPort,
 } from '@endora-commerce/platform/kernel';
@@ -182,14 +180,14 @@ export function pushOutcomeStatus(outcome: CustomerPushOutcome): DeliveryOutcome
 }
 
 /**
- * The bundle a push is rendered from: the channel's default language reduced
- * to its primary subtag, bounded to the bundles the platform ships, English
- * otherwise. A push is rendered once, on the device, so it is sent as a
- * sentence (`specs/conventions/module-i18n.md`, translation-boundary case 1).
+ * The language a push is rendered in: the channel's default language reduced
+ * to its primary subtag when that is an enabled translation language, English
+ * otherwise (issue #2457). A push is rendered once, on the device, so it is
+ * sent as a sentence (`specs/conventions/module-i18n.md`, translation-boundary
+ * case 1).
  */
-export function pushLanguage(channelLanguage: string | null | undefined): SupportedLanguage {
-  const primary = (channelLanguage ?? '').trim().toLowerCase().split(/[-_]/)[0] ?? '';
-  return (SUPPORTED_LANGUAGES as readonly string[]).includes(primary) ? (primary as SupportedLanguage) : LANGUAGE_FALLBACK;
+export function pushLanguage(channelLanguage: string | null | undefined): TranslationLanguage {
+  return messageLanguageOf(channelLanguage?.trim());
 }
 
 /** The sender's answer as a closing status (matrix §4). A thrown send is a failed attempt, not an answer. */

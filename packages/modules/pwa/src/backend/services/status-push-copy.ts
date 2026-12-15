@@ -1,9 +1,9 @@
 import {
-  LANGUAGE_FALLBACK,
-  SUPPORTED_LANGUAGES,
+  pickOperatorText,
   type OrderStatusDefinitionRecord,
-  type SupportedLanguage,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
+import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 
 /**
  * The pure rules behind an order status push's sentence
@@ -18,31 +18,26 @@ import {
  */
 
 /**
- * The channel's default language reduced to its primary subtag and bounded to
- * the bundles the platform ships; anything else is English (FR-010).
+ * The channel's default language reduced to its primary subtag when that is an
+ * enabled translation language; anything else is English (FR-010, issue #2457).
  */
-export function notificationLanguage(channelLanguage: string | null | undefined): SupportedLanguage {
-  const primary = (channelLanguage ?? '').trim().toLowerCase().split(/[-_]/)[0] ?? '';
-  return (SUPPORTED_LANGUAGES as readonly string[]).includes(primary)
-    ? (primary as SupportedLanguage)
-    : LANGUAGE_FALLBACK;
+export function notificationLanguage(channelLanguage: string | null | undefined): TranslationLanguage {
+  return messageLanguageOf(channelLanguage?.trim());
 }
 
 /**
- * The shop's own label for a status: the name in the notification language,
- * then the default name, then the code (FR-011). A blank label counts as
+ * The shop's own label for a status (FR-011, issue #2457): the name in the
+ * notification language, then one of the same primary language, then the
+ * default name, then the English name, then the code. A blank label counts as
  * missing.
  */
 export function orderStatusLabel(
   code: string,
   definition: OrderStatusDefinitionRecord | null,
-  language: SupportedLanguage,
+  language: TranslationLanguage,
 ): string {
-  const localised = definition?.name[language]?.trim();
-  if (localised) return localised;
-  const fallback = definition?.defaultName.trim();
-  if (fallback) return fallback;
-  return code;
+  if (!definition) return code;
+  return pickOperatorText(definition.name, language, definition.defaultName.trim()).trim() || code;
 }
 
 /** A sentence to render: two bundle keys, their parameters, and where a tap lands. */

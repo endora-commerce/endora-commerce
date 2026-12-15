@@ -84,3 +84,46 @@ describe('205 — seedBasketFromApproved and the consolidation read', () => {
     ]);
   });
 });
+
+/**
+ * `specs/208-quote-line-editing/` T010 (FR-004, S4) — the representative's
+ * description stays on the quote: a basket seed line is an explicit pick of
+ * today's fields, so neither a description nor any other stored column rides
+ * into the basket, and two lines differing only in their descriptions still
+ * merge when consolidation is on.
+ */
+describe('208 — the basket seed carries no description', () => {
+  function describedService(consolidate: boolean) {
+    const lines = [
+      Object.assign(line('00000000-0000-4000-8000-0000002080e1', 5, 1), { lineDescription: 'Oak, matt' }),
+      Object.assign(line('00000000-0000-4000-8000-0000002080e2', 3, 2), { lineDescription: 'Oak, gloss', lineNote: 'n' }),
+    ];
+    const em = { find: async (entity: unknown) => (entity === QuoteRequestItem ? lines : []) };
+    const replaceItemsForCustomer = vi.fn(async (_owner: unknown, seed: readonly unknown[]) => ({
+      cart: { id: 'cart-1' },
+      items: seed,
+    }));
+    const rfqService = new RfqService({
+      catalogProducts: { findByIds: async (ids: readonly string[]) => [...new Set(ids)].map((id) => ({ id, archivedAt: null })) },
+      carts: { replaceItemsForCustomer },
+      resolveConsolidateLinesOnConversion: async () => consolidate,
+    } as never);
+    return { seed: () => rfqService.seedBasketFromApproved(em as never, RFQ, OWNER), replaceItemsForCustomer };
+  }
+
+  it('builds every seed line from exactly productId, quantity, unitPrice and currency (variant when set)', async () => {
+    const { seed, replaceItemsForCustomer } = describedService(false);
+    await seed();
+    const seeded = replaceItemsForCustomer.mock.calls[0]![1] as Array<Record<string, unknown>>;
+    expect(seeded).toHaveLength(2);
+    for (const entry of seeded) expect(Object.keys(entry).sort()).toEqual(['currency', 'productId', 'quantity', 'unitPrice']);
+  });
+
+  it('merges two lines that differ only in their descriptions (FR-004 merge key)', async () => {
+    const { seed, replaceItemsForCustomer } = describedService(true);
+    expect(await seed()).toMatchObject({ itemCount: 1, quoteLineCount: 2 });
+    expect(replaceItemsForCustomer.mock.calls[0]![1]).toEqual([
+      { productId: PRODUCT, quantity: 8, unitPrice: '10.0000', currency: 'PLN' },
+    ]);
+  });
+});

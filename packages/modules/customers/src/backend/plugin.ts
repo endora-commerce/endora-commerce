@@ -405,7 +405,6 @@ export function customersModule(options: CustomersModuleOptions): {
       passwordResetService,
       mailer: options.mailer,
       ...(options.templateEmail ? { templateEmail: options.templateEmail } : {}),
-      auditLogService: options.auditLogService,
       storefrontBaseUrl: options.storefrontBaseUrl,
       ...(options.linkChannel ? { linkChannel: options.linkChannel } : {}),
       ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),

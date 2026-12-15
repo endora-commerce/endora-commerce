@@ -809,6 +809,29 @@ export const AdminZoneNameSchema = z.enum([
    */
   'settings.setting.after',
   /**
+   * The control that edits one **reference setting** on the Settings screen
+   * (`specs/208-quote-line-editing/` Q-11, Q-17): a `string` or `string_list`
+   * setting whose manifest declares `referenceSource`, so its value names
+   * records of another module by their stable key.
+   *
+   * Mounted **once per reference setting row** by `settings`' row editor, in
+   * the place where any other setting has its field. Props:
+   * {@link SettingsSettingInputZoneProps}. The module that owns the source
+   * contributes the picker and narrows itself with
+   * `match: { referenceSource: '<module>.<kind>' }`; `settings` names no
+   * contributor and gains no edge.
+   *
+   * **The contributor reports, the host saves** — the contract of
+   * `product.content.editor`. The control calls `onChange` with the next value
+   * and never writes through an API of its own, so the row's draft, the page's
+   * one Save and the settings write path (its type checks, the owning module's
+   * write validator, the audit) are unchanged. With no contribution rendered —
+   * the source module off, or an admin without the contribution's permission —
+   * the host shows how many keys are stored and why the list is unavailable,
+   * with no editable field.
+   */
+  'settings.setting.input',
+  /**
    * The panels other modules add about a Task, last in its sidebar.
    *
    * Mounted **once** per Task, as the last section of the screen's sidebar
@@ -1507,6 +1530,36 @@ export interface SettingsSettingAfterZoneProps {
   readonly dirty: boolean;
 }
 
+/**
+ * The control that edits one reference setting on the Settings screen.
+ *
+ * `settingCode`, `ownerModule` and `referenceSource` are props **because they
+ * are matched on**. `multiple` follows the value type: `true` for a
+ * `string_list` (an ordered list of keys), `false` for a `string` (one key,
+ * `''` = none). Stored keys are data, never markup, and never a label: a key
+ * the source cannot resolve is shown as unavailable, not as the key.
+ */
+export interface SettingsSettingInputZoneProps {
+  /** The row's setting code. Matchable. */
+  readonly settingCode: string;
+  /** The module that declared the setting. Matchable. */
+  readonly ownerModule: string;
+  /** The source the keys name, e.g. `catalog.attribute`. Matchable. */
+  readonly referenceSource: string;
+  /** The manifest's opaque narrowing for a single reference (e.g. `single_select`), or `null`. */
+  readonly referenceFilter: string | null;
+  /** `true` for a `string_list` setting, `false` for a `string` one. */
+  readonly multiple: boolean;
+  /** The draft: a key (`''` = none) when not `multiple`, the ordered keys when `multiple`. */
+  readonly value: string | readonly string[];
+  /** Reports the next value; the host keeps it as the row's draft and saves it. */
+  readonly onChange: (next: string | readonly string[]) => void;
+  /** No `settings:write`, a switched-off owner, or a sales-channel view: show, do not edit. */
+  readonly readOnly: boolean;
+  /** The id of the row's description, for `aria-describedby`, or `undefined`. */
+  readonly describedById: string | undefined;
+}
+
 /** A zone mounted beside one field of the product editor. */
 export interface ProductEditorFieldZoneProps {
   readonly productId: string;
@@ -1593,6 +1646,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'category.content.editor': CategoryContentEditorZoneProps;
   'product.content.editor': ProductContentEditorZoneProps;
   'settings.setting.after': SettingsSettingAfterZoneProps;
+  'settings.setting.input': SettingsSettingInputZoneProps;
   'task.detail.after': TaskDetailZoneProps;
   'task.detail.tabs': TaskDetailZoneProps;
   'project.detail.after': ProjectDetailZoneProps;

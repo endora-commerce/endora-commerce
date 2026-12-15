@@ -170,7 +170,7 @@ import {
 } from './product-type-validations.js';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
-import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import type { Command, CommandBus, CommandEvent } from '@endora-commerce/platform/commands';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import {
   PRODUCT_BULK_UPDATE_ITEM_ACTION,
@@ -2537,35 +2537,34 @@ export class CatalogAdminService {
       );
     }
     const variantId = randomUUID();
-    const variant = await this.#auditedWrite('product_variant.create', 'product_variant', variantId, async (cem) => {
-      const v = cem.create(ProductVariant, {
-        id: variantId,
-        parentProductId,
-        sku: req.sku,
-        variantAttributeValues: req.variantAttributeValues,
-        ...(req.stockLevel !== undefined ? { stockLevel: req.stockLevel } : {}),
-      });
-      try {
-        await cem.flush();
-      } catch (err) {
-        if (err instanceof UniqueConstraintViolationException) {
-          throw new HttpError(
-            409,
-            ERROR_CODES.SKU_ALREADY_EXISTS,
-            `SKU "${req.sku}" already taken by an existing Variant.`,
-          );
+    return this.#runCommand<ProductVariant>({
+      action: 'product_variant.create',
+      objectType: 'product_variant',
+      objectId: variantId,
+      run: async ({ em: cem }) => {
+        const v = cem.create(ProductVariant, {
+          id: variantId,
+          parentProductId,
+          sku: req.sku,
+          variantAttributeValues: req.variantAttributeValues,
+          ...(req.stockLevel !== undefined ? { stockLevel: req.stockLevel } : {}),
+        });
+        try {
+          await cem.flush();
+        } catch (err) {
+          if (err instanceof UniqueConstraintViolationException) {
+            throw new HttpError(
+              409,
+              ERROR_CODES.SKU_ALREADY_EXISTS,
+              `SKU "${req.sku}" already taken by an existing Variant.`,
+            );
+          }
+          throw err;
         }
-        throw err;
-      }
-      return { result: v, before: null, after: { parentProductId, sku: req.sku } };
+        return { result: v, before: null, after: { parentProductId, sku: req.sku } };
+      },
+      event: () => variantsChanged(parentProductId),
     }, caller);
-    this.events.emit('product.updated.v1', {
-      eventId: randomUUID(),
-      occurredAt: new Date().toISOString(),
-      productId: parentProductId,
-      changedFields: ['variants'],
-    });
-    return variant;
   }
 
   async updateVariant(
@@ -2574,78 +2573,77 @@ export class CatalogAdminService {
     req: UpdateVariantRequest,
     caller?: CallerOptions,
   ): Promise<ProductVariant> {
-    const variant = await this.#auditedWrite('product_variant.update', 'product_variant', variantId, async (em) => {
-      if (!isUuidShape(variantId) || !isUuidShape(parentProductId)) {
-        throw new HttpError(
-          404,
-          ERROR_CODES.NOT_FOUND,
-          `Variant ${variantId} not found under Product ${parentProductId}.`,
-        );
-      }
-      const v = await em.findOne(ProductVariant, { id: variantId, parentProductId });
-      if (!v) {
-        throw new HttpError(
-          404,
-          ERROR_CODES.NOT_FOUND,
-          `Variant ${variantId} not found under Product ${parentProductId}.`,
-        );
-      }
-      const before = {
-        sku: v.sku,
-        variantAttributeValues: { ...v.variantAttributeValues },
-        stockLevel: v.stockLevel,
-      };
-      if (req.variantAttributeValues !== undefined) {
-        v.variantAttributeValues = req.variantAttributeValues;
-      }
-      if (req.stockLevel !== undefined) {
-        v.stockLevel = req.stockLevel;
-      }
-      return {
-        result: v,
-        before,
-        after: { sku: v.sku, stockLevel: v.stockLevel },
-      };
+    return this.#runCommand<ProductVariant>({
+      action: 'product_variant.update',
+      objectType: 'product_variant',
+      objectId: variantId,
+      run: async ({ em }) => {
+        if (!isUuidShape(variantId) || !isUuidShape(parentProductId)) {
+          throw new HttpError(
+            404,
+            ERROR_CODES.NOT_FOUND,
+            `Variant ${variantId} not found under Product ${parentProductId}.`,
+          );
+        }
+        const v = await em.findOne(ProductVariant, { id: variantId, parentProductId });
+        if (!v) {
+          throw new HttpError(
+            404,
+            ERROR_CODES.NOT_FOUND,
+            `Variant ${variantId} not found under Product ${parentProductId}.`,
+          );
+        }
+        const before = {
+          sku: v.sku,
+          variantAttributeValues: { ...v.variantAttributeValues },
+          stockLevel: v.stockLevel,
+        };
+        if (req.variantAttributeValues !== undefined) {
+          v.variantAttributeValues = req.variantAttributeValues;
+        }
+        if (req.stockLevel !== undefined) {
+          v.stockLevel = req.stockLevel;
+        }
+        return {
+          result: v,
+          before,
+          after: { sku: v.sku, stockLevel: v.stockLevel },
+        };
+      },
+      event: () => variantsChanged(parentProductId),
     }, caller);
-    this.events.emit('product.updated.v1', {
-      eventId: randomUUID(),
-      occurredAt: new Date().toISOString(),
-      productId: parentProductId,
-      changedFields: ['variants'],
-    });
-    return variant;
   }
 
   async deleteVariant(parentProductId: string, variantId: string, caller?: CallerOptions): Promise<void> {
-    await this.#auditedWrite('product_variant.delete', 'product_variant', variantId, async (em) => {
-      if (!isUuidShape(variantId) || !isUuidShape(parentProductId)) {
-        throw new HttpError(
-          404,
-          ERROR_CODES.NOT_FOUND,
-          `Variant ${variantId} not found under Product ${parentProductId}.`,
-        );
-      }
-      const variant = await em.findOne(ProductVariant, { id: variantId, parentProductId });
-      if (!variant) {
-        // DELETE is idempotent — but we still 404 here so admins notice
-        // typo'd ids. Foundation pattern (admin DELETE on missing rows
-        // returns 404 too, e.g. category soft-delete).
-        throw new HttpError(
-          404,
-          ERROR_CODES.NOT_FOUND,
-          `Variant ${variantId} not found under Product ${parentProductId}.`,
-        );
-      }
-      const before = { parentProductId, sku: variant.sku };
-      em.remove(variant);
-      return { result: undefined, before, after: null };
+    await this.#runCommand<void>({
+      action: 'product_variant.delete',
+      objectType: 'product_variant',
+      objectId: variantId,
+      run: async ({ em }) => {
+        if (!isUuidShape(variantId) || !isUuidShape(parentProductId)) {
+          throw new HttpError(
+            404,
+            ERROR_CODES.NOT_FOUND,
+            `Variant ${variantId} not found under Product ${parentProductId}.`,
+          );
+        }
+        const variant = await em.findOne(ProductVariant, { id: variantId, parentProductId });
+        if (!variant) {
+          // DELETE is idempotent — but we still 404 here so admins notice
+          // typo'd ids. Foundation pattern (admin DELETE on missing rows
+          // returns 404 too, e.g. category soft-delete).
+          throw new HttpError(
+            404,
+            ERROR_CODES.NOT_FOUND,
+            `Variant ${variantId} not found under Product ${parentProductId}.`,
+          );
+        }
+        const before = { parentProductId, sku: variant.sku };
+        em.remove(variant);
+        return { result: undefined, before, after: null };
+      },
+      event: () => variantsChanged(parentProductId),
     }, caller);
-    this.events.emit('product.updated.v1', {
-      eventId: randomUUID(),
-      occurredAt: new Date().toISOString(),
-      productId: parentProductId,
-      changedFields: ['variants'],
-    });
   }
 
   /**
@@ -2870,6 +2868,23 @@ export class CatalogAdminService {
  * that takes no minimum `422 MIN_ORDER_QUANTITY_NOT_SUPPORTED_FOR_TYPE` (issue
  * #624, #86 — the product's type refuses it, not the value).
  */
+/**
+ * `product.updated.v1` `['variants']` — a variant create, update or delete, declared as the
+ * variant Command's own event (issue #1987): buffered with the write, dispatched once after
+ * its commit and never for a write that rolled back.
+ */
+function variantsChanged(productId: string): CommandEvent<CatalogEvents['product.updated.v1']> {
+  return {
+    eventName: 'product.updated.v1',
+    payload: {
+      eventId: randomUUID(),
+      occurredAt: new Date().toISOString(),
+      productId,
+      changedFields: ['variants'],
+    },
+  };
+}
+
 function assertOrderMinimumAllowed(type: string, value: number | null | undefined): void {
   if (value === undefined || value === null) return;
   if (!isValidOrderMinimum(value)) {

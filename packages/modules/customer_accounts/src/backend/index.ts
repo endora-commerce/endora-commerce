@@ -625,7 +625,7 @@ export function registerModule(ctx: ModuleContext): void {
     'passwordResetService',
     ctx
       .asFunction(
-        ({ emFactory, auditLogService, customerAuthenticationThrottle }: CustomerAccountsCradle) =>
+        ({ emFactory, auditLogService, customerAuthenticationThrottle, commandBus }: CustomerAccountsCradle) =>
           new PasswordResetService(
             emFactory,
             lazyPort<AuthSessionPort>(ctx, 'authSessionPort'),
@@ -634,6 +634,7 @@ export function registerModule(ctx: ModuleContext): void {
             // never by catching the gate.
             () => (effectiveState.isPresent('mfa') ? mfaLoginPort : undefined),
             customerAuthenticationThrottle,
+            commandBus,
           ),
       )
       .singleton(),

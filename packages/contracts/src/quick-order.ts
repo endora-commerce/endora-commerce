@@ -500,6 +500,15 @@ export interface DefaultPreferencePort {
   upsert(
     actor: PreferenceActor,
     input: QuickOrderPreferenceUpsert,
+    /**
+     * Ignored: the write runs as the `quick_order.default_preference.update`
+     * Command, and the Command Bus takes the audit entry's actor and request
+     * details from the request (issue #2474). The parameter is removed in a
+     * later breaking release, under `specs/conventions/contract-surface.md`;
+     * until then pass any value.
+     *
+     * @deprecated since 0.116.0; no replacement: the Command Bus takes the actor and the request details from the request.
+     */
     audit: PreferenceAuditContext,
   ): Promise<QuickOrderPreference>;
 }

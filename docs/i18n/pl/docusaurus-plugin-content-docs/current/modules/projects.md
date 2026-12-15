@@ -869,7 +869,7 @@ odczytaj projekt ponownie.
 | `GET`, `POST /api/v1/admin/projects/list-views`; `PATCH`, `DELETE …/list-views/:id` | `projects:read` | Zapisane widoki listy: twoje własne i każdy udostępniony. Widok to `{ name, shared, filters, sort }`; `filters` zawiera parametry adresu listy. `409` `PROJECT_SAVED_VIEW_NAME_TAKEN` dla nazwy, której już używasz. |
 | `POST /api/v1/admin/projects` | `projects:write` | `201` `{ data: ProjectDetail }`. Bez `templateId` pole `stages` jest wymagane; z nim struktura szablonu jest kopiowana, a `stages` jest odrzucane (`422`), zaś nieznany lub zarchiwizowany szablon to `422` `PROJECT_TEMPLATE_NOT_FOUND`. `customFieldValues` jest sprawdzane względem pól niestandardowych projektu także wtedy, gdy go brak — brak pola wymaganego to `422` `CUSTOM_FIELD_VALUE_INVALID`, po jednym problemie na pole, z kluczem pola w `path`. `extensions` niesie wartości pól, które inne moduły dodają do formularza (*Pola na formularzach projektu* niżej). |
 | `GET /api/v1/admin/projects/:id` | `projects:read` | `{ data: ProjectDetail }` albo `404` `PROJECT_NOT_FOUND` — tak samo dla projektu, który nie istnieje, jak dla takiego, którego wywołujący nie może zobaczyć. `?extensions=<moduleId>[,…]` dodaje `extensions`: dla każdego wskazanego modułu, który udostępnia projekt w odczytach administracyjnych, jego wartości albo `null`; moduł wyłączony lub nieudostępniający tu niczego jest pomijany. |
-| `PATCH /api/v1/admin/projects/:id` | `projects:write` | Tytuł, opis, wartość, data rozpoczęcia, `visibility` (`inherit`, `everyone` albo `members_and_listed`) i `viewerIds` (cała lista dopisanych osób — widzą one projekt bez względu na `visibility`; panel administracyjny dopisuje osoby tylko przy `members_and_listed`), razem z `version`; `409` `PROJECT_CHANGED`, gdy projekt zmienił się od odczytu, `422` `PROJECT_MEMBER_INVALID` dla nowo dopisanej osoby, która nie jest aktywnym administratorem. Zmiana tego, kto widzi projekt, trafia do dziennika zdarzeń osobno od zmiany treści (`projects.project.visibility_set`, `projects.project.viewers_set`). `customFieldValues` wymienia pola, które zmienia — pozostałe zachowują wartości, `null` czyści pole — i jest odrzucane tak jak przy tworzeniu; trafia do dziennika zdarzeń osobno (`projects.project.custom_fields_update`). `extensions` trafia wyłącznie do `projects.project.update`; body, które je zawiera, uruchamia to polecenie także wtedy, gdy nie wymienia żadnego innego pola, co przesuwa `version`. `?extensions=` działa jak przy `GET`. |
+| `PATCH /api/v1/admin/projects/:id` | `projects:write` | Tytuł, opis, wartość, data rozpoczęcia, `visibility` (`inherit`, `everyone` albo `members_and_listed`) i `viewerIds` (cała lista dopisanych osób — widzą one projekt bez względu na `visibility`; panel administracyjny dopisuje osoby tylko przy `members_and_listed`), razem z `version`; `409` `PROJECT_CHANGED`, gdy projekt zmienił się od odczytu, `422` `PROJECT_MEMBER_INVALID` dla nowo dopisanej osoby, która nie jest aktywnym administratorem. Zmiana tego, kto widzi projekt, trafia do dziennika zdarzeń osobno od zmiany treści (`projects.project.visibility_set`, `projects.project.viewers_set`). `customFieldValues` wymienia pola, które zmienia — pozostałe zachowują wartości, `null` czyści pole — i jest odrzucane tak jak przy tworzeniu; trafia do dziennika zdarzeń osobno (`projects.project.custom_fields_update`). `projects.project.update` porównuje wartości podstawowe po normalizacji: gdy się nie zmieniły i `extensions` nie zawiera kluczy, nie zapisuje ich w audycie, nie tworzy wiersza zmiany wartości ani nie zwiększa `version`. Niepuste `extensions` uruchamia tę aktualizację także wtedy, gdy wartości podstawowe są równe; pod blokadą sprawdza i zwiększa `version`. Gdy Command działa bez zmian podstawowych, hooki dostają `changedFields: []` i mogą wykonać własne zapisy. Puste `extensions: {}` nie zawiera wartości slotów. `extensions` trafia wyłącznie do `projects.project.update`; `?extensions=` działa jak przy `GET`. |
 | `DELETE /api/v1/admin/projects/:id` | `projects:write` | `204`; `409` `PROJECT_HAS_LINKS`, dopóki są podpięte dokumenty. |
 | `GET /api/v1/admin/projects/lookups/organizations` | `projects:read` | `{ data: { id, name }[] }` — organizacje, do których wywołujący ma dostęp, według nazwy (`q`) albo jedna według `id`; najwyżej `limit` (50). |
 | `GET /api/v1/admin/projects/lookups/admin-users` | `projects:read` | `{ data: { id, name, email }[] }` — aktywni administratorzy według imienia i nazwiska lub adresu e-mail (`q`) albo jeden według `id`; najwyżej `limit` (50). |
@@ -1013,16 +1013,18 @@ Trzy rzeczy, o których warto wiedzieć, podpinając się pod te zapisy:
   wszystkich jego organizacji, więc odbiorca przypięty do jednej z nich nie
   mógłby odczytać projektu. Każdy odbiorca `afterCommit` projektu działa w
   zakresie systemowym.
-- **Dane rozszerzeń.** Body administracyjnych `POST` i `PATCH` zawierają
-  `extensions` — wartości pól, które inne moduły dodają do formularzy: `POST`
-  przekazuje je do `projects.project.create`, a `PATCH` wyłącznie do
-  `projects.project.update`. `PATCH` z `extensions` uruchamia
-  `projects.project.update` także wtedy, gdy nie wymienia żadnego innego pola:
-  bierze blokadę projektu, sprawdza i przesuwa `version` i przekazuje hookom
-  `changedFields: []`. `extensions` zawiera też ostatni argument każdej metody
-  `projectCommandPort` (zob. *Zapis projektów z innego modułu*); w
-  `setOrganizations` trafiają one do każdego `organization_add` i
-  `organization_remove`.
+- **Dane rozszerzeń.** `extensions` zawiera wartości pól dodanych przez inne
+  moduły. `POST` przekazuje je do `projects.project.create`, a `PATCH` do
+  `projects.project.update` wyłącznie. PATCH z kluczami w `extensions` uruchamia
+  tę aktualizację nawet bez zmian wartości podstawowych: pod blokadą sprawdza
+  `version`, zwiększa ją i przekazuje hookom `changedFields: []`. Jawne
+  `extensions: {}` również wywołuje Command, ale nie zawiera wartości slotów.
+  Gdy zapisane wartości podstawowe się nie zmieniły i `extensions` nie ma
+  kluczy, Command nie zapisuje w audycie niezmienionych pól projektu, nie tworzy
+  historii zmiany wartości ani nie zwiększa wersji. Faza hooków nadal działa i
+  może zapisać własne zmiany; zmiany zgłoszone przez hooki są audytowane jak
+  zwykle. `setOrganizations` przekazuje je do każdego
+  `organization_add` i `organization_remove`.
 
 ### Pola na formularzach projektu
 

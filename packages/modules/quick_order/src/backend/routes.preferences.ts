@@ -93,11 +93,8 @@ export async function registerQuickOrderPreferenceRoutes(
     { preHandler: requireCustomer, schema: { body: quickOrderPreferenceUpsertSchema } },
     async (request) => {
       const body = quickOrderPreferenceUpsertSchema.parse(request.body);
-      const ctx = resolveCustomerContext(request);
       const actor = await resolveActor(request, deps);
-      const result = await service.upsert(actor, body, {
-        customerAccountId: ctx.customerAccountId,
-      });
+      const result = await service.upsert(actor, body);
       return { data: result };
     },
   );

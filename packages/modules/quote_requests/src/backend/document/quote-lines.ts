@@ -17,6 +17,7 @@ import type {
   DocumentCollectionDeclaration,
   DocumentFieldDefinition,
   DocumentItem,
+  DocumentItemDivider,
   DocumentItemSection,
   DocumentValue,
   DocumentValueKind,
@@ -108,6 +109,8 @@ const LINE_FIELDS: readonly StaticField[] = [
   { path: 'lineVat', kind: 'money', group: 'pricing', decimals: 2 },
   { path: 'lineGross', kind: 'money', group: 'pricing', decimals: 2 },
   { path: 'lineNote', kind: 'text', group: 'line' },
+  // Spec 208 (FR-001, contract `document.md` §1) — the representative's description.
+  { path: 'lineDescription', kind: 'text', group: 'line' },
   { path: QUOTE_PRODUCT_URL_FIELD, kind: 'text', group: 'line', linkPath: QUOTE_PRODUCT_URL_FIELD },
 ];
 
@@ -193,6 +196,7 @@ export function quoteLineItems(data: QuoteRequestDocumentData): DocumentItem[] {
       lineVat: vat !== null ? money(vat, currency) : null,
       lineGross: net !== null && vat !== null ? money(moneySum([net, vat]), currency) : null,
       lineNote: text(line.lineNote),
+      lineDescription: text(line.lineDescription ?? null),
       [QUOTE_PRODUCT_URL_FIELD]: text(line.productUrl),
     };
     for (const [code, value] of Object.entries(line.attributes ?? {})) {
@@ -259,6 +263,37 @@ export function quoteLineSections(data: QuoteRequestDocumentData): DocumentItemS
   }));
 }
 
+/**
+ * `specs/208-quote-line-editing/` (FR-023, contract `document.md` §2) — the
+ * quote's separators as divider rows of its lines: each before the
+ * `lineIndex`-th line of its section (by global index into
+ * `quoteLineItems(data)`), or after the section's last line. A separator of a
+ * section with no line is not emitted — the PDF shows no empty group. The
+ * title is the representative's text, printed as typed.
+ */
+export function quoteLineDividers(data: QuoteRequestDocumentData): DocumentItemDivider[] {
+  const indexOf = new Map(data.lines.map((line, index) => [line, index]));
+  const sections = arrangeLineGroups(data.groups ?? [], data.lines);
+  const out: DocumentItemDivider[] = [];
+  for (const section of sections) {
+    const groupId = section.group?.id ?? null;
+    const indexes = section.lines.map((line) => indexOf.get(line)!);
+    if (indexes.length === 0) continue;
+    const mine = (data.separators ?? [])
+      .filter((separator) => (separator.groupId ?? null) === groupId)
+      .sort((a, b) => a.lineIndex - b.lineIndex || a.ordinal - b.ordinal);
+    for (const separator of mine) {
+      out.push({
+        key: separator.id,
+        label: separator.title,
+        sectionKey: groupId ?? DOCUMENT_UNGROUPED_SECTION_KEY,
+        beforeItemIndex: separator.lineIndex < indexes.length ? indexes[separator.lineIndex]! : indexes.at(-1)! + 1,
+      });
+    }
+  }
+  return out;
+}
+
 export interface QuoteLinesCollectionDeps {
   /** The attributes shown on the product page — read once per catalogue request. */
   readonly attributes: () => Promise<readonly CatalogAttributeView[]>;
@@ -295,5 +330,6 @@ export function createQuoteLinesCollection(
     },
     summary: quoteSummary,
     sections: quoteLineSections,
+    dividers: quoteLineDividers,
   };
 }
