@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+
+import coreEn from '../../../modules/_i18n/i18n/en.json' with { type: 'json' };
+import corePl from '../../../modules/_i18n/i18n/pl.json' with { type: 'json' };
 
 import type { PuckDataTree } from '../schema/envelope.js';
 import { EMAIL_ORDER_LABELED_FIELDS } from '../schema/component-types.js';
@@ -9,6 +9,7 @@ import {
   ORDER_LABEL_KEYS,
   orderSummaryColumnLabels,
   orderTotalsLabels,
+  type OrderTotalsLabels,
   sampleOrderDiscountsText,
   sampleOrderSummaryText,
 } from './order-labels.js';
@@ -22,12 +23,8 @@ import { renderEmailText } from './render-email-text.js';
  * one field at a time.
  */
 
-const HERE = fileURLToPath(new URL('.', import.meta.url));
-
 function coreBundle(language: 'en' | 'pl'): Record<string, string> {
-  return JSON.parse(
-    readFileSync(resolve(HERE, `../../../modules/_i18n/i18n/${language}.json`), 'utf8'),
-  ) as Record<string, string>;
+  return (language === 'en' ? coreEn : corePl) as Record<string, string>;
 }
 
 const summaryTree: PuckDataTree = {
@@ -128,7 +125,9 @@ describe('orderTotalsLabels — overrides', () => {
   });
 
   it('ignores a field supplied as undefined', () => {
-    expect(orderTotalsLabels('pl-PL', { total: undefined })).toEqual(orderTotalsLabels('pl-PL'));
+    // A caller compiled without `exactOptionalPropertyTypes` may pass one.
+    const overrides = { total: undefined } as unknown as Partial<OrderTotalsLabels>;
+    expect(orderTotalsLabels('pl-PL', overrides)).toEqual(orderTotalsLabels('pl-PL'));
   });
 });
 

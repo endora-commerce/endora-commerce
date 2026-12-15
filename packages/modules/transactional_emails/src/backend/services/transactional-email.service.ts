@@ -25,6 +25,10 @@ import {
 } from '@endora-commerce/contracts';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
 import { cleanEmailBuilderContent } from '@endora-commerce/email-components/tree/clean-stored-html';
+import {
+  ORDER_LABEL_KEYS,
+  type OrderSummaryColumnLabels,
+} from '@endora-commerce/email-components/render/order-labels';
 import type {
   EmailBlockFailureReporter,
   EmailBlockRenderers,
@@ -276,6 +280,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     scope: { salesChannelId: string | null; language: string; fallbackLanguage?: string },
   ): Promise<RenderResult> {
     const embeds = await this.embeds.resolve(em, resolved.content, scope);
+    const summaryColumns = await this.orderSummaryColumns(scope);
     return renderTransactionalEmail({
       subject: resolved.subject,
       content: resolved.content,
@@ -283,9 +288,38 @@ export class TransactionalEmailService implements TransactionalEmailSender {
       branding,
       variables,
       language: scope.language,
+      ...(summaryColumns ? { orderLabels: { summaryColumns } } : {}),
       ...(this.blockRenderers ? { blockRenderers: this.blockRenderers } : {}),
       ...(this.onBlockFailure ? { onBlockFailure: this.onBlockFailure } : {}),
     });
+  }
+
+  /**
+   * Issue #2457 — the order summary's column headers in the message's language,
+   * from the `core` bundle on the message's sales channel. A key the bundle
+   * cannot answer and a resolver that throws leave `email-components`' built-in
+   * header for that column; no resolver leaves all four.
+   */
+  private async orderSummaryColumns(scope: {
+    salesChannelId: string | null;
+    language: string;
+  }): Promise<Partial<OrderSummaryColumnLabels> | undefined> {
+    const translator = this.translator;
+    if (!translator) return undefined;
+    const bundleLanguage = messageLanguageOf(scope.language);
+    const columns: Partial<OrderSummaryColumnLabels> = {};
+    for (const field of Object.keys(ORDER_LABEL_KEYS.summaryColumns) as Array<keyof OrderSummaryColumnLabels>) {
+      const key = ORDER_LABEL_KEYS.summaryColumns[field];
+      try {
+        const value = await translator.translate('core', key, bundleLanguage, undefined, {
+          channel: scope.salesChannelId,
+        });
+        if (value !== `core.${key}` && value !== '') columns[field] = value;
+      } catch {
+        // The built-in header is the answer to an unreachable bundle.
+      }
+    }
+    return columns;
   }
 
   // --- Admin: list / detail ----------------------------------------------

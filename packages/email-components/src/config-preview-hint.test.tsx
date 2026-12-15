@@ -1,5 +1,4 @@
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { createElement, type ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 
 import { EmailOrderTotals } from './config.js';
@@ -11,6 +10,13 @@ import { EMAIL_ORDER_LABELED_FIELDS } from './schema/component-types.js';
  * `core` bundle when its block declares a `previewHintKey` and the editor
  * supplies the messages; without them it shows the declared `previewHint`.
  */
+
+// This package carries no `react-dom` types (`types: []`, no `@types/react-dom`),
+// so the server renderer is reached by a specifier the compiler does not resolve.
+const REACT_DOM_SERVER: string = 'react-dom/server';
+const { renderToStaticMarkup } = (await import(REACT_DOM_SERVER)) as {
+  renderToStaticMarkup: (element: ReactElement) => string;
+};
 
 function canvas(messages?: Record<string, string>): string {
   const element = createElement(EmailOrderTotals.render as never, {

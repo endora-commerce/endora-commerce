@@ -10,6 +10,7 @@ import {
   defaultEmailBuilderConfig,
   EmailBrandingPreviewProvider,
   EmailEmbedsProvider,
+  EmailPreviewMessagesProvider,
   filterEmailPaletteByVariables,
   findEmailRowById,
   replaceEmailRowInData,
@@ -74,6 +75,11 @@ import { useEmailVariables, type EmailVariableItem } from './EmailVariablesProvi
 import { EmailBuilderActionBar } from './EmailBuilderActionBar.js';
 import { EmailRowLayoutPicker } from './EmailRowLayoutPicker.js';
 import {
+  previewOrderLabelsFrom,
+  usePreviewCoreMessages,
+  type PreviewOrderLabels,
+} from './preview-order-labels.js';
+import {
   composeEmailBlocks,
   EmailBlockRenderersProvider,
   loadEmailBlockRenderers,
@@ -84,6 +90,7 @@ import {
 export type EmailPreviewWidth = 600 | 320;
 
 const emptyData: Data = { root: { props: {} }, content: [] };
+const NO_PREVIEW_MESSAGES: Readonly<Record<string, string>> = {};
 const CANVAS_WIDTH: EmailPreviewWidth = 600;
 const emailBuilderPlugins = withPuckLegacySideBar([createEmailBuilderEditorPlugin()]);
 
@@ -667,12 +674,15 @@ export function buildPreviewHtml(
   previewLanguage?: string | null,
   blockRenderers: EmailBlockRenderers = {},
   builderContext: PageBuilderContext = 'email',
+  /** The order labels in the edited language (issue #2457); absent, the built-in ones. */
+  orderLabels?: PreviewOrderLabels,
 ): string {
   const language = previewLanguage || 'en-US';
   const raw = renderEmailHtml((data ?? emptyData) as never, {
     document: true,
     language,
     blockRenderers,
+    ...(orderLabels ? { orderLabels: { summaryColumns: orderLabels.summaryColumns } } : {}),
     ...(embedTrees ? { embeds: embedTrees } : {}),
   });
   const fromDescriptors = buildSampleVariableContext(
@@ -690,9 +700,9 @@ export function buildPreviewHtml(
   }
   // Always localize built-in order money lines for the active editor language —
   // catalogue sampleValue is English-only.
-  order['summaryText'] = sampleOrderSummaryText(language);
+  order['summaryText'] = sampleOrderSummaryText(language, orderLabels?.totals);
   if (typeof order['discountsText'] !== 'string' || order['discountsText'] === '  none') {
-    order['discountsText'] = sampleOrderDiscountsText(language);
+    order['discountsText'] = sampleOrderDiscountsText(language, orderLabels?.totals);
   }
   fromDescriptors['order'] = order;
   if (
@@ -736,6 +746,16 @@ export function EmailEditorPane({
   /** `false` until the descriptor fetch has answered, either way. */
   const [descriptorSettled, setDescriptorSettled] = useState(false);
   const { t: translateInScope } = useTranslationContext();
+  /**
+   * Issue #2457 — the `core` bundle of the language being edited: the order
+   * labels of the preview and the order blocks' canvas hints. `null` while it
+   * loads, when the built-in labels stand in.
+   */
+  const previewCoreMessages = usePreviewCoreMessages(previewLanguage);
+  const previewOrderLabels = useMemo(
+    () => previewOrderLabelsFrom(previewCoreMessages),
+    [previewCoreMessages],
+  );
   /**
    * The e-mail renderers the present modules contribute (feature 141, contract
    * R4.3). `null` until the factories have settled, so a stored contributed
@@ -1009,8 +1029,19 @@ export function EmailEditorPane({
         previewLanguage,
         composed.blockRenderers,
         builderContext,
+        previewOrderLabels,
       ),
-    [data, variables, logoUrl, previewExtras, embedTrees, previewLanguage, composed.blockRenderers, builderContext],
+    [
+      data,
+      variables,
+      logoUrl,
+      previewExtras,
+      embedTrees,
+      previewLanguage,
+      composed.blockRenderers,
+      builderContext,
+      previewOrderLabels,
+    ],
   );
 
   return (
@@ -1026,6 +1057,7 @@ export function EmailEditorPane({
           style={{ ['--email-preview-width' as string]: `${CANVAS_WIDTH}px` }}
         >
           <EmailBrandingPreviewProvider value={{ logoUrl }}>
+           <EmailPreviewMessagesProvider value={previewCoreMessages ?? NO_PREVIEW_MESSAGES}>
             <EmailEmbedsProvider value={embeds}>
              <EmailBlockRenderersProvider value={composed.blockRenderers}>
               <div className="email-builder-pane" data-preview-width={CANVAS_WIDTH}>
@@ -1101,6 +1133,7 @@ export function EmailEditorPane({
               </div>
              </EmailBlockRenderersProvider>
             </EmailEmbedsProvider>
+           </EmailPreviewMessagesProvider>
           </EmailBrandingPreviewProvider>
         </div>
 

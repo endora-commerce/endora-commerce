@@ -236,6 +236,8 @@ export const EMAIL_ORDER_LABELED_FIELDS = {
     defaultTitle: 'Summary',
     varKey: 'order.summaryText',
     previewHint: 'Suma częściowa: …\nVAT: …\nRazem: …',
+    /** The `core` bundle key of the canvas hint; `previewHint` answers without it. */
+    previewHintKey: 'emailComponents.previewHint.orderTotals',
   },
   'orders.EmailAppliedDiscounts': {
     label: 'Applied discounts',
