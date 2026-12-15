@@ -180,7 +180,10 @@ function snapshotStoreFor(
   entries: readonly ModuleLifecycleRegistryEntry[],
   log: ReconcileLog,
 ): TranslationSnapshotStore {
-  const snapshotStore = new TranslationSnapshotStore({ em: () => em, publisher: redis });
+  const snapshotStore = new TranslationSnapshotStore({
+    em: () => em,
+    ...(redis === undefined ? {} : { publisher: redis }),
+  });
   snapshotStore.setOverlaySources(collectOverlayOverrides(i18nEntriesOf(entries), log));
   return snapshotStore;
 }
