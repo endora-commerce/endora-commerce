@@ -379,7 +379,7 @@ entries push the announcement out of the bell; it is still listed and openable.
 **Goal**: list with progress, delete drafts, withdraw published. **Independent test**: draft → publish
 → withdraw; check bells, lists and report at each step.
 
-- [ ] T049 [P] [US6] Failing integration tests — `backend/test/integration/staff_announcements/lifecycle.test.ts`:
+- [x] T049 [P] [US6] Failing integration tests — `backend/test/integration/staff_announcements/lifecycle.test.ts`:
   US6 AS-1…AS-4 (draft save delivers nothing; withdraw removes every recipient's bell entry and list
   entry without any new notification; open after withdrawal 404; acknowledge after withdrawal 409
   `STAFF_ANNOUNCEMENT_WITHDRAWN` and nothing recorded; withdrawn report viewable, marked withdrawn and
@@ -387,13 +387,13 @@ entries push the announcement out of the bell; it is still listed and openable.
   `STAFF_ANNOUNCEMENT_NOT_PUBLISHED`; list shows title, author, status, publication date, audience,
   "n of m read"; DELETE draft 204, DELETE published/withdrawn 409 `STAFF_ANNOUNCEMENT_NOT_DRAFT`).
   Run: `BE test/integration/staff_announcements/lifecycle.test.ts` [PG]
-- [ ] T050 [P] [US6] Extend `backend/test/contract/staff_announcements/admin-api.test.ts` with list,
+- [x] T050 [P] [US6] Extend `backend/test/contract/staff_announcements/admin-api.test.ts` with list,
   delete and withdraw shapes; extend the audit sentinel test (T031 file) with delete and withdraw.
   Run: `BE test/contract/staff_announcements/admin-api.test.ts` [PG]; `MOD exec vitest run src/backend/commands/announcement-commands.audit.test.ts`
-- [ ] T051 [US6] Commands `delete.command.ts`, `withdraw.command.ts` in
+- [x] T051 [US6] Commands `delete.command.ts`, `withdraw.command.ts` in
   `packages/modules/staff_announcements/src/backend/commands/` (withdraw: lock, one `findByIds` to set
   `inactive_at_withdrawal`, `removeBySubjectWithin(em, { subjectType: 'staff_announcement', subjectId })`).
-- [ ] T052 [US6] `list` with grouped progress counts in `services/announcement-service.ts`;
+- [x] T052 [US6] `list` with grouped progress counts in `services/announcement-service.ts`;
   routes `GET /api/v1/admin/staff-announcements`, `DELETE /:id`, `POST /:id/withdraw` in
   `src/backend/routes/routes.manage.ts`.
 

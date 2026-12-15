@@ -22,10 +22,13 @@ import { StaffAnnouncement } from '../entities/staff-announcement.entity.js';
 import type { StaffAnnouncementsPorts } from '../ports.js';
 import { STAFF_ANNOUNCEMENTS_AUDIT_KEYS } from '../services/audit-state.js';
 import { makeCreateAnnouncementCommand } from './create.command.js';
+import { makeDeleteAnnouncementCommand } from './delete.command.js';
 import { makePublishAnnouncementCommand } from './publish.command.js';
 import { makeUpdateAnnouncementCommand } from './update.command.js';
+import { makeWithdrawAnnouncementCommand } from './withdraw.command.js';
 
 const AUTHOR = randomUUID();
+const RECIPIENT = randomUUID();
 const ROLE_ID = randomUUID();
 const TITLE = 'S212-TITLE-SENTINEL';
 const BODY = 'S212-BODY-SENTINEL';
@@ -69,6 +72,9 @@ function harness() {
       return em;
     },
     findOne: async (_cls: unknown, where: { id: string }) => announcements.get(where.id) ?? null,
+    // The raw statements of withdraw: one recipient row of a sentinel person.
+    execute: async (sql: string) =>
+      sql.trimStart().startsWith('select') ? [{ admin_user_id: RECIPIENT }] : [{ id: randomUUID() }],
     find: async () => [...audience],
     flush: async () => undefined,
     fork: () => em,
@@ -97,8 +103,12 @@ function harness() {
     adminUsers: {
       listByRoleId: async () => [account(randomUUID()), account(randomUUID())],
       listAll: async () => [],
+      findByIds: async (ids: string[]) => ids.map(account),
     },
-    bell: { recordWithin: (_em: unknown, input: unknown) => bell.push(input) },
+    bell: {
+      recordWithin: (_em: unknown, input: unknown) => bell.push(input),
+      removeBySubjectWithin: async () => 1,
+    },
   } as unknown as StaffAnnouncementsPorts;
   const asAuthor = <T>(fn: () => Promise<T>) => withSystemScopeActingFor(AUTHOR, 'staff announcement sentinel test', fn);
   return { bus, ports, entries, bell, asAuthor };
@@ -189,5 +199,37 @@ describe('staff announcement audit state carries names, never values', () => {
       roleIds: [ROLE_ID],
       version: 2,
     });
+  });
+
+  it('withdraw and delete record the status and the version, never a value', async () => {
+    const h = harness();
+    const published = randomUUID();
+    const draft = randomUUID();
+    for (const id of [published, draft]) {
+      await h.asAuthor(() =>
+        h.bus.run(
+          makeCreateAnnouncementCommand({
+            id,
+            title: TITLE,
+            body: BODY,
+            audience: [{ kind: 'role', refId: ROLE_ID }],
+            requiresAcknowledgement: false,
+          }),
+        ),
+      );
+    }
+    await h.asAuthor(() => h.bus.run(makePublishAnnouncementCommand({ id: published, expectedVersion: 1 }, h.ports)));
+    await h.asAuthor(() => h.bus.run(makeWithdrawAnnouncementCommand(published, h.ports)));
+    await h.asAuthor(() => h.bus.run(makeDeleteAnnouncementCommand({ id: draft, expectedVersion: 1 })));
+
+    const withdraw = h.entries.find((e) => e.action === 'staff_announcement.withdraw');
+    expect(withdraw?.stateBefore).toEqual({ status: 'published' });
+    expect(withdraw?.stateAfter).toMatchObject({ status: 'withdrawn', version: 3 });
+    expect(typeof withdraw?.stateAfter?.['withdrawnAt']).toBe('string');
+    const remove = h.entries.find((e) => e.action === 'staff_announcement.delete');
+    expect(remove?.stateBefore).toEqual({ status: 'draft', version: 1 });
+    expect(remove?.stateAfter ?? null).toBeNull();
+    expectNoAuditValues(h.entries, SENTINELS);
+    expectClassifiedKeys(h.entries);
   });
 });

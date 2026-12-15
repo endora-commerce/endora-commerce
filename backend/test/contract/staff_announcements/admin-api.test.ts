@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   myStaffAnnouncementOpenResponseSchema,
+  myStaffAnnouncementsListResponseSchema,
   staffAnnouncementAcknowledgeResponseSchema,
   staffAnnouncementAudienceOptionsSchema,
   staffAnnouncementDetailSchema,
+  staffAnnouncementListResponseSchema,
   type StaffAnnouncementDetail,
 } from '@endora-commerce/contracts';
 import {
@@ -22,7 +24,7 @@ import {
 /**
  * The management and recipient API shapes of `staff_announcements`
  * (`specs/212-staff-announcements/contracts/admin-api.md` §1, §3; tasks.md
- * T028, T036). The module ships off (FR-022), so the file switches it on first.
+ * T028, T036, T050). The module ships off (FR-022), so the file switches it on first.
  */
 
 const API = '/api/v1/admin/staff-announcements';
@@ -253,6 +255,56 @@ describe('staff_announcements admin API — contract', () => {
         );
         expect(ack.statusCode, ack.body).toBe(200);
       }
+    });
+  });
+
+  describe('lifecycle (US6)', () => {
+    it('GET answers the list shape: progress for published, null for drafts', async () => {
+      const role = await makeRole(h, []);
+      await makeAdmin(h, { roleId: role.id });
+      const published = await publish(h, { audience: [{ kind: 'role', refId: role.id }], requiresAcknowledgement: true });
+      const draft = (await call('POST', API, { title: 'Draft' })).json() as StaffAnnouncementDetail;
+      const res = await call('GET', `${API}?limit=100`);
+      expect(res.statusCode, res.body).toBe(200);
+      const list = staffAnnouncementListResponseSchema.parse(res.json());
+      expect(list.items.find((i) => i.id === published.id)?.progress).toEqual({ recipients: 1, read: 0, acknowledged: 0 });
+      expect(list.items.find((i) => i.id === draft.id)?.progress).toBeNull();
+    });
+
+    it('GET refuses an unknown status and an out-of-range limit with 400', async () => {
+      expect((await call('GET', `${API}?status=archived`)).statusCode).toBe(400);
+      expect((await call('GET', `${API}?limit=101`)).statusCode).toBe(400);
+    });
+
+    it('DELETE answers 204 with no body; without expectedVersion it is 400', async () => {
+      const draft = (await call('POST', API, { title: 'Draft' })).json() as StaffAnnouncementDetail;
+      expect((await call('DELETE', `${API}/${draft.id}`)).statusCode).toBe(400);
+      const res = await call('DELETE', `${API}/${draft.id}?expectedVersion=${draft.version}`);
+      expect(res.statusCode, res.body).toBe(204);
+      expect(res.body).toBe('');
+    });
+
+    it('POST /:id/withdraw answers the withdrawn detail; a non-empty body is 400', async () => {
+      const role = await makeRole(h, []);
+      const published = await publish(h, { audience: [{ kind: 'role', refId: role.id }] });
+      expect((await call('POST', `${API}/${published.id}/withdraw`, { reason: 'x' })).statusCode).toBe(400);
+      const res = await call('POST', `${API}/${published.id}/withdraw`, {});
+      expect(res.statusCode, res.body).toBe(200);
+      const detail = staffAnnouncementDetailSchema.parse(res.json());
+      expect(detail.status).toBe('withdrawn');
+      expect(detail.withdrawnBy).not.toBeNull();
+    });
+
+    it('GET /my-announcements answers the list shape', async () => {
+      const role = await makeRole(h, []);
+      const reader = await makeAdmin(h, { roleId: role.id });
+      await publish(h, { audience: [{ kind: 'role', refId: role.id }] });
+      const res = await call('GET', '/api/v1/admin/my-announcements?state=unread', undefined, reader.cookies);
+      expect(res.statusCode, res.body).toBe(200);
+      const mine = myStaffAnnouncementsListResponseSchema.parse(res.json());
+      expect(mine.items).toHaveLength(1);
+      expect(mine.unreadCount).toBe(1);
+      expect((await call('GET', '/api/v1/admin/my-announcements?state=bogus', undefined, reader.cookies)).statusCode).toBe(400);
     });
   });
 });

@@ -8596,6 +8596,13 @@
       }
     },
     "/api/v1/admin/staff-announcements": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
       "post": {
         "responses": {
           "200": {
@@ -8623,6 +8630,13 @@
       }
     },
     "/api/v1/admin/staff-announcements/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
       "get": {
         "responses": {
           "200": {
@@ -8649,6 +8663,15 @@
     },
     "/api/v1/admin/staff-announcements/{id}/report": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/staff-announcements/{id}/withdraw": {
+      "post": {
         "responses": {
           "200": {
             "description": "OK"
