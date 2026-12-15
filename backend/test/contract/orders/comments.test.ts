@@ -7,6 +7,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { seedOtherTestCustomer } from '../../helpers/seed-organizations.js';
 import { OrderCommentService } from '../../../../packages/modules/orders/dist/backend/services/order-comment-service.js';
 import { ordersNeighbourPorts } from '../../helpers/orders-neighbour-ports.js';
 import { OrderStatusGraphService } from '../../../../packages/modules/orders/dist/backend/services/order-status-graph-service.js';
@@ -155,6 +156,39 @@ describe('Order comments', () => {
     // Sanity: the comment rows were persisted.
     const count = await em.count(OrderComment, { orderId: openOrderId });
     expect(count).toBeGreaterThanOrEqual(2);
+  });
+
+  // Issue #2501 — an order's comments are its own history: a buyer of another
+  // Organization reads none of them, and is answered as for an unknown order.
+  it('answers a buyer of another Organization with the unknown-order 404, serving none of the comments', async () => {
+    const orderId = await makeOrder('new');
+    const body = `2501 visible note ${orderId}`;
+    const added = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/orders/${orderId}/comments`,
+      ...admin,
+      payload: { body, isCustomerVisible: true, notifyCustomer: false },
+    });
+    expect(added.statusCode, added.body).toBe(201);
+
+    // The buyer of another Organization, as a real account on the stores the
+    // harness seeds, so the reply is about the order and not about the channel.
+    await seedOtherTestCustomer(h.em());
+    const foreignBuyer = { cookies: { b2b_session: 'stub-customer-session-other-org' } };
+    const foreign = await h.app.inject({ method: 'GET', url: `/api/v1/orders/${orderId}/comments`, ...foreignBuyer });
+    const unknown = await h.app.inject({ method: 'GET', url: `/api/v1/orders/${randomUUID()}/comments`, ...foreignBuyer });
+    const withoutRequestId = (res: { json(): unknown }) => {
+      const { requestId: _requestId, ...rest } = (res.json() as { error: Record<string, unknown> }).error;
+      return rest;
+    };
+    expect(unknown.statusCode).toBe(404);
+    expect(foreign.statusCode).toBe(404);
+    expect(withoutRequestId(foreign)).toEqual(withoutRequestId(unknown));
+    expect(foreign.body).not.toContain(body);
+
+    const own = await h.app.inject({ method: 'GET', url: `/api/v1/orders/${orderId}/comments`, ...customer });
+    expect(own.statusCode, own.body).toBe(200);
+    expect((own.json() as { data: Array<{ body: string }> }).data.map((comment) => comment.body)).toContain(body);
   });
 
   // Feature 162 (FR-010a, SC-006) — an author-less system note: listed to the

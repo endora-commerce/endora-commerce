@@ -579,8 +579,8 @@ export async function registerOrderRoutes(
    *
    * Routes below that reach an order's *children* need this, because those
    * children carry no organization column and no filter of their own —
-   * `OrderComment` is `@GlobalEntity`, `Invoice` is `@TransitivelyScoped` — so
-   * a read keyed only on `orderId` answers for every order on the platform.
+   * `OrderComment` and `Invoice` are `@TransitivelyScoped`, which attaches none
+   * — so a read keyed only on `orderId` answers for every order on the platform.
    * Routes that already load the order themselves are covered by the same
    * filter and do not call this.
    */
@@ -1409,7 +1409,8 @@ export async function registerOrderRoutes(
     async (request) => {
       // The thread is reached through the order, so the order is what
       // authorizes it. Without this load the handler answers from
-      // `order_comments` alone — a global entity with no organization column —
+      // `order_comments` alone — no organization column and no filter of its
+      // own, `@TransitivelyScoped` attaching none —
       // and hands a scoped admin the internal notes on an order the same
       // session cannot list. The write twin below has always been covered,
       // because `addByAdmin` loads the order to check it is non-terminal.

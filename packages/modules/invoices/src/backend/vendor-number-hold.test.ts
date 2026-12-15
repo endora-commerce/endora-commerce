@@ -3,6 +3,7 @@ import { serializerCompiler, validatorCompiler } from '@fastify/type-provider-zo
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InvoiceDetail, OrderItemRecord, OrderReadPort, OrderRecord } from '@endora-commerce/contracts';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { Invoice } from './entities/invoice.entity.js';
 import { InvoiceLine } from './entities/invoice-line.entity.js';
@@ -56,6 +57,28 @@ function ownEntitiesOnly(): () => EntityManager {
     transactional: async <T>(cb: (t: unknown) => Promise<T>): Promise<T> => cb(tx),
   } as unknown as EntityManager;
   return () => em;
+}
+
+/**
+ * Runs an issuance Command on the fake entity manager's transaction, as the
+ * Command Bus does since issue #2474, with no operator in scope. What the
+ * Command would record is kept in `recorded`.
+ */
+function transactionalRunner(
+  emFactory: () => EntityManager,
+  recorded: Array<Record<string, unknown>> = [],
+): Pick<CommandBus, 'run'> {
+  return {
+    run: <T>(command: Command<T>): Promise<T> =>
+      emFactory().transactional(async (em) => {
+        const outcome = await command.run({
+          em,
+          actor: { actorAdminUserId: null, impersonatedCustomerAccountId: null, kind: 'system' },
+        });
+        if (!outcome.skipAudit) recorded.push({ action: command.action, objectId: command.objectId, stateAfter: outcome.after ?? null });
+        return outcome.result;
+      }),
+  };
 }
 
 function orderRecord(): OrderRecord {
@@ -145,12 +168,13 @@ function issueService(
   routing: ConstructorParameters<typeof InvoiceService>[7],
   emailOnReady?: (invoiceId: string) => Promise<void>,
 ): InvoiceService {
+  const emFactory = ownEntitiesOnly();
   return new InvoiceService(
-    ownEntitiesOnly(),
+    emFactory,
     readPort(orderRecord(), [orderItem()]),
     { next: async () => 'FV 1/2026' } as unknown as ConstructorParameters<typeof InvoiceService>[2],
     SELLER as unknown as ConstructorParameters<typeof InvoiceService>[3],
-    undefined,
+    transactionalRunner(emFactory),
     undefined,
     emailOnReady,
     routing,

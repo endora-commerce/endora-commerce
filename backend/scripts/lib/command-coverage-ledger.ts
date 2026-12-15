@@ -13,8 +13,9 @@
  * one. **Two-way**, in the idiom of `BARE_SUBSCRIPTIONS_TO_DRAIN`: an unledgered
  * site fails the build, and an entry that no longer describes one fails it too.
  * So the ledger only shrinks: converting a write to a Command, or documenting a
- * row about a different object with a `command-coverage-ignore`, means deleting
- * its entry in the same change.
+ * row with a `command-coverage-ignore` (the categories that allows are stated
+ * once, in the header of `packages/cli/src/rules/command-coverage.ts`), means
+ * deleting its entry in the same change.
  *
  * Every value names the issue the site drains under. The entries were measured
  * by running the check over the tree, never computed; re-measure the same way.
@@ -99,8 +100,6 @@ export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
   'packages/modules/customer_accounts/src/backend/services/customer-auth-service.ts:changePassword': TRACKING,
   'packages/modules/customer_accounts/src/backend/services/password-reset-service.ts:confirmReset': TRACKING,
   'packages/modules/customer_accounts/src/backend/services/password-reset-service.ts:recordResetRequestThrottled': TRACKING,
-  'packages/modules/customers/src/backend/routes.admin.ts:POST /api/v1/admin/customers/:id/password-reset': TRACKING,
-  'packages/modules/customers/src/backend/services/address-book-retirement-service.ts:#audit': TRACKING,
   'packages/modules/dictionaries/src/backend/services/country-service.ts:#audit': TRACKING,
   'packages/modules/dictionaries/src/backend/services/country-service.ts:create': TRACKING,
   'packages/modules/dictionaries/src/backend/services/country-service.ts:remove': TRACKING,
@@ -124,9 +123,6 @@ export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
   'packages/modules/inventory/src/backend/services/warehouse-service.ts:create': TRACKING,
   'packages/modules/inventory/src/backend/services/warehouse-service.ts:delete': TRACKING,
   'packages/modules/inventory/src/backend/services/warehouse-service.ts:update': TRACKING,
-  'packages/modules/invoices/src/backend/services/corrective-invoice.ts:createCorrection': TRACKING,
-  'packages/modules/invoices/src/backend/services/invoice-service.ts:#issue': TRACKING,
-  'packages/modules/invoices/src/backend/services/invoice-service.ts:issue': TRACKING,
   'packages/modules/languages/src/backend/services/language-service.ts:#audit': TRACKING,
   'packages/modules/languages/src/backend/services/language-service.ts:create': TRACKING,
   'packages/modules/languages/src/backend/services/language-service.ts:remove': TRACKING,

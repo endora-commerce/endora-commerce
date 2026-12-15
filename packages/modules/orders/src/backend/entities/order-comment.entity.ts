@@ -1,6 +1,6 @@
 import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
-import { GlobalEntity } from '@endora-commerce/platform/tenancy';
+import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 import type { OrderCommentSystemNote } from '@endora-commerce/contracts';
 
@@ -12,8 +12,15 @@ import type { OrderCommentSystemNote } from '@endora-commerce/contracts';
  * customer-authored comments are always customer-visible and never notify
  * (enforced in the service, not here). Comments are allowed only while the
  * order is non-terminal.
+ *
+ * Classified `@TransitivelyScoped('Order', 'orderId')` (issue #2501): a
+ * comment has no tenant column and belongs to exactly one `@OrgScoped` order.
+ * The classification attaches no query filter, so every route loads the order
+ * through its scoped read first (`OrderService.getById` for a buyer,
+ * `loadScopedAdminOrder` for an administrator) and reads comments by that
+ * order's id only.
  */
-@GlobalEntity()
+@TransitivelyScoped('Order', 'orderId')
 @Entity({ tableName: 'order_comments' })
 export class OrderComment {
   [OptionalProps]?:

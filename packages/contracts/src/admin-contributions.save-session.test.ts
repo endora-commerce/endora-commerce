@@ -25,6 +25,7 @@ type AdoptingZone =
   | 'product.editor.tabs'
   | 'category.editor.after'
   | 'organization.detail.after'
+  | 'organization.detail.overview'
   | 'organization.detail.tabs'
   | 'customer.detail.after'
   | 'customer.detail.tabs'
@@ -48,6 +49,8 @@ describe('the save-session handle in the zone contract', () => {
     expectTypeOf<SessionOf<'product.editor.tabs'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'category.editor.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'organization.detail.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
+    // Issue #2550 — the Overview tab's stack is part of the same page's one Save.
+    expectTypeOf<SessionOf<'organization.detail.overview'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'organization.detail.tabs'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'customer.detail.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'customer.detail.tabs'>>().toEqualTypeOf<EditorSaveSessionHandle>();

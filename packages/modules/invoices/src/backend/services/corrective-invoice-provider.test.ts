@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { describe, expect, it } from 'vitest';
 import type { CorrectiveInvoiceInput } from '@endora-commerce/contracts';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { Invoice } from '../entities/invoice.entity.js';
 import { InvoiceLine } from '../entities/invoice-line.entity.js';
 import { fillPlaceholders, type InvoicesTranslate } from '../invoices-prose.js';
@@ -100,12 +101,34 @@ function fakeStore() {
   return { invoices, lines, em: em as unknown as EntityManager };
 }
 
+/**
+ * Runs an issuance Command on the fake entity manager's transaction, as the
+ * Command Bus does since issue #2474, with no operator in scope. What the
+ * Command would record is kept in `recorded`.
+ */
+function transactionalRunner(
+  emFactory: () => EntityManager,
+  recorded: Array<Record<string, unknown>> = [],
+): Pick<CommandBus, 'run'> {
+  return {
+    run: <T>(command: Command<T>): Promise<T> =>
+      emFactory().transactional(async (em) => {
+        const outcome = await command.run({
+          em,
+          actor: { actorAdminUserId: null, impersonatedCustomerAccountId: null, kind: 'system' },
+        });
+        if (!outcome.skipAudit) recorded.push({ action: command.action, objectId: command.objectId, stateAfter: outcome.after ?? null });
+        return outcome.result;
+      }),
+  };
+}
+
 function provider(store: ReturnType<typeof fakeStore>, language: 'pl' | 'en' = 'pl') {
   const audit: Array<Record<string, unknown>> = [];
   const p = new CorrectiveInvoiceProvider(
     () => store.em,
     undefined,
-    { record: async (entry) => void audit.push(entry as Record<string, unknown>) },
+    transactionalRunner(() => store.em, audit),
     undefined,
     undefined,
     { translate, language },

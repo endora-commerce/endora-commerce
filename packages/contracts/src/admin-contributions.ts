@@ -34,6 +34,7 @@ import type { ScopedWriteOp } from './scoped-write-encoding.js';
 import { KnownIconNameSchema } from './admin-actions.js';
 import { blockNameRe } from './cms.js';
 import type { InvoiceKind } from './invoices.js';
+import type { OrganizationStatus } from './organizations.js';
 import type { ShipmentStatus } from './shipping-methods.js';
 import type { AdminFieldBehaviour, AdminFieldContribution, AdminInputControlContribution } from './admin-forms.js';
 
@@ -381,6 +382,26 @@ export const AdminZoneNameSchema = z.enum([
    * `organization.detail.sales` (issue #1452, UX audit DS-20).
    */
   'organization.detail.after',
+  /**
+   * The stack of panels on the organization detail's Overview tab, directly
+   * under the host's moderation panel (issue #2550).
+   *
+   * Mounted **once** per organization, on `organization.detail.after`'s terms:
+   * every contribution is a **section** of the tab's card (the zone's default
+   * `chrome="section"`), and an empty zone renders nothing at all, so the tab is
+   * identical to one without the member. Props:
+   * {@link OrganizationDetailOverviewZoneProps} — the id and the page's save
+   * session, plus the organization's current `status`, so a panel about a
+   * registration under review can render only while it is
+   * `pending_verification`. The status is the page's: after a moderation
+   * decision the host re-reads the organization and the zone renders again
+   * with the new one.
+   *
+   * A panel that calls `useSaveParticipant` with the session joins the page's
+   * one Save, and the host marks the Overview tab while it holds a change.
+   * `organizations` names no contributor and gains no edge.
+   */
+  'organization.detail.overview',
   /**
    * The **body** of the organization detail's Sales tab, after the host's own
    * sales-rep section.
@@ -1368,6 +1389,21 @@ export interface OrganizationDetailZoneProps {
 }
 
 /**
+ * A zone mounted once on an organization detail's Overview tab, under the
+ * moderation panel (`organization.detail.overview`, issue #2550).
+ *
+ * {@link OrganizationDetailZoneProps} plus the organization's current status:
+ * the one fact a panel there needs to decide whether it has anything to say —
+ * a contribution about a registration under review renders only while the
+ * status is `pending_verification`. The host passes the status it shows, so
+ * after a moderation decision the panel renders again with the new one.
+ */
+export interface OrganizationDetailOverviewZoneProps extends OrganizationDetailZoneProps {
+  /** The organization's current status, as the page shows it. */
+  readonly status: OrganizationStatus;
+}
+
+/**
  * A zone mounted once as the body of an organization detail's Sales tab.
  *
  * The organization's id and nothing else. Not {@link OrganizationDetailZoneProps}:
@@ -1651,6 +1687,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'organization.detail.after': OrganizationDetailZoneProps;
   'admin_users.roles.list.columns': AdminRoleZoneProps;
   'admin_users.roles.editor.aside': AdminRoleZoneProps;
+  'organization.detail.overview': OrganizationDetailOverviewZoneProps;
   'organization.detail.sales': OrganizationDetailSalesZoneProps;
   'organization.detail.tabs': OrganizationDetailZoneProps;
   'customer.detail.after': CustomerDetailZoneProps;
