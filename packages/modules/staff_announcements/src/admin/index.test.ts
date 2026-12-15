@@ -21,10 +21,12 @@ function bundle(language: 'en' | 'pl'): Record<string, string> {
 }
 
 describe('staff_announcements admin contributions', () => {
-  it('declares the management screens, static paths before /:id, each on the code its API enforces', () => {
+  it('declares the management and recipient screens, static paths before /:id, each on the code its API enforces', () => {
     expect((contributions.routes ?? []).map((route) => [route.path, route.requiredPermission])).toEqual([
       ['/staff-announcements', 'staff_announcements:manage'],
       ['/staff-announcements/new', 'staff_announcements:manage'],
+      ['/my-announcements', undefined],
+      ['/my-announcements/:id', undefined],
     ]);
     expect((contributions.routes ?? []).filter((route) => route.index).map((route) => route.path)).toEqual([
       '/staff-announcements',
@@ -43,11 +45,12 @@ describe('staff_announcements admin contributions', () => {
     expect(entry).not.toMatch(/^import .* from '\.\/(pages|components)\//m);
   });
 
-  it('puts the management row under Messaging', () => {
+  it('puts the management row under Messaging and My announcements, open to every signed-in admin, under Main', () => {
     expect(
       (contributions.nav ?? []).map((row) => [row.to, row.section, row.icon, row.requiredPermission, row.labelKey]),
     ).toEqual([
       ['/staff-announcements', 'messaging', 'Megaphone', 'staff_announcements:manage', 'nav.manage.label'],
+      ['/my-announcements', 'main', 'Inbox', undefined, 'nav.mine.label'],
     ]);
   });
 

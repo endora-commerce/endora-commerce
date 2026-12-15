@@ -494,21 +494,21 @@ transaction boundaries of publish/withdraw/erase. Fix before the UI block starts
 
 **Goal**: *My announcements* list and the announcement page with "I have read it".
 
-- [ ] T065 [P] [US2] Failing component tests — `admin/test/modules/staff_announcements/announcement-body.test.tsx`
+- [x] T065 [P] [US2] Failing component tests — `admin/test/modules/staff_announcements/announcement-body.test.tsx`
   (paragraphs, line breaks, http/https links with `rel="noopener noreferrer"`, `<script>` and
   `javascript:` rendered as text, no `dangerouslySetInnerHTML`).
   Run: `ADM test/modules/staff_announcements/announcement-body.test.tsx`
-- [ ] T066 [P] [US2] Failing component tests — `admin/test/modules/staff_announcements/my-announcement.test.tsx`
+- [x] T066 [P] [US2] Failing component tests — `admin/test/modules/staff_announcements/my-announcement.test.tsx`
   (calls `open` once on mount; ack button only when required and not acknowledged; after ack shows
   the date and hides the button; 404 → "not available"; 409 withdrawn → message, button gone).
   Run: `ADM test/modules/staff_announcements/my-announcement.test.tsx`
-- [ ] T067 [P] [US5] Failing component tests — `admin/test/modules/staff_announcements/my-announcements.test.tsx`
+- [x] T067 [P] [US5] Failing component tests — `admin/test/modules/staff_announcements/my-announcements.test.tsx`
   (newest first, state labels, filters, empty state, row link).
   Run: `ADM test/modules/staff_announcements/my-announcements.test.tsx`
-- [ ] T068 [US2] `components/AnnouncementBody.tsx` and `pages/MyAnnouncementPage.tsx` —
+- [x] T068 [US2] `components/AnnouncementBody.tsx` and `pages/MyAnnouncementPage.tsx` —
   `packages/modules/staff_announcements/src/admin/`.
-- [ ] T069 [US5] `pages/MyAnnouncementsPage.tsx` — `packages/modules/staff_announcements/src/admin/pages/`.
-- [ ] T070 [US2] Strings in `packages/modules/staff_announcements/i18n/{en,pl}.json`.
+- [x] T069 [US5] `pages/MyAnnouncementsPage.tsx` — `packages/modules/staff_announcements/src/admin/pages/`.
+- [x] T070 [US2] Strings in `packages/modules/staff_announcements/i18n/{en,pl}.json`.
 
 **Verification**: `ADM test/modules/staff_announcements/announcement-body.test.tsx test/modules/staff_announcements/my-announcement.test.tsx test/modules/staff_announcements/my-announcements.test.tsx`;
 `MOD run typecheck`.

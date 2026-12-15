@@ -16,6 +16,7 @@ import type { AdminContributions } from '@endora-commerce/admin-kit/contribution
 import { MANAGE_PERMISSION } from './lib/permissions.js';
 
 const MANAGE_PATH = '/staff-announcements';
+const MINE_PATH = '/my-announcements';
 
 export const contributions: AdminContributions = {
   routes: [
@@ -31,6 +32,16 @@ export const contributions: AdminContributions = {
       component: () => import('./pages/StaffAnnouncementEditorPage.js'),
       requiredPermission: MANAGE_PERMISSION,
     },
+    {
+      // Every signed-in administrator (FR-005): what was addressed to them.
+      path: MINE_PATH,
+      component: () => import('./pages/MyAnnouncementsPage.js'),
+    },
+    {
+      // The bell entry's `linkPath` (contracts/bell-port.md).
+      path: `${MINE_PATH}/:id`,
+      component: () => import('./pages/MyAnnouncementPage.js'),
+    },
   ],
   nav: [
     {
@@ -41,6 +52,14 @@ export const contributions: AdminContributions = {
       section: 'messaging',
       weight: 500,
       requiredPermission: MANAGE_PERMISSION,
+    },
+    {
+      to: MINE_PATH,
+      labelKey: 'nav.mine.label',
+      icon: 'Inbox',
+      // Under *Home*: a recipient's inbox, open to everyone.
+      section: 'main',
+      weight: 100,
     },
   ],
 };
