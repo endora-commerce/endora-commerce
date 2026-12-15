@@ -157,6 +157,30 @@ export function boardAddressRedirect(search: string): string {
   return `${OPPORTUNITIES_PATH}?${params.toString()}`;
 }
 
+/** The board's own address, which is the *Quotes board* in quote-led mode. */
+export const BOARD_PATH = '/crm/board';
+
+/**
+ * The navigation-state member a quote-led redirect hands the screen it leads to, so that screen
+ * says why the reader is there (FR-030, FR-032): from the create address, from the withdrawn
+ * list, or from an Opportunity's own address to its quote.
+ */
+export const QUOTE_LED_NOTICE = 'quoteLedNotice';
+
+export type QuoteLedNoticeReason = 'create' | 'list' | 'opportunity';
+
+/**
+ * `specs/209-quote-led-crm/` FR-032, Q3 — where the Opportunities page sends a reader in
+ * quote-led mode: the Quotes board, at its own address (so its sidebar row is the current one),
+ * with the filters the address carried and without the view, which the board does not need.
+ */
+export function quotesBoardAddress(search: string): string {
+  const params = new URLSearchParams(search);
+  params.delete('view');
+  const query = params.toString();
+  return `${BOARD_PATH}${query === '' ? '' : `?${query}`}`;
+}
+
 /** A saved view's state, as the kit's `SavedViewsControl` stores and applies it. */
 export interface SavedOpportunityView {
   filters: Record<string, unknown>;
@@ -214,4 +238,87 @@ export function fromSavedOpportunityView(view: SavedOpportunityView, params: URL
     next.set(SORT_PARAM, sort);
   }
   return next;
+}
+
+// ---------------------------------------------------------------------------
+// `specs/209-quote-led-crm/` research R-13, A-4 — where a link to one Opportunity leads
+// ---------------------------------------------------------------------------
+
+/** The quote page, `quote_requests`' detail route. */
+export const QUOTE_REQUESTS_PATH = '/quote-requests';
+
+/** The code the quote page is opened with (`requireAdmin('rfqs:handle')` on every quote route). */
+export const QUOTE_PAGE_PERMISSION = 'rfqs:handle';
+
+/**
+ * The Opportunity's own tabs and the ids they carry on the quote page (`crm.<id>`). The overview
+ * and links have no place there (the quote *is* the overview; links are withdrawn in the mode):
+ * a link to either opens the quote at its default tab. A contributed tab's id (Tasks, …) is kept
+ * — the quote page forwards those tabs under their own ids.
+ */
+export const QUOTE_PAGE_TAB_OF: Readonly<Record<string, string | null>> = {
+  overview: null,
+  links: null,
+  events: 'crm.events',
+  notes: 'crm.notes',
+  messages: 'crm.messages',
+  attachments: 'crm.attachments',
+  history: 'crm.history',
+};
+
+/** The fields of a summary, a detail, a board card or a calendar entry this reads. */
+export interface OpportunityAddressee {
+  readonly id: string;
+  /**
+   * Present only for an active quote's Opportunity while quote-led mode is on; its `id` only for
+   * a reader the server lets open quotes.
+   */
+  readonly quoteRequest?: { readonly id?: string | undefined; readonly businessId: string } | undefined;
+}
+
+export interface OpportunityHrefOptions {
+  /** One of the Opportunity's tab ids (`events`, `notes`, …) or a contributed tab's id. */
+  readonly tab?: string;
+  /** An Event to mark (`?event=`), with `tab: 'events'`. */
+  readonly event?: string;
+}
+
+/**
+ * Where a link to this Opportunity leads (R-13): its own page, or — for an active quote's
+ * Opportunity in quote-led mode — the quote's page, its tab mapped. **A-4**: a reader who may not
+ * open the quote (`rfqs:handle`) gets `null`, and the caller shows the quote's number as plain
+ * text (`opportunityLinkText`), with no link and nothing opened. The one decision; every caller
+ * goes through it.
+ */
+export function opportunityHref(
+  opportunity: OpportunityAddressee,
+  can: (code: string) => boolean,
+  options: OpportunityHrefOptions = {},
+): string | null {
+  const params = new URLSearchParams();
+  if (opportunity.quoteRequest !== undefined) {
+    if (!can(QUOTE_PAGE_PERMISSION) || opportunity.quoteRequest.id === undefined) return null;
+    if (options.tab !== undefined) {
+      const mapped = Object.prototype.hasOwnProperty.call(QUOTE_PAGE_TAB_OF, options.tab)
+        ? QUOTE_PAGE_TAB_OF[options.tab]
+        : options.tab;
+      if (mapped !== null && mapped !== undefined) params.set('tab', mapped);
+    }
+    if (options.event !== undefined) params.set('event', options.event);
+    const query = params.toString();
+    return `${QUOTE_REQUESTS_PATH}/${encodeURIComponent(opportunity.quoteRequest.id)}${query === '' ? '' : `?${query}`}`;
+  }
+  if (options.tab !== undefined && options.tab !== 'overview') params.set('tab', options.tab);
+  if (options.event !== undefined) params.set('event', options.event);
+  const query = params.toString();
+  return `${OPPORTUNITIES_PATH}/${encodeURIComponent(opportunity.id)}${query === '' ? '' : `?${query}`}`;
+}
+
+/**
+ * The words a link to the Opportunity reads, or the plain text shown in its place: a quote's
+ * Opportunity in the mode is named by the quote's number (FR-032), every other one by `fallback`
+ * (its own number or title, as the caller shows it today).
+ */
+export function opportunityLinkText(opportunity: OpportunityAddressee, fallback: string): string {
+  return opportunity.quoteRequest?.businessId ?? fallback;
 }

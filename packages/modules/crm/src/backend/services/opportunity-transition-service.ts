@@ -2,8 +2,8 @@ import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  type OpportunityStageTransitionCause,
   type OpportunityStatusActor,
-  type OpportunityTransitionCause,
   type OrderStatusActor,
   type PropagationOutcome,
 } from '@endora-commerce/contracts';
@@ -23,12 +23,20 @@ import {
 import { effectiveOpportunityValue } from '../domain/effective-value.js';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { loadOpportunity } from './opportunity-access.js';
+import type { QuoteLedGuard } from './quote-led-guard.js';
+import { isQuoteLedSystem, type QuoteLedSystem } from './quote-led-system.js';
+import { QuoteTriggerAlreadySettled, writeQuoteTriggerOutcome } from './quote-trigger-outcomes.js';
 import { recordValueChange } from './opportunity-audit-state.js';
 import type { OpportunityTransitionGuardRegistry } from './opportunity-transition-guard-registry.js';
 import type { OrderStatusPropagationService } from './order-status-propagation-service.js';
 import type { WorkflowReadService } from './workflow-read-service.js';
 
 export interface OpportunityTransitionServiceDeps {
+  /**
+   * `specs/209-quote-led-crm/` research R-10 — a quote's progress sets its Opportunity's closing
+   * stages: any other move into or out of one is refused while the mode is on.
+   */
+  quoteLed?: Pick<QuoteLedGuard, 'refuseForQuote'>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;
   /**
@@ -45,13 +53,29 @@ export interface OpportunityTransitionServiceDeps {
 export interface OpportunityTransitionRequest {
   reason?: string | null | undefined;
   /** Why the Opportunity is moving. `manual` unless a subscriber says otherwise. */
-  cause?: OpportunityTransitionCause | undefined;
+  cause?: OpportunityStageTransitionCause | undefined;
   /** The Order whose status caused the move, when `cause` is `order_status`. */
   causeOrderId?: string | undefined;
+  /**
+   * `specs/209-quote-led-crm/` — set exactly when `cause` is `quote_trigger`. `reason` is then
+   * what the events may carry; `storedReason` is what the history row keeps (SEC-1 = A: a
+   * customer's rejection text stays in CRM).
+   */
+  quoteTrigger?: QuoteTriggerMove | undefined;
   /** Defaults to the ambient actor: the acting administrator, or the system. */
   actor?: OpportunityStatusActor | undefined;
   /** `opportunityCommandPort`'s `source` and `extensions` for the Command; absent on the route. */
   caller?: CallerOptions | undefined;
+}
+
+/** What a quote trigger's move writes beside the status (research R-06). */
+export interface QuoteTriggerMove {
+  quoteRequestId: string;
+  trigger: string;
+  storedReason: string | null;
+  /** `storedReason` is the trigger's own sentence, which the history words in its reader's language. */
+  storedReasonIsSentence?: boolean | undefined;
+  reasonKind: 'customer_rejection' | 'operator_cancellation' | 'trigger';
 }
 
 export interface AppliedOpportunityTransition {
@@ -91,7 +115,17 @@ export function closedToOrderCausedMove(from: string, to: string): HttpError {
   );
 }
 
-/** Whether `error` is {@link closedToOrderCausedMove}'s refusal. */
+/** A closed Opportunity is not moved by a quote's progress either (FR-046): `ignored_closed`. */
+export function closedToQuoteTriggerMove(from: string, to: string): HttpError {
+  return new HttpError(
+    409,
+    ERROR_CODES.CRM_INVALID_TRANSITION,
+    `A closed opportunity is not moved from "${from}" to "${to}" by a quote.`,
+    { from, to, closed: true },
+  );
+}
+
+/** Whether `error` is {@link closedToOrderCausedMove}'s or {@link closedToQuoteTriggerMove}'s refusal. */
 export function isClosedToOrderCausedMove(error: unknown): boolean {
   return (
     error instanceof HttpError &&
@@ -142,10 +176,24 @@ export class OpportunityTransitionService {
     opportunityId: string,
     to: string,
     request: OpportunityTransitionRequest = {},
+    /**
+     * CRM's capability (research R-10): a quote trigger's or an order status's move carries it
+     * and is never refused by quote-led mode; without it every move is an operator's.
+     */
+    system?: QuoteLedSystem,
   ): Promise<AppliedOpportunityTransition> {
     const actor = request.actor ?? ambientActor();
     const cause = request.cause ?? 'manual';
+    if (cause === 'quote_trigger' && !isQuoteLedSystem(system)) {
+      throw new Error('A quote_trigger transition is CRM’s own: it carries the quoteLedSystem capability.');
+    }
     const reason = request.reason?.trim() ? request.reason.trim() : null;
+    const quoteTrigger = cause === 'quote_trigger' ? request.quoteTrigger : undefined;
+    if (cause === 'quote_trigger' && !quoteTrigger) {
+      throw new Error('A quote_trigger transition names its quote and trigger.');
+    }
+    // What the history row keeps: for a quote trigger, the text the events may not carry.
+    const storedReason = quoteTrigger ? (quoteTrigger.storedReason?.trim() || null) : reason;
 
     for (let evaluation = 0; ; evaluation += 1) {
       // --- 1. the Opportunity, as the caller may see it -----------------------
@@ -167,6 +215,9 @@ export class OpportunityTransitionService {
       if (cause === 'order_status' && (graph.kindOf(from) ?? 'open') !== 'open') {
         throw closedToOrderCausedMove(from, to);
       }
+      if (cause === 'quote_trigger' && ((graph.kindOf(from) ?? 'open') !== 'open' || opportunity.closedAt)) {
+        throw closedToQuoteTriggerMove(from, to);
+      }
       if (!graph.canTransition(from, to)) {
         throw new HttpError(
           409,
@@ -174,6 +225,12 @@ export class OpportunityTransitionService {
           `Cannot move an opportunity from "${from}" to "${to}".`,
           { from, to },
         );
+      }
+
+      const operatorMove = !isQuoteLedSystem(system) || (cause !== 'quote_trigger' && cause !== 'order_status');
+      const closingMove = (graph.kindOf(from) ?? 'open') !== 'open' || toKind !== 'open';
+      if (operatorMove && closingMove) {
+        await this.deps.quoteLed?.refuseForQuote(this.deps.emFactory(), opportunity.id, 'closing_stage');
       }
 
       const event = buildOpportunityStatusEvent({
@@ -190,6 +247,8 @@ export class OpportunityTransitionService {
         actor,
         cause,
         causeOrderId: request.causeOrderId,
+        causeQuoteRequestId: quoteTrigger?.quoteRequestId,
+        causeTrigger: quoteTrigger?.trigger,
         reason,
       });
 
@@ -224,6 +283,20 @@ export class OpportunityTransitionService {
           if (cause === 'order_status' && (locked.closedKind || locked.closedAt)) {
             throw closedToOrderCausedMove(from, to);
           }
+          // Asked again under the lock: a pairing or the mode that appeared meanwhile.
+          if (operatorMove && closingMove) await this.deps.quoteLed?.refuseForQuote(em, locked.id, 'closing_stage');
+          if (quoteTrigger) {
+            if (locked.closedKind || locked.closedAt) throw closedToQuoteTriggerMove(from, to);
+            // Settled with the move or not at all: a trigger handled meanwhile moves nothing.
+            const settled = await writeQuoteTriggerOutcome(em, {
+              opportunityId: locked.id,
+              quoteRequestId: quoteTrigger.quoteRequestId,
+              triggerCode: quoteTrigger.trigger,
+              outcome: 'applied',
+              targetStatusCode: to,
+            });
+            if (!settled) throw new QuoteTriggerAlreadySettled(quoteTrigger.trigger);
+          }
 
           locked.statusCode = to;
           locked.closedAt = toKind === 'open' ? null : new Date();
@@ -236,7 +309,9 @@ export class OpportunityTransitionService {
             actorAdminUserId: actor.kind === 'admin' ? (actor.adminUserId ?? null) : null,
             cause,
             causeOrderId: request.causeOrderId ?? null,
-            reason,
+            causeQuoteRequestId: quoteTrigger?.quoteRequestId ?? null,
+            causeTrigger: quoteTrigger?.trigger ?? null,
+            reason: storedReason,
           });
           // What the linked Orders are owed, written `pending` here so it
           // commits with the status change or not at all. A change that came
@@ -260,7 +335,9 @@ export class OpportunityTransitionService {
                 statusHistoryId: history.id,
               }).id,
           );
-          const reasonKeys = reason ? recordValueChange(em, locked.id, { before: null, after: { reason } }) : {};
+          const reasonKeys = storedReason
+            ? recordValueChange(em, locked.id, { before: null, after: { reason: storedReason } })
+            : {};
           return {
             result: {
               number: locked.number,
@@ -277,6 +354,12 @@ export class OpportunityTransitionService {
               status: to,
               cause,
               ...(request.causeOrderId ? { causeOrderId: request.causeOrderId } : {}),
+              ...(quoteTrigger
+                ? { causeQuoteRequestId: quoteTrigger.quoteRequestId, causeTrigger: quoteTrigger.trigger }
+                : {}),
+              // The stored reason is the trigger's sentence, not somebody's words: the history
+              // says it in the reader's language and keeps the stored one as the fallback.
+              ...(quoteTrigger?.storedReasonIsSentence && storedReason ? { reasonIsTriggerSentence: true } : {}),
               ...reasonKeys,
             },
           };
@@ -315,7 +398,7 @@ export class OpportunityTransitionService {
           .catch(() => null);
         const announced = committed ? { ...applied, value: effectiveOpportunityValue(committed) } : applied;
         await this.deps.events.run(async () => {
-          emitOpportunityStatusAfter(this.deps.events, event, announced);
+          emitOpportunityStatusAfter(this.deps.events, event, announced, quoteTrigger?.reasonKind);
         });
       }
 
