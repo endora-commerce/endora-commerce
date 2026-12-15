@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { ZodType } from 'zod';
 import {
   AssignOpportunityRequestSchema,
+  BUILT_IN_QUOTE_TRIGGERS,
   CreateOpportunityCommentRequestSchema,
   CreateOpportunityLinkRequestSchema,
   CreateOpportunityRequestSchema,
@@ -20,6 +21,7 @@ import {
   type OpportunityRecord,
   type OpportunityTransitionInput,
   type OpportunityTransitionOutcome,
+  type QuoteTriggerOutcome,
   type UpdateOpportunityRequest,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -33,6 +35,8 @@ import type { OpportunityCommentService } from './opportunity-comment-service.js
 import type { OpportunityLinkService } from './opportunity-link-service.js';
 import type { OpportunityService } from './opportunity-service.js';
 import { ambientActor, type OpportunityTransitionService } from './opportunity-transition-service.js';
+import type { QuoteTriggerRegistry } from './quote-trigger-registry.js';
+import type { QuoteTriggerService } from './quote-trigger-service.js';
 import type { WorkflowReadService } from './workflow-read-service.js';
 
 /**
@@ -68,6 +72,9 @@ export interface OpportunityCommandServiceDeps {
   readonly comments: () => Pick<OpportunityCommentService, 'add'>;
   /** `opportunityReadPort`, whose mapper answers the record. */
   readonly records: Pick<OpportunityReadPort, 'findById'>;
+  /** `specs/209-quote-led-crm/` FR-047 — the trigger codes a fired trigger is held to. */
+  readonly quoteTriggerRegistry: Pick<QuoteTriggerRegistry, 'has'>;
+  readonly quoteTriggers: () => Pick<QuoteTriggerService, 'fire'>;
 }
 
 /** The transition route's body as the published port takes it: `to` any string, an unknown one an outcome. */
@@ -257,6 +264,38 @@ export class OpportunityCommandService implements OpportunityCommandPort {
   async delete(id: string, options: AggregateCommandOptions = {}): Promise<void> {
     const caller = callerOf(options);
     await this.deps.opportunities().delete(id, caller);
+  }
+
+  /**
+   * `specs/209-quote-led-crm/` FR-047 — the trigger service's rules, for a trigger a module
+   * registered. The Opportunity is the one the quote's pairing names; the caller never names a
+   * stage, so this cannot move an Opportunity anywhere the trigger mapping does not say.
+   */
+  async applyQuoteTrigger(
+    quoteRequestId: string,
+    trigger: string,
+    options: AggregateCommandOptions & { reason?: string | null } = {},
+  ): Promise<QuoteTriggerOutcome> {
+    const caller = callerOf(options);
+    const reason = parseOrRefuse(z.string().max(2000).nullable().optional(), options.reason);
+    // FR-047: the port fires a trigger a module **registered**. CRM's built-ins are derived from
+    // the quote's own events and record and fire only from CRM's handlers, so a caller cannot
+    // forge a quote's acceptance, rejection or cancellation.
+    if ((BUILT_IN_QUOTE_TRIGGERS as readonly string[]).includes(trigger)) {
+      throw new HttpError(
+        422,
+        ERROR_CODES.VALIDATION_FAILED,
+        `"${trigger}" is a built-in quote trigger; it fires only from the quote's own events.`,
+        [{ path: 'trigger', issue: 'a built-in quote trigger fires only from the quote’s own events' }],
+      );
+    }
+    if (!this.deps.quoteTriggerRegistry.has(trigger)) {
+      throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, `"${trigger}" is not a registered quote trigger.`, [
+        { path: 'trigger', issue: 'not a registered quote trigger' },
+      ]);
+    }
+    if (!isUuid(quoteRequestId)) return { outcome: 'no_pairing' };
+    return this.deps.quoteTriggers().fire(quoteRequestId, trigger, { reason: reason ?? null, caller });
   }
 
   /** The written Opportunity as the published record, read after the commit in the caller's scope. */

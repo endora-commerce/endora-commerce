@@ -17,9 +17,12 @@ import { pickDefaultAssignee } from '../domain/default-assignee.js';
 import type { AdminReach } from './admin-reach.js';
 import { crmNotificationText, tellAfterCommit, type CrmNotifier } from './crm-notifier.js';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
+import type { QuoteLedGuard } from './quote-led-guard.js';
 import { loadOpportunity } from './opportunity-access.js';
 
 export interface OpportunityAssignmentServiceDeps {
+  /** `specs/209-quote-led-crm/` research R-10 — a quote's owner follows the quote. */
+  quoteLed?: Pick<QuoteLedGuard, 'refuseForQuote'>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;
   /** Ports of other modules — lazy, resolved per call, never captured. */
@@ -83,6 +86,12 @@ export class OpportunityAssignmentService {
     });
   }
 
+  /** {@link assertAssignable} as an answer, for a caller that falls back rather than refuses. */
+  async isAssignable(adminUserId: string, organizationId: string): Promise<boolean> {
+    const admin = await this.deps.adminUsers.findById(adminUserId);
+    return isActiveAdministrator(admin) && (await this.deps.canReach(adminUserId, organizationId));
+  }
+
   /**
    * 422 `CRM_ASSIGNEE_INVALID` unless `adminUserId` names an active
    * administrator who may reach `organizationId` — an Opportunity is not given
@@ -116,6 +125,7 @@ export class OpportunityAssignmentService {
       objectType: 'crm_opportunity',
       objectId: opportunityId,
       run: async ({ em }) => {
+        await this.deps.quoteLed?.refuseForQuote(em, opportunityId, 'owner');
         const opportunity = await loadOpportunity(em, opportunityId, {
           lockMode: LockMode.PESSIMISTIC_WRITE,
         });
