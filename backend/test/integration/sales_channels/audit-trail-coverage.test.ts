@@ -57,7 +57,6 @@ describe('audit trail coverage (T048)', () => {
       // the ones `setupTestDb` declared from their owning modules.
       testChannelBridges(),
       transactionBoundCommandBus(() => db.em(), auditLogService, eventBus),
-      auditLogService,
     );
   }
 
@@ -210,7 +209,6 @@ describe('audit trail coverage (T048)', () => {
         // the ones `setupTestDb` declared from their owning modules.
         testChannelBridges(),
         transactionBoundCommandBus(() => db.em(), auditLogService, eventBus),
-        auditLogService,
       );
 
       // Create a non-default channel through the service so we can deactivate / delete it.

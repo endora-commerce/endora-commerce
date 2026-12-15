@@ -189,7 +189,7 @@ export function OrderStatusMappings(props: OrderStatusMappingsProps): ReactNode 
       setNotice(t('workflow.mapping.saved'));
       return true;
     } catch (failure) {
-      setError(errorMessage(failure, t('workflow.error.save')));
+      setError(errorMessage(failure, t('workflow.error.save'), t));
       return false;
     } finally {
       setBusy(false);
