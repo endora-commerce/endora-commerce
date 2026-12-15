@@ -184,6 +184,8 @@ function deps(overrides: Partial<ChannelAdapterDeps> = {}) {
         bellInputs.push({ em, input });
         return { id: 'bell-1' } as never;
       }),
+      removeBySubjectWithin: vi.fn(async () => 0),
+      markReadBySubjectWithin: vi.fn(async () => 0),
     },
     centre: {
       record: vi.fn(),
