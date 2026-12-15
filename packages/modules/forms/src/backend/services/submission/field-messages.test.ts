@@ -22,7 +22,14 @@ const enable = (...languages: string[]): void => {
 };
 
 const DEFINITION = {
-  sections: [{ fields: [{ id: 'f-email', key: 'email' }, { id: 'f-name', key: 'name' }] }],
+  sections: [
+    {
+      fields: [
+        { id: 'f-email', key: 'email' },
+        { id: 'f-name', key: 'name' },
+      ],
+    },
+  ],
 } as unknown as FormDefinition;
 
 const ERRORS = [
@@ -50,7 +57,11 @@ describe('fieldMessages — the language of a refused field’s built-in sentenc
     const { languages, translate } = recordingTranslate();
     const messages = await fieldMessages(DEFINITION, ERRORS, () => undefined, 'de-DE', translate);
     expect(languages).toEqual(['de', 'de']);
-    expect(messages[0]).toEqual({ fieldKey: 'email', code: 'required', message: 'forms:validation.required@de' });
+    expect(messages[0]).toEqual({
+      fieldKey: 'email',
+      code: 'required',
+      message: 'forms:validation.required@de',
+    });
   });
 
   it('reads English for a language that is not enabled', async () => {
@@ -73,7 +84,8 @@ describe('fieldMessages — the language of a refused field’s built-in sentenc
   it('uses the operator’s own sentence for a field before the bundle', async () => {
     enable('de');
     const { languages, translate } = recordingTranslate();
-    const text = (id: string): string | undefined => (id === 'fields.f-email.errors.required' ? 'Bitte E-Mail' : undefined);
+    const text = (id: string): string | undefined =>
+      id === 'fields.f-email.errors.required' ? 'Bitte E-Mail' : undefined;
     const messages = await fieldMessages(DEFINITION, ERRORS, text, 'de-DE', translate);
     expect(messages[0]!.message).toBe('Bitte E-Mail');
     expect(languages).toEqual(['de']);
