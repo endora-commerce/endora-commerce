@@ -106,6 +106,8 @@ export interface QuickOrderCradle {
     customerAccountId: string;
     organizationId: string;
   };
+  /** The platform's admin request context — a kernel-owned name (spec 202's admin quick order). */
+  readonly adminContextResolver: (req: FastifyRequest) => { adminUserId: string };
   readonly settingsReadPort: SettingsReadPort;
   readonly quickOrderPipeline: QuickOrderImportPipeline;
   readonly quickOrderBuildService: QuickOrderBuildService;
