@@ -7,7 +7,8 @@ import {
   type WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
 import { z } from 'zod';
-import type { AuditPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { effectiveState, lazyPort, type ModuleContext } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { registerWebhooksAdminRoutes } from './routes.js';
@@ -81,7 +82,11 @@ export const BRIDGED_EVENT_TYPES = WEBHOOK_BUILT_IN_EVENT_TYPES;
 
 export interface WebhooksCradle {
   readonly emFactory: () => EntityManager;
-  readonly auditLogService: AuditPort;
+  /**
+   * Runs the subscription writes as Commands (issue #2474), which record each
+   * write's audit entry and name the acting admin themselves.
+   */
+  readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
   readonly redis: import('ioredis').Redis;
   /**
@@ -142,8 +147,8 @@ export function registerModule(ctx: ModuleContext): void {
     'webhookService',
     ctx
       .asFunction(
-        ({ emFactory, auditLogService }: WebhooksCradle) =>
-          new WebhookService(emFactory, auditLogService, () =>
+        ({ emFactory, commandBus }: WebhooksCradle) =>
+          new WebhookService(emFactory, commandBus, () =>
             // Read per write rather than captured: the registry answers for the
             // contributors that are present *now*, and it is registered ungated
             // further down, so resolving it here cannot meet a gate.

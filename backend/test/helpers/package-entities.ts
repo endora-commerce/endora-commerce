@@ -23,6 +23,7 @@ import type { CreditLimit as CreditLimitRow } from '../../../packages/modules/cr
 import type { CreditLimitReservation as CreditLimitReservationRow } from '../../../packages/modules/credit_limits/src/backend/entities/credit-limit-reservation.entity.js';
 import type { Currency as CurrencyRow } from '../../../packages/modules/currencies/src/backend/entities/currency.entity.js';
 import type { GaCustomEvent as GaCustomEventRow } from '../../../packages/modules/google_analytics/src/backend/entities/ga-custom-event.entity.js';
+import type { MetaCustomEventMapping as MetaCustomEventMappingRow } from '../../../packages/modules/meta_ads/src/backend/entities/meta-custom-event-mapping.entity.js';
 import type { Language as LanguageRow } from '../../../packages/modules/languages/src/backend/entities/language.entity.js';
 import type { TranslationBundle as TranslationBundleRow } from '../../../packages/modules/_i18n/src/backend/entities/translation-bundle.entity.js';
 import type { PaymentMethod as PaymentMethodRow } from '../../../packages/modules/payment_methods/src/backend/entities/payment-method.entity.js';
@@ -157,6 +158,10 @@ import type { CrmStatusPropagation as CrmStatusPropagationRow } from '../../../p
 import type { CrmTag as CrmTagRow } from '../../../packages/modules/crm/src/backend/entities/crm-tag.entity.js';
 import type { CrmValueCountingStatus as CrmValueCountingStatusRow } from '../../../packages/modules/crm/src/backend/entities/crm-value-counting-status.entity.js';
 import type { CrmOpportunityListSavedView as CrmOpportunityListSavedViewRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-list-saved-view.entity.js';
+import type { CrmQuoteOpportunity as CrmQuoteOpportunityRow } from '../../../packages/modules/crm/src/backend/entities/crm-quote-opportunity.entity.js';
+import type { CrmQuoteTriggerMapping as CrmQuoteTriggerMappingRow } from '../../../packages/modules/crm/src/backend/entities/crm-quote-trigger-mapping.entity.js';
+import type { CrmQuoteTriggerOutcome as CrmQuoteTriggerOutcomeRow } from '../../../packages/modules/crm/src/backend/entities/crm-quote-trigger-outcome.entity.js';
+import type { CrmSeedMark as CrmSeedMarkRow } from '../../../packages/modules/crm/src/backend/entities/crm-seed-mark.entity.js';
 import type { Form as FormRow } from '../../../packages/modules/forms/src/backend/entities/form.entity.js';
 import type { FormVersion as FormVersionRow } from '../../../packages/modules/forms/src/backend/entities/form-version.entity.js';
 import type { FormEntry as FormEntryRow } from '../../../packages/modules/forms/src/backend/entities/form-entry.entity.js';
@@ -280,6 +285,11 @@ export const GaCustomEvent = classNamed<GaCustomEventRow>(
   installedModuleEntities,
   'google_analytics',
   'GaCustomEvent',
+);
+export const MetaCustomEventMapping = classNamed<MetaCustomEventMappingRow>(
+  installedModuleEntities,
+  'meta_ads',
+  'MetaCustomEventMapping',
 );
 
 export const CreditLimit = classNamed<CreditLimitRow>(
@@ -1137,6 +1147,10 @@ export const CrmStatusPropagation = classNamed<CrmStatusPropagationRow>(installe
 export const CrmTag = classNamed<CrmTagRow>(installedModuleEntities, 'crm', 'CrmTag');
 export const CrmValueCountingStatus = classNamed<CrmValueCountingStatusRow>(installedModuleEntities, 'crm', 'CrmValueCountingStatus');
 export const CrmOpportunityListSavedView = classNamed<CrmOpportunityListSavedViewRow>(installedModuleEntities, 'crm', 'CrmOpportunityListSavedView');
+export const CrmQuoteOpportunity = classNamed<CrmQuoteOpportunityRow>(installedModuleEntities, 'crm', 'CrmQuoteOpportunity');
+export const CrmQuoteTriggerMapping = classNamed<CrmQuoteTriggerMappingRow>(installedModuleEntities, 'crm', 'CrmQuoteTriggerMapping');
+export const CrmQuoteTriggerOutcome = classNamed<CrmQuoteTriggerOutcomeRow>(installedModuleEntities, 'crm', 'CrmQuoteTriggerOutcome');
+export const CrmSeedMark = classNamed<CrmSeedMarkRow>(installedModuleEntities, 'crm', 'CrmSeedMark');
 // `tasks` — every class of the module (`specs/165-task-management/` T014).
 export const Form = classNamed<FormRow>(installedModuleEntities, 'forms', 'Form');
 export const FormVersion = classNamed<FormVersionRow>(installedModuleEntities, 'forms', 'FormVersion');

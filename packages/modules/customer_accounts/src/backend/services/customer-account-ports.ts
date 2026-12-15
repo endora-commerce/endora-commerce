@@ -20,9 +20,9 @@ import {
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { escapeLikePattern } from '@endora-commerce/contracts';
-import { recordAuditFromContext, type CommandBus } from '@endora-commerce/platform/commands';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { AuditPort, EntityExtensionReads } from '@endora-commerce/platform/kernel';
+import type { EntityExtensionReads } from '@endora-commerce/platform/kernel';
 import { lazyEntityExtensionReads, verifyPassword } from '@endora-commerce/platform/kernel';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import type { CustomerAuthService } from './customer-auth-service.js';
@@ -30,7 +30,10 @@ import { makeChangeCustomerAccountRoleCommand } from '../commands/customer-accou
 import { makeRemoveMemberCommand } from '../commands/customer-account-remove-member.command.js';
 import { prepareCustomerAccountCreate, type CustomerAccountCreateDeps } from '../commands/customer-account-create.command.js';
 import { makeMarkCustomerAccountEmailVerifiedCommand } from '../commands/customer-account-profile.commands.js';
-import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
+import {
+  makeAttachCustomerAccountToOrganizationCommand,
+  type AttachCustomerAccountToOrganizationDeps,
+} from '../commands/customer-account-attach-organization.command.js';
 import {
   entityManagerAccountRoleStore,
   type CustomerAccountRoleCommandDeps,
@@ -39,7 +42,6 @@ import {
 } from '../commands/customer-account-role-rules.js';
 import type { TwoFactorEnrolmentReader } from './two-factor-enrolments.js';
 import { anyRowExists, type WorkRows } from './scheduled-work-probe.js';
-import { organizationMoveAuditState } from './customer-account-audit-state.js';
 
 /**
  * The published face of `customer_accounts` (feature 075, Phase P).
@@ -443,24 +445,25 @@ export class CustomerPasswordVerificationService implements CustomerPasswordVeri
  */
 export class CustomerAccountMemberWriteService implements CustomerAccountMemberWritePort {
   constructor(
-    private readonly emFactory: () => EntityManager,
+    /** Issue #2474 — the attach is the `customer_account.attach_organization` Command. */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
     private readonly twoFactorEnrolments: TwoFactorEnrolmentReader,
     /**
      * Issue #2146 — `organizations`' rule on who may join a personal
-     * Organization (#1407), asked on the transaction of the direct write below;
-     * issue #2234 — the target's share lock and its role, on that transaction.
+     * Organization (#1407), asked on the Command's transaction; issue #2234 —
+     * the target's share lock and its role, on that transaction.
      */
-    private readonly personalMembership: Pick<
-      PersonalOrganizationProvisionApi,
-      'assertMembershipAllowedWithin' | 'organizationWithin' | 'findRoleWithin'
-    >,
-    private readonly auditLog?: AuditPort,
+    private readonly personalMembership: AttachCustomerAccountToOrganizationDeps['personalMembership'],
   ) {}
 
   /**
    * @deprecated since 0.114.0; use {@link MembershipPort.detachToPersonal} instead —
    * `organizations`' repair arm, its one caller, binds through it
    * (`specs/191-membership-join-requests/` T026a).
+   *
+   * Runs the `customer_account.attach_organization` Command (issue #2474), so
+   * it needs an ambient TenantContext — a request's, or a worker's
+   * `withSystemScope` — like every other write through the Command Bus.
    */
   async attachToOrganization(
     customerAccountId: string,
@@ -473,47 +476,12 @@ export class CustomerAccountMemberWriteService implements CustomerAccountMemberW
     // Issue #2146 — one transaction for the rule and the write, so the rule
     // reads what the write will be checked against, and the lock it takes on a
     // legacy personal Organization is held until the write commits.
-    const account = await this.emFactory().transactional(async (em) => {
-      const row = await em.findOne(CustomerAccount, { id: customerAccountId });
-      if (!row) {
-        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Customer account not found.');
-      }
-      // No Command stands in front of this write, so the single-owner rule of
-      // a personal Organization (#1407) is asked here, for every caller: only
-      // its owner may be bound into one.
-      if (row.organizationId !== organizationId) {
-        await this.personalMembership.assertMembershipAllowedWithin(em, organizationId, row.id);
-      }
-      // Issue #2234 — Phase 1 of the lock order on `lockSubjectAndAdministrators`
-      // (`customer-account-role-rules.ts`): the target `for share` before the
-      // write locks the account, then its role read again — `404` when a role
-      // deletion committed meanwhile, rather than a foreign-key failure.
-      await this.personalMembership.organizationWithin(em, organizationId, 'for_share');
-      if ((await this.personalMembership.findRoleWithin(em, organizationId, organizationRoleId)) === null) {
-        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization role not found.');
-      }
-      const before = {
-        organizationId: row.organizationId ?? null,
-        organizationRoleId: row.organizationRoleId ?? null,
-      };
-      // The role moves with the Organization: the composite foreign key refuses
-      // the previous Organization's role (`specs/170-organization-roles/` R-34).
-      row.organizationId = organizationId;
-      row.organizationRoleId = organizationRoleId;
-      // A tenant move by name: the Organization ids stay out of the audit log (D-288).
-      const move = organizationMoveAuditState(before, { organizationId, organizationRoleId });
-      if (this.auditLog) {
-        recordAuditFromContext(this.auditLog, em, {
-          action: 'customer_account.attach_organization',
-          objectType: 'customer_account',
-          objectId: row.id,
-          stateBefore: move.stateBefore,
-          stateAfter: move.stateAfter,
-        });
-      }
-      await em.flush();
-      return row;
-    });
+    const account = await this.commandBus.run(
+      makeAttachCustomerAccountToOrganizationCommand(
+        { personalMembership: this.personalMembership },
+        { customerAccountId, organizationId, organizationRoleId },
+      ),
+    );
     return toOneCustomerAccountRecord(this.twoFactorEnrolments, account);
   }
 }

@@ -63,7 +63,7 @@ export function PropagationOutcomes(props: PropagationOutcomesProps): ReactNode 
     try {
       setNotice(await action());
     } catch (failure) {
-      setError(errorMessage(failure, t('propagation.error')));
+      setError(errorMessage(failure, t('propagation.error'), t));
     } finally {
       setBusyId(null);
     }

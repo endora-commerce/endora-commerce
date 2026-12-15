@@ -243,9 +243,10 @@ function harness() {
     commandBus: () => commandBus,
   });
   const lifecycle = new CustomerAccountLifecycleWriteService({ membership });
-  // The attach keeps its hand-written entry on the narrow port; it is
-  // deprecated in favour of `membershipPort.detachToPersonal`.
-  const members = new CustomerAccountMemberWriteService(() => em as never, noEnrolments, provision, audit as never);
+  // The attach on the narrow port, deprecated in favour of
+  // `membershipPort.detachToPersonal`, is the `customer_account.attach_organization`
+  // Command since issue #2474.
+  const members = new CustomerAccountMemberWriteService(commandBus as never, noEnrolments, provision);
   return {
     em,
     entries,

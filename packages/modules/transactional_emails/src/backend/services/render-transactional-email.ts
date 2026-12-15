@@ -4,6 +4,7 @@ import {
   type EmailBlockFailureReporter,
   type EmailBlockRenderers,
 } from '@endora-commerce/email-components/render/block-renderers';
+import type { EmailOrderLabelOverrides } from '@endora-commerce/email-components/render/order-labels';
 import { renderEmailHtml } from '@endora-commerce/email-components/render/render-email-html';
 import { renderEmailText } from '@endora-commerce/email-components/render/render-email-text';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
@@ -30,6 +31,11 @@ export interface RenderTransactionalEmailInput {
   readonly blockRenderers?: () => EmailBlockRenderers;
   /** Told about a contributed block that threw; the message still renders. */
   readonly onBlockFailure?: EmailBlockFailureReporter;
+  /**
+   * The order labels resolved in the message's language (issue #2457); a field
+   * absent here is `email-components`' built-in label for `language`.
+   */
+  readonly orderLabels?: EmailOrderLabelOverrides;
 }
 
 /**
@@ -52,6 +58,7 @@ export function renderTransactionalEmail(
       embeds: input.embeds,
       accentColor: input.branding.accentColor,
       language: input.language,
+      ...(input.orderLabels ? { orderLabels: input.orderLabels } : {}),
       ...contributed,
     }),
     ctx,
@@ -62,6 +69,7 @@ export function renderTransactionalEmail(
       embeds: input.embeds,
       accentColor: input.branding.accentColor,
       language: input.language,
+      ...(input.orderLabels ? { orderLabels: input.orderLabels } : {}),
       ...contributed,
     }),
     ctx,

@@ -3125,5 +3125,17 @@
   "translations.import.file.csv_encoding": "This file is not saved as UTF-8, so some characters cannot be read. In your spreadsheet, save the file as UTF-8 CSV and choose it again.",
   "translations.import.file.columnsMissing": "The file lacks the columns {columns}. Separate the columns with a comma or a semicolon, and start from a file exported from this screen.",
   "appShell.languageIndicator.completeness": "{percent} translated",
-  "translations.import.finding.surfaceUnknown": "The surface must be platform or storefront, as the exported file names it."
+  "translations.import.finding.surfaceUnknown": "The surface must be platform or storefront, as the exported file names it.",
+  "emailComponents.orderSummary.column.sku": "SKU",
+  "emailComponents.orderSummary.column.item": "Item",
+  "emailComponents.orderSummary.column.qty": "Qty",
+  "emailComponents.orderSummary.column.price": "Price",
+  "emailComponents.orderTotals.subtotal": "Subtotal",
+  "emailComponents.orderTotals.tax": "Tax",
+  "emailComponents.orderTotals.delivery": "Delivery",
+  "emailComponents.orderTotals.discount": "Discount",
+  "emailComponents.orderTotals.total": "Total",
+  "emailComponents.orderTotals.none": "none",
+  "emailComponents.orderTotals.taxId": "Tax ID",
+  "emailComponents.previewHint.orderTotals": "Subtotal: …\nTax: …\nTotal: …"
 }
