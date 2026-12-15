@@ -63,7 +63,10 @@ import {
 export interface ApiKeysCradle {
   readonly emFactory: () => EntityManager;
   readonly auditLogService: AuditPort;
-  /** Runs the revocation of a withdrawn service account's keys. */
+  /**
+   * Runs the operator's issue and revoke (issue #2474) and the revocation of a
+   * withdrawn service account's keys.
+   */
   readonly commandBus: Pick<CommandBus, 'run'>;
   readonly requireAdmin: RequireAdminFactory;
   /**
@@ -104,6 +107,10 @@ export function registerModule(ctx: ModuleContext): void {
           integrationsModule({
             emFactory,
             auditLogService,
+            // Resolved per run rather than captured, as the merge participant
+            // does: building this graph — the gates every keyed request passes
+            // — never resolves the bus, and only the two operator writes run it.
+            commandBus: { run: (command) => ctx.cradle<ApiKeysCradle>().commandBus.run(command) },
             // Resolved per check rather than captured: `requireAdmin` is a
             // transient port gate, and a captured one keeps admitting requests
             // after `auth` is switched off.
