@@ -3,7 +3,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { ModuleLifecycleRegistryEntry } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { lifecycleParticipant } from '@endora-commerce/mod-i18n';
 import { I18nService } from '@endora-commerce/mod-i18n/backend';
 import {
@@ -46,6 +47,40 @@ describe('module:install lifecycle participant i18n reconcile (issue #2483)', ()
   let h: BackendServerHandle;
   let sub: Redis;
   const receivedMessages: Array<Record<string, unknown>> = [];
+  const resetWaiters = new Set<{
+    resolve: () => void;
+    reject: (error: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  }>();
+
+  const waitForReset = (): Promise<void> => {
+    if (receivedMessages.some((message) => message['reset'] === true)) return Promise.resolve();
+    return new Promise<void>((resolve, reject) => {
+      const waiter = {
+        resolve,
+        reject,
+        timer: setTimeout(() => {
+          resetWaiters.delete(waiter);
+          reject(new Error('Timed out waiting for the i18n snapshot reset'));
+        }, 5_000),
+      };
+      resetWaiters.add(waiter);
+    });
+  };
+
+  const moduleEntries = (moduleId: string, modulePath: string): ModuleLifecycleRegistryEntry[] => [
+    {
+      manifest: {
+        id: moduleId,
+        name: moduleId,
+        version: '2.0.0',
+        description: moduleId,
+        i18n: { bundlesDir: 'i18n' },
+      },
+      modulePath,
+      origin: 'package',
+    },
+  ];
 
   beforeAll(async () => {
     h = await setupBackendServer();
@@ -53,7 +88,15 @@ describe('module:install lifecycle participant i18n reconcile (issue #2483)', ()
     await sub.subscribe('b2b:_i18n:translations-changed');
     sub.on('message', (_channel, message) => {
       try {
-        receivedMessages.push(JSON.parse(message) as Record<string, unknown>);
+        const parsed = JSON.parse(message) as Record<string, unknown>;
+        receivedMessages.push(parsed);
+        if (parsed['reset'] === true) {
+          for (const waiter of resetWaiters) {
+            clearTimeout(waiter.timer);
+            waiter.resolve();
+          }
+          resetWaiters.clear();
+        }
       } catch {
         // ignore malformed test messages
       }
@@ -117,7 +160,8 @@ describe('module:install lifecycle participant i18n reconcile (issue #2483)', ()
     const oldTitleId = beforeRows.find((r) => r.key === 'old.title')!.id;
 
     const redis = h.container.resolve('redis') as Redis;
-    const auditLog = h.container.resolve('auditLogService') as AuditPort;
+    const commandBus = h.container.resolve('commandBus') as Pick<CommandBus, 'run'>;
+    const salesChannelResolutionPort = h.salesChannels.resolver;
 
     await lifecycleParticipant.onModuleInstalled({
       moduleId: RENAME_MODULE_ID,
@@ -132,10 +176,12 @@ describe('module:install lifecycle participant i18n reconcile (issue #2483)', ()
       em: h.em(),
       log: noopLog,
       redis,
-      auditLog,
+      commandBus,
+      salesChannelResolutionPort,
+      moduleEntries: moduleEntries(RENAME_MODULE_ID, RENAME_V2),
     } as never);
 
-    await new Promise((r) => setTimeout(r, 100));
+    await waitForReset();
 
     const afterRows = (await h.em().execute(
       `select "id", "key", "status", "revision", "forms" from "translation_overrides" where "namespace" = ?`,
@@ -160,7 +206,9 @@ describe('module:install lifecycle participant i18n reconcile (issue #2483)', ()
 
   it('re-derives override statuses (base_changed and incompatible) after bundle upgrade', async () => {
     const redis = h.container.resolve('redis') as Redis;
-    const auditLog = h.container.resolve('auditLogService') as AuditPort;
+    receivedMessages.length = 0;
+    const commandBus = h.container.resolve('commandBus') as Pick<CommandBus, 'run'>;
+    const salesChannelResolutionPort = h.salesChannels.resolver;
 
     await lifecycleParticipant.onModuleInstalled({
       moduleId: WORDING_MODULE_ID,
@@ -175,8 +223,12 @@ describe('module:install lifecycle participant i18n reconcile (issue #2483)', ()
       em: h.em(),
       log: noopLog,
       redis,
-      auditLog,
+      commandBus,
+      salesChannelResolutionPort,
+      moduleEntries: moduleEntries(WORDING_MODULE_ID, WORDING_MODULE_V2),
     } as never);
+
+    await waitForReset();
 
     const rows = (await h.em().execute(
       `select "key", "status" from "translation_overrides" where "namespace" = ?`,
