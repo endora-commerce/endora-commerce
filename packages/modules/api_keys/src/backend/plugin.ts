@@ -9,6 +9,7 @@ import {
 } from './services/api-key-service.js';
 import { registerApiKeysAdminRoutes } from './routes.js';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
 /**
@@ -21,6 +22,12 @@ export interface IntegrationsModuleOptions {
   emFactory: () => EntityManager;
   requireAdmin: RequireAdminFactory;
   auditLogService: AuditPort;
+  /**
+   * Runs issuing and revoking a key as Commands (issue #2474), which record
+   * each write's audit entry and name the acting admin themselves. Never run
+   * by the gates: authenticating a key is not a Command.
+   */
+  commandBus: Pick<CommandBus, 'run'>;
   /**
    * `organizations`' and `customer_accounts`' published reads, which the
    * binding rules B3 and B4 decide on (feature 075, D-87). Both were raw SQL
@@ -87,7 +94,7 @@ export function integrationsModule(options: IntegrationsModuleOptions): {
   const apiKeyService = new ApiKeyService(
     options.emFactory,
     options.bindingPorts,
-    options.auditLogService,
+    options.commandBus,
   );
 
   // Shared authenticate + scope assertion used by both gates.

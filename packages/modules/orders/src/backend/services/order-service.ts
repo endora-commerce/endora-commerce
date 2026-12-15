@@ -199,6 +199,7 @@ import type {
 import {
   buildOrderConfirmationEmail,
   resolveOrderConfirmationProse,
+  resolveOrderTotalsLabels,
   buildOrderConfirmationVariables,
   type OrderConfirmationRenderers,
 } from '../email-templates/order-confirmation.js';
@@ -640,6 +641,8 @@ export class OrderService {
   private readonly log: PlatformLogger | undefined;
   /** This module's bundle, for the in-code order confirmation (issue #95). Absent, English. */
   private readonly translate: OrdersTranslate | undefined;
+  /** The `core` bundle, for the order e-mail's totals and address labels (issue #2457). */
+  private readonly translateCore: OrdersTranslate | undefined;
 
   constructor(
     private readonly emFactory: () => EntityManager,
@@ -705,6 +708,12 @@ export class OrderService {
        */
       translate?: OrdersTranslate;
       /**
+       * The `core` bundle (`_i18n`'s `adminI18nService`), from which the order
+       * e-mail takes its totals and address labels in the channel's language
+       * (issue #2457). Absent, `email-components`' English or Polish.
+       */
+      translateCore?: OrdersTranslate;
+      /**
        * Resolve the VAT rate (as a fraction, e.g. `0.23`) for a single product
        * line, given the billing country, the product's tax class (its `type`),
        * and the organization's VAT status. Optional only because the parameter
@@ -739,6 +748,7 @@ export class OrderService {
     this.transitionEffects = paymentDeps?.transitionEffects;
     this.commandBus = paymentDeps?.commandBus;
     this.translate = paymentDeps?.translate;
+    this.translateCore = paymentDeps?.translateCore;
     this.log = paymentDeps?.log;
     this.resolveMinOrderValue = paymentDeps?.resolveMinOrderValue;
     this.resolveChannelFulfilmentStrategy = paymentDeps?.resolveChannelFulfilmentStrategy;
@@ -844,6 +854,9 @@ export class OrderService {
     if (sender) {
       const channel = await em.findOne(SalesChannel, { id: order.salesChannelId });
       const language = channel?.defaultLanguage ?? 'en-US';
+      // Issue #2457 — the totals and address labels in the channel's language
+      // and wording, as the in-code builder's sentences are below.
+      const labels = await resolveOrderTotalsLabels(this.translateCore, language, order.salesChannelId);
       const rendererKey =
         this.paymentAdapters?.get(order.paymentMethodSnapshot.adapter ?? '')?.renderers?.email ?? null;
       const deliveryMethod =
@@ -880,6 +893,7 @@ export class OrderService {
           })),
         },
         this.orderConfirmationRenderers(),
+        labels,
       );
       const messageId = `order_confirmation:${order.id}`;
       const meta = { kind: 'order_confirmation', orderId: order.id };
@@ -936,6 +950,7 @@ export class OrderService {
     // Spec 206 (FR-008 c) — the buyer's e-mail about an order on a channel:
     // that channel's wording, whatever request (or none) this runs in.
     const prose = await resolveOrderConfirmationProse(this.translate, language, order.salesChannelId);
+    const labels = await resolveOrderTotalsLabels(this.translateCore, language, order.salesChannelId);
     const message = buildOrderConfirmationEmail(
       {
         to: customer.email,
@@ -966,6 +981,7 @@ export class OrderService {
       },
       this.orderConfirmationRenderers(),
       prose,
+      labels,
     );
     let result: OrderEmailResult;
     try {

@@ -163,6 +163,16 @@ domyślnym języku. E-mail o ponownej dostępności przekazuje kanał i język z
 przykładowymi wartościami wszystkich zmiennych (i z ewentualną niezapisaną treścią roboczą), zwracając
 `{ subject, html, text }`. Panel administracyjny otwiera HTML w nowej karcie.
 
+Etykiety zamówienia — nagłówki kolumn podsumowania zamówienia, wiersze sum i NIP w adresie —
+pochodzą z komunikatów `core` na ekranie **Tłumaczenia**, w języku wiadomości, więc wiadomość po
+niemiecku pokazuje niemieckie etykiety, gdy niemiecki jest włączony i przetłumaczony. Wysłana
+wiadomość używa brzmienia ustawionego dla swojego kanału sprzedaży. **Podgląd e-maila** w edytorze
+i podpowiedź, którą blok zamówienia pokazuje na kanwie, używają edytowanego języka i wyłącznie
+brzmienia ustawionego dla wszystkich kanałów: brzmienie zmienione dla jednego kanału sprzedaży
+widać w wiadomościach wysłanych w tym kanale, a nie w podglądzie edytora. Dopóki te komunikaty się
+wczytują albo gdy nie da się ich odczytać, podgląd pokazuje wbudowane etykiety angielskie lub
+polskie.
+
 ## Wyłączanie e-maila
 
 Samego modułu **nie da się wyłączyć**: każde wdrożenie wysyła przez niego weryfikację konta,

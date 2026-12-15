@@ -6,6 +6,7 @@ import type {
   ShippingEmailRendererPort,
 } from '@endora-commerce/contracts';
 import {
+  ORDER_LABEL_KEYS,
   orderTotalsLabels,
   type OrderTotalsLabels,
 } from '@endora-commerce/email-components/render/order-labels';
@@ -135,11 +136,12 @@ function buildSummaryLines(
 export function buildOrderConfirmationVariables(
   input: BuildOrderConfirmationEmailInput & { customerFirstName?: string },
   renderers: OrderConfirmationRenderers,
+  /** The totals and address labels in the e-mail's language ({@link resolveOrderTotalsLabels}). */
+  labels: OrderTotalsLabels = orderTotalsLabels(input.language),
 ): Record<string, unknown> {
   const { order, items } = input;
   const currency = order.currency;
   const discountTotal = Number(order.discountTotal);
-  const labels = orderTotalsLabels(input.language);
 
   const paymentLine = renderers.payment.render(order.paymentRendererKey, {
     name: order.paymentMethodSnapshot.name,
@@ -218,19 +220,52 @@ export function resolveOrderConfirmationProse(
 }
 
 /**
+ * The totals and address labels in `language` — the order's content language,
+ * a BCP-47 tag — from the `core` bundle on the order's sales channel, read as
+ * {@link resolveOrderConfirmationProse} reads the sentences (issue #2457). A key
+ * the bundle cannot answer, a translate that throws and no translate at all
+ * leave `email-components`' built-in label standing for that key.
+ */
+export async function resolveOrderTotalsLabels(
+  /** `_i18n`'s `adminI18nService.translate`, bound to the `core` bundle. */
+  translateCore: OrdersTranslate | undefined,
+  language: string | undefined,
+  /** The order's sales channel: the buyer's wording (spec 206, FR-008 c). */
+  salesChannelId?: string | null,
+): Promise<OrderTotalsLabels> {
+  const labels = orderTotalsLabels(language);
+  if (!translateCore) return labels;
+  const bundleLanguage = messageLanguageOf(language);
+  const options = salesChannelId === undefined ? undefined : { channel: salesChannelId };
+  // One at a time, for `ordersProseTable`'s reason: each lookup is a read of
+  // `_i18n`'s bundle table.
+  for (const field of Object.keys(ORDER_LABEL_KEYS.totals) as Array<keyof OrderTotalsLabels>) {
+    const key = ORDER_LABEL_KEYS.totals[field];
+    try {
+      const text = await translateCore(key, bundleLanguage, undefined, options);
+      if (text !== `core.${key}` && text !== '') labels[field] = text;
+    } catch {
+      // The built-in label is the answer to an unreachable bundle.
+    }
+  }
+  return labels;
+}
+
+/**
  * `prose` carries the sentences in the e-mail's language
- * ({@link resolveOrderConfirmationProse}); the totals and address labels are
- * `email-components`' and follow `input.language` as before.
+ * ({@link resolveOrderConfirmationProse}); `labels` the totals and address
+ * labels ({@link resolveOrderTotalsLabels}), `email-components`' built-in ones
+ * for `input.language` when absent.
  */
 export function buildOrderConfirmationEmail(
   input: BuildOrderConfirmationEmailInput,
   renderers: OrderConfirmationRenderers,
   prose: OrderConfirmationProse = ORDER_CONFIRMATION_PROSE_EN,
+  labels: OrderTotalsLabels = orderTotalsLabels(input.language),
 ): EmailMailerSendInput {
   const { order, items } = input;
   const currency = order.currency;
   const discountTotal = Number(order.discountTotal);
-  const labels = orderTotalsLabels(input.language);
 
   const productLines = items.map(
     (it) =>

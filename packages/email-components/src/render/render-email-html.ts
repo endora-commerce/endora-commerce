@@ -35,7 +35,10 @@ import {
   type EmailBlockRenderingOptions,
 } from './block-renderers.js';
 import { escapeAttr, escapeHtml } from './escape-html.js';
-import { orderSummaryColumnLabels } from './order-labels.js';
+import {
+  orderSummaryColumnLabels,
+  type EmailOrderLabelOverrides,
+} from './order-labels.js';
 import { emailHtmlToPlainText, sanitizeEmailHtml } from './sanitize-email-html.js';
 import {
   EMAIL_SOCIAL_BRAND_COLORS,
@@ -56,6 +59,11 @@ export interface RenderEmailHtmlOptions extends EmailBlockRenderingOptions {
   document?: boolean;
   /** Locale for built-in strings (e.g. order table column headers). */
   language?: string;
+  /**
+   * Order labels the caller resolved in the reader's language (issue #2457):
+   * a supplied field wins over the built-in English or Polish for `language`.
+   */
+  orderLabels?: EmailOrderLabelOverrides;
 }
 
 interface PuckNode {
@@ -70,6 +78,7 @@ interface RenderCtx {
   maxDepth: number;
   tree: PuckDataTree;
   language: string;
+  orderLabels: EmailOrderLabelOverrides;
   contributed: EmailBlockRenderingOptions;
 }
 
@@ -426,14 +435,24 @@ function renderOrderSummaryLegacy(title: string, body: string): string {
   );
 }
 
-function renderOrderSummary(p: EmailOrderSummaryProps, language: string): string {
+function renderOrderSummary(
+  p: EmailOrderSummaryProps,
+  language: string,
+  supplied: EmailOrderLabelOverrides['summaryColumns'],
+): string {
   const title = p.title || 'Order summary';
   const showSku = p.showSku === true;
   const showName = p.showName !== false;
   const showQty = p.showQuantity !== false;
   const showPrice = p.showPrice !== false;
   const showTotals = p.showTotals === true;
-  const col = orderSummaryColumnLabels(language);
+  const builtIn = orderSummaryColumnLabels(language);
+  const col = {
+    sku: supplied?.sku ?? builtIn.sku,
+    item: supplied?.item ?? builtIn.item,
+    qty: supplied?.qty ?? builtIn.qty,
+    price: supplied?.price ?? builtIn.price,
+  };
 
   const headers: string[] = [];
   if (showSku) headers.push(col.sku);
@@ -837,6 +856,7 @@ function renderNode(node: PuckNode, ctx: RenderCtx): string {
           marginBottom: num(p, 'marginBottom', EMAIL_ORDER_BLOCK_MARGIN_DEFAULT),
         },
         ctx.language,
+        ctx.orderLabels.summaryColumns,
       );
     }
     case 'orders.EmailOrderId':
@@ -931,6 +951,7 @@ export function renderEmailHtml(
     maxDepth: opts.maxDepth ?? DEFAULT_MAX_DEPTH,
     tree: safeTree,
     language: opts.language ?? 'en-US',
+    orderLabels: opts.orderLabels ?? {},
     contributed: {
       ...(opts.blockRenderers ? { blockRenderers: opts.blockRenderers } : {}),
       ...(opts.onBlockError ? { onBlockError: opts.onBlockError } : {}),
