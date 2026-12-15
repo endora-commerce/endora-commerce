@@ -1,13 +1,13 @@
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import type { AuditPort } from '../kernel/ports/audit.js';
-import { currentRequestMeta } from '../kernel/scope.js';
+import { currentRequestMeta, currentRequestSession } from '../kernel/scope.js';
 import { refuseWriteInPolicyParticipant } from '../kernel/policies/frame.js';
 import { forkScopedEm } from '../tenancy/scoped-em.js';
 import { getTenantContext } from '../tenancy/tenant-context.js';
 import { HttpError } from '../http/error-envelope.js';
 import type { EventBus } from '../events/bus.js';
 import { COMMAND_HOOK_MAX_DEPTH, hookableActionRe, outboxDataViolations } from '@endora-commerce/contracts';
-import { resolveCommandActor } from './actor.js';
+import { recordsNetworkDetails, resolveCommandActor } from './actor.js';
 import type { AuditState, Command, CommandActor, CommandContext } from './command.js';
 import { buyerSelfServiceUnbound, type BuyerSelfServiceGrant, type BuyerSelfServiceGrantRegistry } from './buyer-self-service-grant.js';
 import { erasureUnbound, type ErasureGrantRegistry } from './erasure-grant.js';
@@ -612,6 +612,9 @@ export class CommandBus {
     // hooks' alone — no owner state, only `{ extensions }`, names only.
     const anyNotes = [...(noted?.values() ?? [])].some((fields) => fields.size > 0);
     if (!skipAudit || anyNotes) {
+      // Issue #2502 — a customer-caused entry keeps the request id and
+      // neither the IP nor the user agent (`audit-state.md` §7).
+      const network = recordsNetworkDetails(actor, currentRequestSession());
       this.audit.recordWithin(em, {
         action: command.action,
         objectType: command.objectType,
@@ -621,8 +624,8 @@ export class CommandBus {
         actorCustomerAccountId: actor.actorCustomerAccountId ?? null,
         stateBefore: skipAudit ? null : (before ?? captured ?? null),
         stateAfter: withNotedChanges(skipAudit ? null : (after ?? null), noted),
-        ipAddress: meta.ipAddress ?? null,
-        userAgent: meta.userAgent ?? null,
+        ipAddress: network ? (meta.ipAddress ?? null) : null,
+        userAgent: network ? (meta.userAgent ?? null) : null,
         requestId: meta.requestId ?? null,
       });
       if (entry) entry.recorded = true;

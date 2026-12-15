@@ -104,6 +104,30 @@ out-of-reach reader gets a 404 indistinguishable from a missing record; custom-f
 only a `custom_fields:read` holder. The global `GET /api/v1/admin/audit-log` gets one contract
 assertion per module: a row written by the module's update Command carries no sentinel.
 
+### 7. Columns outside the state (owner ruling D-306, 2026-12-14, #2502)
+
+`actorAdminUserId`, `impersonatedCustomerAccountId` and `actorCustomerAccountId` are ids and are
+recorded. Each has one meaning and is set only from `actorFromContext` (the Command Bus or
+`recordAuditFromContext`); a writer never maps its own actor onto them.
+`impersonatedCustomerAccountId` is non-null only together with the acting `actorAdminUserId`.
+
+`requestId` is recorded on every entry written in a request. The Command Bus and
+`recordAuditFromContext` take it from the request in flight, and `AuditPort.record` /
+`recordWithin` default it the same way when the writer names none.
+
+`ipAddress` and `userAgent` are recorded only for a platform-global principal (an admin user,
+including while impersonating, or an API key). They are null when the entry is customer-caused:
+the actor is a customer; or there is no actor and the object is a customer account or a
+tenant-scoped record; or the actor is the system — a Command run under `withSystemScope` or
+`withOrgScope` — inside a request that carries a customer session (rule (b)). A system actor inside
+a request that carries an admin session, an impersonation or an unbound API key keeps them, and
+outside a request there are none to record. The Command Bus and `recordAuditFromContext` apply
+this from the resolved actor and the request's session (`recordsNetworkDetails`); a writer that
+records directly decides it itself — the attempt throttle records the address only for a profile
+that sets `auditAddress: true`, which the administrator profile does and the customer profile does
+not. Network details for such entries are found by joining `requestId` to the request log, which
+keeps the remote address under its operational retention. Historical rows stay as they are.
+
 ## Owner rulings (2026-11-10, #470)
 
 - **O-1 — a title is a value.** A record's title (and any name, label or subject of a tenant-scoped
