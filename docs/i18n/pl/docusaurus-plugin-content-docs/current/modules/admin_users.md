@@ -182,6 +182,14 @@ Oba zapisy hasła trafiają do dziennika audytu jako `admin_user.change_password
 ani jego skrótu. Samodzielne żądanie, które zmienia także imię lub nazwisko, zapisuje obok wpis
 `admin_user.update`.
 
+Utworzenie konta, jego edycja, ustawienie hasła i usunięcie są wykonywane jako polecenie
+(Command), więc wpis audytu trafia do bazy w tej samej transakcji co zapis i wskazuje
+wykonawcę: administratora, który działał, administratora edytującego własne konto albo brak
+administratora w przypadku `admin_users create`. Samodzielne żądanie, które zmienia imię lub
+nazwisko i hasło, zapisuje oba wpisy razem. Wpis spowodowany przez administratora zawiera także
+adres IP i identyfikator przeglądarki (user agent) z żądania; przywrócenie z wiersza poleceń nie
+zapisuje żadnego z nich, ponieważ działa poza żądaniem.
+
 ## Ograniczanie powtarzanych błędnych haseł i kodów
 
 Hasło lub kod drugiego składnika dla konta administratora można podać błędnie

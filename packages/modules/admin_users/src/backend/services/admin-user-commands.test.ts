@@ -100,20 +100,12 @@ function harness(options: { meta?: CommandRequestMeta | undefined } = {}) {
     },
   } as unknown as AuthSessionPort;
   const roles = { getById: async () => ({ id: ROLE, code: 'r', permissions: ['*'] }) } as unknown as AdminRolePort;
-  // The slot the hand-written recorder took: a row written there is counted.
-  const handWrittenPort = {
-    recordWithin: (_em: unknown, input: unknown) => {
-      handWritten.push(structuredClone(input));
-    },
-    record: async (input: unknown) => {
-      handWritten.push(structuredClone(input));
-    },
-  };
+  // The service takes no audit writer of its own any more, so nothing can be
+  // recorded by hand; `handWritten` stays as the assertion that none was.
   const service = new AdminUserService(
     () => outside as unknown as EntityManager,
     roles,
     sessions,
-    handWrittenPort as never,
     undefined,
     undefined,
     undefined,
