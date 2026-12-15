@@ -13,7 +13,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { servedActions } from '../../contract/projects/palette-actions-shared.js';
-import { ADMIN, MODULE_ID, makeAdmin, makeRole, publish, switchOnStaffAnnouncements } from './fixtures.js';
+import { ADMIN, makeAdmin, makeRole, publish, switchOnStaffAnnouncements } from './fixtures.js';
 
 /**
  * `staff_announcements` off-state — Constitution XVII, FR-022, FR-022a
@@ -35,6 +35,8 @@ import { ADMIN, MODULE_ID, makeAdmin, makeRole, publish, switchOnStaffAnnounceme
  * draws from the presence projection `expectModuleAbsent` checks here.
  */
 
+/** A file-local literal, so `check:off-state-coverage` can read the subject of each call below. */
+const MODULE_ID = 'staff_announcements';
 const API = '/api/v1/admin/staff-announcements';
 const MINE = '/api/v1/admin/my-announcements';
 const NOTHING = '00000000-0000-4000-8000-000000021255';

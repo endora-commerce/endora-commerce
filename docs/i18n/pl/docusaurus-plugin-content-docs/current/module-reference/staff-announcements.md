@@ -37,11 +37,17 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 ## Uprawnienia
 
-_Brak._
+| Kod | Etykieta | Wymaga też |
+| --- | --- | --- |
+| `staff_announcements:manage` | Manage staff announcements and view their read reports | — |
 
 ## Paleta poleceń
 
-_Brak._
+| Akcja | Otwiera | Uprawnienie |
+| --- | --- | --- |
+| `new-staff-announcement` | `/staff-announcements/new` | `staff_announcements:manage` |
+| `open-my-announcements` | `/my-announcements` | — |
+| `open-staff-announcements` | `/staff-announcements` | `staff_announcements:manage` |
 
 ## Ustawienia
 

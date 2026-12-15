@@ -546,7 +546,7 @@ screen, link rendering safety, quickstart §1–§6 walked on a dev instance.
 
 ## Phase 15: Polish — docs, inventory checks, generated artefacts, release intent
 
-- [ ] T075 [P] Documentation page (en) — `packages/modules/staff_announcements/docs/staff-announcements.md`
+- [x] T075 [P] Documentation page (en) — `packages/modules/staff_announcements/docs/staff-announcements.md`
   (front matter `title`, `description`; authoring, recipients, acknowledgement and its Settings
   default, the report and its totals, who can see what, withdrawal; switching the feature **on**
   (it ships off, also on upgrade) and the bell dependency (bell off refused while on; on refused
@@ -554,23 +554,34 @@ screen, link rendering safety, quickstart §1–§6 walked on a dev instance.
   the person loses those announcements) and what it does not (authorship, the platform audit log
   under its own retention), and that no way to start an erasure ships in v1; no relative links to
   sibling modules or the site tree — FR-023).
-- [ ] T076 Polish page — `docs/i18n/pl/docusaurus-plugin-content-docs/current/modules/staff-announcements.md`
+- [x] T076 Polish page — `docs/i18n/pl/docusaurus-plugin-content-docs/current/modules/staff-announcements.md`
   (headings keep the English ids, `{#…}`), then `pnpm --filter backend run docs:translations:pin
   packages/modules/staff_announcements/docs/staff-announcements.md` →
   `docs/translation-cache/pl/packages--modules--staff_announcements--docs--staff-announcements.md.json`.
-- [ ] T077 [P] Changeset `.changeset/212-staff-announcements.md` (new package; contracts: schemas,
+- [x] T077 [P] Changeset `.changeset/212-staff-announcements.md` (new package; contracts: schemas,
   error codes, `Megaphone`, bell port additions; `mod-admin-notifications`: `sourceModuleId`,
   presence filter, two port methods).
-- [ ] T078 Regenerate and commit: `pnpm --filter backend run composer:generate`,
+- [x] T078 Regenerate and commit: `pnpm --filter backend run composer:generate`,
   `pnpm --filter backend run manifests:generate`, `pnpm install --lockfile-only`;
   `UPDATE_OPENAPI_BASELINE=1 pnpm --filter backend exec vitest run test/contract/kernel/openapi-baseline.test.ts`
   and review the fixture diff (`backend/test/fixtures/openapi-baseline.json`).
-- [ ] T079 [P] Palette contract test — `backend/test/contract/staff_announcements/palette-actions.test.ts`
+  *Done: the generators and the re-recorded baseline changed nothing — every
+  artefact was already current.*
+- [x] T079 [P] Palette contract test — `backend/test/contract/staff_announcements/palette-actions.test.ts`
   (by default — module off — no action is served to anyone; after switching it on: three actions
   to a manager, only `open-my-announcements` to a role without `manage`; none after switching off) — precedent `backend/test/contract/tasks/palette-actions.test.ts`.
+  *Done: the shared harness boots every module activated, so the test switches the module off
+  first to stand for its shipped state.*
   Run: `BE test/contract/staff_announcements/palette-actions.test.ts` [PG]
-- [ ] T080 Run the estate's checks and fix findings (never widen a band or add a ledger entry a
+- [x] T080 Run the estate's checks and fix findings (never widen a band or add a ledger entry a
   declaration would answer).
+  *Done: every backend `check:*`, `composer:check`, `manifests:check`, `overlay:check`,
+  `check:naming`, `check:language` and `check:pdfmake-footprint`. Two findings, both fixed:
+  `check:off-state-coverage` could not read the imported `MODULE_ID` in
+  `test/integration/staff_announcements/off-state.test.ts` (now a file-local literal), and
+  `check:docs-translations` found the Polish module reference missing the permission and palette
+  rows (mirrored and re-pinned). `check:release-intent` gives no verdict on a clone without a `v*`
+  tag and was not worked around.*
 
 **Verification**: `BE test/contract/admin_users/permission-inventory.test.ts test/unit/_i18n/registered-bundles-shape.test.ts test/contract/staff_announcements/palette-actions.test.ts test/contract/kernel/openapi-baseline.test.ts test/contract/kernel/harness-parity.test.ts`;
 `ADM test/unit/palette-coverage.test.ts`;
