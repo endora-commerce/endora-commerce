@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { RenderResult } from '@testing-library/react';
 import { setMobileViewport } from '../../setup';
 import { passthroughBundle, renderWithI18n } from '../../helpers/render-with-i18n';
+import { MODULE_BUNDLE } from './fixtures';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { MODULE_ADMIN_CONTRIBUTIONS } from '../../../src/modules.generated.js';
 
@@ -86,15 +87,22 @@ const routes = entry?.contributions.routes ?? [];
 
 const bundle = {
   ...passthroughBundle('core', ['appShell.brand.text', 'appShell.section.messaging', 'app.moduleScreenLoading', 'app.notFound']),
-  ...passthroughBundle('staff_announcements', (entry?.contributions.nav ?? []).map((item) => item.labelKey)),
+  // Every key the module ships, each resolving to itself: My announcements renders its empty state
+  // here and asks for more than the nav labels (review B9).
+  ...passthroughBundle('staff_announcements', Object.keys(MODULE_BUNDLE)),
 };
 
+/**
+ * The bundle goes to `App`'s own `TranslationProvider`, which shadows the outer one: handed `{}`, it
+ * logged `[i18n] missing en: staff_announcements.mine.empty.body` and every other key the screens
+ * asked for, although the shipped bundles carry them all (review B9).
+ */
 function renderAt(path: string): RenderResult {
   setMobileViewport(false);
   return renderWithI18n(
     withSession(
       <MemoryRouter initialEntries={[path]}>
-        <App contributions={MODULE_ADMIN_CONTRIBUTIONS} modulePresence={modulePresence({ present: [...presentModules] })} translations={{}} />
+        <App contributions={MODULE_ADMIN_CONTRIBUTIONS} modulePresence={modulePresence({ present: [...presentModules] })} translations={bundle} />
       </MemoryRouter>,
       { session: adminSession({ permissions: [...permissions] }) },
     ),
