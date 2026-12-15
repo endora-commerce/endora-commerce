@@ -179,6 +179,8 @@ export function harness(registry: HookRegistry, options: { readonly defaultAssig
     links: () => ({}),
     comments: () => ({}),
     records: { findById: async (id: string) => ({ id }) },
+    quoteTriggerRegistry: { has: () => false },
+    quoteTriggers: () => ({}),
   } as unknown as OpportunityCommandServiceDeps);
   return { em, audits, commands, service, port, warnings, refusalNotices, outbox: () => em.table('CommandOutboxEntry') };
 }

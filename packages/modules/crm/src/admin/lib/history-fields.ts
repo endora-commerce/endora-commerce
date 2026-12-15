@@ -28,6 +28,17 @@ export const SILENT_HISTORY_FIELDS: ReadonlySet<string> = new Set([
   // A status change says its status and its cause as a sentence of its own.
   'cause',
   'causeOrderId',
+  // Feature 209 — a quote trigger's move: its sentence names the quote and the trigger.
+  'causeQuoteRequestId',
+  'causeTrigger',
+  // The reason a quote trigger stored is its own sentence: the reason row says it in the reader's language.
+  'reasonIsTriggerSentence',
+  // Feature 209 (T062) — a quote trigger that moved nothing says so as one sentence of its own.
+  'triggerOutcome',
+  'triggerCode',
+  'triggerQuoteRequestId',
+  'triggerTargetStatus',
+  'triggerRefusal',
   'status',
   // Issue #470 — what an entry says in place of the values the Opportunity's
   // own store keeps. The history serves those values instead; the names reach
@@ -35,6 +46,9 @@ export const SILENT_HISTORY_FIELDS: ReadonlySet<string> = new Set([
   'valueChangeId',
   'changedFields',
   'changedCustomFields',
+  // Feature 209 — the Quote Request a quote-led Opportunity was created for is its linked
+  // document, shown as such.
+  'quoteRequestId',
 ]);
 
 /** The fields with a label under `history.field.<field>` in both bundles. */
@@ -49,6 +63,8 @@ export const LABELLED_HISTORY_FIELDS: ReadonlySet<string> = new Set([
   'expectedCloseDate',
   'currency',
   'organizationId',
+  // Feature 209 — who pays on a quote-led Opportunity.
+  'payerOrganizationId',
   'number',
   'source',
   'tags',
