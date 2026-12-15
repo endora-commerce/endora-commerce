@@ -340,6 +340,7 @@ describe('administrator authentication throttle', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.objectType).toBe('admin_user');
     expect(rows[0]!.ipAddress).toBe(ATTACKER);
+    expect(rows[0]!.requestId).toEqual(expect.any(String));
     expect(rows[0]!.stateAfter).toMatchObject({
       factor: 'password',
       scope: 'address',

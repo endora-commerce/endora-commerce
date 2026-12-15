@@ -47,6 +47,8 @@ export const ADMIN_THROTTLE_PROFILE: AttemptThrottleProfile = {
   keyPrefix: 'admin-auth-throttle:v1:',
   factors: { password: 'email', second_factor: 'subject' },
   countAddress: true,
+  // An administrator is a platform-global principal: the entry keeps the address.
+  auditAddress: true,
   throttled: {
     code: ERROR_CODES.ADMIN_AUTHENTICATION_THROTTLED,
     message: 'Too many unsuccessful attempts for this account. Wait before trying again.',
