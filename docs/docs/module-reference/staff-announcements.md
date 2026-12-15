@@ -43,7 +43,11 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 ## Command palette
 
-_None._
+| Action | Opens | Permission |
+| --- | --- | --- |
+| `new-staff-announcement` | `/staff-announcements/new` | `staff_announcements:manage` |
+| `open-my-announcements` | `/my-announcements` | — |
+| `open-staff-announcements` | `/staff-announcements` | `staff_announcements:manage` |
 
 ## Settings
 

@@ -74,4 +74,42 @@ export const manifest = defineModuleManifest({
   ],
   // Declared, with no way to start it in v1 (FR-010): no `cliCommands` export.
   erasureActions: ['staff_announcement.recipient.erase_for_admin_user'],
+  // Principle XVI — the command palette (contracts/admin-ui.md §2). The keys are
+  // relative to the module namespace; Polish search words live in the bundles
+  // under `keywordsKey`. *My announcements* needs no code: every signed-in
+  // administrator may read what was addressed to them (FR-005).
+  actions: [
+    {
+      id: 'open-staff-announcements',
+      labelKey: 'actions.openStaffAnnouncements.label',
+      descriptionKey: 'actions.openStaffAnnouncements.description',
+      icon: 'Megaphone',
+      targetRoute: '/staff-announcements',
+      requiredPermission: 'staff_announcements:manage',
+      keywords: ['announcement', 'announcements', 'notice', 'broadcast', 'staff', 'read receipt', 'acknowledge'],
+      keywordsKey: 'actions.openStaffAnnouncements.keywords',
+      weight: 620,
+    },
+    {
+      id: 'new-staff-announcement',
+      labelKey: 'actions.newStaffAnnouncement.label',
+      descriptionKey: 'actions.newStaffAnnouncement.description',
+      icon: 'Megaphone',
+      targetRoute: '/staff-announcements/new',
+      requiredPermission: 'staff_announcements:manage',
+      keywords: ['announcement', 'notice', 'broadcast', 'staff'],
+      keywordsKey: 'actions.newStaffAnnouncement.keywords',
+      weight: 621,
+    },
+    {
+      id: 'open-my-announcements',
+      labelKey: 'actions.openMyAnnouncements.label',
+      descriptionKey: 'actions.openMyAnnouncements.description',
+      icon: 'Inbox',
+      targetRoute: '/my-announcements',
+      keywords: ['announcement', 'announcements', 'notice', 'acknowledge'],
+      keywordsKey: 'actions.openMyAnnouncements.keywords',
+      weight: 622,
+    },
+  ],
 });

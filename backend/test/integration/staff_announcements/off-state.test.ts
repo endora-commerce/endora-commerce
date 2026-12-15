@@ -12,6 +12,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { servedActions } from '../../contract/projects/palette-actions-shared.js';
 import { ADMIN, MODULE_ID, makeAdmin, makeRole, publish, switchOnStaffAnnouncements } from './fixtures.js';
 
 /**
@@ -28,8 +29,10 @@ import { ADMIN, MODULE_ID, makeAdmin, makeRole, publish, switchOnStaffAnnounceme
  * the bell is off is refused, and `module:disable admin_notifications
  * --cascade` takes announcements down with it.
  *
- * Palette and nav absence are asserted once T061 declares them (T058/T079);
- * here they would pass vacuously.
+ * The palette actions T061 declares are asserted present, absent on both axes
+ * and back (T058). The sidebar rows and screens are the admin's half —
+ * `admin/test/modules/staff_announcements/off-state.test.tsx` — which the shell
+ * draws from the presence projection `expectModuleAbsent` checks here.
  */
 
 const API = '/api/v1/admin/staff-announcements';
@@ -149,6 +152,18 @@ describe('staff_announcements off-state (Constitution XVII, FR-022)', () => {
       settingWrite: { code: 'staff_announcements.acknowledgement_required_default', value: true, cookies: ADMIN },
       adminPresence: { cookies: ADMIN },
     });
+  });
+
+  it.each(AXES)('offers its three palette actions while on, none while %s, and all three after (T058)', async (axis) => {
+    await switchOnStaffAnnouncements(h);
+    const ACTIONS = ['new-staff-announcement', 'open-my-announcements', 'open-staff-announcements'];
+    expect(Object.keys(await servedActions(h, MODULE_ID))).toEqual(ACTIONS);
+
+    await withModuleOff(MODULE_ID, axis, async () => {
+      expect(await servedActions(h, MODULE_ID)).toEqual({});
+    });
+
+    expect(Object.keys(await servedActions(h, MODULE_ID))).toEqual(ACTIONS);
   });
 
   it.each(AXES)('while %s: announcement bell entries leave the list and the unread count; re-enabling restores rows, reads and unread entries', async (axis) => {

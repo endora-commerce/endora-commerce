@@ -458,30 +458,30 @@ transaction boundaries of publish/withdraw/erase. Fix before the UI block starts
 
 **Goal**: contributions registered; authors can list, compose, save, publish.
 
-- [ ] T058 [P] [US1] Failing contribution test — `packages/modules/staff_announcements/src/admin/index.test.ts`
+- [x] T058 [P] [US1] Failing contribution test — `packages/modules/staff_announcements/src/admin/index.test.ts`
   (routes, gates, nav sections/icons, static before `/:id`, factories are dynamic imports); and
   extend `backend/test/integration/staff_announcements/off-state.test.ts` (T055) with nav-entry
   and palette-action absence while off, presence after switching on, now that T061 declares them.
   Run: `MOD exec vitest run src/admin/index.test.ts`;
   `BE test/integration/staff_announcements/off-state.test.ts` [PG]
-- [ ] T059 [P] [US1] Failing component tests — `admin/test/modules/staff_announcements/editor.test.tsx`
+- [x] T059 [P] [US1] Failing component tests — `admin/test/modules/staff_announcements/editor.test.tsx`
   (new form pre-fills the switch from `/form-defaults` on and off — US4 AS-1; audience radio/role
   multi-select with member counts; save draft; publish confirm names recipient count and warns at
   0; `STAFF_ANNOUNCEMENT_INCOMPLETE` maps to field errors and focuses the first; version conflict
   offers reload; counters at 200 / 20 000).
   Run: `ADM test/modules/staff_announcements/editor.test.tsx`
-- [ ] T060 [P] [US6] Failing component tests — `admin/test/modules/staff_announcements/list.test.tsx`
+- [x] T060 [P] [US6] Failing component tests — `admin/test/modules/staff_announcements/list.test.tsx`
   (columns, status labels from the bundle, progress text, empty state, status filter).
   Run: `ADM test/modules/staff_announcements/list.test.tsx`
-- [ ] T061 [US1] `src/admin/index.ts` and `src/admin/api.ts` (typed client over the contracts
+- [x] T061 [US1] `src/admin/index.ts` and `src/admin/api.ts` (typed client over the contracts
   schemas; `REPORT_ACCESS_PERMISSIONS` constant) — `packages/modules/staff_announcements/src/admin/`;
   in the same task declare the three palette actions in `src/manifest.ts` (contracts/admin-ui.md
   §2) with their `actions.*` and `nav.*` keys in both bundles, and extend `manifest.test.ts`.
-- [ ] T062 [US1] Components `AudiencePicker.tsx`, `StatusBadge.tsx` —
+- [x] T062 [US1] Components `AudiencePicker.tsx`, `StatusBadge.tsx` —
   `packages/modules/staff_announcements/src/admin/components/`.
-- [ ] T063 [US1] Pages `StaffAnnouncementEditorPage.tsx` and `StaffAnnouncementsPage.tsx` —
+- [x] T063 [US1] Pages `StaffAnnouncementEditorPage.tsx` and `StaffAnnouncementsPage.tsx` —
   `packages/modules/staff_announcements/src/admin/pages/` (contracts/admin-ui.md §3.1–§3.2).
-- [ ] T064 [US1] All UI strings in `packages/modules/staff_announcements/i18n/{en,pl}.json`.
+- [x] T064 [US1] All UI strings in `packages/modules/staff_announcements/i18n/{en,pl}.json`.
 
 **Verification**: `MOD exec vitest run src/admin/index.test.ts src/backend/manifest.test.ts`; `ADM test/modules/staff_announcements/editor.test.tsx test/modules/staff_announcements/list.test.tsx`;
 `BE test/integration/staff_announcements/off-state.test.ts` [PG];
