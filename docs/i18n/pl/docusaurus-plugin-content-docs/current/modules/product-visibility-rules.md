@@ -365,11 +365,12 @@ istnieje** — ten sam status, ten sam kod błędu — nigdy jako „zabronione�
 | Produkt, który tylko reguła witryny trzyma poza kanałem zamówienia: tworzenie zamówienia w panelu i jego podgląd, ponowienie zamówienia i klonowanie do zapytania ofertowego przez operatora | **Akceptowany** dla administratora, który może widzieć produkt (zob. [Ścieżki zakupu zespołu sprzedaży](#sales-team-paths)) | zespół sprzedaży sprzedaje to, czego sklep nie pokazuje |
 | Wiersze listy produktów, szczegóły produktu i wiersze oferty w panelu | zawierają `noFixedPrice: true` dla produktu, który użytkownik widzi tylko przy cenie 0 (zob. [Oznaczenie „brak ustalonej ceny”](#no-fixed-price)) | mówi użytkownikowi, że produkt nie ma dla niego ustalonej ceny |
 | Feedy produktowe: tworzenie, duplikowanie, wymiana tokena, pobranie pliku (opublikowanego pliku i pliku z generowania), zmiana celu dostarczania | **Odrzucane** kodem `403` (zob. [Odmowy dla ograniczonego administratora](#restricted-refusals)) | plik feedu zawiera każdy produkt jego wyboru, razem z cenami, niezależnie od kategorii użytkownika |
+| Feedy produktowe: generowanie oraz edycja zmieniająca pole wyboru (`selectionRule`, `salesChannelId`, `priceListId`, `currencyCode`, `pricePresentation`, `taxCountry`, `languageCode`, `feedTemplateId`) | **Odrzucane** kodem `403` (zob. [Odmowy dla ograniczonego administratora](#restricted-refusals)); pole wyboru wysłane ponownie z zapisaną wartością nie jest zmianą | użytkownik, który pisze wybór i go uruchamia, z każdego wyniku generowania — liczników, statusu, publikacji, dostarczenia — dowiaduje się, czy pasuje do niego produkt, którego nie widzi |
 | Feedy produktowe: link (`token.url`) w odpowiedziach listy, szczegółów, edycji i unieważnienia tokena | **Maskowany**: początek tokena, a po nim `…`, `urlIsLive: false`; link nadal obsługuje swoich dostawców. Ekran feedu pokazuje wtedy tekst napisany dla wcześnie wydanych linków, który odsyła do *Zastąp link*, akcji odrzucanej: na razie akceptowane | działający link pobrałby cały plik |
 | Feedy produktowe: podgląd szablonu `POST /api/v1/admin/feed-previews/template` i podgląd wyboru `POST /api/v1/admin/feed-previews/selection` | **Zawężane**: ukryty produkt lub wariant ma podgląd jak taki, który nie istnieje; `matchedCount` i próbka zawierają tylko widoczne produkty | renderują lub wymieniają produkty |
 | Feedy produktowe: lista problemów generowania `GET /api/v1/admin/product-feeds/:id/runs/:runId/issues` i jej eksport CSV `…/issues/export` | **Zawężane**: tylko wiersze widocznych produktów i wariantów oraz wiersze, które nie wskazują produktu; filtry i limit dotyczą tego, co zostaje | wymieniają produkty z identyfikatorem, SKU i nazwą |
-| Feedy produktowe: liczniki zapisane przez generowanie (rozważone, wysłane, pominięte, ostrzeżenia, przepełnienie listy problemów), liczba pozycji i rozmiar pliku generowania, opis niepowodzenia z powodu progu pominięć oraz liczba opublikowanych pozycji feedu — w liście, szczegółach, edycji i unieważnieniu tokena feedu oraz w liście i szczegółach generowań | **Ukrywane**: `null`, z `countsWithheld: true`; ekrany pokazują „—” | liczniki są liczone na całym wyborze, który użytkownik może zmienić i wygenerować |
-| Feedy produktowe: edycja, generowanie, usunięcie, unieważnienie tokena, generowania (ich status i to, czy opublikowały plik), szablony, mapowania kategorii; z dostarczania odczyt, lista prób i usunięcie celu | **Akceptowane** (edycja i unieważnienie tokena z maskowanym linkiem i ukrytymi licznikami) | żadna z tych akcji nie przekazuje pliku użytkownikowi |
+| Feedy produktowe: liczniki zapisane przez generowanie (rozważone, wysłane, pominięte, ostrzeżenia, przepełnienie listy problemów), liczba pozycji i rozmiar pliku generowania, opis niepowodzenia z powodu progu pominięć oraz liczba opublikowanych pozycji feedu — w liście, szczegółach, edycji i unieważnieniu tokena feedu oraz w liście i szczegółach generowań | **Ukrywane**: `null`, z `countsWithheld: true`; ekrany pokazują „—” | liczniki są liczone na całym wyborze, który mógł napisać ktoś, kto mógł go uruchomić |
+| Feedy produktowe: edycja nazwy, sluga, harmonogramu lub flagi włączenia, usunięcie, unieważnienie tokena, generowania (ich status i to, czy opublikowały plik), zaplanowane generowania (zakres systemowy), szablony, mapowania kategorii; z dostarczania odczyt, lista prób i usunięcie celu | **Akceptowane** (edycja i unieważnienie tokena z maskowanym linkiem i ukrytymi licznikami) | żadna z tych akcji nie przekazuje pliku użytkownikowi i żadna nie pozwala mu wybrać, co wybiera generowanie. Edycja szablonu zmienia, jakie produkty pomija każdy feed, który go używa, a zmiana harmonogramu uruchamia generowania wyboru napisanego przez kogoś innego: obie to otwarte kwestie dla właściciela |
 | Feedy produktowe: test połączenia dostarczania `POST /api/v1/admin/product-feeds/:id/delivery/test` | **Akceptowany** | sprawdza połączenie i nie dostarcza żadnych danych produktów |
 | Webhooki | **Akceptowane**, bez zmian | przenoszą tylko identyfikatory i SKU, a obejmuje je ostrzeżenie przeglądu o ograniczonych rolach z uprawnieniem `integrations:manage` |
 | Produkty wskazywane i wzmiankowane w CMS, blogu, CRM, projektach, zadaniach | **Akceptowane** | to nie są odczyty produktów w panelu |
@@ -501,12 +502,14 @@ lub nieobecny**.
 
 ### Odmowy dla ograniczonego administratora {#restricted-refusals}
 
-Ograniczonemu administratorowi odmawia się siedmiu akcji. Dwie pozwoliłyby mu dodać produkt do
+Ograniczonemu administratorowi odmawia się dziewięciu akcji. Dwie pozwoliłyby mu dodać produkt do
 zamówienia lub oferty ścieżką, która nie sprawdza żadnego administratora: utworzenie klucza API i
 rozpoczęcie logowania jako klient. Pięć pozwoliłoby wyprowadzić dane produktów przez plik feedu
 produktowego, który zawiera każdy produkt wyboru feedu, razem z cenami, niezależnie od kategorii
 administratora: utworzenie lub zduplikowanie feedu, wymiana jego linku, pobranie jego pliku i
-ustawienie, dokąd jego plik jest dostarczany.
+ustawienie, dokąd jego plik jest dostarczany. Dwie pozwoliłyby mu dowiedzieć się z wyniku
+generowania, czy produkt, którego nie widzi, pasuje do napisanego przez niego wyboru: wygenerowanie
+feedu i zmiana tego, co feed wybiera lub jakie ma ceny.
 
 | Akcja | Ścieżka | `details.code` | Komunikat |
 | --- | --- | --- | --- |
@@ -517,6 +520,8 @@ ustawienie, dokąd jego plik jest dostarczany.
 | Wymiana linku feedu produktowego | `POST /api/v1/admin/product-feeds/:id/token/rotate` | `product_visibility_restricted_product_feed_token_rotate` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może zastąpić linku feedu produktowego. Poproś administratora z pełną widocznością produktów.” |
 | Pobranie pliku feedu produktowego | `GET /api/v1/admin/product-feeds/:id/artefact`, `GET /api/v1/admin/product-feeds/:id/runs/:runId/artefact` | `product_visibility_restricted_product_feed_download` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może pobierać plików feedów produktowych. Poproś administratora z pełną widocznością produktów.” |
 | Zapisanie ustawień dostarczania feedu produktowego | `PUT /api/v1/admin/product-feeds/:id/delivery` | `product_visibility_restricted_product_feed_delivery_update` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może zapisywać ustawień dostarczania feedu produktowego. Poproś administratora z pełną widocznością produktów.” |
+| Wygenerowanie feedu produktowego | `POST /api/v1/admin/product-feeds/:id/generate` | `product_visibility_restricted_product_feed_generate` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może generować feedów produktowych. Poproś administratora z pełną widocznością produktów.” |
+| Zmiana tego, co feed produktowy wybiera lub jakie ma ceny | `PATCH /api/v1/admin/product-feeds/:id` ze zmienionym polem wyboru | `product_visibility_restricted_product_feed_selection_update` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może zmieniać produktów ani cen, które zawiera feed produktowy. Poproś administratora z pełną widocznością produktów.” |
 
 Każda odpowiada `403 FORBIDDEN` z `details` równym dokładnie
 `{ "reason": "product_visibility_restricted", "code": <kod powyżej> }`, więc klient API odróżni ją
@@ -526,7 +531,11 @@ kategorii, warunku ani produktu.
 - Odmowa pada po sprawdzeniu uprawnienia ścieżki i **przed wyszukaniem celu**, więc odpowiedź jest
   taka sama niezależnie od tego, czy klient, organizacja, powiązanie, feed lub generowanie istnieją.
   Na ścieżkach feedów produktowych pada też przed walidacją treści żądania, więc treść, która nie
-  przechodzi walidacji, dostaje odmowę, a nie `400 VALIDATION_FAILED`.
+  przechodzi walidacji, dostaje odmowę, a nie `400 VALIDATION_FAILED`. Wyjątkiem jest edycja feedu:
+  porównuje pola wyboru z treści żądania z zapisanym feedem, więc odczytuje feed — tylko dla
+  ograniczonego administratora, którego treść żądania zawiera pole wyboru — a edycja feedu, który
+  nie istnieje, odpowiada `404` jak dotąd. Pola wyboru i powód, dla którego każde się liczy, opisuje
+  strona modułu Feedy produktowe.
 - Jest oceniana według roli administratora w chwili żądania: zmiana przypisania działa od
   następnego żądania.
 - Administratorzy bez ograniczeń nie dostają odmowy, a nikt jej nie dostaje, gdy ten moduł jest
@@ -573,8 +582,9 @@ wszyscy, widzą obie akcje jak dotąd. Ostrzeżenia przeglądu o rolach z tymi u
 [Przypisania ról](#role-mappings).
 
 Odmowy feedów produktowych niczego nie wyłączają na ekranach: ekrany feedów nadal oferują
-utworzenie feedu, *Duplikuj*, *Zastąp link*, *Pobierz plik* i *Zapisz ustawienia dostarczania*, a
-serwer ich odmawia. *Pobierz plik* to zwykły link, więc otwiera odmowę jako stronę JSON. Przegląd
+utworzenie feedu, *Duplikuj*, *Zastąp link*, *Pobierz plik*, *Zapisz ustawienia dostarczania*,
+*Generuj teraz* oraz edytory wyboru i cennika, a serwer ich odmawia; ekran pokazuje komunikat
+odmowy. *Pobierz plik* to zwykły link, więc otwiera odmowę jako stronę JSON. Przegląd
 nie dodaje ostrzeżenia o rolach z uprawnieniem `product_feeds:write`.
 
 ## Oznaczenie „brak ustalonej ceny” {#no-fixed-price}

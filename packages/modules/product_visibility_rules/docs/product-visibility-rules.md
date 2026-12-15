@@ -354,11 +354,12 @@ status, same error code — never as "forbidden", and nothing is written.
 | A product a website rule alone leaves off the order's channel: admin order create and preview, an operator's reorder and clone-to-quote | **Accepted** for an administrator who may see the product (see [Sales-team purchase paths](#sales-team-paths)) | the sales team sells what the storefront does not list |
 | Product list rows, product detail and admin quote lines | carry `noFixedPrice: true` for a product the user sees only at price 0 (see [The "no fixed price" marker](#no-fixed-price)) | tells the user the product has no fixed price for them |
 | Product feeds: create, duplicate, token rotate, the file download (the published file and a run's file), the delivery target update | **Refused** `403` (see [Refusals for a restricted administrator](#restricted-refusals)) | a feed's file holds every product of its selection, prices included, whatever the user's category |
+| Product feeds: generate, and an edit that changes a selection field (`selectionRule`, `salesChannelId`, `priceListId`, `currencyCode`, `pricePresentation`, `taxCountry`, `languageCode`, `feedTemplateId`) | **Refused** `403` (see [Refusals for a restricted administrator](#restricted-refusals)); a selection field re-sent with its stored value is not a change | a user who writes a selection and runs it learns from any run outcome — counts, status, publication, delivery — whether a product they cannot see matched it |
 | Product feeds: the link (`token.url`) in the list, detail, edit and token revoke answers | **Masked**: the token's beginning followed by `…`, `urlIsLive: false`; the link keeps serving its providers. The feed screen then shows the copy written for early links, which points at *Replace link*, a refused action: accepted for now | a working link would fetch the whole file |
 | Product feeds: the template preview `POST /api/v1/admin/feed-previews/template` and the selection preview `POST /api/v1/admin/feed-previews/selection` | **Narrowed**: a hidden product or variant previews as one that does not exist; `matchedCount` and the sample hold only visible products | they render or list products |
 | Product feeds: a run's issue list `GET /api/v1/admin/product-feeds/:id/runs/:runId/issues` and its CSV export `…/issues/export` | **Narrowed**: only the rows of visible products and variants, and the rows that name no product; filters and the limit apply to what is kept | they name products by id, SKU and name |
-| Product feeds: a run's recorded counts (considered, emitted, skipped, warnings, issue overflow), its file's item count and size, a skip-threshold failure's detail, and a feed's published item count, in the feed list, detail, edit and token revoke answers and the runs list and run detail | **Withheld**: `null`, with `countsWithheld: true`; the screens show "—" | the counts are taken over the whole selection, which the user may edit and generate |
-| Product feeds: edit, generate, delete, token revoke, runs (their status and whether they published), templates, category mappings; of delivery the read, the attempts list and the target's removal | **Accepted** (edit and token revoke with the masked link and the counts withheld) | none of them hands the file to the user |
+| Product feeds: a run's recorded counts (considered, emitted, skipped, warnings, issue overflow), its file's item count and size, a skip-threshold failure's detail, and a feed's published item count, in the feed list, detail, edit and token revoke answers and the runs list and run detail | **Withheld**: `null`, with `countsWithheld: true`; the screens show "—" | the counts are taken over the whole selection, which may have been written by someone who could run it |
+| Product feeds: an edit of the name, slug, schedule or enabled flag, delete, token revoke, runs (their status and whether they published), scheduled runs (system scope), templates, category mappings; of delivery the read, the attempts list and the target's removal | **Accepted** (edit and token revoke with the masked link and the counts withheld) | none of them hands the file to the user, and none lets them choose what a run selects. A template edit changes which products every feed using it skips, and a schedule change starts runs of a selection someone else wrote: both open for the owner |
 | Product feeds: the delivery connection test `POST /api/v1/admin/product-feeds/:id/delivery/test` | **Accepted** | it checks a connection and delivers no product data |
 | Webhooks | **Accepted**, unchanged | they carry ids and SKUs only, and the overview's warning about restricted roles holding `integrations:manage` covers them |
 | Product inputs and mentions in CMS, blog, CRM, projects, tasks | **Accepted** | not admin product reads |
@@ -482,12 +483,13 @@ applies **even while this module is off or absent**.
 
 ### Refusals for a restricted administrator {#restricted-refusals}
 
-Seven actions are refused to a restricted administrator. Two would let them place a product on an
+Nine actions are refused to a restricted administrator. Two would let them place a product on an
 order or a quote through a path that checks no administrator: creating an API key and starting an
 impersonation. Five would let product data leave through a product feed's file, which holds every
 product of the feed's selection, prices included, whatever the administrator's category: creating
 or duplicating a feed, replacing its link, downloading its file and setting where its file is
-delivered.
+delivered. Two would let them learn from a run's outcome whether a product they cannot see matches a
+selection they wrote: generating a feed and changing what it selects or prices.
 
 | Action | Route | `details.code` | Message |
 | --- | --- | --- | --- |
@@ -498,6 +500,8 @@ delivered.
 | Replace a product feed's link | `POST /api/v1/admin/product-feeds/:id/token/rotate` | `product_visibility_restricted_product_feed_token_rotate` | "Your role has limited product visibility, so it cannot replace a product feed's link. Ask an administrator with full product visibility." |
 | Download a product feed file | `GET /api/v1/admin/product-feeds/:id/artefact`, `GET /api/v1/admin/product-feeds/:id/runs/:runId/artefact` | `product_visibility_restricted_product_feed_download` | "Your role has limited product visibility, so it cannot download product feed files. Ask an administrator with full product visibility." |
 | Save a product feed's delivery settings | `PUT /api/v1/admin/product-feeds/:id/delivery` | `product_visibility_restricted_product_feed_delivery_update` | "Your role has limited product visibility, so it cannot save a product feed's delivery settings. Ask an administrator with full product visibility." |
+| Generate a product feed | `POST /api/v1/admin/product-feeds/:id/generate` | `product_visibility_restricted_product_feed_generate` | "Your role has limited product visibility, so it cannot generate product feeds. Ask an administrator with full product visibility." |
+| Change what a product feed selects or prices | `PATCH /api/v1/admin/product-feeds/:id` with a changed selection field | `product_visibility_restricted_product_feed_selection_update` | "Your role has limited product visibility, so it cannot change which products or prices a product feed holds. Ask an administrator with full product visibility." |
 
 Each answers `403 FORBIDDEN` with `details` of exactly
 `{ "reason": "product_visibility_restricted", "code": <the code above> }`, so a client can tell
@@ -507,7 +511,11 @@ category, condition or product.
 - The refusal comes after the route's permission check and **before the target is looked up**, so
   the answer is the same whether the customer, organisation, binding, feed or run exists. On the
   product feed routes it also comes before the body is validated, so a body that fails validation
-  answers the refusal, not `400 VALIDATION_FAILED`.
+  answers the refusal, not `400 VALIDATION_FAILED`. The feed edit is the exception: it compares the
+  body's selection fields with the stored feed, so it reads the feed — only for a restricted
+  administrator whose body carries a selection field — and an edit of a feed that does not exist
+  answers `404` as before. The selection fields, and why each one counts, are on the Product feeds
+  module's page.
 - It is judged from the administrator's role at the time of the request: a mapping change applies
   from the next request.
 - Unrestricted administrators are not refused, and nobody is refused while this module is absent,
@@ -550,8 +558,9 @@ module is off, see both actions as before. The overview's warnings about roles h
 permissions are described under [Role mappings](#role-mappings).
 
 The product feed refusals disable nothing on the screens: the feed screens still offer creating a
-feed, *Duplicate*, *Replace link*, *Download file* and *Save delivery settings*, and the server
-refuses them. *Download file* is a plain link, so it opens the refusal as a JSON page. The overview
+feed, *Duplicate*, *Replace link*, *Download file*, *Save delivery settings*, *Generate now* and the
+selection and price book editors, and the server refuses them; the screen shows the refusal's
+message. *Download file* is a plain link, so it opens the refusal as a JSON page. The overview
 adds no warning about roles holding `product_feeds:write`.
 
 ## The "no fixed price" marker {#no-fixed-price}
