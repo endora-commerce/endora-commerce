@@ -31,12 +31,20 @@ import { DeliveryMethodReadService } from '../../../packages/modules/delivery_me
 import { PaymentMethodReadService } from '../../../packages/modules/payment_methods/src/backend/services/payment-method-read-port.js';
 import { InventoryStockReadService } from '../../../packages/modules/inventory/src/backend/services/inventory-read-port.js';
 import { InventoryReservationApplyService } from '../../../packages/modules/inventory/src/backend/services/inventory-reservation-apply-port.js';
-import { CartPlacementApplyService } from '../../../packages/modules/carts/src/backend/services/cart-placement-apply-port.js';
-import { CartLinePricing } from '../../../packages/modules/carts/src/backend/services/cart-line-pricing.js';
+// **`dist`, not `src`** (issue #2501; the `Invoice` precedent below,
+// D-160.6.1). This specifier value-imports `carts`' `Cart` entity, and `CartAuditEntry` is
+// `@TransitivelyScoped('Cart', …)`, so a second, source-evaluated `Cart` class
+// beside the one the ORM registered out of `dist` is an ambiguity
+// `assertTransitiveParentsResolve` refuses at ORM init.
+import { CartPlacementApplyService } from '../../../packages/modules/carts/dist/backend/services/cart-placement-apply-port.js';
+// **`dist`** — the instance is handed to the `dist` `CartPlacementApplyService`
+// above, whose constructor type is the `dist` class (it has private members).
+import { CartLinePricing } from '../../../packages/modules/carts/dist/backend/services/cart-line-pricing.js';
 import { PricingService } from '../../../packages/modules/price_lists/src/backend/services/pricing-service.js';
 import { PriceListService } from '../../../packages/modules/price_lists/src/backend/services/price-list-service.js';
 import { neighbourReadPorts } from './price-list-neighbour-ports.js';
-import { CartReadService } from '../../../packages/modules/carts/src/backend/services/cart-read-port.js';
+// **`dist`, not `src`** — the `Cart` reason above (issue #2501).
+import { CartReadService } from '../../../packages/modules/carts/dist/backend/services/cart-read-port.js';
 // **`dist`, not `src`** (feature 080, T040b, batch four; D-160.6.1). This
 // specifier's target value-imports `invoices`' `Invoice` entity, so importing it
 // from the package's source evaluates that decorated class a second time, beside

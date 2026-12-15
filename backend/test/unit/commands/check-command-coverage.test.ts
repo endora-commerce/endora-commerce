@@ -58,6 +58,10 @@ describe('command coverage check (feature 054, FR-009 / FR-010) — method-level
     // is the one writer of a write's audit entry, inside the write's transaction.
     const findings = analyzeSource(PATH, src);
     expect(findings.map((f) => [f.kind, f.method, f.line])).toEqual([['hand-written-audit', 'rename', 7]]);
+    // The hint points at the rule's header, the one place the allowed marker
+    // categories are stated, rather than repeating one of them.
+    expect(findings[0]?.message).toContain('packages/cli/src/rules/command-coverage.ts');
+    expect(findings[0]?.message).not.toContain('different object');
   });
 
   it('flags a double-audit within a single method (Command AND manual record)', () => {

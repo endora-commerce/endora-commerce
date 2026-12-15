@@ -705,6 +705,15 @@ export interface CustomerPasswordResetPort {
    * throttle, whether or not an account has it: rejects with 429
    * `CUSTOMER_AUTHENTICATION_THROTTLED` once the address has asked too often.
    * A new token retires every earlier unconsumed one of the account.
+   *
+   * No caller in this repository uses it any more: a request by e-mail address
+   * goes through {@link issueResetToken}, counted in the throttle through
+   * {@link countResetRequest}, and a request for a known account
+   * through {@link issueResetTokenForAccount}. It is removed in a later
+   * breaking release, under `specs/conventions/contract-surface.md`
+   * (issue #2548).
+   *
+   * @deprecated since 0.116.0; use {@link CustomerPasswordResetPort.issueResetToken} instead.
    */
   requestReset(
     email: string,

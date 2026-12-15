@@ -799,8 +799,8 @@ export function analyzeSource(filePath: string, source: string): CoverageFinding
           `${label(u.name)} writes an audit entry by hand` +
           (recorder === null ? '' : ` through ${label(recorder)}`) +
           ' — the Command Bus is the one writer of a write’s audit entry (Principle XIII, issue #1383). ' +
-          'Run the write as a Command; a row about a different object on the Command’s transaction ' +
-          'takes a command-coverage-ignore with its reason',
+          'Run the write as a Command; the rows that may take a command-coverage-ignore instead are ' +
+          'listed in the header of packages/cli/src/rules/command-coverage.ts',
       });
     }
   }
