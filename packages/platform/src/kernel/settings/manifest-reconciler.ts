@@ -426,6 +426,18 @@ export class ManifestReconciler {
           existing.configurationType = nextConfigurationType;
           changed = true;
         }
+        // referenceSource / referenceFilter are manifest-driven config
+        // (`specs/208-quote-line-editing/`, F9) — kept in sync the same way.
+        const nextReferenceSource = entry.referenceSource ?? null;
+        if ((existing.referenceSource ?? null) !== nextReferenceSource) {
+          existing.referenceSource = nextReferenceSource;
+          changed = true;
+        }
+        const nextReferenceFilter = entry.referenceFilter ?? null;
+        if ((existing.referenceFilter ?? null) !== nextReferenceFilter) {
+          existing.referenceFilter = nextReferenceFilter;
+          changed = true;
+        }
         // hidden is manifest-driven config — keep it in sync on every run.
         const nextHidden = entry.hidden ?? false;
         if (existing.hidden !== nextHidden) {
@@ -484,6 +496,8 @@ export class ManifestReconciler {
           description: entry.description ?? null,
           enumOptions: entry.enumOptions ?? null,
           configurationType: entry.configurationType ?? null,
+          referenceSource: entry.referenceSource ?? null,
+          referenceFilter: entry.referenceFilter ?? null,
           hidden: entry.hidden ?? false,
           multiline: entry.multiline ?? false,
         });
@@ -593,9 +607,9 @@ export class ManifestReconciler {
       `with "inserted" as (
          insert into "settings"
            ("id","code","name","group_id","value_type","default_value","owner_module",
-            "description","enum_options","configuration_type","hidden","multiline",
-            "created_at","updated_at")
-         values (?, ?, ?, ?, ?::"setting_value_type", ?::jsonb, ?, ?, ?::jsonb, ?, ?, ?,
+            "description","enum_options","configuration_type","reference_source",
+            "reference_filter","hidden","multiline","created_at","updated_at")
+         values (?, ?, ?, ?, ?::"setting_value_type", ?::jsonb, ?, ?, ?::jsonb, ?, ?, ?, ?, ?,
                  now(), now())
          on conflict ("code") do nothing
          returning "id"
@@ -618,6 +632,8 @@ export class ManifestReconciler {
         // wrote it — never the JSON literal `null`.
         entry.enumOptions ? JSON.stringify(entry.enumOptions) : null,
         entry.configurationType ?? null,
+        entry.referenceSource ?? null,
+        entry.referenceFilter ?? null,
         entry.hidden ?? false,
         entry.multiline ?? false,
         JSON.stringify(scopeIds(entry.salesChannelCodes, channels)),
