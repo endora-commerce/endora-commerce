@@ -16,8 +16,8 @@ import {
 } from '@endora-commerce/contracts';
 import { linesGross, linesSubtotal, percentOf, round2 } from '../actions/util.js';
 import { HttpError } from '@endora-commerce/platform/http';
-import { recordAuditFromContext, type CommandBus } from '@endora-commerce/platform/commands';
-import type { AuditPort, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { Promotion } from '../entities/promotion.entity.js';
 import { PromotionRuleEntity } from '../entities/promotion-rule.entity.js';
 import { PromotionCoupon } from '../entities/promotion-coupon.entity.js';
@@ -42,6 +42,7 @@ import {
 import type { CartApplyContext } from '../actions/types.js';
 import { makeCreatePromotionCommand, type PromotionInputValidator } from '../commands/create-promotion.command.js';
 import { makeUpdatePromotionCommand } from '../commands/update-promotion.command.js';
+import { makeDeletePromotionCommand } from '../commands/delete-promotion.command.js';
 import type { UpsertPromotionInput } from './promotion-data.js';
 
 export type { UpsertPromotionInput } from './promotion-data.js';
@@ -170,23 +171,13 @@ export class PromotionService {
      */
     private readonly resolveOrganizationStatus: (orgId: string) => Promise<string | null>,
     /**
-     * Feature 054 — co-transactional audit sink (`audit_log_entries`),
-     * Principle XIII.
-     *
-     * **Required** (issue #251). Without it every promotion create, update and
-     * delete committed with no audit row, which is not a degrade — it is the
-     * write happening unrecorded. `auditLogService` is a platform-owned
-     * container name that every composition supplies, so there was never a
-     * composition the absent branch described.
-     */
-    private readonly auditLog: AuditPort,
-    /**
      * Issue #1844 — the Command Bus the promotion create and edit run through
      * (Principle XIII). Both are hookable (`PROMOTION_HOOKABLE_ACTIONS`), so the
      * bus records their one audit entry and runs the hooks on their
-     * transaction; `auditLog` above stays for the delete, which is not a
-     * Command yet. **Required**, for the reason the four before it are: every
-     * composition has a bus.
+     * transaction. The delete runs through it too since issue #2474, which
+     * retired the hand-written audit sink this argument list used to carry.
+     * **Required**, for the reason the four before it are: every composition
+     * has a bus.
      */
     private readonly commandBus: Pick<CommandBus, 'run'>,
     /** Feature 012 / US8 — audit sink for FR-039 skip-on-toggle events. */
@@ -197,23 +188,6 @@ export class PromotionService {
     private readonly actionRegistry: PromotionActionRegistry = createPromotionActionRegistry(),
   ) {
     this.usageService = new PromotionUsageService(emFactory);
-  }
-
-  /** Feature 054 — co-transactional promotion audit on `em` (actor from context). */
-  #audit(
-    em: EntityManager,
-    action: string,
-    objectId: string,
-    stateBefore: Record<string, unknown> | null,
-    stateAfter: Record<string, unknown> | null,
-  ): void {
-    recordAuditFromContext(this.auditLog, em, {
-      action,
-      objectType: 'promotion',
-      objectId,
-      stateBefore,
-      stateAfter,
-    });
   }
 
   private readonly usageService: PromotionUsageService;
@@ -329,13 +303,13 @@ export class PromotionService {
     }
   }
 
+  /**
+   * The `promotion.delete` Command (issue #2474). An id that is not a uuid, or
+   * names no promotion, is a quiet no-op that records nothing.
+   */
   async remove(id: string): Promise<void> {
-    const em = this.emFactory();
     if (!isUuidShape(id)) return;
-    const row = await em.findOne(Promotion, { id });
-    if (!row) return;
-    this.#audit(em, 'promotion.delete', row.id, { name: row.name, code: row.code }, null);
-    await em.remove(row).flush();
+    await this.commandBus.run(makeDeletePromotionCommand(id));
   }
 
   private async validateCurrency(
