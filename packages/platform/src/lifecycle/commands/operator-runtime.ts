@@ -1,6 +1,9 @@
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
+import { CommandBus } from '../../commands/command-bus.js';
+import { EventBus } from '../../events/bus.js';
 import { AuditLogService } from '../../kernel/audit/audit-log-service.js';
+import { composeSalesChannelsKernel } from '../../kernel/sales-channels/compose.js';
 import type { RegisteredManifestEntry } from '../manifest-registry.js';
 import type { LoadedManifestRegistry } from '../services/manifest-loader.js';
 import type { MigrationOwnership } from '../services/migration-ownership.js';
@@ -217,11 +220,22 @@ export async function orchestratorFor(
   extra: { readonly migrationOwnership?: MigrationOwnership } = {},
 ): Promise<ModuleLifecycleOrchestrator> {
   const resources = await rt.resources();
+  const eventBus = new EventBus();
+  const auditLog = new AuditLogService(resources.em);
+  const commandBus = new CommandBus(resources.orm, auditLog, eventBus);
+  const salesChannels = composeSalesChannelsKernel({
+    emFactory: resources.em,
+    eventBus,
+    redis: resources.redis,
+    auditLogService: auditLog,
+  });
   return new ModuleLifecycleOrchestrator({
     orm: resources.orm,
     redis: resources.redis,
     em: resources.em,
-    auditLog: new AuditLogService(resources.em),
+    auditLog,
+    commandBus,
+    salesChannelResolutionPort: salesChannels.resolver,
     registry,
     ...(extra.migrationOwnership ? { migrationOwnership: extra.migrationOwnership } : {}),
   });
