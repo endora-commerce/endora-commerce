@@ -12,11 +12,9 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   LANGUAGE_FALLBACK,
-  SUPPORTED_LANGUAGES,
   type AdminI18nTranslatePort,
   type EmailVariableDescriptor,
   type PreviewEmailResponse,
-  type SupportedLanguage,
   type TranslationLanguage,
   type ResolvedEmailContent,
   type TransactionalEmailDetail,
@@ -37,7 +35,7 @@ import type {
   EmailDeliveryReason,
   EmailMailerPort,
 } from '@endora-commerce/contracts';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import { messageLanguageOf, type AuditPort } from '@endora-commerce/platform/kernel';
 import { TransactionalEmail } from '../entities/transactional-email.entity.js';
 import { TransactionalEmailContent } from '../entities/transactional-email-content.entity.js';
 import type { ContentResolver} from './content-resolver.js';
@@ -595,8 +593,8 @@ export class TransactionalEmailService implements TransactionalEmailSender {
 
   /**
    * Issue #560 — the declared variables with every `sampleValueKey` resolved in
-   * `language` (a BCP-47 content language; one the platform ships no bundle for
-   * reads English). The key is relative to the declaring module's namespace,
+   * `language` (a BCP-47 content language, read as its primary language when
+   * that is an enabled translation language and as English otherwise, #2457). The key is relative to the declaring module's namespace,
    * which is the e-mail's `ownerModule`. A key that resolves to the resolver's
    * `moduleId.key` placeholder, a resolver that throws and an unwired one all
    * leave the manifest's `sampleValue` standing: a preview with an English
@@ -609,7 +607,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     const translator = this.translator;
     const variables = email.variables ?? [];
     if (!translator) return variables;
-    const bundleLanguage = bundleLanguageOf(language);
+    const bundleLanguage = messageLanguageOf(language);
     return Promise.all(
       variables.map(async (variable) => {
         const key = variable.sampleValueKey;
@@ -686,10 +684,3 @@ export class TransactionalEmailService implements TransactionalEmailSender {
   }
 }
 
-/** A content language (`pl-PL`) reduced to the bundle language it reads; English otherwise. */
-function bundleLanguageOf(language: string): SupportedLanguage {
-  const primary = language.split('-', 1)[0]?.trim().toLowerCase() ?? '';
-  return (SUPPORTED_LANGUAGES as readonly string[]).includes(primary)
-    ? (primary as SupportedLanguage)
-    : 'en';
-}

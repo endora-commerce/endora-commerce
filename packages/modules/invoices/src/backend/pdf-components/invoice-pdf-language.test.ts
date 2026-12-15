@@ -29,10 +29,10 @@ const bundle = (language: SupportedLanguage): Record<string, string> =>
 
 function bundleTranslate(
   key: string,
-  language: SupportedLanguage,
+  language: string,
   params?: Record<string, string | number>,
 ): Promise<string> {
-  const template = bundle(language)[key] ?? bundle('en')[key];
+  const template = bundle(language as SupportedLanguage)[key] ?? bundle('en')[key];
   if (template === undefined) return Promise.resolve(`invoices.${key}`);
   return Promise.resolve(
     template.replace(/\{(\w+)\}/g, (match, name: string) =>
