@@ -8,7 +8,7 @@ import {
   type OpportunityReadPort,
   type OpportunityRecord,
   type OpportunitySearchQuery,
-  type SupportedLanguage,
+  type TranslationLanguage,
   type WithEntityExtensions,
 } from '@endora-commerce/contracts';
 import { lazyEntityExtensionReads, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
@@ -139,7 +139,7 @@ export class OpportunityReadPortService implements OpportunityReadPort {
    * with (issue #455); the code itself for a status the workflow no longer
    * holds.
    */
-  async statusName(code: string, language: SupportedLanguage): Promise<string> {
+  async statusName(code: string, language: TranslationLanguage): Promise<string> {
     const status = (await this.workflowRead.loadGraph()).get(code);
     return status ? resolveOpportunityStatusName(status, language) : code;
   }
