@@ -372,13 +372,21 @@ describe('the CRM analytics screen', () => {
       const before = requests('handling-time').length;
 
       await userEvent.clear(from);
-      await userEvent.type(from, '2026-04-10');
+      await userEvent.type(from, '04/10/2026');
       // 2026-04-10 … 2026-03-31: not a range.
       expect(await screen.findByText(en('analytics.filter.invalidRange'))).toBeInTheDocument();
       expect(requests('handling-time')).toHaveLength(before);
+      // One sentence for an inverted range (#1881): the page's, describing both days; the
+      // date fields add no bound error of their own, even once left.
+      await userEvent.tab();
+      const single = `${en('analytics.filter.invalidRange')} ${core('common.dateInput.format', { format: 'MM/DD/YYYY' })}`;
+      expect(from).toHaveAccessibleDescription(single);
+      expect(to).toHaveAccessibleDescription(single);
+      expect(screen.queryByText(core('common.dateInput.error.afterMax', { date: '03/31/2026' }))).toBeNull();
+      expect(screen.queryByText(core('common.dateInput.error.beforeMin', { date: '04/10/2026' }))).toBeNull();
 
       await userEvent.clear(to);
-      await userEvent.type(to, '2026-04-20');
+      await userEvent.type(to, '04/20/2026');
       await waitFor(() => expect(last('handling-time').get('to')).toBe('2026-04-20'));
       expect(last('handling-time').get('from')).toBe('2026-04-10');
       expect(screen.queryByText(en('analytics.filter.invalidRange'))).toBeNull();

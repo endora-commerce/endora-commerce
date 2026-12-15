@@ -420,8 +420,9 @@ describe('the Opportunity screen — the declared form opportunity.edit', () => 
     expect(screen.getByRole('button', { name: core('common.inlineEdit.edit', { field: en('assignment.label') }) })).toHaveAccessibleDescription('Who answers the phone.');
     expect(screen.getByRole('button', { name: core('common.inlineEdit.edit', { field: en('value.title') }) })).toHaveAccessibleDescription('Net of VAT.');
     await userEvent.click(deadline);
-    await waitFor(() => expect(document.querySelector('input[type="date"]')).not.toBeNull());
-    expect(document.querySelector('input[type="date"]')).toHaveAccessibleDescription('When the customer decides.');
+    // The kit's DateInput (#1881): the help first, then the format the date is typed in.
+    const control = await screen.findByRole('textbox', { name: en('opportunity.field.expectedCloseDate') });
+    expect(control).toHaveAccessibleDescription('When the customer decides. Format: MM/DD/YYYY');
   });
 
   it('asks nothing before the page is left with an inline slot draft, as with every fact (§3.1)', async () => {

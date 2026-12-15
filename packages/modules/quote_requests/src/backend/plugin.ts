@@ -89,6 +89,17 @@ export interface QuoteRequestsModuleOptions {
    * basket on. Absent: off.
    */
   resolveConsolidateLinesOnConversion?: (salesChannelId: string) => Promise<boolean>;
+  /**
+   * `specs/208-quote-line-editing/` (data-model §1.5) — reads
+   * `quote_requests.line_attribute_columns`, one global value: attribute keys in the chosen order.
+   * Absent: no columns.
+   */
+  resolveLineAttributeColumns?: () => Promise<string[]>;
+  /**
+   * `specs/208-quote-line-editing/` (data-model §1.5) — reads `quote_requests.kind_attribute`, one
+   * global value: an attribute key, `''` for none. Absent: no per-kind summary.
+   */
+  resolveKindAttribute?: () => Promise<string>;
   /** Reads the storefront-visibility flags from settings. */
   resolveBoolSetting: (key: 'show_add_to_quote_on_card' | 'show_add_to_quote_on_pdp') => Promise<boolean>;
   /**

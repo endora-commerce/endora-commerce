@@ -262,12 +262,14 @@ describe('TaskDetail — writing', () => {
     await userEvent.click(screen.getByRole('button', { name: EDIT('field.startOn') }));
     const start = screen.getByLabelText(en('field.startOn'));
     await userEvent.clear(start);
-    await userEvent.type(start, '2026-12-24');
+    await userEvent.type(start, '12/24/2026');
     await userEvent.click(screen.getByRole('button', { name: core('common.action.save') }));
     const details = screen.getByRole('region', { name: en('detail.details') });
     expect(await within(details).findByRole('alert')).toHaveTextContent('The start date cannot be after the due date.');
-    expect(start).toHaveValue('2026-12-24');
-    expect(start).toHaveAccessibleDescription('The start date cannot be after the due date.');
+    // The kit's DateInput (#1881): the kept draft in the admin UI language, the refusal
+    // first in its description and the format after it.
+    expect(start).toHaveValue('12/24/2026');
+    expect(start).toHaveAccessibleDescription(`The start date cannot be after the due date. ${core('common.dateInput.format', { format: 'MM/DD/YYYY' })}`);
   });
 
   it('assigns the Task to the caller in one step', async () => {

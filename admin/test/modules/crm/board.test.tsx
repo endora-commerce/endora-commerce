@@ -478,7 +478,7 @@ describe('OpportunityBoardPage — filters', () => {
     await waitFor(() => expect(boardCalls().at(-1)).toBe(`${BOARD_PATH}?q=fleet`));
 
     await openMoreFilters();
-    await userEvent.type(screen.getByLabelText(en('opportunity.list.filter.createdFrom')), '2026-10-01');
+    await userEvent.type(screen.getByLabelText(en('opportunity.list.filter.createdFrom')), '10/01/2026');
     await waitFor(() =>
       expect(boardCalls().at(-1)).toBe(`${BOARD_PATH}?q=fleet&createdFrom=2026-10-01`),
     );

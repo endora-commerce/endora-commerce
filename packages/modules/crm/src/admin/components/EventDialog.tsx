@@ -6,6 +6,7 @@ import {
   AlertDescription,
   Button,
   Checkbox,
+  DateInput,
   Input,
   Label,
 } from '@endora-commerce/admin-kit/ui';
@@ -198,15 +199,14 @@ export function EventDialog(props: EventDialogProps): ReactNode {
         <div className={values.allDay ? 'space-y-1' : 'grid gap-4 sm:grid-cols-3'}>
           <div className="space-y-1">
             <Label htmlFor={`${fieldId}-date`}>{t('events.field.date')}</Label>
-            <Input
+            <DateInput
               id={`${fieldId}-date`}
-              type="date"
               className="h-11 sm:h-9"
               value={values.date}
               required
               aria-invalid={date.invalid}
               aria-describedby={date.invalid ? date.errorId : undefined}
-              onChange={(changed): void => change({ date: changed.target.value })}
+              onChange={(picked): void => change({ date: picked })}
             />
             {fieldError('date')}
           </div>

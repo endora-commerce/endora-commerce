@@ -241,12 +241,21 @@ describe('summary and languages', () => {
             statusCounts: { current: 10, base_changed: 1, incompatible: 0, orphaned: 2 },
           },
         ],
+        moduleNames: { carts: 'Carts', catalog: 'Catalog' },
       },
     };
     expect(TranslationSummaryResponseSchema.safeParse(summary).success).toBe(true);
     const over = JSON.parse(JSON.stringify(summary)) as typeof summary;
     over.data.languages[0]!.completeness.overall = 1.5;
     expect(TranslationSummaryResponseSchema.safeParse(over).success).toBe(false);
+  });
+
+  it('summary: names each module it lists, by id (issue #2480)', () => {
+    const summary = { data: { languages: [], moduleNames: { carts: 'Koszyki', catalog: 'Katalog' } } };
+    expect(TranslationSummaryResponseSchema.parse(summary).data).toMatchObject({
+      moduleNames: { carts: 'Koszyki', catalog: 'Katalog' },
+    });
+    expect(TranslationSummaryResponseSchema.safeParse({ data: { languages: [] } }).success).toBe(false);
   });
 
   it('languages: code, native label, shipped, completeness', () => {

@@ -205,7 +205,7 @@ describe('TaskDetail — the fields of a full work item (US1)', () => {
     await edit('field.startOn');
     const start = screen.getByLabelText(en('field.startOn'));
     await userEvent.clear(start);
-    await userEvent.type(start, '2026-11-02');
+    await userEvent.type(start, '11/02/2026');
     expect(await save()).toEqual({ startOn: '2026-11-02' });
   });
 

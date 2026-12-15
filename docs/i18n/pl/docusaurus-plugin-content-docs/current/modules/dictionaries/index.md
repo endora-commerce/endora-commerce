@@ -70,6 +70,9 @@ Storefront odczytuje połączony rejestr przez:
 GET /api/v1/dictionary?locale=pl-PL
 ```
 
+Sam kod języka, np. `pl`, nadaje wpisom etykiety aktywnego języka, którego jest prefiksem, np.
+`pl-PL`, chyba że aktywny jest język o dokładnie tym kodzie.
+
 Odpowiedź zawiera tylko wpisy aktywne i widoczne w storefroncie. Gdy Redis jest dostępny, jest
 przechowywana w jego pamięci podręcznej. Zapisy w panelu i endpoint unieważniania pamięci podręcznej
 dla operatora czyszczą ten rejestr.

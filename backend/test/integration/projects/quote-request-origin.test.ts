@@ -359,6 +359,15 @@ describe('projects — a quote request created from a project (207 US1)', () => 
       await expectNoLinkAndSameReply({ type: ORIGIN_TYPE, id: open.id }, open.id, reader.cookies);
     });
 
+    // No matrix case for projects:write without rfqs:handle: every admin create
+    // is gated `requireAdmin('rfqs:handle')` on `POST /api/v1/admin/quote-requests`
+    // (`quote_requests` `routes.admin.ts`), so no role can create through that
+    // API and then reach the origin subscriber without already holding
+    // `rfqs:handle`. The subscriber's refusal for a missing `rfqs:handle`
+    // (`missing-permission`, `missingPermissions: ['rfqs:handle']`) is covered
+    // by `quote-request-origin-link-service.test.ts` instead — do not invent a
+    // fake create path here (issue #2472).
+
     it('the origin handler throws: the create replies 201 with the same body, and nothing is linked (FR-007, research R-02)', async () => {
       const thrown = vi.spyOn(originService(), 'onCreated').mockRejectedValue(new ModuleDisabledError('quote_requests'));
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
