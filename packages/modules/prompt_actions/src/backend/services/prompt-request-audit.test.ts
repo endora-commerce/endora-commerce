@@ -29,6 +29,7 @@ import { EventBus } from '@endora-commerce/platform/events';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
+import { PROMPT_ACTIONS_AUDIT_KEYS } from '../commands/prompt-action-audit-state.js';
 import type { PromptActionRequest } from '../entities/prompt-action-request.entity.js';
 import type { InterpretOutcome, InterpreterService } from './interpreter.service.js';
 import { PermissionRevoked, type PlanExecutorService } from './plan-executor.service.js';
@@ -64,14 +65,21 @@ const OP: OperatorContext = {
   auditCtx: { ipAddress: '203.0.113.7', userAgent: 'S2474-AGENT', requestId: 'req-2474' },
 };
 
-/** An in-memory `prompt_action_requests` table behind every EntityManager seam the service uses. */
+/**
+ * An in-memory `prompt_action_requests` table behind a unit of work, in the
+ * shape MikroORM gives the service: a loaded entity is the EntityManager's own
+ * copy, `flush` writes the copies back, `nativeUpdate` writes the table alone,
+ * and `refresh` re-reads the table into the copy.
+ */
 function memoryEm() {
   const rows = new Map<string, Record<string, unknown>>();
+  const managed = new Map<string, Record<string, unknown>>();
+  const copy = (row: Record<string, unknown>) => structuredClone(row);
   const em = {
     count: async () => 0,
     create: (_entity: unknown, data: Record<string, unknown>) => {
       const now = new Date();
-      const row: Record<string, unknown> = {
+      const entity: Record<string, unknown> = {
         id: randomUUID(),
         createdAt: now,
         updatedAt: now,
@@ -89,14 +97,26 @@ function memoryEm() {
         finishedAt: null,
         ...data,
       };
-      rows.set(row['id'] as string, row);
-      return row;
+      managed.set(entity['id'] as string, entity);
+      return entity;
     },
-    flush: async () => {},
-    clear: () => {},
-    refresh: async (entity: unknown) => entity,
-    findOne: async (_entity: unknown, where: Record<string, unknown>) =>
-      rows.get(where['id'] as string) ?? null,
+    flush: async () => {
+      for (const [id, entity] of managed) rows.set(id, copy(entity));
+    },
+    clear: () => managed.clear(),
+    refresh: async (entity: Record<string, unknown>) => {
+      Object.assign(entity, copy(rows.get(entity['id'] as string)!));
+      return entity;
+    },
+    findOne: async (_entity: unknown, where: Record<string, unknown>) => {
+      const id = where['id'] as string;
+      if (managed.has(id)) return managed.get(id);
+      const row = rows.get(id);
+      if (!row) return null;
+      const entity = copy(row);
+      managed.set(id, entity);
+      return entity;
+    },
     nativeUpdate: async (
       _entity: unknown,
       where: Record<string, unknown>,
@@ -107,7 +127,7 @@ function memoryEm() {
       for (const [key, value] of Object.entries(where)) {
         if (row[key] !== value) return 0;
       }
-      Object.assign(row, data);
+      Object.assign(row, copy(data));
       return 1;
     },
     transactional: async <T>(cb: (tx: unknown) => Promise<T>): Promise<T> => cb(em),
@@ -151,9 +171,8 @@ function harness(opts: {
       isModuleInstalled: async () => true,
     }),
     ...(opts.progress ? { bulkProgressReader: async () => opts.progress! } : {}),
-    // Passed by name so the red run compiles against the service as it stands.
-    ...({ commandBus } as object),
-  } as ConstructorParameters<typeof PromptRequestService>[0]);
+    commandBus,
+  });
   return { service, entries, rows };
 }
 
@@ -303,9 +322,6 @@ describe('prompt_actions audit-log entries are the Command Bus entries (#2474)',
   });
 
   it('every recorded state key is in PROMPT_ACTIONS_AUDIT_KEYS', async () => {
-    const { PROMPT_ACTIONS_AUDIT_KEYS } = (await import(
-      '../commands/prompt-action-audit-state.js'
-    )) as { PROMPT_ACTIONS_AUDIT_KEYS: ReadonlySet<string> };
     const keys: string[] = [];
     for (const outcome of [planned, { kind: 'refused', detail: DETAIL } as InterpretOutcome]) {
       const h = harness({ outcome });
