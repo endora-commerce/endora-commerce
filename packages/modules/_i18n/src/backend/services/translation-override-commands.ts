@@ -315,32 +315,7 @@ export class TranslationOverrideCommands {
    * and nothing is recorded for it.
    */
   async rename(move: { readonly id: string; readonly from: string; readonly to: string }): Promise<boolean> {
-    return this.deps.commandBus.run<boolean>({
-      action: TRANSLATION_OVERRIDE_ACTIONS.renamed,
-      objectType: TRANSLATION_OVERRIDE_OBJECT_TYPE,
-      objectId: move.id,
-      run: async ({ em }) => {
-        const tx = em as EntityManager;
-        const rows = (await tx.execute(`select ${COLUMNS} from "translation_overrides" where "id" = ? for update`, [move.id])) as OverrideRecord[];
-        const current = rows[0];
-        if (current === undefined || current.key !== move.from) return { result: false, skipAudit: true };
-        const target = await this.find(tx, {
-          surface: current.surface as TranslationOverrideIdentity['surface'],
-          namespace: current.namespace,
-          key: move.to,
-          language: current.language,
-          salesChannelId: current.sales_channel_id,
-        });
-        if (target !== undefined) return { result: false, skipAudit: true };
-        const updated = (await tx.execute(
-          `update "translation_overrides" set "key" = ?, "revision" = "revision" + 1, "updated_at" = now(), "updated_by" = null ` +
-            `where "id" = ? returning ${COLUMNS}`,
-          [move.to, current.id],
-        )) as OverrideRecord[];
-        await bumpRevision(tx);
-        return { result: true, before: stateOf(current), after: stateAfter(updated[0]!, current, RENAME_COMPARED) };
-      },
-    });
+    return renameTranslationOverride(this.deps.commandBus, move);
   }
 
   // -------------------------------------------------------------------------
@@ -651,13 +626,7 @@ export class TranslationOverrideCommands {
     identity: TranslationOverrideIdentity,
     lock = false,
   ): Promise<OverrideRecord | undefined> {
-    const rows = (await em.execute(
-      `select ${COLUMNS} from "translation_overrides" ` +
-        `where "surface" = ? and "namespace" = ? and "key" = ? and "language" = ? ` +
-        `and "sales_channel_id" is not distinct from ?${lock ? ' for update' : ''}`,
-      [identity.surface, identity.namespace, identity.key, identity.language, identity.salesChannelId],
-    )) as OverrideRecord[];
-    return rows[0];
+    return findOverrideRecord(em, identity, lock);
   }
 
   private async update(
@@ -740,6 +709,60 @@ function identityOfRecord(row: OverrideRecord): TranslationOverrideIdentity {
 /** The hash `OverrideStatusDeriver` compares: the text of a message, the forms of a group. */
 function hashOf(key: CatalogueKey, forms: Forms): string {
   return baseHashOf(key.shape === 'plural' ? forms : (forms['other'] ?? ''));
+}
+
+/**
+ * Rename one override inside an audited Command (`i18n.translation_override.renamed`).
+ * Shared between the DI-composed {@link TranslationOverrideCommands.rename} and
+ * the standalone `module:install` lifecycle participant.
+ */
+export async function renameTranslationOverride(
+  commandBus: Pick<CommandBus, 'run'>,
+  move: { readonly id: string; readonly from: string; readonly to: string },
+): Promise<boolean> {
+  return commandBus.run<boolean>({
+    action: TRANSLATION_OVERRIDE_ACTIONS.renamed,
+    objectType: TRANSLATION_OVERRIDE_OBJECT_TYPE,
+    objectId: move.id,
+    run: async ({ em }) => {
+      const tx = em as EntityManager;
+      const rows = (await tx.execute(
+        `select ${COLUMNS} from "translation_overrides" where "id" = ? for update`,
+        [move.id],
+      )) as OverrideRecord[];
+      const current = rows[0];
+      if (current === undefined || current.key !== move.from) return { result: false, skipAudit: true };
+      const target = await findOverrideRecord(tx, {
+        surface: current.surface as TranslationOverrideIdentity['surface'],
+        namespace: current.namespace,
+        key: move.to,
+        language: current.language,
+        salesChannelId: current.sales_channel_id,
+      });
+      if (target !== undefined) return { result: false, skipAudit: true };
+      const updated = (await tx.execute(
+        `update "translation_overrides" set "key" = ?, "revision" = "revision" + 1, "updated_at" = now(), "updated_by" = null ` +
+          `where "id" = ? returning ${COLUMNS}`,
+        [move.to, current.id],
+      )) as OverrideRecord[];
+      await bumpRevision(tx);
+      return { result: true, before: stateOf(current), after: stateAfter(updated[0]!, current, RENAME_COMPARED) };
+    },
+  });
+}
+
+async function findOverrideRecord(
+  em: EntityManager,
+  identity: TranslationOverrideIdentity,
+  lock = false,
+): Promise<OverrideRecord | undefined> {
+  const rows = (await em.execute(
+    `select ${COLUMNS} from "translation_overrides" ` +
+      `where "surface" = ? and "namespace" = ? and "key" = ? and "language" = ? ` +
+      `and "sales_channel_id" is not distinct from ?${lock ? ' for update' : ''}`,
+    [identity.surface, identity.namespace, identity.key, identity.language, identity.salesChannelId],
+  )) as OverrideRecord[];
+  return rows[0];
 }
 
 async function bumpRevision(tx: EntityManager): Promise<number> {

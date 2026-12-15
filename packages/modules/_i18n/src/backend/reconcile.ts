@@ -1,15 +1,22 @@
 import { dirname } from 'node:path';
-import type { ModuleContext } from '@endora-commerce/platform/kernel';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import { CommandBus } from '@endora-commerce/platform/commands';
+import { EventBus } from '@endora-commerce/platform/events';
+import { enterSystemScope, type AuditPort, type ModuleContext } from '@endora-commerce/platform/kernel';
 import {
   collectOverlayOverrides,
   reconcileBundles,
   type I18nReconcileEntry,
   type I18nReconcileResult,
 } from './services/bundle-reconciler.js';
-import type { I18nService } from './services/i18n-service.js';
-import type { KeyRenameSource, KeyRenamer } from './services/key-renames.js';
-import type { OverrideStatusDeriver } from './services/override-status.js';
-import type { TranslationSnapshotStore } from './services/translation-snapshot.js';
+import { I18nService } from './services/i18n-service.js';
+import { KeyRenamer, type KeyRenameSource } from './services/key-renames.js';
+import { OverrideStatusDeriver } from './services/override-status.js';
+import { renameTranslationOverride } from './services/translation-override-commands.js';
+import {
+  TranslationSnapshotStore,
+  type TranslationChangePublisher,
+} from './services/translation-snapshot.js';
 
 /**
  * The one bundle reload of this module (spec 206 FR-041, FR-071).
@@ -89,4 +96,116 @@ export async function reloadBundles(
   await keyRenamer.apply(renameSourcesOf(entries));
   await afterBundleChange(ctx, {});
   return result;
+}
+
+export interface InstallReconcileInput {
+  readonly moduleId: string;
+  readonly modulePath: string;
+  readonly bundlesDir: string;
+  readonly em: EntityManager;
+  readonly log: ReconcileLog;
+  readonly redis?: TranslationChangePublisher | null | undefined;
+  readonly auditLog?: AuditPort | undefined;
+}
+
+export interface RemoveReconcileInput {
+  readonly moduleId: string;
+  readonly em: EntityManager;
+  readonly log: ReconcileLog;
+  readonly redis?: TranslationChangePublisher | null | undefined;
+}
+
+/**
+ * Resolve which sales-channel ids still exist when running outside the DI
+ * container (e.g. `module:install` where `salesChannelResolutionPort` is not
+ * composed). Returns an empty set if `sales_channels` is not yet migrated.
+ */
+async function existingChannelIds(em: EntityManager, ids: readonly string[]): Promise<ReadonlySet<string>> {
+  if (ids.length === 0) return new Set();
+  try {
+    const placeholders = ids.map(() => '?').join(', ');
+    const rows = (await em.execute(
+      `select "id" from "sales_channels" where "id" in (${placeholders})`,
+      [...ids],
+    )) as Array<{ id: string }>;
+    return new Set(rows.map((row) => row.id));
+  } catch {
+    return new Set();
+  }
+}
+
+async function deriveInstalledModuleStatuses(
+  em: EntityManager,
+  moduleId: string,
+  log: ReconcileLog,
+): Promise<void> {
+  try {
+    const deriver = new OverrideStatusDeriver({
+      em: () => em,
+      channelExists: (ids) => existingChannelIds(em, ids),
+      onOverrideFailed: (override, err) => {
+        log.warn(
+          `[i18n] override status not derived for ${override.namespace}.${override.key} ` +
+            `in "${override.language}" (${override.salesChannelId === null ? 'instance' : `channel ${override.salesChannelId}`}, ` +
+            `override ${override.id}): ${err instanceof Error ? err.message : String(err)}`,
+        );
+      },
+    });
+    await deriver.run({ surface: 'platform', namespace: moduleId });
+  } catch (err) {
+    log.warn(
+      `[i18n] override status derivation did not complete for namespace "${moduleId}": ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    );
+  }
+}
+
+async function publishInstallReset(
+  em: EntityManager,
+  redis: TranslationChangePublisher | null | undefined,
+): Promise<void> {
+  if (!redis) return;
+  await new TranslationSnapshotStore({ em: () => em, publisher: redis }).publishReset();
+}
+
+/**
+ * Full single-module reconcile for `lifecycleParticipant.onModuleInstalled`
+ * (issue #2483, spec 206 FR-041 / FR-071): install bundles, apply `renames.json`
+ * through an audited Command, re-derive override statuses, and publish the
+ * snapshot reset so running backends drop stale snapshots.
+ */
+export async function reconcileInstalledModule(input: InstallReconcileInput): Promise<void> {
+  const { moduleId, modulePath, bundlesDir, em, log, redis, auditLog } = input;
+  await new I18nService({ em: () => em }).installBundlesForModule(moduleId, modulePath, bundlesDir, em);
+
+  const renamer = new KeyRenamer({
+    em: () => em,
+    rename: async (move) => {
+      if (!auditLog) {
+        throw new Error('auditLog is required to apply i18n key renames');
+      }
+      const commandBus = new CommandBus({ em: { fork: () => em.fork() } } as never, auditLog, new EventBus());
+      return enterSystemScope(
+        'i18n: key rename',
+        () => renameTranslationOverride(commandBus, move),
+        { entryPoint: 'boot' },
+      );
+    },
+    log,
+  });
+  await renamer.apply([{ moduleId, modulePath, bundlesDir }]);
+  await deriveInstalledModuleStatuses(em, moduleId, log);
+  await publishInstallReset(em, redis);
+}
+
+/**
+ * Full single-module cleanup for `lifecycleParticipant.onModuleHardUninstalled`:
+ * remove bundles, re-derive override statuses (`orphaned`), and publish reset.
+ */
+export async function reconcileRemovedModule(input: RemoveReconcileInput): Promise<void> {
+  const { moduleId, em, log, redis } = input;
+  await new I18nService({ em: () => em }).removeBundlesForModule(moduleId, em);
+  await deriveInstalledModuleStatuses(em, moduleId, log);
+  await publishInstallReset(em, redis);
 }

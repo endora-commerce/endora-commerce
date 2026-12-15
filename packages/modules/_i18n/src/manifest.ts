@@ -5,7 +5,8 @@ import {
   type ModuleCliCommand,
   type ModuleLifecycleParticipant,
 } from '@endora-commerce/contracts';
-import type { ModuleContext } from '@endora-commerce/platform/kernel';
+import type { AuditPort, ModuleContext } from '@endora-commerce/platform/kernel';
+import type { TranslationChangePublisher } from './backend/services/translation-snapshot.js';
 
 /**
  * The error codes this module raises itself — spec 206 (D-182 branding, so a
@@ -390,31 +391,42 @@ export const manifest = defineModuleManifest({
  * static check script and by `src/db/configured-migrations.ts`; a static import
  * of `I18nService` would pull an ORM-dependent graph into all of them.
  *
- * A fresh `I18nService` per call is correct and not a lost cache:
- * `getMergedBundleForLanguage` revalidates against `MAX(version)` in the table
- * on every read, so the running server picks the new rows up on its next
- * request without having been the instance that wrote them.
+ * After bundles are written, `reconcileInstalledModule` applies `renames.json`,
+ * re-derives override statuses, and publishes a snapshot reset on the
+ * translations channel so running backends drop stale snapshots (issue #2483).
  */
-export const lifecycleParticipant: ModuleLifecycleParticipant<EntityManager> = {
-  async onModuleInstalled({ moduleId, manifest: installed, modulePath, em }) {
+export const lifecycleParticipant: ModuleLifecycleParticipant<
+  EntityManager,
+  TranslationChangePublisher,
+  AuditPort
+> = {
+  async onModuleInstalled({ moduleId, manifest: installed, modulePath, em, log, redis, auditLog }) {
     // The declaration belongs to the module being installed, so the decision
     // is this one's to make: a manifest with no `i18n` block ships no bundle.
     if (!installed.i18n) return;
-    const { I18nService } = await import('./backend/services/i18n-service.js');
-    await new I18nService({ em: () => em }).installBundlesForModule(
+    const { reconcileInstalledModule } = await import('./backend/reconcile.js');
+    await reconcileInstalledModule({
       moduleId,
       modulePath,
-      installed.i18n.bundlesDir,
+      bundlesDir: installed.i18n.bundlesDir,
       em,
-    );
+      log,
+      redis,
+      auditLog,
+    });
   },
-  async onModuleHardUninstalled({ moduleId, em }) {
+  async onModuleHardUninstalled({ moduleId, em, log, redis }) {
     // Unconditional, and deliberately not gated on the manifest's `i18n`
     // block: the manifest is `null` for an orphan row whose module this
     // instance no longer has, and that is the one case whose rows nothing
     // else will ever remove.
-    const { I18nService } = await import('./backend/services/i18n-service.js');
-    await new I18nService({ em: () => em }).removeBundlesForModule(moduleId, em);
+    const { reconcileRemovedModule } = await import('./backend/reconcile.js');
+    await reconcileRemovedModule({
+      moduleId,
+      em,
+      log,
+      redis,
+    });
   },
 };
 
