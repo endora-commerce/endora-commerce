@@ -5,25 +5,25 @@ import {
   gaCustomEventListQuerySchema,
   GA_ACTION_FIELD_CATALOGUE,
 } from '@endora-commerce/contracts';
-import type { GaCustomEventsService, GaAuditContext } from './services/custom-events.service.js';
+import type { GaCustomEventsService } from './services/custom-events.service.js';
 
 export interface GoogleAnalyticsAdminDeps {
   customEvents: GaCustomEventsService;
   requireAdmin: (permission?: string) => (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
-  resolveAuditContext: (req: FastifyRequest) => GaAuditContext;
 }
 
 /**
  * Admin routes for the Google Analytics module (feature 049, US3). Custom-event
  * CRUD + the static action-field catalogue that drives the admin field picker.
  * Per-channel Settings (Measurement ID, Enhanced Ecommerce, server-side) are
- * managed through the generic Settings admin surface, not here.
+ * managed through the generic Settings admin surface, not here. The writes run
+ * as Commands (issue #2474), which name the acting admin from the request.
  */
 export async function registerGoogleAnalyticsAdminRoutes(
   app: FastifyInstance,
   deps: GoogleAnalyticsAdminDeps,
 ): Promise<void> {
-  const { customEvents, requireAdmin, resolveAuditContext } = deps;
+  const { customEvents, requireAdmin } = deps;
 
   app.get(
     '/api/v1/admin/google-analytics/action-catalogue',
@@ -55,7 +55,7 @@ export async function registerGoogleAnalyticsAdminRoutes(
     { preHandler: requireAdmin('google_analytics:write') },
     async (request, reply) => {
       const body = gaCustomEventCreateSchema.parse(request.body);
-      const item = await customEvents.create(body, resolveAuditContext(request));
+      const item = await customEvents.create(body);
       return reply.status(201).send({ data: item });
     },
   );
@@ -65,7 +65,7 @@ export async function registerGoogleAnalyticsAdminRoutes(
     { preHandler: requireAdmin('google_analytics:write') },
     async (request) => {
       const body = gaCustomEventUpdateSchema.parse(request.body);
-      const item = await customEvents.update(request.params.id, body, resolveAuditContext(request));
+      const item = await customEvents.update(request.params.id, body);
       return { data: item };
     },
   );
@@ -74,7 +74,7 @@ export async function registerGoogleAnalyticsAdminRoutes(
     '/api/v1/admin/google-analytics/custom-events/:id',
     { preHandler: requireAdmin('google_analytics:write') },
     async (request, reply) => {
-      await customEvents.remove(request.params.id, resolveAuditContext(request));
+      await customEvents.remove(request.params.id);
       return reply.status(204).send();
     },
   );
