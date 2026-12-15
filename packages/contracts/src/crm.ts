@@ -4,7 +4,7 @@ import { collectionEnvelope, dataEnvelope } from './envelopes.js';
 import { customFieldFilterSchema, customFieldValuesSchema } from './custom-fields.js';
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
-import type { SupportedLanguage } from './platform-language.js';
+import type { TranslationLanguage } from './platform-language.js';
 import type { QuoteRequestStatus } from './quote-requests.js';
 import { twoDecimalAmountString } from './money-input.js';
 import { EntityExtensionsInputSchema, ExtensionAttributesSchema } from './schema-extensions.js';
@@ -1923,14 +1923,17 @@ export interface OpportunityReadPort {
    */
   search(query: OpportunitySearchQuery, options?: EntityExtensionReadOptions): Promise<WithEntityExtensions<OpportunityRecord>[]>;
   /**
-   * A status's name in `language`, by this module's own rule: the operator's
-   * name in that language, else the status's default name, else the code (a
-   * status the workflow no longer holds). Published for issue #455, so that a
+   * A status's name in `language` — any enabled translation language (issue
+   * #2557; English and Polish only before 0.116.0) — by this module's own rule,
+   * the order every operator-entered name follows: the operator's name in that
+   * language, else one stored for the same primary language, else the status's
+   * default name, else its English name, else the code (a status the workflow
+   * no longer holds). Published for issue #455, so that a
    * module showing a linked Opportunity names its status as `crm` does rather
    * than showing `statusCode`. Reads no Opportunity, so it checks no
    * permission.
    */
-  statusName(code: string, language: SupportedLanguage): Promise<string>;
+  statusName(code: string, language: TranslationLanguage): Promise<string>;
   /**
    * The notes written on the Opportunities in the caller's tenant scope, one
    * page at a time, oldest first — for a cross-record notes list or an export
