@@ -64,7 +64,8 @@ the audit row. The store:
 - is written **in the same Command** — the same transaction, so the bus's "one unit" covers it and a
   rolled-back Command leaves neither the row nor the audit entry;
 - is read only after the record has been loaded through the module's scoped access path, and only
-  by that record's id.
+  by that record's id. `@TransitivelyScoped` attaches no query filter, so this bullet, not the
+  classification, is what keeps another tenant's history out of the reply.
 
 The audit entry names the fields and carries the store row's id as `valueChangeId`. Precedent:
 `project_value_changes` (`specs/163-projects-and-tasks/`, T145).

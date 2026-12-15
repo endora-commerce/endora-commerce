@@ -214,6 +214,38 @@ describe('@CustomerScoped surfaces honour the sales-rep assignment scope', () =>
     }
   });
 
+  it('answers the audit feed of a cart outside the scope exactly as an unknown cart, and one inside it as a platform administrator reads it (#2501)', async () => {
+    // One entry on each side, so "refused" cannot pass on an empty feed and
+    // "served" has something of the cart's own to carry.
+    for (const key of ['own', 'foreign'] as const) {
+      await h.em().getConnection().execute(
+        `insert into "cart_audit_entries" (id, cart_id, occurred_at, actor_type, action, reason, metadata)
+         values (?, ?, now(), 'system', 'status_changed', ?, '{}'::jsonb)`,
+        [randomUUID(), carts[`${key}-read`], `history probe ${key} ${stamp}`],
+      );
+    }
+    const audit = (id: string, session: string) =>
+      h.app.inject({ method: 'GET', url: `/api/v1/admin/carts/${id}/audit`, cookies: { b2b_session: session } });
+    const errorOf = (res: { json: () => unknown }) => {
+      const { requestId: _requestId, ...rest } = (res.json() as { error: Record<string, unknown> }).error;
+      return rest;
+    };
+
+    const foreign = await audit(carts['foreign-read']!, repCookie);
+    const unknown = await audit(randomUUID(), repCookie);
+    expect(unknown.statusCode).toBe(404);
+    expect(foreign.statusCode).toBe(404);
+    expect(errorOf(foreign)).toEqual(errorOf(unknown));
+    expect(foreign.body).not.toContain(`history probe foreign ${stamp}`);
+
+    const asRep = await audit(carts['own-read']!, repCookie);
+    const asPlatform = await audit(carts['own-read']!, 'stub-admin-session');
+    expect(asRep.statusCode, asRep.body).toBe(200);
+    expect(asPlatform.statusCode, asPlatform.body).toBe(200);
+    expect(asRep.json()).toEqual(asPlatform.json());
+    expect(asRep.body).toContain(`history probe own ${stamp}`);
+  });
+
   it('refuses rejecting a cart outside the scope, writing nothing', async () => {
     const refused = await h.app.inject({
       method: 'POST',
