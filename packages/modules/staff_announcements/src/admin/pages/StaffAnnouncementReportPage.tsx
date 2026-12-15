@@ -133,7 +133,7 @@ export function StaffAnnouncementReportPage(): ReactNode {
       <>
         <PageHeader title={t('nav.manage.label')} back={{ label: t('nav.manage.label'), to: LIST_PATH }} />
         <Card>
-          <CardContent className="pt-6">
+          <CardContent>
             <EmptyState icon={failure.icon} title={failure.message} />
           </CardContent>
         </Card>

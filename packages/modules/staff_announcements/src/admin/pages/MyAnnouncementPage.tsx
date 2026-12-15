@@ -97,7 +97,7 @@ export function MyAnnouncementPage(): ReactNode {
       <>
         <PageHeader title={t('nav.mine.label')} back={back} />
         <Card>
-          <CardContent className="pt-6">
+          <CardContent>
             <EmptyState
               icon={<EyeOff size={20} />}
               title={t('announcement.notAvailable.title')}
@@ -139,7 +139,7 @@ export function MyAnnouncementPage(): ReactNode {
         back={back}
       />
       <Card className="max-w-3xl">
-        <CardContent className="space-y-6 pt-6">
+        <CardContent className="space-y-6">
           <AnnouncementBody text={announcement.body} />
           {/* Mounted whatever the state, so the acknowledgement's outcome is announced (WCAG 4.1.3). */}
           <div className={needsAcknowledgement || withdrawn || announcement.acknowledgedAt !== null || ackError ? 'border-t pt-4' : ''} aria-live="polite">
@@ -148,7 +148,7 @@ export function MyAnnouncementPage(): ReactNode {
                 <AlertDescription>{t('errors.STAFF_ANNOUNCEMENT_WITHDRAWN')}</AlertDescription>
               </Alert>
             ) : announcement.acknowledgedAt !== null ? (
-              <p className="flex items-center gap-2 text-sm font-medium text-emerald-700 dark:text-emerald-400">
+              <p className="flex items-center gap-2 text-sm font-medium text-emerald-700">
                 <CheckCircle2 size={16} aria-hidden="true" />
                 {t('announcement.acknowledgedOn', { date: formatDateTime(announcement.acknowledgedAt, language) })}
               </p>

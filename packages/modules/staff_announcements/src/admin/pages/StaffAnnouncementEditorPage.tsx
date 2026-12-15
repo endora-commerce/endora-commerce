@@ -337,7 +337,7 @@ export function StaffAnnouncementEditorPage(props: StaffAnnouncementEditorPagePr
         }
       />
       <Card className="max-w-3xl">
-        <CardContent className="pt-6">
+        <CardContent>
           <form ref={invalid.containerRef} className="space-y-6" noValidate onSubmit={(event): void => void saveDraft(event)}>
             {formError?.kind === 'conflict' ? (
               <Alert variant="destructive">

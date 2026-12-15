@@ -30,7 +30,7 @@ export function ReportTotals(props: { totals: StaffAnnouncementReportTotals; req
         {tiles.map((tile) => (
           <div key={tile.key} className="rounded-lg border bg-card p-4">
             <dt className="text-sm text-muted-foreground">{t(`report.totals.${tile.key}`)}</dt>
-            <dd className={`mt-1 text-2xl font-semibold tabular-nums ${tile.emphasis ? 'text-amber-700 dark:text-amber-400' : ''}`}>
+            <dd className={`mt-1 text-2xl font-semibold tabular-nums ${tile.emphasis ? 'text-amber-700' : ''}`}>
               {formatCount(tile.value, language)}
             </dd>
           </div>

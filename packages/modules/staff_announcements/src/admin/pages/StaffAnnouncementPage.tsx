@@ -41,7 +41,7 @@ export function StaffAnnouncementPage(): ReactNode {
         <>
           <PageHeader title={t('nav.manage.label')} back={back} />
           <Card>
-            <CardContent className="pt-6">
+            <CardContent>
               <EmptyState icon={<FileX2 size={20} />} title={errorMessage(resource.error, t, 'detail.error.load')} />
             </CardContent>
           </Card>
