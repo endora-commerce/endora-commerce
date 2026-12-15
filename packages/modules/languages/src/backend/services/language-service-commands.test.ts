@@ -282,6 +282,7 @@ describe('a language write is a Command (#2474)', () => {
     expect(h.entries).toEqual([]);
     expect(h.handWritten).toEqual([]);
     expect(h.writesOutside).toEqual([]);
+    expect(h.invalidate).not.toHaveBeenCalled();
   });
 
   it('setDefault on an inactive language is refused and leaves the default where it was', async () => {
@@ -311,6 +312,7 @@ describe('a language write is a Command (#2474)', () => {
     });
     expect(h.rows.map((r) => r['code'])).toEqual(['en-US']);
     expect(h.writesOutside).toEqual([]);
+    expect(h.invalidate).toHaveBeenCalledTimes(1);
   });
 
   it('removing a language that does not exist writes nothing and records nothing', async () => {
@@ -321,5 +323,6 @@ describe('a language write is a Command (#2474)', () => {
     expect(h.entries).toEqual([]);
     expect(h.handWritten).toEqual([]);
     expect(h.rows).toHaveLength(1);
+    expect(h.invalidate).not.toHaveBeenCalled();
   });
 });
