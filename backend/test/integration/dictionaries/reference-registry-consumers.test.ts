@@ -19,6 +19,7 @@ import { registerPriceListCurrencyReferences } from '../../../../packages/module
 import { CurrencyService } from '../../../../packages/modules/currencies/src/backend/services/currency-service.js';
 import { currenciesTransactionBoundCommandBus } from '../../helpers/currencies-command-bus.js';
 import { LanguageService } from '../../../../packages/modules/languages/src/backend/services/language-service.js';
+import { languagesTransactionBoundCommandBus } from '../../helpers/languages-command-bus.js';
 
 /**
  * The ten contributed dictionary-reference descriptors, against the real schema
@@ -176,7 +177,7 @@ describe('the channel half of the same guard', () => {
   });
 
   it('refuses to delete a language the default channel still names', async () => {
-    const languages = new LanguageService(() => em, undefined, undefined, () =>
+    const languages = new LanguageService(() => em, languagesTransactionBoundCommandBus(() => em), undefined, () =>
       new LanguageReferenceRegistry(),
     );
     // `findOneOrFail`, not a `??` over a raw-SQL read (issue #275): a

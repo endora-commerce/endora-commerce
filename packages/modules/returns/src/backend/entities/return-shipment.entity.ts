@@ -1,6 +1,6 @@
 import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
-import { GlobalEntity } from '@endora-commerce/platform/tenancy';
+import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 
 /**
@@ -9,8 +9,14 @@ import { randomUUID } from 'crypto';
  * Tracks the inbound return shipment (customer → shop) or a replacement
  * shipment (shop → customer) against a case. Inbound shipments are not order
  * shipments, so they live in this module-owned table rather than `shipments`.
+ *
+ * Classified `@TransitivelyScoped('ReturnCase', 'returnCaseId')` (issue #2537):
+ * a shipment has no tenant column and belongs to exactly one `@OrgScoped` case.
+ * The classification attaches no query filter, so every request-driven read and
+ * write loads the case through `ReturnShipmentService`'s scoped case read first
+ * and keys shipments on that case's id.
  */
-@GlobalEntity()
+@TransitivelyScoped('ReturnCase', 'returnCaseId')
 @Entity({ tableName: 'return_shipments' })
 export class ReturnShipment {
   [OptionalProps]?:

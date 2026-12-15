@@ -54,7 +54,7 @@ export function useOpportunityUpdate(
           throw new Error(t('inlineEdit.conflict'));
         }
         if (keepRefusal && failure instanceof ApiError) throw failure;
-        throw new Error(errorMessage(failure, t('opportunity.edit.error')));
+        throw new Error(errorMessage(failure, t('opportunity.edit.error'), t));
       }
     },
     [id, version, onChange, t, keepRefusal, extensions],

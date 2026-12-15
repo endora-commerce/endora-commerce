@@ -7,7 +7,7 @@ import type {
   CustomerAccountMemberWritePort,
   CustomerAccountReadPort,
 } from '@endora-commerce/contracts';
-import type { AuditLogService } from '@endora-commerce/platform/composition';
+import { AuditLogService } from '@endora-commerce/platform/composition';
 import { EventBus } from '@endora-commerce/platform/events';
 import { getTenantContext, withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import type { Command, CommandBus } from '../../src/commands/index.js';
@@ -54,9 +54,11 @@ export function customerAccountPortsFor(emFactory: () => EntityManager): {
   return {
     read,
     write: new CustomerAccountMemberWriteService(
-      emFactory,
+      // Issue #2474 — the attach is a Command: the real bus over the test's own
+      // transaction, so its entry lands in the rows the suite reads.
+      transactionBoundCommandBus(emFactory, new AuditLogService(emFactory), new EventBus()),
       twoFactorEnrolmentsFor(emFactory, 'customer'),
-      // Issue #2146 — the real single-owner rule, asked on the write's transaction.
+      // Issue #2146 — the real single-owner rule, asked on the Command's transaction.
       personalOrganizationProvisionFor(emFactory, read),
     ),
   };

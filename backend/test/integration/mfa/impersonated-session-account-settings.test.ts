@@ -7,7 +7,7 @@ import {
 } from '../../helpers/test-server.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
-import { MfaSocialIdentity } from '../../helpers/package-entities.js';
+import { CustomerAccount, MfaSocialIdentity } from '../../helpers/package-entities.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 
 /**
@@ -57,6 +57,13 @@ describe('account sign-in settings are refused in a session opened on the custom
         })
       ).map((row) => row.action),
     );
+  }
+
+  async function passwordHashOfTestCustomer(): Promise<string> {
+    const row = await withSystemScope('read the test customer’s stored password', async () =>
+      h.em().findOneOrFail(CustomerAccount, { id: TEST_CUSTOMER_ID }),
+    );
+    return row.passwordHash;
   }
 
   function expectRefused(res: { statusCode: number; body: string; json: () => unknown }): void {
@@ -178,6 +185,20 @@ describe('account sign-in settings are refused in a session opened on the custom
     expect(await historyActions()).toEqual(before);
   });
 
+  it('refuses changing the password through the customer self-service route, and the password stays', async () => {
+    const before = await historyActions();
+    const hashBefore = await passwordHashOfTestCustomer();
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/me/customer/change-password',
+      cookies: onBehalf,
+      payload: { currentPassword: STUB_CUSTOMER_PASSWORD, newPassword: 'a-password-chosen-for-them-1' },
+    });
+    expectRefused(res);
+    expect(await historyActions()).toEqual(before);
+    expect(await passwordHashOfTestCustomer()).toBe(hashBefore);
+  });
+
   it('words the refusal in the language the reply is answered in', async () => {
     const res = await h.app.inject({
       method: 'POST',
@@ -198,5 +219,25 @@ describe('account sign-in settings are refused in a session opened on the custom
       cookies: OWN_SESSION,
     });
     expect(unlink.statusCode, unlink.body).toBe(200);
+  });
+
+  it('still lets the account holder’s own session change the password through the self-service route', async () => {
+    const hashBefore = await passwordHashOfTestCustomer();
+    const changed = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/me/customer/change-password',
+      cookies: OWN_SESSION,
+      payload: { currentPassword: STUB_CUSTOMER_PASSWORD, newPassword: 'the-holders-own-choice-1' },
+    });
+    expect(changed.statusCode, changed.body).toBe(204);
+    expect(await passwordHashOfTestCustomer()).not.toBe(hashBefore);
+    // Put the fixture password back for whatever runs after this file.
+    const restored = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/me/customer/change-password',
+      cookies: OWN_SESSION,
+      payload: { currentPassword: 'the-holders-own-choice-1', newPassword: STUB_CUSTOMER_PASSWORD },
+    });
+    expect(restored.statusCode, restored.body).toBe(204);
   });
 });
