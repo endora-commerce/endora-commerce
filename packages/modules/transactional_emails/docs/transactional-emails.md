@@ -25,10 +25,11 @@ substitutes at send time.
   `transactional_email_contents`. Absence of a row means "fall back"; **Reset**
   deletes it. At send time **language beats scope**:
   1. the recipient's language across the **per-channel → global → module
-     default** content — in each, the exact tag (`de-AT`), then any tag of the
-     same primary language (`de-DE`). This step is skipped while that primary
-     language is not enabled on the Languages screen;
-  2. English across the same three, `en-US` first;
+     default** content — the exact tag (`de-AT`) across all three first, then
+     any tag of the same primary language (`de-DE`) across all three, so a
+     global `de-AT` text comes before a per-channel `de-DE` one. This step is
+     skipped while that primary language is not enabled on the Languages screen;
+  2. English across the same three the same way, `en-US` first;
   3. the e-mail's first language, as a last resort.
 
   The e-mail is rendered in the language of the content that answered, not the

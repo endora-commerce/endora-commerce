@@ -23,33 +23,45 @@ export interface ContentLanguagePick<S extends string> {
 /** The English body every e-mail ships, asked for by its exact tag first. */
 const ENGLISH = 'en-US';
 
-/** The first stored tag that is `language` itself, then one of the same primary language. */
-function inLanguage(languages: readonly string[], language: string): string | null {
-  if (languages.includes(language)) return language;
-  const primary = translationLanguageOf(language);
-  if (primary === null) return null;
-  return languages.find((stored) => translationLanguageOf(stored) === primary) ?? null;
+/** The first source, in order, holding a tag `matches` accepts. */
+function firstMatch<S extends string>(
+  sources: ReadonlyArray<ContentLanguageSource<S>>,
+  matches: (stored: string) => boolean,
+): ContentLanguagePick<S> | null {
+  for (const source of sources) {
+    const answered = source.languages.find(matches);
+    if (answered !== undefined) return { scope: source.scope, language: answered };
+  }
+  return null;
 }
 
+/**
+ * `language` itself across every source, then a tag of the same primary
+ * language across every source. Language beats scope at both levels, as the
+ * translation-override resolver (#2437, `_i18n` `resolveTranslation`) walks
+ * the language chain outside and the layers inside: a global `de-AT` body
+ * answers a `de-AT` reader before a channel `de-DE` one.
+ */
 function acrossScopes<S extends string>(
   sources: ReadonlyArray<ContentLanguageSource<S>>,
   language: string,
 ): ContentLanguagePick<S> | null {
-  for (const source of sources) {
-    const answered = inLanguage(source.languages, language);
-    if (answered !== null) return { scope: source.scope, language: answered };
-  }
-  return null;
+  const exact = firstMatch(sources, (stored) => stored === language);
+  if (exact) return exact;
+  const primary = translationLanguageOf(language);
+  if (primary === null) return null;
+  return firstMatch(sources, (stored) => translationLanguageOf(stored) === primary);
 }
 
 /**
  * Language beats scope. `sources` are asked in their order — the channel's
  * bodies, the global ones, the shipped default — and:
  *
- *   1. the reader's language across every source: the exact tag, then a tag of
- *      the same primary language (`de-AT` reads a `de-DE` body). Skipped when
- *      that primary language is not an enabled translation language;
- *   2. English across every source, `en-US` first;
+ *   1. the reader's exact tag across every source, then a tag of the same
+ *      primary language across every source (`de-AT` reads a `de-DE` body only
+ *      when no source holds `de-AT`). Skipped when that primary language is not
+ *      an enabled translation language;
+ *   2. English the same way: `en-US` across every source, then any `en-*`;
  *   3. `safetyNet` — the e-mail's first language — across every source, by its
  *      exact tag.
  *

@@ -23,11 +23,12 @@ logika biznesowa podstawia w chwili wysyłki.
 - **Treść (Content)** — dostosowanie wprowadzone przez administratora dla danego zakresu i języka,
   przechowywane w `transactional_email_contents`. Brak wiersza oznacza „użyj kolejnego poziomu”;
   **Reset** usuwa wiersz. W chwili wysyłki **język ma pierwszeństwo przed zakresem**:
-  1. język odbiorcy w treści **kanału → ustawienia globalnego → wartości domyślnej modułu** — w
-     każdej z nich najpierw dokładny znacznik (`de-AT`), potem dowolny znacznik tego samego języka
-     głównego (`de-DE`). Ten krok jest pomijany, gdy ten język główny nie jest włączony na ekranie
-     Języki;
-  2. angielski w tych samych trzech, najpierw `en-US`;
+  1. język odbiorcy w treści **kanału → ustawienia globalnego → wartości domyślnej modułu** —
+     najpierw dokładny znacznik (`de-AT`) we wszystkich trzech, potem dowolny znacznik tego samego
+     języka głównego (`de-DE`) we wszystkich trzech, więc globalny tekst `de-AT` ma pierwszeństwo
+     przed tekstem `de-DE` kanału. Ten krok jest pomijany, gdy ten język główny nie jest włączony
+     na ekranie Języki;
+  2. angielski w tych samych trzech w ten sam sposób, najpierw `en-US`;
   3. pierwszy język e-maila, w ostateczności.
 
   E-mail jest renderowany w języku treści, która została znaleziona, a nie w języku, o który
