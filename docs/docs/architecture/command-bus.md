@@ -92,9 +92,9 @@ each write site. Since issue #1383 the coverage check no longer counts that as c
 each such site is reported as `hand-written-audit`, and the sites that predate the rule are
 listed in a ledger until their writes become Commands (see *Coverage check* below). A new
 write runs as a Command.
-`recordAuditFromContext` stays the primitive for one case: a row about a **different**
-object, written on a Command's own transaction (the other Task when two Tasks are related,
-each sub-task when its parent is deleted), documented with a `command-coverage-ignore`.
+`recordAuditFromContext` stays the primitive only for a row the check accepts under a
+`command-coverage-ignore`; which rows those are is stated once, in the header of
+`packages/cli/src/rules/command-coverage.ts`.
 
 ## What an audit entry holds
 
@@ -515,10 +515,11 @@ route writes nothing itself, so the row is all there is to see. A hand-audited w
 reported once, as `hand-written-audit` and not also as unaudited; a unit that runs a Command
 and records by hand stays a `double-audit`.
 
-A row about a **different** object, written on the Command's transaction, is not a second
-entry for the Command's write. Document it with `command-coverage-ignore: <reason>` where
-the row is written; a caller of a marked helper is not reported. A second row about the
-**same** object as the Command's own entry is the duplicate the rule exists to find.
+Some hand-written rows are legitimate; the categories are stated once, in the header of
+`packages/cli/src/rules/command-coverage.ts`. Document such a row with
+`command-coverage-ignore: <reason>` where it is written; a caller of a marked helper is not
+reported. A second row about the **same** object as the Command's own entry is the duplicate
+the rule exists to find.
 
 The sites that predate the rule are listed, one per unit, in `HAND_WRITTEN_AUDIT_TO_DRAIN`
 (`backend/scripts/lib/command-coverage-ledger.ts`), each naming the issue it drains under.
