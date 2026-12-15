@@ -53,8 +53,6 @@ describe('sales channel lifecycle writes are Commands (#2474)', () => {
       new SalesChannelAttributionRegistry(),
       testChannelBridges(),
       transactionBoundCommandBus(() => db.em(), audit, eventBus),
-      // The audit writer the lifecycle writes used by hand.
-      audit,
     );
   }
 

@@ -72,7 +72,7 @@ function memoryEms(stored: Row[], orphans: string[]) {
       const isRead = sql.trimStart().toLowerCase().startsWith('select');
       if (outside && !isRead) writesOutside.push('execute');
       statements.push({ sql, params, transaction: ctx ?? transaction });
-      if (isRead && sql.includes(`"${BRIDGE.table}"`)) return orphans.map((entity_id) => ({ entity_id }));
+      if (isRead && sql.includes(`"${BRIDGE.table}"`)) return orphans.map((entityId) => ({ entity_id: entityId }));
       return [];
     };
   const remove = (row: Row) => {
@@ -144,9 +144,6 @@ function harness(stored: Row[], options: { orphans?: string[] } = {}) {
     attributions as unknown as SalesChannelAttributionRegistryPort,
     { list: () => [BRIDGE] },
     bus,
-    // The audit writer the lifecycle writes used by hand: any row written here
-    // is a hand-written one.
-    auditPort as never,
     cache as never,
     accessCache as never,
   );
