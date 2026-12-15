@@ -111,8 +111,9 @@ retencji modułu klientów.
 
 `requestId` jest zapisywany przy każdym wpisie zapisanym w żądaniu. `ipAddress` i `userAgent` są
 zapisywane tylko wtedy, gdy działającym jest administrator (także podczas logowania jako klient)
-albo klucz API. We wpisie spowodowanym przez klienta — działającym jest klient albo nie ma
-działającego, a wpis dotyczy konta klienta lub rekordu najemcy — są puste; adres tego żądania
+albo klucz API. We wpisie spowodowanym przez klienta — działającym jest klient; albo nie ma
+działającego, a wpis dotyczy konta klienta lub rekordu najemcy; albo zapisał go system podczas
+obsługi żądania wykonanego w sesji klienta — są puste; adres tego żądania
 znajdziesz, łącząc `requestId` z dziennikiem żądań. Wpisy zapisane przed 0.116.0 pozostają bez
 zmian.
 

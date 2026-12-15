@@ -117,8 +117,9 @@ and the customers retention sweep is its one caller.
 `requestId` is recorded on every entry written in a request. `ipAddress` and
 `userAgent` are recorded only when the actor is an admin user (also while
 impersonating a customer) or an API key. On an entry a customer caused — the
-actor is a customer, or there is no actor and the entry is about a customer
-account or a tenant's record — they are empty; join `requestId` to the request
+actor is a customer; or there is no actor and the entry is about a customer
+account or a tenant's record; or the system wrote it while handling a request
+made in a customer's session — they are empty; join `requestId` to the request
 log to find that request's address. Entries written before 0.116.0 are
 unchanged.
 

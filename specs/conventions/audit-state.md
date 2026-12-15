@@ -114,15 +114,18 @@ recorded. Each has one meaning and is set only from `actorFromContext` (the Comm
 `recordAuditFromContext` take it from the request in flight, and `AuditPort.record` /
 `recordWithin` default it the same way when the writer names none.
 
-`ipAddress` and `userAgent` are recorded only when the actor is a platform-global principal (an
-admin user, including while impersonating, or an API key). They are null when the entry is
-customer-caused: the actor is a customer, or there is no actor and the object is a customer
-account or a tenant-scoped record. The Command Bus and `recordAuditFromContext` apply this from the
-resolved actor; a writer that records directly decides it itself — the attempt throttle records the
-address only for a profile that sets `auditAddress: true`, which the administrator profile does and
-the customer profile does not. Network details for such entries are found by joining `requestId` to
-the request log, which keeps the remote address under its operational retention. Historical rows
-stay as they are.
+`ipAddress` and `userAgent` are recorded only for a platform-global principal (an admin user,
+including while impersonating, or an API key). They are null when the entry is customer-caused:
+the actor is a customer; or there is no actor and the object is a customer account or a
+tenant-scoped record; or the actor is the system — a Command run under `withSystemScope` or
+`withOrgScope` — inside a request that carries a customer session (rule (b)). A system actor inside
+a request that carries an admin session, an impersonation or an unbound API key keeps them, and
+outside a request there are none to record. The Command Bus and `recordAuditFromContext` apply
+this from the resolved actor and the request's session (`recordsNetworkDetails`); a writer that
+records directly decides it itself — the attempt throttle records the address only for a profile
+that sets `auditAddress: true`, which the administrator profile does and the customer profile does
+not. Network details for such entries are found by joining `requestId` to the request log, which
+keeps the remote address under its operational retention. Historical rows stay as they are.
 
 ## Owner rulings (2026-11-10, #470)
 

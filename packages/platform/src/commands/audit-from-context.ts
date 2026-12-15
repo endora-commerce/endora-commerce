@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { AuditPort } from '../kernel/ports/audit.js';
 import { actorFromContext, recordsNetworkDetails } from './actor.js';
-import { currentRequestMeta } from '../kernel/scope.js';
+import { currentRequestMeta, currentRequestSession } from '../kernel/scope.js';
 import { getTenantContext } from '../tenancy/index.js';
 
 /** The mutation-shape half of an audit entry (actor is server-derived here). */
@@ -33,8 +33,9 @@ export interface AuditFromContextInput {
  * background write still audits. Callers that MUST have an actor use the bus.
  *
  * The network columns follow the Command Bus's rule (issue #2502): the entry
- * carries the request id of the request in flight, and a customer acting for
- * themselves leaves the IP address and user agent null.
+ * carries the request id of the request in flight, and an entry a customer
+ * caused — a customer acting for themselves, or a system actor inside a
+ * customer's request — leaves the IP address and user agent null.
  */
 export function recordAuditFromContext(
   auditLog: AuditPort,
@@ -44,7 +45,8 @@ export function recordAuditFromContext(
   const ctx = getTenantContext();
   const actor = ctx ? actorFromContext(ctx) : null;
   const requestId = input.requestId !== undefined ? input.requestId : currentRequestMeta()?.requestId;
-  const network = actor === null || recordsNetworkDetails(actor);
+  // With no ambient context the writer is a system actor (issue #2502).
+  const network = recordsNetworkDetails(actor ?? { kind: 'system', actorAdminUserId: null }, currentRequestSession());
   auditLog.recordWithin(em, {
     action: input.action,
     objectType: input.objectType,
